@@ -88,7 +88,12 @@ test('TreeGrid expands a branch by Right, showing its children, and opens a rowâ
         ]),
     );
     expect(rows()[1]!.getAttribute('aria-expanded')).toBe('true');
-    cells(rows()[0]!)[1]!.querySelector<HTMLElement>('[data-tree-cell=actions]')!.click();
+    const actions = cells(rows()[0]!)[1]!;
+    expect(actions.getAttribute('aria-haspopup')).toBe('menu');
+    // interact hears a press as the pointer's, not as a click.
+    const pointer = { bubbles: true, pointerId: 1, button: 0, isPrimary: true, pointerType: 'mouse' };
+    actions.dispatchEvent(new PointerEvent('pointerdown', pointer));
+    actions.dispatchEvent(new PointerEvent('pointerup', pointer));
     flush();
     const rename = await vi.waitFor(() => {
         const found = [...document.querySelectorAll<HTMLElement>('[data-kit=popover] button')].find(

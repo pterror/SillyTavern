@@ -380,11 +380,13 @@ test('Toolbar marks a disclosure tool expanded, and lists the tools past its wid
         ['Wrap', 'menuitemcheckbox'],
     ]);
     press(document.activeElement as HTMLElement, 'ArrowUp');
-    // Key-down only: interact's toolbar (159a940) takes the key-up of the Space that toggled a checkbox item of its
-    // menu as a press of the menu button, which closes the menu.
-    press(document.activeElement as HTMLElement, ' ', { code: 'Space' });
+    const item = document.activeElement as HTMLElement;
+    press(item, ' ', { code: 'Space' });
+    item.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', code: 'Space', bubbles: true, cancelable: true }));
+    flush();
     await vi.waitFor(() => expect(wrap()).toBe(true));
     await vi.waitFor(() => expect(listed()[2]!.getAttribute('aria-checked')).toBe('true'));
+    expect(more.getAttribute('aria-expanded')).toBe('true');
     press(document.activeElement as HTMLElement, 'ArrowUp');
     press(document.activeElement as HTMLElement, 'Enter');
     await vi.waitFor(() => expect(pressed).toHaveBeenCalledWith('Blur'));

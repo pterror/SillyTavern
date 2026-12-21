@@ -892,10 +892,11 @@
         -webkit-line-clamp: 2;
     }
 
-    [data-kit='tree-grid'] [data-tree-cell='actions'] {
+    [data-kit='tree-grid'] [role='gridcell'][data-part='actions'] {
         display: flex;
         align-items: center;
         padding-inline: var(--st-space-2);
+        cursor: pointer;
     }
 
     [data-kit='dialog'] {

@@ -945,9 +945,9 @@
 
     "@pterror/interact-behavior": ["@pterror/interact-behavior@vendor/interact/pterror-interact-behavior-0.0.0.tgz", {}, "sha512-2+3Fos73uHW7hBjs+SIx+icITsqxUdxN3+E9Lxp0xr/faX2l5dvDJOXb5NxEg3uaJzJno6jBg0fjC33F1HMYMw=="],
 
-    "@pterror/interact-bindings": ["@pterror/interact-bindings@vendor/interact/pterror-interact-bindings-0.0.0.tgz", {}, "sha512-1Y8AdzlDQw4eXn6G4jjWKMzkxiWTz+WvX9tk7bDZXzwfSuYg/OHa9Ne7HrbDTeYtB1T4/xCHAwR7nmkoCX010w=="],
+    "@pterror/interact-bindings": ["@pterror/interact-bindings@vendor/interact/pterror-interact-bindings-0.0.0.tgz", {}, "sha512-HJGnnstZLf9drlC+TAX4oq7lCs3l2H9f0pFq88urrIqoIqFkDssFAm5ZJpckn4I3dk1ctmpZ4uke4CMXb4Rfhg=="],
 
-    "@pterror/interact-dom": ["@pterror/interact-dom@vendor/interact/pterror-interact-dom-0.0.0.tgz", { "dependencies": { "@pterror/interact-behavior": "0.0.0" } }, "sha512-xHsZ9Bfh2i3MAxQhWhWXb6NO31XgFg4WBdooKVqp8kqZ4Ur9YBh0G3/ja80pgGwWr7ANZfQIq4T9Fi6oD+7gKw=="],
+    "@pterror/interact-dom": ["@pterror/interact-dom@vendor/interact/pterror-interact-dom-0.0.0.tgz", { "dependencies": { "@pterror/interact-behavior": "0.0.0" } }, "sha512-ouS36NqrKTCRVf3ehvfF+b3cFN3p3yjNogsznUdJmuK8cX3yU5phWiKC9OtW0DOY6+KZwBXlMbAs5/BMSEbDCQ=="],
 
     "@pterror/interact-keybinds": ["@pterror/interact-keybinds@vendor/interact/pterror-interact-keybinds-0.1.0.tgz", {}, "sha512-Yv6hF4qM02TxVEtMXaTAlo+XpIkaWX6MMJf6otdJtZ/SKLZ/DLmEaGXyblev782sTQnLemcBLjWPmLK8SrcmTg=="],
 
@@ -959,11 +959,11 @@
 
     "@pterror/interact-menus": ["@pterror/interact-menus@vendor/interact/pterror-interact-menus-0.1.0.tgz", { "peerDependencies": { "@pterror/interact-list": "^0.1.0" } }, "sha512-WySipjEjlLUDX+nj5jRoUDMLl5IVWGdbLBL4UZLFdqcFDHO5beCQ6ZzpkrBMhUuNwdZA6T8axHDkDT3t8ewxWA=="],
 
-    "@pterror/interact-solid": ["@pterror/interact-solid@vendor/interact/pterror-interact-solid-0.1.0.tgz", { "dependencies": { "@pterror/interact-behavior": "0.0.0", "@pterror/interact-bindings": "0.0.0", "@pterror/interact-dom": "0.0.0", "@pterror/interact-widgets": "0.0.0" }, "peerDependencies": { "@solidjs/web": "^2.0.0-rc.22", "solid-js": "^1.8.0 || ^2.0.0-rc.22" }, "optionalPeers": ["@solidjs/web"] }, "sha512-SehdRPay5fyUUhfYLBafBs2duG1mAFs1NstTCjHs9HT17CXkqK42P+Z81/DhrnA6dFeLHP10t+d+CuV4IhJZ0Q=="],
+    "@pterror/interact-solid": ["@pterror/interact-solid@vendor/interact/pterror-interact-solid-0.1.0.tgz", { "dependencies": { "@pterror/interact-behavior": "0.0.0", "@pterror/interact-bindings": "0.0.0", "@pterror/interact-dom": "0.0.0", "@pterror/interact-widgets": "0.0.0" }, "peerDependencies": { "@solidjs/web": "^2.0.0-rc.22", "solid-js": "^1.8.0 || ^2.0.0-rc.22" }, "optionalPeers": ["@solidjs/web"] }, "sha512-gx36qAHqkZkVvL1KtymEUDIDfVs+mou+4JdiMSoVIBlCdOovsPbwff1r1+cct9ADbZXXcrsCf1mcTVHviDIqtQ=="],
 
     "@pterror/interact-text": ["@pterror/interact-text@vendor/interact/pterror-interact-text-0.1.0.tgz", { "peerDependencies": { "@codemirror/autocomplete": "^6.20.3", "@codemirror/language": "^6.12.4", "@codemirror/state": "^6.7.6", "@codemirror/view": "^6.43.13", "@lezer/common": "^1.5.3", "@pterror/interact-list": "^0.1.0" }, "optionalPeers": ["@codemirror/autocomplete", "@codemirror/language", "@codemirror/state", "@codemirror/view", "@pterror/interact-list"] }, "sha512-t8R+PxUN2wR5qF/gDT+e2+5RdRDTlNkqGVhz0iw1zUPizlMNLe+ReUmtSbyaa+VLPEGoOsU4nhUzYFS3x6MGFA=="],
 
-    "@pterror/interact-widgets": ["@pterror/interact-widgets@vendor/interact/pterror-interact-widgets-0.0.0.tgz", { "dependencies": { "@pterror/interact-behavior": "0.0.0" } }, "sha512-+2wyv+QQFQ3MeJzK6tXbEnuOiDo/s0tQF9ppYWpduBUFTCBv5KLDMR85eUNb60fxH0oAsi4j326Sd9TLiYO0dg=="],
+    "@pterror/interact-widgets": ["@pterror/interact-widgets@vendor/interact/pterror-interact-widgets-0.0.0.tgz", { "dependencies": { "@pterror/interact-behavior": "0.0.0" } }, "sha512-2fTVk6uWcj6X41QHwQPlBAclbYVjPb/X6sRiYbrbK/9As1vqIL1T5WmbbP153BcbkdQ5zDv/LcyQu9EiQmcIXA=="],
 
     "@reflink/reflink": ["@reflink/reflink@0.1.19", "", { "optionalDependencies": { "@reflink/reflink-darwin-arm64": "0.1.19", "@reflink/reflink-darwin-x64": "0.1.19", "@reflink/reflink-linux-arm64-gnu": "0.1.19", "@reflink/reflink-linux-arm64-musl": "0.1.19", "@reflink/reflink-linux-x64-gnu": "0.1.19", "@reflink/reflink-linux-x64-musl": "0.1.19", "@reflink/reflink-win32-arm64-msvc": "0.1.19", "@reflink/reflink-win32-x64-msvc": "0.1.19" } }, "sha512-DmCG8GzysnCZ15bres3N5AHCmwBwYgp0As6xjhQ47rAUTUXxJiK+lLUxaGsX3hd/30qUpVElh05PbGuxRPgJwA=="],
 

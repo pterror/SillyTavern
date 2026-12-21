@@ -5,7 +5,6 @@ import { text } from '@st/protocol/text';
 import { Button } from './button.tsx';
 import { held } from './change.ts';
 import { Standalone, createSettle } from './field.tsx';
-import { Icon } from './icons.tsx';
 import { Popover, anchorOf } from './popover.tsx';
 import { TextView, useTextString } from './text.tsx';
 import { component, drawChild } from './view.ts';
@@ -14,22 +13,27 @@ import type { MenuAction, TreeGridProps, TreeRow } from './api.ts';
 type Change = { wait: (until: PromiseLike<unknown>) => void };
 
 const ITEM = 'item';
-const ACTIONS = 'actions';
 const MORE = text`More`;
 // A row's height in CSS pixels: a title line and a line of text under it.
 const ROW_HEIGHT = 64;
 
 /**
- * Rows in interact's treegrid: a cell drawing the row, and an actions cell after it when the grid has actions, which
- * opens them in a popover of buttons against it (interact has no menu of its own to anchor there). interact's Enter
- * on a branch's row opens or closes it, and a press on a row selects it; here both open the row, as the APG's default
- * action, so the grid holds no selection and takes Enter on a row and presses itself.
+ * Rows in interact's treegrid: a cell drawing the row, and interact's actions cell after it when the grid has actions,
+ * which opens them in a popover of buttons against it (interact has no menu of its own to anchor there). Enter on any
+ * row opens it (`branchAction` `activate`), as the APG's default action; a press on a row selects it in interact, so
+ * the grid holds no selection and takes presses on rows itself.
  */
 export function TreeGrid(props: TreeGridProps): JSX.Element {
     const string = useTextString();
     const control = createSettle();
     const [open, setOpen] = createSignal<string | null>(null);
-    const actionCells = new Map<string, HTMLElement>();
+    let frame: HTMLElement | undefined;
+    // interact's actions cell of the row drawing `id`, which the row's own cell is in.
+    const actionsCellOf = (id: string) =>
+        frame
+            ?.querySelector(`[data-tree-cell=${ITEM}][data-item="${CSS.escape(id)}"]`)
+            ?.closest('[role=row]')
+            ?.querySelector<HTMLElement>('[aria-haspopup=menu]') ?? undefined;
     const rowOf = (id: string): TreeRow | undefined => rows().get(id);
     // Every row given, top-level and children, by id.
     const rows = createMemo(() => {
@@ -52,7 +56,6 @@ export function TreeGrid(props: TreeGridProps): JSX.Element {
         ),
     );
     const labels = stable(() => Object.fromEntries([...rows()].map(([id, row]) => [id, string(row.title)])));
-    const columns = stable(() => (props.actions === undefined ? [ITEM] : [ITEM, ACTIONS]));
     const expanded = stable(() => [...(props.expanded ?? [])]);
     const top = stable(() => [...props.rows]);
     // The rows the grid shows now: the top level and the children of the branches open.
@@ -73,9 +76,25 @@ export function TreeGrid(props: TreeGridProps): JSX.Element {
         if (control.busy() || !rows().has(id)) return;
         run(props.onOpen(id, aside));
     };
+    // What waits for the press under way to end, while one is: the popover is the browser's light-dismiss one, which
+    // the release of the press that opened it would close.
+    let pressing: (() => void)[] | null = null;
     const showActions = (id: string) => {
-        if (props.actions !== undefined) setOpen(id);
+        if (props.actions === undefined) return;
+        if (pressing === null) setOpen(id);
+        else pressing.push(() => setOpen(id));
     };
+    const released = () => {
+        const waiting = pressing;
+        pressing = null;
+        if (waiting !== null && waiting.length > 0) setTimeout(() => waiting.forEach((run) => run()));
+    };
+    window.addEventListener('pointerup', released);
+    window.addEventListener('pointercancel', released);
+    onCleanup(() => {
+        window.removeEventListener('pointerup', released);
+        window.removeEventListener('pointercancel', released);
+    });
 
     // How many times each row is drawn now: the window draws only those in view.
     const [drawn, setDrawn] = createSignal<ReadonlyMap<string, number>>(new Map(), { equals: false });
@@ -109,33 +128,18 @@ export function TreeGrid(props: TreeGridProps): JSX.Element {
             : { id, column: cell.getAttribute('data-tree-cell') };
     };
     const listen = (element: HTMLElement) => {
+        frame = element;
         const pressed = (event: MouseEvent) => {
             const at = cellAt(event.target);
             if (at === null) return;
             event.preventDefault();
-            if (at.column === ACTIONS) showActions(at.id);
-            else openRow(at.id, event.ctrlKey || event.metaKey || event.button === 1);
+            openRow(at.id, event.ctrlKey || event.metaKey || event.button === 1);
         };
         element.addEventListener('click', pressed);
         element.addEventListener('auxclick', (event) => {
             if (event.button === 1) pressed(event);
         });
-        element.addEventListener(
-            'keydown',
-            (event) => {
-                if (event.key !== 'Enter' || !(event.target instanceof Element)) return;
-                // Focus stays on the grid; the row or cell it is on is its active descendant.
-                const active = event.target.getAttribute('aria-activedescendant');
-                const on = active === null ? null : element.ownerDocument.getElementById(active);
-                if (on?.getAttribute('role') !== 'row') return;
-                const id = on.querySelector(`[data-tree-cell=${ITEM}]`)?.getAttribute('data-item');
-                if (id === null || id === undefined) return;
-                event.preventDefault();
-                event.stopImmediatePropagation();
-                openRow(id, event.ctrlKey || event.metaKey);
-            },
-            true,
-        );
+        element.addEventListener('pointerdown', () => (pressing = []), true);
     };
 
     const opened = createMemo(() => {
@@ -166,33 +170,10 @@ export function TreeGrid(props: TreeGridProps): JSX.Element {
         </div>
     ));
 
-    const Cell = (p: { id: string; column: string }) => {
+    const Cell = (p: { id: string }) => {
         count(p.id, 1);
-        let mine: HTMLElement | undefined;
-        onCleanup(() => {
-            count(p.id, -1);
-            if (mine !== undefined && actionCells.get(p.id) === mine) actionCells.delete(p.id);
-        });
-        return (
-            <Show
-                when={p.column === ACTIONS}
-                fallback={<Show when={rowOf(p.id)}>{(row) => <RowView id={p.id} row={row()} />}</Show>}
-            >
-                <span
-                    data-tree-cell={ACTIONS}
-                    data-item={p.id}
-                    ref={(element: HTMLElement) => {
-                        mine = element;
-                        actionCells.set(p.id, element);
-                    }}
-                >
-                    <Icon name="more" />
-                    <span data-part="label" data-hidden="">
-                        <TextView text={MORE} />
-                    </span>
-                </span>
-            </Show>
-        );
+        onCleanup(() => count(p.id, -1));
+        return <Show when={rowOf(p.id)}>{(row) => <RowView id={p.id} row={row()} />}</Show>;
     };
 
     return (
@@ -212,22 +193,29 @@ export function TreeGrid(props: TreeGridProps): JSX.Element {
                         get expanded() {
                             return expanded();
                         },
-                        get columns() {
-                            return columns();
+                        columns: [ITEM],
+                        get actions() {
+                            return props.actions === undefined ? null : string(MORE);
                         },
+                        get actionsOpen() {
+                            return open();
+                        },
+                        branchAction: 'activate',
                         get label() {
                             return string(props.label);
                         },
                         selected: [],
                         rowHeight: ROW_HEIGHT,
-                        item: (id: string | number, column: string) => <Cell id={String(id)} column={column} />,
+                        item: (id: string | number) => <Cell id={String(id)} />,
                         // A press selects; the grid holds no selection, and the press is its own (`listen`).
                         onSelectedChange: (_next: unknown, change: Change) => {
                             change.wait(Promise.reject(new Error('kept')));
                         },
-                        onAction: (effect: { item: string | number; column?: string }) => {
-                            if (effect.column === ACTIONS) showActions(String(effect.item));
-                            else openRow(String(effect.item), false);
+                        onAction: (effect: { item: string | number }) => {
+                            openRow(String(effect.item), false);
+                        },
+                        onActions: (effect: { item: string | number }) => {
+                            showActions(String(effect.item));
                         },
                         onExpandedChange: held(control, (next: readonly (string | number)[]) => {
                             const now = new Set(next.map(String));
@@ -240,7 +228,7 @@ export function TreeGrid(props: TreeGridProps): JSX.Element {
             </div>
             <Show when={opened()} keyed>
                 {(shown) => {
-                    const cell = actionCells.get(shown.id);
+                    const cell = actionsCellOf(shown.id);
                     return (
                         <Popover
                             title={rowOf(shown.id)?.title ?? MORE}
