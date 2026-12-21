@@ -54,6 +54,15 @@ import {
 import type { LimitedConnection, ModelLists, ModelRecord } from './model-limits.ts';
 
 const USER_RANGE: LevelRange = { from: 'default', to: 'user' };
+// Settings that declare a `token`, whose values TOKENS_VIEW reads.
+const TOKEN_SETTINGS: ReadonlySet<string> = new Set(
+    Object.entries(SETTINGS)
+        .filter(([, schema]) => 'token' in schema)
+        .map(([name]) => name),
+);
+
+/** Whether setting `name` declares a token, so a change of its value changes TOKENS_VIEW. */
+export const isTokenSetting = (name: string): boolean => TOKEN_SETTINGS.has(name);
 
 export type Ports = {
     // The cascade reads the tab's own levels (tab, device, line) from `context` in addition to `owner`'s. `settings`
@@ -566,16 +575,32 @@ export function settingsFeature(
     const edited = (context: ViewContext, refused: string | null): ActionResult => {
         if (refused !== null) return { rejected: refused };
         results.delete(context.user.handle);
-        return { changed: [VIEW, LIVE_VIEW, TOKENS_VIEW] };
+        return { changed: [VIEW, LIVE_VIEW] };
     };
 
-    const changed: ActionResult = { changed: [VIEW, LIVE_VIEW, TOKENS_VIEW] };
-    const written = (refused: string | null): ActionResult => (refused === null ? changed : { rejected: refused });
+    // The views a write of `settings` changes: TOKENS_VIEW only if one of them declares a token; 'any': the write may
+    // change any setting's value (statements, presets switched, the range).
+    const changedBy = (settings: readonly string[] | 'any', more: readonly string[] = []): ActionResult => ({
+        changed: [
+            VIEW,
+            LIVE_VIEW,
+            ...(settings === 'any' || settings.some((setting) => TOKEN_SETTINGS.has(setting)) ? [TOKENS_VIEW] : []),
+            ...more,
+        ],
+    });
+    const written =
+        (settings: readonly string[]) =>
+        (refused: string | null): ActionResult =>
+            refused === null ? changedBy(settings) : { rejected: refused };
     // Statement edits can switch presets and move settings between places, so `followRange` views change too.
     const restated = (refused: string | null): ActionResult =>
-        refused === null ? { changed: [VIEW, LIVE_VIEW, TOKENS_VIEW, ...followRange] } : { rejected: refused };
+        refused === null ? changedBy('any', followRange) : { rejected: refused };
     // A write at a preset's level restates the preset, which `followRange` views (the presets list) read.
-    const writtenAt = (level: Level) => (isPresetLevel(level) ? restated : written);
+    const writtenAt = (level: Level, settings: readonly string[]) =>
+        isPresetLevel(level)
+            ? (refused: string | null): ActionResult =>
+                  refused === null ? changedBy(settings, followRange) : { rejected: refused }
+            : written(settings);
 
     const feature = defineFeature({
         schemas: actions,
@@ -608,14 +633,17 @@ export function settingsFeature(
                     return { rejected: 'Mirostat mode 1 isn’t available on this backend.' };
                 const entries: [string, unknown][] = [[setting, value]];
                 if (field.excludes !== undefined && value !== 0) entries.push([field.excludes, 0]);
-                return writtenAt(level)(await ports.write(context, owner, range, entries));
+                return writtenAt(
+                    level,
+                    entries.map(([name]) => name),
+                )(await ports.write(context, owner, range, entries));
             },
             'settings.unset': async (context, { setting, level }) => {
                 if (!fieldOfSetting(setting)) return { rejected: 'There is no such setting.' };
                 if (level === 'default') return { rejected: 'Defaults can’t be removed.' };
                 const range = await rangeTo(context, level);
                 if (typeof range === 'string') return { rejected: range };
-                return writtenAt(level)(
+                return writtenAt(level, [setting])(
                     await ports.write(context, await ownerOf(context), range, [[setting, undefined]]),
                 );
             },
@@ -624,7 +652,7 @@ export function settingsFeature(
                 if (level === 'default') return { rejected: 'Already at the default.' };
                 const range = await rangeTo(context, level);
                 if (typeof range === 'string') return { rejected: range };
-                return writtenAt(level)(
+                return writtenAt(level, [setting])(
                     await ports.write(context, await ownerOf(context), range, [
                         [setting, structuredClone(ports.defaults()[setting])],
                     ]),
@@ -638,7 +666,7 @@ export function settingsFeature(
                     return { rejected: `Context size can’t exceed ${LIMITS.context.unlocked.max}.` };
                 const entries: [string, unknown][] = [['max_context', size]];
                 if (size > LIMITS.context.locked.max) entries.push(['max_context_unlocked', true]);
-                return written(await ports.write(context, owner, range, entries));
+                return written(entries.map(([name]) => name))(await ports.write(context, owner, range, entries));
             },
             'settings.neutralize': async (context) => {
                 const owner = await ownerOf(context);
@@ -647,7 +675,8 @@ export function settingsFeature(
                 const settingsView = await ports.view(context, owner, range);
                 const backend = (settingsView.connection ?? NO_CONNECTION).textType;
                 if (backend === '') return { rejected: NO_BACKEND };
-                return written(await ports.write(context, owner, range, Object.entries(neutralOf(backend))));
+                const entries = Object.entries(neutralOf(backend));
+                return written(entries.map(([name]) => name))(await ports.write(context, owner, range, entries));
             },
             'settings.samplers': async (context, change) => {
                 const owner = await ownerOf(context);
@@ -658,7 +687,7 @@ export function settingsFeature(
                 const selects = samplerSelectsOf(own.values);
                 const now = selects[backend] ?? { manual: false, visible: [] };
                 selects[backend] = { manual: change.manual ?? now.manual, visible: change.visible ?? now.visible };
-                return written(await ports.write(context, owner, range, [[SAMPLER_SELECT, selects]]));
+                return written([SAMPLER_SELECT])(await ports.write(context, owner, range, [[SAMPLER_SELECT, selects]]));
             },
             'settings.samplers.reset': async (context, { backend }) => {
                 const owner = await ownerOf(context);
@@ -668,7 +697,7 @@ export function settingsFeature(
                 const of = backend ?? (own.connection ?? NO_CONNECTION).textType;
                 if (of === '') return { rejected: NO_BACKEND };
                 delete selects[of];
-                return written(await ports.write(context, owner, range, [[SAMPLER_SELECT, selects]]));
+                return written([SAMPLER_SELECT])(await ports.write(context, owner, range, [[SAMPLER_SELECT, selects]]));
             },
             // Migrates selections from the page's local storage into the user level; existing backends are kept.
             'settings.samplers.import': async (context, byBackend) => {
@@ -684,8 +713,10 @@ export function settingsFeature(
                     taken = true;
                 }
                 return taken
-                    ? written(await ports.write(context, null, USER_RANGE, [[SAMPLER_SELECT, selects]]))
-                    : changed;
+                    ? written([SAMPLER_SELECT])(
+                          await ports.write(context, null, USER_RANGE, [[SAMPLER_SELECT, selects]]),
+                      )
+                    : changedBy([SAMPLER_SELECT]);
             },
             'settings.statements.move': async (context, { from, to, saw, level }) => {
                 const at = level ?? (await tabRange(context)).to;
@@ -723,9 +754,7 @@ export function settingsFeature(
                     level.slice('preset:'.length),
                     on,
                 );
-                return refused === null
-                    ? { changed: [VIEW, LIVE_VIEW, TOKENS_VIEW, ...followRange] }
-                    : { rejected: refused };
+                return refused === null ? changedBy('any', followRange) : { rejected: refused };
             },
             'settings.live.recheck': async (context, { force }) => {
                 results.delete(context.user.handle);
@@ -747,7 +776,7 @@ export function settingsFeature(
                     pick.field.many === true
                         ? [...(Array.isArray(current) ? current : []), created.value]
                         : created.value;
-                return written(await ports.write(context, at.owner, range, [[setting, next]]));
+                return written([setting])(await ports.write(context, at.owner, range, [[setting, next]]));
             },
             'settings.pick.rename': async (context, { setting, value, label }) => {
                 const pick = pickOf(setting);
@@ -771,7 +800,7 @@ export function settingsFeature(
                 if (positionOf(range.from, levels) > positionOf(range.to, levels))
                     return { rejected: 'The range must go from a broader level to a narrower one.' };
                 await ports.setViewState(context, RANGE_STATE, range);
-                return { changed: [VIEW, LIVE_VIEW, TOKENS_VIEW, ...followRange] };
+                return changedBy('any', followRange);
             },
         },
     });

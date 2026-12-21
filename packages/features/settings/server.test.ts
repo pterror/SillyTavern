@@ -228,7 +228,7 @@ test('writes a setting at the level given, falling back within the range, and th
     const w = world();
     await w.act('settings.range', { from: 'default', to: 'tab' });
     expect(await w.act('settings.set', { setting: 'chat/temperature', level: 'character', value: 0.4 })).toEqual({
-        changed: ['settings', 'settings.live', 'settings.tokens'],
+        changed: ['settings', 'settings.live'],
     });
     expect(w.writes.at(-1)).toEqual({
         owner: { avatar: 'cara.png' },
@@ -272,7 +272,7 @@ test('rejects a context size past the locked limit until unlocked', async () => 
     });
     w.levels.user['max_context_unlocked'] = true;
     expect(await w.act('settings.set', { setting: 'max_context', level: 'user', value: big })).toEqual({
-        changed: ['settings', 'settings.live', 'settings.tokens'],
+        changed: ['settings', 'settings.live'],
     });
     expect((await w.view()).ranges['max_context']).toEqual(LIMITS.context.unlocked);
 });
@@ -330,7 +330,7 @@ test("resets to the app default at the range's top", async () => {
     const w = world();
     w.levels.user['chat/wi_format'] = 'mine {{worldInfo}}';
     expect(await w.act('settings.reset', { setting: 'chat/wi_format', level: 'user' })).toEqual({
-        changed: ['settings', 'settings.live', 'settings.tokens'],
+        changed: ['settings', 'settings.live'],
     });
     expect(w.writes.at(-1)).toMatchObject({ key: 'chat/wi_format', value: '{{worldInfo}}' });
 });
@@ -360,7 +360,7 @@ test('writes every sampler at once on neutralize', async () => {
     const w = world();
     w.connection.textType = 'vllm';
     expect(await w.act('settings.neutralize', {})).toEqual({
-        changed: ['settings', 'settings.live', 'settings.tokens'],
+        changed: ['settings', 'settings.live'],
     });
     expect(w.batches).toEqual([expect.any(Number)]);
     expect(w.batches[0]).toBeGreaterThan(40);
@@ -456,7 +456,7 @@ test('answers a write that has no place at the top level with why', async () => 
 test('fits the context to a model in one write', async () => {
     const w = world();
     expect(await w.act('settings.fitContext', { size: 4096 })).toEqual({
-        changed: ['settings', 'settings.live', 'settings.tokens'],
+        changed: ['settings', 'settings.live'],
     });
     expect(w.levels.user['max_context']).toBe(4096);
     expect(w.levels.user['max_context_unlocked']).toBeUndefined();
@@ -545,14 +545,14 @@ test('writes into a preset at its level, resending the views that follow the ran
         { followRange: ['presets'] },
     );
     const context: ActionContext = { user, session: 's1', actsFor: 's1', device: null, chat: null, upload: null };
-    const changed = { changed: ['settings', 'settings.live', 'settings.tokens', 'presets'] };
+    const changed = { changed: ['settings', 'settings.live', 'presets'] };
     const at = { setting: 'chat/temperature', level: 'preset:p1' } as const;
     expect(await feature.actions['settings.set']!(context, { ...at, value: 0.5 })).toEqual(changed);
     expect(await feature.actions['settings.unset']!(context, at)).toEqual(changed);
     expect(await feature.actions['settings.reset']!(context, at)).toEqual(changed);
     expect(written.map((range) => range.to)).toEqual(['preset:p1', 'preset:p1', 'preset:p1']);
     expect(await feature.actions['settings.set']!(context, { ...at, level: 'user', value: 0.5 })).toEqual({
-        changed: ['settings', 'settings.live', 'settings.tokens'],
+        changed: ['settings', 'settings.live'],
     });
 });
 
@@ -797,7 +797,7 @@ test('a source that edits saves a typed value and sets it, renames and removes, 
     Object.assign(w.connection, COMPATIBLE);
     await w.parts();
     expect(await w.act('settings.pick.create', { setting: 'connection/secret', level: 'user', value: 'b' })).toEqual({
-        changed: ['settings', 'settings.live', 'settings.tokens'],
+        changed: ['settings', 'settings.live'],
     });
     expect(w.writes.at(-1)).toMatchObject({ key: 'connection/secret', value: 'id-b' });
     expect(await w.act('settings.pick.create', { setting: 'connection/secret', level: 'user', value: 'bad' })).toEqual({
@@ -805,7 +805,7 @@ test('a source that edits saves a typed value and sets it, renames and removes, 
     });
     expect(await w.act('settings.pick.rename', { setting: 'connection/secret', value: 'id-a', label: 'Home' })).toEqual(
         {
-            changed: ['settings', 'settings.live', 'settings.tokens'],
+            changed: ['settings', 'settings.live'],
         },
     );
     expect(await w.act('settings.pick.rename', { setting: 'connection/secret', value: 'id-x', label: 'X' })).toEqual({
@@ -845,4 +845,17 @@ test('gives each token setting’s custom property its value resolved across the
     const tokens = await w.tokens();
     expect(tokens['--SmartThemeBodyColor']).toBe('rgb(1, 2, 3)');
     expect(tokens['--st-thumbnail']).toBe('200px');
+});
+
+test('marks the token settings’ view changed only by a write of a token setting', async () => {
+    const w = world();
+    expect(await w.act('settings.set', { setting: 'theme/thumbnail_size', level: 'user', value: 200 })).toEqual({
+        changed: ['settings', 'settings.live', 'settings.tokens'],
+    });
+    expect(await w.act('settings.reset', { setting: 'theme/font_scale', level: 'user' })).toEqual({
+        changed: ['settings', 'settings.live', 'settings.tokens'],
+    });
+    expect(await w.act('settings.set', { setting: 'chat/temperature', level: 'user', value: 0.4 })).toEqual({
+        changed: ['settings', 'settings.live'],
+    });
 });

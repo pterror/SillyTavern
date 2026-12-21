@@ -33,13 +33,21 @@ export type Ports = {
         scope: Scope,
         kinds: UpstreamKind[],
     ): Promise<Partial<Record<UpstreamKind, Record<string, unknown>>>>;
+    // Whether setting `name` declares a token, so a change of its value changes the token settings' view.
+    isToken(name: string): boolean;
 };
 
 export function presetsFeature(ports: Ports) {
-    // The settings feature's views that read presets: the settings page's, and the token settings' (TOKENS_VIEW).
-    const changed = { changed: [VIEW, 'settings', 'settings.tokens'] };
     const atDefaults = { rejected: 'Defaults can’t be changed.' };
-    const written = (refused: string | null) => (refused === null ? changed : { rejected: refused });
+    // The settings feature's views that read presets: the settings page's, and, when `tokens` (a token setting's value
+    // may have changed), the token settings' (TOKENS_VIEW).
+    const written = (refused: string | null, tokens = false) =>
+        refused === null
+            ? { changed: [VIEW, 'settings', ...(tokens ? ['settings.tokens'] : [])] }
+            : { rejected: refused };
+    const holdsToken = (preset: AnyPreset | undefined) =>
+        preset !== undefined && Object.keys(preset.settings).some((name) => ports.isToken(name));
+    const named = async (scope: Scope, name: string) => (await ports.all(scope)).find((preset) => preset.name === name);
     return defineFeature({
         schemas: actions,
         views: {
@@ -59,24 +67,31 @@ export function presetsFeature(ports: Ports) {
             },
             'presets.all.rename': async (context, { name, to }) =>
                 written(await ports.renamePreset(context.user, name, to)),
-            'presets.all.delete': async (context, { name }) => written(await ports.removePreset(context.user, name)),
+            'presets.all.delete': async (context, { name }) => {
+                const gone = await named(await ports.scopeOf(context), name);
+                return written(await ports.removePreset(context.user, name), holdsToken(gone));
+            },
             'presets.all.import': async (context, { name, settings, overwrite }) => {
                 const scope = await ports.scopeOf(context);
-                if (!overwrite && (await ports.all(scope)).some((preset) => preset.name === name))
-                    return { rejected: 'A preset with that name already exists.' };
-                return written(await ports.putPreset(context.user, name, settings));
+                const before = await named(scope, name);
+                if (!overwrite && before !== undefined) return { rejected: 'A preset with that name already exists.' };
+                const tokens = holdsToken(before) || Object.keys(settings).some((each) => ports.isToken(each));
+                return written(await ports.putPreset(context.user, name, settings), tokens);
             },
             'presets.all.switchOn': async (context, { name, show }) => {
                 const scope = await ports.scopeOf(context);
                 if (scope.range.to === 'default') return atDefaults;
-                return written(await ports.applyPreset(scope, name, show === true));
+                return written(
+                    await ports.applyPreset(scope, name, show === true),
+                    holdsToken(await named(scope, name)),
+                );
             },
             'presets.upstream.import': async (context, { kind, name, file }) => {
                 const scope = await ports.scopeOf(context);
                 if (scope.range.to === 'default') return atDefaults;
                 const imported = await ports.importUpstream(context.user, kind, name, file);
                 if ('refused' in imported) return { rejected: imported.refused };
-                const done = written(await ports.applyPreset(scope, name, true));
+                const done = written(await ports.applyPreset(scope, name, true), holdsToken(await named(scope, name)));
                 return imported.warnings.length > 0 ? { ...done, outcome: { warnings: imported.warnings } } : done;
             },
             'presets.upstream.export': async (context, { kinds }) => ({

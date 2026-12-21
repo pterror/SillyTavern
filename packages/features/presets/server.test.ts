@@ -60,6 +60,7 @@ function world() {
             return { warnings: name === 'Lossy' ? ['part left out'] : [] };
         },
         exportUpstream: async (_scope, kinds) => Object.fromEntries(kinds.map((kind) => [kind, { name: 'A' }])),
+        isToken: (name) => name.startsWith('theme/'),
     };
     const feature = presetsFeature(ports);
     const context: ActionContext = {
@@ -88,7 +89,7 @@ test('creates, renames, imports and deletes in the list of every preset', async 
     const w = world();
     expect(await w.act('presets.all.create', { name: 'A' })).toHaveProperty('rejected');
     expect(await w.act('presets.all.create', { name: 'B', from: 'user' })).toEqual({
-        changed: ['presets', 'settings', 'settings.tokens'],
+        changed: ['presets', 'settings'],
     });
     expect(w.all().find((p) => p.name === 'B')?.settings).toEqual({ from: 'user' });
     await w.act('presets.all.create', { name: 'D', builtIn: 'instruct/ChatML' });
@@ -124,7 +125,7 @@ test("switches a preset on in the tab's chat and range, never at the defaults", 
 test('imports an upstream file as a preset it then shows, answering what was left out', async () => {
     const w = world();
     expect(await w.act('presets.upstream.import', { kind: 'instruct', name: 'Lossy', file: { a: 1 } })).toEqual({
-        changed: ['presets', 'settings', 'settings.tokens'],
+        changed: ['presets', 'settings'],
         outcome: { warnings: ['part left out'] },
     });
     expect(w.all().find((p) => p.name === 'Lossy')?.settings).toEqual({ a: 1 });
@@ -145,4 +146,23 @@ test('exports the kinds asked for and changes nothing', async () => {
         changed: [],
         outcome: { files: { instruct: { name: 'A' }, preset: { name: 'A' } } },
     });
+});
+
+test('marks the token settings’ view changed only when the preset changed or switched on holds a token setting', async () => {
+    const w = world();
+    const changed = { changed: ['presets', 'settings'] };
+    const tokens = { changed: ['presets', 'settings', 'settings.tokens'] };
+    expect(await w.act('presets.all.switchOn', { name: 'A' })).toEqual(changed);
+    expect(
+        await w.act('presets.all.import', {
+            name: 'Look',
+            settings: { 'theme/thumbnail_size': 200 },
+            overwrite: false,
+        }),
+    ).toEqual(tokens);
+    expect(await w.act('presets.all.switchOn', { name: 'Look' })).toEqual(tokens);
+    expect(await w.act('presets.all.rename', { name: 'Look', to: 'Big' })).toEqual(changed);
+    expect(await w.act('presets.all.import', { name: 'Big', settings: { x: 2 }, overwrite: true })).toEqual(tokens);
+    expect(await w.act('presets.all.delete', { name: 'Big' })).toEqual(changed);
+    expect(await w.act('presets.all.delete', { name: 'A' })).toEqual(changed);
 });

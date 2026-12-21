@@ -6,7 +6,7 @@ import writeFileAtomic from 'write-file-atomic';
 import { userImageFile, userImageUrl } from './user-image-path.js';
 import { createUi } from '@st/server-ui';
 import { OPTION_FIELDS, backgroundsFeature } from '@st/backgrounds/server';
-import { settingsFeature } from '@st/settings/server';
+import { isTokenSetting, settingsFeature } from '@st/settings/server';
 import { FULL_RANGE, LIVE_VIEW, PLACES, SETTINGS_PAGES, TOKENS_VIEW, VIEW } from '@st/settings/protocol';
 import { presetsFeature } from '@st/presets/server';
 import { PAGE as PRESETS_PAGE, VIEW as PRESETS_VIEW } from '@st/presets/protocol';
@@ -1043,7 +1043,7 @@ export const tabs = tabsFeature(tabPorts, [
     CHARACTERS_PAGE,
 ]);
 
-export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf }), swipesFeature(swipesPorts), activationsFeature(activationsPorts), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature], {
+export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isToken: isTokenSetting }), swipesFeature(swipesPorts), activationsFeature(activationsPorts), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature], {
     sessionStore: {
         read: async (user, session) => readTabStates(await libOf(user), session),
         write: async (user, session, name, value) => writeTabState(await libOf(user), session, name, value),
