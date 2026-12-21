@@ -51,8 +51,12 @@ test.describe('world tools', () => {
         const panel = pane(page).getByRole('dialog', { name: 'Activation settings' });
         const control = panel.getByRole('combobox', { name: 'Insertion order' });
         await expect(control).toHaveAttribute('id', 'wi_character_strategy');
+        // A press on its label focuses the select without opening it, as on a native select (since ca7e3e7a0, where
+        // Select became interact's headless select).
         await panel.locator('.wi-settings-name').getByText('Insertion order', { exact: true }).click();
         await expect(control).toBeFocused();
+        await expect(control).toHaveAttribute('aria-expanded', 'false');
+        await control.press('ArrowDown');
         await expect(control).toHaveAttribute('aria-expanded', 'true');
         await control.press('g');
         const option = panel.getByRole('option', { name: 'Global lore first', exact: true });
