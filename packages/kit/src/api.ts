@@ -371,6 +371,36 @@ export type PictureGridProps = {
     bulk?: ((picked: readonly string[]) => readonly MenuAction[]) | undefined;
 };
 /**
+ * A row of a `TreeGrid`: `title` names it; `picture` (an `Avatar`) before it, `meta` (a `DateTime`) at its end, and
+ * `text` a line under it, clamped. `current`: marked as what is shown now. `children`: given, the row is a branch of
+ * those rows (as loaded so far), shown while it is expanded.
+ */
+export type TreeRow = {
+    readonly title: Text;
+    readonly picture?: Child;
+    readonly meta?: Child;
+    readonly text?: Text | undefined;
+    readonly current?: boolean | undefined;
+    readonly children?: readonly string[] | undefined;
+};
+/**
+ * Rows in a tree, each a row of cells (interact's treegrid), only those near the view drawn. A press or Enter on a
+ * row runs `onOpen` (with `aside`: Ctrl, Cmd or the middle button held, to open it beside the current one); Right and
+ * Left expand and collapse a branch, asking `onExpand`, and `expanded` is the branches shown open. `actions`: given,
+ * each row has an actions cell after it opening a menu of them. A promise from `onOpen`, `onExpand` or an action makes
+ * the grid busy, a rejection shown as a note at it. `onLoadMore` is called when the last top-level row comes into view.
+ */
+export type TreeGridProps = {
+    label: Text;
+    rows: readonly string[];
+    row: (id: string) => TreeRow;
+    expanded?: readonly string[] | undefined;
+    onExpand?: ((id: string, open: boolean) => PromiseLike<unknown> | void) | undefined;
+    onOpen: (id: string, aside: boolean) => PromiseLike<unknown> | void;
+    actions?: ((id: string) => readonly MenuAction[]) | undefined;
+    onLoadMore?: (() => void) | undefined;
+};
+/**
  * One of several views at a time, by id: `view` draws one. Once shown, a view stays drawn while another is shown,
  * hidden, so it keeps its state (unsaved text, a caret); it goes once its id leaves `views`.
  */
@@ -504,6 +534,8 @@ export type AvatarProps = { label: Text; of: Images; animated: boolean };
 export type FactsProps = { facts: readonly Fact[] };
 /** `at`: milliseconds since the epoch. */
 export type RelativeTimeProps = { at: number };
+/** `at`: milliseconds since the epoch, or a date as stored (an ISO string); worded in the user's date format. */
+export type DateTimeProps = { at: number | string };
 export type BadgeProps = { text: Text; of?: string | undefined };
 export type LinkProps = { label: Text; url: string };
 
@@ -543,6 +575,7 @@ export declare const Facts: (props: FactsProps) => View;
 export declare const Shortcut: (props: ShortcutProps) => View;
 export declare const Collection: (props: CollectionProps) => View;
 export declare const PictureGrid: (props: PictureGridProps) => View;
+export declare const TreeGrid: (props: TreeGridProps) => View;
 export declare const Deck: (props: DeckProps) => View;
 export declare const Tabs: (props: TabsProps) => View;
 export declare const Dialog: (props: DialogProps) => View;
@@ -572,6 +605,7 @@ export declare const UndoScope: <P>(props: UndoScopeProps<P>) => View;
  */
 export declare const useTextMatch: () => (query: string, ...texts: readonly (Text | Data)[]) => boolean;
 export declare const RelativeTime: (props: RelativeTimeProps) => View;
+export declare const DateTime: (props: DateTimeProps) => View;
 export declare const Badge: (props: BadgeProps) => View;
 export declare const Link: (props: LinkProps) => View;
 

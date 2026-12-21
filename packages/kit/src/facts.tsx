@@ -2,7 +2,7 @@ import { For } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { TextView, useKit } from './text.tsx';
 import { drawChild } from './view.ts';
-import type { FactsProps, RelativeTimeProps } from './api.ts';
+import type { DateTimeProps, FactsProps, RelativeTimeProps } from './api.ts';
 
 /** Label and value pairs, read not edited: a description list. */
 export const Facts = (props: FactsProps): JSX.Element => (
@@ -41,6 +41,20 @@ export function RelativeTime(props: RelativeTimeProps): JSX.Element {
     };
     return (
         <time data-kit="relative-time" datetime={new Date(props.at).toISOString()}>
+            {worded()}
+        </time>
+    );
+}
+
+/** A date and time in the user's date format (`Kit.date`), else the locale's. */
+export function DateTime(props: DateTimeProps): JSX.Element {
+    const kit = useKit();
+    const at = () => new Date(props.at);
+    const worded = () =>
+        kit.date?.(props.at) ??
+        new Intl.DateTimeFormat(kit.locale, { dateStyle: 'medium', timeStyle: 'short' }).format(at());
+    return (
+        <time data-kit="date-time" datetime={Number.isNaN(at().getTime()) ? undefined : at().toISOString()}>
             {worded()}
         </time>
     );

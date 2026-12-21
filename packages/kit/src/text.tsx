@@ -23,6 +23,8 @@ export type Kit = {
     readonly userTextEditor?: ((host: HTMLElement, editing: UserTextEditing) => UserTextEditorDrawn) | undefined;
     /** Draws a picture into `host` as the character list does; without it, `Avatar` draws only its name. */
     readonly avatar?: ((host: HTMLElement) => AvatarDrawer) | undefined;
+    /** A date as the user's date format words it (a message's date); without it, the locale's medium date and time. */
+    readonly date?: ((at: number | string) => string) | undefined;
 };
 
 export type UserTextReader = { readonly show: (source: string) => void; readonly stop: () => void };

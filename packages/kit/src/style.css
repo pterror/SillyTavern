@@ -610,7 +610,8 @@
 
     /* Named for assistive technology, not shown: the icon or sample shows it. */
     [data-kit='help'] [data-part='name'],
-    [data-kit='toolbar'] [data-part='label'][data-hidden] {
+    [data-kit='toolbar'] [data-part='label'][data-hidden],
+    [data-kit='tree-grid'] [data-part='label'][data-hidden] {
         position: absolute;
         inline-size: 1px;
         block-size: 1px;
@@ -724,6 +725,95 @@
     [data-kit='collection'] > [data-part='error'] {
         margin: 0;
         color: var(--st-danger);
+    }
+
+    /* The treegrid scrolls itself and draws only the rows in view, placed absolutely within it, each 64px (ROW_HEIGHT
+       in tree-grid.tsx): it is as tall as the rows shown up to 70vh. */
+    [data-kit='tree-grid'] {
+        --st-tree-rows: 0;
+    }
+
+    [data-kit='tree-grid'] [role='treegrid'] {
+        position: relative;
+        block-size: min(calc(var(--st-tree-rows) * 64px), 70vh);
+        overflow: auto;
+    }
+
+    [data-kit='tree-grid'] [role='row'] {
+        display: flex;
+        align-items: stretch;
+        border-block-end: var(--st-hairline) solid var(--st-border);
+    }
+
+    [data-kit='tree-grid'] [role='gridcell'] {
+        display: flex;
+        align-items: center;
+        min-inline-size: 0;
+        cursor: pointer;
+    }
+
+    [data-kit='tree-grid'] [role='gridcell']:first-child {
+        flex: 1;
+    }
+
+    [data-kit='tree-grid'] [role='treegrid']:focus-visible :is([role='row'], [role='gridcell'])[data-active] {
+        outline: calc(var(--st-space) / 2) solid var(--st-focus);
+        outline-offset: calc(var(--st-space) / -2);
+    }
+
+    [data-kit='tree-grid'] [role='row'][aria-level='2'] [data-tree-cell='item'] {
+        padding-inline-start: var(--st-space-4);
+    }
+
+    [data-kit='tree-grid'] [data-tree-cell='item'] {
+        display: flex;
+        flex: 1;
+        align-items: center;
+        gap: var(--st-space-2);
+        min-inline-size: 0;
+        padding: var(--st-space-1) var(--st-space-2);
+    }
+
+    [data-kit='tree-grid'] [data-tree-cell='item'][data-current] {
+        background: var(--st-selected);
+    }
+
+    [data-kit='tree-grid'] [data-tree-cell='item'] [data-part='body'] {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        min-inline-size: 0;
+    }
+
+    [data-kit='tree-grid'] [data-tree-cell='item'] [data-part='heading'] {
+        display: flex;
+        gap: var(--st-space-2);
+    }
+
+    [data-kit='tree-grid'] [data-tree-cell='item'] [data-part='title'] {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    [data-kit='tree-grid'] [data-tree-cell='item'] [data-part='meta'] {
+        margin-inline-start: auto;
+        color: var(--st-muted);
+        white-space: nowrap;
+    }
+
+    [data-kit='tree-grid'] [data-tree-cell='item'] [data-part='text'] {
+        display: -webkit-box;
+        overflow: hidden;
+        color: var(--st-muted);
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+    }
+
+    [data-kit='tree-grid'] [data-tree-cell='actions'] {
+        display: flex;
+        align-items: center;
+        padding-inline: var(--st-space-2);
     }
 
     [data-kit='dialog'] {
