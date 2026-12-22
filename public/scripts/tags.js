@@ -1529,6 +1529,24 @@ function folderEntriesChangedFrom(before) {
 }
 
 /**
+ * Takes every folder out of `list`'s tag filter at once, keeping its other tags.
+ * @param {import('./character-list.js').CharacterList} list
+ */
+function clearTagFilterFolders(list) {
+    const folders = new Set(getOpenBogusFolders(list.filter).map(tag => tag.id));
+    if (folders.size === 0) return;
+    const current = list.filter.getFilterData(FILTER_TYPES.TAG) ?? { selected: [], excluded: [] };
+    const store = /** @type {TagFiltersStore} */ (tagFiltersStore(list.filter));
+    const saved = savedTagFilters(store);
+    saveTagFilters(store, { ...saved, selected: saved.selected.filter(id => !folders.has(id)) });
+    list.setFilterFromUser(FILTER_TYPES.TAG, {
+        selected: current.selected.filter(id => !folders.has(id)),
+        excluded: current.excluded,
+    });
+    printListTagFilters(list);
+}
+
+/**
  * @param {import('./character-list.js').CharacterList} list
  * @param {string} tagId
  * @param {boolean} remove
@@ -2499,6 +2517,7 @@ export function characterTagFilterUi(list) {
     const store = () => /** @type {TagFiltersStore} */ (tagFiltersStore(helper));
     return {
         removeFolder(id) { chooseTagFilterFolder(list, id, true); },
+        clearFolders() { clearTagFilterFolders(list); },
         async activate(id) {
             if (id === ACTIONABLE_TAGS.VIEW.id) {
                 await onViewTagsListClick();

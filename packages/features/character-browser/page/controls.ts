@@ -67,6 +67,7 @@ export type ControlPorts = {
     tagAction(id: string, element: HTMLElement, event: MouseEvent): Promise<void>;
     moreTags(element: HTMLElement, retry: boolean): void;
     removeFolder(this: void, id: string): void;
+    clearFolders(this: void): void;
     saved: SavedPorts;
     // Accessible name of the search box; the component translates it.
     searchLabel?: string;

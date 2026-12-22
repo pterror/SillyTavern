@@ -204,20 +204,27 @@
     opacity: 1;
 }
 
+/* One line of fixed height holding the breadcrumbs and the folder filters, in and out of a folder and with or without filters, so
+   the list below never moves. */
 .st-folder-breadcrumbs {
-    display: contents;
-}
-
-.rm_tag_bogus_drilldown {
-    height: calc(var(--mainFontSize)* 2 - 2);
-}
-
-/* One line of fixed height in and out of a folder, so the list below never moves. */
-.st-folder-location {
+    display: flex;
+    align-items: center;
+    column-gap: 1em;
     flex-basis: 100%;
     min-width: 0;
     height: calc(var(--mainFontSize) * 1.6);
     line-height: calc(var(--mainFontSize) * 1.6);
+    overflow: hidden;
+}
+
+/* Overflow is clipped above and below, so focus rings are drawn inside. */
+.st-folder-breadcrumbs button:focus-visible {
+    outline-offset: -2px;
+}
+
+.st-folder-location {
+    flex: 0 1 auto;
+    min-width: 0;
     overflow: hidden;
 }
 
@@ -260,23 +267,48 @@
     text-decoration-thickness: 2px;
 }
 
-.rm_tag_bogus_drilldown .tag:not(:first-child) {
-    position: relative;
-    margin-left: 1em;
+/* At most half the line, so a long folder name still shows; more chips scroll sideways, and "Clear" stays in view. */
+.st-folder-filters {
+    display: flex;
+    align-items: center;
+    column-gap: 0.3em;
+    flex: none;
+    max-width: 50%;
+    height: 100%;
 }
 
-.rm_tag_bogus_drilldown .tag:not(:first-child)::before {
-    font-family: 'Font Awesome 6 Free';
-    content: "\f054";
-    position: absolute;
-    left: -1em;
-    top: auto;
-    color: var(--SmartThemeBodyColor);
-    text-shadow: 1px 1px 0px black,
-        -1px -1px 0px black,
-        -1px 1px 0px black,
-        1px -1px 0px black;
-    opacity: 1;
+.st-folder-filters-chips {
+    display: flex;
+    align-items: center;
+    gap: 0.3em;
+    flex: 0 1 auto;
+    min-width: 0;
+    height: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+    white-space: nowrap;
+}
+
+.st-folder-filters .tag {
+    flex: none;
+    padding-block: 0;
+    line-height: calc(var(--mainFontSize) * 1.2);
+}
+
+.st-folder-filters-clear {
+    flex: none;
+    padding: 0 0.2em;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.st-folder-filters-clear:hover {
+    text-decoration-thickness: 2px;
 }
 
 .bogus_folder_select_back .avatar {

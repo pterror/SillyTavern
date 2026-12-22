@@ -3,21 +3,27 @@ import { useUi } from '@st/page/context';
 import { TagChips } from '@st/page/tags';
 import type { Controls, ControlPorts } from './controls.ts';
 
-/** Removing a folder chip keeps the other selected folders. */
+// The folders selected as tag filters, drawn beside the breadcrumbs on their one fixed line, so selecting or clearing one never moves
+// the list. A group, not a landmark: the line's one landmark is the breadcrumbs. Removing a chip keeps the other selected folders.
 export function FolderBreadcrumbs(props: { controls: Controls; old: ControlPorts }) {
     const { t } = useUi();
     return (
         <Show when={props.controls.tags().folders.length > 0}>
-            <nav class="tags rm_tag_bogus_drilldown" aria-label={t('Folder filters')} data-solid-tags="">
-                <TagChips
-                    view={{ tags: props.controls.tags().folders, skipped: 0 }}
-                    actions={{
-                        remove: props.old.removeFolder,
-                        activate() {},
-                        expand() {},
-                    }}
-                />
-            </nav>
+            <div class="st-folder-filters" role="group" aria-label={t('Folder filters')} data-solid-tags="">
+                <span class="st-folder-filters-chips">
+                    <TagChips
+                        view={{ tags: props.controls.tags().folders, skipped: 0 }}
+                        actions={{
+                            remove: props.old.removeFolder,
+                            activate() {},
+                            expand() {},
+                        }}
+                    />
+                </span>
+                <button type="button" class="st-folder-filters-clear" onClick={() => props.old.clearFolders()}>
+                    {t('Clear')}
+                </button>
+            </div>
         </Show>
     );
 }

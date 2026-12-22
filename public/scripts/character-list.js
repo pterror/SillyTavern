@@ -1089,7 +1089,7 @@ export function createCharacterList({
                 ...(searchLabel ? { searchLabel } : {}),
                 fields: Object.entries(SEARCH_FIELDS).map(([value, aliases]) => ({ value, aliases: [...aliases], label: fieldLabels[value] ?? value })),
                 ranges: Object.entries(RANGE_FIELDS).map(([field, { unit }]) => ({ field, unit, label: rangeLabels[field] ?? field })),
-                tagAction: tagUi.activate, moreTags: tagUi.more, removeFolder: tagUi.removeFolder, saved: savedViews().ports,
+                tagAction: tagUi.activate, moreTags: tagUi.more, removeFolder: tagUi.removeFolder, clearFolders: tagUi.clearFolders, saved: savedViews().ports,
             },
             old: {
                 page: goToPage,

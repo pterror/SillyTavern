@@ -55,6 +55,7 @@ function mount() {
             tagAction: async () => {},
             moreTags() {},
             removeFolder: vi.fn(),
+            clearFolders: vi.fn(),
             saved: {
                 open: async () => {
                     controls.showSaved({ ...saved, open: true });
@@ -197,7 +198,7 @@ test('keeps the focused tag-filter chip when its state changes', () => {
     expect(chip.classList.contains('selected')).toBe(true);
 });
 
-test('keeps breadcrumb removal buttons focused across updates', () => {
+test('keeps folder filter removal buttons focused across updates, and clears them all', () => {
     const s = mount();
     const folder = (id: string) => ({
         id,
@@ -214,20 +215,24 @@ test('keeps breadcrumb removal buttons focused across updates', () => {
         s.controls.showTags({ tags: [], folders, visible: false, tail: null, expanded: false });
     };
     show([folder('first'), folder('second')]);
-    const navigation = s.host.querySelector('nav[aria-label="Folder filters"]')!;
-    const chip = navigation.querySelector('#second')!;
+    // Not a landmark of its own: the line it shares with the breadcrumbs has those as its one landmark.
+    expect(s.host.querySelector('nav[aria-label="Folder filters"]')).toBeNull();
+    const group = s.host.querySelector('[role="group"][aria-label="Folder filters"]')!;
+    const chip = group.querySelector('#second')!;
     const remove = chip.querySelector<HTMLButtonElement>('button')!;
     remove.focus();
     show([{ ...folder('second'), name: 'Renamed', thing: '456' }, folder('first')]);
-    expect(navigation.querySelector('#second')).toBe(chip);
+    expect(group.querySelector('#second')).toBe(chip);
     expect(document.activeElement).toBe(remove);
     expect(chip.classList.contains('name-style-456')).toBe(true);
     expect(remove.getAttribute('aria-label')).toBe('Remove Renamed');
     remove.click();
     expect(s.old.removeFolder).toHaveBeenCalledExactlyOnceWith('second');
-    expect(navigation.querySelectorAll('.tag')).toHaveLength(2);
+    expect(group.querySelectorAll('.tag')).toHaveLength(2);
     show([folder('first')]);
-    expect(navigation.querySelector('#second')).toBeNull();
+    expect(group.querySelector('#second')).toBeNull();
+    [...group.querySelectorAll('button')].find((button) => button.textContent === 'Clear')!.click();
+    expect(s.old.clearFolders).toHaveBeenCalledOnce();
     show([]);
-    expect(s.host.querySelector('nav[aria-label="Folder filters"]')).toBeNull();
+    expect(s.host.querySelector('[aria-label="Folder filters"]')).toBeNull();
 });

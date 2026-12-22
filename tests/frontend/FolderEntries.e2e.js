@@ -272,6 +272,44 @@ test.describe('folders', () => {
         expect(await top()).toBe(before);
     });
 
+    test('adding, removing and clearing folder filters never moves the list', async ({ page }) => {
+        const first = 'filter-first';
+        const second = 'filter-second';
+        await createFolder(page, first, 'Attic', 'OPEN');
+        await createFolder(page, second, 'Cellar', 'OPEN');
+        const inside = await createCharacter(page, 'Filter Inside');
+        await api(page, '/api/tags/assign', { id: inside, tagId: first });
+        await api(page, '/api/tags/assign', { id: inside, tagId: second });
+        const list = page.locator('.characters-page-rows');
+        const top = async () => (await list.boundingBox())?.y;
+        const filters = page.locator('.characters-page [role="group"][aria-label="Folder filters"]');
+        const include = (/** @type {string[]} */ ids) => page.evaluate(async ids => {
+            const list = (await import('/scripts/characters-page.js')).charactersPageList();
+            list.setView({ text: '', conditions: [], tags: { include: ids, exclude: [], mode: 'and' } });
+        }, ids);
+
+        await expect(row(page, inside)).toBeVisible();
+        const before = await top();
+        expect(before).toBeDefined();
+        await include([first, second]);
+        await expect(filters.locator('.tag')).toHaveCount(2);
+        // Beside the breadcrumbs, as the one landmark on their line.
+        await expect(location(page)).toHaveText('All characters');
+        await expect(page.locator('.characters-page nav[aria-label="Folder filters"]')).toHaveCount(0);
+        expect(await top()).toBe(before);
+
+        const removeFirst = filters.getByRole('button', { name: 'Remove Attic' });
+        await removeFirst.focus();
+        await page.keyboard.press('Enter');
+        await expect(filters.locator('.tag')).toHaveCount(1);
+        expect(await top()).toBe(before);
+
+        await filters.getByRole('button', { name: 'Clear' }).click();
+        await expect(filters).toHaveCount(0);
+        await expect(row(page, inside)).toBeVisible();
+        expect(await top()).toBe(before);
+    });
+
     test('renders folders as tiles', async ({ page }) => {
         const folderId = 'closed-tile';
         await createFolder(page, folderId, 'Tile', 'CLOSED');
