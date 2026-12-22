@@ -212,12 +212,38 @@
     height: calc(var(--mainFontSize)* 2 - 2);
 }
 
+/* One line of fixed height in and out of a folder, so the list below never moves. */
 .st-folder-location {
     flex-basis: 100%;
+    min-width: 0;
+    height: calc(var(--mainFontSize) * 1.6);
+    line-height: calc(var(--mainFontSize) * 1.6);
+    overflow: hidden;
+}
+
+.st-folder-location ol {
     display: flex;
-    flex-wrap: wrap;
     align-items: baseline;
     column-gap: 0.5em;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    white-space: nowrap;
+}
+
+.st-folder-location li {
+    flex: none;
+}
+
+.st-folder-location li.st-folder-location-current {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.st-folder-location-separator {
+    margin-right: 0.5em;
 }
 
 .st-folder-location-back {

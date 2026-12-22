@@ -58,7 +58,7 @@ export function BrowserRows(props: { browser: Browser; actions?: RowActions; hos
     );
 }
 
-// "All characters › <folder>" while the list shows a folder. Backspace with focus in `list` goes back, and so does
+// Breadcrumbs: "All characters", or "All characters › <folder>" while the list shows a folder. Backspace with focus in `list` goes back, and so does
 // Escape while nothing is selected.
 export function FolderLocation(props: {
     browser: Browser;
@@ -98,24 +98,43 @@ export function FolderLocation(props: {
             { target: props.list },
         );
     });
+    // Drawn in and out of a folder, one line high either way, so entering or leaving one never moves the list.
     return (
-        <Show when={folder()}>
-            {(shown) => (
-                <nav class="st-folder-location" aria-label={t('Folder')}>
-                    <button type="button" class="st-folder-location-back" onClick={() => props.old.leaveFolder()}>
-                        {t('All characters')}
-                    </button>
-                    <span class="st-folder-location-separator" aria-hidden="true">
-                        ›
-                    </span>
-                    <span class="st-folder-location-name" aria-current="location">
-                        <Show when={shown().thing !== ''} fallback={shown().name}>
-                            <Name named={{ thing: shown().thing, text: shown().name, labelKind: 'name' }} />
-                        </Show>
-                    </span>
-                </nav>
-            )}
-        </Show>
+        <nav class="st-folder-location" aria-label={t('Breadcrumbs')}>
+            <ol>
+                <Show
+                    when={folder()}
+                    fallback={
+                        <li class="st-folder-location-current" aria-current="location">
+                            {t('All characters')}
+                        </li>
+                    }
+                >
+                    {(shown) => (
+                        <>
+                            <li>
+                                <button
+                                    type="button"
+                                    class="st-folder-location-back"
+                                    onClick={() => props.old.leaveFolder()}
+                                >
+                                    {t('All characters')}
+                                </button>
+                            </li>
+                            {/* The ellipsis only hides the end visually; the whole name stays in the text. */}
+                            <li class="st-folder-location-current" aria-current="location">
+                                <span class="st-folder-location-separator" aria-hidden="true">
+                                    ›
+                                </span>
+                                <Show when={shown().thing !== ''} fallback={shown().name}>
+                                    <Name named={{ thing: shown().thing, text: shown().name, labelKind: 'name' }} />
+                                </Show>
+                            </li>
+                        </>
+                    )}
+                </Show>
+            </ol>
+        </nav>
     );
 }
 

@@ -296,10 +296,10 @@ test.describe('Characters page', () => {
             characterLists().find(each => each.idPrefix === prefix)?.setView({ tags: { include: [mark], exclude: [], mode: 'and' } });
         }, { prefix, mark });
         const entry = tab.locator(`.characters-page-rows .bogus_folder_select[data-folder-case="${folder}"]`);
-        const bar = tab.locator('nav[aria-label="Folder"]');
+        const bar = tab.locator('nav[aria-label="Breadcrumbs"]');
         await expect(row(tab, outside)).toBeVisible();
         await expect(row(tab, inside)).toHaveCount(0);
-        await expect(bar).toHaveCount(0);
+        await expect(bar).toHaveText('All characters');
         await entry.click();
         await expect(row(tab, inside)).toBeVisible();
         await expect(row(tab, outside)).toHaveCount(0);
@@ -307,7 +307,7 @@ test.describe('Characters page', () => {
         await bar.getByRole('button', { name: 'All characters' }).click();
         await expect(row(tab, outside)).toBeVisible();
         await expect(entry).toBeVisible();
-        await expect(bar).toHaveCount(0);
+        await expect(bar).toHaveText('All characters');
     });
 
     test('character_view_picker saves and applies a view', async ({ page }) => {

@@ -226,11 +226,18 @@ test('draws a folder with members as a group collage, and keeps the icon for an 
 test('says which folder the list shows, and goes back by the link, Backspace, or Escape with nothing selected', async () => {
     const s = mount();
     await s.show([row('a.png', 'First')]);
-    expect(s.host.querySelector('nav[aria-label="Folder"]')).toBeNull();
+    const bar = s.host.querySelector('nav[aria-label="Breadcrumbs"]')!;
+    const atTop = () => {
+        expect(bar.textContent).toBe('All characters');
+        expect(bar.querySelector('ol > li[aria-current="location"]')?.textContent).toBe('All characters');
+        expect(bar.querySelector('button')).toBeNull();
+    };
+    atTop();
     await s.show([row('a.png', 'First')], 1, { name: 'Closed A', thing: '77' });
-    const bar = s.host.querySelector('nav[aria-label="Folder"]')!;
+    expect(s.host.querySelector('nav[aria-label="Breadcrumbs"]')).toBe(bar);
     expect(bar.textContent).toBe('All characters›Closed A');
-    expect(bar.querySelector('[aria-current="location"] [data-thing="77"]')?.textContent).toBe('Closed A');
+    expect(bar.querySelector('ol > li > button')?.textContent).toBe('All characters');
+    expect(bar.querySelector('ol > li[aria-current="location"] [data-thing="77"]')?.textContent).toBe('Closed A');
     expect(s.host.querySelector('[data-folder-case]')).toBeNull();
     bar.querySelector<HTMLButtonElement>('button')!.click();
     expect(s.old.leaveFolder).toHaveBeenCalledTimes(1);
@@ -248,7 +255,7 @@ test('says which folder the list shows, and goes back by the link, Backspace, or
     expect(s.old.leaveFolder).toHaveBeenCalledTimes(3);
 
     await s.show([row('a.png', 'First')]);
-    expect(s.host.querySelector('nav[aria-label="Folder"]')).toBeNull();
+    atTop();
     press('Backspace');
     expect(s.old.leaveFolder).toHaveBeenCalledTimes(3);
 });
