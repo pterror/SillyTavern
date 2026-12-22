@@ -72,6 +72,22 @@ describe('query result cache', () => {
         expect(await cache.pinnedQueryCacheKeys('view-2')).toEqual([]);
     });
 
+    test('discards a page or cursor stored under an older format', async () => {
+        const store = instances.get('SillyTavern_QueryCache_tester');
+        const older = cache.QUERY_CACHE_FORMAT - 1;
+        await store.setItem('old', { ...entryOf(1, 'tok-old'), cursor: 'p1', format: older });
+        await store.setItem('unstamped', { ...entryOf(1, 'tok-unstamped'), cursor: 'p2' });
+        await store.setItem('old-cursor', { cursor: 'j1', format: older });
+        for (const key of ['old', 'unstamped', 'old-cursor']) {
+            expect(await cache.readQueryCache(key)).toBeNull();
+            expect(await cache.readQueryCursor(key)).toBeNull();
+        }
+        await cache.writeQueryCursor('old', 'p3');
+        expect(await store.getItem('old')).toEqual({ cursor: 'p3', format: cache.QUERY_CACHE_FORMAT });
+        await cache.writeQueryCache('old', entryOf(1, 'tok-new'));
+        expect((await cache.readQueryCache('old'))?.token).toBe('tok-new');
+    });
+
     test('skips an entry larger than the budget', async () => {
         await cache.writeQueryCache('huge', entryOf(5 * 1024));
         expect(keys()).toEqual([]);

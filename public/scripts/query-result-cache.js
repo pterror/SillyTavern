@@ -4,6 +4,15 @@ const BUDGET = 4 * 1024 * 1024;
 const INDEX_KEY = '__index__';
 
 /**
+ * The shape and meaning of a stored record: the query reply's format as the repository decodes it. Bump it whenever
+ * either changes (a field added, dropped or reinterpreted, rows or cursors counted differently), so a record written
+ * under an earlier format reads as absent instead of rendering in the old shape until the library's version token
+ * changes. Records from before stamping carry no format, which never matches.
+ * 2: a folder's list carries `folder` and no leading back row.
+ */
+export const QUERY_CACHE_FORMAT = 2;
+
+/**
  * @typedef {object} QueryCacheEntry
  * @property {object[]} hashRows
  * @property {string} token
@@ -14,12 +23,24 @@ const INDEX_KEY = '__index__';
  * @property {object[]} [favHashRows]
  * @property {import('./query-hashes-binary.js').LeadRow[]} [leadRows]
  * @property {import('./query-hashes-binary.js').ShownFolder} [folder]
+ * @property {number} [format] {@link QUERY_CACHE_FORMAT} when written; this module stamps it
  */
 
 /**
  * @typedef {object} QueryCursorEntry
  * @property {string} cursor
+ * @property {number} [format]
  */
+
+/**
+ * @param {unknown} record
+ * @returns {Partial<QueryCacheEntry> | null} the record, or null when it is absent or of another format
+ */
+function current(record) {
+    return record && typeof record === 'object' && /** @type {{ format?: unknown }} */ (record).format === QUERY_CACHE_FORMAT
+        ? /** @type {Partial<QueryCacheEntry>} */ (record)
+        : null;
+}
 
 /** @typedef {Record<string, { size: number, used: number, pins: string[] }>} QueryCacheIndex */
 
@@ -68,7 +89,7 @@ async function readIndex() {
  */
 export async function readQueryCache(key) {
     try {
-        const entry = /** @type {QueryCacheEntry | null} */ (await getStore().getItem(key));
+        const entry = /** @type {QueryCacheEntry | null} */ (current(await getStore().getItem(key)));
         if (!entry || !Array.isArray(entry.hashRows) || typeof entry.token !== 'string') return null;
         void serialized(async () => {
             const index = await readIndex();
@@ -88,6 +109,7 @@ export async function readQueryCache(key) {
  * @param {QueryCacheEntry} entry
  */
 export async function writeQueryCache(key, entry) {
+    entry = { ...entry, format: QUERY_CACHE_FORMAT };
     const size = JSON.stringify(entry).length;
     if (size > BUDGET) return;
     await serialized(async () => {
@@ -122,7 +144,7 @@ async function evict(index) {
 export async function readQueryCursor(key) {
     try {
         return await serialized(async () => {
-            const entry = /** @type {Partial<QueryCacheEntry> | null} */ (await getStore().getItem(key));
+            const entry = current(await getStore().getItem(key));
             return entry && typeof entry.cursor === 'string' ? entry.cursor : null;
         });
     } catch (error) {
@@ -138,7 +160,7 @@ export async function readQueryCursor(key) {
 export async function writeQueryCursor(key, cursor) {
     await serialized(async () => {
         const store = getStore();
-        const entry = /** @type {Partial<QueryCacheEntry> | null} */ (await store.getItem(key));
+        const entry = current(await store.getItem(key));
         if ((entry?.cursor ?? undefined) === cursor) return;
         const index = await readIndex();
         const page = entry && Array.isArray(entry.hashRows);
@@ -146,7 +168,7 @@ export async function writeQueryCursor(key, cursor) {
         let next = page ? { ...entry } : null;
         if (next && cursor === undefined) delete next.cursor;
         else if (next) next.cursor = cursor;
-        else if (cursor !== undefined) next = { cursor };
+        else if (cursor !== undefined) next = { cursor, format: QUERY_CACHE_FORMAT };
         const pins = index[key]?.pins ?? [];
         if (next) {
             await store.setItem(key, next);
