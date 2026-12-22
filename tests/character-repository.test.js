@@ -44,7 +44,7 @@ installBrowserStorage({ quota: 1e9 });
  * @param {{seq:number, token:string|null, total:number|undefined, approxTotal:boolean, hashRows:object[]}} params
  * @returns {ArrayBuffer}
  */
-function encodeQueryHashes({ seq, token, total, approxTotal, hashRows, more = false, cursor, leadRows = [] }) {
+function encodeQueryHashes({ seq, token, total, approxTotal, hashRows, more = false, cursor, leadRows = [], folder }) {
     const hasTotal = typeof total === 'number';
     const cursorBytes = cursor ? Buffer.byteLength(cursor, 'utf8') : 0;
 
@@ -57,7 +57,7 @@ function encodeQueryHashes({ seq, token, total, approxTotal, hashRows, more = fa
     const tokenBytes = token ? Buffer.byteLength(token, 'utf8') : 0;
     totalSize += 2 + tokenBytes;
     if (cursor) totalSize += 2 + cursorBytes;
-    const leadJson = leadRows.length > 0 ? JSON.stringify(leadRows) : null;
+    const leadJson = leadRows.length > 0 || folder ? JSON.stringify({ ...(leadRows.length > 0 ? { leadRows } : {}), ...(folder ? { folder } : {}) }) : null;
     if (leadJson) totalSize += 4 + Buffer.byteLength(leadJson, 'utf8');
 
     const buf = Buffer.alloc(totalSize);
@@ -152,8 +152,8 @@ function addGroup(group) {
     return group;
 }
 
-function queueQuery({ ids = [], total = undefined, approxTotal = false, seq, token = null, unchanged = false, more = false, cursor = undefined, rejected = undefined, leadRows = [] }) {
-    server.queryResponses.push({ ids, total, approxTotal, seq, token, unchanged, more, cursor, rejected, leadRows });
+function queueQuery({ ids = [], total = undefined, approxTotal = false, seq, token = null, unchanged = false, more = false, cursor = undefined, rejected = undefined, leadRows = [], folder = undefined }) {
+    server.queryResponses.push({ ids, total, approxTotal, seq, token, unchanged, more, cursor, rejected, leadRows, folder });
 }
 
 function jsonResponse(data) {
@@ -187,7 +187,7 @@ async function fakeFetch(url, init) {
         }
         const buffer = encodeQueryHashes({
             seq: next.seq, token: next.token, total: next.total, approxTotal: next.approxTotal,
-            hashRows: next.ids.map(hashRowFor), more: next.more, cursor: next.cursor, leadRows: next.leadRows,
+            hashRows: next.ids.map(hashRowFor), more: next.more, cursor: next.cursor, leadRows: next.leadRows, folder: next.folder,
         });
         return {
             ok: true,
@@ -606,12 +606,11 @@ describe('query()', () => {
         const folder = { id: 'f1', name: 'Vault', thing: '7', count: 3, countApprox: false };
         const filter = { includeGroups: true, folder: 'none', folderOrder: 'manual' };
         const sort = { field: 'name', order: 'asc' };
-        queueQuery({ ids: ['alice'], total: 2, seq: 4, token: 'tokenA', leadRows: [folder, { id: 'none' }] });
+        queueQuery({ ids: ['alice'], total: 2, seq: 4, token: 'tokenA', leadRows: [folder] });
 
         const first = await repo.query(filter, sort, 1, 10, ['rows', 'total']);
         expect(first.rows).toEqual([
             { type: 'folder', item: folder },
-            { type: 'folder', item: { id: 'none' } },
             { type: 'character', item: hashModeCharacter(alice) },
         ]);
         expect(JSON.parse(global.fetch.mock.calls[0][1].body).filter).toEqual(filter);
@@ -619,6 +618,24 @@ describe('query()', () => {
         queueQuery({ seq: 4, token: 'tokenA', unchanged: true });
         const kept = await repo.query(filter, sort, 1, 10, ['rows', 'total'], { onFresh: () => {} });
         expect(kept.rows).toEqual(first.rows);
+    });
+
+    test('caches the folder a folder case page names', async () => {
+        keepPages = true;
+        const repo = new CharacterRepository(makeStore([]));
+        addCharacter({ avatar: 'alice', name: 'Alice' });
+        const folder = { id: 'f1', name: 'Vault', thing: '7' };
+        const filter = { includeGroups: true, folder: 'f1', folderOrder: 'manual' };
+        const sort = { field: 'name', order: 'asc' };
+        queueQuery({ ids: ['alice'], total: 1, seq: 4, token: 'tokenA', folder });
+
+        const first = await repo.query(filter, sort, 1, 10, ['rows', 'total']);
+        expect(first.folder).toEqual(folder);
+        expect(first.rows.map(r => r.type)).toEqual(['character']);
+
+        queueQuery({ seq: 4, token: 'tokenA', unchanged: true });
+        const kept = await repo.query(filter, sort, 1, 10, ['rows', 'total'], { onFresh: () => {} });
+        expect(kept.folder).toEqual(folder);
     });
 
     test('keeps the folder rows of a page filled past the work cap', async () => {

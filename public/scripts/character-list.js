@@ -61,7 +61,7 @@ function characterSorts() {
  * @typedef {object} Entity
  * @property {Character|Group|import('./scripts/tags.js').Tag|import('./query-hashes-binary.js').LeadRow|*} item
  * @property {string|number} id
- * @property {'character'|'group'|'tag'|'folder'} type `folder`: a folder, or 'none' for everything outside closed folders
+ * @property {'character'|'group'|'tag'|'folder'} type
  * @property {Entity[]?} [entities=null]
  * @property {number|string?} [hidden=null]
  * @property {number|string?} [total=null]
@@ -610,6 +610,8 @@ export function createCharacterList({
     let serverPagedList = false;
     /** @type {Entity[]} */
     let renderedPageEntities = [];
+    /** @type {import('./query-hashes-binary.js').ShownFolder | null} the folder the shown page lists */
+    let shownFolder = null;
     /** @type {CharacterListPageContext} */
     let listPageContext = { query: null, queryKey: '', pageOffset: 0, total: 0, totalApprox: false };
 
@@ -753,6 +755,7 @@ export function createCharacterList({
             view.set('page', page === 1 ? undefined : page);
             listPageSize = size;
             renderedPageEntities = answered.map(queryRowToEntity);
+            shownFolder = result.folder ?? null;
             listPageContext = {
                 query: { filter: query.filter, sort: resolvedSort },
                 queryKey: JSON.stringify({ filter: query.filter, sort: resolvedSort }),
@@ -825,14 +828,17 @@ export function createCharacterList({
      * Fetches all rows for a client-side sort and sorts them with `query.order`; folder rows stay first.
      * @param {ReturnType<typeof listQuery>} query
      * @param {import('./character-repository.js').CharacterQuerySort | undefined} sort
+     * @returns {Promise<{ rows: any[], folder: import('./query-hashes-binary.js').ShownFolder | undefined }>}
      */
     async function browserSortedRows(query, sort) {
         const rows = [];
+        let folder;
         for (let chunk = 1; ; chunk++) {
             const result = await characterRepository.query(query.filter, sort, chunk, FIND_PAGE_CHUNK_SIZE, ['rows'], {
                 draws: nameStyles,
             });
             if (result.nameStyles) addNameStyles(nameStyles, result.nameStyles);
+            folder ??= result.folder;
             const answered = result.rows ?? [];
             rows.push(...answered);
             if (answered.length < FIND_PAGE_CHUNK_SIZE) break;
@@ -842,7 +848,7 @@ export function createCharacterList({
         const folders = entities.filter(({ entity }) => entity.type === 'folder');
         const rest = entities.filter(({ entity }) => entity.type !== 'folder')
             .sort((a, b) => order.compare(a.entity, b.entity));
-        return [...folders, ...rest].map(({ row }) => row);
+        return { rows: [...folders, ...rest].map(({ row }) => row), folder };
     }
 
     /**
@@ -854,8 +860,8 @@ export function createCharacterList({
      * @returns {Promise<import('./character-repository.js').CharacterQueryResult>}
      */
     async function browserSortedPage(query, sort, page, size) {
-        const rows = await browserSortedRows(query, sort);
-        return { rows: rows.slice((page - 1) * size, page * size), total: rows.length, rev: 0 };
+        const { rows, folder } = await browserSortedRows(query, sort);
+        return { rows: rows.slice((page - 1) * size, page * size), total: rows.length, rev: 0, ...(folder ? { folder } : {}) };
     }
 
     function browserRow(entity, index) {
@@ -863,7 +869,7 @@ export function createCharacterList({
         const group = entity.type === 'group';
         const folder = entity.type === 'folder';
         const members = group ? (item.members ?? []).map(id => charactersStore.get(id)).filter(Boolean) : [];
-        const name = folder && item.id === 'none' ? t`Go back` : String(item.name ?? '');
+        const name = String(item.name ?? '');
         const resident = group ? groupsStore.get(String(entity.id)) : charactersStore.get(String(entity.id));
         const current = group || isFetchedTagIdsCurrent(String(entity.id), item.tagFetchStamp);
         const ids = current && Array.isArray(item.tag_ids) ? item.tag_ids : resident?.tag_ids ?? [];
@@ -891,7 +897,8 @@ export function createCharacterList({
         const ui = listUi();
         if (!ui) return;
         await ui.show({ rows: renderedPageEntities.map(browserRow), page: saveCharactersPage || 1,
-            size: listPageSize, total: saveCharactersTotal, approximate: listPageContext.totalApprox });
+            size: listPageSize, total: saveCharactersTotal, approximate: listPageContext.totalApprox,
+            ...(shownFolder ? { folder: { name: shownFolder.name, thing: shownFolder.thing } } : {}) });
         const rows = rowsElement();
         if (!listResize || !rows) return;
         listResize.disconnect();
@@ -907,7 +914,7 @@ export function createCharacterList({
     async function findPage(isEntity, size) {
         const query = listQuery(getView());
         if (query.order) {
-            const rows = await browserSortedRows(query, query.sort);
+            const { rows } = await browserSortedRows(query, query.sort);
             const index = rows.findIndex(row => isEntity(queryRowToEntity(row)));
             return index === -1 ? -1 : Math.floor(index / size) + 1;
         }
@@ -1086,6 +1093,7 @@ export function createCharacterList({
             },
             old: {
                 page: goToPage,
+                leaveFolder: () => setView({ folderCase: 'none' }),
                 async size(size) {
                     view.set('page_size', Number(size));
                     await loadPage(1, size, { reset: true });

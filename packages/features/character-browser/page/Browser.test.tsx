@@ -1,9 +1,10 @@
 import { render } from '@solidjs/web';
 import { flush } from 'solid-js';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
+import { createCommands } from '@st/page/commands';
 import { UiProvider } from '@st/page/context';
 import type { Ui } from '@st/page/context';
-import { BrowserRows, BrowserPagination, createBrowser } from './Browser.tsx';
+import { BrowserRows, BrowserPagination, FolderLocation, createBrowser } from './Browser.tsx';
 import { createCharacterActions } from './Actions.tsx';
 import type { OldPage, Row } from './types.ts';
 
@@ -38,15 +39,17 @@ function mount() {
         activate: vi.fn(async () => {}),
         bulk: vi.fn(async () => {}),
     };
-    const old: OldPage = { page: vi.fn(async () => {}), size: vi.fn(async () => {}) };
+    const old: OldPage = { page: vi.fn(async () => {}), size: vi.fn(async () => {}), leaveFolder: vi.fn() };
     const host = document.createElement('div');
     document.body.append(host);
-    const ui = { t: (text: string) => text } as unknown as Ui;
+    const ui = { t: (text: string) => text, commands: createCommands() } as unknown as Ui;
+    const rowActions = { state: actions, old: actionPorts, menu() {} };
     const dispose = render(
         () => (
             <UiProvider value={ui}>
+                <FolderLocation browser={browser} old={old} actions={rowActions} list={host} />
                 <BrowserPagination browser={browser} old={old} />
-                <BrowserRows browser={browser} actions={{ state: actions, old: actionPorts, menu() {} }} host={host} />
+                <BrowserRows browser={browser} actions={rowActions} host={host} />
             </UiProvider>
         ),
         host,
@@ -55,7 +58,8 @@ function mount() {
         dispose();
         host.remove();
     });
-    const show = (rows: Row[], page = 1) => browser.show({ rows, page, size: 10, total: 40, approximate: false });
+    const show = (rows: Row[], page = 1, folder?: { name: string; thing: string }) =>
+        browser.show({ rows, page, size: 10, total: 40, approximate: false, ...(folder ? { folder } : {}) });
     return { browser, old, host, show, actions, actionPorts };
 }
 
@@ -188,7 +192,7 @@ test('shows the chosen creator subtitle even when the card has no version', asyn
     expect(subtitle.textContent).toBe('v2');
 });
 
-test('draws a folder with members as a group collage, and keeps the icon for an empty folder and the back row', async () => {
+test('draws a folder with members as a group collage, and keeps the icon for an empty folder', async () => {
     const s = mount();
     const folder = (entity: string, images?: string[]): Row => ({
         ...row(entity, entity),
@@ -200,7 +204,6 @@ test('draws a folder with members as a group collage, and keeps the icon for an 
     await s.show([
         folder('filled', ['/a.png', '/b.png']),
         folder('empty'),
-        folder('none'),
         {
             ...row('g', 'Group'),
             id: 'group:g',
@@ -217,8 +220,35 @@ test('draws a folder with members as a group collage, and keeps the icon for an 
         expect(avatar.querySelector('.bogus_folder_icon')).toBeNull();
     }
     expect(avatarOf('[data-folder-case="empty"]').querySelector('.bogus_folder_icon.fa-folder-closed')).not.toBeNull();
-    expect(
-        avatarOf('[data-folder-case="none"]').querySelector('.bogus_folder_icon.fa-right-from-bracket'),
-    ).not.toBeNull();
     expect(avatarOf('[data-folder-case="empty"]').querySelector('img')).toBeNull();
+});
+
+test('says which folder the list shows, and goes back by the link, Backspace, or Escape with nothing selected', async () => {
+    const s = mount();
+    await s.show([row('a.png', 'First')]);
+    expect(s.host.querySelector('nav[aria-label="Folder"]')).toBeNull();
+    await s.show([row('a.png', 'First')], 1, { name: 'Closed A', thing: '77' });
+    const bar = s.host.querySelector('nav[aria-label="Folder"]')!;
+    expect(bar.textContent).toBe('All characters›Closed A');
+    expect(bar.querySelector('[aria-current="location"] [data-thing="77"]')?.textContent).toBe('Closed A');
+    expect(s.host.querySelector('[data-folder-case]')).toBeNull();
+    bar.querySelector<HTMLButtonElement>('button')!.click();
+    expect(s.old.leaveFolder).toHaveBeenCalledTimes(1);
+
+    const character = s.host.querySelector<HTMLElement>('[data-avatar="a.png"]')!;
+    character.focus();
+    const press = (key: string) =>
+        character.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    press('Backspace');
+    expect(s.old.leaveFolder).toHaveBeenCalledTimes(2);
+    press('Escape');
+    expect(s.old.leaveFolder).toHaveBeenCalledTimes(3);
+    s.actions.show({ selecting: true, selected: ['a.png'], count: 1, approximate: false, all: false });
+    press('Escape');
+    expect(s.old.leaveFolder).toHaveBeenCalledTimes(3);
+
+    await s.show([row('a.png', 'First')]);
+    expect(s.host.querySelector('nav[aria-label="Folder"]')).toBeNull();
+    press('Backspace');
+    expect(s.old.leaveFolder).toHaveBeenCalledTimes(3);
 });

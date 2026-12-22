@@ -276,26 +276,38 @@ test.describe('Characters page', () => {
         await expect(favs).toContainText('Favorite characters to add them to HotSwaps');
     });
 
-    test('opens a folder entry and goes back via the none entry', async ({ page }) => {
+    test('opens a folder entry and goes back via the location bar', async ({ page }) => {
         const folder = 'page-folder';
-        await api(page, '/api/tags/create', {
-            tag: { id: folder, name: 'Shelved Box', folder_type: 'CLOSED', sort_order: -Date.now(), is_hidden_on_character_card: false, color: '', color2: '', create_date: Date.now() },
+        const mark = 'page-folder-mark';
+        const tag = (/** @type {string} */ id, /** @type {string} */ name, /** @type {string} */ folderType) => api(page, '/api/tags/create', {
+            tag: { id, name, folder_type: folderType, sort_order: -Date.now(), is_hidden_on_character_card: false, color: '', color2: '', create_date: Date.now() },
         });
+        await tag(folder, 'Shelved Box', 'CLOSED');
+        await tag(mark, mark, 'NONE');
         const [inside, outside] = await createCharacters(page, ['Shelved Inside', 'Shelved Outside']);
         await api(page, '/api/tags/assign', { id: inside, tagId: folder });
+        for (const id of [inside, outside]) await api(page, '/api/tags/assign', { id, tagId: mark });
         await openFromRail(page);
         const tab = shown(page);
-        await search(tab, 'Shelved');
-        const entry = (/** @type {string} */ id) => tab.locator(`.characters-page-rows .bogus_folder_select[data-folder-case="${id}"]`);
+        // A tag filter, not a search: a search lists no folders.
+        const prefix = String(await tab.locator('[id$="-character-page-size"]').getAttribute('id')).replace(/-character-page-size$/, '');
+        await page.evaluate(async ({ prefix, mark }) => {
+            const { characterLists } = await import('/scripts/character-list.js');
+            characterLists().find(each => each.idPrefix === prefix)?.setView({ tags: { include: [mark], exclude: [], mode: 'and' } });
+        }, { prefix, mark });
+        const entry = tab.locator(`.characters-page-rows .bogus_folder_select[data-folder-case="${folder}"]`);
+        const bar = tab.locator('nav[aria-label="Folder"]');
         await expect(row(tab, outside)).toBeVisible();
         await expect(row(tab, inside)).toHaveCount(0);
-        await entry(folder).click();
+        await expect(bar).toHaveCount(0);
+        await entry.click();
         await expect(row(tab, inside)).toBeVisible();
         await expect(row(tab, outside)).toHaveCount(0);
-        await expect(entry('none')).toBeVisible();
-        await entry('none').click();
+        await expect(bar).toHaveText('All characters›Shelved Box');
+        await bar.getByRole('button', { name: 'All characters' }).click();
         await expect(row(tab, outside)).toBeVisible();
-        await expect(entry(folder)).toBeVisible();
+        await expect(entry).toBeVisible();
+        await expect(bar).toHaveCount(0);
     });
 
     test('character_view_picker saves and applies a view', async ({ page }) => {

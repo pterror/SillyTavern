@@ -24,10 +24,20 @@ export type Row = {
     groupAvatar?: { images: string[]; custom: boolean };
     member?: { disabled: boolean; queue: number; existingGroup: boolean };
 };
-export type BrowserView = { rows: Row[]; page: number; size: number; total: number; approximate: boolean };
+// `folder`: the folder the list shows; absent outside a folder.
+export type BrowserView = {
+    rows: Row[];
+    page: number;
+    size: number;
+    total: number;
+    approximate: boolean;
+    folder?: { name: string; thing: string };
+};
 export type OldPage = {
     page(this: void, page: number): Promise<void>;
     size(size: number): Promise<void>;
+    // Shows the list outside folders again.
+    leaveFolder(this: void): void;
 };
 
 export type MemberAction = 'add' | 'remove' | 'enable' | 'disable' | 'up' | 'down' | 'view' | 'speak';

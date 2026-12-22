@@ -143,15 +143,28 @@ describe('/query filter.folder', () => {
         await seed();
         expect(await listed({ folder: 'none' })).toContain('c4.png');
         const inside = await query({ filter: { folder: 'openC' }, pageSize: 100 });
-        expect(inside.rows.map(rowKey)).toEqual(['folder:none', 'c4.png']);
+        expect(inside.rows.map(rowKey)).toEqual(['c4.png']);
+        expect(inside.folder).toEqual({ id: 'openC', name: 'Open C', thing: expect.any(String) });
     });
 
-    test('starts a closed folder with a "none" folder row', async () => {
+    test('lists a closed folder\'s rows with no row before them, and names the folder in the reply', async () => {
         await seed();
-        const body = await query({ filter: { folder: 'closedA' }, pageSize: 100 });
-        expect(body.rows[0]).toEqual({ type: 'folder', item: { id: 'none' } });
-        expect(body.rows.slice(1).map(rowKey)).toEqual(['c1.png', 'c3.png', 'g0']);
-        expect(body.total).toBe(4);
+        const body = await query({ filter: { folder: 'closedA' }, sort: { field: 'name', order: 'asc' }, pageSize: 100 });
+        expect(body.rows.map(rowKey)).toEqual(['c1.png', 'c3.png', 'g0']);
+        expect(body.total).toBe(3);
+        expect(body.folder).toEqual({ id: 'closedA', name: 'Closed A', thing: expect.any(String) });
+        const outside = await query({ filter: { folder: 'none' }, pageSize: 100 });
+        expect(outside.folder).toBeUndefined();
+    });
+
+    test('pages a folder by its characters and groups only', async () => {
+        await seed();
+        for (const by of /** @type {const} */ (['cursor', 'page'])) {
+            expect(await everyRow({ folder: 'closedA' }, 1, by)).toEqual(['c1.png', 'c3.png', 'g0']);
+        }
+        const second = await query({ filter: { folder: 'closedA' }, sort: { field: 'name', order: 'asc' }, page: 2, pageSize: 2 });
+        expect(second.rows.map(rowKey)).toEqual(['g0']);
+        expect(second.folder?.id).toBe('closedA');
     });
 
     test('combines the folder filter with tag filters', async () => {
@@ -191,19 +204,24 @@ describe('/query filter.folder', () => {
         expect(third.total).toBe(26 + 4);
     });
 
-    test('lists folders whose name matches every search word', async () => {
+    test('searches "none" as one flat list of every folder\'s characters and groups, with no folder rows', async () => {
         await seed();
-        await user.store.lib.tags.create({ id: 'arch', name: 'Archive of Cards', folder_type: 'CLOSED' });
-        const folders = async search => (await query({ filter: { folder: 'none', folderOrder: 'alphabetical', search }, pageSize: 100 }))
-            .rows.filter(r => r.type === 'folder').map(r => r.item.id);
-        expect(await folders('closed')).toEqual(['closedA', 'closedB']);
-        expect(await folders('CLOSED b')).toEqual(['closedB']);
-        expect(await folders('cards archive')).toEqual(['arch']);
-        expect(await folders('name:arch')).toEqual(['arch']);
-        expect(await folders('closed -name:a')).toEqual(['closedB']);
-        expect(await folders('creator:closed')).toEqual([]);
-        const body = await query({ filter: { folder: 'none', search: 'closed' }, pageSize: 100 });
-        expect(body.total).toBe(2 + body.rows.filter(r => r.type !== 'folder').length);
+        // "closed" matches the closed folders' tag names on their members; no folder row is a result.
+        const body = await query({ filter: { folder: 'none', folderOrder: 'alphabetical', search: 'closed' }, sort: { field: 'name', order: 'asc' }, pageSize: 100 });
+        expect(body.rows.map(rowKey)).toEqual(['c1.png', 'c2.png', 'c3.png', 'g0']);
+        expect(body.total).toBe(4);
+        const found = await query({ filter: { folder: 'none', folderOrder: 'alphabetical', search: 'png' }, sort: { field: 'name', order: 'asc' }, pageSize: 100 });
+        expect(found.rows.map(rowKey)).toEqual(['c0.png', 'c1.png', 'c2.png', 'c3.png', 'c4.png', 'c5.png']);
+        expect(found.total).toBe(6);
+        for (const by of /** @type {const} */ (['cursor', 'page'])) {
+            expect(await everyRow({ folder: 'none', search: 'png' }, 4, by)).toEqual(['c0.png', 'c1.png', 'c2.png', 'c3.png', 'c4.png', 'c5.png']);
+        }
+    });
+
+    test('searches within the folder a folder case shows', async () => {
+        await seed();
+        expect(await listed({ folder: 'closedA', search: 'png' })).toEqual(['c1.png', 'c3.png']);
+        expect(await listed({ folder: 'openC', search: 'png' })).toEqual(['c4.png']);
     });
 
     test('gives each folder row its first characters in the list\'s sort, in rows and hashes', async () => {
@@ -216,8 +234,13 @@ describe('/query filter.folder', () => {
         const { deserializeQueryHashesBinary } = await import('../public/scripts/query-hashes-binary.js');
         const decoded = deserializeQueryHashesBinary(await res.arrayBuffer());
         expect(decoded.leadRows.map(r => r.members)).toEqual([['c1.png', 'c3.png'], ['c2.png', 'c3.png'], ['c4.png']]);
-        const inside = await query({ filter: { folder: 'closedA' }, pageSize: 100 });
-        expect(inside.rows[0]).toEqual({ type: 'folder', item: { id: 'none' } });
+        expect(decoded.folder).toBeUndefined();
+        const insideRes = await post('/api/characters/query', { filter: { includeGroups: true, folder: 'closedA' }, sort: { field: 'name', order: 'asc' }, pageSize: 100, include: ['hashes', 'total'] });
+        const inside = deserializeQueryHashesBinary(await insideRes.arrayBuffer());
+        expect(inside.leadRows).toEqual([]);
+        expect(inside.folder).toEqual({ id: 'closedA', name: 'Closed A', thing: expect.any(String) });
+        expect(inside.hashRows.map(r => r.id)).toEqual(['c1.png', 'c3.png', 'g0']);
+        expect(inside.total).toBe(3);
     });
 
     test('puts folder rows ahead of the rows in hash responses', async () => {

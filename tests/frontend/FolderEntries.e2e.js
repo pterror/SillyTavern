@@ -56,6 +56,23 @@ async function createFolder(page, id, name, folderType, order = -Date.now()) {
 }
 
 /**
+ * Narrows the list to the characters carrying a new plain tag, by a tag filter: a search would list no folders.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} id the tag's id
+ * @param {string[]} avatars
+ */
+async function narrowTo(page, id, avatars) {
+    await api(page, '/api/tags/create', {
+        tag: { id, name: id, folder_type: 'NONE', sort_order: -Date.now(), is_hidden_on_character_card: false, color: '', color2: '', create_date: Date.now() },
+    });
+    for (const avatar of avatars) await api(page, '/api/tags/assign', { id: avatar, tagId: id });
+    await page.evaluate(async id => {
+        const list = (await import('/scripts/characters-page.js')).charactersPageList();
+        list.setView({ text: '', conditions: [], tags: { include: [id], exclude: [], mode: 'and' } });
+    }, id);
+}
+
+/**
  * @param {import('@playwright/test').Page} page
  * @param {string} term
  */
@@ -75,9 +92,15 @@ const entries = page => page.locator('.characters-page-rows > *');
 const row = (page, avatar) => page.locator(`.characters-page-rows .character_select[data-avatar="${avatar}"]`);
 /**
  * @param {import('@playwright/test').Page} page
- * @param {string} id a folder's tag id, or "none" for the Back entry
+ * @param {string} id a folder's tag id
  */
 const folderEntry = (page, id) => page.locator(`.characters-page-rows .bogus_folder_select[data-folder-case="${id}"]`);
+/** @param {import('@playwright/test').Page} page the bar saying which folder the list shows */
+const location = page => page.locator('.characters-page nav[aria-label="Folder"]');
+/** @param {import('@playwright/test').Page} page */
+const allCharacters = page => location(page).getByRole('button', { name: 'All characters' });
+/** @param {import('@playwright/test').Page} page */
+const folderCase = page => page.evaluate(async () => (await import('/scripts/characters-page.js')).charactersPageList().getView().folderCase);
 
 test.describe('folders', () => {
     test.setTimeout(120000);
@@ -86,29 +109,30 @@ test.describe('folders', () => {
         await openCharactersPage(page);
     });
 
-    test('opens a folder behind a back entry and keeps it after reload', async ({ page }) => {
+    test('opens a folder, says where the list is, and keeps it after reload', async ({ page }) => {
         const folderId = 'closed-open';
         await createFolder(page, folderId, 'Crate', 'CLOSED');
         const inside = await createCharacter(page, 'Crate Inside');
         const outside = await createCharacter(page, 'Crate Outside');
         await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
-        await setSearchTerm(page, 'Crate');
+        await narrowTo(page, 'crate-mark', [inside, outside]);
+        await expect(location(page)).toHaveCount(0);
 
         await folderEntry(page, folderId).click();
         await expect(row(page, inside)).toBeVisible();
         await expect(row(page, outside)).toHaveCount(0);
-        await expect(entries(page).first()).toHaveAttribute('data-folder-case', 'none');
-        await expect(folderEntry(page, 'none')).toHaveAttribute('aria-label', 'Go back');
-        await expect(folderEntry(page, folderId)).toHaveCount(0);
+        await expect(entries(page).first()).toHaveAttribute('data-avatar', inside);
+        await expect(page.locator('.characters-page-rows .bogus_folder_select')).toHaveCount(0);
+        await expect(location(page)).toHaveText('All characters›Crate');
 
         await page.reload();
         await loadApp(page);
         await openCharactersPage(page);
-        await setSearchTerm(page, 'Crate');
         await expect(row(page, inside)).toBeVisible();
-        await expect(folderEntry(page, 'none')).toBeVisible();
+        await expect(location(page)).toHaveText('All characters›Crate');
 
-        await folderEntry(page, 'none').click();
+        await allCharacters(page).click();
+        await expect(location(page)).toHaveCount(0);
         await expect(row(page, outside)).toBeVisible();
         await expect(row(page, inside)).toHaveCount(0);
         await expect(folderEntry(page, folderId)).toBeVisible();
@@ -120,7 +144,7 @@ test.describe('folders', () => {
         const inside = await createCharacter(page, 'Pending Inside');
         const outside = await createCharacter(page, 'Pending Outside');
         await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
-        await setSearchTerm(page, 'Pending');
+        await narrowTo(page, 'pending-mark', [inside, outside]);
         await folderEntry(page, folderId).click();
         await expect(row(page, inside)).toBeVisible();
         await page.clock.install();
@@ -128,33 +152,44 @@ test.describe('folders', () => {
             const field = document.querySelector('.characters-page [id$="-character_search_bar"]');
             field.value = term;
             field.dispatchEvent(new Event('input', { bubbles: true }));
-            document.querySelector('.characters-page-rows [data-folder-case="none"]').click();
+            document.querySelector('.characters-page nav[aria-label="Folder"] button').click();
         }, 'Pending Outside');
         await page.clock.runFor(1000);
         await expect(row(page, outside)).toBeVisible();
         await expect(row(page, inside)).toHaveCount(0);
         await expect(page.locator('.characters-page [id$="-character_search_bar"]')).toHaveValue('Pending Outside');
-        expect(await page.evaluate(async () => (await import('/scripts/characters-page.js')).charactersPageList().getView().folderCase)).toBe('none');
+        expect(await folderCase(page)).toBe('none');
     });
 
-    test('opens and leaves a folder by keyboard', async ({ page }) => {
+    test('opens a folder by keyboard and leaves it by Backspace or Escape in the list', async ({ page }) => {
         const folderId = 'closed-keys';
         await createFolder(page, folderId, 'Locker', 'CLOSED');
         const inside = await createCharacter(page, 'Locker Inside');
         await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
-        await setSearchTerm(page, 'Locker');
+        await narrowTo(page, 'locker-mark', [inside]);
 
         const entry = folderEntry(page, folderId);
-        await expect(entry).toHaveAttribute('tabindex', '0');
-        await entry.focus();
-        await page.keyboard.press('Enter');
-        await expect(row(page, inside)).toBeVisible();
+        for (const key of ['Backspace', 'Escape']) {
+            await expect(entry).toHaveAttribute('tabindex', '0');
+            await entry.focus();
+            await page.keyboard.press('Enter');
+            await expect(row(page, inside)).toBeVisible();
+            await row(page, inside).focus();
+            await page.keyboard.press(key);
+            await expect(row(page, inside)).toHaveCount(0);
+            await expect(location(page)).toHaveCount(0);
+        }
+    });
 
-        const back = folderEntry(page, 'none');
-        await expect(back).toHaveAttribute('tabindex', '0');
-        await back.focus();
-        await page.keyboard.press('Enter');
-        await expect(row(page, inside)).toHaveCount(0);
+    test('a search lists no folders, and finds what closed folders hold', async ({ page }) => {
+        const folderId = 'closed-hush';
+        await createFolder(page, folderId, 'Hush Crate', 'CLOSED');
+        const inside = await createCharacter(page, 'Hush Inside');
+        await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
+        await setSearchTerm(page, 'Hush');
+        await expect(row(page, inside)).toBeVisible();
+        await expect(page.locator('.characters-page-rows .bogus_folder_select')).toHaveCount(0);
+        await setSearchTerm(page, '');
         await expect(folderEntry(page, folderId)).toBeVisible();
     });
 
@@ -163,21 +198,22 @@ test.describe('folders', () => {
         await createFolder(page, tagId, 'Later', 'OPEN');
         const inside = await createCharacter(page, 'Later');
         await api(page, '/api/tags/assign', { id: inside, tagId });
-        await setSearchTerm(page, 'Later');
+        await narrowTo(page, 'later-mark', [inside]);
         await expect(row(page, inside)).toBeVisible();
-        await expect(folderEntry(page, tagId).locator('.fa-folder-open')).toBeVisible();
+        await expect(folderEntry(page, tagId)).toBeVisible();
 
         await api(page, '/api/tags/edit', { id: tagId, patch: { folder_type: 'CLOSED' } });
-        await expect(folderEntry(page, tagId).locator('.fa-folder-closed')).toBeVisible();
+        await expect(folderEntry(page, tagId)).toBeVisible();
         await expect(row(page, inside)).toHaveCount(0);
 
         await folderEntry(page, tagId).click();
         await expect(row(page, inside)).toBeVisible();
+        await expect(location(page)).toHaveText('All characters›Later');
         await api(page, '/api/tags/edit', { id: tagId, patch: { folder_type: 'NONE' } });
-        await expect(folderEntry(page, 'none')).toHaveCount(0);
+        await expect(location(page)).toHaveCount(0);
         await expect(row(page, inside)).toBeVisible();
         await expect(folderEntry(page, tagId)).toHaveCount(0);
-        expect(await page.evaluate(async () => (await import('/scripts/characters-page.js')).charactersPageList().getView().folderCase)).toBe('none');
+        expect(await folderCase(page)).toBe('none');
     });
 
     test('enters an open folder, whose characters stay listed outside it too', async ({ page }) => {
@@ -186,41 +222,41 @@ test.describe('folders', () => {
         const inside = await createCharacter(page, 'Ledge Inside');
         const outside = await createCharacter(page, 'Ledge Outside');
         await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
-        await setSearchTerm(page, 'Ledge');
+        await narrowTo(page, 'ledge-mark', [inside, outside]);
 
-        await expect(folderEntry(page, folderId).locator('.fa-folder-open')).toBeVisible();
+        await expect(folderEntry(page, folderId)).toBeVisible();
         await expect(row(page, inside)).toBeVisible();
         await expect(row(page, outside)).toBeVisible();
 
         await folderEntry(page, folderId).click();
-        await expect(folderEntry(page, 'none')).toBeVisible();
+        await expect(location(page)).toHaveText('All characters›Ledge');
         await expect(row(page, inside)).toBeVisible();
         await expect(row(page, outside)).toHaveCount(0);
 
-        await folderEntry(page, 'none').click();
+        await allCharacters(page).click();
         await expect(row(page, outside)).toBeVisible();
         await expect(row(page, inside)).toBeVisible();
     });
 
-    test('renders folders and the back entry as tiles', async ({ page }) => {
+    test('renders folders as tiles', async ({ page }) => {
         const folderId = 'closed-tile';
         await createFolder(page, folderId, 'Tile', 'CLOSED');
         const inside = await createCharacter(page, 'Tile Inside');
-        await createCharacter(page, 'Tile Outside');
+        const outside = await createCharacter(page, 'Tile Outside');
         await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
         const setTiles = (/** @type {boolean} */ on) => page.evaluate(async (on) => {
             const list = (await import('/scripts/characters-page.js')).charactersPageList();
             if (list.grid() !== on) list.toggleGrid();
         }, on);
         await setTiles(true);
-        await setSearchTerm(page, 'Tile');
+        await narrowTo(page, 'tile-mark', [inside, outside]);
         const entry = folderEntry(page, folderId);
         await expect(entry).toBeVisible();
         const tile = await entry.boundingBox();
         const character = await page.locator('.characters-page-rows .character_select').first().boundingBox();
         expect(tile && character && Math.abs(tile.width - character.width) <= 2).toBe(true);
         await entry.click();
-        await expect(folderEntry(page, 'none')).toBeVisible();
+        await expect(location(page)).toBeVisible();
         await expect(row(page, inside)).toBeVisible();
     });
 

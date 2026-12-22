@@ -6,8 +6,6 @@ import type { createBrowser } from './Browser.tsx';
 import type { RowActions } from './Actions.tsx';
 import type { MemberPorts, MemberAction, Row } from './types.ts';
 
-const BACK_ICON = 'fa-right-from-bracket fa-flip-horizontal';
-
 // Group editor rows: while the list is selecting, a click toggles a character row; a click opens a folder row.
 export function GroupRows(props: {
     browser: ReturnType<typeof createBrowser>;
@@ -32,23 +30,18 @@ export function GroupRows(props: {
 
 function FolderRow(props: { row: Row; actions?: RowActions | undefined }) {
     const { t } = useUi();
-    const back = () => props.row.entity === 'none';
     const open = () => {
         if (props.actions) void props.actions.state.run(() => props.actions!.old.activate('folder', props.row.entity));
     };
     return (
         <div
-            class={['group_member bogus_folder_select', { bogus_folder_select_back: back() }]}
+            class="group_member bogus_folder_select"
             data-folder-case={props.row.entity}
             data-search-result-id={props.row.id}
             data-list-position={props.row.position}
             role="button"
             tabindex={0}
-            aria-label={
-                back()
-                    ? t('Go back')
-                    : `${t('Folder')} ${props.row.name}, ${props.row.count} ${t('characters and groups')}`
-            }
+            aria-label={`${t('Folder')} ${props.row.name}, ${props.row.count} ${t('characters and groups')}`}
             onClick={open}
             onKeyDown={(event) => {
                 if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -58,15 +51,13 @@ function FolderRow(props: { row: Row; actions?: RowActions | undefined }) {
         >
             <div class="avatar">
                 <i
-                    class={`bogus_folder_icon fa-solid fa-xl ${back() ? BACK_ICON : props.row.open === true ? 'fa-folder-open' : 'fa-folder-closed'}`}
+                    class={`bogus_folder_icon fa-solid fa-xl ${props.row.open === true ? 'fa-folder-open' : 'fa-folder-closed'}`}
                     aria-hidden="true"
                 />
             </div>
             <div class="group_member_name">
                 <span class="ch_name">{props.row.name}</span>
-                <Show when={!back()}>
-                    <small class="ch_additional_info bogus_folder_counter">{props.row.count}</small>
-                </Show>
+                <small class="ch_additional_info bogus_folder_counter">{props.row.count}</small>
             </div>
         </div>
     );

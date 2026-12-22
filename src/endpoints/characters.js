@@ -55,7 +55,7 @@ import { tagNameStyles } from './tags.js';
 import { CANDIDATE_NAME_STYLES, LIST_NAME_STYLES } from '../../public/scripts/name-scopes.js';
 
 import { groupDigests, groupObjects } from './groups.js';
-import { FOLDER_ORDERS, listLead } from '../list-folders.js';
+import { FOLDER_ORDERS, isFolderCursor, listLead, shownFolder } from '../list-folders.js';
 import { readReasoningFormat, splitImportedReasoning } from '../reply-reasoning.js';
 
 const DRAWING_LISTS = new Set([LIST_NAME_STYLES, CANDIDATE_NAME_STYLES]);
@@ -1869,18 +1869,22 @@ export function parseQueryRanges(raw) {
 }
 
 /**
+ * Leaves out the characters and groups in closed folders, for the unsearched main list.
  * @param {import('../library-engine.js').LibraryEngine} lib
- * @param {{ folder?: string, tags?: { include?: string[], exclude?: string[], mode?: string }, ranges?: QueryRanges }} filter
+ * @param {{ ranges?: QueryRanges }} filter
  */
-async function applyFolderCase(lib, filter) {
-    const folder = /** @type {string} */ (filter.folder);
-    delete filter.folder;
-    if (folder === 'none') {
-        const closed = await lib.store.tagPage({ sort: 0, folders: true, folderType: 'CLOSED', limit: 1 });
-        if (closed.ids.length === 0) return;
-        filter.ranges = { ...filter.ranges, closed_folders: { max: 0 } };
-        return;
-    }
+async function hideClosedFolderMembers(lib, filter) {
+    const closed = await lib.store.tagPage({ sort: 0, folders: true, folderType: 'CLOSED', limit: 1 });
+    if (closed.ids.length === 0) return;
+    filter.ranges = { ...filter.ranges, closed_folders: { max: 0 } };
+}
+
+/**
+ * Keeps only what carries the folder's tag; an ordinary tag filter, combined with the query's own.
+ * @param {{ tags?: { include?: string[], exclude?: string[], mode?: string }, ranges?: QueryRanges }} filter
+ * @param {string} folder a folder's tag id
+ */
+function filterToFolder(filter, folder) {
     const include = Array.isArray(filter.tags?.include) ? filter.tags.include : [];
     if (filter.tags?.mode === 'or' && include.length > 0) {
         filter.ranges = { ...filter.ranges, [`tag:${folder}`]: { min: 1 } };
@@ -1985,7 +1989,12 @@ async function runQuery(request, body, { compat = true } = {}) {
 
     const store = await requestStore(request);
     const { lib } = store;
-    if (folderCase !== undefined) await applyFolderCase(lib, filter);
+    // Only the unsearched main list has folder rows and hides closed folders' members; a search matches characters and
+    // groups by their fields alone, and a folder case is only a tag filter.
+    const listsFolders = folderCase === 'none' && searchTerm === '';
+    delete filter.folder;
+    if (listsFolders) await hideClosedFolderMembers(lib, filter);
+    else if (folderCase !== undefined && folderCase !== 'none') filterToFolder(filter, folderCase);
 
     const page = Number.isFinite(Number(body.page)) && Number(body.page) >= 1 ? Math.trunc(Number(body.page)) : 1;
     const pageSize = Number.isFinite(Number(body.pageSize)) && Number(body.pageSize) > 0
@@ -1999,15 +2008,18 @@ async function runQuery(request, body, { compat = true } = {}) {
     }
 
     const cursorIn = typeof body.cursor === 'string' ? body.cursor : undefined;
-    const lead = folderCase === undefined
-        ? { rows: [], entities: { offset: (page - 1) * pageSize, limit: pageSize, cursor: cursorIn }, total: undefined }
-        : await listLead(lib, { folderCase, search: searchTerm, order: folderOrder, offset: (page - 1) * pageSize, limit: pageSize, cursor: cursorIn, includeTotal });
+    const lead = listsFolders
+        ? await listLead(lib, { order: folderOrder, offset: (page - 1) * pageSize, limit: pageSize, cursor: cursorIn, includeTotal })
+        : folderCase !== undefined && isFolderCursor(cursorIn)
+            ? 'invalid-cursor'
+            : { rows: [], entities: { offset: (page - 1) * pageSize, limit: pageSize, cursor: cursorIn }, total: undefined };
     if (lead === 'invalid-cursor') {
         return queryReply(400, { error: true, reason: 'invalid-cursor', message: 'Cursor is for a different sort; retry without it.' });
     }
     const leadEndsPage = lead.entities.limit === 0;
     const relevance = sort.field === 'search';
-    await lib.withFolderMembers(lead.rows.filter(r => r.id !== 'none'), {
+    const folder = folderCase === undefined || folderCase === 'none' ? undefined : await shownFolder(lib, folderCase);
+    await lib.withFolderMembers(lead.rows, {
         sortField: relevance ? tie?.field : sort.field,
         sortOrder: relevance ? tie?.order : sort.order,
         seed: relevance ? tieSeed : seed,
@@ -2049,8 +2061,8 @@ async function runQuery(request, body, { compat = true } = {}) {
             ...(result.more ? { more: true } : {}),
             ...(typeof result.cursor === 'string' ? { cursor: result.cursor } : {}),
         };
-    const leadRows = /** @type {import('../list-folders.js').LeadRow[]} */ (lead.rows);
-    const leadThings = leadRows.flatMap(r => ('thing' in r && r.thing !== undefined ? [r.thing] : []));
+    const leadRows = lead.rows;
+    const leadThings = [...leadRows.flatMap(r => (r.thing === undefined ? [] : [r.thing])), ...(folder ? [folder.thing] : [])];
     const total = includeTotal
         ? { count: Number(result.total) + (lead.total?.count ?? 0), approx: !!result.approxTotal || !!lead.total?.approx }
         : undefined;
@@ -2075,6 +2087,7 @@ async function runQuery(request, body, { compat = true } = {}) {
             hashes: {
                 seq, token, total: total?.count, approxTotal: !!total?.approx, hashRows,
                 ...(leadRows.length > 0 ? { leadRows } : {}),
+                ...(folder ? { folder } : {}),
                 ...extra,
                 ...(nameStyles ? { nameStyles } : {}),
                 ...(includeHidden ? { hidden: Number(result.hidden), approxHidden: !!result.approxHidden } : {}),
@@ -2083,7 +2096,7 @@ async function runQuery(request, body, { compat = true } = {}) {
         };
     }
     /** @type {Record<string, unknown>} */
-    const payload = { seq, token, ...extra, ...(nameStyles ? { nameStyles } : {}) };
+    const payload = { seq, token, ...extra, ...(folder ? { folder } : {}), ...(nameStyles ? { nameStyles } : {}) };
     if (includeRows) {
         const rows = /** @type {any[]} */ (result.rows ?? []).map((r, i) => {
             const thing = ids[i] === null ? {} : { thing: String(ids[i]) };
@@ -2232,11 +2245,12 @@ function writeHashRow(buf, offset, row) {
 }
 
 /**
- * @param {{seq:number, token:string|null, total:number|undefined, approxTotal:boolean, hashRows:object[], hidden?:number, approxHidden?:boolean, more?:boolean, cursor?:string, favHashRows?:object[], nameStyles?:import('@st/protocol/name-styles').NameStyles, leadRows?:import('../list-folders.js').LeadRow[]}} params
- * `leadRows`: rows sent before `hashRows`, first page only.
+ * @param {{seq:number, token:string|null, total:number|undefined, approxTotal:boolean, hashRows:object[], hidden?:number, approxHidden?:boolean, more?:boolean, cursor?:string, favHashRows?:object[], nameStyles?:import('@st/protocol/name-styles').NameStyles, leadRows?:import('../list-folders.js').FolderRow[], folder?:import('../list-folders.js').ShownFolder}} params
+ * `leadRows`: rows sent before `hashRows`, first page only. `folder`: the folder a folder case lists, every page.
+ * Both travel in one JSON trailer, `{ leadRows?, folder? }`.
  * @returns {Buffer}
  */
-export function serializeQueryHashesBinary({ seq, token, total, approxTotal, hashRows, hidden, approxHidden = false, more = false, cursor, favHashRows, nameStyles, leadRows }) {
+export function serializeQueryHashesBinary({ seq, token, total, approxTotal, hashRows, hidden, approxHidden = false, more = false, cursor, favHashRows, nameStyles, leadRows, folder }) {
     const hasTotal = typeof total === 'number';
     const hasCursor = typeof cursor === 'string' && cursor.length > 0;
     const cursorBytes = hasCursor ? Buffer.byteLength(cursor, 'utf8') : 0;
@@ -2244,7 +2258,10 @@ export function serializeQueryHashesBinary({ seq, token, total, approxTotal, has
     const hasFavs = Array.isArray(favHashRows);
     const nameStylesJson = nameStyles === undefined ? null : JSON.stringify(nameStyles);
     const nameStylesBytes = nameStylesJson === null ? 0 : Buffer.byteLength(nameStylesJson, 'utf8');
-    const leadJson = Array.isArray(leadRows) && leadRows.length > 0 ? JSON.stringify(leadRows) : null;
+    const hasLeadRows = Array.isArray(leadRows) && leadRows.length > 0;
+    const leadJson = hasLeadRows || folder !== undefined
+        ? JSON.stringify({ ...(hasLeadRows ? { leadRows } : {}), ...(folder === undefined ? {} : { folder }) })
+        : null;
     const leadBytes = leadJson === null ? 0 : Buffer.byteLength(leadJson, 'utf8');
 
     const tokenBytes = token ? Buffer.byteLength(token, 'utf8') : 0;

@@ -43,6 +43,7 @@ import {
     SavedViews,
     TagFilters,
     FolderBreadcrumbs,
+    FolderLocation,
     createControls,
     elementId,
 } from '@st/character-browser/page';
@@ -460,7 +461,6 @@ export function start(options: StartOptions) {
             inTab(hosts.sort, () => <SortPicker controls={controls} old={ports} idPrefix={idPrefix} />),
             inTab(hosts.saved, () => <SavedViews controls={controls} old={ports} idPrefix={idPrefix} />),
             inTab(hosts.tagFilters, () => <TagFilters controls={controls} old={ports} idPrefix={idPrefix} />),
-            inTab(hosts.folderBreadcrumbs, () => <FolderBreadcrumbs controls={controls} old={ports} />),
         ];
         listRegions.push(region);
         disposers.push(() => {
@@ -518,6 +518,12 @@ export function start(options: StartOptions) {
             />
         );
         disposers.push(
+            inTab(hosts.folderBreadcrumbs, () => (
+                <>
+                    <FolderLocation browser={browser} old={hosts.old} actions={rowActions} list={hosts.rows} />
+                    <FolderBreadcrumbs controls={controls} old={ports} />
+                </>
+            )),
             inTab(hosts.rows, () => <Rows host={hosts.rows} />),
             inTab(hosts.pagination, () => <Pagination id={elementId(idPrefix, 'character-page-size')} />),
         );

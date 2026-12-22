@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, createStore, flush, onCleanup, reconcile } from 'solid-js';
+import { For, Show, createEffect, createSignal, createStore, flush, onCleanup, onSettled, reconcile } from 'solid-js';
 import { useUi } from '@st/page/context';
 import { InlineTags } from '@st/page/tags';
 import { Name } from '@st/page/name';
@@ -58,13 +58,72 @@ export function BrowserRows(props: { browser: Browser; actions?: RowActions; hos
     );
 }
 
+// "All characters › <folder>" while the list shows a folder. Backspace with focus in `list` goes back, and so does
+// Escape while nothing is selected.
+export function FolderLocation(props: {
+    browser: Browser;
+    old: OldPage;
+    actions?: RowActions | undefined;
+    list?: HTMLElement | undefined;
+}) {
+    const { t, commands } = useUi();
+    const folder = () => props.browser.view().folder;
+    onSettled(() => {
+        if (!props.list) return;
+        const back = {
+            category: t('Characters'),
+            icon: 'fa-arrow-left',
+            run: () => {
+                props.old.leaveFolder();
+            },
+        };
+        return commands.register(
+            [
+                {
+                    ...back,
+                    id: 'characters.leaveFolder',
+                    label: t('Back to all characters'),
+                    keys: ['Backspace'],
+                    when: () => folder() !== undefined,
+                },
+                {
+                    ...back,
+                    id: 'characters.leaveFolderOnEscape',
+                    label: t('Back to all characters'),
+                    keys: ['Escape'],
+                    hidden: true,
+                    when: () => folder() !== undefined && (props.actions?.state.view().count ?? 0) === 0,
+                },
+            ],
+            { target: props.list },
+        );
+    });
+    return (
+        <Show when={folder()}>
+            {(shown) => (
+                <nav class="st-folder-location" aria-label={t('Folder')}>
+                    <button type="button" class="st-folder-location-back" onClick={() => props.old.leaveFolder()}>
+                        {t('All characters')}
+                    </button>
+                    <span class="st-folder-location-separator" aria-hidden="true">
+                        ›
+                    </span>
+                    <span class="st-folder-location-name" aria-current="location">
+                        <Show when={shown().thing !== ''} fallback={shown().name}>
+                            <Name named={{ thing: shown().thing, text: shown().name, labelKind: 'name' }} />
+                        </Show>
+                    </span>
+                </nav>
+            )}
+        </Show>
+    );
+}
+
 function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
     const { t } = useUi();
-    const folderBack = () => props.row.type === 'folder' && props.row.entity === 'none';
     // A folder with members shows their collage as a group does; one without keeps the folder icon.
     const collage = () =>
-        props.row.type === 'group' ||
-        (props.row.type === 'folder' && !folderBack() && (props.row.groupAvatar?.images.length ?? 0) > 0);
+        props.row.type === 'group' || (props.row.type === 'folder' && (props.row.groupAvatar?.images.length ?? 0) > 0);
     const selected = () => props.actions?.state.selected(props.row.entity) === true;
     const choosing = () => props.actions?.state.view().selecting === true;
     // `permanent`: Ctrl, Alt, Cmd or middle button.
@@ -95,7 +154,6 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                     character_select: props.row.type === 'character',
                     group_select: props.row.type === 'group',
                     bogus_folder_select: props.row.type === 'folder',
-                    bogus_folder_select_back: folderBack(),
                     is_fav: props.row.favorite,
                     character_selected: selected(),
                     disabled: choosing() && props.row.type !== 'character',
@@ -162,9 +220,7 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
             }
             aria-label={
                 props.row.type === 'folder'
-                    ? folderBack()
-                        ? t('Go back')
-                        : `${t('Folder')} ${props.row.name}, ${props.row.count} ${t('characters and groups')}`
+                    ? `${t('Folder')} ${props.row.name}, ${props.row.count} ${t('characters and groups')}`
                     : props.row.name
             }
         >
@@ -203,7 +259,7 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                 </Show>
                 <Show when={props.row.type === 'folder' && !collage()}>
                     <i
-                        class={`bogus_folder_icon fa-solid fa-xl ${folderBack() ? 'fa-right-from-bracket fa-flip-horizontal' : props.row.open === true ? 'fa-folder-open' : 'fa-folder-closed'}`}
+                        class={`bogus_folder_icon fa-solid fa-xl ${props.row.open === true ? 'fa-folder-open' : 'fa-folder-closed'}`}
                         aria-hidden="true"
                     />
                 </Show>
@@ -240,7 +296,7 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                         </small>
                         <small class="ch_additional_info ch_avatar_url">{props.row.filename}</small>
                     </Show>
-                    <Show when={props.row.type !== 'character' && !folderBack()}>
+                    <Show when={props.row.type !== 'character'}>
                         <small
                             class={[
                                 'ch_additional_info',

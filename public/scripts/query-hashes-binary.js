@@ -1,15 +1,15 @@
 /**
- * Row listed before `hashRows`: a collapsed folder at the top level (folder case "none"), or inside a folder, the
- * row with `id` "none" leading back to the top level.
+ * Row listed before `hashRows`: a folder at the top level (folder case "none").
  * A folder's `members` and thumbnails are drawn as a group's collage (`getGroupAvatarView`).
  * @typedef {{ id: string, name?: string, thing?: string, count?: number, countApprox?: boolean, open?: true, members?: string[], member_thumbnails?: Record<string, string | null>, member_thumbnails_still?: Record<string, string> }} LeadRow
+ * @typedef {{ id: string, name: string, thing: string }} ShownFolder the folder a folder case lists
  */
 
 /** @typedef {{id:string, isGroup:boolean, version:number|null, favHash:number, tagIdsHash:number, contentHash:number, date_added:number, create_date:number|null, date_last_chat:number, chat_size:number, data_size:number, chat:string|null}} HashRow */
 
 /**
  * @param {ArrayBuffer} buffer
- * @returns {{seq: number, token: string|null, total: number|undefined, totalApprox: boolean, hidden: number|undefined, hiddenApprox: boolean, more: boolean, cursor: string|undefined, hashRows: HashRow[], favHashRows: HashRow[]|undefined, nameStyles: import('@st/protocol/name-styles').NameStyles|undefined, leadRows: LeadRow[]}}
+ * @returns {{seq: number, token: string|null, total: number|undefined, totalApprox: boolean, hidden: number|undefined, hiddenApprox: boolean, more: boolean, cursor: string|undefined, hashRows: HashRow[], favHashRows: HashRow[]|undefined, nameStyles: import('@st/protocol/name-styles').NameStyles|undefined, leadRows: LeadRow[], folder: ShownFolder|undefined}}
  */
 export function deserializeQueryHashesBinary(buffer) {
     const view = new DataView(buffer);
@@ -97,13 +97,13 @@ export function deserializeQueryHashesBinary(buffer) {
         offset += nameStylesLength;
     }
 
-    /** @type {LeadRow[]} */
-    let leadRows = [];
+    /** @type {{ leadRows?: LeadRow[], folder?: ShownFolder }} */
+    let lead = {};
     if (hasLead) {
         const leadLen = view.getUint32(offset, true); offset += 4;
-        leadRows = JSON.parse(decoder.decode(new Uint8Array(buffer, offset, leadLen)));
+        lead = JSON.parse(decoder.decode(new Uint8Array(buffer, offset, leadLen)));
         offset += leadLen;
     }
 
-    return { seq, token, total: hasTotal ? total : undefined, totalApprox, hashRows, hidden, hiddenApprox, more, cursor, favHashRows, nameStyles, leadRows };
+    return { seq, token, total: hasTotal ? total : undefined, totalApprox, hashRows, hidden, hiddenApprox, more, cursor, favHashRows, nameStyles, leadRows: lead.leadRows ?? [], folder: lead.folder };
 }

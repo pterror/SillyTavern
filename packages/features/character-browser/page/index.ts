@@ -1,4 +1,4 @@
-export { BrowserRows, BrowserPagination, createBrowser } from './Browser.tsx';
+export { BrowserRows, BrowserPagination, FolderLocation, createBrowser } from './Browser.tsx';
 export type { OldPage, BrowserView, Row, MemberPorts, MemberAction } from './types.ts';
 export { Search, SortPicker } from './Search.tsx';
 export { SavedViews } from './SavedViews.tsx';

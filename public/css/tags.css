@@ -212,6 +212,28 @@
     height: calc(var(--mainFontSize)* 2 - 2);
 }
 
+.st-folder-location {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 0.5em;
+}
+
+.st-folder-location-back {
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.st-folder-location-back:hover {
+    text-decoration-thickness: 2px;
+}
+
 .rm_tag_bogus_drilldown .tag:not(:first-child) {
     position: relative;
     margin-left: 1em;

@@ -22,11 +22,22 @@ test('list page hashes include name styles only on request', () => {
 });
 
 test('folder list page has folder rows and hash rows', () => {
-    const leadRows = [{ id: 'f1', name: 'Vault ✦', thing: '12', count: 3, countApprox: true }, { id: 'none' }];
+    const leadRows = [{ id: 'f1', name: 'Vault ✦', thing: '12', count: 3, countApprox: true }];
     const base = { seq: 5, token: 'l9', total: 3, approxTotal: false, hashRows: [row], cursor: 'c' };
     const page = read(serializeQueryHashesBinary({ ...base, nameStyles, leadRows }));
     assert.deepEqual(page.leadRows, leadRows);
     assert.deepEqual(page.nameStyles, nameStyles);
     assert.equal(page.hashRows[0].id, 'Ilse.png');
+    assert.equal(page.folder, undefined);
     assert.deepEqual(read(serializeQueryHashesBinary(base)).leadRows, []);
+});
+
+test('a folder case page names its folder and has no folder rows', () => {
+    const folder = { id: 'f1', name: 'Vault ✦', thing: '12' };
+    const base = { seq: 5, token: 'l9', total: 1, approxTotal: false, hashRows: [row] };
+    const page = read(serializeQueryHashesBinary({ ...base, nameStyles, folder }));
+    assert.deepEqual(page.folder, folder);
+    assert.deepEqual(page.leadRows, []);
+    assert.deepEqual(page.nameStyles, nameStyles);
+    assert.equal(page.hashRows[0].id, 'Ilse.png');
 });

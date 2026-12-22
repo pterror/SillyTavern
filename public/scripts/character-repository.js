@@ -41,6 +41,7 @@ import { deserializeQueryHashesBinary } from './query-hashes-binary.js';
  * @property {string} [cursor]
  * @property {Array<{type: 'character', item: Character}|{type: 'group', item: object}>} [favs]
  * @property {import('@st/protocol/name-styles').NameStyles} [nameStyles] name styles for the rows; only when queried with `draws`
+ * @property {import('./query-hashes-binary.js').ShownFolder} [folder] the folder `filter.folder` lists, unless "none"
  */
 
 /**
@@ -532,7 +533,7 @@ export class CharacterRepository {
         /** @type {CharacterQueryResult} */
         const result = { seq: storedQuery.seq, token: storedQuery.token, rows: [...folderRows(storedQuery.leadRows), ...rows] };
         if (storedQuery.leadRows) resultLeadRows.set(result, storedQuery.leadRows);
-        for (const field of /** @type {const} */ (['total', 'hidden', 'cursor'])) {
+        for (const field of /** @type {const} */ (['total', 'hidden', 'cursor', 'folder'])) {
             if (storedQuery[field] !== undefined) result[field] = storedQuery[field];
         }
         resultHashRows.set(result, storedQuery.hashRows);
@@ -590,7 +591,7 @@ export class CharacterRepository {
             if (hashRows) {
                 /** @type {import('./query-result-cache.js').QueryCacheEntry} */
                 const entry = { hashRows, token: result.token, seq: result.seq };
-                for (const field of /** @type {const} */ (['total', 'hidden', 'cursor'])) {
+                for (const field of /** @type {const} */ (['total', 'hidden', 'cursor', 'folder'])) {
                     if (result[field] !== undefined) entry[field] = result[field];
                 }
                 const favHashRows = resultFavHashRows.get(result);
@@ -671,6 +672,7 @@ export class CharacterRepository {
         if (decoded.more) result.more = true;
         if (decoded.cursor !== undefined) result.cursor = decoded.cursor;
         if (decoded.nameStyles !== undefined) result.nameStyles = decoded.nameStyles;
+        if (decoded.folder !== undefined) result.folder = decoded.folder;
         const [rows, favs] = await this.#resolveHashRowSets([decoded.hashRows, decoded.favHashRows], includeGroups);
         result.rows = [...folderRows(decoded.leadRows), ...rows];
         resultHashRows.set(result, decoded.hashRows);
