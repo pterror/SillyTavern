@@ -80,3 +80,18 @@ test('applyTokens sets the color scheme by whether the surface is darker than th
     flush();
     expect(scheme()).toBe('only dark');
 });
+
+test('a translucent surface counts by its opacity: the text decides the color scheme of a nearly clear one', () => {
+    const { client, setTokens } = standIn();
+    const target = document.createElement('div');
+    applyTokens(client, target, (property) => target.style.getPropertyValue(property));
+    const schemeWith = (surface: string, text: string) => {
+        setTokens({ '--st-surface': surface, '--st-text': text });
+        flush();
+        return target.style.getPropertyValue('color-scheme');
+    };
+    expect(schemeWith('rgba(23, 30, 33, 0.61)', 'rgb(171, 198, 223)')).toBe('only dark');
+    expect(schemeWith('rgba(255, 255, 255, 0.1)', 'rgb(220, 220, 210)')).toBe('only dark');
+    expect(schemeWith('rgba(250, 248, 240, 0.6)', 'rgb(30, 30, 30)')).toBe('only light');
+    expect(schemeWith('rgba(0, 0, 0, 0.1)', 'rgb(30, 30, 30)')).toBe('only light');
+});
