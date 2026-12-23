@@ -107,7 +107,7 @@
         --st-warning: var(--golden);
         --st-success: var(--active);
         --st-border: var(--SmartThemeBorderColor);
-        --st-focus: var(--interactable-outline-color);
+        --st-focus: var(--SmartThemeBodyColor);
         --st-shadow: var(--black70a);
         --st-dim: var(--black30a);
         --st-font-scale: var(--fontScale);

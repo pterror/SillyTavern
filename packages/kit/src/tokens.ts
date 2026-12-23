@@ -90,7 +90,7 @@ export const FOCUS = token('focus', {
     initial: 'rgb(100 160 255)',
     label: text`Focus ring`,
     group: 'colors',
-    legacy: 'var(--interactable-outline-color)',
+    legacy: 'var(--SmartThemeBodyColor)',
 });
 export const SHADOW = token('shadow', {
     syntax: '<color>',
