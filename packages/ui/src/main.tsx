@@ -317,8 +317,11 @@ export function start(options: StartOptions) {
     const client = pageWindow.follow(options.oldSession, options.currentChat);
     // Loads the trigger-mark CSS rules every chat uses.
     client.view(RENDERED_VIEW);
-    // The theme's custom properties follow the token settings as resolved for old code's tab.
-    const tokens = applyTokens(client, document.documentElement);
+    // Before the tokens are applied: it registers the ones applyTokens reads.
+    addKitStyle(document);
+    // The theme's custom properties and color scheme follow the token settings as resolved for old code's tab.
+    const root = document.documentElement;
+    const tokens = applyTokens(client, root, (property) => getComputedStyle(root).getPropertyValue(property));
     // Like the character list, images follow the animated-thumbnails setting as resolved for old code's tab.
     const backgrounds = backgroundsCompat(client);
     const commands = createCommands();
@@ -332,7 +335,6 @@ export function start(options: StartOptions) {
         date: (at) => options.recentHistory.date(at),
         iconsOnly: () => tokens.value('--st-icons-only') === '1',
     });
-    addKitStyle(document);
     const shown = () => {
         options.tabs.shown();
     };

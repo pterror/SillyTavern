@@ -21,7 +21,7 @@ test('applyTokens sets each resolved custom property, and removes one no longer 
     const { client, asked, setTokens } = standIn();
     const target = document.createElement('div');
     target.style.setProperty('--st-thumbnail', '90px');
-    const { stop } = applyTokens(client, target);
+    const { stop } = applyTokens(client, target, () => '');
     flush();
     expect(asked).toEqual([TOKENS_VIEW]);
     expect(target.style.getPropertyValue('--st-thumbnail')).toBe('90px');
@@ -42,7 +42,7 @@ test('applyTokens sets each resolved custom property, and removes one no longer 
 test('applyTokens shows a preview over the resolved value until it ends, through changes of the view', () => {
     const { client, setTokens } = standIn();
     const target = document.createElement('div');
-    const { preview } = applyTokens(client, target);
+    const { preview } = applyTokens(client, target, () => '');
     setTokens({ '--st-thumbnail': '128px', '--fontScale': '1' });
     flush();
     preview('--st-thumbnail', '300px');
@@ -61,4 +61,22 @@ test('applyTokens shows a preview over the resolved value until it ends, through
     preview('--fontScale', null);
     flush();
     expect(target.style.getPropertyValue('--fontScale')).toBe('1.2');
+});
+
+test('applyTokens sets the color scheme by whether the surface is darker than the text, previews included', () => {
+    const { client, setTokens } = standIn();
+    const target = document.createElement('div');
+    const { preview } = applyTokens(client, target, (property) => target.style.getPropertyValue(property));
+    const scheme = () => target.style.getPropertyValue('color-scheme');
+    flush();
+    expect(scheme()).toBe('');
+    setTokens({ '--st-surface': 'rgb(20, 20, 20)', '--st-text': 'rgb(220, 220, 210)' });
+    flush();
+    expect(scheme()).toBe('only dark');
+    preview('--st-surface', 'oklch(0.98 0.01 90)');
+    flush();
+    expect(scheme()).toBe('only light');
+    preview('--st-surface', null);
+    flush();
+    expect(scheme()).toBe('only dark');
 });

@@ -1,4 +1,6 @@
 import { createEffect, createRoot, createSignal } from 'solid-js';
+import { parseColor } from '@st/kit/color';
+import { SURFACE, TEXT_COLOR, propertyOf } from '@st/kit/tokens';
 import { TOKENS_VIEW } from './protocol.ts';
 import type { TokensView } from './protocol.ts';
 import type { Client } from '@st/page/client';
@@ -7,6 +9,20 @@ import type { Client } from '@st/page/client';
 type Styled = {
     readonly style: { setProperty(name: string, value: string): void; removeProperty(name: string): unknown };
 };
+
+/** The computed value on the target of a custom property, as `getComputedStyle` gives it. */
+type Computed = (property: string) => string;
+
+/**
+ * The theme's `color-scheme`: dark where its surface is darker than its text; null where either is in a form
+ * `parseColor` doesn't read. `only`: the browser must not recolor the page.
+ */
+function schemeOf(computed: Computed): 'only dark' | 'only light' | null {
+    const surface = parseColor(computed(propertyOf(SURFACE)));
+    const text = parseColor(computed(propertyOf(TEXT_COLOR)));
+    if (surface === null || text === null) return null;
+    return surface.color.l < text.color.l ? 'only dark' : 'only light';
+}
 
 /** Shows `value` as custom property `property` before it is saved; null ends that, showing the resolved value again. */
 export type TokenPreview = (property: `--${string}`, value: string | null) => void;
@@ -22,8 +38,10 @@ export type AppliedTokens = {
  * Sets on `target` (the document's root element) each custom property the token settings resolve to for `client`'s
  * tab, as TOKENS_VIEW changes; a property no longer in it is removed, so the style sheets' value shows again. Until the
  * view is read, nothing is set. A property being previewed shows its preview over the view until the preview ends.
+ * With them it sets `color-scheme` (`schemeOf`), read from what the kit's tokens then compute to on `target`; the kit's
+ * stylesheet, which registers them as colors, must be in the document.
  */
-export function applyTokens(client: Client, target: Styled): AppliedTokens {
+export function applyTokens(client: Client, target: Styled, computed: Computed): AppliedTokens {
     const view = client.view<TokensView>(TOKENS_VIEW);
     const [previews, setPreviews] = createSignal<Readonly<Record<string, string>>>({});
     const stop = createRoot((dispose) => {
@@ -38,6 +56,9 @@ export function applyTokens(client: Client, target: Styled): AppliedTokens {
             for (const property of set) if (!Object.hasOwn(tokens, property)) target.style.removeProperty(property);
             for (const [property, value] of Object.entries(tokens)) target.style.setProperty(property, value);
             set = Object.keys(tokens);
+            const scheme = schemeOf(computed);
+            if (scheme === null) target.style.removeProperty('color-scheme');
+            else target.style.setProperty('color-scheme', scheme);
         });
         return dispose;
     });

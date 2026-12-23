@@ -50,6 +50,8 @@
 }
 
 :root {
+    /* The default theme's; packages/features/settings/tokens.ts sets the theme's own on the element. */
+    color-scheme: only dark;
     interpolate-size: allow-keywords;
     --doc-height: 100%;
     --transparent: rgba(0, 0, 0, 0);
@@ -216,7 +218,6 @@ body {
     font-size: var(--mainFontSize);
     color: var(--SmartThemeBodyColor);
     overflow: hidden;
-    color-scheme: only light;
 }
 
 ::-webkit-scrollbar {

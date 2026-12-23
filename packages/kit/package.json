@@ -7,6 +7,7 @@
             "types": "./src/api.ts",
             "default": "./src/index.ts"
         },
+        "./color": "./src/color.ts",
         "./compiled": "./src/compiled.ts",
         "./host": "./src/host.ts",
         "./jsx-runtime": "./src/jsx-runtime.ts",
