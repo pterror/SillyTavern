@@ -17,7 +17,7 @@ import { storedMessagesOf } from '../stored-messages.js';
 import { chatLinks, storedChatLinks } from '../chat-links.js';
 import { requestStore } from '../user-stores.js';
 import { chatContext } from '../chat-request.js';
-import { nameRow } from '../chat-rows.js';
+import { nameRow, shownBookmark } from '../chat-rows.js';
 import { groupObjects } from './groups.js';
 import { wholeCharacter } from './characters.js';
 import { chatOpenParts } from '../chat-open-parts.js';
@@ -28,7 +28,7 @@ import { deviceHeaderOf, requireSessionHeader } from '../request-session.js';
 import { pageNameStyles, tabs, ui, uiUser } from '../ui-wiring.js';
 import { CHATS_NAME_STYLES, CHAT_NAME_STYLES } from '../../public/scripts/name-scopes.js';
 import { pageSettingsHash } from '../settings-hash.js';
-import { PlaceError, insertPositionOf, storedForm } from '../chat-engine.js';
+import { PlaceError, insertPositionOf, numberedName, storedForm } from '../chat-engine.js';
 import { TYPE } from '../library-engine.js';
 import { draftOwnerOf, endDraft } from '../chat-drafts.js';
 import { baseOf } from '../draft-merge.js';
@@ -575,7 +575,6 @@ router.post('/bookmark', validateAvatarUrlMiddleware, async function (request, r
         const chat = await chatOf(request);
         if (!chat) return response.sendStatus(404);
         const given = typeof request.body.label === 'string' ? request.body.label.trim() : '';
-        const label = given || await suggestedLabel(chat);
 
         let nodeId = String(request.body.node_id || '');
         if (!nodeId && request.body.first_message) {
@@ -585,7 +584,7 @@ router.post('/bookmark', validateAvatarUrlMiddleware, async function (request, r
         }
         if (!nodeId) return response.status(400).send({ error: 'node_id is required' });
 
-        const made = await chat.store.chats.createBookmark({ tree: chat.tree, node_id: nodeId, name: label, suggested: given === '' || request.body.unique === true, actor: chat.session.actor() });
+        const made = await chat.store.chats.createBookmark({ tree: chat.tree, node_id: nodeId, name: given || null, numbered: request.body.branch === true ? 'Branch' : 'Bookmark', suggested: request.body.unique === true, actor: chat.session.actor() });
         if (!made.ok) return response.status(409).send({ ok: false, reason: made.reason });
         const opened = request.body.open === true
             ? (await openedChatOf(request, response, { avatar_url: request.body.avatar_url, group_id: request.body.group_id, go_to: nodeId, send_keys: request.body.send_keys, parts: request.body.parts })).body
@@ -598,23 +597,18 @@ router.post('/bookmark', validateAvatarUrlMiddleware, async function (request, r
 });
 
 /**
- * First unused name of the form "<character or group> - <token>N".
- * @param {import('../chat-request.js').ChatContext} chat
- * @param {'Branch #' | 'Bookmark #'} [token]
+ * What the bookmark dialog starts from: the name a new bookmark gets when none is given, and the message's bookmark.
  */
-async function suggestedLabel(chat, token = 'Branch #') {
-    const base = (await chat.store.chats.owner(chat.tree)).name;
-    for (let i = 1; ; i++) {
-        const name = `${base} - ${token}${i}`;
-        if (!await chat.store.chats.nameTaken(chat.tree, name)) return name;
-    }
-}
-
 router.post('/bookmark-name', validateAvatarUrlMiddleware, async function (request, response) {
     try {
         const chat = await chatOf(request);
         if (!chat) return response.sendStatus(404);
-        return response.send({ name: await suggestedLabel(chat, 'Bookmark #') });
+        const { chats } = chat.store;
+        const nodeId = typeof request.body.node_id === 'string' ? request.body.node_id : '';
+        return response.send({
+            name: await numberedName('Bookmark', name => chats.nameTaken(chat.tree, name)),
+            bookmark: nodeId ? await shownBookmark(chats, chat.tree, nodeId) : null,
+        });
     } catch (error) {
         console.error('Error suggesting a bookmark name:', error);
         return response.status(500).send({ error: true });

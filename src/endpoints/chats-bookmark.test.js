@@ -123,16 +123,45 @@ test('branch opens under a free name', async () => {
     assert.equal((await bookmarkAt({ avatar }, messages[2].node_id, forked.data.label))?.name, 'Story (3)');
 });
 
-test('unlabeled branch named after character, not id', async () => {
+test('unlabeled branch gets first free number', async () => {
     const avatar = 'eli.png';
     await writeCharacter(avatar, 'Eli');
     const messages = await chatWith(avatar, 'Saga');
     const headers = { [SESSION_HEADER]: messages.tab };
-    const first = await postJson('/api/chats/bookmark', { avatar_url: avatar, node_id: messages[1].node_id, open: true }, headers);
+    const first = await postJson('/api/chats/bookmark', { avatar_url: avatar, node_id: messages[1].node_id, branch: true, open: true }, headers);
     assert.equal(first.status, 200);
-    assert.equal(first.data.label, 'Eli - Branch #1');
-    const second = await postJson('/api/chats/bookmark', { avatar_url: avatar, node_id: messages[2].node_id }, headers);
-    assert.equal(second.data.label, 'Eli - Branch #2');
+    assert.equal(first.data.label, 'Branch 1');
+    const second = await postJson('/api/chats/bookmark', { avatar_url: avatar, node_id: messages[2].node_id, branch: true }, headers);
+    assert.equal(second.data.label, 'Branch 2');
+});
+
+test('unnamed bookmark: gets offered name, or next free one when taken meanwhile', async () => {
+    const avatar = 'ida.png';
+    await writeCharacter(avatar, 'Ida');
+    const messages = await chatWith(avatar, 'Main');
+    const offered = () => postJson('/api/chats/bookmark-name', { avatar_url: avatar, node_id: messages[2].node_id });
+    const unnamed = (i, label) => postJson('/api/chats/bookmark', { avatar_url: avatar, node_id: messages[i].node_id, label });
+    assert.equal((await offered()).data.name, 'Bookmark 1');
+
+    const made = await Promise.all([unnamed(0), unnamed(1, ' ')]);
+    assert.deepEqual(made.map(m => m.status), [200, 200]);
+    assert.deepEqual(made.map(m => m.data.label).sort(), ['Bookmark 1', 'Bookmark 2']);
+    assert.equal((await offered()).data.name, 'Bookmark 3');
+
+    await postJson('/api/chats/rename', { avatar_url: avatar, bookmark: made[0].data.bookmark, name: 'Harbor' });
+    assert.equal((await offered()).data.name, made[0].data.label, 'freed name offered again');
+});
+
+test('bookmark-name: message\'s bookmark, newest when several', async () => {
+    const avatar = 'jon.png';
+    await writeCharacter(avatar, 'Jon');
+    const messages = await chatWith(avatar, 'Main');
+    const at = async node_id => (await postJson('/api/chats/bookmark-name', { avatar_url: avatar, node_id })).data.bookmark;
+    assert.equal(await at(messages[0].node_id), null);
+    assert.equal(await at(undefined), null, 'message not stored yet');
+    await postJson('/api/chats/bookmark', { avatar_url: avatar, node_id: messages[0].node_id, label: 'Old' });
+    const { data } = await postJson('/api/chats/bookmark', { avatar_url: avatar, node_id: messages[0].node_id, label: 'New' });
+    assert.deepEqual(await at(messages[0].node_id), { id: data.bookmark, name: 'New' });
 });
 
 test('message metadata kept', async () => {
@@ -155,7 +184,9 @@ test('rename row: renames bookmark or creates one', async () => {
     assert.deepEqual([two.status, two.data], [409, { ok: false, reason: 'name taken' }]);
     assert.equal(one.label, 'Twice');
 
-    assert.equal((await postJson('/api/chats/rename', { avatar_url: avatar, bookmark: one.bookmark, name: 'Main' })).status, 409, 'bookmark has new name');
+    const refused = await postJson('/api/chats/rename', { avatar_url: avatar, bookmark: one.bookmark, name: 'Main' });
+    assert.deepEqual([refused.status, refused.data.reason], [409, 'name taken']);
+    assert.ok(await bookmarkAt({ avatar }, messages[1].node_id, 'Twice'), 'refused rename keeps name');
     const renamed = await postJson('/api/chats/rename', { avatar_url: avatar, bookmark: one.bookmark, name: 'Once' });
     assert.deepEqual(renamed.data, { ok: true, label: 'Once' });
     assert.ok(await bookmarkAt({ avatar }, messages[1].node_id, 'Once'));

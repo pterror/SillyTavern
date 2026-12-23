@@ -13,6 +13,7 @@ import {
     adoptStored,
     firstMessageForRequest,
     messageIdOf,
+    nameChatListRow,
     updateMessageBookmarkButton,
     openChatAt,
     openChatOwner,
@@ -36,28 +37,23 @@ import {
 } from './group-chats.js';
 import { Popup } from './popup.js';
 import { characterTagIds, saveGroupDraftTags } from './tags.js';
-import { renderTemplateAsync } from './templates.js';
+import { askName, nameRefusal, refusalOf } from './name-dialog.js';
 import { t } from './i18n.js';
 import { normalizeFav } from './hash-utils.js';
 
-async function getBookmarkName({ isReplace = false, forceName = null } = {}) {
-    const suggestion = await fetch('/api/chats/bookmark-name', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(_labelOwner()) });
-    if (!suggestion.ok) {
-        toastr.error('Could not suggest a bookmark name.', 'Bookmark');
-        return null;
-    }
-    const suggestedName = String((await suggestion.json()).name);
-
-    const body = await renderTemplateAsync('createCheckpoint', { isReplace: isReplace, suggestedName: suggestedName });
-    let name = forceName ?? await Popup.show.input('Bookmark', body, suggestedName);
-    if (name === '') {
-        name = suggestedName;
-    }
-    if (!name) {
-        return null;
-    }
-
-    return name;
+/**
+ * @param {ReturnType<typeof _labelOwner>} owner
+ * @param {string|null} nodeId null for a message that isn't stored yet
+ * @returns {Promise<{ name: string, bookmark: { id: string, name: string }|null }|null>} the name a new bookmark gets
+ *   when none is given, and the message's bookmark; null when the request failed
+ */
+async function bookmarkStart(owner, nodeId) {
+    const response = await fetch('/api/chats/bookmark-name', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ ...owner, node_id: nodeId ?? undefined }),
+    }).catch(() => null);
+    return response?.ok ? response.json() : null;
 }
 
 export function showBookmarksButtons() {
@@ -92,9 +88,10 @@ function _labelOwner() {
  * @param {boolean} [options.unique]
  * @param {string|null} [options.alsoNodeId]
  * @param {boolean} [options.open]
- * @returns {Promise<MadeBookmark|null>}
+ * @param {boolean} [options.branch] Without a `label`, the server names it "Branch N" instead of "Bookmark N"
+ * @returns {Promise<{ made: MadeBookmark|null, reason: string|null }>} `reason`: the server's, when it gave one
  */
-async function requestBookmark(mesId, { label, nodeId = null, unique = false, alsoNodeId = null, open = false }) {
+async function requestBookmark(mesId, { label, nodeId = null, unique = false, alsoNodeId = null, open = false, branch = false }) {
     const owner = _labelOwner();
     const message = chat[mesId];
     /** @type {Record<string, unknown>} */
@@ -102,6 +99,7 @@ async function requestBookmark(mesId, { label, nodeId = null, unique = false, al
         ...owner,
         ...(label === undefined ? {} : { label }),
         unique,
+        branch,
     };
     if (nodeId) {
         body.node_id = nodeId;
@@ -109,10 +107,10 @@ async function requestBookmark(mesId, { label, nodeId = null, unique = false, al
         body.node_id = message.node_id;
     } else if (isProvisionalNodeId(message?.node_id)) {
         const firstMessage = firstMessageForRequest(mesId);
-        if (!firstMessage) return null;
+        if (!firstMessage) return { made: null, reason: null };
         Object.assign(body, firstMessage);
     } else {
-        return null;
+        return { made: null, reason: null };
     }
     if (alsoNodeId) body.also_node_id = alsoNodeId;
     if (open) {
@@ -122,13 +120,13 @@ async function requestBookmark(mesId, { label, nodeId = null, unique = false, al
     const response = await fetch('/api/chats/bookmark', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) }).catch(() => null);
     if (!response?.ok) {
         if (open) chatOpenRejected(owner);
-        return null;
+        return { made: null, reason: await refusalOf(response) };
     }
     const madeBookmark = await response.json();
     adoptStored(madeBookmark.stored);
     if (madeBookmark.opened) takeOpenedChat(owner, madeBookmark.opened);
     else if (open) chatOpenRejected(owner);
-    return madeBookmark;
+    return { made: madeBookmark, reason: null };
 }
 
 export async function createBranch(mesId, { swipeId = null } = {}) {
@@ -171,9 +169,10 @@ async function makeBranch(mesId, { swipeId = null, open = false, alsoLabelCurren
             nodeId = swipeNodeId;
         }
         const currentNodeId = chat[mesId]?.node_id;
-        const madeBookmark = await requestBookmark(mesId, {
+        const { made: madeBookmark } = await requestBookmark(mesId, {
             nodeId,
             unique: true,
+            branch: true,
             alsoNodeId: alsoLabelCurrent && nodeId !== null && isStoredNodeId(currentNodeId) ? currentNodeId : null,
             open,
         });
@@ -197,56 +196,77 @@ async function makeBranch(mesId, { swipeId = null, open = false, alsoLabelCurren
 }
 
 /**
- * Creates a new bookmark for a message.
+ * Bookmarks a message, or renames the bookmark it has.
  * @param {number} mesId
  * @param {object} [options={}]
  * @param {string?} [options.forceName] - forced name instead of prompting.
- * @returns {Promise<string?>}
+ * @returns {Promise<string?>} the bookmark's name; null when cancelled or not saved
  */
 export async function createNewBookmark(mesId, { forceName = null } = {}) {
     if (getSelectionState().type === 'none') {
-        toastr.info('No character selected.', 'Bookmark');
+        toastr.info(t`No character selected.`, t`Bookmark`);
         return null;
     }
     if (!chat.length) {
-        toastr.warning('The chat is empty.', 'Bookmark');
+        toastr.warning(t`The chat is empty.`, t`Bookmark`);
         return null;
     }
     if (!chat[mesId]) {
-        toastr.warning('Invalid message ID.', 'Bookmark');
+        toastr.warning(t`Invalid message ID.`, t`Bookmark`);
         return null;
     }
 
-    const lastMes = chat[mesId];
-
-    if (typeof lastMes.extra !== 'object') {
-        lastMes.extra = {};
-    }
-
-    const isReplace = lastMes.extra.bookmark_link;
-
-    let name = await getBookmarkName({ isReplace: isReplace, forceName: forceName });
-    if (!name) {
+    const nodeId = chat[mesId].node_id;
+    if (!isStoredNodeId(nodeId) && !isProvisionalNodeId(nodeId)) {
+        toastr.warning(t`That message isn't saved yet. Try again once it is.`, t`Bookmark`);
         return null;
     }
 
-    if (isStoredNodeId(lastMes.node_id) || isProvisionalNodeId(lastMes.node_id)) {
-        const madeBookmark = await requestBookmark(mesId, { label: name });
-        if (!madeBookmark) {
-            toastr.error('Could not save the bookmark.', 'Bookmark');
+    const owner = _labelOwner();
+    const start = await bookmarkStart(owner, isStoredNodeId(nodeId) ? nodeId : null);
+    if (!start) {
+        toastr.error(t`Could not check whether the message is bookmarked.`, t`Bookmark`);
+        return null;
+    }
+    const current = start.bookmark;
+
+    /** @type {string|null} */
+    let label = null;
+    /** @param {string} name */
+    const save = async (name) => {
+        if (current) {
+            if (name && name !== current.name) {
+                const renamed = await nameChatListRow(owner, { node_id: nodeId, bookmark: current.id }, name);
+                if (!renamed.ok) return nameRefusal(renamed.reason, t`The bookmark could not be renamed.`);
+            }
+            label = name || current.name;
             return null;
         }
+        const { made, reason } = await requestBookmark(mesId, { label: name || undefined });
+        if (!made) return nameRefusal(reason, t`The bookmark could not be saved.`);
+        label = made.label;
+        return null;
+    };
 
-        const extra = typeof chat[mesId]?.extra === 'object' ? { ...chat[mesId].extra } : {};
-        extra.bookmark_link = madeBookmark.label;
-        const updated = updateMessage(mesId, { extra });
-        if (updated) updateMessageBookmarkButton(updated, $(`#chat .mes[mesid="${mesId}"]`));
-        toastr.success('Bookmarked. It shows up in the chat list.', 'Bookmark', { timeOut: 6000 });
-        return madeBookmark.label;
+    if (forceName) {
+        const problem = await save(forceName.trim());
+        if (problem !== null) toastr.error(problem, t`Bookmark`);
+    } else {
+        await askName({
+            title: current ? t`Rename bookmark` : t`Bookmark`,
+            value: current?.name,
+            placeholder: current?.name ?? start.name,
+            save,
+        });
     }
+    if (label === null) return null;
 
-    toastr.warning('That message isn\'t saved yet. Try again once it is.', 'Bookmark');
-    return null;
+    const extra = typeof chat[mesId]?.extra === 'object' ? { ...chat[mesId].extra } : {};
+    extra.bookmark_link = label;
+    const updated = updateMessage(mesId, { extra });
+    if (updated) updateMessageBookmarkButton(updated, $(`#chat .mes[mesid="${mesId}"]`));
+    if (label !== current?.name) toastr.success(t`Bookmarked "${label}"`);
+    return label;
 }
 
 

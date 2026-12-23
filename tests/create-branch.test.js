@@ -46,6 +46,7 @@ function setChatMetadata(metadata) {
 
 mock.module('../public/script.js', () => ({
     showMoreMessages: async () => {},
+    nameChatListRow: jest.fn(async () => ({ ok: true, reason: null })),
     getCurrentCharacter: getCurrentCharacterMock,
     getSelectionState: jest.fn(() => ({ type: 'character' })),
     saveChat: saveChatMock,
@@ -120,8 +121,10 @@ mock.module('../public/scripts/tags.js', () => ({
     saveGroupDraftTags: jest.fn(),
 }));
 
-mock.module('../public/scripts/templates.js', () => ({
-    renderTemplateAsync: jest.fn(async () => ''),
+mock.module('../public/scripts/name-dialog.js', () => ({
+    askName: jest.fn(async () => false),
+    nameRefusal: jest.fn(),
+    refusalOf: jest.fn(async () => null),
 }));
 
 mock.module('../public/scripts/request-compression.js', () => ({

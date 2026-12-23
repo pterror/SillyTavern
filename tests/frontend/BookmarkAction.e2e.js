@@ -85,7 +85,7 @@ test('forkChat: sends one /api/chats/bookmark request and opens the branch with 
         const { forkChat } = await import('/scripts/bookmarks.js');
         return forkChat(1);
     });
-    expect(name).toMatch(/ - Branch #1$/);
+    expect(name).toBe('Branch 1');
     expect(requests).toEqual(['/api/chats/bookmark']);
 
     const state = await page.evaluate(async () => {

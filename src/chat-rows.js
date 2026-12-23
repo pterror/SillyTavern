@@ -1,4 +1,21 @@
 /**
+ * The named bookmark a message is shown with: the newest at it, as `ChatEngine.sent` picks its `bookmark_link`.
+ * @param {import('./chat-engine.js').ChatEngine} chats
+ * @param {bigint} tree
+ * @param {string} nodeId
+ * @returns {Promise<{ id: string, name: string } | null>}
+ */
+export async function shownBookmark(chats, tree, nodeId) {
+    const at = await chats.messageOf(tree, nodeId);
+    if (!at) return null;
+    const ids = await chats.store.chatQuery('bookmarksAt', { message: at.id });
+    const bookmarks = ids.length ? await chats.store.chatQuery('bookmarks', { ids }) : [];
+    const named = bookmarks.filter((/** @type {any} */ b) => b?.name);
+    const shown = named[named.length - 1];
+    return shown ? { id: String(shown.id), name: shown.name } : null;
+}
+
+/**
  * Names a chat list row: renames `bookmark`, else the bookmark at `nodeId`, else creates one there.
  * @param {import('./chat-engine.js').ChatEngine} chats
  * @param {object} p

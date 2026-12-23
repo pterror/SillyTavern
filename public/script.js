@@ -222,6 +222,7 @@ import { POPUP_RESULT, POPUP_TYPE, Popup, adjustCrop, callGenericPopup, fixToast
 import { initMacroColorsEditor } from './scripts/macro-colors-editor.js';
 import { applyMacroColors, macroColorsOf } from './scripts/macro-colors.js';
 import { renderTemplateAsync } from './scripts/templates.js';
+import { askName, nameRefusal, refusalOf } from './scripts/name-dialog.js';
 import { assetUrl, fetchAsset } from './scripts/asset-url.js';
 import { DragAndDropHandler } from './scripts/dragdrop.js';
 import { INTERACTABLE_CONTROL_CLASS, initKeyboard } from './scripts/keyboard.js';
@@ -1700,17 +1701,17 @@ export async function deleteChatListRow(owner, row) {
  * @param {{ avatar_url: string } | { group_id: string }} owner
  * @param {ChatListRow} row
  * @param {string} name
- * @returns {Promise<boolean>}
+ * @returns {Promise<{ ok: true, reason: null } | { ok: false, reason: string|null }>} `reason`: the server's, when it gave one
  */
 export async function nameChatListRow(owner, row, name) {
     const response = await fetch('/api/chats/rename', {
         method: 'POST',
         headers: getRequestHeaders(),
         body: JSON.stringify({ ...owner, node_id: row.node_id ?? undefined, bookmark: row.bookmark ?? undefined, name: name.trim() }),
-    });
-    if (!response.ok) return false;
+    }).catch(() => null);
+    if (!response?.ok) return { ok: false, reason: await refusalOf(response) };
     await eventSource.emit(event_types.CHAT_RENAMED, { ...owner, node_id: row.node_id, name: name.trim() });
-    return true;
+    return { ok: true, reason: null };
 }
 
 /**
@@ -8602,7 +8603,7 @@ export async function nameOpenLine(name) {
     const owner = openChatOwner();
     const end = openLineEnd();
     if (!owner || end === null) return false;
-    const named = await nameChatListRow(owner, { node_id: end }, name);
+    const { ok: named } = await nameChatListRow(owner, { node_id: end }, name);
     if (named) await reloadCurrentChat();
     return named;
 }
@@ -9271,18 +9272,19 @@ jQuery(async function () {
         if (!listed || !owner) return;
         const oldLabel = listed.label ?? '';
 
-        const popupText = await renderTemplateAsync('chatRename');
-        const newName = await callGenericPopup(popupText, POPUP_TYPE.INPUT, oldLabel);
-
-        if (!newName || typeof newName !== 'string' || newName == oldLabel) {
-            console.log('no new name found, aborting');
-            return;
-        }
-
-        if (!await nameChatListRow(owner, listed, newName)) {
-            await callGenericPopup(t`An error has occurred. The line was not named.`, POPUP_TYPE.TEXT);
-            return;
-        }
+        let renamed = false;
+        await askName({
+            title: t`Rename chat`,
+            value: oldLabel,
+            save: async (name) => {
+                if (!name || name === oldLabel) return null;
+                const named = await nameChatListRow(owner, listed, name);
+                if (!named.ok) return nameRefusal(named.reason, t`The chat could not be renamed.`);
+                renamed = true;
+                return null;
+            },
+        });
+        if (!renamed) return;
 
         await delay(250);
         $('#option_select_chat').trigger('click');

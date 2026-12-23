@@ -69,6 +69,19 @@ export async function freeName(name, taken) {
 }
 
 /**
+ * The first free name of the form "<word> N", counting from 1.
+ * @param {string} word
+ * @param {(name: string) => Promise<boolean>} taken
+ * @returns {Promise<string>}
+ */
+export async function numberedName(word, taken) {
+    for (let i = 1; ; i++) {
+        const name = `${word} ${i}`;
+        if (!await taken(name)) return name;
+    }
+}
+
+/**
  * @param {{ group: boolean, name: string }} owner
  * @param {number} time
  */
@@ -2687,12 +2700,13 @@ export class ChatEngine {
      * @param {bigint} p.tree
      * @param {string | null} p.node_id
      * @param {string | null} p.name
+     * @param {string} [p.numbered] with a null `name`: names it the first free "<numbered> N"
      * @param {boolean} [p.suggested]
      * @param {number} [p.mode]
      * @param {Actor} p.actor
      * @returns {Promise<{ ok: true, bookmark: bigint, name: string } | { ok: false, reason: 'unknown node' | 'name taken' }>}
      */
-    createBookmark({ tree, node_id, name, suggested = false, mode = MODE.following, actor }) {
+    createBookmark({ tree, node_id, name, numbered, suggested = false, mode = MODE.following, actor }) {
         return this.serialized(tree, async () => {
             const s = node_id === null ? null : await this.messageOf(tree, node_id);
             if (node_id !== null && !s) return { ok: false, reason: 'unknown node' };
@@ -2700,7 +2714,8 @@ export class ChatEngine {
             const actorIds = await this.actorIds(actor, records);
             if (actorIds.session === null) throw new Error('createBookmark requires a session');
             let label = name ?? chatNameAt(await this.owner(tree), this.now());
-            if (suggested || name === null) label = await freeName(label, n => this.nameTaken(tree, n));
+            if (name === null && numbered !== undefined) label = await numberedName(numbered, n => this.nameTaken(tree, n));
+            else if (suggested || name === null) label = await freeName(label, n => this.nameTaken(tree, n));
             else if (await this.nameTaken(tree, label)) return { ok: false, reason: 'name taken' };
             const b = this.next.position++;
             const where = s === null ? { kind: 'positionRoot', tree, time: this.now() } : { kind: 'positionCreate', pointer: s.id };
