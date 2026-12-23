@@ -1,6 +1,6 @@
 import { devices } from '@playwright/test';
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, openInfoTab } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, openInfoTab, useTheme } from './frontent-test-utils.js';
 import { cardToGreetingsModel } from '../../src/greeting-list.js';
 import { hashGreetingText } from '../../src/greeting-ops.js';
 import { windowCopy } from '../util/ui-window.js';
@@ -151,6 +151,19 @@ const goSelected = page => list(page).getByRole('button', { name: /^(Switch|Show
 
 test.describe('swipe list', () => {
     test.beforeEach(testSetup.awaitST);
+
+    test('its box has the theme\'s panel color and border, though no kit page is around it', async ({ page }) => {
+        const avatar = await createCharacter(page, 'Glass', ['First.', 'Second.']);
+        await openCharacter(page, avatar);
+        await useTheme(page, 'E2E glass', {
+            'theme/blur_tint_color': 'rgba(20, 60, 100, 0.4)',
+            'theme/border_color': 'rgba(200, 50, 150, 0.8)',
+        });
+        await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
+        await expect(list(page)).toBeVisible();
+        await expect(list(page)).toHaveCSS('background-color', 'rgba(20, 60, 100, 0.4)');
+        await expect(list(page)).toHaveCSS('border', '1px solid rgba(200, 50, 150, 0.8)');
+    });
 
     test('opens at the current swipe from the counter', async ({ page }) => {
         const avatar = await createCharacter(page, 'Alt', ['Hello *there*.', 'Second **bold**.', 'Third.']);

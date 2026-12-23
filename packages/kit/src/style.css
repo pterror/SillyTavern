@@ -50,9 +50,11 @@
     }
 
     /* An old element placed in a kit part (`slotOf` marks it data-host) keeps the app's look: rules for what is inside
-       a kit component stop at it. */
+       a kit component stop at it. A selector in a scope matches only what is inside the scope's root; `:scope` is the
+       root itself, needed where a component's root is what is styled, as a dialog's or a popover's is. */
     @scope ([data-kit]) to ([data-host]) {
-        :focus-visible {
+        :focus-visible,
+        :where(:scope):focus-visible {
             outline: calc(var(--st-space) / 2) solid var(--st-focus);
             outline-offset: calc(var(--st-space) / 4);
         }
@@ -319,7 +321,8 @@
 
     /* Every popup's surface: interact and popover.tsx draw each as a `popover`, all but a tooltip. */
     @scope ([data-kit]) to ([data-host]) {
-        :is([popover], [data-part='tooltip']) {
+        :is([popover], [data-part='tooltip']),
+        :where(:scope)[popover] {
             border: var(--st-hairline) solid var(--st-border);
             border-radius: var(--st-popup-radius);
             background: var(--st-raised);
@@ -1021,6 +1024,11 @@
         min-inline-size: min(30rem, 90vw);
         max-block-size: 80vh;
         padding: var(--st-space-3);
+    }
+
+    /* Focused as it opens, for its name to be read; it is no control. */
+    [data-kit='dialog']:focus {
+        outline: none;
     }
 
     [data-kit='dialog']:not(:popover-open) {
