@@ -521,6 +521,11 @@
         overflow: auto;
     }
 
+    /* A popup's surface (Picker's and the text editor's), not a control's, which is translucent. */
+    [role='listbox'][popover] {
+        background: var(--st-raised);
+    }
+
     [role='option'] {
         padding-inline: var(--st-space-2);
         display: flex;
@@ -834,7 +839,7 @@
        view in place itself (its scrollBy), and both would move it twice. */
     [data-kit='feed'] [role='feed'] {
         position: relative;
-        block-size: 70vh;
+        min-block-size: 0;
         overflow: auto;
         overflow-anchor: none;
     }
@@ -853,10 +858,19 @@
         outline-offset: calc(var(--st-space) / -2);
     }
 
+    /* A press makes its article active, which interact then scrolls into view, moving what is pressed from under the
+       pointer: no click. With a margin past both edges of the view, the article counts as in view while pressed. */
+    [data-kit='feed'] [role='article']:active {
+        scroll-margin-block: 100vh;
+    }
+
     /* The strip of marks is beside the feed and as tall as it, a mark at its article's share of the order. */
     [data-kit='feed'] {
+        block-size: 70vh;
+        min-block-size: var(--st-card);
         display: grid;
         grid-template-columns: 1fr auto;
+        grid-template-rows: minmax(0, 1fr);
     }
 
     [data-kit='feed'] [data-part='heading'] {
@@ -1003,19 +1017,53 @@
         cursor: pointer;
     }
 
+    /* A popover in the top layer (interact's), which the browser centers. */
     [data-kit='dialog'] {
         display: flex;
         flex-direction: column;
         gap: var(--st-space-3);
         min-inline-size: min(30rem, 90vw);
         max-block-size: 80vh;
+        padding: var(--st-space-3);
+        border: var(--st-hairline) solid var(--st-border);
+        border-radius: var(--st-radius);
+        background: var(--st-raised);
+        color: var(--st-text);
+    }
+
+    [data-kit='dialog']:not(:popover-open) {
+        display: none;
+    }
+
+    [data-kit='dialog']::backdrop {
+        background: color-mix(in oklab, var(--st-surface) 60%, transparent);
+    }
+
+    [data-kit='dialog'] > [data-part='title'] {
+        margin: 0;
+    }
+
+    /* Only the body shrinks and scrolls, so the title and the actions stay in view. */
+    [data-kit='dialog'] > :is([data-part='title'], [data-part='actions']) {
+        flex: none;
     }
 
     [data-kit='dialog'] > [data-part='body'] {
+        min-block-size: 0;
         display: flex;
         flex-direction: column;
         gap: var(--st-space-2);
         overflow: auto;
+    }
+
+    /* A feed scrolls itself, so it shrinks to the room the rest of the body leaves; the body scrolls only when even its
+       least height doesn't fit. */
+    [data-kit='dialog'] > [data-part='body'] > [data-kit='stack']:has(> [data-kit='feed']) {
+        min-block-size: 0;
+    }
+
+    [data-kit='dialog'] > [data-part='body'] > [data-kit='stack']:has(> [data-kit='feed']) > :not([data-kit='feed']) {
+        flex-shrink: 0;
     }
 
     /* popover.tsx places it by --st-popover-x and -y; a narrow window shows it as a bottom sheet instead. */

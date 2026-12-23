@@ -298,13 +298,18 @@ test.describe('swipe list', () => {
         // The last article may be scrolled below the feed, where a press would land outside the dialog and close it.
         const handle = rows(page).nth(3).locator('[data-part=drag]');
         await handle.scrollIntoViewIfNeeded();
-        const target = await rows(page).nth(0).boundingBox();
+        const feed = list(page).getByRole('feed');
         const from = await handle.boundingBox();
-        const feed = await list(page).boundingBox();
-        if (!target || !from || !feed) throw new Error('no boxes');
+        const view = await feed.boundingBox();
+        if (!from || !view) throw new Error('no boxes');
         await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
         await page.mouse.down();
-        await page.mouse.move(target.x + 30, Math.max(target.y, feed.y) + 5, { steps: 8 });
+        // Each move near the feed's top edge scrolls it, until the first article is at the top.
+        await expect.poll(async () => {
+            await page.mouse.move(view.x + 30, view.y + 10, { steps: 8 });
+            return feed.evaluate(element => element.scrollTop);
+        }).toBe(0);
+        await page.mouse.move(view.x + 30, view.y + 5);
         await page.mouse.up();
         await expect(rowText(rows(page).nth(0))).toContainText('Three');
         await expect.poll(async () => (await storedModel(page, avatar)).greetings).toEqual([g[3], g[0], 'One *edited*', g[2]]);
