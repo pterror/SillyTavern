@@ -132,12 +132,11 @@ export const SPACE = token('space', {
 });
 export const BLUR = token('blur', {
     syntax: '<length>',
-    initial: '10px',
+    initial: '0px',
     label: text`Panel blur`,
     group: 'effects',
     range: [0, 30, 1],
     unit: text`px`,
-    legacy: 'calc(var(--blurStrength) * 1px)',
 });
 
 export const TOKENS: readonly Token[] = [

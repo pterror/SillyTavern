@@ -28,7 +28,7 @@ test.describe('Kit dialog', () => {
             'theme/border_color': 'rgba(200, 50, 150, 0.8)',
         });
         // No setting sets the blur: a theme does it in its CSS.
-        await page.addStyleTag({ content: ':root { --blurStrength: 7; }' });
+        await page.addStyleTag({ content: ':root { --st-blur: 7px; }' });
         const surface = {
             backgroundColor: 'rgba(20, 60, 100, 0.4)',
             borderTopColor: 'rgba(200, 50, 150, 0.8)',

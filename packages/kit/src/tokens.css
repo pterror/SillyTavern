@@ -93,7 +93,7 @@
 @property --st-blur {
     syntax: '<length>';
     inherits: true;
-    initial-value: 10px;
+    initial-value: 0px;
 }
 
 @layer kit-tokens {
@@ -111,6 +111,5 @@
         --st-shadow: var(--black70a);
         --st-dim: var(--black30a);
         --st-font-scale: var(--fontScale);
-        --st-blur: calc(var(--blurStrength) * 1px);
     }
 }
