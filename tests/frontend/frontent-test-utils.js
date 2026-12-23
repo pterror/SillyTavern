@@ -646,3 +646,23 @@ export async function fromTabMenu(page, tab, name) {
     await tab.dispatchEvent('contextmenu', { button: 2 });
     await page.locator('[data-kit=popover]').getByRole('button', { name, exact: true }).click();
 }
+
+/**
+ * Stores a theme's settings as a preset, and switches it on.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name
+ * @param {Record<string, string | number>} settings by setting name (`theme/…`)
+ */
+export async function useTheme(page, name, settings) {
+    const answers = await page.evaluate(async ({ name, settings }) => {
+        // @ts-ignore
+        const headers = stTest.context().getRequestHeaders();
+        const act = async (/** @type {string} */ type, /** @type {object} */ payload) =>
+            (await fetch('/api/ui/action', { method: 'POST', headers, body: JSON.stringify({ type, payload }) })).json();
+        return [
+            await act('presets.all.import', { name, settings, overwrite: false }),
+            await act('presets.all.switchOn', { name }),
+        ];
+    }, { name, settings });
+    expect(answers).toMatchObject([{ ok: true }, { ok: true }]);
+}

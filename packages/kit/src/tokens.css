@@ -60,6 +60,18 @@
     initial-value: rgb(100 160 255);
 }
 
+@property --st-shadow {
+    syntax: '<color>';
+    inherits: true;
+    initial-value: rgb(0 0 0 / 70%);
+}
+
+@property --st-dim {
+    syntax: '<color>';
+    inherits: true;
+    initial-value: rgb(0 0 0 / 30%);
+}
+
 @property --st-radius {
     syntax: '<length>';
     inherits: true;
@@ -87,12 +99,17 @@
 @layer kit-tokens {
     :root {
         --st-surface: var(--SmartThemeBlurTintColor);
+        --st-raised: var(--SmartThemeBlurTintColor);
         --st-text: var(--SmartThemeBodyColor);
         --st-muted: var(--SmartThemeEmColor);
         --st-accent: var(--SmartThemeQuoteColor);
+        --st-danger: var(--danger-color);
         --st-warning: var(--golden);
         --st-success: var(--active);
         --st-border: var(--SmartThemeBorderColor);
+        --st-focus: var(--interactable-outline-color);
+        --st-shadow: var(--black70a);
+        --st-dim: var(--black30a);
         --st-font-scale: var(--fontScale);
         --st-blur: calc(var(--blurStrength) * 1px);
     }

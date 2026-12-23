@@ -34,6 +34,7 @@ export const RAISED = token('raised', {
     initial: 'rgb(38 38 38)',
     label: text`Raised panels`,
     group: 'colors',
+    legacy: 'var(--SmartThemeBlurTintColor)',
 });
 export const TEXT_COLOR = token('text', {
     syntax: '<color>',
@@ -61,6 +62,7 @@ export const DANGER = token('danger', {
     initial: 'rgb(220 60 60)',
     label: text`Danger`,
     group: 'colors',
+    legacy: 'var(--danger-color)',
 });
 export const WARNING = token('warning', {
     syntax: '<color>',
@@ -88,6 +90,21 @@ export const FOCUS = token('focus', {
     initial: 'rgb(100 160 255)',
     label: text`Focus ring`,
     group: 'colors',
+    legacy: 'var(--interactable-outline-color)',
+});
+export const SHADOW = token('shadow', {
+    syntax: '<color>',
+    initial: 'rgb(0 0 0 / 70%)',
+    label: text`Popup shadows`,
+    group: 'colors',
+    legacy: 'var(--black70a)',
+});
+export const DIM = token('dim', {
+    syntax: '<color>',
+    initial: 'rgb(0 0 0 / 30%)',
+    label: text`Page behind a dialog`,
+    group: 'colors',
+    legacy: 'var(--black30a)',
 });
 export const RADIUS = token('radius', {
     syntax: '<length>',
@@ -134,6 +151,8 @@ export const TOKENS: readonly Token[] = [
     SUCCESS,
     BORDER,
     FOCUS,
+    SHADOW,
+    DIM,
     RADIUS,
     FONT_SCALE,
     SPACE,

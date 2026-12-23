@@ -25,7 +25,10 @@
         --st-pressed: color-mix(in oklab, var(--st-text) 18%, transparent);
         --st-selected: color-mix(in oklab, var(--st-accent) 25%, transparent);
         --st-disabled: color-mix(in oklab, var(--st-text) 45%, transparent);
-        --st-control: color-mix(in oklab, var(--st-raised) 80%, var(--st-text) 5%);
+        /* From the text's color alone: a translucent panel color mixed in can cancel out against the page behind. */
+        --st-control: color-mix(in oklab, var(--st-text) 6%, transparent);
+        /* 10px at the default radius, as the old popups (.popup in public/css/popup.css). */
+        --st-popup-radius: calc(var(--st-radius) * 5 / 3);
         --st-line: calc(var(--st-font) * 2);
         --st-hairline: max(1px, calc(var(--st-space) / 4));
         --st-card: calc(var(--st-font) * 14);
@@ -287,6 +290,10 @@
             padding-inline: var(--st-space-2);
         }
 
+        [role='listbox'] {
+            background: var(--st-raised);
+        }
+
         :is([data-part='field'], [role='textbox']) {
             inline-size: 100%;
         }
@@ -307,6 +314,18 @@
         :disabled {
             color: var(--st-disabled);
             cursor: default;
+        }
+    }
+
+    /* Every popup's surface: interact and popover.tsx draw each as a `popover`, all but a tooltip. */
+    @scope ([data-kit]) to ([data-host]) {
+        :is([popover], [data-part='tooltip']) {
+            border: var(--st-hairline) solid var(--st-border);
+            border-radius: var(--st-popup-radius);
+            background: var(--st-raised);
+            backdrop-filter: blur(var(--st-blur));
+            box-shadow: 0 0 calc(var(--st-space) * 3.5) var(--st-shadow);
+            color: var(--st-text);
         }
     }
 
@@ -366,8 +385,6 @@
         inset-inline-start: 50%;
         translate: -50% var(--st-space-1);
         padding: var(--st-space-1) var(--st-space-2);
-        border-radius: var(--st-radius);
-        background: var(--st-raised);
         white-space: nowrap;
         pointer-events: none;
         opacity: 0;
@@ -383,10 +400,6 @@
         min-inline-size: 10rem;
         margin: 0;
         padding: var(--st-space-1) 0;
-        border: var(--st-hairline) solid var(--st-border);
-        border-radius: var(--st-radius);
-        background: var(--st-raised);
-        color: var(--st-text);
         list-style: none;
     }
 
@@ -517,13 +530,7 @@
     }
 
     [role='listbox'] {
-        background: var(--st-raised);
         overflow: auto;
-    }
-
-    /* A popup's surface (Picker's and the text editor's), not a control's, which is translucent. */
-    [role='listbox'][popover] {
-        background: var(--st-raised);
     }
 
     [role='option'] {
@@ -610,9 +617,6 @@
         min-inline-size: max(var(--st-label), anchor-size(inline));
         max-block-size: min(320px, 50vh);
         padding: 0;
-        border: var(--st-hairline) solid var(--st-border);
-        border-radius: var(--st-radius);
-        color: var(--st-text);
     }
 
     [data-part='combobox'] > [data-part='listbox'] > [data-part='sizer'] {
@@ -645,10 +649,6 @@
         overflow: auto;
         margin: 0;
         padding: var(--st-space-1) 0;
-        border: var(--st-hairline) solid var(--st-border);
-        border-radius: var(--st-radius);
-        background: var(--st-raised);
-        color: var(--st-text);
     }
 
     [data-part='select'] > [data-part='listbox'] :is([role='option'], [role='group'] > [data-part='header']) {
@@ -702,10 +702,6 @@
     [data-kit='help'] [data-part='content'] {
         max-inline-size: min(40ch, 90vw);
         padding: var(--st-space-2);
-        border: var(--st-hairline) solid var(--st-border);
-        border-radius: var(--st-radius);
-        background: var(--st-raised);
-        color: var(--st-text);
     }
 
     /* Named for assistive technology, not shown: the icon or sample shows it. */
@@ -1025,10 +1021,6 @@
         min-inline-size: min(30rem, 90vw);
         max-block-size: 80vh;
         padding: var(--st-space-3);
-        border: var(--st-hairline) solid var(--st-border);
-        border-radius: var(--st-radius);
-        background: var(--st-raised);
-        color: var(--st-text);
     }
 
     [data-kit='dialog']:not(:popover-open) {
@@ -1036,7 +1028,7 @@
     }
 
     [data-kit='dialog']::backdrop {
-        background: color-mix(in oklab, var(--st-surface) 60%, transparent);
+        background: var(--st-dim);
     }
 
     [data-kit='dialog'] > [data-part='title'] {
@@ -1077,10 +1069,6 @@
         inline-size: min(28rem, calc(100vw - 2 * var(--st-space-2)));
         max-block-size: 70vh;
         padding: var(--st-space-3);
-        border: var(--st-hairline) solid var(--st-border);
-        border-radius: var(--st-radius);
-        background: var(--st-raised);
-        color: var(--st-text);
     }
 
     @media (inline-size < 40rem) {
@@ -1409,7 +1397,7 @@
         block-size: var(--st-line);
         border: var(--st-hairline) solid var(--st-text);
         border-radius: 50%;
-        background: var(--st-control);
+        background: var(--st-raised);
         opacity: 0;
     }
 
@@ -1421,7 +1409,7 @@
     [data-kit='picture-grid'] [data-part='cell'][aria-selected='true'] [data-part='tick'] {
         border-color: var(--st-accent);
         background: var(--st-accent);
-        box-shadow: inset 0 0 0 calc(var(--st-space) / 2) var(--st-control);
+        box-shadow: inset 0 0 0 calc(var(--st-space) / 2) var(--st-raised);
     }
 
     [data-kit='picture-grid'] > [data-part='bulk'] {
@@ -1471,7 +1459,7 @@
         margin-inline-start: calc(-1 * (var(--st-line) + var(--st-space-2)));
         margin-inline-end: var(--st-space-2);
         border-radius: var(--st-radius);
-        background: var(--st-control);
+        background: var(--st-raised);
         cursor: pointer;
     }
 
