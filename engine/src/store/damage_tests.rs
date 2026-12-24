@@ -931,14 +931,16 @@ fn run_files(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
 #[test]
 fn an_open_store_protects_its_runs_and_checks_them() {
     let dir = temp_dir("runs");
-    filled(&dir, SMALL).close();
+    // Without merges: one still due at closing would be made after opening, and change which runs there are.
+    let cfg = StoreConfig { ks: KsConfig { fan_in: 1000, ..SMALL.ks }, ..SMALL };
+    filled(&dir, cfg).close();
     let original = run_files(&dir);
     let runs: Vec<&String> = original.keys().filter(|n| n.ends_with(".run")).collect();
     assert_eq!(original.len(), 2 * runs.len());
     for (name, _) in original.iter().filter(|(n, _)| n.ends_with(".ecc")) {
         fs::remove_file(dir.join("runs").join(name)).unwrap();
     }
-    let s = open(&dir, SMALL);
+    let s = open(&dir, cfg);
     wait_checked(&s);
     assert!(run_files(&dir) == original, "some runs have no extra blocks or others");
 
