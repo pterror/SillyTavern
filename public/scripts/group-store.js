@@ -10,7 +10,7 @@ const READ_BATCH_SIZE = 500;
 
 /**
  * @param {string[]} ids
- * @returns {Promise<Map<string, Group>>}
+ * @returns {Promise<Map<string, Group>>} without missing and damaged groups
  */
 export async function readGroups(ids) {
     /** @type {Map<string, Group>} */
@@ -23,7 +23,7 @@ export async function readGroups(ids) {
             body: JSON.stringify({ ids: distinct.slice(start, start + READ_BATCH_SIZE) }),
         });
         if (!response.ok) throw new Error(`/api/groups/batch responded ${response.status}`);
-        for (const group of await response.json()) found.set(String(group.id), group);
+        for (const group of await response.json()) if (!group.damaged) found.set(String(group.id), group);
     }
     return found;
 }

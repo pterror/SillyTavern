@@ -147,7 +147,7 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
     const choosing = () => props.actions?.state.view().selecting === true;
     // `permanent`: Ctrl, Alt, Cmd or middle button.
     const click = (shift: boolean, permanent = false) => {
-        if (!props.actions || props.actions.state.busy()) return;
+        if (!props.actions || props.actions.state.busy() || props.row.damaged) return;
         if (choosing()) {
             if (props.row.type === 'character') props.actions.old.toggle(props.row.entity, props.row.position, shift);
         } else {
@@ -175,7 +175,7 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                     bogus_folder_select: props.row.type === 'folder',
                     is_fav: props.row.favorite,
                     character_selected: selected(),
-                    disabled: choosing() && props.row.type !== 'character',
+                    disabled: choosing() && (props.row.type !== 'character' || props.row.damaged),
                 },
             ]}
 
@@ -208,7 +208,7 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
             onContextMenu={
                 props.actions
                     ? (event) => {
-                          if (props.row.type !== 'character') return;
+                          if (props.row.type !== 'character' || props.row.damaged) return;
                           event.preventDefault();
                           event.stopPropagation();
                           if (props.actions!.state.busy()) return;
@@ -243,7 +243,7 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                     : props.row.name
             }
         >
-            <Show when={choosing() && props.row.type === 'character'}>
+            <Show when={choosing() && props.row.type === 'character' && !props.row.damaged}>
                 <input
                     type="checkbox"
                     class="bulk_select_checkbox"
@@ -256,7 +256,9 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
             </Show>
             <div
                 class={
-                    !collage()
+                    props.row.damaged
+                        ? 'missing-avatar fa-solid fa-user-slash'
+                        : !collage()
                         ? 'avatar'
                         : props.row.groupAvatar?.images.length === 0
                           ? 'missing-avatar fa-solid fa-user-slash'
@@ -266,7 +268,7 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                 }
                 title={props.row.type === 'character' ? `${props.row.name}\nFile: ${props.row.entity}` : props.row.name}
             >
-                <Show when={props.row.type === 'character'}>
+                <Show when={props.row.type === 'character' && !props.row.damaged}>
                     <img src={props.row.image} alt={props.row.name} loading="lazy" />
                 </Show>
                 <Show when={collage()}>
@@ -315,7 +317,7 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                         </small>
                         <small class="ch_additional_info ch_avatar_url">{props.row.filename}</small>
                     </Show>
-                    <Show when={props.row.type !== 'character'}>
+                    <Show when={props.row.type !== 'character' && !props.row.damaged}>
                         <small
                             class={[
                                 'ch_additional_info',
@@ -329,7 +331,7 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                         </small>
                     </Show>
                 </div>
-                <Show when={props.row.type === 'group'}>
+                <Show when={props.row.type === 'group' && !props.row.damaged}>
                     <small class="character_name_block_sub_line">{t('in this group')}</small>
                 </Show>
                 <Show when={props.row.type !== 'folder'}>
@@ -343,12 +345,19 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                         aria-hidden="true"
                     />
                     <input class="ch_fav" value={String(props.row.favorite)} hidden />
-                    <Show when={props.row.type === 'character'}>
+                    <Show when={props.row.damaged}>
+                        <div class="ch_description">
+                            {props.row.type === 'group'
+                                ? t("This group is damaged and can't be read.")
+                                : t("This character is damaged and can't be read.")}
+                        </div>
+                    </Show>
+                    <Show when={props.row.type === 'character' && !props.row.damaged}>
                         <div class={['ch_description', { displayNone: props.row.description === '' }]}>
                             {props.row.description}
                         </div>
                     </Show>
-                    <Show when={props.row.type === 'group'}>
+                    <Show when={props.row.type === 'group' && !props.row.damaged}>
                         <div class="group_select_block_list ch_description">
                             <For each={props.row.members}>
                                 {(member, index) => (

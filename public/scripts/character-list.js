@@ -879,7 +879,8 @@ export function createCharacterList({
         }
         return {
             id: `${entity.type}:${entity.id}`, entity: String(entity.id), type: entity.type,
-            name, thing: String(item.thing ?? ''), image: folder || group ? '' : characterThumbnail(item),
+            name, thing: String(item.thing ?? ''), image: folder || group || item.damaged ? '' : characterThumbnail(item),
+            ...(item.damaged ? { damaged: true } : {}),
             favorite: normalizeFav(item.fav),
             description: String(item.data?.creator_notes ?? ''), version: String(item.data?.character_version ?? ''),
             creator: String(item.data?.creator ?? ''), auxiliary: auxiliaryField(),
@@ -1578,7 +1579,7 @@ async function syncCached() {
         for (const avatar of upserted) {
             const character = full.get(avatar);
             if (!character) deleted.add(avatar);
-            else if (charactersStore.has(avatar)) charactersStore.update(avatar, character);
+            else if (!character.damaged && charactersStore.has(avatar)) charactersStore.update(avatar, character);
         }
     }
     if (deleted.size > 0) {

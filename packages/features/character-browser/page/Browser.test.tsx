@@ -105,6 +105,33 @@ test('sends intents for row activation and keyboard selection', async () => {
     expect(s.actionPorts.toggle).toHaveBeenLastCalledWith('a.png', 0, false);
 });
 
+test('shows a damaged character and group in their place, offering nothing', async () => {
+    const s = mount();
+    await s.show([
+        row('a.png', 'First'),
+        { ...row('b.png', 'Second'), description: '', damaged: true },
+        { ...row('g', 'Group'), type: 'group', damaged: true },
+        row('c.png', 'Third'),
+    ]);
+    const rows = [...s.host.querySelectorAll<HTMLElement>('.entity_block')];
+    expect(rows.map((one) => one.querySelector('.ch_name')?.textContent)).toEqual(['First', 'Second', 'Group', 'Third']);
+    expect(rows[1]!.querySelector('.ch_description')?.textContent).toBe("This character is damaged and can't be read.");
+    expect(rows[2]!.querySelector('.ch_description')?.textContent).toBe("This group is damaged and can't be read.");
+    expect(rows[1]!.querySelector('img')).toBeNull();
+    for (const damaged of rows.slice(1, 3)) {
+        damaged.click();
+        damaged.dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true }));
+        damaged.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
+        damaged.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    }
+    expect(s.actionPorts.activate).not.toHaveBeenCalled();
+    expect(s.actionPorts.mode).not.toHaveBeenCalled();
+    s.actions.show({ selecting: true, selected: ['a.png'], count: 1, approximate: false, all: false });
+    expect(rows.map((one) => one.querySelector('input[type=checkbox]') !== null)).toEqual([true, false, false, true]);
+    rows[1]!.click();
+    expect(s.actionPorts.toggle).not.toHaveBeenCalled();
+});
+
 test('waits for the repository response before changing the visible page', async () => {
     const s = mount();
     await s.show([row('a.png', 'First')]);
