@@ -9,10 +9,13 @@ A world knows nothing about prompts, chats, cards or lorebooks; those are how th
 (`prompt-model.md`, Reading worlds). A lorebook is a world's import/export format, not its storage. The UI says
 "World".
 
+A world is a collection, as a tag or a folder is. Characters and entries can be in several worlds without a copy, and a
+character needn't be in any.
+
 - **One source of truth.** The world's changes are the only source. Current state, the index (names to entries,
   mentions, references to an entry) and every view are derived, never written by hand. Derived data may be stored as an
   index, never as a second source of truth. The architecture supports collaboration, not necessarily all of it at once.
-- **Entries.** Everything in a world is an entry: a place, a person, an event, a rule, a group, the world itself. An
+- **Entries.** An entry can be about anything: a place, a person, an event, a rule, a group, the world itself. An
   entry's id is stable across renames and moves. Fields are open; a kind is a set of fields used together, never a
   required type. A new entry exists at once, blank.
 - **Names.** An occurrence of an entry's name in text is a reference to the entry: it is drawn in the entry's look,
@@ -133,7 +136,8 @@ Full settings open in place; cards stay minimal.
 
 ## Compatibility
 
-Entries are stored per book in the engine, keyed by upstream `uid`, ordered by `displayIndex`. This tool's entry data
+The engine stores entries per book, keyed by upstream `uid` and ordered by `displayIndex`. For an entry to be in
+several worlds it needs an id of its own, with each world holding the id and the order. This tool's entry data
 (names, relations, look, small picture) lives in the entry's `extensions`, so it round-trips through card books. A
 world's own data (views, grouping default, shared looks, fonts) is stored on the book. Each reply stores its activation
 record in the same write as the reply: each entry that came up and why, the spans each key matched, its placement, and

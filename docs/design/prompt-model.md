@@ -79,15 +79,21 @@ one; any other is listed as lost, not dropped silently.
 ## Entries and books
 
 An **entry** is a section that isn't always there: content, role, placement, and a **condition** for when it's
-active. A **book** is a list of entries. Books are attached at levels (chat, character, user, as with every setting:
-a chat's book is its own, the character's is the card's), and a prompt preset names books too.
+active. A **book** is a list of entries.
+
+Something always holds an entry: a lorebook, a character, a preset or a point in the history. Several can hold the same
+entry without a copy; an entry nothing holds is deleted.
+
+What a point in the history holds applies from there on, on that branch, until a later point changes or removes it.
+That goes for notes, who is present, the lorebooks in use and settings. The chat as a whole holds nothing: what applies
+from the start is held by the first point.
 
 - The system prompt is an entry in the preset's book: `first in prompt` by default, always; an imported story string
   or prompt order places it where it has it.
 - **Notes**: any number. A note is a prompt part (text, a position or depth, a role, an optional condition), the same
   shape as a constant lorebook entry. The notes are one setting, merged by note id along the settings cascade:
-  the chat, pinned bookmarks, the character and the card; a nearer place changes or switches off one note by id. A note
-  stops applying by a statement at a later message switching it off (that branch only), or by its condition ("for N
+  the history (nearest point first), pinned bookmarks, the character and the card; a nearer place changes or switches
+  off one note by id. A note stops applying when a later point switches it off, or by its condition ("for N
   messages after it was set", "until message N", "while a state key is true", "until the next pinned bookmark"). The
   interval and the character's note are conditions and sources, not separate features.
 - The current builder reads upstream's Author's Note as the `note` section, `in history, 4 from the end`: its own text
@@ -136,13 +142,12 @@ model's entries and the entries they're in, not a second structure.
   link.
 - Conditions are world predicates over a context with the chat added: `{ state, chat, activations, generation }`,
   activations being earlier turns, for sticky and cooldown.
-- Characters, personas and groups of characters are world entries; a character is an entry with the card's fields
-  (description, personality, scenario, greetings, examples, ...), which the card provider reads. A chat activates
-  from its worlds, the persona and every member; a chat with one character is a group of one.
-- Cards and lorebooks are formats for the world's `export`: a card is one character entry and what is in it, a
+- A character isn't an entry: it needs nothing to hold it. Its description, personality, scenario, greetings and
+  examples are text it holds, which the card provider reads. A persona is a character. Entries come from the lorebooks
+  in use, the persona and everyone present.
+- Cards and lorebooks are formats for the world's `export`: a card is one character and what is in it, a
   lorebook a world's entries; a world file carries any selection, characters included. Upstream's formats are
   written where they can say it; what they can't is listed as lost.
-- Characters as entries need the library's store and the world's to be one store.
 
 ## Activation
 
