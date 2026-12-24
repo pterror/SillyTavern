@@ -6,10 +6,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 
-use super::block::{Block, BlockBuilder, Cursor, KIND_DATA, KIND_INDEX, RevCursor};
+use super::block::{self, Block, BlockBuilder, Cursor, KIND_DATA, KIND_INDEX, RevCursor};
 use super::cache::{Cache, Cached};
+use super::protect::{self, Maker, Repairs, RunId};
 use super::val::Val;
 use super::{KsError, KsResult};
+use crate::disk::{self, DataFile};
 use crate::log::format::{get_uvarint, put_uvarint};
 
 const MAGIC: &[u8; 8] = b"st-run\0\x01";
@@ -108,7 +110,7 @@ pub fn parse_run_name(name: &str) -> Option<(u64, u64)> {
 }
 
 enum RunFile {
-    File(File),
+    File(DataFile),
     Memory(Memory),
 }
 
@@ -120,7 +122,7 @@ struct Memory {
 
 impl RunFile {
     fn open(path: &Path) -> io::Result<RunFile> {
-        Ok(RunFile::File(File::open(path)?))
+        Ok(RunFile::File(DataFile::open(path)?))
     }
 
     fn len(&self, path: &Path) -> io::Result<u64> {
@@ -132,7 +134,7 @@ impl RunFile {
 
     fn read_exact_at(&self, buf: &mut [u8], offset: u64) -> io::Result<()> {
         match self {
-            RunFile::File(file) => read_exact_at(file, buf, offset),
+            RunFile::File(file) => file.read_exact_at(buf, offset),
             RunFile::Memory(m) => {
                 if let Some(f) = m.file.get() {
                     return f.read_exact_at(buf, offset);
@@ -165,28 +167,6 @@ impl RunFile {
     }
 }
 
-fn read_exact_at(file: &File, mut buf: &mut [u8], mut offset: u64) -> io::Result<()> {
-    while !buf.is_empty() {
-        #[cfg(unix)]
-        let n = std::os::unix::fs::FileExt::read_at(file, buf, offset)?;
-        #[cfg(windows)]
-        let n = std::os::windows::fs::FileExt::seek_read(file, buf, offset)?;
-        #[cfg(not(any(unix, windows)))]
-        let n = {
-            use std::io::{Read, Seek, SeekFrom};
-            let mut f = file;
-            f.seek(SeekFrom::Start(offset))?;
-            f.read(buf)?
-        };
-        if n == 0 {
-            return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
-        }
-        buf = &mut buf[n..];
-        offset += n as u64;
-    }
-    Ok(())
-}
-
 static NEXT_UID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Default)]
@@ -203,10 +183,80 @@ struct Split {
     entries: f64,
 }
 
+/// The bytes of a run, and what repairs them.
+struct Stored {
+    path: PathBuf,
+    file: RunFile,
+    id: RunId,
+    repairs: Option<Arc<Repairs>>,
+}
+
+impl Stored {
+    fn corrupt(&self, why: String) -> KsError {
+        KsError::Corrupt {
+            file: self.path.display().to_string(),
+            why,
+        }
+    }
+
+    /// What `parse` makes of `len` bytes at `offset`. If it refuses them or they can't be read, they are repaired.
+    fn get<T>(
+        &self,
+        offset: u64,
+        len: u64,
+        parse: impl Fn(Vec<u8>) -> Result<T, String>,
+    ) -> KsResult<T> {
+        let mut buf = vec![0; len as usize];
+        let why = match self.file.read_exact_at(&mut buf, offset) {
+            Ok(()) => match parse(buf) {
+                Ok(t) => return Ok(t),
+                Err(why) => why,
+            },
+            Err(e) if self.repairs.is_none() => return Err(e.into()),
+            Err(e) => e.to_string(),
+        };
+        let repaired = self.repairs.as_ref().and_then(|r| r.restore(self.id, offset, len, parse));
+        repaired.ok_or_else(|| self.corrupt(format!("{len} bytes at {offset}: {why}")))
+    }
+}
+
+struct Footer {
+    has_kinds: bool,
+    top: Handle,
+    levels: u32,
+    entries: u64,
+    covered: u64,
+    dels: u64,
+}
+
+impl Footer {
+    fn parse(f: &[u8], (lo, hi): RunId) -> Result<Footer, String> {
+        let u64_at = |i: usize| u64::from_le_bytes(f[i..i + 8].try_into().unwrap());
+        let u32_at = |i: usize| u32::from_le_bytes(f[i..i + 4].try_into().unwrap());
+        if (&f[..8] != MAGIC && &f[..8] != MAGIC_KINDS) || crc32c::crc32c(&f[..56]) != u32_at(56) {
+            return Err("bad footer magic or checksum".into());
+        }
+        if (u64_at(40), u64_at(48)) != (lo, hi) {
+            return Err("footer flush range doesn't match file name".into());
+        }
+        Ok(Footer {
+            has_kinds: &f[..8] == MAGIC_KINDS,
+            top: Handle {
+                offset: u64_at(8),
+                len: u64::from(u32_at(16)),
+            },
+            levels: u32_at(20),
+            entries: u64_at(24),
+            covered: u64_at(32),
+            dels: u64::from(u32_at(60)),
+        })
+    }
+}
+
 pub struct Run {
     pub uid: u64,
     pub path: PathBuf,
-    file: RunFile,
+    stored: Stored,
     pub lo: u64,
     pub hi: u64,
     pub covered: u64,
@@ -214,6 +264,7 @@ pub struct Run {
     pub bytes: u64,
     levels: u32,
     pub dels: u64,
+    top_at: Handle,
     top: Arc<Block>,
     pub max_key: Vec<u8>,
     pub kinds: Kinds,
@@ -222,16 +273,43 @@ pub struct Run {
 
 impl Drop for Run {
     fn drop(&mut self) {
-        if self.file.on_disk() && self.obsolete.load(Ordering::Acquire) {
-            let _ = crate::faults::op(crate::faults::Op::Remove, &self.path)
-                .and_then(|()| fs::remove_file(&self.path));
+        if self.stored.file.on_disk() && self.obsolete.load(Ordering::Acquire) {
+            let _ = disk::remove(&self.path);
+            if let Some(r) = &self.stored.repairs {
+                let _ = disk::remove(&r.ecc_path(self.stored.id));
+            }
         }
     }
 }
 
 impl Run {
     pub fn open(path: &Path, lo: u64, hi: u64) -> KsResult<Run> {
-        Run::read(path, RunFile::open(path)?, lo, hi)
+        Run::open_with(path, (lo, hi), None)
+    }
+
+    /// Opens a run whose damage `repairs` repairs.
+    pub(super) fn open_with(path: &Path, id: RunId, repairs: Option<Arc<Repairs>>) -> KsResult<Run> {
+        let file = RunFile::open(path)?;
+        let len = file.len(path)?;
+        let mut footer = [0; FOOTER];
+        let ends_here = len >= FOOTER as u64
+            && file.read_exact_at(&mut footer, len - FOOTER as u64).is_ok()
+            && Footer::parse(&footer, id).is_ok();
+        let stored_len = match &repairs {
+            Some(r) if !ends_here => r.stored_len(id).unwrap_or(len),
+            _ => len,
+        };
+        let stored = Stored {
+            path: path.to_path_buf(),
+            file,
+            id,
+            repairs: repairs.clone(),
+        };
+        let run = Run::read(stored, stored_len)?;
+        if let Some(r) = repairs.filter(|_| len > stored_len) {
+            r.cut(id, stored_len);
+        }
+        Ok(run)
     }
 
     pub fn in_memory(path: &Path, bytes: Vec<u8>, lo: u64, hi: u64) -> KsResult<Run> {
@@ -241,15 +319,21 @@ impl Run {
             file: OnceLock::new(),
             len,
         };
-        Run::read(path, RunFile::Memory(m), lo, hi)
+        let stored = Stored {
+            path: path.to_path_buf(),
+            file: RunFile::Memory(m),
+            id: (lo, hi),
+            repairs: None,
+        };
+        Run::read(stored, len)
     }
 
     pub fn in_memory_now(&self) -> bool {
-        matches!(&self.file, RunFile::Memory(m) if m.file.get().is_none())
+        matches!(&self.stored.file, RunFile::Memory(m) if m.file.get().is_none())
     }
 
     pub fn write_out(&self) -> KsResult<u64> {
-        let RunFile::Memory(m) = &self.file else {
+        let RunFile::Memory(m) = &self.stored.file else {
             return Ok(0);
         };
         if m.file.get().is_some() {
@@ -277,69 +361,48 @@ impl Run {
         Ok(m.len)
     }
 
-    fn read(path: &Path, file: RunFile, lo: u64, hi: u64) -> KsResult<Run> {
-        let corrupt = |why: String| KsError::Corrupt {
-            file: path.display().to_string(),
-            why,
+    fn read(stored: Stored, bytes: u64) -> KsResult<Run> {
+        let corrupt = |why: &str| stored.corrupt(why.into());
+        let Some(footer_at) = bytes.checked_sub(FOOTER as u64) else {
+            return Err(corrupt("shorter than a footer"));
         };
-        let bytes = file.len(path)?;
-        if bytes < FOOTER as u64 {
-            return Err(corrupt("shorter than a footer".into()));
-        }
-        let mut f = [0u8; FOOTER];
-        file.read_exact_at(&mut f, bytes - FOOTER as u64)?;
-        let u64_at = |i: usize| u64::from_le_bytes(f[i..i + 8].try_into().unwrap());
-        let u32_at = |i: usize| u32::from_le_bytes(f[i..i + 4].try_into().unwrap());
-        if (&f[..8] != MAGIC && &f[..8] != MAGIC_KINDS) || crc32c::crc32c(&f[..56]) != u32_at(56) {
-            return Err(corrupt("bad footer magic or checksum".into()));
-        }
-        let (kinds, blocks_end) = if &f[..8] == MAGIC_KINDS {
-            if bytes < (FOOTER + KINDS_BYTES) as u64 {
-                return Err(corrupt("too short for footer and kinds".into()));
-            }
-            let mut k = [0u8; KINDS_BYTES];
-            let at = bytes - (FOOTER + KINDS_BYTES) as u64;
-            file.read_exact_at(&mut k, at)?;
-            let kinds = Kinds::parse(&k).ok_or_else(|| corrupt("bad kinds section".into()))?;
-            (kinds, at)
+        let footer = stored.get(footer_at, FOOTER as u64, |f| Footer::parse(&f, stored.id))?;
+        let (kinds, blocks_end) = if footer.has_kinds {
+            let Some(at) = footer_at.checked_sub(KINDS_BYTES as u64) else {
+                return Err(corrupt("too short for footer and kinds"));
+            };
+            let parse = |k: Vec<u8>| Kinds::parse(&k).ok_or_else(|| "bad kinds section".to_string());
+            (stored.get(at, KINDS_BYTES as u64, parse)?, at)
         } else {
-            (Kinds::ALL, bytes - FOOTER as u64)
+            (Kinds::ALL, footer_at)
         };
-        let top = Handle {
-            offset: u64_at(8),
-            len: u64::from(u32_at(16)),
-        };
-        let (levels, entries, covered) = (u32_at(20), u64_at(24), u64_at(32));
-        let dels = u64::from(u32_at(60));
-        if (u64_at(40), u64_at(48)) != (lo, hi) {
-            return Err(corrupt("footer flush range doesn't match file name".into()));
+        let Footer { top: top_at, levels, .. } = footer;
+        if levels == 0 || top_at.offset.checked_add(top_at.len).is_none_or(|end| end > blocks_end) {
+            return Err(corrupt("top block outside the file"));
         }
-        if levels == 0 || top.offset + top.len > blocks_end {
-            return Err(corrupt("top block outside the file".into()));
-        }
-        let mut buf = vec![0; top.len as usize];
-        file.read_exact_at(&mut buf, top.offset)?;
-        let top = Arc::new(Block::parse(buf).map_err(corrupt)?);
+        let top = Arc::new(stored.get(top_at.offset, top_at.len, Block::parse)?);
         if top.kind != KIND_INDEX {
-            return Err(corrupt("top block isn't an index block".into()));
+            return Err(corrupt("top block isn't an index block"));
         }
         let mut max_key = Vec::new();
-        let mut c = Cursor::first(top.clone()).map_err(corrupt)?;
+        let mut c = Cursor::first(top.clone()).map_err(|e| corrupt(&e))?;
         while c.valid {
             max_key.clone_from(&c.key);
-            c.advance().map_err(corrupt)?;
+            c.advance().map_err(|e| corrupt(&e))?;
         }
+        let (lo, hi) = stored.id;
         Ok(Run {
             uid: NEXT_UID.fetch_add(1, Ordering::Relaxed),
-            path: path.to_path_buf(),
-            file,
+            path: stored.path.clone(),
+            stored,
             lo,
             hi,
-            covered,
-            entries,
+            covered: footer.covered,
+            entries: footer.entries,
             bytes,
             levels,
-            dels,
+            dels: footer.dels,
+            top_at,
             top,
             max_key,
             kinds,
@@ -356,10 +419,7 @@ impl Run {
     }
 
     fn corrupt(&self, why: String) -> KsError {
-        KsError::Corrupt {
-            file: self.path.display().to_string(),
-            why,
-        }
+        self.stored.corrupt(why)
     }
 
     fn read_block(
@@ -381,13 +441,10 @@ impl Run {
         if let Some(c) = counts {
             c.file_reads.fetch_add(1, Ordering::Relaxed);
         }
-        if h.offset + h.len > self.bytes {
+        if h.offset.checked_add(h.len).is_none_or(|end| end > self.bytes) {
             return Err(self.corrupt(format!("block at {} outside the file", h.offset)));
         }
-        let mut buf = vec![0; h.len as usize];
-        self.file.read_exact_at(&mut buf, h.offset)?;
-        let block =
-            Block::parse(buf).map_err(|e| self.corrupt(format!("block at {}: {e}", h.offset)))?;
+        let block = self.stored.get(h.offset, h.len, Block::parse)?;
         if block.kind != kind {
             return Err(self.corrupt(format!("block at {} has the wrong kind", h.offset)));
         }
@@ -396,6 +453,14 @@ impl Run {
             c.insert(key, block.clone());
         }
         Ok(block)
+    }
+
+    /// A block as it is in the file, if it passes its checksum.
+    fn block_bytes(&self, h: Handle) -> KsResult<Vec<u8>> {
+        self.stored.get(h.offset, h.len, |bytes| {
+            block::check(&bytes)?;
+            Ok(bytes)
+        })
     }
 
     fn child(&self, c: &Cursor) -> KsResult<Handle> {
@@ -996,11 +1061,87 @@ impl<'a, S: Source + ?Sized + 'a> Merge<'a, S> {
     }
 }
 
-pub fn restamp(path: &Path, covered: u64, lo: u64, hi: u64) -> io::Result<()> {
-    let file = OpenOptions::new().read(true).write(true).open(path)?;
-    let bytes = file.metadata()?.len();
+/// Reads a whole run in the order of its file, each part checked by its own checksum. The parts must follow each other
+/// without a gap, so that every byte was checked.
+pub struct Walk {
+    run: Arc<Run>,
+    /// Where it is in each level of index blocks, and that level.
+    path: Vec<(Cursor, u32)>,
+    /// Blocks found through the index whose turn hasn't come. Few wait: at most an index block of each level, which is
+    /// found before the blocks below it and is after them in the file.
+    waiting: BinaryHeap<Reverse<(u64, u64)>>,
+    next: u64,
+}
+
+impl Walk {
+    pub fn new(run: Arc<Run>) -> KsResult<Walk> {
+        let top = Cursor::first(run.top.clone()).map_err(|e| run.corrupt(e))?;
+        Ok(Walk {
+            path: vec![(top, run.levels)],
+            waiting: BinaryHeap::from([Reverse((run.top_at.offset, run.top_at.len))]),
+            next: 0,
+            run,
+        })
+    }
+
+    pub fn next_part(&mut self) -> KsResult<Option<Vec<u8>>> {
+        if self.next == self.run.bytes {
+            return Ok(None);
+        }
+        loop {
+            let first = self.waiting.peek().map(|Reverse(b)| *b);
+            if let Some((offset, len)) = first.filter(|(offset, _)| *offset == self.next) {
+                self.waiting.pop();
+                self.next += len;
+                return Ok(Some(self.run.block_bytes(Handle { offset, len })?));
+            }
+            if !self.find_block()? {
+                break;
+            }
+        }
+        let rest = self.run.bytes - self.next;
+        let id = self.run.stored.id;
+        let is_end = |b: Vec<u8>| {
+            let (kinds, footer) = b.split_at(b.len() - FOOTER);
+            let has_kinds = Footer::parse(footer, id)?.has_kinds;
+            let whole = if has_kinds { Kinds::parse(kinds).is_some() } else { kinds.is_empty() };
+            if whole { Ok(b) } else { Err("bad kinds section".to_string()) }
+        };
+        let end = [FOOTER, FOOTER + KINDS_BYTES].contains(&(rest as usize));
+        if !end || !self.waiting.is_empty() {
+            return Err(self.run.corrupt(format!("no block at {}", self.next)));
+        }
+        let part = self.run.stored.get(self.next, rest, is_end)?;
+        self.next = self.run.bytes;
+        Ok(Some(part))
+    }
+
+    /// Goes on in the index to the next block; false at the end.
+    fn find_block(&mut self) -> KsResult<bool> {
+        let run = self.run.clone();
+        while let Some((at, level)) = self.path.last_mut() {
+            if !at.valid {
+                self.path.pop();
+                continue;
+            }
+            let (h, below) = (run.child(at)?, *level - 1);
+            at.advance().map_err(|e| run.corrupt(e))?;
+            self.waiting.push(Reverse((h.offset, h.len)));
+            if below > 0 {
+                let block = run.read_block(h, KIND_INDEX, None, None)?;
+                self.path.push((Cursor::first(block).map_err(|e| run.corrupt(e))?, below));
+            }
+            return Ok(true);
+        }
+        Ok(false)
+    }
+}
+
+/// Changes the footer of a run that has its extra blocks but isn't in place yet.
+pub(super) fn restamp(path: &Path, covered: u64, (lo, hi): RunId) -> io::Result<()> {
+    let bytes = fs::metadata(path)?.len();
     let mut f = [0u8; FOOTER];
-    read_exact_at(&file, &mut f, bytes - FOOTER as u64)?;
+    DataFile::open(path)?.read_exact_at(&mut f, bytes - FOOTER as u64)?;
     if &f[..8] != MAGIC && &f[..8] != MAGIC_KINDS {
         return Err(io::Error::other("not a run file"));
     }
@@ -1009,20 +1150,12 @@ pub fn restamp(path: &Path, covered: u64, lo: u64, hi: u64) -> io::Result<()> {
     f[48..56].copy_from_slice(&hi.to_le_bytes());
     let crc = crc32c::crc32c(&f[..56]);
     f[56..60].copy_from_slice(&crc.to_le_bytes());
-    #[cfg(unix)]
-    std::os::unix::fs::FileExt::write_all_at(&file, &f, bytes - FOOTER as u64)?;
-    #[cfg(not(unix))]
-    {
-        use std::io::{Seek, SeekFrom};
-        let mut w = &file;
-        w.seek(SeekFrom::Start(bytes - FOOTER as u64))?;
-        w.write_all(&f)?;
-    }
-    file.sync_data()
+    protect::change_end(path, &f)
 }
 
 pub struct RunWriter {
     out: RunOut,
+    protect: Option<Maker>,
     path: Option<PathBuf>,
     offset: u64,
     block_size: usize,
@@ -1120,6 +1253,13 @@ impl RunWriter {
         Ok(w)
     }
 
+    /// Like `create`, and makes the run's extra blocks at `protect::ecc_tmp(path)`.
+    pub fn create_protected(path: &Path, block_size: usize) -> io::Result<RunWriter> {
+        let mut w = RunWriter::create(path, block_size)?;
+        w.protect = Some(Maker::new(path, &protect::ecc_tmp(path))?);
+        Ok(w)
+    }
+
     pub fn in_memory(block_size: usize, capacity: usize) -> RunWriter {
         RunWriter::to(RunOut::Memory(Vec::with_capacity(capacity)), block_size)
     }
@@ -1127,6 +1267,7 @@ impl RunWriter {
     fn to(out: RunOut, block_size: usize) -> RunWriter {
         RunWriter {
             out,
+            protect: None,
             path: None,
             offset: 0,
             block_size,
@@ -1155,7 +1296,14 @@ impl RunWriter {
                     out.write_all(&bytes[..n])?;
                     return Err(crate::faults::torn());
                 }
-                out.write_all(bytes)?
+                out.write_all(bytes)?;
+                if let Some(p) = &mut self.protect {
+                    p.extend(bytes);
+                    if p.is_full() {
+                        out.flush()?;
+                        p.write_full()?;
+                    }
+                }
             }
             RunOut::Memory(out) => out.extend_from_slice(bytes),
         }
@@ -1199,11 +1347,8 @@ impl RunWriter {
         if !self.data.is_empty() {
             self.flush_data()?;
         }
-        let mut buf = Vec::new();
         for (last, h) in run.data_blocks()? {
-            buf.resize(h.len as usize, 0);
-            run.file.read_exact_at(&mut buf, h.offset)?;
-            let at = self.write_block(&buf)?;
+            let at = self.write_block(&run.block_bytes(h)?)?;
             self.push_index(0, &last, at)?;
         }
         self.entries += run.entries;
@@ -1269,7 +1414,10 @@ impl RunWriter {
                 if let Some(path) = &self.path {
                     crate::faults::op(crate::faults::Op::Sync, path)?;
                 }
-                file.sync_data()?
+                file.sync_data()?;
+                if let Some(p) = &mut self.protect {
+                    p.finish()?;
+                }
             }
             RunOut::Memory(_) => return Err(io::Error::other("in-memory run has no file")),
         }

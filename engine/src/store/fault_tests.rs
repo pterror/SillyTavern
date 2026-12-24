@@ -274,19 +274,31 @@ fn each_point_then(fault: Fault, cut: bool, then: impl Fn(&Path, &Case, u64, &Ru
 /// last commit that wasn't copied yet may be missing.
 #[test]
 fn damage_after_a_crash_is_repaired_or_reported() {
+    let [whole, last_lost, reported] = damage_after_a_crash("", "blk");
+    assert!(whole > 9 * (last_lost + reported), "{whole}, {last_lost}, {reported}");
+}
+
+#[test]
+fn damage_to_runs_after_a_crash_is_repaired_or_reported() {
+    let [whole, last_lost, reported] = damage_after_a_crash("runs", "run");
+    assert!(last_lost == 0 && whole > 19 * reported, "{whole}, {last_lost}, {reported}");
+}
+
+/// How many stores had all acknowledged commits, how many lacked the last, and how many said they are damaged.
+fn damage_after_a_crash(sub: &str, extension: &str) -> [u32; 3] {
     let whole = std::cell::Cell::new([0; 3]);
     each_point_then(Fault::Crash, true, |dir, case, seed, run, at| {
         let mut rng = Rng(seed);
-        let logs: Vec<PathBuf> = fs::read_dir(dir)
-            .unwrap()
+        let Ok(entries) = fs::read_dir(dir.join(sub)) else { return };
+        let files: Vec<PathBuf> = entries
             .map(|e| e.unwrap().path())
-            .filter(|p| p.extension().is_some_and(|e| e == "blk"))
+            .filter(|p| p.extension().is_some_and(|e| e == extension))
             .filter(|p| fs::metadata(p).unwrap().len() > 0)
             .collect();
-        if logs.is_empty() {
+        if files.is_empty() {
             return;
         }
-        let path = &logs[rng.below(logs.len() as u64) as usize];
+        let path = &files[rng.below(files.len() as u64) as usize];
         let mut bytes = fs::read(path).unwrap();
         let i = rng.below(bytes.len() as u64) as usize;
         bytes[i] ^= 1 << rng.below(8);
@@ -316,7 +328,7 @@ fn damage_after_a_crash_is_repaired_or_reported() {
     });
     let [whole, last_lost, reported] = whole.get();
     eprintln!("{whole} repaired or not hit, {last_lost} without the last commit, {reported} reported");
-    assert!(whole > 9 * (last_lost + reported), "{whole}, {last_lost}, {reported}");
+    [whole, last_lost, reported]
 }
 
 #[test]

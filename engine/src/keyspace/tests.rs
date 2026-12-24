@@ -15,18 +15,18 @@ pub fn temp_dir(name: &str) -> PathBuf {
     dir
 }
 
-const SMALL: KsConfig = KsConfig {
+pub const SMALL: KsConfig = KsConfig {
     log_bytes: u64::MAX,
     fan_in: 3,
     block_size: 256,
     max_frozen: 2,
 };
 
-fn small_pool() -> Arc<Pool> {
+pub fn small_pool() -> Arc<Pool> {
     Pool::new(16 << 10, 64 << 10, 4, 1, 2, 2)
 }
 
-struct NoHooks;
+pub struct NoHooks;
 
 impl Hooks for NoHooks {
     fn died(&self, _: &str) {}
@@ -47,7 +47,7 @@ fn open(dir: &Path) -> Arc<Keyspace> {
     open_with(dir, SMALL)
 }
 
-fn key(i: u64) -> Vec<u8> {
+pub fn key(i: u64) -> Vec<u8> {
     let mut k = vec![7];
     put_u64(&mut k, i);
     k
@@ -64,7 +64,7 @@ fn wait_for_room(pool: &Pool) {
     }
 }
 
-fn load(ks: &Keyspace, n: u64, model: &mut BTreeMap<Vec<u8>, Vec<u8>>, end: &mut u64) {
+pub fn load(ks: &Keyspace, n: u64, model: &mut BTreeMap<Vec<u8>, Vec<u8>>, end: &mut u64) {
     for i in 0..n {
         let k = key(i * 7919 % 2000);
         let (v, m) = match i % 5 {
@@ -263,7 +263,8 @@ fn open_removes_stale_runs() {
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
     names.sort();
-    let mut expect: Vec<String> = runs.iter().map(|&(lo, hi)| run_name(lo, hi)).collect();
+    let files = |&(lo, hi): &RunId| [run_name(lo, hi), protect::ecc_name((lo, hi))];
+    let mut expect: Vec<String> = runs.iter().flat_map(files).collect();
     expect.sort();
     assert_eq!(names, expect);
     drop(ks);
@@ -285,6 +286,7 @@ fn missing_or_damaged_run_fails_open() {
     ks.wait_flushed().unwrap();
     ks.stop();
     drop(ks);
+    protect_tests::remove_extra(&dir);
     let mut names: Vec<PathBuf> = fs::read_dir(&dir)
         .unwrap()
         .map(|e| e.unwrap().path())

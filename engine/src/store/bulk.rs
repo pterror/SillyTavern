@@ -1713,7 +1713,7 @@ fn merge_runs(
             })
             .collect()
     });
-    let mut w = RunWriter::create(path, block_size)?;
+    let mut w = RunWriter::create_protected(path, block_size)?;
     for part in parts {
         let part = part?;
         let r = Run::open(&part, 0, 0)?;

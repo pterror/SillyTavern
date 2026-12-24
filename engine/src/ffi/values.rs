@@ -1,6 +1,7 @@
 //! What reads give, as JavaScript values. Ids, positions and versions are BigInts; everything else counted is a number.
 
 use super::args::slot_names;
+use crate::ecc::repaired::{DamagedFile, RepairedFile};
 use crate::log::format::{FieldRef, Record, Value};
 use crate::search::query::Found;
 use crate::store::books::BookWithEntries;
@@ -347,13 +348,13 @@ pub fn found_messages(m: crate::store::chat_search::Messages) -> Js {
 pub fn stats(store: &Store) -> Js {
     let s = store.stats();
     let offsets = |o: Vec<u64>| arr(o, num);
-    let damaged = arr(store.damaged_log_files(), |d| {
+    let damaged = |files: Vec<DamagedFile>| arr(files, |d| {
         let mut o = vec![("file", Js::Text(d.file.into_bytes()))];
         o.extend(d.records.map(|n| ("records", num(n))));
         o.extend([("atLeast", Js::Bool(d.at_least)), ("offsets", offsets(d.offsets))]);
         Js::Obj(o)
     });
-    let repaired = arr(store.repaired_log_files(), |r| {
+    let repaired = |files: Vec<RepairedFile>| arr(files, |r| {
         Js::Obj(vec![
             ("file", Js::Text(r.file.into_bytes())),
             ("blocks", num(r.blocks)),
@@ -375,8 +376,10 @@ pub fn stats(store: &Store) -> Js {
         ("cleanedFiles", num(s.cleaned_files)),
         ("relocatedBytes", num(s.relocated_bytes)),
         ("removedBytes", num(s.removed_bytes)),
-        ("damagedLogFiles", damaged),
-        ("repairedLogFiles", repaired),
+        ("damagedLogFiles", damaged(store.damaged_log_files())),
+        ("repairedLogFiles", repaired(store.repaired_log_files())),
+        ("damagedRunFiles", damaged(store.damaged_run_files())),
+        ("repairedRunFiles", repaired(store.repaired_run_files())),
     ])
 }
 

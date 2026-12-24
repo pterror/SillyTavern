@@ -81,6 +81,13 @@ impl DataFile {
         Ok(total)
     }
 
+    pub fn read_exact_at(&self, buf: &mut [u8], offset: u64) -> io::Result<()> {
+        if self.read_at(buf, offset)? < buf.len() {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        Ok(())
+    }
+
     /// Makes the next read of a range come from the disk and not from what the system keeps in memory, where it lets us.
     pub fn uncache(&self, from: u64, len: u64) {
         #[cfg(any(target_os = "linux", target_os = "android"))]
