@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
 
-use super::parity::{SECTION, STRETCH, record_size};
+use super::repair::ecc_shape;
 use super::tests::{Rng, copy_dir, rec, temp_dir, text};
 use super::*;
+use crate::ecc::parity::{SECTION, STRETCH};
 use crate::faults::{self, Fault, Faults};
 use format::Value;
 
@@ -309,7 +310,7 @@ pub(super) fn stretch_blocks(dir: &Path, file: u64, stretch: u64) -> (Vec<u64>, 
     let step = blocks.div_ceil(STRETCH);
     assert!(step > 5 && blocks < SECTION, "{blocks} blocks");
     let extra = 5 * step;
-    let table = (record_size(&CFG, blocks) - extra * BLOCK) / 2;
+    let table = (ecc_shape(&CFG).record_size(blocks) - extra * BLOCK) / 2;
     (
         (stretch..blocks)
             .step_by(step as usize)
@@ -427,7 +428,7 @@ fn growing(dir: &Path, lag: usize) -> Model {
     let part = fs::metadata(path(dir, "parity-", 0, ".part"))
         .unwrap()
         .len();
-    assert_eq!(part, 2 * record_size(&CFG, STRETCH));
+    assert_eq!(part, 2 * ecc_shape(&CFG).record_size(STRETCH));
     model
 }
 

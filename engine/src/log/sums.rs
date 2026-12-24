@@ -14,10 +14,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::{
-    Config, End, Item, Log, LogError, LogFile, LogResult, Scanner, Shared, file_name,
-    parse_file_name, repair, split, sync_dir,
+    Config, End, Item, Log, LogError, LogResult, Scanner, Shared, file_name, parse_file_name, repair, split,
 };
 use crate::direct;
+use crate::disk::{self, DataFile, sync_dir};
+use crate::ecc::BlockSums;
+pub use crate::ecc::repaired::DamagedFile;
 use crate::faults;
 
 const MAGIC: &[u8; 8] = b"STLOGSUM";
@@ -29,9 +31,6 @@ const AT_LEAST: u32 = 2;
 /// Finished files whose checksums are held in memory: 16 MiB of them for 16 MiB files of 4 KiB blocks.
 const HELD: usize = 1024;
 
-/// Damaged blocks listed per file.
-pub(super) const LISTED: usize = 64;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Damage {
     records: u64,
@@ -39,31 +38,9 @@ struct Damage {
     at_least: bool,
 }
 
-#[derive(Default)]
-struct Blocks {
-    len: u64,
-    crcs: Vec<u32>,
-}
-
-impl Blocks {
-    fn extend(&mut self, block: u64, mut bytes: &[u8]) {
-        while !bytes.is_empty() {
-            let used = self.len % block;
-            if used == 0 {
-                self.crcs.push(0);
-            }
-            let n = bytes.len().min((block - used) as usize);
-            let last = self.crcs.last_mut().unwrap();
-            *last = crc32c::crc32c_append(*last, &bytes[..n]);
-            self.len += n as u64;
-            bytes = &bytes[n..];
-        }
-    }
-}
-
 pub(super) struct Sums {
     block: u64,
-    blocks: Mutex<Blocks>,
+    blocks: Mutex<BlockSums>,
     damage: Option<Damage>,
     /// Blocks the disk didn't return when the file was checked. They are read unverified if it returns them later,
     /// and the result of such a check isn't saved.
@@ -78,7 +55,7 @@ impl Sums {
     pub(super) fn of(block: u64, len: u64, crcs: Vec<u32>) -> Sums {
         Sums {
             block,
-            blocks: Mutex::new(Blocks { len, crcs }),
+            blocks: Mutex::new(BlockSums { len, crcs }),
             damage: None,
             unread: Vec::new(),
         }
@@ -189,7 +166,7 @@ impl Sums {
 
 /// Checksums of the growing file up to `end`. `seen` are those of the blocks the scan read that passed its groups up
 /// to there.
-pub(super) fn of_tail(cfg: &Config, reader: &LogFile, seen: &[u32], end: u64) -> LogResult<Sums> {
+pub(super) fn of_tail(cfg: &Config, reader: &DataFile, seen: &[u32], end: u64) -> LogResult<Sums> {
     let whole = (end / cfg.block_size) as usize;
     let at = whole as u64 * cfg.block_size;
     let sums = Sums::of(cfg.block_size, at, seen[..whole].to_vec());
@@ -209,7 +186,7 @@ pub(super) fn of_tail(cfg: &Config, reader: &LogFile, seen: &[u32], end: u64) ->
 
 /// Checks every group of a finished file, and takes its blocks' checksums from the same bytes. Fails only when the
 /// disk doesn't give the same answer twice, so that a passing read error isn't recorded as damage.
-fn check(cfg: &Config, file: u64, reader: &LogFile, len: u64) -> LogResult<Sums> {
+fn check(cfg: &Config, file: u64, reader: &DataFile, len: u64) -> LogResult<Sums> {
     let mut scanner = Scanner::unchecked(cfg, file, reader, 0, len);
     scanner.seen = Some(Vec::new());
     let (mut records, mut passed, mut at_least, mut closed) = (0, true, false, true);
@@ -259,7 +236,7 @@ fn check(cfg: &Config, file: u64, reader: &LogFile, len: u64) -> LogResult<Sums>
 }
 
 /// Where the first group that ends after `from` and doesn't pass its checksum starts.
-fn failing_group(cfg: &Config, file: u64, reader: &LogFile, len: u64, from: u64) -> Option<u64> {
+fn failing_group(cfg: &Config, file: u64, reader: &DataFile, len: u64, from: u64) -> Option<u64> {
     let mut scanner = Scanner::unchecked(cfg, file, reader, 0, len);
     let mut start = 0;
     loop {
@@ -335,19 +312,6 @@ impl Kept {
     }
 }
 
-/// A log file with damage found in it since the store was opened.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DamagedFile {
-    pub file: String,
-    /// Records in a file that failed its first full check. Which of them are damaged isn't known, so all are read
-    /// unverified. None if the damage came later, when only the blocks at `offsets` are lost.
-    pub records: Option<u64>,
-    /// There may be more than `records`.
-    pub at_least: bool,
-    /// Where reads failed, up to a limit.
-    pub offsets: Vec<u64>,
-}
-
 impl Shared {
     fn sums_path(&self, file: u64) -> PathBuf {
         let name = file_name(&self.cfg, file);
@@ -355,21 +319,10 @@ impl Shared {
         self.dir.join(name)
     }
 
-    fn undamaged(&self, file: u64) -> DamagedFile {
-        DamagedFile {
-            file: file_name(&self.cfg, file),
-            records: None,
-            at_least: false,
-            offsets: Vec::new(),
-        }
-    }
-
     pub(super) fn found_block(&self, file: u64, offset: u64) -> LogError {
         let mut found = self.sums.found.lock().unwrap();
-        let d = found.entry(file).or_insert_with(|| self.undamaged(file));
-        if d.offsets.len() < LISTED && !d.offsets.contains(&offset) {
-            d.offsets.push(offset);
-        }
+        let d = found.entry(file).or_insert_with(|| DamagedFile::new(file_name(&self.cfg, file)));
+        d.add(offset);
         LogError::Damaged {
             file: file_name(&self.cfg, file),
             offset,
@@ -379,7 +332,7 @@ impl Shared {
     fn found_file(&self, file: u64, damage: Damage) {
         self.sums.unverified.store(true, Ordering::Release);
         let mut found = self.sums.found.lock().unwrap();
-        let d = found.entry(file).or_insert_with(|| self.undamaged(file));
+        let d = found.entry(file).or_insert_with(|| DamagedFile::new(file_name(&self.cfg, file)));
         if d.records.is_none() {
             (d.records, d.at_least) = (Some(damage.records), damage.at_least);
         }
@@ -444,7 +397,7 @@ impl Shared {
         if len == 0 || m.cut || m.stored_to > len || m.unread_after.is_some() {
             return Ok(None);
         }
-        let sums = check(&self.cfg, file, &LogFile::Memory(m.good.clone()), len)?;
+        let sums = check(&self.cfg, file, &DataFile::Memory(m.good.clone()), len)?;
         if !m.changed.is_empty() {
             let written = if self.read_only {
                 Ok(false)
@@ -474,7 +427,7 @@ impl Shared {
                     Some(sums) => sums,
                     None => {
                         let path = self.dir.join(file_name(&self.cfg, file));
-                        let f = match LogFile::open(&path) {
+                        let f = match DataFile::open(&path) {
                             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                                 return Err(LogError::Removed(file));
                             }
@@ -519,7 +472,7 @@ impl Shared {
             return Ok(self.saved_or_checked(file)?.0);
         };
         let same = |saved: Sums| saved.encode(file) == sums.encode(file);
-        if let Ok(f) = LogFile::open(&self.sums_path(file)) {
+        if let Ok(f) = DataFile::open(&self.sums_path(file)) {
             f.uncache(0, sums.len());
         }
         if !sums.is_incomplete() && !self.saved(file).is_some_and(same) {
@@ -548,12 +501,10 @@ impl Shared {
             .create(true)
             .truncate(true)
             .open(&tmp)?;
-        super::write_hooked(&tmp, &handle, &sums.encode(file), 0)?;
-        faults::op(faults::Op::Sync, &tmp)?;
-        handle.sync_data()?;
+        disk::write_hooked(&tmp, &handle, &sums.encode(file), 0)?;
+        disk::sync(&tmp, &handle)?;
         drop(handle);
-        faults::rename(&tmp, &path)?;
-        fs::rename(&tmp, &path)?;
+        disk::rename(&tmp, &path)?;
         sync_dir(&self.dir)
     }
 }
@@ -706,7 +657,7 @@ impl Log {
     pub(super) fn checked<'a>(
         &'a self,
         file: u64,
-        reader: &'a LogFile,
+        reader: &'a DataFile,
         start: u64,
         end: End,
     ) -> LogResult<Scanner<'a>> {
@@ -725,7 +676,7 @@ impl Log {
     pub(super) fn checked_staged<'a>(
         &'a self,
         file: u64,
-        reader: &'a LogFile,
+        reader: &'a DataFile,
         start: u64,
     ) -> LogResult<Scanner<'a>> {
         let sums = self.shared.sums.staged.lock().unwrap().get(&file).cloned();
