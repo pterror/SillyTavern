@@ -51,7 +51,7 @@ impl List {
         self.group
     }
 
-    fn key(self, structure: u64) -> Vec<u8> {
+    pub(super) fn key(self, structure: u64) -> Vec<u8> {
         let mut k = key::of(structure);
         put_u64(&mut k, self.space);
         put_u64(&mut k, self.id);
@@ -617,6 +617,24 @@ pub fn root_groups(view: &View, tree: u64) -> Result<Vec<u64>, StoreError> {
             get_u64(&k, &mut at).ok_or_else(|| bad("group key"))
         })
         .collect()
+}
+
+/// The lowest group above `group` (None: the lowest of all) that holds openings of the tree.
+pub fn root_group_after(view: &View, tree: u64, group: Option<u64>) -> Result<Option<u64>, StoreError> {
+    let p = groups_prefix(tree);
+    let start = match group {
+        Some(g) => {
+            let mut k = p.clone();
+            put_u64(&mut k, g + 1);
+            k
+        }
+        None => p.clone(),
+    };
+    view.scan(&start, &key::prefix_end(&p), 1)?
+        .into_iter()
+        .next()
+        .map(|(k, _)| get_u64(&k, &mut p.len()).ok_or_else(|| bad("group key")))
+        .transpose()
 }
 
 /// Up to `limit` of the highest groups holding the tree's openings, descending.

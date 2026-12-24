@@ -3,7 +3,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 
-use super::library::{BY_NAME, CHARACTER, GROUP, TAG, fold_name, item_field};
+use super::library::{BY_NAME, CHARACTER, HISTORY, TAG, fold_name, item_field};
 use super::library_query::{Filter, Query, Sort};
 use super::library_search::{Ordered, Resume, TEST_LIMITS};
 use super::*;
@@ -168,7 +168,7 @@ fn build(dir: &PathBuf, seed: u64, n: u64, pairs: Pairs) -> Lib {
     let mut ents = BTreeMap::new();
     let mut library = Corpus::default();
     for e in 10..10 + n {
-        let kind = if r.chance(6) { GROUP } else { CHARACTER };
+        let kind = if r.chance(6) { HISTORY } else { CHARACTER };
         let key = format!("k{e:04}");
         let len = 1 + r.below(3);
         let name = words(&mut r, len);

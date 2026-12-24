@@ -6,9 +6,10 @@
 use std::collections::BTreeMap;
 
 use super::StoreError;
+use super::bin::is_hidden;
 use super::books::{self, BOOK, ENTRY, EntryKey, PLACE, parse_entry_key};
 use super::chat_query::Js;
-use super::derive::{Loc, Out, View};
+use super::derive::{Loc, Out, Steps, View};
 use super::kinds::{dead, key, loc_bytes, parse_loc, version};
 use super::library::entity_info;
 use super::relations::Json;
@@ -186,7 +187,7 @@ fn is_book(view: &View, book: u64) -> Result<bool, StoreError> {
 
 /// Exists and isn't in the recycle bin.
 fn is_open_book(view: &View, book: u64) -> Result<bool, StoreError> {
-    Ok(is_book(view, book)? && !books::in_bin(view, book)?)
+    Ok(is_book(view, book)? && !is_hidden(view, book)?)
 }
 
 /// Whether a lorebook that isn't in the bin holds `entry`.
@@ -243,7 +244,7 @@ fn reject_unusable_entry(view: &View, p: &Place) -> Result<(), StoreError> {
     if !matches!(entity_info(view, p.entry)?, Some((ENTRY, _, _))) {
         return Err(rejected(format!("place {}: no entry {}", p.id, p.entry)));
     }
-    if books::in_bin(view, p.entry)? {
+    if is_hidden(view, p.entry)? {
         return Err(rejected(format!("place {}: entry {} is in the recycle bin", p.id, p.entry)));
     }
     if holders(view, p.entry)?.iter().any(|h| h.state == COUNTS && h.book == p.book && h.place != p.id) {
@@ -308,6 +309,7 @@ pub fn value_written(view: &View, out: &mut Out, was: &Place, new: Option<&[u8]>
     Ok(())
 }
 
+/// The record's derive output so far, as a layer to read.
 pub(super) fn layer_of(out: &Out) -> BTreeMap<Vec<u8>, Val> {
     let mut layer = BTreeMap::new();
     for (k, v) in &out.entries {
@@ -356,19 +358,6 @@ pub fn taken_out_erased(view: &View, out: &mut Out, id: u64, book: u64) -> Resul
     relations::deleted_entry_erased(view, out, book, id)
 }
 
-fn step_layered(
-    view: &View,
-    out: &mut Out,
-    layer: &mut BTreeMap<Vec<u8>, Val>,
-    f: impl FnOnce(&View, &mut Out) -> Result<(), StoreError>,
-) -> Result<(), StoreError> {
-    let mut own = Out::default();
-    f(&view.with_layer(layer), &mut own)?;
-    out.entries.extend(own.entries.iter().cloned());
-    own.apply(layer);
-    Ok(())
-}
-
 fn touch_place(view: &View, out: &mut Out, p: &Place, at: Loc) -> Result<(), StoreError> {
     version(view, out, p.id, at)?;
     if is_book(view, p.book)? {
@@ -379,22 +368,23 @@ fn touch_place(view: &View, out: &mut Out, p: &Place, at: Loc) -> Result<(), Sto
 
 /// An entry went into the recycle bin.
 pub fn entry_hidden(view: &View, out: &mut Out, entry: u64, at: Loc) -> Result<(), StoreError> {
-    let mut layer = layer_of(out);
+    let mut steps = Steps::new(view);
     for p in places_of(view, entry)? {
-        step_layered(view, out, &mut layer, |view, out| {
+        steps.run(|view, out| {
             history::put_gone(out, &p, true);
             left(view, out, &p, false)?;
             put_holder(out, &p, HIDDEN);
             touch_place(view, out, &p, at)
         })?;
     }
+    steps.finish(out);
     Ok(())
 }
 
 /// An entry came back from the recycle bin.
 pub fn entry_shown(view: &View, out: &mut Out, entry: u64, at: Loc) -> Result<(), StoreError> {
     commit_checks::require_held(out, entry);
-    let mut layer = layer_of(out);
+    let mut steps = Steps::new(view);
     for h in holders(view, entry)?.into_iter().filter(|h| h.state == HIDDEN) {
         if !is_book(view, h.book)? {
             continue;
@@ -403,12 +393,13 @@ pub fn entry_shown(view: &View, out: &mut Out, entry: u64, at: Loc) -> Result<()
             return Err(corrupt("holder without its place"));
         };
         let p = stored_place(view, h.place, &k)?;
-        step_layered(view, out, &mut layer, |view, out| history::forget_gone(view, out, p.book, p.id))?;
-        step_layered(view, out, &mut layer, |view, out| {
+        steps.run(|view, out| history::forget_gone(view, out, p.book, p.id))?;
+        steps.run(|view, out| {
             came(view, out, &p)?;
             touch_place(view, out, &p, at)
         })?;
     }
+    steps.finish(out);
     Ok(())
 }
 
@@ -419,6 +410,12 @@ pub fn book_erased(view: &View, out: &mut Out, book: u64, at: Loc) -> Result<boo
     }
     out.put(key::id(BOOKS_ERASING, book), loc_bytes(at));
     Ok(true)
+}
+
+#[cfg(test)]
+pub fn any_erasing(view: &View) -> Result<bool, StoreError> {
+    let marks = key::of(BOOKS_ERASING);
+    Ok(!view.scan(&marks, &key::prefix_end(&marks), 1)?.is_empty())
 }
 
 pub fn is_erasing_at(view: &View, book: u64, pos: u64) -> Result<bool, StoreError> {
@@ -457,22 +454,23 @@ pub fn erase_step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
     // The record is accounted dead once, at the end.
     let none = Loc { pos: at.pos, len: 0 };
     let found = next_of_book(view, book, ERASED_AT_ONCE)?;
-    let mut layer = BTreeMap::new();
+    let mut steps = Steps::new(view);
     for &id in &found {
         let entry = match place(view, id)? {
             Some(p) => Some(p.entry),
             None => history::gone_entry(view, book, id)?,
         };
-        step_layered(view, out, &mut layer, |view, out| history::erase(view, out, id, none).map(drop))?;
+        steps.run(|view, out| history::erase(view, out, id, none))?;
         if let Some(entry) = entry {
-            step_layered(view, out, &mut layer, |view, out| {
-                if holders(view, entry)?.is_empty() && !books::in_bin(view, entry)? {
+            steps.run(|view, out| {
+                if holders(view, entry)?.is_empty() && !is_hidden(view, entry)? {
                     history::erase(view, out, entry, none)?;
                 }
                 Ok(())
             })?;
         }
     }
+    steps.finish(out);
     if found.is_empty() {
         out.del(k);
         dead(out, at);
@@ -514,7 +512,7 @@ pub fn places_js(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
 pub fn books_holding(view: &View, entry: u64, but: Option<u64>) -> Result<Vec<Js>, StoreError> {
     let mut out = Vec::new();
     for h in holders(view, entry)? {
-        if h.state != COUNTS || Some(h.place) == but || books::in_bin(view, h.book)? {
+        if h.state != COUNTS || Some(h.place) == but || is_hidden(view, h.book)? {
             continue;
         }
         if let Some((BOOK, k, _)) = entity_info(view, h.book)? {

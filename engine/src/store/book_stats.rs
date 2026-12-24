@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use super::StoreError;
 use super::books::{BOOK, ENTRY, PLACE};
 use super::derive::{Out, View};
+use super::entry_label::CONTENT;
 use super::kinds::key;
 use super::library::{counter, entity_info};
 use super::places::{self, Place};
@@ -14,6 +15,7 @@ use super::{commit_checks, name_suggestion, references, relations, sorts, world_
 use crate::keyspace::val::Val;
 use crate::log::format::{FieldRef, get_uvarint, put_uvarint};
 
+/// `(entity, field, is it JSON)` → the value's bytes and hash, then the value itself if it `goes_along`.
 pub const STAT_FIELD: u64 = 219;
 pub const STAT_ENTRY: u64 = 220;
 pub const STAT_BOOK: u64 = 221;
@@ -81,14 +83,40 @@ fn field_stat(view: &View, e: u64, f: &FieldRef, json: bool) -> Result<Stat, Sto
     let Some(b) = view.get(&slot_key(e, f, json))? else {
         return Ok(Stat::default());
     };
+    parse_field_stat(&b).map(|(stat, _)| stat)
+}
+
+fn parse_field_stat(b: &[u8]) -> Result<(Stat, &[u8]), StoreError> {
     let mut at = 0;
     let bad = || StoreError::Entry("a field stat doesn't decode".into());
-    let bytes = get_uvarint(&b, &mut at).map_err(|_| bad())?;
-    let hash = get_uvarint(&b, &mut at).map_err(|_| bad())?;
-    Ok(Stat {
+    let bytes = get_uvarint(b, &mut at).map_err(|_| bad())?;
+    let hash = get_uvarint(b, &mut at).map_err(|_| bad())?;
+    let stat = Stat {
         bytes: bytes as i64,
         hash: hash as i64,
-    })
+    };
+    Ok((stat, &b[at..]))
+}
+
+/// Whether the row of an entry's value has the value too, so that matching reads neither the log nor the entry's text.
+fn goes_along(f: &FieldRef, bytes: i64) -> bool {
+    *f != FieldRef::Code(CONTENT) && bytes <= 1024
+}
+
+/// The values of an entry but its text: field, whether it is JSON, bytes unless they are only in the log.
+pub fn values_to_match(view: &View, entry: u64) -> Result<Vec<(FieldRef, bool, Option<Vec<u8>>)>, StoreError> {
+    let p = key::id(STAT_FIELD, entry);
+    let mut out = Vec::new();
+    for (k, b) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
+        let f = super::library::field_after(&k, STAT_FIELD)?;
+        if f == FieldRef::Code(CONTENT) {
+            continue;
+        }
+        let (stat, value) = parse_field_stat(&b)?;
+        let value = goes_along(&f, stat.bytes).then(|| value.to_vec());
+        out.push((f, k.last() == Some(&1), value));
+    }
+    Ok(out)
 }
 
 fn add(out: &mut Out, structure: u64, id: u64, d: Stat) {
@@ -123,7 +151,7 @@ pub fn value_changed(
             for p in &places {
                 sorts::entry_value_written(view, out, p, f, json, new)?;
             }
-            let d = stat_written(view, out, e, f, json, new)?;
+            let d = stat_written(view, out, (e, ENTRY), f, json, new)?;
             add(out, STAT_ENTRY, e, d);
             for p in &places {
                 add(out, STAT_BOOK, p.book, d);
@@ -154,7 +182,7 @@ fn place_value_changed(
     if json && relations::is_relations_field(f) {
         relations::relations_field_written(view, out, &p, new)?;
     }
-    let d = stat_written(view, out, id, f, json, new)?;
+    let d = stat_written(view, out, (id, PLACE), f, json, new)?;
     add(out, STAT_ENTRY, id, d);
     add(out, STAT_BOOK, p.book, d);
     Ok(())
@@ -186,7 +214,7 @@ fn book_value_changed(
         relations::refresh_kind_merge_state(&mut writes, book, kind, None, Some(into))?;
         writes.finish(out);
     }
-    let d = stat_written(view, out, book, f, json, new)?;
+    let d = stat_written(view, out, (book, BOOK), f, json, new)?;
     add(out, STAT_BOOK, book, d);
     Ok(())
 }
@@ -195,7 +223,7 @@ fn book_value_changed(
 fn stat_written(
     view: &View,
     out: &mut Out,
-    e: u64,
+    (e, kind): (u64, u64),
     f: &FieldRef,
     json: bool,
     new: Option<&[u8]>,
@@ -210,10 +238,13 @@ fn stat_written(
     };
     if old != now {
         let k = slot_key(e, f, json);
-        if new.is_some() {
+        if let Some(v) = new {
             let mut b = Vec::new();
             put_uvarint(&mut b, now.bytes as u64);
             put_uvarint(&mut b, now.hash as u64);
+            if kind == ENTRY && goes_along(f, now.bytes) {
+                b.extend_from_slice(v);
+            }
             out.put(k, b);
         } else {
             out.del(k);
@@ -249,7 +280,7 @@ pub fn created(view: &View, out: &mut Out, e: u64, kind: u64) -> Result<(), Stor
             if places::is_place_field(f) {
                 return Ok(());
             }
-            let d = stat_written(view, out, e, f, json, Some(v))?;
+            let d = stat_written(view, out, (e, kind), f, json, Some(v))?;
             add(out, STAT_ENTRY, e, d);
             Ok(())
         }),

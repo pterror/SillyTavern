@@ -378,6 +378,9 @@ pub fn chat_links_page(
         let c = get_u64(&k, &mut at)
             .ok_or_else(|| StoreError::Entry("bad chat link key".into()))?;
         let [tree, which, hang] = parse_varints::<3>(&v)?;
+        if super::bin::is_hidden(view, tree)? || (which == 1 && super::prune::doomed(view, tree, hang)?) {
+            continue;
+        }
         changes.push(Js::Obj(vec![
             ("id", Js::Big(c)),
             ("tree", Js::Big(tree)),
@@ -428,7 +431,15 @@ pub fn produced(view: &View, m: u64) -> Result<Vec<(FieldRef, Option<Vec<u8>>)>,
 }
 
 pub fn message_deleted(view: &View, out: &mut Out, m: u64) -> Result<(), StoreError> {
-    let p = Hang::Message(m).prefix();
+    hang_deleted(view, out, Hang::Message(m))
+}
+
+pub fn start_deleted(view: &View, out: &mut Out, history: u64) -> Result<(), StoreError> {
+    hang_deleted(view, out, Hang::Tree(history))
+}
+
+fn hang_deleted(view: &View, out: &mut Out, hang: Hang) -> Result<(), StoreError> {
+    let p = hang.prefix();
     for (k, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
         let mut at = p.len();
         let c = get_u64(&k, &mut at)

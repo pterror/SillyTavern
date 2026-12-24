@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 
 use super::StoreError;
 
-use super::books::{ENTRY, in_bin};
+use super::bin::is_hidden;
+use super::books::ENTRY;
 use super::derive::{Out, View};
 use super::kinds::key;
 use super::library::entity_info;
@@ -82,7 +83,7 @@ pub fn run(view: &View, checks: &[Vec<u8>]) -> Result<(), StoreError> {
             ENTRY_HELD => {
                 let entry = book;
                 if matches!(entity_info(view, entry)?, Some((ENTRY, _, _)))
-                    && !in_bin(view, entry)?
+                    && !is_hidden(view, entry)?
                     && !places::is_held(view, entry)?
                 {
                     return Err(StoreError::Rejected(format!(

@@ -2,88 +2,58 @@
 use super::StoreError;
 use super::chat_query::{Js, field_js};
 use super::derive::View;
-use super::entry_label::CONTENT;
-use super::kinds::{Cur, bytes, key};
-use super::library::{self, parse_uvarint};
-use super::places::{self, Edge, Place};
-use super::{books, history};
+use super::kinds::{key, text_value};
+use super::library::parse_uvarint;
+use super::places::{self, Edge};
+use super::{bin, book_stats, history};
 use crate::keyspace::val::get_u64;
-use crate::log::format::FieldRef;
 
-struct Read {
-    place: Place,
-    fields: Vec<(FieldRef, Cur)>,
-    items: Vec<(u64, u64, u64)>,
-}
-
-fn read(view: &View, place: Place) -> Result<Read, StoreError> {
+/// The order of an entry's keys and of its other lists.
+fn items(view: &View, entry: u64) -> Result<Vec<Js>, StoreError> {
     let bad = || StoreError::Entry("bad item key".into());
-    let heads = key::id(key::HEAD, place.entry);
-    let mut fields = Vec::new();
-    for (k, v) in view.scan(&heads, &key::prefix_end(&heads), usize::MAX)? {
-        let f = library::field_after(&k, key::HEAD)?;
-        if f != FieldRef::Code(CONTENT) {
-            fields.push((f, Cur::parse(&v)?));
-        }
-    }
-    let prefix = key::id(key::ITEM, place.entry);
-    let mut items = Vec::new();
+    let prefix = key::id(key::ITEM, entry);
+    let mut out = Vec::new();
     for (k, v) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
         let mut at = prefix.len();
         let list = get_u64(&k, &mut at).ok_or_else(bad)?;
         let position = get_u64(&k, &mut at).ok_or_else(bad)?;
-        items.push((list, parse_uvarint(&v)?, position));
+        out.push(Js::Obj(vec![
+            ("list", Js::Num(list as f64)),
+            ("item", Js::Num(parse_uvarint(&v)? as f64)),
+            ("position", Js::Num(position as f64)),
+        ]));
     }
-    Ok(Read { place, fields, items })
+    Ok(out)
 }
 
-/// The record holding all of the value, unless edits were made to it since.
-fn whole(cur: &Cur) -> Option<u64> {
-    match cur {
-        Cur::Text(h) | Cur::Json(h) => (h.edits() == 0).then_some(h.full.pos),
-        Cur::Whole(_) => None,
+fn values(view: &View, entry: u64) -> Result<Vec<Js>, StoreError> {
+    let mut out = Vec::new();
+    for (f, json, value) in book_stats::values_to_match(view, entry)? {
+        let value = match value {
+            Some(v) => v,
+            None if json => history::json_value(view, entry, &f)?.unwrap_or_default(),
+            None => text_value(view, entry, &f)?.unwrap_or_default(),
+        };
+        out.push(Js::Obj(vec![
+            ("field", field_js(&f)),
+            (if json { "json" } else { "text" }, Js::Text(value)),
+        ]));
     }
+    Ok(out)
 }
 
 /// The entries of `book` in list order after `after`.
 pub fn matching(view: &View, book: u64, after: Option<Edge>, limit: usize) -> Result<Js, StoreError> {
-    if books::in_bin(view, book)? {
+    if bin::is_hidden(view, book)? {
         return Ok(Js::Obj(vec![("entries", Js::Arr(Vec::new())), ("more", Js::Bool(false))]));
     }
     let (listed, more) = places::listed_after(view, book, after, limit)?;
-    let reads = listed.into_iter().map(|p| read(view, p)).collect::<Result<Vec<_>, _>>()?;
-    let positions: Vec<u64> =
-        reads.iter().flat_map(|r| r.fields.iter().filter_map(|(_, cur)| whole(cur))).collect();
-    let mut records = view.records(&positions)?.into_iter();
-    let mut rows = Vec::with_capacity(reads.len());
-    for Read { place, fields, items } in reads {
-        let mut values = Vec::with_capacity(fields.len());
-        for (f, cur) in fields {
-            let (json, value) = match whole(&cur) {
-                Some(_) => {
-                    let record = records.next().expect("a record per whole value");
-                    (matches!(cur, Cur::Json(_)), bytes(&record, 2).to_vec())
-                }
-                None => history::value_of(view, place.entry, &f, &cur)?,
-            };
-            values.push(Js::Obj(vec![
-                ("field", field_js(&f)),
-                (if json { "json" } else { "text" }, Js::Text(value)),
-            ]));
-        }
-        let items = items
-            .into_iter()
-            .map(|(list, item, position)| {
-                Js::Obj(vec![
-                    ("list", Js::Num(list as f64)),
-                    ("item", Js::Num(item as f64)),
-                    ("position", Js::Num(position as f64)),
-                ])
-            })
-            .collect();
+    let mut rows = Vec::with_capacity(listed.len());
+    for place in listed {
         let mut o = vec![("place", Js::Big(place.id))];
         o.extend(place.js());
-        o.extend([("values", Js::Arr(values)), ("items", Js::Arr(items))]);
+        o.push(("values", Js::Arr(values(view, place.entry)?)));
+        o.push(("items", Js::Arr(items(view, place.entry)?)));
         rows.push(Js::Obj(o));
     }
     Ok(Js::Obj(vec![("entries", Js::Arr(rows)), ("more", Js::Bool(more))]))

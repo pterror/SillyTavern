@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::library::{
-    self, ADDED, BY_NAME, CHARACTER, CHAT_SIZE, CREATED, DATA, GROUP, LAST_CHAT, NAME, TAG,
+    self, ADDED, BY_NAME, CHARACTER, CHAT_SIZE, CREATED, DATA, HISTORY, LAST_CHAT, NAME, TAG,
 };
 use super::library_query::{Filter, Page, Query, RangeField, Sort, permute, unpermute};
 use super::*;
@@ -102,11 +102,11 @@ impl M {
 impl M {
     fn num(&self, sort: u64) -> Option<f64> {
         match sort {
-            CREATED if self.kind == GROUP => Some(self.added as f64),
+            CREATED if self.kind == HISTORY => Some(self.added as f64),
             CREATED => self.created,
             ADDED => Some(self.added as f64),
             LAST_CHAT | CHAT_SIZE => Some(0.0),
-            DATA if self.kind == GROUP => None,
+            DATA if self.kind == HISTORY => None,
             DATA => Some(self.data as f64),
             _ => unreachable!(),
         }
@@ -160,7 +160,7 @@ fn matches(m: &M, e: u64, f: &Filter) -> bool {
         && f.all_tags.iter().all(|t| m.tags.contains(t))
         && (f.any_tags.is_empty() || f.any_tags.iter().any(|t| m.tags.contains(t)))
         && !f.no_tags.iter().any(|t| m.tags.contains(t))
-        && (m.kind == GROUP
+        && (m.kind == HISTORY
             || f.world.as_ref().is_none_or(|w| {
                 BOOKS
                     .iter()
@@ -536,7 +536,7 @@ fn check(s: &Store, m: &BTreeMap<u64, M>) {
         library::Scope::World(books::scope_bytes(BOOKS[0].0)),
         library::Scope::World(books::scope_bytes(BOOKS[1].0)),
     ] {
-        for kind in [CHARACTER, GROUP] {
+        for kind in [CHARACTER, HISTORY] {
             for fav in [false, true] {
                 s.derived(|v| {
                     let n = library::counter(v, &library::count_key(&scope, kind, fav))?;
@@ -589,7 +589,7 @@ impl Lib {
 
     fn records_for_new(&mut self, e: u64) -> Vec<Record> {
         let kind = if e.is_multiple_of(5) {
-            GROUP
+            HISTORY
         } else {
             CHARACTER
         };

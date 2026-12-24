@@ -249,6 +249,10 @@ pub(super) fn parse_varints<const N: usize>(b: &[u8]) -> Result<[u64; N], StoreE
     Ok(out)
 }
 
+pub(super) fn get_vals<const N: usize>(view: &View, k: &[u8]) -> Result<Option<[u64; N]>, StoreError> {
+    view.get(k)?.map(|b| parse_varints::<N>(&b)).transpose()
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Cur {
     Text(Head),
@@ -1174,14 +1178,18 @@ pub(super) fn unassign(
         return Ok(false);
     };
     dead(out, library::parse_host(&b)?.0);
+    uncount_member(out, entity, tag);
+    out.del(k);
+    Ok(true)
+}
+
+pub(super) fn uncount_member(out: &mut Out, entity: u64, tag: u64) {
     out.del(key::ids(key::MEMBER_OF, entity, tag));
     out.add(key::id(key::MEMBER_COUNT, tag), -1);
     out.map(
         key::member_block(tag, entity),
         vec![(key::member_slot(entity), 0)],
     );
-    out.del(k);
-    Ok(true)
 }
 
 pub(super) fn assign(out: &mut Out, entity: u64, tag: u64, at: Loc, existed: bool, n: Option<u64>) {
@@ -1203,11 +1211,15 @@ impl Deriver for TagAssign {
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
         let (entity, raw) = (id(rec, 0), id(rec, 1));
         let tag = library::resolve_tag(view, raw)?;
+        let hidden = super::bin::is_hidden(view, entity)?;
         if rec.values[2] == Value::Bit(true) {
             let Some(tag) = tag else {
                 dead(out, at);
                 return Ok(());
             };
+            if hidden {
+                return super::bin::assign_hidden(view, out, entity, tag, Some(at));
+            }
             let k = key::ids(key::MEMBER, tag, entity);
             let old = view.get(&k)?.map(|b| library::parse_host(&b)).transpose()?;
             if let Some((old, n)) = old {
@@ -1222,6 +1234,9 @@ impl Deriver for TagAssign {
             }
         } else {
             dead(out, at);
+            if hidden {
+                return super::bin::assign_hidden(view, out, entity, raw, None);
+            }
             if unassign(view, out, entity, raw)? {
                 tags::carriers_changed(view, out, raw, -1)?;
                 super::carriers::changed(view, out, raw, entity, -1)?;
@@ -1262,6 +1277,10 @@ impl TagAssign {
         }
         for t in tags {
             let k = key::ids(key::MEMBER, t, id(rec, 0));
+            if library::live_host(view, &k, pos)? {
+                return Ok(Some(k));
+            }
+            let k = key::ids(super::bin::HIDDEN_MEMBER, t, id(rec, 0));
             if library::live_host(view, &k, pos)? {
                 return Ok(Some(k));
             }
@@ -1428,6 +1447,7 @@ pub fn deriver(kind: &str) -> Option<&'static dyn Deriver> {
                 .or_else(|| super::state::deriver(other))
                 .or_else(|| super::history::deriver(other))
                 .or_else(|| super::choices::deriver(other))
+                .or_else(|| super::bin::deriver(other))
                 .or_else(|| super::drafts::deriver(other));
         }
     })

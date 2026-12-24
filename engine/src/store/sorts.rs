@@ -3,15 +3,13 @@
 // ascending, backward for descending (which also reverses the tie-breakers).
 use super::StoreError;
 use super::books::EntryKey;
-use std::collections::BTreeMap;
-
-use super::derive::{AddMapKind, Out, View, apply};
+use super::derive::{AddMapKind, Out, View};
 use super::entry_label::COMMENT;
 use super::kinds::{key, text_value};
-use super::places::Place;
+use super::places::{Place, layer_of};
 use super::relations::sortable_bits;
 use super::world_order_tree::{self as tree, CountScope, LayeredWrites, ReadDerived, Tree, TreeKind};
-use crate::keyspace::val::{Val, get_bytes, get_u64, put_bytes, put_u64};
+use crate::keyspace::val::{get_bytes, get_u64, put_bytes, put_u64};
 use crate::log::format::FieldRef;
 
 pub const SORTED_EDGE: u64 = 251;
@@ -87,6 +85,7 @@ pub fn entity_of_leaf(leaf: &[u8]) -> Result<u64, StoreError> {
 
 #[derive(Clone, Default, PartialEq)]
 struct SortFields {
+    // Ascending by field code.
     values: Vec<(u64, bool, Vec<u8>)>,
 }
 
@@ -115,7 +114,8 @@ impl SortFields {
         match value {
             Some(v) => {
                 self.values.retain(|(c, _, _)| *c != code);
-                self.values.push((code, json, v.to_vec()));
+                let at = self.values.partition_point(|(c, _, _)| *c < code);
+                self.values.insert(at, (code, json, v.to_vec()));
             }
             None => self.values.retain(|(c, j, _)| !(*c == code && *j == json)),
         }
@@ -263,15 +263,6 @@ fn place(
     Ok(())
 }
 
-// This record's derive output so far, as a layer.
-fn written_so_far(out: &Out) -> BTreeMap<Vec<u8>, Val> {
-    let mut layer = BTreeMap::new();
-    for (stored_key, value) in &out.entries {
-        apply(&mut layer, stored_key.clone(), value.clone());
-    }
-    layer
-}
-
 pub fn reads_field(f: &FieldRef) -> bool {
     matches!(f, FieldRef::Code(code) if READ.contains(code))
 }
@@ -290,7 +281,7 @@ pub fn entry_value_written(
     let FieldRef::Code(code) = f else {
         return Ok(());
     };
-    let layer = written_so_far(out);
+    let layer = layer_of(out);
     let layered = view.with_layer(&layer);
     let mut writes = LayeredWrites::new(&layered);
     let Some(sorted) = placed_sort_fields(&writes, p.id)? else {
@@ -312,7 +303,7 @@ pub fn place_left(view: &View, out: &mut Out, p: &Place) -> Result<(), StoreErro
 }
 
 fn replace_leaves(view: &View, out: &mut Out, p: &Place, now: Option<&SortFields>) -> Result<(), StoreError> {
-    let layer = written_so_far(out);
+    let layer = layer_of(out);
     let layered = view.with_layer(&layer);
     let mut writes = LayeredWrites::new(&layered);
     place(&mut writes, p.book, p.id, &p.key, now)?;

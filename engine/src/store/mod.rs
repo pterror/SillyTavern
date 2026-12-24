@@ -1,4 +1,5 @@
 pub mod basis;
+pub mod bin;
 pub mod book_stats;
 pub mod books;
 pub mod bulk;
@@ -13,6 +14,7 @@ pub mod derive;
 pub mod drafts;
 pub mod entry_label;
 pub mod entry_page;
+pub mod hidden_lines;
 pub mod history;
 pub mod identity;
 pub mod item_order;
@@ -631,7 +633,13 @@ impl Store {
             .any(|r| {
                 matches!(
                     r.kind.name,
-                    "subtreeDelete" | "rootStateClear" | "histPurge" | "entityDelete"
+                    "subtreeDelete"
+                        | "rootStateClear"
+                        | "histPurge"
+                        | "entityDelete"
+                        | "binned"
+                        | "binRestored"
+                        | "binEmptied"
                 )
             });
         if merges || moves || prunes {
@@ -1812,6 +1820,7 @@ impl Inner {
         self.submit(Job::Derive(
             Box::new(move |view, out| {
                 let found_one = prune::step(view, out)?
+                    || hidden_lines::step(view, out)?
                     || state::clear_step(view, out)?
                     || history::purge_step(view, out)?
                     || places::erase_step(view, out)?;
@@ -2032,11 +2041,12 @@ impl Inner {
             let pending = key::of(prune::PRUNE);
             let clears = key::of(state::ROOT_CLEAR);
             let purges = key::of(history::PURGE);
-            let waiting = |p: &[u8]| {
+            let hides = key::of(hidden_lines::HIDE_STEP);
+            let erasing = key::of(places::BOOKS_ERASING);
+            let waiting = |p: &Vec<u8>| {
                 !matches!(self.ks.scan(p, &key::prefix_end(p), 1), Ok(f) if f.is_empty())
             };
-            let erasing = key::of(places::BOOKS_ERASING);
-            if waiting(&pending) || waiting(&clears) || waiting(&purges) || waiting(&erasing) {
+            if [pending, clears, purges, hides, erasing].iter().any(waiting) {
                 self.kick_prunes();
             }
             return true;
@@ -2758,6 +2768,8 @@ mod overview_tests;
 #[cfg(test)]
 mod place_records;
 #[cfg(test)]
+mod places_tests;
+#[cfg(test)]
 mod references_tests;
 #[cfg(test)]
 mod relations_tests;
@@ -2783,3 +2795,5 @@ mod world_bulk_tests;
 mod world_cells_tests;
 #[cfg(test)]
 mod world_search_tests;
+#[cfg(test)]
+mod bin_tests;

@@ -2314,7 +2314,7 @@ impl Deriver for EntryCopy {
         let Some((ENTRY, _, added)) = entity_info(view, from)? else {
             return Err(rejected(format!("no entry {from}")));
         };
-        if books::in_bin(view, from)? {
+        if super::bin::is_hidden(view, from)? {
             return Err(rejected(format!("entry {from} is in the recycle bin")));
         }
         if entity_info(view, e)?.is_some() {

@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
 use super::StoreError;
-use super::chat::{self, APPEND_OWNER, message_loc, parent_of, require_message};
+use super::chat::{self, message_loc, parent_of, require_message};
 use super::order::{self, List};
 use super::derive::{Layer, Loc, Out, View};
-use super::kinds::{dead, id, key, parse_varints, varints};
+use super::kinds::{dead, get_vals, id, key, parse_varints, varints};
 use super::library::counter;
 use crate::keyspace::val::{Val, get_bytes, get_u64, put_bytes, put_u64};
 use crate::log::format::Record;
@@ -144,10 +144,6 @@ impl Target {
     }
 }
 
-fn get_vals<const N: usize>(view: &View, k: &[u8]) -> Result<Option<[u64; N]>, StoreError> {
-    view.get(k)?.map(|b| parse_varints::<N>(&b)).transpose()
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Fork {
     Message(u64),
@@ -263,18 +259,14 @@ pub fn message_count(view: &View, tree: u64, at: Option<u64>) -> Result<(u64, bo
 }
 
 fn is_reply_at(view: &View, reply: u64, f: Fork) -> Result<bool, StoreError> {
-    let Some(l) = message_loc(view, reply)? else {
+    let Some((_, parent)) = chat::message_entry(view, reply)? else {
         return Ok(false);
     };
-    if super::prune::is_root(view, reply)? {
-        return Ok(false);
+    match (f, parent) {
+        (Fork::Message(m), Some(p)) if m == p => order::contains(view, List::children(p), reply),
+        (Fork::Root(t), None) => order::contains(view, List::roots(t, chat::group_of(view, reply)?), reply),
+        _ => Ok(false),
     }
-    let (r, _) = view.record(l.pos)?;
-    Ok(match (f, parent_of(view, reply, &r)?) {
-        (Fork::Message(m), Some(p)) => m == p,
-        (Fork::Root(t), None) => id(&r, APPEND_OWNER) == t,
-        _ => false,
-    })
 }
 
 /// The session's, else the user's, else anyone's selection at `f` that still holds: a reply still at `f`, or a card
@@ -889,7 +881,7 @@ fn live_in(
 fn target_doomed(view: &View, t: Target) -> Result<bool, StoreError> {
     match t {
         Target::Message(m) => super::prune::doomed(view, tree_of(view, m)?, m),
-        Target::Root(_) => Ok(false),
+        Target::Root(t) => super::bin::is_hidden(view, t),
     }
 }
 
@@ -1501,7 +1493,7 @@ fn after_subtree(view: &View, m: u64, root: u64) -> Result<Option<u64>, StoreErr
     }
 }
 
-fn walk_next(view: &View, m: u64, root: u64) -> Result<Option<u64>, StoreError> {
+pub(super) fn walk_next(view: &View, m: u64, root: u64) -> Result<Option<u64>, StoreError> {
     if let Some(c) = order::first(view, List::children(m))? {
         return Ok(Some(c));
     }

@@ -4,6 +4,7 @@ use super::derive::{Deriver, Loc, Out, View};
 use super::kinds::{dead, id, key, loc_bytes, parse_loc, text_value, version, whole_json};
 use super::library::{self, entity_info, uvarint};
 use super::library_query;
+use super::bin::is_hidden;
 use super::places::Place;
 use crate::keyspace::val::{get_u64, put_bytes, put_u64};
 use crate::log::format::{FieldRef, Record, get_uvarint, put_uvarint};
@@ -110,15 +111,26 @@ pub fn field_written(
     let Some((BOOK, k, _)) = entity_info(view, e)? else {
         return Ok(());
     };
+    if !on && super::choices::is_chosen(view, e)? {
+        return Err(StoreError::Rejected(format!(
+            "book {e} is chosen in settings; unchoose it first"
+        )));
+    }
+    if is_hidden(view, e)? {
+        return Ok(());
+    }
     if on {
         out.put(books_key(&k), uvarint(e));
     } else {
-        if super::choices::is_chosen(view, e)? {
-            return Err(StoreError::Rejected(format!(
-                "book {e} is chosen in settings; unchoose it first"
-            )));
-        }
         out.del(books_key(&k));
+    }
+    Ok(())
+}
+
+/// The lorebook goes into the recycle bin.
+pub fn unlisted(view: &View, out: &mut Out, e: u64, k: &[u8]) -> Result<(), StoreError> {
+    if is_defined(view, e)? {
+        out.del(books_key(k));
     }
     Ok(())
 }
@@ -473,6 +485,9 @@ pub fn link_text_changed(
 }
 
 fn multi_link(view: &View, out: &mut Out, e: u64, d: i64) -> Result<(), StoreError> {
+    if is_hidden(view, e)? {
+        return Ok(());
+    }
     let prefix = key::ids(key::ITEM, e, LINKS);
     let n = view.scan(&prefix, &key::prefix_end(&prefix), 3)?.len() as i64;
     match (n >= 2, n + d >= 2) {
@@ -521,6 +536,19 @@ pub fn linker_created(view: &View, out: &mut Out, e: u64) -> Result<(), StoreErr
             return Err(StoreError::Rejected(format!("no book {b}")));
         }
         out.put(key::ids(LINKED, *b, e), linked_bytes(*item, None));
+    }
+    let prefix = key::ids(key::ITEM, e, LINKS);
+    if view.scan(&prefix, &key::prefix_end(&prefix), 2)?.len() >= 2 {
+        out.put(key::id(MULTI_LINK, e), Vec::new());
+    }
+    Ok(())
+}
+
+/// Links again what a character linked when it was hidden. A lorebook deleted since stays linked, as it does by a
+/// character that wasn't hidden.
+pub fn linker_shown(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError> {
+    for (item, b) in links_of(view, e)? {
+        out.put(key::ids(LINKED, b, e), linked_bytes(item, None));
     }
     let prefix = key::ids(key::ITEM, e, LINKS);
     if view.scan(&prefix, &key::prefix_end(&prefix), 2)?.len() >= 2 {
@@ -627,15 +655,9 @@ fn any_under(view: &View, prefix: &[u8]) -> Result<bool, StoreError> {
     Ok(!view.scan(prefix, &key::prefix_end(prefix), 1)?.is_empty())
 }
 
-/// Whether an entity is in the recycle bin.
-// TODO: `bin::is_hidden`, once `bin.rs` is on this branch.
-pub fn in_bin(_view: &View, _e: u64) -> Result<bool, StoreError> {
-    Ok(false)
-}
-
 /// Nothing keeps a lorebook in the recycle bin from being deleted for good: what links it reads as linking nothing.
 pub fn reject_referenced(view: &View, e: u64) -> Result<(), StoreError> {
-    if in_bin(view, e)? || view.get(&key::id(FORWARD, e))?.is_some() {
+    if is_hidden(view, e)? || view.get(&key::id(FORWARD, e))?.is_some() {
         return Ok(());
     }
     let still_has = |what: &str| {
@@ -667,8 +689,8 @@ pub fn book_deleted(view: &View, out: &mut Out, e: u64, k: &[u8]) -> Result<(), 
     if view.get(&key::id(FORWARD, e))?.is_some() {
         return Ok(());
     }
-    if is_defined(view, e)? {
-        out.del(books_key(k));
+    if !is_hidden(view, e)? {
+        unlisted(view, out, e, k)?;
     }
     for from in resolving_as(view, e)?.into_iter().skip(1) {
         let fk = key::id(FORWARD, from);
@@ -748,7 +770,7 @@ fn resolved_batch(view: &View, ids: &[u64]) -> Result<Vec<Js>, StoreError> {
     for b in ids {
         let r = resolve(view, *b)?;
         out.push(match entity_info(view, r)? {
-            Some((BOOK, k, _)) if !in_bin(view, r)? => Js::Obj(vec![
+            Some((BOOK, k, _)) if !is_hidden(view, r)? => Js::Obj(vec![
                 ("id", Js::Big(r)),
                 ("key", Js::Text(k)),
                 ("defined", Js::Bool(is_defined(view, r)?)),

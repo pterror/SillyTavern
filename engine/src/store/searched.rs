@@ -2,7 +2,7 @@ use super::StoreError;
 use super::books::ENTRY;
 use super::derive::{Out, View};
 use super::kinds::{bytes, key, parse_loc, text_value};
-use super::library::{self, CHARACTER, GROUP, ITEM_BASE, LISTS, TAG, entity_info};
+use super::library::{self, CHARACTER, HISTORY, ITEM_BASE, LISTS, TAG, entity_info};
 use super::places::{self, Place};
 use crate::log::format::FieldRef;
 use crate::search::{self, Scope};
@@ -77,7 +77,7 @@ static ENTRY_DEFS: &[Def] = &[
 fn defs_of(kind: u64, marked: bool) -> Option<&'static [Def]> {
     match kind {
         CHARACTER => Some(CHARACTER_DEFS),
-        GROUP => Some(GROUP_DEFS),
+        HISTORY => Some(GROUP_DEFS),
         TAG if marked => Some(TAG_DEFS),
         ENTRY => Some(ENTRY_DEFS),
         _ => None,
@@ -95,6 +95,9 @@ struct Searched {
 }
 
 fn of(view: &View, e: u64) -> Result<Option<Searched>, StoreError> {
+    if super::bin::is_hidden(view, e)? {
+        return Ok(None);
+    }
     let Some((kind, key, _)) = entity_info(view, e)? else {
         return Ok(None);
     };

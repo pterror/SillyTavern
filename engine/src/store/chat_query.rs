@@ -95,7 +95,7 @@ fn messages_batch(view: &View, ids: &[u64]) -> Result<Vec<Js>, StoreError> {
         let p = match pending.get(&owner) {
             Some(p) => *p,
             None => {
-                let p = prune::pending_in(view, owner)?;
+                let p = super::hidden_lines::any_in(view, owner)?;
                 pending.insert(owner, p);
                 p
             }

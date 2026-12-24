@@ -8,14 +8,14 @@
 //!
 //! An activity is the log position of the moving record, so later activities are greater.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 use super::StoreError;
 use super::chat;
-use super::derive::{Layer, Out, View};
-use super::kinds::{key, parse_varints, varints};
+use super::derive::{Out, Steps, View};
+use super::kinds::{get_vals, key, parse_varints, varints};
 use super::sessions;
-use crate::keyspace::val::{Val, get_u64, put_u64};
+use crate::keyspace::val::{get_u64, put_u64};
 
 /// (session, tree) → [position (`code`), activity]
 pub const LEAF_AT: u64 = 260;
@@ -57,10 +57,6 @@ fn bad(what: &str) -> StoreError {
     StoreError::Entry(format!("bad {what}"))
 }
 
-fn get_vals<const N: usize>(view: &View, k: &[u8]) -> Result<Option<[u64; N]>, StoreError> {
-    view.get(k)?.map(|b| parse_varints::<N>(&b)).transpose()
-}
-
 fn group_key(tree: u64, split: u64) -> Vec<u8> {
     key::ids(LEAF_GROUP, tree, split)
 }
@@ -98,50 +94,6 @@ fn entry_put(out: &mut Out, tree: u64, pos: u64, kind: u64, x: u64) {
 fn entry_del(out: &mut Out, tree: u64, pos: u64, kind: u64, x: u64) {
     out.del(recent_key(tree, pos, kind, x));
     out.del(all_key(pos, tree, kind, x));
-}
-
-/// Sequential writes; each step reads the previous steps' writes.
-struct Steps<'v, 'a> {
-    view: &'v View<'a>,
-    local: BTreeMap<Vec<u8>, Val>,
-}
-
-impl<'v, 'a> Steps<'v, 'a> {
-    fn new(view: &'v View<'a>) -> Self {
-        Steps {
-            view,
-            local: BTreeMap::new(),
-        }
-    }
-
-    fn run<T>(
-        &mut self,
-        f: impl FnOnce(&View, &mut Out) -> Result<T, StoreError>,
-    ) -> Result<T, StoreError> {
-        let mut o = Out::default();
-        let r = {
-            let mut layers = vec![Layer::Sorted(&self.local)];
-            layers.extend(self.view.layers.iter().copied());
-            let lv = View {
-                layers,
-                pending: self.view.pending.clone(),
-                staged: self.view.staged,
-                bulk: self.view.bulk,
-                ks: self.view.ks,
-                snap: self.view.snap,
-                log: self.view.log,
-                memo: self.view.memo,
-                visited: self.view.visited,
-            };
-            f(&lv, &mut o)?
-        };
-        o.apply(&mut self.local);
-        Ok(r)
-    }
-
-    fn finish(self, out: &mut Out) {
-        out.entries.extend(self.local);
-    }
 }
 
 fn parent(view: &View, m: u64) -> Result<Option<u64>, StoreError> {
@@ -480,6 +432,48 @@ pub fn session_deleted(view: &View, out: &mut Out, s: u64) -> Result<(), StoreEr
     Ok(())
 }
 
+/// Message `m` goes to the bin: tabs at it move to `to`. Returns the split (`code`) and activity to give `tip_shown` if it
+/// was a tip.
+pub fn tip_hidden(
+    view: &View,
+    out: &mut Out,
+    tree: u64,
+    m: u64,
+    to: Option<u64>,
+) -> Result<Option<(u64, u64)>, StoreError> {
+    let mut tip = get_vals::<3>(view, &key::id(LEAF, m))?.map(|[_, split, pos]| (split, pos));
+    let mut steps = Steps::new(view);
+    steps.run(|v, o| drop_leaf(v, o, m))?;
+    for s in tabs_at(view, m)? {
+        let Some((_, pos)) = at_of(view, s, tree)? else {
+            continue;
+        };
+        let split = match tip {
+            Some((split, _)) => split,
+            None => code(parent(view, m)?),
+        };
+        tip = Some((split, tip.map_or(pos, |(_, p)| p.max(pos))));
+        if let Some(t) = to {
+            steps.run(|v, o| drop_leaf(v, o, t))?;
+        }
+        set_at(&mut steps, s, tree, to, pos)?;
+    }
+    steps.finish(out);
+    Ok(tip)
+}
+
+/// Message `m`, back from the bin, is a leaf where it was a tip, unless a tab is at it.
+pub fn tip_shown(view: &View, out: &mut Out, tree: u64, m: u64, split: u64, pos: u64) -> Result<(), StoreError> {
+    if is_tip(view, m)? {
+        return Ok(());
+    }
+    let split = match uncode(split) {
+        Some(s) if chat::message_entry(view, s)?.is_none() => code(parent(view, m)?),
+        _ => split,
+    };
+    add_leaf(view, out, tree, m, split, pos)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Entry {
     /// A message tabs are at, with their latest activity.
@@ -492,6 +486,23 @@ pub enum Entry {
         activity: u64,
         leaves: u64,
     },
+}
+
+impl Entry {
+    fn at(self) -> u64 {
+        match self {
+            Entry::At { at, .. } => at,
+            Entry::Group { latest, .. } => latest,
+        }
+    }
+}
+
+/// Whether `m` is in the bin but may still be listed, since the background hasn't got to it.
+fn fading(view: &View, tree: u64, m: Option<u64>) -> Result<bool, StoreError> {
+    match m {
+        Some(m) if super::hidden_lines::settling(view, tree)? => super::hidden_lines::is_hidden(view, tree, m),
+        _ => Ok(false),
+    }
 }
 
 fn entry_of(
@@ -564,7 +575,9 @@ pub fn entries(
             }
         };
         let (kind, x) = (next()?, next()?);
-        if let Some(e) = entry_of(view, t, activity, kind, x)? {
+        if let Some(e) = entry_of(view, t, activity, kind, x)?
+            && !fading(view, t, Some(e.at()))?
+        {
             out.push((k, e));
         }
     }
@@ -608,6 +621,10 @@ pub fn bookmark_placed(view: &View, out: &mut Out, b: u64, tree: u64, pos: u64) 
     out.put(key::id(BOOKMARK_ENTRY, b), varints(&[tree, pos]));
     out.put(bookmark_key(tree, pos, b), Vec::new());
     Ok(())
+}
+
+pub fn bookmark_list_key(view: &View, b: u64) -> Result<Option<Vec<u8>>, StoreError> {
+    Ok(get_vals::<2>(view, &key::id(BOOKMARK_ENTRY, b))?.map(|[tree, pos]| bookmark_key(tree, pos, b)))
 }
 
 pub fn bookmark_gone(view: &View, out: &mut Out, b: u64) -> Result<(), StoreError> {
@@ -744,6 +761,9 @@ pub fn listed(
             && let Listed::Bookmark { at: Some(m), .. } = row
             && tip_shows(view, m)?
         {
+            continue;
+        }
+        if fading(view, tree, row.at())? {
             continue;
         }
         out.push(row);

@@ -1,6 +1,6 @@
 use super::StoreError;
 use super::derive::View;
-use super::library::{CHARACTER, GROUP, Scope as LibScope, count_key, counter};
+use super::library::{CHARACTER, HISTORY, Scope as LibScope, count_key, counter};
 use super::library_query::{self, LibraryCheck, Query};
 use crate::search::Scope;
 use crate::search::query::{
@@ -91,7 +91,7 @@ fn search_query(
 
 fn library_size(view: &View, q: &Query) -> Result<u64, StoreError> {
     let mut n = 0i64;
-    for (kind, on) in [(CHARACTER, q.filter.characters), (GROUP, q.filter.groups)] {
+    for (kind, on) in [(CHARACTER, q.filter.characters), (HISTORY, q.filter.groups)] {
         if on {
             for fav in [false, true] {
                 n += counter(view, &count_key(&LibScope::All, kind, fav))?;

@@ -6,7 +6,7 @@ use super::damage::{BatchItem, each};
 use super::derive::View;
 use super::kinds::{Cur, Head, key, text_value};
 use super::library::{
-    self, CHARACTER, CHAT_SIZE, CREATED, DATA, FOLDER_TYPE, GROUP, LAST_CHAT, Scope, count_key,
+    self, CHARACTER, CHAT_SIZE, CREATED, DATA, FOLDER_TYPE, HISTORY, LAST_CHAT, Scope, count_key,
     counter, num_key, order_prefix, parse_uvarint, rand_key, rand_prefix, split_order_key,
 };
 use crate::keyspace::val::{get_bytes, get_u64, max_value, put_bytes, put_u64};
@@ -416,7 +416,7 @@ fn kinds(f: &Filter) -> Vec<u64> {
         k.push(CHARACTER);
     }
     if f.groups {
-        k.push(GROUP);
+        k.push(HISTORY);
     }
     k
 }
@@ -875,7 +875,7 @@ fn ids_page(q: &Query, chk: &mut Checker) -> Result<Walked, StoreError> {
         let Some((kind, _, _)) = library::entity_info(chk.view, *e)? else {
             continue;
         };
-        if kind != CHARACTER && kind != GROUP {
+        if kind != CHARACTER && kind != HISTORY {
             continue;
         }
         let fav = library::fav_of(chk.view, *e)?;
@@ -913,6 +913,8 @@ pub struct Entity {
     pub hashes: Vec<(u64, Vec<u8>)>,
     pub tag_order: Option<Option<f64>>,
     pub link: Option<(u64, Vec<u8>, u64)>,
+    /// In the recycle bin.
+    pub binned: bool,
 }
 
 pub fn tags_now(view: &View, e: u64) -> Result<Vec<u64>, StoreError> {
@@ -957,6 +959,7 @@ pub fn entity_with(view: &View, e: u64, only: Option<&Only>) -> Result<Option<En
         .map(|b| super::kinds::parse_pos(&b))
         .transpose()?
         .unwrap_or(0);
+    out.binned = super::bin::is_hidden(view, e)?;
     out.fav = library::fav_of(view, e)?;
     if let Some(b) = view.get(&key::id(key::TAG_ORDER_REC, e))? {
         let (r, _) = view.record(super::kinds::parse_loc(&b)?.pos)?;
@@ -1238,6 +1241,7 @@ pub fn entities_only(
             }
         }
         ent.tags.sort_unstable();
+        ent.binned = super::bin::is_hidden(view, e)?;
         let hp = key::id(key::HASH, e);
         for (_, v) in view.scan(&hp, &key::prefix_end(&hp), usize::MAX)? {
             let (r, _) = view.record(parse_loc(&v)?.pos)?;
@@ -1881,7 +1885,7 @@ impl DocCheck for LibraryCheck {
             let Some((kind, _, _)) = library::entity_info(view, e)? else {
                 return Ok(false);
             };
-            if kind != CHARACTER && kind != GROUP {
+            if kind != CHARACTER && kind != HISTORY {
                 return Ok(false);
             }
             let fav = wants_fav && library::fav_of(view, e)?;

@@ -136,14 +136,14 @@ fn link_place(e: u64, item: u64, position: u64) -> Record {
     )
 }
 
-fn link(e: u64, item: u64, position: u64, book: u64) -> Vec<Record> {
+pub(super) fn link(e: u64, item: u64, position: u64, book: u64) -> Vec<Record> {
     vec![
         link_place(e, item, position),
         link_text(e, item, &book.to_string()),
     ]
 }
 
-fn unlink(e: u64, item: u64) -> Record {
+pub(super) fn unlink(e: u64, item: u64) -> Record {
     rec(
         "itemDelete",
         vec![Value::Id(e), Value::UInt(books::LINKS), Value::UInt(item)],
@@ -643,7 +643,7 @@ fn character_links_list_per_scope() {
         "a character made with a book linked twice"
     );
     s.commit_wait_current(vec![
-        create(20, library::GROUP, "g"),
+        create(20, library::HISTORY, "g"),
         link_place(20, 1, 100),
         link_text(20, 1, "anything"),
     ])

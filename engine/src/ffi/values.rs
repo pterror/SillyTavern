@@ -236,6 +236,9 @@ pub fn entity(e: library_query::Entity) -> Js {
     o.extend(e.data_size.map(|n| ("dataSize", num(n))));
     o.extend(e.create_ms.map(|ms| ("createMs", Js::Num(ms))));
     o.push(("hashes", arr(e.hashes, |(which, h)| Js::Obj(vec![("which", num(which)), ("hash", Js::Bytes(h))]))));
+    if e.binned {
+        o.push(("binned", Js::Bool(true)));
+    }
     o.extend(e.tag_order.map(|order| ("tagOrder", order.map_or(Js::Null, Js::Num))));
     if let Some((book, key, version)) = e.link {
         o.push((

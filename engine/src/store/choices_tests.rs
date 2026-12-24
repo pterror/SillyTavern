@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::books::{self, BOOK};
 use super::chat_query::Js;
-use super::library::{self, CHARACTER, GROUP};
+use super::library::{self, CHARACTER, HISTORY};
 use super::*;
 use crate::log::format::{FieldRef, Record, Value, kind_by_name};
 
@@ -216,7 +216,7 @@ fn seeded(dir: &std::path::Path) -> Store {
     r.push(create(10, USER_TYPE, "u"));
     r.push(create(11, PERSONA, "p.png"));
     r.push(create(12, CHARACTER, "c.png"));
-    r.push(create(13, GROUP, "g1"));
+    r.push(create(13, HISTORY, "g1"));
     s.commit_wait(r).unwrap();
     s
 }
@@ -312,7 +312,7 @@ fn unchoosing_book_keeps_the_rest() {
         (
             vec![
                 (12, SELECTED, CHARACTER, "c.png".into()),
-                (13, SELECTED, GROUP, "g1".into())
+                (13, SELECTED, HISTORY, "g1".into())
             ],
             false
         )
