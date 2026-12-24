@@ -203,6 +203,11 @@ pub fn removed(view: &View, out: &mut Out, m: u64) -> Result<(), StoreError> {
     set_entry(view, out, m, None)
 }
 
+/// Call when `m` comes into a list other than by a record `Indexed` wraps.
+pub fn listed(view: &View, out: &mut Out, m: u64) -> Result<(), StoreError> {
+    set_entry(view, out, m, entry_of(view, m)?)
+}
+
 /// Messages in `tree` under `parent` (the openings if `None`) with this identity.
 pub fn same(view: &View, tree: u64, parent: Option<u64>, identity: &[u8]) -> Result<Vec<u64>, StoreError> {
     let p = list_prefix(tree, parent, identity);
@@ -328,6 +333,9 @@ impl Deriver for Indexed {
         };
         out.entries.extend(own.entries);
         for m in ms {
+            if rec.kind.name == "messageParent" && super::hidden_lines::is_line(&after, m)? {
+                continue;
+            }
             if places || after.get(&key::id(ENTRY, m))?.is_some() {
                 set_entry(&after, out, m, entry_of(&after, m)?)?;
             }

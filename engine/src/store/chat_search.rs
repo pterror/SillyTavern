@@ -123,7 +123,7 @@ pub fn messages(
     let subs = substrings(clauses);
     let mut out = Messages::default();
     let mut work = 0u64;
-    let pending = super::prune::pending_in(view, tree)?;
+    let pending = super::hidden_lines::any_in(view, tree)?;
     let below = match start {
         Start::Index { after, weights } => {
             if !words.is_empty() {
@@ -392,7 +392,7 @@ pub fn chat_list(
         view,
         tree,
         subs: scan_subs,
-        pending: super::prune::pending_in(view, tree)?,
+        pending: super::hidden_lines::any_in(view, tree)?,
         found: Vec::new(),
     };
     let mut swork = work + reads * READ;

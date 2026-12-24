@@ -5,7 +5,7 @@ use std::sync::atomic::AtomicU64;
 
 use super::books::{BOOK, ENTRY, OWNED};
 use super::chat;
-use super::library::{CHARACTER, GROUP, TAG, item_field};
+use super::library::{CHARACTER, HISTORY, TAG, item_field};
 use super::tags;
 use super::*;
 use crate::keyspace::val::{counter_value, map_pairs};
@@ -113,7 +113,7 @@ struct Ent {
 fn fields_of(kind: u64) -> (&'static [u64], &'static [u64]) {
     match kind {
         CHARACTER => (&[1, 2, 10, 11, 12, 13, 14, 15, 16], &[0, 1, 2]),
-        GROUP => (&[1, 30], &[3]),
+        HISTORY => (&[1, 30], &[3]),
         TAG => (&[1], &[]),
         _ => (&[103, 104, 127, 134, 151, 170, 177], &[0, 1, 3, 4]),
     }
@@ -198,7 +198,7 @@ impl Model {
             0 => {
                 let e = self.next;
                 self.next += 1;
-                let kind = self.pick(&[CHARACTER, CHARACTER, GROUP, TAG, ENTRY]);
+                let kind = self.pick(&[CHARACTER, CHARACTER, HISTORY, TAG, ENTRY]);
                 let key = if kind == ENTRY {
                     let b = self.pick(&[WORLD, CHAR_BOOK, ORIGINAL]);
                     format!("{b}:{e}")
@@ -305,11 +305,11 @@ impl Model {
             }
             9 if !ids.is_empty() => {
                 let e = self.pick(&ids);
-                if self.ents[&e].kind != GROUP {
+                if self.ents[&e].kind != HISTORY {
                     return Vec::new();
                 }
                 let key = format!("k{} {}", self.rand() % 1000, self.words());
-                if self.ents.values().any(|x| x.kind == GROUP && x.key == key) {
+                if self.ents.values().any(|x| x.kind == HISTORY && x.key == key) {
                     return Vec::new();
                 }
                 self.ents.get_mut(&e).unwrap().key = key.clone();
@@ -317,7 +317,7 @@ impl Model {
                     "entityUpdate",
                     vec![
                         Value::Id(e),
-                        Value::UInt(GROUP),
+                        Value::UInt(HISTORY),
                         text(&key),
                         Value::F64(0.0),
                     ],
@@ -509,7 +509,7 @@ impl Model {
                     .collect()
             };
             let (in_scope, vals, prefix) = match (ent.kind, scope.kind) {
-                (CHARACTER | GROUP, crate::search::LIBRARY) => {
+                (CHARACTER | HISTORY, crate::search::LIBRARY) => {
                     let p = LIBRARY_FIELDS[field as usize].prefix;
                     let v = match (ent.kind, field) {
                         (_, 0) => values(&[1]),
@@ -522,8 +522,8 @@ impl Model {
                         (CHARACTER, 7) => values(&[2]),
                         (CHARACTER, 8) => list(2),
                         (CHARACTER, 9) => list(0),
-                        (GROUP, 10) => list(3),
-                        (GROUP, 11) => vec![ent.key.clone()],
+                        (HISTORY, 10) => list(3),
+                        (HISTORY, 11) => vec![ent.key.clone()],
                         _ => Vec::new(),
                     };
                     (true, v, p)
@@ -637,7 +637,7 @@ fn follow(seed: u64, pairs: bool) {
     for _ in 0..40 {
         let e = m.next;
         m.next += 1;
-        let kind = [CHARACTER, GROUP, TAG, ENTRY, ENTRY][(e % 5) as usize];
+        let kind = [CHARACTER, HISTORY, TAG, ENTRY, ENTRY][(e % 5) as usize];
         let key = if kind == ENTRY {
             format!("{}:{e}", [WORLD, CHAR_BOOK, ORIGINAL][(e % 3) as usize])
         } else {

@@ -640,6 +640,9 @@ pub fn link_text_changed(
 }
 
 fn multi_link(view: &View, out: &mut Out, e: u64, d: i64) -> Result<(), StoreError> {
+    if super::bin::is_hidden(view, e)? {
+        return Ok(());
+    }
     let prefix = key::ids(key::ITEM, e, LINKS);
     let n = view.scan(&prefix, &key::prefix_end(&prefix), 3)?.len() as i64;
     match (n >= 2, n + d >= 2) {
@@ -688,6 +691,20 @@ pub fn linker_created(view: &View, out: &mut Out, e: u64) -> Result<(), StoreErr
             return Err(StoreError::Rejected(format!("no book {b}")));
         }
         out.put(key::ids(LINKED, *b, e), linked_bytes(*item, None));
+    }
+    let prefix = key::ids(key::ITEM, e, LINKS);
+    if view.scan(&prefix, &key::prefix_end(&prefix), 2)?.len() >= 2 {
+        out.put(key::id(MULTI_LINK, e), Vec::new());
+    }
+    Ok(())
+}
+
+/// Links again what a character linked when it was hidden, except lorebooks deleted since.
+pub fn linker_shown(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError> {
+    for (item, b) in links_of(view, e)? {
+        if matches!(entity_info(view, b)?, Some((BOOK, _, _))) {
+            out.put(key::ids(LINKED, b, e), linked_bytes(item, None));
+        }
     }
     let prefix = key::ids(key::ITEM, e, LINKS);
     if view.scan(&prefix, &key::prefix_end(&prefix), 2)?.len() >= 2 {

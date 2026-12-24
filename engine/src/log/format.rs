@@ -719,6 +719,30 @@ pub static KINDS: &[Kind] = &[
         internal: false,
     },
     Kind {
+        name: "binned",
+        base: 388,
+        slots: &[
+            req("thing", Ty::Sel(OWNER)),
+            opt("with", Ty::Sel(OWNER)),
+            req("time", Ty::Time),
+            opt("session", Ty::Id(Space::Position)),
+            opt("user", Ty::Id(Space::User)),
+        ],
+        internal: false,
+    },
+    Kind {
+        name: "binRestored",
+        base: 264,
+        slots: &[req("thing", Ty::Sel(OWNER))],
+        internal: false,
+    },
+    Kind {
+        name: "binEmptied",
+        base: 266,
+        slots: &[req("thing", Ty::Sel(OWNER)), req("time", Ty::Time)],
+        internal: false,
+    },
+    Kind {
         name: "rootStateClear",
         base: 248,
         slots: &[req("tree", Ty::Id(Space::Entity))],

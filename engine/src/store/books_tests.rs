@@ -667,7 +667,7 @@ fn character_links_list_per_scope() {
         "a character made with a book linked twice"
     );
     s.commit_wait_current(vec![
-        create(20, library::GROUP, "g"),
+        create(20, library::HISTORY, "g"),
         link_place(20, 1, 100),
         link_text(20, 1, "anything"),
     ])

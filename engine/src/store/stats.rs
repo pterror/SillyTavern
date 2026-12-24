@@ -406,12 +406,23 @@ fn message_of(rec: &Record) -> Option<u64> {
     }
 }
 
-pub fn removed(view: &View, out: &mut Out, m: u64) -> Result<(), StoreError> {
+pub fn size(view: &View, m: u64) -> Result<i64, StoreError> {
+    Ok(contrib(view, m)?.map_or(0, |c| c.size))
+}
+
+/// Takes `m` out of the statistics. Returns its size.
+pub fn removed(view: &View, out: &mut Out, m: u64) -> Result<i64, StoreError> {
     let before = contrib(view, m)?;
     if before.is_some() {
         apply(view, out, m, &before, &None)?;
     }
-    Ok(())
+    Ok(before.map_or(0, |c| c.size))
+}
+
+/// Puts stored message `m` into the statistics.
+pub fn added(view: &View, out: &mut Out, m: u64) -> Result<(), StoreError> {
+    let after = contrib(view, m)?;
+    apply(view, out, m, &None, &after)
 }
 
 pub struct WithStats(pub &'static dyn Deriver);
@@ -419,6 +430,10 @@ pub struct WithStats(pub &'static dyn Deriver);
 impl Deriver for WithStats {
     fn prepare(&self, rec: Record, view: &View) -> Result<Record, StoreError> {
         self.0.prepare(rec, view)
+    }
+
+    fn expand(&self, rec: Record, view: &View) -> Result<Vec<Record>, StoreError> {
+        self.0.expand(rec, view)
     }
 
     fn prepares(&self) -> bool {
@@ -433,6 +448,9 @@ impl Deriver for WithStats {
         let Some(m) = message_of(rec) else {
             return self.0.derive(rec, at, view, out);
         };
+        if rec.kind.name == "messageParent" && super::hidden_lines::is_line(view, m)? {
+            return self.0.derive(rec, at, view, out);
+        }
         let before = contrib(view, m)?;
         let mut own = Out::default();
         self.0.derive(rec, at, view, &mut own)?;

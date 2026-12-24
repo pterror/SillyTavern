@@ -1,4 +1,5 @@
 pub mod basis;
+pub mod bin;
 pub mod book_stats;
 pub mod books;
 pub mod bulk;
@@ -13,6 +14,7 @@ pub mod derive;
 pub mod drafts;
 pub mod entry_label;
 pub mod entry_page;
+pub mod hidden_lines;
 pub mod history;
 pub mod identity;
 pub mod item_order;
@@ -629,7 +631,13 @@ impl Store {
             .any(|r| {
                 matches!(
                     r.kind.name,
-                    "subtreeDelete" | "rootStateClear" | "histPurge" | "entityDelete"
+                    "subtreeDelete"
+                        | "rootStateClear"
+                        | "histPurge"
+                        | "entityDelete"
+                        | "binned"
+                        | "binRestored"
+                        | "binEmptied"
                 )
             });
         if merges || moves || prunes {
@@ -1810,6 +1818,7 @@ impl Inner {
         self.submit(Job::Derive(
             Box::new(move |view, out| {
                 let found_one = prune::step(view, out)?
+                    || hidden_lines::step(view, out)?
                     || state::clear_step(view, out)?
                     || history::purge_step(view, out)?;
                 found.store(found_one, Ordering::Relaxed);
@@ -2029,10 +2038,11 @@ impl Inner {
             let pending = key::of(prune::PRUNE);
             let clears = key::of(state::ROOT_CLEAR);
             let purges = key::of(history::PURGE);
+            let hides = key::of(hidden_lines::HIDE_STEP);
             let waiting = |p: &[u8]| {
                 !matches!(self.ks.scan(p, &key::prefix_end(p), 1), Ok(f) if f.is_empty())
             };
-            if waiting(&pending) || waiting(&clears) || waiting(&purges) {
+            if waiting(&pending) || waiting(&clears) || waiting(&purges) || waiting(&hides) {
                 self.kick_prunes();
             }
             return true;
@@ -2775,3 +2785,5 @@ mod world_bulk_tests;
 mod world_cells_tests;
 #[cfg(test)]
 mod world_search_tests;
+#[cfg(test)]
+mod bin_tests;

@@ -817,6 +817,35 @@ pub fn apply(layer: &mut BTreeMap<Vec<u8>, Val>, k: Vec<u8>, v: Val) {
     }
 }
 
+/// Writes made one after another, each step reading those of the steps before it.
+pub struct Steps<'v, 'a> {
+    view: &'v View<'a>,
+    local: BTreeMap<Vec<u8>, Val>,
+}
+
+impl<'v, 'a> Steps<'v, 'a> {
+    pub fn new(view: &'v View<'a>) -> Self {
+        Steps {
+            view,
+            local: BTreeMap::new(),
+        }
+    }
+
+    pub fn run<T>(
+        &mut self,
+        f: impl FnOnce(&View, &mut Out) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        let mut o = Out::default();
+        let r = f(&self.view.with_layer(&self.local), &mut o)?;
+        o.apply(&mut self.local);
+        Ok(r)
+    }
+
+    pub fn finish(self, out: &mut Out) {
+        out.entries.extend(self.local);
+    }
+}
+
 pub trait Deriver: Sync {
     fn prepare(&self, rec: Record, _view: &View) -> Result<Record, StoreError> {
         Ok(rec)

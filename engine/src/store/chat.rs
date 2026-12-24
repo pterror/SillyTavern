@@ -291,17 +291,22 @@ pub fn text_changed(
     }
     super::greeting_index::refresh_first_message(view, out, m, Some(new), None, None)?;
     super::openings::message_text_written(view, out, m, new)?;
+    if super::hidden_lines::is_marked(view, m)? {
+        return Ok(());
+    }
     let (_, rec) = require_message(view, m)?;
-    let owner = id(&rec, APPEND_OWNER);
-    search::index::update(
-        view,
-        out,
-        Scope::chat(owner),
-        m,
-        0,
-        &items(old),
-        &items(new),
-    )
+    search_text(view, out, id(&rec, APPEND_OWNER), m, old, new)
+}
+
+pub(super) fn search_text(
+    view: &View,
+    out: &mut Out,
+    tree: u64,
+    m: u64,
+    old: Option<&[u8]>,
+    new: Option<&[u8]>,
+) -> Result<(), StoreError> {
+    search::index::update(view, out, Scope::chat(tree), m, 0, &items(old), &items(new))
 }
 
 fn items(t: Option<&[u8]>) -> Vec<&[u8]> {
@@ -374,6 +379,47 @@ pub(super) fn bookmark_time_del(
         out.del(key::id(key::BOOKMARK_TIME, b));
     }
     super::recent_history::bookmark_gone(view, out, b)
+}
+
+fn bookmark_listed(view: &View, out: &mut Out, b: u64, tree: u64, put: bool) -> Result<(), StoreError> {
+    let mut keys = vec![key::ids(key::TREE_BOOKMARK, tree, b)];
+    if let Some(v) = view.get(&key::id(key::BOOKMARK_TIME, b))? {
+        let [tk] = parse_varints::<1>(&v)?;
+        let mut k = key::ids(key::TREE_BOOKMARK_TIME, tree, tk);
+        put_u64(&mut k, b);
+        keys.push(k);
+    }
+    if let Some(n) = super::searched::position_name(view, b)? {
+        keys.push(bookmark_named_key(tree, &n, b));
+    }
+    keys.extend(super::recent_history::bookmark_list_key(view, b)?);
+    for k in keys {
+        if put {
+            out.put(k, Vec::new());
+        } else {
+            out.del(k);
+        }
+    }
+    Ok(())
+}
+
+/// Takes a bookmark out of its tree's lists; it stays at its message.
+pub(super) fn bookmark_hidden(view: &View, out: &mut Out, b: u64, tree: u64) -> Result<(), StoreError> {
+    bookmark_listed(view, out, b, tree, false)
+}
+
+pub(super) fn bookmark_shown(view: &View, out: &mut Out, b: u64, tree: u64) -> Result<(), StoreError> {
+    if view.get(&key::id(key::POSITION, b))?.is_none() {
+        return Ok(());
+    }
+    bookmark_listed(view, out, b, tree, true)
+}
+
+fn reject_hidden_bookmark(view: &View, b: u64) -> Result<(), StoreError> {
+    if let Some(m) = bookmark_at(view, b)? {
+        super::prune::reject_doomed(view, owner_of(view, m)?, m)?;
+    }
+    Ok(())
 }
 
 pub(super) fn message_time(view: &View, m: u64) -> Result<i64, StoreError> {
@@ -622,6 +668,27 @@ impl Deriver for MessageAppend {
 pub struct MessageDelete;
 
 impl Deriver for MessageDelete {
+    fn prepares(&self) -> bool {
+        true
+    }
+
+    /// Lines in the bin that were replies to the message become replies to its parent, as the writer does for the others.
+    fn expand(&self, rec: Record, view: &View) -> Result<Vec<Record>, StoreError> {
+        let m = id(&rec, 0);
+        let Some((_, parent)) = message_entry(view, m)? else {
+            return Ok(vec![rec]);
+        };
+        let kind = crate::log::format::kind_by_name("messageParent").expect("messageParent kind");
+        let to = parent.map_or(Value::Absent, Value::Id);
+        let mut out = Vec::new();
+        for h in super::hidden_lines::below(view, m)? {
+            let values = vec![Value::Id(h), to.clone(), rec.values[1].clone(), rec.values[2].clone()];
+            out.push(Record::new(kind, values).map_err(|e| StoreError::Rejected(e.to_string()))?);
+        }
+        out.push(rec);
+        Ok(out)
+    }
+
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
         let m = id(rec, 0);
         let (l, append) = require_message(view, m)?;
@@ -683,6 +750,7 @@ pub(super) fn delete_message(
     };
     out.del(key::id(MESSAGE_GROUP, m));
     if order::contains(view, list, m)? {
+        super::hidden_lines::leaves_list(view, out, list, m)?;
         let mut w = Writes::new(view);
         order::remove(&mut w, list, m)?;
         w.finish(out);
@@ -703,6 +771,7 @@ pub(super) fn delete_message(
     super::identity::removed(view, out, m)?;
     dead(out, l);
     out.del(key::id(key::MESSAGE, m));
+    out.del(key::id(super::hidden_lines::HIDDEN_MESSAGE, m));
     out.del(key::id(SHAPE, m));
     Ok(())
 }
@@ -736,7 +805,11 @@ impl Deriver for MessageParent {
         sessions::check_actor(view, s, u)?;
         let (_, append) = require_message(view, m)?;
         let owner = id(&append, APPEND_OWNER);
-        super::prune::reject_doomed(view, owner, m)?;
+        let hidden = super::hidden_lines::is_line(view, m)?;
+        if !hidden {
+            super::prune::reject_doomed(view, owner, m)?;
+            super::hidden_lines::reject_restoring(view, owner, m)?;
+        }
         if let Some(p) = new {
             super::prune::reject_doomed(view, owner, p)?;
             let (_, pr) = require_message(view, p)?;
@@ -751,7 +824,9 @@ impl Deriver for MessageParent {
                 )));
             }
         }
-        super::greeting_index::refresh_first_message(view, out, m, None, None, Some(new))?;
+        if !hidden {
+            super::greeting_index::refresh_first_message(view, out, m, None, None, Some(new))?;
+        }
         let k = key::id(key::MESSAGE_PARENT, m);
         if let Some(v) = view.get(&k)? {
             dead(out, parse_loc(&v)?);
@@ -759,8 +834,13 @@ impl Deriver for MessageParent {
         out.put(k, loc_bytes(at));
         let (l, _) = message_entry(view, m)?.expect("required above");
         out.put(key::id(key::MESSAGE, m), message_entry_bytes(l, new));
+        if hidden {
+            super::hidden_lines::moved(view, out, m, parent_of(view, m, &append)?, new)?;
+            return sessions::reparented(view, out, m, owner, at.pos);
+        }
         let mut w = Writes::new(view);
         let from = list_of(view, m)?;
+        super::hidden_lines::leaves_list(view, out, from, m)?;
         order::remove(&mut w, from, m)?;
         let to = match new {
             Some(p) => List::children(p),
@@ -951,6 +1031,7 @@ impl Deriver for MessagePlace {
             (None, _, None) => from,
         };
         let mut w = Writes::new(view);
+        super::hidden_lines::leaves_list(view, out, from, m)?;
         order::remove(&mut w, from, m)?;
         let mut to = match (to, origin) {
             (Where::After(o), Some(_)) => version_place(&w, view, into, o, m)?,
@@ -1289,6 +1370,7 @@ impl Deriver for PositionName {
         if view.get(&key::id(key::POSITION, p))?.is_none() && !is_session(view, p)? {
             return Err(StoreError::Rejected(format!("no position {p}")));
         }
+        reject_hidden_bookmark(view, p)?;
         let k = key::id(key::POSITION_NAME, p);
         if is_session(view, p)? {
             let name = match &rec.values[1] {
@@ -1397,6 +1479,7 @@ impl Deriver for PositionMove {
         if view.get(&key::id(key::POSITION, b))?.is_none() {
             return Err(StoreError::Rejected(format!("no bookmark {b}")));
         }
+        reject_hidden_bookmark(view, b)?;
         let Some(tree) = bookmark_tree(view, b)? else {
             return Err(StoreError::Rejected(format!("bookmark {b} has no tree")));
         };

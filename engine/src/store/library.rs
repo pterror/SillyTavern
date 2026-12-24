@@ -14,7 +14,7 @@ use crate::log::format::{FieldRef, Record, Value, get_uvarint, put_uvarint};
 use unicode_normalization::UnicodeNormalization;
 
 pub const CHARACTER: u64 = 0;
-pub const GROUP: u64 = 1;
+pub const HISTORY: u64 = 1;
 pub const TAG: u64 = 2;
 pub const TREE: u64 = 6;
 pub const VIEW_LIST: u64 = 7;
@@ -406,7 +406,11 @@ pub fn entities_of_type(
 pub fn tags_of(view: &View, e: u64) -> Result<Vec<u64>, StoreError> {
     let start = key::id(key::MEMBER_OF, e);
     let end = key::prefix_end(&start);
-    view.scan(&start, &end, usize::MAX)?
+    let carried = view.scan(&start, &end, usize::MAX)?;
+    if carried.is_empty() {
+        return super::bin::hidden_tags(view, e);
+    }
+    carried
         .into_iter()
         .map(|(k, _)| {
             let mut at = start.len();
@@ -438,7 +442,7 @@ fn state_of(view: &View, e: u64, kind: u64, added: f64) -> Result<Option<State>,
 }
 
 fn place_of(view: &View, e: u64, kind: u64, added: f64) -> Result<Option<State>, StoreError> {
-    if kind != CHARACTER && kind != GROUP {
+    if (kind != CHARACTER && kind != HISTORY) || super::bin::is_hidden(view, e)? {
         return Ok(None);
     }
     let mut nums = [None; 5];
@@ -486,7 +490,7 @@ pub fn sort_num(
         })
     };
     Ok(match sort {
-        CREATED | ADDED if kind == GROUP => added()?,
+        CREATED | ADDED if kind == HISTORY => added()?,
         ADDED => added()?,
         CREATED => match pointed(view, &key::id(key::CREATE_DATE, e))? {
             Some((_, r)) => match r.values[1] {
@@ -495,7 +499,7 @@ pub fn sort_num(
             },
             None => None,
         },
-        DATA if kind == GROUP => None,
+        DATA if kind == HISTORY => None,
         DATA => Some(match pointed(view, &key::id(key::DATA_SIZE, e))? {
             Some((_, r)) => id(&r, 1) as f64,
             None => 0.0,
@@ -512,7 +516,7 @@ pub fn kind_sort_key(view: &View, e: u64, sort: u64) -> Result<Option<KindSortKe
     let Some((kind, _, added)) = entity_info(view, e)? else {
         return Ok(None);
     };
-    if kind != CHARACTER && kind != GROUP {
+    if (kind != CHARACTER && kind != HISTORY) || super::bin::is_hidden(view, e)? {
         return Ok(None);
     }
     let mut sk = Vec::new();
@@ -783,18 +787,20 @@ impl Deriver for EntityUpdate {
                     "entity of type {kind} can't change its key"
                 )));
             }
-            if kind == books::BOOK {
-                books::rekeyed(view, out, e, &old_k, k)?;
+            if !super::bin::is_hidden(view, e)? {
+                if kind == books::BOOK {
+                    books::rekeyed(view, out, e, &old_k, k)?;
+                }
+                let kk = entity_key_key(kind, k);
+                if view.get(&kk)?.is_some() {
+                    return Err(StoreError::Rejected(format!(
+                        "entity of type {kind} with that key exists"
+                    )));
+                }
+                out.del(entity_key_key(kind, &old_k));
+                out.put(kk, uvarint(e));
+                searched::rekeyed(view, out, e, kind, &old_k, k)?;
             }
-            let kk = entity_key_key(kind, k);
-            if view.get(&kk)?.is_some() {
-                return Err(StoreError::Rejected(format!(
-                    "entity of type {kind} with that key exists"
-                )));
-            }
-            out.del(entity_key_key(kind, &old_k));
-            out.put(kk, uvarint(e));
-            searched::rekeyed(view, out, e, kind, &old_k, k)?;
         }
         let old = state_of(view, e, kind, old_added)?;
         let new = state_of(view, e, kind, added)?;
@@ -897,11 +903,15 @@ impl Deriver for EntityDelete {
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
         let e = id(rec, 0);
         if super::history::erase(view, out, e, at)? {
+            super::bin::gone(view, out, super::bin::Thing::Entity(e))?;
             return Ok(());
         }
         let Some((kind, k, _)) = entity_info(view, e)? else {
             return Err(StoreError::Rejected(format!("no entity {e}")));
         };
+        if kind == HISTORY {
+            super::hidden_lines::start_gone(view, out, e, at)?;
+        }
         if kind == TAG && view.get(&key::id(key::MERGE, e))?.is_none() {
             return Err(StoreError::Rejected(format!(
                 "tag {e}: delete requires a tagMerge first"
@@ -938,6 +948,7 @@ fn delete_entity(
     k: &[u8],
     at: Loc,
 ) -> Result<(), StoreError> {
+    let hidden = super::bin::gone(view, out, super::bin::Thing::Entity(e))?;
     super::greeting_index::identity_changed(out, e, true);
     if kind == CHARACTER {
         super::openings::card_gone(view, out, e)?;
@@ -945,7 +956,9 @@ fn delete_entity(
     if kind == TAG {
         tags::tag_deleted(view, out, e, k, at)?;
     }
-    searched::entity_deleted(view, out, e, kind, k)?;
+    if !hidden {
+        searched::entity_deleted(view, out, e, kind, k)?;
+    }
     super::book_stats::entity_deleted(view, out, e, kind, k, true)?;
     tags::entity_deleted(view, out, e)?;
     super::local_import::entity_deleted(view, out, e)?;
@@ -1040,8 +1053,10 @@ fn delete_entity(
         dead(out, parse_host(&b)?.0);
         out.del(ek);
     }
-    out.del(entity_key_key(kind, k));
-    super::kinds::version_deleted(view, out, e, kind, k, at)?;
+    if !hidden {
+        out.del(entity_key_key(kind, k));
+        super::kinds::version_deleted(view, out, e, kind, k, at)?;
+    }
     Ok(())
 }
 
@@ -1428,7 +1443,9 @@ impl Deriver for CardHash {
                 out.del(ik);
             }
         }
-        if let Some(h) = hash_of(rec) {
+        if let Some(h) = hash_of(rec)
+            && !super::bin::is_hidden(view, e)?
+        {
             let mut ik = hash_index_prefix(which, h);
             put_u64(&mut ik, e);
             out.put(ik, Vec::new());

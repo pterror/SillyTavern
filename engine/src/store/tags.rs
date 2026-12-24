@@ -666,7 +666,7 @@ fn pass_at(view: &View, pos: u64) -> Result<bool, StoreError> {
 }
 
 pub fn unused(view: &View, tag: u64) -> Result<bool, StoreError> {
-    if carriers(view, tag)? > 0 {
+    if carriers(view, tag)? > 0 || super::bin::carried_hidden(view, tag)? {
         return Ok(false);
     }
     let p = key::id(key::MERGED_INTO, tag);

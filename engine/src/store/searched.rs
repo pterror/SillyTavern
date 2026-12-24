@@ -2,7 +2,7 @@ use super::StoreError;
 use super::books::{BOOK, ENTRY, OWNED, parse_entry_key};
 use super::derive::{Out, View};
 use super::kinds::{bytes, key, parse_loc, text_value};
-use super::library::{self, CHARACTER, GROUP, ITEM_BASE, LISTS, TAG, entity_info};
+use super::library::{self, CHARACTER, HISTORY, ITEM_BASE, LISTS, TAG, entity_info};
 use crate::log::format::FieldRef;
 use crate::search::{self, Scope};
 
@@ -98,6 +98,9 @@ pub struct Searched {
 }
 
 fn of(view: &View, e: u64) -> Result<Option<(Vec<u8>, Searched)>, StoreError> {
+    if super::bin::is_hidden(view, e)? {
+        return Ok(None);
+    }
     let Some((kind, k, _)) = entity_info(view, e)? else {
         return Ok(None);
     };
@@ -119,7 +122,7 @@ pub fn searched(
 ) -> Result<Option<Searched>, StoreError> {
     let (scope, defs, world) = match kind {
         CHARACTER => (Scope::LIBRARY, CHARACTER_DEFS, false),
-        GROUP => (Scope::LIBRARY, GROUP_DEFS, false),
+        HISTORY => (Scope::LIBRARY, GROUP_DEFS, false),
         TAG if !marked => return Ok(None),
         TAG => (Scope::TAGS, TAG_DEFS, false),
         ENTRY => {

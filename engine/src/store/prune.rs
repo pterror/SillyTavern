@@ -5,7 +5,6 @@ use super::chat::{self, APPEND_OWNER, parent_of, require_message};
 use super::order::{self, List, Writes};
 use super::derive::{Deriver, Layer, Loc, Out, View};
 use super::kinds::{dead, id, key, parse_varints, varints};
-use super::library::counter;
 use super::sessions;
 use crate::keyspace::val::{Val, get_u64};
 use crate::log::format::Record;
@@ -20,8 +19,9 @@ fn bad(what: &str) -> StoreError {
     StoreError::Entry(format!("bad {what}"))
 }
 
+/// Whether lines of `tree` are still being deleted, hidden or restored, so that its counts aren't final.
 pub fn pending_in(view: &View, tree: u64) -> Result<bool, StoreError> {
-    Ok(counter(view, &key::id(PRUNE_TREE, tree))? > 0)
+    Ok(super::hidden_lines::deleting_in(view, tree)? || super::hidden_lines::settling(view, tree)?)
 }
 
 pub fn any_pending(view: &View) -> Result<bool, StoreError> {
@@ -62,9 +62,13 @@ pub fn under(view: &View, tree: u64, r: u64, m: u64) -> Result<bool, StoreError>
     Ok(sessions::ancestor_or_self(view, r, m, &mut reads)?.unwrap_or(false))
 }
 
+/// Whether `m` is being deleted or is in the bin.
 pub fn doomed(view: &View, tree: u64, m: u64) -> Result<bool, StoreError> {
-    if !pending_in(view, tree)? {
+    if !super::hidden_lines::any_in(view, tree)? {
         return Ok(false);
+    }
+    if super::hidden_lines::is_hidden(view, tree, m)? {
+        return Ok(true);
     }
     for r in roots(view, tree)? {
         if under(view, tree, r, m)? {
@@ -76,12 +80,12 @@ pub fn doomed(view: &View, tree: u64, m: u64) -> Result<bool, StoreError> {
 
 pub fn reject_doomed(view: &View, tree: u64, m: u64) -> Result<(), StoreError> {
     if doomed(view, tree, m)? {
-        return Err(StoreError::Rejected(format!("message {m} is being deleted")));
+        return Err(StoreError::Rejected(format!("message {m} is deleted")));
     }
     Ok(())
 }
 
-fn destination(
+pub(super) fn destination(
     view: &View,
     tree: u64,
     r: u64,
@@ -116,6 +120,38 @@ pub fn bookmarks_below(
     Ok(out)
 }
 
+/// Moves the tabs in `r`'s line, and the places in it that tabs and users come back to, to `to`.
+pub(super) fn tabs_leave(
+    view: &View,
+    out: &mut Out,
+    tree: u64,
+    r: u64,
+    to: Option<u64>,
+    time: i64,
+) -> Result<(), StoreError> {
+    for ses in sessions::pointers_in(view, tree)? {
+        if let Some((_, Some(p))) = sessions::session_pointer(view, ses)?
+            && under(view, tree, r, p)?
+        {
+            sessions::set_pointer(view, out, ses, tree, to)?;
+        }
+    }
+    for (which, a) in sessions::remembered_in(view, tree)? {
+        if which == 0 {
+            if let Some(Some(p)) = sessions::session_in_tree(view, a, tree)?
+                && under(view, tree, r, p)?
+            {
+                sessions::set_session_tree(view, out, a, tree, sessions::Spot::of(to, time))?;
+            }
+        } else if let Some((us, Some(p))) = sessions::user_in_tree(view, a, tree)?
+            && under(view, tree, r, p)?
+        {
+            sessions::set_user_tree(view, out, a, tree, us, to)?;
+        }
+    }
+    Ok(())
+}
+
 pub struct SubtreeDelete;
 
 impl Deriver for SubtreeDelete {
@@ -125,35 +161,21 @@ impl Deriver for SubtreeDelete {
         sessions::check_actor(view, s, u)?;
         let (_, append) = require_message(view, r)?;
         let tree = id(&append, APPEND_OWNER);
-        reject_doomed(view, tree, r)?;
+        if !super::hidden_lines::is_line(view, r)? && !super::bin::is_hidden(view, tree)? {
+            reject_doomed(view, tree, r)?;
+        }
+        let pending = |out: &mut Out| {
+            out.put(key::id(PRUNE, r), varints(&[tree, r + 1, at.pos, at.len]));
+            out.put(key::ids(PRUNE_IN, tree, r), Vec::new());
+            out.add(key::id(PRUNE_TREE, tree), 1);
+        };
+        if super::hidden_lines::line_gone(view, out, r, tree, at)? {
+            pending(out);
+            return Ok(());
+        }
         let parent = parent_of(view, r, &append)?;
         let to = destination(view, tree, r, parent)?;
-        for ses in sessions::pointers_in(view, tree)? {
-            if let Some((_, Some(p))) = sessions::session_pointer(view, ses)?
-                && under(view, tree, r, p)?
-            {
-                sessions::set_pointer(view, out, ses, tree, to)?;
-            }
-        }
-        for (which, a) in sessions::remembered_in(view, tree)? {
-            if which == 0 {
-                if let Some(Some(p)) = sessions::session_in_tree(view, a, tree)?
-                    && under(view, tree, r, p)?
-                {
-                    sessions::set_session_tree(
-                        view,
-                        out,
-                        a,
-                        tree,
-                        sessions::Spot::of(to, chat::time_at(rec, 3)),
-                    )?;
-                }
-            } else if let Some((us, Some(p))) = sessions::user_in_tree(view, a, tree)?
-                && under(view, tree, r, p)?
-            {
-                sessions::set_user_tree(view, out, a, tree, us, to)?;
-            }
-        }
+        tabs_leave(view, out, tree, r, to, chat::time_at(rec, 3))?;
         for (b, m, goes) in bookmarks_below(view, tree, r, parent)? {
             if goes {
                 let Some(v) = view.get(&key::id(key::POSITION, b))? else {
@@ -178,9 +200,7 @@ impl Deriver for SubtreeDelete {
         if let Some(s) = s {
             sessions::activity(view, out, s, tree, at.pos)?;
         }
-        out.put(key::id(PRUNE, r), varints(&[tree, r + 1, at.pos, at.len]));
-        out.put(key::ids(PRUNE_IN, tree, r), Vec::new());
-        out.add(key::id(PRUNE_TREE, tree), 1);
+        pending(out);
         Ok(())
     }
 
@@ -247,7 +267,9 @@ pub fn step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
             None => {
                 let (l, rec) = require_message(&lv, c)?;
                 let parent = parent_of(&lv, c, &rec)?;
-                super::stats::removed(&lv, &mut o, c)?;
+                if !super::hidden_lines::is_marked(&lv, c)? {
+                    super::stats::removed(&lv, &mut o, c)?;
+                }
                 chat::delete_message(&lv, &mut o, c, (l, rec), time)?;
                 if c == r {
                     done = true;

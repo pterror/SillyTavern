@@ -3,7 +3,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 
-use super::library::{BY_NAME, CHARACTER, GROUP, TAG, fold_name};
+use super::library::{BY_NAME, CHARACTER, HISTORY, TAG, fold_name};
 use super::library_query::{Filter, Query, Sort};
 use super::library_search::{Ordered, Resume, Searched};
 use super::*;
@@ -110,7 +110,7 @@ fn build(s: &Store, n: u64) -> BTreeMap<u64, Ent> {
         seed
     };
     for e in 10..10 + n {
-        let kind = if rand() % 5 == 0 { GROUP } else { CHARACTER };
+        let kind = if rand() % 5 == 0 { HISTORY } else { CHARACTER };
         let w = |r: u64| WORDS[(r % WORDS.len() as u64) as usize];
         let name = format!("{} {}", w(rand()), w(rand()));
         let description = (0..rand() % 6)
