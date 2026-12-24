@@ -114,7 +114,12 @@ test('shows a damaged character and group in their place, offering nothing', asy
         row('c.png', 'Third'),
     ]);
     const rows = [...s.host.querySelectorAll<HTMLElement>('.entity_block')];
-    expect(rows.map((one) => one.querySelector('.ch_name')?.textContent)).toEqual(['First', 'Second', 'Group', 'Third']);
+    expect(rows.map((one) => one.querySelector('.ch_name')?.textContent)).toEqual([
+        'First',
+        'Second',
+        'Group',
+        'Third',
+    ]);
     expect(rows[1]!.querySelector('.ch_description')?.textContent).toBe("This character is damaged and can't be read.");
     expect(rows[2]!.querySelector('.ch_description')?.textContent).toBe("This group is damaged and can't be read.");
     expect(rows[1]!.querySelector('img')).toBeNull();

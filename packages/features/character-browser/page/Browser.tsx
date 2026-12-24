@@ -259,12 +259,12 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                     props.row.damaged
                         ? 'missing-avatar fa-solid fa-user-slash'
                         : !collage()
-                        ? 'avatar'
-                        : props.row.groupAvatar?.images.length === 0
-                          ? 'missing-avatar fa-solid fa-user-slash'
-                          : props.row.groupAvatar?.custom === true
-                            ? 'avatar'
-                            : `avatar avatar_collage collage_${props.row.groupAvatar?.images.length ?? 0}`
+                          ? 'avatar'
+                          : props.row.groupAvatar?.images.length === 0
+                            ? 'missing-avatar fa-solid fa-user-slash'
+                            : props.row.groupAvatar?.custom === true
+                              ? 'avatar'
+                              : `avatar avatar_collage collage_${props.row.groupAvatar?.images.length ?? 0}`
                 }
                 title={props.row.type === 'character' ? `${props.row.name}\nFile: ${props.row.entity}` : props.row.name}
             >
