@@ -88,18 +88,37 @@ impl DataFile {
         Ok(())
     }
 
-    /// Makes the next read of a range come from the disk and not from what the system keeps in memory, where it lets us.
+    /// Has the system forget a range that it keeps in memory, where it lets us.
     pub fn uncache(&self, from: u64, len: u64) {
         #[cfg(any(target_os = "linux", target_os = "android"))]
-        if let DataFile::Disk { file, .. } = self {
-            use std::os::fd::AsRawFd;
-            // SAFETY: the descriptor is open, and the call only gives the system a hint.
-            unsafe {
-                libc::posix_fadvise(file.as_raw_fd(), from as _, len as _, libc::POSIX_FADV_DONTNEED);
-            }
-        }
+        self.advise(from, len, &[libc::POSIX_FADV_DONTNEED]);
         #[cfg(not(any(target_os = "linux", target_os = "android")))]
         let _ = (from, len);
+    }
+
+    /// Has the next read of a range come from the disk and not from what the system keeps in memory, where it lets us. The
+    /// system then no longer reads ahead in the file, which for a small range would double what is read.
+    pub fn fetch(&self, from: u64, len: u64) {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        self.advise(
+            from,
+            len,
+            &[libc::POSIX_FADV_DONTNEED, libc::POSIX_FADV_RANDOM, libc::POSIX_FADV_WILLNEED],
+        );
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        let _ = (from, len);
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    fn advise(&self, from: u64, len: u64, hints: &[i32]) {
+        use std::os::fd::AsRawFd;
+        let DataFile::Disk { file, .. } = self else { return };
+        for hint in hints {
+            // SAFETY: the descriptor is open, and the call only gives the system a hint.
+            unsafe {
+                libc::posix_fadvise(file.as_raw_fd(), from as _, len as _, *hint);
+            }
+        }
     }
 }
 

@@ -19,8 +19,6 @@ use format::{
 use crate::direct;
 use crate::disk::{DataFile, sync_dir, write_all_at, write_hooked};
 pub use crate::ecc::repaired::RepairedFile;
-use crate::full_check::Checks;
-pub use crate::full_check::Step;
 use repair::Repairs;
 pub use sums::DamagedFile;
 use sums::{Kept, Sums};
@@ -489,7 +487,6 @@ struct Shared {
     stats: Mutex<Stats>,
     sums: Kept,
     repairs: Repairs,
-    check: Mutex<full_check::Check>,
     read_only: bool,
 }
 
@@ -707,10 +704,6 @@ impl Log {
             stats: Mutex::new(Stats::default()),
             sums: Kept::new(tail_file, tail_sums),
             repairs: Repairs::new(copies),
-            check: Mutex::new(full_check::Check {
-                checks: Checks::new(dir),
-                sums: None,
-            }),
             read_only,
         });
         shared.repaired(tail_file, &repaired, !read_only);

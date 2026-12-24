@@ -42,7 +42,8 @@ impl Shape {
         self.stretches(blocks) * rs::EXTRA as u64
     }
 
-    fn table_size(&self, blocks: u64) -> u64 {
+    /// A record has two tables of this size.
+    pub fn table_size(&self, blocks: u64) -> u64 {
         HEADER as u64 + 4 * (blocks + self.extra_blocks(blocks)) + 4
     }
 
@@ -194,6 +195,35 @@ pub fn are_whole(
             .all(|index| read_record(shape, f, size, file, index).is_some_and(|r| r.whole && check(&r)))
 }
 
+/// Reads the bytes `from..to` of a file of `size` bytes that should have the records covering `len` bytes; whether they
+/// are good and the tables of the records they are in pass `check`, and how many bytes were read for that.
+pub fn check_part(
+    shape: &Shape,
+    f: &DataFile,
+    size: u64,
+    file: u64,
+    len: u64,
+    (from, to): (u64, u64),
+    check: impl Fn(&Record) -> bool,
+) -> (bool, u64) {
+    if size != shape.records_size(len) {
+        return (false, 0);
+    }
+    // Blocks that are in the part only partly are read whole.
+    let around = from.saturating_sub(shape.block);
+    let around = (around, to + shape.block - around);
+    let full = shape.full_record();
+    let records = from / full..to.div_ceil(full).min(len.div_ceil(shape.section()));
+    let read = to - from + records.clone().count() as u64 * 2 * shape.table_size(shape.per);
+    f.fetch(around.0, around.1);
+    let good = records.into_iter().all(|index| {
+        let record = read_record(shape, f, size, file, index);
+        record.is_some_and(|r| r.whole && check(&r) && r.extra_is_whole_in(f, from, to))
+    });
+    f.uncache(around.0, around.1);
+    (good, read)
+}
+
 impl Record {
     pub fn blocks(&self) -> u64 {
         self.table.data.len() as u64
@@ -216,11 +246,22 @@ impl Record {
     }
 
     pub fn extra_is_whole(&self, f: &DataFile) -> bool {
-        let len = self.table.extra.len() as u64 * self.shape.block;
-        read(f, self.extra_at, len).is_some_and(|b| {
+        self.extra_is_whole_in(f, 0, u64::MAX)
+    }
+
+    /// Whether the extra blocks that have any of the bytes `from..to` of the file are as they were written.
+    fn extra_is_whole_in(&self, f: &DataFile, from: u64, to: u64) -> bool {
+        let size = self.shape.block;
+        let first = from.saturating_sub(self.extra_at) / size;
+        let end = to.saturating_sub(self.extra_at).div_ceil(size).min(self.table.extra.len() as u64);
+        if first >= end {
+            return true;
+        }
+        let len = (end - first) * size;
+        read(f, self.extra_at + first * size, len).is_some_and(|b| {
             b.len() as u64 == len
-                && b.chunks(self.shape.block as usize)
-                    .zip(&self.table.extra)
+                && b.chunks(size as usize)
+                    .zip(&self.table.extra[first as usize..])
                     .all(|(block, crc)| crc32c::crc32c(block) == *crc)
         })
     }

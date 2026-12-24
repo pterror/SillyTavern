@@ -20,9 +20,12 @@ use super::{
     whole_group_at,
 };
 use crate::disk::{self, DataFile, remove, sync_dir, write_hooked};
-use crate::ecc::parity::{Blocks, Covers, SECTION, STRETCH, Shape, Record, are_whole, make_record, read_record};
+use crate::ecc::parity::{
+    Blocks, Covers, Record, SECTION, STRETCH, Shape, are_whole, check_part, make_record, read_record,
+};
 use crate::ecc::repaired::{Repaired, RepairedFile, write_back};
 use crate::faults;
+use crate::full_check::{FileId, Read};
 
 /// Stretches whose extra blocks are synced together.
 const AT_ONCE: usize = 16;
@@ -756,70 +759,114 @@ impl Shared {
         r.table.covers.total == sums.len() && sums.has(r.table.covers.start, &r.table.data)
     }
 
-    pub(super) fn make_ecc_again(&self, file: u64) {
+    fn make_ecc_again(&self, file: u64) {
         if self.repairs.remake.lock().unwrap().insert(file) {
             self.protect_later(file);
         }
     }
 
-    /// Reads all of a finished file's extra blocks, and has them made again if any is bad; how many bytes it read.
-    pub(super) fn check_extra(&self, file: u64, sums: &Sums) -> u64 {
-        if sums.is_damaged() || sums.is_incomplete() || sums.len() == 0 {
-            return 0;
-        }
-        let Some((f, size)) = DataFile::open_len(&self.beside(ecc_name(&self.cfg, file))) else {
-            self.make_ecc_again(file);
-            return 0;
-        };
-        f.uncache(0, size);
-        let good = are_whole(&ecc_shape(&self.cfg), &f, size, file, sums.len(), |r| {
-            self.ecc_matches(r, sums) && r.extra_is_whole(&f)
-        });
-        f.uncache(0, size);
-        if !good {
-            self.make_ecc_again(file);
-        }
-        size
+    /// The size of the extra blocks of a finished file of `len` bytes.
+    pub(super) fn extra_size(&self, len: u64) -> u64 {
+        ecc_shape(&self.cfg).records_size(len)
     }
 
-    /// Compares what protects the growing file with it; whether some is to be made again, by `protect_next`.
-    pub(super) fn check_growing_protection(&self, file: u64, sums: &Sums) -> bool {
-        let mut w = self.repairs.work.lock().unwrap();
-        if w.file != Some(file) {
-            return false;
+    /// Reads the bytes `from..to` of a finished file's extra blocks, and has all of them made again if any is bad; how
+    /// many bytes it read.
+    pub(super) fn check_extra(&self, file: u64, part: (u64, u64)) -> LogResult<u64> {
+        let sums = self.sums_to_check(file)?;
+        if sums.is_damaged() || sums.is_incomplete() || sums.len() == 0 {
+            return Ok(0);
         }
-        let part = DataFile::open_len(&self.beside(part_name(&self.cfg, file)));
-        if let Some((f, size)) = &part {
-            f.uncache(0, *size);
+        let on_disk = DataFile::open_len(&self.beside(ecc_name(&self.cfg, file)));
+        let (good, read) = on_disk.map_or((false, 0), |(f, size)| {
+            check_part(&ecc_shape(&self.cfg), &f, size, file, sums.len(), part, |r| self.ecc_matches(r, &sums))
+        });
+        if !good {
+            // It may be marked since writing them failed, so that nothing waits.
+            self.repairs.remake.lock().unwrap().insert(file);
+            let waits = self.repairs.unprotected.lock().unwrap().contains(&file);
+            if !waits {
+                self.protect_later(file);
+            }
+        }
+        Ok(read)
+    }
+
+    /// The growing file and what protects it, for the full check; which file that is.
+    pub(super) fn growing_files(&self, files: &mut Vec<(FileId, u64)>) -> u64 {
+        let w = self.repairs.work.lock().unwrap();
+        let (file, sums) = self.growing();
+        files.push((FileId::Log(file), sums.len()));
+        if w.file == Some(file) {
+            files.push((FileId::GrowingExtra(file), w.full * part_shape(&self.cfg).full_record()));
+            files.extend(w.copied.map(|(stretch, len)| (FileId::Copy { file, stretch }, len)));
+        }
+        file
+    }
+
+    /// Compares the growing file's extra blocks at `from..to` with it. `protect_next` makes bad ones again.
+    pub(super) fn check_growing_extra(&self, file: u64, (from, to): (u64, u64)) -> Read {
+        let mut w = self.repairs.work.lock().unwrap();
+        let (tail, sums) = self.growing();
+        if (w.file, tail) != (Some(file), file) {
+            return Read::default();
         }
         let shape = part_shape(&self.cfg);
+        let full = shape.full_record();
+        let stretches = from / full..to.div_ceil(full).min(w.full);
+        let (from, to) = (stretches.start * full, stretches.end * full);
+        let part = DataFile::open_len(&self.beside(part_name(&self.cfg, file)));
+        if let Some((f, _)) = &part {
+            f.fetch(from, to - from);
+        }
         let good = |s: u64| {
-            part.as_ref().is_some_and(|(f, size)| {
-                read_record(&shape, f, *size, file, s).is_some_and(|r| {
-                    r.whole
-                        && sums.has(r.table.covers.start, &r.table.data)
-                        && r.extra_is_whole(f)
-                })
-            })
+            let (f, size) = part.as_ref()?;
+            let r = read_record(&shape, f, *size, file, s)?;
+            Some(r.whole && sums.has(r.table.covers.start, &r.table.data) && r.extra_is_whole(f))
         };
-        let bad: Vec<u64> = (0..w.full).filter(|s| !w.todo.contains(s) && !good(*s)).collect();
+        let bad: Vec<u64> = stretches.filter(|s| good(*s) != Some(true)).collect();
+        if let Some((f, _)) = &part {
+            f.uncache(from, to - from);
+        }
         w.todo.extend(&bad);
-        let copy_is_bad = w.copied.is_some_and(|(s, len)| {
-            let start = s * stretch_bytes(&self.cfg);
-            let Ok(reader) = DataFile::open(&self.dir.join(file_name(&self.cfg, file))) else {
-                return false;
-            };
-            let mut log = Vec::new();
-            let read = self.read_blocks(file, &reader, sums, (start, start + len), true, &mut log);
-            read.is_ok()
-                && read_copy(&self.cfg, &self.dir, file, s).is_none_or(|copy| {
-                    copy.len() as u64 != len || !log.starts_with(&copy)
-                })
+        Read {
+            bytes: to - from,
+            protect: !bad.is_empty(),
+        }
+    }
+
+    /// Compares the bytes `from..to` of the copy of a stretch of the growing file with it. `protect_next` makes a bad copy
+    /// again.
+    pub(super) fn check_copy(&self, file: u64, stretch: u64, (from, to): (u64, u64)) -> Read {
+        let mut w = self.repairs.work.lock().unwrap();
+        let (tail, sums) = self.growing();
+        let copied = w.copied.filter(|(s, _)| *s == stretch);
+        let (Some((_, len)), true) = (copied, (w.file, tail) == (Some(file), file)) else {
+            return Read::default();
+        };
+        let Ok(reader) = DataFile::open(&self.dir.join(file_name(&self.cfg, file))) else {
+            return Read::default();
+        };
+        let start = stretch * stretch_bytes(&self.cfg);
+        let mut log = Vec::new();
+        if self.read_blocks(file, &reader, &sums, (start + from, start + to), true, &mut log).is_err() {
+            return Read::default();
+        }
+        let mut copy = vec![0; (to - from) as usize];
+        let on_disk = DataFile::open_len(&self.beside(copy_name(&self.cfg, file, stretch)));
+        let same = on_disk.is_some_and(|(f, size)| {
+            f.fetch(from, to - from);
+            let read = f.read_exact_at(&mut copy, from);
+            f.uncache(from, to - from);
+            read.is_ok() && size == len && log.starts_with(&copy)
         });
-        if copy_is_bad {
+        if !same {
             w.copied = None;
         }
-        !bad.is_empty() || copy_is_bad
+        Read {
+            bytes: 2 * (to - from),
+            protect: !same,
+        }
     }
 
     /// Makes a finished file's extra blocks unless it has them; whether it did.
@@ -829,10 +876,15 @@ impl Shared {
         }
         let made = !self.has_ecc(file, sums);
         if made {
+            // Before they are written, so that a mark made meanwhile is about the new ones.
+            let marked = self.repairs.remake.lock().unwrap().remove(&file);
             let tmp = self.beside(beside(&self.cfg, file, "parity-", ".ecc.tmp"));
             let written = self.write_ecc(file, sums, &tmp);
             if !matches!(written, Ok(true)) {
                 let _ = fs::remove_file(&tmp);
+                if marked {
+                    self.repairs.remake.lock().unwrap().insert(file);
+                }
             }
             if !written? {
                 return Ok(false);
@@ -876,7 +928,6 @@ impl Shared {
         let path = self.beside(ecc_name(cfg, file));
         disk::rename(tmp, &path)?;
         sync_dir(&self.dir)?;
-        self.repairs.remake.lock().unwrap().remove(&file);
         Ok(true)
     }
 

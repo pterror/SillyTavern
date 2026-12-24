@@ -54,6 +54,7 @@ use damage::{BatchItem, guarded};
 use derive::{Layer, Loc, Memo, Out, Pending, View, apply, deriver};
 use kinds::{file_of, key};
 
+use crate::full_check::{Checked, Checks, FileId, Piece, Read, Step};
 use crate::keyspace::exec::Activity;
 use crate::keyspace::pool::Pool;
 use crate::keyspace::run::Run;
@@ -210,12 +211,9 @@ pub const LIVE_FRACTION: f64 = 0.5;
 const PROTECT_REST: u32 = 9;
 const PROTECT_REST_MAX: std::time::Duration = std::time::Duration::from_millis(100);
 
-/// The full check of the log begins this long after opening. After each step it rests this many times as long as that
-/// took, and long enough to stay under `CHECK_RATE` bytes per second.
+/// The full check goes on this long after opening.
 const CHECK_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
-const CHECK_REST: u32 = 9;
-const CHECK_RATE: u64 = 10 << 20;
-/// While no check is due, the clock is looked at this often, since sleeping doesn't count the time a machine is
+/// While none of its pieces is due, the clock is looked at this often, since sleeping doesn't count the time a machine is
 /// suspended.
 const CHECK_LOOK: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
@@ -385,6 +383,20 @@ struct Inner {
     held_back: AtomicBool,
 }
 
+impl Checked for Inner {
+    fn check_files(&self, files: &mut Vec<(FileId, u64)>) -> std::io::Result<()> {
+        self.log.check_files(files)?;
+        self.ks.check_files(files)
+    }
+
+    fn check_piece(&self, piece: &Piece) -> Read {
+        match piece.file {
+            FileId::Run(..) | FileId::RunExtra(..) => self.ks.check_piece(piece),
+            _ => self.log.check_piece(piece),
+        }
+    }
+}
+
 /// Called on each publish of derived entries, on the publishing thread.
 pub type Watcher = Box<dyn Fn(Arc<visits::Changed>) + Send + Sync>;
 
@@ -393,7 +405,7 @@ static OPENINGS: AtomicU64 = AtomicU64::new(0);
 #[derive(Default)]
 struct CleanState {
     stop: bool,
-    /// The full check doesn't wait before its first step.
+    /// The full check reads what is left of its round without pauses, and then unsets this.
     check_now: bool,
     file: Option<(u64, u64)>,
     relocating: bool,
@@ -669,11 +681,17 @@ impl Store {
         }
     }
 
-    /// Begins the full check of the log, if one is due, without the wait after opening. For tests and measurements.
+    /// Has the full check read what is left of its round without pauses. For tests and measurements.
     #[doc(hidden)]
-    pub fn check_log_now(&self) {
+    pub fn check_now(&self) {
         lock(&self.inner.clean).check_now = true;
         self.inner.clean_cv.notify_all();
+    }
+
+    /// Whether what `check_now` began isn't done.
+    #[doc(hidden)]
+    pub fn is_checking_now(&self) -> bool {
+        lock(&self.inner.clean).check_now
     }
 
     pub fn is_closed(&self) -> bool {
@@ -2463,46 +2481,44 @@ impl Inner {
         more
     }
 
-    /// A step of the full check: of the log's, or of the runs' while the log's has nothing to do.
-    fn check_next(&self, now: u64) -> log::Step {
-        match self.log.check_next(now) {
-            log::Step::Idle(log) => match self.ks.check_next(now) {
-                log::Step::Idle(runs) => log::Step::Idle(log.min(runs)),
-                read => read,
-            },
-            read => read,
-        }
-    }
-
-    /// Runs the full check of the log and the runs until the store closes or breaks.
+    /// Runs the full check until the store closes or breaks.
     fn full_check(&self) {
         let stopped = |c: &CleanState| c.stop || self.broken.get().is_some();
+        let clock = || {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+            now.map_or(0, |d| d.as_millis() as u64)
+        };
         let run = || {
-            let c = lock(&self.clean);
-            let wait = |c: &mut CleanState| !stopped(c) && !c.check_now;
-            drop(self.clean_cv.wait_timeout_while(c, CHECK_AFTER, wait).unwrap());
+            let mut checks = Checks::new(&self.dir);
+            let mut rest = CHECK_AFTER;
             loop {
-                if stopped(&lock(&self.clean)) {
+                let c = lock(&self.clean);
+                let wait = |c: &mut CleanState| !stopped(c) && !c.check_now;
+                let (c, _) = self.clean_cv.wait_timeout_while(c, rest, wait).unwrap();
+                if stopped(&c) {
                     break;
                 }
-                let started = std::time::Instant::now();
-                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-                let rest = match self.check_next(now.map_or(0, |d| d.as_secs())) {
-                    log::Step::Idle(left) => left.min(CHECK_LOOK),
-                    log::Step::Read { bytes, protect } => {
-                        if protect {
+                let at_once = c.check_now;
+                drop(c);
+                rest = match checks.step(self, at_once, clock) {
+                    Ok(Step::Read(_, read)) => {
+                        if read.protect {
                             self.protect_act.kick();
                         }
-                        let least = std::time::Duration::from_secs_f64(bytes as f64 / CHECK_RATE as f64);
-                        (started.elapsed() * CHECK_REST).max(least)
+                        std::time::Duration::ZERO
+                    }
+                    Ok(Step::Wait(left)) => left.min(CHECK_LOOK),
+                    Err(e) => {
+                        eprintln!("st-engine: can't list the files to check: {e}");
+                        CHECK_LOOK
                     }
                 };
-                let c = lock(&self.clean);
-                drop(self.clean_cv.wait_timeout_while(c, rest, |c| !stopped(c)).unwrap());
+                if at_once && !rest.is_zero() {
+                    lock(&self.clean).check_now = false;
+                }
             }
             if self.broken.get().is_none() {
-                self.log.save_check();
-                self.ks.save_check();
+                checks.save_unsaved(clock());
             }
         };
         if let Err(panic) = catch_unwind(AssertUnwindSafe(run)) {

@@ -1,25 +1,11 @@
-use crate::full_check::{EVERY, Step};
+use crate::full_check::{Checked, Checks, FileId, NAME, Step, whole_round};
 use super::repair_tests::*;
 use super::tests::{Rng, copy_dir, temp_dir};
 use super::*;
 use crate::faults::{self, Fault, Faults};
 
-const NOW: u64 = 1_800_000_000;
-const PROGRESS: &str = "check.progress";
-
-/// Finishes the check that is due at `now`; the bytes it read.
-fn run(log: &Log, now: u64) -> u64 {
-    let mut total = 0;
-    loop {
-        match log.check_next(now) {
-            Step::Idle(_) => return total,
-            Step::Read { bytes, .. } => total += bytes,
-        }
-    }
-}
-
 fn whole(dir: &Path) -> Vec<PathBuf> {
-    let names = names(dir).into_iter().filter(|n| n != PROGRESS);
+    let names = names(dir).into_iter().filter(|n| n != NAME);
     names.map(|n| dir.join(n)).collect()
 }
 
@@ -30,7 +16,7 @@ fn size(dir: &Path) -> u64 {
 
 fn assert_restored(dir: &Path, original: &std::collections::BTreeMap<String, Vec<u8>>, why: &str) {
     let mut now = contents(dir);
-    now.remove(PROGRESS);
+    now.remove(NAME);
     for (name, bytes) in original {
         assert!(now.get(name) == Some(bytes), "{why}: {name} differs");
     }
@@ -69,7 +55,7 @@ fn damage_in_any_file_is_repaired_without_a_read() {
             2 if path.extension().unwrap() != "blk" => fs::remove_file(path).unwrap(),
             _ => spoil(path, at, &mut rng),
         }
-        run(&log, NOW);
+        whole_round(&log, &dir, seed);
         protect(&log);
         log.close();
         assert_restored(&dir, &original, &format!("seed {seed}, {}", path.display()));
@@ -79,101 +65,46 @@ fn damage_in_any_file_is_repaired_without_a_read() {
     fs::remove_dir_all(&base).unwrap();
 }
 
+/// So a file that isn't listed, or whose length is given wrong, shows.
 #[test]
-fn a_check_continues_after_a_restart() {
-    let cfg = Config {
-        block_size: 64,
-        file_target: 600 << 10,
-    };
-    let dir = temp_dir("continue");
-    let mut rng = Rng(1);
-    let log = Log::open(&dir, cfg).unwrap();
-    while split(log.durable_end()).0 < 2 {
-        commit(&log, &mut Model::new(), &mut rng);
-    }
-    protect(&log);
+fn a_round_reads_the_bytes_of_every_file() {
+    let dir = temp_dir("bytes");
+    filled(&dir, 3 * CFG.file_target + 2 * 6400 + 3000, 0, 3);
+    let log = Log::open(&dir, CFG).unwrap();
+    let mut files = Vec::new();
+    log.check_files(&mut files).unwrap();
+    let on_disk: u64 = whole(&dir).iter().map(|p| fs::metadata(p).unwrap().len()).sum();
+    let growing_sums = |f: &(FileId, u64)| matches!(f.0, FileId::Sums(3..));
+    assert!(!files.iter().any(growing_sums), "{files:?}");
+    assert_eq!(files.iter().map(|f| f.1).sum::<u64>(), on_disk);
+    assert!(whole_round(&log, &dir, 1) >= on_disk);
     log.close();
-    let logs = |file| fs::metadata(dir.join(file_name(&cfg, file))).unwrap().len();
-    let all = (0..3).map(logs).sum::<u64>();
-    let mut in_log = 0;
-    let mut steps = 0;
-    loop {
-        let log = Log::open(&dir, cfg).unwrap();
-        let step = log.check_next(NOW);
-        log.save_check();
-        log.close();
-        let Step::Read { bytes, .. } = step else {
-            break;
-        };
-        in_log += bytes;
-        steps += 1;
-        assert!(steps < 100, "it starts over each time");
-    }
-    let extra: u64 = (0..2)
-        .map(|f| fs::metadata(dir.join(repair::ecc_name(&cfg, f))).unwrap().len())
-        .sum();
-    assert_eq!(in_log, all + extra);
     fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
-fn a_check_is_due_again_after_its_interval() {
-    let dir = temp_dir("due");
-    filled(&dir, 90_000, 0, 2);
-    let every = EVERY.as_secs();
-    let log = Log::open(&dir, CFG).unwrap();
-    assert!(run(&log, NOW) > 90_000);
-    assert_eq!(log.check_next(NOW + 5), Step::Idle(EVERY - std::time::Duration::from_secs(5)));
-    log.close();
-    let log = Log::open(&dir, CFG).unwrap();
-    assert_eq!(run(&log, NOW + every - 1), 0);
-    // Set back by a year: the next is due an interval from now.
-    assert_eq!(run(&log, NOW - 365 * 86400), 0);
-    assert_eq!(run(&log, NOW - 365 * 86400 + every - 1), 0);
-    assert!(run(&log, NOW - 365 * 86400 + every) > 90_000);
-    log.close();
-    fs::remove_dir_all(&dir).unwrap();
-}
-
-/// Every change to it, since a wrong place would leave out files without a word.
-#[test]
-fn damaged_progress_starts_the_check_over() {
-    let dir = temp_dir("progress");
-    filled(&dir, 90_000, 0, 2);
-    let log = Log::open(&dir, CFG).unwrap();
-    run(&log, NOW);
-    log.close();
-    let path = dir.join(PROGRESS);
-    let good = fs::read(&path).unwrap();
-    for i in 0..good.len() {
-        let mut bad = good.clone();
-        bad[i] ^= 1;
-        fs::write(&path, &bad).unwrap();
-        let log = Log::open(&dir, CFG).unwrap();
-        assert!(matches!(log.check_next(NOW), Step::Read { bytes, .. } if bytes > 0), "byte {i}");
-        log.close();
-        fs::write(&path, &good[..i]).unwrap();
-        let log = Log::open(&dir, CFG).unwrap();
-        assert!(matches!(log.check_next(NOW), Step::Read { bytes, .. } if bytes > 0), "{i} bytes");
-        log.close();
-    }
-    fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn a_file_removed_during_a_check_is_skipped() {
+fn a_file_removed_during_a_round_is_skipped() {
     let dir = temp_dir("skipped");
     let model = filled(&dir, 3 * CFG.file_target, 0, 4);
-    for n in 0..8 {
+    for n in 0..30 {
         let copy = temp_dir("skipped-copy");
         copy_dir(&dir, &copy);
         let log = Log::open(&copy, CFG).unwrap();
+        let mut checks = Checks::new(&copy);
+        checks.begin(0, n);
         for _ in 0..n {
-            log.check_next(NOW);
+            assert!(matches!(checks.step(&log, true, || 0).unwrap(), Step::Read(..)));
         }
+        // Listed before they were removed.
+        let mut files = Vec::new();
+        log.check_files(&mut files).unwrap();
         log.remove_file(0).unwrap();
         log.remove_file(1).unwrap();
-        run(&log, NOW);
+        for (file, len) in files {
+            let piece = crate::full_check::Piece { file, from: 0, to: len, last: true };
+            log.check_piece(&piece);
+        }
+        checks.finish(&log, 0);
         protect(&log);
         assert_eq!(log.damaged_files(), []);
         let after = position(2, 0);
@@ -204,7 +135,7 @@ fn a_fault_during_a_check_loses_nothing() {
         let log = Log::open(&dir, CFG).unwrap();
         let faults = Faults::install(&dir, fault, 1);
         faults::catch_crash(|| {
-            run(&log, NOW);
+            whole_round(&log, &dir, 1);
             protect(&log);
         });
         ops += faults.ops();
@@ -216,7 +147,7 @@ fn a_fault_during_a_check_loses_nothing() {
         std::mem::forget(log);
         let log = Log::open(&dir, CFG).unwrap_or_else(|e| panic!("{fault:?}: doesn't reopen: {e}"));
         check(&log, &model);
-        run(&log, NOW + EVERY.as_secs());
+        whole_round(&log, &dir, 2);
         protect(&log);
         check(&log, &model);
         assert_eq!(log.damaged_files(), [], "{fault:?}");
@@ -235,6 +166,27 @@ fn a_fault_during_a_check_loses_nothing() {
 }
 
 #[test]
+fn extra_blocks_that_couldnt_be_written_are_made_by_a_later_round() {
+    let dir = temp_dir("unwritten-extra");
+    filled(&dir, 90_000, 0, 7);
+    let original = contents(&dir);
+    let ecc = path(&dir, "parity-", 0, ".ecc");
+    change(&ecc, |b| b[5000] ^= 4);
+    let log = Log::open(&dir, CFG).unwrap();
+    whole_round(&log, &dir, 1);
+    let faults = Faults::install(&dir, Some((1, Fault::Enospc)), 1);
+    protect(&log);
+    assert!(faults.fired());
+    drop(faults);
+    assert!(contents(&dir).get(ecc.file_name().unwrap().to_str().unwrap()) != original.get(ecc.file_name().unwrap().to_str().unwrap()));
+    whole_round(&log, &dir, 2);
+    protect(&log);
+    log.close();
+    assert_restored(&dir, &original, "after a second round");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn damage_past_repair_is_reported_and_the_rest_checked() {
     let dir = temp_dir("past-repair");
     filled(&dir, 90_000, 0, 7);
@@ -249,7 +201,7 @@ fn damage_past_repair_is_reported_and_the_rest_checked() {
     });
     change(&log_path(&dir, 1), |b| b[640..700].fill(0x33));
     let log = Log::open(&dir, CFG).unwrap();
-    run(&log, NOW);
+    whole_round(&log, &dir, 1);
     let [damaged] = &log.damaged_files()[..] else {
         panic!("{:?}", log.damaged_files());
     };

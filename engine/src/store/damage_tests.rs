@@ -872,20 +872,22 @@ fn wait_for(what: &str, done: impl Fn() -> bool) {
 fn the_full_check_repairs_an_open_store() {
     let dir = temp_dir("full-check");
     let s = filled(&dir, SMALL);
+    // Closing doesn't wait until all of the log is protected.
+    wait_checked(&s);
+    s.inner.protect_act.wait_idle();
     s.close();
     let original = contents(&dir);
     let s = open(&dir, SMALL);
-    s.wait_ready().unwrap();
-    s.inner.check_act.wait_idle();
+    wait_checked(&s);
     s.inner.protect_act.wait_idle();
     let (log, ecc) = (dir.join(&names(&dir, "log-")[1]), dir.join(&names(&dir, "parity-")[3]));
     flip(&log, 700, 1);
     let middle = fs::metadata(&ecc).unwrap().len() / 2;
     flip(&ecc, middle, 1);
-    s.check_log_now();
-    wait_for("nothing was repaired", || contents(&dir) == original);
+    s.check_now();
+    wait_for("it doesn't finish", || !s.is_checking_now());
+    wait_for("the extra blocks weren't made again", || contents(&dir) == original);
     assert_eq!(s.log().repaired_files()[0].offsets, [512]);
-    wait_for("it doesn't finish", || dir.join("check.progress").exists());
     s.close();
     fs::remove_dir_all(&dir).unwrap();
 }
@@ -899,7 +901,7 @@ fn contents(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
         .collect()
 }
 
-/// Before its first step, between its steps, and while no check is due.
+/// Before its first piece, between two, and when the round is done.
 #[test]
 fn closing_doesnt_wait_for_the_full_check() {
     let dir = temp_dir("full-check-close");
@@ -908,15 +910,15 @@ fn closing_doesnt_wait_for_the_full_check() {
         let s = open(&dir, SMALL);
         s.wait_ready().unwrap();
         if phase > 0 {
-            s.check_log_now();
+            s.check_now();
         }
         if phase == 2 {
-            wait_for("it doesn't finish", || dir.join("check.progress").exists());
+            wait_for("it doesn't finish", || !s.is_checking_now());
         }
         let started = std::time::Instant::now();
         s.close();
         assert!(started.elapsed() < std::time::Duration::from_secs(5), "phase {phase}");
-        let _ = fs::remove_file(dir.join("check.progress"));
+        let _ = fs::remove_file(dir.join(crate::full_check::NAME));
     }
     fs::remove_dir_all(&dir).unwrap();
 }
@@ -945,12 +947,12 @@ fn an_open_store_protects_its_runs_and_checks_them() {
     assert!(run_files(&dir) == original, "some runs have no extra blocks or others");
 
     flip(&dir.join("runs").join(runs[0]), 70, 1);
-    s.check_log_now();
-    wait_for("nothing was repaired", || run_files(&dir) == original);
+    s.check_now();
+    wait_for("it doesn't finish", || !s.is_checking_now());
+    assert!(run_files(&dir) == original, "the run wasn't repaired");
     let repaired = s.repaired_run_files();
     assert_eq!((repaired.len(), &repaired[0].file, &repaired[0].offsets[..]), (1, runs[0], &[64][..]));
     assert_eq!(s.damaged_run_files(), []);
-    wait_for("it doesn't finish", || dir.join("runs/check.progress").exists());
     s.close();
     fs::remove_dir_all(&dir).unwrap();
 }
