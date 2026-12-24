@@ -56,8 +56,10 @@ is, because it is nobody's, or from a name. A narrator's or unknown speaker's me
 
 ## Characters
 
-- A character has whichever fields it has. One that was a persona has no greetings, and nothing marks it as a persona. Those
-  the user has played can be found by that.
+- A character has whichever fields it has. One that was a persona has no greetings, for example.
+- **Characters and Personas are two lists** of the same kind of thing. A character is in the list it was made in or
+  imported to, and can be in both without a copy. Being in a list doesn't limit what can be done with it: any character
+  can be played, and any can be brought into a chat.
 - Where the played character's description goes in the prompt is a setting, and can be stated on a character.
 - A character's chats are those it is or was in, found by an index, newest first.
 - **Deleting a character** leaves the chats, where its name stays on its messages. Deleting it with its chats deletes the
@@ -97,7 +99,7 @@ one beside it, and changes nothing in the old one. No code in the app reads the 
 | a group's settings and reply settings | stated at the start |
 | notes, lorebook, scenario and settings of a chat | held by the point they are set at now |
 | what an earlier conversion hung at the end of a chat | stays there; when it was set isn't known |
-| a persona | a character with a new id; its lorebook becomes a linked one |
+| a persona | a character with a new id, in the Personas list; its lorebook becomes a linked one |
 | a persona's file name that a character also has | gets a new name |
 | a message without a recorded persona | keeps its name, speaker unknown |
 | a deleted character that still speaks | only a name |
