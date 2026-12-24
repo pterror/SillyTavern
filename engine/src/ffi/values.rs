@@ -54,7 +54,7 @@ pub fn conflict(stale: &crate::store::basis::Stale) -> Js {
     ])
 }
 
-/// `unverified`: the record is in a log file that was damaged before its blocks had checksums.
+/// `unverified`: the record is in a log file that failed its first full check.
 pub fn record(position: u64, rec: Record, unverified: bool) -> Js {
     let mut o = vec![("kind", name(rec.kind.name)), ("position", Js::Big(position))];
     if unverified {
@@ -85,7 +85,7 @@ fn state(st: TagState) -> Js {
     })
 }
 
-/// Marks an object read from a log file that was damaged before its blocks had checksums.
+/// Marks an object read from a log file that failed its first full check.
 fn marked(v: Js, unverified: bool) -> Js {
     match v {
         Js::Obj(mut o) if unverified => {

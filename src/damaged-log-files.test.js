@@ -40,8 +40,8 @@ test('files already known as damaged are logged at opening, with their record co
     const damagedLogFiles = [{ file: 'log-a.blk', records: 12, atLeast: false, offsets: [] }, { file: 'log-b.blk', records: 1, atLeast: true, offsets: [] }];
     logDamagedFiles({ stats: () => ({ damagedLogFiles, repairedLogFiles: [], damagedRunFiles: [{ file: 'run-a.run', atLeast: true, offsets: [0, 64] }], repairedRunFiles: [] }) }, 'u')();
     assert.deepEqual(logged.mock.calls.flat(), [
-        '[user-stores] u: record log file log-a.blk was damaged before it had checksums: 12 records in it may be wrong.',
-        '[user-stores] u: record log file log-b.blk was damaged before it had checksums: at least 1 record in it may be wrong.',
+        '[user-stores] u: record log file log-a.blk is damaged: 12 records in it may be wrong.',
+        '[user-stores] u: record log file log-b.blk is damaged: at least 1 record in it may be wrong.',
         '[user-stores] u: run file run-a.run is damaged: 2 parts of it can\'t be read or repaired.',
     ]);
 });

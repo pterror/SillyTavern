@@ -194,7 +194,7 @@ fn wait_checked(s: &Store) {
     s.inner.check_act.wait_idle();
 }
 
-/// A store as an engine without checksum files left it, one text of its first files damaged.
+/// A store without its checksum files and what could repair it, one text of its first files damaged.
 fn damaged_unchecked(dir: &Path) -> (u64, u64) {
     let s = filled(dir, SMALL);
     let pos = text_at(&s, 10);
@@ -773,7 +773,7 @@ fn damaged_texts_are_repaired_in_all_log_files() {
 }
 
 #[test]
-fn a_store_from_before_gets_extra_blocks_in_the_background() {
+fn missing_extra_blocks_are_made_in_the_background() {
     let dir = temp_dir("unprotected");
     let s = filled(&dir, SMALL);
     let pos = text_at(&s, 10);
@@ -927,7 +927,7 @@ fn run_files(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
     names.map(|n| (n.clone(), fs::read(runs.join(n)).unwrap())).collect()
 }
 
-/// Stores whose runs were written before runs had extra blocks, and damage that nothing reads.
+/// Runs that lost their extra blocks, and damage that nothing reads.
 #[test]
 fn an_open_store_protects_its_runs_and_checks_them() {
     let dir = temp_dir("runs");

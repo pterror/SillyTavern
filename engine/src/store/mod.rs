@@ -939,7 +939,7 @@ impl Store {
         self.inner.ks.repaired_files()
     }
 
-    /// Whether the record at `pos` is in a log file that was damaged before its blocks had checksums.
+    /// Whether the record at `pos` is in a log file that failed its first full check.
     pub fn is_unverified(&self, pos: u64) -> StoreResult<bool> {
         Ok(self.inner.log.is_unverified(file_of(pos))?)
     }
@@ -2586,7 +2586,7 @@ impl Inner {
             }
             let size = match std::fs::metadata(self.log.file_path(file)) {
                 Ok(m) => m.len(),
-                // Earlier versions could remove a file and forget it in a crash.
+                // The runs that say it was removed are lost.
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                     self.publish([(k, Val::Del), (key::id(key::DEAD, file), Val::Del)], None);
                     continue;
@@ -2607,7 +2607,7 @@ impl Inner {
             }
             let why = match self.log.is_unverified(file) {
                 Ok(false) => return Ok(Some(file)),
-                Ok(true) => "it was damaged before its blocks had checksums".to_string(),
+                Ok(true) => "it is damaged, and which of its records are wrong isn't known".to_string(),
                 Err(e) => e.to_string(),
             };
             self.keep(&mut self.clean.lock().unwrap(), file, &why);
