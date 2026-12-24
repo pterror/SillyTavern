@@ -540,6 +540,16 @@ test.describe('connection lost', () => {
         await expect(notice).toHaveCount(0, { timeout: 15000 });
     });
 
+    test('names that setting while the app is still opening', async ({ page }) => {
+        const between = await betweenConnection(page);
+        between.down = true;
+        await page.goto('/');
+        const notice = page.locator('#toast-container .toast-error .toast-message');
+        await expect(notice).toContainText('Set it to pass on the "Upgrade" header', { timeout: 15000 });
+        between.down = false;
+        await expect(notice).toHaveCount(0, { timeout: 40000 });
+    });
+
     test('an action whose answer was lost is done once', async ({ page }) => {
         const between = await betweenConnection(page);
         await testSetup.awaitST({ page });
