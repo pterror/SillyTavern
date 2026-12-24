@@ -8,11 +8,16 @@ new code is structured.
 
 - **The server owns state; the page renders it.** The page keeps no copy of anything it could compute or that the
   server stores. It holds only what the server sent for the views it shows.
-- **One HTTP endpoint per operation**, never a combined dispatch. For now `server-ui` serves every feature's actions
-  through `POST /api/ui/action` and its reads through `POST /api/ui/query`; both are to be replaced.
+- **One connection per window**, a WebSocket, carries operations, answers and pushes both ways. The format is in one
+  place, `protocol/src/wire.ts`; `protocol/src/link.ts` gets each message across once, whatever happens to the socket.
+- **Each operation is also its own HTTP endpoint** for scripts, `POST /api/ui/<action>`, never a combined dispatch:
+  defined once, the same code and checks. What a window shows (`view.*`, `chat.*`, `window.sync`) has none.
+- **An operation is done at most once.** The page gives each an id and sends it again after a lost connection; the
+  server remembers the id with the operation's first save. A feature declares in `saves` which of its actions save in
+  several steps or outside the store: after a stop in the middle of one, the server can't tell how much was saved.
 - **The page sends what the user did**, never the resulting state. Every view the operation changed that the window
-  shows is pushed on the window's stream, the views named in its result first (those show the operation as done); the
-  answer names the push after which the window shows them. The user's other windows get the same pushes.
+  shows is pushed, the views named in its result first (those show the operation as done); the answer names the push
+  after which the window shows them. The user's other windows get the same pushes.
 - **A window is sent what its views need minus what it already holds**.
   Entities, marked by the reader with `entity()`, are held once per window however many views reach them; a push sends
   only fields whose hash changed, and keyed edits for lists. Nothing is sent twice.
@@ -44,7 +49,8 @@ core (`st/declared-imports` enforces this against its package.json): never anoth
 a feature needs that the core lacks is a gap in the core, not a reason to reach across.
 
 - `protocol`: schemas for actions and views, shared by both sides (the server validates every action against them).
-- `server-ui`: the server side: feature registry, tabs and what each shows, what each window holds, pushes.
+- `server-ui`: the server side: feature registry, the windows' connections, tabs and what each shows, what each window
+  holds, pushes.
 - `page`: the page core (Solid): the client (the only module that talks to the server), context, layers.
 - `kit`: the only code that draws elements: components, layout, tokens and the stylesheet. A package on the kit's
   JSX (`tsconfig.app.json`, listed in `packages/ui/vite.config.ts`'s `kit({ app })`) can name only kit components, and
