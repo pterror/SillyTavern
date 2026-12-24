@@ -95,7 +95,7 @@
 - High-quality passes over the docs, the UX and the in-app help.
 - Native apps.
 - Cloud sync.
-- Card image formats: export writes only PNG (`src/character-card-parser.js` has no WebP/JPEG writer); a WebP/JPEG avatar exports PNG bytes under its own extension and Content-Type. No AVIF/GIF cards, no CharX export. Check whether other tools read the `PNGC` chunk.
+- Card image formats: no AVIF/GIF cards, no CharX export.
 - Budget tracking, management, enforcement (money).
 - Opt-in encryption at rest in the app. A CLI for the engine and one for the app.
 - Auto-install and manage llama.cpp / koboldcpp / ollama and models (optionally TTS and image gen).

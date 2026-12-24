@@ -11,7 +11,6 @@ import express from 'express';
 import sanitize from 'sanitize-filename';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import yaml from 'yaml';
-import mime from 'mime-types';
 import { cardImage, PNG_SIGNATURE } from '../card-image.js';
 import storage from 'node-persist';
 
@@ -19,7 +18,7 @@ import { default as validateAvatarUrlMiddleware, getFileNameValidationFunction, 
 import { deepMerge, humanizedDateTime, isPlainObject, tryParse, getConfigValue, mutateJsonString, clientRelativePath, getUniqueName, sanitizeSafeCharacterReplacements, getArrayBufferSlice, uuidv7, writeBackpressured } from '../util.js';
 import { TavernCardValidator } from '../validator/TavernCardValidator.js';
 import { importFailure, NO_CARD_DATA } from '../character-import-error.js';
-import { cardExtension, nativeCardMime, parse, write } from '../character-card-parser.js';
+import { cardExtension, nativeCardMime, parse, writeInFormat } from '../character-card-parser.js';
 import { getCharaCardV2, convertToV2, readFromV2, charaFormatData, unsetPrivateFields, omitInstallLocalFields, omitFavField, omitChatField, V1_V2_FIELD_MAPPINGS } from '../character-card-normalize.js';
 import { calculateDataSize, toShallow } from '../character-shallow.js';
 import { assignThumbnails, cropOf, normalizeCrop, thumbnailsOf } from '../thumbnail-urls.js';
@@ -250,14 +249,15 @@ function withV2FieldsOnTop(card) {
 /**
  * @param {import('../users.js').UserDirectoryList} directories
  * @param {string} avatar
+ * @param {'png' | 'webp' | 'jpeg'} [format]
  * @returns {Promise<{ buffer: Buffer, cardJson: string }|null>}
  */
-export async function materializeCardPng(directories, avatar) {
+export async function materializeCard(directories, avatar, format = 'png') {
     const { lib } = await userStore(directories);
     const file = await avatarPathOf(lib, directories, avatar);
     const cardJson = await readCardContent(directories, avatar);
     if (file === null || cardJson === undefined) return null;
-    return { buffer: write(await cardImage(await fsPromises.readFile(file)), cardJson), cardJson };
+    return { buffer: writeInFormat(await cardImage(await fsPromises.readFile(file), format), cardJson), cardJson };
 }
 
 /**
@@ -3109,13 +3109,15 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
         };
 
         switch (request.body.format) {
-            case 'png': {
-                const materialized = await materializeCardPng(request.user.directories, avatar);
+            case 'png':
+            case 'webp':
+            case 'jpeg': {
+                const materialized = await materializeCard(request.user.directories, avatar, request.body.format);
                 if (!materialized) return response.sendStatus(404);
                 const mutatedData = mutateJsonString(materialized.cardJson, exported);
-                const mutatedBuffer = write(materialized.buffer, mutatedData);
-                response.setHeader('Content-Type', mime.lookup(avatar) || 'image/png');
-                response.setHeader('Content-Disposition', `attachment; filename="${encodeURI(avatar)}"`);
+                const mutatedBuffer = writeInFormat(materialized.buffer, mutatedData);
+                response.setHeader('Content-Type', `image/${request.body.format}`);
+                response.setHeader('Content-Disposition', `attachment; filename="${encodeURI(`${characterBasename(avatar)}.${request.body.format}`)}"`);
                 return response.send(mutatedBuffer);
             }
             case 'json': {

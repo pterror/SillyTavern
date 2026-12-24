@@ -283,12 +283,12 @@ describe('scanDirectory', () => {
         expect(sentChunks.map(c => c.name)).not.toContain('tEXt');
         expect(sentChunks.filter(c => c.name === 'IDAT')).toEqual(extract(new Uint8Array(BLANK_PNG)).filter(c => c.name === 'IDAT'));
 
-        const { materializeCardPng } = await import('../src/endpoints/characters.js');
+        const { materializeCard } = await import('../src/endpoints/characters.js');
         const stored = structuredClone((await user.store.lib.cards([avatar]))[0]);
         stored.data.name = 'Ghost Renamed';
         stored.name = 'Ghost Renamed';
         await user.store.lib.writeCard(directories, avatar, JSON.stringify(stored));
-        const exported = await materializeCardPng(directories, avatar);
+        const exported = await materializeCard(directories, avatar);
         expect(JSON.parse(cardParser.read(exported.buffer)).data.name).toBe('Ghost Renamed');
         expect(JSON.parse(cardParser.read(fs.readFileSync(file))).data.name).toBe('Ghost');
     });
