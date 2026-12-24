@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 
 use super::block::{Block, BlockBuilder, Cursor, KIND_DATA, KIND_INDEX, RevCursor};
-use super::cache::Cache;
+use super::cache::{Cache, Cached};
 use super::val::Val;
 use super::{KsError, KsResult};
 use crate::log::format::{get_uvarint, put_uvarint};
@@ -412,16 +412,18 @@ impl Run {
         &self,
         h: Handle,
         kind: u8,
-        cache: Option<&Cache>,
+        cache: Option<&Cache<Block>>,
         counts: Option<&ReadCounts>,
     ) -> KsResult<Arc<Block>> {
         if let Some(c) = counts {
             c.blocks.fetch_add(1, Ordering::Relaxed);
         }
+        crate::direct::charge(0)?;
         let key = (self.uid, h.offset);
         if let Some(b) = cache.and_then(|c| c.get(key)) {
             return Ok(b);
         }
+        crate::direct::may_read_files()?;
         if let Some(c) = counts {
             c.file_reads.fetch_add(1, Ordering::Relaxed);
         }
@@ -483,7 +485,7 @@ impl Run {
     fn data_block_at(
         &self,
         key: &[u8],
-        cache: &Cache,
+        cache: &Cache<Block>,
         counts: &ReadCounts,
     ) -> KsResult<Option<(Handle, Split)>> {
         if key > self.max_key.as_slice() {
@@ -517,7 +519,7 @@ impl Run {
     fn data_block_containing(
         &self,
         at: u64,
-        cache: &Cache,
+        cache: &Cache<Block>,
         counts: &ReadCounts,
     ) -> KsResult<(f64, f64)> {
         let mut block = self.top.clone();
@@ -552,7 +554,7 @@ impl Run {
         &self,
         lo: &[u8],
         hi: &[u8],
-        cache: &Cache,
+        cache: &Cache<Block>,
         counts: &ReadCounts,
     ) -> KsResult<f64> {
         if lo >= hi || lo > self.max_key.as_slice() {
@@ -597,7 +599,7 @@ impl Run {
     pub fn get_sorted(
         &self,
         keys: &[&[u8]],
-        cache: &Cache,
+        cache: &Cache<Block>,
         counts: &ReadCounts,
     ) -> KsResult<Vec<Option<Val>>> {
         let mut out = vec![None; keys.len()];
@@ -636,7 +638,7 @@ impl Run {
         Ok(out)
     }
 
-    pub fn get(&self, key: &[u8], cache: &Cache, counts: &ReadCounts) -> KsResult<Option<Val>> {
+    pub fn get(&self, key: &[u8], cache: &Cache<Block>, counts: &ReadCounts) -> KsResult<Option<Val>> {
         if key > self.max_key.as_slice() || !self.may_contain(key, key) {
             return Ok(None);
         }
@@ -682,7 +684,7 @@ pub trait Source {
 
 pub struct RunIter<'a> {
     run: Arc<Run>,
-    cache: Option<&'a Cache>,
+    cache: Option<&'a Cache<Block>>,
     counts: Option<&'a ReadCounts>,
     path: Vec<Cursor>,
 }
@@ -691,7 +693,7 @@ impl<'a> RunIter<'a> {
     pub fn new(
         run: Arc<Run>,
         from: &[u8],
-        cache: Option<&'a Cache>,
+        cache: Option<&'a Cache<Block>>,
         counts: Option<&'a ReadCounts>,
     ) -> KsResult<RunIter<'a>> {
         let mut it = RunIter {
@@ -788,7 +790,7 @@ impl Source for RunIter<'_> {
 
 pub struct RunRevIter<'a> {
     run: Arc<Run>,
-    cache: Option<&'a Cache>,
+    cache: Option<&'a Cache<Block>>,
     counts: Option<&'a ReadCounts>,
     start: Vec<u8>,
     path: Vec<RevCursor>,
@@ -799,7 +801,7 @@ impl<'a> RunRevIter<'a> {
         run: Arc<Run>,
         before: &[u8],
         start: &[u8],
-        cache: Option<&'a Cache>,
+        cache: Option<&'a Cache<Block>>,
         counts: Option<&'a ReadCounts>,
     ) -> KsResult<RunRevIter<'a>> {
         let mut it = RunRevIter {

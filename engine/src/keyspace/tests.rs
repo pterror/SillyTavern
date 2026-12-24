@@ -508,7 +508,8 @@ fn older_buffer_page_reaches_past_hidden_entries() {
     let (start, end) = (key(0), key(9));
     let rev = buffer_pages(&mems, &start, &end, 1, None, |m, n| {
         m.page_rev(&start, &end, n, None)
-    });
+    })
+    .unwrap();
     let mut merge = run::MergeRev::new(
         rev.into_iter()
             .map(|(p, _)| Box::new(run::VecSource::new(p)) as Box<dyn run::Source>)
@@ -522,7 +523,7 @@ fn older_buffer_page_reaches_past_hidden_entries() {
         }
     }
     assert_eq!(live, vec![key(1)]);
-    let fwd = buffer_pages(&mems, &start, &end, 1, None, |m, n| m.page(&start, &end, n));
+    let fwd = buffer_pages(&mems, &start, &end, 1, None, |m, n| m.page(&start, &end, n)).unwrap();
     let mut older_page_keys: Vec<_> = fwd[1].0.iter().map(|(k, _)| k.clone()).collect();
     older_page_keys.sort();
     assert_eq!(older_page_keys, vec![key(1), key(2)]);

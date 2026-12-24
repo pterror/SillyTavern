@@ -31,6 +31,7 @@ const WATCHED: [u64; 6] = [chat::MES, chat::IS_USER, PERSONA, chat::FLAGS, SPEAK
 
 /// Identity inputs: `flags` and `speaker` from the messageAppend, the text, JSON values of `WATCHED` fields, and the
 /// state changes it makes (`state::produced`).
+#[derive(Clone)]
 pub struct Parts {
     pub flags: u64,
     pub speaker: Option<u64>,
@@ -219,6 +220,7 @@ pub fn same(view: &View, tree: u64, parent: Option<u64>, identity: &[u8]) -> Res
 
 /// A stored message, or one given by its parts. `changes_of` is the stored message being edited: its state changes
 /// are prepended to `parts.produced`.
+#[derive(Clone)]
 pub enum Probe {
     Message(u64),
     Content { parts: Parts, changes_of: Option<u64> },

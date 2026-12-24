@@ -268,6 +268,8 @@ struct Group {
     dones: Vec<Done>,
     entries: BTreeMap<Vec<u8>, Val>,
     records: Pending,
+    /// Positions of the records that commits wrote, not the cleaner.
+    fresh: Vec<u64>,
 }
 
 struct Jobs {
@@ -665,7 +667,7 @@ impl Store {
         self.inner.wait_ready()?;
         self.inner.intact()?;
         Ok(Snapshot {
-            snap: Some(self.inner.ks.snapshot_shared()),
+            snap: Some(self.inner.ks.snapshot_shared()?),
             inner: self.inner.clone(),
             visited: None,
         })
@@ -1389,6 +1391,13 @@ impl Reads for Snapshot {
     }
 }
 
+impl Snapshot {
+    /// Whether dropping it now takes no longer than a few locks.
+    pub fn drops_quickly(&self) -> bool {
+        self.snap.as_ref().is_none_or(|s| s.drops_quickly())
+    }
+}
+
 impl Drop for Snapshot {
     fn drop(&mut self) {
         drop(self.snap.take());
@@ -1496,9 +1505,10 @@ impl Inner {
     }
 
     fn wait_ready(&self) -> StoreResult<()> {
-        let mut r = self.ready.lock().unwrap();
+        let mut r = crate::direct::lock(&self.ready)?;
         loop {
             match &*r {
+                Replay::Running(_) if crate::direct::on() => return Err(crate::direct::refuse().into()),
                 Replay::Running(_) => r = self.ks.pool().exec.wait(&self.ready, &self.ready_cv, r),
                 Replay::Done => return Ok(()),
                 Replay::Failed(why) => return Err(StoreError::Replay(why.clone())),
@@ -2171,6 +2181,9 @@ impl Inner {
                         .relocated_bytes
                         .fetch_add(bytes, Ordering::Relaxed);
                 }
+                if let Job::Commit(..) = job {
+                    open.fresh.extend(records.keys());
+                }
                 open.records.extend(records);
                 open.dones.push(match job {
                     Job::Commit(_, _, d) => Done::Commit(d, positions),
@@ -2217,7 +2230,7 @@ impl Inner {
         let written = self.tail.lock().unwrap().write(&self.log, file, &runs);
         let mut p = lock(&self.pipe);
         // None after a panic elsewhere (`died`): these records are in the log, but not in the state.
-        let Some(group) = p.syncing.take() else {
+        let Some(mut group) = p.syncing.take() else {
             drop(p);
             let why = self.broken.get().cloned().unwrap_or_default();
             for d in dones {
@@ -2230,6 +2243,8 @@ impl Inner {
                 self.log.set_durable(end);
                 self.publish(group.entries, Some((position_of(end), bytes)));
                 drop(p);
+                let fresh = group.fresh.iter().filter_map(|pos| group.records.remove_entry(pos));
+                self.log.keep(fresh);
                 self.protect_act.kick();
                 for d in dones {
                     d.succeed();
@@ -2564,6 +2579,8 @@ mod bench_tests;
 mod books_tests;
 #[cfg(test)]
 mod broken_tests;
+#[cfg(test)]
+mod direct_tests;
 #[cfg(test)]
 mod carriers_tests;
 #[cfg(test)]

@@ -152,6 +152,7 @@ fn damage_text(s: &Store, pos: u64) -> u64 {
     let path = s.log().file_path(file_of(pos));
     assert_eq!(fs::read(&path).unwrap()[at as usize], b'x');
     flip(&path, at, 1);
+    s.log().forget_records();
     at / 256 * 256
 }
 

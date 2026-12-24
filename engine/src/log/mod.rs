@@ -1,5 +1,6 @@
 pub mod format;
 mod parity;
+pub mod records;
 mod repair;
 mod rs;
 mod sums;
@@ -16,6 +17,7 @@ use format::{
     get_uvarint, kind_by_header, skip_body,
 };
 
+use crate::direct;
 pub use repair::RepairedFile;
 use repair::Repairs;
 pub use sums::DamagedFile;
@@ -537,6 +539,8 @@ pub struct Stats {
 }
 
 struct Shared {
+    /// Unique per opening, so that records of one log never pass for another's.
+    id: u64,
     cfg: Config,
     dir: PathBuf,
     queue: Mutex<Queue>,
@@ -551,7 +555,7 @@ struct Shared {
 }
 
 #[cfg(not(target_family = "wasm"))]
-const READERS: usize = 4;
+const READERS: usize = 16;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Cursor {
@@ -762,6 +766,7 @@ impl Log {
             exists = path.exists();
         }
         let shared = Arc::new(Shared {
+            id: records::next_log(),
             cfg,
             dir: dir.to_path_buf(),
             queue: Mutex::new(Queue {
@@ -843,17 +848,18 @@ impl Log {
     }
 
     pub fn remove_file(&self, file: u64) -> io::Result<()> {
-        #[cfg(not(target_family = "wasm"))]
-        self.shared
-            .readers
-            .lock()
-            .unwrap()
-            .retain(|(f, _)| *f != file);
+        let close = || {
+            let mut readers = self.shared.readers.lock().unwrap();
+            readers.retain(|(f, _)| *f != file);
+        };
+        close();
         crate::faults::op(crate::faults::Op::Remove, &self.file_path(file))?;
         match fs::remove_file(self.file_path(file)) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
             _ => {}
         }
+        close();
+        self.shared.forget(Some(file));
         self.remove_sums(file)
     }
 
@@ -872,32 +878,58 @@ impl Log {
 
     #[cfg(not(target_family = "wasm"))]
     fn reader(&self, file: u64) -> LogResult<Arc<LogFile>> {
-        let mut readers = self.shared.readers.lock().unwrap();
-        if let Some(i) = readers.iter().position(|(f, _)| *f == file) {
-            let r = readers.remove(i).unwrap();
-            readers.push_back(r.clone());
-            return Ok(r.1);
+        {
+            let mut readers = self.shared.readers.lock().unwrap();
+            if let Some(i) = readers.iter().position(|(f, _)| *f == file) {
+                let r = readers.remove(i).unwrap();
+                readers.push_back(r.clone());
+                return Ok(r.1);
+            }
         }
         let f = self.open_reader(file)?;
-        if readers.len() == READERS {
-            readers.pop_front();
+        let mut readers = self.shared.readers.lock().unwrap();
+        // It may have been removed meanwhile (`remove_file`).
+        if self.file_path(file).exists() && readers.iter().all(|(f, _)| *f != file) {
+            if readers.len() == READERS {
+                readers.pop_front();
+            }
+            readers.push_back((file, f.clone()));
         }
-        readers.push_back((file, f.clone()));
         Ok(f)
     }
 
+    /// Keeps durable records in memory for reads to come.
+    pub fn keep(&self, records: impl IntoIterator<Item = (u64, (Record, u64))>) {
+        for (pos, (rec, len)) in records {
+            self.shared.keep(pos, rec, len);
+        }
+    }
+
+    /// Drops the records kept in memory, so that reads go to the files.
+    #[cfg(test)]
+    pub fn forget_records(&self) {
+        self.shared.forget(None);
+    }
+
     pub fn read_sized(&self, pos: u64) -> LogResult<(Record, u64)> {
-        let end = *self.shared.durable.lock().unwrap();
+        let end = *direct::lock(&self.shared.durable)?;
         if pos >= end.position() {
             return Err(LogError::Position(pos, "not durable"));
         }
+        if let Some(kept) = self.shared.kept(pos)? {
+            return Ok(kept);
+        }
+        direct::may_read_files()?;
         let (file, offset) = split(pos);
         let reader = self.reader(file)?;
         let start = block_start(self.shared.cfg.block_size, offset);
         let mut scanner = self.checked(file, &reader, start, end)?;
         while let Some((at, item)) = scanner.next_item(scanner.at() == offset)? {
             match item {
-                Item::Record(r) if at == offset => return Ok((r, scanner.last_len)),
+                Item::Record(r) if at == offset => {
+                    self.shared.keep(pos, r.clone(), scanner.last_len);
+                    return Ok((r, scanner.last_len));
+                }
                 _ if at >= offset => break,
                 _ => {}
             }
@@ -906,11 +938,20 @@ impl Log {
     }
 
     pub fn read_many(&self, positions: &[u64]) -> LogResult<Vec<(Record, u64)>> {
-        let end = *self.shared.durable.lock().unwrap();
+        let end = *direct::lock(&self.shared.durable)?;
         let block = self.shared.cfg.block_size;
-        let mut order: Vec<usize> = (0..positions.len()).collect();
+        let mut out = Vec::with_capacity(positions.len());
+        for &pos in positions {
+            out.push(match pos < end.position() {
+                true => self.shared.kept(pos)?,
+                false => None,
+            });
+        }
+        let mut order: Vec<usize> = (0..positions.len()).filter(|&i| out[i].is_none()).collect();
+        if !order.is_empty() {
+            direct::may_read_files()?;
+        }
         order.sort_by_key(|&i| positions[i]);
-        let mut out: Vec<Option<(Record, u64)>> = vec![None; positions.len()];
         let mut i = 0;
         while i < order.len() {
             let pos = positions[order[i]];
@@ -939,6 +980,7 @@ impl Log {
                     return Err(scanner.not_a_start(positions[order[next]]));
                 }
                 if let Item::Record(r) = item {
+                    self.shared.keep(position(file, at), r.clone(), scanner.last_len);
                     while next < j && split(positions[order[next]]).1 == at {
                         out[order[next]] = Some((r.clone(), scanner.last_len));
                         next += 1;
@@ -1063,6 +1105,7 @@ impl Log {
     }
 
     pub fn close(&self) {
+        self.shared.forget(None);
         self.shared.queue.lock().unwrap().closed = true;
         self.shared.wake.notify_one();
         if let Some(w) = self.writer.lock().unwrap().take() {
