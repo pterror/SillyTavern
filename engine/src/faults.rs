@@ -91,7 +91,20 @@ mod sim {
         files: BTreeMap<PathBuf, Lengths>,
     }
 
-    static PLANS: Mutex<Vec<Arc<Mutex<Plan>>>> = Mutex::new(Vec::new());
+    impl Plan {
+        /// What was in a file before the plan's first operation on it counts as synced.
+        fn lengths(&mut self, path: &Path) -> &mut Lengths {
+            self.files.entry(path.to_path_buf()).or_insert_with(|| {
+                let len = std::fs::metadata(path).map_or(0, |m| m.len());
+                Lengths {
+                    written: len,
+                    synced: len,
+                }
+            })
+        }
+    }
+
+    static PLANS:Mutex<Vec<Arc<Mutex<Plan>>>> = Mutex::new(Vec::new());
 
     pub struct Faults(Arc<Mutex<Plan>>);
 
@@ -199,6 +212,9 @@ mod sim {
     }
 
     pub fn op(op: Op, path: &Path) -> io::Result<()> {
+        if op == Op::Remove {
+            forget_unreadable(path);
+        }
         let Some(plan) = plan_for(path) else {
             return Ok(());
         };
@@ -208,7 +224,7 @@ mod sim {
         }
         match op {
             Op::Sync => {
-                let l = p.files.entry(path.to_path_buf()).or_default();
+                let l = p.lengths(path);
                 l.synced = l.synced.max(l.written);
             }
             Op::Remove => {
@@ -219,7 +235,35 @@ mod sim {
         Ok(())
     }
 
+    static UNREADABLE: Mutex<Vec<(PathBuf, std::ops::Range<u64>)>> = Mutex::new(Vec::new());
+
+    /// Makes reads of a part of a file fail until all of it is written over in one write, as a disk's bad sector does.
+    /// A write to some of it fails too.
+    pub fn make_unreadable(path: &Path, range: std::ops::Range<u64>) {
+        UNREADABLE.lock().unwrap().push((path.to_path_buf(), range));
+    }
+
+    /// Forgets `make_unreadable` for a file, or for all files in a directory.
+    pub fn forget_unreadable(path: &Path) {
+        UNREADABLE.lock().unwrap().retain(|(p, _)| !p.starts_with(path));
+    }
+
+    pub fn read(path: &Path, offset: u64, len: usize) -> io::Result<()> {
+        let end = offset + len as u64;
+        let bad = UNREADABLE.lock().unwrap();
+        match bad.iter().any(|(p, r)| p == path && r.start < end && offset < r.end) {
+            true => Err(error(Fault::Eio)),
+            false => Ok(()),
+        }
+    }
+
     pub fn write(path: &Path, offset: u64, len: usize) -> io::Result<Option<usize>> {
+        let end = offset + len as u64;
+        UNREADABLE
+            .lock()
+            .unwrap()
+            .retain(|(p, r)| p != path || r.start < offset || end < r.end);
+        read(path, offset, len)?;
         let Some(plan) = plan_for(path) else {
             return Ok(None);
         };
@@ -230,12 +274,13 @@ mod sim {
             Some(Fault::Torn) => (next(&mut p.seed) % len.max(1) as u64) as usize,
             Some(f) => return Err(fail(p, f)),
         };
-        let l = p.files.entry(path.to_path_buf()).or_default();
+        let l = p.lengths(path);
         l.written = l.written.max(offset + n as u64);
         Ok((n < len || fault.is_some()).then_some(n))
     }
 
     pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
+        forget_unreadable(to);
         let Some(plan) = plan_for(from) else {
             return Ok(());
         };
@@ -250,6 +295,10 @@ mod sim {
     }
 
     pub fn set_len(path: &Path, len: u64) -> io::Result<()> {
+        UNREADABLE
+            .lock()
+            .unwrap()
+            .retain(|(p, r)| p != path || r.start < len);
         let Some(plan) = plan_for(path) else {
             return Ok(());
         };
@@ -257,7 +306,7 @@ mod sim {
         if let Some(f) = count(&mut p, "SetLen", path) {
             return Err(fail(p, f));
         }
-        let l = p.files.entry(path.to_path_buf()).or_default();
+        let l = p.lengths(path);
         l.written = len;
         l.synced = l.synced.min(len);
         Ok(())

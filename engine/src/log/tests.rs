@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::format::{FieldRef, Record, Value, kind_by_name, wtf8_from_utf16};
 use super::*;
 
-fn temp_dir(name: &str) -> PathBuf {
+pub(super) fn temp_dir(name: &str) -> PathBuf {
     static N: AtomicU64 = AtomicU64::new(0);
     let dir = st_test_run_root::run_root().join(format!(
         "st-engine-log-{}-{name}-{}",
@@ -15,11 +15,11 @@ fn temp_dir(name: &str) -> PathBuf {
     dir
 }
 
-fn text(s: &str) -> Value {
+pub(super) fn text(s: &str) -> Value {
     Value::Text(wtf8_from_utf16(&s.encode_utf16().collect::<Vec<_>>()))
 }
 
-fn rec(kind: &str, values: Vec<Value>) -> Record {
+pub(super) fn rec(kind: &str, values: Vec<Value>) -> Record {
     Record::new(kind_by_name(kind).unwrap(), values).unwrap()
 }
 
@@ -205,7 +205,7 @@ fn reopened_log_continues_at_end() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-fn copy_dir(from: &Path, to: &Path) {
+pub(super) fn copy_dir(from: &Path, to: &Path) {
     let _ = fs::remove_dir_all(to);
     fs::create_dir_all(to).unwrap();
     for e in fs::read_dir(from).unwrap() {
@@ -427,17 +427,17 @@ fn iterating_file_skips_next_file() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-struct Rng(u64);
+pub(super) struct Rng(pub(super) u64);
 
 impl Rng {
-    fn next(&mut self) -> u64 {
+    pub(super) fn next(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
         z ^ (z >> 31)
     }
-    fn below(&mut self, n: u64) -> u64 {
+    pub(super) fn below(&mut self, n: u64) -> u64 {
         self.next() % n.max(1)
     }
 }
@@ -490,7 +490,7 @@ fn fuzz_damaged_log_files() {
         let path = copy.join(&name);
         fs::write(&path, &d).unwrap();
         let result = std::panic::catch_unwind(|| {
-            let lf = LogFile::new(File::open(&path).unwrap());
+            let lf = LogFile::open(&path).unwrap();
             for decode in [true, false] {
                 let mut s = Scanner::unchecked(&cfg, 0, &lf, 0, d.len() as u64);
                 let mut items = 0;

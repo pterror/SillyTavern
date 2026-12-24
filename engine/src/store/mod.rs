@@ -323,6 +323,7 @@ struct Inner {
     sync_act: Arc<Activity>,
     clean_act: Arc<Activity>,
     check_act: Arc<Activity>,
+    protect_act: Arc<Activity>,
     /// Finished log files not looked at since opening, the next one last. None until they are listed.
     unchecked: Mutex<Option<Vec<u64>>>,
     /// Set once the store may no longer write.
@@ -482,6 +483,9 @@ impl Store {
                 sync_act: activity(Inner::sync_step),
                 clean_act: activity(Inner::clean_step),
                 check_act: activity(Inner::check_step),
+                protect_act: activity(|i| {
+                    !i.check_off.load(Ordering::Acquire) && i.log.protect_next()
+                }),
                 unchecked: Mutex::default(),
                 check_off: AtomicBool::new(read_only),
                 replay_from: covered,
@@ -525,6 +529,7 @@ impl Store {
                 }
             }));
             inner.prepare_act.kick();
+            inner.protect_act.kick();
         }
         Ok(Store {
             inner,
@@ -847,6 +852,11 @@ impl Store {
         self.inner.log.damaged_files()
     }
 
+    /// Log files repaired since the store was opened.
+    pub fn repaired_log_files(&self) -> Vec<log::RepairedFile> {
+        self.inner.log.repaired_files()
+    }
+
     /// Whether the record at `pos` is in a log file that was damaged before its blocks had checksums.
     pub fn is_unverified(&self, pos: u64) -> StoreResult<bool> {
         Ok(self.inner.log.is_unverified(file_of(pos))?)
@@ -923,10 +933,13 @@ impl Store {
             i.ks.pool().exec.pause(std::time::Duration::from_millis(1));
         }
         i.clean_act.wait_idle();
-        i.check_act.kick();
-        i.check_act.wait_idle();
+        for a in [&i.check_act, &i.protect_act] {
+            a.kick();
+            a.wait_idle();
+        }
         i.check_off.store(true, Ordering::Release);
         i.check_act.wait_idle();
+        i.protect_act.wait_idle();
         if flush && !i.read_only && i.is_ready() {
             i.ks.freeze_at(i.log.durable_end());
             let _ = i.ks.wait_flushed();
@@ -2098,6 +2111,7 @@ impl Inner {
                 self.log.set_durable(end);
                 self.publish(group.entries, Some((position_of(end), bytes)));
                 drop(p);
+                self.protect_act.kick();
                 for d in dones {
                     d.succeed();
                 }
@@ -2201,8 +2215,9 @@ impl Inner {
         c.file = None;
     }
 
-    /// Writes a waiting checksum file, or else checks the next finished log file that has none. After a full check
-    /// it rests as long as the check took, which leaves at least half of a slow disk's time to other reads.
+    /// Writes a waiting checksum file, or else checks the next finished log file that has none and makes the extra
+    /// blocks it lacks. After that it rests as long as it took, which leaves at least half of a slow disk's time to
+    /// other reads.
     fn check_step(&self) -> bool {
         if self.check_off.load(Ordering::Acquire) {
             return false;
@@ -2213,7 +2228,7 @@ impl Inner {
         if !self.is_ready() || self.clean.lock().unwrap().stop {
             return false;
         }
-        let next = {
+        let next = || {
             let mut files = self.unchecked.lock().unwrap();
             files
                 .get_or_insert_with(|| {
@@ -2224,7 +2239,7 @@ impl Inner {
                 })
                 .pop()
         };
-        let Some(file) = next else {
+        let Some(file) = self.log.next_unprotected().or_else(next) else {
             return false;
         };
         let started = std::time::Instant::now();

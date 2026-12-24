@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { afterAll, test } from 'bun:test';
 
 import { openReading } from './reads.js';
+import { dropRepairData } from '../tests/util/damage.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 import { TESTS_WASM, testEngines } from '../tests/util/test-engines.js';
 
@@ -248,6 +249,7 @@ for (const [name, engine] of Object.entries(bindings)) {
         await log.commit(samples.slice(3, 6));
         await log.close();
         fs.rmSync(path.join(dir, 'runs'), { recursive: true });
+        dropRepairData(dir);
         const [file] = logFiles(dir);
         fs.truncateSync(path.join(dir, file), fs.statSync(path.join(dir, file)).size - 1);
         log = await engine.Store.open(dir);
@@ -264,6 +266,7 @@ for (const [name, engine] of Object.entries(bindings)) {
         const [second] = await log.commit(samples.slice(3, 5));
         await log.commit(samples.slice(5, 6));
         await log.close();
+        dropRepairData(dir);
         const [file] = logFiles(dir);
         const bytes = fs.readFileSync(path.join(dir, file));
         bytes[Number(second) + 1] ^= 0x40;
@@ -279,6 +282,7 @@ for (const [name, engine] of Object.entries(bindings)) {
         const end = log.durableEnd();
         await log.commit(samples.slice(3, 6));
         await log.close();
+        dropRepairData(dir);
         const [file] = logFiles(dir);
         fs.truncateSync(path.join(dir, file), Number(end));
         await assert.rejects(engine.Store.open(dir), /runs cover the log up to/);

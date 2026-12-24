@@ -1483,6 +1483,16 @@ pub struct StoreStats {
     pub relocated_bytes: f64,
     pub removed_bytes: f64,
     pub damaged_log_files: Vec<DamagedLogFile>,
+    pub repaired_log_files: Vec<RepairedLogFile>,
+}
+
+/// `crate::log::RepairedFile`.
+#[napi(object)]
+pub struct RepairedLogFile {
+    pub file: String,
+    pub blocks: f64,
+    pub offsets: Vec<f64>,
+    pub written: bool,
 }
 
 /// `crate::log::DamagedFile`.
@@ -1796,6 +1806,17 @@ impl Store {
                     records: d.records.map(|n| n as f64),
                     at_least: d.at_least,
                     offsets: d.offsets.into_iter().map(|o| o as f64).collect(),
+                })
+                .collect(),
+            repaired_log_files: self
+                .store
+                .repaired_log_files()
+                .into_iter()
+                .map(|r| RepairedLogFile {
+                    file: r.file,
+                    blocks: r.blocks as f64,
+                    offsets: r.offsets.into_iter().map(|o| o as f64).collect(),
+                    written: r.written,
                 })
                 .collect(),
         }
