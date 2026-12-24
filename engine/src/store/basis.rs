@@ -53,6 +53,9 @@ impl Based {
         if matches!(rec.kind.name, "draftValue" | "draftEdit") {
             return super::drafts::Owner::of(rec).map(|o| Some(Based::Draft(o)));
         }
+        if rec.kind.name == "entryCopy" {
+            return Ok(Some(Based::Entity(super::kinds::id(rec, 1))));
+        }
         let Some(first) = rec.kind.slots.first() else {
             return Ok(None);
         };

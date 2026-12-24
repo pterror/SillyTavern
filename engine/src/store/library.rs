@@ -44,7 +44,7 @@ pub const PRESET: u64 = 45;
 pub const LAST_TYPE: u64 = PRESET;
 
 pub fn has_history(kind: u64) -> bool {
-    kind == super::books::ENTRY || (FIRST_SETTINGS_TYPE..=LAST_SETTINGS_TYPE).contains(&kind) || kind == PRESET
+    matches!(kind, books::ENTRY | books::PLACE) || (FIRST_SETTINGS_TYPE..=LAST_SETTINGS_TYPE).contains(&kind) || kind == PRESET
 }
 
 pub const NAME: u64 = 1;
@@ -728,15 +728,18 @@ impl Deriver for EntityCreate {
         match kind {
             TAG => tags::created(view, out, e, at)?,
             books::BOOK => books::created(view, out, e, k)?,
-            books::ENTRY => books::entry_created(view, out, k)?,
+            books::ENTRY => super::places::entry_created(view, out, e, k)?,
             _ => {}
         }
         searched::created(view, out, e, kind, k, searched::marked(view, kind, e)?)?;
-        super::book_stats::created(view, out, e, kind, k)?;
+        super::book_stats::created(view, out, e, kind)?;
+        if kind == books::PLACE {
+            super::places::created(view, out, e, k)?;
+        }
         out.put(kk, uvarint(e));
         out.max(key::of(key::NEXT_ENTITY), e + 1);
         version(view, out, e, at)?;
-        books::container_touched(view, out, kind, k, at)?;
+        books::container_touched(view, out, kind, e, k, at)?;
         Ok(())
     }
 
@@ -778,7 +781,7 @@ impl Deriver for EntityUpdate {
             )));
         }
         if k != old_k.as_slice() {
-            if kind == books::ENTRY || kind == books::OWNED {
+            if kind == books::ENTRY || kind == books::PLACE {
                 return Err(StoreError::Rejected(format!(
                     "entity of type {kind} can't change its key"
                 )));
@@ -909,13 +912,36 @@ impl Deriver for EntityDelete {
         }
         if kind == books::BOOK {
             books::reject_referenced(view, e)?;
+            if !super::places::book_erased(view, out, e, at)? {
+                books::drop_free(view, out, e)?;
+                dead(out, at);
+            }
+        } else {
+            dead(out, at);
         }
-        dead(out, at);
         delete_entity(view, out, e, kind, &k, at)
     }
 
+    /// An entry is deleted with all its places, each by a record of its own, so that each record stays until the
+    /// history it erases is gone.
+    fn expand(&self, rec: Record, view: &View) -> Result<Vec<Record>, StoreError> {
+        let e = id(&rec, 0);
+        let mut out = Vec::new();
+        if matches!(entity_info(view, e)?, Some((books::ENTRY, _, _))) {
+            for place in super::places::holder_places(view, e)? {
+                out.push(
+                    Record::new(rec.kind, vec![Value::Id(place)])
+                        .map_err(|e| StoreError::Rejected(e.to_string()))?,
+                );
+            }
+        }
+        out.push(rec);
+        Ok(out)
+    }
+
     fn is_live(&self, rec: &Record, pos: u64, view: &View) -> Result<bool, StoreError> {
-        super::history::erasing_at(view, id(rec, 0), pos)
+        let e = id(rec, 0);
+        Ok(super::history::erasing_at(view, e, pos)? || super::places::is_erasing_at(view, e, pos)?)
     }
 
     fn repoint(
@@ -926,7 +952,9 @@ impl Deriver for EntityDelete {
         view: &View,
         out: &mut Out,
     ) -> Result<(), StoreError> {
-        super::history::repoint_erasing(view, out, id(rec, 0), from, to)
+        let e = id(rec, 0);
+        super::history::repoint_erasing(view, out, e, from, to)?;
+        super::places::repoint_erasing(view, out, e, from, to)
     }
 }
 
@@ -946,7 +974,7 @@ fn delete_entity(
         tags::tag_deleted(view, out, e, k, at)?;
     }
     searched::entity_deleted(view, out, e, kind, k)?;
-    super::book_stats::entity_deleted(view, out, e, kind, k, true)?;
+    super::book_stats::entity_deleted(view, out, e, kind)?;
     tags::entity_deleted(view, out, e)?;
     super::local_import::entity_deleted(view, out, e)?;
     super::choices::owner_deleted(view, out, e)?;
@@ -954,16 +982,7 @@ fn delete_entity(
     books::touched(view, out, e, at)?;
     match kind {
         CHARACTER => books::linker_deleted(view, out, e)?,
-        books::ENTRY => books::entry_deleted(view, out, e, k)?,
-        books::BOOK | books::OWNED => {
-            let fp = key::id(books::FREE, e);
-            for (fk, _) in view.scan(&fp, &key::prefix_end(&fp), usize::MAX)? {
-                out.del(fk);
-            }
-            if kind == books::BOOK {
-                books::book_deleted(view, out, e, k)?;
-            }
-        }
+        books::BOOK => books::book_deleted(view, out, e, k)?,
         _ => {}
     }
     if let Some(st) = state(view, e)? {
@@ -1102,7 +1121,7 @@ impl Deriver for JsonValue {
             text_changed(view, out, e, f, None)?;
         }
         super::openings::card_value_written(view, out, e, f, Some(bytes(rec, 2)))?;
-        searched::json_written(view, out, e, f, Some(bytes(rec, 2)))?;
+        super::book_stats::value_changed(view, out, e, f, true, Some(bytes(rec, 2)))?;
         drop_json(view, out, e, f)?;
         out.put(h.value_key(f), Cur::Whole(at).bytes());
         version(view, out, e, at)?;
@@ -1205,7 +1224,7 @@ impl Deriver for ValueDelete {
             text_changed(view, out, e, f, None)?;
         }
         super::openings::card_value_written(view, out, e, f, None)?;
-        searched::json_written(view, out, e, f, None)?;
+        super::book_stats::value_changed(view, out, e, f, true, None)?;
         drop_json(view, out, e, f)?;
         version(view, out, e, at)?;
         books::touched(view, out, e, at)?;

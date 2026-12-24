@@ -1,10 +1,10 @@
 use std::collections::BTreeSet;
 use std::fs;
 
-use super::books::ENTRY;
 use super::chat_query::Js;
+use super::place_records::{also_kept, entry_of, placed};
 use super::relations;
-use super::relations_tests::{IN, OWES, book, create, history_user, index, json_of, rec, soft_delete, text};
+use super::relations_tests::{IN, OWES, book, history_user, json_of, rec, soft_delete, text};
 use super::world_search::{Chip, Depth, ResultsQuery, TEST_CHIP_WALK_VISITS};
 use super::*;
 use crate::log::format::{FieldRef, Value};
@@ -35,11 +35,11 @@ pub(super) const SMALL: StoreConfig = StoreConfig {
     relocate_bytes: 1024,
 };
 
-pub(super) fn set_code_text(entity: u64, field: u64, text_literal: &str) -> Record {
+pub(super) fn set_code_text(place: u64, field: u64, text_literal: &str) -> Record {
     rec(
         "textValue",
         vec![
-            Value::Sel(0, entity),
+            Value::Sel(0, entry_of(place)),
             Value::Field(FieldRef::Code(field)),
             text(text_literal),
             Value::Absent,
@@ -55,11 +55,13 @@ pub(super) fn entry(
     content: &str,
     relations_line: &[(u64, u64, &str, bool)],
 ) -> Vec<Record> {
-    let mut records = vec![
-        create(entity, ENTRY, &format!("{world}:{}", entity % 100)),
-        index(entity, world, Some((entity % 100) as f64)),
-        set_code_text(entity, 103, title),
-    ];
+    let key = format!("{world}:{}", entity % 100);
+    let mut records = [
+        placed(entity, &key, Some((entity % 100) as f64)),
+        also_kept(entity),
+        vec![set_code_text(entity, 103, title)],
+    ]
+    .concat();
     if !content.is_empty() {
         records.push(set_code_text(entity, 104, content));
     }

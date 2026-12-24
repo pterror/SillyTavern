@@ -850,25 +850,6 @@ pub static KINDS: &[Kind] = &[
         internal: false,
     },
     Kind {
-        name: "entryIndex",
-        base: 222,
-        slots: &[
-            req("entry", Ty::Id(Space::Entity)),
-            req("book", Ty::Id(Space::Entity)),
-            opt("index", Ty::F64),
-        ],
-        internal: false,
-    },
-    Kind {
-        name: "bookLink",
-        base: 224,
-        slots: &[
-            req("entity", Ty::Id(Space::Entity)),
-            opt("book", Ty::Id(Space::Entity)),
-        ],
-        internal: false,
-    },
-    Kind {
         name: "localImportMtime",
         base: 235,
         slots: &[
@@ -893,6 +874,17 @@ pub static KINDS: &[Kind] = &[
         name: "searchPairs",
         base: 232,
         slots: &[req("on", Ty::Bit)],
+        internal: false,
+    },
+    Kind {
+        name: "entryCopy",
+        base: 16383,
+        slots: &[
+            req("entry", Ty::Id(Space::Entity)),
+            req("from", Ty::Id(Space::Entity)),
+            req("change", Ty::Id(Space::Change)),
+            req("changes", Ty::UInt),
+        ],
         internal: false,
     },
     Kind {

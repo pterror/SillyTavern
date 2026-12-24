@@ -2,10 +2,12 @@ use std::collections::BTreeMap;
 
 use super::StoreError;
 
+use super::books::{ENTRY, in_bin};
 use super::derive::{Out, View};
 use super::kinds::key;
+use super::library::entity_info;
 
-use super::relations;
+use super::{places, relations};
 use super::world_order_tree::LayeredWrites;
 use crate::keyspace::val::{Val, get_u64, put_u64};
 
@@ -14,12 +16,18 @@ pub const COMMIT_CHECK: u64 = 231;
 
 const TARGET_EXISTS: u8 = 1;
 const RELATION_KIND_EXISTS: u8 = 2;
+const ENTRY_HELD: u8 = 3;
 
-fn check_key(what: u8, book: u64) -> Vec<u8> {
+fn check_key(what: u8, of: u64) -> Vec<u8> {
     let mut check = key::of(COMMIT_CHECK);
     check.push(what);
-    put_u64(&mut check, book);
+    put_u64(&mut check, of);
     check
+}
+
+/// An entry outside the recycle bin must be in a lorebook.
+pub fn require_held(out: &mut Out, entry: u64) {
+    out.put(check_key(ENTRY_HELD, entry), Vec::new());
 }
 
 pub fn require_target(writes: &mut LayeredWrites, book: u64, target: u64) {
@@ -71,14 +79,24 @@ pub fn run(view: &View, checks: &[Vec<u8>]) -> Result<(), StoreError> {
         read_at += 1;
         let book = get_u64(check, &mut read_at).ok_or_else(corrupt)?;
         match what {
+            ENTRY_HELD => {
+                let entry = book;
+                if matches!(entity_info(view, entry)?, Some((ENTRY, _, _)))
+                    && !in_bin(view, entry)?
+                    && !places::is_held(view, entry)?
+                {
+                    return Err(StoreError::Rejected(format!(
+                        "entry {entry} would be in no lorebook; put it in the recycle bin instead"
+                    )));
+                }
+            }
             TARGET_EXISTS => {
                 let target = get_u64(check, &mut read_at).ok_or_else(corrupt)?;
                 if relations::any_relation_targets(view, book, target)?
-                    && !relations::is_entry_of(view, book, target)?
-                    && !relations::is_deleted_entry_of(view, book, target)?
+                    && !relations::may_target(view, book, target)?
                 {
                     return Err(StoreError::Rejected(format!(
-                        "book {book}: a relation targets entity {target}, which is not a live or deleted entry of it"
+                        "book {book}: a relation targets entity {target}, which was never an entry of it"
                     )));
                 }
             }

@@ -1,8 +1,9 @@
 use super::StoreError;
-use super::books::{BOOK, ENTRY, OWNED, parse_entry_key};
+use super::books::ENTRY;
 use super::derive::{Out, View};
 use super::kinds::{bytes, key, parse_loc, text_value};
 use super::library::{self, CHARACTER, GROUP, ITEM_BASE, LISTS, TAG, entity_info};
+use super::places::{self, Place};
 use crate::log::format::FieldRef;
 use crate::search::{self, Scope};
 
@@ -35,19 +36,12 @@ const CREATOR_NOTES: u64 = 15;
 const ALTERNATE_GREETINGS: u64 = 0;
 const CARD_TAGS: u64 = 2;
 const MEMBERS: u64 = 3;
-const ENTRY_UID: u64 = 100;
 const ENTRY_COMMENT: u64 = 103;
 const ENTRY_CONTENT: u64 = 104;
 const ENTRY_GROUP: u64 = 127;
 const ENTRY_AUTOMATION_ID: u64 = 134;
-const ENTRY_ID: u64 = 153;
-const EXT_GROUP: u64 = 170;
-const EXT_AUTOMATION_ID: u64 = 177;
-const ENTRY_NO_UID: u64 = 97;
 const ENTRY_KEY: u64 = 0;
 const ENTRY_KEYSECONDARY: u64 = 1;
-const ENTRY_KEYS: u64 = 3;
-const ENTRY_SECONDARY_KEYS: u64 = 4;
 
 static CHARACTER_DEFS: &[Def] = &[
     def(0, Source::Text(NAME)),
@@ -70,7 +64,7 @@ static GROUP_DEFS: &[Def] = &[
 
 static TAG_DEFS: &[Def] = &[def(0, Source::Text(NAME))];
 
-static WORLD_ENTRY_DEFS: &[Def] = &[
+static ENTRY_DEFS: &[Def] = &[
     def(0, Source::List(ENTRY_KEY)),
     def(1, Source::Text(ENTRY_GROUP)),
     def(2, Source::Text(ENTRY_COMMENT)),
@@ -80,61 +74,47 @@ static WORLD_ENTRY_DEFS: &[Def] = &[
     def(6, Source::Text(ENTRY_AUTOMATION_ID)),
 ];
 
-static OWNED_ENTRY_DEFS: &[Def] = &[
-    def(0, Source::List(ENTRY_KEYS)),
-    def(1, Source::Text(EXT_GROUP)),
-    def(2, Source::Text(ENTRY_COMMENT)),
-    def(3, Source::List(ENTRY_SECONDARY_KEYS)),
-    def(4, Source::Text(ENTRY_CONTENT)),
-    def(5, Source::Uid),
-    def(6, Source::Text(EXT_AUTOMATION_ID)),
-];
-
-#[derive(Clone, Copy)]
-pub struct Searched {
-    pub scope: Scope,
-    pub defs: &'static [Def],
-    world: bool,
+fn defs_of(kind: u64, marked: bool) -> Option<&'static [Def]> {
+    match kind {
+        CHARACTER => Some(CHARACTER_DEFS),
+        GROUP => Some(GROUP_DEFS),
+        TAG if marked => Some(TAG_DEFS),
+        ENTRY => Some(ENTRY_DEFS),
+        _ => None,
+    }
 }
 
-fn of(view: &View, e: u64) -> Result<Option<(Vec<u8>, Searched)>, StoreError> {
-    let Some((kind, k, _)) = entity_info(view, e)? else {
+fn library_scope(kind: u64) -> Scope {
+    if kind == TAG { Scope::TAGS } else { Scope::LIBRARY }
+}
+
+struct Searched {
+    kind: u64,
+    key: Vec<u8>,
+    defs: &'static [Def],
+}
+
+fn of(view: &View, e: u64) -> Result<Option<Searched>, StoreError> {
+    let Some((kind, key, _)) = entity_info(view, e)? else {
         return Ok(None);
     };
-    let m = marked(view, kind, e)?;
-    Ok(searched(view, kind, &k, m)?.map(|s| (k, s)))
+    let marked = marked(view, kind, e)?;
+    Ok(defs_of(kind, marked).map(|defs| Searched { kind, key, defs }))
+}
+
+/// What `e`'s texts are found as: an entry as each of its places, anything else as itself.
+fn docs(view: &View, e: u64, kind: u64) -> Result<Vec<(Scope, u64)>, StoreError> {
+    if kind != ENTRY {
+        return Ok(vec![(library_scope(kind), e)]);
+    }
+    let places = places::places_of(view, e)?;
+    Ok(places.iter().map(|p| (Scope::book(p.book), p.id)).collect())
 }
 
 pub fn marked(view: &View, kind: u64, e: u64) -> Result<bool, StoreError> {
     Ok(kind == TAG
         && super::tags::has_marker(view, e)?
         && view.get(&key::id(key::MERGE, e))?.is_none())
-}
-
-pub fn searched(
-    view: &View,
-    kind: u64,
-    k: &[u8],
-    marked: bool,
-) -> Result<Option<Searched>, StoreError> {
-    let (scope, defs, world) = match kind {
-        CHARACTER => (Scope::LIBRARY, CHARACTER_DEFS, false),
-        GROUP => (Scope::LIBRARY, GROUP_DEFS, false),
-        TAG if !marked => return Ok(None),
-        TAG => (Scope::TAGS, TAG_DEFS, false),
-        ENTRY => {
-            let (book, _) = parse_entry_key(k)?;
-            match entity_info(view, book)? {
-                Some((BOOK, _, _)) => (Scope::book(book), WORLD_ENTRY_DEFS, true),
-                Some((OWNED, bk, _)) if bk.ends_with(b":c") => {
-                    (Scope::book(book), OWNED_ENTRY_DEFS, false)
-                }
-                _ => return Ok(None),
-            }
-        }
-        _ => return Ok(None),
-    };
-    Ok(Some(Searched { scope, defs, world }))
 }
 
 fn item_of(f: &FieldRef) -> Option<(u64, u64)> {
@@ -168,49 +148,34 @@ fn list_items(
     Ok(out)
 }
 
-fn json_value(view: &View, e: u64, code: u64) -> Result<Option<Vec<u8>>, StoreError> {
-    super::history::json_value(view, e, &FieldRef::Code(code))
-}
-
-fn uid_from(stored: Option<Vec<u8>>, no_uid: bool, k: &[u8], world: bool) -> Vec<Vec<u8>> {
-    match stored {
-        Some(j) => vec![j],
-        None if world && !no_uid => parse_entry_key(k)
-            .map(|(_, ek)| vec![ek.text()])
-            .unwrap_or_default(),
-        None => Vec::new(),
-    }
-}
-
-fn uid_code(world: bool) -> u64 {
-    if world { ENTRY_UID } else { ENTRY_ID }
-}
-
-fn uid_now(view: &View, e: u64, k: &[u8], world: bool) -> Result<Vec<Vec<u8>>, StoreError> {
-    let no_uid = world && json_value(view, e, ENTRY_NO_UID)?.is_some();
-    Ok(uid_from(
-        json_value(view, e, uid_code(world))?,
-        no_uid,
-        k,
-        world,
-    ))
-}
-
-fn current(
-    view: &View,
-    e: u64,
-    k: &[u8],
-    s: &Searched,
-    d: &Def,
-) -> Result<Vec<Vec<u8>>, StoreError> {
+/// `own_key`: the entity's key, or for an entry the uid of the place it is found as.
+fn current(view: &View, e: u64, own_key: &[u8], d: &Def) -> Result<Vec<Vec<u8>>, StoreError> {
     Ok(match d.source {
         Source::Text(c) => text_value(view, e, &FieldRef::Code(c))?
             .into_iter()
             .collect(),
         Source::List(l) => list_items(view, e, l, None)?,
-        Source::Key => vec![k.to_vec()],
-        Source::Uid => uid_now(view, e, k, s.world)?,
+        Source::Key | Source::Uid => vec![own_key.to_vec()],
     })
+}
+
+type FieldTexts = Vec<(u32, Vec<Vec<u8>>)>;
+
+fn all_current(view: &View, e: u64, own_key: &[u8], defs: &[Def]) -> Result<FieldTexts, StoreError> {
+    defs.iter().map(|d| Ok((d.field, current(view, e, own_key, d)?))).collect()
+}
+
+fn place_indexed(view: &View, out: &mut Out, p: &Place, on: bool) -> Result<(), StoreError> {
+    let texts = all_current(view, p.entry, &p.key.text(), ENTRY_DEFS)?;
+    whole(view, out, Scope::book(p.book), p.id, &texts, on)
+}
+
+pub fn place_came(view: &View, out: &mut Out, p: &Place) -> Result<(), StoreError> {
+    place_indexed(view, out, p, true)
+}
+
+pub fn place_left(view: &View, out: &mut Out, p: &Place) -> Result<(), StoreError> {
+    place_indexed(view, out, p, false)
 }
 
 fn refs(v: &[Vec<u8>]) -> Vec<&[u8]> {
@@ -255,7 +220,7 @@ pub fn text_written(
     old: Option<&[u8]>,
     new: Option<&[u8]>,
 ) -> Result<(), StoreError> {
-    let Some((_, s)) = of(view, e)? else {
+    let Some(s) = of(view, e)? else {
         #[cfg(any(test, feature = "measure"))]
         if let Some(sf) = super::kinds::test_codes::field(f) {
             return super::kinds::index_test_text(
@@ -271,31 +236,30 @@ pub fn text_written(
     };
     let one = |t: Option<&[u8]>| t.map(<[u8]>::to_vec).into_iter().collect::<Vec<_>>();
     for d in s.defs {
-        match d.source {
-            Source::Text(c) if *f == FieldRef::Code(c) => {
-                return update(view, out, s.scope, e, d.field, &one(old), &one(new));
-            }
-            Source::List(l) => {
-                if let Some((list, item)) = item_of(f)
-                    && list == l
-                {
-                    let others = list_items(view, e, l, Some(item))?;
-                    let with = |t: Option<&[u8]>| {
-                        let mut v = others.clone();
-                        v.extend(one(t));
-                        v
-                    };
-                    return update(view, out, s.scope, e, d.field, &with(old), &with(new));
-                }
-            }
-            _ => {}
+        let others = match d.source {
+            Source::Text(c) if *f == FieldRef::Code(c) => Vec::new(),
+            Source::List(l) => match item_of(f) {
+                Some((list, item)) if list == l => list_items(view, e, l, Some(item))?,
+                _ => continue,
+            },
+            _ => continue,
+        };
+        let with = |t: Option<&[u8]>| {
+            let mut v = others.clone();
+            v.extend(one(t));
+            v
+        };
+        let (old, new) = (with(old), with(new));
+        for (scope, doc) in docs(view, e, s.kind)? {
+            update(view, out, scope, doc, d.field, &old, &new)?;
         }
+        return Ok(());
     }
     Ok(())
 }
 
 pub fn wants(view: &View, e: u64, f: &FieldRef) -> Result<bool, StoreError> {
-    let Some((_, s)) = of(view, e)? else {
+    let Some(s) = of(view, e)? else {
         #[cfg(any(test, feature = "measure"))]
         return Ok(super::kinds::test_codes::field(f).is_some());
         #[cfg(not(any(test, feature = "measure")))]
@@ -308,46 +272,22 @@ pub fn wants(view: &View, e: u64, f: &FieldRef) -> Result<bool, StoreError> {
     }))
 }
 
-pub fn json_written(
+/// An entry isn't found as itself but as its places, which `place_came` and `place_left` index.
+fn indexed_as_itself(
     view: &View,
     out: &mut Out,
     e: u64,
-    f: &FieldRef,
-    new: Option<&[u8]>,
+    kind: u64,
+    k: &[u8],
+    marked: bool,
+    on: bool,
 ) -> Result<(), StoreError> {
-    super::book_stats::value_changed(view, out, e, f, true, new)?;
-    let FieldRef::Code(code) = f else {
-        return Ok(());
-    };
-    if ![ENTRY_UID, ENTRY_ID, ENTRY_NO_UID].contains(code) {
-        return Ok(());
+    match defs_of(kind, marked) {
+        Some(defs) if kind != ENTRY => {
+            whole(view, out, library_scope(kind), e, &all_current(view, e, k, defs)?, on)
+        }
+        _ => Ok(()),
     }
-    let Some((k, s)) = of(view, e)? else {
-        return Ok(());
-    };
-    let Some(d) = s.defs.iter().find(|d| d.source == Source::Uid) else {
-        return Ok(());
-    };
-    let uc = uid_code(s.world);
-    if *code != uc && !(s.world && *code == ENTRY_NO_UID) {
-        return Ok(());
-    }
-    let old = uid_now(view, e, &k, s.world)?;
-    let stored = if *code == uc {
-        new.map(<[u8]>::to_vec)
-    } else {
-        json_value(view, e, uc)?
-    };
-    let no_uid = if *code == ENTRY_NO_UID {
-        new.is_some()
-    } else {
-        s.world && json_value(view, e, ENTRY_NO_UID)?.is_some()
-    };
-    let new = uid_from(stored, no_uid, &k, s.world);
-    if old != new {
-        update(view, out, s.scope, e, d.field, &old, &new)?;
-    }
-    Ok(())
 }
 
 pub fn created(
@@ -358,25 +298,11 @@ pub fn created(
     k: &[u8],
     marked: bool,
 ) -> Result<(), StoreError> {
-    let Some(s) = searched(view, kind, k, marked)? else {
-        return Ok(());
-    };
-    let mut now = Vec::new();
-    for d in s.defs {
-        now.push((d.field, current(view, e, k, &s, d)?));
-    }
-    whole(view, out, s.scope, e, &now, true)
+    indexed_as_itself(view, out, e, kind, k, marked, true)
 }
 
 pub fn entity_deleted(view: &View, out: &mut Out, e: u64, kind: u64, k: &[u8]) -> Result<(), StoreError> {
-    let Some(s) = searched(view, kind, k, marked(view, kind, e)?)? else {
-        return Ok(());
-    };
-    let mut was = Vec::new();
-    for d in s.defs {
-        was.push((d.field, current(view, e, k, &s, d)?));
-    }
-    whole(view, out, s.scope, e, &was, false)
+    indexed_as_itself(view, out, e, kind, k, marked(view, kind, e)?, false)
 }
 
 pub fn rekeyed(
@@ -387,14 +313,14 @@ pub fn rekeyed(
     old: &[u8],
     new: &[u8],
 ) -> Result<(), StoreError> {
-    let Some(s) = searched(view, kind, old, marked(view, kind, e)?)? else {
+    let Some(defs) = defs_of(kind, marked(view, kind, e)?) else {
         return Ok(());
     };
-    for d in s.defs.iter().filter(|d| d.source == Source::Key) {
+    for d in defs.iter().filter(|d| d.source == Source::Key) {
         update(
             view,
             out,
-            s.scope,
+            library_scope(kind),
             e,
             d.field,
             &[old.to_vec()],
@@ -427,17 +353,21 @@ pub fn texts(view: &View, scope: Scope, doc: u64, field: u32) -> Result<Vec<Vec<
     if scope.kind == search::SESSIONS {
         return Ok(position_name(view, doc)?.into_iter().collect());
     }
-    let Some((k, s)) = of(view, doc)? else {
+    let one_of = |defs: &'static [Def]| defs.iter().find(|d| d.field == field);
+    if let Some(p) = places::place(view, doc)? {
+        return match one_of(ENTRY_DEFS) {
+            Some(d) if Scope::book(p.book) == scope => current(view, p.entry, &p.key.text(), d),
+            _ => Ok(Vec::new()),
+        };
+    }
+    let Some(s) = of(view, doc)? else {
         #[cfg(any(test, feature = "measure"))]
         return super::kinds::test_texts(view, scope, doc, field);
         #[cfg(not(any(test, feature = "measure")))]
         return Ok(Vec::new());
     };
-    if s.scope != scope {
-        return Ok(Vec::new());
-    }
-    match s.defs.iter().find(|d| d.field == field) {
-        Some(d) => current(view, doc, &k, &s, d),
-        None => Ok(Vec::new()),
+    match one_of(s.defs) {
+        Some(d) if s.kind != ENTRY && library_scope(s.kind) == scope => current(view, doc, &s.key, d),
+        _ => Ok(Vec::new()),
     }
 }

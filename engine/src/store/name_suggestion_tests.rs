@@ -1,13 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
-use super::books::ENTRY;
+use super::books::PLACE;
 use super::chat_query::Js;
 use super::entry_label::{self, COMMENT, LabelKind};
 use super::kinds::key;
 use super::name_suggestion::{self, NAME_SUGGESTION_COUNTS, NAMES_STATE_OF_ENTRY, SUGGESTION_MARKS, SUGGESTED_ENTRIES};
+use super::place_records::{also_kept, entry_of, placed};
 use super::relations;
-use super::relations_tests::{book, create, history_user, rec, set_text, text};
+use super::relations_tests::{book, history_user, rec, set_text, text};
 use super::*;
 use crate::log::format::{FieldRef, Record, Value};
 
@@ -51,21 +52,21 @@ impl Changes {
         ]
     }
 
-    fn set(&mut self, entity: u64, field: FieldRef, value: &str, json: bool) -> Record {
-        let mut values = vec![Value::Id(entity), Value::Field(field), text(value), Value::Bit(json)];
+    fn set(&mut self, place: u64, field: FieldRef, value: &str, json: bool) -> Record {
+        let mut values = vec![Value::Id(entry_of(place)),Value::Field(field), text(value), Value::Bit(json)];
         values.extend(self.meta());
         rec("histSet", values)
     }
 
-    fn delete(&mut self, entity: u64, field: FieldRef) -> Record {
-        let mut values = vec![Value::Id(entity), Value::Field(field)];
+    fn delete(&mut self, place: u64, field: FieldRef) -> Record {
+        let mut values = vec![Value::Id(entry_of(place)),Value::Field(field)];
         values.extend(self.meta());
         rec("histDelete", values)
     }
 
-    fn place(&mut self, entity: u64, item: u64, position: Option<u64>) -> Record {
+    fn place(&mut self, place: u64, item: u64, position: Option<u64>) -> Record {
         let mut values = vec![
-            Value::Id(entity),
+            Value::Id(entry_of(place)),
             Value::UInt(0),
             Value::UInt(item),
             position.map_or(Value::Absent, Value::UInt),
@@ -81,7 +82,7 @@ impl Changes {
     }
 
     fn restore(&mut self, entity: u64, own_key: &str) -> Record {
-        let mut values = vec![Value::Id(entity), Value::UInt(ENTRY), text(own_key), Value::F64(0.0)];
+        let mut values = vec![Value::Id(entity), Value::UInt(PLACE), text(own_key), Value::F64(0.0)];
         values.extend(self.meta());
         rec("histRestore", values)
     }
@@ -235,13 +236,8 @@ fn writes_track_named_or_suggested() {
             0 => {
                 entry.live = true;
                 let fields = fields_of_new(&mut changes, &mut rng, entity, entry);
-                if rng.below(2) == 0 {
-                    records.extend(fields);
-                    records.push(create(entity, ENTRY, &own_key));
-                } else {
-                    records.push(create(entity, ENTRY, &own_key));
-                    records.extend(fields);
-                }
+                let made = [placed(entity, &own_key, None), also_kept(entity)].concat();
+                records.extend(if rng.below(2) == 0 { [fields, made] } else { [made, fields] }.concat());
             }
             1 => {
                 let title = rng.pick(&TITLES);
@@ -376,7 +372,8 @@ fn suggestion_marks_last_until_names_rewritten() {
         (103, "The Pale Choir", vec!["choir"]),
         (104, "Saltmarrow", vec!["Saltmarrow"]),
     ] {
-        records.push(create(entity, ENTRY, &format!("{B}:{}", entity - 100)));
+        records.extend(placed(entity, &format!("{B}:{}", entity - 100), None));
+        records.extend(also_kept(entity));
         records.push(changes.set(entity, title_field(), title, false));
         for (item, key_text) in keys.iter().enumerate() {
             records.push(changes.set(entity, key_field(item as u64), key_text, false));
@@ -417,7 +414,7 @@ fn suggestion_marks_last_until_names_rewritten() {
     assert_eq!(marks(&store), BTreeSet::from([101, 102, 104]));
     let pending = store.chat_query(relations::pending_worldbuilding_jobs).unwrap();
     assert_eq!(texts_of_books(field(&pending, "nameSuggestions")), Vec::<u64>::new());
-    let label = store.chat_query(|view| entry_label::named(view, Some(0), 101)).unwrap();
+    let label = store.chat_query(|view| entry_label::named(view, &places::counting(view, 101)?)).unwrap();
     assert_eq!(label.label_kind, LabelKind::Name, "title words in a name give LabelKind::Name");
 
     store

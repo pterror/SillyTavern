@@ -1,12 +1,12 @@
 use std::fs;
 
-use super::books::ENTRY;
 use super::chat_query::Js;
 use super::entry_label;
 use super::entry_page;
+use super::place_records::{also_kept, entry_of, placed};
 use super::references;
 use super::relations;
-use super::relations_tests::{IN, book, create, history_user, index, rec, set_json, soft_delete, strong, text};
+use super::relations_tests::{IN, book, history_user, rec, set_json, soft_delete, strong, text};
 use super::*;
 use crate::log::format::{FieldRef, Value};
 
@@ -35,11 +35,11 @@ const SMALL: StoreConfig = StoreConfig {
     relocate_bytes: 1024,
 };
 
-fn set_code_text(entity: u64, field: u64, text_literal: &str) -> Record {
+fn set_code_text(place: u64, field: u64, text_literal: &str) -> Record {
     rec(
         "textValue",
         vec![
-            Value::Sel(0, entity),
+            Value::Sel(0, entry_of(place)),
             Value::Field(FieldRef::Code(field)),
             text(text_literal),
             Value::Absent,
@@ -53,13 +53,13 @@ fn key_item(entity: u64, item: u64, key_text: &str) -> [Record; 2] {
         set_code_text(entity, library::ITEM_BASE + item * library::LISTS, key_text),
         rec(
             "itemPlace",
-            vec![Value::Id(entity), Value::UInt(0), Value::UInt(item), Value::UInt(item + 1)],
+            vec![Value::Id(entry_of(entity)), Value::UInt(0), Value::UInt(item), Value::UInt(item + 1)],
         ),
     ]
 }
 
-fn entry(entity: u64, display_index: f64) -> [Record; 2] {
-    [create(entity, ENTRY, &format!("1:{}", entity - 100)), index(entity, 1, Some(display_index))]
+fn entry(entity: u64, display_index: f64) -> Vec<Record> {
+    [placed(entity, &format!("1:{}", entity - 100), Some(display_index)), also_kept(entity)].concat()
 }
 
 fn field<'a>(fields: &'a Js, name: &str) -> &'a Js {
@@ -105,7 +105,7 @@ fn key_counts_entries_it_triggers() {
     records.extend(key_item(102, 0, "Ilse"));
     records.extend(key_item(103, 0, "Ilse"));
     records.extend(key_item(103, 1, "Ilse"));
-    records.push(set_json(101, entry_label::names_field(), r#"["Ilse"]"#));
+    records.push(set_json(entry_of(101), entry_label::names_field(), r#"["Ilse"]"#));
     store.commit_wait(records).unwrap();
     assert_eq!(also_brings_up(&store, 101), [("Ilse".into(), 3.0), ("lamp".into(), 0.0)]);
     let opened_entry = read(&store, |view| entry_page::read_entry(view, 1, 101));
@@ -122,7 +122,7 @@ fn key_counts_entries_it_triggers() {
     assert_eq!(read(&store, |view| entry_page::read_entry(view, 1, 103)), Js::Obj(vec![("deleted", Js::Bool(true))]));
     assert_eq!(read(&store, |view| entry_page::read_entry(view, 1, 999)), Js::Null);
     assert_eq!(key_items_of(&store, "Varro").is_some(), true);
-    store.commit_wait(vec![rec("valueDelete", vec![Value::Sel(0, 102), Value::Field(FieldRef::Code(library::ITEM_BASE)), Value::Absent, Value::Absent])]).unwrap();
+    store.commit_wait(vec![rec("valueDelete", vec![Value::Sel(0, entry_of(102)), Value::Field(FieldRef::Code(library::ITEM_BASE)), Value::Absent, Value::Absent])]).unwrap();
     assert_eq!(key_items_of(&store, "Varro"), None, "a count that reaches nothing is no key at all");
     assert_eq!(also_brings_up(&store, 101)[0], ("Ilse".into(), 0.0));
     store.close();
@@ -207,7 +207,7 @@ fn pictures_read_for_book_entries_only() {
     records.push(rec(
         "textValue",
         vec![
-            Value::Sel(0, 101),
+            Value::Sel(0, entry_of(101)),
             Value::Field(FieldRef::Key(entry_label::PICTURE_FIELD.to_vec())),
             text("abc"),
             Value::Absent,

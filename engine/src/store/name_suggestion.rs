@@ -6,7 +6,8 @@ use super::derive::{Deriver, Loc, Out, View};
 use super::entry_label::{self, COMMENT};
 use super::kinds::{bytes, dead, id, key, loc_bytes, text_value};
 use super::library::counter;
-use super::references::{is_key_item, key_items_of, key_list, names_written};
+use super::places::{Place, counting, place};
+use super::references::{is_key_item, key_items_of, names_written};
 use crate::log::format::{FieldRef, Record, get_uvarint};
 
 // (e) → NAMED | SUGGESTED; no key when neither.
@@ -84,11 +85,11 @@ struct Fields {
     keys: Vec<(u64, Vec<u8>)>,
 }
 
-fn stored_fields(view: &View, book: u64, e: u64) -> Result<Fields, StoreError> {
+fn stored_fields(view: &View, entry: u64) -> Result<Fields, StoreError> {
     Ok(Fields {
-        title: text_value(view, e, &FieldRef::Code(COMMENT))?,
-        names: super::history::json_value(view, e, &entry_label::names_field())?,
-        keys: key_items_of(view, book, e)?,
+        title: text_value(view, entry, &FieldRef::Code(COMMENT))?,
+        names: super::history::json_value(view, entry, &entry_label::names_field())?,
+        keys: key_items_of(view, entry)?,
     })
 }
 
@@ -152,10 +153,6 @@ fn state_of(fields: &Fields) -> u8 {
     state
 }
 
-fn stored_state(view: &View, e: u64) -> Result<u8, StoreError> {
-    Ok(view.get(&state_key(e))?.and_then(|b| b.first().copied()).unwrap_or(0))
-}
-
 fn set_state(out: &mut Out, book: u64, e: u64, old: u8, new: u8) {
     if old == new {
         return;
@@ -177,14 +174,6 @@ fn set_state(out: &mut Out, book: u64, e: u64, old: u8, new: u8) {
             out.add(count_key(book, SUGGESTED_COUNT), -1);
         }
     }
-}
-
-fn refresh(view: &View, out: &mut Out, book: u64, e: u64, written: &Written) -> Result<(), StoreError> {
-    let stored = stored_fields(view, book, e)?;
-    let new = with_written(stored.clone(), written);
-    set_state(out, book, e, stored_state(view, e)?, state_of(&new));
-    names_written(out, book, e, &names_of(&stored), &names_of(&new));
-    Ok(())
 }
 
 struct Mark {
@@ -214,49 +203,51 @@ fn drop_mark(view: &View, out: &mut Out, book: u64, e: u64) -> Result<(), StoreE
     Ok(())
 }
 
-// `new` isn't in the view yet.
-#[allow(clippy::too_many_arguments)]
+/// `places`: every place of `entry` that counts. `new` isn't in the view yet.
 pub fn entry_value_written(
     view: &View,
     out: &mut Out,
-    book: u64,
-    e: u64,
+    places: &[Place],
+    entry: u64,
     f: &FieldRef,
     json: bool,
     new: Option<&[u8]>,
-    entry_is_new: bool,
 ) -> Result<(), StoreError> {
-    if entry_is_new {
-        return Ok(());
-    }
     let written = match (f, json) {
         (FieldRef::Code(COMMENT), false) => Written::Title(new),
-        (FieldRef::Code(code), false)
-            if *code >= super::library::ITEM_BASE && is_key_item(*code, key_list(view, book)?) =>
-        {
-            Written::Key(*code, new)
-        }
+        (FieldRef::Code(code), false) if is_key_item(*code) => Written::Key(*code, new),
         (FieldRef::Key(k), true) if k == entry_label::NAMES_FIELD => Written::Names(new),
         _ => return Ok(()),
     };
-    if matches!(written, Written::Names(_)) {
-        drop_mark(view, out, book, e)?;
+    if places.is_empty() {
+        return Ok(());
     }
-    refresh(view, out, book, e, &written)
-}
-
-pub fn entry_came(view: &View, out: &mut Out, book: u64, e: u64) -> Result<(), StoreError> {
-    let fields = stored_fields(view, book, e)?;
-    set_state(out, book, e, stored_state(view, e)?, state_of(&fields));
-    names_written(out, book, e, &BTreeSet::new(), &names_of(&fields));
+    let stored = stored_fields(view, entry)?;
+    let now = with_written(stored.clone(), &written);
+    let (old_state, new_state) = (state_of(&stored), state_of(&now));
+    let (old_names, new_names) = (names_of(&stored), names_of(&now));
+    for p in places {
+        if matches!(written, Written::Names(_)) {
+            drop_mark(view, out, p.book, p.id)?;
+        }
+        set_state(out, p.book, p.id, old_state, new_state);
+        names_written(out, p.book, p.id, &old_names, &new_names);
+    }
     Ok(())
 }
 
-pub fn entry_deleted(view: &View, out: &mut Out, book: u64, e: u64) -> Result<(), StoreError> {
-    set_state(out, book, e, stored_state(view, e)?, 0);
-    let fields = stored_fields(view, book, e)?;
-    names_written(out, book, e, &names_of(&fields), &BTreeSet::new());
-    drop_mark(view, out, book, e)
+pub fn place_came(view: &View, out: &mut Out, p: &Place) -> Result<(), StoreError> {
+    let fields = stored_fields(view, p.entry)?;
+    set_state(out, p.book, p.id, 0, state_of(&fields));
+    names_written(out, p.book, p.id, &BTreeSet::new(), &names_of(&fields));
+    Ok(())
+}
+
+pub fn place_left(view: &View, out: &mut Out, p: &Place) -> Result<(), StoreError> {
+    let fields = stored_fields(view, p.entry)?;
+    set_state(out, p.book, p.id, state_of(&fields), 0);
+    names_written(out, p.book, p.id, &names_of(&fields), &BTreeSet::new());
+    drop_mark(view, out, p.book, p.id)
 }
 
 pub fn suggestion_field_written(out: &mut Out, book: u64, json: bool, new: Option<&[u8]>) {
@@ -284,7 +275,7 @@ pub struct NameSuggestionMark;
 impl Deriver for NameSuggestionMark {
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
         let (e, names) = (id(rec, 0), bytes(rec, 1));
-        let Some((book, _)) = super::book_stats::entry_of_tracked_book(view, e)? else {
+        let Some(Place { book, .. }) = place(view, e)? else {
             dead(out, at);
             return Ok(());
         };
@@ -311,7 +302,7 @@ impl Deriver for NameSuggestionMark {
 
     fn is_live(&self, rec: &Record, pos: u64, view: &View) -> Result<bool, StoreError> {
         let e = id(rec, 0);
-        let Some((book, _)) = super::book_stats::entry_of_tracked_book(view, e)? else {
+        let Some(Place { book, .. }) = place(view, e)? else {
             return Ok(false);
         };
         Ok(mark_of(view, book, e)?.is_some_and(|mark| mark.at.pos == pos))
@@ -319,7 +310,7 @@ impl Deriver for NameSuggestionMark {
 
     fn repoint(&self, rec: &Record, from: u64, to: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
         let e = id(rec, 0);
-        let Some((book, _)) = super::book_stats::entry_of_tracked_book(view, e)? else {
+        let Some(Place { book, .. }) = place(view, e)? else {
             return Ok(());
         };
         if let Some(mark) = mark_of(view, book, e)?
@@ -358,7 +349,7 @@ fn texts(list: impl IntoIterator<Item = Vec<u8>>) -> Js {
 pub fn read_suggestion(view: &View, book: u64) -> Result<Js, StoreError> {
     let state = text_value(view, book, &suggestion_field())?;
     let example = match first_of(view, SUGGESTED_ENTRIES, book, 1)?.first() {
-        Some(&e) => entry_label::named(view, key_list(view, book)?, e)?.js(),
+        Some(&e) => entry_label::named(view, &counting(view, e)?)?.js(),
         None => Js::Null,
     };
     Ok(Js::Obj(vec![
@@ -372,7 +363,6 @@ pub fn read_suggestion(view: &View, book: u64) -> Result<Js, StoreError> {
 
 pub fn job_chunk(view: &View, book: u64, limit: usize) -> Result<Js, StoreError> {
     let job = running(view, book)?;
-    let list = key_list(view, book)?;
     let mut entries = Vec::new();
     let structure = match job {
         Some(MARKING) => SUGGESTED_ENTRIES,
@@ -382,11 +372,12 @@ pub fn job_chunk(view: &View, book: u64, limit: usize) -> Result<Js, StoreError>
         }
     };
     for e in first_of(view, structure, book, limit)? {
-        let keys = entry_label::keys_of(view, list, e)?;
-        let before = super::history::json_value(view, e, &entry_label::names_field())?;
-        let names_now: BTreeSet<Vec<u8>> = entry_label::names_among(view, e, &keys)?.into_iter().collect();
+        let entry = counting(view, e)?.entry;
+        let keys = entry_label::keys_of(view, entry)?;
+        let before = super::history::json_value(view, entry, &entry_label::names_field())?;
+        let names_now: BTreeSet<Vec<u8>> = entry_label::names_among(view, entry, &keys)?.into_iter().collect();
         let (names, marked) = if job == Some(MARKING) {
-            let title = text_value(view, e, &FieldRef::Code(COMMENT))?;
+            let title = text_value(view, entry, &FieldRef::Code(COMMENT))?;
             let stored = marked_strings(before.as_deref()).unwrap_or_default();
             let marked = title_keys_not_names(title.as_deref(), &stored, keys.iter());
             let mut kept = names_now;
@@ -405,6 +396,7 @@ pub fn job_chunk(view: &View, book: u64, limit: usize) -> Result<Js, StoreError>
         let ordered = keys.into_iter().filter(|k| names.contains(k) && seen.insert(k.clone()));
         entries.push(Js::Obj(vec![
             ("entity", Js::Big(e)),
+            ("entry", Js::Big(entry)),
             ("before", before.map_or(Js::Null, Js::Text)),
             ("names", texts(ordered)),
             ("marked", texts(marked)),

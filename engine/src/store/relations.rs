@@ -2,15 +2,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use super::StoreError;
-use super::books::{self, ENTRY, EntryKey};
+use super::books::EntryKey;
+use super::places::{Place, place_in};
 use super::chat_query::Js;
 use super::commit_checks;
 use super::derive::{Out, View};
 use super::kinds::{key, text_value};
-use super::library::entity_info;
 use super::derive::AddMapKind;
 use super::world_order_tree::{self as tree, CountSlot, LayeredWrites, OrderKey, ReadDerived, Tree, TreeKind};
-use crate::keyspace::val::{counter_value, get_bytes, get_u64, put_bytes, put_u64};
+use crate::keyspace::val::{counter_value, get_bytes, get_u64, max_value, put_bytes, put_u64};
 use crate::log::format::FieldRef;
 
 pub const RELATIONS_OF_ENTRY: u64 = 228;
@@ -193,15 +193,8 @@ pub fn world_order_value(index: Option<f64>, own_key: &EntryKey) -> u64 {
     }
 }
 
-pub fn order_key_of_entry(
-    view: &View,
-    entity: u64,
-    own_key: &EntryKey,
-) -> Result<OrderKey, StoreError> {
-    Ok(tree::order_key(
-        world_order_value(books::entry_index(view, entity)?, own_key),
-        entity,
-    ))
+pub fn order_key_of(p: &Place) -> OrderKey {
+    tree::order_key(world_order_value(p.index, &p.key), p.id)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -451,8 +444,14 @@ pub fn is_deleted_entry_of(view: &View, book: u64, entity: u64) -> Result<bool, 
     super::history::is_deleted_entry_of_book(view, book, entity)
 }
 
-fn target_is_deleted(writes: &LayeredWrites, book: u64, target: u64) -> Result<bool, StoreError> {
-    writes.with_view(|view| is_deleted_entry_of(view, book, target))
+/// Whether a relation of `book` may name `target`: an entry of it, now or once. Of one erased for good only its id is
+/// known, which no other entity gets.
+pub fn may_target(view: &View, book: u64, target: u64) -> Result<bool, StoreError> {
+    if is_entry_of(view, book, target)? || is_deleted_entry_of(view, book, target)? {
+        return Ok(true);
+    }
+    let next = view.get(&key::of(key::NEXT_ENTITY))?.and_then(|b| max_value(&b)).unwrap_or(0);
+    Ok(target < next && super::library::entity_info(view, target)?.is_none())
 }
 
 pub fn stored_relations_of_entry(
@@ -701,11 +700,10 @@ fn update_strong_relation_counts(
 pub fn relations_field_written(
     view: &View,
     out: &mut Out,
-    book: u64,
-    source: u64,
-    own_key: &EntryKey,
+    place: &Place,
     new: Option<&[u8]>,
 ) -> Result<(), StoreError> {
+    let (book, source) = (place.book, place.id);
     let now = new.map(parse_relations_field).unwrap_or_default();
     let was = stored_relations_of_entry(view, source)?;
     let mut writes = LayeredWrites::new(view);
@@ -713,8 +711,10 @@ pub fn relations_field_written(
     for ((kind, target), relation) in &now {
         let state = match was.get(&(*kind, *target)) {
             Some(before) if before.state != RelationState::RetainedWhileSourceIsDeleted => before.state,
-            _ if target_is_deleted(&writes, book, *target)? => RelationState::RetainedWhileTargetIsDeleted,
-            _ => RelationState::InUse,
+            _ if *target == source || writes.with_view(|view| is_entry_of(view, book, *target))? => {
+                RelationState::InUse
+            }
+            _ => RelationState::RetainedWhileTargetIsDeleted,
         };
         next.insert(
             (*kind, *target),
@@ -746,7 +746,7 @@ pub fn relations_field_written(
     update_strong_relation_counts(
         &mut writes,
         book,
-        &order_key_of_entry(view, source, own_key)?,
+        &order_key_of(place),
         &strong_kinds_in_use(&was),
         &strong_kinds_in_use(&next),
     )?;
@@ -778,13 +778,11 @@ fn make_retained_while_target_is_deleted(
         after_relations.insert((kind, target), after.clone());
         remove_stored(writes, book, source, kind, target, &before)?;
         add_stored(writes, book, source, kind, target, &after)?;
-        let source_key = writes.with_view(|view| entry_key_in(view, book, source))?;
-        if let Some(source_key) = source_key {
-            let order_key = writes.with_view(|view| order_key_of_entry(view, source, &source_key))?;
+        if let Some(source_place) = writes.with_view(|view| place_in(view, book, source))? {
             update_strong_relation_counts(
                 writes,
                 book,
-                &order_key,
+                &order_key_of(&source_place),
                 &strong_kinds_in_use(&source_relations),
                 &strong_kinds_in_use(&after_relations),
             )?;
@@ -821,12 +819,11 @@ fn put_back_in_use(
         after_relations.insert((kind, target), after.clone());
         remove_stored(writes, book, source, kind, target, &before)?;
         add_stored(writes, book, source, kind, target, &after)?;
-        if let Some(source_key) = writes.with_view(|view| entry_key_in(view, book, source))? {
-            let order_key = writes.with_view(|view| order_key_of_entry(view, source, &source_key))?;
+        if let Some(source_place) = writes.with_view(|view| place_in(view, book, source))? {
             update_strong_relation_counts(
                 writes,
                 book,
-                &order_key,
+                &order_key_of(&source_place),
                 &strong_kinds_in_use(&source_relations),
                 &strong_kinds_in_use(&after_relations),
             )?;
@@ -839,16 +836,11 @@ fn put_back_in_use(
     Ok((changed, more))
 }
 
-pub fn entry_created(
-    view: &View,
-    out: &mut Out,
-    book: u64,
-    entity: u64,
-    own_key: &EntryKey,
-) -> Result<(), StoreError> {
+pub fn place_came(view: &View, out: &mut Out, place: &Place) -> Result<(), StoreError> {
+    let (book, entity) = (place.book, place.id);
     let mut writes = LayeredWrites::new(view);
     let book_tree = order_tree_space(book);
-    let order_key = order_key_of_entry(view, entity, own_key)?;
+    let order_key = order_key_of(place);
     match deletion_in_progress(view, entity)? {
         Some(deleting) => {
             let placed = tree::order_key(deleting.order_value, entity);
@@ -889,17 +881,12 @@ pub fn entry_created(
     Ok(())
 }
 
-pub fn entry_deleted(
-    view: &View,
-    out: &mut Out,
-    book: u64,
-    entity: u64,
-    own_key: &EntryKey,
-    erased: bool,
-) -> Result<(), StoreError> {
+/// `erased`: gone for good, so its own relations aren't retained. Those to it are.
+pub fn place_left(view: &View, out: &mut Out, place: &Place, erased: bool) -> Result<(), StoreError> {
+    let (book, entity) = (place.book, place.id);
     let was = stored_relations_of_entry(view, entity)?;
     let book_tree = order_tree_space(book);
-    let order_key = order_key_of_entry(view, entity, own_key)?;
+    let order_key = order_key_of(place);
     let mut writes = LayeredWrites::new(view);
     for ((kind, target), stored) in &was {
         remove_stored(&mut writes, book, entity, *kind, *target, stored)?;
@@ -920,7 +907,7 @@ pub fn entry_deleted(
     let slots = strong_relation_slots(&strong_kinds_in_use(&was));
     let targeting_kinds = kinds_of_relations_in_use_targeting(&writes, book, entity)?;
     writes.del(restore_in_progress_key(entity));
-    if erased || targeting_kinds.is_empty() {
+    if targeting_kinds.is_empty() {
         tree::remove_entry(&mut writes, &book_tree, &order_key, &slots)?;
     } else {
         for slot in slots {
@@ -951,13 +938,11 @@ pub fn entry_deleted(
         writes.put(deletion_in_progress_key(entity), in_progress);
         make_retained_while_target_is_deleted(&mut writes, book, entity, RELATION_CHANGES_PER_STEP)?;
     }
-    if erased {
-        commit_checks::require_target(&mut writes, book, entity);
-    }
     writes.finish(out);
     Ok(())
 }
 
+/// An entry that had left `book` is gone for good. Relations to it stay as they are: retained.
 pub fn deleted_entry_erased(
     view: &View,
     out: &mut Out,
@@ -968,20 +953,6 @@ pub fn deleted_entry_erased(
     for ((kind, target), stored) in stored_relations_of_entry(view, entity)? {
         remove_stored(&mut writes, book, entity, kind, target, &stored)?;
     }
-    if let Some(deleting) = deletion_in_progress(view, entity)? {
-        let mut slots = vec![CountSlot::DeletedWhileRelationsTargetIt];
-        for kind in kinds_of_relations_in_use_targeting(view, book, entity)? {
-            slots.push(CountSlot::DeletedEntryPlaceholderForKind(kind));
-        }
-        tree::remove_entry(
-            &mut writes,
-            &order_tree_space(book),
-            &tree::order_key(deleting.order_value, entity),
-            &slots,
-        )?;
-        writes.del(deletion_in_progress_key(entity));
-    }
-    commit_checks::require_target(&mut writes, book, entity);
     writes.finish(out);
     Ok(())
 }
@@ -1083,24 +1054,18 @@ pub fn refresh_kind_merge_state(
 pub fn display_index_changed(
     view: &View,
     out: &mut Out,
-    book: u64,
-    entity: u64,
-    own_key: &EntryKey,
-    old: Option<f64>,
-    new: Option<f64>,
+    was: &Place,
+    now: &Place,
 ) -> Result<(), StoreError> {
-    let (old_order, new_order) = (
-        world_order_value(old, own_key),
-        world_order_value(new, own_key),
-    );
+    let (old_order, new_order) = (order_key_of(was), order_key_of(now));
     if old_order == new_order {
         return Ok(());
     }
-    let slots = strong_relation_slots(&strong_kinds_in_use(&stored_relations_of_entry(view, entity)?));
-    let book_tree = order_tree_space(book);
+    let slots = strong_relation_slots(&strong_kinds_in_use(&stored_relations_of_entry(view, now.id)?));
+    let book_tree = order_tree_space(now.book);
     let mut writes = LayeredWrites::new(view);
-    tree::remove_entry(&mut writes, &book_tree, &tree::order_key(old_order, entity), &slots)?;
-    tree::insert_entry(&mut writes, &book_tree, &tree::order_key(new_order, entity), &slots)?;
+    tree::remove_entry(&mut writes, &book_tree, &old_order, &slots)?;
+    tree::insert_entry(&mut writes, &book_tree, &new_order, &slots)?;
     writes.finish(out);
     Ok(())
 }
@@ -1206,7 +1171,18 @@ pub fn parse_relations_field(json: &[u8]) -> RelationSet {
     set
 }
 
-fn entity_id_of(digits: &[u8]) -> Option<u64> {
+/// The members of a JSON object; None for anything else.
+pub(super) fn json_object(json: &[u8]) -> Option<Vec<(Vec<u8>, Json)>> {
+    let mut parser = Parser { bytes: json, offset: 0 };
+    let parsed = parser.value(0)?;
+    parser.space();
+    match parsed {
+        Json::Obj(members) if parser.offset == json.len() => Some(members),
+        _ => None,
+    }
+}
+
+pub(super) fn entity_id_of(digits: &[u8]) -> Option<u64> {
     let canonical = !digits.is_empty()
         && digits.len() <= 20
         && digits.iter().all(u8::is_ascii_digit)
@@ -1632,13 +1608,7 @@ fn rejection(why: impl Into<String>) -> Js {
 }
 
 fn entry_key_in(view: &View, book: u64, entity: u64) -> Result<Option<EntryKey>, StoreError> {
-    Ok(match entity_info(view, entity)? {
-        Some((ENTRY, stored_key, _)) => match books::parse_entry_key(&stored_key)? {
-            (entry_book, own_key) if entry_book == book => Some(own_key),
-            _ => None,
-        },
-        _ => None,
-    })
+    Ok(place_in(view, book, entity)?.map(|p| p.key))
 }
 
 const POSITION_DIGITS: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -1900,7 +1870,7 @@ pub fn relation_edit(
     }
     let target_is_live = entry_key_in(view, book, edit.target)?.is_some();
     let removing_a_retained_relation = matches!(edit.change, RelationChange::Remove)
-        && is_deleted_entry_of(view, book, edit.target)?;
+        && stored_relation(view, edit.entry, edit.kind, edit.target)?.is_some();
     if !target_is_live && !removing_a_retained_relation {
         return Ok(rejection("The target isn't an entry of this world."));
     }
@@ -2229,7 +2199,7 @@ pub fn unreachable_among(
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Json {
+pub(super) enum Json {
     Null,
     Bool(bool),
     Num(Vec<u8>),

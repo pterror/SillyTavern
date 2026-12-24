@@ -3,8 +3,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use super::books::{BOOK, ENTRY, EntryKey};
+use super::books::{BOOK, EntryKey, PLACE};
 use super::chat_query::Js;
+use super::place_records::{KEEPER, also_kept, entry_of, index, keeper, placed};
 use super::relations::{
     self, DELETION_IN_PROGRESS, RETAINED_RELATIONS_BY_KIND, RETAINED_RELATIONS_BY_TARGET, KIND_MERGE_RECORDS_DUE,
     KINDS_BEING_MERGED, RELATIONS_BY_TARGET, RELATIONS_OF_DELETED_ENTRIES_BY_KIND, RELATIONS_OF_ENTRY,
@@ -102,17 +103,6 @@ pub(super) fn drop_value(entity: u64, field: FieldRef) -> Record {
     )
 }
 
-pub(super) fn index(entity: u64, book: u64, display_index: Option<f64>) -> Record {
-    rec(
-        "entryIndex",
-        vec![
-            Value::Id(entity),
-            Value::Id(book),
-            display_index.map_or(Value::Absent, Value::F64),
-        ],
-    )
-}
-
 pub(super) const IN: u64 = 1;
 pub(super) const OWES: u64 = 2;
 
@@ -136,6 +126,9 @@ pub(super) fn strong(rels: &[(u64, u64, &str)]) -> String {
 }
 
 pub(super) fn book(store: &Store, id: u64, key: &str) {
+    if store.chat_query(|v| super::library::entity_info(v, KEEPER)).unwrap().is_none() {
+        store.commit_wait(vec![keeper()]).unwrap();
+    }
     store
         .commit_wait(vec![
             create(id, BOOK, key),
@@ -243,11 +236,7 @@ impl Model {
                     );
                 }
                 for (step_number, entity) in want.iter().enumerate() {
-                    let entry_state = relations::order_key_of_entry(
-                        view,
-                        *entity,
-                        &EntryKey::Int(self.entries[entity].own_key),
-                    )?;
+                    let entry_state = relations::order_key_of(&places::counting(view, *entity)?);
                     assert_eq!(
                         tree::top_level_rank(view, &book_tree, &entry_state, kind)?,
                         step_number as u64,
@@ -423,6 +412,11 @@ fn random_index(rng: &mut Rng) -> Option<f64> {
     ][rng.below(7) as usize]
 }
 
+/// Writing the same value again is rejected as changing nothing.
+fn same_index(one: Option<f64>, other: Option<f64>) -> bool {
+    one.map(f64::to_bits) == other.map(f64::to_bits)
+}
+
 fn dump(store: &Store) -> Vec<(Vec<u8>, Vec<u8>)> {
     let mut out = Vec::new();
     for structure in [
@@ -466,21 +460,18 @@ fn step(store: &Store, model: &mut Model, rng: &mut Rng, next: &mut u64) {
             }
             let (entity, own_key) = (*next, own_key);
             *next += 1;
-            let mut records = vec![create(entity, ENTRY, &format!("{B}:{own_key}"))];
             let mut ent = Ent {
                 own_key,
+                index: if rng.below(2) == 0 { random_index(rng) } else { None },
                 ..Ent::default()
             };
+            let mut records = placed(entity, &format!("{B}:{own_key}"), ent.index);
             if rng.below(2) == 0 {
                 let mut targets = model.entity_ids();
                 targets.push(entity);
                 let json = random_rels(rng, &targets);
                 records.push(set_json(entity, relations_field_of(), &json));
                 ent.rels = Some(json);
-            }
-            if rng.below(2) == 0 {
-                ent.index = random_index(rng);
-                records.push(index(entity, B, ent.index));
             }
             store.commit_wait(records).unwrap();
             model.entries.insert(entity, ent);
@@ -496,8 +487,11 @@ fn step(store: &Store, model: &mut Model, rng: &mut Rng, next: &mut u64) {
         5 if !entity_ids.is_empty() => {
             let entity = pick(rng);
             let display_index = random_index(rng);
+            if same_index(model.entries[&entity].index, display_index) {
+                return;
+            }
             store
-                .commit_wait(vec![index(entity, B, display_index)])
+                .commit_wait(vec![index(entity, display_index)])
                 .unwrap();
             model.entries.get_mut(&entity).unwrap().index = display_index;
         }
@@ -508,7 +502,7 @@ fn step(store: &Store, model: &mut Model, rng: &mut Rng, next: &mut u64) {
                 .iter()
                 .map(|(pointer, json)| set_json(*pointer, relations_field_of(), json))
                 .collect();
-            records.push(rec("entityDelete", vec![Value::Id(entity)]));
+            records.push(rec("entityDelete", vec![Value::Id(entry_of(entity))]));
             store.commit_wait(records).unwrap();
             for (pointer, json) in rewrites {
                 model.entries.get_mut(&pointer).unwrap().rels = Some(json);
@@ -542,13 +536,12 @@ fn step(store: &Store, model: &mut Model, rng: &mut Rng, next: &mut u64) {
             let (first_entry, second_entry) = (pick(rng), pick(rng));
             let json_for_both = random_rels(rng, &model.entity_ids());
             let index_for_second = random_index(rng);
-            store
-                .commit_wait(vec![
-                    set_json(first_entry, relations_field_of(), &json_for_both),
-                    index(second_entry, B, index_for_second),
-                    set_json(second_entry, relations_field_of(), &json_for_both),
-                ])
-                .unwrap();
+            let mut records = vec![set_json(first_entry, relations_field_of(), &json_for_both)];
+            if !same_index(model.entries[&second_entry].index, index_for_second) {
+                records.push(index(second_entry, index_for_second));
+            }
+            records.push(set_json(second_entry, relations_field_of(), &json_for_both));
+            store.commit_wait(records).unwrap();
             model.entries.get_mut(&first_entry).unwrap().rels = Some(json_for_both.clone());
             model.entries.get_mut(&second_entry).unwrap().index = index_for_second;
             model.entries.get_mut(&second_entry).unwrap().rels = Some(json_for_both);
@@ -566,14 +559,7 @@ fn fresh(model: &Model) -> Vec<(Vec<u8>, Vec<u8>)> {
         if let Some(json) = &entry_state.rels {
             records.push(set_json(*entity, relations::relations_field(), json));
         }
-        records.push(create(
-            *entity,
-            ENTRY,
-            &format!("{B}:{}", entry_state.own_key),
-        ));
-        if entry_state.index.is_some() {
-            records.push(index(*entity, B, entry_state.index));
-        }
+        records.extend(placed(*entity, &format!("{B}:{}", entry_state.own_key), entry_state.index));
     }
     store.commit_wait(records).unwrap();
     let built = dump(&store);
@@ -751,7 +737,8 @@ fn source_trees_order_relations_by_target() {
                 0..=2 => {
                     let entity = next_entity;
                     next_entity += 1;
-                    let mut records = vec![create(entity, ENTRY, &format!("{B}:{next_key}"))];
+                    let mut records = placed(entity, &format!("{B}:{next_key}"), None);
+                    records.extend(also_kept(entity));
                     next_key += 1;
                     targets.push(entity);
                     records.push(hist_set_relations(change, entity, &relations_of(&mut rng, &targets)));
@@ -840,7 +827,7 @@ pub(super) fn soft_delete(entity: u64, change: u64) -> Record {
 }
 
 fn restore_record(entity: u64, own_key: &str, change: u64) -> Record {
-    let mut values = vec![Value::Id(entity), Value::UInt(ENTRY), text(own_key), Value::F64(0.0)];
+    let mut values = vec![Value::Id(entity), Value::UInt(PLACE), text(own_key), Value::F64(0.0)];
     values.extend(history_meta(change));
     rec("histRestore", values)
 }
@@ -908,10 +895,10 @@ fn delete_and_restore_step_sources() {
     history_user(&store);
     book(&store, B, "one");
     let sources = relations::RELATION_CHANGES_PER_STEP as u64 + 3;
-    let mut records = vec![create(10, ENTRY, "1:1")];
+    let mut records = [placed(10, "1:1", None), also_kept(10)].concat();
     for source in 0..sources {
         let entity = 100 + source;
-        records.push(create(entity, ENTRY, &format!("1:{}", source + 2)));
+        records.extend(placed(entity, &format!("1:{}", source + 2), None));
         records.push(hist_set_relations(
             1 + source,
             entity,
@@ -933,7 +920,7 @@ fn delete_and_restore_step_sources() {
     assert_eq!(in_use_targeting(&store, IN, 10), 3);
     assert!(top_of(&store, None).iter().all(|entity| *entity != 10));
     store
-        .commit_wait(vec![create(11, ENTRY, "1:1")])
+        .commit_wait(placed(11, "1:1", None))
         .expect("reuse deleted entry's key during deletion");
     store
         .commit_wait(vec![hist_set_relations(next_change(), 100 + sources - 1, "[]")])
@@ -967,33 +954,33 @@ fn dangling_relation_commit_is_rejected() {
     book(&store, B, "one");
     let field = relations::relations_field;
     store
-        .commit_wait(vec![
-            set_json(10, field(), &strong(&[(IN, 11, "a")])),
-            create(10, ENTRY, "1:1"),
-            set_json(11, field(), &strong(&[(IN, 10, "a")])),
-            create(11, ENTRY, "1:2"),
-        ])
+        .commit_wait(
+            [
+                vec![set_json(10, field(), &strong(&[(IN, 11, "a")]))],
+                placed(10, "1:1", None),
+                vec![set_json(11, field(), &strong(&[(IN, 10, "a")]))],
+                placed(11, "1:2", None),
+            ]
+            .concat(),
+        )
         .expect("write a loop in one commit");
     let rejected = |result: StoreResult<Vec<u64>>| matches!(result, Err(StoreError::Rejected(_)));
-    assert!(rejected(store.commit_wait(vec![
-        create(12, ENTRY, "1:3"),
-        set_json(12, field(), &strong(&[(IN, 99, "a")])),
-    ])));
-    assert!(rejected(store.commit_wait(vec![
-        create(12, ENTRY, "1:3"),
-        set_json(12, field(), &strong(&[(5, 10, "a")])),
-    ])));
+    for (kind, target) in [(IN, 1 << 50), (IN, B), (5, 10)] {
+        let relation = set_json(12, field(), &strong(&[(kind, target, "a")]));
+        assert!(rejected(store.commit_wait([placed(12, "1:3", None), vec![relation]].concat())));
+    }
+    store
+        .commit_wait([placed(12, "1:3", None), vec![set_json(12, field(), "[]")]].concat())
+        .expect("the relations were what was wrong");
     assert!(rejected(store.commit_wait(vec![drop_value(B, relations::relation_kind_field(IN))])));
     store
         .commit_wait(vec![drop_value(B, relations::relation_kind_field(OWES))])
         .expect("delete an unused kind");
-    assert!(rejected(store.commit_wait(vec![rec("entityDelete", vec![Value::Id(10)])])), "entityDelete of a targeted entry accepted");
-    store
-        .commit_wait(vec![
-            rec("entityDelete", vec![Value::Id(10)]),
-            rec("entityDelete", vec![Value::Id(11)]),
-        ])
-        .expect("erase a loop in one commit");
+    store.commit_wait(vec![rec("entityDelete", vec![Value::Id(entry_of(10))])]).unwrap();
+    let left = read(&store, |view| relations::stored_relations_of_entry(view, 11));
+    assert_eq!(left[&(IN, 10)].state, relations::RelationState::RetainedWhileTargetIsDeleted, "a relation to an erased entry");
+    store.commit_wait(vec![set_json(11, field(), &strong(&[(IN, 10, "a"), (IN, 12, "b")]))]).expect("kept in an edit");
+    store.commit_wait(vec![rec("entityDelete", vec![Value::Id(entry_of(11))])]).unwrap();
     assert!(dump(&store).iter().all(|(stored_key, _)| !commit_checks::is_check(stored_key)));
     store.close();
     let _ = fs::remove_dir_all(&dir);
@@ -1022,7 +1009,7 @@ fn relation_edits_keep_other_relations() {
     let field = relations::relations_field;
     let mut records = Vec::new();
     for (entity, own_key) in [(10, 1), (11, 2), (12, 3), (13, 4)] {
-        records.push(create(entity, ENTRY, &format!("1:{own_key}")));
+        records.extend(placed(entity, &format!("1:{own_key}"), None));
     }
     records.push(set_json(11, field(), &strong(&[(IN, 10, "b")])));
     records.push(set_json(12, field(), &strong(&[(IN, 10, "d")])));
@@ -1082,7 +1069,7 @@ fn loop_check_finds_loop_only_entries() {
     let field = relations::relations_field;
     let mut records = Vec::new();
     for (entity, own_key) in [(10, 1), (11, 2), (12, 3), (13, 4)] {
-        records.push(create(entity, ENTRY, &format!("1:{own_key}")));
+        records.extend(placed(entity, &format!("1:{own_key}"), None));
     }
     records.push(set_json(10, field(), &strong(&[(IN, 11, "a")])));
     records.push(set_json(11, field(), &strong(&[(IN, 12, "a")])));
@@ -1117,14 +1104,16 @@ fn kind_merge_rewrites_sources() {
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     history_user(&store);
     book(&store, B, "one");
-    let mut records = vec![create(10, ENTRY, "1:1"), create(11, ENTRY, "1:2"), create(14, ENTRY, "1:5")];
-    records.push(create(12, ENTRY, "1:3"));
+    let mut records: Vec<Record> = [(10, "1:1"), (11, "1:2"), (14, "1:5"), (12, "1:3"), (13, "1:4")]
+        .into_iter()
+        .flat_map(|(entity, key)| placed(entity, key, None))
+        .collect();
+    records.extend([also_kept(13), also_kept(14)].concat());
     records.push(hist_set_relations(
         1,
         12,
         r#"[{"kind":2,"targetEntry":"10","position":"a","note":"kept"},{"kind":1,"targetEntry":"10","position":"b","weak":true},{"kind":2,"targetEntry":"14","position":"a"}]"#,
     ));
-    records.push(create(13, ENTRY, "1:4"));
     records.push(hist_set_relations(2, 13, &json_of(&[(OWES, 11, "a", false)])));
     store.commit_wait(records).unwrap();
     store.commit_wait(vec![soft_delete(14, 3), soft_delete(13, 4)]).unwrap();

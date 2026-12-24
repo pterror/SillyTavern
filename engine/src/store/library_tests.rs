@@ -463,15 +463,13 @@ fn narrow_is_whole(
                 w.data_size,
                 w.create_ms,
                 w.tag_order,
-                &w.link,
-                w.entry_index
+                &w.link
             ),
             (
                 n.data_size,
                 n.create_ms,
                 n.tag_order,
-                &n.link,
-                n.entry_index
+                &n.link
             )
         );
         assert_eq!(w.hashes, n.hashes);

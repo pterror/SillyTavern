@@ -10,7 +10,12 @@ import { AnswerReader, DONE, FAILED, NOTICE, REFUSED, RequestWriter } from './wi
  */
 
 /** `VERSION` in `src/ffi/mod.rs`. */
-const VERSION = 1;
+const VERSION = 2;
+
+/**
+ * An entry's being in a lorebook: `place` is that place's id, `entity` the entry's own values.
+ * @typedef {{ place: bigint, entry: bigint, key: string, position: number, displayIndex: number | null, entity: any }} PlacedEntry
+ */
 
 /** Flags of a request, as in `src/ffi/ops.rs`. */
 const NOW = 1;
@@ -523,14 +528,14 @@ export class Store {
     }
 
     /**
-     * The character and its owned book for `slot` as they would be after committing `records`; bases are ignored.
+     * The character, and a lorebook if one is given, as they would be after committing `records`; bases are ignored.
      * @param {object[]} records
      * @param {bigint | number} character
-     * @param {string} slot
-     * @returns {Promise<{ character: any, book: any, entries: { entity: any, position: number }[] }>}
+     * @param {bigint | number} [book]
+     * @returns {Promise<{ character: any, book: any, entries: PlacedEntry[] }>}
      */
-    cardPreview(records, character, slot) {
-        return this.#send('cardPreview', records, character, slot);
+    cardPreview(records, character, book) {
+        return this.#send('cardPreview', records, character, book);
     }
 
     /**

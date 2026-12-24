@@ -329,7 +329,11 @@ pub fn parse_loc(b: &[u8]) -> Result<Loc, StoreError> {
     Ok(Loc { pos, len })
 }
 
+/// A `Loc` of length 0 stands for a record that is accounted for elsewhere; its file may be gone.
 pub(super) fn dead(out: &mut Out, l: Loc) {
+    if l.len == 0 {
+        return;
+    }
     out.add(key::id(key::DEAD, file_of(l.pos)), l.len as i64);
 }
 

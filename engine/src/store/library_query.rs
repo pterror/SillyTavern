@@ -913,7 +913,6 @@ pub struct Entity {
     pub hashes: Vec<(u64, Vec<u8>)>,
     pub tag_order: Option<Option<f64>>,
     pub link: Option<(u64, Vec<u8>, u64)>,
-    pub entry_index: Option<f64>,
 }
 
 pub fn tags_now(view: &View, e: u64) -> Result<Vec<u64>, StoreError> {
@@ -981,9 +980,6 @@ pub fn entity_with(view: &View, e: u64, only: Option<&Only>) -> Result<Option<En
             .unwrap_or(0);
         out.link = Some((b, k, version));
     }
-    if kind == books::ENTRY {
-        out.entry_index = books::entry_index(view, e)?;
-    }
     let hp = key::id(key::HEAD, e);
     for (hk, v) in view.scan(&hp, &key::prefix_end(&hp), usize::MAX)? {
         let f = library::field_after(&hk, key::HEAD)?;
@@ -998,12 +994,7 @@ pub fn entity_with(view: &View, e: u64, only: Option<&Only>) -> Result<Option<En
         ));
     }
     let ip = key::id(key::ITEM, e);
-    let from = if kind == super::books::BOOK || kind == super::books::OWNED {
-        key::ids(key::ITEM, e, super::books::ENTRIES + 1)
-    } else {
-        ip.clone()
-    };
-    for (ik, v) in view.scan(&from, &key::prefix_end(&ip), usize::MAX)? {
+    for (ik, v) in view.scan(&ip, &key::prefix_end(&ip), usize::MAX)? {
         let mut at = ip.len();
         let bad = || StoreError::Entry("bad item key".into());
         let list = get_u64(&ik, &mut at).ok_or_else(bad)?;
@@ -1273,9 +1264,6 @@ pub fn entities_only(
                 }
             };
             ent.link = Some((b, k, version));
-        }
-        if kind == books::ENTRY {
-            ent.entry_index = books::entry_index(view, e)?;
         }
         let text = |t: Result<usize, ()>, f: &FieldRef| -> Result<Vec<u8>, StoreError> {
             match t {

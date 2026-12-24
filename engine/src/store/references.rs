@@ -1,12 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::StoreError;
-use super::book_stats::{book_stat, entry_stat};
+use super::book_stats::{Stat, book_stat, placed_stat};
+use super::books::BOOK;
 use super::chat_query::Js;
-use super::books::{BOOK, OWNED};
 use super::derive::{Out, View};
 use super::kinds::{key, text_value};
 use super::library::{ITEM_BASE, LISTS, counter, entity_info};
+use super::places::{Place, counting, place_in};
 use crate::keyspace::val::{counter_value, get_bytes, get_u64, put_bytes};
 use crate::log::format::FieldRef;
 use crate::search::query::docs_with_terms;
@@ -23,25 +24,18 @@ pub const NAMES_BY_FOLD: u64 = 249;
 // (b, e, name) → (): names checked one by one instead of looked up (patterns, names with a macro).
 pub const NAMES_CHECKED_ONE_BY_ONE: u64 = 250;
 
-const WORLD_KEYS: u64 = 0;
-const OWNED_KEYS: u64 = 3;
+/// The item list of an entry that holds its keys.
+pub const KEYS: u64 = 0;
 
-// `caseSensitive` and `matchWholeWords`: fields in a world book, extensions in a card book.
-const WORLD_CASE_SENSITIVE: u64 = 131;
-const WORLD_MATCH_WHOLE_WORDS: u64 = 132;
-const CARD_CASE_SENSITIVE: u64 = 174;
-const CARD_MATCH_WHOLE_WORDS: u64 = 175;
+const CASE_SENSITIVE: u64 = 131;
+const MATCH_WHOLE_WORDS: u64 = 132;
 
-pub fn key_list(view: &View, book: u64) -> Result<Option<u64>, StoreError> {
-    Ok(match entity_info(view, book)? {
-        Some((BOOK, _, _)) => Some(WORLD_KEYS),
-        Some((OWNED, bk, _)) if bk.ends_with(b":c") => Some(OWNED_KEYS),
-        _ => None,
-    })
+pub fn is_book(view: &View, book: u64) -> Result<bool, StoreError> {
+    Ok(matches!(entity_info(view, book)?, Some((BOOK, _, _))))
 }
 
-pub fn is_key_item(code: u64, list: Option<u64>) -> bool {
-    code >= ITEM_BASE && Some((code - ITEM_BASE) % LISTS) == list
+pub fn is_key_item(code: u64) -> bool {
+    code >= ITEM_BASE && (code - ITEM_BASE) % LISTS == KEYS
 }
 
 pub fn key_items_by_text_key(book: u64, key_text: &[u8]) -> Vec<u8> {
@@ -88,8 +82,7 @@ fn change_key_items(
     Ok(())
 }
 
-pub fn key_items_of(view: &View, book: u64, entry: u64) -> Result<Vec<(u64, Vec<u8>)>, StoreError> {
-    let list = key_list(view, book)?;
+pub fn key_items_of(view: &View, entry: u64) -> Result<Vec<(u64, Vec<u8>)>, StoreError> {
     let prefix = key::id(key::HEAD, entry);
     let mut items = Vec::new();
     for (head_key, _) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
@@ -97,7 +90,7 @@ pub fn key_items_of(view: &View, book: u64, entry: u64) -> Result<Vec<(u64, Vec<
         let FieldRef::Code(code) = field else {
             continue;
         };
-        if is_key_item(code, list)
+        if is_key_item(code)
             && let Some(key_text) = text_value(view, entry, &field)?
         {
             items.push((code, key_text));
@@ -106,8 +99,8 @@ pub fn key_items_of(view: &View, book: u64, entry: u64) -> Result<Vec<(u64, Vec<
     Ok(items)
 }
 
-fn key_texts_of(view: &View, book: u64, entry: u64) -> Result<Vec<Vec<u8>>, StoreError> {
-    Ok(key_items_of(view, book, entry)?.into_iter().map(|(_, key_text)| key_text).collect())
+fn key_texts_of(view: &View, entry: u64) -> Result<Vec<Vec<u8>>, StoreError> {
+    Ok(key_items_of(view, entry)?.into_iter().map(|(_, key_text)| key_text).collect())
 }
 
 fn count_changes(texts: Vec<Vec<u8>>, change: i64) -> BTreeMap<Vec<u8>, i64> {
@@ -118,24 +111,21 @@ fn count_changes(texts: Vec<Vec<u8>>, change: i64) -> BTreeMap<Vec<u8>, i64> {
     changes
 }
 
-pub fn entry_keys_came(view: &View, out: &mut Out, book: u64, entry: u64) -> Result<(), StoreError> {
-    let texts = key_texts_of(view, book, entry)?;
-    change_key_items(view, out, book, entry, count_changes(texts, 1))
+pub fn place_came(view: &View, out: &mut Out, p: &Place) -> Result<(), StoreError> {
+    let texts = key_texts_of(view, p.entry)?;
+    change_key_items(view, out, p.book, p.id, count_changes(texts, 1))
 }
 
+/// `places`: every place of `entry` that counts.
 pub fn key_written(
     view: &View,
     out: &mut Out,
-    book: u64,
+    places: &[Place],
     entry: u64,
     f: &FieldRef,
     new: Option<&[u8]>,
-    entry_is_new: bool,
 ) -> Result<(), StoreError> {
-    let FieldRef::Code(c) = f else {
-        return Ok(());
-    };
-    if entry_is_new || !is_key_item(*c, key_list(view, book)?) {
+    if !matches!(f, FieldRef::Code(c) if is_key_item(*c)) {
         return Ok(());
     }
     let mut changes = BTreeMap::new();
@@ -145,12 +135,15 @@ pub fn key_written(
     if let Some(new) = new {
         *changes.entry(new.to_vec()).or_insert(0) += 1;
     }
-    change_key_items(view, out, book, entry, changes)
+    for p in places {
+        change_key_items(view, out, p.book, p.id, changes.clone())?;
+    }
+    Ok(())
 }
 
-pub fn entry_deleted(view: &View, out: &mut Out, book: u64, entry: u64) -> Result<(), StoreError> {
-    let texts = key_texts_of(view, book, entry)?;
-    change_key_items(view, out, book, entry, count_changes(texts, -1))
+pub fn place_left(view: &View, out: &mut Out, p: &Place) -> Result<(), StoreError> {
+    let texts = key_texts_of(view, p.entry)?;
+    change_key_items(view, out, p.book, p.id, count_changes(texts, -1))
 }
 
 /// Labels of up to `limit` other entries in the world with a key exactly `key_text`.
@@ -161,9 +154,9 @@ pub fn entries_with_key(
     key_text: &[u8],
     limit: usize,
 ) -> Result<Js, StoreError> {
-    let Some(list) = key_list(view, book)? else {
+    if !is_book(view, book)? {
         return Ok(Js::Null);
-    };
+    }
     let mut prefix = key::id(KEY_ENTRIES_BY_TEXT, book);
     put_bytes(&mut prefix, key_text);
     let mut entries = Vec::new();
@@ -178,7 +171,7 @@ pub fn entries_with_key(
             more = true;
             break;
         }
-        entries.push(super::entry_label::named(view, Some(list), other)?.js());
+        entries.push(super::entry_label::named(view, &counting(view, other)?)?.js());
     }
     Ok(Js::Obj(vec![("entries", Js::Arr(entries)), ("more", Js::Bool(more))]))
 }
@@ -186,7 +179,7 @@ pub fn entries_with_key(
 /// Up to `limit` key texts in the world starting with `typed`, in byte order, each with its key count. `put_bytes`
 /// escapes each byte independently, so escaped `typed` minus its terminator prefixes every text starting with it.
 pub fn key_suggestions(view: &View, book: u64, typed: &[u8], limit: usize) -> Result<Js, StoreError> {
-    if key_list(view, book)?.is_none() {
+    if !is_book(view, book)? {
         return Ok(Js::Null);
     }
     let head = key::id(KEY_ITEMS_BY_TEXT, book);
@@ -351,7 +344,6 @@ struct LinkLookup<'a, 'b> {
     view: &'a View<'b>,
     book: u64,
     entry: u64,
-    flags: (u64, u64),
     reads: usize,
     max_reads: usize,
     candidates: BTreeMap<u64, Candidate>,
@@ -371,13 +363,14 @@ impl LinkLookup<'_, '_> {
             return Ok(true);
         }
         if !self.candidates.contains_key(&other) {
-            if !self.spend(2) {
+            if !self.spend(3) {
                 return Ok(false);
             }
+            let shown = counting(self.view, other)?.entry;
             let found = Candidate {
                 names: BTreeSet::new(),
-                case_sensitive: flag_of(self.view, other, self.flags.0)?,
-                match_whole_words: flag_of(self.view, other, self.flags.1)?,
+                case_sensitive: flag_of(self.view, shown, CASE_SENSITIVE)?,
+                match_whole_words: flag_of(self.view, shown, MATCH_WHOLE_WORDS)?,
             };
             self.candidates.insert(other, found);
         }
@@ -497,16 +490,13 @@ pub fn link_candidates(
     text: &str,
     max_reads: usize,
 ) -> Result<Js, StoreError> {
-    let flags = match entity_info(view, book)? {
-        Some((BOOK, _, _)) => (WORLD_CASE_SENSITIVE, WORLD_MATCH_WHOLE_WORDS),
-        Some((OWNED, bk, _)) if bk.ends_with(b":c") => (CARD_CASE_SENSITIVE, CARD_MATCH_WHOLE_WORDS),
-        _ => return Ok(Js::Null),
-    };
+    if !is_book(view, book)? {
+        return Ok(Js::Null);
+    }
     let mut lookup = LinkLookup {
         view,
         book,
         entry,
-        flags,
         reads: 0,
         max_reads,
         candidates: BTreeMap::new(),
@@ -794,10 +784,10 @@ pub fn mention_candidates(
 pub fn entry_texts(view: &View, book: u64, entries: &[u64]) -> Result<Js, StoreError> {
     let mut out = Vec::with_capacity(entries.len());
     for &entry in entries {
-        out.push(match super::overview::uid_in(view, book, entry)? {
-            Some(_) => {
+        out.push(match place_in(view, book, entry)? {
+            Some(p) => {
                 let content = FieldRef::Code(super::entry_label::CONTENT);
-                Js::Text(text_value(view, entry, &content)?.unwrap_or_default())
+                Js::Text(text_value(view, p.entry, &content)?.unwrap_or_default())
             }
             None => Js::Null,
         });
@@ -809,7 +799,10 @@ pub fn stats(view: &View, book: u64, entries: &[u64]) -> Result<Js, StoreError> 
     let b = book_stat(view, book)?;
     let mut list = Vec::with_capacity(entries.len());
     for &e in entries {
-        let s = entry_stat(view, e)?;
+        let s = match place_in(view, book, e)? {
+            Some(p) => placed_stat(view, &p)?,
+            None => Stat::default(),
+        };
         list.push(Js::Obj(vec![
             ("entry", Js::Big(e)),
             ("bytes", Js::Num(s.bytes as f64)),

@@ -3,9 +3,10 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 
-use super::books::{BOOK, ENTRY, OWNED};
+use super::books::{BOOK, ENTRY};
 use super::chat;
 use super::library::{CHARACTER, GROUP, TAG, item_field};
+use super::place_records::{entry_of, placed};
 use super::tags;
 use super::*;
 use crate::keyspace::val::{counter_value, map_pairs};
@@ -115,7 +116,7 @@ fn fields_of(kind: u64) -> (&'static [u64], &'static [u64]) {
         CHARACTER => (&[1, 2, 10, 11, 12, 13, 14, 15, 16], &[0, 1, 2]),
         GROUP => (&[1, 30], &[3]),
         TAG => (&[1], &[]),
-        _ => (&[103, 104, 127, 134, 151, 170, 177], &[0, 1, 3, 4]),
+        _ => (&[103, 104, 127, 134, 151], &[0, 1, 3]),
     }
 }
 
@@ -130,8 +131,21 @@ struct Model {
 }
 
 const WORLD: u64 = 500;
-const CHAR_BOOK: u64 = 501;
-const ORIGINAL: u64 = 502;
+const SECOND: u64 = 501;
+const THIRD: u64 = 502;
+
+/// Id of a new entity numbered `n`. Search names entries by their places, which have `n` itself.
+fn id_of(n: u64, kind: u64) -> u64 {
+    if kind == ENTRY { entry_of(n) } else { n }
+}
+
+fn found_as(e: u64, kind: u64) -> u64 {
+    if kind == ENTRY { e - entry_of(0) } else { e }
+}
+
+fn create_records(e: u64, kind: u64, key: &str) -> Vec<Record> {
+    if kind == ENTRY { placed(found_as(e, kind), key, None) } else { vec![create(e, kind, key)] }
+}
 
 impl Model {
     fn rand(&mut self) -> u64 {
@@ -177,35 +191,30 @@ impl Model {
                 ent.items.insert(ITEM_F(l, i), i * 10);
             }
         }
-        if kind == ENTRY && self.rand().is_multiple_of(3) {
-            let u = format!("\"{}\"", self.words());
-            out.push(json(e, 100, &u));
-            ent.jsons.insert(100, u);
-        }
         if kind == TAG {
             out.push(json(e, tags::DEFINED, ""));
             ent.jsons.insert(tags::DEFINED, String::new());
         }
         let k = ent.key.clone();
         self.ents.insert(e, ent);
-        out.push(create(e, kind, &k));
+        out.extend(create_records(e, kind, &k));
         out
     }
 
     fn step(&mut self) -> Vec<Record> {
-        let ids: Vec<u64> = self.ents.keys().copied().filter(|e| *e < WORLD).collect();
+        let ids: Vec<u64> = self.ents.keys().copied().collect();
         match self.rand() % 12 {
             0 => {
                 let e = self.next;
                 self.next += 1;
                 let kind = self.pick(&[CHARACTER, CHARACTER, GROUP, TAG, ENTRY]);
                 let key = if kind == ENTRY {
-                    let b = self.pick(&[WORLD, CHAR_BOOK, ORIGINAL]);
+                    let b = self.pick(&[WORLD, SECOND, THIRD]);
                     format!("{b}:{e}")
                 } else {
                     format!("k{e}")
                 };
-                self.make(e, kind, key)
+                self.make(id_of(e, kind), kind, key)
             }
             1 if !ids.is_empty() => {
                 let e = self.pick(&ids);
@@ -290,18 +299,9 @@ impl Model {
                 if self.ents[&e].kind != ENTRY {
                     return Vec::new();
                 }
-                let c = self.pick(&[100, 97, 153]);
-                let ent = self.ents.get_mut(&e).unwrap();
-                if ent.jsons.remove(&c).is_some() {
-                    return vec![unset(e, c)];
-                }
-                let v = if c == 97 {
-                    String::new()
-                } else {
-                    format!("{}", self.seed % 1000)
-                };
-                self.ents.get_mut(&e).unwrap().jsons.insert(c, v.clone());
-                vec![json(e, c, &v)]
+                // A JSON value in place of the title's text isn't searched.
+                self.ents.get_mut(&e).unwrap().texts.remove(&103);
+                vec![json(e, 103, "\"dragon\"")]
             }
             9 if !ids.is_empty() => {
                 let e = self.pick(&ids);
@@ -360,7 +360,7 @@ impl Model {
 
     fn records_of_state(&self) -> Vec<Record> {
         let mut out = books();
-        for (&e, ent) in self.ents.iter().filter(|(e, _)| **e < WORLD) {
+        for (&e, ent) in &self.ents {
             for (c, t) in &ent.texts {
                 out.push(set(e, *c, t));
             }
@@ -370,7 +370,7 @@ impl Model {
             for (c, j) in &ent.jsons {
                 out.push(json(e, *c, j));
             }
-            out.push(create(e, ent.kind, &ent.key));
+            out.extend(create_records(e, ent.kind, &ent.key));
         }
         for (s, name) in &self.sessions {
             out.push(rec(
@@ -412,8 +412,8 @@ fn books() -> Vec<Record> {
     vec![
         json(WORLD, 41, ""),
         create(WORLD, BOOK, "lore"),
-        create(CHAR_BOOK, OWNED, "1:c"),
-        create(ORIGINAL, OWNED, "500:o"),
+        create(SECOND, BOOK, "second"),
+        create(THIRD, BOOK, "third"),
     ]
 }
 
@@ -530,43 +530,23 @@ impl Model {
                 }
                 (TAG, crate::search::TAGS) => (true, values(&[1]), true),
                 (ENTRY, crate::search::BOOK) => {
-                    let book: u64 = ent.key.split(':').next().unwrap().parse().unwrap();
-                    if book != scope.owner || book == ORIGINAL {
-                        (false, Vec::new(), false)
-                    } else {
-                        let world = book == WORLD;
-                        let p = BOOK_FIELDS[field as usize].prefix;
-                        let uid = || -> Vec<String> {
-                            let c = if world { 100 } else { 153 };
-                            match ent.jsons.get(&c) {
-                                Some(j) => vec![j.clone()],
-                                None if world && !ent.jsons.contains_key(&97) => {
-                                    vec![ent.key.split(':').nth(1).unwrap().to_string()]
-                                }
-                                None => Vec::new(),
-                            }
-                        };
-                        let v = match (world, field) {
-                            (true, 0) => list(0),
-                            (false, 0) => list(3),
-                            (true, 1) => values(&[127]),
-                            (false, 1) => values(&[170]),
-                            (_, 2) => values(&[103]),
-                            (true, 3) => list(1),
-                            (false, 3) => list(4),
-                            (_, 4) => values(&[104]),
-                            (_, 5) => uid(),
-                            (true, 6) => values(&[134]),
-                            (false, 6) => values(&[177]),
-                            _ => Vec::new(),
-                        };
-                        (true, v, p)
-                    }
+                    let (book, uid) = ent.key.split_once(':').unwrap();
+                    let v = match field {
+                        0 => list(0),
+                        1 => values(&[127]),
+                        2 => values(&[103]),
+                        3 => list(1),
+                        4 => values(&[104]),
+                        5 => vec![uid.to_string()],
+                        6 => values(&[134]),
+                        _ => Vec::new(),
+                    };
+                    (book == scope.owner.to_string(), v, BOOK_FIELDS[field as usize].prefix)
                 }
                 _ => (false, Vec::new(), false),
             };
             if in_scope && matches(&vals, word, prefix) {
-                out.insert(e);
+                out.insert(found_as(e, ent.kind));
             }
         }
         out
@@ -639,11 +619,11 @@ fn follow(seed: u64, pairs: bool) {
         m.next += 1;
         let kind = [CHARACTER, GROUP, TAG, ENTRY, ENTRY][(e % 5) as usize];
         let key = if kind == ENTRY {
-            format!("{}:{e}", [WORLD, CHAR_BOOK, ORIGINAL][(e % 3) as usize])
+            format!("{}:{e}", [WORLD, SECOND, THIRD][(e % 3) as usize])
         } else {
             format!("k{e}")
         };
-        let r = m.make(e, kind, key);
+        let r = m.make(id_of(e, kind), kind, key);
         a.commit_wait_current(r).unwrap();
     }
     for i in 0..600 {
@@ -680,7 +660,7 @@ fn check(s: &Store, m: &Model) {
             .map(|f| (Scope::LIBRARY, f))
             .collect::<Vec<_>>(),
         vec![(Scope::TAGS, 0), (Scope::SESSIONS, 0)],
-        [WORLD, CHAR_BOOK, ORIGINAL]
+        [WORLD, SECOND, THIRD]
             .iter()
             .flat_map(|b| (0..BOOK_FIELDS.len() as u32).map(move |f| (Scope::book(*b), f)))
             .collect(),

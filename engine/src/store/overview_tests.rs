@@ -1,13 +1,11 @@
 use std::fs;
 
-use super::books::ENTRY;
 use super::chat_query::Js;
 use super::overview::{self, Grouping, OverviewLayout, OverviewStep, RegionLayout};
 use super::entry_label;
+use super::place_records::{also_kept, entry_of, placed};
 use super::relations;
-use super::relations_tests::{history_user, soft_delete, 
-    IN as IN_KIND, OWES, book, create, index, rec, set_json, strong, text,
-};
+use super::relations_tests::{IN as IN_KIND, OWES, book, history_user, rec, set_json, soft_delete, strong, text};
 use super::*;
 use crate::log::format::{FieldRef, Value};
 
@@ -37,11 +35,11 @@ const SMALL: StoreConfig = StoreConfig {
     relocate_bytes: 1024,
 };
 
-fn set_code_text(entity: u64, field: u64, text_literal: &str) -> Record {
+fn set_code_text(place: u64, field: u64, text_literal: &str) -> Record {
     rec(
         "textValue",
         vec![
-            Value::Sel(0, entity),
+            Value::Sel(0, entry_of(place)),
             Value::Field(FieldRef::Code(field)),
             text(text_literal),
             Value::Absent,
@@ -135,10 +133,8 @@ fn world(store: &Store) {
     book(store, 1, "one");
     let entity_of_uid = |own_key: u64| 100 + own_key;
     let entry = |own_key: u64, landing: f64, relations_line: &[(u64, u64, &str)]| {
-        let mut records = vec![
-            create(entity_of_uid(own_key), ENTRY, &format!("1:{own_key}")),
-            index(entity_of_uid(own_key), 1, Some(landing)),
-        ];
+        let id = entity_of_uid(own_key);
+        let mut records = [placed(id, &format!("1:{own_key}"), Some(landing)), also_kept(id)].concat();
         if !relations_line.is_empty() {
             records.push(set_json(
                 entity_of_uid(own_key),
@@ -175,7 +171,7 @@ fn world(store: &Store) {
     records.push(rec(
         "itemPlace",
         vec![
-            Value::Id(entity_of_uid(1)),
+            Value::Id(entry_of(entity_of_uid(1))),
             Value::UInt(0),
             Value::UInt(0),
             Value::UInt(1),
@@ -432,7 +428,7 @@ fn key_item(entity: u64, item: u64, key_text: &str) -> [Record; 2] {
         rec(
             "itemPlace",
             vec![
-                Value::Id(entity),
+                Value::Id(entry_of(entity)),
                 Value::UInt(0),
                 Value::UInt(item),
                 Value::UInt(item + 1),
@@ -448,29 +444,28 @@ fn card_label_falls_back_to_greeting() {
     book(&store, 1, "one");
     let mut records = Vec::new();
     for (entity, landing) in [(201, 0.0), (202, 1.0), (203, 2.0), (204, 3.0), (205, 4.0)] {
-        records.push(create(entity, ENTRY, &format!("1:{}", entity - 200)));
-        records.push(index(entity, 1, Some(landing)));
+        records.extend(placed(entity, &format!("1:{}", entity - 200), Some(landing)));
     }
     records.extend(key_item(201, 0, "Ilse"));
     records.extend(key_item(201, 1, "Varro"));
-    records.push(set_json(201, entry_label::names_field(), r#"["Varro","Ilse","Varro","not a key"]"#));
+    records.push(set_json(entry_of(201), entry_label::names_field(), r#"["Varro","Ilse","Varro","not a key"]"#));
     records.push(set_code_text(201, 103, "Varro"));
     records.extend(key_item(202, 0, "lamp"));
     records.extend(key_item(202, 1, "The Pale Choir"));
-    records.push(set_json(202, entry_label::names_field(), r#"["The Pale Choir"]"#));
+    records.push(set_json(entry_of(202), entry_label::names_field(), r#"["The Pale Choir"]"#));
     records.push(set_code_text(202, 103, "A choir"));
-    records.push(set_json(203, entry_label::names_field(), r#"["Saltmarrow"]"#));
+    records.push(set_json(entry_of(203), entry_label::names_field(), r#"["Saltmarrow"]"#));
     records.extend(key_item(203, 0, "Saltmarrow"));
     records.push(set_json(203, relations::relations_field(), &strong(&[(IN_KIND, 201, "a")])));
     records.extend(key_item(204, 0, "Saltmarrow"));
-    records.push(set_json(204, entry_label::names_field(), r#"{"third":"party"}"#));
+    records.push(set_json(entry_of(204), entry_label::names_field(), r#"{"third":"party"}"#));
     records.push(set_code_text(204, 104, &format!("\n  {}  \nsecond line", "é".repeat(130))));
     records.push(set_code_text(205, 103, "   "));
     for (entity, picture) in [(201, "abc.png"), (202, "")] {
         records.push(rec(
             "textValue",
             vec![
-                Value::Sel(0, entity),
+                Value::Sel(0, entry_of(entity)),
                 Value::Field(FieldRef::Key(entry_label::PICTURE_FIELD.to_vec())),
                 text(picture),
                 Value::Absent,
@@ -643,12 +638,12 @@ fn thousands_of_sources_step_from_any_rank() {
     let store = Store::open_in(&dir, SMALL, pool()).unwrap();
     book(&store, 1, "one");
     let target = 10;
-    let mut records = vec![create(target, ENTRY, "1:1")];
+    let mut records = placed(target, "1:1", None);
     let mut position = relations::position_between(None, None).unwrap();
     let sources = 3000u64;
     for at in 0..sources {
         let source = 100 + (at * 7919) % sources;
-        records.push(create(source, ENTRY, &format!("1:{}", 2 + at)));
+        records.extend(placed(source, &format!("1:{}", 2 + at), None));
         let written = String::from_utf8(position.clone()).unwrap();
         records.push(set_json(source, relations::relations_field(), &strong(&[(IN_KIND, target, &written)])));
         position = relations::position_between(Some(&position), None).unwrap();
