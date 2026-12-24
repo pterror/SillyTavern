@@ -858,3 +858,65 @@ fn a_bulk_load_is_protected() {
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
 }
+
+fn wait_for(what: &str, done: impl Fn() -> bool) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !done() {
+        assert!(std::time::Instant::now() < until, "{what}");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+/// The damaged data is never read by anything else, and the extra blocks are damaged in another file.
+#[test]
+fn the_full_check_repairs_an_open_store() {
+    let dir = temp_dir("full-check");
+    let s = filled(&dir, SMALL);
+    s.close();
+    let original = contents(&dir);
+    let s = open(&dir, SMALL);
+    s.wait_ready().unwrap();
+    s.inner.check_act.wait_idle();
+    s.inner.protect_act.wait_idle();
+    let (log, ecc) = (dir.join(&names(&dir, "log-")[1]), dir.join(&names(&dir, "parity-")[3]));
+    flip(&log, 700, 1);
+    let middle = fs::metadata(&ecc).unwrap().len() / 2;
+    flip(&ecc, middle, 1);
+    s.check_log_now();
+    wait_for("nothing was repaired", || contents(&dir) == original);
+    assert_eq!(s.log().repaired_files()[0].offsets, [512]);
+    wait_for("it doesn't finish", || dir.join("check.progress").exists());
+    s.close();
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The files of the log and what protects them.
+fn contents(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    let kinds = ["log-", "sums-", "parity-", "copy-"];
+    let names = kinds.iter().flat_map(|k| names(dir, k));
+    names
+        .filter_map(|n| Some((n.clone(), fs::read(dir.join(n)).ok()?)))
+        .collect()
+}
+
+/// Before its first step, between its steps, and while no check is due.
+#[test]
+fn closing_doesnt_wait_for_the_full_check() {
+    let dir = temp_dir("full-check-close");
+    filled(&dir, SMALL).close();
+    for phase in 0..3 {
+        let s = open(&dir, SMALL);
+        s.wait_ready().unwrap();
+        if phase > 0 {
+            s.check_log_now();
+        }
+        if phase == 2 {
+            wait_for("it doesn't finish", || dir.join("check.progress").exists());
+        }
+        let started = std::time::Instant::now();
+        s.close();
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "phase {phase}");
+        let _ = fs::remove_file(dir.join("check.progress"));
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}

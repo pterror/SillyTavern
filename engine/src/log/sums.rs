@@ -513,6 +513,29 @@ impl Shared {
         Ok(sums)
     }
 
+    /// A finished file's checksums, which are written again if those on disk are damaged.
+    pub(super) fn finished_sums(&self, file: u64) -> LogResult<Arc<Sums>> {
+        let Some(sums) = self.held(file) else {
+            return Ok(self.saved_or_checked(file)?.0);
+        };
+        let same = |saved: Sums| saved.encode(file) == sums.encode(file);
+        if let Ok(f) = LogFile::open(&self.sums_path(file)) {
+            f.uncache(0, sums.len());
+        }
+        if !sums.is_incomplete() && !self.saved(file).is_some_and(same) {
+            self.save_later(file, sums.clone());
+        }
+        Ok(sums)
+    }
+
+    fn held(&self, file: u64) -> Option<Arc<Sums>> {
+        let slot = {
+            let f = self.sums.finished.lock().unwrap();
+            f.held.get(&file)?.1.clone()
+        };
+        slot.lock().unwrap().clone()
+    }
+
     fn save(&self, file: u64, sums: &Sums) -> io::Result<()> {
         let _disk = self.sums.disk.lock().unwrap();
         if !self.dir.join(file_name(&self.cfg, file)).exists() {
@@ -596,11 +619,7 @@ impl Log {
     /// Checks a finished file in full unless it has a valid checksum file, and makes its extra blocks unless it has
     /// them; whether it did either.
     pub fn check_file(&self, file: u64) -> LogResult<bool> {
-        let held = {
-            let f = self.shared.sums.finished.lock().unwrap();
-            f.held.get(&file).map(|(_, slot)| slot.clone())
-        };
-        let (sums, checked) = match held.and_then(|slot| slot.lock().unwrap().clone()) {
+        let (sums, checked) = match self.shared.held(file) {
             Some(sums) => (sums, false),
             None => self.shared.saved_or_checked(file)?,
         };

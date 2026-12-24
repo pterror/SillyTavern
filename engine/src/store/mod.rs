@@ -210,6 +210,15 @@ pub const LIVE_FRACTION: f64 = 0.5;
 const PROTECT_REST: u32 = 9;
 const PROTECT_REST_MAX: std::time::Duration = std::time::Duration::from_millis(100);
 
+/// The full check of the log begins this long after opening. After each step it rests this many times as long as that
+/// took, and long enough to stay under `CHECK_RATE` bytes per second.
+const CHECK_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
+const CHECK_REST: u32 = 9;
+const CHECK_RATE: u64 = 10 << 20;
+/// While no check is due, the clock is looked at this often, since sleeping doesn't count the time a machine is
+/// suspended.
+const CHECK_LOOK: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
 pub const THREADS: usize = 10;
 pub const FRONT_THREADS: usize = 2;
 pub const FLUSH_SLOTS: usize = 2;
@@ -384,6 +393,8 @@ static OPENINGS: AtomicU64 = AtomicU64::new(0);
 #[derive(Default)]
 struct CleanState {
     stop: bool,
+    /// The full check of the log doesn't wait before its first step.
+    check_now: bool,
     file: Option<(u64, u64)>,
     relocating: bool,
     /// Cleaned file -> first sequence whose snapshots see its records relocated. Files cleaned before this opening
@@ -399,6 +410,8 @@ pub struct Store {
     /// Whether `close` is done, not just begun.
     shut: Mutex<bool>,
     shut_cv: Condvar,
+    /// A thread of its own, since it mostly sleeps, which would hold up one of the pool's.
+    full_check: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
 impl Store {
@@ -559,11 +572,23 @@ impl Store {
             inner.prepare_act.kick();
             inner.protect_act.kick();
         }
+        let full_check = (!read_only && !inner.ks.pool().exec.is_simulated())
+            .then(|| {
+                let i = inner.clone();
+                let thread = std::thread::Builder::new().name("st-check".into());
+                thread.spawn(move || i.full_check())
+            })
+            .and_then(|thread| {
+                thread
+                    .inspect_err(|e| eprintln!("st-engine: the record log won't be checked: {e}"))
+                    .ok()
+            });
         Ok(Store {
             inner,
             closed: AtomicBool::new(false),
             shut: Mutex::new(false),
             shut_cv: Condvar::new(),
+            full_check: Mutex::new(full_check),
         })
     }
 
@@ -636,6 +661,13 @@ impl Store {
             }
             _ => Some(f),
         }
+    }
+
+    /// Begins the full check of the log, if one is due, without the wait after opening. For tests and measurements.
+    #[doc(hidden)]
+    pub fn check_log_now(&self) {
+        lock(&self.inner.clean).check_now = true;
+        self.inner.clean_cv.notify_all();
     }
 
     pub fn is_closed(&self) -> bool {
@@ -961,6 +993,9 @@ impl Store {
         let i = &self.inner;
         i.clean.lock().unwrap().stop = true;
         i.clean_cv.notify_all();
+        if let Some(thread) = lock(&self.full_check).take() {
+            let _ = thread.join();
+        }
         {
             let _p = i.pipe.lock().unwrap();
             i.jobs.lock().unwrap().closed = true;
@@ -2403,6 +2438,43 @@ impl Inner {
             drop(self.clean_cv.wait_timeout_while(c, rest, |c| !c.stop).unwrap());
         }
         more
+    }
+
+    /// Runs the full check of the log until the store closes or breaks.
+    fn full_check(&self) {
+        let stopped = |c: &CleanState| c.stop || self.broken.get().is_some();
+        let run = || {
+            let c = lock(&self.clean);
+            let wait = |c: &mut CleanState| !stopped(c) && !c.check_now;
+            drop(self.clean_cv.wait_timeout_while(c, CHECK_AFTER, wait).unwrap());
+            loop {
+                if stopped(&lock(&self.clean)) {
+                    break;
+                }
+                let started = std::time::Instant::now();
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+                let rest = match self.log.check_next(now.map_or(0, |d| d.as_secs())) {
+                    log::Step::Idle(left) => left.min(CHECK_LOOK),
+                    log::Step::Read { bytes, protect } => {
+                        if protect {
+                            self.protect_act.kick();
+                        }
+                        let least = std::time::Duration::from_secs_f64(bytes as f64 / CHECK_RATE as f64);
+                        (started.elapsed() * CHECK_REST).max(least)
+                    }
+                };
+                let c = lock(&self.clean);
+                drop(self.clean_cv.wait_timeout_while(c, rest, |c| !stopped(c)).unwrap());
+            }
+            if self.broken.get().is_none() {
+                self.log.save_check();
+            }
+        };
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(run)) {
+            let text = panic.downcast_ref::<String>().map(String::as_str);
+            let text = text.or_else(|| panic.downcast_ref::<&str>().copied());
+            self.died(text.unwrap_or("the check of the record log failed"));
+        }
     }
 
     fn relocated(&self) -> JobDone {

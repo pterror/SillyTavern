@@ -7,7 +7,7 @@ use crate::faults::{self, Fault, Faults};
 use format::Value;
 
 /// Stretches of 6400 bytes, and files of 7 of them.
-const CFG: Config = Config {
+pub(super) const CFG: Config = Config {
     block_size: 64,
     file_target: 40 << 10,
 };
@@ -15,7 +15,7 @@ const BLOCK: u64 = CFG.block_size;
 const STRETCH_BYTES: u64 = STRETCH * BLOCK;
 
 /// The records by position, as they were committed.
-type Model = BTreeMap<u64, Record>;
+pub(super) type Model = BTreeMap<u64, Record>;
 
 fn record(rng: &mut Rng) -> Record {
     let filler = (b'a' + rng.below(26) as u8) as char;
@@ -36,13 +36,13 @@ fn record(rng: &mut Rng) -> Record {
     )
 }
 
-fn commit(log: &Log, model: &mut Model, rng: &mut Rng) {
+pub(super) fn commit(log: &Log, model: &mut Model, rng: &mut Rng) {
     let recs: Vec<Record> = (0..1 + rng.below(4)).map(|_| record(rng)).collect();
     let positions = log.append_wait(recs.clone()).unwrap();
     model.extend(positions.into_iter().zip(recs));
 }
 
-fn protect(log: &Log) {
+pub(super) fn protect(log: &Log) {
     while log.protect_next() {}
     while log.save_next() {}
     while let Some(file) = log.next_unprotected() {
@@ -51,7 +51,7 @@ fn protect(log: &Log) {
 }
 
 /// A closed log of `bytes` or a little more, protected but for the last `lag` commits.
-fn filled(dir: &Path, bytes: u64, lag: usize, seed: u64) -> Model {
+pub(super) fn filled(dir: &Path, bytes: u64, lag: usize, seed: u64) -> Model {
     let (mut model, mut rng) = (Model::new(), Rng(seed));
     let log = Log::open(dir, CFG).unwrap();
     let written = |log: &Log| {
@@ -72,16 +72,16 @@ fn filled(dir: &Path, bytes: u64, lag: usize, seed: u64) -> Model {
     model
 }
 
-fn path(dir: &Path, prefix: &str, file: u64, end: &str) -> PathBuf {
+pub(super) fn path(dir: &Path, prefix: &str, file: u64, end: &str) -> PathBuf {
     let name = file_name(&CFG, file);
     dir.join(name.replace("log-", prefix).replace(".blk", end))
 }
 
-fn log_path(dir: &Path, file: u64) -> PathBuf {
+pub(super) fn log_path(dir: &Path, file: u64) -> PathBuf {
     path(dir, "log-", file, ".blk")
 }
 
-fn names(dir: &Path) -> Vec<String> {
+pub(super) fn names(dir: &Path) -> Vec<String> {
     let names = fs::read_dir(dir).unwrap();
     let mut names: Vec<String> = names
         .map(|e| e.unwrap().file_name().into_string().unwrap())
@@ -90,32 +90,32 @@ fn names(dir: &Path) -> Vec<String> {
     names
 }
 
-fn copies(dir: &Path) -> Vec<PathBuf> {
+pub(super) fn copies(dir: &Path) -> Vec<PathBuf> {
     let names = names(dir).into_iter().filter(|n| n.starts_with("copy-"));
     names.map(|n| dir.join(n)).collect()
 }
 
 /// Every file's bytes, by name.
-fn contents(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+pub(super) fn contents(dir: &Path) -> BTreeMap<String, Vec<u8>> {
     let read = |n: String| (n.clone(), fs::read(dir.join(n)).unwrap());
     names(dir).into_iter().map(read).collect()
 }
 
-fn change(path: &Path, f: impl FnOnce(&mut Vec<u8>)) {
+pub(super) fn change(path: &Path, f: impl FnOnce(&mut Vec<u8>)) {
     let mut bytes = fs::read(path).unwrap();
     f(&mut bytes);
     fs::write(path, bytes).unwrap();
 }
 
 /// Changes one bit of the block at `at`, or as many bits as the end of the file leaves.
-fn spoil(path: &Path, at: u64, rng: &mut Rng) {
+pub(super) fn spoil(path: &Path, at: u64, rng: &mut Rng) {
     change(path, |b| {
         let len = (b.len() as u64 - at).min(BLOCK);
         b[(at + rng.below(len)) as usize] ^= 1 << rng.below(8);
     });
 }
 
-fn check(log: &Log, model: &Model) {
+pub(super) fn check(log: &Log, model: &Model) {
     for (pos, r) in model {
         match log.read(*pos) {
             Ok(got) => assert_eq!(&got, r, "wrong data at {pos}"),
@@ -139,7 +139,7 @@ fn check(log: &Log, model: &Model) {
     assert!(&all == model, "other records than those committed");
 }
 
-fn assert_same(dir: &Path, expected: &BTreeMap<String, Vec<u8>>) {
+pub(super) fn assert_same(dir: &Path, expected: &BTreeMap<String, Vec<u8>>) {
     let now = contents(dir);
     let names = |c: &BTreeMap<String, Vec<u8>>| c.keys().cloned().collect::<Vec<_>>();
     assert_eq!(names(&now), names(expected));
@@ -148,7 +148,7 @@ fn assert_same(dir: &Path, expected: &BTreeMap<String, Vec<u8>>) {
     }
 }
 
-fn last_file(model: &Model) -> u64 {
+pub(super) fn last_file(model: &Model) -> u64 {
     split(*model.last_key_value().unwrap().0).0
 }
 
@@ -301,7 +301,7 @@ fn random_damage_gives_the_right_data_or_an_error() {
 }
 
 /// The offsets in the log file and in the `.ecc` of the 105 blocks of one stretch of a finished file.
-fn stretch_blocks(dir: &Path, file: u64, stretch: u64) -> (Vec<u64>, Vec<u64>) {
+pub(super) fn stretch_blocks(dir: &Path, file: u64, stretch: u64) -> (Vec<u64>, Vec<u64>) {
     let blocks = fs::metadata(log_path(dir, file))
         .unwrap()
         .len()
@@ -741,7 +741,7 @@ fn damaged_protection_is_made_again() {
 }
 
 /// A log with damage in finished files, full stretches and the unfinished one, all of which can be repaired.
-fn repairable(dir: &Path) -> Model {
+pub(super) fn repairable(dir: &Path) -> Model {
     let model = filled(dir, 2 * CFG.file_target + 2 * STRETCH_BYTES + 3000, 0, 8);
     let last = last_file(&model);
     assert_eq!(last, 2);

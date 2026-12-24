@@ -176,7 +176,13 @@ impl Record {
     }
 
     pub(super) fn extra_is_whole(&self, cfg: &Config, f: &LogFile) -> bool {
-        (0..stretches(self.blocks())).all(|s| self.extra(cfg, f, s).iter().all(Option::is_some))
+        let len = self.table.extra.len() as u64 * cfg.block_size;
+        read(f, self.extra_at, len).is_some_and(|b| {
+            b.len() as u64 == len
+                && b.chunks(cfg.block_size as usize)
+                    .zip(&self.table.extra)
+                    .all(|(block, crc)| crc32c::crc32c(block) == *crc)
+        })
     }
 
     /// The bad (`None`) blocks among `members(i)`, whose bytes `data` gives, by their place in the record. Each
