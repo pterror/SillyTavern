@@ -93,8 +93,9 @@ await writeCharacter('Eve.png', 'Eve', { first_mes: damageable('eve') });
 await writeCharacter('Zed.png', damageable('zed'));
 await writeCharacter('Zz.png', `${'x'.repeat(6000)}<zz`);
 const group = (await post('groups/create', { name: 'Trio', members: ['Ada.png', 'Bo.png', 'Cy.png'] })).body;
+const lost = (await post('groups/create', { name: damageable('lost'), members: ['Ada.png'] })).body;
 const [boThing, zedThing] = (await store.lib.ids(TYPE.character, ['Bo.png', 'Zed.png'])).map(String);
-for (const mark of ['bo', 'eve', 'zed']) assert.ok(damageText(user, mark) > 0);
+for (const mark of ['bo', 'eve', 'zed', 'lost']) assert.ok(damageText(user, mark) > 0);
 
 const BO = 'The character "Bo" is damaged and can\'t be read.';
 
@@ -114,10 +115,11 @@ test('character list gives a damaged character in its place among the others', a
     assert.deepEqual(batch.map(c => [c.name, c.damaged ?? false]), [['Ada', false], ['Bo', true], ['Cy', false]]);
 });
 
-test('a group with a damaged member is listed', async () => {
-    const { status, body } = await post('groups/batch', { ids: [group.id] });
+test('groups are listed with a damaged one, and one with a damaged member, in their places', async () => {
+    const { status, body } = await post('groups/batch', { ids: [lost.id, group.id] });
     assert.equal(status, 200);
-    const [read] = Array.isArray(body) ? body : body.data ?? body.groups;
+    const [damaged, read] = Array.isArray(body) ? body : body.data ?? body.groups;
+    assert.deepEqual([damaged.damaged, damaged.id, damaged.name], [true, lost.id, '']);
     assert.deepEqual(read.members, ['Ada.png', 'Bo.png', 'Cy.png']);
 });
 

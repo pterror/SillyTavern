@@ -57,11 +57,6 @@ test('an opened damaged entry is given without its content', async () => {
     assert.equal(/** @type {any} */ (await entries.readEntry(context, book, pier, request)).text, 'Old.');
 });
 
-test('the world stays listed', async () => {
-    assert.deepEqual((await worlds.readWorlds(uiUser)).map(world => [world.name, world.entries]), [['Coast', 3]]);
-    assert.deepEqual((await lib.books.list()).map(one => one.file_id), ['Coast']);
-});
-
 test('a damaged entry can\'t be edited, duplicated, copied, moved or exported', async () => {
     await refused(entries.editEntry(who, book, quay, { change: 'text', text: 'New.' }, null));
     await refused(entries.duplicateEntry(who, book, quay, 1));
@@ -71,5 +66,6 @@ test('a damaged entry can\'t be edited, duplicated, copied, moved or exported', 
     await refused(worlds.exportWorld(uiUser, book));
     await refused(worlds.duplicateWorld(who, book));
     assert.deepEqual((await worlds.readWorlds(uiUser)).map(world => [world.name, world.entries]), [['Coast', 3], ['Inland', 0]]);
+    assert.deepEqual((await lib.books.list()).map(one => one.file_id).sort(), ['Coast', 'Inland']);
     assert.equal(/** @type {any} */ (await entries.editEntry(who, book, dune, { change: 'text', text: 'New.' }, null)), 'ok');
 });
