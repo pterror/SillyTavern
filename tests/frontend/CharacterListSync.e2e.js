@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures.js';
+import { betweenConnection, CONNECTION } from './connection.js';
 import { testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -8,9 +9,6 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
 const TOP_SEARCH_PAGE_SIZE = 500;
 const CHANGE_DEBOUNCE_TIMEOUT_MS = 6000;
 const QUIET_MS = 800;
-const EVENT_SOURCE_CONNECTING = 0;
-const EVENT_SOURCE_OPEN = 1;
-const EVENT_SOURCE_CLOSED = 2;
 
 async function awaitAppReady(page) {
     await page.evaluate(() => new Promise(resolve => {
@@ -19,59 +17,12 @@ async function awaitAppReady(page) {
     }));
 }
 
-const STREAM_ROUTE = /\/api\/characters\/changes\/stream(\?|$)/;
-const TAB_SESSION = '0190a1b2-0000-7000-8000-00000000e2e1';
-
 /**
  * @param {import('@playwright/test').Page} page
  */
 async function instrument(page) {
-    await page.addInitScript(() => {
-        const NativeEventSource = window.EventSource;
-        window['__changeStreams'] = [];
-        window['__streamEvents'] = [];
-        window.EventSource = class extends NativeEventSource {
-            constructor(...args) {
-                // @ts-ignore
-                super(...args);
-                window['__changeStreams'].push(this);
-                const record = type => window['__streamEvents'].push({ type, at: performance.now(), readyState: this.readyState });
-                record('create');
-                this.addEventListener('error', () => record('error'));
-                this.addEventListener('open', () => record('open'));
-            }
-        };
-        window['__notice'] = { addedAt: null, removedAt: null };
-        const isNotice = node => node instanceof Element && node.matches('.toast-warning') && node.textContent.includes('Live updates are disconnected');
-        new MutationObserver(mutations => {
-            for (const mutation of mutations) {
-                if (window['__notice'].addedAt === null && [...mutation.addedNodes].some(isNotice)) window['__notice'].addedAt = performance.now();
-                if (window['__notice'].removedAt === null && [...mutation.removedNodes].some(isNotice)) window['__notice'].removedAt = performance.now();
-            }
-        }).observe(document, { childList: true, subtree: true });
-    });
-    await page.route(STREAM_ROUTE, async route => {
-        const notices = await disconnectedNotice(page).count();
-        log.streamRequests.push({ at: Date.now(), status: log.streamStatus, notices });
-        if (log.realStream) {
-            await route.continue();
-            return;
-        }
-        const session = new URL(route.request().url()).searchParams.get('session') ?? TAB_SESSION;
-        await route.fulfill({
-            status: log.streamStatus,
-            headers: { 'Content-Type': 'text/event-stream' },
-            body: `retry: ${log.streamRetry}\ndata: ${JSON.stringify({ type: 'session', session, held: false, place: null })}\n\n: quiet\n\n`,
-        });
-    });
-
     const log = {
-        /** true: pass /changes/stream through to the server, which also carries the window's views (tabs); false: fake it */
-        realStream: true,
-        streamStatus: 200,
-        streamRetry: 86400000,
-        /** @type {{ at: number, status: number, notices: number }[]} */
-        streamRequests: [],
+        between: await betweenConnection(page),
         /** @type {{ search: string|undefined, pageSize: number, page: number, fav: boolean|undefined }[]} */
         queries: [],
         /** @type {(string|undefined)[]} */
@@ -122,17 +73,16 @@ async function waitForQuiet(log, quietMs = QUIET_MS) {
 }
 
 /**
+ * Changes the library without telling the page's own code, as another device would.
  * @param {import('@playwright/test').Page} page
- * @param {object} message
  */
-async function sendStreamMessage(page, message) {
-    await page.evaluate((data) => {
-        const streams = window['__changeStreams'].filter(s => new URL(s.url).pathname === '/api/characters/changes/stream');
-        if (!streams.length) throw new Error('no /changes/stream EventSource');
-        for (const stream of streams) {
-            stream.onmessage(new MessageEvent('message', { data }));
-        }
-    }, JSON.stringify(message));
+async function changeLibrary(page) {
+    await page.evaluate(async () => {
+        const form = new FormData();
+        form.set('ch_name', 'Elsewhere');
+        const response = await fetch('/api/characters/create', { method: 'POST', headers: window['stTest'].context().getRequestHeaders({ omitContentType: true }), body: form });
+        if (!response.ok) throw new Error(`create failed: ${response.status}`);
+    });
 }
 
 function pageQueries(log, from = 0) {
@@ -176,7 +126,7 @@ async function saveDescription(page, avatar, description) {
     }, { avatar, description });
 }
 
-test.describe('change message ({}) on /changes/stream', () => {
+test.describe('a change to the library', () => {
     /** @type {Awaited<ReturnType<typeof instrument>>} */
     let log;
 
@@ -190,7 +140,7 @@ test.describe('change message ({}) on /changes/stream', () => {
         await waitForQuiet(log);
     });
 
-    test('characterSaved updates an active description: search without a stream message', async ({ page }) => {
+    test('characterSaved updates an active description: search without a notice', async ({ page }) => {
         const name = 'Localedit';
         const term = `${name}match`;
         const avatar = await page.evaluate(async name => {
@@ -281,7 +231,7 @@ test.describe('charactersPageList scroll on re-render', () => {
         const from = log.queries.length;
         const changesBefore = log.changes;
 
-        await sendStreamMessage(page, {});
+        await changeLibrary(page);
         await expect.poll(() => log.changes, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBeGreaterThan(changesBefore);
         await waitForQuiet(log);
 
@@ -406,7 +356,7 @@ test.describe('charactersPageList page and scroll on background refresh', () => 
         const from = await toPage2Scrolled(page);
         const changesBefore = log.changes;
 
-        await sendStreamMessage(page, {});
+        await changeLibrary(page);
         await expect.poll(() => log.changes, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBeGreaterThan(changesBefore);
         await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
         await waitForQuiet(log);
@@ -414,11 +364,11 @@ test.describe('charactersPageList page and scroll on background refresh', () => 
         await expectPage2Cached(page, from);
     });
 
-    test('keeps page and scroll when the change stream reopens after an error', async ({ page }) => {
+    test('keeps page and scroll when the server forgot the window', async ({ page }) => {
         const from = await toPage2Scrolled(page);
         const changesBefore = log.changes;
 
-        await fireStreamEvents(page, ['error', 'open']);
+        log.between.cut({ forget: true });
         await expect.poll(() => log.changes, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBeGreaterThan(changesBefore);
         await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
         await waitForQuiet(log);
@@ -447,7 +397,7 @@ test.describe('charactersPageList page and scroll on background refresh', () => 
         }, staleTagId);
         const changesBefore = log.changes;
 
-        await fireStreamEvents(page, ['error', 'open']);
+        await changeLibrary(page);
         await expect.poll(() => log.changes, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBeGreaterThan(changesBefore);
         await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
         await waitForQuiet(log);
@@ -550,89 +500,69 @@ test.describe('charactersPageList page and scroll on background refresh', () => 
     });
 });
 
-function disconnectedNotice(page) {
-    return page.locator('#toast-container .toast-warning .toast-message', { hasText: 'Live updates are disconnected' });
-}
+test.describe('connection lost', () => {
+    const waitingNotice = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#toast-container .toast-warning .toast-message', { hasText: 'Not connected to the server. Retrying...' });
 
-/**
- * @param {import('@playwright/test').Page} page
- * @param {('error'|'open')[]} types
- */
-async function fireStreamEvents(page, types) {
-    await page.evaluate((types) => {
-        const streams = window['__changeStreams'].filter(s => new URL(s.url).pathname === '/api/characters/changes/stream');
-        if (!streams.length) throw new Error('no /changes/stream EventSource');
-        const stream = streams.at(-1);
-        for (const type of types) {
-            const handler = stream[`on${type}`];
-            if (handler) handler.call(stream, new Event(type));
-        }
-    }, types);
-}
-
-test.describe('change stream reconnection', () => {
-    /** @type {Awaited<ReturnType<typeof instrument>>} */
-    let log;
-
-    /** Boots with `log.realStream` false; the fake stream carries no views, so no Characters page can open. */
-    async function bootFakeStream(page) {
+    test('tries again with growing pauses, says so after 10s, and reads what it missed', async ({ page }) => {
+        test.setTimeout(90000);
+        const log = await instrument(page);
+        const { between } = log;
         await testSetup.awaitST({ page });
         await awaitAppReady(page);
         await waitForQuiet(log);
-    }
-
-    test('rebuilds a closed stream with backoff and a notice after 10s', async ({ page }) => {
-        test.setTimeout(90000);
-        log = await instrument(page);
-        log.realStream = false;
-        log.streamRetry = 1000;
-        await bootFakeStream(page);
-        log.streamStatus = 500;
-        log.streamRetry = 86400000;
-        const from = log.streamRequests.length;
-        const since = () => log.streamRequests.slice(from);
-
-        await expect.poll(() => since().length, { timeout: 30000 }).toBe(4);
-        await expect(disconnectedNotice(page)).toHaveCount(1, { timeout: 30000 });
+        await page.route(`**${CONNECTION}?*`, route => route.abort());
         const changesBefore = log.changes;
-        log.streamStatus = 200;
+        const from = between.attempts.length;
+        between.down = true;
+        const lostAt = Date.now();
+        between.cut({ forget: true });
 
-        await expect.poll(() => since().length, { timeout: 30000 }).toBe(5);
-        await expect(disconnectedNotice(page)).toHaveCount(0);
+        await expect(waitingNotice(page)).toHaveCount(1, { timeout: 30000 });
+        expect(Date.now() - lostAt).toBeGreaterThanOrEqual(10000);
+        await expect.poll(() => between.attempts.length - from, { timeout: 30000 }).toBeGreaterThanOrEqual(5);
+        const gaps = between.attempts.slice(from + 1, from + 5).map((at, i) => at - between.attempts[from + i]);
+        gaps.slice(1).forEach((gap, i) => expect(gap).toBeGreaterThan(gaps[i]));
+        expect(log.changes).toBe(changesBefore);
+
+        between.down = false;
+        await expect(waitingNotice(page)).toHaveCount(0, { timeout: 40000 });
         await expect.poll(() => log.changes, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBeGreaterThan(changesBefore);
-
-        const requests = since();
-        expect(requests.map(r => r.status)).toEqual([500, 500, 500, 500, 200]);
-        expect(requests.map(r => r.notices)).toEqual([0, 0, 0, 0, 1]);
-        const gaps = requests.slice(1).map((r, i) => r.at - requests[i].at);
-        [1000, 2000, 4000, 8000].forEach((least, i) => expect(gaps[i]).toBeGreaterThanOrEqual(least));
-
-        const { events, notice } = await page.evaluate(() => ({ events: window['__streamEvents'], notice: window['__notice'] }));
-        const failures = events.filter(e => e.type === 'error' && e.readyState === EVENT_SOURCE_CLOSED);
-        expect(failures).toHaveLength(4);
-        const lastOpen = events.filter(e => e.type === 'open' && e.at < failures[0].at).at(-1);
-        const down = events.find(e => e.type === 'error' && e.at > lastOpen.at);
-        const reopen = events.find(e => e.type === 'open' && e.at > failures[3].at);
-        expect(notice.addedAt - down.at).toBeGreaterThanOrEqual(10000);
-        expect(notice.addedAt).toBeLessThan(reopen.at);
-        expect(notice.removedAt).toBeGreaterThanOrEqual(reopen.at);
     });
 
-    test('shows the notice after 10s of browser reconnecting', async ({ page }) => {
-        test.setTimeout(90000);
-        log = await instrument(page);
-        log.realStream = false;
-        await bootFakeStream(page);
-
-        await expect(disconnectedNotice(page)).toHaveCount(1, { timeout: 30000 });
-        const { events, notice } = await page.evaluate(() => ({ events: window['__streamEvents'], notice: window['__notice'] }));
-        // The fake stream's body ends after open, so the browser leaves it CONNECTING and the page does not rebuild it.
-        expect(events.map(e => [e.type, e.readyState])).toEqual([['create', EVENT_SOURCE_CONNECTING], ['open', EVENT_SOURCE_OPEN], ['error', EVENT_SOURCE_CONNECTING]]);
-        expect(notice.addedAt - events[2].at).toBeGreaterThanOrEqual(10000);
-
-        await fireStreamEvents(page, ['open']);
-        await expect(disconnectedNotice(page)).toHaveCount(0);
-        expect(log.streamRequests).toHaveLength(1);
+    test('names the setting a proxy needs when only WebSocket connections are refused', async ({ page }) => {
+        const between = await betweenConnection(page);
+        await testSetup.awaitST({ page });
+        between.down = true;
+        between.cut();
+        const notice = page.locator('#toast-container .toast-error .toast-message');
+        await expect(notice).toHaveText('The proxy in front of the server blocks WebSocket connections. Set it to pass on the "Upgrade" header (see docs/proxy.md).', { timeout: 15000 });
+        between.down = false;
+        await expect(notice).toHaveCount(0, { timeout: 15000 });
     });
 
+    test('an action whose answer was lost is done once', async ({ page }) => {
+        const between = await betweenConnection(page);
+        await testSetup.awaitST({ page });
+        /** @type {string[]} */
+        const sent = [];
+        /** @type {string[]} */
+        const lost = [];
+        between.onAction = action => {
+            if (action.type === 'worldbuilding.createWorld') sent.push(action.id);
+        };
+        between.onAnswer = id => {
+            if (!sent.includes(id) || lost.length > 0) return true;
+            lost.push(id);
+            between.cut();
+            return false;
+        };
+        const answer = await page.evaluate(async () => {
+            const { act, homeSession } = await import('/scripts/tab-session.js');
+            return act(homeSession(), 'worldbuilding.createWorld', { name: 'Once', overview: { layout: { regionsByNestingLevel: [], cardTextCharacters: 0 }, ahead: 1 } });
+        });
+        expect(answer.ok).toBe(true);
+        expect(lost).toHaveLength(1);
+        const names = await page.evaluate(async () => (await import('/scripts/world-links.js')).worlds().map(world => world.name));
+        expect(names.filter(name => name.startsWith('Once'))).toEqual(['Once']);
+    });
 });

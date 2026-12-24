@@ -8,10 +8,8 @@ import { testSetup } from './frontent-test-utils.js';
  */
 async function act(page, type, payload) {
     return page.evaluate(async ({ type, payload }) => {
-        // @ts-ignore
-        const headers = stTest.context().getRequestHeaders();
-        const response = await fetch('/api/ui/action', { method: 'POST', headers, body: JSON.stringify({ type, payload }) });
-        return response.json();
+        const { act, sessionHeaderValue } = await import('/scripts/tab-session.js');
+        return act(sessionHeaderValue(), type, payload);
     }, { type, payload });
 }
 

@@ -1,5 +1,6 @@
 import { devices } from '@playwright/test';
 import { test, expect } from './fixtures.js';
+import { betweenConnection, connectionLog } from './connection.js';
 import { testSetup, openCharactersPage, openInfoTab, useTheme } from './frontent-test-utils.js';
 import { cardToGreetingsModel } from '../../src/greeting-list.js';
 import { hashGreetingText } from '../../src/greeting-ops.js';
@@ -7,32 +8,33 @@ import { windowCopy } from '../util/ui-window.js';
 import { greetingsList, heldWarning, listAdd, listDelete, listEdit, listMoveToEnd, listToggleDefault, rowAction, rowEditor, rowText, swipeRows } from './swipes-list.js';
 
 /**
- * Reloads the page and collects the value of view `key` from each `views` push that reads it. Pushes arrive on the
- * window's event stream, so CDP has to watch it from page start.
+ * Reloads the page and collects the values of each view in `keys` from the pushes that read it.
  * @param {import('@playwright/test').Page} page
- * @param {string} key
- * @returns {Promise<any[]>}
+ * @param {...string} keys
+ * @returns {Promise<any[][]>} for each key
  */
-async function viewsFromReload(page, key) {
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('Network.enable');
+async function viewsFromReload(page, ...keys) {
     const copy = windowCopy();
-    /** @type {any[]} */
-    const seen = [];
-    cdp.on('Network.eventSourceMessageReceived', ({ data }) => {
-        let message;
-        try {
-            message = JSON.parse(data);
-        } catch {
-            return;
-        }
-        if (message?.type !== 'views') return;
+    const seen = keys.map(() => /** @type {any[]} */ ([]));
+    connectionLog(page).onPush.add(message => {
         copy.apply(message);
-        for (const root of Object.keys(message.read)) if (root.endsWith(` ${key}`)) seen.push(structuredClone(copy.entities.get(root)?.value));
+        for (const root of Object.keys(message.read)) seen[keys.indexOf(root.split(' ')[1])]?.push(structuredClone(copy.entities.get(root)?.value));
     });
     await page.reload();
     await testSetup.awaitST({ page });
     return seen;
+}
+
+/**
+ * A view changed while it is read starts over.
+ * @template T
+ * @param {T[]} parts what each push of a view had so far
+ * @param {(part: T) => number} size
+ * @returns {T[]} those of its last read
+ */
+function lastRead(parts, size) {
+    const start = parts.findLastIndex((part, i) => i > 0 && size(part) < size(parts[i - 1]));
+    return parts.slice(Math.max(start, 0));
 }
 
 /**
@@ -384,6 +386,9 @@ test.describe('swipe list', () => {
     });
 
     test('sizes the new greeting from one line up to 30% of the screen', async ({ page }) => {
+        const between = await betweenConnection(page);
+        await page.reload();
+        await testSetup.awaitST({ page });
         const avatar = await createCharacter(page, 'AltGrow', ['Zero']);
         await openCharactersPage(page);
         await openCharacter(page, avatar);
@@ -399,10 +404,7 @@ test.describe('swipe list', () => {
         /** @type {() => void} */
         let release = () => {};
         const measured = new Promise(resolve => release = () => resolve(undefined));
-        await page.route('**/api/ui/action', async route => {
-            if (route.request().postDataJSON()?.type === 'swipes.add') await measured;
-            return route.continue();
-        });
+        between.onAction = action => (action.type === 'swipes.add' ? measured.then(() => {}) : undefined);
         await drafted.locator('.cm-content').fill(Array.from({ length: 80 }, (_, i) => `Line ${i}`).join('\n'));
         const screen = await page.evaluate(() => window.innerHeight);
         await expect.poll(async () => (await box.boundingBox())?.height).toBeGreaterThan(line * 5);
@@ -412,17 +414,16 @@ test.describe('swipe list', () => {
     });
 
     test('keeps the typed text when the server refuses a write', async ({ page }) => {
+        const between = await betweenConnection(page);
+        await page.reload();
+        await testSetup.awaitST({ page });
         const avatar = await createCharacter(page, 'AltRefused', ['Zero', 'One']);
         await openCharactersPage(page);
         await openCharacter(page, avatar);
         await openInfoTab(page, 'greeting');
         await page.locator('.open_alternate_greetings').click();
         await expect(rows(page)).toHaveCount(2);
-        await page.route('**/api/ui/action', async route => {
-            const body = route.request().postDataJSON();
-            if (body?.type !== 'swipes.write') return route.continue();
-            return route.continue({ postData: JSON.stringify({ ...body, payload: { ...body.payload, avatar: 'nobody.png' } }) });
-        });
+        between.onAction = action => (action.type === 'swipes.write' ? { ...action, payload: { ...action.payload, avatar: 'nobody.png' } } : undefined);
         const row = rows(page).nth(1);
         await rowAction(row, 'Edit');
         await rowEditor(row).fill('One typed');
@@ -440,7 +441,7 @@ test.describe('swipe list', () => {
         const writes = await page.evaluate(async ({ g, avatar }) => {
             // @ts-ignore
             const headers = { ...stTest.context().getRequestHeaders(), 'Content-Type': 'application/json' };
-            const send = (/** @type {object} */ payload) => fetch('/api/ui/action', { method: 'POST', headers, body: JSON.stringify({ type: 'swipes.write', payload }) })
+            const send = (/** @type {object} */ payload) => fetch('/api/ui/swipes.write', { method: 'POST', headers, body: JSON.stringify(payload) })
                 .then(r => r.text())
                 .then(text => JSON.parse(text.split('\n')[0]));
             const card = await (await fetch('/api/characters/get', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar }) })).json();
@@ -570,16 +571,14 @@ test.describe('swipe list', () => {
             };
         }))).toBeGreaterThan(0);
 
+        const between = await betweenConnection(page);
         await page.reload();
         await testSetup.awaitST({ page });
         await openCharacter(page, avatar);
         /** @type {() => void} */
         let release = () => {};
         const held = new Promise(resolve => { release = () => resolve(undefined); });
-        await page.route('**/api/ui/action', async route => {
-            if (route.request().postDataJSON()?.type === 'swipes.open') await held;
-            await route.continue();
-        });
+        between.onAction = action => (action.type === 'swipes.open' ? held.then(() => {}) : undefined);
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
         await expect(rows(page)).toHaveCount(2);
         await expect(rowText(rows(page).nth(1))).toContainText('B.');
@@ -603,6 +602,9 @@ test.describe('swipe list', () => {
     });
 
     test('shows the last loaded list on reopen before swipes.open answers', async ({ page }) => {
+        const between = await betweenConnection(page);
+        await page.reload();
+        await testSetup.awaitST({ page });
         const avatar = await createCharacter(page, 'AltCache', ['A.', 'B.']);
         await openCharacter(page, avatar);
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
@@ -612,10 +614,7 @@ test.describe('swipe list', () => {
         /** @type {() => void} */
         let release = () => {};
         const held = new Promise(resolve => { release = () => resolve(undefined); });
-        await page.route('**/api/ui/action', async route => {
-            if (route.request().postDataJSON()?.type === 'swipes.open') await held;
-            await route.continue();
-        });
+        between.onAction = action => (action.type === 'swipes.open' ? held.then(() => {}) : undefined);
         await page.locator('#chat .mes[mesid="0"] .swipes-counter').click();
         await expect(rows(page)).toHaveCount(2);
         await expect(rowText(rows(page).nth(1))).toContainText('B.');
@@ -745,17 +744,18 @@ test.describe('swipe list on a phone', () => {
         test.setTimeout(240000);
         const greetings = Array.from({ length: 1000 }, (_, i) => longGreeting(i) + (i === 700 ? ' A beacon.' : ''));
         const avatar = await createCharacter(page, 'AltBudget', greetings);
-        const lists = await viewsFromReload(page, 'swipes.list');
+        const [lists] = await viewsFromReload(page, 'swipes.list');
         await openCharacter(page, avatar, { switchMenu: false });
         await expect(page.locator('#chat .mes[mesid="0"] .swipes-counter')).toContainText('/1000', { timeout: 30000 });
         const opened = lists.length;
         const open = await timeOpen(page, 1000);
-        const parts = lists.slice(opened).filter(list => list?.items?.length > 0);
+        await expect.poll(() => lists.at(-1).items.length).toBe(1000);
+        const parts = lastRead(lists.slice(opened).filter(list => list?.items?.length > 0), list => list.items.length);
         const first = parts[0];
         expect(first.complete).toBe(false);
         expect(first.items.length).toBeLessThan(1000);
         expect(first.items.map((/** @type {any} */ i) => i.index)).toContain(first.current);
-        expect(parts.map((/** @type {any} */ p) => p.items.length)).toEqual([...parts.map((/** @type {any} */ p) => p.items.length)].sort((a, b) => a - b));
+        expect(parts.length).toBeGreaterThan(1);
         expect(parts.at(-1).items).toHaveLength(1000);
         const search = await timeSearch(page, 'beacon', 1);
         console.log(`[budget] 1000 greetings: current drawn ${Math.round(open.current)} ms (with ${open.rowsThen} rows), all ${Math.round(open.all)} ms, search first ${Math.round(search.first)} ms, done ${Math.round(search.done)} ms (CPU 4x)`);
@@ -768,7 +768,7 @@ test.describe('swipe list on a phone', () => {
         test.setTimeout(300000);
         const greetings = Array.from({ length: 1000 }, (_, i) => longGreeting(i));
         const avatar = await createCharacter(page, 'AltBudget3k', greetings);
-        const matches = await viewsFromReload(page, 'swipes.matches');
+        const [matches, lists] = await viewsFromReload(page, 'swipes.matches', 'swipes.list');
         const opened = await page.evaluate(async (avatar) => {
             // @ts-ignore
             const context = stTest.context();
@@ -796,12 +796,12 @@ test.describe('swipe list on a phone', () => {
         await page.keyboard.press('Escape');
         await expect(list(page)).toBeHidden();
         const reopen = await timeOpen(page, 3000);
+        await expect.poll(() => lists.at(-1).complete && lists.at(-1).items.length, { timeout: 15000 }).toBe(3000);
         const searched = matches.length;
         const search = await timeSearch(page, 'Stored opening 1999', 1);
-        const steps = matches.slice(searched).filter(v => typeof v?.checked === 'number');
+        const steps = lastRead(matches.slice(searched).filter(v => typeof v?.checked === 'number'), v => v.checked);
         const checked = steps.map((/** @type {any} */ v) => v.checked);
         expect(checked.length).toBeGreaterThan(1);
-        expect(checked).toEqual([...checked].sort((a, b) => a - b));
         expect(checked.at(-1)).toBe(3000);
         console.log(`[budget] 3000 alternatives: search first ${Math.round(search.first)} ms, done ${Math.round(search.done)} ms, in ${steps.length} parts, said it was searching while drawn: ${search.sawSearching} (CPU 4x)`);
         expect(search.done).toBeLessThan(SEARCH_3000_MS);

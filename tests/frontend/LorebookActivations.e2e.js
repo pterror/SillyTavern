@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { test, expect } from './fixtures.js';
+import { actionSent, betweenConnection } from './connection.js';
 import { testSetup, openCharactersPage, chatBox, windowTabs } from './frontent-test-utils.js';
 import { connectLlamaCpp } from './llamacpp-mock.js';
 import { closeWorlds, makeWorld, useInEveryChat, worldsPane } from './worlds.js';
@@ -186,12 +187,9 @@ test('.trigger-mark: hover shows .wb-chat-card; click opens the entry through wo
         await testSetup.awaitST({ page });
         await openCharacter(page, avatar);
         await expect(marks).toHaveText('lantern', { timeout: 15000 });
-        const opened = page.waitForRequest(request => {
-            if (!request.url().endsWith('/api/ui/action')) return false;
-            return request.postDataJSON()?.type === 'worldbuilding.navigate' && request.postDataJSON()?.payload?.to?.kind === 'at';
-        });
+        const opened = actionSent(page, 'worldbuilding.navigate', payload => payload.to.kind === 'at');
         await marks.click();
-        const opening = (await opened).postDataJSON().payload;
+        const opening = (await opened).payload;
         const activated = await page.evaluate(async () => {
             const { chat } = await import('/scripts/chat-state.js');
             return chat[2].extra.activations.entries[0].ref;
@@ -236,7 +234,7 @@ test('.trigger-mark and .chat-name: survive a theme switch, a chat_display chang
                 { type: 'presets.all.create', payload: { name: 'Celestial Macaron', builtIn: 'theme/Celestial Macaron' } },
                 { type: 'presets.all.switchOn', payload: { name: 'Celestial Macaron' } },
             ]) {
-                const response = await fetch('/api/ui/action', { method: 'POST', headers, body: JSON.stringify(action) });
+                const response = await fetch(`/api/ui/${action.type}`, { method: 'POST', headers, body: JSON.stringify(action.payload) });
                 const done = await response.json();
                 if (!done.ok) throw new Error(`${action.type}: ${done.error}`);
             }
@@ -262,6 +260,7 @@ test('character_book entry: opens from View/Edit Embedded Lore, .trigger-mark an
     test.setTimeout(120000);
     const mock = await startLlamaCpp();
     try {
+        const between = await betweenConnection(page);
         await testSetup.awaitST({ page });
         const avatar = await page.evaluate(async () => {
             const { getRequestHeaders } = await import('/scripts/request-headers.js');
@@ -291,15 +290,11 @@ test('character_book entry: opens from View/Edit Embedded Lore, .trigger-mark an
         const release = new Promise(resolve => { releaseOpening = () => resolve(undefined); });
         let openingRequested = () => {};
         const requested = new Promise(resolve => { openingRequested = () => resolve(undefined); });
-        const routeOpening = async (route) => {
-            const request = route.request().postDataJSON();
-            if (request.type === 'worldbuilding.navigate' && request.payload.to.kind === 'character') {
-                openingRequested();
-                await release;
-            }
-            await route.continue();
+        between.onAction = action => {
+            if (action.type !== 'worldbuilding.navigate' || action.payload.to.kind !== 'character') return;
+            openingRequested();
+            return release;
         };
-        await page.route('**/api/ui/action', routeOpening);
         try {
             await page.locator('#char-management-dropdown').selectOption({ label: 'View/Edit Embedded Lore' });
             await requested;
@@ -310,7 +305,6 @@ test('character_book entry: opens from View/Edit Embedded Lore, .trigger-mark an
             await expect(worldsPane(page).locator('.wb-card-name')).toHaveText('Embedded lantern');
         } finally {
             releaseOpening();
-            await page.unroute('**/api/ui/action', routeOpening);
         }
         await closeWorldsToChat(page, 'Embedded');
         await connectLlamaCpp(page, mock.url);

@@ -658,7 +658,7 @@ export async function useTheme(page, name, settings) {
         // @ts-ignore
         const headers = stTest.context().getRequestHeaders();
         const act = async (/** @type {string} */ type, /** @type {object} */ payload) =>
-            (await fetch('/api/ui/action', { method: 'POST', headers, body: JSON.stringify({ type, payload }) })).json();
+            (await fetch(`/api/ui/${type}`, { method: 'POST', headers, body: JSON.stringify(payload) })).json();
         return [
             await act('presets.all.import', { name, settings, overwrite: false }),
             await act('presets.all.switchOn', { name }),

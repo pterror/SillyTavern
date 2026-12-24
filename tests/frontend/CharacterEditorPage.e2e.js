@@ -1,6 +1,7 @@
 import { assignedTag, pickTag, tagsField } from './tag-manager-utils.js';
 import path from 'node:path';
 import { test, expect } from './fixtures.js';
+import { betweenConnection } from './connection.js';
 import { charactersButton, openCharactersPage, testSetup, windowTabs } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
@@ -310,6 +311,7 @@ test.describe('character editor page', () => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
         const other = await context.newPage();
+        const between = await betweenConnection(other);
         await testSetup.awaitST({ page: other });
         await edit(page, avatar);
         await edit(other, avatar);
@@ -323,14 +325,17 @@ test.describe('character editor page', () => {
         let held = 0;
         /** @type {string[]} */
         const outcomes = [];
-        await other.route('**/api/ui/action', async (route) => {
-            const body = route.request().postDataJSON();
-            if (body?.type !== 'characterEditor.write') return route.continue();
-            if (held++ === 0) await released;
-            const response = await route.fetch();
-            outcomes.push(Object.keys((await response.json()).outcome ?? {})[0] ?? '');
-            await route.fulfill({ response });
-        });
+        /** @type {Set<string>} */
+        const writes = new Set();
+        between.onAction = action => {
+            if (action.type !== 'characterEditor.write') return;
+            writes.add(action.id);
+            if (held++ === 0) return released;
+        };
+        between.onAnswer = (id, answer) => {
+            if (writes.has(id)) outcomes.push(Object.keys(answer.outcome ?? {})[0] ?? '');
+            return true;
+        };
         await there.click();
         await other.keyboard.press('Control+Home');
         for (let i = 0; i < 2; i++) await other.keyboard.press('ArrowRight');
@@ -706,6 +711,7 @@ test.describe('character editor page', () => {
     });
 
     test('characterEditor.greetingWrite: rebases a stale write after the pager moved away', async ({ page, context }) => {
+        const between = await betweenConnection(page);
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.', ['Second.']);
         const other = await context.newPage();
@@ -726,13 +732,17 @@ test.describe('character editor page', () => {
         let held = 0;
         /** @type {string[]} */
         const outcomes = [];
-        await page.route('**/api/ui/action', async (route) => {
-            if (route.request().postDataJSON()?.type !== 'characterEditor.greetingWrite') return route.continue();
-            if (held++ === 0) await released;
-            const response = await route.fetch();
-            outcomes.push(Object.keys((await response.json()).outcome ?? {})[0] ?? '');
-            await route.fulfill({ response });
-        });
+        /** @type {Set<string>} */
+        const writes = new Set();
+        between.onAction = action => {
+            if (action.type !== 'characterEditor.greetingWrite') return;
+            writes.add(action.id);
+            if (held++ === 0) return released;
+        };
+        between.onAnswer = (id, answer) => {
+            if (writes.has(id)) outcomes.push(Object.keys(answer.outcome ?? {})[0] ?? '');
+            return true;
+        };
         /**
          * Replaces "Second" in the shown greeting with `word`
          * @param {import('@playwright/test').Page} where

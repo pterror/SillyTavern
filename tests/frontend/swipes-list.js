@@ -1,3 +1,4 @@
+import { actionAnswered } from './connection.js';
 import { expect } from '@playwright/test';
 import { openInfoTab } from './frontent-test-utils.js';
 
@@ -73,34 +74,14 @@ export async function openGreetingsList(page, count) {
 }
 
 /**
- * @param {import('@playwright/test').Response} response
- */
-export async function bodyOf(response) {
-    return JSON.parse((await response.text()).split('\n')[0]);
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} type
- * @param {(payload: any) => boolean} [which]
- */
-export function waitForAction(page, type, which = () => true) {
-    return page.waitForResponse(r => new URL(r.url()).pathname === '/api/ui/action'
-        && r.request().postDataJSON()?.type === type && which(r.request().postDataJSON()?.payload), { timeout: 15000 });
-}
-
-/** @param {import('@playwright/test').Page} page */
-export const waitForGreetingResponse = page => waitForAction(page, 'swipes.greeting');
-
-/**
  * @param {import('@playwright/test').Page} page
  * @param {() => Promise<void>} act
  * @param {{ rejected?: boolean }} [options]
  */
 async function operate(page, act, { rejected = false } = {}) {
-    const greetingResponse = waitForGreetingResponse(page);
+    const greetingResponse = actionAnswered(page, 'swipes.greeting');
     await act();
-    expect((await bodyOf(await greetingResponse)).ok).toBe(!rejected);
+    expect((await greetingResponse).ok).toBe(!rejected);
 }
 
 /**
@@ -113,9 +94,9 @@ async function operate(page, act, { rejected = false } = {}) {
 export async function listEdit(page, index, text) {
     const row = typeof index === 'number' ? greetingRow(page, index) : await rowWithText(page, index);
     await rowAction(row, 'Edit');
-    const written = waitForAction(page, 'swipes.write', payload => payload.text === text);
+    const written = actionAnswered(page, 'swipes.write', payload => payload.text === text);
     await rowEditor(row).fill(text);
-    const body = await bodyOf(await written);
+    const body = await written;
     expect(body.ok).toBe(true);
     return body.outcome;
 }
@@ -128,9 +109,9 @@ export async function listEdit(page, index, text) {
  */
 export async function listAdd(page, text) {
     await greetingsList(page).getByRole('button', { name: 'New greeting' }).click();
-    const added = waitForAction(page, 'swipes.add');
+    const added = actionAnswered(page, 'swipes.add');
     await greetingsList(page).locator('[data-kit=user-text-editor] .cm-content').last().fill(text);
-    const body = await bodyOf(await added);
+    const body = await added;
     expect(body.ok).toBe(true);
     return body.outcome;
 }
