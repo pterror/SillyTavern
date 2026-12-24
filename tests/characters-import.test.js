@@ -308,6 +308,69 @@ describe('POST /api/characters/import - PNG avatar', () => {
         expect(Buffer.from(await response.arrayBuffer()).equals(nativeCard('jpeg').image)).toBe(true);
     });
 
+    const EXPORT_FORMATS = ['png', 'webp', 'jpeg'];
+
+    async function importCard(bytes, format) {
+        const form = new FormData();
+        form.append('avatar', new Blob([bytes]), `ghost.${format}`);
+        form.append('file_type', format);
+        const response = await fetch(`${baseUrl}/api/characters/import`, { method: 'POST', body: form });
+        expect(response.status).toBe(200);
+        const { avatar, duplicate } = await response.json();
+        expect(duplicate).toBeUndefined();
+        return avatar;
+    }
+
+    async function exportCard(avatar, format) {
+        const response = await fetch(`${baseUrl}/api/characters/export`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ format, avatar_url: avatar }) });
+        expect(response.status).toBe(200);
+        return { response, bytes: Buffer.from(await response.arrayBuffer()) };
+    }
+
+    async function storedCard(avatar) {
+        const [card] = await user.store.lib.cards([avatar]);
+        delete card.create_date;
+        return card;
+    }
+
+    async function shownImage(avatar) {
+        const { Jimp } = await import('../src/jimp.js');
+        const { bitmap } = await Jimp.fromBuffer(Buffer.from(await (await fetch(`${baseUrl}/avatar/${avatar}`)).arrayBuffer()));
+        return { width: bitmap.width, height: bitmap.height, pixels: Buffer.from(bitmap.data).toString('base64') };
+    }
+
+    test.each(EXPORT_FORMATS)('exports a %s card in every format, each named as what it is and imported as the same card', async from => {
+        const { cardImage } = await import('../src/card-image.js');
+        const { writeInFormat, nativeCardMime } = await import('../src/character-card-parser.js');
+        const { Jimp } = await import('../src/jimp.js');
+        const picture = Buffer.from(await new Jimp({ width: 41, height: 30, color: 0xff8800ff }).getBuffer('image/png'));
+        const name = 'Zoë 😀';
+        const data = { name, description: 'é'.repeat(70_000), first_mes: 'Hi', tags: ['ghost'], extensions: { own: { kept: true } } };
+        const avatar = await importCard(writeInFormat(await cardImage(picture, from), JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name, data })), from);
+        const card = await storedCard(avatar);
+        expect(card.data).toMatchObject({ name, description: data.description });
+
+        for (const format of EXPORT_FORMATS) {
+            const { response, bytes } = await exportCard(avatar, format);
+            expect(response.headers.get('content-type')).toBe(`image/${format}`);
+            expect(response.headers.get('content-disposition')).toBe(`attachment; filename="${path.parse(avatar).name}.${format}"`);
+            expect(nativeCardMime(bytes) ?? 'image/png').toBe(`image/${format}`);
+
+            const again = await importCard(bytes, format);
+            expect(path.extname(again)).toBe(`.${format}`);
+            expect(await storedCard(again)).toEqual(card);
+            if (format === from) expect(await shownImage(again)).toEqual(await shownImage(avatar));
+        }
+    });
+
+    test('exports an animated card as an animated WebP', async () => {
+        const { encodeApng, decodeFrames } = await import('../src/image-frames.js');
+        const frames = [0, 255].map(shade => ({ rgba: new Uint8Array(20 * 20 * 4).fill(255).map((v, i) => (i % 4 === 0 ? shade : v)), delay: 80 }));
+        const avatar = await importCard(writeCard(encodeApng({ width: 20, height: 20, frames }), JSON.stringify({ name: 'Ghost' })), 'png');
+        const exported = await decodeFrames((await exportCard(avatar, 'webp')).bytes);
+        expect(exported.frames.map(f => f.delay)).toEqual([80, 80]);
+    });
+
     test('keeps an uncropped PNG upload byte for byte', async () => {
         const { default: extract } = await import('png-chunks-extract');
         const sourceCard = writeCard(BLANK_PNG, JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'Ghost', data: { name: 'Ghost' } }));

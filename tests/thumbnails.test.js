@@ -109,9 +109,10 @@ async function get(url) {
 /**
  * @param {string} url
  * @param {object} [body]
+ * @param {Record<string, string>} [headers]
  */
-async function post(url, body = {}) {
-    return fetch(`${baseUrl}${url}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+async function post(url, body = {}, headers = {}) {
+    return fetch(`${baseUrl}${url}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
 }
 
 beforeAll(async () => {
@@ -406,7 +407,8 @@ describe('force_avatar', () => {
         await seedCharacter('Bob B.png', png);
         const { readBack, rawText } = await importOne({ name: 'Bob', is_user: false, mes: 'hi', send_date: 1, force_avatar: ref, extra: {} });
         const storedMessage = await readBack();
-        const edit = (/** @type {Record<string, any>} */ content) => post('/api/chats/message/edit', { avatar_url: 'Alice.png', node_id: storedMessage.node_id, content });
+        const tab = { 'X-ST-Session': crypto.randomUUID() };
+        const edit = (/** @type {Record<string, any>} */ content) => post('/api/chats/message/edit', { avatar_url: 'Alice.png', node_id: storedMessage.node_id, content }, tab);
         expect((await edit({ ...storedMessage, mes: 'changed', force_avatar: storedMessage.force_avatar_url })).ok).toBe(false);
         expect((await edit({ ...storedMessage, mes: 'changed', force_avatar: urls.animatedUrl('b'.repeat(64), 'avatar') })).ok).toBe(false);
         expect((await readBack()).mes).toBe('hi');

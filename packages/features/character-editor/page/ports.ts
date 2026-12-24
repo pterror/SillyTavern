@@ -65,7 +65,7 @@ export type CardActions = {
     rename(avatar: string, name: string): Promise<void>;
     // Confirms first, with an option to delete its chats too.
     remove(avatar: string): Promise<void>;
-    exportCard(avatar: string, format: 'png' | 'json'): Promise<void>;
+    exportCard(avatar: string, format: 'png' | 'webp' | 'jpeg' | 'json'): Promise<void>;
     duplicate(avatar: string): Promise<void>;
     toPersona(avatar: string): Promise<void>;
     openSource(avatar: string): Promise<void>;

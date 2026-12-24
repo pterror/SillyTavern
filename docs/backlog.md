@@ -10,7 +10,6 @@ Fixing something on an old page that step 3 replaces is not a task.
 
 ## Now: the new data
 
-- Who is present, who speaks next and rounds of replies, on the server: finished on `feat/server-turns`, to be merged at the next restart.
 - Engine: histories and the recycle bin (`feat/engine-histories`), entries in several lorebooks (`feat/engine-lorebooks`). The recycle bin test for chats fails now and then.
 - Engine: the order of relations as one ordered list instead of fractional positions. It changes what is stored, so it comes before the conversion.
 - Conversion: the report, then the writing half. Only it reads earlier forms; the app's code for them goes (`settings-document.js`, `adoptCardTags`).
@@ -21,11 +20,8 @@ Fixing something on an old page that step 3 replaces is not a task.
 
 ## Any time
 
-- Card export: the right extension and type for a WebP or JPEG card exported as PNG; export as WebP and JPEG.
-- Themes using `lab()` or `color()` count as dark.
-- Three failing tests: `displayed-thumbnail`, `settings-save-partial`, `thumbnails`.
-- Benchmarks that no longer run: `scripts/bench-search-synth.mjs`, and `engine/examples/measure.rs` once the engine branches are merged.
-- The 13 settings that differ from before the conversion, and the missing `include_body`.
+- `engine/examples/measure.rs` no longer compiles; fix it once the engine branches are merged.
+- Six `instruct/*` sequences had Alpaca-style values with a Gemma model on December 21: find out what set them, if the user did not.
 - Tokenizers: find names by alias at request time; cover the missing model families.
-- Server logging: short and structured, nothing logged on success. After `feat/server-turns`.
+- Server logging: short and structured, nothing logged on success.
 - Leftovers to delete, each after asking: the moving UI codes, one-off scripts, uncalled routes and unused exports, bundled presets never edited, finished worktrees, old backups.

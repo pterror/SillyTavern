@@ -1,5 +1,7 @@
 import { assignedTag, pickTag, tagsField } from './tag-manager-utils.js';
+import fs from 'node:fs';
 import path from 'node:path';
+import { read as readCard } from '../../src/character-card-parser.js';
 import { test, expect } from './fixtures.js';
 import { betweenConnection } from './connection.js';
 import { charactersButton, openCharactersPage, testSetup, windowTabs } from './frontent-test-utils.js';
@@ -536,11 +538,19 @@ test.describe('character editor page', () => {
         }, avatar)).not.toBe(200);
     });
 
-    test('More… Export as JSON and Duplicate act on the edited character', async ({ page }) => {
+    test('More… Export as and Duplicate act on the edited character', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
         await edit(page, avatar);
         const more = button(editor(page), 'More…');
+        for (const [format, extension] of [['PNG', 'png'], ['WebP', 'webp'], ['JPEG', 'jpeg']]) {
+            const image = page.waitForEvent('download');
+            await more.click();
+            await menuItem(page, `Export as ${format}`).click();
+            const file = await (await image).path();
+            expect((await image).suggestedFilename()).toMatch(new RegExp(`\\.${extension}$`));
+            expect(JSON.parse(readCard(fs.readFileSync(file))).data.name).toBe('Rogue');
+        }
         const download = page.waitForEvent('download');
         await more.click();
         await menuItem(page, 'Export as JSON').click();
