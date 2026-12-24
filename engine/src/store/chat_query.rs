@@ -109,6 +109,7 @@ fn messages_batch(view: &View, ids: &[u64]) -> Result<Vec<Js>, StoreError> {
         let mut values = Vec::new();
         let mut times = Vec::new();
         let mut branches = Vec::new();
+        let mut speaker = chat::speaker_in(r)?;
         if shape.extras == 0 {
             if chat::text_in_append(super::kinds::id(r, chat::APPEND_FLAGS)) {
                 texts.push(Js::Obj(vec![
@@ -137,6 +138,11 @@ fn messages_batch(view: &View, ids: &[u64]) -> Result<Vec<Js>, StoreError> {
             )?;
             for ((k, _), vr) in vs.iter().zip(vrecs) {
                 let f = field_after(k, key::MSG_VALUE)?;
+                if f == FieldRef::Code(chat::SPEAKER)
+                    && let Some(s) = chat::parse_speaker(bytes(&vr, 2))
+                {
+                    speaker = s;
+                }
                 values.push(Js::Obj(vec![
                     ("field", field_js(&f)),
                     ("json", Js::Text(bytes(&vr, 2).to_vec())),
@@ -188,14 +194,14 @@ fn messages_batch(view: &View, ids: &[u64]) -> Result<Vec<Js>, StoreError> {
             _ => unreachable!("checked by Record::new"),
         };
         let depth = match &depths[j] {
-            Some(b) => Js::Big(parse_varints::<2>(b)?[0]),
+            Some(b) => Js::Big(parse_varints::<3>(b)?[0]),
             None => Js::Null,
         };
         out[i] = Js::Obj(vec![
             ("id", Js::Big(m)),
             ("parent", opt_big(locs[j].1)),
             ("owner", Js::Big(super::kinds::id(r, APPEND_OWNER))),
-            ("speaker", opt_id(3)),
+            ("speaker", speaker_js(speaker)),
             ("name", opt_text(4)),
             ("time", Js::Num(time as f64)),
             (
@@ -627,6 +633,29 @@ pub fn state_at(view: &View, tree: u64, at: Option<u64>) -> Result<Js, StoreErro
     ))
 }
 
+/// The changes to the keys `wanted` above `at`, as `state::stated`. `change` names one, to revert or unset it.
+pub fn stated(view: &View, tree: u64, at: Option<u64>, wanted: &state::Wanted, every: bool) -> Result<Js, StoreError> {
+    let list = state::stated(view, tree, at, wanted, every)?.into_iter().map(|s| {
+        Js::Obj(vec![
+            ("field", field_js(&s.key)),
+            ("json", s.json.map_or(Js::Null, Js::Text)),
+            ("change", Js::Big(s.change)),
+            (
+                "message",
+                match s.hang {
+                    state::Hang::Message(m) => Js::Big(m),
+                    state::Hang::Tree(_) => Js::Null,
+                },
+            ),
+        ])
+    });
+    Ok(Js::Arr(list.collect()))
+}
+
+pub fn matching_start(view: &View, wanted: &[(FieldRef, Vec<u8>)]) -> Result<Js, StoreError> {
+    Ok(opt_big(super::who::matching_start(view, wanted)?))
+}
+
 fn stats_js(s: stats::Stats, estimate: bool) -> Js {
     let c = |i: u64| Js::Num(s.counters[i as usize] as f64);
     Js::Obj(vec![
@@ -647,22 +676,25 @@ fn stats_js(s: stats::Stats, estimate: bool) -> Js {
     ])
 }
 
-pub fn chat_stats(view: &View, owners: &[u64]) -> Result<Js, StoreError> {
-    let list = owners
+fn speaker_js(s: chat::Speaker) -> Js {
+    match s {
+        chat::Speaker::Character(c) => Js::Big(c),
+        chat::Speaker::Nobody => Js::Text(b"nobody".to_vec()),
+        chat::Speaker::Unknown => Js::Text(b"unknown".to_vec()),
+    }
+}
+
+pub fn chat_stats(view: &View, characters: &[u64]) -> Result<Js, StoreError> {
+    let estimate = prune::any_pending(view)? || super::hidden_lines::any_pending(view)?;
+    let list = characters
         .iter()
         .map(|o| {
-            Ok(stats_js(
-                stats::owner_stats(view, *o)?,
-                prune::pending_in(view, *o)?,
-            ))
+            Ok(stats_js(stats::character_stats(view, *o)?, estimate))
         })
         .collect::<Result<Vec<_>, StoreError>>()?;
     Ok(Js::Obj(vec![
-        ("owners", Js::Arr(list)),
-        (
-            "totals",
-            stats_js(stats::total_stats(view)?, prune::any_pending(view)?),
-        ),
+        ("characters", Js::Arr(list)),
+        ("totals", stats_js(stats::total_stats(view)?, estimate)),
     ]))
 }
 
@@ -774,9 +806,7 @@ pub fn subtree_drops(
         .map(|(c, _)| (c, None))
         .chain(changes.into_iter().map(|(c, m)| (c, Some(m))))
     {
-        let Some(key) = change_key(view, c)? else {
-            continue;
-        };
+        let key = change_key(view, c)?;
         cs.push(Js::Obj(vec![
             ("id", Js::Big(c)),
             ("message", m.map_or(Js::Null, Js::Big)),
@@ -809,18 +839,14 @@ pub fn produced(view: &View, ms: &[u64]) -> Result<Js, StoreError> {
     Ok(Js::Arr(out))
 }
 
-/// Key set by change `c`; `None` for a chat variable change.
-fn change_key(view: &View, c: u64) -> Result<Option<Js>, StoreError> {
+fn change_key(view: &View, c: u64) -> Result<Js, StoreError> {
     let l = state::change_loc(view, c)?
         .ok_or_else(|| StoreError::Entry(format!("change {c} has no record")))?;
     let (r, _) = view.record(l.pos)?;
-    if state::is_variable(&r) {
-        return Ok(None);
-    }
-    Ok(Some(match &r.values[6] {
+    Ok(match &r.values[6] {
         Value::Field(f) => field_js(f),
         _ => unreachable!("checked by Record::new"),
-    }))
+    })
 }
 
 pub fn active_changes(view: &View, m: u64) -> Result<Js, StoreError> {
@@ -832,9 +858,6 @@ pub fn active_changes(view: &View, m: u64) -> Result<Js, StoreError> {
         let l = state::change_loc(view, c)?
             .ok_or_else(|| StoreError::Entry(format!("change {c} has no record")))?;
         let (r, _) = view.record(l.pos)?;
-        if state::is_variable(&r) {
-            continue;
-        }
         let text = |i: usize| match &r.values[i] {
             Value::Text(t) => Js::Text(t.clone()),
             _ => Js::Null,

@@ -1,5 +1,6 @@
 pub mod basis;
 pub mod bin;
+pub mod who;
 pub mod book_stats;
 pub mod books;
 pub mod bulk;
@@ -625,14 +626,13 @@ impl Store {
             ))));
         }
         let merges = records.iter().any(|r| r.kind.name == "tagMerge");
-        let moves = records.iter().any(|r| r.kind.name == "messageParent");
+        let moves = records.iter().any(who::may_walk);
         let prunes = records
             .iter()
             .any(|r| {
                 matches!(
                     r.kind.name,
                     "subtreeDelete"
-                        | "rootStateClear"
                         | "histPurge"
                         | "entityDelete"
                         | "binned"
@@ -1694,7 +1694,7 @@ impl Inner {
                         .chain(pending_below.iter().copied())
                         .collect();
                     let view = self.view(layers, below, Some(&memo));
-                    deriver(rec.kind).derive(&rec, Loc { pos, len }, &view, &mut out)?;
+                    who::derive(deriver(rec.kind), &rec, Loc { pos, len }, &view, &mut out)?;
                 }
                 pending.insert(pos, (rec, len));
                 out.apply(&mut entries);
@@ -1819,7 +1819,6 @@ impl Inner {
             Box::new(move |view, out| {
                 let found_one = prune::step(view, out)?
                     || hidden_lines::step(view, out)?
-                    || state::clear_step(view, out)?
                     || history::purge_step(view, out)?;
                 found.store(found_one, Ordering::Relaxed);
                 Ok(())
@@ -1966,7 +1965,7 @@ impl Inner {
                 let d = deriver(rec.kind);
                 match moved_from.take() {
                     Some(from) => d.repoint(&rec, from, at, &view, &mut out),
-                    None => d.derive(&rec, at, &view, &mut out),
+                    None => who::derive(d, &rec, at, &view, &mut out),
                 }
                 .map_err(|e| {
                     StoreError::Replay(format!("{} record at {pos}: {e}", rec.kind.name))
@@ -2036,13 +2035,12 @@ impl Inner {
                 self.kick_depths();
             }
             let pending = key::of(prune::PRUNE);
-            let clears = key::of(state::ROOT_CLEAR);
             let purges = key::of(history::PURGE);
             let hides = key::of(hidden_lines::HIDE_STEP);
             let waiting = |p: &[u8]| {
                 !matches!(self.ks.scan(p, &key::prefix_end(p), 1), Ok(f) if f.is_empty())
             };
-            if waiting(&pending) || waiting(&clears) || waiting(&purges) || waiting(&hides) {
+            if waiting(&pending) || waiting(&purges) || waiting(&hides) {
                 self.kick_prunes();
             }
             return true;
@@ -2105,7 +2103,10 @@ impl Inner {
                 }
                 let view = self.view(layers, pending, None);
                 let mut out = Out::default();
-                let r = guarded(&self.log, || f(&view, &mut out));
+                let r = guarded(&self.log, || {
+                    f(&view, &mut out)?;
+                    who::after(&view, None, &mut out)
+                });
                 drop(view);
                 commit_checks::strip(&mut out);
                 match r {
@@ -2191,7 +2192,7 @@ impl Inner {
                         let view = self.view(layers, pending, Some(&memo));
                         match moved_from {
                             Some(from) => d.repoint(&rec, from, at, &view, &mut out)?,
-                            None => d.derive(&rec, at, &view, &mut out)?,
+                            None => who::derive(d, &rec, at, &view, &mut out)?,
                         }
                     }
                     records.insert(pos, (rec, len));
@@ -2787,3 +2788,7 @@ mod world_cells_tests;
 mod world_search_tests;
 #[cfg(test)]
 mod bin_tests;
+#[cfg(test)]
+mod who_tests;
+#[cfg(test)]
+mod convert_tests;

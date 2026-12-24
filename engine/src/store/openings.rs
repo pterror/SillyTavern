@@ -82,24 +82,16 @@ fn bad(what: &str) -> StoreError {
     StoreError::Entry(format!("openings index: {what}"))
 }
 
-/// `(card, greeting id)` of group `g` in tree `t` (`greetingGroup`).
-pub fn greeting_of_group(t: u64, g: u64) -> Option<(u64, u64)> {
-    match g {
-        0 => None,
-        g if g < GROUP_SPAN => Some((t, g - 1)),
-        g => (g % GROUP_SPAN).checked_sub(1).map(|i| (g / GROUP_SPAN, i)),
-    }
+/// `(card, greeting id)` of greeting group `g`: `card * 2^32 + id + 1`; 0 is no greeting's.
+pub fn greeting_of_group(g: u64) -> Option<(u64, u64)> {
+    (g % GROUP_SPAN).checked_sub(1).map(|i| (g / GROUP_SPAN, i))
 }
 
-pub fn group_of(t: u64, c: u64, i: u64) -> Option<u64> {
+pub fn group_of(c: u64, i: u64) -> Option<u64> {
     if i + 1 >= GROUP_SPAN {
         return None;
     }
-    if c == t {
-        Some(i + 1)
-    } else {
-        c.checked_mul(GROUP_SPAN).map(|base| base + i + 1)
-    }
+    c.checked_mul(GROUP_SPAN).map(|base| base + i + 1)
 }
 
 /// Location of a card greeting: the default, an item at a position, or not on the card.
@@ -285,14 +277,13 @@ struct MessageWritten<'a> {
 /// Whether opening `m` is linked to group `g`'s greeting (at `kind`) and has exactly its text, after the given writes.
 fn holds_with(
     view: &View,
-    t: u64,
     g: u64,
     kind: Kind,
     m: u64,
     card_written: &Written,
     message_written: &MessageWritten,
 ) -> Result<bool, StoreError> {
-    let Some((c, i)) = greeting_of_group(t, g) else {
+    let Some((c, i)) = greeting_of_group(g) else {
         return Ok(false);
     };
     if kind == Kind::Gone {
@@ -317,12 +308,12 @@ fn holds_with(
 }
 
 /// `holds_with` with no pending writes.
-pub fn holds(view: &View, t: u64, g: u64, m: u64) -> Result<bool, StoreError> {
-    let kind = match greeting_of_group(t, g) {
+pub fn holds(view: &View, g: u64, m: u64) -> Result<bool, StoreError> {
+    let kind = match greeting_of_group(g) {
         Some((c, i)) => kind_of(view, c, i, &Written::default())?,
         None => return Ok(false),
     };
-    holds_with(view, t, g, kind, m, &Written::default(), &MessageWritten::default())
+    holds_with(view, g, kind, m, &Written::default(), &MessageWritten::default())
 }
 
 /// The group's last opening if it holds group `g`'s greeting, after the given writes.
@@ -337,7 +328,7 @@ fn stand_in(
     let Some(last) = order::last(view, List::roots(t, g))? else {
         return Ok(None);
     };
-    Ok(holds_with(view, t, g, kind, last, card_written, message_written)?.then_some(last))
+    Ok(holds_with(view, g, kind, last, card_written, message_written)?.then_some(last))
 }
 
 fn standin_key(t: u64, g: u64) -> Vec<u8> {
@@ -362,7 +353,7 @@ fn set_standin(w: &mut LayeredWrites, t: u64, g: u64, kind: Kind, now: Option<u6
     if was == now {
         return Ok(());
     }
-    if let (Kind::Item(position), Some((c, _))) = (kind, greeting_of_group(t, g)) {
+    if let (Kind::Item(position), Some((c, _))) = (kind, greeting_of_group(g)) {
         for (m, by) in [(was, -1), (now, 1)] {
             if let Some(m) = m {
                 let k = card_leaf(c, position, m);
@@ -391,15 +382,15 @@ fn refresh(
     set_standin(w, t, g, kind, now)
 }
 
-fn current_kind(w: &LayeredWrites, t: u64, g: u64) -> Result<Kind, StoreError> {
-    match greeting_of_group(t, g) {
+fn current_kind(w: &LayeredWrites, g: u64) -> Result<Kind, StoreError> {
+    match greeting_of_group(g) {
         Some((c, i)) => w.with_view(|v| kind_of(v, c, i, &Written::default())),
         None => Ok(Kind::Gone),
     }
 }
 
 fn add_opening(w: &mut LayeredWrites, t: u64, g: u64, m: u64, kind: Kind) -> Result<(), StoreError> {
-    let Some((c, i)) = greeting_of_group(t, g) else {
+    let Some((c, i)) = greeting_of_group(g) else {
         return Ok(());
     };
     let k = group_leaf(g, m);
@@ -417,7 +408,7 @@ fn add_opening(w: &mut LayeredWrites, t: u64, g: u64, m: u64, kind: Kind) -> Res
 }
 
 fn remove_opening(w: &mut LayeredWrites, t: u64, g: u64, m: u64, kind: Kind) -> Result<(), StoreError> {
-    let Some((c, i)) = greeting_of_group(t, g) else {
+    let Some((c, i)) = greeting_of_group(g) else {
         return Ok(());
     };
     let held = standin(w, t, g)? == Some(m);
@@ -470,16 +461,16 @@ pub fn opening_moved(
         let none = MessageWritten::default();
         if from == to {
             let g = from.expect("checked above");
-            let kind = current_kind(w, t, g)?;
+            let kind = current_kind(w, g)?;
             return refresh(w, t, g, kind, &Written::default(), &none);
         }
         if let Some(g) = from.filter(|g| *g != 0) {
-            let kind = current_kind(w, t, g)?;
+            let kind = current_kind(w, g)?;
             remove_opening(w, t, g, m, kind)?;
             refresh(w, t, g, kind, &Written::default(), &none)?;
         }
         if let Some(g) = to.filter(|g| *g != 0) {
-            let kind = current_kind(w, t, g)?;
+            let kind = current_kind(w, g)?;
             add_opening(w, t, g, m, kind)?;
             refresh(w, t, g, kind, &Written::default(), &none)?;
         }
@@ -502,7 +493,7 @@ fn message_written(view: &View, out: &mut Out, written: MessageWritten) -> Resul
         return Ok(());
     }
     layered(view, out, |w| {
-        let kind = current_kind(w, t, g)?;
+        let kind = current_kind(w, g)?;
         refresh(w, t, g, kind, &Written::default(), &written)
     })
 }
@@ -532,7 +523,7 @@ fn greeting_changed(view: &View, out: &mut Out, c: u64, i: u64, was: Kind, card_
         let prefix = key::ids(GREETING_TREES, c, i);
         for (k, _) in w.read_under(&prefix)? {
             let t = get_u64(&k, &mut prefix.len()).ok_or_else(|| bad("bad GREETING_TREES key"))?;
-            let Some(g) = group_of(t, c, i) else {
+            let Some(g) = group_of(c,i) else {
                 continue;
             };
             if was != now {
@@ -706,7 +697,7 @@ fn blocks(view: &View, t: u64, cards: &[u64]) -> Result<Vec<Block>, StoreError> 
             out.push(Block { len: card.greetings(), card, first, default: None });
             continue;
         }
-        let default = match card.default.and_then(|d| group_of(t, c, d)) {
+        let default = match card.default.and_then(|d| group_of(c,d)) {
             Some(group) => {
                 let count = order::count(view, List::roots(t, group))?;
                 let held = standin(view, t, group)?.is_some();
@@ -728,16 +719,12 @@ fn blocks(view: &View, t: u64, cards: &[u64]) -> Result<Vec<Block>, StoreError> 
 }
 
 /// Sorted `[from, to)` ranges of `BY_GROUP` covering member cards' greeting groups.
-fn member_ranges(t: u64, cards: &[u64]) -> Vec<([u8; 16], Option<[u8; 16]>)> {
+fn member_ranges(cards: &[u64]) -> Vec<([u8; 16], Option<[u8; 16]>)> {
     let mut ranges: Vec<_> = cards
         .iter()
         .filter_map(|&c| {
-            if c == t {
-                Some((group_leaf(1, 0), Some(group_leaf(GROUP_SPAN, 0))))
-            } else {
-                let from = c.checked_mul(GROUP_SPAN)?;
-                Some((group_leaf(from, 0), from.checked_add(GROUP_SPAN).map(|to| group_leaf(to, 0))))
-            }
+            let from = c.checked_mul(GROUP_SPAN)?;
+            Some((group_leaf(from + 1, 0), from.checked_add(GROUP_SPAN).map(|to| group_leaf(to, 0))))
         })
         .collect();
     ranges.sort();
@@ -746,10 +733,10 @@ fn member_ranges(t: u64, cards: &[u64]) -> Vec<([u8; 16], Option<[u8; 16]>)> {
 }
 
 /// `BY_GROUP` segments `[from, to)` outside member cards' greeting groups, each with the scope to count it in.
-fn orphan_segments(t: u64, cards: &[u64]) -> Vec<([u8; 16], Option<[u8; 16]>, CountScope)> {
+fn orphan_segments(cards: &[u64]) -> Vec<([u8; 16], Option<[u8; 16]>, CountScope)> {
     let mut out = Vec::new();
     let mut at = [0u8; 16];
-    for (from, to) in member_ranges(t, cards) {
+    for (from, to) in member_ranges(cards) {
         if from > at {
             out.push((at, Some(from), CountScope::Every));
         }
@@ -782,7 +769,7 @@ fn segment_count(view: &View, t: u64, (from, to, scope): &([u8; 16], Option<[u8;
 
 fn orphans_before(view: &View, t: u64, cards: &[u64], upto: Option<&[u8; 16]>) -> Result<u64, StoreError> {
     let mut n = 0;
-    for segment in orphan_segments(t, cards) {
+    for segment in orphan_segments(cards) {
         n += segment_count(view, t, &segment, upto)?;
     }
     Ok(n)
@@ -843,7 +830,7 @@ impl Openings {
         let Some((start, standin)) = self.greeting_block(view, c, i)? else {
             return Ok(None);
         };
-        let count = match group_of(self.t, c, i) {
+        let count = match group_of(c,i) {
             Some(g) => order::count(view, List::roots(self.t, g))?,
             None => 0,
         };
@@ -873,7 +860,7 @@ impl Openings {
                     }
             }
         };
-        let standin = match group_of(self.t, c, i) {
+        let standin = match group_of(c,i) {
             Some(g) => standin(view, self.t, g)?,
             None => None,
         };
@@ -894,7 +881,7 @@ impl Openings {
         if g == 0 {
             return Ok(Some(self.in_blocks + q - 1));
         }
-        if let Some((c, i)) = greeting_of_group(self.t, g)
+        if let Some((c, i)) = greeting_of_group(g)
             && let Some((start, _)) = self.greeting_block(view, c, i)?
         {
             return Ok(Some(start + q - 1));
@@ -911,7 +898,7 @@ impl Openings {
     /// Offset `q` of greeting `(c, i)`'s span: the group's other openings, then the greeting or its stand-in (the
     /// group's last).
     fn in_greeting(&self, view: &View, c: u64, i: u64, q: u64) -> Result<Option<Opening>, StoreError> {
-        let g = group_of(self.t, c, i).ok_or_else(|| bad("greeting has no group"))?;
+        let g = group_of(c,i).ok_or_else(|| bad("greeting has no group"))?;
         let standin = standin(view, self.t, g)?;
         let others = order::count(view, List::roots(self.t, g))? - u64::from(standin.is_some());
         if q < others {
@@ -961,7 +948,7 @@ impl Openings {
         }
         index -= self.ungrouped;
         let tr = by_group(self.t);
-        for segment in orphan_segments(self.t, &self.cards) {
+        for segment in orphan_segments(&self.cards) {
             let n = segment_count(view, self.t, &segment, None)?;
             if index >= n {
                 index -= n;

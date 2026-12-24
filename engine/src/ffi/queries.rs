@@ -8,6 +8,8 @@ use super::args::{
 use crate::log::format::FieldRef;
 use crate::search::Scope;
 use crate::search::query::{After, Clause, Filter, Limits, Order, Query};
+use crate::store::bin::Thing;
+use crate::store::chat::Speaker;
 use crate::store::chat_query::Js;
 use crate::store::{Reads, Snapshot, StoreResult, library, library_query, library_search, tags};
 
@@ -399,10 +401,26 @@ fn identity_probe(p: &Obj) -> Result<crate::store::identity::Probe> {
                     Some(v) => Some(string("text", v)?),
         _ => None,
     };
+    let name = match p.given("name")? {
+        Some(v) => Some(string("name", v)?),
+        _ => None,
+    };
+    let speaker = match opt_integer(p, "speaker") {
+        Ok(Some(c)) => Speaker::Character(c),
+        _ => {
+            let given = p.given("speaker")?.ok_or_else(|| invalid("speaker is missing".into()))?;
+            match &string("speaker", given)?[..] {
+                b"nobody" => Speaker::Nobody,
+                b"unknown" => Speaker::Unknown,
+                _ => return Err(invalid("speaker is a character's id, nobody or unknown".into())),
+            }
+        }
+    };
     Ok(Probe::Content {
         parts: Parts {
             flags: req_integer(p, "flags")?,
-            speaker: opt_integer(p, "speaker")?,
+            speaker,
+            name,
             text,
             values,
             produced,
@@ -568,11 +586,11 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
         }
         "draft" => {
             use crate::store::drafts::Owner;
-            let owner = match (opt_integer(a, "message")?, opt_integer(a, "tree")?, opt_integer(a, "greeting")?) {
+            let owner = match (opt_integer(a, "message")?, opt_integer(a, "tree")?, opt_integer(a, "group")?) {
                 (Some(m), None, None) => Owner::Message(m),
                 (None, Some(t), None) => Owner::Root(t),
                 (None, Some(t), Some(g)) => Owner::Greeting(t, g),
-                _ => return Err(invalid("draft read needs message, or tree and optional greeting".into())),
+                _ => return Err(invalid("draft read needs message, or tree and optional group".into())),
             };
             Box::new(move |s| s.chat_query(|v| cr::draft(v, owner)))
         }
@@ -708,9 +726,67 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
             let (tree, at) = (req_integer(a, "tree")?, opt_integer(a, "at")?);
             Box::new(move |s| s.chat_query(|v| cr::state_at(v, tree, at)))
         }
+        "stated" => {
+            use crate::store::state::Wanted;
+            let (tree, at) = (req_integer(a, "tree")?, opt_integer(a, "at")?);
+            let every = a.get::<bool>("every")?.unwrap_or(false);
+            let wanted = match (a.get::<Vec<&Arg>>("keys")?, a.given("prefix")?) {
+                (Some(keys), None) => Wanted::Keys(keys.into_iter().map(field_arg).collect::<Result<_>>()?),
+                (None, Some(p)) => Wanted::Prefix(string("prefix", p)?),
+                (None, None) => Wanted::All,
+                _ => return Err(invalid("stated: give keys or prefix, not both".into())),
+            };
+            Box::new(move |s| s.chat_query(|v| cr::stated(v, tree, at, &wanted, every)))
+        }
+        "who" => {
+            let (tree, at) = (req_integer(a, "tree")?, opt_integer(a, "at")?);
+            Box::new(move |s| s.chat_query(|v| crate::store::who::who_js(v, tree, at)))
+        }
+        "characterChats" => {
+            let (character, limit) = (req_integer(a, "character")?, limit(a)?);
+            let before = opt_buffer(a, "before")?;
+            Box::new(move |s| {
+                s.chat_query(|v| crate::store::who::lines_js(v, character, before.as_deref(), limit))
+            })
+        }
+        "soleChats" => {
+            let character = req_integer(a, "character")?;
+            Box::new(move |s| s.chat_query(|v| crate::store::who::sole_chats_js(v, character)))
+        }
+        "erased" => {
+            let ids = integers(a, "ids")?;
+            Box::new(move |s| s.chat_query(|v| crate::store::who::erased_js(v, &ids)))
+        }
+        "matchingStart" => {
+            let mut wanted = Vec::new();
+            for v in a.get::<Vec<&Obj>>("state")?.unwrap_or_default() {
+                let f = field_arg(v.get::<&Arg>("key")?.ok_or_else(|| invalid("state key is missing".into()))?)?;
+                let value = v.get::<&Arg>("value")?.ok_or_else(|| invalid("state value is missing".into()))?;
+                wanted.push((f, string("value", value)?));
+            }
+            Box::new(move |s| s.chat_query(|v| cr::matching_start(v, &wanted)))
+        }
+        "bin" => {
+            let (after, limit) = (opt_buffer(a, "after")?, limit(a)?);
+            Box::new(move |s| s.chat_query(|v| crate::store::bin::page(v, after.as_deref(), limit)))
+        }
+        "binContents" => {
+            let thing = |e: &str, m: &str| -> Result<Option<Thing>> {
+                Ok(match (opt_integer(a, e)?, opt_integer(a, m)?) {
+                    (Some(e), None) => Some(Thing::Entity(e)),
+                    (None, Some(m)) => Some(Thing::Line(m)),
+                    (None, None) => None,
+                    _ => return Err(invalid(format!("binContents: give {e} or {m}, not both"))),
+                })
+            };
+            let item = thing("entity", "message")?
+                .ok_or_else(|| invalid("binContents: entity or message is missing".into()))?;
+            let (after, limit) = (thing("afterEntity", "afterMessage")?, limit(a)?);
+            Box::new(move |s| s.chat_query(|v| crate::store::bin::contents(v, item, after, limit)))
+        }
         "stats" => {
-            let owners = integers(a, "owners")?;
-            Box::new(move |s| s.chat_query(|v| cr::chat_stats(v, &owners)))
+            let characters = integers(a, "characters")?;
+            Box::new(move |s| s.chat_query(|v| cr::chat_stats(v, &characters)))
         }
         "itemization" => {
             let m = req_integer(a, "message")?;

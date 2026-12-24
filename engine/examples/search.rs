@@ -1806,21 +1806,33 @@ fn writes(s: &Store, cards: usize, tag_count: usize) {
         "tagAssign",
         vec![Value::Id(first), Value::Id(1), Value::Bit(true)],
     )]);
-    s.commit_wait(vec![rec(
-        "keyMap",
-        vec![
-            Value::Sel(st_engine::store::chat::KEYED_USER, 1),
-            Value::Bytes(b"bench".to_vec()),
-        ],
-    )])
+    const CHAT: u64 = 1 << 40;
+    s.commit_wait(vec![
+        rec(
+            "keyMap",
+            vec![
+                Value::Sel(st_engine::store::chat::KEYED_USER, 1),
+                Value::Bytes(b"bench".to_vec()),
+            ],
+        ),
+        rec(
+            "entityCreate",
+            vec![
+                Value::Id(CHAT),
+                Value::UInt(st_engine::store::library::HISTORY),
+                Value::Text(b"chat".to_vec()),
+                Value::F64(0.0),
+            ],
+        ),
+    ])
     .unwrap();
     let message = entries_of(vec![rec(
         "messageAppend",
         vec![
             Value::Id(1),
             Value::Absent,
+            Value::Id(CHAT),
             Value::Id(first),
-            Value::Absent,
             Value::Absent,
             Value::Time(0),
             Value::Text(b"a short reply about the dragon".to_vec()),

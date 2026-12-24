@@ -20,6 +20,7 @@ test('a batch gives its other items beside a damaged one, whose values throw', a
     const store = await engine.Store.open(dir);
     await store.commit([
         { kind: 'keyMap', user: 1n, key: Buffer.from('user') },
+        { kind: 'entityCreate', entity: 20n, type: 1, key: 'chat', added: 0 },
         { kind: 'entityCreate', entity: 10n, type: 3, key: 'lore', added: 0 },
         { kind: 'jsonValue', entity: 10n, field: 41, json: '' },
     ]);
@@ -29,7 +30,7 @@ test('a batch gives its other items beside a damaged one, whose values throw', a
         const positions = await store.commit([
             { kind: 'entityCreate', entity: id, type: 0, key: `card-${id}`, added: 0 },
             { kind: 'textValue', entity: id, field: 1, text: long(`card ${id}`) },
-            { kind: 'messageAppend', id, owner: 1n, time: 0, text: long(`message ${id}`), flags: 0, user: 1n, ...(id === 1n ? {} : { parent: id - 1n }) },
+            { kind: 'messageAppend', id, owner: 20n, speaker: 1n, time: 0, text: long(`message ${id}`), flags: 0, user: 1n, ...(id === 1n ? {} : { parent: id - 1n }) },
             { kind: 'entityCreate', entity: 10n + id, type: 5, key: `10:${id}`, added: 0 },
             { kind: 'itemPlace', entity: 10n, list: 0, item: 10n + id, position: id },
             { kind: 'textValue', entity: 10n + id, field: 'content', text: long(`entry ${id}`) },
@@ -65,8 +66,8 @@ test('a batch gives its other items beside a damaged one, whose values throw', a
     assert.deepEqual([first, third].map(m => m.texts[0].text), [long('message 1'), long('message 3')]);
     assert.equal(second.id, 2n);
     assert.throws(() => second.texts, e => e instanceof DamagedItem && e.kind === 'message' && e.id === 2n);
-    assert.deepEqual([second.owner, second.parent, second.replies], [1n, 1n, 1]);
-    assert.deepEqual(await store.chatQuery('path', { tree: 1n, at: 2n }), [1n, 2n]);
+    assert.deepEqual([second.owner, second.parent, second.replies], [20n, 1n, 1]);
+    assert.deepEqual(await store.chatQuery('path', { tree: 20n, at: 2n }), [1n, 2n]);
 
     const book = store.worldBookSync('lore');
     assert.deepEqual(book.entries.map((/** @type {any} */ e) => [e.entity.id, e.position]), [[11n, 1], [12n, 2], [13n, 3]]);

@@ -2,6 +2,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use st_engine::log::format::{FieldRef, Record, Value, kind_by_name};
+use st_engine::store::library::HISTORY;
 use st_engine::store::books;
 use st_engine::store::chat::{KEYED_SESSION, KEYED_USER};
 use st_engine::store::{Store, StoreConfig};
@@ -17,7 +18,7 @@ fn append(id: u64, parent: Option<u64>, tree: u64) -> Record {
             Value::Id(id),
             parent.map_or(Value::Absent, Value::Id),
             Value::Id(tree),
-            Value::Absent,
+            Value::Id(tree),
             Value::Absent,
             Value::Time(1_800_000_000_000 + id as i64),
             Value::Text(format!("message {id} with some words in it").into_bytes()),
@@ -110,6 +111,10 @@ fn main() {
             rec(
                 "keyMap",
                 vec![Value::Sel(KEYED_SESSION, 1), Value::Bytes(b"s1".to_vec())],
+            ),
+            rec(
+                "entityCreate",
+                vec![Value::Id(100u64), Value::UInt(HISTORY), Value::Text(100u64.to_string().into_bytes()), Value::F64(0.0)],
             ),
         ])
         .unwrap();

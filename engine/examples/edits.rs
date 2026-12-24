@@ -2,6 +2,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use st_engine::log::format::{Record, Value, kind_by_name};
+use st_engine::store::library::HISTORY;
 use st_engine::store::chat::{KEYED_SESSION, KEYED_USER, PINNED};
 use st_engine::store::{Store, StoreConfig, prune, sessions};
 
@@ -35,7 +36,7 @@ fn append(id: u64, parent: Option<u64>, tree: u64, session: Option<u64>) -> Reco
             Value::Id(id),
             parent.map_or(Value::Absent, Value::Id),
             Value::Id(tree),
-            Value::Absent,
+            Value::Id(tree),
             Value::Absent,
             Value::Time(1_800_000_000_000 + id as i64),
             text(600, id),
@@ -81,7 +82,15 @@ impl Ids {
     ) -> (Vec<u64>, (f64, f64)) {
         let tree = tree.unwrap_or_else(|| {
             self.tree += 1;
-            self.tree
+            let tree = self.tree;
+            s.commit_wait(vec![
+                rec(
+                    "entityCreate",
+                    vec![Value::Id(tree), Value::UInt(HISTORY), Value::Text(tree.to_string().into_bytes()), Value::F64(0.0)],
+                ),
+            ])
+            .unwrap();
+            tree
         });
         let mut ids = Vec::new();
         let mut recs = Vec::new();

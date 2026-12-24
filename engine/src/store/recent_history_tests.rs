@@ -60,7 +60,7 @@ struct Chats {
 impl Chats {
     fn open(name: &str) -> Chats {
         let dir = temp_dir(name);
-        let s = Store::open_in(&dir, SMALL, pool()).unwrap();
+        let s = super::bin_tests::with_histories(Store::open_in(&dir, SMALL, pool()).unwrap(), 1..=9);
         let mut recs = Vec::new();
         for ses in 1..=4u64 {
             recs.push(rec(
@@ -106,7 +106,7 @@ impl Chats {
                     Value::Id(m),
                     opt(parent),
                     Value::Id(tree),
-                    Value::Absent,
+                    Value::Id(tree),
                     Value::Absent,
                     Value::Time(self.time),
                     Value::Text(text),
@@ -574,16 +574,5 @@ fn message_and_reply_in_one_commit_continue() {
         ],
         "at the root no message is shown"
     );
-    c.close();
-}
-
-#[test]
-fn a_retired_chat_record_is_refused() {
-    let c = Chats::open("retired");
-    let refused = c.s.commit_wait(vec![rec(
-        "currentChat",
-        vec![Value::Id(1), Value::Id(USER), Value::Id(1), Value::Absent],
-    )]);
-    assert!(refused.is_err());
     c.close();
 }

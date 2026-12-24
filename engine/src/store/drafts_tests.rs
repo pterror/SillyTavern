@@ -21,12 +21,12 @@ fn rec(kind: &str, values: Vec<Value>) -> Record {
     Record::new(kind_by_name(kind).unwrap(), values).unwrap()
 }
 
-fn card(e: u64) -> Record {
+fn history(e: u64) -> Record {
     rec(
         "entityCreate",
         vec![
             Value::Id(e),
-            Value::UInt(super::library::CHARACTER),
+            Value::UInt(super::library::HISTORY),
             Value::Text(format!("c{e}.png").into_bytes()),
             Value::F64(0.0),
         ],
@@ -40,7 +40,7 @@ fn append(id: u64, parent: Option<u64>, tree: u64) -> Record {
             Value::Id(id),
             parent.map_or(Value::Absent, Value::Id),
             Value::Id(tree),
-            Value::Absent,
+            Value::Id(tree),
             Value::Absent,
             Value::Time(id as i64),
             Value::Text(b"m".to_vec()),
@@ -118,15 +118,15 @@ fn version(s: &Store, e: u64) -> Option<Vec<u8>> {
 
 const M: Owner = Owner::Message(1);
 const ROOT: Owner = Owner::Root(10);
-const GREETING: Owner = Owner::Greeting(10, 0);
-const OTHER_GREETING: Owner = Owner::Greeting(10, 3);
+const GREETING: Owner = Owner::Greeting(10, (1 << 32) + 1);
+const OTHER_GREETING: Owner = Owner::Greeting(10, (1 << 32) + 4);
 
 #[test]
 fn draft_is_edited_in_place() {
     let dir = temp_dir("kept");
     let s = open(&dir);
-    s.commit_wait_current(vec![card(10), append(0, None, 10), append(1, Some(0), 10)]).unwrap();
-    let card_version = version(&s, 10);
+    s.commit_wait_current(vec![history(10), append(0, None, 10), append(1, Some(0), 10)]).unwrap();
+    let history_version = version(&s, 10);
     let message = s.derived(|v| super::chat_query::messages(v, &[1])).unwrap();
     s.commit_wait_current(vec![
         value(M, "after one"),
@@ -147,7 +147,7 @@ fn draft_is_edited_in_place() {
     assert_eq!(kind_at(&s, edited), "draftEdit");
     assert_eq!(read(&s, M).unwrap(), format!("A{}", &long[1..]));
     assert!(live(&s, first) && live(&s, edited));
-    assert_eq!(version(&s, 10), card_version, "a draft is no change to the card");
+    assert_eq!(version(&s, 10), history_version, "a draft is no change to its history");
     assert_eq!(s.derived(|v| super::chat_query::messages(v, &[1])).unwrap(), message, "nor to the message");
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
@@ -157,7 +157,7 @@ fn draft_is_edited_in_place() {
 fn large_edits_rewrite_draft_whole() {
     let dir = temp_dir("whole");
     let s = open(&dir);
-    s.commit_wait_current(vec![card(10)]).unwrap();
+    s.commit_wait_current(vec![history(10)]).unwrap();
     let first = s.commit_wait_current(vec![edit(ROOT, 0, 0, "hi")]).unwrap()[0];
     assert_eq!(kind_at(&s, first), "draftValue", "an edit of no draft");
     let second = s.commit_wait_current(vec![edit(ROOT, 2, 0, "!")]).unwrap()[0];
@@ -185,7 +185,7 @@ fn draft_needs_and_follows_its_parent() {
     for bad in [value(Owner::Message(7), "x"), value(Owner::Root(11), "x"), value(Owner::Greeting(11, 0), "x")] {
         assert!(matches!(s.commit_wait_current(vec![bad]), Err(StoreError::Rejected(_))));
     }
-    s.commit_wait_current(vec![card(10), card(11), append(0, None, 10), append(1, Some(0), 10)]).unwrap();
+    s.commit_wait_current(vec![history(10), history(11), append(0, None, 10), append(1, Some(0), 10)]).unwrap();
     let [a, _] = at(M);
     assert!(matches!(
         s.commit_wait_current(vec![rec(

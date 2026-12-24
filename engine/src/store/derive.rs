@@ -351,6 +351,21 @@ impl View<'_> {
         }
     }
 
+    /// Without what is being written.
+    pub fn stored(&self) -> View<'_> {
+        View {
+            layers: Vec::new(),
+            pending: Vec::new(),
+            staged: None,
+            bulk: self.bulk,
+            ks: self.ks,
+            snap: self.snap,
+            log: self.log,
+            memo: None,
+            visited: self.visited,
+        }
+    }
+
     pub fn is_bulk(&self) -> bool {
         self.bulk
     }

@@ -1,7 +1,7 @@
 //! Message identity, and an index from each list (a parent's replies, or a tree's openings) to its messages by
 //! identity.
 //!
-//! Identity covers: the author (persona for a user message, speaking character otherwise), text, recorded tool calls,
+//! Identity covers: whether the user wrote it, the speaker (by name where that is no character), text, recorded tool calls,
 //! and the state changes in order, with a lorebook link compared by the book it resolves to through forwards
 //! (`books::resolve`), never by name. Two messages with equal identity are the same message.
 //!
@@ -11,7 +11,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use super::StoreError;
-use super::chat::{self, APPEND_FLAGS, APPEND_OWNER, FLAG_EXTRA, FLAG_IS_USER, FLAG_MES};
+use super::chat::{self, Speaker, APPEND_FLAGS, APPEND_OWNER, FLAG_EXTRA, FLAG_IS_USER, FLAG_MES};
 use super::chat_query::Js;
 use super::derive::{Deriver, Layer, Loc, Out, View};
 use super::kinds::{self, Owner, bytes, field, id, key, parse_loc, varints};
@@ -22,19 +22,18 @@ use crate::log::format::{FieldRef, Record, Value};
 pub const BY_IDENTITY: u64 = 440;
 pub(super) const ENTRY: u64 = 441;
 
-const PERSONA: u64 = 15;
-const SPEAKER: u64 = 18;
 const TOOL_INVOCATIONS: u64 = 83;
 
 /// Message fields whose JSON values feed the identity.
-const WATCHED: [u64; 6] = [chat::MES, chat::IS_USER, PERSONA, chat::FLAGS, SPEAKER, TOOL_INVOCATIONS];
+const WATCHED: [u64; 6] = [chat::MES, chat::IS_USER, chat::NAME, chat::FLAGS, chat::SPEAKER, TOOL_INVOCATIONS];
 
-/// Identity inputs: `flags` and `speaker` from the messageAppend, the text, JSON values of `WATCHED` fields, and the
+/// Identity inputs: `flags`, `speaker` and `name` from the messageAppend, the text, JSON values of `WATCHED` fields, and the
 /// state changes it makes (`state::produced`).
 #[derive(Clone)]
 pub struct Parts {
     pub flags: u64,
-    pub speaker: Option<u64>,
+    pub speaker: Speaker,
+    pub name: Option<Vec<u8>>,
     pub text: Option<Vec<u8>>,
     pub values: Vec<(u64, Vec<u8>)>,
     pub produced: Vec<(FieldRef, Option<Vec<u8>>)>,
@@ -60,7 +59,7 @@ fn part(out: &mut Vec<u8>, b: &[u8]) {
 }
 
 /// Identity bytes: equal exactly when two messages are the same message. Must match `decodeMessage` in
-/// src/chat-codec.js: a user message has `is_user` true; a non-string persona and an absent or null text read as "";
+/// src/chat-codec.js: a user message has `is_user` true; an absent or null text reads as "";
 /// tool calls are read only from an object `extra`, and anything there but an array reads as none.
 pub fn identity(view: &View, p: &Parts) -> Result<Vec<u8>, StoreError> {
     let flags = p.value(chat::FLAGS).and_then(json_uint).unwrap_or(p.flags);
@@ -71,21 +70,29 @@ pub fn identity(view: &View, p: &Parts) -> Result<Vec<u8>, StoreError> {
         3 => p.value(chat::IS_USER) == Some(b"true"),
         _ => false,
     };
-    if user {
-        out.push(b'u');
-        part(&mut out, p.value(PERSONA).filter(|j| j.first() == Some(&b'"')).unwrap_or(b"\"\""));
-    } else {
-        out.push(b'c');
-        let speaker = match p.value(SPEAKER) {
-            Some(j) => json_uint(j),
-            None => p.speaker,
-        };
-        match speaker {
-            Some(s) => {
-                out.push(1);
-                put_u64(&mut out, s);
+    out.push(if user { b'u' } else { b'c' });
+    let speaker = match p.value(chat::SPEAKER) {
+        Some(j) => chat::parse_speaker(j).unwrap_or(p.speaker),
+        None => p.speaker,
+    };
+    match speaker {
+        Speaker::Character(c) => {
+            out.push(1);
+            put_u64(&mut out, c);
+        }
+        Speaker::Nobody | Speaker::Unknown => {
+            out.push(if speaker == Speaker::Nobody { 0 } else { 2 });
+            match (p.value(chat::NAME), &p.name) {
+                (Some(j), _) => {
+                    out.push(b'j');
+                    part(&mut out, j);
+                }
+                (None, Some(n)) => {
+                    out.push(b't');
+                    part(&mut out, n);
+                }
+                (None, None) => out.push(0),
             }
-            None => out.push(0),
         }
     }
     match (state_of(FLAG_MES), p.value(chat::MES)) {
@@ -118,10 +125,7 @@ pub fn identity(view: &View, p: &Parts) -> Result<Vec<u8>, StoreError> {
                 part(&mut out, k);
             }
         }
-        let link = match (k, value) {
-            (FieldRef::Key(k), Some(v)) if k == state::WORLD_INFO => state::link_target(v),
-            _ => None,
-        };
+        let link = value.as_deref().and_then(state::link_target);
         match (value, link) {
             (_, Some(book)) => {
                 out.push(2);
@@ -154,7 +158,11 @@ fn stored(view: &View, m: u64) -> Result<Option<(u64, Option<u64>, Parts)>, Stor
     }
     let parts = Parts {
         flags: id(&rec, APPEND_FLAGS),
-        speaker: chat::opt_id(&rec, 3),
+        speaker: chat::speaker_in(&rec)?,
+        name: match &rec.values[chat::APPEND_NAME] {
+            Value::Text(n) => Some(n.clone()),
+            _ => None,
+        },
         text: kinds::text_value_of(view, h, &FieldRef::Code(chat::MES))?,
         values,
         produced: state::produced(view, m)?,

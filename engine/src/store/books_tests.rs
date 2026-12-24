@@ -1021,7 +1021,7 @@ fn chat_link(c: u64, hang: Value, text: &[u8]) -> Record {
             Value::UInt(super::state::AUTHOR_USER),
             Value::Absent,
             Value::Absent,
-            Value::Field(FieldRef::Key(super::state::WORLD_INFO.to_vec())),
+            Value::Field(FieldRef::Key(b"world_info".to_vec())),
             Value::Text(text.to_vec()),
             Value::Absent,
             Value::Absent,
@@ -1070,13 +1070,14 @@ fn unlinked_book_is_deleted() {
     r.extend(character(11));
     r.extend(link(10, 1, 100, 1));
     r.extend(link(11, 1, 100, 2));
+    r.push(create(30, super::library::HISTORY, "chat"));
     r.push(rec(
         "messageAppend",
         vec![
             Value::Id(40),
             Value::Absent,
             Value::Id(30),
-            Value::Absent,
+            Value::Id(30),
             Value::Absent,
             Value::Time(0),
             text("m"),

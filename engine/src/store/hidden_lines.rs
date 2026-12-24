@@ -20,7 +20,7 @@ use super::sessions;
 use crate::keyspace::val::{get_u64, put_u64};
 use crate::log::format::FieldRef;
 
-/// m → [line (first message + 1, 0 for a whole history), 1 if a tip, its split's code, its activity]
+/// m → [line (first message + 1, 0 for a whole history), 1 if a leaf, its split's code, its activity]
 pub const HIDDEN_MESSAGE: u64 = 46;
 /// first message → [history, greeting group, what it stands after + 1 or 0]
 pub const HIDDEN_LINE: u64 = 47;
@@ -211,7 +211,7 @@ pub fn below(view: &View, m: u64) -> Result<Vec<u64>, StoreError> {
         .collect()
 }
 
-fn lines_in(view: &View, tree: u64) -> Result<Vec<u64>, StoreError> {
+pub fn lines_in(view: &View, tree: u64) -> Result<Vec<u64>, StoreError> {
     let p = key::id(HIDDEN_IN, tree);
     view.scan(&p, &key::prefix_end(&p), usize::MAX)?
         .into_iter()
@@ -242,22 +242,52 @@ pub fn openings(view: &View, tree: u64) -> Result<Vec<u64>, StoreError> {
     Ok(out)
 }
 
+const HIDE: u64 = 0;
+const SHOW: u64 = 1;
+/// In the bin again before restoring it was done. That is finished first, so that hiding starts from messages that are
+/// counted and listed.
+const SHOW_THEN_HIDE: u64 = 2;
+
+struct Waiting {
+    what: u64,
+    /// Lower for what was hidden earlier
+    turn: u64,
+    thing: Thing,
+    tree: u64,
+    /// The message to go on with + 1
+    next: u64,
+}
+
+fn waiting(view: &View) -> Result<Vec<Waiting>, StoreError> {
+    let p = key::of(HIDE_STEP);
+    view.scan(&p, &key::prefix_end(&p), usize::MAX)?
+        .into_iter()
+        .map(|(k, v)| {
+            let [tree, what, next, turn] = super::kinds::parse_varints::<4>(&v)?;
+            Ok(Waiting { what, turn, thing: Thing::get(&k, &mut p.len())?, tree, next })
+        })
+        .collect()
+}
+
 fn start_steps(view: &View, out: &mut Out, tree: u64, thing: Thing, show: bool) -> Result<(), StoreError> {
     let first = match thing {
         Thing::Line(m) => Some(m),
         Thing::Entity(_) => next_opening(view, tree, None)?,
     };
-    let restoring = match get_vals::<3>(view, &thing.key(HIDE_STEP))? {
-        Some([_, showing, _]) => showing == 1,
-        None => false,
+    let restoring = match get_vals::<4>(view, &thing.key(HIDE_STEP))? {
+        Some([_, SHOW, next, _]) => Some(next),
+        _ => None,
     };
-    if !show && !restoring {
+    if !show && restoring.is_none() {
         out.add(key::id(prune::PRUNE_TREE, tree), HIDDEN_ONE);
     }
-    out.put(
-        thing.key(HIDE_STEP),
-        varints(&[tree, u64::from(show), first.map_or(0, |m| m + 1)]),
-    );
+    let (what, next) = match (show, restoring) {
+        (true, _) => (SHOW, first.map_or(0, |m| m + 1)),
+        (false, Some(next)) => (SHOW_THEN_HIDE, next),
+        (false, None) => (HIDE, first.map_or(0, |m| m + 1)),
+    };
+    let turn = waiting(view)?.iter().map(|w| w.turn + 1).max().unwrap_or(0);
+    out.put(thing.key(HIDE_STEP), varints(&[tree, what, next, turn]));
     out.put(in_key(tree, thing), varints(&[u64::from(show)]));
     Ok(())
 }
@@ -283,6 +313,14 @@ pub fn hide(view: &View, out: &mut Out, r: u64, session: Option<u64>, at: Loc, t
     let to = prune::destination(view, tree, r, parent)?;
     let list = chat::list_of(view, r)?;
     let mut steps = Steps::new(view);
+    steps.run(|v, o| sessions::restart_walks(v, o, tree))?;
+    let mut inside = Vec::new();
+    for (s, m) in super::recent_history::tabs_in(view, tree)? {
+        if prune::under(view, tree, r, m)? {
+            inside.push((s, m));
+        }
+    }
+    steps.run(|v, o| super::recent_history::tabs_left(v, o, tree, &inside, to))?;
     steps.run(|v, o| prune::tabs_leave(v, o, tree, r, to, time))?;
     for (b, _, _) in prune::bookmarks_below(view, tree, r, parent)? {
         steps.run(|v, o| {
@@ -330,7 +368,8 @@ pub fn show(view: &View, out: &mut Out, r: u64) -> Result<(), StoreError> {
         None => List::roots(tree, group),
     };
     let mut steps = Steps::new(view);
-    steps.run(|_, o| {
+    steps.run(|v, o| {
+        sessions::restart_walks(v, o, tree)?;
         o.del(after_key(list, after));
         o.del(key::id(HIDDEN_LINE, r));
         o.del(key::ids(HIDDEN_IN, tree, r));
@@ -383,10 +422,10 @@ pub fn line_gone(view: &View, out: &mut Out, r: u64, tree: u64, at: Loc) -> Resu
     let thing = Thing::Line(r);
     let list = chat::list_of(view, r)?;
     let hidden = line_entry(view, r)?;
-    let showing = match get_vals::<3>(view, &thing.key(HIDE_STEP))? {
-        Some([_, showing, _]) => {
+    let showing = match get_vals::<4>(view, &thing.key(HIDE_STEP))? {
+        Some([_, what, ..]) => {
             end_steps(out, tree, thing, false);
-            showing == 1
+            what == SHOW
         }
         None => false,
     };
@@ -422,10 +461,10 @@ pub fn start_gone(view: &View, out: &mut Out, tree: u64, at: Loc) -> Result<(), 
         return Err(rejected(format!("history {tree} still has messages")));
     }
     let thing = Thing::Entity(tree);
-    let showing = match get_vals::<3>(view, &thing.key(HIDE_STEP))? {
-        Some([_, showing, _]) => {
+    let showing = match get_vals::<4>(view, &thing.key(HIDE_STEP))? {
+        Some([_, what, ..]) => {
             end_steps(out, tree, thing, false);
-            showing == 1
+            what == SHOW
         }
         None => false,
     };
@@ -437,7 +476,9 @@ pub fn start_gone(view: &View, out: &mut Out, tree: u64, at: Loc) -> Result<(), 
             chat::bookmark_deleted(view, out, b, super::kinds::parse_loc(&l)?, at)?;
         }
     }
-    super::state::start_deleted(view, out, tree)
+    super::state::hang_deleted(view, out, tree, super::state::Hang::Tree(tree))?;
+    sessions::history_deleted(view, out, tree)?;
+    super::who::history_deleted(view, out, tree)
 }
 
 /// Moves hidden line `h` to `parent` (None: the openings), next to `beside` there if that is in the list, else last.
@@ -479,7 +520,7 @@ pub fn moved(view: &View, out: &mut Out, h: u64, beside: Option<u64>, parent: Op
     Ok(())
 }
 
-fn next_opening(view: &View, tree: u64, after: Option<u64>) -> Result<Option<u64>, StoreError> {
+pub fn next_opening(view: &View, tree: u64, after: Option<u64>) -> Result<Option<u64>, StoreError> {
     let mut group = None;
     if let Some(m) = after {
         let list = chat::list_of(view, m)?;
@@ -499,6 +540,11 @@ fn next_message(view: &View, tree: u64, thing: Thing, m: u64) -> Result<Option<u
     if let Thing::Line(r) = thing {
         return sessions::walk_next(view, m, r);
     }
+    next_in_history(view, tree, m)
+}
+
+/// The message after `m` in `tree`, parents before replies.
+pub fn next_in_history(view: &View, tree: u64, m: u64) -> Result<Option<u64>, StoreError> {
     if let Some(c) = order::first(view, List::children(m))? {
         return Ok(Some(c));
     }
@@ -518,24 +564,14 @@ fn text(view: &View, m: u64) -> Result<Option<Vec<u8>>, StoreError> {
 
 fn hide_message(steps: &mut Steps, tree: u64, thing: Thing, m: u64, item: Option<Thing>) -> Result<(), StoreError> {
     let line = code(thing);
-    if let Some([was, tip, split, activity]) = steps.run(|v, _| mark(v, m))? {
-        // Still marked by the whole history, which was restored before the steps came here.
-        if was != line {
-            steps.run(|v, o| {
-                if let Some(item) = item {
-                    bin::add_bytes(o, item, super::stats::size(v, m)?);
-                }
-                o.put(key::id(HIDDEN_MESSAGE, m), varints(&[line, tip, split, activity]));
-                Ok(())
-            })?;
+    if let Some([was, ..]) = steps.run(|v, _| mark(v, m))? {
+        if was == line {
+            return Ok(());
         }
-        return Ok(());
+        // Marked by the whole history, whose restoring doesn't come here since the line is out of its list.
+        show_message(steps, tree, m)?;
     }
-    let to = steps.run(|v, _| match thing {
-        Thing::Line(r) => parent_now(v, r),
-        Thing::Entity(_) => Ok(None),
-    })?;
-    let tip = steps.run(|v, o| super::recent_history::tip_hidden(v, o, tree, m, to))?;
+    let tip = steps.run(|v, o| super::recent_history::tip_hidden(v, o, tree, m))?;
     steps.run(|v, o| {
         let bytes = super::stats::removed(v, o, m)?;
         if let Some(item) = item {
@@ -563,24 +599,35 @@ fn show_message(steps: &mut Steps, tree: u64, m: u64) -> Result<(), StoreError> 
         let t = text(v, m)?;
         chat::search_text(v, o, tree, m, None, t.as_deref())?;
         super::greeting_index::refresh_first_message(v, o, m, None, None, None)?;
-        if tip == 1 {
-            super::recent_history::tip_shown(v, o, tree, m, split, activity)?;
-        }
-        Ok(())
+        super::recent_history::tip_shown(v, o, tree, m, (tip == 1).then_some((split, activity)))
     })
 }
 
-/// One bounded step. Lines being restored go first, so that a step hiding what they are in finds them done.
-pub fn step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
-    let p = key::of(HIDE_STEP);
-    let mut waiting = Vec::new();
-    for (k, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
-        let [tree, show, next] = super::kinds::parse_varints::<3>(&v)?;
-        waiting.push((show == 0, Thing::get(&k, &mut p.len())?, tree, next));
+/// A tab came to `m`, which may still have to be restored: it isn't a leaf then either.
+pub fn tab_came(view: &View, out: &mut Out, m: u64) -> Result<(), StoreError> {
+    if let Some([line, 1, ..]) = mark(view, m)? {
+        out.put(key::id(HIDDEN_MESSAGE, m), varints(&[line, 0, 0, 0]));
     }
-    let Some(&(hiding, thing, tree, next)) = waiting.iter().min_by_key(|w| w.0) else {
+    Ok(())
+}
+
+/// The last tab at `m` was deleted: if `m` is in the bin, it comes back as a leaf. Returns whether it is.
+pub fn tab_gone(view: &View, out: &mut Out, m: u64, split: u64, activity: u64) -> Result<bool, StoreError> {
+    let Some([line, ..]) = mark(view, m)? else {
         return Ok(false);
     };
+    out.put(key::id(HIDDEN_MESSAGE, m), varints(&[line, 1, split, activity]));
+    Ok(true)
+}
+
+/// One bounded step. What is being restored goes first, so that a step hiding what it is in finds it done; what was
+/// hidden first is hidden first.
+pub fn step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
+    let next = waiting(view)?.into_iter().min_by_key(|w| (w.what == HIDE, w.turn));
+    let Some(Waiting { what, turn, thing, tree, next }) = next else {
+        return Ok(false);
+    };
+    let hiding = what == HIDE;
     let mut steps = Steps::new(view);
     let item = bin::item_of(view, thing)?;
     let mut cur = next.checked_sub(1);
@@ -607,12 +654,19 @@ pub fn step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
         }
         cur = steps.run(|v, _| next_message(v, tree, thing, m))?;
     }
+    let first = match thing {
+        Thing::Line(r) => Some(r),
+        Thing::Entity(_) => steps.run(|v, _| next_opening(v, tree, None))?,
+    };
     steps.run(|_, o| {
         match cur {
             Some(m) => o.put(
                 thing.key(HIDE_STEP),
-                varints(&[tree, u64::from(!hiding), m + 1]),
+                varints(&[tree, what, m + 1, turn]),
             ),
+            None if what == SHOW_THEN_HIDE => {
+                o.put(thing.key(HIDE_STEP), varints(&[tree, HIDE, first.map_or(0, |m| m + 1), turn]));
+            }
             None => end_steps(o, tree, thing, !hiding),
         }
         Ok(())

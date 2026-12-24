@@ -14,7 +14,7 @@ use super::*;
 use crate::keyspace::val::get_u64;
 use crate::log::format::{Value, kind_by_name};
 
-fn temp_dir(name: &str) -> PathBuf {
+pub(super) fn temp_dir(name: &str) -> PathBuf {
     static N: AtomicU64 = AtomicU64::new(0);
     let dir = st_test_run_root::run_root().join(format!(
         "st-engine-bin-{}-{name}-{}",
@@ -25,7 +25,7 @@ fn temp_dir(name: &str) -> PathBuf {
     dir
 }
 
-const SMALL: StoreConfig = StoreConfig {
+pub(super) const SMALL: StoreConfig = StoreConfig {
     log: log::Config {
         block_size: 256,
         file_target: 4096,
@@ -40,24 +40,24 @@ const SMALL: StoreConfig = StoreConfig {
     relocate_bytes: 1024,
 };
 
-fn pool() -> Arc<Pool> {
+pub(super) fn pool() -> Arc<Pool> {
     Pool::new(16 << 10, 64 << 10, 4, 1, 2, 2)
 }
 
-fn rec(kind: &str, values: Vec<Value>) -> Record {
+pub(super) fn rec(kind: &str, values: Vec<Value>) -> Record {
     Record::new(kind_by_name(kind).unwrap(), values).unwrap()
 }
 
-fn opt(v: Option<u64>) -> Value {
+pub(super) fn opt(v: Option<u64>) -> Value {
     v.map_or(Value::Absent, Value::Id)
 }
 
-fn create(e: u64, kind: u64, k: &str) -> Record {
+pub(super) fn create(e: u64, kind: u64, k: &str) -> Record {
     let k = Value::Text(k.as_bytes().to_vec());
     rec("entityCreate", vec![Value::Id(e), Value::UInt(kind), k, Value::F64(e as f64)])
 }
 
-fn named(e: u64, name: &str) -> Record {
+pub(super) fn named(e: u64, name: &str) -> Record {
     rec(
         "textValue",
         vec![
@@ -74,7 +74,7 @@ fn tag(e: u64, t: u64, on: bool) -> Record {
     rec("tagAssign", vec![Value::Id(e), Value::Id(t), Value::Bit(on)])
 }
 
-fn append(m: u64, parent: Option<u64>, history: u64, speaker: u64, user: bool, session: Option<u64>) -> Record {
+pub(super) fn append(m: u64, parent: Option<u64>, history: u64, speaker: u64, user: bool, session: Option<u64>) -> Record {
     rec(
         "messageAppend",
         vec![
@@ -100,27 +100,27 @@ fn thing(t: Thing) -> Value {
     }
 }
 
-fn binned(t: Thing, with: Option<Thing>, time: i64) -> Record {
+pub(super) fn binned(t: Thing, with: Option<Thing>, time: i64) -> Record {
     let with = with.map_or(Value::Absent, thing);
     rec("binned", vec![thing(t), with, Value::Time(time), Value::Absent, Value::Absent])
 }
 
-fn restored(t: Thing) -> Record {
+pub(super) fn restored(t: Thing) -> Record {
     rec("binRestored", vec![thing(t)])
 }
 
-fn emptied(t: Thing) -> Record {
+pub(super) fn emptied(t: Thing) -> Record {
     rec("binEmptied", vec![thing(t), Value::Time(5000)])
 }
 
-fn bookmark(b: u64, at: u64) -> Record {
+pub(super) fn bookmark(b: u64, at: u64) -> Record {
     rec(
         "positionCreate",
         vec![Value::Id(b), Value::UInt(chat::PINNED), Value::Id(1), Value::Id(1), Value::Id(at)],
     )
 }
 
-fn actors() -> Vec<Record> {
+pub(super) fn actors() -> Vec<Record> {
     let mut out: Vec<Record> = (1..=3)
         .map(|s| {
             let k = Value::Bytes(format!("s{s}").into_bytes());
@@ -131,19 +131,19 @@ fn actors() -> Vec<Record> {
     out
 }
 
-fn settle(s: &Store) {
+pub(super) fn settle(s: &Store) {
     s.inner.kick_prunes();
     s.inner.kick_depths();
     while s
         .derived(|v| Ok(hidden_lines::any_pending(v)? || prune::any_pending(v)? || sessions::any_pending(v)?))
         .unwrap()
     {
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        s.inner.ks.pool().exec.pause(std::time::Duration::from_millis(1));
     }
 }
 
-/// Every derived entry, except those that say when something last changed, what the log no longer needs, where tabs are,
-/// or which random slot an entity has.
+/// Every derived entry, except those that say when something last changed, what the log no longer needs, where tabs are and were,
+/// which chats a character has, or which random slot an entity has.
 fn entries(s: &Store) -> BTreeMap<Vec<u8>, Vec<u8>> {
     const LEFT_OUT: [u64; 15] = [
         key::CLEAN,
@@ -164,7 +164,7 @@ fn entries(s: &Store) -> BTreeMap<Vec<u8>, Vec<u8>> {
     ];
     let skip: BTreeSet<u64> = LEFT_OUT
         .into_iter()
-        .chain([sessions::REMEMBERED_IN])
+        .chain([sessions::REMEMBERED_IN, who::LISTED, who::LINES])
         .chain(super::recent_history::LEAF_AT..=super::recent_history::LEAF_ALL)
         .collect();
     let end = vec![0xff; 12];
@@ -193,10 +193,10 @@ fn assert_same(before: &BTreeMap<Vec<u8>, Vec<u8>>, after: &BTreeMap<Vec<u8>, Ve
     assert!(wrong.is_empty(), "{when}: {} entries differ:\n{}", wrong.len(), wrong[..wrong.len().min(20)].join("\n"));
 }
 
-struct Rng(u64);
+pub(super) struct Rng(pub(super) u64);
 
 impl Rng {
-    fn below(&mut self, n: u64) -> u64 {
+    pub(super) fn below(&mut self, n: u64) -> u64 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -338,7 +338,7 @@ fn check_lines(s: &Store, all: &BTreeMap<Option<u64>, Vec<u64>>, hidden: &BTreeS
         for h in hidden {
             assert!(prune::doomed(v, TREE, *h)?, "{when}: {h} isn't hidden");
         }
-        let st = stats::owner_stats(v, TREE)?;
+        let st = stats::total_stats(v)?;
         assert_eq!(st.counters[stats::USER_MSGS as usize], users, "{when}");
         assert_eq!(st.counters[stats::USER_WORDS as usize], words, "{when}");
         assert_eq!(st.counters[stats::SIZE as usize], size, "{when}");
@@ -426,7 +426,7 @@ fn a_history_goes_with_its_character_and_comes_back_with_it() {
     s.commit_wait(library()).unwrap();
     for m in 1..=600 {
         let parent = (m > 2).then(|| m - 1 - m % 2);
-        s.commit_wait(vec![append(m, parent, TREE, 1, m % 2 == 0, None)]).unwrap();
+        s.commit_wait(vec![append(m, parent, TREE, 1, m % 2 == 0, (m % 50 == 0).then_some(1 + m / 50 % 3))]).unwrap();
     }
     s.commit_wait(vec![bookmark(900, 300)]).unwrap();
     settle(&s);
@@ -441,7 +441,7 @@ fn a_history_goes_with_its_character_and_comes_back_with_it() {
     assert!(s.commit_wait(vec![append(700, Some(5), TREE, 1, false, None)]).is_err());
     settle(&s);
     s.derived(|v| {
-        assert_eq!(stats::owner_stats(v, TREE)?.counters, [0; stats::COUNTERS]);
+        assert_eq!(stats::total_stats(v)?.counters, [0; stats::COUNTERS]);
         assert_eq!(js_count(&bin::contents(v, who, None, 10)?), 1);
         let Js::Arr(items) = bin::page(v, None, 10)? else { panic!() };
         let Js::Obj(item) = &items[0] else { panic!() };
@@ -460,7 +460,10 @@ fn a_history_goes_with_its_character_and_comes_back_with_it() {
     let left = entries(&s);
     let of_messages = [key::MESSAGE, key::MSG_TEXT, stats::OWNER_TIME, sessions::DEPTH, bin::HIDDEN, bin::BIN_ITEM]
         .into_iter()
-        .chain([hidden_lines::HIDDEN_MESSAGE, hidden_lines::HIDE_STEP, prune::PRUNE_TREE, key::POSITION]);
+        .chain([hidden_lines::HIDDEN_MESSAGE, hidden_lines::HIDE_STEP, prune::PRUNE_TREE, key::POSITION])
+        .chain([sessions::PTR_IN_TREE, sessions::REMEMBERED_IN, sessions::SESSION_TREE, sessions::USER_TREE])
+        .chain([sessions::SESSION_PTR, sessions::TREE_ACTIVITY, sessions::TREE_ACTIVITY_AT])
+        .chain(super::recent_history::LEAF_AT..=super::recent_history::LEAF_ALL);
     for structure in of_messages {
         let p = key::of(structure);
         assert_eq!(left.keys().filter(|k| k.starts_with(&p)).count(), 0, "structure {structure}");
@@ -511,7 +514,7 @@ fn a_hidden_line_moves_up_when_the_message_above_it_is_deleted() {
     s.derived(|v| {
         assert_eq!(order::all(v, List::children(1))?, vec![3, 5]);
         assert_eq!(sessions::depth(v, 4)?, Some(3));
-        assert_eq!(stats::owner_stats(v, TREE)?.counters[stats::SIZE as usize], 4 * 17);
+        assert_eq!(stats::total_stats(v)?.counters[stats::SIZE as usize], 4 * 17);
         Ok(())
     })
     .unwrap();
@@ -549,7 +552,7 @@ fn the_bin_survives_cleaning_and_reopening() {
         assert_eq!(v.record(at.pos)?.0, tag(2, 10, true));
         let l = parse_loc(&v.get(&key::id(key::HASH, 1))?.unwrap_or(vec![0, 0]))?;
         assert_eq!(l.pos, 0);
-        assert_eq!(stats::owner_stats(v, TREE)?.counters[stats::SIZE as usize], 60 * 17);
+        assert_eq!(stats::total_stats(v)?.counters[stats::SIZE as usize], 60 * 17);
         Ok(())
     })
     .unwrap();
@@ -602,9 +605,10 @@ fn bin_commits(seed: u64) -> Vec<Vec<Record>> {
 }
 
 /// Makes `commits` with a fault at sampled operations: after reopening, the store holds what one without a fault does
-/// after the same commits, once both have finished their background work.
-fn check_faults(name: &str, commits: impl Fn(u64) -> Vec<Vec<Record>>) {
+/// after the same commits, once both have finished their background work, and passes `check`.
+pub(super) fn check_faults(name: &str, commits: impl Fn(u64) -> Vec<Vec<Record>>, check: impl Fn(&Store, &str)) {
     use crate::faults::{Fault, Faults, catch_crash};
+    let points = std::env::var("ST_FAULT_POINTS").map_or(25, |n| n.parse().unwrap());
     let run = |dir: &std::path::Path, commits: &[Vec<Record>], seed: u64| {
         let mut acked = 0;
         let mut leaked = None;
@@ -629,7 +633,7 @@ fn check_faults(name: &str, commits: impl Fn(u64) -> Vec<Vec<Record>>) {
         }
         acked
     };
-    for seed in 0..2 {
+    for seed in crate::keyspace::exec::sim_seeds(2) {
         let commits = commits(seed);
         let mut wanted = Vec::new();
         for n in 0..=commits.len() {
@@ -650,7 +654,7 @@ fn check_faults(name: &str, commits: impl Fn(u64) -> Vec<Vec<Record>>) {
         drop(faults);
         fs::remove_dir_all(&dir).unwrap();
         for (fault, cut) in [(Fault::Crash, true), (Fault::Torn, true), (Fault::Eio, false)] {
-            let points = 25.min(ops);
+            let points = points.min(ops);
             for n in (0..points).map(|i| 1 + i * ops / points) {
                 let at = format!("{name}, seed {seed}, {fault:?} at operation {n} of {ops}");
                 let dir = temp_dir(name);
@@ -666,6 +670,7 @@ fn check_faults(name: &str, commits: impl Fn(u64) -> Vec<Vec<Record>>) {
                 if wanted.get(acked + 1) != Some(&found) {
                     assert_same(&wanted[acked], &found, &at);
                 }
+                check(&s, &at);
                 drop(s);
                 fs::remove_dir_all(&dir).unwrap();
             }
@@ -673,7 +678,95 @@ fn check_faults(name: &str, commits: impl Fn(u64) -> Vec<Vec<Record>>) {
     }
 }
 
+/// Nothing in the bin is a tip or the message a tab is at.
+fn check_tips(s: &Store, when: &str) {
+    s.derived(|v| {
+        for structure in [super::recent_history::LEAF, super::recent_history::AT_ENTRY] {
+            let p = key::of(structure);
+            for (k, _) in v.scan(&p, &key::prefix_end(&p), usize::MAX)? {
+                let m = get_u64(&k, &mut p.len()).unwrap();
+                assert!(!hidden_lines::is_marked(v, m)?, "{when}: message {m} in the bin is in structure {structure}");
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn hiding_again_before_restoring_is_done_is_like_after() {
+    for seed in 0..12 {
+        let mut results = Vec::new();
+        for settled in [true, false] {
+            let dir = temp_dir("again");
+            let s = Store::open_in(&dir, SMALL, Pool::simulated(16 << 10, 64 << 10, 2, 2, seed)).unwrap();
+            let mut rng = Rng(seed);
+            s.commit_wait(library()).unwrap();
+            let grow = |m: u64, rng: &mut Rng| {
+                append(m, (m > 1).then(|| 1 + rng.below(m - 1)), TREE, 1, m % 2 == 0, Some(1 + rng.below(3)))
+            };
+            for m in 1..=30 {
+                s.commit_wait(vec![grow(m, &mut rng)]).unwrap();
+            }
+            let (chat, line) = (Thing::Entity(TREE), Thing::Line(2 + rng.below(20)));
+            let mut parts = vec![
+                vec![binned(chat, None, 1)],
+                vec![restored(chat)],
+                vec![grow(31, &mut rng)],
+                vec![grow(32, &mut rng)],
+                vec![binned(line, None, 2)],
+                vec![restored(line)],
+                vec![binned(line, None, 3)],
+                vec![binned(chat, None, 4)],
+                vec![restored(chat)],
+                vec![binned(chat, None, 5)],
+            ];
+            if rng.below(2) == 0 {
+                parts.extend([vec![restored(chat)], vec![restored(line)]]);
+            }
+            settle(&s);
+            for p in parts {
+                s.commit_wait(p).unwrap();
+                if settled {
+                    settle(&s);
+                    check_tips(&s, "settled");
+                }
+            }
+            settle(&s);
+            check_tips(&s, &format!("seed {seed}"));
+            results.push(entries(&s));
+            drop(s);
+            fs::remove_dir_all(&dir).unwrap();
+        }
+        assert_same(&results[0], &results[1], &format!("seed {seed}"));
+    }
+}
+
 #[test]
 fn the_bin_survives_faults() {
-    check_faults("binfault", bin_commits);
+    check_faults("binfault", bin_commits, check_tips);
+}
+
+/// `s` with a history under each of `ids` that is missing.
+pub(super) fn with_histories(s: Store, ids: impl IntoIterator<Item = u64>) -> Store {
+    let missing = |e: &u64| s.derived(|v| library::entity_info(v, *e)).unwrap().is_none();
+    let new: Vec<Record> = ids
+        .into_iter()
+        .filter(missing)
+        .map(|e| {
+            rec(
+                "entityCreate",
+                vec![
+                    Value::Id(e),
+                    Value::UInt(library::HISTORY),
+                    Value::Text(format!("history {e}").into_bytes()),
+                    Value::F64(0.0),
+                ],
+            )
+        })
+        .collect();
+    if !new.is_empty() {
+        s.commit_wait(new).unwrap();
+    }
+    s
 }

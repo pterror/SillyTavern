@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use super::StoreError;
 use super::chat::{
-    self, APPEND_FLAGS, APPEND_OWNER, APPEND_TIME, GEN_FINISHED, GEN_FINISHED_AT, GEN_FINISHED_NUM,
+    self, APPEND_FLAGS, APPEND_TIME, GEN_FINISHED, GEN_FINISHED_AT, GEN_FINISHED_NUM,
     GEN_STARTED, GEN_STARTED_AT, GEN_STARTED_NUM, IS_SYSTEM, IS_USER, MES, SEND_AT, SEND_DATE,
     SEND_DATE_NUM, message_loc, parent_of,
 };
@@ -14,6 +14,7 @@ use crate::log::format::{FieldRef, Record, Value};
 
 pub const STAT: u64 = 160;
 pub const STAT_TOTAL: u64 = 161;
+/// (parent, speaker + 1 or 0 for none) → how many replies
 pub const CHAR_REPLIES: u64 = 162;
 pub const USER_AT: u64 = 163;
 pub const ALL_USER_AT: u64 = 164;
@@ -44,7 +45,7 @@ enum Who {
 
 #[derive(Debug, Clone, PartialEq)]
 struct Contrib {
-    owner: u64,
+    speaker: Option<u64>,
     parent: Option<u64>,
     time: i64,
     counted: Option<Who>,
@@ -165,7 +166,10 @@ fn contrib(view: &View, m: u64) -> Result<Option<Contrib>, StoreError> {
         return Ok(None);
     };
     let (r, _) = view.record(l.pos)?;
-    let owner = id(&r, APPEND_OWNER);
+    let speaker = match chat::speaker_of(view, m, &r)? {
+        chat::Speaker::Character(c) => Some(c),
+        _ => None,
+    };
     let time = match r.values[APPEND_TIME] {
         Value::Time(t) => t,
         _ => unreachable!("checked by Record::new"),
@@ -235,7 +239,7 @@ fn contrib(view: &View, m: u64) -> Result<Option<Contrib>, StoreError> {
         size += bytes(&view.record(parse_loc(&v)?.pos)?.0, 2).len() as i64;
     }
     Ok(Some(Contrib {
-        owner,
+        speaker,
         parent,
         time,
         counted,
@@ -311,6 +315,24 @@ pub fn last_chat(view: &View, owner: u64) -> Result<Option<i64>, StoreError> {
     }
 }
 
+/// Moves character `c` in the orders by last chat and by chat size from where `before` a bulk load put it to where
+/// `view` does.
+pub fn reorder(before: &View, view: &View, out: &mut Out, c: u64) -> Result<(), StoreError> {
+    let Some(old) = library::state(view, c)? else {
+        return Ok(());
+    };
+    let mut new = old.clone();
+    let set = |st: &mut library::State, v: &View| -> Result<(), StoreError> {
+        st.nums[(LAST_CHAT - 1) as usize] = Some(last_chat(v, c)?.unwrap_or(0) as f64);
+        st.nums[(CHAT_SIZE - 1) as usize] = Some(chat_size(v, c)? as f64);
+        Ok(())
+    };
+    let mut old = old;
+    set(&mut old, before)?;
+    set(&mut new, view)?;
+    library::reposition(view, out, c, Some(&old), Some(&new))
+}
+
 pub fn chat_size(view: &View, owner: u64) -> Result<i64, StoreError> {
     counter(view, &stat_key(owner, SIZE))
 }
@@ -322,14 +344,20 @@ fn apply(
     before: &Option<Contrib>,
     after: &Option<Contrib>,
 ) -> Result<(), StoreError> {
-    let Some(owner) = after.as_ref().or(before.as_ref()).map(|c| c.owner) else {
+    let Some(owner) = after.as_ref().or(before.as_ref()).map(|c| c.speaker) else {
         return Ok(());
     };
+    if before.as_ref().is_some_and(|b| b.speaker != owner) {
+        apply(view, out, m, before, &None)?;
+        return apply(view, out, m, &None, after);
+    }
     let (b, a) = (counters(before), counters(after));
     for i in 0..COUNTERS {
         let d = a[i] - b[i];
         if d != 0 && i != SWIPES as usize {
-            out.add(stat_key(owner, i as u64), d);
+            if let Some(o) = owner {
+                out.add(stat_key(o, i as u64), d);
+            }
             out.add(key::id(STAT_TOTAL, i as u64), d);
         }
     }
@@ -343,25 +371,44 @@ fn apply(
         let mut swipes = 0;
         for (p, d) in [(bp, -1), (ap, 1)] {
             let Some(p) = p else { continue };
-            let n = counter(view, &key::id(CHAR_REPLIES, p))?;
+            let k = key::ids(CHAR_REPLIES, p, owner.map_or(0, |o| o + 1));
+            let n = counter(view, &k)?;
             swipes += swipes_of(n + d) - swipes_of(n);
-            out.add(key::id(CHAR_REPLIES, p), d);
+            out.add(k, d);
         }
         if swipes != 0 {
-            out.add(stat_key(owner, SWIPES), swipes);
+            if let Some(o) = owner {
+                out.add(stat_key(o, SWIPES), swipes);
+            }
             out.add(key::id(STAT_TOTAL, SWIPES), swipes);
         }
     }
     let at = |c: &Option<Contrib>| c.as_ref().and_then(|c| c.send_at);
     if at(before) != at(after) {
         if let Some(t) = at(before) {
-            out.del(user_at_key(owner, t, m));
+            if let Some(o) = owner {
+                out.del(user_at_key(o, t, m));
+            }
             out.del(all_user_at_key(t, m));
         }
         if let Some(t) = at(after) {
-            out.put(user_at_key(owner, t, m), Vec::new());
+            if let Some(o) = owner {
+                out.put(user_at_key(o, t, m), Vec::new());
+            }
             out.put(all_user_at_key(t, m), Vec::new());
         }
+    }
+    let Some(owner) = owner else {
+        return Ok(());
+    };
+    if view.is_bulk() {
+        if let Some(c) = before {
+            out.del(owner_time_key(owner, c.time, m));
+        }
+        if let Some(c) = after {
+            out.put(owner_time_key(owner, c.time, m), Vec::new());
+        }
+        return Ok(());
     }
     let t = |c: &Option<Contrib>| c.as_ref().map(|c| c.time);
     if t(before) != t(after) {
@@ -508,7 +555,8 @@ fn read_counters(view: &View, k: impl Fn(u64) -> Vec<u8>) -> Result<[i64; COUNTE
     Ok(out)
 }
 
-pub fn owner_stats(view: &View, owner: u64) -> Result<Stats, StoreError> {
+/// Of what character `owner` says, in any history.
+pub fn character_stats(view: &View, owner: u64) -> Result<Stats, StoreError> {
     let p = key::id(USER_AT, owner);
     let first_user_at = match view.scan(&p, &key::prefix_end(&p), 1)?.first() {
         Some((k, _)) => Some(time_of_key(k, p.len())?.0),

@@ -569,7 +569,7 @@ fn by_depth(
     let mut by: HashMap<u64, HashSet<u64>> = HashMap::new();
     for (m, b) in docs.iter().zip(view.get_many(&keys)?) {
         if let Some(b) = b {
-            let [d, _] = kinds::parse_varints::<2>(&b)?;
+            let [d, _, _] = kinds::parse_varints::<3>(&b)?;
             by.entry(d).or_default().insert(*m);
         }
     }

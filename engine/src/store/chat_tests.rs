@@ -7,6 +7,7 @@ use super::chat::{self, FOLLOWING, MES, PINNED};
 use super::chat_query::Js;
 use super::kinds::{Owner, key, parse_loc, text_value_of};
 use super::sessions::{self, Chosen, Fork};
+use super::bin_tests::with_histories;
 use super::*;
 use super::{order, prune, stats};
 use crate::log::format::{Value, kind_by_name, wtf8_from_utf16};
@@ -475,7 +476,7 @@ impl Model {
             let pointers = self
                 .sessions
                 .values()
-                .filter(|x| matches!(x.pointer, Some((_, Some(_)))))
+                .filter(|x| x.pointer.is_some())
                 .count();
             assert_eq!(
                 count(key::of(sessions::PTR_IN_TREE)),
@@ -483,16 +484,16 @@ impl Model {
                 "pointers by tree"
             );
             for (id, x) in &self.sessions {
-                if let Some((t, Some(_))) = x.pointer {
+                if let Some((t, _)) = x.pointer {
                     assert!(v.get(&key::ids(sessions::PTR_IN_TREE, t, *id))?.is_some());
                 }
             }
             let remembered = self
                 .sessions
                 .values()
-                .map(|x| x.trees.values().filter(|p| p.is_some()).count())
+                .map(|x| x.trees.len())
                 .sum::<usize>()
-                + self.user_tree.values().filter(|(_, p)| p.is_some()).count();
+                + self.user_tree.len();
             assert_eq!(
                 count(key::of(sessions::REMEMBERED_IN)),
                 remembered,
@@ -807,7 +808,7 @@ impl Model {
                     }
                 }
                 want[stats::SWIPES as usize] = replies.values().map(|n| (n - 1).max(0)).sum();
-                let got = stats::owner_stats(v, *o)?;
+                let got = stats::character_stats(v, *o)?;
                 assert_eq!(got.counters, want, "stats of {o}");
                 assert_eq!(
                     got.last_at,
@@ -893,7 +894,7 @@ fn append(
             Value::Id(id),
             opt(parent),
             Value::Id(owner),
-            Value::Absent,
+            Value::Id(owner),
             Value::Absent,
             Value::Time(time),
             Value::Text(text(t)),
@@ -1188,6 +1189,7 @@ fn step(model: &mut Model, rng: &mut Rng, i: u64) -> Vec<Record> {
                     Value::Id(session),
                     Value::Id(user),
                     Value::Id(owner),
+                    Value::Id(owner),
                     Value::UInt(index),
                 ],
             )]
@@ -1302,7 +1304,7 @@ fn workload(s: &Store, model: &mut Model, rng: &mut Rng, from: u64, n: u64) {
 }
 
 fn open_with_actors(dir: &std::path::Path, pool: Arc<Pool>) -> (Store, Model) {
-    let s = Store::open_in(dir, SMALL, pool).unwrap();
+    let s = with_histories(Store::open_in(dir, SMALL, pool).unwrap(), 1..=9);
     s.commit_wait_current(actors()).unwrap();
     (s, Model::new())
 }
@@ -1331,12 +1333,12 @@ fn chat_structures_follow_commits_reopens_crashes_and_cleaning_in(mk: &dyn Fn() 
     model.check(&s);
     s.close();
     drop(s);
-    let s = Store::open_in(&dir, SMALL, mk()).unwrap();
+    let s = with_histories(Store::open_in(&dir, SMALL, mk()).unwrap(), 1..=9);
     model.check(&s);
     workload(&s, &mut model, &mut rng, 1500, 400);
     s.abandon();
     std::mem::forget(s);
-    let s = Store::open_in(&dir, SMALL, mk()).unwrap();
+    let s = with_histories(Store::open_in(&dir, SMALL, mk()).unwrap(), 1..=9);
     model.check(&s);
     workload(&s, &mut model, &mut rng, 1900, 1000);
     let ids: Vec<u64> = model.msgs.keys().copied().take(5).collect();
@@ -1378,7 +1380,7 @@ fn chat_structures_follow_commits_reopens_crashes_and_cleaning_in(mk: &dyn Fn() 
     model.check(&s);
     s.close();
     drop(s);
-    let s = Store::open_in(&dir, SMALL, mk()).unwrap();
+    let s = with_histories(Store::open_in(&dir, SMALL, mk()).unwrap(), 1..=9);
     model.check(&s);
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
@@ -1492,7 +1494,7 @@ fn interrupted_depth_rewrite_resumes() {
     );
     s.abandon();
     std::mem::forget(s);
-    let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
+    let s = with_histories(Store::open_in(&dir, SMALL, small_pool()).unwrap(), 1..=9);
     model.check(&s);
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
@@ -1664,7 +1666,7 @@ fn sessionless_position_is_landing_spot() {
         Some((sessions::NO_SESSION, Some(0)))
     );
     drop(s);
-    let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
+    let s = with_histories(Store::open_in(&dir, SMALL, small_pool()).unwrap(), 1..=9);
     assert_eq!(
         s.derived(|v| sessions::user_in_tree(v, 2, 7)).unwrap(),
         Some((sessions::NO_SESSION, Some(0)))
@@ -2016,8 +2018,8 @@ fn append_with(
         vec![
             Value::Id(id),
             opt(parent),
+            Value::Id(if owner == 500 { 1 } else { 2 }),
             Value::Id(owner),
-            Value::Absent,
             name.map_or(Value::Absent, |n| Value::Text(text(n))),
             Value::Time(time),
             Value::Text(text(t)),
@@ -2105,7 +2107,7 @@ fn stats_count_today_and_place_owner() {
         append_with(9, None, 501, t0 + 100, "b's", 0, None),
     ])
     .unwrap();
-    let st = s.derived(|v| stats::owner_stats(v, 500)).unwrap();
+    let st = s.derived(|v| stats::character_stats(v, 500)).unwrap();
     let c = st.counters;
     assert_eq!(c[stats::USER_MSGS as usize], 5);
     assert_eq!(c[stats::USER_WORDS as usize], 2 + 1 + 1 + 1 + 1);
@@ -2137,7 +2139,7 @@ fn stats_count_today_and_place_owner() {
     s.commit_wait_current(vec![msg_time(5, chat::SEND_AT, -20_000)])
         .unwrap();
     assert_eq!(
-        s.derived(|v| stats::owner_stats(v, 500))
+        s.derived(|v| stats::character_stats(v, 500))
             .unwrap()
             .first_user_at,
         Some(t0 + 5 - 20_000)
@@ -2147,14 +2149,14 @@ fn stats_count_today_and_place_owner() {
         vec![Value::Id(2), Value::Id(8), Value::Absent, Value::Absent],
     )])
     .unwrap();
-    let c = s.derived(|v| stats::owner_stats(v, 500)).unwrap().counters;
+    let c = s.derived(|v| stats::character_stats(v, 500)).unwrap().counters;
     assert_eq!(c[stats::SWIPES as usize], 0);
     s.commit_wait_current(vec![rec(
         "messageDelete",
         vec![Value::Id(2), Value::Absent, Value::Absent, Value::Time(NOW)],
     )])
     .unwrap();
-    let st = s.derived(|v| stats::owner_stats(v, 500)).unwrap();
+    let st = s.derived(|v| stats::character_stats(v, 500)).unwrap();
     assert_eq!(st.counters[stats::CHAR_MSGS as usize], 1);
     assert_eq!(st.counters[stats::GEN_UNKNOWN as usize], 1);
     s.derived(|v| {
@@ -2272,7 +2274,7 @@ fn history_steps_move_cursor() {
     model.greeting_chosen(1, 1, 2, 2, 0);
     s.commit_wait_current(vec![rec(
         "greetingChoice",
-        vec![Value::Id(1), Value::Id(1), Value::Id(2), Value::UInt(0)],
+        vec![Value::Id(1), Value::Id(1), Value::Id(2), Value::Id(2), Value::UInt(0)],
     )])
     .unwrap();
     model.check(&s);
@@ -2283,7 +2285,7 @@ fn history_steps_move_cursor() {
     assert_eq!(s.derived(|v| sessions::landing(v, None, None, 2)).unwrap(), None);
     model.greeting_chosen(1, 1, 2, 9, 4);
     s.commit_wait_current(vec![rec(
-        "memberGreetingChoice",
+        "greetingChoice",
         vec![Value::Id(1), Value::Id(1), Value::Id(2), Value::Id(9), Value::UInt(4)],
     )])
     .unwrap();
@@ -2297,7 +2299,7 @@ fn history_steps_move_cursor() {
         "sending under the openings selects the sent opening"
     );
     drop(s);
-    let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
+    let s = with_histories(Store::open_in(&dir, SMALL, small_pool()).unwrap(), 1..=9);
     model.check(&s);
 }
 
@@ -2427,7 +2429,7 @@ fn fork_at_deleted_entry_steps_back() {
         Some((1, Some(1)))
     );
     drop(s);
-    let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
+    let s = with_histories(Store::open_in(&dir, SMALL, small_pool()).unwrap(), 1..=9);
     assert_eq!(
         s.derived(|v| sessions::history(v, 2, 0, usize::MAX))
             .unwrap()
@@ -2698,7 +2700,7 @@ fn deleting_subtree_reads_as_deleted() {
     }
     s.abandon();
     std::mem::forget(s);
-    let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
+    let s = with_histories(Store::open_in(&dir, SMALL, small_pool()).unwrap(), 1..=9);
     model.check(&s);
     s.derived(|v| {
         let Js::Obj(st) = super::chat_query::chat_stats(v, &[1])? else {
@@ -2778,7 +2780,7 @@ fn delete_during_move_dooms_only_subtree() {
     .unwrap();
     s.abandon();
     std::mem::forget(s);
-    let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
+    let s = with_histories(Store::open_in(&dir, SMALL, small_pool()).unwrap(), 1..=9);
     model.check(&s);
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
@@ -2832,7 +2834,7 @@ fn send_key_of_deleting_message_stores_new() {
     .unwrap();
     s.abandon();
     std::mem::forget(s);
-    let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
+    let s = with_histories(Store::open_in(&dir, SMALL, small_pool()).unwrap(), 1..=9);
     model.check(&s);
     assert_eq!(sent(&s), Js::Arr(vec![Js::Big(n)]));
     drop(s);
@@ -2894,7 +2896,7 @@ fn root_bookmark_follows_new_greeting() {
         .unwrap();
     s.commit_wait_current(vec![name(10, "kept")]).unwrap();
     drop(s);
-    let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
+    let s = with_histories(Store::open_in(&dir, SMALL, small_pool()).unwrap(), 1..=9);
     s.derived(|v| {
         assert!(chat::root_bookmarks(v, 7)?.is_empty());
         assert_eq!(v.get(&key::id(key::BOOKMARK_ROOT, 11))?, None);
@@ -2972,7 +2974,7 @@ fn moved_bookmark_keeps_origin() {
     .unwrap();
     s.commit_wait_current(vec![mv(10, Some(0))]).unwrap();
     drop(s);
-    let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
+    let s = with_histories(Store::open_in(&dir, SMALL, small_pool()).unwrap(), 1..=9);
     s.derived(|v| {
         assert_eq!(chat::bookmark_at(v, 10)?, Some(0));
         assert_eq!(chat::root_bookmarks(v, 7)?, Vec::<u64>::new());
@@ -2995,59 +2997,36 @@ fn moved_bookmark_keeps_origin() {
 }
 
 #[test]
-fn unowned_tree_keeps_messages() {
-    use super::library::{self, CHARACTER, CHAT_SIZE, LAST_CHAT, TREE};
-    let dir = temp_dir("unowned");
+fn a_missing_speaker_keeps_its_messages_and_statistics() {
+    use super::library::{self, CHARACTER, CHAT_SIZE, LAST_CHAT};
+    const SPEAKER: u64 = 30;
+    let dir = temp_dir("missing-speaker");
     let (s, mut model) = open_with_actors(&dir, small_pool());
-    let create = |kind: u64, key: &str| {
-        rec(
-            "entityCreate",
-            vec![
-                Value::Id(30),
-                Value::UInt(kind),
-                Value::Text(text(key)),
-                Value::F64(1.0),
-            ],
-        )
-    };
-    let a = append(&mut model, 30, None, 5, "hi", None, None, 1);
-    let b = append(&mut model, 30, Some(0), 9, "there", None, None, 1);
-    s.commit_wait_current(vec![create(TREE, "gone"), a, b]).unwrap();
-    s.derived(|v| {
-        assert_eq!(library::entity_by_key(v, TREE, b"gone")?, Some(30));
-        assert_eq!(library::state(v, 30)?, None);
-        let counts = key::of(key::COUNT);
-        assert!(
-            v.scan(&counts, &key::prefix_end(&counts), usize::MAX)?
-                .is_empty()
-        );
-        Ok(())
-    })
-    .unwrap();
-    s.commit_wait_current(vec![
-        rec("entityDelete", vec![Value::Id(30)]),
-        rec(
-            "textValue",
-            vec![
-                Value::Sel(0, 30),
-                Value::Field(FieldRef::Code(library::NAME)),
-                Value::Text(text("Back")),
-                Value::Absent,
-                Value::Absent,
-            ],
-        ),
-        create(CHARACTER, "gone.png"),
-    ])
+    let mut said = vec![
+        append(&mut model, 1, None, 5, "hi", None, None, 1),
+        append(&mut model, 1, Some(0), 9, "there", None, None, 1),
+    ];
+    for r in &mut said {
+        r.values[chat::APPEND_SPEAKER] = Value::Id(SPEAKER);
+    }
+    s.commit_wait_current(said).unwrap();
+    assert_eq!(s.derived(|v| library::state(v, SPEAKER)).unwrap(), None);
+    s.commit_wait_current(vec![rec(
+        "entityCreate",
+        vec![
+            Value::Id(SPEAKER),
+            Value::UInt(CHARACTER),
+            Value::Text(text("back.png")),
+            Value::F64(1.0),
+        ],
+    )])
     .unwrap();
     s.derived(|v| {
-        assert_eq!(library::entity_by_key(v, TREE, b"gone")?, None);
-        assert_eq!(library::entity_by_key(v, CHARACTER, b"gone.png")?, Some(30));
-        assert!(library::state(v, 30)?.is_some());
         assert_eq!(
-            library::sort_num(v, 30, CHARACTER, Some(1.0), LAST_CHAT)?,
+            library::sort_num(v, SPEAKER, CHARACTER, Some(1.0), LAST_CHAT)?,
             Some(9.0)
         );
-        assert!(library::sort_num(v, 30, CHARACTER, Some(1.0), CHAT_SIZE)?.unwrap_or(0.0) > 0.0);
+        assert!(library::sort_num(v, SPEAKER, CHARACTER, Some(1.0), CHAT_SIZE)?.unwrap_or(0.0) > 0.0);
         assert_eq!(chat::path_to(v, Some(1))?, vec![0, 1]);
         Ok(())
     })
@@ -3108,7 +3087,7 @@ fn place_moves_message_among_swipes() {
     assert_eq!(s.derived(|v| chat::shapes(v, &[0, 1])).unwrap().iter().map(|x| x.replies).collect::<Vec<_>>(), vec![3, 1]);
 
     drop(s);
-    let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
+    let s = with_histories(Store::open_in(&dir, SMALL, small_pool()).unwrap(), 1..=9);
     assert_eq!(replies(&s), vec![1, 3, 2], "a reopen keeps the order");
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
@@ -3145,7 +3124,7 @@ fn greetings_listed_per_greeting_group() {
     assert_eq!(s.derived(|v| order::root_groups(v, 1)).unwrap(), vec![6]);
     assert_eq!(s.derived(|v| chat::group_of(v, 3)).unwrap(), 0);
     drop(s);
-    let s = Store::open_in(&dir, SMALL, small_pool()).unwrap();
+    let s = with_histories(Store::open_in(&dir, SMALL, small_pool()).unwrap(), 1..=9);
     assert_eq!(group(&s, 6), vec![2, 0, 1], "a reopen keeps the groups");
     drop(s);
     fs::remove_dir_all(&dir).unwrap();

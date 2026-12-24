@@ -86,9 +86,14 @@ impl Thing {
         }
     }
 
-    fn js(self) -> Js {
-        let [space, i] = self.parts();
-        Js::Obj(vec![(if space == 0 { "entity" } else { "message" }, Js::Big(i))])
+    fn js(self, view: &View) -> Result<Js, StoreError> {
+        Ok(Js::Obj(match self {
+            Thing::Entity(e) => vec![("entity", Js::Big(e))],
+            Thing::Line(m) => vec![
+                ("message", Js::Big(m)),
+                ("history", Js::Big(super::chat::owner_of(view, m)?)),
+            ],
+        }))
     }
 }
 
@@ -480,6 +485,7 @@ impl Deriver for BinEmptied {
                             out.push(line(m)?);
                         }
                     }
+                    out.extend(super::who::erased_by_deletion(view, e)?);
                     entities.push(new("entityDelete", vec![Value::Id(e)])?);
                 }
             }
@@ -523,7 +529,7 @@ pub fn page(view: &View, after: Option<&[u8]>, limit: usize) -> Result<Js, Store
         let minus = |v: u64| v.checked_sub(1).map_or(Js::Null, Js::Big);
         let ip = item.key(BIN_IN);
         out.push(Js::Obj(vec![
-            ("thing", item.js()),
+            ("thing", item.js(view)?),
             ("time", Js::Num((tk as i64 - (1 << 53)) as f64)),
             ("session", minus(s)),
             ("user", minus(u)),
@@ -554,7 +560,7 @@ pub fn contents(view: &View, item: Thing, after: Option<Thing>, limit: usize) ->
     for (k, _) in view.scan(&start, &key::prefix_end(&p), limit.saturating_add(1))? {
         let t = Thing::get(&k, &mut p.len())?;
         if t != item && out.len() < limit {
-            out.push(t.js());
+            out.push(t.js(view)?);
         }
     }
     Ok(Js::Arr(out))

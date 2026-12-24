@@ -3,8 +3,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 
+use super::bin_tests::with_histories;
 use super::chat_query::Js;
-use super::state::{self, Entry, Hang, VARIABLE};
+use super::state::{self, Entry, Hang};
 use super::*;
 use crate::log::format::{Value, kind_by_name};
 
@@ -18,6 +19,8 @@ fn temp_dir(name: &str) -> PathBuf {
     let _ = fs::remove_dir_all(&dir);
     dir
 }
+
+const WORLD_INFO: &[u8] = b"world_info";
 
 const NOW: i64 = 1_700_000_000_000;
 
@@ -51,7 +54,7 @@ fn append(id: u64, parent: Option<u64>, tree: u64, time: i64) -> Record {
             Value::Id(id),
             parent.map_or(Value::Absent, Value::Id),
             Value::Id(tree),
-            Value::Absent,
+            Value::Id(tree),
             Value::Absent,
             Value::Time(time),
             Value::Text(b"m".to_vec()),
@@ -64,7 +67,7 @@ fn append(id: u64, parent: Option<u64>, tree: u64, time: i64) -> Record {
 }
 
 fn open(dir: &std::path::Path) -> Store {
-    let s = Store::open_in(dir, SMALL, small_pool()).unwrap();
+    let s = with_histories(Store::open_in(dir, SMALL, small_pool()).unwrap(), 1..=2);
     if s.derived(|v| super::chat::id_by_key(v, super::chat::KEYED_USER, b"user-1"))
         .unwrap()
         .is_none()
@@ -92,7 +95,6 @@ fn hang_value(h: Hang) -> Value {
 enum Change {
     Set {
         at: Hang,
-        variable: bool,
         key: String,
         value: Option<String>,
     },
@@ -127,14 +129,13 @@ impl Model {
             for (c, ch) in &self.changes {
                 let Change::Set {
                     at,
-                    variable,
                     key,
                     value,
                 } = ch
                 else {
                     continue;
                 };
-                if *at != h || *variable || !self.active(*c) {
+                if *at != h || !self.active(*c) {
                     continue;
                 }
                 let k = FieldRef::Key(key.clone().into_bytes());
@@ -152,6 +153,7 @@ impl Model {
                 }
             }
         }
+        obj.sort_by(|a, b| format!("{:?}", a.key).cmp(&format!("{:?}", b.key)));
         obj
     }
 
@@ -214,14 +216,12 @@ fn workload(s: &Store, model: &mut Model, rng: &mut Rng, from: u64, n: u64) {
             } else {
                 Hang::Message(ids[rng.below(ids.len() as u64) as usize])
             };
-            let variable = rng.below(2) == 0;
             let key = format!("k{}", rng.below(4));
             let value = (rng.below(4) > 0).then(|| format!("{i}"));
             model.changes.insert(
                 next_change,
                 Change::Set {
                     at,
-                    variable,
                     key: key.clone(),
                     value: value.clone(),
                 },
@@ -232,7 +232,7 @@ fn workload(s: &Store, model: &mut Model, rng: &mut Rng, from: u64, n: u64) {
                     Value::Id(next_change),
                     hang_value(at),
                     Value::Time(i as i64),
-                    Value::UInt(state::AUTHOR_SCRIPT | if variable { VARIABLE } else { 0 }),
+                    Value::UInt(state::AUTHOR_SCRIPT),
                     Value::Absent,
                     Value::Absent,
                     Value::Field(FieldRef::Key(key.into_bytes())),
@@ -362,14 +362,14 @@ fn change_follows_its_message() {
             .map(|(a, b)| (a.to_string(), b.to_string()))
             .collect::<Vec<_>>()
     };
-    assert_eq!(at(&s, Some(1)), kv(&[("world", "1"), ("note", "\"a\"")]));
+    assert_eq!(at(&s, Some(1)), kv(&[("note", "\"a\""), ("world", "1")]));
     assert_eq!(at(&s, Some(2)), kv(&[("world", "1")]));
     s.commit_wait(vec![rec(
         "messageParent",
         vec![Value::Id(1), Value::Id(2), Value::Absent, Value::Absent],
     )])
     .unwrap();
-    assert_eq!(at(&s, Some(1)), kv(&[("world", "1"), ("note", "\"a\"")]));
+    assert_eq!(at(&s, Some(1)), kv(&[("note", "\"a\""), ("world", "1")]));
     s.commit_wait(vec![rec(
         "stateRevert",
         vec![
@@ -397,7 +397,7 @@ fn change_follows_its_message() {
         ],
     )])
     .unwrap();
-    assert_eq!(at(&s, Some(1)), kv(&[("world", "1"), ("note", "\"a\"")]));
+    assert_eq!(at(&s, Some(1)), kv(&[("note", "\"a\""), ("world", "1")]));
     s.commit_wait(vec![rec(
         "messageDelete",
         vec![Value::Id(1), Value::Absent, Value::Absent, Value::Time(NOW)],
@@ -473,7 +473,6 @@ fn reply_changes_read_back() {
         change(0, Hang::Message(1), produced, "hp", Some("3")),
         change(1, Hang::Message(1), produced, "scene", None),
         change(2, Hang::Message(1), state::AUTHOR_USER, "note", Some("1")),
-        change(5, Hang::Message(1), produced | VARIABLE, "gold", Some("2")),
     ])
     .unwrap();
     s.commit_wait(vec![rec(
@@ -532,108 +531,6 @@ fn reply_changes_read_back() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-#[test]
-fn root_clear_runs_in_slices() {
-    let dir = temp_dir("root-clear");
-    let s = open(&dir);
-    let set = |c: u64, at: Hang, k: &str| {
-        rec(
-            "stateChange",
-            vec![
-                Value::Id(c),
-                hang_value(at),
-                Value::Time(0),
-                Value::UInt(state::AUTHOR_USER),
-                Value::Absent,
-                Value::Absent,
-                Value::Field(FieldRef::Key(k.as_bytes().to_vec())),
-                Value::Text(b"1".to_vec()),
-                Value::Absent,
-                Value::Absent,
-            ],
-        )
-    };
-    let revert = |c: u64, of: u64| {
-        rec(
-            "stateRevert",
-            vec![
-                Value::Id(c),
-                Value::Id(of),
-                Value::Time(0),
-                Value::UInt(0),
-                Value::Absent,
-                Value::Absent,
-                Value::Absent,
-            ],
-        )
-    };
-    let n = (state::CLEAR_SLICE * 2 + 3) as u64;
-    let mut recs = vec![append(0, None, 1, 0)];
-    for c in 0..n {
-        recs.push(set(c, Hang::Tree(1), &format!("k{c}")));
-    }
-    recs.push(revert(n, 0));
-    recs.push(revert(n + 1, n));
-    recs.push(set(n + 2, Hang::Tree(2), "other"));
-    recs.push(set(n + 3, Hang::Message(0), "on message"));
-    s.commit_wait(recs).unwrap();
-    let (tx, rx) = std::sync::mpsc::channel();
-    s.inner.submit(Job::Commit(
-        vec![rec("rootStateClear", vec![Value::Id(1)])],
-        Vec::new(),
-        Box::new(move |r| {
-            let _ = tx.send(r.map(|_| ()));
-        }),
-    ));
-    rx.recv().unwrap().unwrap();
-    s.commit_wait(vec![set(n + 4, Hang::Tree(1), "after")])
-        .unwrap();
-    let keys = |s: &Store, tree: u64, at: Option<u64>| {
-        s.derived(|v| state::state_at(v, tree, at))
-            .unwrap()
-            .into_iter()
-            .map(|e| match e.key {
-                FieldRef::Key(k) => String::from_utf8(k).unwrap(),
-                FieldRef::Code(c) => c.to_string(),
-            })
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(keys(&s, 1, Some(0)), vec!["after", "on message"]);
-    assert_eq!(
-        s.derived(|v| state::changes_at(v, Hang::Tree(1))).unwrap(),
-        vec![(n + 4, true)]
-    );
-    assert!(matches!(
-        s.commit_wait(vec![revert(n + 5, 1)]),
-        Err(StoreError::Rejected(_))
-    ));
-    s.abandon();
-    std::mem::forget(s);
-    let s = open(&dir);
-    for _ in 0..1000 {
-        if !s.derived(state::any_clear_pending).unwrap() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    s.derived(|v| {
-        assert!(!state::any_clear_pending(v)?);
-        for c in 0..n + 2 {
-            assert_eq!(state::change_loc(v, c)?, None, "{c}");
-            let p = key::id(state::REVERTED_BY, c);
-            assert!(v.scan(&p, &key::prefix_end(&p), 1)?.is_empty(), "{c}");
-        }
-        let p = key::of(state::ROOT_CLEAR);
-        assert!(v.scan(&p, &key::prefix_end(&p), 1)?.is_empty());
-        Ok(())
-    })
-    .unwrap();
-    assert_eq!(keys(&s, 1, Some(0)), vec!["after", "on message"]);
-    assert_eq!(keys(&s, 2, None), vec!["other"]);
-    drop(s);
-    fs::remove_dir_all(&dir).unwrap();
-}
-
 fn link_change(c: u64, at: Hang, author: u64, value: &[u8]) -> Record {
     rec(
         "stateChange",
@@ -644,7 +541,7 @@ fn link_change(c: u64, at: Hang, author: u64, value: &[u8]) -> Record {
             Value::UInt(author),
             Value::Text(b"r".to_vec()),
             Value::Absent,
-            Value::Field(FieldRef::Key(state::WORLD_INFO.to_vec())),
+            Value::Field(FieldRef::Key(WORLD_INFO.to_vec())),
             Value::Text(value.to_vec()),
             Value::Absent,
             Value::Id(1),
@@ -680,7 +577,7 @@ fn world_at(s: &Store, tree: u64, at: Option<u64>) -> Option<Vec<u8>> {
     s.derived(|v| state::state_at(v, tree, at))
         .unwrap()
         .into_iter()
-        .find(|e| e.key == FieldRef::Key(state::WORLD_INFO.to_vec()))
+        .find(|e| e.key == FieldRef::Key(WORLD_INFO.to_vec()))
         .map(|e| e.json)
 }
 
@@ -707,7 +604,6 @@ fn unset_clears_value_and_book_link() {
         append(1, Some(0), 1, 1),
         link_change(0, Hang::Tree(1), state::AUTHOR_USER, b"\x01100"),
         link_change(1, Hang::Message(1), state::AUTHOR_USER, b"\x01101 \"B\""),
-        link_change(2, Hang::Message(1), state::AUTHOR_USER | VARIABLE, b"\x01100"),
     ])
     .unwrap();
     assert_eq!(linking(&s, 100), vec![0]);
@@ -723,7 +619,7 @@ fn unset_clears_value_and_book_link() {
         Value::UInt(0),
         Value::Absent,
         Value::Absent,
-        Value::Field(FieldRef::Key(state::WORLD_INFO.to_vec())),
+        Value::Field(FieldRef::Key(WORLD_INFO.to_vec())),
         Value::Absent,
         Value::Absent,
         Value::Absent,
@@ -805,32 +701,6 @@ fn unset_clears_value_and_book_link() {
         Ok(())
     })
     .unwrap();
-    drop(s);
-    fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn root_clear_drops_book_links() {
-    let dir = temp_dir("clear-links");
-    let s = open(&dir);
-    let mut recs = vec![book(100), append(0, None, 1, 0)];
-    let n = (state::CLEAR_SLICE + 5) as u64;
-    for c in 0..n {
-        recs.push(link_change(c, Hang::Tree(1), state::AUTHOR_USER, b"\x01100"));
-    }
-    recs.push(link_change(n, Hang::Message(0), state::AUTHOR_USER, b"\x01100"));
-    s.commit_wait(recs).unwrap();
-    assert_eq!(linking(&s, 100).len() as u64, n + 1);
-    s.commit_wait(vec![unset(3, None)]).unwrap();
-    s.commit_wait(vec![rec("rootStateClear", vec![Value::Id(1)])])
-        .unwrap();
-    for _ in 0..1000 {
-        if !s.derived(state::any_clear_pending).unwrap() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    assert_eq!(linking(&s, 100), vec![n]);
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
 }

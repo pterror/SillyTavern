@@ -16,7 +16,6 @@ use unicode_normalization::UnicodeNormalization;
 pub const CHARACTER: u64 = 0;
 pub const HISTORY: u64 = 1;
 pub const TAG: u64 = 2;
-pub const TREE: u64 = 6;
 pub const VIEW_LIST: u64 = 7;
 pub const VIEW: u64 = 8;
 pub const CONDITION: u64 = 9;
@@ -357,6 +356,20 @@ pub fn entity_info(view: &View, e: u64) -> Result<Option<(u64, Vec<u8>, f64)>, S
     Ok(Some((id(&rec, 1), bytes(&rec, 2).to_vec(), added)))
 }
 
+/// Refuses a history that isn't there or is in the bin. A bulk load can't see what other partitions write.
+pub fn require_history(view: &View, e: u64) -> Result<(), StoreError> {
+    if view.is_bulk() {
+        return Ok(());
+    }
+    if !matches!(entity_info(view, e)?, Some((HISTORY, _, _))) {
+        return Err(StoreError::Rejected(format!("no history {e}")));
+    }
+    if super::bin::is_hidden(view, e)? {
+        return Err(StoreError::Rejected(format!("history {e} is in the bin")));
+    }
+    Ok(())
+}
+
 pub fn entity_by_key(view: &View, kind: u64, k: &[u8]) -> Result<Option<u64>, StoreError> {
     view.get(&entity_key_key(kind, k))?
         .map(|b| parse_uvarint(&b))
@@ -489,6 +502,11 @@ pub fn sort_num(
             None => entity_info(view, e)?.map(|(_, _, a)| a),
         })
     };
+    // What a character says in a bulk load is in other partitions; `Loader::order_speakers` puts it in order.
+    if view.is_bulk() && matches!(sort, LAST_CHAT | CHAT_SIZE) {
+        let before = View { bulk: false, ..view.stored() };
+        return sort_num(&before, e, kind, None, sort);
+    }
     Ok(match sort {
         CREATED | ADDED if kind == HISTORY => added()?,
         ADDED => added()?,
@@ -733,6 +751,7 @@ impl Deriver for EntityCreate {
             TAG => tags::created(view, out, e, at)?,
             books::BOOK => books::created(view, out, e, k)?,
             books::ENTRY => books::entry_created(view, out, k)?,
+            HISTORY => super::who::history_created(out, e),
             _ => {}
         }
         searched::created(view, out, e, kind, k, searched::marked(view, kind, e)?)?;
@@ -900,6 +919,16 @@ fn drop_pointers(
 pub struct EntityDelete;
 
 impl Deriver for EntityDelete {
+    fn prepares(&self) -> bool {
+        true
+    }
+
+    fn expand(&self, rec: Record, view: &View) -> Result<Vec<Record>, StoreError> {
+        let mut out = Vec::from_iter(super::who::erased_by_deletion(view, id(&rec, 0))?);
+        out.push(rec);
+        Ok(out)
+    }
+
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
         let e = id(rec, 0);
         if super::history::erase(view, out, e, at)? {
@@ -1106,8 +1135,10 @@ impl Deriver for JsonValue {
                 }
                 out.put(k, loc_bytes(at));
                 super::openings::message_value_written(view, out, m, f, Some(bytes(rec, 2)))?;
-                if *f == FieldRef::Code(18) {
-                    let speaker = std::str::from_utf8(bytes(rec, 2)).ok().and_then(|s| s.trim_matches('"').parse().ok());
+                if *f == FieldRef::Code(super::chat::SPEAKER) {
+                    let speaker = super::chat::parse_speaker(bytes(rec, 2)).ok_or_else(|| {
+                        StoreError::Rejected("a speaker is a character's id, \"nobody\" or \"unknown\"".into())
+                    })?;
                     super::greeting_index::refresh_first_message(view, out, m, None, Some(speaker), None)?;
                 }
                 return Ok(());
@@ -1209,9 +1240,10 @@ impl Deriver for ValueDelete {
                 drop_text_of(view, out, h, f)?;
                 super::chat::drop_time(view, out, m, f)?;
                 super::openings::message_value_written(view, out, m, f, None)?;
-                if *f == FieldRef::Code(18) {
+                if *f == FieldRef::Code(super::chat::SPEAKER) {
                     let (_, append) = super::chat::require_message(view, m)?;
-                    super::greeting_index::refresh_first_message(view, out, m, None, Some(super::chat::opt_id(&append, 3)), None)?;
+                    let speaker = super::chat::speaker_in(&append)?;
+                    super::greeting_index::refresh_first_message(view, out, m, None, Some(speaker), None)?;
                 }
                 return drop_json_of(view, out, h, f);
             }

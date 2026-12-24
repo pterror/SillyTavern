@@ -239,6 +239,10 @@ pub struct Loader {
     library_empty: bool,
     budget: Arc<Budget>,
     owners: HashMap<u64, u64>,
+    /// The history each loaded state change and revert is in
+    changes: HashMap<u64, u64>,
+    /// Characters who speak in the load, with their last chat and chat size before it
+    speakers: Vec<(u64, Option<i64>, i64)>,
     _lock: Arc<super::lock::DirLock>,
     #[cfg(test)]
     fail_at: u8,
@@ -331,6 +335,8 @@ impl Store {
             },
             budget,
             owners: HashMap::new(),
+            changes: HashMap::new(),
+            speakers: Vec::new(),
             _lock: lock,
             #[cfg(test)]
             fail_at: 0,
@@ -405,7 +411,6 @@ impl Loader {
     }
 
     fn message_partition(&mut self, rec: &Record) -> Option<u64> {
-        use crate::log::format::{Space, Ty};
         if rec.kind.name == "messageAppend" {
             let (m, owner) = (
                 super::kinds::id(rec, super::chat::APPEND_ID),
@@ -414,6 +419,20 @@ impl Loader {
             self.owners.insert(m, owner);
             return Some(owner);
         }
+        if rec.kind.name == "stateRevert" {
+            let tree = *self.changes.get(&super::kinds::id(rec, 1))?;
+            self.changes.insert(super::kinds::id(rec, 0), tree);
+            return Some(tree);
+        }
+        let tree = self.partition_of_slots(rec)?;
+        if rec.kind.name == "stateChange" {
+            self.changes.insert(super::kinds::id(rec, 0), tree);
+        }
+        Some(tree)
+    }
+
+    fn partition_of_slots(&self, rec: &Record) -> Option<u64> {
+        use crate::log::format::{Space, Ty};
         for (slot, v) in rec.kind.slots.iter().zip(&rec.values) {
             let message = match (slot.ty, v) {
                 (Ty::Id(Space::Message), Value::Id(m)) => *m,
@@ -537,7 +556,8 @@ impl Loader {
         let numbered = numbers.is_some();
 
         let t = Instant::now();
-        let mut runs: Vec<Arc<Run>> = numbers.into_iter().flatten().collect();
+        let mut runs: Vec<Arc<Run>> = Vec::from_iter(self.order_speakers(&staged)?);
+        runs.extend(numbers.into_iter().flatten());
         runs.extend(staged.runs);
         let path = self.dir.join("load.run");
         let block_size = self.inner.ks.config().block_size;
@@ -569,6 +589,78 @@ impl Loader {
         p.loading
             .as_ref()
             .is_none_or(|l| l.touched.is_empty() && !l.derived)
+    }
+
+    fn view<'a>(&'a self, staged: Option<&'a Staged>) -> View<'a> {
+        View {
+            layers: Vec::new(),
+            pending: Vec::new(),
+            staged,
+            bulk: staged.is_some(),
+            ks: &self.inner.ks,
+            snap: None,
+            log: &self.inner.log,
+            memo: None,
+            visited: None,
+        }
+    }
+
+    fn order_speakers(&mut self, staged: &Staged) -> StoreResult<Option<Arc<Run>>> {
+        let prefix = super::kinds::key::of(super::stats::STAT);
+        let end = super::kinds::key::prefix_end(&prefix);
+        let mut speakers: Vec<u64> = Vec::new();
+        let mut it = staged_merge(staged, &prefix)?;
+        while let Some((k, _)) = it.next_entry()?.filter(|(k, _)| *k < end) {
+            let c = crate::keyspace::val::get_u64(&k, &mut prefix.len())
+                .ok_or_else(|| StoreError::Entry("bad stats key".into()))?;
+            if speakers.last() != Some(&c) {
+                speakers.push(c);
+            }
+        }
+        let mut sink: HashMap<Vec<u8>, Val> = HashMap::new();
+        let mut bytes = 0isize;
+        let (before, view) = (self.view(None), self.view(Some(staged)));
+        let mut was = Vec::new();
+        for c in speakers {
+            was.push((c, super::stats::last_chat(&before, c)?, super::stats::chat_size(&before, c)?));
+            let mut out = super::derive::Out::default();
+            super::stats::reorder(&before, &view, &mut out, c)?;
+            for (k, v) in out.entries {
+                bytes += sink_add(&mut sink, k, v);
+            }
+        }
+        drop((before, view));
+        self.speakers = was;
+        if sink.is_empty() {
+            return Ok(None);
+        }
+        let dir = self.dir.join("speakers");
+        fs::create_dir_all(&dir)?;
+        let mut into = Staged {
+            runs: Vec::new(),
+            cache: Cache::new(0),
+            counts: ReadCounts::default(),
+            staged_dir: dir.clone(),
+            staged_from: 0,
+            records: Arc::new(StagedRecords::default()),
+        };
+        let mut spilled = Spilled::default();
+        let bytes = bytes.unsigned_abs();
+        spill(&mut sink, &mut spilled, &dir, &AtomicU64::new(0), &mut into, &self.budget, bytes)?;
+        Ok(into.runs.pop())
+    }
+
+    /// Fails if a character who speaks in the load has another place in the library's orders than before it.
+    fn check_speakers(&self) -> StoreResult<()> {
+        let now = self.view(None);
+        for (c, last, size) in &self.speakers {
+            if (super::stats::last_chat(&now, *c)?, super::stats::chat_size(&now, *c)?) != (*last, *size) {
+                return Err(StoreError::Rejected(format!(
+                    "messages of character {c}, who speaks in a bulk load, changed during it; nothing was loaded"
+                )));
+            }
+        }
+        Ok(())
     }
 
     fn build_numbers(&self, staged: &Staged) -> StoreResult<(Vec<Arc<Run>>, u64)> {
@@ -1364,6 +1456,7 @@ impl Loader {
                 return Err(StoreError::Failed(why.clone()));
             }
             self.check_partitions()?;
+            self.check_speakers()?;
             if numbered && !self.alone() {
                 return Err(StoreError::Rejected(
                     "the library changed during a bulk load of characters or groups; nothing was loaded".into(),
@@ -1428,6 +1521,7 @@ impl Loader {
         }
         inner.prepare_act.kick();
         inner.clean_act.kick();
+        inner.kick_depths();
         r
     }
 
@@ -1584,8 +1678,7 @@ fn work(
                 visited: None,
             };
             let mut o = Out::default();
-            deriver(rec.kind)
-                .derive(&rec, at, &view, &mut o)
+            super::who::derive(deriver(rec.kind), &rec, at, &view, &mut o)
                 .map_err(|e| {
                     StoreError::Failed(format!("{} record at {}: {e}", rec.kind.name, at.pos))
                 })?;

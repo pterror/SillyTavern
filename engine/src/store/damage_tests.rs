@@ -74,14 +74,16 @@ fn set_text(e: u64, t: Vec<u8>) -> Record {
     )
 }
 
+const CHAT: u64 = 9_000_000;
+
 fn message(m: u64) -> Record {
     rec(
         "messageAppend",
         vec![
             Value::Id(m),
             if m == 1 { Value::Absent } else { Value::Id(m - 1) },
+            Value::Id(CHAT),
             Value::Id(1),
-            Value::Absent,
             Value::Absent,
             Value::Time(1_700_000_000_000 + m as i64),
             Value::Text(card_text(m)),
@@ -638,7 +640,7 @@ fn a_batch_marks_unverified_cards() {
 fn a_batch_gives_damage_per_message() {
     use super::chat_query::{Js, messages};
     let dir = temp_dir("messages");
-    let s = open(&dir, SMALL);
+    let s = super::bin_tests::with_histories(open(&dir, SMALL), [CHAT]);
     let user = Value::Sel(chat::KEYED_USER, 1);
     s.commit_wait_current(vec![rec("keyMap", vec![user, Value::Bytes(b"user-1".to_vec())])])
         .unwrap();
@@ -660,7 +662,7 @@ fn a_batch_gives_damage_per_message() {
     let Js::Obj(mut damaged) = super::damage::damaged_js(10, s.log().file_name(file_of(pos)), block) else {
         panic!("not an object")
     };
-    damaged.extend([("owner", Js::Big(1)), ("parent", Js::Big(9)), ("replies", Js::Num(1.0))]);
+    damaged.extend([("owner", Js::Big(CHAT)), ("parent", Js::Big(9)), ("replies", Js::Num(1.0))]);
     assert_eq!(got[9], Js::Obj(damaged));
     assert_eq!(s.derived(|v| chat::path_to(v, Some(10))).unwrap(), (1..=10).collect::<Vec<_>>());
     let whole = got.iter().filter(|m| match m {

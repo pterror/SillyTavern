@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::chat_query::Js;
 use super::identity::{self, BY_IDENTITY, ENTRY, Parts, Probe};
 use super::kinds::key;
-use super::state::{LINK_MARK, PRODUCED, WORLD_INFO};
+use super::state::{LINK_MARK, PRODUCED};
 use super::{Reads, Store, StoreConfig, books, chat};
 use crate::log::format::{FieldRef, Record, Value, kind_by_name};
 
@@ -28,6 +28,8 @@ fn rec(kind: &str, values: Vec<Value>) -> Record {
     Record::new(kind_by_name(kind).unwrap(), values).unwrap()
 }
 
+const WORLD_INFO: &[u8] = b"world_info";
+
 fn text(s: &str) -> Value {
     Value::Text(s.as_bytes().to_vec())
 }
@@ -44,7 +46,7 @@ fn append(m: u64, parent: Option<u64>, mes: &str, flags: u64) -> Record {
             Value::Id(m),
             parent.map_or(Value::Absent, Value::Id),
             Value::Id(TREE),
-            Value::Absent,
+            Value::Id(TREE),
             Value::Absent,
             Value::Time(0),
             text(mes),
@@ -161,7 +163,7 @@ fn index(s: &Store) -> Vec<(Vec<u8>, Vec<u8>)> {
 }
 
 fn open(dir: &std::path::Path) -> Store {
-    Store::open(dir, StoreConfig::default()).unwrap()
+    super::bin_tests::with_histories(Store::open(dir, StoreConfig::default()).unwrap(), [TREE])
 }
 
 #[test]
@@ -183,11 +185,13 @@ fn same_messages_are_found_by_identity() {
     assert_eq!(same(&s, Some(100), &x), vec![101, 104]);
     assert_eq!(same(&s, None, &x), Vec::<u64>::new());
     assert_eq!(same(&s, None, &stored_key(&s, 100)), vec![100]);
-    let given = Parts { flags: 0, speaker: None, text: Some(b"x".to_vec()), values: Vec::new(), produced: Vec::new() };
+    let given = Parts { flags: 0, speaker: chat::Speaker::Character(TREE),
+        name: None, text: Some(b"x".to_vec()), values: Vec::new(), produced: Vec::new() };
     assert_eq!(key_of(&s, Probe::Content { parts: given, changes_of: None }), Some(x.clone()));
     let calls = Parts {
         flags: 0,
-        speaker: None,
+        speaker: chat::Speaker::Character(TREE),
+        name: None,
         text: Some(b"x".to_vec()),
         values: vec![(83, b"[{\"id\":1}]".to_vec())],
         produced: Vec::new(),
@@ -294,7 +298,8 @@ fn deleting_a_book_unsets_its_links_in_the_index() {
     assert_ne!(unlinked, linked);
     let given = Parts {
         flags: 0,
-        speaker: None,
+        speaker: chat::Speaker::Character(TREE),
+        name: None,
         text: Some(b"x".to_vec()),
         values: Vec::new(),
         produced: vec![(FieldRef::Key(WORLD_INFO.to_vec()), None)],
@@ -322,7 +327,8 @@ fn an_edit_probe_adds_its_changes_after_the_stored_ones() {
     .unwrap();
     let edited = Parts {
         flags: 0,
-        speaker: None,
+        speaker: chat::Speaker::Character(TREE),
+        name: None,
         text: Some(b"x".to_vec()),
         values: Vec::new(),
         produced: vec![(FieldRef::Key(b"b".to_vec()), Some(b"2".to_vec()))],

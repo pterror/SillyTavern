@@ -1,12 +1,11 @@
-use std::collections::BTreeMap;
 
 use super::StoreError;
 use super::chat::{self, message_loc, parent_of, require_message};
 use super::order::{self, List};
-use super::derive::{Layer, Loc, Out, View};
+use super::derive::{Loc, Out, Steps, View};
 use super::kinds::{dead, get_vals, id, key, parse_varints, varints};
 use super::library::counter;
-use crate::keyspace::val::{Val, get_bytes, get_u64, put_bytes, put_u64};
+use crate::keyspace::val::{get_bytes, get_u64, put_bytes, put_u64};
 use crate::log::format::Record;
 
 pub const SESSION_PTR: u64 = 120;
@@ -29,10 +28,12 @@ pub const FORK_SESSION: u64 = 136;
 pub const FORK_USER: u64 = 137;
 pub const FORK_ANY: u64 = 138;
 pub const CHOSEN: u64 = 139;
+/// m → [depth, jump pointer + 1, point whose `who::WHO` set holds here]
 pub const DEPTH: u64 = 140;
+/// (tree, root) → [next message + 1]: entries below a root to work out again. A root is a message + 1, or 0 for the
+/// whole history.
 pub const DEPTH_PENDING: u64 = 141;
 pub const DEPTH_TREE: u64 = 142;
-pub const DEPTH_CURSOR: u64 = 143;
 pub const BRANCH_FROM: u64 = 144;
 pub const HISTORY_CUR: u64 = 145;
 
@@ -182,7 +183,7 @@ pub fn fork_key(structure: u64, who: Option<u64>, f: Fork) -> Vec<u8> {
 }
 
 /// What a fork selection names: a reply, or at a tree's root a card greeting not stored as an opening (`index` as
-/// `openings::choice_holds` reads it; `card` is the tree's own character or a group member).
+/// `openings::choice_holds` reads it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Chosen {
     Message(u64),
@@ -243,7 +244,19 @@ pub fn user_in_tree(
 }
 
 pub fn depth(view: &View, m: u64) -> Result<Option<u64>, StoreError> {
-    Ok(get_vals::<2>(view, &key::id(DEPTH, m))?.map(|[d, _]| d))
+    Ok(depth_entry(view, m)?.map(|[d, _, _]| d))
+}
+
+pub fn depths_of(view: &View, ms: &[u64]) -> Result<Vec<Option<u64>>, StoreError> {
+    let keys: Vec<Vec<u8>> = ms.iter().map(|m| key::id(DEPTH, *m)).collect();
+    view.get_many(&keys)?
+        .iter()
+        .map(|b| b.as_deref().map(|b| parse_varints::<3>(b).map(|[d, _, _]| d)).transpose())
+        .collect()
+}
+
+pub fn depth_entry(view: &View, m: u64) -> Result<Option<[u64; 3]>, StoreError> {
+    get_vals(view, &key::id(DEPTH, m))
 }
 
 pub fn depths_pending(view: &View, tree: u64) -> Result<bool, StoreError> {
@@ -517,7 +530,7 @@ pub(super) fn set_session_tree(
     if let Spot::Message(m) = p {
         out.put(remembered_key(m, 0, s, tree), Vec::new());
     }
-    set_remembered_in(out, tree, 0, s, p.message().is_some());
+    out.put(remembered_in_key(tree, 0, s), Vec::new());
     Ok(())
 }
 
@@ -536,7 +549,7 @@ pub(super) fn set_user_tree(
     if let Some(m) = p {
         out.put(remembered_key(m, 1, u, tree), Vec::new());
     }
-    set_remembered_in(out, tree, 1, u, p.is_some());
+    out.put(remembered_in_key(tree, 1, u), Vec::new());
     Ok(())
 }
 
@@ -544,15 +557,6 @@ fn remembered_in_key(tree: u64, which: u64, a: u64) -> Vec<u8> {
     let mut k = key::ids(REMEMBERED_IN, tree, which);
     put_u64(&mut k, a);
     k
-}
-
-fn set_remembered_in(out: &mut Out, tree: u64, which: u64, a: u64, at_message: bool) {
-    let k = remembered_in_key(tree, which, a);
-    if at_message {
-        out.put(k, Vec::new());
-    } else {
-        out.del(k);
-    }
 }
 
 pub fn pointers_in(view: &View, tree: u64) -> Result<Vec<u64>, StoreError> {
@@ -595,14 +599,47 @@ pub(super) fn set_pointer(
     tree: u64,
     p: Option<u64>,
 ) -> Result<(), StoreError> {
-    if let Some((old_tree, Some(old))) = session_pointer(view, s)? {
-        out.del(key::ids(SESSIONS_AT, old, s));
-        out.del(key::ids(PTR_IN_TREE, old_tree, s));
-    }
+    pointer_gone(view, out, s)?;
     out.put(key::id(SESSION_PTR, s), varints(&[tree, ptr(p)]));
+    out.put(key::ids(PTR_IN_TREE, tree, s), Vec::new());
     if let Some(m) = p {
         out.put(key::ids(SESSIONS_AT, m, s), Vec::new());
-        out.put(key::ids(PTR_IN_TREE, tree, s), Vec::new());
+    }
+    Ok(())
+}
+
+fn pointer_gone(view: &View, out: &mut Out, s: u64) -> Result<(), StoreError> {
+    if let Some((tree, at)) = session_pointer(view, s)? {
+        out.del(key::id(SESSION_PTR, s));
+        out.del(key::ids(PTR_IN_TREE, tree, s));
+        if let Some(m) = at {
+            out.del(key::ids(SESSIONS_AT, m, s));
+        }
+    }
+    Ok(())
+}
+
+/// History `tree` is being really deleted; what tabs are and were at in it is at its start by now.
+pub fn history_deleted(view: &View, out: &mut Out, tree: u64) -> Result<(), StoreError> {
+    for s in pointers_in(view, tree)? {
+        pointer_gone(view, out, s)?;
+    }
+    for (which, a) in remembered_in(view, tree)? {
+        out.del(remembered_in_key(tree, which, a));
+        if which == 0 {
+            out.del(key::ids(SESSION_TREE, a, tree));
+            super::recent_history::history_deleted(out, tree, a);
+        } else {
+            out.del(key::ids(USER_TREE, a, tree));
+        }
+    }
+    let p = key::id(TREE_ACTIVITY, tree);
+    for (k, _) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
+        let mut at = p.len();
+        get_u64(&k, &mut at).ok_or_else(|| bad("activity key"))?;
+        let s = get_u64(&k, &mut at).ok_or_else(|| bad("activity key"))?;
+        out.del(key::ids(TREE_ACTIVITY_AT, s, tree));
+        out.del(k);
     }
     Ok(())
 }
@@ -652,6 +689,19 @@ pub fn moved(
 ) -> Result<(), StoreError> {
     let target = spot.message();
     pointer_moved(view, out, s, u, tree, spot, at, meaningful, appended)?;
+    step_added(view, out, s, tree, target, at, owned)
+}
+
+/// Appends to `s`'s history of positions and puts its cursor there.
+pub fn step_added(
+    view: &View,
+    out: &mut Out,
+    s: u64,
+    tree: u64,
+    target: Option<u64>,
+    at: Loc,
+    owned: bool,
+) -> Result<(), StoreError> {
     let n = get_vals::<1>(view, &key::id(HISTORY_N, s))?.map_or(1, |[n]| n + 1);
     out.put(key::id(HISTORY_N, s), varints(&[n]));
     let (rp, rl) = if owned { (at.pos + 1, at.len) } else { (0, 0) };
@@ -708,9 +758,40 @@ fn pointer_moved(
     meaningful: bool,
     appended: Option<Option<u64>>,
 ) -> Result<(), StoreError> {
-    let target = spot.message();
     let entering = session_pointer(view, s)?.map(|(t, _)| t) != Some(tree);
-    super::recent_history::moved(view, out, s, tree, target, appended, at.pos)?;
+    super::recent_history::moved(view, out, s, tree, spot.message(), appended, at.pos)?;
+    at_spot(view, out, s, u, tree, spot, at)?;
+    if meaningful || !entering {
+        activity(view, out, s, tree, at.pos)?;
+    }
+    Ok(())
+}
+
+/// `s` is at `spot` of `tree`, wherever it was; its history of positions is at entry `step`.
+#[allow(clippy::too_many_arguments)]
+pub fn placed(
+    view: &View,
+    out: &mut Out,
+    s: u64,
+    u: u64,
+    tree: u64,
+    spot: Spot,
+    at: Loc,
+    step: Option<u64>,
+) -> Result<(), StoreError> {
+    super::recent_history::placed(view, out, s, tree, spot.message(), at.pos)?;
+    at_spot(view, out, s, u, tree, spot, at)?;
+    if let Some(n) = step {
+        if n == 0 || n > history_len(view, s)? {
+            return Err(StoreError::Rejected(format!("session {s} has no history entry {n}")));
+        }
+        set_cursor_entry(view, out, s, n, None)?;
+    }
+    activity(view, out, s, tree, at.pos)
+}
+
+fn at_spot(view: &View, out: &mut Out, s: u64, u: u64, tree: u64, spot: Spot, at: Loc) -> Result<(), StoreError> {
+    let target = spot.message();
     set_pointer(view, out, s, tree, target)?;
     if let Some([old]) = get_vals::<1>(view, &key::id(RECENT_AT, s))? {
         out.del(key::ids(RECENT, old, s));
@@ -729,9 +810,6 @@ fn pointer_moved(
     let mut su = key::ids(SESSION_USERS, s, u);
     put_u64(&mut su, tree);
     out.put(su, Vec::new());
-    if meaningful || !entering {
-        activity(view, out, s, tree, at.pos)?;
-    }
     Ok(())
 }
 
@@ -881,7 +959,7 @@ fn live_in(
 fn target_doomed(view: &View, t: Target) -> Result<bool, StoreError> {
     match t {
         Target::Message(m) => super::prune::doomed(view, tree_of(view, m)?, m),
-        Target::Root(t) => super::bin::is_hidden(view, t),
+        Target::Root(t) => Ok(super::library::entity_info(view, t)?.is_none() || super::bin::is_hidden(view, t)?),
     }
 }
 
@@ -1080,8 +1158,7 @@ fn still_chosen(view: &View, l: Loc, deleted: &[Vec<u8>]) -> Result<bool, StoreE
     Ok(false)
 }
 
-/// The tiers a selection record writes: a `forkSelection`'s at its fork, a `greetingChoice`'s or
-/// `memberGreetingChoice`'s at its tree's root.
+/// The tiers a selection record writes: a `forkSelection`'s at its fork, a `greetingChoice`'s at its history's start.
 fn selection_keys(rec: &Record, view: &View) -> Result<[Vec<u8>; 3], StoreError> {
     let (f, s, u) = if rec.kind.name == "forkSelection" {
         let f = match rec.values[0] {
@@ -1213,25 +1290,9 @@ pub fn message_deleted(
     for l in owned {
         dead(out, l);
     }
-    out.del(key::id(DEPTH, m));
     let bp = key::id(BRANCH_FROM, m);
     for (k, _) in view.scan(&bp, &key::prefix_end(&bp), usize::MAX)? {
         out.del(k);
-    }
-    let dp = key::id(DEPTH_CURSOR, m);
-    for (k, _) in view.scan(&dp, &key::prefix_end(&dp), usize::MAX)? {
-        let mut at = dp.len();
-        let mv = get_u64(&k, &mut at).ok_or_else(|| bad("depth cursor key"))?;
-        out.del(k);
-        let pk = key::id(DEPTH_PENDING, mv);
-        if let Some([t, root, _]) = get_vals::<3>(view, &pk)? {
-            let next = if m == root {
-                None
-            } else {
-                after_subtree(view, m, root)?
-            };
-            set_cursor(out, mv, t, root, next);
-        }
     }
     Ok(())
 }
@@ -1260,11 +1321,7 @@ pub fn session_deleted(view: &View, out: &mut Out, s: u64) -> Result<(), StoreEr
             dead(out, l);
         }
     }
-    if let Some((t, Some(m))) = session_pointer(view, s)? {
-        out.del(key::ids(SESSIONS_AT, m, s));
-        out.del(key::ids(PTR_IN_TREE, t, s));
-    }
-    out.del(key::id(SESSION_PTR, s));
+    pointer_gone(view, out, s)?;
     let keep = referenced(view, s, None)?;
     drop_entries(view, out, s, keep.unwrap_or(0))?;
     if keep.is_none() {
@@ -1293,8 +1350,8 @@ pub fn session_deleted(view: &View, out: &mut Out, s: u64) -> Result<(), StoreEr
         let t = get_u64(&k, &mut at).ok_or_else(|| bad("session tree key"))?;
         if let (Some(m), _) = parse_session_tree(&v)? {
             out.del(remembered_key(m, 0, s, t));
-            out.del(remembered_in_key(t, 0, s));
         }
+        out.del(remembered_in_key(t, 0, s));
         out.del(k);
     }
     let ap = key::id(TREE_ACTIVITY_AT, s);
@@ -1337,8 +1394,8 @@ pub fn session_deleted(view: &View, out: &mut Out, s: u64) -> Result<(), StoreEr
                 None => {
                     if let Some((_, Some(m))) = user_in_tree(view, u, t)? {
                         out.del(remembered_key(m, 1, u, t));
-                        out.del(remembered_in_key(t, 1, u));
                     }
+                    out.del(remembered_in_key(t, 1, u));
                     out.del(key::ids(USER_TREE, u, t));
                 }
             }
@@ -1359,14 +1416,15 @@ pub fn jump_depth(d: u64) -> u64 {
 }
 
 pub fn depth_jump(view: &View, m: u64) -> Result<Option<(u64, Option<u64>)>, StoreError> {
-    Ok(get_vals::<2>(view, &key::id(DEPTH, m))?.map(|[d, j]| (d, unptr(j))))
+    Ok(depth_entry(view, m)?.map(|[d, j, _]| (d, unptr(j))))
 }
 
-fn depth_entry(view: &View, parent: Option<u64>) -> Result<Vec<u8>, StoreError> {
+/// The `DEPTH` entry of a message below `parent` that brings nobody in.
+pub fn below(view: &View, parent: Option<u64>) -> Result<[u64; 3], StoreError> {
     let Some(p) = parent else {
-        return Ok(varints(&[1, 0]));
+        return Ok([1, 0, 0]);
     };
-    let (dp, jp) = depth_jump(view, p)?.unwrap_or((0, None));
+    let [dp, jp, who] = depth_entry(view, p)?.unwrap_or([0, 0, 0]);
     let d = dp + 1;
     let jd = jump_depth(d);
     let jump = if jd == 0 {
@@ -1374,15 +1432,10 @@ fn depth_entry(view: &View, parent: Option<u64>) -> Result<Vec<u8>, StoreError> 
     } else if jd == dp {
         Some(p)
     } else {
-        let jp = jp.ok_or_else(|| bad("jump pointer"))?;
+        let jp = unptr(jp).ok_or_else(|| bad("jump pointer"))?;
         depth_jump(view, jp)?.and_then(|(_, j)| j)
     };
-    Ok(varints(&[d, ptr(jump)]))
-}
-
-pub fn appended(view: &View, out: &mut Out, m: u64, parent: Option<u64>) -> Result<(), StoreError> {
-    out.put(key::id(DEPTH, m), depth_entry(view, parent)?);
-    Ok(())
+    Ok([d, ptr(jump), who])
 }
 
 pub fn climb(
@@ -1434,44 +1487,38 @@ pub fn ancestor_or_self(
     Ok(climb(view, p, dv, jv, dm, reads)?.map(|(v, _)| v == m))
 }
 
-fn set_cursor(out: &mut Out, mv: u64, tree: u64, root: u64, next: Option<u64>) {
-    let pk = key::id(DEPTH_PENDING, mv);
-    match next {
-        Some(n) => {
-            out.put(pk, varints(&[tree, root, n + 1]));
-            out.put(key::ids(DEPTH_CURSOR, n, mv), Vec::new());
-        }
+/// Has `depth_step` work out the entries of `root` (None: the whole history) and all below it again.
+pub fn walk_from(view: &View, out: &mut Out, tree: u64, root: Option<u64>) -> Result<(), StoreError> {
+    let pk = key::ids(DEPTH_PENDING, tree, ptr(root));
+    let first = match root {
+        Some(m) => m,
         None => {
-            out.del(pk);
-            out.add(key::id(DEPTH_TREE, tree), -1);
+            for h in super::hidden_lines::lines_in(view, tree)? {
+                walk_from(view, out, tree, Some(h))?;
+            }
+            let Some(m) = super::hidden_lines::next_opening(view, tree, None)? else {
+                return Ok(());
+            };
+            m
         }
+    };
+    if view.get(&pk)?.is_none() {
+        out.add(key::id(DEPTH_TREE, tree), 1);
     }
+    out.put(pk, varints(&[ptr(Some(first))]));
+    Ok(())
 }
 
-pub fn reparented(
-    view: &View,
-    out: &mut Out,
-    m: u64,
-    tree: u64,
-    pos: u64,
-) -> Result<(), StoreError> {
-    let dp = key::id(DEPTH_CURSOR, m);
-    for (k, _) in view.scan(&dp, &key::prefix_end(&dp), usize::MAX)? {
-        let mut at = dp.len();
-        let mv = get_u64(&k, &mut at).ok_or_else(|| bad("depth cursor key"))?;
-        out.del(k);
-        if let Some([t, root, _]) = get_vals::<3>(view, &key::id(DEPTH_PENDING, mv))? {
-            let next = if m == root {
-                None
-            } else {
-                after_subtree(view, m, root)?
-            };
-            set_cursor(out, mv, t, root, next);
-        }
+/// Messages of `tree` are about to change places: walks under way start over, since theirs may be among them.
+pub fn restart_walks(view: &View, out: &mut Out, tree: u64) -> Result<(), StoreError> {
+    if !depths_pending(view, tree)? {
+        return Ok(());
     }
-    out.add(key::id(DEPTH_TREE, tree), 1);
-    out.put(key::id(DEPTH_PENDING, pos), varints(&[tree, m, m + 1]));
-    out.put(key::ids(DEPTH_CURSOR, m, pos), Vec::new());
+    let p = key::id(DEPTH_PENDING, tree);
+    for (k, _) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
+        let root = get_u64(&k, &mut p.len()).ok_or_else(|| bad("depth pending key"))?;
+        out.put(k, varints(&[root]));
+    }
     Ok(())
 }
 
@@ -1506,46 +1553,46 @@ pub fn depth_step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
         return Ok(false);
     };
     let mut at = pp.len();
-    let mv = get_u64(&pk, &mut at).ok_or_else(|| bad("depth pending key"))?;
-    let [tree, root, cur] = parse_varints::<3>(&v)?;
-    let mut local: BTreeMap<Vec<u8>, Val> = BTreeMap::new();
-    let mut next = unptr(cur);
-    if let Some(n) = next {
-        local.insert(key::ids(DEPTH_CURSOR, n, mv), Val::Del);
+    let mut part = || get_u64(&pk, &mut at).ok_or_else(|| bad("depth pending key"));
+    let (tree, root) = (part()?, unptr(part()?));
+    let mut steps = Steps::new(view);
+    let mut next = unptr(parse_varints::<1>(&v)?[0]);
+    if let Some(n) = next
+        && message_loc(view, n)?.is_none()
+    {
+        next = match root {
+            Some(r) => message_loc(view, r)?.map(|_| r),
+            None => None,
+        };
+    }
+    if next.is_none() && root.is_none() {
+        next = super::hidden_lines::next_opening(view, tree, None)?;
     }
     for _ in 0..DEPTH_SLICE {
         let Some(n) = next else { break };
-        let mut layers = vec![Layer::Sorted(&local)];
-        layers.extend(view.layers.iter().copied());
-        let lv = View {
-            layers,
-            pending: view.pending.clone(),
-            staged: view.staged,
-            bulk: view.bulk,
-            ks: view.ks,
-            snap: view.snap,
-            log: view.log,
-            memo: view.memo,
-            visited: view.visited,
-        };
-        let mut o = Out::default();
-        if message_loc(&lv, n)?.is_none() {
-            next = None;
-        } else {
-            let (_, r) = require_message(&lv, n)?;
-            let entry = depth_entry(&lv, parent_of(&lv, n, &r)?)?;
-            if lv.get(&key::id(DEPTH, n))?.as_deref() != Some(entry.as_slice()) {
-                o.put(key::id(DEPTH, n), entry);
+        steps.run(|v, o| super::who::refresh(v, o, tree, n))?;
+        super::who::relist_at(&mut steps, n)?;
+        next = steps.run(|v, o| {
+            for h in super::hidden_lines::below(v, n)? {
+                walk_from(v, o, tree, Some(h))?;
             }
-            next = walk_next(&lv, n, root)?;
-        }
-        drop(lv);
-        o.apply(&mut local);
+            match root {
+                Some(r) => walk_next(v, n, r),
+                None => super::hidden_lines::next_in_history(v, tree, n),
+            }
+        })?;
     }
-    let mut o = Out::default();
-    set_cursor(&mut o, mv, tree, root, next);
-    o.apply(&mut local);
-    out.entries.extend(local);
+    steps.run(|_, o| {
+        match next {
+            Some(n) => o.put(pk, varints(&[n + 1])),
+            None => {
+                o.del(pk);
+                o.add(key::id(DEPTH_TREE, tree), -1);
+            }
+        }
+        Ok(())
+    })?;
+    steps.finish(out);
     Ok(true)
 }
 

@@ -59,7 +59,7 @@ function* chatRecords() {
             for (let s = 0; s < (user ? 1 : 3); s++) {
                 const id = message++;
                 yield {
-                    kind: 'messageAppend', id, owner, time: 1_700_000_000_000 + turn, text: words(user ? 50 : 400), flags: 0, user: 1n,
+                    kind: 'messageAppend', id, owner, time: 1_700_000_000_000 + turn, text: words(user ? 50 : 400), flags: user ? 1 << 18 : 0, user: 1n,
                     ...(parent === null ? {} : { parent }), ...(user ? {} : { speaker: owner }),
                 };
                 yield { kind: 'keyMap', message: id, key: Buffer.from(`m-${id}`) };

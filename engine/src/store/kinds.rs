@@ -1433,6 +1433,7 @@ pub fn deriver(kind: &str) -> Option<&'static dyn Deriver> {
         "searchPairs" => &SearchPairs,
         "localImportMtime" => &super::local_import::MTIME_VALUE,
         "localImportSkip" => &super::local_import::SKIP_VALUE,
+        "characterErased" => &super::who::CharacterErased,
         "nameSuggestionMark" => &super::name_suggestion::NameSuggestionMark,
         #[cfg(any(test, feature = "measure"))]
         "testSet" => &TestSet,

@@ -255,6 +255,8 @@ const fn opt(name: &'static str, ty: Ty) -> Slot {
 }
 
 pub const OWNER: &[(Space, &str)] = &[(Space::Entity, "entity"), (Space::Message, "message")];
+/// What an `OWNER` goes along with, in a record that has one already.
+pub const WITH: &[(Space, &str)] = &[(Space::Entity, "withEntity"), (Space::Message, "withMessage")];
 pub const HANG: &[(Space, &str)] = &[(Space::Entity, "tree"), (Space::Message, "message")];
 pub const KEYED: &[(Space, &str)] = &[
     (Space::Message, "message"),
@@ -290,6 +292,35 @@ pub static KINDS: &[Kind] = &[
         internal: false,
     },
     Kind {
+        name: "leaf",
+        base: 280,
+        slots: &[req("message", Ty::Id(Space::Message)), opt("split", Ty::Id(Space::Message))],
+        internal: false,
+    },
+    Kind {
+        name: "sessionStep",
+        base: 284,
+        slots: &[
+            req("session", Ty::Id(Space::Position)),
+            req("tree", Ty::Id(Space::Entity)),
+            opt("message", Ty::Id(Space::Message)),
+        ],
+        internal: false,
+    },
+    Kind {
+        name: "sessionPlace",
+        base: 304,
+        slots: &[
+            req("session", Ty::Id(Space::Position)),
+            req("user", Ty::Id(Space::User)),
+            req("tree", Ty::Id(Space::Entity)),
+            opt("message", Ty::Id(Space::Message)),
+            req("time", Ty::Time),
+            opt("step", Ty::UInt),
+        ],
+        internal: false,
+    },
+    Kind {
         name: "pointerRoot",
         base: 127,
         slots: &[
@@ -307,38 +338,6 @@ pub static KINDS: &[Kind] = &[
             req("user", Ty::Id(Space::User)),
             req("tree", Ty::Id(Space::Entity)),
             opt("at", Ty::Id(Space::Message)),
-        ],
-        internal: false,
-    },
-    Kind {
-        name: "currentChat",
-        base: 254,
-        slots: &[
-            req("session", Ty::Id(Space::Position)),
-            req("user", Ty::Id(Space::User)),
-            req("tree", Ty::Id(Space::Entity)),
-            opt("bookmark", Ty::Id(Space::Position)),
-        ],
-        internal: false,
-    },
-    Kind {
-        name: "conversationActive",
-        base: 1400,
-        slots: &[
-            opt("bookmark", Ty::Id(Space::Position)),
-            opt("session", Ty::Id(Space::Position)),
-            opt("tree", Ty::Id(Space::Entity)),
-        ],
-        internal: false,
-    },
-    Kind {
-        name: "conversationName",
-        base: 1410,
-        slots: &[
-            req("session", Ty::Id(Space::Position)),
-            req("user", Ty::Id(Space::User)),
-            req("tree", Ty::Id(Space::Entity)),
-            req("name", Ty::Text),
         ],
         internal: false,
     },
@@ -373,17 +372,6 @@ pub static KINDS: &[Kind] = &[
             req("session", Ty::Id(Space::Position)),
             req("user", Ty::Id(Space::User)),
             req("tree", Ty::Id(Space::Entity)),
-            req("index", Ty::UInt),
-        ],
-        internal: false,
-    },
-    Kind {
-        name: "memberGreetingChoice",
-        base: 1832,
-        slots: &[
-            req("session", Ty::Id(Space::Position)),
-            req("user", Ty::Id(Space::User)),
-            req("tree", Ty::Id(Space::Entity)),
             req("card", Ty::Id(Space::Entity)),
             req("index", Ty::UInt),
         ],
@@ -394,7 +382,7 @@ pub static KINDS: &[Kind] = &[
         base: 1800,
         slots: &[
             req("at", Ty::Sel(HANG)),
-            opt("greeting", Ty::UInt),
+            opt("group", Ty::UInt),
             req("text", Ty::Text),
             opt("session", Ty::Id(Space::Position)),
             opt("user", Ty::Id(Space::User)),
@@ -406,7 +394,7 @@ pub static KINDS: &[Kind] = &[
         base: 1816,
         slots: &[
             req("at", Ty::Sel(HANG)),
-            opt("greeting", Ty::UInt),
+            opt("group", Ty::UInt),
             req("offset", Ty::UInt),
             req("removed", Ty::UInt),
             req("text", Ty::Text),
@@ -723,7 +711,7 @@ pub static KINDS: &[Kind] = &[
         base: 388,
         slots: &[
             req("thing", Ty::Sel(OWNER)),
-            opt("with", Ty::Sel(OWNER)),
+            opt("with", Ty::Sel(WITH)),
             req("time", Ty::Time),
             opt("session", Ty::Id(Space::Position)),
             opt("user", Ty::Id(Space::User)),
@@ -743,9 +731,13 @@ pub static KINDS: &[Kind] = &[
         internal: false,
     },
     Kind {
-        name: "rootStateClear",
-        base: 248,
-        slots: &[req("tree", Ty::Id(Space::Entity))],
+        name: "characterErased",
+        base: 268,
+        slots: &[
+            req("character", Ty::Id(Space::Entity)),
+            req("key", Ty::Text),
+            opt("name", Ty::Text),
+        ],
         internal: false,
     },
     Kind {

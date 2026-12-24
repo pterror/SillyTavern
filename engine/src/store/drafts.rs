@@ -1,5 +1,5 @@
-//! Drafts: unsent text, keyed by the `Owner` it will be sent after (a stored message, a tree's root, or a card
-//! greeting not yet stored). Stored as a head plus edits, like a text field, but independent of its owner: writing a
+//! Drafts: unsent text, keyed by the `Owner` it will be sent after (a stored message, a history's start, or a card
+//! greeting not yet stored there). Stored as a head plus edits, like a text field, but independent of its owner: writing a
 //! draft changes no message, card, version or feed.
 
 use super::StoreError;
@@ -16,7 +16,7 @@ pub const DRAFT: u64 = 306;
 pub const DRAFT_EDIT: u64 = 307;
 
 const AT: usize = 0;
-const GREETING: usize = 1;
+const GROUP: usize = 1;
 const VALUE_SESSION: usize = 3;
 const VALUE_USER: usize = 4;
 const EDIT_OFFSET: usize = 2;
@@ -28,19 +28,22 @@ const EDIT_USER: usize = 6;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Owner {
     Message(u64),
-    /// Root of a tree (character or group)
+    /// A history's start
     Root(u64),
-    /// Unstored greeting: (card, greeting id)
+    /// Unstored greeting at a history's start: (history, greeting group)
     Greeting(u64, u64),
 }
 
 impl Owner {
     pub(super) fn of(rec: &Record) -> Result<Owner, StoreError> {
-        let greeting = match rec.values[GREETING] {
+        let group = match rec.values[GROUP] {
+            Value::UInt(g) if super::openings::greeting_of_group(g).is_none() => {
+                return Err(StoreError::Rejected(format!("draft: {g} is no greeting's group")));
+            }
             Value::UInt(g) => Some(g),
             _ => None,
         };
-        match (rec.values[AT].clone(), greeting) {
+        match (rec.values[AT].clone(), group) {
             (Value::Sel(1, m), None) => Ok(Owner::Message(m)),
             (Value::Sel(1, m), Some(_)) => Err(StoreError::Rejected(format!(
                 "draft after message {m} can't name a greeting"
@@ -66,7 +69,7 @@ impl Owner {
             Owner::Greeting(t, g) => {
                 put_u64(&mut k, 0);
                 put_u64(&mut k, t);
-                put_u64(&mut k, g + 1);
+                put_u64(&mut k, g);
             }
         }
         k
@@ -174,12 +177,7 @@ fn check_owner(view: &View, o: Owner) -> Result<(), StoreError> {
             prune::reject_doomed(view, id(&append, super::chat::APPEND_OWNER), m)
         }
         Owner::Root(e) | Owner::Greeting(e, _) => {
-            if library::entity_info(view, e)?.is_none() {
-                return Err(StoreError::Rejected(format!(
-                    "draft owner: no entity {e}"
-                )));
-            }
-            Ok(())
+            library::require_history(view, e)
         }
     }
 }
@@ -188,7 +186,7 @@ pub fn message_deleted(view: &View, out: &mut Out, m: u64) -> Result<(), StoreEr
     drop_draft(view, out, Owner::Message(m))
 }
 
-/// Drops the drafts at `e`'s tree root and after each of its greetings.
+/// Drops the drafts at history `e`'s start and after each greeting there.
 pub fn entity_deleted(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError> {
     let mut p = key::of(DRAFT);
     put_u64(&mut p, 0);
@@ -203,7 +201,7 @@ pub fn entity_deleted(view: &View, out: &mut Out, e: u64) -> Result<(), StoreErr
             if g == 0 {
                 Owner::Root(e)
             } else {
-                Owner::Greeting(e, g - 1)
+                Owner::Greeting(e, g)
             },
         )?;
     }
@@ -317,7 +315,7 @@ impl Deriver for DraftEdit {
                 kind_by_name("draftValue").unwrap(),
                 vec![
                     rec.values[AT].clone(),
-                    rec.values[GREETING].clone(),
+                    rec.values[GROUP].clone(),
                     Value::Text(new),
                     rec.values[EDIT_SESSION].clone(),
                     rec.values[EDIT_USER].clone(),

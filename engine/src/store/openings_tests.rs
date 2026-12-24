@@ -67,6 +67,8 @@ fn user() -> Record {
     rec("keyMap", vec![Value::Sel(chat::KEYED_USER, 1), Value::Bytes(b"u".to_vec())])
 }
 
+const CHAT: u64 = 11;
+
 fn append(m: u64, tree: u64, t: &str) -> Record {
     rec(
         "messageAppend",
@@ -74,7 +76,7 @@ fn append(m: u64, tree: u64, t: &str) -> Record {
             Value::Id(m),
             Value::Absent,
             Value::Id(tree),
-            Value::Absent,
+            Value::Id(tree),
             Value::Absent,
             Value::Time(0),
             text(t),
@@ -190,7 +192,7 @@ fn naive(v: &View, t: u64, cards: &[u64]) -> StoreResult<Vec<Naive>> {
     let mut out = Vec::new();
     for &c in cards {
         for (i, greeting) in naive_greetings(v, c)? {
-            let openings = group_of(t, c, i).and_then(|g| groups.remove(&g)).unwrap_or_default();
+            let openings = group_of(c, i).and_then(|g| groups.remove(&g)).unwrap_or_default();
             let held = match openings.last() {
                 Some(&last) => {
                     naive_link(v, last)? == Some(i)
@@ -291,7 +293,7 @@ impl World {
         self.next_message += 1;
         self.messages.push((m, tree));
         let t = String::from_utf8(t).unwrap();
-        let _ = s.commit_wait(vec![append(m, tree, &t), link(m, Some(id)), place(m, None, group_of(tree, card, id))]);
+        let _ = s.commit_wait(vec![append(m, tree, &t), link(m, Some(id)), place(m, None, group_of(card, id))]);
     }
 
     fn default_record(c: u64, id: u64) -> Record {
@@ -336,7 +338,7 @@ impl World {
                 if self.rng.below(3) != 0 {
                     records.push(link(m, Some(greeting)));
                 }
-                records.push(place(m, None, group_of(tree, card, greeting)));
+                records.push(place(m, None, group_of(card, greeting)));
                 records
             }
             9 | 10 if !self.messages.is_empty() => {
@@ -345,7 +347,7 @@ impl World {
                 if !others.is_empty() && self.rng.below(2) == 0 {
                     vec![place(m, Some(others[self.rng.below(others.len() as u64) as usize]), None)]
                 } else {
-                    vec![place(m, None, Some(group_of(tree, card, greeting).unwrap_or(0)))]
+                    vec![place(m, None, Some(group_of(card, greeting).unwrap_or(0)))]
                 }
             }
             11 if !self.messages.is_empty() => {
@@ -396,12 +398,20 @@ impl World {
 }
 
 fn world(s: &Store, seed: u64) -> World {
-    s.commit_wait(vec![user(), entity(1, 0, "one.png"), entity(2, 0, "two.png"), entity(3, 1, "band"), entity(4, 1, "other")])
+    s.commit_wait(vec![
+        user(),
+        entity(1, 0, "one.png"),
+        entity(2, 0, "two.png"),
+        entity(11, 1, "a"),
+        entity(12, 1, "b"),
+        entity(13, 1, "c"),
+        entity(14, 1, "d"),
+    ])
         .unwrap();
     World {
         rng: Rng(seed),
         next_message: 100,
-        trees: vec![(1, vec![1]), (2, vec![2]), (3, vec![1, 2]), (4, vec![2, 1, 2])],
+        trees: vec![(11, vec![1]), (12, vec![2]), (13, vec![1, 2]), (14, vec![2, 1, 2])],
         messages: Vec::new(),
         positions: 0,
         defaults: [0; 3],
@@ -423,8 +433,8 @@ fn the_openings_are_todays_order_through_every_change() {
                     held += h;
                     slots += g;
                 }
-                check(&s, 3, vec![2]);
-                check(&s, 1, vec![]);
+                check(&s, 13, vec![2]);
+                check(&s, CHAT, vec![]);
             }
         }
         assert!(held > 50 && slots > 50, "too few stand-ins ({held}) or shown greetings ({slots})");
@@ -451,7 +461,7 @@ fn a_card_deleted_leaves_its_openings_to_no_greeting() {
 const N: u64 = 3000;
 
 fn big_card(s: &Store) {
-    let mut records = vec![user(), entity(1, 0, "big.png"), text_value(1, FieldRef::Code(13), "greeting default")];
+    let mut records = vec![user(), entity(CHAT, 1, "chat"), entity(1, 0, "big.png"), text_value(1, FieldRef::Code(13), "greeting default")];
     records.push(json_value((0, 1), FieldRef::Code(21), &N.to_string()));
     records.push(json_value((0, 1), FieldRef::Key(b"ext:greeting_default_position".to_vec()), &(N / 3).to_string()));
     for i in 0..N {
@@ -468,13 +478,13 @@ fn a_card_of_3000_greetings_answers_in_few_reads() {
     let mut records = Vec::new();
     for (m, i) in [(10u64, 7u64), (11, 1500), (12, N)] {
         let t = if i == N { "greeting default".to_string() } else { format!("greeting {i}") };
-        records.push(append(m, 1, &t));
+        records.push(append(m, CHAT, &t));
         records.push(link(m, Some(i)));
-        records.push(place(m, None, group_of(1, 1, i)));
+        records.push(place(m, None, group_of(1, i)));
     }
-    records.push(append(13, 1, "an edit"));
+    records.push(append(13, CHAT, "an edit"));
     records.push(link(13, Some(1500)));
-    records.push(place(13, None, group_of(1, 1, 1500)));
+    records.push(place(13, None, group_of(1, 1500)));
     s.commit_wait(records).unwrap();
     let reads = |f: Box<dyn FnOnce(&View) -> StoreResult<()> + Send>| -> u64 {
         query(&s, move |v| {
@@ -485,14 +495,14 @@ fn a_card_of_3000_greetings_answers_in_few_reads() {
     };
     let limit = 400;
     let at_default = reads(Box::new(|v| {
-        let all = Openings::of(v, 1, &[1])?;
+        let all = Openings::of(v, CHAT, &[1])?;
         assert_eq!(all.greeting_start(v, 1, N)?, Some((N / 3, Some(12))));
         Ok(())
     }));
     assert!(at_default < limit, "default place took {at_default} reads");
     println!("{N} greetings: default place took {at_default} reads");
     let place = reads(Box::new(|v| {
-        let all = Openings::of(v, 1, &[1])?;
+        let all = Openings::of(v, CHAT, &[1])?;
         assert_eq!(all.place_of(v, 13)?, Some(1500 + 1));
         assert_eq!(all.at(v, 1500 + 1)?, Some(Opening::Stored { id: 13, holds: None }));
         assert_eq!(all.at(v, 2999)?, Some(Opening::Greeting { card: 1, id: 2997 }));
@@ -511,19 +521,19 @@ fn an_imported_chat_with_a_stand_in_for_each_of_3000_greetings_answers_in_few_re
     let mut records = Vec::new();
     for i in 0..N {
         let m = 10 + i;
-        records.push(append(m, 1, &format!("greeting {i}")));
+        records.push(append(m, CHAT, &format!("greeting {i}")));
         records.push(link(m, Some(i)));
-        records.push(place(m, None, group_of(1, 1, i)));
+        records.push(place(m, None, group_of(1, i)));
     }
-    records.push(append(5, 1, "no greeting's"));
+    records.push(append(5, CHAT, "no greeting's"));
     s.commit_wait(records).unwrap();
-    let total = query(&s, |v| Ok(Openings::of(v, 1, &[1])?.total()));
+    let total = query(&s, |v| Ok(Openings::of(v, CHAT, &[1])?.total()));
     assert_eq!(total, N + 1 + 1);
     let worst = query(&s, |v| {
         let mut worst = 0;
         for index in [0, 1, N / 3 - 1, N / 3, N / 3 + 1, N - 1, N, N + 1] {
             let before = READS.with(|n| n.get());
-            let all = Openings::of(v, 1, &[1])?;
+            let all = Openings::of(v, CHAT, &[1])?;
             let found = all.at(v, index)?.unwrap();
             if let Opening::Stored { id, .. } = found {
                 assert_eq!(all.place_of(v, id)?, Some(index));
@@ -535,7 +545,7 @@ fn an_imported_chat_with_a_stand_in_for_each_of_3000_greetings_answers_in_few_re
     assert!(worst < 400, "place_of + select took {worst} reads");
     println!("{N} groups: place_of + select took at most {worst} reads");
     s.commit_wait(vec![item_text(1, 1234, "greeting 1234, edited")]).unwrap();
-    check(&s, 1, vec![1]);
+    check(&s, CHAT, vec![1]);
     drop(s);
     fs::remove_dir_all(dir).unwrap();
 }
@@ -546,9 +556,9 @@ fn a_greeting_moved_or_edited_on_a_large_card_writes_little() {
     big_card(&s);
     let mut records = Vec::new();
     for i in 0..N {
-        records.push(append(10 + i, 1, &format!("greeting {i}")));
+        records.push(append(10 + i, CHAT, &format!("greeting {i}")));
         records.push(link(10 + i, Some(i)));
-        records.push(place(10 + i, None, group_of(1, 1, i)));
+        records.push(place(10 + i, None, group_of(1, i)));
     }
     s.commit_wait(records).unwrap();
     let writes = |r: Record| -> usize {
@@ -597,14 +607,14 @@ fn listed(s: &Store, list: List) -> Vec<u64> {
 }
 
 fn greeting_card(s: &Store) {
-    s.commit_wait(vec![user(), entity(1, 0, "c.png"), text_value(1, FieldRef::Code(13), "hello")]).unwrap();
+    s.commit_wait(vec![user(), entity(CHAT, 1, "chat"), entity(1, 0, "c.png"), text_value(1, FieldRef::Code(13), "hello")]).unwrap();
 }
 
 #[test]
 fn versions_of_a_message_go_oldest_first_after_it_and_what_was_made_from_it() {
     let (s, dir) = open("versions");
     greeting_card(&s);
-    s.commit_wait(vec![append(10, 1, "hello"), reply(20, 10, 1, "A"), reply(30, 10, 1, "B")]).unwrap();
+    s.commit_wait(vec![append(10, CHAT, "hello"), reply(20, 10, CHAT, "A"), reply(30, 10, CHAT, "B")]).unwrap();
     let swipes = List::children(10);
     for (m, origin, after) in [
         (21, 20, vec![20, 21, 30]),
@@ -613,14 +623,14 @@ fn versions_of_a_message_go_oldest_first_after_it_and_what_was_made_from_it() {
         (23, 20, vec![20, 21, 211, 22, 23, 30]),
         (221, 22, vec![20, 21, 211, 22, 221, 23, 30]),
     ] {
-        s.commit_wait(vec![reply(m, 10, 1, &format!("version {m}")), made_from(m, origin)]).unwrap();
+        s.commit_wait(vec![reply(m, 10, CHAT, &format!("version {m}")), made_from(m, origin)]).unwrap();
         assert_eq!(listed(&s, swipes), after, "{m}, made from {origin}");
     }
     s.commit_wait(vec![rec("messageDelete", vec![Value::Id(21), Value::Absent, Value::Absent, Value::Time(0)])]).unwrap();
-    s.commit_wait(vec![reply(24, 10, 1, "version 24"), made_from(24, 20)]).unwrap();
+    s.commit_wait(vec![reply(24, 10, CHAT, "version 24"), made_from(24, 20)]).unwrap();
     assert_eq!(listed(&s, swipes), vec![20, 211, 22, 221, 23, 24, 30], "deleted version's versions move to its origin");
-    assert!(s.commit_wait(vec![reply(25, 10, 1, "again"), made_from(25, 20), made_from(25, 22)]).is_err(), "made_from twice accepted");
-    assert!(s.commit_wait(vec![append(26, 1, "an opening"), made_from(26, 20)]).is_err(), "version must be an alternative of its origin");
+    assert!(s.commit_wait(vec![reply(25, 10, CHAT, "again"), made_from(25, 20), made_from(25, 22)]).is_err(), "made_from twice accepted");
+    assert!(s.commit_wait(vec![append(26, CHAT, "an opening"), made_from(26, 20)]).is_err(), "version must be an alternative of its origin");
     drop(s);
     fs::remove_dir_all(dir).unwrap();
 }
@@ -629,32 +639,32 @@ fn versions_of_a_message_go_oldest_first_after_it_and_what_was_made_from_it() {
 fn a_greetings_versions_go_oldest_first_before_the_opening_that_holds_it() {
     let (s, dir) = open("greeting-versions");
     greeting_card(&s);
-    let g = group_of(1, 1, 0).unwrap();
-    let opening = |m: u64, t: &str| vec![append(m, 1, t), link(m, Some(0)), last_in(m, g)];
-    let group = List::roots(1, g);
+    let g = group_of(1, 0).unwrap();
+    let opening = |m: u64, t: &str| vec![append(m, CHAT, t), link(m, Some(0)), last_in(m, g)];
+    let group = List::roots(CHAT, g);
     s.commit_wait(opening(10, "edit 1")).unwrap();
     s.commit_wait(opening(11, "edit 2")).unwrap();
     assert_eq!(listed(&s, group), vec![10, 11]);
-    check(&s, 1, vec![1]);
+    check(&s, CHAT, vec![1]);
     s.commit_wait(opening(12, "hello")).unwrap();
     assert_eq!(listed(&s, group), vec![10, 11, 12], "stand-in is last in group");
     for (m, after) in [(13, vec![10, 11, 13, 12]), (14, vec![10, 11, 13, 14, 12])] {
         s.commit_wait(opening(m, &format!("edit {m}"))).unwrap();
         assert_eq!(listed(&s, group), after, "greeting edit goes just before the stand-in");
-        check(&s, 1, vec![1]);
+        check(&s, CHAT, vec![1]);
     }
-    s.commit_wait(vec![append(15, 1, "edit of the stand-in"), link(15, Some(0)), made_from(15, 12)]).unwrap();
+    s.commit_wait(vec![append(15, CHAT, "edit of the stand-in"), link(15, Some(0)), made_from(15, 12)]).unwrap();
     assert_eq!(listed(&s, group), vec![10, 11, 13, 14, 15, 12], "version made from the stand-in goes before it");
-    s.commit_wait(vec![append(16, 1, "edit of edit 1"), link(16, Some(0)), made_from(16, 10)]).unwrap();
+    s.commit_wait(vec![append(16, CHAT, "edit of edit 1"), link(16, Some(0)), made_from(16, 10)]).unwrap();
     assert_eq!(listed(&s, group), vec![10, 16, 11, 13, 14, 15, 12]);
     s.commit_wait(vec![place(11, Some(12), None)]).unwrap();
     assert_eq!(listed(&s, group), vec![10, 16, 13, 14, 15, 11, 12], "current version stays last");
-    check(&s, 1, vec![1]);
-    let shown = query(&s, |v| Ok(Openings::of(v, 1, &[1])?.at(v, 6)?));
+    check(&s, CHAT, vec![1]);
+    let shown = query(&s, |v| Ok(Openings::of(v, CHAT, &[1])?.at(v, 6)?));
     assert_eq!(shown, Some(Opening::Stored { id: 12, holds: Some((1, 0)) }));
     s.commit_wait(vec![text_value(1, FieldRef::Code(13), "hello, edited")]).unwrap();
-    check(&s, 1, vec![1]);
-    let shown = query(&s, |v| Ok(Openings::of(v, 1, &[1])?.at(v, 7)?));
+    check(&s, CHAT, vec![1]);
+    let shown = query(&s, |v| Ok(Openings::of(v, CHAT, &[1])?.at(v, 7)?));
     assert_eq!(shown, Some(Opening::Greeting { card: 1, id: 0 }), "new card text is the current version, after the old one");
     drop(s);
     fs::remove_dir_all(dir).unwrap();

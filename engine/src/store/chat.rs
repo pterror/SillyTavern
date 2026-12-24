@@ -31,6 +31,8 @@ pub const GEN_FINISHED_NUM: u64 = 25;
 pub const APPEND_ID: usize = 0;
 pub const APPEND_PARENT: usize = 1;
 pub const APPEND_OWNER: usize = 2;
+pub const APPEND_SPEAKER: usize = 3;
+pub const APPEND_NAME: usize = 4;
 pub const APPEND_TIME: usize = 5;
 pub const APPEND_TEXT: usize = 6;
 pub const APPEND_FLAGS: usize = 7;
@@ -48,6 +50,56 @@ pub const FLAG_NAME: u32 = 12;
 pub const FLAG_IS_NAME: u32 = 14;
 pub const FLAG_ORIGINAL_AVATAR: u32 = 16;
 pub const FLAG_FORCE_AVATAR: u32 = 17;
+pub const FLAG_NOBODY: u32 = 18;
+pub const FLAG_UNKNOWN: u32 = 19;
+
+/// Field that says who speaks in place of the messageAppend: a character's id, `"nobody"` or `"unknown"`.
+pub const SPEAKER: u64 = 18;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Speaker {
+    /// May have been deleted since.
+    Character(u64),
+    Nobody,
+    Unknown,
+}
+
+impl Speaker {
+    pub fn character(self) -> Option<u64> {
+        match self {
+            Speaker::Character(c) => Some(c),
+            Speaker::Nobody | Speaker::Unknown => None,
+        }
+    }
+}
+
+pub fn speaker_in(append: &Record) -> Result<Speaker, StoreError> {
+    let has = |bit: u32| id(append, APPEND_FLAGS) >> bit & 1 == 1;
+    match (opt_id(append, APPEND_SPEAKER), has(FLAG_NOBODY), has(FLAG_UNKNOWN)) {
+        (Some(c), false, false) => Ok(Speaker::Character(c)),
+        (None, true, false) => Ok(Speaker::Nobody),
+        (None, false, true) => Ok(Speaker::Unknown),
+        _ => Err(StoreError::Rejected(
+            "a message names its speaker, or says that it has none or that it is unknown".into(),
+        )),
+    }
+}
+
+pub fn parse_speaker(json: &[u8]) -> Option<Speaker> {
+    match std::str::from_utf8(json).ok()?.trim_matches('"') {
+        "nobody" => Some(Speaker::Nobody),
+        "unknown" => Some(Speaker::Unknown),
+        s => s.parse().ok().map(Speaker::Character),
+    }
+}
+
+pub fn speaker_of(view: &View, m: u64, append: &Record) -> Result<Speaker, StoreError> {
+    match view.get(&Owner::Message(m).value_key(&FieldRef::Code(SPEAKER)))? {
+        Some(b) => parse_speaker(bytes(&view.record(parse_loc(&b)?.pos)?.0, 2))
+            .ok_or_else(|| StoreError::Entry(format!("message {m}: bad speaker"))),
+        None => speaker_in(append),
+    }
+}
 
 pub fn text_in_append(flags: u64) -> bool {
     (flags >> FLAG_MES) & 3 == 0
@@ -73,7 +125,7 @@ pub fn opt_id(rec: &Record, i: usize) -> Option<u64> {
 
 pub const MESSAGE_GROUP: u64 = 305;
 
-/// Greeting group of an opening: `greeting_id + 1`, or 0 if none.
+/// Greeting group of an opening (`openings::group_of`), or 0 if none.
 pub fn group_of(view: &View, m: u64) -> Result<u64, StoreError> {
     Ok(match view.get(&key::id(MESSAGE_GROUP, m))? {
         Some(b) => parse_varints::<1>(&b)?[0],
@@ -521,17 +573,17 @@ pub fn bookmarks_at(view: &View, m: u64) -> Result<Vec<u64>, StoreError> {
 }
 
 /// Pinned bookmarks on the path to `at` (inclusive), nearest first, then those at `tree`'s root; id order within a
-/// message. Reads only the path and its messages' bookmarks, not the rest of the tree's.
+/// message. Reads `tree`'s bookmarks, not the path.
 pub fn pinned_above(view: &View, tree: u64, at: Option<u64>) -> Result<Vec<u64>, StoreError> {
+    let all = super::recent_history::bookmarks_of(view, tree)?;
+    let above = super::state::on_line(view, tree, at, all.iter().filter_map(|(_, m)| *m))?;
+    let mut found: Vec<(usize, u64)> = all
+        .into_iter()
+        .filter_map(|(b, m)| Some((m.map_or(Some(usize::MAX), |m| above.get(&m).copied())?, b)))
+        .collect();
+    found.sort_unstable();
     let mut out = Vec::new();
-    for m in path_to(view, at)?.into_iter().rev() {
-        for b in bookmarks_at(view, m)? {
-            if bookmark_mode(view, b)? == Some(PINNED) {
-                out.push(b);
-            }
-        }
-    }
-    for b in root_bookmarks(view, tree)? {
+    for (_, b) in found {
         if bookmark_mode(view, b)? == Some(PINNED) {
             out.push(b);
         }
@@ -547,6 +599,7 @@ impl Deriver for MessageAppend {
     }
 
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
+        speaker_in(rec)?;
         super::greeting_index::appended(out, rec);
         let m = id(rec, APPEND_ID);
         let owner = id(rec, APPEND_OWNER);
@@ -562,6 +615,8 @@ impl Deriver for MessageAppend {
                 )));
             }
             super::prune::reject_doomed(view, owner, p)?;
+        } else {
+            super::library::require_history(view, owner)?;
         }
         if let Value::Bytes(sk) = &rec.values[APPEND_SEND_KEY] {
             if sent_message(view, owner, sk)?.is_some() {
@@ -575,7 +630,7 @@ impl Deriver for MessageAppend {
         sessions::check_actor(view, s, Some(u))?;
         out.put(key::id(key::MESSAGE, m), message_entry_bytes(at, parent));
         out.max(key::of(key::NEXT_MESSAGE), m + 1);
-        sessions::appended(view, out, m, parent)?;
+        super::who::appended(view, out, rec)?;
         if let Some(s) = s {
             sessions::moved(
                 view,
@@ -766,14 +821,14 @@ pub(super) fn delete_message(
     }
     drop_key(view, out, KEYED_MESSAGE, m)?;
     sessions::message_deleted(view, out, m, parent, owner, time)?;
-    super::state::message_deleted(view, out, m)?;
+    super::state::hang_deleted(view, out, owner, super::state::Hang::Message(m))?;
     super::drafts::message_deleted(view, out, m)?;
     super::identity::removed(view, out, m)?;
     dead(out, l);
     out.del(key::id(key::MESSAGE, m));
     out.del(key::id(super::hidden_lines::HIDDEN_MESSAGE, m));
     out.del(key::id(SHAPE, m));
-    Ok(())
+    super::who::message_gone(view, out, owner, m)
 }
 
 fn is_at_or_below(view: &View, a: u64, m: u64) -> Result<bool, StoreError> {
@@ -836,7 +891,8 @@ impl Deriver for MessageParent {
         out.put(key::id(key::MESSAGE, m), message_entry_bytes(l, new));
         if hidden {
             super::hidden_lines::moved(view, out, m, parent_of(view, m, &append)?, new)?;
-            return sessions::reparented(view, out, m, owner, at.pos);
+            sessions::restart_walks(view, out, owner)?;
+            return sessions::walk_from(view, out, owner, Some(m));
         }
         let mut w = Writes::new(view);
         let from = list_of(view, m)?;
@@ -851,7 +907,8 @@ impl Deriver for MessageParent {
         set_group(out, m, 0);
         let was_root = parent_of(view, m, &append)?.is_none();
         super::openings::opening_moved(view, out, owner, m, was_root.then(|| from.group()), new.is_none().then_some(0))?;
-        sessions::reparented(view, out, m, owner, at.pos)?;
+        sessions::restart_walks(view, out, owner)?;
+        sessions::walk_from(view, out, owner, Some(m))?;
         if let Some(s) = s {
             sessions::activity(view, out, s, owner, at.pos)?;
         }
@@ -928,9 +985,9 @@ fn version_place(w: &Writes, view: &View, list: List, o: u64, m: u64) -> Result<
     Ok(Where::After(end.1))
 }
 
-/// Keeps the opening that holds the greeting (the current version) last in greeting group `list` of tree `owner`, as of
+/// Keeps the opening that holds the greeting (the current version) last in greeting group `list`, as of
 /// `w`: placing another opening `m` after it puts `m` directly before it instead.
-fn current_stays_last(w: &Writes, view: &View, list: List, owner: u64, m: u64, to: Where) -> Result<Where, StoreError> {
+fn current_stays_last(w: &Writes, view: &View, list: List, m: u64, to: Where) -> Result<Where, StoreError> {
     let Some(last) = order::last(w, list)? else {
         return Ok(to);
     };
@@ -940,7 +997,7 @@ fn current_stays_last(w: &Writes, view: &View, list: List, owner: u64, m: u64, t
         Where::First => false,
     };
     let g = list.group();
-    if after_last && !super::openings::holds(view, owner, g, m)? && super::openings::holds(view, owner, g, last)? {
+    if after_last && !super::openings::holds(view, g, m)? && super::openings::holds(view, g, last)? {
         return before(w, list, last);
     }
     Ok(to)
@@ -1038,7 +1095,7 @@ impl Deriver for MessagePlace {
             (to, _) => to,
         };
         if parent.is_none() && into.group() != 0 {
-            to = current_stays_last(&w, view, into, owner, m, to)?;
+            to = current_stays_last(&w, view, into, m, to)?;
         }
         order::insert(&mut w, into, m, to)?;
         w.finish(out);
@@ -1650,6 +1707,87 @@ impl Deriver for PointerMove {
     }
 }
 
+fn message_in(view: &View, tree: u64, m: Option<u64>) -> Result<(), StoreError> {
+    super::library::require_history(view, tree)?;
+    if let Some(m) = m {
+        if sessions::tree_of(view, m)? != tree {
+            return Err(StoreError::Rejected(format!("message {m} isn't in tree {tree}")));
+        }
+        super::prune::reject_doomed(view, tree, m)?;
+    }
+    Ok(())
+}
+
+/// A tab's position in a history, as it was when the store was converted: without a step in its history of positions,
+/// and without making a leaf of where it was. `step` is the entry of that history it is at.
+pub struct SessionPlace;
+
+impl Deriver for SessionPlace {
+    fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
+        let (s, u, tree, m) = (id(rec, 0), id(rec, 1), id(rec, 2), opt_id(rec, 3));
+        sessions::check_actor(view, Some(s), Some(u))?;
+        message_in(view, tree, m)?;
+        let spot = m.map_or(sessions::Spot::Root(time_at(rec, 4)), sessions::Spot::Message);
+        let step = match rec.values[5] {
+            Value::UInt(n) => Some(n),
+            _ => None,
+        };
+        dead(out, at);
+        sessions::placed(view, out, s, u, tree, spot, at, step)
+    }
+
+    fn is_live(&self, _: &Record, _: u64, _: &View) -> Result<bool, StoreError> {
+        Ok(false)
+    }
+
+    fn repoint(&self, _: &Record, _: u64, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {
+        Ok(())
+    }
+}
+
+/// The next entry of a tab's history of positions, without moving the tab.
+pub struct SessionStep;
+
+impl Deriver for SessionStep {
+    fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
+        let (s, tree, m) = (id(rec, 0), id(rec, 1), opt_id(rec, 2));
+        sessions::check_actor(view, Some(s), None)?;
+        message_in(view, tree, m)?;
+        sessions::step_added(view, out, s, tree, m, at, true)
+    }
+
+    fn is_live(&self, _: &Record, pos: u64, view: &View) -> Result<bool, StoreError> {
+        Ok(sessions::history_entry(view, pos)?.is_some())
+    }
+
+    fn repoint(&self, _: &Record, from: u64, to: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
+        sessions::history_repoint(view, out, from, to)
+    }
+}
+
+/// `message` is where a tab once left, for the place where it split off at `split` (none: at the start). See
+/// `recent_history`.
+pub struct Leaf;
+
+impl Deriver for Leaf {
+    fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
+        let (m, split) = (id(rec, 0), opt_id(rec, 1));
+        let tree = sessions::tree_of(view, m)?;
+        message_in(view, tree, Some(m))?;
+        message_in(view, tree, split)?;
+        dead(out, at);
+        super::recent_history::leaf_placed(view, out, tree, m, split, at.pos)
+    }
+
+    fn is_live(&self, _: &Record, _: u64, _: &View) -> Result<bool, StoreError> {
+        Ok(false)
+    }
+
+    fn repoint(&self, _: &Record, _: u64, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {
+        Ok(())
+    }
+}
+
 pub struct PointerRoot;
 
 impl Deriver for PointerRoot {
@@ -1704,22 +1842,6 @@ impl Deriver for UserPosition {
 }
 
 /// Deriver for retired record kinds: old logs may still hold them (dead); new ones are rejected.
-pub struct Retired;
-
-impl Deriver for Retired {
-    fn derive(&self, rec: &Record, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {
-        Err(StoreError::Rejected(format!("{} is a retired record kind", rec.kind.name)))
-    }
-
-    fn is_live(&self, _: &Record, _: u64, _: &View) -> Result<bool, StoreError> {
-        Ok(false)
-    }
-
-    fn repoint(&self, _: &Record, _: u64, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {
-        Ok(())
-    }
-}
-
 pub struct HistoryStep;
 
 impl Deriver for HistoryStep {
@@ -1769,19 +1891,15 @@ impl Deriver for SessionFork {
     }
 }
 
-/// `greetingChoice` (a greeting of the tree's own character) and `memberGreetingChoice` (of member `card` in a group's
-/// tree): a fork selection at the tree's root naming a card greeting not stored as an opening.
+/// A fork selection at a history's start naming a card greeting not stored as an opening.
 pub struct GreetingChoice;
 
 impl Deriver for GreetingChoice {
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
         let (s, u, tree) = (id(rec, 0), id(rec, 1), id(rec, 2));
-        let (card, index) = if rec.kind.name == "memberGreetingChoice" {
-            (id(rec, 3), id(rec, 4))
-        } else {
-            (tree, id(rec, 3))
-        };
+        let (card, index) = (id(rec, 3), id(rec, 4));
         sessions::check_actor(view, Some(s), Some(u))?;
+        super::library::require_history(view, tree)?;
         let chosen = Chosen::Greeting { card, index };
         sessions::chosen(view, out, s, u, Fork::Root(tree), chosen, at, true)?;
         sessions::activity(view, out, s, tree, at.pos)
@@ -1908,11 +2026,13 @@ pub fn deriver(kind: &str) -> Option<&'static dyn Deriver> {
         "itemization" => &Itemization,
         "pointerMove" => &PointerMove,
         "pointerRoot" => &PointerRoot,
+        "sessionPlace" => &SessionPlace,
+        "sessionStep" => &SessionStep,
+        "leaf" => &Leaf,
         "historyStep" => &HistoryStep,
         "sessionFork" => &SessionFork,
         "userPosition" => &UserPosition,
-        "currentChat" | "conversationName" | "conversationActive" => &Retired,
-        "greetingChoice" | "memberGreetingChoice" => &GreetingChoice,
+        "greetingChoice" => &GreetingChoice,
         "forkSelection" => &ForkSelection,
         "messageAppend" => &MessageAppend,
         "messageDelete" => &MessageDelete,

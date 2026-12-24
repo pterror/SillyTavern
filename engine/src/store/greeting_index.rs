@@ -1,6 +1,6 @@
 //! Exact greeting/opening lookups, maintained by writes.
 use super::derive::{Out, View};
-use super::kinds::{self, Owner, bytes, id, key, parse_loc};
+use super::kinds::{self, Owner, bytes, id, key};
 use super::{StoreError, chat, library};
 use crate::keyspace::val::{get_u64, put_u64};
 use crate::log::format::FieldRef;
@@ -131,13 +131,14 @@ fn put_first_message(out: &mut Out, m: u64, tree: u64, card: u64, text: &[u8]) {
 pub fn appended(out: &mut Out, rec: &crate::log::format::Record) {
     if chat::opt_id(rec, chat::APPEND_PARENT).is_none()
         && chat::text_in_append(id(rec, chat::APPEND_FLAGS))
+        && let Some(card) = chat::opt_id(rec, chat::APPEND_SPEAKER)
     {
         let tree = id(rec, chat::APPEND_OWNER);
         put_first_message(
             out,
             id(rec, chat::APPEND_ID),
             tree,
-            chat::opt_id(rec, 3).unwrap_or(tree),
+            card,
             bytes(rec, chat::APPEND_TEXT),
         );
     }
@@ -148,7 +149,7 @@ pub fn refresh_first_message(
     out: &mut Out,
     m: u64,
     text: Option<Option<&[u8]>>,
-    speaker: Option<Option<u64>>,
+    speaker: Option<chat::Speaker>,
     parent: Option<Option<u64>>,
 ) -> Result<(), StoreError> {
     remove_first_message(view, out, m)?;
@@ -157,21 +158,12 @@ pub fn refresh_first_message(
         return Ok(());
     }
     let tree = id(&rec, chat::APPEND_OWNER);
-    let card = match speaker {
-        Some(s) => s.unwrap_or(tree),
-        None => {
-            let f = FieldRef::Code(18);
-            let overridden = view
-                .get(&Owner::Message(m).value_key(&f))?
-                .map(|b| -> Result<Option<u64>, StoreError> {
-                    let (r, _) = view.record(parse_loc(&b)?.pos)?;
-                    Ok(std::str::from_utf8(bytes(&r, 2))
-                        .ok()
-                        .and_then(|s| s.trim_matches('"').parse().ok()))
-                })
-                .transpose()?;
-            overridden.unwrap_or(chat::opt_id(&rec, 3)).unwrap_or(tree)
-        }
+    let speaker = match speaker {
+        Some(s) => s,
+        None => chat::speaker_of(view, m, &rec)?,
+    };
+    let Some(card) = speaker.character() else {
+        return Ok(());
     };
     let stored;
     let value = match text {
@@ -250,6 +242,15 @@ mod tests {
                     ],
                 ),
                 record(
+                    "entityCreate",
+                    vec![
+                        Value::Id(2),
+                        Value::UInt(1),
+                        Value::Text(b"chat".to_vec()),
+                        Value::F64(0.0),
+                    ],
+                ),
+                record(
                     "keyMap",
                     vec![Value::Sel(chat::KEYED_USER, 1), Value::Bytes(b"u".to_vec())],
                 ),
@@ -258,7 +259,7 @@ mod tests {
                     vec![
                         Value::Id(1),
                         Value::Absent,
-                        Value::Id(1),
+                        Value::Id(2),
                         Value::Id(1),
                         Value::Absent,
                         Value::Time(0),
@@ -274,7 +275,7 @@ mod tests {
         store
             .derived(|v| {
                 assert_eq!(matching_greetings(v, 1, b"Hello")?, vec![13]);
-                assert_eq!(matching_first_messages(v, 1, b"Hello")?, vec![(1, 1)]);
+                assert_eq!(matching_first_messages(v, 1, b"Hello")?, vec![(2, 1)]);
                 assert!(matching_first_messages(v, 2, b"Hello")?.is_empty());
                 Ok(())
             })
@@ -283,7 +284,7 @@ mod tests {
         let store = Store::open(&dir, StoreConfig::default()).unwrap();
         store
             .derived(|v| {
-                assert_eq!(matching_first_messages(v, 1, b"Hello")?, vec![(1, 1)]);
+                assert_eq!(matching_first_messages(v, 1, b"Hello")?, vec![(2, 1)]);
                 Ok(())
             })
             .unwrap();

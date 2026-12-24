@@ -23,11 +23,13 @@ fn rec(kind: &str, values: Vec<Value>) -> Record {
 }
 
 const CARD: u64 = 10;
+const HISTORY: u64 = 900;
 const MESSAGE: u64 = 1;
 const FIELD: u64 = 3;
 
 fn open(dir: &std::path::Path) -> Store {
     let s = Store::open_in(dir, StoreConfig::default(), Pool::new(16 << 20, 16 << 20, 4, 1, 2, 2)).unwrap();
+    let s = super::bin_tests::with_histories(s, [HISTORY]);
     s.commit_wait(vec![
         rec(
             "keyMap",
@@ -47,8 +49,8 @@ fn open(dir: &std::path::Path) -> Store {
             vec![
                 Value::Id(MESSAGE),
                 Value::Absent,
+                Value::Id(HISTORY),
                 Value::Id(CARD),
-                Value::Absent,
                 Value::Absent,
                 Value::Time(1),
                 Value::Text(b"m".to_vec()),

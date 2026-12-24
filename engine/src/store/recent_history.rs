@@ -8,7 +8,7 @@
 //!
 //! An activity is the log position of the moving record, so later activities are greater.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use super::StoreError;
 use super::chat;
@@ -281,6 +281,11 @@ fn drop_leaf(view: &View, out: &mut Out, m: u64) -> Result<(), StoreError> {
     Ok(())
 }
 
+fn tab_comes(steps: &mut Steps, m: u64) -> Result<(), StoreError> {
+    steps.run(|v, o| drop_leaf(v, o, m))?;
+    steps.run(|v, o| super::hidden_lines::tab_came(v, o, m))
+}
+
 /// `m` must not be a leaf yet.
 fn add_leaf(
     view: &View,
@@ -338,7 +343,7 @@ fn move_tab(
         }
     }
     if let Some(b) = to {
-        steps.run(|v, o| drop_leaf(v, o, b))?;
+        tab_comes(steps, b)?;
     }
     set_at(steps, s, tree, to, pos)
 }
@@ -360,6 +365,36 @@ pub fn moved(
     Ok(())
 }
 
+/// Session `s` is at `to`, wherever it was.
+pub fn placed(view: &View, out: &mut Out, s: u64, tree: u64, to: Option<u64>, pos: u64) -> Result<(), StoreError> {
+    let mut steps = Steps::new(view);
+    if let Some(m) = to {
+        tab_comes(&mut steps, m)?;
+    }
+    set_at(&mut steps, s, tree, to, pos)?;
+    steps.finish(out);
+    Ok(())
+}
+
+/// `m` is a leaf split at `split`, unless a tab is at it.
+pub fn leaf_placed(
+    view: &View,
+    out: &mut Out,
+    tree: u64,
+    m: u64,
+    split: Option<u64>,
+    pos: u64,
+) -> Result<(), StoreError> {
+    if view.get(&key::id(AT_ENTRY, m))?.is_some() {
+        return Ok(());
+    }
+    let mut steps = Steps::new(view);
+    steps.run(|v, o| drop_leaf(v, o, m))?;
+    steps.run(|v, o| add_leaf(v, o, tree, m, code(split), pos))?;
+    steps.finish(out);
+    Ok(())
+}
+
 /// Message `m` was deleted. Tabs at it move to `to`, keeping their activity; groups split at `m` are re-split at
 /// `parent`, where its replies were moved.
 pub fn message_deleted(
@@ -370,6 +405,10 @@ pub fn message_deleted(
     parent: Option<u64>,
     to: Option<u64>,
 ) -> Result<(), StoreError> {
+    let to = match to {
+        Some(t) if super::hidden_lines::is_marked(view, t)? && !super::hidden_lines::settling(view, tree)? => None,
+        to => to,
+    };
     let mut steps = Steps::new(view);
     steps.run(|v, o| drop_leaf(v, o, m))?;
     for s in tabs_at(view, m)? {
@@ -377,7 +416,7 @@ pub fn message_deleted(
             continue;
         };
         if let Some(t) = to {
-            steps.run(|v, o| drop_leaf(v, o, t))?;
+            tab_comes(&mut steps, t)?;
         }
         set_at(&mut steps, s, tree, to, pos)?;
     }
@@ -424,47 +463,81 @@ pub fn session_deleted(view: &View, out: &mut Out, s: u64) -> Result<(), StoreEr
         steps.run(|v, o| refresh_at_entry(v, o, tree, m))?;
         let alone = steps.run(|v, _| Ok(tabs_at(v, m)?.is_empty()))?;
         if alone {
-            let split = steps.run(|v, _| parent(v, m))?;
-            steps.run(|v, o| add_leaf(v, o, tree, m, code(split), pos))?;
+            steps.run(|v, o| {
+                let split = code(parent(v, m)?);
+                if super::hidden_lines::tab_gone(v, o, m, split, pos)? {
+                    return Ok(());
+                }
+                add_leaf(v, o, tree, m, split, pos)
+            })?;
         }
     }
     steps.finish(out);
     Ok(())
 }
 
-/// Message `m` goes to the bin: tabs at it move to `to`. Returns the split (`code`) and activity to give `tip_shown` if it
-/// was a tip.
-pub fn tip_hidden(
+/// The tabs of `left` (each with the message of `tree` it is at) go to `to`, since those messages go to the bin. They keep
+/// their activity, and where they were stay tips.
+pub fn tabs_left(view: &View, out: &mut Out, tree: u64, left: &[(u64, u64)], to: Option<u64>) -> Result<(), StoreError> {
+    let mut steps = Steps::new(view);
+    let mut tips: BTreeMap<u64, u64> = BTreeMap::new();
+    if let Some(t) = to.filter(|_| !left.is_empty()) {
+        tab_comes(&mut steps, t)?;
+    }
+    for (s, m) in left {
+        let Some((_, pos)) = steps.run(|v, _| at_of(v, *s, tree))? else { continue };
+        let latest = tips.entry(*m).or_insert(pos);
+        *latest = pos.max(*latest);
+        set_at(&mut steps, *s, tree, to, pos)?;
+    }
+    for (m, pos) in tips {
+        steps.run(|v, o| {
+            let split = parent(v, m)?;
+            add_leaf(v, o, tree, m, code(split), pos)
+        })?;
+    }
+    steps.finish(out);
+    Ok(())
+}
+
+/// Tabs of `tree` and the messages they are at.
+pub fn tabs_in(view: &View, tree: u64) -> Result<Vec<(u64, u64)>, StoreError> {
+    let mut out = Vec::new();
+    for (which, s) in sessions::remembered_in(view, tree)? {
+        if which == 0
+            && let Some((Some(m), _)) = at_of(view, s, tree)?
+        {
+            out.push((s, m));
+        }
+    }
+    Ok(out)
+}
+
+/// Message `m` is in the bin: it is no longer listed. Tabs in a whole history that goes there stay where they are. Returns
+/// the split (`code`) and activity to give `tip_shown` if it was a leaf.
+pub fn tip_hidden(view: &View, out: &mut Out, tree: u64, m: u64) -> Result<Option<(u64, u64)>, StoreError> {
+    if let Some([pos]) = get_vals::<1>(view, &key::id(AT_ENTRY, m))? {
+        out.del(key::id(AT_ENTRY, m));
+        entry_del(out, tree, pos, AT, m);
+    }
+    let leaf = get_vals::<3>(view, &key::id(LEAF, m))?.map(|[_, split, pos]| (split, pos));
+    drop_leaf(view, out, m)?;
+    Ok(leaf)
+}
+
+/// Message `m` is back from the bin, where it was `leaf` (`tip_hidden`).
+pub fn tip_shown(
     view: &View,
     out: &mut Out,
     tree: u64,
     m: u64,
-    to: Option<u64>,
-) -> Result<Option<(u64, u64)>, StoreError> {
-    let mut tip = get_vals::<3>(view, &key::id(LEAF, m))?.map(|[_, split, pos]| (split, pos));
-    let mut steps = Steps::new(view);
-    steps.run(|v, o| drop_leaf(v, o, m))?;
-    for s in tabs_at(view, m)? {
-        let Some((_, pos)) = at_of(view, s, tree)? else {
-            continue;
-        };
-        let split = match tip {
-            Some((split, _)) => split,
-            None => code(parent(view, m)?),
-        };
-        tip = Some((split, tip.map_or(pos, |(_, p)| p.max(pos))));
-        if let Some(t) = to {
-            steps.run(|v, o| drop_leaf(v, o, t))?;
-        }
-        set_at(&mut steps, s, tree, to, pos)?;
-    }
-    steps.finish(out);
-    Ok(tip)
-}
-
-/// Message `m`, back from the bin, is a leaf where it was a tip, unless a tab is at it.
-pub fn tip_shown(view: &View, out: &mut Out, tree: u64, m: u64, split: u64, pos: u64) -> Result<(), StoreError> {
-    if is_tip(view, m)? {
+    leaf: Option<(u64, u64)>,
+) -> Result<(), StoreError> {
+    refresh_at_entry(view, out, tree, m)?;
+    let Some((split, pos)) = leaf else {
+        return Ok(());
+    };
+    if !tabs_at(view, m)?.is_empty() || view.get(&key::id(LEAF, m))?.is_some() {
         return Ok(());
     }
     let split = match uncode(split) {
@@ -472,6 +545,11 @@ pub fn tip_shown(view: &View, out: &mut Out, tree: u64, m: u64, split: u64, pos:
         _ => split,
     };
     add_leaf(view, out, tree, m, split, pos)
+}
+
+/// The rows of a history that is gone, of tabs that were at its start.
+pub fn history_deleted(out: &mut Out, tree: u64, s: u64) {
+    out.del(key::ids(LEAF_AT, s, tree));
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -672,6 +750,55 @@ impl Listed {
 /// Whether tabs are at m or m is a leaf.
 pub fn is_tip(view: &View, m: u64) -> Result<bool, StoreError> {
     Ok(view.get(&key::id(AT_ENTRY, m))?.is_some() || view.get(&key::id(LEAF, m))?.is_some())
+}
+
+/// `(history, activity)` of tip `m`.
+pub fn tip_of(view: &View, m: u64) -> Result<Option<(u64, u64)>, StoreError> {
+    if let Some([pos]) = get_vals::<1>(view, &key::id(AT_ENTRY, m))? {
+        return Ok(Some((chat::owner_of(view, m)?, pos)));
+    }
+    Ok(get_vals::<3>(view, &key::id(LEAF, m))?.map(|[tree, _, pos]| (tree, pos)))
+}
+
+/// `(history, activity, message)` of bookmark `b` (no message: at the start) if it is listed.
+pub fn listed_bookmark(view: &View, b: u64) -> Result<Option<(u64, u64, Option<u64>)>, StoreError> {
+    match get_vals::<2>(view, &key::id(BOOKMARK_ENTRY, b))? {
+        Some([tree, pos]) => Ok(Some((tree, pos, chat::bookmark_at(view, b)?))),
+        None => Ok(None),
+    }
+}
+
+/// `tree`'s bookmarks, each with its message (None: at the start).
+pub fn bookmarks_of(view: &View, tree: u64) -> Result<Vec<(u64, Option<u64>)>, StoreError> {
+    let p = key::id(BOOKMARK_RECENT, tree);
+    let mut out = Vec::new();
+    for (k, _) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
+        let mut at = p.len();
+        get_u64(&k, &mut at).ok_or_else(|| bad("bookmark list key"))?;
+        let b = get_u64(&k, &mut at).ok_or_else(|| bad("bookmark list key"))?;
+        out.push((b, chat::bookmark_at(view, b)?));
+    }
+    Ok(out)
+}
+
+/// Where `tree`'s tips and bookmarks are (None: the start).
+pub fn ends(view: &View, tree: u64) -> Result<std::collections::BTreeSet<Option<u64>>, StoreError> {
+    let mut out = std::collections::BTreeSet::new();
+    let last = |k: &[u8], mut at: usize, n: usize| -> Result<Vec<u64>, StoreError> {
+        (0..n).map(|_| get_u64(k, &mut at).ok_or_else(|| bad("list key"))).collect()
+    };
+    let p = key::id(LEAF_ORDER, tree);
+    for (k, _) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
+        out.insert(Some(last(&k, p.len(), 3)?[2]));
+    }
+    let p = key::id(LEAF_RECENT, tree);
+    for (k, _) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
+        if let [_, AT, m] = last(&k, p.len(), 3)?[..] {
+            out.insert(Some(m));
+        }
+    }
+    out.extend(bookmarks_of(view, tree)?.into_iter().map(|(_, m)| m));
+    Ok(out)
 }
 
 /// Whether tabs are at m or m is its group's latest leaf.

@@ -16,17 +16,23 @@ afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const engine = testEngine();
 
+/** The message has no speaker. */
+const NOBODY = 1 << 18;
+/** @param {bigint} entity */
+const history = entity => ({ kind: 'entityCreate', entity, type: 1, key: `h${entity}`, added: 0 });
+
 const message = {
-    kind: 'messageAppend', id: 10n, parent: 9n, owner: 3n, speaker: 3n, time: 1_700_000_000_123,
+    kind: 'messageAppend', id: 10n, parent: 9n, owner: 3n, speaker: 4n, time: 1_700_000_000_123,
     text: 'héllo \ud800 lone 😀', flags: 1, session: 7n, user: 1n, sendKey: Buffer.alloc(16, 7),
 };
 const samples = [
     { kind: 'keyMap', session: 7n, key: Buffer.from('0190a1b2-0000-7000-8000-000000000000') },
     { kind: 'keyMap', user: 1n, key: Buffer.from('default-user') },
+    history(3n),
     { kind: 'fav', entity: 2n ** 40n, fav: true },
     { kind: 'fav', entity: 5n, fav: false },
     { kind: 'tagAssign', entity: 5n, tag: 9n, assigned: true },
-    { kind: 'messageAppend', id: 9n, owner: 3n, name: 'Narrator', time: -5, text: '', flags: 0, user: 1n },
+    { kind: 'messageAppend', id: 9n, owner: 3n, name: 'Narrator', time: -5, text: '', flags: NOBODY, user: 1n },
     message,
     { kind: 'pointerMove', session: 7n, user: 1n, target: 10n },
     { kind: 'forkSelection', message: 9n, reply: 10n, session: 7n, user: 1n },
@@ -142,17 +148,18 @@ test('rejects a position that is not a record start', async () => {
     await log.close();
 });
 
-test('searches an owner\'s messages by word and phrase', async () => {
+test('searches a history\'s messages by word and phrase', async () => {
     const dir = path.join(tmp, 'search');
     let store = await engine.Store.open(dir);
-    const say = (id, owner, text) => ({ kind: 'messageAppend', id, owner, time: 1, text, flags: 0, session: 1n, user: 1n });
+    const say = (id, owner, text) => ({ kind: 'messageAppend', id, owner, time: 1, text, flags: NOBODY, session: 1n, user: 1n });
     await store.commit([
         { kind: 'keyMap', session: 1n, key: Buffer.from('s') },
         { kind: 'keyMap', user: 1n, key: Buffer.from('u') },
+        history(5n), history(6n),
         say(1n, 5n, 'The Dragon sleeps.'),
         say(2n, 5n, 'a dragon? No, a drake'),
         say(3n, 5n, 'Café au lait \ud800 dragon dragon'),
-        say(4n, 6n, 'dragon of another owner'),
+        say(4n, 6n, 'dragon of another history'),
     ]);
     const search = (clauses, extra = {}) => store.search({ scope: { chat: 5n }, clauses, limit: 10, ...extra });
     let found = await search([{ text: 'dragon' }]);
@@ -309,17 +316,20 @@ test('finds library entities by key and pages them in order', async () => {
 
 test('reads chat trees, sessions, state and stats', async () => {
     const store = await engine.Store.open(path.join(tmp, 'chat'));
-    const say = (id, parent, text, extra = {}) => ({ kind: 'messageAppend', id, ...(parent === null ? {} : { parent }), owner: 3n, time: 1_700_000_000_000 + Number(id), text, flags: 0, user: 1n, ...extra });
+    const say = (id, parent, text, extra = {}) => ({ kind: 'messageAppend', id, ...(parent === null ? {} : { parent }), owner: 3n, speaker: 30n, time: 1_700_000_000_000 + Number(id), text, flags: 0, user: 1n, ...extra });
     const at = await store.commit([
         { kind: 'keyMap', session: 1n, key: Buffer.from('0190a1b2-0000-7000-8000-00000000000a') },
         { kind: 'keyMap', user: 1n, key: Buffer.from('default-user') },
+        history(3n),
+        { kind: 'entityCreate', entity: 30n, type: 0, key: 'ana.png', added: 0 },
+        { kind: 'stateChange', id: 1n, tree: 3n, time: 5, author: 0, key: 'x', value: '1' },
+        { kind: 'stateChange', id: 2n, tree: 3n, time: 5, author: 0, key: 'present:30', value: 'true' },
         say(0n, null, 'Hello'),
         say(1n, 0n, 'reply one', { session: 1n, sendKey: Buffer.alloc(16, 1) }),
         say(2n, 0n, 'reply two'),
         { kind: 'jsonValue', message: 1n, field: 'api', json: '"openai"' },
         { kind: 'messageTime', message: 1n, field: 6, delta: -5 },
         { kind: 'stateChange', id: 0n, message: 1n, time: 5, author: 0, key: 'note', value: '"hi"' },
-        { kind: 'stateChange', id: 1n, tree: 3n, time: 5, author: 0, key: 'x', value: '1' },
         { kind: 'positionCreate', id: 9n, mode: 2, session: 1n, user: 1n, pointer: 1n },
         { kind: 'positionName', id: 9n, name: 'Checkpoint' },
         { kind: 'itemization', message: 1n, raw: true, data: Buffer.from([1, 2, 3]) },
@@ -327,11 +337,11 @@ test('reads chat trees, sessions, state and stats', async () => {
     const [m0, m1, none] = await store.chatQuery('messages', { ids: [0n, 1n, 77n] });
     assert.equal(none, null);
     assert.equal(m0.parent, null);
-    assert.deepEqual(m0.texts, [{ field: 1, text: 'Hello', version: at[2] }]);
+    assert.deepEqual(m0.texts, [{ field: 1, text: 'Hello', version: at[6] }]);
     assert.equal(m1.parent, 0n);
     assert.equal(m1.depth, 2n);
-    assert.deepEqual(m1.values, [{ field: 'api', json: '"openai"', version: at[5] }]);
-    assert.deepEqual(m1.times, [{ field: 6, delta: -5, version: at[6] }]);
+    assert.deepEqual(m1.values, [{ field: 'api', json: '"openai"', version: at[9] }]);
+    assert.deepEqual(m1.times, [{ field: 6, delta: -5, version: at[10] }]);
     assert.deepEqual(m1.itemized, { raw: true });
     assert.deepEqual(m1.branches, [9n]);
     assert.deepEqual(m1.sendKey, Buffer.alloc(16, 1));
@@ -345,44 +355,82 @@ test('reads chat trees, sessions, state and stats', async () => {
     assert.equal((await store.chatQuery('recent', { limit: 10 }))[0].session, 1n);
     assert.deepEqual(await store.chatQuery('messageCount', { tree: 3n, at: 1n }), { count: 2, estimate: false });
     const drafted = await store.commit([
-        { kind: 'entityCreate', entity: 40n, type: 0, key: 'drafted.png', added: 0 },
+        history(40n),
         { kind: 'draftValue', message: 1n, text: 'after reply one' },
         { kind: 'draftValue', tree: 40n, text: 'at the root' },
-        { kind: 'draftValue', tree: 40n, greeting: 2, text: 'after greeting 2' },
-        { kind: 'draftEdit', tree: 40n, greeting: 2, offset: 0, removed: 1, text: 'A', basis: null },
+        { kind: 'draftValue', tree: 40n, group: 2, text: 'after greeting 2' },
+        { kind: 'draftEdit', tree: 40n, group: 2, offset: 0, removed: 1, text: 'A', basis: null },
     ]);
     assert.deepEqual(await store.chatQuery('draft', { message: 1n }), { text: 'after reply one', version: drafted[1] });
     assert.equal(await store.chatQuery('draft', { message: 0n }), null);
     assert.deepEqual(await store.chatQuery('draft', { tree: 40n }), { text: 'at the root', version: drafted[2] });
-    assert.deepEqual(await store.chatQuery('draft', { tree: 40n, greeting: 2 }), { text: 'After greeting 2', version: drafted[4] });
+    assert.deepEqual(await store.chatQuery('draft', { tree: 40n, group: 2 }), { text: 'After greeting 2', version: drafted[4] });
     await store.commit([{ kind: 'draftValue', message: 1n, text: '' }]);
     assert.equal(await store.chatQuery('draft', { message: 1n }), null);
     assert.deepEqual(await store.chatQuery('ids', { space: 1, keys: ['0190a1b2-0000-7000-8000-00000000000a', 'nope'] }), [1n, null]);
     assert.deepEqual(await store.chatQuery('keyStates', { space: 1, keys: ['0190a1b2-0000-7000-8000-00000000000a', 'nope'] }), [{ id: 1n }, null]);
-    assert.deepEqual(await store.chatQuery('nextIds', {}), { message: 3n, position: 10n, user: 2n, change: 2n });
+    assert.deepEqual(await store.chatQuery('nextIds', {}), { message: 3n, position: 10n, user: 2n, change: 3n });
     const [b] = await store.chatQuery('treeBookmarks', { tree: 3n, limit: 10 });
     assert.deepEqual(b, { id: 9n, at: 1n, root: null, mode: 2, name: 'Checkpoint', createdAt: 1n, time: 1_700_000_000_001, session: 1n, user: 1n });
     assert.deepEqual(await store.chatQuery('state', { tree: 3n, at: 1n }), [
-        { field: 'x', json: '1' },
         { field: 'note', json: '"hi"' },
+        { field: 'present:30', json: 'true' },
+        { field: 'x', json: '1' },
     ]);
-    assert.deepEqual(await store.chatQuery('state', { tree: 3n, at: 2n }), [{ field: 'x', json: '1' }]);
-    const { owners: [s3] } = await store.chatQuery('stats', { owners: [3n] });
-    assert.equal(s3.charMsgs, 2);
-    assert.equal(s3.swipes, 1);
+    assert.deepEqual(await store.chatQuery('state', { tree: 3n, at: 2n }), [{ field: 'present:30', json: 'true' }, { field: 'x', json: '1' }]);
+    const { characters: [said] } = await store.chatQuery('stats', { characters: [30n] });
+    assert.equal(said.charMsgs, 2);
+    assert.equal(said.swipes, 1);
+    assert.deepEqual(await store.chatQuery('stated', { tree: 3n, at: 1n, prefix: 'present:' }), [{ field: 'present:30', json: 'true', change: 2n, message: null }]);
+    assert.deepEqual(await store.chatQuery('stated', { tree: 3n, at: 1n, keys: ['note', 'none'] }), [{ field: 'note', json: '"hi"', change: 0n, message: 1n }]);
+    assert.deepEqual(await store.chatQuery('who', { tree: 3n, at: 1n }), { characters: [{ character: 30n, played: false }], settled: true });
+    const lines = await store.chatQuery('characterChats', { character: 30n, limit: 50 });
+    assert.deepEqual(lines.map((/** @type {any} */ l) => l.history), lines.map(() => 3n));
+    assert.ok(lines.length > 0);
+    assert.equal(await store.chatQuery('matchingStart', { state: [{ key: 'x', value: '1' }, { key: 'present:30', value: 'true' }] }), 3n);
+    assert.equal(await store.chatQuery('matchingStart', { state: [{ key: 'x', value: '2' }] }), null);
     assert.deepEqual(await store.chatQuery('itemization', { message: 1n }), { raw: true, data: Buffer.from([1, 2, 3]) });
     assert.deepEqual(await store.chatQuery('sent', { owner: 3n, keys: [Buffer.alloc(16, 1), Buffer.alloc(16, 2)] }), [1n, null]);
     assert.throws(() => store.chatQuery('nope', {}), /no chat read/);
     await store.close();
 });
 
+test('gives a character and its chats back from the bin', async () => {
+    const store = await engine.Store.open(path.join(tmp, 'bin'));
+    await store.commit([
+        { kind: 'keyMap', user: 1n, key: Buffer.from('u') },
+        history(3n),
+        { kind: 'entityCreate', entity: 30n, type: 0, key: 'ana.png', added: 0 },
+        { kind: 'textValue', entity: 30n, field: 1, text: 'Ana' },
+        { kind: 'stateChange', id: 1n, tree: 3n, time: 5, author: 0, key: 'present:30', value: 'true' },
+        { kind: 'messageAppend', id: 1n, owner: 3n, speaker: 30n, time: 1, text: 'Hi', flags: 0, user: 1n },
+    ]);
+    const chats = () => store.chatQuery('characterChats', { character: 30n, limit: 50 });
+    const before = await chats();
+    const alone = await store.chatQuery('soleChats', { character: 30n });
+    assert.deepEqual(alone, { histories: [3n], lines: [] });
+    await store.commit([
+        { kind: 'binned', entity: 30n, time: 9 },
+        ...alone.histories.map((/** @type {bigint} */ h) => ({ kind: 'binned', entity: h, withEntity: 30n, time: 9 })),
+    ]);
+    assert.deepEqual(await store.libraryIds([[0, 'ana.png']]), [null]);
+    const [item] = await store.chatQuery('bin', { limit: 10 });
+    assert.deepEqual(item.thing, { entity: 30n });
+    assert.equal(item.count, 2);
+    await store.commit([{ kind: 'binRestored', entity: 30n }]);
+    assert.deepEqual(await store.libraryIds([[0, 'ana.png']]), [30n]);
+    assert.deepEqual(await chats(), before);
+    await store.close();
+});
+
 test('gives the pinned bookmarks above a message, nearest first, and its reads meet each change to them', async () => {
     const store = await engine.Store.open(path.join(tmp, 'pinned-above'));
-    const say = (id, parent) => ({ kind: 'messageAppend', id, ...(parent === null ? {} : { parent }), owner: 3n, time: 1_700_000_000_000 + Number(id), text: `m${id}`, flags: 0, user: 1n });
+    const say = (id, parent) => ({ kind: 'messageAppend', id, ...(parent === null ? {} : { parent }), owner: 3n, time: 1_700_000_000_000 + Number(id), text: `m${id}`, flags: NOBODY, user: 1n });
     const mark = (id, at, mode = 2) => ({ kind: 'positionCreate', id, mode, session: 1n, user: 1n, pointer: at });
     await store.commit([
         { kind: 'keyMap', session: 1n, key: Buffer.from('0190a1b2-0000-7000-8000-00000000000b') },
         { kind: 'keyMap', user: 1n, key: Buffer.from('default-user') },
+        history(3n),
         say(0n, null), say(1n, 0n), say(2n, 1n), say(3n, 0n),
         mark(10n, 0n), mark(11n, 1n), mark(12n, 1n, 1), mark(13n, 3n),
         { kind: 'positionRoot', id: 14n, mode: 2, session: 1n, user: 1n, tree: 3n, time: 1_700_000_000_000 },
@@ -415,7 +463,7 @@ test('gives the pinned bookmarks above a message, nearest first, and its reads m
         read = await above();
         assert.deepEqual(read.ids, ids);
     }
-    assert.equal(await read.meets([mark(15n, 1n)]), false, 'a bookmark off the path');
+    await store.commit([mark(15n, 1n)]);
     assert.deepEqual((await above()).ids, [11n]);
     await store.close();
 });
@@ -451,7 +499,7 @@ test('installs a bulk load\'s records at once', async () => {
     await assert.rejects(again.finish(), /only into a store with none/);
     assert.deepEqual(await store.libraryIds([[0, 'late.png']]), [null]);
     const dropped = store.load();
-    await dropped.add([{ kind: 'messageAppend', id: 1n, owner: 3n, time: 1, text: 'x', flags: 0, user: 1n }]);
+    await dropped.add([{ kind: 'messageAppend', id: 1n, owner: 3n, time: 1, text: 'x', flags: NOBODY, user: 1n }]);
     dropped.abandon();
     await store.close();
     const reopened = await engine.Store.open(dir);
@@ -460,6 +508,7 @@ test('installs a bulk load\'s records at once', async () => {
 });
 
 const TREES = [3_000n, 700_000n, 9_000_000n];
+const SPEAKERS = [2_000n, 2_001n];
 /**
  * @param {number} o
  * @param {number} i
@@ -475,7 +524,7 @@ function chatRecords() {
         for (let i = 0; i < 60; i++) {
             const m = messageId(o, i);
             const parent = i === 0 ? undefined : ids[Math.floor((i - 1) / 2)];
-            records.push({ kind: 'messageAppend', id: m, ...(parent ? { parent } : {}), owner, time: 1_700_000_000_000 + (i % 7), text: `${words[i % 6]} ${words[(i * 5) % 6]} number ${i}`, flags: i % 2, user: 1n, ...(i % 9 === 0 ? { sendKey: Buffer.from(`key-${owner}-${i}`) } : {}) });
+            records.push({ kind: 'messageAppend', id: m, ...(parent ? { parent } : {}), owner, time: 1_700_000_000_000 + (i % 7), text: `${words[i % 6]} ${words[(i * 5) % 6]} number ${i}`, flags: (i % 2) | (i % 4 ? 0 : NOBODY), ...(i % 4 ? { speaker: SPEAKERS[i % 2] } : {}), user: 1n, ...(i % 9 === 0 ? { sendKey: Buffer.from(`key-${owner}-${i}`) } : {}) });
             records.push({ kind: 'keyMap', message: m, key: Buffer.from(`old-${owner}-${i}`) });
             if (i % 3 === 0) records.push({ kind: 'jsonValue', message: m, field: 'extra.api', json: '"openai"' });
             if (i % 4 === 0) records.push({ kind: 'messageTime', message: m, field: 6, delta: -i });
@@ -499,7 +548,11 @@ function withoutPositions(v) {
 test('reads bulk-loaded chats like committed ones', async () => {
     const committed = await engine.Store.open(path.join(tmp, 'chats-committed'));
     const loaded = await engine.Store.open(path.join(tmp, 'chats-loaded'));
-    const user = [{ kind: 'keyMap', user: 1n, key: Buffer.from('u') }];
+    const user = [
+        { kind: 'keyMap', user: 1n, key: Buffer.from('u') },
+        ...TREES.map(history),
+        ...SPEAKERS.map(entity => ({ kind: 'entityCreate', entity, type: 0, key: `${entity}.png`, added: 0 })),
+    ];
     await committed.commit(user);
     await loaded.commit(user);
     const records = chatRecords();
@@ -510,7 +563,7 @@ test('reads bulk-loaded chats like committed ones', async () => {
     const ids = records.filter(r => r.kind === 'messageAppend').map(r => r.id);
     const read = async (/** @type {any} */ s) => {
         const keys = TREES.flatMap((owner, o) => Array.from({ length: 60 }, (_, i) => [`old-${owner}-${i}`, messageId(o, i)]));
-        const out = { messages: await s.chatQuery('messages', { ids }), stats: await s.chatQuery('stats', { owners: TREES }), keys: await s.chatQuery('ids', { space: 0, keys: keys.map(k => k[0]) }) };
+        const out = { messages: await s.chatQuery('messages', { ids }), stats: await s.chatQuery('stats', { characters: SPEAKERS }), keys: await s.chatQuery('ids', { space: 0, keys: keys.map(k => k[0]) }) };
         assert.deepEqual(out.keys, keys.map(k => k[1]));
         for (const tree of TREES) {
             out[`roots ${tree}`] = await s.chatQuery('children', { tree, limit: 100 });

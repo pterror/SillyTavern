@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use st_engine::log::format::{Record, Value, kind_by_name};
 use st_engine::store::chat::{FOLLOWING, KEYED_SESSION, KEYED_USER};
+use st_engine::store::library::HISTORY;
 use st_engine::store::{Store, StoreConfig, chat_query, sessions};
 
 const SESSIONS: u64 = 64;
@@ -51,7 +52,7 @@ fn append(
             Value::Id(id),
             opt(parent),
             Value::Id(tree),
-            Value::Absent,
+            Value::Id(tree),
             Value::Absent,
             Value::Time(time),
             text(len, id),
@@ -101,6 +102,14 @@ fn load(s: &Store, trees: u64) -> Load {
                 Value::Bytes(format!("session-{p}").into_bytes()),
             ],
         ));
+    }
+    for t in 1..=trees + 1 {
+        actors.push(
+            rec(
+                "entityCreate",
+                vec![Value::Id(t), Value::UInt(HISTORY), Value::Text(t.to_string().into_bytes()), Value::F64(0.0)],
+            ),
+        );
     }
     s.commit_wait(actors).unwrap();
     let started = Instant::now();
