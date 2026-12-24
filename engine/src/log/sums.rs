@@ -17,6 +17,7 @@ use super::{
     Config, End, Item, Log, LogError, LogFile, LogResult, Scanner, Shared, file_name,
     parse_file_name, repair, split, sync_dir,
 };
+use crate::direct;
 use crate::faults;
 
 const MAGIC: &[u8; 8] = b"STLOGSUM";
@@ -496,16 +497,17 @@ impl Shared {
 
     fn sums_of(&self, file: u64) -> LogResult<Arc<Sums>> {
         {
-            let tail = self.sums.tail.lock().unwrap();
+            let tail = direct::lock(&self.sums.tail)?;
             if tail.0 == file {
                 return Ok(tail.1.clone());
             }
         }
         let slot = self.sums.slot(file);
-        let mut held = slot.lock().unwrap();
+        let mut held = direct::lock(&slot)?;
         if let Some(s) = &*held {
             return Ok(s.clone());
         }
+        direct::may_read_files()?;
         let (sums, _) = self.saved_or_checked(file)?;
         *held = Some(sums.clone());
         Ok(sums)

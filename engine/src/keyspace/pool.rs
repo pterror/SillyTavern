@@ -2,12 +2,13 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use super::Keyspace;
+use super::block::Block;
 use super::cache::Cache;
 use super::exec::{Activity, Executor, Waiters};
 
 pub struct Pool {
     pub buffer_bytes: usize,
-    pub cache: Cache,
+    pub cache: Cache<Block>,
     pub exec: Executor,
     active: AtomicI64,
     frozen: AtomicI64,

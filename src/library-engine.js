@@ -21,6 +21,7 @@ import { imageThumbnails, userImageKey } from './image-entities.js';
 import { avatarRefString } from './avatar-refs.js';
 import { damagedId, readableOf } from './damaged.js';
 import { bookKey } from './world-info-keys.js';
+import { wellFormed } from './well-formed.js';
 import { LIBRARY_LABELS, cursorWeights, cursorWeightsOf, searchClauses } from './search-clauses.js';
 import { SLOT, WorldInfoEngine, isEntryList } from './world-info-engine.js';
 import { wrote } from '../engine/reads.js';
@@ -636,7 +637,7 @@ export class LibraryEngine {
      */
     writeCard(directories, avatar, cardJson, { contentHash = null, avatarIdentityHash, animatedHash, dateAdded = Date.now(), fav, renamed, tags = [], greetings } = {}) {
         return this.serialized(TYPE.character, avatar, async () => {
-            const { card, dropped } = collapseGreetings(JSON.parse(cardJson));
+            const { card, dropped } = collapseGreetings(wellFormed(JSON.parse(cardJson)));
             const stored = await this.entity(TYPE.character, avatar);
             const records = [];
             const id = stored ? stored.id : await this.newId(ownerKeyOf(avatar), records);

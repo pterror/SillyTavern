@@ -1,3 +1,4 @@
+use super::cache::Cached;
 use std::sync::Arc;
 
 use super::val::Val;
@@ -74,6 +75,12 @@ pub struct Block {
     pub kind: u8,
 }
 
+impl Cached for Block {
+    fn size(&self) -> usize {
+        self.bytes.len()
+    }
+}
+
 impl Block {
     pub fn parse(bytes: Vec<u8>) -> Result<Block, String> {
         let len = bytes.len();
@@ -101,10 +108,6 @@ impl Block {
             }
         }
         Ok(block)
-    }
-
-    pub fn size(&self) -> usize {
-        self.bytes.len()
     }
 
     fn restart(&self, i: usize) -> usize {

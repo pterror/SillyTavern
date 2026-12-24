@@ -46,6 +46,7 @@ mod sim {
     use std::io;
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
     use super::Op;
 
@@ -87,6 +88,8 @@ mod sim {
         ops: u64,
         at: Option<(u64, Fault)>,
         crashed: bool,
+        sync_takes: Duration,
+        syncs_fail: bool,
         seed: u64,
         files: BTreeMap<PathBuf, Lengths>,
     }
@@ -115,11 +118,21 @@ mod sim {
                 ops: 0,
                 at,
                 crashed: false,
+                sync_takes: Duration::ZERO,
+                syncs_fail: false,
                 seed,
                 files: BTreeMap::new(),
             }));
             PLANS.lock().unwrap().push(plan.clone());
             Faults(plan)
+        }
+
+        pub fn slow_syncs(&self, takes: Duration) {
+            self.0.lock().unwrap().sync_takes = takes;
+        }
+
+        pub fn fail_syncs(&self) {
+            self.0.lock().unwrap().syncs_fail = true;
         }
 
         pub fn ops(&self) -> u64 {
@@ -223,9 +236,13 @@ mod sim {
             return Err(fail(p, f));
         }
         match op {
+            Op::Sync if p.syncs_fail => return Err(fail(p, Fault::Eio)),
             Op::Sync => {
                 let l = p.lengths(path);
                 l.synced = l.synced.max(l.written);
+                let takes = p.sync_takes;
+                drop(p);
+                std::thread::sleep(takes);
             }
             Op::Remove => {
                 p.files.remove(path);

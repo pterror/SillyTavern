@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
 
@@ -190,12 +191,12 @@ impl Executor {
         g: MutexGuard<'a, T>,
     ) -> MutexGuard<'a, T> {
         if self.inner.sim.is_none() {
-            return cv.wait(g).unwrap();
+            return cv.wait(g).unwrap_or_else(|e| e.into_inner());
         }
         drop(g);
         self.inner.pump_or_deadlock();
         self.inner.pump_some();
-        m.lock().unwrap()
+        crate::sync::lock(m)
     }
 
     pub fn recv<T>(&self, rx: &Receiver<T>) -> Option<T> {
@@ -259,6 +260,7 @@ struct State {
 pub struct Activity {
     exec: Weak<Inner>,
     step: OnceLock<Box<dyn Fn() -> bool + Send + Sync>>,
+    died: OnceLock<Box<dyn Fn(&str) + Send + Sync>>,
     state: Mutex<State>,
     idle: Condvar,
 }
@@ -268,6 +270,7 @@ impl Activity {
         Arc::new(Activity {
             exec: exec.handle(),
             step: OnceLock::new(),
+            died: OnceLock::new(),
             state: Mutex::new(State::default()),
             idle: Condvar::new(),
         })
@@ -275,6 +278,12 @@ impl Activity {
 
     pub fn set_step(&self, step: Box<dyn Fn() -> bool + Send + Sync>) {
         let _ = self.step.set(step);
+    }
+
+    /// `died` runs with the panic's message when a step panicked, before the activity counts as idle. It must see to
+    /// it that later steps do nothing. Steps on a simulated executor pass their panics on instead.
+    pub fn set_died(&self, died: Box<dyn Fn(&str) + Send + Sync>) {
+        let _ = self.died.set(died);
     }
 
     pub fn kick(self: &Arc<Self>) {
@@ -292,8 +301,19 @@ impl Activity {
 
     fn run(self: Arc<Self>) {
         let started = std::time::Instant::now();
-        let more = self.step.get().is_some_and(|step| step());
         let simulated = self.exec.upgrade().is_some_and(|i| i.sim.is_some());
+        let step = || self.step.get().is_some_and(|step| step());
+        let more = if simulated {
+            step()
+        } else {
+            catch_unwind(AssertUnwindSafe(step)).unwrap_or_else(|panic| {
+                let why = crate::sync::panic_message(&*panic);
+                if let Some(died) = self.died.get() {
+                    let _ = catch_unwind(AssertUnwindSafe(|| died(&why)));
+                }
+                false
+            })
+        };
         let long = !simulated && started.elapsed() > SHORT_STEP;
         let mut s = self.state.lock().unwrap();
         s.long = long;

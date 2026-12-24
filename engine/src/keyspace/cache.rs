@@ -3,9 +3,14 @@ use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use super::block::Block;
+use crate::direct;
 
 type Key = (u64, u64);
+
+pub trait Cached {
+    /// Bytes it takes in memory.
+    fn size(&self) -> usize;
+}
 
 #[derive(Default)]
 struct KeyHasher(u64);
@@ -26,33 +31,38 @@ impl Hasher for KeyHasher {
     }
 }
 
-#[derive(Default)]
-struct Inner {
-    map: HashMap<Key, (Arc<Block>, u64), BuildHasherDefault<KeyHasher>>,
+struct Inner<T> {
+    map: HashMap<Key, (Arc<T>, u64), BuildHasherDefault<KeyHasher>>,
     by_use: BTreeMap<u64, Key>,
     bytes: usize,
     tick: u64,
 }
 
-pub struct Cache {
+/// Keeps the values used last, up to `capacity` bytes.
+pub struct Cache<T> {
     capacity: usize,
-    inner: Mutex<Inner>,
+    inner: Mutex<Inner<T>>,
     pub hits: AtomicU64,
     pub misses: AtomicU64,
 }
 
-impl Cache {
-    pub fn new(capacity: usize) -> Cache {
+impl<T: Cached> Cache<T> {
+    pub fn new(capacity: usize) -> Cache<T> {
         Cache {
             capacity,
-            inner: Mutex::new(Inner::default()),
+            inner: Mutex::new(Inner {
+                map: HashMap::default(),
+                by_use: BTreeMap::new(),
+                bytes: 0,
+                tick: 0,
+            }),
             hits: AtomicU64::new(0),
             misses: AtomicU64::new(0),
         }
     }
 
-    pub fn get(&self, key: Key) -> Option<Arc<Block>> {
-        let mut g = self.inner.lock().unwrap();
+    pub fn get(&self, key: Key) -> Option<Arc<T>> {
+        let mut g = direct::lock(&self.inner).ok()?;
         let inner = &mut *g;
         inner.tick += 1;
         let tick = inner.tick;
@@ -68,7 +78,7 @@ impl Cache {
         Some(block)
     }
 
-    pub fn insert(&self, key: Key, block: Arc<Block>) {
+    pub fn insert(&self, key: Key, block: Arc<T>) {
         if block.size() > self.capacity {
             return;
         }
@@ -95,6 +105,20 @@ impl Cache {
         }
     }
 
+    pub fn remove(&self, gone: impl Fn(Key) -> bool) {
+        let mut g = self.inner.lock().unwrap();
+        let inner = &mut *g;
+        let bytes = &mut inner.bytes;
+        inner.map.retain(|k, (v, _)| {
+            let gone = gone(*k);
+            if gone {
+                *bytes -= v.size();
+            }
+            !gone
+        });
+        inner.by_use.retain(|_, k| !gone(*k));
+    }
+
     pub fn bytes(&self) -> usize {
         self.inner.lock().unwrap().bytes
     }
@@ -103,7 +127,7 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keyspace::block::{BlockBuilder, KIND_DATA};
+    use crate::keyspace::block::{Block, BlockBuilder, KIND_DATA};
     use crate::keyspace::val::Val;
 
     fn block() -> Arc<Block> {
@@ -138,5 +162,14 @@ mod tests {
             assert!(cache.get((1, 0)).is_some(), "{i}");
             assert!(cache.bytes() <= size * 3);
         }
+        cache.remove(|k| k.0 == 2);
+        assert_eq!(cache.bytes(), size);
+        assert!(cache.get((1, 0)).is_some());
+        assert!(cache.get((2, 199)).is_none());
+        for i in 0..3 {
+            cache.insert((3, i), block());
+        }
+        assert_eq!(cache.bytes(), size * 3);
+        assert!(cache.get((1, 0)).is_none());
     }
 }

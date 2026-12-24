@@ -4,6 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use super::StoreError;
 use super::visits::Visited;
+use crate::direct;
+use crate::keyspace::block::Block;
 use crate::keyspace::cache::Cache;
 use crate::keyspace::run::{ReadCounts, Run, RunIter, Source};
 use crate::keyspace::val::{Val, fold};
@@ -21,7 +23,7 @@ pub type Pending = HashMap<u64, (Record, u64)>;
 
 pub struct Staged {
     pub runs: Vec<Arc<Run>>,
-    pub cache: Cache,
+    pub cache: Cache<Block>,
     pub counts: ReadCounts,
     pub staged_dir: PathBuf,
     pub staged_from: u64,
@@ -190,6 +192,7 @@ impl View<'_> {
         }
         #[cfg(test)]
         READS.with(|n| n.set(n.get() + 1));
+        direct::charge(0)?;
         let vals = self.unpublished(key)?;
         let newer = fold(key, vals);
         if newer.as_ref().is_none_or(Val::is_partial) {
@@ -455,6 +458,7 @@ impl View<'_> {
     ) -> Result<Vec<(Vec<u8>, Val)>, StoreError> {
         #[cfg(test)]
         READS.with(|n| n.set(n.get() + 1));
+        direct::charge(0)?;
         let mut sources = self.unpublished_sources(start, end, rev)?;
         let (mut from, mut to) = (start.to_vec(), end.to_vec());
         let mut published: std::collections::VecDeque<(Vec<u8>, Val)> = Default::default();

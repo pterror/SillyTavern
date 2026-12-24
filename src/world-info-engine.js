@@ -9,6 +9,7 @@ import { SHARED_NAME_STYLE_ID, SHARED_NAME_STYLE_NAME_AT_MOST, storedNameStyle }
 import { filterClauses } from './world-info/worldbuilding-search.js';
 import { entityAsOf, mergeEntry, unmerged } from './world-info/entry-merge.js';
 import { SPACE } from './actor-ids.js';
+import { wellFormed } from './well-formed.js';
 
 const ENTRY_KEYS = Object.freeze([
     'uid', 'key', 'keysecondary', 'comment', 'content', 'constant', 'vectorized', 'selective', 'selectiveLogic',
@@ -1045,6 +1046,7 @@ export class WorldInfoEngine {
      * @returns {Promise<{ book: bigint, records: number, unreachableLoops: UnreachableLoop[] } | 'card copy' | 'taken'>}
      */
     writeBook(name, data, actor, onlyNew) {
+        [name, data] = wellFormed([name, data]);
         if (isCardBookCopy(data)) return Promise.resolve('card copy');
         const key = bookKey(name);
         return this.lane([key], async () => {

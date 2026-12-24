@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+import { READS } from './binding.js';
 import { guardDamaged } from './damaged.js';
 
 /**
@@ -12,7 +13,8 @@ import { guardDamaged } from './damaged.js';
  * @typedef {{ snapshot: any, facts: Map<unknown, unknown> }} Held
  * @typedef {{ meets: (changes: unknown) => boolean }} Visited key ranges reads depended on; `meets(changes)` is true
  *   if a `watch` changes object touched any of them
- * @typedef {{ parent: Reading | null, held: Map<object, Held>, visits: Set<Visited>, ended: boolean }} Reading
+ * @typedef {{ parent: Reading | null, held: Map<object, Held>, visits: Set<Visited> | null, watched: boolean, ended: boolean }} Reading
+ *   `visits`: of what was read in it, if it was opened with `openReading`; `watched`: it or one around it was
  */
 
 /** @type {AsyncLocalStorage<Reading>} */
@@ -48,7 +50,8 @@ function end(r) {
  * @returns {Promise<T>}
  */
 export async function reading(read) {
-    const r = { parent: current.getStore() ?? null, held: new Map(), visits: new Set(), ended: false };
+    const parent = current.getStore() ?? null;
+    const r = { parent, held: new Map(), visits: null, watched: parent?.watched ?? false, ended: false };
     try {
         return await current.run(r, read);
     } finally {
@@ -62,9 +65,11 @@ export async function reading(read) {
  * @returns {{ run: <T>(fn: () => T) => T, end: () => void, visited: () => Visited }}
  */
 export function openReading() {
+    /** @type {Set<Visited>} */
+    const visits = new Set();
     /** @type {Reading} */
-    const r = { parent: current.getStore() ?? null, held: new Map(), visits: new Set(), ended: false };
-    const visited = { meets: (/** @type {unknown} */ changes) => [...r.visits].some(v => v.meets(changes)) };
+    const r = { parent: current.getStore() ?? null, held: new Map(), visits, watched: true, ended: false };
+    const visited = { meets: (/** @type {unknown} */ changes) => [...visits].some(v => v.meets(changes)) };
     return { run: fn => current.run(r, fn), end: () => end(r), visited: () => visited };
 }
 
@@ -115,9 +120,11 @@ export function asOfSnapshot(store, key) {
 function held(r, store, native) {
     let h = r.held.get(native);
     if (!h) {
-        const snapshot = native.snapshot();
-        const visits = snapshot.visited();
-        for (let at = /** @type {Reading | null} */ (r); at; at = at.parent) at.visits.add(visits);
+        const snapshot = native.snapshot({ watched: r.watched });
+        if (r.watched) {
+            const visits = snapshot.visited();
+            for (let at = /** @type {Reading | null} */ (r); at; at = at.parent) at.visits?.add(visits);
+        }
         const facts = new Map();
         for (const [key, now] of factsOf.get(store) ?? []) facts.set(key, now());
         h = { snapshot, facts };
@@ -150,9 +157,8 @@ function moved(native) {
 
 /**
  * @param {any} native binding store
- * @param {string[]} reads `Snapshot` read method names
  */
-function throughSnapshots(native, reads) {
+function throughSnapshots(native) {
     /** @type {Record<string, any>} */
     const store = {};
     /** @returns {import('./damaged.js').DamagedKind} */
@@ -160,16 +166,11 @@ function throughSnapshots(native, reads) {
         read !== 'chatQuery' ? 'entity' : query === 'sessions' ? 'session' : 'message';
     const whole = (/** @type {any} */ out, /** @type {import('./damaged.js').DamagedKind} */ kind) =>
         typeof out?.then === 'function' ? out.then((/** @type {unknown} */ value) => guardDamaged(value, kind)) : guardDamaged(out, kind);
-    for (const name of reads) {
+    for (const name of READS) {
         store[name] = (/** @type {unknown[]} */ ...args) => {
             const r = active();
-            if (r) return whole(held(r, store, native).snapshot[name](...args), kindOf(name, args));
-            const snapshot = native.snapshot();
-            try {
-                return whole(snapshot[name](...args), kindOf(name, args));
-            } finally {
-                snapshot.release();
-            }
+            const snapshot = r ? held(r, store, native).snapshot : native.now;
+            return whole(snapshot[name](...args), kindOf(name, args));
         };
     }
     for (const name of Object.getOwnPropertyNames(Object.getPrototypeOf(native))) {
@@ -199,13 +200,12 @@ function throughSnapshots(native, reads) {
  * @param {any} binding
  */
 export function withSnapshotReads(binding) {
-    const reads = Object.getOwnPropertyNames(binding.Snapshot.prototype).filter(n => n !== 'constructor' && n !== 'release' && n !== 'visited');
     return {
         ...binding,
         Store: {
-            open: async (/** @type {string} */ dir) => throughSnapshots(await binding.Store.open(dir), reads),
-            openReadOnly: async (/** @type {string} */ dir) => throughSnapshots(await binding.Store.openReadOnly(dir), reads),
-            openSync: (/** @type {string} */ dir) => throughSnapshots(binding.Store.openSync(dir), reads),
+            open: async (/** @type {string} */ dir) => throughSnapshots(await binding.Store.open(dir)),
+            openReadOnly: async (/** @type {string} */ dir) => throughSnapshots(await binding.Store.openReadOnly(dir)),
+            openSync: (/** @type {string} */ dir) => throughSnapshots(binding.Store.openSync(dir)),
         },
     };
 }

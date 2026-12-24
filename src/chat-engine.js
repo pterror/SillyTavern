@@ -19,6 +19,7 @@ import { authoredContent } from './message-authorship.js';
 import { countCommits } from './store-revision.js';
 import { changing } from '../engine/changes.js';
 import { fromUpstreamMetadata } from './upstream-chat-metadata.js';
+import { wellFormed } from './well-formed.js';
 import { DAMAGED_MESSAGE, DamagedRefusal, damagedId, idOfDamaged } from './damaged.js';
 
 export { SPACE };
@@ -2762,6 +2763,7 @@ export class ChatEngine {
      * @returns {Promise<{ ok: true, bookmark: bigint | null, name: string | null, node_ids: string[] } | { ok: false, reason: string }>}
      */
     async importChat({ tree, treeSpeaker, name, messages, metadata, actor, bookmark = true }) {
+        [name, messages, metadata] = wellFormed([name, messages, metadata]);
         const asStart = await this.startWriter(tree);
         const pathNodeIds = await this.serialized(tree, async () => {
             /** @type {object[]} */

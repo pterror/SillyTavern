@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock};
 
+use block::Block;
 use cache::Cache;
 use exec::Activity;
 pub use mem::Mem;
@@ -20,6 +21,9 @@ use run::{
     Merge, ReadCounts, Run, RunIter, RunWriter, Source, VecSource, parse_run_name, run_name,
 };
 use val::Val;
+
+use crate::direct;
+use crate::sync::lock;
 
 #[derive(Debug)]
 pub enum KsError {
@@ -55,7 +59,6 @@ pub const MERGE_STEP_BYTES: usize = if cfg!(test) { 4 << 10 } else { 4 << 20 };
 pub const SIZE_AMP_PERCENT: u64 = 50;
 pub const DEL_PERCENT: u64 = 10;
 
-#[cfg(not(target_family = "wasm"))]
 fn free_bytes(dir: &Path) -> Option<u64> {
     let dir = fs::canonicalize(dir).ok()?;
     let disks = sysinfo::Disks::new_with_refreshed_list();
@@ -65,11 +68,6 @@ fn free_bytes(dir: &Path) -> Option<u64> {
         .filter(|d| dir.starts_with(d.mount_point()))
         .max_by_key(|d| d.mount_point().as_os_str().len())
         .map(|d| d.available_space())
-}
-
-#[cfg(target_family = "wasm")]
-fn free_bytes(_dir: &Path) -> Option<u64> {
-    None
 }
 
 pub type Entries = Vec<(Vec<u8>, Vec<u8>)>;
@@ -111,15 +109,20 @@ impl std::ops::Deref for SnapshotOf<'_> {
     }
 }
 
-impl Drop for Snapshot<'_> {
-    fn drop(&mut self) {
-        let mut seqs = self.ks.seqs.lock().unwrap();
-        if let std::collections::btree_map::Entry::Occupied(mut e) = seqs.readers.entry(self.seq) {
+impl Seqs {
+    fn release(&mut self, seq: u64) {
+        if let std::collections::btree_map::Entry::Occupied(mut e) = self.readers.entry(seq) {
             *e.get_mut() -= 1;
             if *e.get() == 0 {
                 e.remove();
             }
         }
+    }
+}
+
+impl Drop for Snapshot<'_> {
+    fn drop(&mut self) {
+        lock(&self.ks.seqs).release(self.seq);
     }
 }
 
@@ -132,11 +135,11 @@ fn buffer_pages(
     limit: usize,
     seq: Option<u64>,
     page: impl Fn(&Mem, usize) -> Vec<(Vec<u8>, Val)>,
-) -> Pages {
+) -> KsResult<Pages> {
     let mut extra = 0usize;
     let mut pages = Vec::with_capacity(mems.len());
     for (i, m) in mems.iter().enumerate() {
-        let m = m.read().unwrap();
+        let m = direct::read(m)?;
         let want = limit.saturating_add(extra);
         let p = page(&m, want);
         let cut = p.iter().filter(|(_, v)| *v != Val::Del).count() == want;
@@ -145,7 +148,7 @@ fn buffer_pages(
             extra = extra.saturating_add(m.count_all(start, end, seq));
         }
     }
-    pages
+    Ok(pages)
 }
 
 fn pages_bound(pages: &Pages, rev: bool) -> Option<Vec<u8>> {
@@ -157,10 +160,15 @@ fn pages_bound(pages: &Pages, rev: bool) -> Option<Vec<u8>> {
 }
 
 impl Snapshot<'_> {
+    /// Whether dropping it now is quick: no write is being applied, and no buffer or file goes with it.
+    pub fn drops_quickly(&self) -> bool {
+        Arc::strong_count(&self.version) > 1 && self.ks.seqs.try_lock().is_ok()
+    }
+
     pub fn get_val(&self, key: &[u8]) -> KsResult<Option<Val>> {
         let mut out = Vec::new();
         for m in &self.version.mems {
-            if let Some(val) = m.read().unwrap().get_at(key, self.seq) {
+            if let Some(val) = direct::read(m)?.get_at(key, self.seq) {
                 let done = !val.is_partial();
                 out.push(val);
                 if done {
@@ -201,7 +209,7 @@ impl Snapshot<'_> {
     pub fn estimate(&self, start: &[u8], end: &[u8]) -> KsResult<f64> {
         let mut n = 0.0;
         for m in &self.version.mems {
-            n += m.read().unwrap().count(start, end, Some(self.seq)) as f64;
+            n += direct::read(m)?.count(start, end, Some(self.seq)) as f64;
         }
         self.ks.runs_estimate(&self.version.runs, start, end, n)
     }
@@ -235,6 +243,8 @@ pub trait Hooks: Send + Sync {
         older: &[Arc<Run>],
     ) -> KsResult<Vec<(Vec<u8>, Val)>>;
     fn flushed(&self, ks: &Keyspace);
+    /// A flush or merge panicked; the keyspace does nothing anymore.
+    fn died(&self, why: &str);
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -306,6 +316,8 @@ pub struct Keyspace {
     seqs: Mutex<Seqs>,
     /// Set by `open_read_only`: never writes a file, so never flushes or merges.
     read_only: bool,
+    /// See `die`.
+    dead: AtomicBool,
 }
 
 #[derive(Default)]
@@ -400,8 +412,17 @@ impl Keyspace {
         let ks = Arc::new_cyclic(|me: &std::sync::Weak<Keyspace>| {
             let activity = |step: fn(&Keyspace) -> bool| {
                 let a = Activity::new(&pool.exec);
-                let me = me.clone();
-                a.set_step(Box::new(move || me.upgrade().is_some_and(|ks| step(&ks))));
+                let (me, dying) = (me.clone(), me.clone());
+                a.set_step(Box::new(move || {
+                    me.upgrade().is_some_and(|ks| !ks.dead.load(Ordering::SeqCst) && step(&ks))
+                }));
+                a.set_died(Box::new(move |why| {
+                    let Some(ks) = dying.upgrade() else { return };
+                    ks.die();
+                    if let Some(h) = ks.hooks.get() {
+                        h.died(why);
+                    }
+                }));
                 a
             };
             Keyspace {
@@ -430,13 +451,14 @@ impl Keyspace {
                 hooks: OnceLock::new(),
                 flush_unit: AtomicU64::new(unit),
                 read_only,
+                dead: AtomicBool::new(false),
             }
         });
         pool.register(&ks);
         Ok(ks)
     }
 
-    pub fn cache(&self) -> &Cache {
+    pub fn cache(&self) -> &Cache<Block> {
         &self.pool.cache
     }
 
@@ -484,7 +506,7 @@ impl Keyspace {
         let v = self.version();
         let mut out = Vec::new();
         for m in &v.mems {
-            if let Some(val) = m.read().unwrap().get(key) {
+            if let Some(val) = direct::read(m)?.get(key) {
                 let done = !val.is_partial();
                 out.push(val);
                 if done {
@@ -510,11 +532,12 @@ impl Keyspace {
         let mut out: Vec<Vec<Val>> = vec![Vec::new(); keys.len()];
         let mut done = vec![false; keys.len()];
         for m in &v.mems {
-            let m = m.read().unwrap();
+            let m = direct::read(m)?;
             for (i, k) in keys.iter().enumerate() {
                 if done[i] {
                     continue;
                 }
+                direct::charge(0)?;
                 if let Some(val) = get(&m, k) {
                     done[i] = !val.is_partial();
                     out[i].push(val);
@@ -563,7 +586,7 @@ impl Keyspace {
         let v = self.version();
         let mut n = 0.0;
         for m in &v.mems {
-            n += m.read().unwrap().count(start, end, None) as f64;
+            n += direct::read(m)?.count(start, end, None) as f64;
         }
         self.runs_estimate(&v.runs, start, end, n)
     }
@@ -638,7 +661,7 @@ impl Keyspace {
 
     fn merge_scan_rev(
         &self,
-        pages: impl Fn(&[u8], usize) -> Pages,
+        pages: impl Fn(&[u8], usize) -> KsResult<Pages>,
         runs: &[Arc<Run>],
         start: &[u8],
         end: &[u8],
@@ -647,7 +670,7 @@ impl Keyspace {
         let mut out = Vec::new();
         let mut to = end.to_vec();
         while out.len() < limit {
-            let p = pages(&to, limit - out.len());
+            let p = pages(&to, limit - out.len())?;
             let bound = pages_bound(&p, true);
             let mut sources: Vec<Box<dyn Source>> = Vec::new();
             for (p, _) in p {
@@ -695,7 +718,7 @@ impl Keyspace {
 
     fn merge_scan(
         &self,
-        pages: impl Fn(&[u8], usize) -> Pages,
+        pages: impl Fn(&[u8], usize) -> KsResult<Pages>,
         runs: &[Arc<Run>],
         start: &[u8],
         end: &[u8],
@@ -704,7 +727,7 @@ impl Keyspace {
         let mut out = Vec::new();
         let mut from = start.to_vec();
         while out.len() < limit {
-            let p = pages(&from, limit - out.len());
+            let p = pages(&from, limit - out.len())?;
             let bound = pages_bound(&p, false);
             let mut sources: Vec<Box<dyn Source>> = Vec::new();
             for (p, _) in p {
@@ -760,14 +783,18 @@ impl Keyspace {
         }
     }
 
-    /// Like `snapshot`, but holds an `Arc` to the keyspace, so it can outlive the borrow.
-    pub fn snapshot_shared(self: &Arc<Self>) -> Snapshot<'static> {
+    /// Like `snapshot`, but holds an `Arc` to the keyspace, so it can outlive the borrow. Refused in a direct read
+    /// while a write is applied.
+    pub fn snapshot_shared(self: &Arc<Self>) -> io::Result<Snapshot<'static>> {
+        if direct::on() {
+            drop(direct::lock(&self.seqs)?);
+        }
         let (version, seq) = self.pin();
-        Snapshot {
+        Ok(Snapshot {
             ks: SnapshotOf::Shared(self.clone()),
             version,
             seq,
-        }
+        })
     }
 
     fn pin(&self) -> (Arc<Version>, u64) {
@@ -828,9 +855,28 @@ impl Keyspace {
         self.pool.after_insert();
     }
 
+    /// Stops flushing and merging for good, after a panic left the entries in memory in an unknown state. Waiting
+    /// calls return, and the locks work again.
+    pub(crate) fn die(&self) {
+        self.dead.store(true, Ordering::SeqCst);
+        self.version.clear_poison();
+        self.write.clear_poison();
+        self.jobs.clear_poison();
+        self.merging.clear_poison();
+        self.seqs.clear_poison();
+        for m in &self.version().mems {
+            m.clear_poison();
+        }
+        let _w = lock(&self.write);
+        self.flushed_cv.notify_all();
+    }
+
     pub fn freeze_at(&self, end: u64) {
         let mut w = self.write.lock().unwrap();
         while self.version().mems.len() > self.cfg.max_frozen {
+            if self.dead.load(Ordering::SeqCst) {
+                return;
+            }
             self.flush_act.kick();
             w = self.pool.exec.wait(&self.write, &self.flushed_cv, w);
         }
@@ -865,7 +911,9 @@ impl Keyspace {
         let failures = self.jobs.lock().unwrap().flush_failures;
         let mut w = self.write.lock().unwrap();
         while self.version().mems.len() > 1 {
-            if self.jobs.lock().unwrap().flush_failures > failures {
+            if self.dead.load(Ordering::SeqCst)
+                || self.jobs.lock().unwrap().flush_failures > failures
+            {
                 return Err(KsError::Io(io::Error::other("flush failed")));
             }
             self.flush_act.kick();
@@ -1244,10 +1292,10 @@ impl Keyspace {
     }
 
     pub fn stop(&self) {
-        self.jobs.lock().unwrap().stop = true;
+        lock(&self.jobs).stop = true;
         self.flush_act.wait_idle();
         self.merge_act.wait_idle();
-        Self::abandon(&mut self.merging.lock().unwrap());
+        Self::abandon(&mut lock(&self.merging));
     }
 
     pub fn inserted(&self) -> u64 {
@@ -1282,12 +1330,12 @@ impl Keyspace {
 
 impl Drop for Keyspace {
     fn drop(&mut self) {
-        self.jobs.lock().unwrap().stop = true;
-        let v = self.version();
+        lock(&self.jobs).stop = true;
+        let v = lock(&self.version).clone();
         let bytes: Vec<i64> = v
             .mems
             .iter()
-            .map(|m| m.read().unwrap().bytes() as i64)
+            .map(|m| m.read().unwrap_or_else(|e| e.into_inner()).bytes() as i64)
             .collect();
         self.pool.released(bytes[1..].iter().sum(), bytes[0]);
     }

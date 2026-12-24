@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 
 use super::block::{Block, BlockBuilder, Cursor, KIND_DATA, KIND_INDEX, RevCursor};
-use super::cache::Cache;
+use super::cache::{Cache, Cached};
 use super::val::Val;
 use super::{KsError, KsResult};
 use crate::log::format::{get_uvarint, put_uvarint};
@@ -108,10 +108,7 @@ pub fn parse_run_name(name: &str) -> Option<(u64, u64)> {
 }
 
 enum RunFile {
-    #[cfg(not(target_family = "wasm"))]
     File(File),
-    #[cfg(target_family = "wasm")]
-    Path(PathBuf),
     Memory(Memory),
 }
 
@@ -121,20 +118,9 @@ struct Memory {
     len: u64,
 }
 
-#[cfg(target_family = "wasm")]
-thread_local! {
-    static HANDLES: std::cell::RefCell<Vec<(PathBuf, std::rc::Rc<File>)>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
 impl RunFile {
     fn open(path: &Path) -> io::Result<RunFile> {
-        #[cfg(not(target_family = "wasm"))]
-        return Ok(RunFile::File(File::open(path)?));
-        #[cfg(target_family = "wasm")]
-        {
-            File::open(path)?;
-            Ok(RunFile::Path(path.to_path_buf()))
-        }
+        Ok(RunFile::File(File::open(path)?))
     }
 
     fn len(&self, path: &Path) -> io::Result<u64> {
@@ -146,25 +132,7 @@ impl RunFile {
 
     fn read_exact_at(&self, buf: &mut [u8], offset: u64) -> io::Result<()> {
         match self {
-            #[cfg(not(target_family = "wasm"))]
             RunFile::File(file) => read_exact_at(file, buf, offset),
-            #[cfg(target_family = "wasm")]
-            RunFile::Path(path) => {
-                let file = HANDLES.with(|h| -> io::Result<std::rc::Rc<File>> {
-                    let mut h = h.borrow_mut();
-                    if let Some(i) = h.iter().position(|(p, _)| p == path) {
-                        let e = h.remove(i);
-                        h.push(e);
-                    } else {
-                        if h.len() == 16 {
-                            h.remove(0);
-                        }
-                        h.push((path.clone(), std::rc::Rc::new(File::open(path)?)));
-                    }
-                    Ok(h.last().unwrap().1.clone())
-                })?;
-                read_exact_at(&file, buf, offset)
-            }
             RunFile::Memory(m) => {
                 if let Some(f) = m.file.get() {
                     return f.read_exact_at(buf, offset);
@@ -185,18 +153,6 @@ impl RunFile {
                     .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?;
                 buf.copy_from_slice(bytes);
                 Ok(())
-            }
-        }
-    }
-
-    #[cfg(target_family = "wasm")]
-    fn release(&self) {
-        match self {
-            RunFile::Path(path) => HANDLES.with(|h| h.borrow_mut().retain(|(p, _)| p != path)),
-            RunFile::Memory(m) => {
-                if let Some(f) = m.file.get() {
-                    f.release();
-                }
             }
         }
     }
@@ -267,8 +223,6 @@ pub struct Run {
 impl Drop for Run {
     fn drop(&mut self) {
         if self.file.on_disk() && self.obsolete.load(Ordering::Acquire) {
-            #[cfg(target_family = "wasm")]
-            self.file.release();
             let _ = crate::faults::op(crate::faults::Op::Remove, &self.path)
                 .and_then(|()| fs::remove_file(&self.path));
         }
@@ -412,16 +366,18 @@ impl Run {
         &self,
         h: Handle,
         kind: u8,
-        cache: Option<&Cache>,
+        cache: Option<&Cache<Block>>,
         counts: Option<&ReadCounts>,
     ) -> KsResult<Arc<Block>> {
         if let Some(c) = counts {
             c.blocks.fetch_add(1, Ordering::Relaxed);
         }
+        crate::direct::charge(0)?;
         let key = (self.uid, h.offset);
         if let Some(b) = cache.and_then(|c| c.get(key)) {
             return Ok(b);
         }
+        crate::direct::may_read_files()?;
         if let Some(c) = counts {
             c.file_reads.fetch_add(1, Ordering::Relaxed);
         }
@@ -483,7 +439,7 @@ impl Run {
     fn data_block_at(
         &self,
         key: &[u8],
-        cache: &Cache,
+        cache: &Cache<Block>,
         counts: &ReadCounts,
     ) -> KsResult<Option<(Handle, Split)>> {
         if key > self.max_key.as_slice() {
@@ -517,7 +473,7 @@ impl Run {
     fn data_block_containing(
         &self,
         at: u64,
-        cache: &Cache,
+        cache: &Cache<Block>,
         counts: &ReadCounts,
     ) -> KsResult<(f64, f64)> {
         let mut block = self.top.clone();
@@ -552,7 +508,7 @@ impl Run {
         &self,
         lo: &[u8],
         hi: &[u8],
-        cache: &Cache,
+        cache: &Cache<Block>,
         counts: &ReadCounts,
     ) -> KsResult<f64> {
         if lo >= hi || lo > self.max_key.as_slice() {
@@ -597,7 +553,7 @@ impl Run {
     pub fn get_sorted(
         &self,
         keys: &[&[u8]],
-        cache: &Cache,
+        cache: &Cache<Block>,
         counts: &ReadCounts,
     ) -> KsResult<Vec<Option<Val>>> {
         let mut out = vec![None; keys.len()];
@@ -636,7 +592,7 @@ impl Run {
         Ok(out)
     }
 
-    pub fn get(&self, key: &[u8], cache: &Cache, counts: &ReadCounts) -> KsResult<Option<Val>> {
+    pub fn get(&self, key: &[u8], cache: &Cache<Block>, counts: &ReadCounts) -> KsResult<Option<Val>> {
         if key > self.max_key.as_slice() || !self.may_contain(key, key) {
             return Ok(None);
         }
@@ -682,7 +638,7 @@ pub trait Source {
 
 pub struct RunIter<'a> {
     run: Arc<Run>,
-    cache: Option<&'a Cache>,
+    cache: Option<&'a Cache<Block>>,
     counts: Option<&'a ReadCounts>,
     path: Vec<Cursor>,
 }
@@ -691,7 +647,7 @@ impl<'a> RunIter<'a> {
     pub fn new(
         run: Arc<Run>,
         from: &[u8],
-        cache: Option<&'a Cache>,
+        cache: Option<&'a Cache<Block>>,
         counts: Option<&'a ReadCounts>,
     ) -> KsResult<RunIter<'a>> {
         let mut it = RunIter {
@@ -788,7 +744,7 @@ impl Source for RunIter<'_> {
 
 pub struct RunRevIter<'a> {
     run: Arc<Run>,
-    cache: Option<&'a Cache>,
+    cache: Option<&'a Cache<Block>>,
     counts: Option<&'a ReadCounts>,
     start: Vec<u8>,
     path: Vec<RevCursor>,
@@ -799,7 +755,7 @@ impl<'a> RunRevIter<'a> {
         run: Arc<Run>,
         before: &[u8],
         start: &[u8],
-        cache: Option<&'a Cache>,
+        cache: Option<&'a Cache<Block>>,
         counts: Option<&'a ReadCounts>,
     ) -> KsResult<RunRevIter<'a>> {
         let mut it = RunRevIter {

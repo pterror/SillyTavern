@@ -9,7 +9,7 @@ import { afterAll, test } from 'bun:test';
 import { openReading } from './reads.js';
 import { dropRepairData } from '../tests/util/damage.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
-import { TESTS_WASM, testEngines } from '../tests/util/test-engines.js';
+import { testEngines } from '../tests/util/test-engines.js';
 
 const tmp = fs.mkdtempSync(path.join(testTmpdir(), 'st-engine-store-test-'));
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -41,11 +41,11 @@ const samples = [
 ];
 
 /**
- * Strips `basis`, which the log checks at commit but doesn't store.
+ * What the log gives back of `record`: not `basis`, which it only checks at commit, and U+FFFD for lone surrogates.
  * @param {Record<string, unknown>} record
  */
 function logged({ basis, ...record }) {
-    return record;
+    return typeof record.text === 'string' ? { ...record, text: record.text.toWellFormed() } : record;
 }
 
 /** @param {string} dir */
@@ -84,7 +84,7 @@ for (const [name, engine] of Object.entries(bindings)) {
         await store.commit([{ kind: 'textValue', entity: 1n, field: 'ext/key', text }]);
         const [editAt] = await store.commit([{ kind: 'textEdit', entity: 1n, field: 'ext/key', offset: 0, removed: 6, text: 'bye', basis: await store.version(1n) }]);
         assert.equal((await store.read(editAt)).kind, 'textEdit');
-        const edited = 'bye' + text.slice(5);
+        const edited = 'bye' + text.toWellFormed().slice(5);
         assert.equal(await store.text(1n, 'ext/key'), edited);
         assert.equal(await store.version(1), editAt);
         const end = store.durableEnd();
@@ -221,23 +221,6 @@ test('native: rejects opening a store open in another process', async () => {
     assert.deepEqual(files(), before);
     assert.equal((await store.feed(0n, 100)).records.length, samples.length);
     await store.close();
-});
-
-test.if(TESTS_WASM)('writes the same bytes from native and wasm', async () => {
-    for (const name of Object.keys(bindings)) {
-        const log = await bindings[name].Store.open(path.join(tmp, `same-${name}`));
-        await log.commit(samples);
-        await log.close();
-    }
-    const files = name => {
-        const dir = path.join(tmp, `same-${name}`);
-        const runs = path.join(dir, 'runs');
-        return [
-            ...logFiles(dir).map(f => fs.readFileSync(path.join(dir, f))),
-            ...fs.readdirSync(runs).sort().map(f => fs.readFileSync(path.join(runs, f))),
-        ];
-    };
-    assert.deepEqual(files('wasm'), files('native'));
 });
 
 for (const [name, engine] of Object.entries(bindings)) {

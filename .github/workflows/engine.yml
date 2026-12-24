@@ -1,6 +1,6 @@
-# Builds st-engine (engine/) for every target in engine/targets.json plus the wasm build, and publishes them as the
-# release engine-<first 16 hex of the source hash> (engine/source-hash.js), which the server downloads from
-# (engine/fetch.js). A source hash that already has a release is not rebuilt.
+# Builds st-engine (engine/) for every target in engine/targets.json, and publishes them as the release
+# engine-<first 16 hex of the source hash> (engine/source-hash.js), which the server downloads from (engine/fetch.js).
+# A source hash that already has a release is not rebuilt.
 
 name: Engine release
 
@@ -82,28 +82,8 @@ jobs:
           path: engine/dist/*
           if-no-files-found: error
 
-  wasm:
-    needs: plan
-    if: needs.plan.outputs.build == 'true'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
-      - working-directory: engine
-        run: |
-          rustup target add wasm32-wasip1-threads
-          bun install --frozen-lockfile --ignore-scripts --filter @st/engine
-      - run: bun engine/build.js --wasm
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: engine-wasm
-          path: engine/dist/*
-          if-no-files-found: error
-
   release:
-    needs: [plan, native, wasm]
+    needs: [plan, native]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

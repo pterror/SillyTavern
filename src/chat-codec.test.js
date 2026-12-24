@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
+import { wellFormed } from './well-formed.js';
 import { decodeMessage, encodeMessage, messageRecords, speakerNameAt } from './chat-codec.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 import { testEngines } from '../tests/util/test-engines.js';
@@ -41,7 +42,7 @@ for (const [name, engine] of Object.entries(testEngines())) {
         const stored = await store.chatQuery('messages', { ids: corpus.map((_, i) => BigInt(i)) });
         for (const [i, [message]] of corpus.entries()) {
             const json = decodeMessage(stored[i], id => speakers.get(id) ?? null);
-            assert.equal(json, JSON.stringify(message), `message ${i}`);
+            assert.equal(json, JSON.stringify(wellFormed(message)), `message ${i}`);
         }
         const renamed = id => (id === 7n ? { ...alice, name: 'Alicia', avatar: 'alicia.png' } : speakers.get(id) ?? null);
         const four = JSON.parse(decodeMessage(stored[4], renamed));

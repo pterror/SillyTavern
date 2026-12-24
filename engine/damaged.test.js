@@ -40,12 +40,12 @@ for (const [name, engine] of Object.entries(testEngines())) {
         const bytes = fs.readFileSync(path.join(dir, file));
         for (const position of damaged) bytes[Number(position) + 6000] ^= 1;
         fs.writeFileSync(path.join(dir, file), bytes);
+        engine.forgetRecords();
 
         const only = { fields: [1], lists: [] };
         const cards = {
             whole: await store.libraryEntities([1n, 2n, 3n]),
             only: await store.libraryEntities([1n, 2n, 3n], only),
-            sync: store.libraryEntitiesSync([1n, 2n, 3n], only),
         };
         for (const [how, [first, second, third]] of Object.entries(cards)) {
             assert.equal(first.values[0].text, long('card 1'), how);

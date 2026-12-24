@@ -144,6 +144,14 @@ impl Changed {
         }
     }
 
+    /// A change that may be of any key, in this one's place in the sequence.
+    pub(crate) fn widened(&self) -> Changed {
+        Changed {
+            seq: self.seq,
+            ..Changed::all(self.store)
+        }
+    }
+
     pub fn seq(&self) -> u64 {
         self.seq
     }

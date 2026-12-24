@@ -58,8 +58,36 @@ published; `Store::snapshot`, whose `Snapshot` serves the store's `Reads` at one
 snapshots); reads through a `View`: `get`, `scan_vals`, `scan_vals_rev`, `estimate` (and `Keyspace::get` and the
 scans underneath); `Store::stats`; `Store::close` (flushes so runs cover the log). Derivers implement `Deriver`
 (`derive`, `partition`, and optionally `prepare` and `expand`, which may change a record before it is laid out).
-[verified in `store/mod.rs`, `store/derive.rs`, `keyspace/mod.rs`. `store_binding.rs` adds SillyTavern-specific
-reads on top, which belong outside the core]
+[verified in `store/mod.rs`, `store/derive.rs`, `keyspace/mod.rs`. `ffi/` adds SillyTavern-specific reads on top, which
+belong outside the core]
+
+## C interface
+
+The server loads the library with `bun:ffi` (`binding.js`) and calls six functions (`src/ffi/mod.rs`): `st_version`,
+`st_new`, `st_socket`, `st_call`, `st_take`, `st_drop`. `src/ffi/wire.rs` and `wire.js` have the encoding of requests and
+answers, and `src/ffi/ops.rs` the operations. Whoever changes either raises `VERSION` on both sides.
+
+- **Port.** Each realm (the server, a worker, a test file under `--isolate`) opens one. It has a queue of answers and
+  notices, and a socket that gets a byte when the queue stops being empty. Where there are no socket pairs (Windows) the
+  engine calls a function instead, and refuses to run in a worker: that call would crash the process once the worker is
+  gone.
+- **Memory.** The caller owns both buffers of a call and the engine uses them only during it. What the engine keeps for
+  JavaScript has a number, never an address, and an unknown number is refused.
+- **Order.** The notice of a write comes before its answer, so whoever awaited a commit finds everything that watches
+  the store told. Notices that nobody took yet become one; past 100,000 changed keys it says that anything may have
+  changed.
+- **Reads answered in the call.** The first of the reads sent together is answered at once if all it needs is in
+  memory: no file is opened or read, a lock is tried for 10 µs, and after 200 µs or 256 KiB an engine thread does the read
+  instead. Reads take at most about 1 ms of a turn of the event loop that way (`Port.read` in `binding.js`).
+- **Panics** fail the store: what is outstanding and every later call get the panic's message, and closing still works.
+  Reopening replays the log. A panic in a read fails only that read.
+- **Closing** answers once the store's files are closed and its directory can be opened again. Opening waits for a close
+  that was asked for before.
+- **Text** is UTF-8 on both sides. A lone surrogate from JavaScript, or in data stored before, becomes U+FFFD, which is as
+  long, so byte offsets hold. Imports are repaired first (`src/well-formed.js`).
+
+Checked by `ffi::tests`, `store::direct_tests` and `binding.test.js` (kills, workers, `--isolate`, collected stores, memory).
+[verified on Linux x64 only]
 
 ## Guarantees
 
@@ -72,7 +100,7 @@ reads on top, which belong outside the core]
 | G5 | **A limited scan returns fewer than `limit` entries only when the range holds no more.** | `keyspace::tests::scan_continues_past_cut_page` (b537dfe83), `buffer_removed_maps_hide_run_maps`; randomized: `keyspace::model_tests` churns never-used keys (values set then undone in one commit) and pages over them before a flush — with b537dfe83 reverted it fails at seed 1, step 11 [verified] |
 | G6 | **A commit sees only what came before it**: derivers read published entries plus earlier groups and the commit's own earlier records; a commit's per-job read memo never serves a value changed since. | `store::tests::concurrent_commits_see_earlier_commits`, `history_tests::read_modify_commits_survive_cleaning` (b988ddcd3) [verified] |
 | G7 | **A commit that can't apply writes nothing.** | `store::tests::failed_commit_writes_nothing` [verified] |
-| G8 | **Memory is bounded by constants** independent of data: buffer B, block cache C, one top index block per run, the checksums of 1024 log files (16 MiB). | `keyspace::tests::shared_pool_stays_in_budget`, `tests/bulk_budget.rs` (bulk path only). Top blocks per run and the cache's bound under load: **UNTESTED** |
+| G8 | **Memory is bounded by constants** independent of data: buffer B, block cache C, one top index block per run, the checksums of 1024 log files (16 MiB), and 32 MiB of records read or written last, for all stores together (`log/records.rs`). | `keyspace::tests::shared_pool_stays_in_budget`, `cache::tests`, `tests/bulk_budget.rs` (bulk path only). Top blocks per run and the cache's bound under load: **UNTESTED** |
 | G9 | **Space is bounded**: total bytes ≤ k × live bytes. | **UNTESTED, and violated**: 35% of the baseline's runs were dead (measured); no bound is stated or enforced until the merge triggers land. |
 | G10 | **Cost bounds**: a point get reads O(levels) blocks per run; a page reads O(limit) entries plus a few blocks per run; commit cost per record is flat in commit size. | `narrow_page_down_reads_few_blocks`, `range_estimate_is_cheap_and_close`, `store::tests::page_reads_own_entries_up_to_limit` (a8450f2e8). Point-get blocks per run, log record read cost: **UNTESTED** |
 | G11 | **A batch never costs more per item than single writes.** | Measured only (`examples/commitsize.rs`, a8450f2e8: 44–49 µs/record from 500 to 32k records). No test asserts it across sizes beyond G10's page bound: **UNTESTED** as a test |
@@ -115,4 +143,4 @@ Enforced cost budgets are not part of the bar. To "It may need enforced cost bud
 - **Search layout.** 5.5 GB live: block maxima for one-document terms, a dictionary per lorebook, stored prefixes
   (measured). Standard layouts store bounds only for terms with ≥128 documents (sourced; estimate reasoned).
 - **The boundary.** History, books, library and tags logic live in `src/store/` beside the core, and `bulk.rs`
-  duplicates the write path (2,254 lines); `store_binding.rs` carries SillyTavern reads.
+  duplicates the write path (2,254 lines); `ffi/` carries SillyTavern reads.

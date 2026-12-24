@@ -1,19 +1,13 @@
 use std::fs;
 use std::path::Path;
-#[cfg(target_family = "wasm")]
-use std::path::PathBuf;
 
 use super::{StoreError, StoreResult};
 
 // Never removed: a second open would lock a new file while the first still holds the old one.
 pub const LOCK_FILE: &str = "lock";
 
-// WASI preview 1 has no file locking, so on wasm this only excludes other stores in the same instance.
 pub struct DirLock {
-    #[cfg(not(target_family = "wasm"))]
     _file: fs::File,
-    #[cfg(target_family = "wasm")]
-    held: PathBuf,
 }
 
 impl DirLock {
@@ -37,7 +31,6 @@ impl DirLock {
         DirLock::lock(dir)
     }
 
-    #[cfg(not(target_family = "wasm"))]
     fn lock(dir: &Path) -> StoreResult<DirLock> {
         let path = dir.join(LOCK_FILE);
         let file = fs::OpenOptions::new()
@@ -55,25 +48,5 @@ impl DirLock {
             )
             .into()),
         }
-    }
-
-    #[cfg(target_family = "wasm")]
-    fn lock(dir: &Path) -> StoreResult<DirLock> {
-        let held = fs::canonicalize(dir)?;
-        if !HELD.lock().unwrap().insert(held.clone()) {
-            return Err(StoreError::InUse(dir.to_path_buf()));
-        }
-        Ok(DirLock { held })
-    }
-}
-
-#[cfg(target_family = "wasm")]
-static HELD: std::sync::Mutex<std::collections::BTreeSet<PathBuf>> =
-    std::sync::Mutex::new(std::collections::BTreeSet::new());
-
-#[cfg(target_family = "wasm")]
-impl Drop for DirLock {
-    fn drop(&mut self) {
-        HELD.lock().unwrap().remove(&self.held);
     }
 }
