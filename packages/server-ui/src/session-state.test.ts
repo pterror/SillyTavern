@@ -83,7 +83,7 @@ test("a tab's state outlives the server's memory of the tab", async () => {
 test('an action that changes a state several times stores it once', async () => {
     const store = storeOf();
     const written: unknown[] = [];
-    const { write } = store;
+    const write = store.write.bind(store);
     store.write = (user, session, name, value) => {
         written.push(value);
         return write(user, session, name, value);
