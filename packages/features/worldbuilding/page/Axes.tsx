@@ -3,10 +3,19 @@ import { StatusControl } from './Status.tsx';
 import { For, Show, createSignal } from 'solid-js';
 import { useUi } from '@st/page/context';
 import { LOOP_CHECK_VISITS_PER_WRITE } from '../protocol.ts';
-import type { AxesView, AxisCell, AxisHeader, AxisItem, CellCard, RelationKind } from '../protocol.ts';
+import type {
+    AxesView,
+    AxisCell,
+    AxisHeader,
+    AxisItem,
+    CellCard,
+    ReadableCellCard,
+    RelationKind,
+} from '../protocol.ts';
 import { useWb } from './context.ts';
 import { dismissOn } from './dismiss.ts';
 import type { CellAt, CellsDrag } from './Drag.tsx';
+import { DamagedCard } from './Cards.tsx';
 import type { CardActions } from './Cards.tsx';
 import { Label, Picture } from './Label.tsx';
 import { EnabledToggle } from './EnabledToggle.tsx';
@@ -50,7 +59,7 @@ function CellCards(props: { cards: CellCard[]; cell: AxisCell; at: CardsAt }) {
     return <For each={props.cards}>{(card) => <CellEntry card={card} cell={props.cell} at={props.at} />}</For>;
 }
 
-function SmallCard(props: { card: CellCard; cell: AxisCell; at: CardsAt }) {
+function SmallCard(props: { card: ReadableCellCard; cell: AxisCell; at: CardsAt }) {
     const { t } = useUi();
     const wb = useWb();
     let root: HTMLDivElement | undefined;
@@ -133,6 +142,22 @@ function SmallCard(props: { card: CellCard; cell: AxisCell; at: CardsAt }) {
 }
 
 function CellEntry(props: { card: CellCard; cell: AxisCell; at: CardsAt }) {
+    return (
+        <Show
+            when={props.card.cell === 'entry' && props.card}
+            fallback={
+                <>
+                    <DamagedCard label={props.card.label} />
+                    <CellCards cards={props.card.region} cell={props.cell} at={props.at} />
+                </>
+            }
+        >
+            {(card) => <ReadableEntry card={card() as ReadableCellCard} cell={props.cell} at={props.at} />}
+        </Show>
+    );
+}
+
+function ReadableEntry(props: { card: ReadableCellCard; cell: AxisCell; at: CardsAt }) {
     const wb = useWb();
     return (
         <Show

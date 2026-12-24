@@ -60,6 +60,7 @@ import type {
     CardRequest,
     CardView,
     Chip,
+    DamagedEntryCell,
     EntryCell,
     HoverCard,
     FoundEntry,
@@ -130,7 +131,7 @@ export type Ranked<T> = T & { topLevelRank: number };
 
 export type OverviewRange = { topLevelCount: number; firstRank: number; entries: Ranked<OverviewCell>[] };
 
-export type RankedSection = Omit<BacklinksSection, 'entries'> & { entries: Ranked<EntryCell>[] };
+export type RankedSection = Omit<BacklinksSection, 'entries'> & { entries: Ranked<EntryCell | DamagedEntryCell>[] };
 
 // The rank is a list position, not part of the cell's identity.
 const unranked = <T extends object>(ranked: Ranked<T>): T => {
@@ -172,6 +173,7 @@ export type RelationChangeOutcome = { rejected: string } | { unreachableLoops: U
 export type EntryContent =
     | (Omit<OpenEntryView, 'book' | 'entry' | 'mentionedIn'> & { mentionedIn: MentionedIn })
     | { deleted: true }
+    | { deleted: false; damaged: true; label: Named | null }
     | null;
 
 export type EntryEdit =
@@ -209,7 +211,7 @@ export type ResultsQuery = {
 
 export type SearchResults = {
     chips: { kindName: string | null; target: Named | null }[];
-    pages: { cursor: string | null; entries: EntryCell[]; next: string | null }[];
+    pages: { cursor: string | null; entries: (EntryCell | DamagedEntryCell)[]; next: string | null }[];
 };
 
 export type Found = { entries: FoundEntry[]; next: string | null };
@@ -1024,6 +1026,7 @@ export function worldbuildingFeature(ports: Ports) {
         if (entryContent === null) return NO_ENTRY;
         if (entryContent.deleted === true)
             return { book, entry: openEntry.entry, deleted: true, label: openEntry.label };
+        if ('damaged' in entryContent) return { book, entry: openEntry.entry, ...entryContent };
         const taggedCursor = tagged(generation);
         const mentionedIn = {
             pages: entryContent.mentionedIn.pages.map((page) => ({

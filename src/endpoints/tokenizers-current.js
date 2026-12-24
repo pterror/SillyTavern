@@ -259,7 +259,7 @@ async function displayedChatCounts(request, displayedChat, counting) {
     if (!chat) return null;
     const reader = chat.session.reader();
     const at = await chat.store.chats.landingOf(chat.tree, reader);
-    const loaded = at === null ? null : await chat.store.chats.load({ tree: chat.tree, at, session: reader.session });
+    const loaded = at === null ? null : await chat.store.chats.load({ tree: chat.tree, at, session: reader.session, damaged: 'all' });
     const chatFirstMessageState = await firstMessageState({ store: chat.store, tree: chat.tree, actor: reader });
     const { countForPage } = await import('../message-count-service.js');
     return countForPage(chat.store, counting, { messages: loaded?.messages ?? [], swipes: shownFirstMessages(chatFirstMessageState), avatar: chat.avatar });

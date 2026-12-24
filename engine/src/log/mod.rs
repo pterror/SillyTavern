@@ -1,4 +1,5 @@
 pub mod format;
+mod sums;
 
 use std::collections::VecDeque;
 use std::fs::{self, File, OpenOptions};
@@ -11,6 +12,9 @@ use format::{
     Ctx, FormatError, PAD, Record, TRAILER, TRAILER_LEN, advance_body, decode_body, encode,
     get_uvarint, kind_by_header, skip_body,
 };
+
+pub use sums::DamagedFile;
+use sums::{Kept, Sums};
 
 pub const FILE_SHIFT: u32 = 36;
 pub const FILE_TARGET: u64 = 16 << 20;
@@ -42,6 +46,12 @@ pub enum LogError {
     TooLarge(u64),
     Failed,
     Corrupt(Corruption),
+    /// The block at `offset` doesn't match the checksum recorded for it, or, in a file that was damaged before its
+    /// blocks had checksums, the bytes there don't decode.
+    Damaged {
+        file: String,
+        offset: u64,
+    },
     Closed,
     Removed(u64),
 }
@@ -71,6 +81,10 @@ impl std::fmt::Display for LogError {
                 c.groups_after,
                 c.damaged_to,
                 c.after_to
+            ),
+            LogError::Damaged { file, offset } => write!(
+                f,
+                "record log file {file} is damaged at byte {offset}: the records there can't be read"
             ),
             LogError::Closed => write!(f, "record log is closed"),
             LogError::Removed(file) => write!(
@@ -257,10 +271,22 @@ struct Scanner<'a> {
     ctx: Ctx,
     crc: u32,
     last_len: u64,
+    /// Checksums that each block read must match, and where a mismatch is reported.
+    sums: Option<(Arc<Sums>, &'a Shared)>,
+    /// Collects the checksum of each block read.
+    seen: Option<Vec<u32>>,
 }
 
 impl<'a> Scanner<'a> {
-    fn new(cfg: &Config, file_index: u64, file: &'a LogFile, start: u64, limit: u64) -> Self {
+    /// Reads blocks without checking them against recorded checksums: only for opening a log, for a file's first
+    /// full check, and for tests. Records are read through `Log::checked`.
+    fn unchecked(
+        cfg: &Config,
+        file_index: u64,
+        file: &'a LogFile,
+        start: u64,
+        limit: u64,
+    ) -> Self {
         debug_assert_eq!(start % cfg.block_size, 0);
         Scanner {
             block: cfg.block_size,
@@ -273,6 +299,8 @@ impl<'a> Scanner<'a> {
             ctx: Ctx::default(),
             crc: group_seed(position(file_index, start)),
             last_len: 0,
+            sums: None,
+            seen: None,
         }
     }
 
@@ -280,18 +308,53 @@ impl<'a> Scanner<'a> {
         self.buf_start + self.buf.len() as u64
     }
 
-    fn fill_to(&mut self, end: u64) -> io::Result<()> {
+    fn fill_to(&mut self, end: u64) -> LogResult<()> {
         let (want, have) = (end.min(self.limit), self.buf_end());
-        if want > have {
-            let old = self.buf.len();
-            self.buf.resize(old + (want - have) as usize, 0);
-            let n = self.file.read_at(&mut self.buf[old..], have)?;
-            self.buf.truncate(old + n);
+        if want <= have {
+            return Ok(());
         }
+        let old = self.buf.len();
+        let (read_to, crcs) = match &self.sums {
+            Some((sums, _)) => sums.expected(have, want),
+            None => (want, Vec::new()),
+        };
+        self.buf.resize(old + (read_to - have) as usize, 0);
+        let n = self.file.read_at(&mut self.buf[old..], have)?;
+        self.buf.truncate(old + n);
+        if let Some((sums, shared)) = &self.sums {
+            for (offset, crc) in (have..).step_by(self.block as usize).zip(crcs) {
+                let at = old + (offset - have) as usize;
+                let len = (read_to - offset).min(self.block) as usize;
+                let read = self.buf.get(at..at + len);
+                if read.is_none_or(|b| crc32c::crc32c(b) != crc) && !sums.was_unread(offset) {
+                    self.buf.truncate(old);
+                    return Err(shared.found_block(self.file_index, offset));
+                }
+            }
+        }
+        if let Some(seen) = &mut self.seen {
+            seen.extend(self.buf[old..].chunks(self.block as usize).map(crc32c::crc32c));
+        }
+        self.buf.truncate(old + (want - have) as usize);
         Ok(())
     }
 
+    /// The error for bytes at `offset` that aren't what was written there, if the file is known to be damaged.
+    fn damage(&self, offset: u64) -> Option<LogError> {
+        let (sums, shared) = self.sums.as_ref()?;
+        sums.is_damaged()
+            .then(|| shared.found_block(self.file_index, offset))
+    }
+
+    fn not_a_start(&self, pos: u64) -> LogError {
+        self.damage(split(pos).1)
+            .unwrap_or(LogError::Position(pos, "not a record's start"))
+    }
+
     fn error(&self, offset: u64, error: FormatError) -> LogError {
+        if let Some(e) = self.damage(offset) {
+            return e;
+        }
         LogError::Format {
             position: position(self.file_index, offset),
             error,
@@ -433,6 +496,8 @@ struct Shared {
     #[cfg(not(target_family = "wasm"))]
     readers: Mutex<VecDeque<(u64, Arc<LogFile>)>>,
     stats: Mutex<Stats>,
+    sums: Kept,
+    read_only: bool,
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -480,6 +545,9 @@ impl TailFile {
                 .create_new(true)
                 .open(&path)?;
             sync_dir(&shared.dir)?;
+            if self.file != file {
+                shared.start_tail(file);
+            }
             *self = TailFile {
                 file,
                 exists: true,
@@ -501,6 +569,7 @@ impl TailFile {
         }
         crate::faults::op(crate::faults::Op::Sync, &path)?;
         handle.sync_data()?;
+        shared.wrote(file, runs);
         #[cfg(target_family = "wasm")]
         {
             self.handle = None;
@@ -604,12 +673,14 @@ impl Log {
             offset: 0,
             ctx: Ctx::default(),
         };
+        let mut tail_sums = Sums::new(cfg.block_size);
         if let Some(file) = last {
             let path = dir.join(file_name(&cfg, file));
             let read_handle = File::open(&path)?;
             let len = read_handle.metadata()?.len();
             let reader = LogFile::new(read_handle);
-            let mut scanner = Scanner::new(&cfg, file, &reader, 0, len);
+            let mut scanner = Scanner::unchecked(&cfg, file, &reader, 0, len);
+            scanner.seen = Some(Vec::new());
             let mut groups = 0;
             loop {
                 match scanner.next() {
@@ -624,6 +695,8 @@ impl Log {
                     Err(e) => return Err(e),
                 }
             }
+            let seen = scanner.seen.unwrap();
+            tail_sums = sums::of_tail(&cfg, &reader, &seen, cursor.offset)?;
             if len > cursor.offset {
                 let mut rest = vec![0; (len - cursor.offset) as usize];
                 let n = reader.read_at(&mut rest, cursor.offset)?;
@@ -659,6 +732,8 @@ impl Log {
             #[cfg(not(target_family = "wasm"))]
             readers: Mutex::new(VecDeque::new()),
             stats: Mutex::new(Stats::default()),
+            sums: Kept::new(tail_file, tail_sums),
+            read_only,
         });
         Ok(Opened {
             log: Log {
@@ -724,9 +799,10 @@ impl Log {
             .retain(|(f, _)| *f != file);
         crate::faults::op(crate::faults::Op::Remove, &self.file_path(file))?;
         match fs::remove_file(self.file_path(file)) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
         }
+        self.remove_sums(file)
     }
 
     fn open_reader(&self, file: u64) -> LogResult<Arc<LogFile>> {
@@ -765,18 +841,8 @@ impl Log {
         }
         let (file, offset) = split(pos);
         let reader = self.reader(file)?;
-        let limit = if file == end.file {
-            end.offset
-        } else {
-            u64::MAX
-        };
-        let mut scanner = Scanner::new(
-            &self.shared.cfg,
-            file,
-            &reader,
-            block_start(self.shared.cfg.block_size, offset),
-            limit,
-        );
+        let start = block_start(self.shared.cfg.block_size, offset);
+        let mut scanner = self.checked(file, &reader, start, end)?;
         while let Some((at, item)) = scanner.next_item(scanner.at() == offset)? {
             match item {
                 Item::Record(r) if at == offset => return Ok((r, scanner.last_len)),
@@ -784,7 +850,7 @@ impl Log {
                 _ => {}
             }
         }
-        Err(LogError::Position(pos, "not a record's start"))
+        Err(scanner.not_a_start(pos))
     }
 
     pub fn read_many(&self, positions: &[u64]) -> LogResult<Vec<(Record, u64)>> {
@@ -810,12 +876,7 @@ impl Log {
                 j += 1;
             }
             let reader = self.reader(file)?;
-            let limit = if file == end.file {
-                end.offset
-            } else {
-                u64::MAX
-            };
-            let mut scanner = Scanner::new(&self.shared.cfg, file, &reader, start, limit);
+            let mut scanner = self.checked(file, &reader, start, end)?;
             let mut next = i;
             while next < j {
                 let next_is_here = split(positions[order[next]]).1 == scanner.at();
@@ -823,10 +884,7 @@ impl Log {
                     break;
                 };
                 if split(positions[order[next]]).1 < at {
-                    return Err(LogError::Position(
-                        positions[order[next]],
-                        "not a record's start",
-                    ));
+                    return Err(scanner.not_a_start(positions[order[next]]));
                 }
                 if let Item::Record(r) = item {
                     while next < j && split(positions[order[next]]).1 == at {
@@ -836,10 +894,7 @@ impl Log {
                 }
             }
             if next < j {
-                return Err(LogError::Position(
-                    positions[order[next]],
-                    "not a record's start",
-                ));
+                return Err(scanner.not_a_start(positions[order[next]]));
             }
             i = j;
         }
@@ -856,13 +911,8 @@ impl Log {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(LogError::Removed(file)),
             Err(e) => return Err(e.into()),
         };
-        let mut scanner = Scanner::new(
-            &self.shared.cfg,
-            file,
-            &reader,
-            block_start(self.shared.cfg.block_size, offset),
-            u64::MAX,
-        );
+        let start = block_start(self.shared.cfg.block_size, offset);
+        let mut scanner = self.checked_staged(file, &reader, start)?;
         while let Some((at, item)) = scanner.next_item(scanner.at() == offset)? {
             match item {
                 Item::Record(r) if at == offset => return Ok((r, scanner.last_len)),
@@ -870,7 +920,7 @@ impl Log {
                 _ => {}
             }
         }
-        Err(LogError::Position(pos, "not a record's start"))
+        Err(scanner.not_a_start(pos))
     }
 
     pub fn write_staged(&self, dir: &Path, file: u64, runs: &[(u64, Vec<u8>)]) -> LogResult<u64> {
@@ -887,6 +937,7 @@ impl Log {
             bytes += run.len() as u64;
         }
         handle.sync_data()?;
+        self.stage(file, runs);
         Ok(bytes)
     }
 
@@ -923,12 +974,7 @@ impl Log {
         let mut scan_from = block_start(block, offset);
         while out.len() < limit && next < end.position() {
             let reader = self.reader(file)?;
-            let file_limit = if file == end.file {
-                end.offset
-            } else {
-                u64::MAX
-            };
-            let mut scanner = Scanner::new(&self.shared.cfg, file, &reader, scan_from, file_limit);
+            let mut scanner = self.checked(file, &reader, scan_from, end)?;
             while out.len() < limit {
                 let Some((at, item)) = scanner.next()? else {
                     break;
@@ -938,7 +984,8 @@ impl Log {
                     continue;
                 }
                 if at > next {
-                    return Err(LogError::Position(next, "not an item boundary"));
+                    let e = scanner.damage(split(next).1);
+                    return Err(e.unwrap_or(LogError::Position(next, "not an item boundary")));
                 }
                 if let Item::Record(r) = item {
                     out.push((at, r, scanner.last_len));

@@ -62,11 +62,13 @@ async function rootIsCurrent(chat) {
 }
 
 /**
+ * The messages a prompt is built from. A damaged one throws a `DamagedRefusal`.
  * @param {ChatContext | null | undefined} chat
- * @param {{ nodeId?: string | null }} at
+ * @param {{ nodeId?: string | null, replacesLast?: boolean }} at `replacesLast`: the prompt leaves out the last message,
+ *   so that one may be damaged
  * @returns {Promise<{ chat: any[], metadata: Record<string, any>, resolvedNodeId: string | null, ambiguous?: true }>}
  */
-export async function loadChatHistory(chat, { nodeId }) {
+export async function loadChatHistory(chat, { nodeId, replacesLast = false }) {
     const none = { chat: [], metadata: {}, resolvedNodeId: null };
     if (!chat) return none;
     const { chats } = chat.store;
@@ -81,7 +83,7 @@ export async function loadChatHistory(chat, { nodeId }) {
         return { chat: chat.pendingFirstMessage.messages.map(m => ({ ...m, node_id: null })), metadata: root?.metadata ?? {}, resolvedNodeId: null };
     }
     if (at === undefined && !await rootIsCurrent(chat)) return { ...none, ambiguous: true };
-    const loaded = await chats.load({ tree: chat.tree, at: at ?? null });
+    const loaded = await chats.load({ tree: chat.tree, at: at ?? null, damaged: replacesLast ? 'last' : 'none' });
     if (!loaded) return none;
     return { chat: loaded.messages, metadata: loaded.metadata, resolvedNodeId: loaded.node_id };
 }

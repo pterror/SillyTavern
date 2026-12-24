@@ -1,4 +1,5 @@
 use super::StoreError;
+use super::damage::BatchItem;
 use super::derive::{Deriver, Loc, Out, View};
 use super::kinds::{dead, id, key, loc_bytes, parse_loc, text_value, version, whole_json};
 use super::library::{self, entity_info, uvarint};
@@ -983,6 +984,10 @@ pub fn item_positions(view: &View, entity: u64, list: u64, items: &[u64]) -> Res
 }
 
 pub fn resolved(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
+    super::damage::each_js(view.log, ids, &|ids| resolved_batch(view, ids))
+}
+
+fn resolved_batch(view: &View, ids: &[u64]) -> Result<Vec<Js>, StoreError> {
     let mut out = Vec::new();
     for b in ids {
         let r = resolve(view, *b)?;
@@ -995,7 +1000,7 @@ pub fn resolved(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
             _ => Js::Null,
         });
     }
-    Ok(Js::Arr(out))
+    Ok(out)
 }
 
 pub fn multi_links_page(view: &View, after: Option<u64>, limit: usize) -> Result<Js, StoreError> {
@@ -1076,11 +1081,19 @@ pub fn resolving_page(view: &View, book: u64) -> Result<Js, StoreError> {
 pub struct BookWithEntries {
     pub id: u64,
     pub entity: Option<library_query::Entity>,
-    pub entries: Vec<(library_query::Entity, u64)>,
+    pub entries: Vec<(BatchItem<library_query::Entity>, u64)>,
     pub original: Option<Box<BookWithEntries>>,
 }
 
 const POSITIONS_PAGE: usize = 1000;
+
+pub fn entry_entity(
+    view: &View,
+    entry: u64,
+) -> Result<Option<BatchItem<library_query::Entity>>, StoreError> {
+    let read = library_query::entities(view, &[entry], None)?.pop();
+    Ok(read.and_then(BatchItem::existing))
+}
 
 fn read_book(view: &View, book: u64, world: bool) -> Result<BookWithEntries, StoreError> {
     let prefix = key::ids(key::ITEM, book, ENTRIES);
@@ -1096,7 +1109,7 @@ fn read_book(view: &View, book: u64, world: bool) -> Result<BookWithEntries, Sto
             let position =
                 get_u64(&k, &mut at).ok_or_else(|| err("an entry place doesn't decode"))?;
             last = Some(position);
-            if let Some(e) = library_query::entity(view, library::parse_uvarint(&v)?)? {
+            if let Some(e) = entry_entity(view, library::parse_uvarint(&v)?)? {
                 entries.push((e, position));
             }
         }

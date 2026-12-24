@@ -650,6 +650,8 @@ describe('initializeLocalImportScan / disposeLocalImportScan', () => {
         process.env.SILLYTAVERN_LOCALIMPORT_ENABLED = 'true';
         process.env.SILLYTAVERN_LOCALIMPORT_DIRECTORIES = JSON.stringify([sourceDir]);
 
+        // Opens the user's store, whose own timer isn't one of the scan's counted below.
+        await userCharacters();
         jest.useFakeTimers();
         try {
             await localImportScan.initializeLocalImportScan();

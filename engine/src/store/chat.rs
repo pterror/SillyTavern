@@ -90,12 +90,40 @@ fn set_group(out: &mut Out, m: u64, group: u64) {
 }
 
 pub fn list_of(view: &View, m: u64) -> Result<List, StoreError> {
-    let (_, r) = require_message(view, m)?;
-    let owner = id(&r, APPEND_OWNER);
-    Ok(match parent_of(view, m, &r)? {
+    let Some((_, parent)) = message_entry(view, m)? else {
+        return Err(StoreError::Rejected(format!("no message {m}")));
+    };
+    Ok(match parent {
         Some(p) => List::children(p),
-        None => List::roots(owner, group_of(view, m)?),
+        None => List::roots(owner_of(view, m)?, group_of(view, m)?),
     })
+}
+
+/// The tree `m` is in. A line's messages share it, so when `m`'s own record is damaged it is taken from the nearest
+/// readable message above, or else from the nearest in the first line below.
+pub fn owner_of(view: &View, m: u64) -> Result<u64, StoreError> {
+    let own = |m| {
+        super::damage::guarded(view.log, || {
+            Ok(id(&require_message(view, m)?.1, APPEND_OWNER))
+        })
+    };
+    let damaged = match own(m) {
+        Err(e) if super::damage::is_damage(&e) => e,
+        r => return r,
+    };
+    let above = |m| Ok(message_entry(view, m)?.and_then(|(_, parent)| parent));
+    let below = |m| super::order::first(view, List::children(m));
+    let ways: [&dyn Fn(u64) -> Result<Option<u64>, StoreError>; 2] = [&above, &below];
+    for way in ways {
+        let mut cur = way(m)?;
+        while let Some(other) = cur {
+            match own(other) {
+                Err(e) if super::damage::is_damage(&e) => cur = way(other)?,
+                r => return r,
+            }
+        }
+    }
+    Err(damaged)
 }
 
 pub type MessageEntry = (Loc, Option<u64>);
@@ -128,10 +156,14 @@ pub fn path_to(view: &View, at: Option<u64>) -> Result<Vec<u64>, StoreError> {
     let mut cur = at;
     let pending = match at {
         Some(m) => {
-            let Some((l, _)) = message_entry(view, m)? else {
+            if message_entry(view, m)?.is_none() {
                 return Err(StoreError::Rejected(format!("no message {m}")));
-            };
-            super::prune::pending_in(view, id(&view.record(l.pos)?.0, APPEND_OWNER))?
+            }
+            match super::damage::readable(view.log, || owner_of(view, m))? {
+                Some(owner) => super::prune::pending_in(view, owner)?,
+                // Then each message is checked.
+                None => true,
+            }
         }
         None => false,
     };

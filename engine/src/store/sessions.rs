@@ -171,15 +171,9 @@ impl Fork {
 
 
     pub fn of(view: &View, m: u64) -> Result<(Fork, u64), StoreError> {
-        let (_, r) = require_message(view, m)?;
-        let tree = id(&r, APPEND_OWNER);
-        Ok((
-            match parent_of(view, m, &r)? {
-                Some(p) => Fork::Message(p),
-                None => Fork::Root(tree),
-            },
-            tree,
-        ))
+        let tree = super::chat::owner_of(view, m)?;
+        let parent = super::chat::message_entry(view, m)?.and_then(|(_, parent)| parent);
+        Ok((parent.map_or(Fork::Root(tree), Fork::Message), tree))
     }
 }
 
@@ -222,7 +216,7 @@ pub fn selection(view: &View, k: &[u8]) -> Result<Option<(Chosen, u64, u64)>, St
 }
 
 pub fn tree_of(view: &View, m: u64) -> Result<u64, StoreError> {
-    Ok(id(&require_message(view, m)?.1, APPEND_OWNER))
+    super::chat::owner_of(view, m)
 }
 
 pub fn session_pointer(view: &View, s: u64) -> Result<Option<(u64, Option<u64>)>, StoreError> {

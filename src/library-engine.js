@@ -19,6 +19,7 @@ import { FIELD, HASH, NAME_STYLE_FIELD, NAME_HISTORY, STATEMENT_PREFIX, TAG_KEY_
 import { assignThumbnails, cropOf, thumbnailsOf } from './thumbnail-urls.js';
 import { imageThumbnails, userImageKey } from './image-entities.js';
 import { avatarRefString } from './avatar-refs.js';
+import { damagedId, readableOf } from './damaged.js';
 import { bookKey } from './world-info-keys.js';
 import { LIBRARY_LABELS, cursorWeights, cursorWeightsOf, searchClauses } from './search-clauses.js';
 import { SLOT, WorldInfoEngine, isEntryList } from './world-info-engine.js';
@@ -377,6 +378,28 @@ export function groupObject(entity) {
         if (key !== undefined) set(key, texts);
     }
     return group;
+}
+
+/** @typedef {Awaited<ReturnType<LibraryEngine['damagedItem']>>} DamagedListItem */
+
+/**
+ * @param {DamagedListItem} item
+ * @param {{ date_last_chat: number, chat_size: number }} stats
+ */
+function damagedRow(item, stats) {
+    return { type: item.id === undefined ? 'character' : 'group', id: item.id ?? item.avatar, fav: false, date_added: 0, ...stats, item };
+}
+
+/**
+ * @param {DamagedListItem} item
+ * @param {{ date_last_chat: number, chat_size: number }} stats
+ */
+function damagedHashRow(item, stats) {
+    const isGroup = item.id !== undefined;
+    return {
+        id: item.id ?? item.avatar, isGroup, chat: null, date_added: 0, create_date: null, ...stats, data_size: 0,
+        version: isGroup ? null : 0, favHash: 0, tagIdsHash: 0, contentHash: 0,
+    };
 }
 
 export const FIND_WORK_CAP = 20000;
@@ -886,17 +909,29 @@ export class LibraryEngine {
     }
 
     /**
+     * What a page shows for a damaged character or group. One whose type can't be read either is given as a character.
+     * @param {bigint} id
+     * @returns {Promise<{ damaged: true, name: string, thing: string, avatar?: string, id?: string }>} `avatar` for a
+     *   character and `id` for a group is its key, or a `damagedId` if that can't be read
+     */
+    async damagedItem(id) {
+        const { type, key, name } = await readableOf(this.store, id);
+        return { damaged: true, name: name ?? '', thing: String(id), [type === TYPE.group ? 'id' : 'avatar']: key ?? damagedId(id) };
+    }
+
+    /**
      * @param {string[]} keys
+     * @param {{ shown?: boolean }} [o] `shown`: a damaged group is given as its `damagedItem` instead of throwing
      * @returns {Promise<(Record<string, unknown> | null)[]>}
      */
-    async groups(keys) {
+    async groups(keys, { shown = false } = {}) {
         const entities = await this.entities(await this.ids(TYPE.group, keys));
-        const present = /** @type {StoredEntity[]} */ (entities.filter(e => e !== null));
-        const tagKeys = new Map((await this.tagKeys(present)).map((t, i) => [present[i].id, t]));
-        const groups = entities.map(e => (e ? { ...groupObject(e), id: e.key, thing: String(e.id), fav: e.fav, tag_ids: tagKeys.get(e.id) ?? [] } : null));
-        await this.withMembersByAvatar(/** @type {Record<string, any>[]} */ (groups.filter(Boolean)));
-        await this.withMemberThumbnails(/** @type {Record<string, any>[]} */ (groups.filter(Boolean)));
-        return groups;
+        const readable = /** @type {StoredEntity[]} */ (entities.filter(e => e !== null && !(shown && e.damaged)));
+        const tagKeys = await this.tagKeys(readable, { shown });
+        const groups = new Map(readable.map((e, i) => [e.id, { ...groupObject(e), id: e.key, thing: String(e.id), fav: e.fav, tag_ids: tagKeys[i] }]));
+        await this.withMembersByAvatar([...groups.values()]);
+        await this.withMemberThumbnails([...groups.values()]);
+        return Promise.all(entities.map(e => (e === null ? null : groups.get(e.id) ?? this.damagedItem(e.id))));
     }
 
     /**
@@ -942,7 +977,7 @@ export class LibraryEngine {
             characters: true, groups: false, count: false, offset: 0, limit: COLLAGE_MEMBERS, cap: 0, sort, allTags: [id],
         })));
         const ids = pages.flatMap(p => p.ids);
-        const keyOf = new Map((await this.entities(ids, NO_VALUES)).flatMap(e => (e ? [[e.id, e.key]] : [])));
+        const keyOf = new Map((await this.entities(ids, NO_VALUES)).flatMap(e => (e && !e.damaged ? [[e.id, e.key]] : [])));
         folders.forEach((f, i) => { f.members = pages[i].ids.flatMap(id => keyOf.get(id) ?? []); });
         return this.withMemberThumbnails(folders);
     }
@@ -1755,6 +1790,7 @@ export class LibraryEngine {
     }
 
     /**
+     * Leaves out damaged characters, which keep their links, as nothing may be written from what is left of them.
      * @param {bigint[]} ids
      * @param {Set<bigint>} gone
      * @returns {Promise<{ records: object[], changed: bigint[] }>}
@@ -1764,7 +1800,7 @@ export class LibraryEngine {
         const changed = [];
         for (let i = 0; i < ids.length; i += 256) {
             for (const e of await this.entities(ids.slice(i, i + 256))) {
-                if (!e || e.type !== TYPE.character) continue;
+                if (!e || e.damaged || e.type !== TYPE.character) continue;
                 const { items, main, extras } = characterLinks(e);
                 const mainRemoved = main !== null && gone.has(main);
                 const kept = extras.filter(b => !gone.has(b));
@@ -1782,6 +1818,7 @@ export class LibraryEngine {
     }
 
     /**
+     * Leaves out damaged characters, whose identity can't be computed.
      * @param {bigint[]} ids
      * @param {string} world
      * @param {string[]} reading
@@ -1792,7 +1829,7 @@ export class LibraryEngine {
         for (let i = 0; i < ids.length; i += 256) {
             const entities = await this.entities(ids.slice(i, i + 256));
             for (const e of entities) {
-                if (!e || e.type !== TYPE.character || !e.link || !reading.includes(e.link.key)) continue;
+                if (!e || e.damaged || e.type !== TYPE.character || !e.link || !reading.includes(e.link.key)) continue;
                 const r = await this.identityRecord(e, world);
                 if (r) records.push(r);
             }
@@ -1802,12 +1839,13 @@ export class LibraryEngine {
 
     /**
      * @param {StoredEntity[]} entities
+     * @param {{ shown?: boolean }} [o] `shown`: leave out tags with a damaged key instead of throwing
      * @returns {Promise<string[][]>}
      */
-    async tagKeys(entities) {
+    async tagKeys(entities, { shown = false } = {}) {
         const tagIds = [...new Set(entities.flatMap(e => e.tags))];
         const tags = tagIds.length > 0 ? await this.store.libraryKeys(tagIds) : [];
-        const keyOf = new Map(tagIds.map((t, i) => [t, tags[i]?.key]));
+        const keyOf = new Map(tagIds.map((t, i) => [t, shown && tags[i]?.damaged ? undefined : tags[i]?.key]));
         return entities.map(e => normalizeTagIds(e.tags.map(t => keyOf.get(t)).filter(k => k !== undefined)));
     }
 
@@ -1815,7 +1853,7 @@ export class LibraryEngine {
      * @param {StoredEntity[]} entities
      */
     async listRows(entities) {
-        const tagKeys = await this.tagKeys(entities);
+        const tagKeys = await this.tagKeys(entities, { shown: true });
         const stats = await this.chatStats(entities.map(e => e.id));
         return entities.map((e, i) => {
             const card = assembleCard(cardParts(e));
@@ -1959,24 +1997,27 @@ export class LibraryEngine {
             ...(page.relevanceCursor ? { cursor: page.relevanceCursor } : {}),
             ...(page.more ? { more: true } : {}),
         };
-        const groups = /** @type {StoredEntity[]} */ ((await this.entities(pageEntities.filter(e => e.type === TYPE.group).map(e => e.id))).filter(e => e !== null));
+        const pageGroups = /** @type {StoredEntity[]} */ ((await this.entities(pageEntities.filter(e => !e.damaged && e.type === TYPE.group).map(e => e.id))).filter(e => e !== null));
+        const damaged = new Map(await Promise.all([...pageEntities, ...pageGroups].filter(e => e.damaged).map(async e => /** @type {const} */ ([e.id, await this.damagedItem(e.id)]))));
+        const groups = pageGroups.filter(e => !e.damaged);
         const groupOf = new Map(groups.map(g => [g.id, g]));
-        const entities = pageEntities.filter(e => e.type !== TYPE.group || groupOf.has(e.id));
-        const groupTags = new Map((await this.tagKeys(groups)).map((t, i) => [groups[i].id, t]));
+        const listed = pageEntities.filter(e => damaged.has(e.id) || e.type !== TYPE.group || groupOf.has(e.id));
+        const entities = listed.filter(e => !damaged.has(e.id));
+        const groupTags = new Map((await this.tagKeys(groups, { shown: true })).map((t, i) => [groups[i].id, t]));
         const pageCharacters = entities.filter(e => e.type !== TYPE.group);
-        const characterTags = includeHashes ? new Map((await this.tagKeys(pageCharacters)).map((t, i) => [pageCharacters[i].id, t])) : new Map();
-        const stats = await this.chatStats(entities.map(e => e.id));
+        const characterTags = includeHashes ? new Map((await this.tagKeys(pageCharacters, { shown: true })).map((t, i) => [pageCharacters[i].id, t])) : new Map();
+        const stats = await this.chatStats(listed.map(e => e.id));
         const statsOf = (/** @type {bigint} */ id) => stats.get(id) ?? { date_last_chat: 0, chat_size: 0 };
         if (includeHashes) {
             const thumbnailFields = (/** @type {Record<string, any>} */ g) => Object.fromEntries(Object.entries(g).filter(([k]) => THUMBNAIL_FIELDS.includes(k)));
             const memberThumbnails = new Map((await this.withMemberThumbnails(groups.map(groupObject))).map((g, i) => [groups[i].id, thumbnailFields(g)]));
-            const hashRows = entities.map(e => this.hashRow(groupOf.get(e.id) ?? e, groupTags.get(e.id) ?? characterTags.get(e.id) ?? [], statsOf(e.id), memberThumbnails.get(e.id)));
+            const hashRows = listed.map(e => damaged.has(e.id) ? damagedHashRow(/** @type {any} */ (damaged.get(e.id)), statsOf(e.id)) : this.hashRow(groupOf.get(e.id) ?? e, groupTags.get(e.id) ?? characterTags.get(e.id) ?? [], statsOf(e.id), memberThumbnails.get(e.id)));
             return { ...out, rows: undefined, hashRows, ...(await hiddenOf(hashRows.length)) };
         }
         if (!includeRows) return { ...out, rows: undefined, hashRows: undefined, ...(await hiddenOf(0)) };
         const characters = entities.filter(e => e.type === TYPE.character);
         const listRows = new Map((await this.listRows(characters)).map((r, i) => [characters[i].id, r]));
-        const rows = entities.map(e => ({
+        const rows = listed.map(e => damaged.has(e.id) ? damagedRow(/** @type {any} */ (damaged.get(e.id)), statsOf(e.id)) : ({
             type: e.type === TYPE.group ? 'group' : 'character',
             id: e.key,
             fav: e.fav,
@@ -1986,7 +2027,7 @@ export class LibraryEngine {
                 ? { ...groupObject(groupOf.get(e.id) ?? e), fav: e.fav, date_added: e.added, ...statsOf(e.id), tag_ids: groupTags.get(e.id) ?? [] }
                 : listRows.get(e.id) ?? null,
         }));
-        await this.withMemberThumbnails(rows.filter(r => r.type === 'group').map(r => /** @type {Record<string, any>} */ (r.item)));
+        await this.withMemberThumbnails(rows.filter(r => r.type === 'group' && !r.item?.damaged).map(r => /** @type {Record<string, any>} */ (r.item)));
         return { ...out, hashRows: undefined, rows, ...(await hiddenOf(rows.length)) };
     }
 

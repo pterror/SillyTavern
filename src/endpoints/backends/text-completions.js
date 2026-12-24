@@ -11,6 +11,7 @@ import {
     OPENAI_KEYS,
 } from '../../constants.js';
 import { forEachBodyText, forwardFetchResponse, trimV1, getConfigValue, pickKeys } from '../../util.js';
+import { isDamage, promptFailure } from '../../damaged.js';
 import { setAdditionalHeaders, setAdditionalHeadersByType } from '../../additional-headers.js';
 import { createHash } from 'node:crypto';
 import { pipeLlamaCppCompactStream, createBackpressureWriter, createGenerationRecord, createResumableWriter, detachFromResponse, encodeContent, encodeReplyFrame, encodeIndexFrame, encodeReasoningFrame, encodeProbabilitiesFrame, encodeControlFrame, writeStoredMessagesFrame } from './llamacpp-compact-stream.js';
@@ -461,7 +462,9 @@ export async function buildRawActionTextCompletionRequest(directories, {
         let raw;
         try {
             raw = await readCardContent(directories, characterAvatar);
-        } catch { /* treated as not-found below, matching resolveSpeakers()'s convention */ }
+        } catch (error) {
+            if (isDamage(error)) throw error; // the rest are treated as not-found below, matching resolveSpeakers()'s convention
+        }
         if (raw === undefined) {
             throw new Error(`Character not found: ${characterAvatar}`);
         }
@@ -625,7 +628,7 @@ export const generateTextCompletion = withGenerationStop(async function (request
                 });
             } catch (error) {
                 console.error('Failed to build raw-action text completion request:', error);
-                return response.status(400).send({ error: true, message: error?.message ?? 'Could not resolve this generation request' });
+                return response.status(400).send({ error: true, message: await promptFailure(directories, error) });
             }
             warnings.push(...built.warnings);
             tokenCountRows = built.tokenCountRows;

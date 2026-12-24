@@ -19,6 +19,7 @@ use crate::search::Scope;
 use crate::search::query::{After, Clause, Filter, Found, Limits, Order, Query};
 use crate::store::kinds::key;
 use crate::store::basis::{Based, Basis};
+use crate::store::damage::BatchItem;
 use crate::store::visits::{Changed, Visited};
 use crate::store::{
     Reads, Store as Inner, StoreConfig, StoreError, StoreResult, library, library_query, library_search,
@@ -220,15 +221,19 @@ impl ToNapiValue for Committed {
     }
 }
 
-pub struct RecordAt(u64, Record);
+/// A record, its position, and whether it is in a log file that was damaged before its blocks had checksums.
+pub struct RecordAt(u64, Record, bool);
 
 impl ToNapiValue for RecordAt {
     unsafe fn to_napi_value(raw_env: sys::napi_env, val: Self) -> Result<sys::napi_value> {
         let env = Env::from_raw(raw_env);
         let mut obj = Object::new(&env)?;
-        let RecordAt(position, rec) = val;
+        let RecordAt(position, rec, unverified) = val;
         obj.set("kind", rec.kind.name)?;
         obj.set("position", position)?;
+        if unverified {
+            obj.set("unverified", true)?;
+        }
         for (slot, value) in rec.kind.slots.iter().zip(rec.values) {
             match value {
                 Value::Absent => {}
@@ -249,19 +254,13 @@ impl ToNapiValue for RecordAt {
     }
 }
 
-pub struct Page(Vec<(u64, Record)>, u64);
+pub struct Page(Vec<RecordAt>, u64);
 
 impl ToNapiValue for Page {
     unsafe fn to_napi_value(raw_env: sys::napi_env, val: Self) -> Result<sys::napi_value> {
         let env = Env::from_raw(raw_env);
         let mut obj = Object::new(&env)?;
-        obj.set(
-            "records",
-            val.0
-                .into_iter()
-                .map(|(p, r)| RecordAt(p, r))
-                .collect::<Vec<_>>(),
-        )?;
+        obj.set("records", val.0)?;
         obj.set("next", val.1)?;
         unsafe { Object::to_napi_value(raw_env, obj) }
     }
@@ -562,30 +561,37 @@ impl Task for OpenReadOnlyTask {
 pub struct ReadTask(Arc<Inner>, u64);
 
 impl Task for ReadTask {
-    type Output = Record;
+    type Output = RecordAt;
     type JsValue = RecordAt;
 
-    fn compute(&mut self) -> Result<Record> {
-        self.0.read(self.1).map_err(store_error)
+    fn compute(&mut self) -> Result<RecordAt> {
+        let rec = self.0.read(self.1).map_err(store_error)?;
+        let unverified = self.0.is_unverified(self.1).map_err(store_error)?;
+        Ok(RecordAt(self.1, rec, unverified))
     }
 
-    fn resolve(&mut self, _env: Env, rec: Record) -> Result<RecordAt> {
-        Ok(RecordAt(self.1, rec))
+    fn resolve(&mut self, _env: Env, rec: RecordAt) -> Result<RecordAt> {
+        Ok(rec)
     }
 }
 
 pub struct FeedTask(Arc<Inner>, u64, usize);
 
 impl Task for FeedTask {
-    type Output = (Vec<(u64, Record)>, u64);
+    type Output = Page;
     type JsValue = Page;
 
-    fn compute(&mut self) -> Result<Self::Output> {
-        self.0.feed(self.1, self.2).map_err(store_error)
+    fn compute(&mut self) -> Result<Page> {
+        let (records, next) = self.0.feed(self.1, self.2).map_err(store_error)?;
+        let records = records
+            .into_iter()
+            .map(|(p, r)| Ok(RecordAt(p, r, self.0.is_unverified(p).map_err(store_error)?)))
+            .collect::<Result<_>>()?;
+        Ok(Page(records, next))
     }
 
-    fn resolve(&mut self, _env: Env, (records, next): Self::Output) -> Result<Page> {
-        Ok(Page(records, next))
+    fn resolve(&mut self, _env: Env, page: Page) -> Result<Page> {
+        Ok(page)
     }
 }
 
@@ -639,22 +645,30 @@ fn tag_state_js(st: crate::store::TagState) -> &'static str {
     }
 }
 
-pub struct LibraryKeys(Vec<Option<(u64, Vec<u8>)>>);
+pub struct LibraryKeys(Vec<BatchItem<Option<(u64, Vec<u8>)>>>);
 
 impl ToNapiValue for LibraryKeys {
     unsafe fn to_napi_value(raw_env: sys::napi_env, val: Self) -> Result<sys::napi_value> {
         let env = Env::from_raw(raw_env);
         let mut list = Vec::with_capacity(val.0.len());
         for e in val.0 {
-            list.push(match e {
-                Some((t, k)) => {
+            let Some(item) = e.existing() else {
+                list.push(None);
+                continue;
+            };
+            let unverified = matches!(item, BatchItem::Unverified(_));
+            list.push(Some(match item {
+                BatchItem::Read((t, k)) | BatchItem::Unverified((t, k)) => {
                     let mut o = Object::new(&env)?;
                     o.set("type", t as f64)?;
                     o.set("key", text_to_js(k)?)?;
-                    Some(o)
+                    if unverified {
+                        o.set("unverified", true)?;
+                    }
+                    o
                 }
-                None => None,
-            });
+                BatchItem::Damaged { id, file, offset } => damaged_js(raw_env, id, file, offset)?,
+            }));
         }
         unsafe { Vec::<Option<Object>>::to_napi_value(raw_env, list) }
     }
@@ -988,7 +1002,25 @@ impl ToNapiValue for LibraryPage {
     }
 }
 
-pub struct LibraryEntities(Vec<Option<library_query::Entity>>);
+pub struct LibraryEntities(Vec<BatchItem<Option<library_query::Entity>>>);
+
+fn damaged_js(raw_env: sys::napi_env, id: u64, file: String, offset: u64) -> Result<Object<'static>> {
+    let tree = JsTree(crate::store::damage::damaged_js(id, file, offset));
+    unsafe { Object::from_napi_value(raw_env, JsTree::to_napi_value(raw_env, tree)?) }
+}
+
+/// See `crate::store::damage::each_js`.
+fn entity_item_js(env: &Env, item: BatchItem<library_query::Entity>) -> Result<Object<'_>> {
+    match item {
+        BatchItem::Read(e) => entity_js(env, e),
+        BatchItem::Unverified(e) => {
+            let mut o = entity_js(env, e)?;
+            o.set("unverified", true)?;
+            Ok(o)
+        }
+        BatchItem::Damaged { id, file, offset } => damaged_js(env.raw(), id, file, offset),
+    }
+}
 
 fn entity_js<'env>(env: &'env Env, e: library_query::Entity) -> Result<Object<'env>> {
     let mut o = Object::new(env)?;
@@ -1059,9 +1091,9 @@ impl ToNapiValue for LibraryEntities {
     unsafe fn to_napi_value(raw_env: sys::napi_env, val: Self) -> Result<sys::napi_value> {
         let env = Env::from_raw(raw_env);
         let mut list = Vec::with_capacity(val.0.len());
-        for e in val.0 {
-            list.push(match e {
-                Some(e) => Some(entity_js(&env, e)?),
+        for item in val.0 {
+            list.push(match item.existing() {
+                Some(item) => Some(entity_item_js(&env, item)?),
                 None => None,
             });
         }
@@ -1072,7 +1104,7 @@ impl ToNapiValue for LibraryEntities {
 pub struct CardPreview {
     character: Option<library_query::Entity>,
     book: Option<library_query::Entity>,
-    entries: Vec<(library_query::Entity, u64)>,
+    entries: Vec<(BatchItem<library_query::Entity>, u64)>,
 }
 
 impl ToNapiValue for CardPreview {
@@ -1090,7 +1122,7 @@ impl ToNapiValue for CardPreview {
         let mut entries = Vec::with_capacity(val.entries.len());
         for (e, position) in val.entries {
             let mut eo = Object::new(&env)?;
-            eo.set("entity", entity_js(&env, e)?)?;
+            eo.set("entity", entity_item_js(&env, e)?)?;
             eo.set("position", position as f64)?;
             entries.push(eo);
         }
@@ -1111,7 +1143,7 @@ fn book_with_entries_js<'env>(env: &'env Env, b: crate::store::books::BookWithEn
     let mut entries = Vec::with_capacity(b.entries.len());
     for (e, position) in b.entries {
         let mut x = Object::new(env)?;
-        x.set("entity", entity_js(env, e)?)?;
+        x.set("entity", entity_item_js(env, e)?)?;
         x.set("position", position as f64)?;
         entries.push(x);
     }
@@ -1450,6 +1482,16 @@ pub struct StoreStats {
     pub cleaned_files: f64,
     pub relocated_bytes: f64,
     pub removed_bytes: f64,
+    pub damaged_log_files: Vec<DamagedLogFile>,
+}
+
+/// `crate::log::DamagedFile`.
+#[napi(object)]
+pub struct DamagedLogFile {
+    pub file: String,
+    pub records: Option<f64>,
+    pub at_least: bool,
+    pub offsets: Vec<f64>,
 }
 
 fn position_arg(p: BigInt) -> Result<u64> {
@@ -1663,7 +1705,7 @@ impl Store {
                 };
                 let mut entries = Vec::new();
                 for (id, position) in books::all_entries(v, book)? {
-                    if let Some(e) = library_query::entity(v, id)? {
+                    if let Some(e) = books::entry_entity(v, id)? {
                         entries.push((e, position));
                     }
                 }
@@ -1745,6 +1787,17 @@ impl Store {
             cleaned_files: s.cleaned_files as f64,
             relocated_bytes: s.relocated_bytes as f64,
             removed_bytes: s.removed_bytes as f64,
+            damaged_log_files: self
+                .store
+                .damaged_log_files()
+                .into_iter()
+                .map(|d| DamagedLogFile {
+                    file: d.file,
+                    records: d.records.map(|n| n as f64),
+                    at_least: d.at_least,
+                    offsets: d.offsets.into_iter().map(|o| o as f64).collect(),
+                })
+                .collect(),
         }
     }
 

@@ -181,14 +181,6 @@ export function readTextCompletionConnection(directories, settingsContext, mainA
 }
 
 /**
- * @param {import('./chat-request.js').ChatContext | undefined} chat
- * @param {{ nodeId?: string | null }} at
- */
-async function resolveChatHistory(chat, { nodeId }) {
-    return loadChatHistory(chat, { nodeId });
-}
-
-/**
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {object} params
  * @param {string} [params.avatar]
@@ -251,7 +243,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
     const hasCharacterOrGroup = Boolean(avatar) || Boolean(groupId);
 
     const { chat: loadedChat, metadata: loadedChatMetadata, resolvedNodeId, ambiguous: chatResolutionAmbiguous } =
-        await resolveChatHistory(chatContext, { nodeId });
+        await loadChatHistory(chatContext, { nodeId, replacesLast: isSwipe });
     const chatMetadata = chatMetadataOverride ?? loadedChatMetadata;
 
     const { name2, character, groupMembers: groupMemberNames } = await resolveSpeakers(directories, { avatar, groupId });

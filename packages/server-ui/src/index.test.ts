@@ -27,6 +27,7 @@ const feature = defineFeature({
         'count.add': v.object({ by: v.number() }),
         'count.refuse': v.object({}),
         'count.fail': v.object({}),
+        'count.damaged': v.object({}),
         'own.both': v.object({}),
         'items.write': v.object({ text: v.string() }),
         'items.writeThenCount': v.object({ text: v.string() }),
@@ -56,6 +57,9 @@ const feature = defineFeature({
         'count.fail': async () => {
             throw new Error('failed');
         },
+        'count.damaged': async () => {
+            throw new Error('damaged');
+        },
         'own.both': async () => ({ changed: ['count', 'parts'], own: ['count'] }),
         'items.write': async (_context, { text }) => {
             items = [{ id: 'a', text }];
@@ -80,6 +84,8 @@ const feature = defineFeature({
 // When true, every read counts as depending on the store, not only reads that hit it.
 let readingItems = false;
 const ui = createUi([feature], {
+    refusalOf: async (_user, error) =>
+        error instanceof Error && error.message === 'damaged' ? "It is damaged and can't be read." : null,
     userOf: (request) => (request.get('X-User') === 'bob' ? bob : alice),
     chatOf: async (_user, owner) => ('avatar' in owner ? { tree: `c:${owner.avatar}` } : { tree: `g:${owner.group}` }),
     reading: (): Reading => {
@@ -340,6 +346,10 @@ test('refuses what it cannot run, and marks the feature changed after a failure'
     window.pushes.length = 0;
     counts.set('alice', 9);
     expect((await send(window.home, 'count.fail', {})).status).toBe(500);
+    expect(await send(window.home, 'count.damaged', {})).toMatchObject({
+        status: 409,
+        body: { ok: false, error: "It is damaged and can't be read." },
+    });
     await settled();
     expect(changesOf(window.pushes)).toMatchObject([{ f: { value: { r: { count: { s: 9 } } } } }]);
 });

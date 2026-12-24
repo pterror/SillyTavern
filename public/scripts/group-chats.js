@@ -322,7 +322,7 @@ async function cacheMissingOpenGroupMembers() {
         const { resolved } = await resolveGroupMembers(missing);
         const full = await characterRepository.fullMany(resolved.map(character => character.avatar));
         if (selected_group !== groupId) return;
-        for (const character of full.values()) cacheCharacter(character);
+        for (const character of full.values()) if (!character.damaged) cacheCharacter(character);
     } catch (error) {
         console.error('Could not read the open group\'s members:', error);
         for (const member of missing) requestedOpenGroupMembers.delete(member);

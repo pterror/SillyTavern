@@ -283,7 +283,7 @@ export async function convertCharactersToPersonas(avatarBatches, onProgress) {
         for (const avatar of avatars) {
             seen++;
             const character = cards.get(avatar);
-            if (!character) {
+            if (!character || character.damaged) {
                 failed.push(avatar);
                 continue;
             }

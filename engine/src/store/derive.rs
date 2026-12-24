@@ -617,6 +617,7 @@ impl View<'_> {
             .log
             .read_many(&from_log.iter().map(|&i| positions[i]).collect::<Vec<_>>())?;
         for (i, (r, _)) in from_log.into_iter().zip(from_log_records) {
+            super::damage::read(self.log, positions[i])?;
             out[i] = Some(r);
         }
         Ok(out
@@ -644,9 +645,11 @@ impl View<'_> {
         if let Some(m) = self.memo
             && let Some(r) = m.records.lock().unwrap().get(&pos)
         {
+            super::damage::read(self.log, pos)?;
             return Ok(r.clone());
         }
         let r = self.log.read_sized(pos)?;
+        super::damage::read(self.log, pos)?;
         if let Some(m) = self.memo {
             m.records.lock().unwrap().insert(pos, r.clone());
         }

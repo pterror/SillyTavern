@@ -62,6 +62,7 @@ export const POSITION_GAP = 2 ** 20;
  * @property {number | null} [tagOrder]
  * @property {{ book: bigint, key: string, version: bigint }} [link]
  * @property {number} [entryIndex]
+ * @property {{ file: string, offset: number }} [damaged] only `id` can be used too; anything else throws (engine/damaged.js)
  */
 
 /**

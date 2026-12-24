@@ -356,19 +356,19 @@ export class CharacterRepository {
 
     /**
      * @param {string} id
-     * @returns {Promise<Character|undefined>}
+     * @returns {Promise<Character|undefined>} undefined also for a damaged character
      */
     async get(id) {
         const resident = this.peek(id);
         if (resident) return resident;
 
         const result = await this.query({ ids: [id] }, undefined, 1, 1, ['rows']);
-        return result.rows?.[0];
+        return result.rows?.find(row => !row.damaged);
     }
 
     /**
      * @param {string[]} ids
-     * @returns {Promise<Map<string, Character>>}
+     * @returns {Promise<Map<string, Character>>} without missing and damaged characters
      */
     async getMany(ids) {
         /** @type {Map<string, Character>} */
@@ -385,7 +385,7 @@ export class CharacterRepository {
             const chunk = missing.slice(start, start + QUERY_ALL_PAGE_SIZE);
             const fetched = await this.query({ ids: chunk }, undefined, 1, chunk.length, ['rows']);
             for (const row of fetched.rows ?? []) {
-                result.set(row.avatar, row);
+                if (!row.damaged) result.set(row.avatar, row);
             }
         }
         return result;
@@ -437,7 +437,7 @@ export class CharacterRepository {
 
     /**
      * @param {string[]} ids
-     * @returns {Promise<Map<string, Character>>}
+     * @returns {Promise<Map<string, Character>>} a damaged character has `damaged: true` and no content
      */
     async readFull(ids) {
         /** @type {Map<string, Character>} */
@@ -745,7 +745,7 @@ export class CharacterRepository {
                 const merged = { ...partial, ...liveFieldsFromHashRow(hr), avatar: hr.id, shallow: true };
                 result.set(hr.id, merged);
                 const key = characterRowKey(hr);
-                if (key !== null) toKeep.push({ key, row: projectCachedCharacter(merged) });
+                if (key !== null && !partial.damaged) toKeep.push({ key, row: projectCachedCharacter(merged) });
             }
             await keepRows(toKeep);
         }
@@ -783,7 +783,7 @@ export class CharacterRepository {
                 const partial = fetchedById.get(hr.id);
                 if (!partial) continue;
                 result.set(hr.id, { ...partial, ...liveFieldsFromHashRow(hr), id: hr.id });
-                toKeep.push({ key: groupRowKey(hr), row: partial });
+                if (!partial.damaged) toKeep.push({ key: groupRowKey(hr), row: partial });
             }
             await keepRows(toKeep);
         }

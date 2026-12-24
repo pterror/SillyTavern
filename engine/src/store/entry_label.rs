@@ -170,3 +170,16 @@ pub fn named(view: &View, keys_list: Option<u64>, entity: u64) -> Result<Named, 
         Ok(text_value(view, entity, &FieldRef::Code(CONTENT))?.unwrap_or_default())
     })
 }
+
+/// The entry's label, or null if damaged records leave none to read.
+pub fn readable(view: &View, keys_list: Option<u64>, entity: u64) -> Result<Js, StoreError> {
+    use super::damage::readable;
+    if let Some(named) = readable(view.log, || named(view, keys_list, entity))? {
+        return Ok(named.js());
+    }
+    let title = readable(view.log, || text_value(view, entity, &FieldRef::Code(COMMENT)))?.flatten();
+    Ok(match title.filter(|title| has_title(Some(title))) {
+        Some(text) => Named { thing: entity, text, label_kind: LabelKind::Title }.js(),
+        None => Js::Null,
+    })
+}

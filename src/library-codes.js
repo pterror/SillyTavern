@@ -37,6 +37,9 @@ export const FIELD = Object.freeze({
     defined: 41,
 });
 
+/** An entry's `comment` (ENTRY_KEYS in world-info-engine.js). */
+export const ENTRY_TITLE_FIELD = 103;
+
 // Character/persona field written only by name-style actions; every other write preserves it.
 export const NAME_STYLE_FIELD = '\u0001nameStyle';
 

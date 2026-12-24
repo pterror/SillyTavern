@@ -4,7 +4,7 @@ import { For, Match, Show, Switch, createSignal } from 'solid-js';
 import type { Command } from '@st/page/commands';
 import { useUi } from '@st/page/context';
 import { LOOP_CHECK_VISITS_PER_WRITE } from '../protocol.ts';
-import type { EntryCell, Named, DeletedEntryPlaceholderCell, RegionCell } from '../protocol.ts';
+import type { DamagedEntryCell, EntryCell, Named, DeletedEntryPlaceholderCell, RegionCell } from '../protocol.ts';
 import { CardMenuButton } from './CardMenu.tsx';
 import type { Grouping, Membership } from './CardMenu.tsx';
 import { useWb } from './context.ts';
@@ -287,6 +287,27 @@ function DeletedCard() {
     );
 }
 
+export function DamagedCard(props: { label: Named | null }) {
+    const { t } = useUi();
+    return (
+        <div class="wb-card wb-card-deleted">
+            <span class="wb-card-open">
+                <span class="wb-card-pic" aria-hidden="true" />
+                <span class="wb-card-body">
+                    <Show when={props.label}>
+                        {(label) => (
+                            <span class="wb-card-name">
+                                <Label named={label()} />
+                            </span>
+                        )}
+                    </Show>
+                    <span class="wb-card-text">{t("This entry is damaged and can't be read.")}</span>
+                </span>
+            </span>
+        </div>
+    );
+}
+
 export function Region(props: { cell: EntryCell; region: Membership; actions: CardActions }) {
     const { t } = useUi();
     const label = () => props.cell.label.text;
@@ -365,11 +386,19 @@ export function Region(props: { cell: EntryCell; region: Membership; actions: Ca
     );
 }
 
-function DeletedRegion(props: { cell: DeletedEntryPlaceholderCell; actions: CardActions }) {
+function UnreadableHead(props: { cell: DamagedEntryCell | DeletedEntryPlaceholderCell }) {
     return (
-        <Show when={props.cell.region.length > 0} fallback={<DeletedCard />}>
+        <Show when={props.cell.cell === 'damagedEntry'} fallback={<DeletedCard />}>
+            <DamagedCard label={(props.cell as DamagedEntryCell).label} />
+        </Show>
+    );
+}
+
+function UnreadableRegion(props: { cell: DamagedEntryCell | DeletedEntryPlaceholderCell; actions: CardActions }) {
+    return (
+        <Show when={props.cell.region.length > 0} fallback={<UnreadableHead cell={props.cell} />}>
             <section class="wb-region">
-                <DeletedCard />
+                <UnreadableHead cell={props.cell} />
                 <div class="wb-grid">
                     <Cells cells={props.cell.region} region={null} actions={props.actions} />
                 </div>
@@ -392,7 +421,10 @@ export function Cell(props: { cell: RegionCell; region: Membership; actions: Car
                 )}
             </Match>
             <Match when={props.cell.cell === 'deletedEntryPlaceholder' && props.cell}>
-                {(cell) => <DeletedRegion cell={cell() as DeletedEntryPlaceholderCell} actions={props.actions} />}
+                {(cell) => <UnreadableRegion cell={cell() as DeletedEntryPlaceholderCell} actions={props.actions} />}
+            </Match>
+            <Match when={props.cell.cell === 'damagedEntry' && props.cell}>
+                {(cell) => <UnreadableRegion cell={cell() as DamagedEntryCell} actions={props.actions} />}
             </Match>
             <Match when={props.cell.cell === 'overflowTile' && props.cell}>
                 {(cell) => (

@@ -2,6 +2,7 @@ import express from 'express';
 
 import { connectionSecret } from './secrets.js';
 import { chosenSecretFor, connectionOfRequest, readSettingsFor, settingsContextOf } from '../settings-reads.js';
+import { isDamage, promptFailure } from '../damaged.js';
 import { carriedSettings } from './settings.js';
 import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, describeTokenizer, tokenizerIdentity } from '../tokenizer-resolve.js';
 import { createStoredCounter, writeBack } from '../token-count-store.js';
@@ -210,7 +211,9 @@ export async function buildRawActionNovelRequest(directories, {
         let raw;
         try {
             raw = await readCardContent(directories, characterAvatar);
-        } catch { /* treated as not-found below */ }
+        } catch (error) {
+            if (isDamage(error)) throw error; // the rest are treated as not-found below
+        }
         if (raw === undefined) {
             throw new Error(`Character not found: ${characterAvatar}`);
         }
@@ -354,7 +357,7 @@ export const generateNovel = withGenerationStop(async function (req, res) {
             });
         } catch (error) {
             console.error('Failed to build raw-action NovelAI request:', error);
-            return res.status(400).send({ error: true, message: error?.message ?? 'Could not resolve this generation request' });
+            return res.status(400).send({ error: true, message: await promptFailure(directories, error) });
         }
         warnings.push(...built.warnings);
         tokenCountRows = built.tokenCountRows;

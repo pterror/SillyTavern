@@ -6,6 +6,7 @@ import { groupDigestContentHash, groupDigestFavHash, groupDigestTagIdsHash, norm
 import { normalizeGroupId, storedGroup } from '../group-id.js';
 import { requestStore, userStore } from '../user-stores.js';
 import { TYPE } from '../library-engine.js';
+import { idOfDamaged, sentDamaged } from '../damaged.js';
 import { requestSession, requireSessionHeader } from '../request-session.js';
 import { droppedOf } from '../chat-request.js';
 import { groupTexts, textCounts } from '../text-token-counts.js';
@@ -70,13 +71,18 @@ export async function getGroupsByIds(directories, ids) {
 /**
  * @param {import('express').Request} request
  * @param {string[]} ids
+ * @param {{ shown?: boolean }} [o] `shown`: `ids` may have `damagedId`s, and a damaged group is given as its
+ *   `LibraryEngine.damagedItem` instead of throwing
  * @returns {Promise<(Record<string, any> | null)[]>}
  */
-export async function groupObjects(request, ids) {
+export async function groupObjects(request, ids, { shown = false } = {}) {
     const { lib } = await requestStore(request);
-    const entities = await lib.entities(await lib.ids(TYPE.group, ids));
-    const groups = await lib.groups(ids);
-    return groups.map((g, i) => (g && entities[i] ? g : null));
+    const groups = await lib.groups(ids, { shown });
+    if (!shown) return groups;
+    return Promise.all(ids.map((id, i) => {
+        const damaged = idOfDamaged(id);
+        return damaged === null ? groups[i] : lib.damagedItem(damaged);
+    }));
 }
 
 /**
@@ -102,8 +108,8 @@ router.post('/batch', async (request, response) => {
         if (ids.length === 0) {
             return response.send([]);
         }
-        const data = (await groupObjects(request, ids)).filter(g => g !== null).map(full => {
-            if (!fields) return full;
+        const data = (await groupObjects(request, ids, { shown: true })).filter(g => g !== null).map(full => {
+            if (!fields || full.damaged) return full;
             /** @type {Record<string, any>} */
             const filtered = { id: /** @type {any} */ (full).id };
             for (const field of fields) {
@@ -123,7 +129,8 @@ router.post('/batch', async (request, response) => {
  * @param {string} id
  * @param {unknown} error
  */
-function sendGroupSaveFailed(response, id, error) {
+async function sendGroupSaveFailed(response, id, error) {
+    if (await sentDamaged(response, error)) return;
     console.error(`Could not save group ${id}:`, error);
     return response.status(500).send({ error: 'Couldn\'t save the group, so the change wasn\'t applied. See the server console for details.' });
 }

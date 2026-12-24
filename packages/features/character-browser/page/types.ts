@@ -8,6 +8,8 @@ export type Row = {
     type: 'character' | 'group' | 'folder';
     name: string;
     thing: string;
+    /** Its content can't be read; `name` is empty if that can't be read either. */
+    damaged?: boolean;
     image: string;
     favorite: boolean;
     description: string;

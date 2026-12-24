@@ -1,4 +1,5 @@
 use super::StoreError;
+use super::books::EntryKey;
 use super::chat_query::Js;
 use super::derive::View;
 use super::entry_label::{self, COMMENT, CONTENT};
@@ -11,6 +12,8 @@ use crate::log::format::FieldRef;
 
 pub const ORDER_VALUES_MOVED_AT_MOST: usize = 1000;
 
+/// `{ deleted: true }` for a deleted entry, `{ deleted: false, damaged: true, label }` for a damaged one, whose `label`
+/// is null unless it can be read.
 pub fn read_entry(view: &View, book: u64, entity: u64) -> Result<Js, StoreError> {
     let Some(own_key) = uid_in(view, book, entity)? else {
         return Ok(if relations::is_deleted_entry_of(view, book, entity)? {
@@ -20,6 +23,26 @@ pub fn read_entry(view: &View, book: u64, entity: u64) -> Result<Js, StoreError>
         });
     };
     let keys_list = key_list(view, book)?;
+    let read = super::damage::readable(view.log, || {
+        read_existing(view, book, entity, keys_list, &own_key)
+    })?;
+    Ok(match read {
+        Some(entry) => entry,
+        None => Js::Obj(vec![
+            ("deleted", Js::Bool(false)),
+            ("damaged", Js::Bool(true)),
+            ("label", entry_label::readable(view, keys_list, entity)?),
+        ]),
+    })
+}
+
+fn read_existing(
+    view: &View,
+    book: u64,
+    entity: u64,
+    keys_list: Option<u64>,
+    own_key: &EntryKey,
+) -> Result<Js, StoreError> {
     let title = text_value(view, entity, &FieldRef::Code(COMMENT))?;
     let content = text_value(view, entity, &FieldRef::Code(CONTENT))?.unwrap_or_default();
     let keys = entry_label::keys_of(view, keys_list, entity)?;
@@ -53,7 +76,7 @@ pub fn labels(view: &View, book: u64, entities: &[u64]) -> Result<Js, StoreError
     let mut out = Vec::with_capacity(entities.len());
     for &entity in entities {
         out.push(match uid_in(view, book, entity)? {
-            Some(_) => entry_label::named(view, keys_list, entity)?.js(),
+            Some(_) => entry_label::readable(view, keys_list, entity)?,
             None => Js::Null,
         });
     }

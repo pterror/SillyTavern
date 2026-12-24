@@ -899,7 +899,8 @@ export class WorldInfoEngine {
         }
         const entities = await this.lib.entities(books.map(b => b.id));
         const rows = books.map((b, i) => {
-            const values = new Map((entities[i]?.values ?? []).filter(v => typeof v.field === 'string').map(v => [v.field, v.text !== undefined ? v.text : JSON.parse(/** @type {string} */ (v.json))]));
+            const entity = entities[i]?.damaged ? null : entities[i];
+            const values = new Map((entity?.values ?? []).filter(v => typeof v.field === 'string').map(v => [v.field, v.text !== undefined ? v.text : JSON.parse(/** @type {string} */ (v.json))]));
             const extensions = values.get('extensions');
             return {
                 file_id: b.key,
@@ -1432,10 +1433,12 @@ export class WorldInfoEngine {
     /**
      * @param {bigint} book
      * @param {bigint} entry
+     * @param {{ shown?: boolean }} [o] `shown`: null for a damaged entry instead of throwing
      * @returns {Promise<import('./entity-values.js').StoredEntity | null>}
      */
-    async entryIn(book, entry) {
+    async entryIn(book, entry, { shown = false } = {}) {
         const [e] = await this.lib.entities([entry]);
+        if (shown && e?.damaged) return null;
         return e && e.type === TYPE.entry && e.key.startsWith(`${book}:`) ? e : null;
     }
 
@@ -1814,17 +1817,18 @@ export class WorldInfoEngine {
     }
 
     /**
+     * Null for an entry that is gone, or that can't be read because it or its book is damaged.
      * @param {bigint[]} ids
      * @returns {Promise<({ book: string, bookName: string, uid: string, comment: unknown, key: unknown } | null)[]>}
      */
     async describeEntries(ids) {
-        const entities = await this.lib.entities(ids);
+        const entities = (await this.lib.entities(ids)).map(e => (e?.damaged ? null : e));
         const bookOf = (/** @type {import('./entity-values.js').StoredEntity} */ e) => BigInt(e.key.slice(0, e.key.indexOf(':')));
         const bookIds = [...new Set(entities.flatMap(e => (e ? [bookOf(e)] : [])))];
         const books = new Map((await this.lib.entities(bookIds)).map((b, i) => [bookIds[i], b]));
         return entities.map(e => {
             const book = e ? books.get(bookOf(e)) : null;
-            if (!e || !book) return null;
+            if (!e || !book || book.damaged) return null;
             const name = book.values.find(v => v.field === 'name')?.text;
             const entry = /** @type {Record<string, unknown>} */ (entryObject(e, false));
             return {

@@ -1,6 +1,7 @@
 import { readCardContent } from './endpoints/characters.js';
 import { getGroupsByIds } from './endpoints/groups.js';
 import { baseChatReplace } from './name-substitution.js';
+import { isDamage } from './damaged.js';
 
 /**
  * @typedef {object} CharacterCardFields
@@ -58,6 +59,7 @@ async function loadCharacter(directories, avatar) {
         if (raw === undefined) return null;
         return JSON.parse(raw);
     } catch (error) {
+        if (isDamage(error)) throw error;
         console.error(`[character-card-fields] Failed to load character "${avatar}":`, error);
         return null;
     }

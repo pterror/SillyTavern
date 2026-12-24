@@ -78,6 +78,7 @@ import { openTokenizer } from './endpoints/tokenizers-current.js';
 import { readTokenizerState } from './connection-state-header.js';
 import { TOKEN_KEY_KINDS, readCount, tokenKeyHash } from './token-count-store.js';
 import { textMatches } from './text-matches.js';
+import { damageMessage } from './damaged.js';
 import { getEngine } from '../engine/load.js';
 import { openReading, outsideReadings } from '../engine/reads.js';
 import { hashGreetingText } from './greeting-ops.js';
@@ -676,7 +677,7 @@ const activationsPorts = {
                 store.lib.store.worldQuery('worldbuildingEntry', { book: BigInt(ref.book), entry: BigInt(ref.entry) }),
                 worldbuildingPorts.readWorld(user, ref.book),
             ]);
-            if (entry && !entry.deleted && world) descriptions.set(ref.entry, {
+            if (entry && !entry.deleted && !entry.damaged && world) descriptions.set(ref.entry, {
                 label: entry.label,
                 world: { thing: ref.book, text: world.name, labelKind: 'name' },
                 start: startOf(entry.text),
@@ -839,7 +840,7 @@ const worldbuildingPorts = {
     async readCard(user, book, entry, limits) {
         const lib = await libOf(user);
         const entryPage = await lib.store.worldQuery('worldbuildingEntry', { book: BigInt(book), entry: BigInt(entry) });
-        if (entryPage === null || entryPage.deleted) return null;
+        if (entryPage === null || entryPage.deleted || entryPage.damaged) return null;
         const [stored, form] = await Promise.all([lib.books.entryIn(BigInt(book), BigInt(entry)), lib.books.bookForm(BigInt(book))]);
         const { settings } = entrySettingsOf(stored && form ? entryAsWorld(stored, form.form) : {});
         return {
@@ -1049,6 +1050,7 @@ export const ui = createUi([backgrounds, settings, personas.feature, presetsFeat
         return { run: one.run, end: one.end, visited: one.visited };
     },
     userOf: request => (request.user ? uiUser(request) : null),
+    refusalOf: (user, error) => damageMessage(directoriesOf(user), error, 'Nothing was changed.'),
     async chatOf(user, owner) {
         const store = await userStore(directoriesOf(user), user.handle);
         const [tree] = await store.people.trees([owner]);

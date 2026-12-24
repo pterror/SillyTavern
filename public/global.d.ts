@@ -71,6 +71,8 @@ declare global {
         original_avatar?: string;
         extra?: ChatMessageExtra;
         node_id?: string | null;
+        /** The stored message can't be read: only `node_id` and its place among siblings are real. */
+        damaged?: true;
         /** Persona a user message was sent as; unset means the chat's current persona. */
         persona?: string;
     };

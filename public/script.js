@@ -258,7 +258,7 @@ import { initAccessibility } from './scripts/a11y.js';
 import { initDomHandlers } from './scripts/dom-handlers.js';
 import { SimpleMutex } from './scripts/util/SimpleMutex.js';
 import { AudioPlayer } from './scripts/audio-player.js';
-import { editingIn, initMessageText, messageEditorSetup, messageStyles, redrawMessageText, displayedMessageMacros, showBiasText, showMessageText } from './scripts/message-text.js';
+import { editingIn, initMessageText, messageEditorSetup, messageStyles, redrawMessageText, displayedMessageMacros, showBiasText, showMessageActions, showMessageText } from './scripts/message-text.js';
 import { cachedPersonMacroSources, macroScopesChanged, onMacroValuesChanged, replaceMacroValues, setSettingsCarrier, takeMacroValues } from './scripts/macro-values.js';
 import {
     updateMessage,
@@ -2957,7 +2957,7 @@ export function showMessageCount(mesId, mes) {
  * @returns {string | undefined}
  */
 function messageThing(mes) {
-    if (mes.is_system) return undefined;
+    if (mes.is_system || mes.damaged) return undefined;
     if (mes.is_user) return personaThing(mes.persona ?? user_avatar);
     const avatar = mes.original_avatar ?? (getSelectionState().type === 'character' ? getCurrentCharacter()?.avatar : undefined);
     return avatar ? charactersStore.get(avatar)?.thing : undefined;
@@ -2978,7 +2978,7 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
     if (!mes.is_user) {
         if (mes.force_avatar) {
             avatarImg = displayedAvatar(mes);
-        } else if (getSelectionState().type !== 'character') {
+        } else if (mes.damaged || getSelectionState().type !== 'character') {
             avatarImg = system_avatar;
         } else {
             avatarImg = characterThumbnail(getCurrentCharacter());
@@ -3040,6 +3040,7 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
 
     appendMediaToMessage(mes, messageElement);
     showMessageText(messageElement.find('.mes_text')[0], mes);
+    showMessageActions(messageElement[0], mes);
     addCopyToCodeBlocks(messageElement);
 
     updateSwipeCounter(messageId, { message: mes, messageElement });
@@ -5637,7 +5638,7 @@ function chatIsOpen() {
  * @returns {boolean}
  */
 export function canCopyMessage(mesId) {
-    return chatIsOpen() && chat[mesId] !== undefined;
+    return chatIsOpen() && chat[mesId] !== undefined && !chat[mesId].damaged;
 }
 
 /**
@@ -5658,7 +5659,7 @@ export async function copyMessage(mesId) {
  * @returns {boolean}
  */
 export function canEditMessage(mesId) {
-    return !is_delete_mode && chatIsOpen() && chat[mesId] !== undefined;
+    return !is_delete_mode && chatIsOpen() && chat[mesId] !== undefined && !chat[mesId].damaged;
 }
 
 /**

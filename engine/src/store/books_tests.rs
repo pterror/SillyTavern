@@ -858,7 +858,7 @@ fn world_book_reads_from_one_view() {
             .filter(|i| *i != 7)
             .map(|i| (100 + i, (n - i) * 10))
             .collect();
-        let got: Vec<(u64, u64)> = b.entries.iter().map(|(e, p)| (e.id, *p)).collect();
+        let got: Vec<(u64, u64)> = b.entries.iter().map(|(e, p)| (e.clone().whole().unwrap().id, *p)).collect();
         assert_eq!(got, want);
         let original = b.original.as_ref().unwrap();
         assert_eq!(original.id, 2);
@@ -866,7 +866,7 @@ fn world_book_reads_from_one_view() {
             original
                 .entries
                 .iter()
-                .map(|(e, p)| (e.id, *p))
+                .map(|(e, p)| (e.clone().whole().unwrap().id, *p))
                 .collect::<Vec<_>>(),
             vec![(3, 5)]
         );

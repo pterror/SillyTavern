@@ -5,6 +5,7 @@ import { getStringHash } from '../../public/scripts/hash-utils.js';
 import { world_info_position } from './result-bucketing.js';
 import { world_info_logic } from './key-matching.js';
 import { extension_prompt_roles } from '../prompt/injections.js';
+import { isDamage } from '../damaged.js';
 
 export const EMBEDDED_WORLD_NAME = '__embedded__';
 
@@ -259,6 +260,7 @@ export async function resolveWorldInfoCandidates(options) {
 
         return structuredClone(entries);
     } catch (e) {
+        if (isDamage(e)) throw e;
         console.error(e);
         return [];
     }

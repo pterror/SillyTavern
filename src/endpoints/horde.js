@@ -1,5 +1,6 @@
 import express from 'express';
 import { getVersion, delay, Cache, tryParse } from '../util.js';
+import { promptFailure } from '../damaged.js';
 import { connectionSecret } from './secrets.js';
 import { buildRawActionKoboldRequest } from './backends/kobold.js';
 import { generateTurnOf, textCompletionQuietInput } from '../page-writes.js';
@@ -438,7 +439,7 @@ export const generateHorde = withGenerationStop(async (request, response) => {
                 : null;
         } catch (error) {
             console.error('Failed to build raw-action Horde request:', error);
-            return response.status(400).send({ error: true, message: error?.message ?? 'Could not resolve this generation request' });
+            return response.status(400).send({ error: true, message: await promptFailure(request.user.directories, error) });
         }
     }
 

@@ -492,7 +492,7 @@ fn fuzz_damaged_log_files() {
         let result = std::panic::catch_unwind(|| {
             let lf = LogFile::new(File::open(&path).unwrap());
             for decode in [true, false] {
-                let mut s = Scanner::new(&cfg, 0, &lf, 0, d.len() as u64);
+                let mut s = Scanner::unchecked(&cfg, 0, &lf, 0, d.len() as u64);
                 let mut items = 0;
                 while let Ok(Some(_)) = s.next_item(decode) {
                     items += 1;
