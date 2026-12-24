@@ -29,7 +29,8 @@ from the code but nothing checks it; **UNTESTED** a guarantee no test checks.
   5 extra blocks (Reed-Solomon) for every 100, a stretch, so any 5 bad ones of the 105 can be rebuilt. In a finished
   file, `parity-<n>.ecc`, a stretch's blocks are spread over the file (up to 25 MiB of it), so that a run of 205 bad
   blocks can be rebuilt in a file of 16 MiB. In the growing file, `parity-<n>.part`, a stretch is 100 neighbors, and
-  the unfinished one has a copy instead, `copy-<first block>.tail`. All are written in the background after a sync, read
+  the unfinished one has a copy instead, `copy-<first block>.tail`. All are written in the background after a sync (in
+  a series of saves up to 0.1 s and one write later, since each write of them slows the saves), read
   back from the log through its checksums; a save never waits for them. They are derived, and an engine that doesn't
   know them ignores them. Nothing in them is used unless the result matches the log's checksums: those per block, or
   the commit group's own when the growing file is opened. Before the first append after an opening, what doesn't

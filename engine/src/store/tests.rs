@@ -1140,6 +1140,14 @@ fn files_in(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     out
 }
 
+/// `files_in` once the background has written what belongs to the log.
+fn settled_files(s: &Store, dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    s.wait_ready().unwrap();
+    s.inner.protect_act.wait_idle();
+    s.inner.check_act.wait_idle();
+    files_in(dir)
+}
+
 fn assert_same_files(dir: &Path, before: &BTreeMap<PathBuf, Vec<u8>>) {
     let now = files_in(dir);
     let changed: Vec<_> = before
@@ -1172,7 +1180,7 @@ fn second_open_fails() {
     l.add((1000..2000).map(|e| fav(e, true))).unwrap();
     model.favs.extend((1000..2000).map(|e| (e, true)));
     assert!(fs::read_dir(dir.join(bulk::LOAD_DIR)).unwrap().count() > 0);
-    let before = files_in(&dir);
+    let before = settled_files(&s, &dir);
     for again in [
         Store::open_in(&dir, QUIET, quiet_pool()),
         Store::open_in(&dir.join("."), QUIET, quiet_pool()),
@@ -1225,7 +1233,7 @@ fn other_process_cant_open_store() {
     let s = Store::open_in(&dir, QUIET, quiet_pool()).unwrap();
     let mut model = Model::default();
     workload(&s, &mut model, 0, 200);
-    let before = files_in(&dir);
+    let before = settled_files(&s, &dir);
     let out = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "store::tests::open_in_child", "--ignored"])
         .env(CHILD_OPENS, &dir)

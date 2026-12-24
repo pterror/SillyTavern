@@ -198,6 +198,10 @@ pub const CACHE_BYTES: usize = 64 << 20;
 pub const RUN_BLOCK_SIZE: usize = 16 << 10;
 pub const LIVE_FRACTION: f64 = 0.5;
 
+/// How long the background rests after protecting saves, in times what that took, and at most.
+const PROTECT_REST: u32 = 9;
+const PROTECT_REST_MAX: std::time::Duration = std::time::Duration::from_millis(100);
+
 pub const THREADS: usize = 10;
 pub const FRONT_THREADS: usize = 2;
 pub const FLUSH_SLOTS: usize = 2;
@@ -483,9 +487,7 @@ impl Store {
                 sync_act: activity(Inner::sync_step),
                 clean_act: activity(Inner::clean_step),
                 check_act: activity(Inner::check_step),
-                protect_act: activity(|i| {
-                    !i.check_off.load(Ordering::Acquire) && i.log.protect_next()
-                }),
+                protect_act: activity(Inner::protect_step),
                 unchecked: Mutex::default(),
                 check_off: AtomicBool::new(read_only),
                 replay_from: covered,
@@ -913,6 +915,7 @@ impl Store {
         }
         let i = &self.inner;
         i.clean.lock().unwrap().stop = true;
+        i.clean_cv.notify_all();
         {
             let _p = i.pipe.lock().unwrap();
             i.jobs.lock().unwrap().closed = true;
@@ -2252,6 +2255,22 @@ impl Inner {
             }
         }
         true
+    }
+
+    /// Protects what was appended to the log since the last step, then rests, so that its syncs don't slow down a series
+    /// of saves: those made meanwhile are protected together.
+    fn protect_step(&self) -> bool {
+        if self.check_off.load(Ordering::Acquire) {
+            return false;
+        }
+        let started = std::time::Instant::now();
+        let more = self.log.protect_next();
+        if !self.ks.pool().exec.is_simulated() {
+            let rest = (started.elapsed() * PROTECT_REST).min(PROTECT_REST_MAX);
+            let c = self.clean.lock().unwrap();
+            drop(self.clean_cv.wait_timeout_while(c, rest, |c| !c.stop).unwrap());
+        }
+        more
     }
 
     fn relocated(&self) -> JobDone {
