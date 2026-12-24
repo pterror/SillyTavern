@@ -6,7 +6,7 @@ import { afterAll, test } from 'bun:test';
 import { fakeOwners } from './chat-test-people.js';
 import { storeCardGreetings, storedGreetingModel } from './chat-test-cards.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
-import { testEngines } from '../tests/util/test-engines.js';
+import { testEngine } from '../tests/util/test-engines.js';
 
 const { ChatEngine } = await import('./chat-engine.js');
 
@@ -74,159 +74,159 @@ async function fresh(engine) {
     return { store, chats, t, id, send, under, textsUnder, visible, visibleIds, duplicates };
 }
 
-for (const [kind, engine] of Object.entries(testEngines())) {
-    test(`${kind}: full cut merges into identical messages`, async () => {
-        const { store, chats, t, id, send, textsUnder, visible, duplicates } = await fresh(engine);
-        await send(null, ['g', 'ux', 'c1', 'u2', 'mine']);
-        await send('g', ['c1!']);
-        const [c1, u2] = (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: id.g, contents: [said('c1'), said('u2'), said('theirs')], actor: a })).node_ids;
-        await chats.goTo({ tree: t, node_id: id.mine, actor: a });
-        assert.deepEqual(await visible(), ['g', 'ux', 'c1', 'u2', 'mine']);
+const engine = testEngine();
 
-        assert.equal((await chats.cutEverywhere({ tree: t, first: id.ux, last: id.ux, actor: a, confirm: 'any' })).ok, true);
-        assert.deepEqual(await duplicates(), []);
-        assert.deepEqual(await textsUnder(id.g), ['c1!', 'c1']);
-        assert.deepEqual((await chats.externalIds(await chats.children(t, (await chats.messageIds([c1]))[0]))), [u2]);
-        assert.deepEqual(await textsUnder(u2), ['theirs', 'mine']);
-        assert.deepEqual(await visible(), ['g', 'c1', 'u2', 'mine']);
-        await store.close();
-    });
+test('full cut merges into identical messages', async () => {
+    const { store, chats, t, id, send, textsUnder, visible, duplicates } = await fresh(engine);
+    await send(null, ['g', 'ux', 'c1', 'u2', 'mine']);
+    await send('g', ['c1!']);
+    const [c1, u2] = (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: id.g, contents: [said('c1'), said('u2'), said('theirs')], actor: a })).node_ids;
+    await chats.goTo({ tree: t, node_id: id.mine, actor: a });
+    assert.deepEqual(await visible(), ['g', 'ux', 'c1', 'u2', 'mine']);
 
-    test(`${kind}: path cut merges moved and copied messages`, async () => {
-        const { store, chats, t, id, send, textsUnder, visible, visibleIds, duplicates } = await fresh(engine);
-        await send(null, ['g', 'ux', 'c1', 'u2']);
-        await send('c1', ['u3']);
-        await chats.goTo({ tree: t, node_id: id.u2, actor: a });
-        const [, theirs] = (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: id.g, contents: [said('c1'), said('u2'), said('below')], actor: a })).node_ids;
-        await chats.goTo({ tree: t, node_id: id.u2, actor: a });
-        assert.deepEqual(await visible(), ['g', 'ux', 'c1', 'u2']);
+    assert.equal((await chats.cutEverywhere({ tree: t, first: id.ux, last: id.ux, actor: a, confirm: 'any' })).ok, true);
+    assert.deepEqual(await duplicates(), []);
+    assert.deepEqual(await textsUnder(id.g), ['c1!', 'c1']);
+    assert.deepEqual((await chats.externalIds(await chats.children(t, (await chats.messageIds([c1]))[0]))), [u2]);
+    assert.deepEqual(await textsUnder(u2), ['theirs', 'mine']);
+    assert.deepEqual(await visible(), ['g', 'c1', 'u2', 'mine']);
+    await store.close();
+});
 
-        assert.equal((await chats.cutFromPath({ tree: t, first: id.ux, last: id.ux, actor: a, confirm: 'any' })).ok, true);
-        assert.deepEqual(await duplicates(), []);
-        assert.deepEqual(await textsUnder(id.g), ['ux', 'c1']);
-        assert.deepEqual(await visible(), ['g', 'c1', 'u2']);
-        assert.equal((await visibleIds())[2], theirs, 'session on merge target');
-        assert.deepEqual(await textsUnder(id.c1), ['u3'], 'cut keeps remaining children');
-        await store.close();
-    });
+test('path cut merges moved and copied messages', async () => {
+    const { store, chats, t, id, send, textsUnder, visible, visibleIds, duplicates } = await fresh(engine);
+    await send(null, ['g', 'ux', 'c1', 'u2']);
+    await send('c1', ['u3']);
+    await chats.goTo({ tree: t, node_id: id.u2, actor: a });
+    const [, theirs] = (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: id.g, contents: [said('c1'), said('u2'), said('below')], actor: a })).node_ids;
+    await chats.goTo({ tree: t, node_id: id.u2, actor: a });
+    assert.deepEqual(await visible(), ['g', 'ux', 'c1', 'u2']);
 
-    test(`${kind}: graft merges into identical message`, async () => {
-        const { store, chats, t, id, send, textsUnder, duplicates } = await fresh(engine);
-        await send(null, ['g', 'u1', 'c1']);
-        await send('g', ['mid']);
-        const [, keptBelow] = (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: id.mid, contents: [said('u1'), said('c2')], actor: a })).node_ids;
-        const grafted = /** @type {any} */ (await chats.graftMessage({ tree: t, treeSpeaker: ivy, after: id.g, before: id.u1, content: said('mid'), actor: a }));
-        assert.equal(grafted.node_id, id.mid, 'graft returns existing node');
-        assert.deepEqual(await duplicates(), []);
-        assert.deepEqual(await textsUnder(id.g), ['mid']);
-        assert.deepEqual(await textsUnder(id.mid), ['u1']);
-        const [u1] = await chats.children(t, (await chats.messageIds([id.mid]))[0]);
-        assert.deepEqual(await chats.externalIds(await chats.children(t, u1)), [keptBelow, id.c1]);
-        await store.close();
-    });
+    assert.equal((await chats.cutFromPath({ tree: t, first: id.ux, last: id.ux, actor: a, confirm: 'any' })).ok, true);
+    assert.deepEqual(await duplicates(), []);
+    assert.deepEqual(await textsUnder(id.g), ['ux', 'c1']);
+    assert.deepEqual(await visible(), ['g', 'c1', 'u2']);
+    assert.equal((await visibleIds())[2], theirs, 'session on merge target');
+    assert.deepEqual(await textsUnder(id.c1), ['u3'], 'cut keeps remaining children');
+    await store.close();
+});
 
-    test(`${kind}: author-only edit merges`, async () => {
-        const { store, chats, t, id, send, under, duplicates } = await fresh(engine);
-        await send(null, ['g']);
-        const mine = (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: id.g, contents: [{ ...said('hi'), is_user: true, name: 'You' }], actor: a })).node_ids[0];
-        const theirs = (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: id.g, contents: [said('hi')], actor: a })).node_ids[0];
-        assert.deepEqual(await under(id.g), [mine, theirs]);
-        const done = await chats.editMessages({ tree: t, treeSpeaker: ivy, edits: [{ node_id: theirs, patch: { is_user: true, name: 'You' }, finished: true }], actor: a });
-        assert.deepEqual(done.sameTextSwipes, [{ node_id: theirs, same: { node_id: mine } }]);
-        assert.deepEqual(await under(id.g), [mine]);
-        assert.deepEqual(await duplicates(), []);
-        await store.close();
-    });
+test('graft merges into identical message', async () => {
+    const { store, chats, t, id, send, textsUnder, duplicates } = await fresh(engine);
+    await send(null, ['g', 'u1', 'c1']);
+    await send('g', ['mid']);
+    const [, keptBelow] = (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: id.mid, contents: [said('u1'), said('c2')], actor: a })).node_ids;
+    const grafted = /** @type {any} */ (await chats.graftMessage({ tree: t, treeSpeaker: ivy, after: id.g, before: id.u1, content: said('mid'), actor: a }));
+    assert.equal(grafted.node_id, id.mid, 'graft returns existing node');
+    assert.deepEqual(await duplicates(), []);
+    assert.deepEqual(await textsUnder(id.g), ['mid']);
+    assert.deepEqual(await textsUnder(id.mid), ['u1']);
+    const [u1] = await chats.children(t, (await chats.messageIds([id.mid]))[0]);
+    assert.deepEqual(await chats.externalIds(await chats.children(t, u1)), [keptBelow, id.c1]);
+    await store.close();
+});
 
-    test(`${kind}: batched edits making duplicates leave one`, async () => {
-        const { store, chats, t, id, send, textsUnder, duplicates } = await fresh(engine);
-        await send(null, ['g', 'c1']);
-        await send('g', ['c2']);
-        await send('c1', ['u1']);
-        await send('c2', ['u2']);
-        const done = await chats.editMessages({ tree: t, treeSpeaker: ivy, edits: [
-            { node_id: id.c1, patch: { mes: 'same' }, finished: true },
-            { node_id: id.c2, patch: { mes: 'same' }, finished: true },
-        ], actor: a });
-        assert.deepEqual([done.applied, done.sameTextSwipes], [1, [{ node_id: id.c2, same: { node_id: id.c1 } }]]);
-        assert.deepEqual(await textsUnder(id.g), ['same']);
-        assert.deepEqual(await textsUnder(id.c1), ['u1', 'u2']);
-        assert.deepEqual(await duplicates(), []);
-        await store.close();
-    });
+test('author-only edit merges', async () => {
+    const { store, chats, t, id, send, under, duplicates } = await fresh(engine);
+    await send(null, ['g']);
+    const mine = (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: id.g, contents: [{ ...said('hi'), is_user: true, name: 'You' }], actor: a })).node_ids[0];
+    const theirs = (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: id.g, contents: [said('hi')], actor: a })).node_ids[0];
+    assert.deepEqual(await under(id.g), [mine, theirs]);
+    const done = await chats.editMessages({ tree: t, treeSpeaker: ivy, edits: [{ node_id: theirs, patch: { is_user: true, name: 'You' }, finished: true }], actor: a });
+    assert.deepEqual(done.sameTextSwipes, [{ node_id: theirs, same: { node_id: mine } }]);
+    assert.deepEqual(await under(id.g), [mine]);
+    assert.deepEqual(await duplicates(), []);
+    await store.close();
+});
 
-    test(`${kind}: move: merge by state changes`, async () => {
-        const { store, chats, t, id, send, textsUnder, duplicates } = await fresh(engine);
-        await send(null, ['g', 'ux']);
-        const gold = (/** @type {number} */ value) => [[{ key: 'gold', value }]];
-        const append = async (/** @type {string} */ after, /** @type {number} */ value) => (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: id[after], contents: [said('c1')], changes: gold(value), actor: a })).node_ids[0];
-        const theirs = await append('g', 1);
-        const other = await append('ux', 2);
-        const same = await append('ux', 1);
-        await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: same, contents: [said('u2')], actor: a });
-        assert.equal((await chats.cutEverywhere({ tree: t, first: id.ux, last: id.ux, actor: a, confirm: 'any' })).ok, true);
-        assert.deepEqual(await chats.externalIds(await chats.children(t, (await chats.messageIds([id.g]))[0])), [other, theirs]);
-        assert.deepEqual(await textsUnder(theirs), ['u2']);
-        assert.deepEqual(await duplicates(), []);
-        await store.close();
-    });
+test('batched edits making duplicates leave one', async () => {
+    const { store, chats, t, id, send, textsUnder, duplicates } = await fresh(engine);
+    await send(null, ['g', 'c1']);
+    await send('g', ['c2']);
+    await send('c1', ['u1']);
+    await send('c2', ['u2']);
+    const done = await chats.editMessages({ tree: t, treeSpeaker: ivy, edits: [
+        { node_id: id.c1, patch: { mes: 'same' }, finished: true },
+        { node_id: id.c2, patch: { mes: 'same' }, finished: true },
+    ], actor: a });
+    assert.deepEqual([done.applied, done.sameTextSwipes], [1, [{ node_id: id.c2, same: { node_id: id.c1 } }]]);
+    assert.deepEqual(await textsUnder(id.g), ['same']);
+    assert.deepEqual(await textsUnder(id.c1), ['u1', 'u2']);
+    assert.deepEqual(await duplicates(), []);
+    await store.close();
+});
 
-    test(`${kind}: no operation sequence leaves duplicate siblings`, async () => {
-        let seed = 0x5eed;
-        const random = () => {
-            seed = (seed + 0x6d2b79f5) | 0;
-            let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-            x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
-            return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
-        };
-        const pick = (/** @type {any[]} */ xs) => xs[Math.floor(random() * xs.length)];
-        const texts = ['ua', 'ub', 'ca', 'cb', 'Greeting 1'];
-        const content = () => (random() < 0.15
-            ? { name: 'System', is_user: false, is_system: true, mes: 'Tool calls: roll', extra: { tool_invocations: [{ id: pick(['t1', 't2']), name: 'roll', parameters: '{}', result: null }] } }
-            : said(pick(texts)));
-        const changes = () => pick([null, null, [{ key: 'gold', value: 1 }], [{ key: 'gold', value: 2 }]]);
-        for (let run = 0; run < 12; run++) {
-            const { store, chats, t, visibleIds, duplicates } = await fresh(engine);
-            /** @returns {Promise<{ id: string, parent: string | null }[]>} */
-            const all = async () => {
-                const out = [];
-                /** @type {(bigint | null)[]} */
-                const parents = [null];
-                while (parents.length) {
-                    const parent = /** @type {bigint | null} */ (parents.pop());
-                    const ids = await chats.children(t, parent);
-                    const [p] = parent === null ? [null] : await chats.externalIds([parent]);
-                    for (const x of await chats.externalIds(ids)) out.push({ id: /** @type {string} */ (x), parent: p });
-                    parents.push(...ids);
-                }
-                return out;
-            };
-            await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: null, contents: [said('ca')], actor: a });
-            const done = [];
-            for (let step = 0; step < 30; step++) {
-                const nodes = await all();
-                const node = pick(nodes);
-                const op = pick(['append', 'swipe', 'edit', 'edit', 'select', 'cutEverywhere', 'cutFromPath', 'graft', 'chain']);
-                done.push(op);
-                if (op === 'append') await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: node?.id ?? null, contents: [content()], changes: [changes()], actor: a });
-                else if (op === 'chain') await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: node?.id ?? null, contents: [content(), content()], changes: [changes(), changes()], actor: a });
-                else if (op === 'swipe' && node) await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: node.parent, contents: [content()], changes: [changes()], actor: a });
-                else if (op === 'edit' && node) await chats.editMessages({ tree: t, treeSpeaker: ivy, edits: [{ node_id: node.id, patch: { mes: pick(texts), is_user: random() < 0.5 }, changes: changes(), finished: random() < 0.8 }], actor: a });
-                else if (op === 'select' && node) await chats.goTo({ tree: t, node_id: node.id, actor: a });
-                else if ((op === 'cutEverywhere' || op === 'cutFromPath')) {
-                    const shown = await visibleIds();
-                    if (shown.length) {
-                        const fi = Math.floor(random() * shown.length);
-                        const li = fi + Math.floor(random() * (shown.length - fi));
-                        const cut = /** @type {any} */ (await (op === 'cutEverywhere' ? chats.cutEverywhere.bind(chats) : chats.cutFromPath.bind(chats))({ tree: t, first: shown[fi], last: shown[li], actor: a, confirm: 'any' }));
-                        assert.equal(cut.ok, true, `${op} ${JSON.stringify(cut)}`);
-                    }
-                } else if (op === 'graft' && node?.parent) {
-                    await chats.graftMessage({ tree: t, treeSpeaker: ivy, after: node.parent, before: node.id, content: said(pick(texts)), actor: a });
-                }
-                assert.deepEqual(await duplicates(), [], `run ${run} after ${done.join(', ')}`);
+test('move: merge by state changes', async () => {
+    const { store, chats, t, id, send, textsUnder, duplicates } = await fresh(engine);
+    await send(null, ['g', 'ux']);
+    const gold = (/** @type {number} */ value) => [[{ key: 'gold', value }]];
+    const append = async (/** @type {string} */ after, /** @type {number} */ value) => (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: id[after], contents: [said('c1')], changes: gold(value), actor: a })).node_ids[0];
+    const theirs = await append('g', 1);
+    const other = await append('ux', 2);
+    const same = await append('ux', 1);
+    await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: same, contents: [said('u2')], actor: a });
+    assert.equal((await chats.cutEverywhere({ tree: t, first: id.ux, last: id.ux, actor: a, confirm: 'any' })).ok, true);
+    assert.deepEqual(await chats.externalIds(await chats.children(t, (await chats.messageIds([id.g]))[0])), [other, theirs]);
+    assert.deepEqual(await textsUnder(theirs), ['u2']);
+    assert.deepEqual(await duplicates(), []);
+    await store.close();
+});
+
+test('no operation sequence leaves duplicate siblings', async () => {
+    let seed = 0x5eed;
+    const random = () => {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+        return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+    };
+    const pick = (/** @type {any[]} */ xs) => xs[Math.floor(random() * xs.length)];
+    const texts = ['ua', 'ub', 'ca', 'cb', 'Greeting 1'];
+    const content = () => (random() < 0.15
+        ? { name: 'System', is_user: false, is_system: true, mes: 'Tool calls: roll', extra: { tool_invocations: [{ id: pick(['t1', 't2']), name: 'roll', parameters: '{}', result: null }] } }
+        : said(pick(texts)));
+    const changes = () => pick([null, null, [{ key: 'gold', value: 1 }], [{ key: 'gold', value: 2 }]]);
+    for (let run = 0; run < 12; run++) {
+        const { store, chats, t, visibleIds, duplicates } = await fresh(engine);
+        /** @returns {Promise<{ id: string, parent: string | null }[]>} */
+        const all = async () => {
+            const out = [];
+            /** @type {(bigint | null)[]} */
+            const parents = [null];
+            while (parents.length) {
+                const parent = /** @type {bigint | null} */ (parents.pop());
+                const ids = await chats.children(t, parent);
+                const [p] = parent === null ? [null] : await chats.externalIds([parent]);
+                for (const x of await chats.externalIds(ids)) out.push({ id: /** @type {string} */ (x), parent: p });
+                parents.push(...ids);
             }
-            await store.close();
+            return out;
+        };
+        await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: null, contents: [said('ca')], actor: a });
+        const done = [];
+        for (let step = 0; step < 30; step++) {
+            const nodes = await all();
+            const node = pick(nodes);
+            const op = pick(['append', 'swipe', 'edit', 'edit', 'select', 'cutEverywhere', 'cutFromPath', 'graft', 'chain']);
+            done.push(op);
+            if (op === 'append') await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: node?.id ?? null, contents: [content()], changes: [changes()], actor: a });
+            else if (op === 'chain') await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: node?.id ?? null, contents: [content(), content()], changes: [changes(), changes()], actor: a });
+            else if (op === 'swipe' && node) await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: node.parent, contents: [content()], changes: [changes()], actor: a });
+            else if (op === 'edit' && node) await chats.editMessages({ tree: t, treeSpeaker: ivy, edits: [{ node_id: node.id, patch: { mes: pick(texts), is_user: random() < 0.5 }, changes: changes(), finished: random() < 0.8 }], actor: a });
+            else if (op === 'select' && node) await chats.goTo({ tree: t, node_id: node.id, actor: a });
+            else if ((op === 'cutEverywhere' || op === 'cutFromPath')) {
+                const shown = await visibleIds();
+                if (shown.length) {
+                    const fi = Math.floor(random() * shown.length);
+                    const li = fi + Math.floor(random() * (shown.length - fi));
+                    const cut = /** @type {any} */ (await (op === 'cutEverywhere' ? chats.cutEverywhere.bind(chats) : chats.cutFromPath.bind(chats))({ tree: t, first: shown[fi], last: shown[li], actor: a, confirm: 'any' }));
+                    assert.equal(cut.ok, true, `${op} ${JSON.stringify(cut)}`);
+                }
+            } else if (op === 'graft' && node?.parent) {
+                await chats.graftMessage({ tree: t, treeSpeaker: ivy, after: node.parent, before: node.id, content: said(pick(texts)), actor: a });
+            }
+            assert.deepEqual(await duplicates(), [], `run ${run} after ${done.join(', ')}`);
         }
-    });
-}
+        await store.close();
+    }
+});

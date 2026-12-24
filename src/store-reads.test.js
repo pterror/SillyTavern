@@ -9,7 +9,7 @@ import { reading } from '../engine/reads.js';
 import { fakeOwners } from './chat-test-people.js';
 import { readingPerRequest } from './user-stores.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
-import { testEngines } from '../tests/util/test-engines.js';
+import { testEngine } from '../tests/util/test-engines.js';
 
 const { ChatEngine } = await import('./chat-engine.js');
 
@@ -46,65 +46,65 @@ function heldWrite(write) {
 
 let n = 0;
 
-for (const [kind, engine] of Object.entries(testEngines())) {
-    test(`${kind}: listing openings during a delete answers as before the delete`, async () => {
-        const store = await engine.Store.open(path.join(root, `s${n++}`));
-        const chats = await ChatEngine.open(store, /** @type {any} */ (people));
-        const t = cara.id;
-        const [g1] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: null, contents: [msg('g1')], actor: a })).node_ids;
-        const [g2] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: null, contents: [msg('g2')], actor: b })).node_ids;
-        const [g3] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: null, contents: [msg('g3')], actor: a })).node_ids;
-        const list = () => chats.firstMessageSwipes({ tree: t, actor: a, range: { limit: 50 } });
-        const before = await list();
-        assert.deepEqual(before.swipes.map((/** @type {any} */ s) => s.node_id), [g1, g2, g3]);
+const engine = testEngine();
 
-        const deleting = heldWrite(async () => assert.deepEqual(await chats.deletePath({ tree: t, node_id: g2, actor: b }), { ok: true }));
-        const chatQuery = store.chatQuery;
-        let previous = '';
-        // Runs between reading the openings page and reading their messages.
-        store.chatQuery = async (/** @type {string} */ op, /** @type {object} */ args) => {
-            if (op === 'messages' && previous === 'openings') {
-                store.chatQuery = chatQuery;
-                await deleting();
-            }
-            previous = op;
-            return chatQuery(op, args);
-        };
-        const during = await reading(list);
-        assert.equal(store.chatQuery, chatQuery, 'delete ran between listing reads');
-        assert.deepEqual(during, before);
+test('listing openings during a delete answers as before the delete', async () => {
+    const store = await engine.Store.open(path.join(root, `s${n++}`));
+    const chats = await ChatEngine.open(store, /** @type {any} */ (people));
+    const t = cara.id;
+    const [g1] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: null, contents: [msg('g1')], actor: a })).node_ids;
+    const [g2] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: null, contents: [msg('g2')], actor: b })).node_ids;
+    const [g3] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: null, contents: [msg('g3')], actor: a })).node_ids;
+    const list = () => chats.firstMessageSwipes({ tree: t, actor: a, range: { limit: 50 } });
+    const before = await list();
+    assert.deepEqual(before.swipes.map((/** @type {any} */ s) => s.node_id), [g1, g2, g3]);
 
-        const later = await list();
-        assert.deepEqual(later.swipes.map((/** @type {any} */ s) => s.node_id), [g1, g3]);
-        await store.close();
-    });
-
-    test(`${kind}: request reads see one store snapshot plus own writes`, async () => {
-        const store = await engine.Store.open(path.join(root, `s${n++}`));
-        await store.commit([{ kind: 'fav', entity: 5n, fav: false }]);
-        const elsewhere = heldWrite(() => store.commit([{ kind: 'fav', entity: 5n, fav: true }]));
-        const app = express();
-        app.use(readingPerRequest);
-        app.get('/', async (_request, response) => {
-            const first = await store.fav(5n);
-            await elsewhere();
-            const second = await store.fav(5n);
-            await store.commit([{ kind: 'fav', entity: 6n, fav: true }]);
-            const own = await store.fav(6n);
-            const third = await store.fav(5n);
-            response.send({ first, second, own, third });
-        });
-        const server = app.listen(0, '127.0.0.1');
-        await new Promise(resolve => server.once('listening', resolve));
-        try {
-            const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
-            const res = await fetch(`http://127.0.0.1:${port}/`);
-            assert.deepEqual(await res.json(), { first: false, second: false, own: true, third: true });
-        } finally {
-            server.closeAllConnections?.();
-            await new Promise(resolve => server.close(resolve));
+    const deleting = heldWrite(async () => assert.deepEqual(await chats.deletePath({ tree: t, node_id: g2, actor: b }), { ok: true }));
+    const chatQuery = store.chatQuery;
+    let previous = '';
+    // Runs between reading the openings page and reading their messages.
+    store.chatQuery = async (/** @type {string} */ op, /** @type {object} */ args) => {
+        if (op === 'messages' && previous === 'openings') {
+            store.chatQuery = chatQuery;
+            await deleting();
         }
-        assert.equal(await store.fav(5n), true);
-        await store.close();
+        previous = op;
+        return chatQuery(op, args);
+    };
+    const during = await reading(list);
+    assert.equal(store.chatQuery, chatQuery, 'delete ran between listing reads');
+    assert.deepEqual(during, before);
+
+    const later = await list();
+    assert.deepEqual(later.swipes.map((/** @type {any} */ s) => s.node_id), [g1, g3]);
+    await store.close();
+});
+
+test('request reads see one store snapshot plus own writes', async () => {
+    const store = await engine.Store.open(path.join(root, `s${n++}`));
+    await store.commit([{ kind: 'fav', entity: 5n, fav: false }]);
+    const elsewhere = heldWrite(() => store.commit([{ kind: 'fav', entity: 5n, fav: true }]));
+    const app = express();
+    app.use(readingPerRequest);
+    app.get('/', async (_request, response) => {
+        const first = await store.fav(5n);
+        await elsewhere();
+        const second = await store.fav(5n);
+        await store.commit([{ kind: 'fav', entity: 6n, fav: true }]);
+        const own = await store.fav(6n);
+        const third = await store.fav(5n);
+        response.send({ first, second, own, third });
     });
-}
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise(resolve => server.once('listening', resolve));
+    try {
+        const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
+        const res = await fetch(`http://127.0.0.1:${port}/`);
+        assert.deepEqual(await res.json(), { first: false, second: false, own: true, third: true });
+    } finally {
+        server.closeAllConnections?.();
+        await new Promise(resolve => server.close(resolve));
+    }
+    assert.equal(await store.fav(5n), true);
+    await store.close();
+});

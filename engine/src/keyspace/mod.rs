@@ -498,6 +498,12 @@ impl Keyspace {
         self.version().runs.first().map_or(0, |r| r.covered)
     }
 
+    /// Whether `key` has a value in the runs, so that a crash can't undo it.
+    pub fn in_runs(&self, key: &[u8]) -> KsResult<bool> {
+        let vals = self.run_values(&self.version().runs, key, Vec::new())?;
+        Ok(val::fold(key, vals).and_then(|v| v.settled(key)).is_some())
+    }
+
     pub fn has_runs(&self) -> bool {
         !self.version().runs.is_empty()
     }

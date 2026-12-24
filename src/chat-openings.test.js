@@ -6,7 +6,7 @@ import { afterAll, test } from 'bun:test';
 import { fakeOwners } from './chat-test-people.js';
 import { storeCardGreetings, storedGreetingModel } from './chat-test-cards.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
-import { testEngines } from '../tests/util/test-engines.js';
+import { testEngine } from '../tests/util/test-engines.js';
 
 const { ChatEngine, greetingGroup } = await import('./chat-engine.js');
 
@@ -94,52 +94,52 @@ async function sameAsBefore(chats, tree) {
     });
 }
 
-for (const [kind, engine] of Object.entries(testEngines())) {
-    test(`${kind}: tree openings index matches longWayOpenings across card and chat changes`, async () => {
-        const store = await engine.Store.open(path.join(root, `${kind}-own`));
-        const cardOf = (/** @type {string[]} */ texts, /** @type {number[]} */ ids, /** @type {number | null} */ defaultId) => ({ greetings: texts.map((text, i) => ({ id: ids[i], text })), defaultId });
-        await storeCardGreetings(store, ann, cardOf(['A0', 'A1', 'A2', 'A3'], [0, 1, 2, 3], 2));
-        const chats = await ChatEngine.open(store, /** @type {any} */ ({ ...people, greetingModel: storedGreetingModel(store) }));
-        const t = ann.id;
-        const add = async (/** @type {string} */ mes, /** @type {Record<string, any>} */ extra = {}) => (await chats.addFirstMessages({ tree: t, treeSpeaker: ann, contents: [by(ann, mes, extra)], actor: a })).node_ids[0];
-        await sameAsBefore(chats, t);
-        await add('A1');
-        await add('A1, edited', { greeting_id: 1 });
-        await add('A3, edited', { greeting_id: 3 });
-        await add('A2');
-        await add('plain');
-        await add('from a deleted one', { greeting_id: 40 });
-        await sameAsBefore(chats, t);
+const engine = testEngine();
 
-        await storeCardGreetings(store, ann, cardOf(['A0', 'A1, changed', 'A2', 'A3', 'A4'], [0, 1, 2, 3, 4], 2));
-        await sameAsBefore(chats, t);
-        await storeCardGreetings(store, ann, cardOf(['A3', 'A0', 'A2', 'A4'], [3, 0, 2, 4], 4));
-        await sameAsBefore(chats, t);
-        await storeCardGreetings(store, ann, cardOf(['A4', 'A3, edited', 'A2'], [4, 3, 2], 3));
-        await sameAsBefore(chats, t);
-        await storeCardGreetings(store, ann, cardOf(['A2'], [2], null));
-        await sameAsBefore(chats, t);
-        await store.close();
-    });
+test('tree openings index matches longWayOpenings across card and chat changes', async () => {
+    const store = await engine.Store.open(path.join(root, 'own'));
+    const cardOf = (/** @type {string[]} */ texts, /** @type {number[]} */ ids, /** @type {number | null} */ defaultId) => ({ greetings: texts.map((text, i) => ({ id: ids[i], text })), defaultId });
+    await storeCardGreetings(store, ann, cardOf(['A0', 'A1', 'A2', 'A3'], [0, 1, 2, 3], 2));
+    const chats = await ChatEngine.open(store, /** @type {any} */ ({ ...people, greetingModel: storedGreetingModel(store) }));
+    const t = ann.id;
+    const add = async (/** @type {string} */ mes, /** @type {Record<string, any>} */ extra = {}) => (await chats.addFirstMessages({ tree: t, treeSpeaker: ann, contents: [by(ann, mes, extra)], actor: a })).node_ids[0];
+    await sameAsBefore(chats, t);
+    await add('A1');
+    await add('A1, edited', { greeting_id: 1 });
+    await add('A3, edited', { greeting_id: 3 });
+    await add('A2');
+    await add('plain');
+    await add('from a deleted one', { greeting_id: 40 });
+    await sameAsBefore(chats, t);
 
-    test(`${kind}: group openings index matches longWayOpenings across member changes`, async () => {
-        const store = await engine.Store.open(path.join(root, `${kind}-group`));
-        await storeCardGreetings(store, ann, { greetings: [{ id: 0, text: 'Ann 0' }, { id: 1, text: 'Ann 1' }], defaultId: 1 });
-        await storeCardGreetings(store, bo, { greetings: [{ id: 0, text: 'Bo 0' }, { id: 4, text: 'Bo 4' }, { id: 5, text: 'Bo 5' }], defaultId: 4 });
-        members = [ann.id, bo.id];
-        const chats = await ChatEngine.open(store, /** @type {any} */ ({ ...people, greetingModel: storedGreetingModel(store) }));
-        for (const [who, mes, extra] of /** @type {const} */ ([[bo, 'Bo 4', {}], [ann, 'Ann 0', {}], [bo, 'Bo 0, edited', { greeting_id: 0 }], [ann, 'Ann 1, edited', { greeting_id: 1 }], [bo, 'Bo 5', {}]])) {
-            await chats.addFirstMessages({ tree: band, treeSpeaker: null, contents: [by(who, mes, extra)], actor: a });
-        }
-        await sameAsBefore(chats, band);
-        members = [bo.id, ann.id];
-        await sameAsBefore(chats, band);
-        members = [bo.id];
-        await sameAsBefore(chats, band);
-        await storeCardGreetings(store, bo, { greetings: [{ id: 5, text: 'Bo 5' }, { id: 0, text: 'Bo 0' }], defaultId: 0 });
-        await sameAsBefore(chats, band);
-        members = [ann.id, bo.id];
-        await sameAsBefore(chats, band);
-        await store.close();
-    });
-}
+    await storeCardGreetings(store, ann, cardOf(['A0', 'A1, changed', 'A2', 'A3', 'A4'], [0, 1, 2, 3, 4], 2));
+    await sameAsBefore(chats, t);
+    await storeCardGreetings(store, ann, cardOf(['A3', 'A0', 'A2', 'A4'], [3, 0, 2, 4], 4));
+    await sameAsBefore(chats, t);
+    await storeCardGreetings(store, ann, cardOf(['A4', 'A3, edited', 'A2'], [4, 3, 2], 3));
+    await sameAsBefore(chats, t);
+    await storeCardGreetings(store, ann, cardOf(['A2'], [2], null));
+    await sameAsBefore(chats, t);
+    await store.close();
+});
+
+test('group openings index matches longWayOpenings across member changes', async () => {
+    const store = await engine.Store.open(path.join(root, 'group'));
+    await storeCardGreetings(store, ann, { greetings: [{ id: 0, text: 'Ann 0' }, { id: 1, text: 'Ann 1' }], defaultId: 1 });
+    await storeCardGreetings(store, bo, { greetings: [{ id: 0, text: 'Bo 0' }, { id: 4, text: 'Bo 4' }, { id: 5, text: 'Bo 5' }], defaultId: 4 });
+    members = [ann.id, bo.id];
+    const chats = await ChatEngine.open(store, /** @type {any} */ ({ ...people, greetingModel: storedGreetingModel(store) }));
+    for (const [who, mes, extra] of /** @type {const} */ ([[bo, 'Bo 4', {}], [ann, 'Ann 0', {}], [bo, 'Bo 0, edited', { greeting_id: 0 }], [ann, 'Ann 1, edited', { greeting_id: 1 }], [bo, 'Bo 5', {}]])) {
+        await chats.addFirstMessages({ tree: band, treeSpeaker: null, contents: [by(who, mes, extra)], actor: a });
+    }
+    await sameAsBefore(chats, band);
+    members = [bo.id, ann.id];
+    await sameAsBefore(chats, band);
+    members = [bo.id];
+    await sameAsBefore(chats, band);
+    await storeCardGreetings(store, bo, { greetings: [{ id: 5, text: 'Bo 5' }, { id: 0, text: 'Bo 0' }], defaultId: 0 });
+    await sameAsBefore(chats, band);
+    members = [ann.id, bo.id];
+    await sameAsBefore(chats, band);
+    await store.close();
+});

@@ -59,8 +59,6 @@ jobs:
         include: ${{ fromJSON(needs.plan.outputs.native) }}
     name: native (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
-    # targets.json marks the targets that ship only where they build (armv7); the others gate the release.
-    continue-on-error: ${{ matrix.optional == true }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0

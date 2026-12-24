@@ -8,7 +8,7 @@ import { claimTabSession, heldByOther } from './session-presence.js';
 import { fakeOwners } from './chat-test-people.js';
 import { storeCardGreetings, storedGreetingModel } from './chat-test-cards.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
-import { ENGINE_KINDS, testEngine } from '../tests/util/test-engines.js';
+import { testEngine } from '../tests/util/test-engines.js';
 
 const root = fs.mkdtempSync(path.join(testTmpdir(), 'session-presence-test-'));
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -42,88 +42,86 @@ test('heldByOther: session held by its tab token only', async () => {
     next.release();
 });
 
-for (const kind of ENGINE_KINDS) {
-    test(`forks with the original history (${kind})`, async () => {
-        const engine = testEngine();
-        const store = await engine.Store.open(path.join(root, `fork-${kind}`));
-        try {
-            const chats = await ChatEngine.open(store, people);
-            const actor = { user, session: S1 };
-            const [a, b, c] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: null, contents: [say('a'), say('b'), say('c')], actor })).node_ids;
-            assert.equal((await chats.step({ back: true, actor })).ok, true);
-            const position = await chats.sessionPosition(S1);
-            assert.deepEqual(position, { length: 3, cursor: 2 });
+test('forks with the original history', async () => {
+    const engine = testEngine();
+    const store = await engine.Store.open(path.join(root, 'fork'));
+    try {
+        const chats = await ChatEngine.open(store, people);
+        const actor = { user, session: S1 };
+        const [a, b, c] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: null, contents: [say('a'), say('b'), say('c')], actor })).node_ids;
+        assert.equal((await chats.step({ back: true, actor })).ok, true);
+        const position = await chats.sessionPosition(S1);
+        assert.deepEqual(position, { length: 3, cursor: 2 });
 
-            const dup = await chats.forkSession({ from: S1, ...position, user });
-            assert.equal(dup.ok, true);
-            const fork = /** @type {any} */ (dup).session;
-            assert.deepEqual(await chats.sessionPosition(fork), position);
-            assert.deepEqual(await chats.pointer(fork), { tree: t, at: b });
-            assert.equal((await chats.step({ back: false, actor: { user, session: fork } })).ok, true);
-            assert.deepEqual(await chats.pointer(fork), { tree: t, at: c });
-            assert.deepEqual(await chats.pointer(S1), { tree: t, at: b });
+        const dup = await chats.forkSession({ from: S1, ...position, user });
+        assert.equal(dup.ok, true);
+        const fork = /** @type {any} */ (dup).session;
+        assert.deepEqual(await chats.sessionPosition(fork), position);
+        assert.deepEqual(await chats.pointer(fork), { tree: t, at: b });
+        assert.equal((await chats.step({ back: false, actor: { user, session: fork } })).ok, true);
+        assert.deepEqual(await chats.pointer(fork), { tree: t, at: c });
+        assert.deepEqual(await chats.pointer(S1), { tree: t, at: b });
 
-            await chats.goTo({ tree: t, node_id: null, actor: { user, session: fork } });
-            await chats.goTo({ tree: t, node_id: c, actor });
-            assert.deepEqual(await chats.pointer(fork), { tree: t, at: null });
-            assert.deepEqual(await chats.pointer(S1), { tree: t, at: c });
-            assert.deepEqual(await chats.sessionPosition(fork), { length: 4, cursor: 4 });
-            assert.deepEqual(await chats.sessionPosition(S1), { length: 4, cursor: 4 });
+        await chats.goTo({ tree: t, node_id: null, actor: { user, session: fork } });
+        await chats.goTo({ tree: t, node_id: c, actor });
+        assert.deepEqual(await chats.pointer(fork), { tree: t, at: null });
+        assert.deepEqual(await chats.pointer(S1), { tree: t, at: c });
+        assert.deepEqual(await chats.sessionPosition(fork), { length: 4, cursor: 4 });
+        assert.deepEqual(await chats.sessionPosition(S1), { length: 4, cursor: 4 });
 
-            const restored = await chats.forkSession({ from: S1, length: 3, cursor: 2, user });
-            const r = /** @type {any} */ (restored).session;
-            assert.deepEqual(await chats.sessionPosition(r), { length: 3, cursor: 2 });
-            assert.deepEqual(await chats.pointer(r), { tree: t, at: b });
+        const restored = await chats.forkSession({ from: S1, length: 3, cursor: 2, user });
+        const r = /** @type {any} */ (restored).session;
+        assert.deepEqual(await chats.sessionPosition(r), { length: 3, cursor: 2 });
+        assert.deepEqual(await chats.pointer(r), { tree: t, at: b });
 
-            assert.deepEqual(await chats.forkSession({ from: S2, length: 0, cursor: 0, user }), { ok: false, reason: 'unknown session' });
-            await chats.deleteSession(S1);
-            assert.deepEqual(await chats.sessionPosition(r), { length: 3, cursor: 2 });
-            assert.equal((await chats.step({ back: true, actor: { user, session: r } })).ok, true);
-            assert.deepEqual(await chats.pointer(r), { tree: t, at: a });
-        } finally {
-            await store.close();
+        assert.deepEqual(await chats.forkSession({ from: S2, length: 0, cursor: 0, user }), { ok: false, reason: 'unknown session' });
+        await chats.deleteSession(S1);
+        assert.deepEqual(await chats.sessionPosition(r), { length: 3, cursor: 2 });
+        assert.equal((await chats.step({ back: true, actor: { user, session: r } })).ok, true);
+        assert.deepEqual(await chats.pointer(r), { tree: t, at: a });
+    } finally {
+        await store.close();
+    }
+});
+
+test('forkSession: out-of-range position forks at the source pointer', async () => {
+    const engine = testEngine();
+    const store = await engine.Store.open(path.join(root, 'fork-stale'));
+    try {
+        const chats = await ChatEngine.open(store, people);
+        const actor = { user, session: S1 };
+        const [, b] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: null, contents: [say('a'), say('b')], actor })).node_ids;
+        for (const position of [{ length: 9, cursor: 9 }, { length: 2, cursor: 0 }, { length: 2, cursor: 3 }]) {
+            const forked = /** @type {any} */ (await chats.forkSession({ from: S1, ...position, user }));
+            assert.equal(forked.ok, true, JSON.stringify(position));
+            assert.deepEqual(await chats.sessionPosition(forked.session), { length: 2, cursor: 2 });
+            assert.deepEqual(await chats.pointer(forked.session), { tree: t, at: b });
         }
-    });
+    } finally {
+        await store.close();
+    }
+});
 
-    test(`forkSession: out-of-range position forks at the source pointer (${kind})`, async () => {
-        const engine = testEngine();
-        const store = await engine.Store.open(path.join(root, `fork-stale-${kind}`));
-        try {
-            const chats = await ChatEngine.open(store, people);
-            const actor = { user, session: S1 };
-            const [, b] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: null, contents: [say('a'), say('b')], actor })).node_ids;
-            for (const position of [{ length: 9, cursor: 9 }, { length: 2, cursor: 0 }, { length: 2, cursor: 3 }]) {
-                const forked = /** @type {any} */ (await chats.forkSession({ from: S1, ...position, user }));
-                assert.equal(forked.ok, true, JSON.stringify(position));
-                assert.deepEqual(await chats.sessionPosition(forked.session), { length: 2, cursor: 2 });
-                assert.deepEqual(await chats.pointer(forked.session), { tree: t, at: b });
-            }
-        } finally {
-            await store.close();
-        }
-    });
-
-    test(`forkSession: a fork at the root shows the card greeting its source chose (${kind})`, async () => {
-        const engine = testEngine();
-        const store = await engine.Store.open(path.join(root, `fork-greeting-${kind}`));
-        try {
-            const chats = await ChatEngine.open(store, { ...people, greetingModel: storedGreetingModel(store) });
-            await storeCardGreetings(store, cara, { greetings: [{ id: 0, text: 'Hello' }, { id: 1, text: 'Welcome back' }], defaultId: 0 });
-            const shown = async (/** @type {string} */ session) => {
-                const o = await chats.firstMessageSwipes({ tree: t, actor: { user, session } });
-                return o.swipes[o.default_index - o.offset]?.mes ?? null;
-            };
-            await chats.chooseCardGreeting({ tree: t, greeting: { card: t, id: 1 }, actor: { user, session: S1 } });
-            assert.equal(await shown(S1), 'Welcome back');
-            const forked = /** @type {any} */ (await chats.forkSession({ from: S1, length: 0, cursor: 0, user }));
-            assert.equal(forked.ok, true);
-            assert.deepEqual(await chats.pointer(forked.session), { tree: t, at: null });
-            assert.equal(await shown(forked.session), 'Welcome back');
-            await chats.deleteSession(S1);
-            await chats.deleteSession(forked.session);
-            assert.equal(await shown(S2), 'Welcome back', 'a new tab after the choosing tab closed');
-        } finally {
-            await store.close();
-        }
-    });
-}
+test('forkSession: a fork at the root shows the card greeting its source chose', async () => {
+    const engine = testEngine();
+    const store = await engine.Store.open(path.join(root, 'fork-greeting'));
+    try {
+        const chats = await ChatEngine.open(store, { ...people, greetingModel: storedGreetingModel(store) });
+        await storeCardGreetings(store, cara, { greetings: [{ id: 0, text: 'Hello' }, { id: 1, text: 'Welcome back' }], defaultId: 0 });
+        const shown = async (/** @type {string} */ session) => {
+            const o = await chats.firstMessageSwipes({ tree: t, actor: { user, session } });
+            return o.swipes[o.default_index - o.offset]?.mes ?? null;
+        };
+        await chats.chooseCardGreeting({ tree: t, greeting: { card: t, id: 1 }, actor: { user, session: S1 } });
+        assert.equal(await shown(S1), 'Welcome back');
+        const forked = /** @type {any} */ (await chats.forkSession({ from: S1, length: 0, cursor: 0, user }));
+        assert.equal(forked.ok, true);
+        assert.deepEqual(await chats.pointer(forked.session), { tree: t, at: null });
+        assert.equal(await shown(forked.session), 'Welcome back');
+        await chats.deleteSession(S1);
+        await chats.deleteSession(forked.session);
+        assert.equal(await shown(S2), 'Welcome back', 'a new tab after the choosing tab closed');
+    } finally {
+        await store.close();
+    }
+});

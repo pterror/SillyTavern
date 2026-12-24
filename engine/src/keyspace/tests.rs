@@ -363,27 +363,29 @@ fn shared_pool_stays_in_budget() {
 #[test]
 fn range_estimate_is_cheap_and_close() {
     let dir = temp_dir("estimate");
-    let ks = open_with(
-        &dir,
-        KsConfig {
-            block_size: 4096,
-            ..SMALL
-        },
-    );
+    let cfg = KsConfig {
+        block_size: 4096,
+        ..SMALL
+    };
+    // Room for everything, so that nothing is flushed or merged while estimates are compared.
+    let ks = Keyspace::open(&dir, cfg, Pool::new(16 << 20, 64 << 10, 4, 1, 2, 2)).unwrap();
+    ks.start(Box::new(NoHooks)).unwrap();
     let n = 40_000u64;
     let mut end = 0;
     for i in 0..n {
         end += 1;
-        wait_for_room(ks.pool());
         ks.insert([(key(i * 7919 % n), Val::Put(vec![1; 9]))], Some((end, 1)));
+        if i == n - 3000 || i == n - 1 {
+            ks.freeze_at(end);
+            ks.wait_flushed().unwrap();
+        }
     }
-    ks.freeze_at(end);
-    ks.wait_flushed().unwrap();
+    ks.wait_merged();
     for i in n..n + 500 {
         end += 1;
         ks.insert([(key(i), Val::Put(vec![1; 9]))], Some((end, 1)));
     }
-    assert!(ks.stats().runs > 1);
+    assert_eq!(ks.stats().runs, 2);
     for (a, b) in [
         (0, n + 500),
         (100, 101),

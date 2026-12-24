@@ -5,7 +5,7 @@ import { afterAll, test } from 'bun:test';
 
 import { fakeOwners } from './chat-test-people.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
-import { testEngines } from '../tests/util/test-engines.js';
+import { testEngine } from '../tests/util/test-engines.js';
 
 const { ChatEngine } = await import('./chat-engine.js');
 
@@ -22,34 +22,34 @@ const a = { user: 'tester', session: '0190a1b2-0000-7000-8000-0000000000c1' };
 const msg = (/** @type {string} */ mes) => ({ name: 'Someone', is_user: false, is_system: false, mes, extra: {} });
 
 let n = 0;
-for (const [kind, engine] of Object.entries(testEngines())) {
-    test(`${kind}: tip bookmark follows reply; start over keeps line listed`, async () => {
-        const store = await engine.Store.open(path.join(root, `s${n++}`));
-        const chats = await ChatEngine.open(store, people);
-        let clock = 1_760_090_000_000;
-        chats.now = () => (clock += 1000);
-        const send = async (/** @type {string | null} */ after, /** @type {string} */ text) =>
-            (await chats.appendMessages({ tree: 1n, treeSpeaker: cast[0], after, contents: [msg(text)], actor: a })).node_ids[0];
+const engine = testEngine();
 
-        const one = await send(null, 'one');
-        const made = /** @type {any} */ (await chats.createBookmark({ tree: 1n, node_id: one, name: 'Mark', actor: a }));
-        const reply = await send(one, 'one-reply');
-        const list = (await chats.chatList({ tree: 1n, limit: 10 })).rows;
-        assert.deepEqual(list.map(r => [r.kind, r.last_mes, r.name]), [['at', 'one-reply', 'Mark']], 'bookmark follows reply; tip bookmark listed as tip');
-        assert.equal(list[0].at, reply);
+test('tip bookmark follows reply; start over keeps line listed', async () => {
+    const store = await engine.Store.open(path.join(root, `s${n++}`));
+    const chats = await ChatEngine.open(store, people);
+    let clock = 1_760_090_000_000;
+    chats.now = () => (clock += 1000);
+    const send = async (/** @type {string | null} */ after, /** @type {string} */ text) =>
+        (await chats.appendMessages({ tree: 1n, treeSpeaker: cast[0], after, contents: [msg(text)], actor: a })).node_ids[0];
 
-        await chats.goTo({ tree: 1n, node_id: null, actor: a });
-        assert.deepEqual((await chats.chatList({ tree: 1n, limit: 10 })).rows.map(r => [r.kind, r.last_mes]), [['group', 'one-reply']], 'start over keeps line listed');
-        assert.deepEqual(await chats.changeBookmark({ tree: 1n, bookmark: String(made.bookmark), change: { delete: true } }), { ok: true });
-        await store.close();
-    });
+    const one = await send(null, 'one');
+    const made = /** @type {any} */ (await chats.createBookmark({ tree: 1n, node_id: one, name: 'Mark', actor: a }));
+    const reply = await send(one, 'one-reply');
+    const list = (await chats.chatList({ tree: 1n, limit: 10 })).rows;
+    assert.deepEqual(list.map(r => [r.kind, r.last_mes, r.name]), [['at', 'one-reply', 'Mark']], 'bookmark follows reply; tip bookmark listed as tip');
+    assert.equal(list[0].at, reply);
 
-    test(`${kind}: keyless message throws; deleted returns null`, async () => {
-        const store = await engine.Store.open(path.join(root, `s${n++}`));
-        const chats = await ChatEngine.open(store, people);
-        assert.throws(() => chats.externalId({ id: 7n, oldKey: null }), /no key/);
-        assert.equal(chats.externalId({ id: 7n, oldKey: 'abc' }), 'abc');
-        assert.deepEqual(await chats.externalIds([123456n]), [null]);
-        await store.close();
-    });
-}
+    await chats.goTo({ tree: 1n, node_id: null, actor: a });
+    assert.deepEqual((await chats.chatList({ tree: 1n, limit: 10 })).rows.map(r => [r.kind, r.last_mes]), [['group', 'one-reply']], 'start over keeps line listed');
+    assert.deepEqual(await chats.changeBookmark({ tree: 1n, bookmark: String(made.bookmark), change: { delete: true } }), { ok: true });
+    await store.close();
+});
+
+test('keyless message throws; deleted returns null', async () => {
+    const store = await engine.Store.open(path.join(root, `s${n++}`));
+    const chats = await ChatEngine.open(store, people);
+    assert.throws(() => chats.externalId({ id: 7n, oldKey: null }), /no key/);
+    assert.equal(chats.externalId({ id: 7n, oldKey: 'abc' }), 'abc');
+    assert.deepEqual(await chats.externalIds([123456n]), [null]);
+    await store.close();
+});

@@ -66,6 +66,19 @@ fn text(s: &str) -> Vec<u8> {
     wtf8_from_utf16(&s.encode_utf16().collect::<Vec<_>>())
 }
 
+fn set_text(e: u64, t: &str) -> Record {
+    rec(
+        "textValue",
+        vec![
+            Value::Sel(0, e),
+            Value::Field(FieldRef::Code(1)),
+            Value::Text(text(t)),
+            Value::Absent,
+            Value::Absent,
+        ],
+    )
+}
+
 type State = Vec<(Option<bool>, Option<Vec<u8>>)>;
 
 fn read_state(s: &Store) -> StoreResult<State> {
@@ -135,16 +148,7 @@ fn drive(
             } else {
                 let t = format!("v{i}{}", "x".repeat(rng.below(case.text) as usize));
                 state[e as usize].1 = Some(text(&t));
-                recs.push(rec(
-                    "textValue",
-                    vec![
-                        Value::Sel(0, e),
-                        Value::Field(FieldRef::Code(1)),
-                        Value::Text(text(&t)),
-                        Value::Absent,
-                        Value::Absent,
-                    ],
-                ));
+                recs.push(set_text(e, &t));
             }
         }
         run.states.push(state.clone());
@@ -331,6 +335,77 @@ fn cleaning_stops_after_failed_write() {
         let _ = fs::remove_dir_all(&dir);
     }
     assert!(stopped > 0, "no failed write was cleaning's");
+}
+
+/// Writes every text again and flushes, so that the log files before this are dead.
+fn rewrite(s: &Store, round: u64) {
+    for i in 0..4 * ENTITIES {
+        s.commit_wait(vec![set_text(i % ENTITIES, &format!("{round} {}", "x".repeat(100)))]).unwrap();
+    }
+    s.inner.ks.freeze_at(s.durable_end());
+    s.inner.ks.wait_flushed().unwrap();
+    s.clean().unwrap();
+}
+
+fn assert_cleans(s: &Store) {
+    let before = s.stats().cleaned_files;
+    for round in 100..103 {
+        rewrite(s, round);
+    }
+    assert!(s.stats().cleaned_files > before, "no log file is cleaned anymore");
+}
+
+#[test]
+fn cleaning_goes_on_after_a_crash_that_follows_a_removal() {
+    let mut removals = 0;
+    for rounds in 1..6 {
+        let dir = temp_dir("removed");
+        let open = || Store::open_in(&dir, SMALL, Pool::simulated(1 << 20, 64 << 10, 2, 2, rounds)).unwrap();
+        let s = open();
+        for round in 0..rounds {
+            rewrite(&s, round);
+        }
+        removals += s.stats().removed_bytes;
+        s.abandon();
+        drop(s);
+        let s = std::mem::ManuallyDrop::new(open());
+        s.wait_ready().unwrap();
+        s.clean().unwrap();
+        for e in 0..ENTITIES {
+            let now = s.text(e, &FieldRef::Code(1)).unwrap().unwrap();
+            assert!(now.starts_with(format!("{} ", rounds - 1).as_bytes()));
+        }
+        assert_cleans(&s);
+        drop(std::mem::ManuallyDrop::into_inner(s));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+    assert!(removals > 0, "no file was removed before a crash");
+}
+
+/// Stores that earlier versions left with a missing file still waiting to be cleaned.
+#[test]
+fn cleaning_skips_files_that_are_gone() {
+    let dir = temp_dir("gone");
+    let s = Store::open(&dir, SMALL).unwrap();
+    rewrite(&s, 0);
+    let queued = (key::id(key::CLEAN, 0), key::id(key::DEAD, 0));
+    let (clean, dead) = queued.clone();
+    s.inner.clean.lock().unwrap().stop = true;
+    s.derive_now(move |_, out| {
+        out.put(clean, Vec::new());
+        out.add(dead, 5000);
+        Ok(())
+    })
+    .unwrap();
+    s.close();
+    let _ = fs::remove_file(s.log().file_path(0));
+    drop(s);
+    let s = Store::open(&dir, SMALL).unwrap();
+    assert_cleans(&s);
+    assert_eq!(s.get(&queued.0).unwrap(), None);
+    assert_eq!(s.get(&queued.1).unwrap(), None);
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
