@@ -54,6 +54,16 @@ const GENERATE_URL = '/api/generation/generate';
  * @property {any} data Non-streamed body: a `WholeReply`, `pending_tool_calls`, or `aborted`.
  * @property {string} generationId
  * @property {any} settingsSaved Parsed `X-ST-Settings-Saved` header, or null.
+ * @property {Turn | null} turn Null where nobody replies.
+ */
+
+/**
+ * @typedef {object} Turn One reply of a round.
+ * @property {string} round
+ * @property {number} n
+ * @property {string} type
+ * @property {{ avatar: string, name: string }} speaker
+ * @property {boolean} last Whether no other can follow it.
  */
 
 /**
@@ -67,12 +77,12 @@ function errorMessageOf(body) {
 }
 
 /**
- * Parses the `X-ST-Settings-Saved` header.
  * @param {Response} response
- * @returns {any}
+ * @param {string} name of a header holding URI-encoded JSON
+ * @returns {any} null without it
  */
-export function settingsSavedOf(response) {
-    const header = response.headers.get('X-ST-Settings-Saved');
+function jsonHeader(response, name) {
+    const header = response.headers.get(name);
     if (!header) return null;
     try {
         return JSON.parse(decodeURIComponent(header));
@@ -80,6 +90,13 @@ export function settingsSavedOf(response) {
         return null;
     }
 }
+
+/**
+ * Parses the `X-ST-Settings-Saved` header.
+ * @param {Response} response
+ * @returns {any}
+ */
+export const settingsSavedOf = response => jsonHeader(response, 'X-ST-Settings-Saved');
 
 /**
  * Shows quota and moderation details from an error body, then throws `{ error: { message } }`.
@@ -187,12 +204,35 @@ export async function sendGeneration(body, signal, url = GENERATE_URL) {
         takeInStoppedReply(generationId);
         throw error;
     }
+    return answerOf(response, generationId);
+}
+
+/**
+ * Waits for turn `n` of a round and reads it from its start.
+ * @param {string} round
+ * @param {number} n
+ * @param {AbortSignal} signal
+ * @returns {Promise<SentGeneration | null>} null when the round ended before it
+ */
+export async function nextTurnOf(round, n, signal) {
+    const response = await fetch(`/api/generation/round/${encodeURIComponent(round)}/${n}`, { headers: getRequestHeaders(), cache: 'no-cache', signal });
+    if (response.status === 204 || response.status === 404) return null;
+    return answerOf(response, beginServerGeneration(response.headers.get('X-Generation-Id') ?? undefined));
+}
+
+/**
+ * @param {Response} response
+ * @param {string} generationId
+ * @returns {Promise<SentGeneration>}
+ */
+async function answerOf(response, generationId) {
     reportStoredHeader(response);
+    const turn = jsonHeader(response, 'X-ST-Turn');
     const connection = response.headers.get('X-ST-Connection') ?? '';
     const settingsSaved = settingsSavedOf(response);
     if (response.ok && response.headers.get('X-ST-Stream-Format') === 'compact-v1') {
         streamServerGeneration(generationId);
-        return { connection, stream: streamOf(response), data: null, generationId, settingsSaved };
+        return { connection, stream: streamOf(response), data: null, generationId, settingsSaved, turn };
     }
     try {
         const data = await response.json().catch(() => ({ error: { message: response.statusText } }));
@@ -200,7 +240,7 @@ export async function sendGeneration(body, signal, url = GENERATE_URL) {
         if (!response.ok || data?.error) failWith(data, settingsSaved);
         if (data?.prompt_summary) await eventSource.emit(event_types.GENERATION_PROMPT, data.prompt_summary);
         showTokenizerWarnings(data.warnings);
-        return { connection, stream: null, data, generationId, settingsSaved };
+        return { connection, stream: null, data, generationId, settingsSaved, turn };
     } catch (error) {
         takeInStoppedReply(generationId);
         throw error;
@@ -220,9 +260,9 @@ export function onStoppedReply(handler) {
 }
 
 /**
- * @param {string} generationId
+ * @param {string} generationId or a round's id
  */
-function takeInStoppedReply(generationId) {
+export function takeInStoppedReply(generationId) {
     takeStopResult(generationId)?.then(stop => onStoppedReplyStored(stop));
 }
 

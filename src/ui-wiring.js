@@ -16,6 +16,8 @@ import { coveredBy } from './settings-model/interface-places.js';
 import { settingNames } from '../public/scripts/setting-schemas.js';
 import { swipesFeature } from '@st/swipes/server';
 import { activationsFeature } from '@st/activations/server';
+import { repliesFeature } from '@st/replies/server';
+import { RUNNING_VIEW } from '@st/replies/protocol';
 import { worldbuildingFeature } from '@st/worldbuilding/server';
 import { nameStylesFeature } from '@st/name-styles/server';
 import { storedImageUrl } from '@st/name-styles/name-style';
@@ -82,6 +84,8 @@ import { damageMessage } from './damaged.js';
 import { getEngine } from '../engine/load.js';
 import { openReading, outsideReadings, reading } from '../engine/reads.js';
 import { actionsOf, duringAction } from './action-memory.js';
+import { isAutomatic, startAutomatic, stopAutomatic } from './automatic-replies.js';
+import { roundEvents, roundOf, runningRounds, stopRound } from './rounds.js';
 import { hashGreetingText } from './greeting-ops.js';
 import { scopedMacroSources, macroAuthorshipOf } from '../public/scripts/text-authorship.js';
 import { scopeMacroValues } from './message-macros.js';
@@ -663,6 +667,45 @@ const whereOf = sources => sources.flatMap(s => {
     return [];
 });
 
+/** @type {import('./rounds.js').Generate} */
+const generateTurn = async (request, response) => {
+    // Loaded late: the endpoints import this module.
+    const generation = await import('./endpoints/generation.js');
+    return generation.generateTurn(request, response);
+};
+
+/** @type {import('@st/replies/server').Ports} */
+const repliesPorts = {
+    running: (user, tree) => runningRounds(user.handle).filter(round => String(round.tree) === tree && round.current).map(round => {
+        const { current } = round;
+        return {
+            id: round.id,
+            session: round.session,
+            asked: round.turns[0].entry.id,
+            turn: current.n,
+            type: current.type,
+            after: current.after,
+            speaker: current.speaker,
+            waiting: round.waiting.map(({ avatar }) => avatar),
+        };
+    }),
+    async stop(user, id) {
+        const running = roundOf(id, user.handle);
+        if (!running || running.over) return false;
+        await stopRound(id, user.handle);
+        return true;
+    },
+    automatic: {
+        in: (session, tree) => isAutomatic(session, BigInt(tree)),
+        start: ({ user, actsFor, device }, tree) => startAutomatic({ user, session: actsFor, device, tree: BigInt(tree) }, generateTurn, () => ui.changed(user, [RUNNING_VIEW])),
+        stop: stopAutomatic,
+    },
+};
+
+roundEvents.on('changed', (/** @type {import('./rounds.js').Round} */ round) => {
+    ui.changed({ handle: round.handle, directories: round.asked.user.directories }, [RUNNING_VIEW]);
+});
+
 /** @type {import('@st/activations/server').Ports} */
 const activationsPorts = {
     nameStylesOf: (context, view, things) => nameStyles.nameStylesOf(context, view, things),
@@ -1043,7 +1086,7 @@ export const tabs = tabsFeature(tabPorts, [
 /** @param {unknown} error e.g. the account was closed */
 const notRemembered = error => console.warn('[actions] an action is not remembered:', error);
 
-export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isToken: isTokenSetting }), swipesFeature(swipesPorts), activationsFeature(activationsPorts), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature], {
+export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isToken: isTokenSetting }), swipesFeature(swipesPorts), activationsFeature(activationsPorts), repliesFeature(repliesPorts), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature], {
     sessionStore: {
         read: async (user, session) => readTabStates(await libOf(user), session),
         write: async (user, session, name, value) => writeTabState(await libOf(user), session, name, value),

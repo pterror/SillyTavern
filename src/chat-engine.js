@@ -3704,6 +3704,25 @@ export class ChatEngine {
     }
 
     /**
+     * The messages of the line that ends at `at`, last first, read a few at a time. A damaged one is given as
+     * `damagedMessage`.
+     * @param {{ tree: bigint, at: string }} p
+     * @returns {AsyncGenerator<Record<string, any>, void, void>}
+     */
+    async* lineUp({ tree, at }) {
+        const [atId] = await this.messageIds([at]);
+        if (atId === null) return;
+        const ids = /** @type {bigint[]} */ (await this.store.chatQuery('path', { tree, at: atId }));
+        for (let end = ids.length, size = 4; end > 0; end -= size, size = Math.min(size * 2, 64)) {
+            const read = ids.slice(Math.max(0, end - size), end);
+            const all = await this.stored(read);
+            const piece = read.map(id => all.get(id));
+            const messages = await this.decoded(piece, { shown: true });
+            for (let i = piece.length - 1; i >= 0; i--) yield { ...messages[i], node_id: this.externalId(piece[i]) };
+        }
+    }
+
+    /**
      * Page form of a line's messages: id, sibling position, bookmarks at each, and the itemized-prompt flag.
      * @param {bigint} tree
      * @param {bigint[]} ids

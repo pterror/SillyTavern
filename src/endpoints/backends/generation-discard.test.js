@@ -10,7 +10,7 @@ import express from 'express';
 import { write as writeCard } from '../../character-card-parser.js';
 import '../../fetch-patch.js';
 import { streamAsSetting } from '../../../tests/util/stream-as-setting.js';
-import { handleGenerationDiscard, handleGenerationStop } from '../../generation-stop.js';
+import { handleGenerationDiscard, handleGenerationStop } from '../../rounds.js';
 import { routerWithGenerate } from '../../../tests/util/router-with-generate.js';
 import { test } from 'bun:test';
 

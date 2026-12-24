@@ -567,16 +567,13 @@ export async function saveSettingsKeys(page, keys, shown = keys) {
 }
 
 /**
- * Sets `textgenerationwebui_settings.streaming` (the field `text/streaming`, which /api/settings/save-partial doesn't
- * write by path) and saves it as the page does.
  * @param {import('@playwright/test').Page} page
  * @param {boolean} streaming
  */
 export async function setTextStreaming(page, streaming) {
     await page.evaluate(async (streaming) => {
-        // @ts-ignore
-        stTest.context().textCompletionSettings.streaming = streaming;
-        await (await import('/script.js')).saveSettings('textgenerationwebui_settings');
+        const { stateSetting } = await import('/scripts/settings-state.js');
+        await stateSetting('text/streaming', streaming);
     }, streaming);
 }
 

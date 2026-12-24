@@ -86,28 +86,6 @@ export function getSortableDelay() {
 }
 
 /**
- * Rearranges an array in a random order.
- * @param {any[]} array The array to shuffle.
- * @returns {any[]} The shuffled array.
- * @example
- * shuffle([1, 2, 3]); // [2, 3, 1]
- */
-export function shuffle(array) {
-    let currentIndex = array.length,
-        randomIndex;
-
-    while (currentIndex != 0) {
-        randomIndex = Math.floor(Math.random() * currentIndex);
-        currentIndex--;
-        [array[currentIndex], array[randomIndex]] = [
-            array[randomIndex],
-            array[currentIndex],
-        ];
-    }
-    return array;
-}
-
-/**
  * Downloads a file to the user's devices.
  * @param {BlobPart} content File content to download.
  * @param {string} fileName File name.
@@ -535,27 +513,6 @@ export function getCharaFilename(avatar) {
     const fileName = avatar ?? getCurrentCharacter()?.avatar;
 
     return fileName?.replace(/\.[^/.]+$/, '') ?? null;
-}
-
-/**
- * Extracts words from a string.
- * @param {string} value The string to extract words from.
- * @returns {string[]} The extracted words.
- * @example
- * extractAllWords('Hello, world!'); // ['hello', 'world']
- */
-export function extractAllWords(value) {
-    const words = [];
-
-    if (!value) {
-        return words;
-    }
-
-    const matches = value.matchAll(/\b\w+\b/gim);
-    for (let match of matches) {
-        words.push(match[0].toLowerCase());
-    }
-    return words;
 }
 
 

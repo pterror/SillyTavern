@@ -535,13 +535,25 @@ function spokenBy({ chat, name2, speaker = null }) {
  */
 const roundOf = ({ round }) => (round ? { gen_id: round.id } : {});
 
+/**
+ * Who stores the reply, whose tab goes to it, unless the tab has gone to another chat since.
+ * @param {import('./chat-request.js').ChatContext} chat
+ * @returns {Promise<import('./chat-engine.js').Actor>}
+ */
+async function storingActor({ store, tree, session }) {
+    const actor = session.actor();
+    const at = actor.session ? await store.chats.pointer(actor.session) : null;
+    return at === null || at.tree === tree ? actor : { user: actor.user, session: null };
+}
+
 /** @returns {Promise<StoredReply|{error: string}|null>} */
 async function storeReply(pending, generatedText) {
     const { chat, anchorNodeId, isSwipe, isContinue, anchorContent } = pending;
     if (!generatedText) {
         return null;
     }
-    const { store, tree, treeSpeaker, session } = chat;
+    const { store, tree, treeSpeaker } = chat;
+    const actor = await storingActor(chat);
     const changes = [...(Array.isArray(chat.replyChanges) ? chat.replyChanges : []), REPLIED];
     const writer = (await chat.writer?.('model')) ?? MODEL;
 
@@ -570,7 +582,7 @@ async function storeReply(pending, generatedText) {
         const mes = finished.mes;
         const extra = { ...(anchorContent.extra && typeof anchorContent.extra === 'object' ? anchorContent.extra : {}), ...finished.extra };
         const edited = await store.chats.editMessages({
-            tree, treeSpeaker, edits: [{ node_id: anchorNodeId, content: storedForm({ ...anchorContent, mes, title, extra, ...times }), changes }], actor: session.actor(), writer,
+            tree, treeSpeaker, edits: [{ node_id: anchorNodeId, content: storedForm({ ...anchorContent, mes, title, extra, ...times }), changes }], actor, writer,
         });
         if (edited.rejected.length) {
             console.error('continue not stored:', edited.rejected[0].reason);
@@ -590,7 +602,7 @@ async function storeReply(pending, generatedText) {
     }
     const appended = after === null
         ? await appendUnderStart(chat, { contents: [replyContent], changes: [changes], writer })
-        : await store.chats.appendMessages({ tree, treeSpeaker, after, contents: [replyContent], changes: [changes], actor: session.actor(), writer });
+        : await store.chats.appendMessages({ tree, treeSpeaker, after, contents: [replyContent], changes: [changes], actor, writer });
     if (!appended.ok || !appended.node_ids.length) {
         console.error('reply not stored:', appended.reason);
         return { error: String(appended.reason ?? (isSwipe ? 'the new swipe could not be written' : 'the reply could not be written')) };

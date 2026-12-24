@@ -53,11 +53,8 @@ import {
     getGroupNames,
     groupsStore,
     selected_group,
-    is_group_generating,
     resetSelectedGroup,
     select_group_chats,
-    regenerateGroup,
-    group_generation_id,
     createNewGroupChat,
     getGroupAvatar,
     importGroupChat,
@@ -76,8 +73,6 @@ import {
     resetMovableStyles,
     markCharacterEditorCountsStale,
     applyPowerUserSettings,
-    autoSwipes,
-    autoContinueSettings,
     mediaAutoplay,
     mediaVolume,
     streamFadesIn,
@@ -322,9 +317,9 @@ import { forgetNearSiblings, holdNearSiblings, nameOf, nearSibling } from './scr
 export { switchToNode };
 import {
     Generate, buildPrompt, stopGeneration, sendCarryingSettings,
-    streamingProcessor, abortController, setAbortController, kobold_horde_model, generation_started,
+    streamingProcessor, kobold_horde_model, generation_started,
     _messageSnapshots, _snapshotMessages, markStoredAs, isAsStored, forgetStored, finishStreamedReplyPersistence, takeReply, showStoppedReply,
-    beginSwipeReply, isReplyGenerating, discardStreamedReply,
+    beginSwipeReply, isReplyGenerating, roundGoesOn, discardStreamedReply,
 } from './scripts/generation.js';
 import { takeTextCounts } from './scripts/text-counts.js';
 import { tokenCount } from './scripts/token-count.js';
@@ -340,6 +335,7 @@ export {
 };
 import { compressRequest, setRequestCompressionConfig } from './scripts/request-compression.js';
 import { swipesOldPage, canJumpToSwipeForMessage, canOpenSwipePickerForMessage, initSwipePicker, openSwipes } from './scripts/swipes.js';
+import { initRunningRounds, repliesOldPage } from './scripts/running-rounds.js';
 import { activationsOldPage, initLoreMarks, loreMarks, updateLoreMark } from './scripts/activations.js';
 import { chatLinkOverlay, takeChatLinks } from './scripts/chat-links.js';
 
@@ -1135,7 +1131,6 @@ let popup_type = '';
 export let online_status = 'no_connection';
 
 export let is_send_press = false; //Send generation
-const isGenerating = () => (is_send_press || is_group_generating);
 
 let this_del_mes = -1;
 
@@ -1427,6 +1422,7 @@ async function firstLoadInit() {
         },
         swipes: swipesOldPage,
         activations: activationsOldPage,
+        replies: repliesOldPage,
         worldbuilding: {
             notify: worldbuildingNotice,
             text: (overlays, label) => promptTextPorts({ overlays, label, editorClass: '' }),
@@ -1521,6 +1517,7 @@ async function firstLoadInit() {
     initAccessibility();
     initSwipePicker();
     initLoreMarks();
+    initRunningRounds();
     addDebugFunctions();
 
     stageTimings.push({ stage: currentStageLabel, ms: performance.now() - stageStart });
@@ -1610,7 +1607,7 @@ export function setAnimationDuration(ms = null) {
 export async function selectCharacterByAvatar(
     avatar, { switchMenu = true, toastMissing = true, inTab = false, preview = undefined } = {},
 ) {
-    if (selected_group && is_group_generating) {
+    if (selected_group && is_send_press) {
         return true;
     }
     if (!inTab && !await openInChatTab({ avatar }, preview === undefined ? {} : { preview })) {
@@ -2185,7 +2182,7 @@ export async function requestTextareaSend(source) {
         if (source === 'button') cancelQueuedSend();
         return;
     }
-    const inGap = (userInputGenerateMutex.isBusy && !isGenerating() || swipeState === SWIPE_STATE.SWIPING || movesUnconfirmed()) && $('#send_but').is(':visible');
+    const inGap = (userInputGenerateMutex.isBusy && !is_send_press || swipeState === SWIPE_STATE.SWIPING || movesUnconfirmed()) && $('#send_but').is(':visible');
     if (!inGap) {
         await userInputGenerateMutex.update();
         return;
@@ -2194,7 +2191,7 @@ export async function requestTextareaSend(source) {
         chat: JSON.stringify(getCurrentChatContext()),
         pressed: takeChatBoxText(),
         timer: setInterval(() => {
-            const idle = !userInputGenerateMutex.isBusy && !isGenerating() && swipeState === SWIPE_STATE.NONE && !movesUnconfirmed();
+            const idle = !userInputGenerateMutex.isBusy && !is_send_press && swipeState === SWIPE_STATE.NONE && !movesUnconfirmed();
             if (!idle || !queuedSend) return;
             const { pressed } = queuedSend;
             clearQueuedSend();
@@ -3478,10 +3475,6 @@ export class StreamingProcessor {
         await this.finalizeIntermediaryMessage(messageId, text, { unlockUI: true });
         if (this.isMessageGone) return;
 
-        const isAborted = this.abortController.signal.aborted;
-        if (!isAborted && autoSwipes(text)) {
-            return await swipe(null, SWIPE_DIRECTION.RIGHT, { source: SWIPE_SOURCE.AUTO_SWIPE, repeated: true, forceMesId: chat.length - 1 });
-        }
         await finishStreamedReplyPersistence({ reply: this.reply, shown: () => !this.isMessageGone });
 
         playMessageSound();
@@ -3676,7 +3669,6 @@ export function removeLastMessage() {
  * @property {boolean} [returnInvalid] If true, a string that can't be parsed as a JSON will be returned as is, instead of an empty object.
  *
  * @typedef {object} GenerateOptions
- * @property {boolean} [automatic_trigger] If the generation was triggered automatically (e.g. group auto mode).
  * @property {boolean} [force_name2] Text Completion: end the prompt with the character's name even when the template omits it.
  * @property {string} [quiet_prompt] A system instruction to use for the quiet prompt.
  * @property {boolean} [quietToLoud] Whether the system instruction should be sent in background (quiet) or a foreground (loud) mode.
@@ -3728,6 +3720,7 @@ async function previewFullPrompt() {
  * @param {string} [type]
  */
 export function unblockGeneration(type) {
+    if (roundGoesOn()) return;
     if (type === 'quiet' && streamingProcessor && !streamingProcessor.isFinished) {
         return;
     }
@@ -3735,68 +3728,6 @@ export function unblockGeneration(type) {
     is_send_press = false;
     activateSendButtons();
     setGenerationProgress(0);
-}
-
-/**
- * Determines if the message should be auto-continued.
- * @param {string} messageChunk Current message chunk
- * @param {boolean} isImpersonate Is the user impersonation
- * @param {string} api `main_api` the message was generated with
- * @returns {boolean} Whether the message should be auto-continued
- */
-export function shouldAutoContinue(messageChunk, isImpersonate, api) {
-    const autoContinue = autoContinueSettings();
-    if (!autoContinue.enabled) {
-        return false;
-    }
-
-    if (typeof messageChunk !== 'string') {
-        return false;
-    }
-
-    if (isImpersonate) {
-        return false;
-    }
-
-    if (is_send_press) {
-        return false;
-    }
-
-    if (abortController && abortController.signal.aborted) {
-        return false;
-    }
-
-    if (autoContinue.target_length <= 0) {
-        return false;
-    }
-
-    if (api === 'openai' && !autoContinue.allow_chat_completions) {
-        return false;
-    }
-
-    const USABLE_LENGTH = 5;
-
-    if (messageChunk.trim().length > USABLE_LENGTH && chat.length) {
-        const messageLength = chat[chat.length - 1].extra?.text_token_count;
-        return typeof messageLength === 'number' && messageLength < autoContinue.target_length;
-    }
-    return false;
-}
-
-/**
- * Triggers auto-continue if the message meets the criteria.
- * @param {string} messageChunk Current message chunk
- * @param {boolean} isImpersonate Is the user impersonation
- * @param {string} api `main_api` the message was generated with
- */
-export function triggerAutoContinue(messageChunk, isImpersonate, api) {
-    if (selected_group) {
-        return;
-    }
-
-    if (shouldAutoContinue(messageChunk, isImpersonate, api)) {
-        $('#option_continue').trigger('click');
-    }
 }
 
 /**
@@ -4010,7 +3941,7 @@ export async function duplicateCharacter({ avatar = null, silent = false } = {})
 
 /**
  * @param {object} initialData
- * @param {{ character_avatar: string, group_id?: string }} owner
+ * @param {{ character_avatar?: string, group_id?: string }} owner
  * @returns {Promise<object>}
  * @throws {Error}
  */
@@ -4075,6 +4006,7 @@ export async function resolveClientToolHandoffLoop(initialData, owner) {
 
 onStoppedReply(stop => {
     if (!stop || !isStoredNodeId(stop.reply?.node_id)) return;
+    if (chat.some(message => message.node_id === stop.reply.node_id)) return;
     void showStoppedReply(stop.reply).then(shown => {
         if (!shown) return reloadCurrentChat();
     });
@@ -4190,7 +4122,6 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
         if (selected_group) {
             Object.assign(newMessage, characterAvatar(getCurrentCharacter()));
             newMessage.original_avatar = getCurrentCharacter().avatar;
-            newMessage.extra.gen_id = group_generation_id;
         }
 
         const chat_id = (chat.length - 1);
@@ -4275,10 +4206,6 @@ export function setMenuType(value) {
     menu_type = value;
     // Allow custom CSS to see which menu type is active
     document.getElementById('char-info-panel').dataset.menuType = menu_type;
-}
-
-export function setExternalAbortController(controller) {
-    setAbortController(controller);
 }
 
 export function setCharacterName(value) {
@@ -5586,7 +5513,7 @@ function applyMessageEdit(mesId, text) {
 function openMessageDelete() {
     closeMessageEditor();
     hideSwipeButtons();
-    if (!is_send_press || (selected_group && !is_group_generating)) {
+    if (!is_send_press) {
         $('#dialogue_del_mes').css('display', 'block');
         $('#send_form').css('display', 'none');
         $('.del_checkbox').each(function () {
@@ -5598,8 +5525,7 @@ function openMessageDelete() {
             ERR -- could not enter del mode
             this_avatar: ${this_avatar}
             is_send_press: ${is_send_press}
-            selected_group: ${selected_group}
-            is_group_generating: ${is_group_generating}`);
+            selected_group: ${selected_group}`);
     }
     this_del_mes = -1;
     is_delete_mode = true;
@@ -5887,7 +5813,7 @@ async function messageEditDone(div) {
         await messageEditCancel(this_edit_mes_id);
         return;
     }
-    if (!composed && isGenerating()) {
+    if (!composed && is_send_press) {
         const saved = await chatOpEdit(Number(this_edit_mes_id), { replying: true }).catch(error => {
             console.error('Could not save the edited message:', error);
             return null;
@@ -6528,7 +6454,7 @@ export function isSwipingAllowed() {
         //Swipes can't be hidden.
         !swipesHidden &&
         //Cannot swipe while generating.
-        !isGenerating() &&
+        !is_send_press &&
         //If mid-swipe, the message cannot be swiped.
         swipeState === SWIPE_STATE.NONE
     );
@@ -7382,7 +7308,7 @@ function refreshUseInChat() {
 async function useSelectedGreetingInChat() {
     const owner = chatForSelectedGreeting();
     if (owner === null || blockWhileFieldEditing()) return;
-    if (is_send_press || is_group_generating) {
+    if (is_send_press) {
         toastr.warning(t`Wait for the reply to finish first.`);
         return;
     }
@@ -7828,7 +7754,7 @@ async function createCharacterFromCreateSave({ jsonData } = {}) {
         toastr.error(t`Name is required`);
         return;
     }
-    if (is_group_generating || is_send_press) {
+    if (is_send_press) {
         toastr.error(t`Cannot create characters while generating. Stop the request and try again.`, t`Creation aborted`);
         return;
     }
@@ -7919,7 +7845,7 @@ export async function createNewCharacter(made) {
         toastr.error(t`Name is required`);
         return null;
     }
-    if (is_group_generating || is_send_press) {
+    if (is_send_press) {
         toastr.error(t`Cannot create characters while generating. Stop the request and try again.`, t`Creation aborted`);
         return null;
     }
@@ -8026,8 +7952,10 @@ function formatSwipeCounter(current, total) {
  * @param {{ node_id: string } | { greeting_id: number, avatar: string }} [params.forceSibling] sibling to go to, in
  *   `nameOf` form
  * @param {number} [params.forceDuration] Overwrites the default swipe duration.
+ * @param {import('./scripts/generation-request.js').SentGeneration} [params.turn] the reply to show in place of the
+ *   message; else one is asked for
  */
-export async function swipe(event, direction, { source, repeated, message = chat[chat.length - 1], forceMesId, forceSibling, forceDuration } = {}) {
+export async function swipe(event, direction, { source, repeated, message = chat[chat.length - 1], forceMesId, forceSibling, forceDuration, turn } = {}) {
     if (chat.length === 0) {
         console.warn('Swipe was called on an empty chat.');
         return;
@@ -8052,7 +7980,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
     }
 
     if (![SWIPE_SOURCE.DELETE, SWIPE_SOURCE.BACK, SWIPE_SOURCE.AUTO_SWIPE, SWIPE_SOURCE.SWIPE_PICKER].includes(source)) {
-        if (isGenerating() && !swipesHidden && swipeState === SWIPE_STATE.NONE) {
+        if (is_send_press && !swipesHidden && swipeState === SWIPE_STATE.NONE) {
             toastr.warning(t`Cannot swipe while generating. Stop the request and try again.`, t`Swipe aborted`);
             return;
         }
@@ -8233,7 +8161,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
          */
         async function generateSibling() {
             const swipedFrom = chat[mesId].node_id;
-            if (!isStoredNodeId(swipedFrom) || is_send_press) {
+            if (!isStoredNodeId(swipedFrom) || (is_send_press && !turn)) {
                 await shake();
                 return;
             }
@@ -8248,7 +8176,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
             thisMesDiv.find('.mes_timer').html('');
             thisMesDiv.find('.tokenCounterDisplay').text('');
             is_send_press = true;
-            const generation = Generate('swipe');
+            const generation = Generate('swipe', { turn });
             try {
                 document.body.dataset.swiping = 'true';
                 await generation;
@@ -8505,7 +8433,7 @@ function selectImportedChar(charId) {
  * @returns {Promise<{ avatarFileName: string, replaced: boolean, character: object, droppedGreetings: number } | { duplicate: true } | undefined>} undefined for an unsupported extension or a hard failure (already toasted); `{ duplicate: true }` for exact byte-identical dedup.
  */
 async function importCharacter(file, { preserveFileName = '', sourceUrl = '' } = {}) {
-    if (is_group_generating || is_send_press) {
+    if (is_send_press) {
         toastr.error(t`Cannot import characters while generating. Stop the request and try again.`, t`Import aborted`);
         throw new Error('Cannot import character while generating');
     }
@@ -9383,7 +9311,7 @@ jQuery(async function () {
 
         if (id == 'option_select_chat') {
             const selection = getSelectionState();
-            if ((selection.type === 'group' && !is_group_generating) || (selection.type === 'character' && !is_send_press)) {
+            if (selection.type !== 'none' && !is_send_press) {
                 await displayPastChats();
                 console.log('displaying shadow');
                 $('#shadow_select_chat_popup').css('display', 'block');
@@ -9401,12 +9329,8 @@ jQuery(async function () {
                 return;
             }
             if (is_send_press == false) {
-                if (selected_group) {
-                    regenerateGroup();
-                } else {
-                    is_send_press = true;
-                    Generate('regenerate');
-                }
+                is_send_press = true;
+                Generate('regenerate');
             }
         } else if (id == 'option_impersonate') {
             if (is_send_press == false) {

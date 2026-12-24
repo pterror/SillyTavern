@@ -88,8 +88,11 @@ export async function pendingReplyOf(request, response, turn, built, generatedBy
     }
     // Makes the tab's session before the backend is asked, so that it exists however the reply ends.
     chat.session.actor();
+    const anchorNodeId = sentNodeId ?? built.anchorNodeId;
+    const { round = null } = response.locals;
+    round?.began({ after: anchorNodeId, before: prompt.isContinue ? String(built.anchorContent?.mes ?? '') : '' });
     return {
-        chat, directories, anchorNodeId: sentNodeId ?? built.anchorNodeId, name2: built.name2, speaker: prompt.characterAvatar ?? null, round: response.locals.round ?? null,
+        chat, directories, anchorNodeId, name2: built.name2, speaker: prompt.characterAvatar ?? null, round,
         isSwipe: prompt.isSwipe, isContinue: prompt.isContinue, anchorContent: prompt.isContinue && sentNodeId !== null ? userMessage : built.anchorContent,
         activations: built.activations, sentNodeId, warnings,
         generationStop: response.locals.generationStop,

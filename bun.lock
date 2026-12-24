@@ -64,6 +64,7 @@
         "@st/presets": "workspace:*",
         "@st/protocol": "workspace:*",
         "@st/recent-history": "workspace:*",
+        "@st/replies": "workspace:*",
         "@st/serve-ui": "workspace:*",
         "@st/server-ui": "workspace:*",
         "@st/settings": "workspace:*",
@@ -311,6 +312,19 @@
         "vite-plus": "1.1.0",
       },
     },
+    "packages/features/replies": {
+      "name": "@st/replies",
+      "dependencies": {
+        "@st/page": "workspace:*",
+        "@st/protocol": "workspace:*",
+        "@st/server-ui": "workspace:*",
+        "solid-js": "2.0.0",
+        "valibot": "1.5.0",
+      },
+      "devDependencies": {
+        "vite-plus": "1.1.0",
+      },
+    },
     "packages/features/settings": {
       "name": "@st/settings",
       "dependencies": {
@@ -501,6 +515,7 @@
         "@st/presets": "workspace:*",
         "@st/protocol": "workspace:*",
         "@st/recent-history": "workspace:*",
+        "@st/replies": "workspace:*",
         "@st/settings": "workspace:*",
         "@st/swipes": "workspace:*",
         "@st/tabs": "workspace:*",
@@ -1065,6 +1080,8 @@
     "@st/protocol": ["@st/protocol@workspace:packages/protocol"],
 
     "@st/recent-history": ["@st/recent-history@workspace:packages/features/recent-history"],
+
+    "@st/replies": ["@st/replies@workspace:packages/features/replies"],
 
     "@st/serve-ui": ["@st/serve-ui@workspace:packages/serve-ui"],
 

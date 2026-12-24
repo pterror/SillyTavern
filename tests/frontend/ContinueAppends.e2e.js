@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, chatBox } from './frontent-test-utils.js';
+import { testSetup, chatBox, setTextStreaming } from './frontent-test-utils.js';
 import { startLlamaCpp, createCharacter, openCharacter, connectLlamaCpp } from './llamacpp-mock.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -26,11 +26,7 @@ async function chatEndingInPartial(page, streaming) {
     const avatar = await createCharacter(page, 'Continue');
     await openCharacter(page, avatar);
     await connectLlamaCpp(page, mock.url);
-    await page.evaluate(async (streaming) => {
-        // @ts-ignore
-        stTest.context().textCompletionSettings.streaming = streaming;
-        await (await import('/script.js')).saveSettings('textgenerationwebui_settings');
-    }, streaming);
+    await setTextStreaming(page, streaming);
     await chatBox(page).fill('Hi.');
     await page.locator('#send_but').click();
     await expect(replyText(page)).toHaveText(PARTIAL, { timeout: 30000 });

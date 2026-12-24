@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, chatBox } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, chatBox, setTextStreaming } from './frontent-test-utils.js';
 import { connectLlamaCpp } from './llamacpp-mock.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -126,8 +126,7 @@ async function chatWithOneReply(page, mock, streaming, beforeSend) {
     await openCharacter(page, avatar);
     await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
     await connectLlamaCpp(page, mock.url);
-    // @ts-ignore
-    await page.evaluate(async (streaming) => { stTest.context().textCompletionSettings.streaming = streaming; await (await import('/script.js')).saveSettings('textgenerationwebui_settings'); }, streaming);
+    await setTextStreaming(page, streaming);
     await page.waitForTimeout(2500);
     if (beforeSend) await beforeSend(page);
     await chatBox(page).fill('Question');

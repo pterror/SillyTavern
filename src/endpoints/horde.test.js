@@ -28,7 +28,7 @@ let hordeFakeBackendUrl = null;
 
 const { router: hordeRoutes, generateHorde, _setHordePollingConfigForTests } = await import('./horde.js');
 const hordeRouter = routerWithGenerate(hordeRoutes, generateHorde, '/generate-text');
-const { handleGenerationStop } = await import('../generation-stop.js');
+const { handleGenerationStop } = await import('../rounds.js');
 const { handleGenerationResume } = await import('./backends/llamacpp-compact-stream.js');
 const { buildRawActionKoboldRequest } = await import('./backends/kobold.js');
 const { writeAllSettings } = await import('../settings-store.js');

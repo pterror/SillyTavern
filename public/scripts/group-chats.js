@@ -9,11 +9,8 @@ import { groupsStore, cacheGroup, readGroups, retainCachedGroups, releaseUnshown
 import { onAnyEntityStoreChange } from './entity-store.js';
 
 import {
-    shuffle,
-    onlyUnique,
     delay,
     isDataURL,
-    extractAllWords,
     saveUserImage,
     getBase64Async,
 } from './utils.js';
@@ -25,7 +22,6 @@ import { characterRepository } from './character-repository.js';
 import { checkCharactersExistOrNull } from './character-existence-check.js';
 
 import {
-    sendSystemMessage,
     printMessages,
     default_avatar,
     clearChat,
@@ -35,28 +31,15 @@ import {
     setEditedMessageId,
     is_send_press,
     resetChatState,
-    setSendButtonState,
-    system_message_types,
-    online_status,
-    talkativeness_default,
     selectRightMenuWithAnimation,
-    dropLastMessage,
-    showSwipeButtons,
-    hideSwipeButtons,
     updateChatMetadata,
     characterThumbnail,
     setMenuType,
     menu_type,
     cancelTtsPlay,
     displayPastChats,
-    sendMessageAsUser,
-    saveMetadata,
-    deactivateSendButtons,
-    activateSendButtons,
     setCharacterSettingsOverrides,
-    setExternalAbortController,
     animation_duration,
-    shouldAutoContinue,
     ensureMessageMediaIsArray,
     requestChatOpen,
     takeOpenedChat,
@@ -86,22 +69,15 @@ import { CANDIDATE_NAME_STYLES } from './name-scopes.js';
 
 export {
     selected_group,
-    is_group_generating,
-    group_generation_id,
-    generateGroupWrapper,
     getGroupAvatar,
-    regenerateGroup,
     resetSelectedGroup,
     select_group_chats,
 };
 
-let is_group_generating = false; // Group generation flag
-let is_group_automode_enabled = false;
 export { groupsStore };
 
 /** @type {string|null} */
 let selected_group = null;
-let group_generation_id = null;
 let openGroupId = null;
 let newGroupMembers = [];
 
@@ -119,16 +95,6 @@ export const group_generation_mode = {
 };
 
 export const DEFAULT_AUTO_MODE_DELAY = 5;
-
-let autoModeWorker = null;
-/** @type {Map<string, number>} */
-let groupChatQueueOrder = new Map();
-
-function setAutoModeWorker() {
-    clearInterval(autoModeWorker);
-    const autoModeDelay = groupsStore.get(selected_group)?.auto_mode_delay ?? DEFAULT_AUTO_MODE_DELAY;
-    autoModeWorker = setInterval(groupChatAutoModeWorker, autoModeDelay * 1000);
-}
 
 /**
  * Saves a single group property without re-uploading the whole group object.
@@ -235,21 +201,6 @@ async function saveGroupField(id, props, immediately, reload = true) {
     }
 
     savePropertyDebounced(id, props, reload);
-}
-
-// Group chats
-async function regenerateGroup() {
-    let generationId = getLastMessageGenerationId();
-
-    while (chat.length > 0) {
-        const lastMes = chat[chat.length - 1];
-        if (lastMes.is_user || lastMes.is_system || lastMes.extra?.gen_id !== generationId) break;
-        await dropLastMessage();
-    }
-
-    const abortController = new AbortController();
-    setExternalAbortController(abortController);
-    return generateGroupWrapper(false, 'normal', { signal: abortController.signal });
 }
 
 /**
@@ -445,7 +396,6 @@ export function getGroupNames() {
 function resetSelectedGroup() {
     selected_group = null;
     setOpenGroupId(null);
-    is_group_generating = false;
     releaseUnshownGroupsSoon();
 }
 
@@ -506,353 +456,58 @@ function getGroupAvatar(group) {
     return element;
 }
 
-/**
- * Generates text for the group chat by queueing members according to the activation strategy.
- * @param {boolean} byAutoMode If the generation was triggered by the auto mode.
- * @param {string?} type Generation type
- * @param {object} params Additional Generate parameters
- * @returns {Promise<string|void>} Generated text or nothing if no generation occurred
- */
-async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
-    function throwIfAborted() {
-        if (params.signal instanceof AbortSignal && params.signal.aborted) {
-            throw new Error('AbortSignal was fired. Group generation stopped');
-        }
-    }
+/** @returns {boolean} whether more than one character is present in the open chat */
+export function severalPresent() {
+    return (groupsStore.get(selected_group)?.members?.length ?? 1) > 1;
+}
 
-    if (online_status === 'no_connection') {
-        is_group_generating = false;
-        setSendButtonState(false);
-        return Promise.resolve();
-    }
-
-    if (is_group_generating) {
-        return Promise.resolve();
-    }
-
-    // Auto-navigate back to group menu
+/** Readies the page for replies, where a group is open: whose they are, the server says. */
+export async function beginGroupReplies() {
+    if (!selected_group) return;
     if (menu_type !== 'group_edit') {
         select_group_chats(selected_group, false);
         await delay(1);
     }
+    await cacheOpenGroupMembers();
+}
 
-    /** @type {any} Caution: JS war crimes ahead */
-    let textResult = '';
-    const group = groupsStore.get(selected_group);
-
-    if (!group || !Array.isArray(group.members) || !group.members.length) {
-        sendSystemMessage(system_message_types.EMPTY, '', { isSmallSys: true });
-        return Promise.resolve();
+/**
+ * Where a group is open, makes `speaker` the character whose reply is drawn next.
+ * @param {{ avatar: string, name: string }} speaker
+ */
+export async function showSpeaker({ avatar, name }) {
+    if (!selected_group) return;
+    if (!charactersStore.has(avatar)) {
+        const character = (await characterRepository.fullMany([avatar])).get(avatar);
+        if (character && !character.damaged) cacheCharacter(character);
     }
+    setCharacterId(avatar);
+    setCharacterName(name);
+}
 
-    try {
-        await cacheOpenGroupMembers();
+export function endGroupReplies() {
+    if (!selected_group) return;
+    setCharacterId(undefined);
+    setCharacterName('');
+}
 
-        throwIfAborted();
-        hideSwipeButtons();
-        is_group_generating = true;
-        setCharacterName('');
-        setCharacterId(undefined);
-        const userInput = params?.typed?.text ?? '';
-        let typed = params?.typed;
+/** Avatars of who speaks and who speaks next, in order. @type {string[]} */
+let speaking = [];
+let automaticReplies = false;
 
-        // id of this specific batch for regeneration purposes
-        group_generation_id = Date.now();
-        const lastMessage = chat[chat.length - 1];
-        let activationText = '';
-        let isUserInput = false;
-
-        if (userInput?.length && !byAutoMode) {
-            isUserInput = true;
-            activationText = userInput;
-        } else {
-            if (lastMessage && !lastMessage.is_system) {
-                activationText = lastMessage.mes;
-            }
-        }
-
-        const activationStrategy = Number(group.activation_strategy ?? group_activation_strategy.NATURAL);
-        const enabledMembers = group.members.filter(x => !group.disabled_members.includes(x));
-        let activatedMembers = [];
-
-        if (params && typeof params.force_avatar == 'string') {
-            activatedMembers = [params.force_avatar];
-        } else if (type === 'quiet') {
-            activatedMembers = activateSwipe(group.members, { allowSystem: true }).slice(0, 1);
-
-            if (activatedMembers.length === 0) {
-                activatedMembers = activateListOrder(group.members.slice(0, 1));
-            }
-        } else if (type === 'swipe' || type === 'continue') {
-            activatedMembers = activateSwipe(group.members, { allowSystem: false });
-
-            if (activatedMembers.length === 0) {
-                toastr.warning(t`Deleted group member swiped. To get a reply, add them back to the group.`);
-                throw new Error('Deleted group member swiped');
-            }
-        } else if (type === 'impersonate') {
-            activatedMembers = activateImpersonate(group.members);
-        } else if (activationStrategy === group_activation_strategy.NATURAL) {
-            activatedMembers = activateNaturalOrder(enabledMembers, activationText, lastMessage, group.allow_self_responses, isUserInput);
-        } else if (activationStrategy === group_activation_strategy.LIST) {
-            activatedMembers = activateListOrder(enabledMembers);
-        } else if (activationStrategy === group_activation_strategy.POOLED) {
-            activatedMembers = activatePooledOrder(enabledMembers, lastMessage, isUserInput);
-        } else if (activationStrategy === group_activation_strategy.MANUAL && !isUserInput) {
-            activatedMembers = shuffle(enabledMembers).slice(0, 1).filter(x => charactersStore.has(x));
-        }
-
-        if (activatedMembers.length === 0) {
-            //toastr.warning('All group members are disabled. Enable at least one to get a reply.');
-
-            // Send user message as is
-            await sendMessageAsUser(userInput);
-            await saveMetadata();
-        }
-        groupChatQueueOrder = new Map();
-
-        for (let i = 0; i < activatedMembers.length; ++i) {
-            groupChatQueueOrder.set(activatedMembers[i], i + 1);
-        }
-        // now the real generation begins: cycle through every activated character
-        for (const avatar of activatedMembers) {
-            throwIfAborted();
-            deactivateSendButtons();
-            setCharacterId(avatar);
-            setCharacterName(charactersStore.get(avatar).name);
-            groupLists.members?.redraw();
-
-            // Wait for generation to finish
-            const generateType = ['swipe', 'impersonate', 'quiet', 'continue'].includes(type) ? type : 'normal';
-            textResult = await Generate(generateType, { automatic_trigger: byAutoMode, ...(params || {}), typed });
-            typed = undefined;
-            let messageChunk = textResult?.messageChunk;
-
-            if (messageChunk) {
-                while (shouldAutoContinue(messageChunk, type === 'impersonate')) {
-                    textResult = await Generate('continue', { automatic_trigger: byAutoMode, ...(params || {}) });
-                    messageChunk = textResult?.messageChunk;
-                }
-            }
-            groupChatQueueOrder.delete(avatar);
-            groupChatQueueOrder.forEach((value, key, map) => map.set(key, value - 1));
-        }
-    } finally {
-        is_group_generating = false;
-        setSendButtonState(false);
-        setCharacterId(undefined);
-        groupChatQueueOrder = new Map();
+/**
+ * @param {string[]} avatars
+ * @param {boolean} automatic whether replies go on by themselves
+ */
+export function showSpeaking(avatars, automatic) {
+    if (avatars.join('\n') !== speaking.join('\n')) {
+        speaking = avatars;
         groupLists.members?.redraw();
-        setCharacterName('');
-        activateSendButtons();
-        showSwipeButtons();
     }
-
-    return Promise.resolve(textResult);
-}
-
-/**
- * Gets the generation ID of the last chat message.
- * @returns {number|null} Generation ID or null
- */
-function getLastMessageGenerationId() {
-    let generationId = null;
-    if (chat.length > 0) {
-        const lastMes = chat[chat.length - 1];
-        if (!lastMes.is_user && !lastMes.is_system && lastMes.extra) {
-            generationId = lastMes.extra.gen_id;
-        }
+    if (automatic !== automaticReplies) {
+        automaticReplies = automatic;
+        publishGroupEditor();
     }
-    return generationId;
-}
-
-/**
- * Activate group chat members for 'impersonate' generation type.
- * @param {string[]} members Array of group member avatar ids
- * @returns {string[]} Array of character avatars
- */
-function activateImpersonate(members) {
-    const randomIndex = Math.floor(Math.random() * members.length);
-    const activatedMembers = [members[randomIndex]];
-    return activatedMembers.filter((x) => charactersStore.has(x));
-}
-
-/**
- * Activates a group member based on the last message.
- * @param {string[]} members Array of group member avatar ids
- * @param {Object} [options] Options object
- * @param {boolean} [options.allowSystem] Whether to allow system messages
- * @returns {string[]} Array of character avatars
- */
-function activateSwipe(members, { allowSystem = false } = {}) {
-    let activatedNames = [];
-    const lastMessage = chat[chat.length - 1];
-
-    if (!lastMessage) {
-        return [];
-    }
-
-    if (lastMessage.is_user || (!allowSystem && lastMessage.is_system) || lastMessage.extra?.type === system_message_types.NARRATOR) {
-        for (const message of chat.slice().reverse()) {
-            if (message.is_user || (!allowSystem && message.is_system) || message.extra?.type === system_message_types.NARRATOR) {
-                continue;
-            }
-
-            if (message.original_avatar) {
-                activatedNames.push(message.original_avatar);
-                break;
-            }
-        }
-
-        if (activatedNames.length === 0) {
-            activatedNames.push(shuffle(members.slice())[0]);
-        }
-    }
-
-    // pre-update group chat swipe
-    if (!lastMessage.original_avatar) {
-        const match = members.find(member => charactersStore.get(member)?.name == lastMessage.name);
-        if (match) {
-            activatedNames.push(match);
-        }
-    } else {
-        activatedNames.push(lastMessage.original_avatar);
-    }
-
-    return activatedNames.filter((x) => charactersStore.has(x));
-}
-
-/**
- * Activate group members for the list activation order.
- * @param {string[]} members Array of group member avatar ids
- * @returns {string[]} Array of character avatars
- */
-function activateListOrder(members) {
-    const activatedMembers = members.filter(onlyUnique);
-    return activatedMembers.filter((x) => charactersStore.has(x));
-}
-
-/**
- * Activate group members based on the last message.
- * @param {string[]} members List of member avatars
- * @param {Object} lastMessage Last message
- * @param {boolean} isUserInput Whether the user has input text
- * @returns {string[]} List of character avatars
- */
-function activatePooledOrder(members, lastMessage, isUserInput) {
-    /** @type {string} */
-    let activatedMember = null;
-    /** @type {string[]} */
-    const spokenSinceUser = [];
-
-    for (const message of chat.slice().reverse()) {
-        if (message.is_user || isUserInput) {
-            break;
-        }
-
-        if (message.is_system || message.extra?.type === system_message_types.NARRATOR) {
-            continue;
-        }
-
-        if (message.original_avatar) {
-            spokenSinceUser.push(message.original_avatar);
-        }
-    }
-
-    const haveNotSpoken = members.filter(x => !spokenSinceUser.includes(x));
-
-    if (haveNotSpoken.length) {
-        activatedMember = haveNotSpoken[Math.floor(Math.random() * haveNotSpoken.length)];
-    }
-
-    if (activatedMember === null) {
-        const lastMessageAvatar = members.length > 1 && lastMessage && !lastMessage.is_user && lastMessage.original_avatar;
-        const randomPool = lastMessageAvatar ? members.filter(x => x !== lastMessage.original_avatar) : members;
-        activatedMember = randomPool[Math.floor(Math.random() * randomPool.length)];
-    }
-
-    return charactersStore.has(activatedMember) ? [activatedMember] : [];
-}
-
-/**
- * Activate group members for the natural activation order.
- * @param {string[]} members Array of group member avatar ids
- * @param {string} input User input that triggered the generation
- * @param {ChatMessage} lastMessage Last message in the chat
- * @param {boolean} allowSelfResponses If the group allows self-responses
- * @param {boolean} isUserInput If the generation was triggered by user input
- * @returns {string[]} Array of character avatars
- */
-function activateNaturalOrder(members, input, lastMessage, allowSelfResponses, isUserInput) {
-    let activatedMembers = [];
-
-    // prevents the same character from speaking twice
-    let bannedUser = !isUserInput && lastMessage && !lastMessage.is_user && lastMessage.name;
-
-    // ...unless allowed to do so
-    if (allowSelfResponses) {
-        bannedUser = undefined;
-    }
-
-    // find mentions (excluding self)
-    if (input && input.length) {
-        for (let inputWord of extractAllWords(input)) {
-            for (let member of members) {
-                const character = charactersStore.get(member);
-
-                if (!character || character.name === bannedUser) {
-                    continue;
-                }
-
-                if (extractAllWords(character.name).includes(inputWord)) {
-                    activatedMembers.push(member);
-                    break;
-                }
-            }
-        }
-    }
-
-    const chattyMembers = [];
-    // activation by talkativeness (in shuffled order, except banned)
-    const shuffledMembers = shuffle([...members]);
-    for (let member of shuffledMembers) {
-        const character = charactersStore.get(member);
-
-        if (!character || character.name === bannedUser) {
-            continue;
-        }
-
-        const rollValue = Math.random();
-        const talkativeness = isNaN(character.talkativeness)
-            ? talkativeness_default
-            : Number(character.talkativeness);
-        if (talkativeness >= rollValue) {
-            activatedMembers.push(member);
-        }
-        if (talkativeness > 0) {
-            chattyMembers.push(member);
-        }
-    }
-
-    // pick 1 at random if no one was activated
-    let retries = 0;
-    // try to limit the selected random character to those with talkativeness > 0
-    const randomPool = chattyMembers.length > 0 ? chattyMembers : members;
-    while (activatedMembers.length === 0 && ++retries <= randomPool.length) {
-        const randomIndex = Math.floor(Math.random() * randomPool.length);
-        const character = charactersStore.get(randomPool[randomIndex]);
-
-        if (!character) {
-            continue;
-        }
-
-        activatedMembers.push(randomPool[randomIndex]);
-    }
-
-    // de-duplicate array of character avatars
-    activatedMembers = activatedMembers.filter(onlyUnique);
-
-    return activatedMembers.filter((x) => charactersStore.has(x));
 }
 
 /**
@@ -883,27 +538,6 @@ async function deleteGroup(id) {
     }
 }
 
-let groupAutoModeAbortController = null;
-
-async function groupChatAutoModeWorker() {
-    if (!is_group_automode_enabled || online_status === 'no_connection') {
-        return;
-    }
-
-    if (!selected_group || is_send_press || is_group_generating) {
-        return;
-    }
-
-    const group = groupsStore.get(selected_group);
-
-    if (!group || !Array.isArray(group.members) || !group.members.length) {
-        return;
-    }
-
-    groupAutoModeAbortController = new AbortController();
-    await generateGroupWrapper(true, 'auto', { signal: groupAutoModeAbortController.signal });
-}
-
 /** @type {Map<string, Set<string>>} */
 const missingGroupMembers = new Map();
 
@@ -931,7 +565,7 @@ function publishGroupEditor() {
         id: openGroupId,
         session: editorVersion,
         members: (group?.members ?? newGroupMembers).length,
-        auto: is_group_automode_enabled,
+        auto: automaticReplies && openGroupId === selected_group,
         lore: String(chat_metadata.world_info ?? ''),
         media: groupMediaPreference(openGroupId),
         mediaGlobal: !externalMediaForbidden(),
@@ -953,7 +587,6 @@ async function changeGroupSettings(patch) {
     publishGroupEditor();
     if ('name' in patch) drawName($('#rm_button_selected_ch').children('h2'), change?.entity?.thing, String(patch.name));
     await saveGroupField(id, patch, 'activation_strategy' in patch || 'generation_mode' in patch || 'fav' in patch || 'allow_self_responses' in patch, 'name' in patch);
-    if ('auto_mode_delay' in patch) setAutoModeWorker();
     if ('fav' in patch) printCharactersDebounced();
 }
 
@@ -1033,7 +666,7 @@ function editorMembers() {
  */
 function memberFields(entity) {
     const avatar = String(entity.id);
-    const queue = groupChatQueueOrder.get(avatar) ?? 0;
+    const queue = openGroupId === selected_group ? speaking.indexOf(avatar) + 1 : 0;
     return { member: { disabled: isGroupMemberDisabled(avatar), queue, existingGroup: Boolean(openGroupId) } };
 }
 
@@ -1215,10 +848,13 @@ export function groupListsUi(back) {
                     if (id === openGroupId) publishGroupEditor();
                 },
                 change: changeGroupSettings,
-                auto(enabled) {
-                    is_group_automode_enabled = enabled;
+                async auto(enabled) {
+                    if (!openGroupId || openGroupId !== selected_group) toastr.warning(t`Open this group's chat first.`);
+                    else {
+                        const error = await newUi().replies.setAutomatic(enabled);
+                        if (error !== null) toastr.error(error);
+                    }
                     publishGroupEditor();
-                    if (enabled) eventSource.once(event_types.GENERATION_STOPPED, stopAutoModeGeneration);
                 },
                 async action(action) {
                     if (action === 'create') await createGroup();
@@ -1258,7 +894,7 @@ async function onDeleteGroupClick() {
         toastr.warning(t`Currently no group selected.`);
         return;
     }
-    if (is_group_generating) {
+    if (is_send_press) {
         toastr.warning(t`Not so fast! Wait for the characters to stop typing before deleting the group.`);
         return;
     }
@@ -1297,8 +933,6 @@ function select_group_chats(groupId, skipAnimation) {
     if (!openGroupId && $('#groupAddMemberListToggle .inline-drawer-content').css('display') !== 'block') {
         $('#groupAddMemberListToggle').trigger('click');
     }
-
-    setAutoModeWorker();
 
     // top bar
     if (group) {
@@ -1393,7 +1027,7 @@ export async function openGroupById(groupId, { inTab = false, preview = undefine
         return false;
     }
 
-    if (is_send_press || is_group_generating) {
+    if (is_send_press) {
         return false;
     }
 
@@ -1427,7 +1061,6 @@ export async function openGroupById(groupId, { inTab = false, preview = undefine
         return false;
     }
 
-    groupChatQueueOrder = new Map();
     setCharacterId(undefined);
     setCharacterName('');
     resetSelectedGroup();
@@ -1574,15 +1207,6 @@ export async function importGroupChat(formData, { refresh = true } = {}) {
     }
 
     return [];
-}
-
-function stopAutoModeGeneration() {
-    if (groupAutoModeAbortController) {
-        groupAutoModeAbortController.abort();
-    }
-
-    is_group_automode_enabled = false;
-    publishGroupEditor();
 }
 
 let closeMemberPopout;

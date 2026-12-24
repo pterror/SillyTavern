@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, chatBox } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, chatBox, setTextStreaming } from './frontent-test-utils.js';
 import { connectLlamaCpp } from './llamacpp-mock.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -108,9 +108,7 @@ test.describe('generation stop', () => {
             const avatar = await createCharacter(page, 'Stop');
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, mock.url);
-            // @ts-ignore
-            await page.evaluate(async () => { stTest.context().textCompletionSettings.streaming = true; await (await import('/script.js')).saveSettings('textgenerationwebui_settings'); });
-            await page.waitForTimeout(2500);
+            await setTextStreaming(page, true);
 
             const stopRequests = [];
             page.on('request', (request) => {
@@ -167,12 +165,7 @@ test.describe('generation stop', () => {
             const avatar = await createCharacter(page, 'StopNS');
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, mock.url);
-            await page.evaluate(async () => {
-                // @ts-ignore
-                stTest.context().textCompletionSettings.streaming = false;
-                const { saveSettings } = await import('/script.js');
-                await saveSettings('textgenerationwebui_settings');
-            });
+            await setTextStreaming(page, false);
 
             let serverResponded = false;
             await page.route('**/api/generation/generate', async (route) => {
@@ -208,9 +201,7 @@ test.describe('streaming display', () => {
             const avatar = await createCharacter(page, 'OneChunk');
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, mock.url);
-            // @ts-ignore
-            await page.evaluate(async () => { stTest.context().textCompletionSettings.streaming = true; await (await import('/script.js')).saveSettings('textgenerationwebui_settings'); });
-            await page.waitForTimeout(2500);
+            await setTextStreaming(page, true);
 
             await chatBox(page).fill('Say one thing.');
             await page.locator('#send_but').click();

@@ -1031,6 +1031,11 @@ body .panelControlBar {
     order: 1;
 }
 
+#rightSendForm > #mes_stop_elsewhere {
+    display: none;
+    order: 2;
+}
+
 #send_form .mes_stop {
     display: none;
     order: 2;

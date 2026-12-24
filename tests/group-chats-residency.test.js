@@ -103,7 +103,6 @@ mock.module('../public/script.js', () => ({
     activateSendButtons: jest.fn(),
     setCharacterSettingsOverrides: jest.fn(),
     system_avatar: '',
-    setExternalAbortController: jest.fn(),
     baseChatReplace: jest.fn(),
     createLazyFields: jest.fn(),
     depth_prompt_depth_default: 0,
@@ -220,14 +219,12 @@ mock.module('../public/scripts/request-compression.js', () => ({
 }));
 
 mock.module('../public/scripts/utils.js', () => ({
-    shuffle: (arr) => arr,
     onlyUnique: (value, index, self) => self.indexOf(value) === index,
     debounce: (fn) => fn,
     cancelDebounce: jest.fn(),
     delay: jest.fn(),
     isDataURL: jest.fn(),
     createThumbnail: jest.fn(),
-    extractAllWords: jest.fn(),
     saveBase64AsFile: jest.fn(),
     saveUserImage: jest.fn(),
     getBase64Async: jest.fn(),
