@@ -5,6 +5,7 @@ import { afterAll, test } from 'bun:test';
 
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 import { testEngines } from '../tests/util/test-engines.js';
+import { DamagedItem } from './damaged.js';
 
 const tmp = fs.mkdtempSync(path.join(testTmpdir(), 'st-engine-damaged-test-'));
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -26,7 +27,7 @@ for (const [name, engine] of Object.entries(testEngines())) {
             const positions = await store.commit([
                 { kind: 'entityCreate', entity: id, type: 0, key: `card-${id}`, added: 0 },
                 { kind: 'textValue', entity: id, field: 1, text: long(`card ${id}`) },
-                { kind: 'messageAppend', id, owner: 1n, time: 0, text: long(`message ${id}`), flags: 0, user: 1n },
+                { kind: 'messageAppend', id, owner: 1n, time: 0, text: long(`message ${id}`), flags: 0, user: 1n, ...(id === 1n ? {} : { parent: id - 1n }) },
                 { kind: 'entityCreate', entity: 10n + id, type: 5, key: `10:${id}`, added: 0 },
                 { kind: 'itemPlace', entity: 10n, list: 0, item: 10n + id, position: id },
                 { kind: 'textValue', entity: 10n + id, field: 'content', text: long(`entry ${id}`) },
@@ -60,12 +61,14 @@ for (const [name, engine] of Object.entries(testEngines())) {
         const [first, second, third] = await store.chatQuery('messages', { ids: [1n, 2n, 3n] });
         assert.deepEqual([first, third].map(m => m.texts[0].text), [long('message 1'), long('message 3')]);
         assert.equal(second.id, 2n);
-        assert.throws(() => second.texts, /Item 2 can't be read/);
+        assert.throws(() => second.texts, e => e instanceof DamagedItem && e.kind === 'message' && e.id === 2n);
+        assert.deepEqual([second.owner, second.parent, second.replies], [1n, 1n, 1]);
+        assert.deepEqual(await store.chatQuery('path', { tree: 1n, at: 2n }), [1n, 2n]);
 
         const book = store.worldBookSync('lore');
         assert.deepEqual(book.entries.map((/** @type {any} */ e) => [e.entity.id, e.position]), [[11n, 1], [12n, 2], [13n, 3]]);
         assert.equal(book.entries[2].entity.values[0].text, long('entry 3'));
-        assert.throws(() => book.entries[1].entity.values, /Item 12 can't be read/);
+        assert.throws(() => book.entries[1].entity.values, (/** @type {unknown} */ e) => e instanceof DamagedItem && e.kind === 'entity' && e.id === 12n);
 
         await assert.rejects(store.read(damaged[0]), new RegExp(`${file} is damaged at byte`));
         const [found, ...others] = store.stats().damagedLogFiles;

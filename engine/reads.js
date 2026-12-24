@@ -155,14 +155,18 @@ function moved(native) {
 function throughSnapshots(native, reads) {
     /** @type {Record<string, any>} */
     const store = {};
-    const whole = (/** @type {any} */ out) => typeof out?.then === 'function' ? out.then(guardDamaged) : guardDamaged(out);
+    /** @returns {import('./damaged.js').DamagedKind} */
+    const kindOf = (/** @type {string} */ read, /** @type {unknown[]} */ [query]) =>
+        read !== 'chatQuery' ? 'entity' : query === 'sessions' ? 'session' : 'message';
+    const whole = (/** @type {any} */ out, /** @type {import('./damaged.js').DamagedKind} */ kind) =>
+        typeof out?.then === 'function' ? out.then((/** @type {unknown} */ value) => guardDamaged(value, kind)) : guardDamaged(out, kind);
     for (const name of reads) {
         store[name] = (/** @type {unknown[]} */ ...args) => {
             const r = active();
-            if (r) return whole(held(r, store, native).snapshot[name](...args));
+            if (r) return whole(held(r, store, native).snapshot[name](...args), kindOf(name, args));
             const snapshot = native.snapshot();
             try {
-                return whole(snapshot[name](...args));
+                return whole(snapshot[name](...args), kindOf(name, args));
             } finally {
                 snapshot.release();
             }
@@ -176,7 +180,7 @@ function throughSnapshots(native, reads) {
             return out.then(
                 (/** @type {unknown} */ value) => {
                     moved(native);
-                    return guardDamaged(value);
+                    return guardDamaged(value, kindOf(name, args));
                 },
                 (/** @type {unknown} */ error) => {
                     moved(native);

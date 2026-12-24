@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use st_engine::log::format::{FieldRef, Record, Value, kind_by_name};
-use st_engine::store::{Store, StoreConfig, bulk};
+use st_engine::store::{Reads, Store, StoreConfig, bulk};
 
 const TAGS: u64 = 50;
 const CARDS: u64 = 20_000;

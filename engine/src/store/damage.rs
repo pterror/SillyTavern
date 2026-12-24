@@ -65,6 +65,21 @@ impl<T> BatchItem<T> {
     }
 }
 
+pub(super) fn is_damage(e: &StoreError) -> bool {
+    matches!(e, StoreError::Log(LogError::Damaged { .. }))
+}
+
+/// What `read` gives, or None if it met damaged records.
+pub(super) fn readable<T>(
+    log: &Log,
+    read: impl FnOnce() -> Result<T, StoreError>,
+) -> Result<Option<T>, StoreError> {
+    match guarded(log, read) {
+        Err(e) if is_damage(&e) => Ok(None),
+        r => r.map(Some),
+    }
+}
+
 impl<T> BatchItem<Option<T>> {
     pub fn existing(self) -> Option<BatchItem<T>> {
         match self {

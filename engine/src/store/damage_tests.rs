@@ -643,10 +643,12 @@ fn a_batch_gives_damage_per_message() {
         panic!("not a list")
     };
     assert_eq!(got.len(), 50);
-    assert_eq!(
-        got[9],
-        super::damage::damaged_js(10, s.log().file_name(file_of(pos)), block)
-    );
+    let Js::Obj(mut damaged) = super::damage::damaged_js(10, s.log().file_name(file_of(pos)), block) else {
+        panic!("not an object")
+    };
+    damaged.extend([("owner", Js::Big(1)), ("parent", Js::Big(9)), ("replies", Js::Num(1.0))]);
+    assert_eq!(got[9], Js::Obj(damaged));
+    assert_eq!(s.derived(|v| chat::path_to(v, Some(10))).unwrap(), (1..=10).collect::<Vec<_>>());
     let whole = got.iter().filter(|m| match m {
         Js::Obj(fields) => fields.iter().any(|(k, _)| *k == "texts"),
         _ => false,

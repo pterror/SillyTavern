@@ -339,17 +339,15 @@ impl Shared {
     }
 
     pub(super) fn found_block(&self, file: u64, offset: u64) -> LogError {
-        let e = LogError::Damaged {
-            file: file_name(&self.cfg, file),
-            offset,
-        };
         let mut found = self.sums.found.lock().unwrap();
         let d = found.entry(file).or_insert_with(|| self.undamaged(file));
         if d.offsets.len() < LISTED && !d.offsets.contains(&offset) {
             d.offsets.push(offset);
-            eprintln!("st-engine: {e}");
         }
-        e
+        LogError::Damaged {
+            file: file_name(&self.cfg, file),
+            offset,
+        }
     }
 
     fn found_file(&self, file: u64, damage: Damage) {
@@ -358,13 +356,6 @@ impl Shared {
         let d = found.entry(file).or_insert_with(|| self.undamaged(file));
         if d.records.is_none() {
             (d.records, d.at_least) = (Some(damage.records), damage.at_least);
-            eprintln!(
-                "st-engine: record log file {} was damaged before its blocks had checksums. Its {}{} records are \
-                 still read, but unverified, and the file is never cleaned.",
-                d.file,
-                if damage.at_least { "at least " } else { "" },
-                damage.records
-            );
         }
     }
 

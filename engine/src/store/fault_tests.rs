@@ -65,16 +65,20 @@ impl Rng {
 struct Run {
     states: Vec<State>,
     acked: usize,
+    /// Log files whose cleaning failed.
+    uncleaned: usize,
 }
 
 fn workload(dir: &Path, seed: u64, commits: usize) -> Run {
     let mut run = Run {
         states: vec![vec![(None, None); ENTITIES as usize]],
         acked: 0,
+        uncleaned: 0,
     };
     let mut leaked = None;
     crate::faults::catch_crash(|| drive(dir, seed, commits, &mut run, &mut leaked));
     if let Some(inner) = leaked {
+        run.uncleaned = inner.clean.lock().unwrap().kept.len();
         inner.lock.lock().unwrap().take();
     }
     run
@@ -227,13 +231,18 @@ fn each_point(fault: Fault, cut: bool) {
 
 #[test]
 fn cleaning_stops_after_failed_write() {
-    let (seed, n) = (2, 187);
+    // Appending the first record that cleaning relocates.
+    let (seed, n) = (2, 194);
     let dir = temp_dir("stopped-clean");
     let faults = Faults::install(&dir, Some((n, Fault::Eio)), seed ^ n);
     let run = workload(&dir, seed, 60);
     assert!(faults.fired());
     drop(faults);
-    check_reopened(&dir, seed, &run, "seed 2, Eio at operation 187");
+    assert_eq!(
+        run.uncleaned, 1,
+        "the failed write wasn't cleaning's, or cleaning went on after it"
+    );
+    check_reopened(&dir, seed, &run, "seed 2, Eio at operation 194");
     let _ = fs::remove_dir_all(&dir);
 }
 

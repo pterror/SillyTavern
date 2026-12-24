@@ -882,11 +882,7 @@ impl Openings {
 
     /// 0-based index of stored opening `m`; None if `m` isn't one of the tree's openings.
     pub fn place_of(&self, view: &View, m: u64) -> Result<Option<u64>, StoreError> {
-        let Some((l, _)) = chat::message_entry(view, m)? else {
-            return Ok(None);
-        };
-        let (rec, _) = view.record(l.pos)?;
-        if id(&rec, chat::APPEND_OWNER) != self.t || chat::parent_of(view, m, &rec)?.is_some() {
+        if !matches!(chat::message_entry(view, m)?, Some((_, None))) {
             return Ok(None);
         }
         let g = chat::group_of(view, m)?;

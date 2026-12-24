@@ -523,7 +523,7 @@ pub fn relations_line(
             (
                 "target",
                 match target_key {
-                    Some(_) => entry_label::named(view, keys_list, target)?.js(),
+                    Some(_) => entry_label::readable(view, keys_list, target)?,
                     None => Js::Null,
                 },
             ),
@@ -579,6 +579,22 @@ fn card(
     ])
 }
 
+fn damaged_card(
+    view: &View,
+    keys_list: Option<u64>,
+    entry: &RenderedEntry,
+) -> Result<Vec<(&'static str, Js)>, StoreError> {
+    Ok(vec![
+        ("cell", Js::Text(b"damagedEntry".to_vec())),
+        ("occurrence", Js::Text(entry.occurrence.clone().into_bytes())),
+        ("entry", Js::Text(entry.entity.to_string().into_bytes())),
+        ("entryKey", entry.own_key.as_ref().map_or(Js::Null, |own_key| Js::Text(own_key.text()))),
+        ("label", entry_label::readable(view, keys_list, entry.entity)?),
+        ("groupingKindRelationsTargetingThis", Js::Num(entry.grouping_kind_relations_targeting_this as f64)),
+        ("alreadyOpenAbove", Js::Bool(entry.already_open_above)),
+    ])
+}
+
 fn rendered_js(
     view: &View,
     grouping: Grouping,
@@ -586,7 +602,11 @@ fn rendered_js(
     keys_list: Option<u64>,
     entry: &RenderedEntry,
 ) -> Result<Js, StoreError> {
-    let mut fields = card(view, grouping, layout, keys_list, entry)?;
+    let read = super::damage::readable(view.log, || card(view, grouping, layout, keys_list, entry))?;
+    let mut fields = match read {
+        Some(fields) => fields,
+        None => damaged_card(view, keys_list, entry)?,
+    };
     let mut cells = Vec::new();
     for cell in &entry.cells {
         cells.push(match cell {
