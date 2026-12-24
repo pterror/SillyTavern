@@ -182,7 +182,7 @@ function openingsNow(page, avatar) {
 }
 
 /**
- * Applies `pushed` through takeFirstMessage, as the change stream does.
+ * Applies `pushed` through takeFirstMessage, as a pushed notice does.
  * @param {import('@playwright/test').Page} page
  * @param {any} pushed
  */
