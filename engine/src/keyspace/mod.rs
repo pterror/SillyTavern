@@ -59,7 +59,6 @@ pub const MERGE_STEP_BYTES: usize = if cfg!(test) { 4 << 10 } else { 4 << 20 };
 pub const SIZE_AMP_PERCENT: u64 = 50;
 pub const DEL_PERCENT: u64 = 10;
 
-#[cfg(not(target_family = "wasm"))]
 fn free_bytes(dir: &Path) -> Option<u64> {
     let dir = fs::canonicalize(dir).ok()?;
     let disks = sysinfo::Disks::new_with_refreshed_list();
@@ -69,11 +68,6 @@ fn free_bytes(dir: &Path) -> Option<u64> {
         .filter(|d| dir.starts_with(d.mount_point()))
         .max_by_key(|d| d.mount_point().as_os_str().len())
         .map(|d| d.available_space())
-}
-
-#[cfg(target_family = "wasm")]
-fn free_bytes(_dir: &Path) -> Option<u64> {
-    None
 }
 
 pub type Entries = Vec<(Vec<u8>, Vec<u8>)>;
@@ -792,8 +786,8 @@ impl Keyspace {
     /// Like `snapshot`, but holds an `Arc` to the keyspace, so it can outlive the borrow. Refused in a direct read
     /// while a write is applied.
     pub fn snapshot_shared(self: &Arc<Self>) -> io::Result<Snapshot<'static>> {
-        if direct::on() && self.seqs.try_lock().is_err() {
-            return Err(direct::refuse());
+        if direct::on() {
+            drop(direct::lock(&self.seqs)?);
         }
         let (version, seq) = self.pin();
         Ok(Snapshot {

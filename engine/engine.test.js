@@ -5,16 +5,14 @@ import path from 'node:path';
 import { afterAll, beforeAll, test } from 'bun:test';
 
 import { DIST_DIR, sourceKey } from './source-hash.js';
-import { currentPlatform, nativeFileName, wasmFileName } from './platform.js';
+import { currentPlatform, libraryFileName } from './platform.js';
 import { ensureEngine, EngineFetchError } from './fetch.js';
 import { loadEngine, EngineLoadError } from './load.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
-import { TESTS_WASM } from '../tests/util/test-engines.js';
 
 const key = sourceKey();
 const platform = currentPlatform();
-const nativeName = nativeFileName(key, platform);
-const wasmName = wasmFileName(key);
+const libraryName = libraryFileName(key, platform);
 const tmp = fs.mkdtempSync(path.join(testTmpdir(), 'st-engine-test-'));
 /** @type {Map<string, string>} */
 const release = new Map();
@@ -44,21 +42,20 @@ function freshDist() {
 }
 
 function publish() {
-    release.set(`/engine-${key}/${nativeName}`, path.join(DIST_DIR, nativeName));
-    release.set(`/engine-${key}/${wasmName}`, path.join(DIST_DIR, wasmName));
+    release.set(`/engine-${key}/${libraryName}`, path.join(DIST_DIR, libraryName));
 }
 
 test('uses an existing file for the hash without fetching', async () => {
     const distDir = freshDist();
-    fs.copyFileSync(path.join(DIST_DIR, nativeName), path.join(distDir, nativeName));
-    assert.equal(await ensureEngine({ releaseBase, distDir }), path.join(distDir, nativeName));
+    fs.copyFileSync(path.join(DIST_DIR, libraryName), path.join(distDir, libraryName));
+    assert.equal(await ensureEngine({ releaseBase, distDir }), path.join(distDir, libraryName));
     assert.deepEqual(requests, []);
 });
 
 test('fails with a message naming an unpublished hash when it cannot build here', async () => {
     release.clear();
     const distDir = freshDist();
-    await assert.rejects(ensureEngine({ platform: null, releaseBase, distDir }), (error) => {
+    await assert.rejects(ensureEngine({ platform: 'no-such-platform', releaseBase, distDir }), (error) => {
         assert.ok(error instanceof EngineFetchError);
         assert.match(error.message, new RegExp(`source hash ${key} has no release yet.*retry once CI has finished`));
         return true;
@@ -66,54 +63,37 @@ test('fails with a message naming an unpublished hash when it cannot build here'
     assert.deepEqual(fs.readdirSync(distDir), []);
 });
 
-test('fetches and loads the native build for the platform', async () => {
+test('says so on a machine that it isn\'t built for', async () => {
+    const distDir = freshDist();
+    await assert.rejects(ensureEngine({ platform: null, releaseBase, distDir }), EngineFetchError);
+    assert.throws(() => loadEngine({ platform: null, distDir }), EngineLoadError);
+    assert.deepEqual(requests, []);
+});
+
+test('fetches and loads the build for the platform', async () => {
     publish();
     const distDir = freshDist();
-    assert.equal(await ensureEngine({ releaseBase, distDir }), path.join(distDir, nativeName));
-    assert.deepEqual(fs.readdirSync(distDir), [nativeName]);
-    const engine = loadEngine({ distDir });
-    assert.equal(engine.kind, 'native');
-    assert.equal(engine.binding.ping(), 'st-engine');
+    assert.equal(await ensureEngine({ releaseBase, distDir }), path.join(distDir, libraryName));
+    assert.deepEqual(fs.readdirSync(distDir), [libraryName]);
+    assert.ok(loadEngine({ distDir }).binding.memoryCommitted() > 0);
 });
 
-test.if(TESTS_WASM)('fetches and loads the wasm when the platform has no native build', async () => {
-    publish();
-    const distDir = freshDist();
-    assert.equal(await ensureEngine({ platform: null, releaseBase, distDir }), path.join(distDir, wasmName));
-    assert.deepEqual(requests, [`/engine-${key}/${wasmName}`]);
-    const engine = loadEngine({ platform: null, distDir });
-    assert.equal(engine.kind, 'wasm');
-    assert.equal(engine.binding.ping(), 'st-engine');
-});
-
-test('never loads the wasm on a machine with a native target', () => {
-    const distDir = freshDist();
-    fs.copyFileSync(path.join(DIST_DIR, wasmName), path.join(distDir, wasmName));
-    assert.throws(() => loadEngine({ distDir }), EngineLoadError);
-});
-
-test('never uses another hash\'s file', async () => {
+test('never loads another hash\'s file', () => {
     release.clear();
     const distDir = freshDist();
-    fs.copyFileSync(path.join(DIST_DIR, nativeName), path.join(distDir, nativeFileName('0000000000000000', platform)));
-    fs.copyFileSync(path.join(DIST_DIR, wasmName), path.join(distDir, wasmFileName('0000000000000000')));
-    await assert.rejects(ensureEngine({ platform: null, releaseBase, distDir }), EngineFetchError);
+    fs.copyFileSync(path.join(DIST_DIR, libraryName), path.join(distDir, libraryFileName('0000000000000000', platform)));
     assert.throws(() => loadEngine({ distDir }), EngineLoadError);
-    assert.throws(() => loadEngine({ platform: null, distDir }), EngineLoadError);
 });
 
 test('removes other hashes\' files once this hash\'s file exists', async () => {
     publish();
     const old = '0000000000000000';
-    for (const [fetchPlatform, distName] of [[platform, nativeName], [null, wasmName]]) {
-        for (const present of [true, false]) {
-            const distDir = freshDist();
-            fs.writeFileSync(path.join(distDir, nativeFileName(old, platform)), '');
-            fs.writeFileSync(path.join(distDir, wasmFileName(old)), '');
-            fs.writeFileSync(path.join(distDir, 'unrelated.txt'), '');
-            if (present) fs.copyFileSync(path.join(DIST_DIR, distName), path.join(distDir, distName));
-            assert.equal(await ensureEngine({ platform: fetchPlatform, releaseBase, distDir }), path.join(distDir, distName));
-            assert.deepEqual(fs.readdirSync(distDir).sort(), [distName, 'unrelated.txt'].sort());
-        }
+    for (const present of [true, false]) {
+        const distDir = freshDist();
+        fs.writeFileSync(path.join(distDir, libraryFileName(old, platform)), '');
+        fs.writeFileSync(path.join(distDir, 'unrelated.txt'), '');
+        if (present) fs.copyFileSync(path.join(DIST_DIR, libraryName), path.join(distDir, libraryName));
+        assert.equal(await ensureEngine({ releaseBase, distDir }), path.join(distDir, libraryName));
+        assert.deepEqual(fs.readdirSync(distDir).sort(), [libraryName, 'unrelated.txt'].sort());
     }
 });

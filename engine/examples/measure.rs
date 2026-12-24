@@ -288,6 +288,9 @@ fn calibrate(dir: &Path) {
             Ok(Vec::new())
         }
         fn flushed(&self, _: &Keyspace) {}
+        fn died(&self, why: &str) {
+            panic!("{why}");
+        }
     }
     let cfg = StoreConfig::default().ks;
     let ks = Keyspace::open(dir, cfg, Pool::new(usize::MAX / 4, 0, 1, 0, 1, 1)).unwrap();

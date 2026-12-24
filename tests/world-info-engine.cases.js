@@ -2,7 +2,7 @@ import { describe, test, expect, beforeAll, beforeEach, afterEach } from 'bun:te
 import fs from 'node:fs';
 import path from 'node:path';
 import { testTmpdir } from './util/temp-run-root.js';
-import { ENGINE_KINDS, testEngine } from './util/test-engines.js';
+import { testEngine } from './util/test-engines.js';
 
 
 /** @type {typeof import('../src/library-engine.js')} */
@@ -178,17 +178,10 @@ function modelApply(book, entryChanges, fieldChanges) {
     return json({ ok: true, entries, deleted, fields, conflicts, unreachableLoops: [] });
 }
 
-/**
- * Registers the WorldInfoEngine tests for one engine build. Each build has its own test file so bun runs them in parallel.
- * @param {'native' | 'wasm'} kind
- */
-export function worldInfoEngineTests(kind) {
-    if (!(/** @type {readonly string[]} */ (ENGINE_KINDS)).includes(kind)) {
-        test.skip(`${kind} engine: not in ENGINE_KINDS`, () => {});
-        return;
-    }
+/** Registers the WorldInfoEngine tests. */
+export function worldInfoEngineTests() {
     beforeAll(() => {
-        engine = testEngine(kind);
+        engine = testEngine();
     });
 
     describe('books: route model parity', () => {

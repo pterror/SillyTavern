@@ -1,48 +1,42 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 
 import { DIST_DIR, sourceKey } from './source-hash.js';
-import { currentPlatform, nativeFileName, wasmFileName } from './platform.js';
-import { instantiateWasmBinding } from './wasm.js';
+import { openBinding } from './binding.js';
+import { currentPlatform, libraryFileName } from './platform.js';
 import { withSnapshotReads } from './reads.js';
-import { withConflicts, withWatchesTold } from './changes.js';
+import { withConflicts } from './changes.js';
 
 export class EngineLoadError extends Error {}
 
-/**
- * @param {any} binding
- */
-function storeBinding(binding) {
-    return withWatchesTold(withConflicts(withSnapshotReads(binding)));
-}
-
-/** @type {{ kind: 'native'|'wasm', file: string, binding: any }|null} */
+/** @type {{ file: string, binding: any }|null} */
 let loaded = null;
+
+/**
+ * @param {string} file
+ */
+function load(file) {
+    if (loaded?.file !== file) loaded = { file, binding: withConflicts(withSnapshotReads(openBinding(file))) };
+    return loaded;
+}
 
 /**
  * @param {object} [options]
  * @param {string|null} [options.platform]
  * @param {string} [options.distDir]
- * @returns {{ kind: 'native'|'wasm', file: string, binding: any }}
+ * @returns {{ file: string, binding: any }}
  */
 export function loadEngine({ platform = currentPlatform(), distDir = DIST_DIR } = {}) {
     const override = process.env.ST_ENGINE_PATH;
     if (override) {
         if (!fs.existsSync(override)) throw new EngineLoadError(`ST_ENGINE_PATH: no such file: ${override}`);
-        loaded = override.endsWith('.wasm')
-            ? { kind: 'wasm', file: override, binding: storeBinding(instantiateWasmBinding(override)) }
-            : { kind: 'native', file: override, binding: storeBinding(createRequire(import.meta.url)(override)) };
-        return loaded;
+        return load(override);
     }
+    if (!platform) throw new EngineLoadError(`The engine isn't built for ${process.platform}-${process.arch}.`);
     const key = sourceKey();
-    // Native platforms never fall back to wasm.
-    const file = path.join(distDir, platform ? nativeFileName(key, platform) : wasmFileName(key));
+    const file = path.join(distDir, libraryFileName(key, platform));
     if (!fs.existsSync(file)) throw new EngineLoadError(`No engine build for source hash ${key} in ${distDir}: ${path.basename(file)}.`);
-    loaded = platform
-        ? { kind: 'native', file, binding: storeBinding(createRequire(import.meta.url)(file)) }
-        : { kind: 'wasm', file, binding: storeBinding(instantiateWasmBinding(file)) };
-    return loaded;
+    return load(file);
 }
 
 /**

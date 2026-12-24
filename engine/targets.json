@@ -12,6 +12,5 @@
         { "platform": "win32-arm64-msvc", "rust": "aarch64-pc-windows-msvc", "runner": "windows-latest", "build": "cargo" },
         { "platform": "android-arm64", "rust": "aarch64-linux-android", "runner": "ubuntu-24.04", "build": "android", "ndkClang": "aarch64-linux-android24-clang" },
         { "platform": "android-arm-eabi", "rust": "armv7-linux-androideabi", "runner": "ubuntu-24.04", "build": "android", "ndkClang": "armv7a-linux-androideabi24-clang", "optional": true }
-    ],
-    "wasm": { "rust": "wasm32-wasip1-threads", "runner": "ubuntu-24.04" }
+    ]
 }

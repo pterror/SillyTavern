@@ -44,7 +44,7 @@ test('heldByOther: session held by its tab token only', async () => {
 
 for (const kind of ENGINE_KINDS) {
     test(`forks with the original history (${kind})`, async () => {
-        const engine = testEngine(kind);
+        const engine = testEngine();
         const store = await engine.Store.open(path.join(root, `fork-${kind}`));
         try {
             const chats = await ChatEngine.open(store, people);
@@ -86,7 +86,7 @@ for (const kind of ENGINE_KINDS) {
     });
 
     test(`forkSession: out-of-range position forks at the source pointer (${kind})`, async () => {
-        const engine = testEngine(kind);
+        const engine = testEngine();
         const store = await engine.Store.open(path.join(root, `fork-stale-${kind}`));
         try {
             const chats = await ChatEngine.open(store, people);
@@ -104,7 +104,7 @@ for (const kind of ENGINE_KINDS) {
     });
 
     test(`forkSession: a fork at the root shows the card greeting its source chose (${kind})`, async () => {
-        const engine = testEngine(kind);
+        const engine = testEngine();
         const store = await engine.Store.open(path.join(root, `fork-greeting-${kind}`));
         try {
             const chats = await ChatEngine.open(store, { ...people, greetingModel: storedGreetingModel(store) });

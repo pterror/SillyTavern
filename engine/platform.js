@@ -16,7 +16,7 @@ import { ENGINE_DIR } from './source-hash.js';
  * @property {boolean} [optional]
  */
 
-/** @type {{ native: NativeTarget[], wasm: { rust: string, runner: string } }} */
+/** @type {{ native: NativeTarget[] }} */
 export const TARGETS = JSON.parse(fs.readFileSync(path.join(ENGINE_DIR, 'targets.json'), 'utf8'));
 
 /**
@@ -59,14 +59,7 @@ export function currentPlatform() {
  * @param {string} platform
  * @returns {string}
  */
-export function nativeFileName(key, platform) {
-    return `st-engine-${key}-${platform}.node`;
-}
-
-/**
- * @param {string} key
- * @returns {string}
- */
-export function wasmFileName(key) {
-    return `st-engine-${key}-${TARGETS.wasm.rust}.wasm`;
+export function libraryFileName(key, platform) {
+    const suffix = platform.startsWith('win32') ? 'dll' : platform.startsWith('darwin') ? 'dylib' : 'so';
+    return `st-engine-${key}-${platform}.${suffix}`;
 }

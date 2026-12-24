@@ -1,12 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import process from 'node:process';
 import { parseArgs } from 'node:util';
 
 import { DIST_DIR, ENGINE_DIR, sourceKey } from './source-hash.js';
-import { TARGETS, currentPlatform, nativeFileName, wasmFileName } from './platform.js';
+import { TARGETS, currentPlatform, libraryFileName } from './platform.js';
 
 /**
  * @param {string} command
@@ -30,20 +29,14 @@ function libraryName(rustTarget) {
 /**
  * @param {object} [options]
  * @param {string|null} [options.platform]
- * @param {boolean} [options.wasm]
  * @param {string} [options.distDir]
  * @returns {string}
  */
-export function buildEngine({ platform = null, wasm = false, distDir = DIST_DIR } = {}) {
+export function buildEngine({ platform = null, distDir = DIST_DIR } = {}) {
     const key = sourceKey();
     let built;
     let name;
-    if (wasm) {
-        const target = TARGETS.wasm.rust;
-        run('cargo', ['build', '--release', '--target', target], { EMNAPI_LINK_DIR: path.join(path.dirname(createRequire(import.meta.url).resolve('emnapi/package.json')), 'lib', target) });
-        built = path.join(ENGINE_DIR, 'target', target, 'release', 'st_engine.wasm');
-        name = wasmFileName(key);
-    } else if (platform) {
+    if (platform) {
         const target = TARGETS.native.find(t => t.platform === platform);
         if (!target) throw new Error(`No platform ${platform} in targets.json`);
         const env = target.rustflags ? { RUSTFLAGS: target.rustflags } : {};
@@ -58,14 +51,14 @@ export function buildEngine({ platform = null, wasm = false, distDir = DIST_DIR 
             run('cargo', ['build', '--release', '--target', target.rust], env);
         }
         built = path.join(ENGINE_DIR, 'target', target.rust, 'release', libraryName(target.rust));
-        name = nativeFileName(key, target.platform);
+        name = libraryFileName(key, target.platform);
     } else {
         const host = currentPlatform();
-        if (!host) throw new Error(`No native target in targets.json for ${process.platform}-${process.arch}; build --wasm`);
+        if (!host) throw new Error(`No target in targets.json for ${process.platform}-${process.arch}`);
         const rustTarget = TARGETS.native.find(t => t.platform === host).rust;
         run('cargo', ['build', '--release']);
         built = path.join(ENGINE_DIR, 'target', 'release', libraryName(rustTarget));
-        name = nativeFileName(key, host);
+        name = libraryFileName(key, host);
     }
 
     fs.mkdirSync(distDir, { recursive: true });
@@ -77,6 +70,6 @@ export function buildEngine({ platform = null, wasm = false, distDir = DIST_DIR 
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
-    const { values } = parseArgs({ options: { platform: { type: 'string' }, wasm: { type: 'boolean' } } });
-    console.log(buildEngine({ platform: values.platform ?? null, wasm: values.wasm ?? false }));
+    const { values } = parseArgs({ options: { platform: { type: 'string' } } });
+    console.log(buildEngine({ platform: values.platform ?? null }));
 }

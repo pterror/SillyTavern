@@ -108,10 +108,7 @@ pub fn parse_run_name(name: &str) -> Option<(u64, u64)> {
 }
 
 enum RunFile {
-    #[cfg(not(target_family = "wasm"))]
     File(File),
-    #[cfg(target_family = "wasm")]
-    Path(PathBuf),
     Memory(Memory),
 }
 
@@ -121,20 +118,9 @@ struct Memory {
     len: u64,
 }
 
-#[cfg(target_family = "wasm")]
-thread_local! {
-    static HANDLES: std::cell::RefCell<Vec<(PathBuf, std::rc::Rc<File>)>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
 impl RunFile {
     fn open(path: &Path) -> io::Result<RunFile> {
-        #[cfg(not(target_family = "wasm"))]
-        return Ok(RunFile::File(File::open(path)?));
-        #[cfg(target_family = "wasm")]
-        {
-            File::open(path)?;
-            Ok(RunFile::Path(path.to_path_buf()))
-        }
+        Ok(RunFile::File(File::open(path)?))
     }
 
     fn len(&self, path: &Path) -> io::Result<u64> {
@@ -146,25 +132,7 @@ impl RunFile {
 
     fn read_exact_at(&self, buf: &mut [u8], offset: u64) -> io::Result<()> {
         match self {
-            #[cfg(not(target_family = "wasm"))]
             RunFile::File(file) => read_exact_at(file, buf, offset),
-            #[cfg(target_family = "wasm")]
-            RunFile::Path(path) => {
-                let file = HANDLES.with(|h| -> io::Result<std::rc::Rc<File>> {
-                    let mut h = h.borrow_mut();
-                    if let Some(i) = h.iter().position(|(p, _)| p == path) {
-                        let e = h.remove(i);
-                        h.push(e);
-                    } else {
-                        if h.len() == 16 {
-                            h.remove(0);
-                        }
-                        h.push((path.clone(), std::rc::Rc::new(File::open(path)?)));
-                    }
-                    Ok(h.last().unwrap().1.clone())
-                })?;
-                read_exact_at(&file, buf, offset)
-            }
             RunFile::Memory(m) => {
                 if let Some(f) = m.file.get() {
                     return f.read_exact_at(buf, offset);
@@ -185,18 +153,6 @@ impl RunFile {
                     .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?;
                 buf.copy_from_slice(bytes);
                 Ok(())
-            }
-        }
-    }
-
-    #[cfg(target_family = "wasm")]
-    fn release(&self) {
-        match self {
-            RunFile::Path(path) => HANDLES.with(|h| h.borrow_mut().retain(|(p, _)| p != path)),
-            RunFile::Memory(m) => {
-                if let Some(f) = m.file.get() {
-                    f.release();
-                }
             }
         }
     }
@@ -267,8 +223,6 @@ pub struct Run {
 impl Drop for Run {
     fn drop(&mut self) {
         if self.file.on_disk() && self.obsolete.load(Ordering::Acquire) {
-            #[cfg(target_family = "wasm")]
-            self.file.release();
             let _ = crate::faults::op(crate::faults::Op::Remove, &self.path)
                 .and_then(|()| fs::remove_file(&self.path));
         }

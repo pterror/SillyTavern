@@ -21,16 +21,12 @@ const WORKER_BYTES: usize = 256 << 20;
 const NUMBERING_SINKS: usize = 4;
 
 fn load_budget() -> usize {
-    #[cfg(not(target_family = "wasm"))]
-    {
-        let mut s = sysinfo::System::new();
-        s.refresh_memory();
-        let available = s.available_memory();
-        if available > 0 {
-            return usize::try_from(available / 2).unwrap_or(usize::MAX);
-        }
+    let mut s = sysinfo::System::new();
+    s.refresh_memory();
+    match s.available_memory() {
+        0 => LOAD_BUFFER_BYTES,
+        available => usize::try_from(available / 2).unwrap_or(usize::MAX),
     }
-    LOAD_BUFFER_BYTES
 }
 
 fn load_workers(budget: usize) -> usize {

@@ -2,9 +2,7 @@ use std::alloc::{GlobalAlloc, Layout};
 use std::sync::atomic::{AtomicIsize, Ordering};
 
 pub struct Resident {
-    #[cfg(not(target_family = "wasm"))]
     system: sysinfo::System,
-    #[cfg(not(target_family = "wasm"))]
     pid: Option<sysinfo::Pid>,
     last: Option<usize>,
 }
@@ -12,16 +10,13 @@ pub struct Resident {
 impl Resident {
     pub fn new() -> Resident {
         Resident {
-            #[cfg(not(target_family = "wasm"))]
             system: sysinfo::System::new(),
-            #[cfg(not(target_family = "wasm"))]
             pid: sysinfo::get_current_pid().ok(),
             last: None,
         }
     }
 
     pub fn read(&mut self) -> Option<usize> {
-        #[cfg(not(target_family = "wasm"))]
         if let Some(pid) = self.pid {
             self.system.refresh_processes_specifics(
                 sysinfo::ProcessesToUpdate::Some(&[pid]),

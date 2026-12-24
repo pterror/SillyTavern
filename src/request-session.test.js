@@ -21,7 +21,7 @@ people.owners = fakeOwners(people);
 
 for (const kind of ENGINE_KINDS) {
     test(`resolves the session header; none without one (${kind})`, async () => {
-        const engine = testEngine(kind);
+        const engine = testEngine();
         const store = await engine.Store.open(path.join(root, kind));
         try {
             const chats = await ChatEngine.open(store, people);

@@ -546,7 +546,6 @@ struct Shared {
     queue: Mutex<Queue>,
     wake: Condvar,
     durable: Mutex<End>,
-    #[cfg(not(target_family = "wasm"))]
     readers: Mutex<VecDeque<(u64, Arc<LogFile>)>>,
     stats: Mutex<Stats>,
     sums: Kept,
@@ -554,7 +553,6 @@ struct Shared {
     read_only: bool,
 }
 
-#[cfg(not(target_family = "wasm"))]
 const READERS: usize = 16;
 
 #[derive(Debug, Clone, Copy)]
@@ -624,10 +622,6 @@ impl TailFile {
         crate::faults::op(crate::faults::Op::Sync, &path)?;
         handle.sync_data()?;
         shared.wrote(file, runs);
-        #[cfg(target_family = "wasm")]
-        {
-            self.handle = None;
-        }
         let mut stats = shared.stats.lock().unwrap();
         stats.rounds += 1;
         stats.bytes += bytes;
@@ -778,7 +772,6 @@ impl Log {
                 file: cursor.file,
                 offset: cursor.offset,
             }),
-            #[cfg(not(target_family = "wasm"))]
             readers: Mutex::new(VecDeque::new()),
             stats: Mutex::new(Stats::default()),
             sums: Kept::new(tail_file, tail_sums),
@@ -871,12 +864,6 @@ impl Log {
         }
     }
 
-    #[cfg(target_family = "wasm")]
-    fn reader(&self, file: u64) -> LogResult<Arc<LogFile>> {
-        self.open_reader(file)
-    }
-
-    #[cfg(not(target_family = "wasm"))]
     fn reader(&self, file: u64) -> LogResult<Arc<LogFile>> {
         {
             let mut readers = self.shared.readers.lock().unwrap();

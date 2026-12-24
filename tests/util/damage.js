@@ -3,6 +3,8 @@ import path from 'node:path';
 
 import { sleepSync } from 'bun';
 
+import { testEngine } from './test-engines.js';
+
 const BLOCK = 4096;
 const STRETCH = 100 * BLOCK;
 
@@ -64,5 +66,6 @@ export function damageText(user, mark, { repairable = false } = {}) {
         }
         fs.closeSync(handle);
     }
+    testEngine().forgetRecords();
     return damaged;
 }

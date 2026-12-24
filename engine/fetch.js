@@ -3,7 +3,7 @@ import path from 'node:path';
 import process from 'node:process';
 
 import { DIST_DIR, sourceKey } from './source-hash.js';
-import { currentPlatform, nativeFileName, wasmFileName } from './platform.js';
+import { currentPlatform, libraryFileName } from './platform.js';
 import { buildEngine } from './build.js';
 import { fetchOutgoing } from '../src/outgoing-fetch.js';
 
@@ -53,9 +53,9 @@ function removeOtherHashes(distDir, key) {
  * @returns {Promise<string>}
  */
 export async function ensureEngine({ platform = currentPlatform(), releaseBase = RELEASE_BASE, distDir = DIST_DIR } = {}) {
+    if (!platform) throw new EngineFetchError(`The engine isn't built for ${process.platform}-${process.arch}.`);
     const key = sourceKey();
-    // Native platforms never fall back to wasm.
-    const name = platform ? nativeFileName(key, platform) : wasmFileName(key);
+    const name = libraryFileName(key, platform);
     const existing = path.join(distDir, name);
     if (fs.existsSync(existing)) {
         removeOtherHashes(distDir, key);
@@ -75,9 +75,6 @@ export async function ensureEngine({ platform = currentPlatform(), releaseBase =
         return existing;
     }
     const noRelease = `The engine for source hash ${key} has no release yet (engine-${key})`;
-    if (!platform) {
-        throw new EngineFetchError(`${noRelease}, and this machine has no native target to build here. Run \`bun engine/build.js --wasm\` (after a \`bun install\` with the dev dependencies), or retry once CI has finished building it.`);
-    }
     console.log(`${noRelease}; building it here with cargo. This can take a few minutes.`);
     let file;
     try {

@@ -49,6 +49,11 @@ pub fn record_cache_bytes() -> usize {
     RECORDS.bytes()
 }
 
+/// So that the next reads go to the files, for tests that changed them.
+pub fn forget_all() {
+    RECORDS.remove(|_| true);
+}
+
 impl Shared {
     pub(super) fn kept(&self, pos: u64) -> LogResult<Option<(Record, u64)>> {
         let Some(k) = RECORDS.get((self.id, pos)) else {

@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
+use std::time::{Duration, Instant};
 
 use super::*;
 use crate::log::format::{Value, kind_by_name, wtf8_from_utf16};
@@ -1183,7 +1184,12 @@ fn second_open_fails() {
     let mut l = s.loader_in(Some(1 << 30)).unwrap();
     l.add((1000..2000).map(|e| fav(e, true))).unwrap();
     model.favs.extend((1000..2000).map(|e| (e, true)));
-    assert!(fs::read_dir(dir.join(bulk::LOAD_DIR)).unwrap().count() > 0);
+    // The load's own threads create its files.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while fs::read_dir(dir.join(bulk::LOAD_DIR)).unwrap().count() == 0 {
+        assert!(Instant::now() < deadline, "the load wrote no file");
+        std::thread::yield_now();
+    }
     let before = settled_files(&s, &dir);
     for again in [
         Store::open_in(&dir, QUIET, quiet_pool()),
