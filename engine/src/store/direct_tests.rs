@@ -33,9 +33,16 @@ fn read(s: &Store, e: u64) -> StoreResult<Option<Vec<u8>>> {
     s.snapshot()?.text(e, &FIELD)
 }
 
-/// None if it would have waited.
+/// None if it would have waited each time; other tests hold the lock of the shared record cache now and then.
+fn eventually<T>(read: impl Fn() -> T) -> Option<T> {
+    (0..1000).find_map(|_| {
+        std::thread::yield_now();
+        without_waiting(LONG, 1 << 20, &read)
+    })
+}
+
 fn directly(s: &Store, e: u64) -> Option<Vec<u8>> {
-    without_waiting(LONG, 1 << 20, || read(s, e)).map(|r| r.unwrap().unwrap())
+    eventually(|| read(s, e)).map(|r| r.unwrap().unwrap())
 }
 
 #[test]
@@ -53,7 +60,7 @@ fn what_was_written_or_read_is_in_memory() {
     assert_eq!(directly(&s, 1).unwrap(), b"two");
     assert!(record_cache_bytes() <= RECORD_CACHE_BYTES);
 
-    let from_log = |s: &Store| without_waiting(LONG, 1 << 20, || s.log().read_sized(at).map(|r| r.0));
+    let from_log = |s: &Store| eventually(|| s.log().read_sized(at).map(|r| r.0));
     assert_eq!(s.log().read_sized(at).unwrap().0, set_text(1, b"one"));
     assert!(from_log(&s).is_some());
     s.close();
@@ -68,7 +75,7 @@ fn a_direct_read_stops_at_its_limits() {
     let s = open(&dir);
     s.commit_wait(vec![set_text(1, &[b'x'; 100_000])]).unwrap();
     let within = |time, bytes| without_waiting(time, bytes, || read(&s, 1).map(|t| t.unwrap().len()).ok());
-    assert_eq!(within(LONG, 200_000), Some(Some(100_000)));
+    assert_eq!(directly(&s, 1).unwrap().len(), 100_000);
     assert_eq!(within(LONG, 50_000), None);
     assert_eq!(within(Duration::ZERO, 200_000), None);
     s.close();

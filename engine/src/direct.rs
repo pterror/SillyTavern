@@ -1,11 +1,14 @@
 //! Reads that must not wait. While `without_waiting` runs on a thread, a read on it refuses instead of opening or
-//! reading a file or waiting for a lock, and once its time or bytes are used up. The first refusal sticks: every
-//! later step refuses too, and `without_waiting` gives nothing, so what a refused read returned never gets out.
+//! reading a file or waiting for a lock (beyond `LOCK`), and once its time or bytes are used up. The first refusal sticks:
+//! every later step refuses too, and `without_waiting` gives nothing, so what a refused read returned never gets out.
 
 use std::cell::Cell;
 use std::io;
 use std::sync::{Mutex, MutexGuard, RwLock, RwLockReadGuard};
 use std::time::{Duration, Instant};
+
+/// How long a held lock is tried. Most are held for less; handing the read to another thread costs about as much.
+const LOCK: Duration = Duration::from_micros(10);
 
 #[derive(Clone, Copy)]
 struct Limit {
@@ -63,9 +66,24 @@ pub fn charge(bytes: usize) -> io::Result<()> {
     Ok(())
 }
 
+/// Tries for `LOCK` at most.
+fn soon<G, E>(mut attempt: impl FnMut() -> Result<G, E>) -> io::Result<G> {
+    let mut until = None;
+    loop {
+        if let Ok(guard) = attempt() {
+            return Ok(guard);
+        }
+        let now = Instant::now();
+        if now >= *until.get_or_insert(now + LOCK) {
+            return Err(refuse());
+        }
+        std::hint::spin_loop();
+    }
+}
+
 pub fn lock<T>(m: &Mutex<T>) -> io::Result<MutexGuard<'_, T>> {
     if on() {
-        m.try_lock().map_err(|_| refuse())
+        soon(|| m.try_lock())
     } else {
         Ok(m.lock().unwrap())
     }
@@ -73,7 +91,7 @@ pub fn lock<T>(m: &Mutex<T>) -> io::Result<MutexGuard<'_, T>> {
 
 pub fn read<T>(m: &RwLock<T>) -> io::Result<RwLockReadGuard<'_, T>> {
     if on() {
-        m.try_read().map_err(|_| refuse())
+        soon(|| m.try_read())
     } else {
         Ok(m.read().unwrap())
     }
