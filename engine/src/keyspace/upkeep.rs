@@ -6,27 +6,13 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use super::protect::{self, Known, Maker, Repairs, RunId};
+use super::protect::{self, Maker, Repairs, RunId};
 use super::run::{Run, Walk};
 use super::{Keyspace, KsResult, MERGE_STEP_BYTES};
 use crate::disk::{remove, rename, sync_dir};
 use crate::ecc::repaired::{DamagedFile, RepairedFile};
-use crate::full_check::{Checks, STEP, Step};
+use crate::full_check::{Checked, FileId, Piece, Read};
 use crate::sync::lock;
-
-pub(super) struct RunCheck {
-    checks: Checks,
-    known: Option<Known>,
-}
-
-impl RunCheck {
-    pub(super) fn new(dir: &Path) -> RunCheck {
-        RunCheck {
-            checks: Checks::new(dir),
-            known: None,
-        }
-    }
-}
 
 /// Making the extra blocks of a run that is in place.
 pub(super) struct Protecting {
@@ -133,7 +119,7 @@ impl Keyspace {
             if let Some(run) = run.filter(|r| r.path.exists()) {
                 match Protecting::new(run.clone(), &self.repairs) {
                     Ok(p) => *protecting = Some(p),
-                    Err(e) => unprotected(run, &e),
+                    Err(e) => self.not_protected(run, &e),
                 }
             }
             return true;
@@ -141,7 +127,7 @@ impl Keyspace {
         let obsolete = p.run.obsolete.load(Ordering::Acquire);
         let done = obsolete
             || p.step().unwrap_or_else(|e| {
-                unprotected(&p.run, &e);
+                self.not_protected(&p.run, &e);
                 true
             });
         if done {
@@ -152,51 +138,16 @@ impl Keyspace {
         true
     }
 
+    fn not_protected(&self, run: &Run, e: &super::KsError) {
+        eprintln!("st-engine: can't make extra blocks for {}: {e}", run.path.display());
+        self.repairs.not_protected((run.lo, run.hi));
+    }
+
     pub(super) fn stop_protecting(protecting: &mut Option<Protecting>) {
         if let Some(Protecting { run, maker, .. }) = protecting.take() {
             drop(maker);
             let _ = remove(&protect::ecc_tmp(&run.path));
         }
-    }
-
-    /// Takes the next step of the full check of the runs. `now` is in seconds since 1970.
-    pub fn check_next(&self, now: u64) -> Step {
-        let mut check = lock(&self.check);
-        let RunCheck { checks, known } = &mut *check;
-        let (lo, offset) = match checks.place(now) {
-            Ok(at) => at,
-            Err(step) => return step,
-        };
-        let version = self.version();
-        let Some(run) = version.runs.iter().rev().find(|r| r.hi >= lo) else {
-            *known = None;
-            checks.finish();
-            return Step::read(0);
-        };
-        let id = (run.lo, run.hi);
-        // Past the run's end, the offset counts the records of its extra blocks.
-        let offset = if run.lo == lo { offset } else { 0 };
-        let (at, read) = if offset < run.bytes {
-            match self.repairs.check(id, offset, STEP, known) {
-                Some(read) => (Some(offset + read), read),
-                // Making its extra blocks compares all of the run with its own checksums.
-                None => {
-                    self.repairs.protect_later(id);
-                    (Some(protect::after_record(offset).min(run.bytes)), 0)
-                }
-            }
-        } else {
-            let read = self.repairs.check_extra(id, run.bytes, offset - run.bytes);
-            (read.map(|_| offset + 1), read.unwrap_or(0))
-        };
-        let (lo, offset) = at.map_or((run.hi + 1, 0), |at| (run.lo, at));
-        checks.go_on_at(lo, offset, read);
-        Step::read(read)
-    }
-
-    /// Saves how far the full check came, for the next opening.
-    pub fn save_check(&self) {
-        lock(&self.check).checks.save_unfinished();
     }
 
     /// Runs found damaged since the keyspace was opened.
@@ -210,6 +161,31 @@ impl Keyspace {
     }
 }
 
-fn unprotected(run: &Run, e: &super::KsError) {
-    eprintln!("st-engine: can't make extra blocks for {}: {e}", run.path.display());
+impl Checked for Keyspace {
+    fn check_files(&self, files: &mut Vec<(FileId, u64)>) -> io::Result<()> {
+        for run in &self.version().runs {
+            files.push((FileId::Run(run.lo, run.hi), run.bytes));
+            files.push((FileId::RunExtra(run.lo, run.hi), protect::SHAPE.records_size(run.bytes)));
+        }
+        Ok(())
+    }
+
+    fn check_piece(&self, piece: &Piece) -> Read {
+        let (FileId::Run(lo, hi) | FileId::RunExtra(lo, hi)) = piece.file else {
+            unreachable!("a keyspace has only runs");
+        };
+        // Held meanwhile, since the last to drop a merged run deletes its files.
+        let version = self.version();
+        let Some(run) = version.runs.iter().find(|r| (r.lo, r.hi) == (lo, hi)) else {
+            return Read::default();
+        };
+        let part = (piece.from, piece.to);
+        let bytes = if matches!(piece.file, FileId::Run(..)) {
+            self.repairs.check((lo, hi), part)
+        } else {
+            self.repairs.check_extra((lo, hi), run.bytes, part)
+        };
+        Read { bytes, protect: false }
+    }
 }
+

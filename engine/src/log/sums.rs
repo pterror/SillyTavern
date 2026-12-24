@@ -465,19 +465,36 @@ impl Shared {
         Ok(sums)
     }
 
-    /// A finished file's checksums, which are written again if those on disk are damaged.
-    pub(super) fn finished_sums(&self, file: u64) -> LogResult<Arc<Sums>> {
+    /// `sums_of` for the full check, which doesn't have those of files that nobody reads held.
+    pub(super) fn sums_to_check(&self, file: u64) -> LogResult<Arc<Sums>> {
+        let (tail, sums) = self.growing();
+        if tail == file {
+            return Ok(sums);
+        }
+        self.held(file).map_or_else(|| Ok(self.saved_or_checked(file)?.0), Ok)
+    }
+
+    /// The size of the checksum file of a log file of `len` bytes.
+    pub(super) fn sums_size(&self, len: u64) -> u64 {
+        HEADER as u64 + 4 * len.div_ceil(self.cfg.block_size) + 4
+    }
+
+    /// Reads a finished file's checksum file, which is written again if it is damaged; how many bytes it read.
+    pub(super) fn check_sums(&self, file: u64) -> LogResult<u64> {
+        let on_disk = DataFile::open_len(&self.sums_path(file));
+        let size = on_disk.map_or(0, |(f, size)| {
+            f.fetch(0, size);
+            size
+        });
         let Some(sums) = self.held(file) else {
-            return Ok(self.saved_or_checked(file)?.0);
+            self.saved_or_checked(file)?;
+            return Ok(size);
         };
         let same = |saved: Sums| saved.encode(file) == sums.encode(file);
-        if let Ok(f) = DataFile::open(&self.sums_path(file)) {
-            f.uncache(0, sums.len());
-        }
         if !sums.is_incomplete() && !self.saved(file).is_some_and(same) {
-            self.save_later(file, sums.clone());
+            self.save_later(file, sums);
         }
-        Ok(sums)
+        Ok(size)
     }
 
     fn held(&self, file: u64) -> Option<Arc<Sums>> {

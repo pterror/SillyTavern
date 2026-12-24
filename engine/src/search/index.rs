@@ -7,7 +7,6 @@ use super::{
     length_code, local_r, local_text, max_bits, max_doc, max_slot, node_of, pack, posting_block,
     readings, shortest, slot, slot_in, term_counts, top_level, unpack, unslot,
 };
-use super::pairs::Indexed;
 use crate::keyspace::val::{map_bytes, map_pairs};
 use crate::store::StoreError;
 use crate::store::carriers::Term;
@@ -271,17 +270,7 @@ pub fn update_fields(
     let mut seen = Seen::default();
     let indexed = super::pairs::indexed(view, scope, doc)?;
     for &(field, old, new) in changes {
-        update_one(view, out, scope, doc, field, old, new, indexed == Indexed::Terms, &mut seen)?;
-        if indexed == Indexed::Legacy {
-            super::pairs::legacy(
-                out,
-                scope,
-                doc,
-                field,
-                &super::pairs::of(old),
-                &super::pairs::of(new),
-            );
-        }
+        update_one(view, out, scope, doc, field, old, new, indexed, &mut seen)?;
     }
     Ok(())
 }
@@ -716,7 +705,7 @@ pub fn whole(
         .iter()
         .map(|&(f, v)| {
             let d = &defs[f as usize];
-            (f, v, Terms::of(v, d.prefix, indexed == Indexed::Terms && d.pairs))
+            (f, v, Terms::of(v, d.prefix, indexed && d.pairs))
         })
         .collect();
     fields.sort_by_key(|x| x.0);
@@ -812,19 +801,6 @@ pub fn whole(
         out.add(doc_count(scope), sign);
         if on {
             out.max(max_doc(scope), doc);
-        }
-    }
-    if indexed == Indexed::Legacy {
-        for &(f, v, _) in &fields {
-            let (old, new) = if on { (&[][..], v) } else { (v, &[][..]) };
-            super::pairs::legacy(
-                out,
-                scope,
-                doc,
-                f,
-                &super::pairs::of(old),
-                &super::pairs::of(new),
-            );
         }
     }
     if scope == Scope::TAGS

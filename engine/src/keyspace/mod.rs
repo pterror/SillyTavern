@@ -24,7 +24,7 @@ pub use mem::Mem;
 use pool::Pool;
 use protect::{Repairs, RunId};
 use run::{Merge, ReadCounts, Run, RunIter, RunWriter, Source, VecSource, run_name};
-use upkeep::{Protecting, RunCheck, discard};
+use upkeep::{Protecting, discard};
 use val::Val;
 
 use crate::direct;
@@ -326,7 +326,6 @@ pub struct Keyspace {
     /// Runs, by `uid`, that a merge found damaged. They aren't merged until the next opening.
     unmergeable: Mutex<HashSet<u64>>,
     protecting: Mutex<Option<Protecting>>,
-    check: Mutex<RunCheck>,
 }
 
 #[derive(Default)]
@@ -409,7 +408,6 @@ impl Keyspace {
                 strays: Mutex::default(),
                 unmergeable: Mutex::default(),
                 protecting: Mutex::default(),
-                check: Mutex::new(RunCheck::new(dir)),
             }
         });
         pool.register(&ks);

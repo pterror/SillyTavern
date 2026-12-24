@@ -7,7 +7,7 @@ use super::tests::{NoHooks, SMALL, key, load, small_pool, temp_dir};
 use super::*;
 use crate::disk;
 use crate::faults::{self, Fault, Faults};
-use crate::full_check::{EVERY, Step};
+use crate::full_check::{Checked, Checks, Step, whole_round};
 
 const BLOCK: u64 = SHAPE.block;
 
@@ -98,8 +98,8 @@ fn protect(ks: &Keyspace) {
     while ks.protect_next() {}
 }
 
-fn full_check(ks: &Keyspace, now: u64) {
-    while matches!(ks.check_next(now), Step::Read { .. }) {}
+fn full_check(ks: &Keyspace, seed: u64) {
+    whole_round(ks, ks.repairs.dir(), seed);
 }
 
 /// Flushes only when told to, so that the runs don't depend on time.
@@ -263,7 +263,7 @@ fn random_damage_gives_right_data_or_an_error() {
                 ks.wait_merged();
             }
             if rng.below(2) == 0 {
-                full_check(&ks, round * EVERY.as_secs());
+                full_check(&ks, round);
             }
             protect(&ks);
             let after = check(&ks, &model, &at).1;
@@ -299,7 +299,7 @@ fn a_bad_bit_anywhere_is_repaired() {
         change(run, |b| b[at] ^= 4);
         let ks = open(&dir);
         check_whole(&ks, &model, &format!("byte {at}"));
-        full_check(&ks, at as u64 * EVERY.as_secs());
+        full_check(&ks, at as u64);
         let repaired = ks.repaired_files();
         let name = run.file_name().unwrap().to_str().unwrap();
         assert_eq!((repaired.len(), &*repaired[0].file, repaired[0].written), (1, name, true));
@@ -333,7 +333,6 @@ fn neighboring_bad_blocks_are_repaired_everywhere() {
             full_check(&ks, 1);
             assert_eq!(ks.damaged_files(), [], "{at}");
             close(ks);
-            let _ = fs::remove_file(dir.join(crate::full_check::NAME));
             assert!(fs::read(run).unwrap() == original, "{at}");
         }
     }
@@ -374,7 +373,6 @@ fn five_bad_blocks_of_a_stretch_are_repaired_and_six_reported() {
             assert_eq!(damaged.file, run.file_name().unwrap().to_str().unwrap());
         }
         close(ks);
-        let _ = fs::remove_file(dir.join(crate::full_check::NAME));
         fs::write(run, &original).unwrap();
         fs::write(&ecc, &extra).unwrap();
     }
@@ -391,7 +389,7 @@ fn a_run_of_the_wrong_length_is_repaired_or_named() {
         change(run, |b| b.truncate(b.len() - less as usize));
         let ks = open(&dir);
         check_whole(&ks, &model, &format!("{less} bytes less"));
-        full_check(&ks, less * EVERY.as_secs());
+        full_check(&ks, less);
         close(ks);
         assert!(fs::read(run).unwrap() == original, "{less} bytes less");
     }
@@ -488,20 +486,14 @@ fn the_full_check_repairs_what_nobody_reads() {
     let (dir, _) = built("check", 6000, true);
     let (runs, eccs) = (contents(&dir, ".run"), contents(&dir, ".ecc"));
     let mut rng = Rng(5);
-    let mut now = 1;
     for f in files(&dir, ".run").iter().chain(&files(&dir, ".ecc")) {
         let len = fs::metadata(f).unwrap().len();
-        for _ in 0..8 {
+        for seed in 0..8 {
             let at = rng.below(len);
             change(f, |b| b[at as usize] ^= 1);
             let ks = open(&dir);
-            now += EVERY.as_secs();
-            full_check(&ks, now);
+            full_check(&ks, seed);
             protect(&ks);
-            let Step::Idle(left) = ks.check_next(now + 60) else {
-                panic!("the check goes on")
-            };
-            assert_eq!(left, EVERY - Duration::from_secs(60));
             close(ks);
             assert!(contents(&dir, ".run") == runs, "byte {at} of {}", f.display());
             assert!(contents(&dir, ".ecc") == eccs, "byte {at} of {}", f.display());
@@ -511,26 +503,69 @@ fn the_full_check_repairs_what_nobody_reads() {
 }
 
 #[test]
-fn the_full_check_goes_on_after_reopening() {
-    let (dir, _) = built("resume", 6000, true);
-    let total: u64 = files(&dir, ".run").iter().map(|f| fs::metadata(f).unwrap().len()).sum();
-    let mut read = 0;
-    let mut openings = 0;
-    'all: loop {
-        let ks = open(&dir);
-        openings += 1;
-        for _ in 0..2 {
-            match ks.check_next(9) {
-                Step::Read { bytes, .. } => read += bytes,
-                Step::Idle(_) => break 'all,
-            }
+fn a_round_reads_the_bytes_of_every_run() {
+    let (dir, _) = built("bytes", 1500, false);
+    let ks = open(&dir);
+    let mut listed = Vec::new();
+    ks.check_files(&mut listed).unwrap();
+    let on_disk = [".run", ".ecc"].map(|end| contents(&dir, end)).into_iter().flatten();
+    let on_disk: u64 = on_disk.map(|(_, bytes)| bytes.len() as u64).sum();
+    assert_eq!(listed.iter().map(|f| f.1).sum::<u64>(), on_disk);
+    assert!(whole_round(&*ks, &dir, 1) >= on_disk);
+    close(ks);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A run that can't have extra blocks since it is damaged: each try reads all of it.
+#[test]
+fn a_round_tries_a_failing_run_a_few_times_at_most() {
+    let (dir, _) = built("failing", 6000, true);
+    let run = &files(&dir, ".run")[0];
+    remove_extra(&dir);
+    change(run, |b| b[100] ^= 1);
+    let ks = open(&dir);
+    protect(&ks);
+    let mut checks = Checks::new(&dir);
+    checks.begin(0, 3);
+    let (mut pieces, mut tries) = (0, 0);
+    while let Step::Read(..) = checks.step(&*ks, true, || 0).unwrap() {
+        pieces += 1;
+        if ks.protect_next() {
+            tries += 1;
+            protect(&ks);
         }
-        ks.save_check();
-        close(ks);
     }
-    assert!(openings > 2, "{openings} openings");
-    let extra: u64 = files(&dir, ".ecc").iter().map(|f| fs::metadata(f).unwrap().len()).sum();
-    assert!(read >= total && read <= total + 3 * (extra + SHAPE.full_record()), "{read} of {total}");
+    assert!(pieces > 20, "{pieces} pieces");
+    assert_eq!(tries, 1);
+    assert_eq!(ks.damaged_files().len(), 1);
+    close(ks);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn runs_merge_away_during_a_round() {
+    let (dir, model) = built("merged-away", 1500, false);
+    for n in 0..20 {
+        let copy = temp_dir("merged-away-copy");
+        copy_dir(&dir, &copy);
+        let ks = open(&copy);
+        let mut checks = Checks::new(&copy);
+        checks.begin(0, n);
+        for _ in 0..n {
+            checks.step(&*ks, true, || 0).unwrap();
+        }
+        checks.save_unsaved(0);
+        close(ks);
+        let ks = try_open(&copy, KsConfig { fan_in: 2, ..SMALL }).unwrap();
+        ks.wait_merged();
+        let mut checks = Checks::new(&copy);
+        checks.finish(&*ks, 0);
+        assert!(!ks.protect_next(), "whole extra blocks were found bad");
+        assert_eq!((ks.damaged_files(), ks.repaired_files()), (vec![], vec![]));
+        check_whole(&ks, &model, "merged");
+        close(ks);
+        fs::remove_dir_all(&copy).unwrap();
+    }
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -689,7 +724,7 @@ fn workload(dir: &Path, seed: u64) -> Work {
                 }
                 check_whole(&ks, &model, "working");
             }
-            full_check(&ks, (1 + opening) * EVERY.as_secs());
+            full_check(&ks, opening);
             protect(&ks);
             ks.stop();
             drop(std::mem::ManuallyDrop::into_inner(ks));
@@ -712,7 +747,7 @@ fn check_reopened(dir: &Path, w: &Work, at: &str) {
     let model = &w.states[&ks.covered()];
     check_whole(&ks, model, at);
     protect(&ks);
-    full_check(&ks, 1000 * EVERY.as_secs());
+    full_check(&ks, 1000);
     assert!(!ks.protect_next(), "{at}: bad extra blocks were made");
     let runs: Vec<RunId> = files(dir, ".run").iter().map(|f| id_of(f)).collect();
     let eccs: Vec<RunId> = files(dir, ".ecc").iter().map(|f| ecc_id_of(f)).collect();
@@ -838,13 +873,9 @@ fn a_new_footer_gets_new_extra_blocks() {
         let repairs = Repairs::new(&other, false);
         let len = fs::metadata(&run).unwrap().len();
         assert!(repairs.seems_protected((lo + 5, hi + 5), len));
-        let (mut at, mut known) = (0, None);
-        while at < len {
-            at += repairs.check((lo + 5, hi + 5), at, 1 << 20, &mut known).unwrap();
-        }
-        for index in 0..len.div_ceil(SHAPE.section()) {
-            repairs.check_extra((lo + 5, hi + 5), len, index).unwrap();
-        }
+        assert!(repairs.check((lo + 5, hi + 5), (0, len)) >= len);
+        let extra = SHAPE.records_size(len);
+        assert!(repairs.check_extra((lo + 5, hi + 5), len, (0, extra)) >= extra);
         assert_eq!(repairs.repaired_files(), []);
         assert_eq!(repairs.next_unprotected(), None);
         fs::remove_dir_all(&other).unwrap();

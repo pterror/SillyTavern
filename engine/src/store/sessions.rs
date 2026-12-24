@@ -35,7 +35,6 @@ pub const DEPTH_TREE: u64 = 142;
 pub const DEPTH_CURSOR: u64 = 143;
 pub const BRANCH_FROM: u64 = 144;
 pub const HISTORY_CUR: u64 = 145;
-pub const GREETING_CHOICE: u64 = 146;
 
 pub const SESSION_NAMED: u64 = 147;
 
@@ -791,9 +790,6 @@ pub fn chosen(
             dead(out, l);
         }
     }
-    if let Fork::Root(tree) = f {
-        clear_greeting_choice(view, out, s, tree)?;
-    }
     Ok(())
 }
 
@@ -1074,79 +1070,6 @@ pub fn step_repoint(
     Ok(())
 }
 
-/// Key of a session's greeting choice in a tree as stores kept it before fork selections named greetings, until
-/// scripts/convert-greeting-choices.mjs is retired: a greeting of the tree's own character (`card` None) or of member
-/// `card`. The entry is `[index, record pos, record len]`; nothing writes one now.
-fn greeting_choice_key(s: u64, tree: u64, card: Option<u64>) -> Vec<u8> {
-    let mut k = key::ids(GREETING_CHOICE, s, tree);
-    if let Some(c) = card {
-        crate::keyspace::val::put_u64(&mut k, c);
-    }
-    k
-}
-
-/// `(record pos, session, tree, card, index)`.
-pub type FormerGreetingChoice = (u64, u64, u64, Option<u64>, u64);
-
-/// Every choice kept by `greeting_choice_key`, oldest record first.
-pub fn former_greeting_choices(view: &View) -> Result<Vec<FormerGreetingChoice>, StoreError> {
-    let p = key::of(GREETING_CHOICE);
-    let mut found = Vec::new();
-    for (k, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
-        let [index, rp, _] = parse_varints::<3>(&v)?;
-        let mut at = p.len();
-        let s = get_u64(&k, &mut at).ok_or_else(|| bad("greeting choice key"))?;
-        let tree = get_u64(&k, &mut at).ok_or_else(|| bad("greeting choice key"))?;
-        let card = if at == k.len() {
-            None
-        } else {
-            Some(get_u64(&k, &mut at).ok_or_else(|| bad("greeting choice key"))?)
-        };
-        found.push((rp, s, tree, card, index));
-    }
-    found.sort();
-    Ok(found)
-}
-
-/// Removes the session's choices in the tree kept by `greeting_choice_key`.
-fn clear_greeting_choice(view: &View, out: &mut Out, s: u64, tree: u64) -> Result<(), StoreError> {
-    let p = key::ids(GREETING_CHOICE, s, tree);
-    for (k, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
-        let [_, rp, rl] = parse_varints::<3>(&v)?;
-        dead(out, Loc { pos: rp, len: rl });
-        out.del(k);
-    }
-    Ok(())
-}
-
-pub fn greeting_choice_live(
-    view: &View,
-    s: u64,
-    tree: u64,
-    card: Option<u64>,
-    pos: u64,
-) -> Result<bool, StoreError> {
-    Ok(get_vals::<3>(view, &greeting_choice_key(s, tree, card))?.is_some_and(|[_, rp, _]| rp == pos))
-}
-
-pub fn greeting_choice_repoint(
-    view: &View,
-    out: &mut Out,
-    s: u64,
-    tree: u64,
-    card: Option<u64>,
-    from: u64,
-    to: Loc,
-) -> Result<(), StoreError> {
-    let k = greeting_choice_key(s, tree, card);
-    if let Some([i, rp, _]) = get_vals::<3>(view, &k)?
-        && rp == from
-    {
-        out.put(k, varints(&[i, to.pos, to.len]));
-    }
-    Ok(())
-}
-
 fn chosen_key(reply: u64, k: &[u8]) -> Vec<u8> {
     let mut c = key::id(CHOSEN, reply);
     put_bytes(&mut c, k);
@@ -1368,14 +1291,6 @@ pub fn session_deleted(view: &View, out: &mut Out, s: u64) -> Result<(), StoreEr
         );
     }
     out.del(key::id(HISTORY_CUR, s));
-    for space in [GREETING_CHOICE] {
-        let op = key::id(space, s);
-        for (k, v) in view.scan(&op, &key::prefix_end(&op), usize::MAX)? {
-            let [_, rp, rl] = parse_varints::<3>(&v)?;
-            dead(out, Loc { pos: rp, len: rl });
-            out.del(k);
-        }
-    }
     if let Some([pos]) = get_vals::<1>(view, &key::id(RECENT_AT, s))? {
         out.del(key::ids(RECENT, pos, s));
         out.del(key::id(RECENT_AT, s));

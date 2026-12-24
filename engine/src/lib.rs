@@ -7,6 +7,8 @@ mod ecc;
 pub mod faults;
 mod ffi;
 mod full_check;
+#[cfg(test)]
+mod full_check_tests;
 pub mod keyspace;
 pub mod log;
 pub mod memory;

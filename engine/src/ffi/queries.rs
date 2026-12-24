@@ -576,7 +576,6 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
             };
             Box::new(move |s| s.chat_query(|v| cr::draft(v, owner)))
         }
-        "formerGreetingChoices" => Box::new(move |s| s.chat_query(cr::former_greeting_choices)),
         "rootGreeting" => {
             let (tree, ses, user) = (req_integer(a, "tree")?, opt_integer(a, "session")?, opt_integer(a, "user")?);
             Box::new(move |s| s.chat_query(|v| cr::root_greeting(v, tree, ses, user)))

@@ -1360,42 +1360,6 @@ fn pairs_indexed_during_writes() {
     let _ = std::fs::remove_dir_all(&swap);
 }
 
-#[test]
-fn old_option_pairs_deleted_before_reindex() {
-    let _turn = turn();
-    let dir = temp_dir("pairs-legacy");
-    let mut lib = build(&dir, 11, 200);
-    let docs: Vec<u64> = lib.world.library.docs.keys().copied().collect();
-    let mut r = Rng(7);
-    let mut state = Vec::new();
-    crate::log::format::put_uvarint(&mut state, super::pairs::LEGACY_ON);
-    lib.store.keyspace().insert(
-        [(key::of(key::SEARCH_PAIRS), crate::keyspace::val::Val::Put(state))],
-        None,
-    );
-    let mut i = 0;
-    for _ in 0..30 {
-        random_edit(&mut lib, &mut r, &docs, i);
-        i += 1;
-    }
-    assert!(!pair_slots(&lib.store).is_empty());
-    pairs_on(&lib.store, true);
-    assert_eq!(lib.store.pairs_mode().unwrap(), super::pairs::LEGACY_DELETING);
-    while pairs_step(&lib.store) {
-        random_edit(&mut lib, &mut r, &docs, i);
-        i += 1;
-    }
-    assert_eq!(lib.store.pairs_mode().unwrap(), super::pairs::INDEXED);
-    lib.world.pairs = true;
-    let slots = pair_slots(&lib.store);
-    assert_eq!(slots, pair_slots_of(&lib.world));
-    let (got, want) = pair_counts(&lib.store, &slots);
-    assert_eq!(got, want);
-    check(&lib, &query(vec![clause("dark knight", None, false, true)], 6));
-    drop(lib);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 const TRUNCATED: u8 = 0x80;
 
 fn query_with_corrupt(name: &str, k: Vec<u8>) -> StoreResult<Found> {

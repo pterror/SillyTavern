@@ -13,7 +13,7 @@ use std::sync::{Mutex, OnceLock};
 use super::run::{parse_run_name, run_name};
 use crate::disk::{self, DataFile};
 use crate::ecc::BlockSums;
-use crate::ecc::parity::{Blocks, Covers, Record, SECTION, STRETCH, Shape, make_record, read_record};
+use crate::ecc::parity::{Blocks, Covers, Record, SECTION, STRETCH, Shape, check_part, make_record, read_record};
 use crate::ecc::repaired::{DamagedFile, Repaired, RepairedFile, write_back};
 use crate::sync::lock;
 
@@ -162,9 +162,6 @@ pub(super) fn change_end(run: &Path, end: &[u8]) -> io::Result<()> {
     maker.finish()
 }
 
-/// A record of a run's extra blocks, by its index.
-pub(super) type Known = (RunId, u64, Record);
-
 type Waiting = Box<dyn Fn() + Send + Sync>;
 
 /// Repairs the runs in a directory.
@@ -179,6 +176,9 @@ pub struct Repairs {
     damaged: Mutex<BTreeMap<RunId, DamagedFile>>,
     /// Runs whose extra blocks are to be made, or made again.
     unprotected: Mutex<VecDeque<RunId>>,
+    /// Runs whose extra blocks couldn't be made. Trying reads all of the run, so the full check has it tried once in a
+    /// round, not at each of the run's pieces.
+    failed: Mutex<HashSet<RunId>>,
     waiting: OnceLock<Waiting>,
 }
 
@@ -198,6 +198,7 @@ impl Repairs {
             repaired: Mutex::default(),
             damaged: Mutex::default(),
             unprotected: Mutex::default(),
+            failed: Mutex::default(),
             waiting: OnceLock::new(),
         }
     }
@@ -231,8 +232,22 @@ impl Repairs {
         }
     }
 
+    /// `protect_later` for a run whose extra blocks the full check found missing or bad.
+    fn protect_checked(&self, id: RunId, first_piece: bool) {
+        if first_piece || !lock(&self.failed).contains(&id) {
+            self.protect_later(id);
+        }
+    }
+
     pub(super) fn next_unprotected(&self) -> Option<RunId> {
-        lock(&self.unprotected).pop_front()
+        let id = lock(&self.unprotected).pop_front()?;
+        lock(&self.failed).remove(&id);
+        Some(id)
+    }
+
+    /// The extra blocks of a run that `next_unprotected` gave couldn't be made.
+    pub(super) fn not_protected(&self, id: RunId) {
+        lock(&self.failed).insert(id);
     }
 
     pub(super) fn drop_waiting(&self, id: RunId) {
@@ -393,56 +408,52 @@ impl Repairs {
         lock(&self.repaired).entry(id).or_default().add(&[len], written);
     }
 
-    /// Reads a part of a run and repairs its bad blocks; how many bytes were read, or None if the part has no table.
-    /// `known` keeps the record used last. `from` starts a block.
-    pub(super) fn check(
-        &self,
-        id: RunId,
-        from: u64,
-        len: u64,
-        known: &mut Option<Known>,
-    ) -> Option<u64> {
-        let index = from / SHAPE.section();
-        if known.as_ref().is_none_or(|(i, n, _)| (*i, *n) != (id, index)) {
-            let (ecc, size) = DataFile::open_len(&self.ecc_path(id))?;
-            *known = Some((id, index, read_record(&SHAPE, &ecc, size, 0, index)?));
+    /// Reads the bytes `from..to` of a run and repairs its bad blocks; how many bytes it read. `from` starts a block. Where
+    /// there is no table to compare with, the extra blocks are made again, which compares all of the run with its own
+    /// checksums.
+    pub(super) fn check(&self, id: RunId, (from, to): (u64, u64)) -> u64 {
+        let Some(run) = open_or_missing(&self.run_path(id)) else {
+            return 0;
+        };
+        let ecc = DataFile::open_len(&self.ecc_path(id));
+        run.fetch(from, to - from);
+        let (mut at, mut read) = (from, 0);
+        while at < to {
+            let index = at / SHAPE.section();
+            let end = to.min((index + 1) * SHAPE.section());
+            let record = ecc.as_ref().and_then(|(ecc, size)| read_record(&SHAPE, ecc, *size, 0, index));
+            match record.filter(|r| r.table.covers.start + r.table.covers.len >= end) {
+                Some(record) => {
+                    let covers = record.table.covers;
+                    let bad: Vec<u64> = (at..end)
+                        .step_by(BLOCK as usize)
+                        .filter(|at| good_block(&run, &record, at / BLOCK % SHAPE.per).is_none())
+                        .collect();
+                    for at in bad {
+                        let len = BLOCK.min(covers.start + covers.len - at);
+                        self.restore(id, at, len, |_| Ok(()));
+                    }
+                    read += end - at + 2 * SHAPE.table_size(record.blocks());
+                }
+                None => self.protect_checked(id, false),
+            }
+            at = end;
         }
-        let record = &known.as_ref()?.2;
-        let covers = record.table.covers;
-        let left = (covers.start + covers.len).checked_sub(from);
-        let len = len.min(left.filter(|n| *n > 0)?);
-        let run = open_or_missing(&self.run_path(id))?;
-        run.uncache(from, len);
-        let bad: Vec<u64> = (from..from + len)
-            .step_by(BLOCK as usize)
-            .filter(|at| good_block(&run, record, at / BLOCK % SHAPE.per).is_none())
-            .collect();
-        for at in bad {
-            let len = BLOCK.min(covers.start + covers.len - at);
-            self.restore(id, at, len, |_| Ok(()));
-        }
-        run.uncache(from, len);
-        Some(len)
+        run.uncache(from, to - from);
+        read
     }
 
-    /// Reads record `index` of a run of `len` bytes, and has the run's extra blocks made again if it is bad. How many
-    /// bytes it read, or None if there is no such record.
-    pub(super) fn check_extra(&self, id: RunId, len: u64, index: u64) -> Option<u64> {
-        if index >= len.div_ceil(SHAPE.section()) {
-            return None;
-        }
-        let good = DataFile::open_len(&self.ecc_path(id)).is_some_and(|(ecc, size)| {
-            let at = index * SHAPE.full_record();
-            ecc.uncache(at, SHAPE.full_record());
-            let record = read_record(&SHAPE, &ecc, size, 0, index);
-            let good = size == SHAPE.records_size(len) && record.is_some_and(|r| r.whole && r.extra_is_whole(&ecc));
-            ecc.uncache(at, SHAPE.full_record());
-            good
+    /// Reads the bytes `from..to` of the extra blocks of a run of `len` bytes, and has all of them made again if any is
+    /// bad; how many bytes it read.
+    pub(super) fn check_extra(&self, id: RunId, len: u64, part: (u64, u64)) -> u64 {
+        let ecc = DataFile::open_len(&self.ecc_path(id));
+        let (good, read) = ecc.map_or((false, 0), |(ecc, size)| {
+            check_part(&SHAPE, &ecc, size, 0, len, part, |_| true)
         });
         if !good {
-            self.protect_later(id);
+            self.protect_checked(id, part.0 == 0);
         }
-        Some(SHAPE.full_record())
+        read
     }
 
     pub(super) fn repaired_files(&self) -> Vec<RepairedFile> {
@@ -456,11 +467,6 @@ impl Repairs {
     pub(super) fn damaged_files(&self) -> Vec<DamagedFile> {
         lock(&self.damaged).values().cloned().collect()
     }
-}
-
-/// Where the next record begins to cover, after the one that covers `offset`.
-pub(super) fn after_record(offset: u64) -> u64 {
-    (offset / SHAPE.section() + 1) * SHAPE.section()
 }
 
 /// A run that is missing reads as if it were empty.
