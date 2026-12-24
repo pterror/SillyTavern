@@ -141,6 +141,12 @@ Enforced cost budgets are not part of the bar. To "It may need enforced cost bud
   collection bounds what they leave. Free entry keys are keyed by their interval's end, which taking the lowest
   free key leaves as it is (before: by start, 21× more dead keys than live, measured).
 - **Message heads** (MSG_TEXT, MSG_VALUE) are still split by kind, as entity heads were before `key::HEAD`.
+- **Damaged runs can't be repaired.** A read that needs a damaged block of a run fails, a merge of it fails, and the
+  store doesn't open if the run's footer or top block is damaged. Runs can't be made again from the log once a file was
+  cleaned: cleaning copies only records an entry still points at. The effect of others is then only in the runs:
+  `messagePlace` (the order of alternatives and openings), `userPosition`, and every deletion, whose target can still
+  be in an older file. A moved record also comes after records that depended on it, and the token cache was never in
+  the log. Either runs get extra blocks as log files have, or cleaning has to keep those records.
 - **Search layout.** 5.5 GB live: block maxima for one-document terms, a dictionary per lorebook, stored prefixes
   (measured). Standard layouts store bounds only for terms with ≥128 documents (sourced; estimate reasoned).
 - **The boundary.** History, books, library and tags logic live in `src/store/` beside the core, and `bulk.rs`
