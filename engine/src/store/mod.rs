@@ -2424,12 +2424,13 @@ impl Inner {
     }
 
     fn remove_cleaned(&self) -> StoreResult<()> {
-        let covered = self.ks.covered();
         let removable = key::of(key::REMOVABLE);
         let mut held_back = false;
-        for (k, v) in self.ks.scan(&removable, &key::prefix_end(&removable), usize::MAX)? {
+        for (k, _) in self.ks.scan(&removable, &key::prefix_end(&removable), usize::MAX)? {
             let file = file_from_key(&k)?;
-            if kinds::parse_pos(&v)? <= covered {
+            // Runs hold all that was published before what they hold, so also where the file's records are now, and
+            // that it isn't to be cleaned anymore.
+            if self.ks.in_runs(&k)? {
                 let from = self
                     .clean
                     .lock()
@@ -2475,12 +2476,23 @@ impl Inner {
             if file >= file_of(covered) || self.clean.lock().unwrap().kept.contains(&file) {
                 continue;
             }
+            let size = match std::fs::metadata(self.log.file_path(file)) {
+                Ok(m) => m.len(),
+                // Earlier versions could remove a file and forget it in a crash.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    self.publish([(k, Val::Del), (key::id(key::DEAD, file), Val::Del)], None);
+                    continue;
+                }
+                Err(e) => {
+                    self.keep(&mut self.clean.lock().unwrap(), file, &e.to_string());
+                    continue;
+                }
+            };
             let dead = self
                 .ks
                 .get(&key::id(key::DEAD, file))?
                 .and_then(|b| counter_value(&b))
                 .unwrap_or(0);
-            let size = std::fs::metadata(self.log.file_path(file))?.len();
             if (size as f64 - dead as f64) >= self.cfg.live_fraction * size as f64 {
                 self.publish([(k, Val::Del)], None);
                 continue;
