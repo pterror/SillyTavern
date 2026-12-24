@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures.js';
+import { betweenConnection } from './connection.js';
 import { testSetup, windowTabs } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -133,13 +134,13 @@ test('tabSession: forks a duplicated window and st:tab-token without navigator.l
     }
 });
 
-test('tabSession: retries /api/chats/session/start and sends only its own sessions, with or without the changes stream', async ({ browser, baseURL }) => {
+test('tabSession: retries /api/chats/session/start and sends only its own sessions, with or without a connection', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL });
     try {
         let startsRefused = 2;
         await context.route('**/api/chats/session/start', route => (startsRefused-- > 0 ? route.abort() : route.continue()));
-        let streamDown = true;
-        await context.route('**/api/characters/changes/stream*', route => (streamDown ? route.abort() : route.continue()));
+        const between = await betweenConnection(context);
+        between.down = true;
         const page = await context.newPage();
         /** @type {{ path: string, session: string }[]} */
         const sent = [];
@@ -154,9 +155,8 @@ test('tabSession: retries /api/chats/session/start and sends only its own sessio
         expect(home).not.toBeNull();
         expect(sent.filter(r => r.path !== '/api/chats/session/start' && r.session !== old && r.session !== home)).toEqual([]);
 
-        const streamed = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/changes/stream' && r.ok(), { timeout: 30000 });
-        streamDown = false;
-        expect(new URL((await streamed).url()).searchParams.get('session')).toBe(home);
+        between.down = false;
+        await expect.poll(() => between.hellos.at(-1)?.session, { timeout: 60000 }).toBe(home);
         expect((await windowState(page)).home).toBe(home);
     } finally {
         await context.close();

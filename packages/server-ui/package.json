@@ -4,6 +4,7 @@
     "type": "module",
     "exports": {
         ".": "./src/index.ts",
+        "./connection": "./src/connection.ts",
         "./documents": "./src/documents.ts"
     },
     "dependencies": {

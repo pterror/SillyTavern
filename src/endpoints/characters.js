@@ -16,42 +16,36 @@ import { cardImage, PNG_SIGNATURE } from '../card-image.js';
 import storage from 'node-persist';
 
 import { default as validateAvatarUrlMiddleware, getFileNameValidationFunction, forbiddenRegExp } from '../middleware/validateFileName.js';
-import { debounce, deepMerge, humanizedDateTime, isPlainObject, tryParse, getConfigValue, mutateJsonString, clientRelativePath, getUniqueName, sanitizeSafeCharacterReplacements, getArrayBufferSlice, uuidv7, writeBackpressured } from '../util.js';
+import { deepMerge, humanizedDateTime, isPlainObject, tryParse, getConfigValue, mutateJsonString, clientRelativePath, getUniqueName, sanitizeSafeCharacterReplacements, getArrayBufferSlice, uuidv7, writeBackpressured } from '../util.js';
 import { TavernCardValidator } from '../validator/TavernCardValidator.js';
 import { importFailure, NO_CARD_DATA } from '../character-import-error.js';
 import { cardExtension, nativeCardMime, parse, write } from '../character-card-parser.js';
 import { getCharaCardV2, convertToV2, readFromV2, charaFormatData, unsetPrivateFields, omitInstallLocalFields, omitFavField, omitChatField, V1_V2_FIELD_MAPPINGS } from '../character-card-normalize.js';
 import { calculateDataSize, toShallow } from '../character-shallow.js';
-import { touchBrowserPresence, PRESENCE_PING_INTERVAL_MS } from '../browser-presence.js';
-import { claimTabSession } from '../session-presence.js';
 import { assignThumbnails, cropOf, normalizeCrop, thumbnailsOf } from '../thumbnail-urls.js';
 import { avatarRefString } from '../avatar-refs.js';
 import { importRisuSprites, importChubRelatedLorebooks } from '../card-import-extras.js';
 import { ByafParser } from '../byaf.js';
 import { CharXParser, persistCharXAssets } from '../charx.js';
 import cacheBuster from '../middleware/cacheBuster.js';
-import { savedViewsEvents } from '../saved-views.js';
 import { getAtPath, getStringHash, normalizeFav, setAtPath } from '../../public/scripts/hash-utils.js';
 import { DamagedItem, damageMessage, idOfDamaged, sentDamaged } from '../damaged.js';
 import { applyGreetingsModelToCard } from '../greeting-list.js';
 import { defaultPositionOf, greetingOperation, hashGreetingText } from '../greeting-ops.js';
 import { cardGreetingListOf, greetingEditOwner, firstMessageState } from '../first-message-state.js';
-import { countedFirstMessageState, countSent, MESSAGE_COUNTS_EVENT } from '../message-count-service.js';
-import { CHAT_LINKS_EVENT } from '../chat-links.js';
+import { countedFirstMessageState, countSent } from '../message-count-service.js';
 import { showGreeting } from '../tab-views.js';
 import { withSearchTiming } from '../search-timing.js';
-import { endRequestReading, requestStore, userStore } from '../user-stores.js';
-import { reading } from '../../engine/reads.js';
+import { requestStore, userStore } from '../user-stores.js';
 import { FIELD, HASH, TYPE } from '../library-engine.js';
-import { TAG_USES_FIELD, convertedFileKey } from '../library-codes.js';
+import { convertedFileKey } from '../library-codes.js';
 import { avatarFile, avatarImage, avatarPathOf, repairAvatarExtension, inAvatarLane, linkWithAvatar, writeWithAvatar } from '../character-avatars.js';
 import { writeUserImage } from '../image-entities.js';
 import { droppedOf } from '../chat-request.js';
-import { draftFrames } from '../chat-drafts.js';
-import { deviceIdOf, requestSession, requireSessionHeader, sessionHeaderOf } from '../request-session.js';
+import { requestSession, requireSessionHeader, sessionHeaderOf } from '../request-session.js';
 import { settingsContextOf } from '../settings-reads.js';
 import { settingsDocumentOf } from '../settings-documents.js';
-import { pageNameStyles, tabs, ui, uiUser } from '../ui-wiring.js';
+import { pageNameStyles, tabs, uiUser } from '../ui-wiring.js';
 import { tagNameStyles } from './tags.js';
 import { CANDIDATE_NAME_STYLES, LIST_NAME_STYLES } from '../../public/scripts/name-scopes.js';
 
@@ -2342,259 +2336,6 @@ export function serializeQueryHashesBinary({ seq, token, total, approxTotal, has
 function sendHashQueryResponse(response, params) {
     response.set('Content-Type', 'application/octet-stream');
     return response.send(serializeQueryHashesBinary(params));
-}
-
-router.get('/changes/stream', async function (request, response) {
-    let store;
-    try {
-        store = await requestStore(request);
-    } catch (err) {
-        console.error('[characters/changes/stream] cannot open store:', err);
-        return response.sendStatus(500);
-    }
-    const { lib } = store;
-    response.writeHead(200, {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache',
-        'Connection': 'keep-alive',
-        'X-Accel-Buffering': 'no',
-    });
-    response.write(':ok\n\n');
-    touchBrowserPresence();
-
-    const send = (/** @type {object} */ frame) => response.write(`data: ${JSON.stringify(frame)}\n\n`);
-    const tab = await tabStreamSession(request, store, send);
-    /** @type {Map<string, { actsFor: string | null, detach: () => void }>} the sessions whose views this stream carries, each with the session it acts for and its detach */
-    const carried = new Map();
-    let closed = false;
-    /** @type {(() => void) | null} */
-    let unwatchWindow = null;
-    /** @type {import('@st/server-ui').Connection | null} */
-    let connection = null;
-    if (tab) {
-        const user = uiUser(request);
-        const device = deviceIdOf(request.query.device);
-        const windowConnection = connection = ui.connect(user, tab.home, device, send);
-        // Keep the stream attached to every session the window's tabs show.
-        let syncing = Promise.resolve();
-        const sync = () => syncing = syncing.then(async () => {
-            const { all, chat } = await tabs.sessionsOf(user, tab.home);
-            if (closed) return;
-            for (const [session, { detach }] of carried) {
-                if (all.some(each => each.session === session)) continue;
-                detach();
-                carried.delete(session);
-            }
-            // Reattach when `actsFor` changes so the views follow it.
-            for (const { session, actsFor } of all) {
-                if (carried.get(session)?.actsFor === actsFor) continue;
-                carried.set(session, { actsFor, detach: windowConnection.attach(session, actsFor) });
-            }
-            tab.follow(chat ?? tab.home);
-        }).catch(error => console.error('[characters/changes/stream] failed to sync window sessions:', error));
-        unwatchWindow = tabs.watch(user, tab.home, () => void sync());
-        await sync();
-    }
-
-    const presenceInterval = setInterval(() => {
-        response.write(':ping\n\n');
-        touchBrowserPresence();
-    }, PRESENCE_PING_INTERVAL_MS);
-
-    const writeChanged = debounce(() => response.write('data: {}\n\n'), 500, 2000);
-    const writeGroupsChanged = debounce(() => send({ type: 'groups-changed' }), 500, 2000);
-    const writeTagsChanged = debounce(() => send({ type: 'tags-changed' }), 500, 2000);
-    const writeViewsChanged = debounce(() => send({ type: 'views-changed' }), 200, 1000);
-
-    let entityEnd = await lib.changesEnd();
-    let assignmentEnd = (await lib.tags.entityChangesEnd()).seq;
-    let tagEnd = await lib.tags.changesSeq();
-    const onCommit = (/** @type {object[]} */ records) => reading(async () => {
-        try {
-            const nextEntity = await lib.changesEnd();
-            const nextAssignment = (await lib.tags.entityChangesEnd()).seq;
-            const nextTag = await lib.tags.changesSeq();
-            if (nextEntity !== entityEnd && await lib.feedChanged(entityEnd, nextEntity)) writeChanged();
-            if (nextAssignment !== assignmentEnd || records.some(r => /** @type {any} */ (r).kind === 'entityCreate' && /** @type {any} */ (r).type === TYPE.group)) writeGroupsChanged();
-            if (nextTag !== tagEnd) writeTagsChanged();
-            // A switched use changes no tag feed; the tabs showing that character reread its uses.
-            const switched = [...new Set(records.flatMap(r => (/** @type {any} */ (r).field === TAG_USES_FIELD ? [(r).entity] : [])))];
-            if (switched.length > 0) {
-                const keys = (await lib.store.libraryKeys(switched)).flatMap((/** @type {any} */ k) => (k?.type === TYPE.character ? [k.key] : []));
-                if (keys.length > 0) send({ type: 'tag-uses', ids: keys });
-            }
-            entityEnd = nextEntity;
-            assignmentEnd = nextAssignment;
-            tagEnd = nextTag;
-            await tab?.told(records);
-        } catch (err) {
-            console.error('[characters/changes/stream] failed to send change:', err);
-        }
-    });
-    let greetingPushChain = Promise.resolve();
-    const onGreetingEdited = (event) => {
-        greetingPushChain = greetingPushChain.then(() => reading(async () => {
-            try {
-                let firstMessage;
-                if (tab) {
-                    const here = await store.chats.pointer(tab.chat());
-                    if (here && (here.tree === event.card || (await store.people.members(here.tree)).some(member => member.id === event.card))) {
-                        firstMessage = { owner: await greetingEditOwner(store, here.tree), revision: event.revision };
-                    }
-                }
-                send({ type: 'greeting-edit', avatar: event.avatar, edit: event.edit, base_revision: event.base_revision, revision: event.revision, greeting_edit: firstMessage });
-            } catch (error) { console.error('Could not push the greeting edit:', error); }
-        }));
-    };
-    const onTagChanges = () => writeTagsChanged();
-    const onMessageCounts = (/** @type {object[]} */ counts) => send({ type: 'message-counts', counts });
-    const onChatLinks = (/** @type {{ session: string, links: object }} */ pushed) => {
-        if (tab && pushed.session === tab.chat()) send({ type: 'chat-links', links: pushed.links });
-    };
-    const onTagOrderSettled = () => send({ type: 'tag-order-settled' });
-    const onTagMoveFailed = (/** @type {object} */ payload, /** @type {{ delivered?: boolean }} */ ack) => {
-        send({ type: 'tag-move-failed', ...payload });
-        if (ack) ack.delivered = true;
-    };
-    const onViewsChanged = (/** @type {string} */ handle) => {
-        if (handle === store.handle) writeViewsChanged();
-    };
-
-    store.events.on('commit', onCommit);
-    store.events.on('greeting-edited', onGreetingEdited);
-    store.events.on(MESSAGE_COUNTS_EVENT, onMessageCounts);
-    store.events.on(CHAT_LINKS_EVENT, onChatLinks);
-    lib.tags.on('tag-changes', onTagChanges);
-    lib.tags.on('tag-order-settled', onTagOrderSettled);
-    lib.tags.on('tag-move-failed', onTagMoveFailed);
-    savedViewsEvents.on('changed', onViewsChanged);
-    const onStoreClosed = () => response.end();
-    store.events.once('close', onStoreClosed);
-    endRequestReading(request);
-
-    request.on('close', () => {
-        store.events.off('commit', onCommit);
-        store.events.off('greeting-edited', onGreetingEdited);
-        store.events.off(MESSAGE_COUNTS_EVENT, onMessageCounts);
-        store.events.off(CHAT_LINKS_EVENT, onChatLinks);
-        lib.tags.off('tag-changes', onTagChanges);
-        lib.tags.off('tag-order-settled', onTagOrderSettled);
-        lib.tags.off('tag-move-failed', onTagMoveFailed);
-        savedViewsEvents.off('changed', onViewsChanged);
-        store.events.off('close', onStoreClosed);
-        for (const f of [writeChanged, writeGroupsChanged, writeTagsChanged, writeViewsChanged]) f.cancel();
-        clearInterval(presenceInterval);
-        closed = true;
-        unwatchWindow?.();
-        for (const { detach } of carried.values()) detach();
-        connection?.close();
-        tab?.release();
-    });
-});
-
-const SESSION_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const TAB_TOKEN = /^[0-9A-Za-z_-]{8,64}$/;
-const STATE_KINDS = new Set(['stateChange', 'stateUnset']);
-
-/**
- * @param {import('express').Request} request
- * @param {import('../user-stores.js').UserStore} store
- * @param {(frame: object) => void} send
- * @returns {Promise<{ home: string, chat(): string, follow(session: string): void, told(records: object[]): Promise<void>, release(): void } | null>}
- *   `home`: the window's home session, held by the stream; `chat`: the session whose chat the legacy page shows,
- *   which frames track (`follow` changes it)
- */
-async function tabStreamSession(request, store, send) {
-    const token = typeof request.query.token === 'string' && TAB_TOKEN.test(request.query.token) ? request.query.token : null;
-    if (token === null) return null;
-    const requestedSession = typeof request.query.session === 'string' && SESSION_KEY.test(request.query.session) ? request.query.session : null;
-    if (requestedSession === null) return null;
-    const { chats } = store;
-    let closed = false;
-    request.once('close', () => closed = true);
-    const claim = await claimTabSession({ root: request.user.directories.root, session: requestedSession, token });
-    if (closed) {
-        claim.release();
-        return null;
-    }
-    const home = claim.session;
-    let session = home;
-    const ownerOf = async (/** @type {bigint} */ tree) => {
-        const [key] = await store.lib.store.libraryKeys([tree]);
-        if (!key) return null;
-        return key.type === TYPE.group ? { group: key.key } : { avatar: key.key };
-    };
-    send({ type: 'session', session: home, held: claim.held });
-    if (claim.held) return null;
-    /** @type {bigint | null} */
-    let sid = null;
-    /** @type {{ chatAt: string, hash: number } | null} */
-    let statePushed = null;
-    let stateChain = Promise.resolve();
-    const pushState = async (/** @type {any[]} */ records) => {
-        const changes = records.filter(r => STATE_KINDS.has(r.kind));
-        if (!changes.length) return;
-        sid ??= await chats.sessionId(session);
-        const theirs = changes.filter(r => r.session !== sid);
-        if (!theirs.length) return;
-        const here = await chats.pointer(session);
-        if (here === null) return;
-        let touched = false;
-        for (const r of theirs) {
-            const where = await chats.stateChangeTarget(r);
-            if (where !== null && (where.tree === null || where.tree === here.tree)) {
-                touched = true;
-                break;
-            }
-        }
-        if (!touched) return;
-        const chatState = await chats.stateAt({ tree: here.tree, at: here.at, session });
-        if (chatState === null || !('state' in chatState)) return;
-        const chatAt = `${here.tree}:${here.at ?? ''}`;
-        if (statePushed?.chatAt === chatAt && statePushed.hash === chatState.hash) return;
-        const tree = await ownerOf(here.tree);
-        if (!tree) return;
-        statePushed = { chatAt, hash: chatState.hash };
-        send({ type: 'state', tree, at: here.at, state: chatState.state });
-    };
-    /** @type {{ tree: bigint, json: string } | null} */
-    let firstMessageStatePushed = null;
-    const pushFirstMessageState = async (/** @type {any[]} */ records) => {
-        if (/** @type {any} */ (records).greetingEdit) return;
-        const here = await chats.pointer(session);
-        if (here === null) return;
-        const owner = await ownerOf(here.tree);
-        if (!owner) return;
-        const cards = 'group' in owner ? [here.tree, ...(await store.people.members(here.tree)).map(m => m.id)] : [here.tree];
-        if (!records.some(r => cards.includes(r.entity))) return;
-        const named = 'group' in owner ? { group_id: owner.group } : { avatar: owner.avatar };
-        const firstMessageStateWithCounts = await countedFirstMessageState(request.user.directories, { store, tree: here.tree, actor: { user: request.user.profile.handle, session }, owner: 'group' in owner ? { groupId: owner.group } : { avatar: owner.avatar } });
-        const json = JSON.stringify(firstMessageStateWithCounts);
-        if (firstMessageStatePushed?.tree === here.tree && firstMessageStatePushed.json === json) return;
-        firstMessageStatePushed = { tree: here.tree, json };
-        send({ type: 'first-message-state', ...named, ...firstMessageStateWithCounts });
-    };
-    const pushDrafts = async (/** @type {any[]} */ records) => {
-        if (!records.some(r => r.kind === 'draftValue' || r.kind === 'draftEdit')) return;
-        for (const frame of await draftFrames(store, records)) send(frame);
-    };
-    return {
-        home,
-        chat: () => session,
-        follow(next) {
-            if (next === session) return;
-            session = next;
-            sid = null;
-            statePushed = null;
-            firstMessageStatePushed = null;
-        },
-        async told(records) {
-            stateChain = stateChain.then(() => pushState(/** @type {any[]} */ (records))).catch(error => console.error('[characters/changes/stream] failed to push chat state:', error));
-            stateChain = stateChain.then(() => pushFirstMessageState(/** @type {any[]} */ (records))).catch(error => console.error('[characters/changes/stream] failed to push openings:', error));
-            stateChain = stateChain.then(() => pushDrafts(/** @type {any[]} */ (records))).catch(error => console.error('[characters/changes/stream] failed to push drafts:', error));
-        },
-        release: claim.release,
-    };
 }
 
 router.post('/batch', async function (request, response) {

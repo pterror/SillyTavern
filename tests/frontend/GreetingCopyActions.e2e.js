@@ -1,6 +1,7 @@
 import { test, expect } from './fixtures.js';
+import { actionAnswered } from './connection.js';
 import { testSetup, openCharactersPage, openInfoTab } from './frontent-test-utils.js';
-import { greetingsList, heldWarning, rowAction, rowEditor, rowText, swipeRows, waitForAction } from './swipes-list.js';
+import { greetingsList, heldWarning, rowAction, rowEditor, rowText, swipeRows } from './swipes-list.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -60,7 +61,7 @@ test.describe('swipe list duplicate greetings', () => {
         await rowEditor(row).fill(g[0]);
         await expect(heldWarning(row)).toHaveText(/Not saved: the same as greeting 1\./);
         await expect(rowEditor(row)).toHaveText(g[0]);
-        const stored = waitForAction(page, 'swipes.write', payload => payload.text === `${g[0]}!`);
+        const stored = actionAnswered(page, 'swipes.write', payload => payload.text === `${g[0]}!`);
         await rowEditor(row).fill(`${g[0]}!`);
         await stored;
         await expect(heldWarning(row)).toHaveCount(0);

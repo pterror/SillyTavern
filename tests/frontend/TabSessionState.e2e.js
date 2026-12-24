@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { request } from '@playwright/test';
 import { test, expect } from './fixtures.js';
+import { betweenConnection, nextOf } from './connection.js';
 import { startServer } from '../e2e-st-server.js';
 import { ACCOUNT_HANDLE, logIn } from '../e2e-accounts.js';
 import { awaitLoaderGone, openCharactersPage } from './frontent-test-utils.js';
@@ -96,18 +97,19 @@ test.describe('tab session view state', () => {
         try {
             const context = await browser.newContext({ baseURL: server.baseURL, storageState: server.storageState });
             const tab = await context.newPage();
+            const between = await betweenConnection(tab);
             await opened(tab);
             await setView(tab, { size: 50, search: true });
             const before = await viewOf(tab);
             expect(before).toMatchObject({ size: 50, search: true });
 
-            // Aborts the tab's changes stream until `other` has loaded, as a stream backing off after the restart would.
-            const stream = '**/api/characters/changes/stream**';
-            await tab.route(stream, route => route.abort());
+            // The tab stays away until `other` has loaded, as one that waits to try again after the restart would.
+            between.down = true;
+            between.cut();
             await server.restart();
             const other = await (await browser.newContext({ baseURL: server.baseURL, storageState: server.storageState })).newPage();
             await opened(other);
-            await tab.unroute(stream);
+            between.down = false;
             await reloaded(tab);
 
             expect(await viewOf(tab)).toEqual(before);
@@ -191,7 +193,7 @@ test.describe('tab session view state', () => {
             });
             expect(own).toBe(true);
 
-            const reconnected = second.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/changes/stream' && r.ok(), { timeout: 60000 });
+            const reconnected = nextOf(second, log => log.welcomes, () => true, 60000);
             await server.restart();
             await reconnected;
             expect(secondReports).toEqual([]);

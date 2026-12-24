@@ -13,6 +13,7 @@ import { settingsDocumentOf } from '../settings-documents.js';
 import { checkForNewContent, CONTENT_TYPES } from './content-manager.js';
 import { color, Cache, getConfigValue } from '../util.js';
 import { getIpAddress, retryAfter } from '../express-common.js';
+import { closeLogin } from '../ui-connection.js';
 
 const RESET_POINTS = getConfigValue('rateLimiting.accountsResetMaxAttempts', 5, 'number');
 const PREFER_REAL_IP_HEADER = getConfigValue('rateLimiting.preferRealIpHeader', false, 'boolean');
@@ -33,6 +34,8 @@ router.post('/logout', async (request, response) => {
             return response.sendStatus(500);
         }
 
+        const { csrfToken } = request.session;
+        if (csrfToken) closeLogin(csrfToken);
         request.session.handle = null;
         request.session.csrfToken = null;
         request.session.version = null;

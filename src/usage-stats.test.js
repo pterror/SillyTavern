@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import express from 'express';
 import { uiWindow } from '../tests/util/ui-window.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 
@@ -19,16 +18,6 @@ const directories = { root };
 const SESSION = '0b6f3c1e-8a52-4d1b-9c3e-2f7a6d5e4c3b';
 const VIEW = 'usageStats.stats';
 
-function buildTestApp() {
-    const app = express();
-    app.use(express.json());
-    app.use((req, _res, next) => {
-        req.user = { profile: { handle: 'default-user' }, directories };
-        next();
-    });
-    app.use('/api/ui/action', ui.router);
-    return app;
-}
 
 async function showStats(window, payload) {
     const answer = await window.act('usageStats.open', payload);
@@ -57,7 +46,7 @@ async function seed() {
 
 async function run() {
     const { store, ids } = await seed();
-    let window = await uiWindow(ui, buildTestApp(), { handle: 'default-user', directories }, SESSION);
+    let window = await uiWindow(ui, { handle: 'default-user', directories }, SESSION);
     try {
         {
             const view = await showStats(window, { of: 'all' });
@@ -108,7 +97,7 @@ async function run() {
         {
             await showStats(window, { of: 'character', avatar: 'rex.png' });
             await window.close();
-            window = await uiWindow(ui, buildTestApp(), { handle: 'default-user', directories }, SESSION);
+            window = await uiWindow(ui, { handle: 'default-user', directories }, SESSION);
             await window.act('view.open', { key: VIEW });
             assert.equal(window.view(VIEW).avatar, 'rex.png', 'tab shows its last stats after server forgot them');
         }

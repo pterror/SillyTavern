@@ -148,7 +148,7 @@ export async function storedEntry(page, name, uid) {
         const { worlds } = await import('/scripts/world-links.js');
         const world = (worlds() ?? []).find(each => each.name === name);
         if (!world) throw new Error(`no world named ${name}`);
-        const response = await fetch('/api/ui/action', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ type: 'worldbuilding.exportWorld', payload: { book: world.id } }) });
+        const response = await fetch('/api/ui/worldbuilding.exportWorld', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ book: world.id }) });
         const exported = await response.json();
         if (!exported.ok) throw new Error(exported.error);
         return JSON.parse(exported.outcome.json).entries[String(uid)];

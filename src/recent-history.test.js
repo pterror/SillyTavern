@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import express from 'express';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 import { uiWindow } from '../tests/util/ui-window.js';
 
@@ -21,13 +20,6 @@ const OTHER = '0190a1b2-0000-7000-8000-0000000000d2';
 const PAGE = '0190a1b2-0000-7000-8000-0000000000d3';
 const VIEW = 'recentHistory.list';
 
-const app = express();
-app.use(express.json());
-app.use((req, _res, next) => {
-    req.user = { profile: { handle: 'default-user' }, directories };
-    next();
-});
-app.use('/api/ui/action', ui.router);
 
 /** @type {Awaited<ReturnType<typeof uiWindow>> | null} */
 let shown = null;
@@ -39,7 +31,7 @@ let shown = null;
  * @returns {Promise<any>} recent history as shown after the action
  */
 async function act(type, payload, session = PAGE) {
-    shown ??= await uiWindow(ui, app, { handle: 'default-user', directories }, SESSION, { [PAGE]: SESSION });
+    shown ??= await uiWindow(ui, { handle: 'default-user', directories }, SESSION, { [PAGE]: SESSION });
     const answer = await shown.act(type, payload, session);
     assert.equal(answer.ok, true, answer.error);
     return structuredClone(shown.view(VIEW, PAGE));

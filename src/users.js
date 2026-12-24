@@ -908,6 +908,18 @@ export function getAccountVersion(user) {
 }
 
 /**
+ * @param {{ handle?: string | null, version?: string | null }} session as stored in the session cookie
+ * @returns {Promise<boolean>} whether a request with this session would still be logged in
+ */
+export async function loginHolds({ handle, version }) {
+    if (!ENABLE_ACCOUNTS) return true;
+    if (!handle) return false;
+    /** @type {User | undefined} */
+    const user = await storage.getItem(toKey(handle));
+    return user !== undefined && user.enabled && getAccountVersion(user) === version;
+}
+
+/**
  * Middleware to add user data to the request object.
  * @param {import('express').Request} request Request object
  * @param {import('express').Response} response Response object

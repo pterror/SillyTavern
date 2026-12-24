@@ -1,8 +1,9 @@
 import { test, expect, beforeAll, afterAll } from 'bun:test';
-import http from 'node:http';
 import path from 'node:path';
+import express from 'express';
+import { connectionServer, pageAt } from './util/page-connection.js';
 
-/** @type {import('node:http').Server} */
+/** @type {Awaited<ReturnType<typeof connectionServer>>} */
 let server;
 let baseUrl;
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').convertedUser>>} */
@@ -18,22 +19,15 @@ beforeAll(async () => {
 
     const { router } = await import('../src/endpoints/characters.js');
     process.chdir(path.resolve(originalCwd, '..'));
-    const express = (await import('express')).default;
-    const app = express();
-    app.use(express.json());
-    app.use((req, res, next) => {
-        req.user = user.user;
+    server = await connectionServer(user, app => app.use('/api/characters', express.json(), (request, _response, next) => {
+        request.user = user.user;
         next();
-    });
-    app.use('/api/characters', router);
-    server = app.listen(0, '127.0.0.1');
-    await new Promise(resolve => server.once('listening', resolve));
-    baseUrl = `http://127.0.0.1:${server.address().port}`;
+    }, router));
+    baseUrl = `http://127.0.0.1:${server.port}`;
 });
 
 afterAll(async () => {
-    server.closeAllConnections();
-    await new Promise(resolve => server.close(resolve));
+    await server.close();
     process.chdir(originalCwd);
     globalThis.DATA_ROOT = previousDataRoot;
     await user.close();
@@ -64,49 +58,13 @@ async function post(route, body, session) {
     return { status: response.status, body: greetingModel };
 }
 
-/**
- * @param {string} query
- */
-async function openStream(query) {
-    const request = http.get(`${baseUrl}/api/characters/changes/stream${query}`);
-    /** @type {import('node:http').IncomingMessage} */
-    const response = await new Promise((resolve, reject) => {
-        request.once('response', resolve);
-        request.once('error', reject);
-    });
-    response.setEncoding('utf8');
-    const frames = [];
-    let buffered = '';
-    response.on('data', chunk => {
-        buffered += chunk;
-        const events = buffered.split('\n\n');
-        buffered = events.pop() ?? '';
-        for (const event of events) {
-            if (event.startsWith('data: ')) frames.push(JSON.parse(event.slice('data: '.length)));
-        }
-    });
-    return { frames, close: () => request.destroy() };
-}
-
-/**
- * @param {any[]} frames
- * @param {(frame: any) => boolean} match
- */
-async function frameArrives(frames, match, within = 4000) {
-    for (let waited = 0; waited < within; waited += 50) {
-        if (frames.some(match)) return true;
-        await new Promise(resolve => setTimeout(resolve, 50));
-    }
-    return false;
-}
-
 const displayedText = (/** @type {any} */ greetingModel) => greetingModel.first_message?.mes;
 
 test('greetings/add: returns first_message and pushes first-message-state to other sessions', async () => {
-    const stream = await openStream('?token=greetingtab01&session=0190a1b2-0000-7000-8000-0000000000c3');
+    const session = '0190a1b2-0000-7000-8000-0000000000c3';
+    const page = pageAt(server.port, { session });
+    await page.connect();
     try {
-        expect(await frameArrives(stream.frames, f => f?.type === 'session')).toBe(true);
-        const session = stream.frames.find(f => f?.type === 'session').session;
         expect((await post('create', { ch_name: 'Greeter', first_mes: '', file_name: 'Greeter' }, session)).status).toBe(200);
         const { chats, people } = user.store;
         const [tree] = await people.trees([{ avatar: 'Greeter.png' }]);
@@ -121,12 +79,12 @@ test('greetings/add: returns first_message and pushes first-message-state to oth
         const isFirstMessageState = (/** @type {any} */ f) => f?.type === 'first-message-state' && f.first_message?.sibling_count === 2;
         const other = '0190a1b2-0000-7000-8000-0000000000cd';
         expect((await post('greetings/add', { avatar_url: 'Greeter.png', append: true, text: 'Yo' }, other)).status).toBe(200);
-        expect(await frameArrives(stream.frames, isFirstMessageState)).toBe(true);
-        const pushed = stream.frames.find(isFirstMessageState);
+        expect(await page.gets(isFirstMessageState)).toBe(true);
+        const pushed = page.got.find(isFirstMessageState);
         expect(pushed.avatar).toBe('Greeter.png');
         expect(displayedText(pushed)).toBe('Hi');
     } finally {
-        stream.close();
+        page.close();
     }
 });
 

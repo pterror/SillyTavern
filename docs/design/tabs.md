@@ -2,9 +2,8 @@
 
 - Arrangements are layout tabs the user makes, so switching arrangement is switching tab; there are no built-in modes.
 - A layout is a grid, not a tree of splits: a line shared by several groups moves them all, as in a spreadsheet.
-- One stream per window, carrying every tab's pushes (`ViewPush.session`): browsers use HTTP/2 only over TLS, and most
-  installs are plain-HTTP localhost or LAN, limited to about 6 HTTP/1.1 connections per origin across all browser
-  tabs. A stream per tab, or an open response per generation, would starve the page.
+- One connection per window, carrying every tab's actions and pushes. Not one per tab: they would each hold what they
+  share, and a window's changes would no longer arrive in one order.
 
 Rejected:
 

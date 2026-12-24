@@ -19,7 +19,7 @@ test.each([false, true])('opens a floating element only while connected (connect
     };
     const ui: Ui = {
         ...testCommands(),
-        client: createWindow({ headers: () => ({}), home: () => 'session' }).home,
+        client: createWindow({ act: async () => ({ ok: true, at: null }), home: () => 'session' }).home,
         t: untranslated,
     };
     const dispose = render(
@@ -58,7 +58,7 @@ test("consumes Escape when close returns a setter's false value", () => {
     };
     const ui: Ui = {
         ...testCommands(),
-        client: createWindow({ headers: () => ({}), home: () => 'session' }).home,
+        client: createWindow({ act: async () => ({ ok: true, at: null }), home: () => 'session' }).home,
         t: untranslated,
     };
     const closeParent = vi.fn();
@@ -119,7 +119,7 @@ test('tells the page a suggestion list closed, while it is still in the page, wh
     document.addEventListener('beforetoggle', heard, true);
     const ui: Ui = {
         ...testCommands(),
-        client: createWindow({ headers: () => ({}), home: () => 'session' }).home,
+        client: createWindow({ act: async () => ({ ok: true, at: null }), home: () => 'session' }).home,
         t: untranslated,
     };
     const dispose = render(

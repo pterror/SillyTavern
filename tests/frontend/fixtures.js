@@ -6,6 +6,7 @@ import { rejectedLogOf, startServer } from '../e2e-st-server.js';
 import { leavesMachine } from '../e2e-loopback-only.js';
 import { FAILED_MARKER, WORKER_DONE_MARKER } from '../e2e-run-root.js';
 import { ACCOUNT_HANDLE, ACCOUNT_NAME, logIn, post, seedAccountOf } from '../e2e-accounts.js';
+import { followConnection } from './connection.js';
 import { installTestContext } from './test-context.js';
 
 /**
@@ -66,8 +67,10 @@ async function installInContext(context) {
         if (leavesMachine(new URL(request.url()))) rejectedByPages.push(request.url());
     });
     await context.addInitScript(installTestContext);
-    context.pages().forEach(awaitTestContextOnNavigation);
-    context.on('page', awaitTestContextOnNavigation);
+    for (const each of [awaitTestContextOnNavigation, followConnection]) {
+        context.pages().forEach(each);
+        context.on('page', each);
+    }
 }
 
 /**

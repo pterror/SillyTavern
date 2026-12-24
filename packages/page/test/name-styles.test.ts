@@ -1,6 +1,6 @@
 import { flush as flushSync } from 'solid-js';
 import { createRoot } from 'solid-js';
-import { afterEach, expect, test } from 'vite-plus/test';
+import { expect, test } from 'vite-plus/test';
 import { NO_NAME_STYLE_ID, markCss } from '@st/protocol/name-styles';
 import type { NameStyles, ResolvedNameStyle, ResolvedMark } from '@st/protocol/name-styles';
 import { rootKey } from '@st/protocol';
@@ -111,11 +111,6 @@ test('renders picture sides, notes and fonts on the name box', async () => {
     expect(last().match(/@font-face/g)).toHaveLength(1);
 });
 
-const realFetch = globalThis.fetch;
-afterEach(() => {
-    globalThis.fetch = realFetch;
-});
-
 const pushOf = (seq: number, root: string, nameStyles: NameStyles, fresh: boolean): ViewPush => ({
     type: 'views',
     conn: 'c',
@@ -133,8 +128,7 @@ const pushOf = (seq: number, root: string, nameStyles: NameStyles, fresh: boolea
 
 test('applies the styles a view carries and the parts merged into them', async () => {
     const { nameStyleSheet, last } = sheet();
-    globalThis.fetch = (async () => new Response(JSON.stringify({ ok: true, at: null }))) as typeof fetch;
-    const window = createWindow({ headers: () => ({}), home: () => 'session', nameStyleSheet });
+    const window = createWindow({ act: async () => ({ ok: true, at: null }), home: () => 'session', nameStyleSheet });
     createRoot(() => window.home.view('v'));
     window.receive(pushOf(1, rootKey('session', 'v'), nameStylesOf({ 1: nameStyle('red') }), true));
     window.receive(pushOf(2, rootKey('session', 'v'), nameStylesOf({ 2: nameStyle('blue') }), false));
@@ -145,8 +139,7 @@ test('applies the styles a view carries and the parts merged into them', async (
 
 test("keeps each session's styles for one view apart, and drops a view's once it is gone", async () => {
     const { nameStyleSheet, last } = sheet();
-    globalThis.fetch = (async () => new Response(JSON.stringify({ ok: true, at: null }))) as typeof fetch;
-    const window = createWindow({ headers: () => ({}), home: () => 'home', nameStyleSheet });
+    const window = createWindow({ act: async () => ({ ok: true, at: null }), home: () => 'home', nameStyleSheet });
     createRoot(() => [window.home.view('v'), window.client('other').view('v')]);
     window.receive(pushOf(1, rootKey('home', 'v'), nameStylesOf({ red: nameStyle('red') }), true));
     window.receive(pushOf(2, rootKey('other', 'v'), nameStylesOf({ blue: nameStyle('blue') }), true));

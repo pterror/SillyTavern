@@ -80,7 +80,7 @@ function mount() {
             t,
             commands,
             focusActions: createFocusActions(commands, t),
-            client: createWindow({ headers: () => ({}), home: () => 'session' }).home,
+            client: createWindow({ act: async () => ({ ok: true, at: null }), home: () => 'session' }).home,
         };
         const host = document.createElement('div');
         document.body.append(host);

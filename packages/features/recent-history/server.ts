@@ -143,6 +143,7 @@ export function recentHistoryFeature(ports: Ports) {
 
     const feature = defineFeature({
         schemas: actions,
+        saves: { 'recentHistory.takePins': 'steps' },
         views: { [VIEW]: readList, [FOUND_VIEW]: readFound },
         state: histories,
         actions: {

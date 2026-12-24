@@ -1,73 +1,37 @@
 import { test, expect, beforeAll, afterAll } from 'bun:test';
 import http from 'node:http';
-import zlib from 'node:zlib';
+import express from 'express';
+import { compressionMiddleware } from '../src/middleware/compression.js';
 
 /** @type {import('node:http').Server} */
 let server;
-let baseUrl;
-/** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
-let user;
-let previousDataRoot;
 
 beforeAll(async () => {
-
-    user = await (await import('./converted-user.fixture.js')).emptyUser('st-sse-compression-test-');
-    previousDataRoot = globalThis.DATA_ROOT;
-    globalThis.DATA_ROOT = user.dataRoot;
-
-    const { router } = await import('../src/endpoints/characters.js');
-    const { default: compressionMiddleware } = await import('../src/middleware/compression.js');
-
-    const express = (await import('express')).default;
     const app = express();
     app.use(compressionMiddleware);
-    app.use((req, res, next) => {
-        req.user = user.user;
-        next();
+    app.get('/events', (_request, response) => {
+        response.setHeader('Content-Type', 'text/event-stream');
+        response.write('data: {}\n\n');
     });
-    app.use('/api/characters', router);
     server = app.listen(0, '127.0.0.1');
     await new Promise(resolve => server.once('listening', resolve));
-    baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
 
 afterAll(async () => {
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
-    globalThis.DATA_ROOT = previousDataRoot;
-    await user.close();
 });
 
-test('GET /api/characters/changes/stream: delivers an event to a gzip client within 1 s', async () => {
-    const request = http.get(`${baseUrl}/api/characters/changes/stream`, { headers: { 'Accept-Encoding': 'gzip' } });
+test('an event stream reaches a gzip client while it is still open', async () => {
+    const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
+    const request = http.get(`http://127.0.0.1:${port}/events`, { headers: { 'Accept-Encoding': 'gzip' } });
     try {
-        /** @type {import('node:http').IncomingMessage} */
-        const response = await new Promise((resolve, reject) => {
-            request.once('response', resolve);
+        const arrived = new Promise((resolve, reject) => {
             request.once('error', reject);
+            request.once('response', response => response.once('data', chunk => resolve(String(chunk))));
         });
-        expect(response.statusCode).toBe(200);
-
-        const body = response.headers['content-encoding'] === 'gzip'
-            ? response.pipe(zlib.createGunzip({ flush: zlib.constants.Z_SYNC_FLUSH }))
-            : response;
-        body.setEncoding('utf8');
-
-        let received = '';
-        const eventArrived = new Promise(resolve => {
-            body.on('data', chunk => {
-                received += chunk;
-                if (received.includes('data: ')) resolve(true);
-            });
-        });
-
-        await user.store.lib.writeCard(user.directories, 'Sse.png', JSON.stringify({ name: 'Sse', data: { name: 'Sse' } }));
-
-        const arrived = await Promise.race([
-            eventArrived,
-            new Promise(resolve => setTimeout(() => resolve(false), 1000)),
-        ]);
-        expect(arrived).toBe(true);
+        const late = new Promise(resolve => setTimeout(() => resolve('nothing'), 1000));
+        expect(await Promise.race([arrived, late])).toBe('data: {}\n\n');
     } finally {
         request.destroy();
     }

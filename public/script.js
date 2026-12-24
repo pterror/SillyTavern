@@ -246,7 +246,7 @@ import { hasItemizedPrompt, initItemizedPrompts, itemizedPrompts, showMessageIte
 import { getSystemMessageByType, initSystemMessages, sendSystemMessage, system_message_types } from './scripts/system-messages.js';
 import { event_types, eventSource } from './scripts/events.js';
 import { token, setToken, getRequestHeaders, setMacroContextHeader } from './scripts/request-headers.js';
-import { onChangeStream, prepareTabSession } from './scripts/tab-session.js';
+import { onConnection, onNotices, prepareTabSession } from './scripts/tab-session.js';
 import { openInChatTab } from './scripts/chat-tab.js';
 import { watchTabUse } from './scripts/tab-use.js';
 import { onStoppedReply, replyJson, wholeReplyOf } from './scripts/generation-request.js';
@@ -912,28 +912,52 @@ function tagMoveFailedText({ tagId, tagName, anchorId, anchorName, rejectedId, r
     }
 }
 
-const CHANGE_STREAM_NOTICE_AFTER_MS = 10000;
+const DISCONNECTED_NOTICE_AFTER_MS = 10000;
 
 function onCharacterChangeMessage() {
     listMarksAtChange = new Map(characterLists().map(list => [list, list.fetchMark()]));
     getCharactersDebounced();
 }
 
-function setupCharacterChangeStream() {
-    if (typeof EventSource === 'undefined') return;
-    let hadError = false;
+/** @param {import('./scripts/tab-session.js').Refusal} reason */
+function refusalText(reason) {
+    switch (reason) {
+        case 'login': return t`You're logged out. Reload the page to log in.`;
+        case 'upgrade': return t`The proxy in front of the server blocks WebSocket connections. Set it to pass on the "Upgrade" header (see docs/proxy.md).`;
+        case 'host': return t`The proxy in front of the server changes the page's address. Set it to pass on the "Host" header (see docs/proxy.md).`;
+    }
+}
+
+function showConnectionState() {
+    /** @type {{ toast: any, text: string } | null} */
     let notice = null;
     let noticeTimer = null;
+    const clearNotice = () => {
+        clearTimeout(noticeTimer);
+        noticeTimer = null;
+        if (notice) toastr.clear(notice.toast);
+        notice = null;
+    };
+    const show = (/** @type {'warning' | 'error'} */ level, /** @type {string} */ text) => {
+        if (notice?.text === text) return;
+        clearNotice();
+        notice = { toast: toastr[level](text, '', { timeOut: 0, extendedTimeOut: 0 }), text };
+    };
     const startNoticeTimer = () => {
         if (noticeTimer !== null || notice) return;
-        noticeTimer = setTimeout(() => {
-            noticeTimer = null;
-            notice = toastr.warning(t`Live updates are disconnected. Retrying...`, '', { timeOut: 0, extendedTimeOut: 0 });
-        }, CHANGE_STREAM_NOTICE_AFTER_MS);
+        noticeTimer = setTimeout(() => show('warning', t`Not connected to the server. Retrying...`), DISCONNECTED_NOTICE_AFTER_MS);
     };
 
     startNoticeTimer();
-    onChangeStream({
+    onConnection({
+        open: clearNotice,
+        lost: startNoticeTimer,
+        refused: reason => show('error', refusalText(reason)),
+    });
+}
+
+function takeNotices() {
+    onNotices({
         message: (message) => {
             if (message?.type === 'tag-move-failed') {
                 toastr.warning(tagMoveFailedText(message));
@@ -981,23 +1005,11 @@ function setupCharacterChangeStream() {
             }
             if (message !== null && typeof message === 'object' && message.type === undefined) onCharacterChangeMessage();
         },
-        open: () => {
-            clearTimeout(noticeTimer);
-            noticeTimer = null;
-            if (notice) {
-                toastr.clear(notice);
-                notice = null;
-            }
-            if (!hadError) return;
-            hadError = false;
+        missed: () => {
             onCharacterChangeMessage();
             onEntityTagsChanged();
             onTagsChanged();
             onTagUsesChanged(null);
-        },
-        error: () => {
-            hadError = true;
-            startNoticeTimer();
         },
     });
 }
@@ -1219,16 +1231,22 @@ $.ajaxPrefilter((options, originalOptions, xhr) => {
 //MARK: firstLoadInit
 async function firstLoadInit() {
     watchTabUse();
+    const renew = async () => {
+        const response = await fetch('/csrf-token');
+        const { token: csrfToken, ticket = null } = await response.json();
+        setToken(csrfToken);
+        return ticket;
+    };
+    let ticket;
     try {
-        const tokenResponse = await fetch('/csrf-token');
-        const tokenData = await tokenResponse.json();
-        setToken(tokenData.token);
+        ticket = await renew();
     } catch {
         toastr.error(t`Couldn't get CSRF token. Please refresh the page.`, t`Error`, { timeOut: 0, extendedTimeOut: 0, preventDuplicates: true });
         throw new Error('Initialization failed');
     }
+    showConnectionState();
     try {
-        await prepareTabSession(getRequestHeaders);
+        await prepareTabSession(getRequestHeaders, { ticket, renew });
     } catch {
         toastr.error(t`Couldn't open this tab's session. Please refresh the page.`, t`Error`, { timeOut: 0, extendedTimeOut: 0, preventDuplicates: true });
         throw new Error('Initialization failed');
@@ -1459,7 +1477,7 @@ async function firstLoadInit() {
     })();
     characterResidencyPromise.then(() => { residencySettled = true; }, () => { residencySettled = true; });
 
-    setupCharacterChangeStream();
+    takeNotices();
 
     setStage('Loading assets');
     bindChatCompletionSettings(newUi().settings);

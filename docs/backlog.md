@@ -2,7 +2,7 @@
 
 ## Architecture
 
-- Replace `POST /api/ui/action` and `/api/ui/query` (`packages/server-ui`) with one HTTP endpoint per operation.
+- Make each action one save, so none can be left half done when the server stops: those listed in `saves` in the features' `server.ts`.
 - Make the `worldbuildingJobStep` store event (worldbuilding job steps to tabs) a store watch.
 - Replace worldbuilding relations' fractional `position` and radix tree with one ordered list (`engine/src/store/order.rs`) per book, relation kind and target, placed by the source it goes after; exports write each list's order as its array order.
 - `src/` imports `public/scripts/hash-utils.js`: move code both sides use into a shared package.

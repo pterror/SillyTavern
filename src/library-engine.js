@@ -18,6 +18,7 @@ import { LINKS, characterLinks, linkList, linkListRecords } from './character-li
 import { FIELD, HASH, NAME_STYLE_FIELD, NAME_HISTORY, STATEMENT_PREFIX, TAG_KEY_PREFIX, TAG_ORDER_FIELD, TAG_USES_FIELD, TYPE, renameItem, renamesOf } from './library-codes.js';
 import { assignThumbnails, cropOf, thumbnailsOf } from './thumbnail-urls.js';
 import { imageThumbnails, userImageKey } from './image-entities.js';
+import { committing } from './action-memory.js';
 import { avatarRefString } from './avatar-refs.js';
 import { damagedId, readableOf } from './damaged.js';
 import { bookKey } from './world-info-keys.js';
@@ -423,10 +424,10 @@ class GroupedCommits {
      * @returns {Promise<void>}
      */
     commit(records) {
-        return new Promise((/** @type {(value?: void) => void} */ resolve, reject) => {
-            this.waiting.push({ records, resolve, reject });
+        return committing(this.store, /** @type {any} */ (records), withMark => new Promise((/** @type {(value?: void) => void} */ resolve, reject) => {
+            this.waiting.push({ records: withMark, resolve, reject });
             this.next();
-        }).finally(() => wrote(this.store));
+        })).finally(() => wrote(this.store));
     }
 
     next() {

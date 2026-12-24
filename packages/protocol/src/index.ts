@@ -43,8 +43,23 @@ export type ActionAnswer =
     | { ok: true; outcome?: unknown; at: { conn: string; seq: number } | null }
     | { ok: false; error: string; outcome?: unknown; at: { conn: string; seq: number } | null };
 
+// The keys of `viewActions`: they say what a window shows and change nothing else.
+export const VIEW_ACTIONS: ReadonlySet<string> = new Set([
+    'window.sync',
+    'chat.open',
+    'chat.close',
+    'view.open',
+    'view.close',
+]);
+
+// The answer of an action's own HTTP endpoint, where nothing is shown.
+export type HttpAnswer = { ok: true; outcome?: unknown } | { ok: false; error: string; outcome?: unknown };
+
 // Session the request acts for.
 export const SESSION_HEADER = 'X-ST-Session';
+// A UUID the caller makes for an action. Sent again with the same one, the action isn't done twice and gets its first
+// answer.
+export const ACTION_ID_HEADER = 'X-ST-Action-Id';
 
 // Query result for a caller that isn't a tab (a script), computed from the user's data alone.
 export type QueryValueOrError = { ok: true; value: unknown } | { ok: false; error: string };

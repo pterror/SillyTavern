@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures.js';
+import { actionSent } from './connection.js';
 import { testSetup } from './frontent-test-utils.js';
 import { makeWorld, openWorld, storedEntry, worldsPane } from './worlds.js';
 
@@ -88,8 +89,7 @@ async function editText(page, { after = '', remove = 0, type }) {
  * @param {{ after?: string, remove?: number, type: string }} edit
  */
 async function staleEdit(page, edit) {
-    const written = page.waitForRequest(request => new URL(request.url()).pathname === '/api/ui/action'
-        && (request.postData() ?? '').includes('"worldbuilding.setEntryText"'));
+    const written = actionSent(page, 'worldbuilding.setEntryText');
     await editText(page, edit);
     await written;
     await holdPushes(page, false);
