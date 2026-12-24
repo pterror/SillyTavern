@@ -5,6 +5,7 @@ import path from 'node:path';
 import { oldStoreOracle } from './util/old-store-oracle.js';
 import { LIST_CREATOR_NOTES_CHARS } from '../public/scripts/hash-utils.js';
 import { testTmpdir } from './util/temp-run-root.js';
+import { wellFormed } from '../src/well-formed.js';
 
 /** @type {any} */
 let metadataDb;
@@ -331,14 +332,14 @@ describe('LibraryEngine', () => {
         expect(eng.ids).toEqual(old.ids);
     });
 
-    test('writeCard keeps lone surrogates and counts an edit beside one as one', async () => {
-        oracle.begin('LibraryEngine writeCard keeps lone surrogates and counts an edit beside one as one');
+    test('writeCard repairs lone surrogates and counts an edit beside one as one', async () => {
+        oracle.begin('LibraryEngine writeCard repairs lone surrogates and counts an edit beside one as one');
         const card = { spec: 'chara_card_v2', spec_version: '2.0', name: 'a\ud800b', data: { name: 'a\ud800b', description: 'x\udc00y😀z', alternate_greetings: ['\ud83d'] } };
         await library.writeCard(directories, 'lone.png', JSON.stringify(card));
         card.data.description = 'x\udc00Y😀z';
         expect((await library.writeCard(directories, 'lone.png', JSON.stringify(card))).records).toBe(2);
         const [stored] = await library.cards(['lone.png']);
-        expect(storage.canonicalJson(stored)).toBe(storage.canonicalJson(card));
+        expect(storage.canonicalJson(stored)).toBe(storage.canonicalJson(wellFormed(card)));
     });
 
     test('query and groups() match the old store for groups', async () => {
