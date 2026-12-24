@@ -10,7 +10,7 @@ const counted = (n, /** @type {string} */ noun) => `${n} ${noun}${n === 1 ? '' :
 export function damagedFileLine({ file, records, atLeast, offsets }) {
     return records === undefined
         ? `record log file ${file} is damaged: records in at least ${counted(offsets.length, 'place')} can't be read.`
-        : `record log file ${file} was damaged before it had checksums: ${atLeast ? 'at least ' : ''}${counted(records, 'record')} in it may be wrong.`;
+        : `record log file ${file} is damaged: ${atLeast ? 'at least ' : ''}${counted(records, 'record')} in it may be wrong.`;
 }
 
 /** @param {{ file: string, offsets: number[] }} damaged one of the engine's `damagedRunFiles` */

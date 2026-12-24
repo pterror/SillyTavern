@@ -4,7 +4,6 @@
 //! check: its blocks are recorded as they were found, and the checksum file marks the log file as damaged.
 //!
 //! The checksum file is derived: without a valid one, the log file is checked in full and a new one is written.
-//! Engine builds that don't know these files ignore them.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File, OpenOptions};
@@ -594,8 +593,8 @@ impl Log {
         self.shared.found_block(file, offset)
     }
 
-    /// Fails if a group that ends after `pos`, in the same finished file, was damaged before the file's blocks had
-    /// checksums.
+    /// Fails if a group that ends after `pos`, in the same finished file, was already damaged at the file's first full
+    /// check.
     pub fn verify_from(&self, pos: u64) -> LogResult<()> {
         let (file, from) = split(pos);
         if !self.is_unverified(file)? {

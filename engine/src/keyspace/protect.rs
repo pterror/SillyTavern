@@ -3,9 +3,6 @@
 //!
 //! An `.ecc` is never beside a run it wasn't made for: `Keyspace::put_in_place` deletes an old one before it puts a run
 //! there, and puts the new one there once the run is durable. So one whose range no run has means that a run is lost.
-//!
-//! Engine builds that don't know these files ignore them. They delete an unfinished `.ecc.tmp`, as they do any
-//! `run-….tmp`.
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::fs::{self, File, OpenOptions};

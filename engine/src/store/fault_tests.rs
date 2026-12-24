@@ -394,28 +394,63 @@ fn cleaning_goes_on_after_a_crash_that_follows_a_removal() {
     assert!(removals > 0, "no file was removed before a crash");
 }
 
-/// Stores that earlier versions left with a missing file still waiting to be cleaned.
+/// The newest runs are lost with their extra blocks, which only the log could tell (G17). Those left still list a file
+/// as to be cleaned that is gone.
 #[test]
 fn cleaning_skips_files_that_are_gone() {
     let dir = temp_dir("gone");
-    let s = Store::open(&dir, SMALL).unwrap();
-    rewrite(&s, 0);
-    let queued = (key::id(key::CLEAN, 0), key::id(key::DEAD, 0));
-    let (clean, dead) = queued.clone();
-    s.inner.clean.lock().unwrap().stop = true;
-    s.derive_now(move |_, out| {
-        out.put(clean, Vec::new());
-        out.add(dead, 5000);
-        Ok(())
-    })
-    .unwrap();
-    s.close();
-    let _ = fs::remove_file(s.log().file_path(0));
+    let ks = KsConfig {
+        fan_in: 1000,
+        ..SMALL.ks
+    };
+    let cfg = StoreConfig { ks, ..SMALL };
+    let open = || Store::open_in(&dir, cfg, Pool::simulated(1 << 20, 64 << 10, 2, 2, 1)).unwrap();
+    let pause = |s: &Store, stop: bool| s.inner.clean.lock().unwrap().stop = stop;
+    let runs = || -> HashSet<PathBuf> {
+        let files = fs::read_dir(dir.join("runs")).unwrap();
+        files.map(|e| e.unwrap().path()).collect()
+    };
+    let listed = |s: &Store| -> Vec<u64> {
+        let clean = key::of(key::CLEAN);
+        let found = s.inner.ks.scan(&clean, &key::prefix_end(&clean), usize::MAX).unwrap();
+        found.iter().map(|(k, _)| file_from_key(k).unwrap()).collect()
+    };
+    let gone = |s: &Store, files: &[u64]| -> Vec<u64> {
+        let gone = files.iter().filter(|f| !s.log().file_path(**f).exists());
+        gone.copied().collect()
+    };
+
+    let s = open();
+    pause(&s, true);
+    for round in 0..3 {
+        rewrite(&s, round);
+    }
+    let (before, kept) = (listed(&s), runs());
+    pause(&s, false);
+    s.clean().unwrap();
+    s.commit_wait(vec![set_text(0, "last")]).unwrap();
+    s.inner.ks.freeze_at(s.durable_end());
+    s.inner.ks.wait_flushed().unwrap();
+    s.clean().unwrap();
+    let removed = gone(&s, &before);
+    assert!(!removed.is_empty(), "none of {before:?} was removed");
+    s.abandon();
     drop(s);
-    let s = Store::open(&dir, SMALL).unwrap();
+    for lost in runs().difference(&kept) {
+        fs::remove_file(lost).unwrap();
+    }
+
+    let s = open();
+    pause(&s, true);
+    s.wait_ready().unwrap();
+    assert_eq!(gone(&s, &listed(&s)), removed);
+    pause(&s, false);
+    s.clean().unwrap();
+    assert_eq!(gone(&s, &listed(&s)), [] as [u64; 0]);
+    for file in removed {
+        assert_eq!(s.get(&key::id(key::DEAD, file)).unwrap(), None);
+    }
     assert_cleans(&s);
-    assert_eq!(s.get(&queued.0).unwrap(), None);
-    assert_eq!(s.get(&queued.1).unwrap(), None);
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
 }

@@ -806,14 +806,11 @@ fn damage_after_a_crash_is_repaired_or_reported() {
     assert!(whole > 9 * reported, "{whole}, {reported}");
 }
 
-/// The files of a run that is being written are named so that builds from before the extra blocks delete them.
 #[test]
 fn unfinished_files_are_deleted_at_opening() {
     let (dir, model) = built("unfinished", 1500, false);
     let tmp = dir.join(run_name(3, 9)).with_extension("tmp");
     let ecc_tmp = protect::ecc_tmp(&tmp);
-    let name = ecc_tmp.file_name().unwrap().to_str().unwrap();
-    assert!(name.starts_with("run-") && name.ends_with(".tmp"));
     for f in [&tmp, &ecc_tmp] {
         fs::write(f, b"half").unwrap();
     }

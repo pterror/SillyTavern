@@ -1,5 +1,5 @@
 //! Reads and derivations that meet damaged log data: batch reads that give the damage per item, and the marking of
-//! what came from a log file that was damaged before its blocks had checksums (`crate::log::DamagedFile`).
+//! what came from a log file that failed its first full check (`crate::log::DamagedFile`).
 
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
@@ -48,7 +48,7 @@ pub(super) fn guarded<T>(
 #[derive(Debug, Clone, PartialEq)]
 pub enum BatchItem<T> {
     Read(T),
-    /// Read from a log file that was damaged before its blocks had checksums, so it may be wrong.
+    /// Read from a log file that failed its first full check, so it may be wrong.
     Unverified(T),
     Damaged { id: u64, file: String, offset: u64 },
 }

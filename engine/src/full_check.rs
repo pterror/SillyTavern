@@ -3,7 +3,7 @@
 //! caller decides when each step is taken.
 //!
 //! How far it came is in a file of its own (`check.progress`), which is derived: without a valid one the check starts
-//! over. Engine builds that don't know it ignore it.
+//! over.
 
 use std::fs::{self, OpenOptions};
 use std::io;

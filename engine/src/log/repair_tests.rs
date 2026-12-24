@@ -938,7 +938,7 @@ fn existing_files_get_the_same_extra_blocks() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// What a build that doesn't know the copies leaves: one that is older than the log's end.
+/// A copy from another log, whose one group is longer than the two the log has there.
 #[test]
 fn a_copied_group_never_replaces_whole_ones() {
     let (dir, other) = (temp_dir("overlap"), temp_dir("overlap-other"));

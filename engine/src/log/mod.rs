@@ -55,8 +55,8 @@ pub enum LogError {
     TooLarge(u64),
     Failed,
     Corrupt(Corruption),
-    /// The block at `offset` doesn't match the checksum recorded for it, or, in a file that was damaged before its
-    /// blocks had checksums, the bytes there don't decode.
+    /// The block at `offset` doesn't match the checksum recorded for it, or, in a file that failed its first full
+    /// check, the bytes there don't decode.
     Damaged {
         file: String,
         offset: u64,

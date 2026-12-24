@@ -7,8 +7,6 @@
 //! is open, whatever they give must match the checksum held for the log block. Opening the growing file has no such
 //! checksums; there the checksum of the commit group decides, which can't tell an old group at the same place from the
 //! right one. So `settle` deletes what differs from the opened log before anything is appended to it.
-//!
-//! Engine builds that don't know these files ignore them.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::fs::{self, OpenOptions};
