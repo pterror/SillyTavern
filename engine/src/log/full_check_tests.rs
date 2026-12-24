@@ -1,4 +1,4 @@
-use super::full_check::{EVERY, Step};
+use crate::full_check::{EVERY, Step};
 use super::repair_tests::*;
 use super::tests::{Rng, copy_dir, temp_dir};
 use super::*;

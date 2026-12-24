@@ -490,7 +490,7 @@ fn fuzz_damaged_log_files() {
         let path = copy.join(&name);
         fs::write(&path, &d).unwrap();
         let result = std::panic::catch_unwind(|| {
-            let lf = LogFile::open(&path).unwrap();
+            let lf = DataFile::open(&path).unwrap();
             for decode in [true, false] {
                 let mut s = Scanner::unchecked(&cfg, 0, &lf, 0, d.len() as u64);
                 let mut items = 0;

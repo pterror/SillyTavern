@@ -104,3 +104,26 @@ test('a damaged text is repaired and the repair reported', async () => {
     await again.close();
     assert.deepEqual(fs.readFileSync(path.join(dir, file)), before);
 });
+
+test('a damaged run is repaired and the repair reported', async () => {
+    const dir = path.join(tmp, 'run');
+    const runs = path.join(dir, 'runs');
+    const store = await engine.Store.open(dir);
+    await store.commit([
+        { kind: 'entityCreate', entity: 1n, type: 0, key: 'card', added: 0 },
+        { kind: 'textValue', entity: 1n, field: 1, text: 'ada' },
+    ]);
+    await store.close();
+    const file = fs.readdirSync(runs).find(f => f.endsWith('.run')) ?? '';
+    const before = fs.readFileSync(path.join(runs, file));
+    fs.writeFileSync(path.join(runs, file), before.subarray(0, -30));
+
+    const again = await engine.Store.open(dir);
+    assert.equal((await again.libraryEntities([1n]))[0].values[0].text, 'ada');
+    const { damagedRunFiles, repairedRunFiles } = again.stats();
+    assert.deepEqual(damagedRunFiles, []);
+    assert.equal(repairedRunFiles.length, 1);
+    assert.deepEqual([repairedRunFiles[0].file, repairedRunFiles[0].written], [file, true]);
+    await again.close();
+    assert.deepEqual(fs.readFileSync(path.join(runs, file)), before);
+});

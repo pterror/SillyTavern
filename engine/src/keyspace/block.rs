@@ -68,6 +68,19 @@ impl BlockBuilder {
     }
 }
 
+/// Whether the bytes of a block pass its checksum.
+pub fn check(bytes: &[u8]) -> Result<(), String> {
+    let len = bytes.len();
+    if len < TAIL {
+        return Err("block shorter than its tail".into());
+    }
+    let crc = u32::from_le_bytes(bytes[len - 4..].try_into().unwrap());
+    if crc32c::crc32c(&bytes[..len - 4]) != crc {
+        return Err("block checksum mismatch".into());
+    }
+    Ok(())
+}
+
 pub struct Block {
     bytes: Vec<u8>,
     entries_end: usize,
@@ -83,14 +96,8 @@ impl Cached for Block {
 
 impl Block {
     pub fn parse(bytes: Vec<u8>) -> Result<Block, String> {
+        check(&bytes)?;
         let len = bytes.len();
-        if len < TAIL {
-            return Err("block shorter than its tail".into());
-        }
-        let crc = u32::from_le_bytes(bytes[len - 4..].try_into().unwrap());
-        if crc32c::crc32c(&bytes[..len - 4]) != crc {
-            return Err("block checksum mismatch".into());
-        }
         let kind = bytes[len - 5];
         let restarts = u32::from_le_bytes(bytes[len - 9..len - 5].try_into().unwrap()) as usize;
         let entries_end = (len - TAIL)

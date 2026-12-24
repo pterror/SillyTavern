@@ -393,7 +393,7 @@ static OPENINGS: AtomicU64 = AtomicU64::new(0);
 #[derive(Default)]
 struct CleanState {
     stop: bool,
-    /// The full check of the log doesn't wait before its first step.
+    /// The full check doesn't wait before its first step.
     check_now: bool,
     file: Option<(u64, u64)>,
     relocating: bool,
@@ -569,6 +569,12 @@ impl Store {
                     i.check_act.kick();
                 }
             }));
+            let me = Arc::downgrade(&inner);
+            ks.when_unprotected(Box::new(move || {
+                if let Some(i) = me.upgrade() {
+                    i.check_act.kick();
+                }
+            }));
             inner.prepare_act.kick();
             inner.protect_act.kick();
         }
@@ -580,7 +586,7 @@ impl Store {
             })
             .and_then(|thread| {
                 thread
-                    .inspect_err(|e| eprintln!("st-engine: the record log won't be checked: {e}"))
+                    .inspect_err(|e| eprintln!("st-engine: the store won't be checked: {e}"))
                     .ok()
             });
         Ok(Store {
@@ -921,6 +927,16 @@ impl Store {
     /// Log files repaired since the store was opened.
     pub fn repaired_log_files(&self) -> Vec<log::RepairedFile> {
         self.inner.log.repaired_files()
+    }
+
+    /// Runs found damaged since the store was opened.
+    pub fn damaged_run_files(&self) -> Vec<log::DamagedFile> {
+        self.inner.ks.damaged_files()
+    }
+
+    /// Runs repaired since the store was opened.
+    pub fn repaired_run_files(&self) -> Vec<log::RepairedFile> {
+        self.inner.ks.repaired_files()
     }
 
     /// Whether the record at `pos` is in a log file that was damaged before its blocks had checksums.
@@ -2386,8 +2402,8 @@ impl Inner {
     }
 
     /// Writes a waiting checksum file, or else checks the next finished log file that has none and makes the extra
-    /// blocks it lacks. After that it rests as long as it took, which leaves at least half of a slow disk's time to
-    /// other reads.
+    /// blocks it lacks. When there is none, makes a part of the extra blocks of a run that lacks them. After that it rests
+    /// as long as it took, which leaves at least half of a slow disk's time to other reads.
     fn check_step(&self) -> bool {
         if self.check_off.load(Ordering::Acquire) {
             return false;
@@ -2409,13 +2425,20 @@ impl Inner {
                 })
                 .pop()
         };
-        let Some(file) = self.log.next_unprotected().or_else(next) else {
-            return false;
-        };
         let started = std::time::Instant::now();
+        let rest = || {
+            if !self.ks.pool().exec.is_simulated() {
+                std::thread::sleep(started.elapsed());
+            }
+        };
+        let Some(file) = self.log.next_unprotected().or_else(next) else {
+            let more = self.ks.protect_next();
+            rest();
+            return more;
+        };
         match self.log.check_file(file) {
-            Ok(true) if !self.ks.pool().exec.is_simulated() => std::thread::sleep(started.elapsed()),
-            Ok(_) | Err(LogError::Removed(_)) => {}
+            Ok(true) => rest(),
+            Ok(false) | Err(LogError::Removed(_)) => {}
             Err(e) => {
                 let name = self.log.file_name(file);
                 eprintln!("st-engine: can't check record log file {name}: {e}");
@@ -2440,7 +2463,18 @@ impl Inner {
         more
     }
 
-    /// Runs the full check of the log until the store closes or breaks.
+    /// A step of the full check: of the log's, or of the runs' while the log's has nothing to do.
+    fn check_next(&self, now: u64) -> log::Step {
+        match self.log.check_next(now) {
+            log::Step::Idle(log) => match self.ks.check_next(now) {
+                log::Step::Idle(runs) => log::Step::Idle(log.min(runs)),
+                read => read,
+            },
+            read => read,
+        }
+    }
+
+    /// Runs the full check of the log and the runs until the store closes or breaks.
     fn full_check(&self) {
         let stopped = |c: &CleanState| c.stop || self.broken.get().is_some();
         let run = || {
@@ -2453,7 +2487,7 @@ impl Inner {
                 }
                 let started = std::time::Instant::now();
                 let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-                let rest = match self.log.check_next(now.map_or(0, |d| d.as_secs())) {
+                let rest = match self.check_next(now.map_or(0, |d| d.as_secs())) {
                     log::Step::Idle(left) => left.min(CHECK_LOOK),
                     log::Step::Read { bytes, protect } => {
                         if protect {
@@ -2468,12 +2502,13 @@ impl Inner {
             }
             if self.broken.get().is_none() {
                 self.log.save_check();
+                self.ks.save_check();
             }
         };
         if let Err(panic) = catch_unwind(AssertUnwindSafe(run)) {
             let text = panic.downcast_ref::<String>().map(String::as_str);
             let text = text.or_else(|| panic.downcast_ref::<&str>().copied());
-            self.died(text.unwrap_or("the check of the record log failed"));
+            self.died(text.unwrap_or("the full check failed"));
         }
     }
 

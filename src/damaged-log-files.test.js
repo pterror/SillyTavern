@@ -38,10 +38,11 @@ test('files already known as damaged are logged at opening, with their record co
     const { logDamagedFiles } = await import('./damaged-log-files.js');
     const logged = spyOn(console, 'error').mockImplementation(() => {});
     const damagedLogFiles = [{ file: 'log-a.blk', records: 12, atLeast: false, offsets: [] }, { file: 'log-b.blk', records: 1, atLeast: true, offsets: [] }];
-    logDamagedFiles({ stats: () => ({ damagedLogFiles, repairedLogFiles: [] }) }, 'u')();
+    logDamagedFiles({ stats: () => ({ damagedLogFiles, repairedLogFiles: [], damagedRunFiles: [{ file: 'run-a.run', atLeast: true, offsets: [0, 64] }], repairedRunFiles: [] }) }, 'u')();
     assert.deepEqual(logged.mock.calls.flat(), [
         '[user-stores] u: record log file log-a.blk was damaged before it had checksums: 12 records in it may be wrong.',
         '[user-stores] u: record log file log-b.blk was damaged before it had checksums: at least 1 record in it may be wrong.',
+        '[user-stores] u: run file run-a.run is damaged: 2 parts of it can\'t be read or repaired.',
     ]);
 });
 
@@ -50,13 +51,16 @@ test('a repair is logged once, and again when more is repaired', async () => {
     const logged = spyOn(console, 'warn').mockImplementation(() => {});
     jest.useFakeTimers();
     const repaired = { file: 'log-a.blk', blocks: 1, offsets: [0], written: true };
-    const stop = logDamagedFiles({ stats: () => ({ damagedLogFiles: [], repairedLogFiles: [{ ...repaired }] }) }, 'u', { everyMs: 10 });
+    const run = { file: 'run-a.run', blocks: 2, offsets: [0, 4096], written: true };
+    const stats = () => ({ damagedLogFiles: [], repairedLogFiles: [{ ...repaired }], damagedRunFiles: [], repairedRunFiles: [run] });
+    const stop = logDamagedFiles({ stats }, 'u', { everyMs: 10 });
     jest.advanceTimersByTime(50);
     Object.assign(repaired, { blocks: 3, written: false });
     jest.advanceTimersByTime(50);
     stop();
     assert.deepEqual(logged.mock.calls.flat(), [
         '[user-stores] u: record log file log-a.blk had 1 damaged block. The data was repaired, but the disk may be failing.',
+        '[user-stores] u: run file run-a.run had 2 damaged blocks. The data was repaired, but the disk may be failing.',
         '[user-stores] u: record log file log-a.blk had 3 damaged blocks. The data can still be read, but the repair couldn\'t be saved to the disk, which may be failing.',
     ]);
 });

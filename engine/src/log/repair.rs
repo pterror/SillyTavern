@@ -16,19 +16,38 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use super::parity::{Blocks, Builder, SECTION, STRETCH, read_record, record_size, records_size};
-use super::sums::{LISTED, Sums};
+use super::sums::Sums;
 use super::{
-    Config, Corruption, Log, LogError, LogFile, LogResult, Shared, file_name, find_damage,
-    parse_file_name, position, split, sync_dir, whole_group_at, write_hooked,
+    Config, Corruption, Log, LogError, LogResult, Shared, file_name, find_damage, parse_file_name, position, split,
+    whole_group_at,
 };
+use crate::disk::{self, DataFile, remove, sync_dir, write_hooked};
+use crate::ecc::parity::{Blocks, Covers, SECTION, STRETCH, Shape, Record, are_whole, make_record, read_record};
+use crate::ecc::repaired::{Repaired, RepairedFile, write_back};
 use crate::faults;
 
 /// Stretches whose extra blocks are synced together.
 const AT_ONCE: usize = 16;
 
-/// Bytes read at a time to make a finished file's extra blocks, in blocks.
-const READ_BLOCKS: u64 = 64;
+const MAGIC: &[u8; 8] = b"STLOGECC";
+
+/// Records of a finished file.
+pub(super) fn ecc_shape(cfg: &Config) -> Shape {
+    Shape {
+        magic: MAGIC,
+        block: cfg.block_size,
+        per: SECTION,
+        least_stretches: 1,
+    }
+}
+
+/// Records of the growing file, one for each stretch. Their `total` is where the stretch ends.
+pub(super) fn part_shape(cfg: &Config) -> Shape {
+    Shape {
+        per: STRETCH,
+        ..ecc_shape(cfg)
+    }
+}
 
 fn stretch_bytes(cfg: &Config) -> u64 {
     STRETCH * cfg.block_size
@@ -91,32 +110,6 @@ pub(super) fn list(cfg: &Config, dir: &Path) -> io::Result<(Copies, Option<u64>)
     Ok((copies, last))
 }
 
-fn remove(path: &Path) -> io::Result<()> {
-    faults::op(faults::Op::Remove, path)?;
-    match fs::remove_file(path) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
-    }
-}
-
-fn open_len(path: &Path) -> Option<(LogFile, u64)> {
-    let f = LogFile::open(path).ok()?;
-    let len = fs::metadata(path).ok()?.len();
-    Some((f, len))
-}
-
-/// Log blocks that were rebuilt since the store was opened.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RepairedFile {
-    pub file: String,
-    pub blocks: u64,
-    /// Where they are, up to a limit.
-    pub offsets: Vec<u64>,
-    /// All of them were written back. If not, the disk refused it or the log is open read-only, and each read of
-    /// them rebuilds them.
-    pub written: bool,
-}
-
 /// How far the growing file is protected.
 #[derive(Default)]
 struct Work {
@@ -145,13 +138,6 @@ pub(super) struct Repairs {
     repaired: Mutex<BTreeMap<u64, Repaired>>,
 }
 
-/// Offsets of a file's repaired blocks.
-#[derive(Default)]
-struct Repaired {
-    all: BTreeSet<u64>,
-    unwritten: BTreeSet<u64>,
-}
-
 impl Repairs {
     pub(super) fn new(copies: Copies) -> Repairs {
         Repairs {
@@ -178,7 +164,7 @@ pub(super) struct Mended {
 }
 
 /// The first `len` bytes of a file, and the offsets of the blocks that the disk didn't return, which are zeros.
-fn read_all(cfg: &Config, f: &LogFile, len: u64) -> (Vec<u8>, BTreeMap<u64, io::Error>) {
+fn read_all(cfg: &Config, f: &DataFile, len: u64) -> (Vec<u8>, BTreeMap<u64, io::Error>) {
     let mut bytes = vec![0; len as usize];
     let mut unread = BTreeMap::new();
     if f.read_at(&mut bytes, 0).is_err() {
@@ -212,7 +198,7 @@ pub(super) fn mend(
 ) -> io::Result<Mended> {
     let block = cfg.block_size as usize;
     let path = dir.join(file_name(cfg, file));
-    let (log, mut unread) = match LogFile::open(&path) {
+    let (log, mut unread) = match DataFile::open(&path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => (Vec::new(), BTreeMap::new()),
         f => read_all(cfg, &f?, fs::metadata(&path)?.len()),
     };
@@ -222,13 +208,14 @@ pub(super) fn mend(
         .filter_map(|s| Some((s * stretch_bytes(cfg), read_copy(cfg, dir, file, *s)?)))
         .collect();
     let mut rebuilt = log.clone();
-    if let Some((f, size)) = open_len(&dir.join(part_name(cfg, file))) {
-        for s in 0..size.div_ceil(record_size(cfg, STRETCH)) {
-            let Some(record) = read_record(cfg, &f, size, file, STRETCH, s) else {
+    if let Some((f, size)) = DataFile::open_len(&dir.join(part_name(cfg, file))) {
+        let shape = part_shape(cfg);
+        for s in 0..size.div_ceil(shape.full_record()) {
+            let Some(record) = read_record(&shape, &f, size, file, s) else {
                 continue;
             };
-            let start = record.table.start;
-            stored_to = stored_to.max(start + record.table.len);
+            let start = record.table.covers.start;
+            stored_to = stored_to.max(start + record.table.covers.len);
             let copy = copies.iter().find(|(at, _)| *at == start).map(|(_, b)| b);
             let block_of = |bytes: &[u8], at: u64, crc: u32| {
                 let b = bytes.get(at as usize..at as usize + block)?;
@@ -247,7 +234,7 @@ pub(super) fn mend(
                 data.push(b);
             }
             if data.iter().any(Option::is_none) {
-                for (i, b) in record.rebuild(cfg, &f, 0, &data).0.unwrap_or_default() {
+                for (i, b) in record.rebuild(&f, 0, |i| data[i as usize].take()).0.unwrap_or_default() {
                     overlay(&mut rebuilt, start + i * cfg.block_size, &b);
                 }
             }
@@ -313,7 +300,7 @@ pub(super) fn mend(
 }
 
 fn read_copy(cfg: &Config, dir: &Path, file: u64, stretch: u64) -> Option<Vec<u8>> {
-    let (f, len) = open_len(&dir.join(copy_name(cfg, file, stretch)))?;
+    let (f, len) = DataFile::open_len(&dir.join(copy_name(cfg, file, stretch)))?;
     Some(read_all(cfg, &f, len.min(stretch_bytes(cfg))).0)
 }
 
@@ -326,7 +313,7 @@ pub(super) fn reaches_past(
     end: u64,
 ) -> bool {
     let len = |name: String| fs::metadata(dir.join(name)).map_or(0, |m| m.len());
-    let stretches = len(part_name(cfg, file)).div_ceil(record_size(cfg, STRETCH));
+    let stretches = len(part_name(cfg, file)).div_ceil(part_shape(cfg).full_record());
     stretches * stretch_bytes(cfg) > end
         || copies
             .iter()
@@ -338,11 +325,7 @@ pub(super) fn reaches_past(
 pub(super) fn write_mended(cfg: &Config, dir: &Path, file: u64, m: &Mended) -> io::Result<()> {
     let path = dir.join(file_name(cfg, file));
     let created = !path.exists();
-    let handle = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&path)?;
+    let handle = disk::open_to_write(&path)?;
     for at in &m.changed {
         let end = m.good.len().min((at + cfg.block_size) as usize);
         // A full block, since a disk that can't read a block can't change a part of it.
@@ -352,8 +335,7 @@ pub(super) fn write_mended(cfg: &Config, dir: &Path, file: u64, m: &Mended) -> i
     }
     faults::set_len(&path, m.good.len() as u64)?;
     handle.set_len(m.good.len() as u64)?;
-    faults::op(faults::Op::Sync, &path)?;
-    handle.sync_data()?;
+    disk::sync(&path, &handle)?;
     if created {
         sync_dir(dir)?;
     }
@@ -380,7 +362,7 @@ impl Shared {
     pub(super) fn read_blocks(
         &self,
         file: u64,
-        reader: &LogFile,
+        reader: &DataFile,
         sums: &Sums,
         (from, to): (u64, u64),
         repair: bool,
@@ -420,7 +402,7 @@ impl Shared {
     }
 
     /// The block as the log file has it, if it matches its checksum.
-    fn good_block(&self, log: &LogFile, sums: &Sums, b: u64) -> Option<Vec<u8>> {
+    fn good_block(&self, log: &DataFile, sums: &Sums, b: u64) -> Option<Vec<u8>> {
         let (len, crc) = sums.block(b)?;
         let mut bytes = vec![0; len];
         log.read_at(&mut bytes, b * self.cfg.block_size).ok()?;
@@ -428,7 +410,7 @@ impl Shared {
     }
 
     /// The block with the copy's bytes over those of the log file, which may have more of them than were copied.
-    fn copied_block(&self, file: u64, log: &LogFile, sums: &Sums, b: u64) -> Option<Vec<u8>> {
+    fn copied_block(&self, file: u64, log: &DataFile, sums: &Sums, b: u64) -> Option<Vec<u8>> {
         let (len, crc) = sums.block(b)?;
         let stretch = b / STRETCH;
         if !self.copies_of(file).contains(&stretch) {
@@ -438,7 +420,7 @@ impl Shared {
         if log.read_at(&mut bytes, b * self.cfg.block_size).is_err() {
             bytes.fill(0);
         }
-        let copy = LogFile::open(&self.beside(copy_name(&self.cfg, file, stretch))).ok()?;
+        let copy = DataFile::open(&self.beside(copy_name(&self.cfg, file, stretch))).ok()?;
         copy.read_at(&mut bytes, b % STRETCH * self.cfg.block_size)
             .ok()?;
         (crc32c::crc32c(&bytes) == crc).then_some(bytes)
@@ -448,16 +430,16 @@ impl Shared {
     fn rebuilt_blocks(
         &self,
         file: u64,
-        log: &LogFile,
+        log: &DataFile,
         sums: &Sums,
         b: u64,
         name: String,
-        per: u64,
+        shape: Shape,
     ) -> Option<Blocks> {
-        let cfg = &self.cfg;
-        let (f, size) = open_len(&self.beside(name))?;
-        let record = read_record(cfg, &f, size, file, per, b / per);
-        let record = record.filter(|r| sums.has(r.table.start, &r.table.data));
+        let per = shape.per;
+        let (f, size) = DataFile::open_len(&self.beside(name))?;
+        let record = read_record(&shape, &f, size, file, b / per);
+        let record = record.filter(|r| sums.has(r.table.covers.start, &r.table.data));
         let make_again = || {
             if per == SECTION {
                 self.make_ecc_again(file);
@@ -469,17 +451,13 @@ impl Shared {
         };
         let first = b / per * per;
         let mut found = Vec::new();
-        let data: Vec<Option<Vec<u8>>> = record
-            .members(b % per)
-            .map(|i| {
-                self.good_block(log, sums, first + i).or_else(|| {
-                    let block = self.copied_block(file, log, sums, first + i)?;
-                    found.push((first + i, block.clone()));
-                    Some(block)
-                })
+        let (rebuilt, whole) = record.rebuild(&f, b % per, |i| {
+            self.good_block(log, sums, first + i).or_else(|| {
+                let block = self.copied_block(file, log, sums, first + i)?;
+                found.push((first + i, block.clone()));
+                Some(block)
             })
-            .collect();
-        let (rebuilt, whole) = record.rebuild(cfg, &f, b % per, &data);
+        });
         if !whole || !record.whole {
             make_again();
         }
@@ -495,19 +473,19 @@ impl Shared {
         }
         let _one = self.repairs.one.lock().unwrap();
         let path = self.dir.join(file_name(&self.cfg, file));
-        let log = LogFile::open(&path).ok()?;
+        let log = DataFile::open(&path).ok()?;
         if let Some(good) = self.good_block(&log, sums, b) {
             return Some(good);
         }
-        let ecc = || (ecc_name(&self.cfg, file), SECTION);
-        let part = || (part_name(&self.cfg, file), STRETCH);
+        let ecc = (ecc_name(&self.cfg, file), ecc_shape(&self.cfg));
+        let part = (part_name(&self.cfg, file), part_shape(&self.cfg));
         let found = self
             .copied_block(file, &log, sums, b)
             .map(|block| vec![(b, block)])
             .or_else(|| {
-                [ecc(), part()]
+                [ecc, part]
                     .into_iter()
-                    .find_map(|(name, per)| self.rebuilt_blocks(file, &log, sums, b, name, per))
+                    .find_map(|(name, shape)| self.rebuilt_blocks(file, &log, sums, b, name, shape))
             });
         drop(log);
         let Some(found) = found else {
@@ -516,7 +494,7 @@ impl Shared {
         };
         let offsets: Vec<u64> = found.iter().map(|(b, _)| b * self.cfg.block_size).collect();
         let written = !self.read_only && {
-            let written = self.write_back(&path, &found);
+            let written = write_back(&path, self.cfg.block_size, &found);
             if let Err(e) = &written {
                 self.unwritten(file, e);
             }
@@ -527,15 +505,6 @@ impl Shared {
             .into_iter()
             .find(|(i, _)| *i == b)
             .map(|(_, block)| block)
-    }
-
-    fn write_back(&self, path: &Path, blocks: &[(u64, Vec<u8>)]) -> io::Result<()> {
-        let handle = OpenOptions::new().write(true).open(path)?;
-        for (b, bytes) in blocks {
-            write_hooked(path, &handle, bytes, b * self.cfg.block_size)?;
-        }
-        faults::op(faults::Op::Sync, path)?;
-        handle.sync_data()
     }
 
     /// Prints that repaired blocks couldn't be written back. Nothing is lost: each read of them repairs them again.
@@ -549,15 +518,7 @@ impl Shared {
             return;
         }
         let mut repaired = self.repairs.repaired.lock().unwrap();
-        let r = repaired.entry(file).or_default();
-        for at in offsets {
-            r.all.insert(*at);
-            if written {
-                r.unwritten.remove(at);
-            } else {
-                r.unwritten.insert(*at);
-            }
-        }
+        repaired.entry(file).or_default().add(offsets, written);
     }
 
     /// Compares the copies and extra blocks of the growing file with it, and deletes those that differ. To be called
@@ -565,9 +526,9 @@ impl Shared {
     pub(super) fn settle(&self) -> LogResult<()> {
         let (file, sums) = self.growing();
         let path = self.dir.join(file_name(&self.cfg, file));
-        let reader = match LogFile::open(&path) {
+        let reader = match DataFile::open(&path) {
             Ok(f) => f,
-            Err(_) if sums.len() == 0 => LogFile::Memory(Vec::new()),
+            Err(_) if sums.len() == 0 => DataFile::Memory(Vec::new()),
             Err(e) => return Err(e.into()),
         };
         let stretch = stretch_bytes(&self.cfg);
@@ -576,14 +537,15 @@ impl Shared {
         let mut removed = false;
 
         let part = self.beside(part_name(&self.cfg, file));
-        if let Some((f, size)) = open_len(&part) {
-            let records = size.div_ceil(record_size(&self.cfg, STRETCH));
+        if let Some((f, size)) = DataFile::open_len(&part) {
+            let shape = part_shape(&self.cfg);
+            let records = size.div_ceil(shape.full_record());
             let mut stale = records > full;
             for s in 0..records.min(full) {
-                if let Some(r) = read_record(&self.cfg, &f, size, file, STRETCH, s) {
-                    if !sums.has(r.table.start, &r.table.data) {
+                if let Some(r) = read_record(&shape, &f, size, file, s) {
+                    if !sums.has(r.table.covers.start, &r.table.data) {
                         stale = true;
-                    } else if r.whole && r.extra_is_whole(&self.cfg, &f) {
+                    } else if r.whole && r.extra_is_whole(&f) {
                         todo.remove(&s);
                     }
                 }
@@ -660,7 +622,7 @@ impl Shared {
         if len == 0 {
             return Ok(false);
         }
-        let reader = LogFile::open(&self.dir.join(file_name(cfg, file)))?;
+        let reader = DataFile::open(&self.dir.join(file_name(cfg, file)))?;
         if !w.todo.is_empty() {
             let now: Vec<u64> = w.todo.iter().copied().take(AT_ONCE).collect();
             let done = self.write_part(file, &reader, &sums, &now)?;
@@ -687,36 +649,32 @@ impl Shared {
     fn write_part(
         &self,
         file: u64,
-        reader: &LogFile,
+        reader: &DataFile,
         sums: &Sums,
         stretches: &[u64],
     ) -> LogResult<BTreeSet<u64>> {
         let cfg = &self.cfg;
-        let stretch = stretch_bytes(cfg);
+        let (shape, stretch) = (part_shape(cfg), stretch_bytes(cfg));
         let path = self.beside(part_name(cfg, file));
         let created = !path.exists();
-        let handle = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&path)?;
+        let handle = disk::open_to_write(&path)?;
         let mut done = BTreeSet::new();
         for &s in stretches {
-            let range = (s * stretch, (s + 1) * stretch);
-            let mut bytes = Vec::with_capacity(stretch as usize);
-            match self.read_blocks(file, reader, sums, range, true, &mut bytes) {
+            let covers = Covers {
+                file,
+                total: (s + 1) * stretch,
+                start: s * stretch,
+                len: stretch,
+            };
+            let read = |range, buf: &mut Vec<u8>| self.read_blocks(file, reader, sums, range, true, buf);
+            let record = match make_record(&shape, covers, read) {
                 Err(LogError::Damaged { .. }) => continue,
                 r => r?,
-            }
-            let mut b = Builder::new(cfg, file, range.1, range.0, stretch);
-            for block in bytes.chunks(cfg.block_size as usize) {
-                b.push(block);
-            }
-            write_hooked(&path, &handle, &b.finish(), s * record_size(cfg, STRETCH))?;
+            };
+            write_hooked(&path, &handle, &record, s * shape.full_record())?;
             done.insert(s);
         }
-        faults::op(faults::Op::Sync, &path)?;
-        handle.sync_data()?;
+        disk::sync(&path, &handle)?;
         if created {
             sync_dir(&self.dir)?;
         }
@@ -728,7 +686,7 @@ impl Shared {
     fn write_copy(
         &self,
         file: u64,
-        reader: &LogFile,
+        reader: &DataFile,
         sums: &Sums,
         (stretch, len): (u64, u64),
         have: Option<u64>,
@@ -739,11 +697,7 @@ impl Shared {
             let mut copies = self.repairs.copies.lock().unwrap();
             copies.entry(file).or_default().insert(stretch);
         }
-        let handle = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&path)?;
+        let handle = disk::open_to_write(&path)?;
         let mut have = have.unwrap_or(0);
         let created = have == 0;
         while have < len {
@@ -766,8 +720,7 @@ impl Shared {
             }
             have = next;
         }
-        faults::op(faults::Op::Sync, &path)?;
-        handle.sync_data()?;
+        disk::sync(&path, &handle)?;
         if created {
             sync_dir(&self.dir)?;
         }
@@ -776,14 +729,16 @@ impl Shared {
 
     /// Checksums of a finished file from its extra blocks' tables.
     pub(super) fn sums_from_ecc(&self, file: u64) -> Option<Sums> {
-        let (f, size) = open_len(&self.beside(ecc_name(&self.cfg, file)))?;
+        let (f, size) = DataFile::open_len(&self.beside(ecc_name(&self.cfg, file)))?;
+        let shape = ecc_shape(&self.cfg);
         let mut crcs = Vec::new();
         loop {
             let index = crcs.len() as u64 / SECTION;
-            let table = read_record(&self.cfg, &f, size, file, SECTION, index)?.table;
+            let table = read_record(&shape, &f, size, file, index)?.table;
             crcs.extend(table.data);
-            if table.start + table.len == table.total {
-                return Some(Sums::of(self.cfg.block_size, table.total, crcs));
+            let Covers { total, start, len, .. } = table.covers;
+            if start + len == total {
+                return Some(Sums::of(self.cfg.block_size, total, crcs));
             }
             if !(crcs.len() as u64).is_multiple_of(SECTION) {
                 return None;
@@ -792,16 +747,15 @@ impl Shared {
     }
 
     fn has_ecc(&self, file: u64, sums: &Sums) -> bool {
-        let Some((f, size)) = open_len(&self.beside(ecc_name(&self.cfg, file))) else {
+        let Some((f, size)) = DataFile::open_len(&self.beside(ecc_name(&self.cfg, file))) else {
             return false;
         };
-        size == records_size(&self.cfg, SECTION, sums.len())
-            && !self.repairs.remake.lock().unwrap().contains(&file)
-            && (0..sums.len().div_ceil(SECTION * self.cfg.block_size)).all(|index| {
-                read_record(&self.cfg, &f, size, file, SECTION, index).is_some_and(|r| {
-                    r.whole && r.table.total == sums.len() && sums.has(r.table.start, &r.table.data)
-                })
-            })
+        !self.repairs.remake.lock().unwrap().contains(&file)
+            && are_whole(&ecc_shape(&self.cfg), &f, size, file, sums.len(), |r| self.ecc_matches(r, sums))
+    }
+
+    fn ecc_matches(&self, r: &Record, sums: &Sums) -> bool {
+        r.table.covers.total == sums.len() && sums.has(r.table.covers.start, &r.table.data)
     }
 
     pub(super) fn make_ecc_again(&self, file: u64) {
@@ -815,20 +769,14 @@ impl Shared {
         if sums.is_damaged() || sums.is_incomplete() || sums.len() == 0 {
             return 0;
         }
-        let Some((f, size)) = open_len(&self.beside(ecc_name(&self.cfg, file))) else {
+        let Some((f, size)) = DataFile::open_len(&self.beside(ecc_name(&self.cfg, file))) else {
             self.make_ecc_again(file);
             return 0;
         };
         f.uncache(0, size);
-        let good = size == records_size(&self.cfg, SECTION, sums.len())
-            && (0..sums.len().div_ceil(SECTION * self.cfg.block_size)).all(|index| {
-                read_record(&self.cfg, &f, size, file, SECTION, index).is_some_and(|r| {
-                    r.whole
-                        && r.table.total == sums.len()
-                        && sums.has(r.table.start, &r.table.data)
-                        && r.extra_is_whole(&self.cfg, &f)
-                })
-            });
+        let good = are_whole(&ecc_shape(&self.cfg), &f, size, file, sums.len(), |r| {
+            self.ecc_matches(r, sums) && r.extra_is_whole(&f)
+        });
         f.uncache(0, size);
         if !good {
             self.make_ecc_again(file);
@@ -842,16 +790,17 @@ impl Shared {
         if w.file != Some(file) {
             return false;
         }
-        let part = open_len(&self.beside(part_name(&self.cfg, file)));
+        let part = DataFile::open_len(&self.beside(part_name(&self.cfg, file)));
         if let Some((f, size)) = &part {
             f.uncache(0, *size);
         }
+        let shape = part_shape(&self.cfg);
         let good = |s: u64| {
             part.as_ref().is_some_and(|(f, size)| {
-                read_record(&self.cfg, f, *size, file, STRETCH, s).is_some_and(|r| {
+                read_record(&shape, f, *size, file, s).is_some_and(|r| {
                     r.whole
-                        && sums.has(r.table.start, &r.table.data)
-                        && r.extra_is_whole(&self.cfg, f)
+                        && sums.has(r.table.covers.start, &r.table.data)
+                        && r.extra_is_whole(f)
                 })
             })
         };
@@ -859,7 +808,7 @@ impl Shared {
         w.todo.extend(&bad);
         let copy_is_bad = w.copied.is_some_and(|(s, len)| {
             let start = s * stretch_bytes(&self.cfg);
-            let Ok(reader) = LogFile::open(&self.dir.join(file_name(&self.cfg, file))) else {
+            let Ok(reader) = DataFile::open(&self.dir.join(file_name(&self.cfg, file))) else {
                 return false;
             };
             let mut log = Vec::new();
@@ -899,7 +848,7 @@ impl Shared {
     fn write_ecc(&self, file: u64, sums: &Sums, tmp: &Path) -> LogResult<bool> {
         let cfg = &self.cfg;
         let log_path = self.dir.join(file_name(cfg, file));
-        let reader = match LogFile::open(&log_path) {
+        let reader = match DataFile::open(&log_path) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
             f => f?,
         };
@@ -908,36 +857,26 @@ impl Shared {
             .create(true)
             .truncate(true)
             .open(tmp)?;
-        let (section, len) = (SECTION * cfg.block_size, sums.len());
-        let mut buf = Vec::new();
-        for (index, start) in (0..len).step_by(section as usize).enumerate() {
-            let end = len.min(start + section);
-            let mut b = Builder::new(cfg, file, len, start, end - start);
-            for from in (start..end).step_by((READ_BLOCKS * cfg.block_size) as usize) {
-                let to = end.min(from + READ_BLOCKS * cfg.block_size);
-                buf.clear();
-                self.read_blocks(file, &reader, sums, (from, to), true, &mut buf)?;
-                for block in buf.chunks(cfg.block_size as usize) {
-                    b.push(block);
-                }
-            }
-            write_hooked(
-                tmp,
-                &handle,
-                &b.finish(),
-                index as u64 * record_size(cfg, SECTION),
-            )?;
+        let (shape, len) = (ecc_shape(cfg), sums.len());
+        for (index, start) in (0u64..).zip((0..len).step_by(shape.section() as usize)) {
+            let covers = Covers {
+                file,
+                total: len,
+                start,
+                len: shape.section().min(len - start),
+            };
+            let read = |range, buf: &mut Vec<u8>| self.read_blocks(file, &reader, sums, range, true, buf);
+            let record = make_record(&shape, covers, read)?;
+            write_hooked(tmp, &handle, &record, index * shape.full_record())?;
         }
-        faults::op(faults::Op::Sync, tmp)?;
-        handle.sync_data()?;
+        disk::sync(tmp, &handle)?;
         drop(handle);
         let _disk = self.sums.disk.lock().unwrap();
         if !log_path.exists() {
             return Ok(false);
         }
         let path = self.beside(ecc_name(cfg, file));
-        faults::rename(tmp, &path)?;
-        fs::rename(tmp, &path)?;
+        disk::rename(tmp, &path)?;
         sync_dir(&self.dir)?;
         self.repairs.remake.lock().unwrap().remove(&file);
         Ok(true)
@@ -1028,12 +967,7 @@ impl Log {
         let repaired = self.shared.repairs.repaired.lock().unwrap();
         repaired
             .iter()
-            .map(|(file, r)| RepairedFile {
-                file: self.file_name(*file),
-                blocks: r.all.len() as u64,
-                offsets: r.all.iter().copied().take(LISTED).collect(),
-                written: r.unwritten.is_empty(),
-            })
+            .map(|(file, r)| r.report(self.file_name(*file)))
             .collect()
     }
 }

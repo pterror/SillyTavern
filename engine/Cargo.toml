@@ -43,6 +43,10 @@ required-features = ["measure"]
 name = "edits"
 required-features = ["measure"]
 
+[[example]]
+name = "runs"
+required-features = ["measure"]
+
 [dev-dependencies]
 st-test-run-root = { path = "test-run-root" }
 

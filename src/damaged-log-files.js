@@ -13,18 +13,27 @@ export function damagedFileLine({ file, records, atLeast, offsets }) {
         : `record log file ${file} was damaged before it had checksums: ${atLeast ? 'at least ' : ''}${counted(records, 'record')} in it may be wrong.`;
 }
 
-/** @param {{ file: string, blocks: number, written: boolean }} repaired one of the engine's `repairedLogFiles` */
-export function repairedFileLine({ file, blocks, written }) {
-    const found = `record log file ${file} had ${counted(blocks, 'damaged block')}.`;
+/** @param {{ file: string, offsets: number[] }} damaged one of the engine's `damagedRunFiles` */
+export function damagedRunLine({ file, offsets }) {
+    return `run file ${file} is damaged: ${counted(offsets.length, 'part')} of it can't be read or repaired.`;
+}
+
+/**
+ * @param {{ file: string, blocks: number, written: boolean }} repaired one of the engine's `repairedLogFiles` or
+ *   `repairedRunFiles`
+ * @param {string} [kind]
+ */
+export function repairedFileLine({ file, blocks, written }, kind = 'record log file') {
+    const found = `${kind} ${file} had ${counted(blocks, 'damaged block')}.`;
     return written
         ? `${found} The data was repaired, but the disk may be failing.`
         : `${found} The data can still be read, but the repair couldn't be saved to the disk, which may be failing.`;
 }
 
 /**
- * Logs a line for each damaged file of a store's record log, once, and for each repaired one, again when more of it is
- * repaired: those known now, and later ones as the engine finds them, which it does in the background and as records
- * are read.
+ * Logs a line for each damaged file of a store's record log and runs, once, and for each repaired one, again when more
+ * of it is repaired: those known now, and later ones as the engine finds them, which it does in the background and as
+ * data is read.
  * @param {any} store
  * @param {string} handle
  * @param {{ everyMs?: number }} [o]
@@ -35,16 +44,23 @@ export function logDamagedFiles(store, handle, { everyMs = LOOK_EVERY_MS } = {})
     /** @type {Map<string, string>} */
     const repairs = new Map();
     const look = () => {
-        const { damagedLogFiles, repairedLogFiles } = store.stats();
-        for (const damaged of damagedLogFiles) {
-            if (logged.has(damaged.file)) continue;
-            logged.add(damaged.file);
-            console.error(`[user-stores] ${handle}: ${damagedFileLine(damaged)}`);
+        const { damagedLogFiles, repairedLogFiles, damagedRunFiles, repairedRunFiles } = store.stats();
+        const damaged = [
+            ...damagedLogFiles.map(d => [d.file, damagedFileLine(d)]),
+            ...damagedRunFiles.map(d => [d.file, damagedRunLine(d)]),
+        ];
+        for (const [file, line] of damaged) {
+            if (logged.has(file)) continue;
+            logged.add(file);
+            console.error(`[user-stores] ${handle}: ${line}`);
         }
-        for (const repaired of repairedLogFiles) {
-            const line = repairedFileLine(repaired);
-            if (repairs.get(repaired.file) === line) continue;
-            repairs.set(repaired.file, line);
+        const repaired = [
+            ...repairedLogFiles.map(r => [r.file, repairedFileLine(r)]),
+            ...repairedRunFiles.map(r => [r.file, repairedFileLine(r, 'run file')]),
+        ];
+        for (const [file, line] of repaired) {
+            if (repairs.get(file) === line) continue;
+            repairs.set(file, line);
             console.warn(`[user-stores] ${handle}: ${line}`);
         }
     };

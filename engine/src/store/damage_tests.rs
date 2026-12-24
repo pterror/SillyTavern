@@ -920,3 +920,58 @@ fn closing_doesnt_wait_for_the_full_check() {
     }
     fs::remove_dir_all(&dir).unwrap();
 }
+
+fn run_files(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    let runs = dir.join("runs");
+    let names = names(&runs, "run-").into_iter();
+    names.map(|n| (n.clone(), fs::read(runs.join(n)).unwrap())).collect()
+}
+
+/// Stores whose runs were written before runs had extra blocks, and damage that nothing reads.
+#[test]
+fn an_open_store_protects_its_runs_and_checks_them() {
+    let dir = temp_dir("runs");
+    filled(&dir, SMALL).close();
+    let original = run_files(&dir);
+    let runs: Vec<&String> = original.keys().filter(|n| n.ends_with(".run")).collect();
+    assert_eq!(original.len(), 2 * runs.len());
+    for (name, _) in original.iter().filter(|(n, _)| n.ends_with(".ecc")) {
+        fs::remove_file(dir.join("runs").join(name)).unwrap();
+    }
+    let s = open(&dir, SMALL);
+    wait_checked(&s);
+    assert!(run_files(&dir) == original, "some runs have no extra blocks or others");
+
+    flip(&dir.join("runs").join(runs[0]), 70, 1);
+    s.check_log_now();
+    wait_for("nothing was repaired", || run_files(&dir) == original);
+    let repaired = s.repaired_run_files();
+    assert_eq!((repaired.len(), &repaired[0].file, &repaired[0].offsets[..]), (1, runs[0], &[64][..]));
+    assert_eq!(s.damaged_run_files(), []);
+    wait_for("it doesn't finish", || dir.join("runs/check.progress").exists());
+    s.close();
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_bulk_load_has_a_protected_run() {
+    let dir = temp_dir("bulk-run");
+    let s = open(&dir, SMALL);
+    let mut l = s.loader().unwrap();
+    l.add((1..=CARDS).flat_map(|e| [create(e), set_text(e, card_text(e))])).unwrap();
+    l.finish().unwrap();
+    s.abandon();
+    drop(s);
+    let original = run_files(&dir);
+    let eccs: Vec<&String> = original.keys().filter(|n| n.ends_with(".ecc")).collect();
+    assert_eq!(original.len(), 2 * eccs.len());
+    // Those that a run gets later are made from the run as it is installed.
+    for name in eccs {
+        fs::remove_file(dir.join("runs").join(name)).unwrap();
+    }
+    let s = open(&dir, SMALL);
+    wait_checked(&s);
+    assert!(run_files(&dir) == original);
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}

@@ -1,9 +1,7 @@
 pub mod format;
 mod full_check;
-mod parity;
 pub mod records;
 mod repair;
-mod rs;
 mod sums;
 
 use std::collections::VecDeque;
@@ -19,8 +17,10 @@ use format::{
 };
 
 use crate::direct;
-pub use full_check::Step;
-pub use repair::RepairedFile;
+use crate::disk::{DataFile, sync_dir, write_all_at, write_hooked};
+pub use crate::ecc::repaired::RepairedFile;
+use crate::full_check::Checks;
+pub use crate::full_check::Step;
 use repair::Repairs;
 pub use sums::DamagedFile;
 use sums::{Kept, Sums};
@@ -193,7 +193,7 @@ struct Groups {
 }
 
 /// Follows a file's groups up to the first that isn't whole or can't be read.
-fn follow_groups(cfg: &Config, file: u64, reader: &LogFile, len: u64) -> LogResult<Groups> {
+fn follow_groups(cfg: &Config, file: u64, reader: &DataFile, len: u64) -> LogResult<Groups> {
     let mut scanner = Scanner::unchecked(cfg, file, reader, 0, len);
     scanner.seen = Some(Vec::new());
     let (mut end, mut count) = (Cursor::file_start(file), 0);
@@ -250,83 +250,6 @@ fn after(block: u64, start: u64, end: u64) -> u64 {
     }
 }
 
-enum LogFile {
-    Disk {
-        #[cfg(any(unix, windows))]
-        file: File,
-        #[cfg(not(any(unix, windows)))]
-        file: Mutex<File>,
-        #[cfg(test)]
-        path: PathBuf,
-    },
-    Memory(Vec<u8>),
-}
-
-impl LogFile {
-    fn open(path: &Path) -> io::Result<Self> {
-        let file = File::open(path)?;
-        Ok(LogFile::Disk {
-            #[cfg(any(unix, windows))]
-            file,
-            #[cfg(not(any(unix, windows)))]
-            file: Mutex::new(file),
-            #[cfg(test)]
-            path: path.to_path_buf(),
-        })
-    }
-
-    fn read_at(&self, mut buf: &mut [u8], mut offset: u64) -> io::Result<usize> {
-        let file = match self {
-            LogFile::Memory(bytes) => {
-                let from = bytes.get(offset as usize..).unwrap_or_default();
-                let n = from.len().min(buf.len());
-                buf[..n].copy_from_slice(&from[..n]);
-                return Ok(n);
-            }
-            LogFile::Disk { file, .. } => file,
-        };
-        #[cfg(test)]
-        if let LogFile::Disk { path, .. } = self {
-            crate::faults::read(path, offset, buf.len())?;
-        }
-        let mut total = 0;
-        while !buf.is_empty() {
-            #[cfg(unix)]
-            let n = std::os::unix::fs::FileExt::read_at(file, buf, offset)?;
-            #[cfg(windows)]
-            let n = std::os::windows::fs::FileExt::seek_read(file, buf, offset)?;
-            #[cfg(not(any(unix, windows)))]
-            let n = {
-                use std::io::{Read, Seek, SeekFrom};
-                let mut f = file.lock().unwrap();
-                f.seek(SeekFrom::Start(offset))?;
-                f.read(buf)?
-            };
-            if n == 0 {
-                break;
-            }
-            total += n;
-            offset += n as u64;
-            buf = &mut buf[n..];
-        }
-        Ok(total)
-    }
-
-    /// Makes the next read of a range come from the disk and not from what the system keeps in memory, where it lets us.
-    fn uncache(&self, from: u64, len: u64) {
-        #[cfg(any(target_os = "linux", target_os = "android"))]
-        if let LogFile::Disk { file, .. } = self {
-            use std::os::fd::AsRawFd;
-            // SAFETY: the descriptor is open, and the call only gives the system a hint.
-            unsafe {
-                libc::posix_fadvise(file.as_raw_fd(), from as _, len as _, libc::POSIX_FADV_DONTNEED);
-            }
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "android")))]
-        let _ = (from, len);
-    }
-}
-
 enum Item {
     Record(Record),
     Skipped,
@@ -337,7 +260,7 @@ enum Item {
 struct Scanner<'a> {
     block: u64,
     file_index: u64,
-    file: &'a LogFile,
+    file: &'a DataFile,
     limit: u64,
     buf: Vec<u8>,
     buf_start: u64,
@@ -359,7 +282,7 @@ impl<'a> Scanner<'a> {
     fn unchecked(
         cfg: &Config,
         file_index: u64,
-        file: &'a LogFile,
+        file: &'a DataFile,
         start: u64,
         limit: u64,
     ) -> Self {
@@ -562,7 +485,7 @@ struct Shared {
     queue: Mutex<Queue>,
     wake: Condvar,
     durable: Mutex<End>,
-    readers: Mutex<VecDeque<(u64, Arc<LogFile>)>>,
+    readers: Mutex<VecDeque<(u64, Arc<DataFile>)>>,
     stats: Mutex<Stats>,
     sums: Kept,
     repairs: Repairs,
@@ -664,15 +587,6 @@ pub struct Log {
     writer: Mutex<Option<JoinHandle<()>>>,
 }
 
-fn sync_dir(dir: &Path) -> io::Result<()> {
-    crate::faults::op(crate::faults::Op::SyncDir, dir)?;
-    #[cfg(not(windows))]
-    File::open(dir)?.sync_all()?;
-    #[cfg(windows)]
-    let _ = dir;
-    Ok(())
-}
-
 impl Log {
     pub fn open(dir: &Path, cfg: Config) -> LogResult<Log> {
         let Opened {
@@ -745,8 +659,8 @@ impl Log {
         let (mut exists, mut repaired, mut lost) = (false, Vec::new(), false);
         if let Some(file) = last {
             let path = dir.join(file_name(&cfg, file));
-            let (mut reader, len) = match LogFile::open(&path) {
-                Err(e) if e.kind() == io::ErrorKind::NotFound => (LogFile::Memory(Vec::new()), 0),
+            let (mut reader, len) = match DataFile::open(&path) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (DataFile::Memory(Vec::new()), 0),
                 f => (f?, fs::metadata(&path)?.len()),
             };
             let copies = copies.get(&file).cloned().unwrap_or_default();
@@ -758,7 +672,7 @@ impl Log {
                     return Err(e.into());
                 }
                 let good = m.good.len() as u64;
-                reader = LogFile::Memory(m.good.clone());
+                reader = DataFile::Memory(m.good.clone());
                 groups = follow_groups(&cfg, file, &reader, good)?;
                 if let Some(corruption) = m.corruption {
                     return Err(LogError::Corrupt(Corruption {
@@ -793,7 +707,10 @@ impl Log {
             stats: Mutex::new(Stats::default()),
             sums: Kept::new(tail_file, tail_sums),
             repairs: Repairs::new(copies),
-            check: Mutex::default(),
+            check: Mutex::new(full_check::Check {
+                checks: Checks::new(dir),
+                sums: None,
+            }),
             read_only,
         });
         shared.repaired(tail_file, &repaired, !read_only);
@@ -874,15 +791,15 @@ impl Log {
         self.remove_sums(file)
     }
 
-    fn open_reader(&self, file: u64) -> LogResult<Arc<LogFile>> {
-        match LogFile::open(&self.file_path(file)) {
+    fn open_reader(&self, file: u64) -> LogResult<Arc<DataFile>> {
+        match DataFile::open(&self.file_path(file)) {
             Ok(f) => Ok(Arc::new(f)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Err(LogError::Removed(file)),
             Err(e) => Err(e.into()),
         }
     }
 
-    fn reader(&self, file: u64) -> LogResult<Arc<LogFile>> {
+    fn reader(&self, file: u64) -> LogResult<Arc<DataFile>> {
         {
             let mut readers = self.shared.readers.lock().unwrap();
             if let Some(i) = readers.iter().position(|(f, _)| *f == file) {
@@ -1005,7 +922,7 @@ impl Log {
 
     pub fn read_staged(&self, dir: &Path, pos: u64) -> LogResult<(Record, u64)> {
         let (file, offset) = split(pos);
-        let reader = match LogFile::open(&dir.join(file_name(&self.shared.cfg, file))) {
+        let reader = match DataFile::open(&dir.join(file_name(&self.shared.cfg, file))) {
             Ok(f) => f,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(LogError::Removed(file)),
             Err(e) => return Err(e.into()),
@@ -1333,42 +1250,6 @@ fn write_round(
     *cursor = end;
     log.set_durable(end);
     Ok(())
-}
-
-fn write_hooked(path: &Path, file: &File, bytes: &[u8], offset: u64) -> io::Result<()> {
-    match crate::faults::write(path, offset, bytes.len())? {
-        None => write_all_at(file, bytes, offset),
-        Some(n) => {
-            write_all_at(file, &bytes[..n], offset)?;
-            Err(crate::faults::torn())
-        }
-    }
-}
-
-fn write_all_at(file: &File, bytes: &[u8], offset: u64) -> io::Result<()> {
-    #[cfg(unix)]
-    return std::os::unix::fs::FileExt::write_all_at(file, bytes, offset);
-    #[cfg(not(unix))]
-    {
-        let (mut bytes, mut offset) = (bytes, offset);
-        while !bytes.is_empty() {
-            #[cfg(windows)]
-            let n = std::os::windows::fs::FileExt::seek_write(file, bytes, offset)?;
-            #[cfg(not(windows))]
-            let n = {
-                use std::io::{Seek, SeekFrom, Write};
-                let mut f = file;
-                f.seek(SeekFrom::Start(offset))?;
-                f.write(bytes)?
-            };
-            if n == 0 {
-                return Err(io::Error::from(io::ErrorKind::WriteZero));
-            }
-            bytes = &bytes[n..];
-            offset += n as u64;
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]

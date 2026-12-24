@@ -1,11 +1,15 @@
 pub mod block;
 pub mod cache;
 pub mod exec;
+mod found;
 pub mod mem;
 pub mod pool;
+mod protect;
 pub mod run;
+mod upkeep;
 pub mod val;
 
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -15,14 +19,16 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock};
 use block::Block;
 use cache::Cache;
 use exec::Activity;
+use found::Found;
 pub use mem::Mem;
 use pool::Pool;
-use run::{
-    Merge, ReadCounts, Run, RunIter, RunWriter, Source, VecSource, parse_run_name, run_name,
-};
+use protect::{Repairs, RunId};
+use run::{Merge, ReadCounts, Run, RunIter, RunWriter, Source, VecSource, run_name};
+use upkeep::{Protecting, RunCheck, discard};
 use val::Val;
 
 use crate::direct;
+use crate::disk::sync_dir;
 use crate::sync::lock;
 
 #[derive(Debug)]
@@ -35,11 +41,7 @@ impl std::fmt::Display for KsError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             KsError::Io(e) => write!(f, "derived keyspace I/O error: {e}"),
-            KsError::Corrupt { file, why } => write!(
-                f,
-                "derived keyspace file {file} is damaged: {why}. Nothing was changed; the store won't open \
-                 until it is repaired."
-            ),
+            KsError::Corrupt { file, why } => write!(f, "derived keyspace file {file} is damaged: {why}"),
         }
     }
 }
@@ -318,31 +320,19 @@ pub struct Keyspace {
     read_only: bool,
     /// See `die`.
     dead: AtomicBool,
+    repairs: Arc<Repairs>,
+    /// See `remove_strays`.
+    strays: Mutex<Vec<RunId>>,
+    /// Runs, by `uid`, that a merge found damaged. They aren't merged until the next opening.
+    unmergeable: Mutex<HashSet<u64>>,
+    protecting: Mutex<Option<Protecting>>,
+    check: Mutex<RunCheck>,
 }
 
 #[derive(Default)]
 struct Seqs {
     published: u64,
     readers: std::collections::BTreeMap<u64, usize>,
-}
-
-fn sync_dir(dir: &Path) -> io::Result<()> {
-    crate::faults::op(crate::faults::Op::SyncDir, dir)?;
-    #[cfg(not(windows))]
-    fs::File::open(dir)?.sync_all()?;
-    #[cfg(windows)]
-    let _ = dir;
-    Ok(())
-}
-
-fn rename(from: &Path, to: &Path) -> io::Result<()> {
-    crate::faults::rename(from, to)?;
-    fs::rename(from, to)
-}
-
-fn remove(path: impl AsRef<Path>) -> io::Result<()> {
-    crate::faults::op(crate::faults::Op::Remove, path.as_ref())?;
-    fs::remove_file(path)
 }
 
 impl Keyspace {
@@ -363,48 +353,11 @@ impl Keyspace {
     }
 
     fn open_with(dir: &Path, cfg: KsConfig, pool: Arc<Pool>, read_only: bool) -> KsResult<Arc<Keyspace>> {
-        let mut found = Vec::new();
-        for entry in fs::read_dir(dir)? {
-            let name = entry?.file_name();
-            let Some(name) = name.to_str() else { continue };
-            if name.starts_with("run-") && name.ends_with(".tmp") {
-                if !read_only {
-                    remove(dir.join(name))?;
-                }
-            } else if let Some(range) = parse_run_name(name) {
-                found.push(range);
-            }
-        }
-        found.sort_by_key(|&(lo, hi)| (lo, std::cmp::Reverse(hi)));
-        let mut runs: Vec<Arc<Run>> = Vec::new();
-        let mut next = 0;
-        for (lo, hi) in found {
-            if hi < next {
-                if !read_only {
-                    remove(dir.join(run_name(lo, hi)))?;
-                }
-                continue;
-            }
-            if lo != next {
-                return Err(KsError::Corrupt {
-                    file: dir.join(run_name(lo, hi)).display().to_string(),
-                    why: if lo > next {
-                        format!("flushes {next} to {} are in no run", lo - 1)
-                    } else {
-                        "partially overlaps another run's flushes".into()
-                    },
-                });
-            }
-            runs.push(Arc::new(Run::open(&dir.join(run_name(lo, hi)), lo, hi)?));
-            next = hi + 1;
-        }
-        runs.reverse();
-        for w in runs.windows(2) {
-            if w[0].covered < w[1].covered {
-                return Err(KsError::Corrupt {
-                    file: w[0].path.display().to_string(),
-                    why: "covers less of the log than an older run".into(),
-                });
+        let repairs = Arc::new(Repairs::new(dir, read_only));
+        let Found { runs, next } = Found::open(dir, &repairs, read_only)?;
+        for r in &runs {
+            if !repairs.seems_protected((r.lo, r.hi), r.bytes) {
+                repairs.protect_later((r.lo, r.hi));
             }
         }
         let end = runs.first().map_or(0, |r| r.covered);
@@ -452,6 +405,11 @@ impl Keyspace {
                 flush_unit: AtomicU64::new(unit),
                 read_only,
                 dead: AtomicBool::new(false),
+                repairs,
+                strays: Mutex::default(),
+                unmergeable: Mutex::default(),
+                protecting: Mutex::default(),
+                check: Mutex::new(RunCheck::new(dir)),
             }
         });
         pool.register(&ks);
@@ -996,8 +954,8 @@ impl Keyspace {
         };
         let name = run_name(seq, seq);
         let tmp = self.dir.join(name.replace(".run", ".tmp"));
-        let _ = remove(&tmp);
-        let mut w = RunWriter::create(&tmp, self.cfg.block_size)?;
+        discard(&tmp);
+        let mut w = RunWriter::create_protected(&tmp, self.cfg.block_size)?;
         let mut extra = extra.into_iter().peekable();
         for (k, v) in m.iter() {
             while let Some((ek, ev)) = extra.next_if(|(ek, _)| ek.as_slice() < k) {
@@ -1015,10 +973,7 @@ impl Keyspace {
         if full {
             self.flush_unit.store(bytes, Ordering::Relaxed);
         }
-        let path = self.dir.join(&name);
-        rename(&tmp, &path)?;
-        sync_dir(&self.dir)?;
-        let run = Arc::new(Run::open(&path, seq, seq)?);
+        let run = self.put_in_place(&tmp, (seq, seq))?;
         {
             let mut version = self.version.lock().unwrap();
             let mut mems = version.mems.clone();
@@ -1046,7 +1001,8 @@ impl Keyspace {
         let v = self.version();
         let all: Vec<&Arc<Run>> = v.runs.iter().rev().collect();
         let mut stretches: Vec<&[&Arc<Run>]> = Vec::new();
-        for s in all.split(|r| busy.contains(&r.uid)) {
+        let unmergeable = lock(&self.unmergeable);
+        for s in all.split(|r| busy.contains(&r.uid) || unmergeable.contains(&r.uid)) {
             if !s.is_empty() {
                 stretches.push(s);
             }
@@ -1120,6 +1076,9 @@ impl Keyspace {
             Self::abandon(&mut merging);
             return false;
         }
+        if !self.remove_strays() {
+            return false;
+        }
         loop {
             let busy: Vec<u64> = merging
                 .iter()
@@ -1131,10 +1090,10 @@ impl Keyspace {
             let Some(slot) = self.pool.merge_slot(&self.merge_act) else {
                 break;
             };
-            match self.begin_merge(inputs, slot) {
+            match self.begin_merge(inputs.clone(), slot) {
                 Ok(job) => merging.push(job),
                 Err(e) => {
-                    eprintln!("st-engine: run merge failed: {e}");
+                    self.merge_failed(&inputs, &e);
                     break;
                 }
             }
@@ -1151,10 +1110,10 @@ impl Keyspace {
                 }
             }
             Err(e) => {
-                eprintln!("st-engine: run merge failed: {e}");
+                self.merge_failed(&job.inputs, &e);
                 let MergeJob { w, tmp, .. } = job;
                 drop(w);
-                let _ = remove(&tmp);
+                discard(&tmp);
             }
         }
         let busy: Vec<u64> = merging
@@ -1164,10 +1123,18 @@ impl Keyspace {
         !merging.is_empty() || self.pick(&busy).is_some()
     }
 
+    fn merge_failed(&self, inputs: &[Arc<Run>], e: &KsError) {
+        eprintln!("st-engine: run merge failed: {e}");
+        if let KsError::Corrupt { file, .. } = e {
+            let damaged = inputs.iter().filter(|r| r.path.display().to_string() == *file);
+            lock(&self.unmergeable).extend(damaged.map(|r| r.uid));
+        }
+    }
+
     fn abandon(merging: &mut Vec<MergeJob>) {
         for MergeJob { w, tmp, .. } in merging.drain(..) {
             drop(w);
-            let _ = remove(&tmp);
+            discard(&tmp);
         }
     }
 
@@ -1179,8 +1146,8 @@ impl Keyspace {
         for r in inputs.iter().rev() {
             sources.push(Box::new(RunIter::new(r.clone(), &[], None, None)?));
         }
-        let _ = remove(&tmp);
-        let w = RunWriter::create(&tmp, self.cfg.block_size)?;
+        discard(&tmp);
+        let w = RunWriter::create_protected(&tmp, self.cfg.block_size)?;
         Ok(MergeJob {
             inputs,
             merge: Merge::new(sources),
@@ -1216,10 +1183,7 @@ impl Keyspace {
         let (lo, hi) = (inputs[0].lo, inputs.last().unwrap().hi);
         let covered = inputs.last().unwrap().covered;
         let bytes = w.finish(covered, lo, hi)?;
-        let path = self.dir.join(run_name(lo, hi));
-        rename(&tmp, &path)?;
-        sync_dir(&self.dir)?;
-        let run = Arc::new(Run::open(&path, lo, hi)?);
+        let run = self.put_in_place(&tmp, (lo, hi))?;
         {
             let mut version = self.version.lock().unwrap();
             let mut runs = Vec::with_capacity(version.runs.len());
@@ -1251,11 +1215,8 @@ impl Keyspace {
         let mut w = self.write.lock().unwrap();
         let mut jobs = self.jobs.lock().unwrap();
         let seq = jobs.next_flush;
-        run::restamp(path, covered, seq, seq)?;
-        let dest = self.dir.join(run_name(seq, seq));
-        rename(path, &dest)?;
-        sync_dir(&self.dir)?;
-        let run = Arc::new(Run::open(&dest, seq, seq)?);
+        run::restamp(path, covered, (seq, seq))?;
+        let run = self.put_in_place(path, (seq, seq))?;
         let entries = run.entries;
         {
             let mut version = self.version.lock().unwrap();
@@ -1302,6 +1263,7 @@ impl Keyspace {
         self.flush_act.wait_idle();
         self.merge_act.wait_idle();
         Self::abandon(&mut lock(&self.merging));
+        Self::stop_protecting(&mut lock(&self.protecting));
     }
 
     pub fn inserted(&self) -> u64 {
@@ -1349,6 +1311,8 @@ impl Drop for Keyspace {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod protect_tests;
 #[cfg(test)]
 mod model_tests;
 #[cfg(test)]
