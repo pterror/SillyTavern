@@ -1,11 +1,12 @@
 import { createSignal, createStore, flush, reconcile } from 'solid-js';
 import type { Accessor, Signal } from 'solid-js';
-import { REF, SESSION_HEADER, rootKey } from '@st/protocol';
+import { REF, rootKey } from '@st/protocol';
 import type { ActionAnswer, ChatOwner, FieldChange, ViewPush } from '@st/protocol';
 import type { Upload } from '@st/protocol/upload';
 import { isNameStyles } from './name-styles.ts';
 import type { NameStyleSheet } from './name-styles.ts';
 import type { ActionResult } from './app-api.ts';
+import type { PageConnection } from './connection.ts';
 
 export type { ActionResult };
 
@@ -27,7 +28,7 @@ export type Client = {
     version: (key: string) => number;
 };
 
-// One browser tab. A single push stream feeds one entity store shared by the views of every session in the tab.
+// One browser tab. One connection feeds one entity store shared by the views of every session in the tab.
 export type PageWindow = {
     home: Client;
     // Created on first use.
@@ -37,19 +38,17 @@ export type PageWindow = {
     // Client whose session is re-read from `session()` on every request. `chat()` is sent with `window.sync`.
     follow(session: () => string, chat: () => ChatOwner | null): Client;
     receive(push: ViewPush): void;
-    // Call after the stream reconnects: sends `window.sync` (held hashes and open views) and resolves once the
-    // server has pushed what is missing.
+    // Call when connected to a server that knows nothing about the window. Sends `window.sync` (held hashes and open
+    // views) before it returns, and resolves once the server has pushed what is missing.
     reconnected(): Promise<void>;
 };
 
 export type WindowOptions = {
-    headers: () => Record<string, string>;
+    act: PageConnection['act'];
     // Session identifying the window to the server; may change over time.
     home: () => string;
     nameStyleSheet?: NameStyleSheet | undefined;
 };
-
-const ENDPOINT = '/api/ui/action';
 
 // Non-enumerable key on each entity object, so list edits can map stored items back to entity keys.
 const KEY = Symbol('entity key');
@@ -97,7 +96,7 @@ function edited(from: string[], edits: (number | string[])[]): string[] {
     return out;
 }
 
-export function createWindow({ headers, home, nameStyleSheet }: WindowOptions): PageWindow {
+export function createWindow({ act, home, nameStyleSheet }: WindowOptions): PageWindow {
     const [store, setStore] = createStore<Record<string, Entity>>({});
     const raws = new Map<string, Entity>();
     const hashes = new Map<string, string | null>();
@@ -113,9 +112,12 @@ export function createWindow({ headers, home, nameStyleSheet }: WindowOptions): 
 
     let conn: string | null = null;
     let applied = 0;
-    // Superseded connections; waiters on them resolve at once since their pushes will never arrive.
+    // Superseded connections, whose pushes never arrive. What they would have shown is there after the `window.sync` of
+    // the newer one, so waiters on them resolve once none is running.
     const gone = new Set<string>();
-    const reached = (at: NonNullable<At>) => (at.conn === conn && at.seq <= applied) || gone.has(at.conn);
+    let syncs = 0;
+    const reached = (at: NonNullable<At>) =>
+        (at.conn === conn && at.seq <= applied) || (syncs === 0 && gone.has(at.conn));
     let waiting: { at: NonNullable<At>; done: () => void }[] = [];
     const settle = () => {
         waiting = waiting.filter((waiter) => {
@@ -275,40 +277,9 @@ export function createWindow({ headers, home, nameStyleSheet }: WindowOptions): 
     };
 
     const post = async (session: string, type: string, payload: unknown, file?: File): Promise<ActionAnswer> => {
-        try {
-            let body: BodyInit;
-            const head: Record<string, string> = { ...headers(), [SESSION_HEADER]: session };
-            if (file) {
-                const form = new FormData();
-                form.set('type', type);
-                form.set('payload', JSON.stringify(payload));
-                form.set('avatar', file);
-                body = form;
-                delete head['Content-Type'];
-            } else {
-                body = JSON.stringify({ type, payload });
-                head['Content-Type'] = 'application/json';
-            }
-            const response = await fetch(ENDPOINT, { method: 'POST', headers: head, body });
-            const answer = (await response.json().catch(() => null)) as {
-                ok?: unknown;
-                error?: unknown;
-                outcome?: unknown;
-                at?: At;
-            } | null;
-            const at = answer?.at ?? null;
-            await shown(at);
-            const outcome = answer?.outcome === undefined ? {} : { outcome: answer.outcome };
-            if (answer?.ok === true) return { ok: true, ...outcome, at };
-            return {
-                ok: false,
-                error: typeof answer?.error === 'string' ? answer.error : `Server error (${response.status}).`,
-                ...outcome,
-                at,
-            };
-        } catch {
-            return { ok: false, error: "The server can't be reached.", at: null };
-        }
+        const answer = await act(session, type, payload, file);
+        await shown(answer.at);
+        return answer;
     };
 
     type Shown = {
@@ -330,7 +301,13 @@ export function createWindow({ headers, home, nameStyleSheet }: WindowOptions): 
         }
         const held: Record<string, string> = {};
         for (const [key, hash] of hashes) if (hash !== null) held[key] = hash;
-        await post(home(), 'window.sync', { held, sessions });
+        syncs++;
+        try {
+            await post(home(), 'window.sync', { held, sessions });
+        } finally {
+            syncs--;
+            settle();
+        }
     };
 
     const makeClient = (session: () => string, chat: (() => ChatOwner | null) | null): Client => {
@@ -437,7 +414,7 @@ export function createWindow({ headers, home, nameStyleSheet }: WindowOptions): 
         receive,
         async reconnected() {
             for (const each of clients) each.moved();
-            resync();
+            await sync();
             while (syncing) await syncing;
         },
     };

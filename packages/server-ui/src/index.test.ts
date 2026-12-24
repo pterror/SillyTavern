@@ -5,7 +5,7 @@ import { REF, rootKey } from '@st/protocol';
 import type { ActionAnswer, ViewPush } from '@st/protocol';
 import { afterAll, afterEach, beforeEach, expect, test } from 'vite-plus/test';
 import { createUi, defineFeature, entity, patch } from './index.ts';
-import type { Reading, User } from './index.ts';
+import type { Connection, PageEnd, Reading, User } from './index.ts';
 import { listEdits } from './held.ts';
 
 const alice: User = { handle: 'alice', directories: { root: '/users/alice' } };
@@ -100,8 +100,7 @@ const ui = createUi([feature], {
 
 const app = express();
 app.use(express.json());
-app.use('/api/ui/action', ui.router);
-app.use('/api/ui/query', ui.queryRouter);
+app.use('/api/ui', ui.router);
 const server = app.listen(0);
 afterAll(() => void server.close());
 const origin = () => `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -109,32 +108,43 @@ const origin = () => `http://127.0.0.1:${(server.address() as AddressInfo).port}
 let next = 0;
 const newSession = () => `00000000-0000-4000-8000-${String(++next).padStart(12, '0')}`;
 
-async function send(session: string, type: string, payload: unknown, user = 'alice') {
-    const response = await fetch(`${origin()}/api/ui/action`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-ST-Session': session, 'X-User': user },
-        body: JSON.stringify({ type, payload }),
-    });
-    return { status: response.status, body: (await response.json()) as ActionAnswer };
-}
-
-const connections: { close(): void }[] = [];
+const connections: Connection[] = [];
+// The last connection made for a home session.
+const connected = new Map<string, Connection>();
 afterEach(() => {
     for (const connection of connections.splice(0)) connection.close();
+    connected.clear();
 });
+
+function connect(user: User, home: string, push: PageEnd['push'] = () => {}): Connection {
+    const connection = ui.connect(user, home, null, { push });
+    connections.push(connection);
+    connected.set(home, connection);
+    return connection;
+}
+
+// Sends an action on the last connection, for a tab of any session.
+const send = (session: string, type: string, payload: unknown): Promise<ActionAnswer> =>
+    (connected.get(session) ?? connections.at(-1)!).act({ session, type, payload });
+
+async function post(type: string, payload: unknown, headers: Record<string, string> = {}) {
+    const response = await fetch(`${origin()}/api/ui/${type}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify(payload),
+    });
+    return { status: response.status, body: (await response.json()) as unknown };
+}
 
 // Connects a window and syncs it with nothing held.
 async function windowOf(user = alice, sessions = [newSession()]) {
     const pushes: ViewPush[] = [];
-    const connection = ui.connect(user, sessions[0]!, null, (push) => pushes.push(push));
-    connections.push(connection);
+    const connection = connect(user, sessions[0]!, (push) => pushes.push(push));
     const detach = sessions.map((session) => connection.attach(session));
-    const synced = await send(
-        sessions[0]!,
-        'window.sync',
-        { held: {}, sessions: Object.fromEntries(sessions.map((session) => [session, { views: [] }])) },
-        user.handle,
-    );
+    const synced = await send(sessions[0]!, 'window.sync', {
+        held: {},
+        sessions: Object.fromEntries(sessions.map((session) => [session, { views: [] }])),
+    });
     return { pushes, connection, detach, sessions, synced, home: sessions[0]! };
 }
 
@@ -150,13 +160,13 @@ beforeEach(() => {
 test('sends nothing before the page syncs, then what its views need', async () => {
     const session = newSession();
     const pushes: ViewPush[] = [];
-    const connection = ui.connect(alice, session, null, (push) => pushes.push(push));
+    const connection = connect(alice, session, (push) => pushes.push(push));
     connection.attach(session);
-    expect((await send(session, 'view.open', { key: 'count' })).body).toEqual({ ok: true, at: null });
+    expect(await send(session, 'view.open', { key: 'count' })).toEqual({ ok: true, at: null });
     await settled();
     expect(pushes).toEqual([]);
     const synced = await send(session, 'window.sync', { held: {}, sessions: { [session]: { views: ['count'] } } });
-    expect(synced.body).toMatchObject({ ok: true, at: { seq: 1 } });
+    expect(synced).toMatchObject({ ok: true, at: { seq: 1 } });
     expect(pushes).toMatchObject([
         {
             seq: 1,
@@ -172,11 +182,11 @@ test("answers once the action's own views are pushed, and pushes the user's othe
     const other = await windowOf();
     const bobs = await windowOf(bob);
     for (const window of [mine, other]) await send(window.home, 'view.open', { key: 'count' });
-    await send(bobs.home, 'view.open', { key: 'count' }, 'bob');
+    await send(bobs.home, 'view.open', { key: 'count' });
     for (const window of [mine, other, bobs]) window.pushes.length = 0;
 
     const added = await send(mine.home, 'count.add', { by: 2 });
-    expect(added.body).toEqual({ ok: true, at: { conn: expect.any(String), seq: mine.pushes.at(-1)!.seq } });
+    expect(added).toEqual({ ok: true, at: { conn: expect.any(String), seq: mine.pushes.at(-1)!.seq } });
     expect(changesOf(mine.pushes)).toMatchObject([{ b: expect.any(String), f: { value: { r: { count: { s: 2 } } } } }]);
     await settled();
     expect(changesOf(other.pushes)).toMatchObject([{ f: { value: { r: { count: { s: 2 } } } } }]);
@@ -195,7 +205,8 @@ test('pushes the own views before the answer and the rest after', async () => {
     counts.set('alice', 5);
     const answer = await send(window.home, 'own.both', {});
     const countPush = window.pushes.find((push) => rootKey(window.home, 'count') in push.read)!;
-    expect(answer.body.at?.seq).toBe(countPush.seq);
+    expect(answer.at?.seq).toBe(countPush.seq);
+    await settled();
     expect(window.pushes.at(-1)!.read).toHaveProperty(rootKey(window.home, 'parts'));
     release();
 });
@@ -291,7 +302,7 @@ test('a reconnected page holding what is current is sent nothing again, and an e
     window.connection.close();
 
     const pushes: ViewPush[] = [];
-    const connection = ui.connect(alice, window.home, null, (push) => pushes.push(push));
+    const connection = connect(alice, window.home, (push) => pushes.push(push));
     connection.attach(window.home);
     await send(window.home, 'window.sync', {
         held: { ...hashes, 'item:gone': 'x' },
@@ -313,7 +324,7 @@ test("marks the chat's views when the chat changes", async () => {
     const window = await windowOf();
     await send(window.home, 'view.open', { key: 'count' });
     window.pushes.length = 0;
-    expect((await send(window.home, 'chat.open', { avatar: 'x.png' })).body.ok).toBe(true);
+    expect((await send(window.home, 'chat.open', { avatar: 'x.png' })).ok).toBe(true);
     expect(changesOf(window.pushes)).toMatchObject([{ f: { value: { r: { chat: { s: 'c:x.png' } } } } }]);
     window.pushes.length = 0;
     ui.showChat(alice, window.home, null, { tree: '7' });
@@ -338,17 +349,17 @@ test('a tab acting for another reads its chat, and follows it', async () => {
 
 test('refuses what it cannot run, and marks the feature changed after a failure', async () => {
     const window = await windowOf();
-    expect((await send(window.home, 'count.refuse', {})).body).toMatchObject({ ok: false, error: 'not now' });
-    expect((await send(window.home, 'count.add', { by: 'x' })).status).toBe(400);
-    expect((await send(window.home, 'nothing', {})).body).toMatchObject({ ok: false, error: 'no action nothing' });
-    expect((await send('not a session', 'count.add', { by: 1 })).body).toMatchObject({ error: 'no session' });
+    expect(await send(window.home, 'count.refuse', {})).toMatchObject({ ok: false, error: 'not now' });
+    expect(await send(window.home, 'count.add', { by: 'x' })).toMatchObject({ ok: false });
+    expect(await send(window.home, 'nothing', {})).toMatchObject({ ok: false, error: 'no action nothing' });
+    expect(await send('not a session', 'count.add', { by: 1 })).toMatchObject({ error: 'no session' });
     await send(window.home, 'view.open', { key: 'count' });
     window.pushes.length = 0;
     counts.set('alice', 9);
-    expect((await send(window.home, 'count.fail', {})).status).toBe(500);
+    expect(await send(window.home, 'count.fail', {})).toMatchObject({ ok: false, error: 'internal' });
     expect(await send(window.home, 'count.damaged', {})).toMatchObject({
-        status: 409,
-        body: { ok: false, error: "It is damaged and can't be read." },
+        ok: false,
+        error: "It is damaged and can't be read.",
     });
     await settled();
     expect(changesOf(window.pushes)).toMatchObject([{ f: { value: { r: { count: { s: 9 } } } } }]);
@@ -356,28 +367,83 @@ test('refuses what it cannot run, and marks the feature changed after a failure'
 
 test("closes a session when its last window lets it go, or another user's takes it", async () => {
     const session = newSession();
-    const one = ui.connect(alice, session, null, () => {});
-    const two = ui.connect(alice, session, null, () => {});
+    const one = connect(alice, session);
+    const two = connect(alice, session);
     const stopOne = one.attach(session);
     two.attach(session);
     stopOne();
     expect(closed).not.toContain(session);
     two.close();
     expect(closed).toContain(session);
-    const three = ui.connect(alice, session, null, () => {});
+    const three = connect(alice, session);
     three.attach(session);
-    ui.connect(bob, session, null, () => {}).attach(session);
+    connect(bob, session).attach(session);
     expect(closed.filter((each) => each === session)).toHaveLength(2);
 });
 
 test('answers a read without a tab, view or push', async () => {
     counts.set('bob', 5);
-    const response = await fetch(`${origin()}/api/ui/query`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-User': 'bob' },
-        body: JSON.stringify({ type: 'count.get', payload: { plus: 1 } }),
+    const answer = await post('count.get', { plus: 1 }, { 'X-User': 'bob' });
+    expect(answer).toEqual({ status: 200, body: { ok: true, value: { count: 6 } } });
+});
+
+test('each action has its own address, with the same checks and the same effect on open pages', async () => {
+    const window = await windowOf();
+    await send(window.home, 'view.open', { key: 'count' });
+    window.pushes.length = 0;
+    const session = { 'X-ST-Session': newSession() };
+    expect(await post('count.add', { by: 3 }, session)).toEqual({ status: 200, body: { ok: true } });
+    await settled();
+    expect(changesOf(window.pushes)).toMatchObject([{ f: { value: { r: { count: { s: 3 } } } } }]);
+    expect((await post('count.add', { by: 'x' }, session)).status).toBe(400);
+    expect(await post('count.add', { by: 1 })).toEqual({ status: 400, body: { ok: false, error: 'no session' } });
+    expect((await post('count.fail', {}, session)).status).toBe(500);
+    expect((await post('count.damaged', {}, session)).status).toBe(409);
+});
+
+test('an action sent again with its id is done once and gets its first answer, on any window or address', async () => {
+    const id = newSession();
+    const action = { id, session: newSession(), type: 'count.add', payload: { by: 2 } };
+    const first = await windowOf();
+    const [one, two] = await Promise.all([first.connection.act(action), first.connection.act(action)]);
+    expect([one.ok, two.ok, counts.get('alice')]).toEqual([true, true, 2]);
+    first.connection.close();
+    const second = await windowOf();
+    expect((await second.connection.act({ ...action, again: true })).ok).toBe(true);
+    const headers = { 'X-ST-Session': action.session, 'X-ST-Action-Id': id };
+    expect((await post('count.add', { by: 2 }, headers)).body).toEqual({ ok: true });
+    expect(counts.get('alice')).toBe(2);
+});
+
+test("a view isn't read while the page can't take more, and then once, as it is then", async () => {
+    let room = () => {};
+    const pushes: ViewPush[] = [];
+    const waiting = { full: false };
+    const session = newSession();
+    const connection = ui.connect(alice, session, null, {
+        push: (push) => pushes.push(push),
+        room: async () => {
+            if (waiting.full) await new Promise<void>((resolve) => (room = resolve));
+        },
     });
-    expect(await response.json()).toEqual({ ok: true, value: { count: 6 } });
+    connections.push(connection);
+    connection.attach(session);
+    const sessions = { [session]: { views: ['items'] } };
+    await connection.act({ session, type: 'window.sync', payload: { held: {}, sessions } });
+    pushes.length = 0;
+    waiting.full = true;
+    const reads = storeReads;
+    for (let i = 0; i < 50; i++) {
+        items = [{ id: 'a', text: String(i) }];
+        ui.storeChanged(alice, 'store');
+        await new Promise((resolve) => setImmediate(resolve));
+    }
+    expect([storeReads, pushes.length]).toEqual([reads, 0]);
+    waiting.full = false;
+    room();
+    await settled();
+    expect(storeReads - reads).toBeLessThanOrEqual(2);
+    expect(changesOf(pushes).find((change) => change.k === 'item:a')).toMatchObject({ v: { text: '49' } });
 });
 
 test.each([
@@ -410,7 +476,7 @@ test('answers once an own view the action marked only through the store is pushe
     window.pushes.length = 0;
     const answer = await send(window.home, 'items.write', { text: 'A2' });
     const itemsPush = window.pushes.find((push) => rootKey(window.home, 'items') in push.read)!;
-    expect(answer.body.at?.seq).toBe(itemsPush.seq);
+    expect(answer.at?.seq).toBe(itemsPush.seq);
     expect(changesOf(window.pushes)).toMatchObject([{ k: 'item:a', f: { text: { s: 'A2' } } }]);
 });
 
@@ -421,7 +487,7 @@ test("an action's own views are pushed first, though it wrote the store before i
     window.pushes.length = 0;
     const answer = await send(window.home, 'items.writeThenCount', { text: 'late' });
     const countPush = window.pushes.find((push) => rootKey(window.home, 'count') in push.read)!;
-    expect(answer.body.at?.seq).toBe(countPush.seq);
+    expect(answer.at?.seq).toBe(countPush.seq);
     expect(window.pushes[0]).toBe(countPush);
     await settled();
     expect(window.pushes.some((push) => rootKey(window.home, 'items') in push.read)).toBe(true);

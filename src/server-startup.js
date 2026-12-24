@@ -29,6 +29,8 @@ import { router as settingsRouter } from './endpoints/settings.js';
 import { router as tagsRouter } from './endpoints/tags.js';
 import { router as viewsRouter } from './endpoints/views.js';
 import { ui, markSettingsWrites, rememberKoboldFlavors, rememberModelLists } from './ui-wiring.js';
+import { connectionRouter, upgradeThrough } from './ui-connection.js';
+import { CONNECTION_PATH } from './connection-tickets.js';
 import { router as hordeRouter } from './endpoints/horde.js';
 import { router as openRouterRouter } from './endpoints/openrouter.js';
 import { router as nanogptRouter } from './endpoints/nanogpt.js';
@@ -79,8 +81,8 @@ export function setupPrivateEndpoints(app) {
     app.use('/api/chats', chatsRouter);
     app.use('/api/groups', groupsRouter);
     app.use('/api/worldinfo', worldInfoRouter);
-    app.use('/api/ui/action', ui.router);
-    app.use('/api/ui/query', ui.queryRouter);
+    app.use(CONNECTION_PATH, connectionRouter);
+    app.use('/api/ui', ui.router);
     app.use('/api/content', contentManagerRouter);
     app.use('/api/settings', settingsRouter);
     app.use('/api/tags', tagsRouter);
@@ -191,6 +193,7 @@ export class ServerStartup {
                 passphrase: String(this.cliArgs.keyPassphrase ?? ''),
             };
             const server = https.createServer(sslOptions, this.app);
+            server.on('upgrade', upgradeThrough(this.app));
             server.on('error', reject);
             server.on('listening', resolve);
 
@@ -214,6 +217,7 @@ export class ServerStartup {
     #createHttpServer(url, ipVersion) {
         return new Promise((resolve, reject) => {
             const server = http.createServer(this.app);
+            server.on('upgrade', upgradeThrough(this.app));
             server.on('error', reject);
             server.on('listening', resolve);
 

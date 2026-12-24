@@ -13,6 +13,7 @@ import type {
 import { PAGE as TAGS_PAGE } from '@st/tags/protocol';
 import { For, createEffect, createSignal, flush, onCleanup } from 'solid-js';
 import { elementSetup } from '@st/page/element';
+import type { PageConnection } from '@st/page/connection';
 import { TextBox, createTextBox } from '@st/page/text-box';
 import type { TextBoxPorts } from '@st/page/text-box';
 import { EditorLayer } from '@st/page/editor-layer';
@@ -71,6 +72,8 @@ import { PAGE as PRESETS_PAGE } from '@st/presets/protocol';
 import type { ChatOwner, ViewPush } from '@st/protocol';
 
 export type { ViewPush } from '@st/protocol';
+export { openConnection } from '@st/page/connection';
+export type { PageConnection, Refusal } from '@st/page/connection';
 export { SERVER_OWNED } from '@st/settings/drawer';
 export { TRIGGER_MARK_CLASS, TRIGGER_MARK_EARLIER_CLASS } from '@st/protocol/name-styles';
 import { createWindow } from '@st/page/client';
@@ -197,7 +200,7 @@ export type StartOptions = {
         // Fills the tag manager page while it is drawn: `show` now and after each change, until `stop`.
         attach(show: (view: ManagerView) => void): { ports: ManagerPorts; stop(): void };
     };
-    headers: () => Record<string, string>;
+    act: PageConnection['act'];
     // Home session; identifies the window, and the empty-tab launcher draws in it.
     home: () => string;
     // Session old code acts for: the chat tab's, or `home` while there is no chat tab.
@@ -312,7 +315,7 @@ export function start(options: StartOptions) {
         oldDialogs,
     );
     const nameStyleSheet = documentNameStyleSheet(document);
-    const pageWindow = createWindow({ headers: options.headers, home: options.home, nameStyleSheet });
+    const pageWindow = createWindow({ act: options.act, home: options.home, nameStyleSheet });
     // Client for surfaces drawn in old code's containers; follows `oldSession`.
     const client = pageWindow.follow(options.oldSession, options.currentChat);
     // Loads the trigger-mark CSS rules every chat uses.

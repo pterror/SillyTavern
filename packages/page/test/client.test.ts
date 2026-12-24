@@ -1,12 +1,10 @@
-import type { AddressInfo } from 'node:net';
-import express from 'express';
 import * as v from 'valibot';
 import { createMemo, createRoot, flush } from 'solid-js';
 import { REF, rootKey } from '@st/protocol';
-import type { ViewPush } from '@st/protocol';
+import type { ActionAnswer, ViewPush } from '@st/protocol';
 import { createUi, defineFeature, entity, patch } from '@st/server-ui';
-import type { User } from '@st/server-ui';
-import { afterAll, afterEach, beforeEach, expect, test } from 'vite-plus/test';
+import type { Connection, User } from '@st/server-ui';
+import { afterEach, beforeEach, expect, test } from 'vite-plus/test';
 import { createWindow } from '../src/client.ts';
 
 // Client against real server views: a window's store must equal what each view reads, however the change was pushed.
@@ -50,18 +48,6 @@ const ui = createUi(
     ],
     { userOf: () => alice, chatOf: async () => null },
 );
-const app = express();
-// The test document's origin differs from the server's.
-app.use((request, response, next) => {
-    response.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' });
-    if (request.method === 'OPTIONS') response.sendStatus(204);
-    else next();
-});
-app.use(express.json());
-app.use('/api/ui/action', ui.router);
-const server = app.listen(0);
-afterAll(() => void server.close());
-const realFetch = globalThis.fetch;
 const sent: { session: string; type: string; payload: unknown }[] = [];
 beforeEach(() => {
     stored.items = [
@@ -71,16 +57,9 @@ beforeEach(() => {
     stored.note = '';
     stored.pages = [];
     sent.length = 0;
-    globalThis.fetch = (async (_url: string, init: RequestInit) => {
-        const headers = init.headers as Record<string, string>;
-        const body = JSON.parse(init.body as string) as { type: string; payload: unknown };
-        sent.push({ session: headers['X-ST-Session']!, ...body });
-        return realFetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/ui/action`, init);
-    }) as typeof fetch;
 });
 const connections: { close(): void }[] = [];
 afterEach(() => {
-    globalThis.fetch = realFetch;
     for (const connection of connections.splice(0)) connection.close();
 });
 const settled = () => new Promise((resolve) => setTimeout(resolve, 30));
@@ -89,13 +68,22 @@ const newSession = () => `00000000-0000-4000-9000-${String(++stored.sessions).pa
 
 // Window with a connected stream; pushes for which `lose` returns true are dropped.
 async function connected(home = newSession(), lose: (push: ViewPush) => boolean = () => false) {
-    const page = createWindow({ headers: () => ({}), home: () => home });
+    let current: Connection | null = null;
+    const page = createWindow({
+        act(session, type, payload) {
+            sent.push({ session, type, payload });
+            return current!.act({ session, type, payload });
+        },
+        home: () => home,
+    });
     const pushes: ViewPush[] = [];
     const connect = async () => {
-        const connection = ui.connect(alice, home, null, (push) => {
-            pushes.push(push);
-            if (!lose(push)) page.receive(push);
-        });
+        const push = (each: ViewPush) => {
+            pushes.push(each);
+            if (!lose(each)) page.receive(each);
+        };
+        const connection = ui.connect(alice, home, null, { push });
+        current = connection;
         connections.push(connection);
         connection.attach(home);
         await page.reconnected();
@@ -201,7 +189,7 @@ test("a view's version is reactive, and a following client shows the session it 
 });
 
 test('an entity ref inside a value resolves to the entity', async () => {
-    const page = createWindow({ headers: () => ({}), home: () => 'h' });
+    const page = createWindow({ act: async () => ({ ok: true, at: null }), home: () => 'h' });
     const view = createRoot(() => page.home.view<{ deep: { one: Item }[] }>('v'));
     page.receive({
         type: 'views',
@@ -221,33 +209,17 @@ test('an entity ref inside a value resolves to the entity', async () => {
     expect(view()).toEqual({ deep: [{ one: { id: 'a', text: 'A' } }] });
 });
 
-type Asked = { payload: unknown; answer: (body: unknown) => void };
-function heldServer() {
-    const asked: Asked[] = [];
-    globalThis.fetch = ((_url: string, init: { body: string }) =>
-        new Promise((resolve) => {
-            asked.push({
-                payload: (JSON.parse(init.body) as { payload: unknown }).payload,
-                answer: (body) => resolve(new Response(JSON.stringify(body))),
-            });
-        })) as typeof fetch;
-    return asked;
+// A client whose actions the test answers.
+function held() {
+    const asked: { payload: unknown; answer: (answer: ActionAnswer) => void }[] = [];
+    const act = (_session: string, _type: string, payload: unknown) =>
+        new Promise<ActionAnswer>((answer) => asked.push({ payload, answer }));
+    return { client: createWindow({ act, home: () => 'session' }).home, asked };
 }
 const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
-const fresh = () => createWindow({ headers: () => ({}), home: () => 'session' }).home;
-
-test('treats an unreachable server or an empty answer as a rejection', async () => {
-    globalThis.fetch = (async () => {
-        throw new Error('down');
-    }) as typeof fetch;
-    expect(await fresh().send('x', {})).toEqual({ ok: false, error: "The server can't be reached." });
-    globalThis.fetch = (async () => new Response('', { status: 502 })) as typeof fetch;
-    expect(await fresh().send('x', {})).toEqual({ ok: false, error: 'Server error (502).' });
-});
 
 test('writes with one request in flight per key, sending only the newest value after it answers', async () => {
-    const asked = heldServer();
-    const client = fresh();
+    const { client, asked } = held();
     client.write('box.write', 'box', 'a');
     client.write('box.write', 'box', 'ab');
     client.write('box.write', 'box', 'abc');
@@ -267,8 +239,7 @@ test('writes with one request in flight per key, sending only the newest value a
 });
 
 test('sends nothing more when the newest value is the one in flight', async () => {
-    const asked = heldServer();
-    const client = fresh();
+    const { client, asked } = held();
     client.write('box.write', 'box', 'a');
     client.write('box.write', 'box', 'ab');
     client.write('box.write', 'box', 'a');
@@ -279,8 +250,7 @@ test('sends nothing more when the newest value is the one in flight', async () =
 });
 
 test('flushes once the newest value is answered, sending again one the server did not take', async () => {
-    const asked = heldServer();
-    const client = fresh();
+    const { client, asked } = held();
     client.write('box.write', 'box', 'a');
     client.write('box.write', 'box', 'ab');
     let flushed: boolean | null = null;

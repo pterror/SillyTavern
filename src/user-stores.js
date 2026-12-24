@@ -9,6 +9,7 @@ import { TokenCache } from './token-cache-engine.js';
 import { markUpstreamImportPending } from './upstream-import.js';
 import { countCommits } from './store-revision.js';
 import { openReading } from '../engine/reads.js';
+import { actionsOf, rememberActions } from './action-memory.js';
 import { flushTabUse } from './tab-use.js';
 import { sentDamaged } from './damaged.js';
 import { logDamagedFiles } from './damaged-log-files.js';
@@ -110,6 +111,7 @@ async function openStore(root, handle) {
             events.emit('commit', records);
             return done;
         };
+        await rememberActions(lib.store);
         lib.books.jobs.onStepDone = (/** @type {bigint} */ book, /** @type {string} */ touched) => events.emit('worldbuildingJobStep', book, touched);
         for (const listener of openedListeners) listener({ lib, events, root, handle });
         lib.books.jobs.resume().catch(error => console.error('[user-stores] cannot resume worldbuilding jobs:', error));
@@ -187,6 +189,7 @@ export async function closeUserStore(directories) {
             store.stopDamageLog();
             await store.tokens.idle?.();
             await flushTabUse(store.lib).catch(err => console.error('[user-stores] cannot flush tab use:', err));
+            await actionsOf(store.lib.store).flush().catch(err => console.error('[user-stores] cannot store the last answers:', err));
             await store.lib.close();
         }
     }
@@ -213,6 +216,7 @@ export async function closeUserStores() {
             s.stopDamageLog();
             await s.tokens.idle?.();
             await flushTabUse(s.lib).catch(err => console.error('[user-stores] cannot flush tab use:', err));
+            await actionsOf(s.lib.store).flush().catch(err => console.error('[user-stores] cannot store the last answers:', err));
             await s.lib.close();
         } catch {
             // A store that failed to open has nothing to close.

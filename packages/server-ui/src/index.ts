@@ -3,8 +3,16 @@ import fs from 'node:fs/promises';
 import express from 'express';
 import type { Request, Response, Router } from 'express';
 import * as v from 'valibot';
-import { SESSION_HEADER, rootKey, viewActions } from '@st/protocol';
-import type { ActionAnswer, ActionSchemas, ChatOwner, EntityChange, QueryValueOrError, ViewPush } from '@st/protocol';
+import { ACTION_ID_HEADER, SESSION_HEADER, rootKey, viewActions } from '@st/protocol';
+import type {
+    ActionAnswer,
+    ActionSchemas,
+    ChatOwner,
+    EntityChange,
+    HttpAnswer,
+    QueryValueOrError,
+    ViewPush,
+} from '@st/protocol';
 import { build, diffEntity, reachOf } from './held.ts';
 import type { Held } from './held.ts';
 import { keptOf } from './session-state.ts';
@@ -56,6 +64,10 @@ type QueryHandlers<S extends ActionSchemas> = {
     [T in keyof S]: (context: QueryContext, payload: v.InferOutput<S[T]>) => Promise<unknown>;
 };
 
+// How an action saves when it isn't one save to the store: after stopping during such an action, the server can't tell
+// how much of it was saved. `steps`: several saves. `files`: also outside the store, maybe before any save to it.
+export type Saves = 'steps' | 'files';
+
 export type Feature = {
     schemas: ActionSchemas;
     views: Record<string, ViewReader>;
@@ -64,6 +76,7 @@ export type Feature = {
         string,
         { schema: v.GenericSchema; run: (context: QueryContext, payload: unknown) => Promise<unknown> }
     >;
+    saves: Record<string, Saves>;
     followChat: string[];
     // Open in every tab from its start, with no view.open.
     openFromStart: string[];
@@ -85,6 +98,7 @@ export function defineFeature<S extends ActionSchemas, R extends ActionSchemas =
     actions: Handlers<S>;
     querySchemas?: R;
     queries?: QueryHandlers<R>;
+    saves?: { [T in keyof S]?: Saves };
     followChat?: string[];
     openFromStart?: string[];
     sessionClosed?: (session: string) => void;
@@ -103,6 +117,7 @@ export function defineFeature<S extends ActionSchemas, R extends ActionSchemas =
         views: feature.views,
         actions: feature.actions as Feature['actions'],
         queries,
+        saves: (feature.saves ?? {}) as Feature['saves'],
         followChat: feature.followChat ?? [],
         openFromStart: feature.openFromStart ?? [],
         sessionClosed: feature.sessionClosed ?? (() => {}),
@@ -130,28 +145,54 @@ export type Visited = { meets: (changes: unknown) => boolean };
 // dependencies so far (it keeps growing while the read continues).
 export type Reading = { run: <T>(read: () => T) => T; end: () => void; visited: () => Visited };
 
+// Remembers in the user's store which actions were done, by id, so that one sent again after a restart isn't done twice.
+export type ActionMemory = {
+    // Runs `act`; its first save also stores the id, so remembering needs no save of its own. If it saves `files`, the
+    // id is stored before `act` starts.
+    during<T>(user: User, action: { id: string; type: string; saves: Saves | null }, act: () => Promise<T>): Promise<T>;
+    // The action `id`, if it saved something and isn't forgotten. `answer`: null if the server stopped before it had one.
+    find(user: User, id: string): Promise<{ answer: HttpAnswer | null } | null>;
+    // `soon`: the caller may be gone, so store the answer now rather than when it stays unconfirmed.
+    answered(user: User, id: string, answer: HttpAnswer, soon: boolean): void;
+    forget(user: User, id: string): void;
+};
+
 export type UiOptions = {
     userOf: (request: Request) => User | null;
     chatOf: (user: User, owner: ChatOwner) => Promise<ChatRef | null>;
     reading?: () => Reading;
     // Without it, session states live in memory only while their tabs are open.
     sessionStore?: SessionStore;
+    // Without it, actions are remembered only while the server runs.
+    memory?: ActionMemory;
+    // Runs an action's code in one reading of the store.
+    acting?: <T>(act: () => Promise<T>) => Promise<T>;
     // The message for a failed action whose cause the user can be told; null for any other error.
     refusalOf?: (user: User, error: unknown) => Promise<string | null>;
 };
 
-// A window's push stream for its attached sessions; pushes start after `window.sync`. `actsFor`: see
+// Where a window's pushes go. `room`: resolves when it can take more; views aren't read until then, only marked.
+// `connected`: whether the page is there to take an answer.
+export type PageEnd = { push(push: ViewPush): void; room?(): Promise<void>; connected?(): boolean };
+
+// `again`: the page has sent it before, to a server that may have stopped since.
+export type Sent = { id?: string; again?: boolean; session: string; type: string; payload: unknown; upload?: Upload };
+
+// A window: takes its actions, and pushes the views of its attached sessions after `window.sync`. `actsFor`: see
 // `ViewContext.actsFor`; null for a tab acting for itself.
 export type Connection = {
     attach(session: string, actsFor?: string | null): () => void;
+    // Actions start in the order of the calls. The caller removes `upload`.
+    act(sent: Sent): Promise<ActionAnswer>;
+    // The page has the answer to action `id`, so the action can be forgotten.
+    confirmed(id: string): void;
     close(): void;
 };
 
 export type Ui = {
+    // `POST /<action>` and `POST /<query>` for scripts: the payload is the body, or with a file the form field `payload`.
     router: Router;
-    // `POST { type, payload }` to run a feature query for a caller that isn't a tab.
-    queryRouter: Router;
-    connect(user: User, home: string, device: string | null, push: (push: ViewPush) => void): Connection;
+    connect(user: User, home: string, device: string | null, page: PageEnd): Connection;
     showChat(user: User, session: string, device: string | null, chat: ChatRef | null): void;
     // Marks views `keys` dirty in every tab of the user, for state outside the store.
     changed(user: User, keys: string[]): void;
@@ -196,8 +237,12 @@ type Window = {
     user: User;
     home: string;
     device: string | null;
-    push: (push: ViewPush) => void;
+    page: PageEnd;
     synced: boolean;
+    // While a `window.sync` runs; actions sent after it wait, since their answers name pushes that follow it.
+    syncing: Promise<unknown> | null;
+    // Resolves once `ActionMemory` was asked for every action so far; later ones start after it, to keep their order.
+    finding: Promise<void>;
     closed: boolean;
     seq: number;
     held: Map<string, Held>;
@@ -214,15 +259,34 @@ type Window = {
 
 type MulterFile = { path: string; originalname: string; mimetype: string; size: number };
 
+const uploadOf = ({ path, originalname, mimetype, size }: MulterFile): Upload => ({
+    path,
+    name: originalname,
+    type: mimetype,
+    size,
+});
+
 const DEVICE_HEADER = 'X-ST-Device';
 
 const isParts = (value: unknown): value is AsyncIterable<unknown> =>
     typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
-const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-export function createUi(features: Feature[], { userOf, chatOf, reading, sessionStore, refusalOf }: UiOptions): Ui {
+// How long an answer the page didn't confirm stays here. After that only `ActionMemory` has it.
+const ANSWER_KEPT_MS = 10 * 60_000;
+
+const UNSURE = 'The server stopped during this change. It may be incomplete.';
+const UNCONFIRMED = 'This was saved, but the server stopped before it could answer. Reload the page to see it.';
+
+export function createUi(
+    features: Feature[],
+    { userOf, chatOf, reading, sessionStore, memory, acting = (act) => act(), refusalOf }: UiOptions,
+): Ui {
     const views = new Map<string, Feature['views'][string]>();
-    const actions = new Map<string, { schema: v.GenericSchema; run: Feature['actions'][string]; views: string[] }>();
+    const actions = new Map<
+        string,
+        { schema: v.GenericSchema; run: Feature['actions'][string]; views: string[]; saves: Saves | null }
+    >();
     const followChat = new Set<string>();
     const openFromStart = features.flatMap((feature) => feature.openFromStart);
     for (const feature of features) {
@@ -234,14 +298,15 @@ export function createUi(features: Feature[], { userOf, chatOf, reading, session
             const run = feature.actions[type];
             if (!run) throw new Error(`no handler for action ${type}`);
             if (actions.has(type) || type in viewActions) throw new Error(`duplicate action ${type}`);
-            actions.set(type, { schema, run, views: Object.keys(feature.views) });
+            const saves = feature.saves[type] ?? null;
+            actions.set(type, { schema, run, views: Object.keys(feature.views), saves });
         }
         for (const key of feature.followChat) followChat.add(key);
     }
     const queries = new Map<string, Feature['queries'][string]>();
     for (const feature of features) {
         for (const [type, query] of Object.entries(feature.queries)) {
-            if (queries.has(type)) throw new Error(`duplicate query ${type}`);
+            if (queries.has(type) || actions.has(type)) throw new Error(`duplicate query ${type}`);
             queries.set(type, query);
         }
     }
@@ -253,30 +318,50 @@ export function createUi(features: Feature[], { userOf, chatOf, reading, session
     const writes = new Map<string, Promise<void>>();
     const userKey = (user: User) => `${user.handle}\0`;
     const writeKey = (user: User, session: string) => `${userKey(user)}${session}`;
+    // Changed states not being written yet, by user+session and name. They wait while an action runs, so an action that
+    // changes a state several times saves it once.
+    const unwritten = new Map<string, { user: User; session: string; states: Map<string, unknown> }>();
+    let performing = 0;
+    const writeStates = (store: SessionStore, key: string) => {
+        const changed = unwritten.get(key);
+        if (!changed) return;
+        unwritten.delete(key);
+        const { user, session } = changed;
+        for (const [name, value] of changed.states) {
+            const written = (writes.get(key) ?? Promise.resolve())
+                .then(() => store.write(user, session, name, value))
+                .catch((error: unknown) => console.error(`[ui] failed to store session state ${name}:`, error));
+            writes.set(key, written);
+            void written.then(() => {
+                if (writes.get(key) === written) writes.delete(key);
+            });
+        }
+    };
     const readStates = async (user: User, session: string) => {
         if (!sessionStore) return {};
-        await writes.get(writeKey(user, session));
+        const key = writeKey(user, session);
+        writeStates(sessionStore, key);
+        await writes.get(key);
         return sessionStore.read(user, session);
     };
     if (sessionStore) {
         const keeper = {
             write(user: User, session: string, name: string, value: unknown) {
                 const key = writeKey(user, session);
-                const written = (writes.get(key) ?? Promise.resolve())
-                    .then(() => sessionStore.write(user, session, name, value))
-                    .catch((error: unknown) => console.error(`[ui] failed to store session state ${name}:`, error));
-                writes.set(key, written);
-                void written.then(() => {
-                    if (writes.get(key) === written) writes.delete(key);
-                });
+                const changed = unwritten.get(key) ?? { user, session, states: new Map<string, unknown>() };
+                changed.states.set(name, value);
+                unwritten.set(key, changed);
+                if (performing === 0) writeStates(sessionStore, key);
             },
             read: readStates,
         };
         for (const state of states) keptOf(state).keep(keeper);
     }
-    // Resolves once every state write of the user issued so far is stored.
+    // Resolves once every state the user changed so far is stored.
     const statesStored = async (user: User) => {
-        await Promise.all([...writes].filter(([key]) => key.startsWith(userKey(user))).map(([, written]) => written));
+        const ofUser = (key: string) => key.startsWith(userKey(user));
+        if (sessionStore) for (const key of [...unwritten.keys()].filter(ofUser)) writeStates(sessionStore, key);
+        await Promise.all([...writes].filter(([key]) => ofUser(key)).map(([, written]) => written));
     };
 
     const tabs = new Map<string, Tab>();
@@ -335,7 +420,7 @@ export function createUi(features: Feature[], { userOf, chatOf, reading, session
 
     const send = (window: Window, entities: EntityChange[], drop: string[], read: Record<string, number>) => {
         window.seq++;
-        window.push({ type: 'views', conn: window.id, seq: window.seq, entities, drop, read });
+        window.page.push({ type: 'views', conn: window.id, seq: window.seq, entities, drop, read });
     };
 
     // Moves a view's refcounts from `reach` to `next`; entities left with no refs are removed and appended to `drop`.
@@ -441,6 +526,7 @@ export function createUi(features: Feature[], { userOf, chatOf, reading, session
         void (async () => {
             try {
                 for (;;) {
+                    await window.page.room?.();
                     const next = await within(() => parts.next());
                     if (next.done === true) return;
                     if (!show(window, shown, started, next.value, one)) {
@@ -462,6 +548,7 @@ export function createUi(features: Feature[], { userOf, chatOf, reading, session
     const flush = (window: Window, first: string[] = []): Promise<number> =>
         new Promise((resolve) => {
             window.chain = window.chain.then(async () => {
+                if (window.synced) await window.page.room?.();
                 if (!window.synced || window.closed) {
                     resolve(window.seq);
                     return;
@@ -471,6 +558,7 @@ export function createUi(features: Feature[], { userOf, chatOf, reading, session
                 window.dirty.clear();
                 for (const root of order) {
                     if (!own.has(root)) resolve(window.seq);
+                    await window.page.room?.();
                     try {
                         await read(window, root);
                     } catch (error) {
@@ -486,7 +574,7 @@ export function createUi(features: Feature[], { userOf, chatOf, reading, session
         window.scheduled = true;
         setImmediate(() => {
             window.scheduled = false;
-            void flush(window);
+            if (window.acting === 0) void flush(window);
         });
     };
 
@@ -526,9 +614,6 @@ export function createUi(features: Feature[], { userOf, chatOf, reading, session
         tab.windows.delete(window);
     };
 
-    // Newest window: a reconnecting page opens its new stream before the old one closes.
-    const windowOf = (tab: Tab): Window | null => [...tab.windows].at(-1) ?? null;
-
     // Marks `followChat` views dirty in the tab and in tabs acting for it. Schedules every window but `actor`, which the
     // caller flushes. Returns the roots marked in `actor`.
     const markChatFollowers = (tab: Tab, actor: Window | null): string[] => {
@@ -551,11 +636,9 @@ export function createUi(features: Feature[], { userOf, chatOf, reading, session
     const answerAt = async (window: Window | null, first: string[]) =>
         window && window.synced ? { conn: window.id, seq: await flush(window, first) } : null;
 
-    // Resets the newest window whose home is `tab` to the page's reported state, rereads all its views, then drops
-    // held entities nothing reaches. The window may not have attached its sessions yet.
-    const sync = async (tab: Tab, payload: v.InferOutput<(typeof viewActions)['window.sync']>) => {
-        const window = [...windows].filter((each) => each.home === tab.session && sameUser(each.user, tab.user)).at(-1);
-        if (!window) return null;
+    // Resets the window to the page's reported state, rereads all its views, then drops held entities nothing reaches.
+    const sync = async (window: Window, payload: v.InferOutput<(typeof viewActions)['window.sync']>) => {
+        const { user } = window;
         await window.chain;
         window.shown.clear();
         window.refs.clear();
@@ -564,10 +647,10 @@ export function createUi(features: Feature[], { userOf, chatOf, reading, session
             Object.entries(payload.held).map(([key, hash]) => [key, { node: null, hash, refs: new Set<string>() }]),
         );
         for (const [session, { views: keys, chat }] of Object.entries(payload.sessions)) {
-            if (!SESSION.test(session)) continue;
-            const shownTab = tabOf(tab.user, session, null);
+            if (!UUID.test(session)) continue;
+            const shownTab = tabOf(user, session, null);
             for (const key of keys) if (views.has(key)) shownTab.open.add(key);
-            if (chat !== undefined) shownTab.chat = chat === null ? null : await chatOf(tab.user, chat);
+            if (chat !== undefined) shownTab.chat = chat === null ? null : await chatOf(user, chat);
         }
         window.synced = true;
         for (const shownTab of window.tabs) for (const key of shownTab.open) mark(window, shownTab, key);
@@ -577,167 +660,218 @@ export function createUi(features: Feature[], { userOf, chatOf, reading, session
             for (const key of drop) window.held.delete(key);
             if (drop.length > 0) send(window, [], drop, {});
         }));
-        return { conn: window.id, seq: window.seq };
     };
 
-    const act = async (request: Request, response: Response) => {
-        const respond = (answer: ActionAnswer, status = 200) => {
-            response.status(status).send(answer);
-        };
-        const refuse = (error: string, status = 400) => {
-            respond({ ok: false, error, at: null }, status);
-        };
-        const file = (request as Request & { file?: MulterFile }).file;
-        const upload = file ? { path: file.path, name: file.originalname, type: file.mimetype, size: file.size } : null;
-        const body = request.body as { type?: unknown; payload?: unknown } | undefined;
-        const type = typeof body?.type === 'string' ? body.type : '';
-        let mayHaveChanged: string[] = [];
-        let tab: Tab | null = null;
-        let acting: Window | null = null;
-        try {
-            const user = userOf(request);
-            const session = request.get(SESSION_HEADER);
-            if (!user || session === undefined || !SESSION.test(session)) {
-                refuse('no session');
-                return;
+    const seqAt = (window: Window) => (window.synced ? { conn: window.id, seq: window.seq } : null);
+
+    // Runs one of `viewActions`: what a window shows, which only a page asks for.
+    const showIn = async (window: Window, tab: Tab, type: string, payload: unknown): Promise<ActionAnswer> => {
+        const refused = (error: string): ActionAnswer => ({ ok: false, error, at: null });
+        if (type === 'window.sync') {
+            const parsed = v.safeParse(viewActions[type], payload);
+            if (!parsed.success) return refused('invalid window.sync payload');
+            const syncing = sync(window, parsed.output);
+            window.syncing = syncing;
+            try {
+                await syncing;
+            } finally {
+                if (window.syncing === syncing) window.syncing = null;
             }
-            const device = request.get(DEVICE_HEADER);
-            tab = tabOf(user, session, device !== undefined && SESSION.test(device) ? device : null);
-            let payload: unknown = body?.payload;
-            if (typeof payload === 'string') {
-                try {
-                    payload = JSON.parse(payload);
-                } catch {
-                    refuse('payload is not JSON');
-                    return;
-                }
+            return { ok: true, at: seqAt(window) };
+        }
+        if (window.syncing) await window.syncing;
+        if (type === 'chat.open' || type === 'chat.close') {
+            const parsed = v.safeParse(viewActions[type], payload);
+            if (!parsed.success) return refused('invalid chat owner');
+            tab.chat = type === 'chat.open' ? await chatOf(tab.user, parsed.output as ChatOwner) : null;
+            return { ok: true, at: await answerAt(window, markChatFollowers(tab, window)) };
+        }
+        const parsed = v.safeParse(viewActions[type as 'view.open' | 'view.close'], payload);
+        if (!parsed.success || !views.has(parsed.output.key)) return refused('no such view');
+        const { key } = parsed.output;
+        if (type === 'view.close') {
+            tab.open.delete(key);
+            for (const shownIn of tab.windows) {
+                const shown = shownIn.shown.get(rootKey(tab.session, key));
+                if (shown) hide(shownIn, shown);
             }
-            const window = windowOf(tab);
-            if (type === 'window.sync') {
-                const parsed = v.safeParse(viewActions[type], payload);
-                if (!parsed.success) {
-                    refuse('invalid window.sync payload');
-                    return;
-                }
-                respond({ ok: true, at: await sync(tab, parsed.output) });
-                return;
-            }
-            if (type === 'chat.open' || type === 'chat.close') {
-                const parsed = v.safeParse(viewActions[type], payload);
-                if (!parsed.success) {
-                    refuse('invalid chat owner');
-                    return;
-                }
-                tab.chat = type === 'chat.open' ? await chatOf(user, parsed.output as ChatOwner) : null;
-                const roots = markChatFollowers(tab, window);
-                respond({ ok: true, at: await answerAt(window, roots) });
-                return;
-            }
-            if (type === 'view.open' || type === 'view.close') {
-                const parsed = v.safeParse(viewActions[type], payload);
-                if (!parsed.success || !views.has(parsed.output.key)) {
-                    refuse('no such view');
-                    return;
-                }
-                const { key } = parsed.output;
-                if (type === 'view.close') {
-                    tab.open.delete(key);
-                    for (const shownIn of tab.windows) {
-                        const shown = shownIn.shown.get(rootKey(tab.session, key));
-                        if (shown) hide(shownIn, shown);
-                    }
-                    respond({ ok: true, at: window && window.synced ? { conn: window.id, seq: window.seq } : null });
-                    return;
-                }
-                tab.open.add(key);
-                const roots = [...tab.windows].flatMap((shownIn) => mark(shownIn, tab!, key) ?? []);
-                for (const shownIn of tab.windows) if (shownIn !== window) schedule(shownIn);
-                respond({ ok: true, at: await answerAt(window, roots) });
-                return;
-            }
-            const action = actions.get(type);
-            if (!action) {
-                refuse(`no action ${type}`);
-                return;
-            }
-            const parsed = v.safeParse(action.schema, payload);
-            if (!parsed.success) {
-                refuse(parsed.issues.map((i) => `${v.getDotPath(i) ?? type}: ${i.message}`).join('; '));
-                return;
-            }
-            mayHaveChanged = action.views;
-            acting = window;
-            if (acting) acting.acting++;
+            return { ok: true, at: seqAt(window) };
+        }
+        tab.open.add(key);
+        const roots = [...tab.windows].flatMap((shownIn) => mark(shownIn, tab, key) ?? []);
+        for (const shownIn of tab.windows) if (shownIn !== window) schedule(shownIn);
+        return { ok: true, at: await answerAt(window, roots) };
+    };
+
+    // `own`: roots of the views that show what the action did.
+    type Done = { status: number; answer: HttpAnswer; own: string[] };
+    type Action = NonNullable<ReturnType<typeof actions.get>>;
+
+    const perform = async (
+        action: Action,
+        tab: Tab,
+        window: Window | null,
+        { id, again = false, type, session, upload }: Sent,
+        payload: unknown,
+    ): Promise<Done> => {
+        const { user } = tab;
+        const finding = id !== undefined && again ? memory?.find(user, id) : undefined;
+        const asked = () =>
+            finding?.then(
+                () => {},
+                () => {},
+            );
+        if (window) await (window.finding = window.finding.then(asked));
+        const found = await finding;
+        if (found) {
+            const lost = { ok: false as const, error: action.saves === null ? UNCONFIRMED : UNSURE };
+            return { status: 200, answer: found.answer ?? lost, own: [] };
+        }
+        const run = async () => {
             await tab.ready;
-            const result = await action.run({ ...contextOf(tab), upload }, parsed.output);
-            await statesStored(user);
+            performing++;
+            try {
+                return await action.run({ ...contextOf(tab), upload: upload ?? null }, payload);
+            } finally {
+                performing--;
+                await statesStored(user);
+            }
+        };
+        let done: Done;
+        try {
+            const result = await acting(() =>
+                id !== undefined && memory ? memory.during(user, { id, type, saves: action.saves }, run) : run(),
+            );
             const opensViews = 'opensViews' in result ? (result.opensViews ?? []) : [];
             for (const key of opensViews) {
                 if (!views.has(key)) throw new Error(`action ${type} opened unknown view ${key}`);
                 tab.open.add(key);
             }
             const changed = [...new Set([...(result.changed ?? []), ...opensViews])];
-            const own = result.own ?? changed;
             markEverywhere(user, changed, window);
-            const at = await answerAt(
-                window,
-                own.map((key) => rootKey(session, key)),
-            );
             const outcome = result.outcome === undefined ? {} : { outcome: result.outcome };
-            respond(
-                'rejected' in result
-                    ? { ok: false, error: result.rejected, ...outcome, at }
-                    : { ok: true, ...outcome, at },
-            );
-            return;
+            done = {
+                status: 200,
+                answer:
+                    'rejected' in result ? { ok: false, error: result.rejected, ...outcome } : { ok: true, ...outcome },
+                own: (result.own ?? changed).map((key) => rootKey(session, key)),
+            };
         } catch (error) {
             console.error(`[ui] ${type} failed:`, error);
-            if (tab && mayHaveChanged.length > 0) markEverywhere(tab.user, mayHaveChanged, null);
-            const refusal = (tab && (await refusalOf?.(tab.user, error))) ?? null;
-            if (!response.headersSent) refuse(refusal ?? 'internal', refusal === null ? 500 : 409);
-            return;
+            markEverywhere(user, action.views, null);
+            const refusal = (await refusalOf?.(user, error)) ?? null;
+            const answer = { ok: false as const, error: refusal ?? 'internal' };
+            done = { status: refusal === null ? 500 : 409, answer, own: [] };
+        }
+        if (id !== undefined) memory?.answered(user, id, done.answer, window?.page.connected?.() === false);
+        return done;
+    };
+
+    // Actions sent with an id, until their answers are confirmed or ANSWER_KEPT_MS passed. Keys as `writeKey`.
+    const answers = new Map<string, Promise<Done>>();
+
+    const act = async (user: User, window: Window | null, device: string | null, sent: Sent) => {
+        const refused = (error: string) => ({ status: 400, answer: { ok: false as const, error, at: null } });
+        const { id, type, session } = sent;
+        if (!UUID.test(session)) return refused('no session');
+        if (id !== undefined && !UUID.test(id)) return refused('invalid action id');
+        const tab = tabOf(user, session, device !== null && UUID.test(device) ? device : null);
+        if (type in viewActions && window)
+            return { status: 200, answer: await showIn(window, tab, type, sent.payload) };
+        const action = actions.get(type);
+        if (!action) return refused(`no action ${type}`);
+        const parsed = v.safeParse(action.schema, sent.payload);
+        if (!parsed.success)
+            return refused(parsed.issues.map((i) => `${v.getDotPath(i) ?? type}: ${i.message}`).join('; '));
+        if (window) window.acting++;
+        try {
+            if (window?.syncing) await window.syncing;
+            const key = id === undefined ? null : writeKey(user, id);
+            const before = key === null ? undefined : answers.get(key);
+            const doing = before ?? perform(action, tab, window, sent, parsed.output);
+            if (key !== null && !before) {
+                answers.set(key, doing);
+                const forget = () => {
+                    if (answers.get(key) === doing) answers.delete(key);
+                };
+                void doing.then(() => setTimeout(forget, ANSWER_KEPT_MS).unref());
+            }
+            const { status, answer, own } = await doing;
+            return { status, answer: { ...answer, at: await answerAt(window, own) } };
         } finally {
-            if (acting && --acting.acting === 0 && acting.dirty.size > 0) schedule(acting);
-            if (upload) await fs.rm(upload.path, { force: true });
+            if (window && --window.acting === 0 && window.dirty.size > 0) schedule(window);
         }
     };
-    const router = express.Router();
-    router.post('/', (request: Request, response: Response) => {
-        act(request, response).catch((error: unknown) => {
-            console.error('[ui] action failed:', error);
-            if (!response.headersSent) response.status(500).send({ ok: false, error: 'internal', at: null });
-        });
-    });
 
-    const handleQuery = async (request: Request): Promise<{ status: number; result: QueryValueOrError }> => {
-        const body = request.body as { type?: unknown; payload?: unknown } | undefined;
-        const type = typeof body?.type === 'string' ? body.type : '';
-        const user = userOf(request);
-        if (!user) return { status: 400, result: { ok: false, error: 'no user' } };
-        const query = queries.get(type);
-        if (!query) return { status: 400, result: { ok: false, error: `no query ${type}` } };
-        const parsed = v.safeParse(query.schema, body?.payload);
+    const query = async (user: User, type: string, payload: unknown): Promise<[number, QueryValueOrError]> => {
+        const { schema, run } = queries.get(type)!;
+        const parsed = v.safeParse(schema, payload);
         if (!parsed.success) {
-            const issue = parsed.issues.map((i) => `${v.getDotPath(i) ?? type}: ${i.message}`).join('; ');
-            return { status: 400, result: { ok: false, error: issue } };
+            const error = parsed.issues.map((i) => `${v.getDotPath(i) ?? type}: ${i.message}`).join('; ');
+            return [400, { ok: false, error }];
         }
         try {
-            return { status: 200, result: { ok: true, value: await query.run({ user }, parsed.output) } };
+            return [200, { ok: true, value: await run({ user }, parsed.output) }];
         } catch (error) {
             console.error(`[ui] query ${type} failed:`, error);
-            return { status: 500, result: { ok: false, error: 'internal' } };
+            return [500, { ok: false, error: 'internal' }];
         }
     };
-    const queryRouter = express.Router();
-    queryRouter.post('/', (request: Request, response: Response) => {
-        void handleQuery(request).then(({ status, result }) => {
-            response.status(status).send(result);
-        });
-    });
+
+    const router = express.Router();
+    const answering =
+        (handle: (request: Request) => Promise<[number, HttpAnswer | QueryValueOrError]>) =>
+        (request: Request, response: Response) => {
+            void handle(request)
+                .catch((error: unknown): [number, HttpAnswer] => {
+                    console.error('[ui] request failed:', error);
+                    return [500, { ok: false, error: 'internal' }];
+                })
+                .then(([status, answer]) => response.status(status).send(answer));
+        };
+    for (const type of queries.keys())
+        router.post(
+            `/${type}`,
+            answering(async (request) => {
+                const user = userOf(request);
+                return user ? query(user, type, request.body) : [400, { ok: false, error: 'no user' }];
+            }),
+        );
+    for (const type of actions.keys())
+        router.post(
+            `/${type}`,
+            answering(async (request) => {
+                const { file } = request as Request & { file?: MulterFile };
+                try {
+                    const user = userOf(request);
+                    if (!user) return [400, { ok: false, error: 'no user' }];
+                    let payload = request.body as unknown;
+                    if (file) {
+                        const field = (payload as { payload?: unknown }).payload;
+                        try {
+                            payload = JSON.parse(typeof field === 'string' ? field : '{}');
+                        } catch {
+                            return [400, { ok: false, error: 'payload is not JSON' }];
+                        }
+                    }
+                    const id = request.get(ACTION_ID_HEADER);
+                    const { status, answer } = await act(user, null, request.get(DEVICE_HEADER) ?? null, {
+                        type,
+                        payload,
+                        session: request.get(SESSION_HEADER) ?? '',
+                        ...(id === undefined ? {} : { id, again: true }),
+                        ...(file ? { upload: uploadOf(file) } : {}),
+                    });
+                    const { at: _at, ...rest } = answer;
+                    return [status, rest];
+                } finally {
+                    if (file) await fs.rm(file.path, { force: true });
+                }
+            }),
+        );
 
     return {
         router,
-        queryRouter,
         closeUser(user) {
             for (const window of windowsOf(user)) {
                 window.closed = true;
@@ -745,14 +879,16 @@ export function createUi(features: Feature[], { userOf, chatOf, reading, session
             }
             for (const tab of [...tabs.values()]) if (sameUser(tab.user, user)) closeTab(tab);
         },
-        connect(user, home, device, push) {
+        connect(user, home, device, page) {
             const window: Window = {
                 id: randomUUID(),
                 user,
                 home,
                 device,
-                push,
+                page,
                 synced: false,
+                syncing: null,
+                finding: Promise.resolve(),
                 closed: false,
                 seq: 0,
                 held: new Map(),
@@ -784,6 +920,11 @@ export function createUi(features: Feature[], { userOf, chatOf, reading, session
                         detach(window, tab);
                         if (tab.windows.size === 0) closeTab(tab);
                     };
+                },
+                act: async (sent) => (await act(user, window, device, sent)).answer,
+                confirmed(id) {
+                    answers.delete(writeKey(user, id));
+                    memory?.forget(user, id);
                 },
                 close() {
                     window.closed = true;

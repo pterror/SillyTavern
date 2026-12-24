@@ -14,6 +14,7 @@
         "./closing": "./src/closing.ts",
         "./command-surfaces": "./src/command-surfaces.ts",
         "./commands": "./src/commands.ts",
+        "./connection": "./src/connection.ts",
         "./context": "./src/context.ts",
         "./dialog": "./src/layers/dialog.tsx",
         "./element": "./src/element.ts",

@@ -541,6 +541,7 @@ export function nameStylesFeature(ports: Ports, { renderedChanged }: { renderedC
 
     const feature = defineFeature({
         schemas: actions,
+        saves: { 'nameStyles.writeCss': 'steps', 'nameStyles.makeShared': 'steps', 'nameStyles.applyTo': 'steps' },
         views: {
             [NAME_STYLE_VIEW]: readNameStyleView,
             [RENDERED_VIEW]: async (context: ViewContext): Promise<{ nameStyles: NameStyles }> => {

@@ -241,6 +241,14 @@ export function personasFeature(ports: Ports) {
 
     const feature = defineFeature({
         schemas: actions,
+        saves: {
+            'personas.create': 'files',
+            'personas.upload': 'files',
+            'personas.duplicate': 'files',
+            'personas.delete': 'files',
+            'personas.fromCharacter': 'files',
+            'personas.restore': 'files',
+        },
         views: { [VIEW]: read, [IN_USE_VIEW]: readInUse, [KNOWN_VIEW]: readKnown },
         followChat: [VIEW, IN_USE_VIEW],
         state: shown,

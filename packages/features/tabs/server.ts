@@ -394,6 +394,13 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
 
     const feature = defineFeature({
         schemas: actions,
+        saves: {
+            'tabs.open': 'steps',
+            'tabs.openPage': 'steps',
+            'tabs.close': 'steps',
+            'tabs.closeMany': 'steps',
+            'tabs.closeGroup': 'steps',
+        },
         views: { [VIEW]: readList },
         actions: {
             'tabs.open': ({ user, session }, { chat, go, preview, from }) =>

@@ -50,6 +50,7 @@ export function presetsFeature(ports: Ports) {
     const named = async (scope: Scope, name: string) => (await ports.all(scope)).find((preset) => preset.name === name);
     return defineFeature({
         schemas: actions,
+        saves: { 'presets.upstream.import': 'steps' },
         views: {
             [VIEW]: async (context): Promise<PresetsView> => ({
                 all: await ports.all(await ports.scopeOf(context)),

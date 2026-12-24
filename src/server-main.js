@@ -41,6 +41,7 @@ import {
 } from './users.js';
 
 import basicAuthMiddleware from './middleware/basicAuth.js';
+import { makeTicket } from './connection-tickets.js';
 import getWhitelistMiddleware from './middleware/whitelist.js';
 import accessLoggerMiddleware, { getAccessLogPath, migrateAccessLog } from './middleware/accessLogWriter.js';
 import multerMonkeyPatch from './middleware/multerMonkeyPatch.js';
@@ -145,7 +146,8 @@ if (corsEnabled) {
     app.use(cors(corsOptions));
 }
 
-if (cliArgs.listen && cliArgs.basicAuthMode) {
+const usesBasicAuth = cliArgs.listen && cliArgs.basicAuthMode;
+if (usesBasicAuth) {
     app.use(basicAuthMiddleware);
 }
 
@@ -199,6 +201,7 @@ if (!cliArgs.disableCsrf) {
     app.get('/csrf-token', (req, res) => {
         res.json({
             'token': csrfSyncProtection.generateToken(req),
+            ...(usesBasicAuth ? { ticket: makeTicket() } : {}),
         });
     });
 
@@ -212,6 +215,7 @@ if (!cliArgs.disableCsrf) {
     app.get('/csrf-token', (req, res) => {
         res.json({
             'token': 'disabled',
+            ...(usesBasicAuth ? { ticket: makeTicket() } : {}),
         });
     });
 }

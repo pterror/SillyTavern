@@ -4,10 +4,10 @@ import type { OxlintConfig } from 'vite-plus/lint';
 const PAGE_BANNED_GLOBALS = [
     { name: '$', message: 'No jQuery in packages/.' },
     { name: 'jQuery', message: 'No jQuery in packages/.' },
-    { name: 'fetch', message: 'Only the client talks to the server; send an action.' },
-    { name: 'EventSource', message: 'Only the client talks to the server.' },
-    { name: 'XMLHttpRequest', message: 'Only the client talks to the server.' },
-    { name: 'WebSocket', message: 'Only the client talks to the server.' },
+    { name: 'fetch', message: 'Only the connection talks to the server; send an action.' },
+    { name: 'EventSource', message: 'Only the connection talks to the server.' },
+    { name: 'XMLHttpRequest', message: 'Only the connection talks to the server.' },
+    { name: 'WebSocket', message: 'Only the connection talks to the server.' },
     { name: 'setTimeout', message: "No timers; wait for the server's answer or push." },
     { name: 'setInterval', message: "No timers; wait for the server's answer or push." },
     { name: 'localStorage', message: 'Keep state on the server, device state included.' },
@@ -68,7 +68,7 @@ export const lintConfig = {
             rules: { 'st/declared-imports': 'off' },
         },
         {
-            files: ['packages/page/src/client.ts'],
+            files: ['packages/page/src/connection.ts'],
             rules: {
                 'no-restricted-globals': [
                     'error',

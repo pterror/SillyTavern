@@ -9,6 +9,7 @@ import { RateLimiterMemory, RateLimiterRes } from 'rate-limiter-flexible';
 import { getAllUserHandles, toKey, getPasswordHash } from '../users.js';
 import { getConfigValue, safeReadFileSync } from '../util.js';
 import { getIpAddress, retryAfter } from '../express-common.js';
+import { takeTicket } from '../connection-tickets.js';
 
 const PER_USER_BASIC_AUTH = !!getConfigValue('perUserBasicAuth', false, 'boolean');
 const ENABLE_ACCOUNTS = !!getConfigValue('enableUserAccounts', false, 'boolean');
@@ -35,6 +36,7 @@ const basicAuthMiddleware = async function (request, response, callback) {
         const authHeader = request.headers.authorization;
 
         if (!authHeader) {
+            if (takeTicket(request)) return callback();
             return unauthorizedResponse(response);
         }
 

@@ -610,6 +610,7 @@ export function settingsFeature(
 
     const feature = defineFeature({
         schemas: actions,
+        saves: { 'settings.pick.create': 'steps', 'settings.pick.rename': 'steps', 'settings.pick.remove': 'steps' },
         views: { [VIEW]: read, [LIVE_VIEW]: readLive, [TOKENS_VIEW]: readTokens },
         followChat: [VIEW, LIVE_VIEW, TOKENS_VIEW],
         actions: {

@@ -203,6 +203,17 @@ export function backgroundsFeature(ports: Ports) {
 
     return defineFeature({
         schemas: actions,
+        saves: {
+            'backgrounds.upload': 'files',
+            'backgrounds.rename': 'files',
+            'backgrounds.delete': 'files',
+            'backgrounds.copyToSystem': 'files',
+            'backgrounds.folders.create': 'files',
+            'backgrounds.folders.rename': 'files',
+            'backgrounds.folders.delete': 'files',
+            'backgrounds.folders.add': 'steps',
+            'backgrounds.folders.remove': 'steps',
+        },
         views: { [VIEW]: read, [SHOWN_VIEW]: readShown },
         followChat: [VIEW, SHOWN_VIEW],
         actions: {

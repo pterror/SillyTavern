@@ -1,4 +1,4 @@
-import { changeStreamRetryDelayMs } from './change-stream-backoff.js';
+import { openConnection } from '/ui/entry.js';
 import { deviceId } from './device-id.js';
 
 /** sessionStorage key for the window's home session, its id on the server. */
@@ -20,8 +20,10 @@ let startedChat = null;
 /** @type {(() => string | null | undefined) | null} */
 let chatSession = null;
 let ready = false;
-/** Max wait for the stream's `session` frame before loading anyway. */
-export const STREAM_WAIT_MS = 3000;
+/** Max wait for the connection before loading anyway. */
+export const CONNECTION_WAIT_MS = 3000;
+const START_RETRY_FIRST_MS = 1000;
+const START_RETRY_MAX_MS = 60000;
 /** @type {Promise<void> | null} */
 let preparing = null;
 /** @type {() => Record<string, string>} */
@@ -133,7 +135,7 @@ function setSession(session) {
     write(globalThis.sessionStorage, TAB_KEY, session);
     if (session === before) return;
     holdLock(session);
-    if (ready) reconnect();
+    if (ready) connection?.restart();
 }
 
 /**
@@ -169,7 +171,7 @@ async function started(body) {
         } catch (err) {
             console.error('session/start: fetch failed, retrying', err);
         }
-        await new Promise(resolve => setTimeout(resolve, changeStreamRetryDelayMs(tries)));
+        await new Promise(resolve => setTimeout(resolve, Math.min(START_RETRY_FIRST_MS * 2 ** tries, START_RETRY_MAX_MS)));
     }
 }
 
@@ -208,7 +210,7 @@ async function leaveSharedToken() {
         const session = tabSession();
         if (session === null) mintToken();
         else await forkFrom(session, true);
-        if (!ready || session === null) reconnect();
+        if (!ready || session === null) connection?.restart();
     } catch (err) {
         console.error('leaveSharedToken: fork failed', err);
     } finally {
@@ -235,129 +237,127 @@ function watchSharedToken() {
     say('hello');
 }
 
+/** @typedef {import('/ui/entry.js').Refusal} Refusal */
+
 /**
- * @typedef {object} StreamHandlers
- * @property {(message: any) => void} message
+ * @typedef {object} ConnectionHandlers
  * @property {() => void} open
- * @property {() => void} error
+ * @property {() => void} lost
+ * @property {(reason: Refusal) => void} refused why the server isn't reached while normal requests work
  */
 
-/** @type {StreamHandlers | null} */
-let handlers = null;
-/** @type {{ kind: 'message' | 'open' | 'error', message?: any }[]} */
-const queued = [];
-/** @type {EventSource | null} */
-let source = null;
-let failedTries = 0;
+/**
+ * @typedef {object} NoticeHandlers for the old page
+ * @property {(notice: any) => void} message
+ * @property {() => void} missed notices were lost, so what they are about must be read again
+ */
+
+/**
+ * Keeps events until there are handlers for them.
+ * @template T
+ */
+function handlersOf() {
+    /** @type {T | null} */
+    let handlers = null;
+    /** @type {((to: T) => void)[]} */
+    const queued = [];
+    return {
+        /** @param {(to: T) => void} event */
+        tell(event) {
+            if (handlers) event(handlers);
+            else queued.push(event);
+        },
+        /** @param {T} to */
+        set(to) {
+            handlers = to;
+            for (const each of queued.splice(0)) each(to);
+        },
+    };
+}
+
+/** @type {ReturnType<typeof handlersOf<ConnectionHandlers>>} */
+const state = handlersOf();
+/** @type {ReturnType<typeof handlersOf<NoticeHandlers>>} */
+const notices = handlersOf();
+let openedBefore = false;
+
+/** @type {import('/ui/entry.js').PageConnection | null} */
+let connection = null;
+/** @type {Promise<unknown>} resolves once the window has its session */
+let sessionStarted = Promise.resolve();
 /** @type {(() => void) | null} */
 let gotSession = null;
 
 /**
- * @param {'message' | 'open' | 'error'} kind
- * @param {any} [message]
+ * @typedef {object} Login
+ * @property {string | null} ticket for the connection, from the response that had the CSRF token
+ * @property {() => Promise<string | null>} renew gets a new CSRF token and ticket
  */
-function deliver(kind, message) {
-    if (!handlers) {
-        queued.push({ kind, message });
-        return;
-    }
-    if (kind === 'message') handlers.message(message);
-    else handlers[kind]();
+
+/** @param {Login} login */
+function connect(login) {
+    // The server makes tickets only where the browser may not send the login with a connection.
+    const usesTickets = login.ticket !== null;
+    let ticket = login.ticket;
+    connection = openConnection({
+        path: '/api/ui/connection',
+        async ticket() {
+            const unused = ticket;
+            ticket = null;
+            return usesTickets ? unused ?? await login.renew() : null;
+        },
+        async hello(renew) {
+            await sessionStarted;
+            if (renew) await login.renew();
+            return { csrf: requestHeaders()['X-CSRF-Token'], session: homeSession(), tab: tabToken(), device: deviceId() };
+        },
+        opened(resumed) {
+            gotSession?.();
+            gotSession = null;
+            if (!resumed) {
+                if (newPage) newPage.connected();
+                else unknown = true;
+                if (openedBefore) notices.tell(to => to.missed());
+            }
+            openedBefore = true;
+            state.tell(to => to.open());
+        },
+        lost: () => state.tell(to => to.lost()),
+        refused: reason => state.tell(to => to.refused(reason)),
+        async held() {
+            await forkFrom(homeSession());
+            if (!ready) connection?.restart();
+        },
+        receive(message) {
+            if (message.type === 'views') newPage?.views(/** @type {import('/ui/entry.js').ViewPush} */ (message));
+            else notices.tell(to => to.message(message));
+        },
+    });
 }
 
 /**
- * @param {string} session
+ * Sends an action over the window's connection.
+ * @type {import('/ui/entry.js').PageConnection['act']}
  */
-function streamUrl(session) {
-    const p = new URLSearchParams({ token: tabToken(), device: deviceId(), session });
-    return `/api/characters/changes/stream?${p}`;
-}
-
-/**
- * @param {boolean} [isRebuild]
- */
-function connect(isRebuild = false) {
-    const named = tabSession();
-    if (named === null) return;
-    const es = new EventSource(streamUrl(named));
-    source = es;
-    let opened = false;
-    es.onopen = () => {
-        opened = true;
-        failedTries = 0;
-        deliver('open');
-    };
-    es.onmessage = (event) => {
-        let message;
-        try {
-            message = JSON.parse(event.data);
-        } catch {
-            message = null;
-        }
-        if (source !== es) return;
-        if (!takeSessionFrame(message)) deliver('message', message);
-    };
-    es.onerror = () => {
-        if (source !== es) return;
-        deliver('error');
-        if (named === tabSession() && es.readyState !== EventSource.CLOSED) return;
-        es.close();
-        if (isRebuild && !opened) failedTries++;
-        setTimeout(() => {
-            if (source === es) connect(true);
-        }, changeStreamRetryDelayMs(failedTries));
-    };
-}
-
-function reconnect() {
-    if (typeof EventSource === 'undefined') return;
-    source?.close();
-    connect();
+export function act(session, type, payload, file) {
+    if (!connection) throw new Error('This tab has no connection yet. Reload the page.');
+    return connection.act(session, type, payload, file);
 }
 
 /** @typedef {{ views: (push: import('/ui/entry.js').ViewPush) => void, connected: () => void }} NewPage */
 /** @type {NewPage | null} */
 let newPage = null;
-/** @type {EventSource | null} the stream that delivered our `session` frame; it carries `views` */
-let startedOn = null;
+/** Whether the server knows nothing about the window yet, and `newPage` wasn't there to tell it. */
+let unknown = false;
 
 /**
- * Routes `views` frames to the new page; calls `connected` immediately if the stream has already started.
- * @param {NewPage} handlers
+ * `views` gets the new page's pushes; `connected` is called whenever the server knows nothing about the window.
+ * @param {NewPage} page
  */
-export function attachNewPage(handlers) {
-    newPage = handlers;
-    if (startedOn !== null && startedOn === source) handlers.connected();
-}
-
-/**
- * @param {any} message
- */
-function takeSessionFrame(message) {
-    switch (message?.type) {
-        case 'session': {
-            if (message.held) {
-                const es = source;
-                es?.close();
-                source = null;
-                void forkFrom(message.session).then(() => {
-                    if (source === null) connect();
-                });
-                return true;
-            }
-            if (message.session !== tabSession()) return true;
-            gotSession?.();
-            gotSession = null;
-            startedOn = source;
-            newPage?.connected();
-            return true;
-        }
-        case 'views':
-            newPage?.views(message);
-            return true;
-        default:
-            return false;
-    }
+export function attachNewPage(page) {
+    newPage = page;
+    if (unknown) page.connected();
+    unknown = false;
 }
 
 /**
@@ -378,16 +378,17 @@ function watchPageLife() {
             const session = tabSession();
             if (session !== null && await lockHeld(session)) await forkFrom(session);
             else holdLock(session);
-            if (ready && tabSession() === session) reconnect();
         })();
     });
 }
 
 /**
+ * Gives the window its session and connects it.
  * @param {() => Record<string, string>} headers
+ * @param {Login} login
  * @returns {Promise<void>}
  */
-export function prepareTabSession(headers) {
+export function prepareTabSession(headers, login) {
     requestHeaders = headers;
     preparing ??= (async () => {
         write(globalThis.localStorage, OLD_DEVICE_KEY, null);
@@ -398,29 +399,31 @@ export function prepareTabSession(headers) {
         const sameTab = stored !== null && read(globalThis.sessionStorage, LEFT_KEY) === stored;
         write(globalThis.sessionStorage, LEFT_KEY, null);
         watchPageLife();
-        if (stored !== null && !sameTab && await lockHeld(stored)) await forkFrom(stored);
-        else await startWindow(stored);
-        if (typeof EventSource !== 'undefined') {
-            await new Promise(resolve => {
-                const timer = setTimeout(() => resolve(undefined), STREAM_WAIT_MS);
-                gotSession = () => {
-                    clearTimeout(timer);
-                    resolve(undefined);
-                };
-                connect();
-            });
-        }
+        const taken = stored !== null && !sameTab && await lockHeld(stored);
+        const welcomed = new Promise(resolve => gotSession = () => resolve(undefined));
+        sessionStarted = taken ? forkFrom(stored) : startWindow(stored);
+        connect(login);
+        await sessionStarted;
+        await Promise.race([welcomed, new Promise(resolve => setTimeout(resolve, CONNECTION_WAIT_MS))]);
         ready = true;
     })();
     return preparing;
 }
 
 /**
- * @param {StreamHandlers} h
+ * What happened before is told now.
+ * @param {ConnectionHandlers} to
  */
-export function onChangeStream(h) {
-    handlers = h;
-    for (const e of queued.splice(0)) deliver(e.kind, e.message);
+export function onConnection(to) {
+    state.set(to);
+}
+
+/**
+ * Notices that came before are told now.
+ * @param {NoticeHandlers} to
+ */
+export function onNotices(to) {
+    notices.set(to);
 }
 
 /**

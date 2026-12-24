@@ -262,6 +262,8 @@ performance:
   # through 2/4/8/16 workers but never tested past 16 - the cap keeps the AUTOMATIC default inside evidence
   # actually gathered, without capping what you can set explicitly here.
   localImportWorkerPoolSize: 0
+  # Compresses what the server and an open page send each other.
+  connectionCompression: true
   # Configures gzip compression for client requests with large payloads (e.g. settings or chat saves).
   requestCompression:
     # Enable request compression.

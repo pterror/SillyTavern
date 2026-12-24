@@ -80,7 +80,8 @@ import { TOKEN_KEY_KINDS, readCount, tokenKeyHash } from './token-count-store.js
 import { textMatches } from './text-matches.js';
 import { damageMessage } from './damaged.js';
 import { getEngine } from '../engine/load.js';
-import { openReading, outsideReadings } from '../engine/reads.js';
+import { openReading, outsideReadings, reading } from '../engine/reads.js';
+import { actionsOf, duringAction } from './action-memory.js';
 import { hashGreetingText } from './greeting-ops.js';
 import { scopedMacroSources, macroAuthorshipOf } from '../public/scripts/text-authorship.js';
 import { scopeMacroValues } from './message-macros.js';
@@ -1039,11 +1040,25 @@ export const tabs = tabsFeature(tabPorts, [
     CHARACTERS_PAGE,
 ]);
 
+/** @param {unknown} error e.g. the account was closed */
+const notRemembered = error => console.warn('[actions] an action is not remembered:', error);
+
 export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isToken: isTokenSetting }), swipesFeature(swipesPorts), activationsFeature(activationsPorts), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature], {
     sessionStore: {
         read: async (user, session) => readTabStates(await libOf(user), session),
         write: async (user, session, name, value) => writeTabState(await libOf(user), session, name, value),
     },
+    memory: {
+        during: async (user, action, act) => duringAction((await libOf(user)).store, action, act),
+        find: async (user, id) => actionsOf((await libOf(user)).store).find(id),
+        answered(user, id, answer, soon) {
+            void libOf(user).then(lib => actionsOf(lib.store).answered(id, answer, soon)).catch(notRemembered);
+        },
+        forget(user, id) {
+            void libOf(user).then(lib => actionsOf(lib.store).forget(id)).catch(notRemembered);
+        },
+    },
+    acting: act => reading(act),
     // One reading (`engine/reads.js`) per view read, spanning all its parts.
     reading() {
         const one = openReading();

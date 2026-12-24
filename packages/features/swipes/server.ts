@@ -437,6 +437,7 @@ export function swipesFeature(ports: Ports) {
 
     return defineFeature({
         schemas: actions,
+        saves: { 'swipes.write': 'steps', 'swipes.add': 'steps', 'swipes.undo': 'steps', 'swipes.redo': 'steps' },
         views: {
             [LIST_VIEW]: readList,
             [COUNTS_VIEW]: readCounts,

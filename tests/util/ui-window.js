@@ -60,49 +60,41 @@ export function windowCopy() {
 }
 
 /**
- * Test client for a UI window: connects to `ui`, records and applies pushes, and sends actions to `/api/ui/action`.
- * @param {{ router: any, connect: Function }} ui
- * @param {import('express').Express} app an app that serves `ui.router` at `/api/ui/action` for `user`
+ * Test client for a UI window: connects to `ui`, records and applies pushes, and sends actions.
+ * @param {{ connect: Function }} ui
  * @param {{ handle: string, directories: { root: string } }} user
  * @param {string} home
  * @param {Record<string, string>} [pages] page tab session -> session it acts for
  */
-export async function uiWindow(ui, app, user, home, pages = {}) {
+export async function uiWindow(ui, user, home, pages = {}) {
     const copy = windowCopy();
     /** @type {any[]} */
     const pushes = [];
     let applied = 0;
     /** @type {(() => void)[]} */
     let waiting = [];
-    const server = app.listen(0, '127.0.0.1');
-    await new Promise(resolve => server.once('listening', resolve));
-
-    const connection = ui.connect(user, home, null, (/** @type {any} */ push) => {
-        pushes.push(push);
-        assert.equal(push.seq, applied + 1, 'pushes arrive in order');
-        applied = push.seq;
-        copy.apply(push);
+    const push = (/** @type {any} */ each) => {
+        pushes.push(each);
+        assert.equal(each.seq, applied + 1, 'pushes arrive in order');
+        applied = each.seq;
+        copy.apply(each);
         for (const done of waiting) done();
         waiting = [];
-    });
+    };
+    const connection = ui.connect(user, home, null, { push });
     const detaches = [connection.attach(home), ...Object.entries(pages).map(([page, actsFor]) => connection.attach(page, actsFor))];
 
     /**
      * @param {string} type
      * @param {unknown} payload
      * @param {string} [session] session of the acting tab
+     * @param {{ id?: string, upload?: { path: string, name: string, type: string, size: number } }} [more]
      * @returns {Promise<any>} the answer, after the pushes up to `answer.at.seq` are applied
      */
-    async function act(type, payload, session = home) {
-        const res = await fetch(`http://127.0.0.1:${/** @type {any} */ (server.address()).port}/api/ui/action`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-ST-Session': session },
-            body: JSON.stringify({ type, payload }),
-        });
-        const text = await res.text();
-        const answer = JSON.parse(text);
+    async function act(type, payload, session = home, more = {}) {
+        const answer = await connection.act({ ...more, session, type, payload });
         while (answer.at && applied < answer.at.seq) await new Promise(done => waiting.push(/** @type {() => void} */ (done)));
-        return { ...answer, bytes: Buffer.byteLength(text) };
+        return answer;
     }
 
     const sessions = Object.fromEntries([home, ...Object.keys(pages)].map(session => [session, { views: [] }]));
@@ -116,8 +108,6 @@ export async function uiWindow(ui, app, user, home, pages = {}) {
         async close() {
             for (const detach of detaches) detach();
             connection.close();
-            server.closeAllConnections?.();
-            await new Promise(done => server.close(done));
         },
     };
 }

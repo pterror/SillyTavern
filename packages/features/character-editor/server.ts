@@ -486,6 +486,18 @@ export function characterEditorFeature(ports: Ports) {
 
     const feature = defineFeature({
         schemas: actions,
+        saves: {
+            'characterEditor.open': 'steps',
+            'characterEditor.new': 'steps',
+            'characterEditor.newImage': 'steps',
+            'characterEditor.write': 'steps',
+            'characterEditor.set': 'steps',
+            'characterEditor.undo': 'steps',
+            'characterEditor.redo': 'steps',
+            'characterEditor.greetingWrite': 'steps',
+            'characterEditor.greetingAdd': 'steps',
+            'characterEditor.greeting': 'steps',
+        },
         views: {
             [CARD_VIEW]: readCard,
             [EDITS_VIEW]: readEdits,
