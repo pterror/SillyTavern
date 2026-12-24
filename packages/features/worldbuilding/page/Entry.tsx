@@ -7,6 +7,7 @@ import { Name } from '@st/page/name';
 import { PAGE as NAME_STYLES_PAGE } from '@st/name-styles/protocol';
 import { LOOP_CHECK_VISITS_PER_WRITE, MAX_CARDS_PER_REQUEST, MENTION_PAGES_AT_MOST } from '../protocol.ts';
 import type {
+    DamagedEntryView,
     Deleted,
     MentionsPage,
     OpenEntryView,
@@ -15,7 +16,7 @@ import type {
     BacklinksView,
     RelationKind,
 } from '../protocol.ts';
-import { Cell, Label, Picture } from './Cards.tsx';
+import { Cell, DamagedCard, Label, Picture } from './Cards.tsx';
 import { REGION_ATTRIBUTES } from './Drag.tsx';
 import type { CardActions } from './Cards.tsx';
 import { useWb } from './context.ts';
@@ -51,6 +52,19 @@ async function showLook(tab: Tab, wb: Wb, thing: string): Promise<void> {
     }
     const shown = await opened.client.send('nameStyles.open', { thing });
     if (!shown.ok) wb.say(shown.error);
+}
+
+export function DamagedEntryPage(props: { entry: DamagedEntryView; worldName: string; onWorld: () => void }) {
+    return (
+        <article class="wb-entry">
+            <div class="wb-rels">
+                <button type="button" class="wb-rels-world" onClick={() => props.onWorld()}>
+                    {props.worldName}
+                </button>
+            </div>
+            <DamagedCard label={props.entry.label} />
+        </article>
+    );
 }
 
 export function EntryPage(props: {

@@ -6,6 +6,7 @@ import { ask } from '@st/page/dialog';
 import { LOOP_CHECK_VISITS_PER_WRITE, SELECTION_COUNT_LIMIT } from '../protocol.ts';
 import type {
     BulkAction,
+    DamagedEntryCell,
     Deleted,
     EntryCell,
     EntrySettings,
@@ -106,6 +107,28 @@ export function EntryRows(props: { cell: RegionCell; depth: number; context: Row
                     <>
                         <Row cell={cell() as EntryCell} depth={props.depth} context={props.context} />
                         <For each={(cell() as EntryCell).region}>
+                            {(inner) => <EntryRows cell={inner} depth={props.depth + 1} context={props.context} />}
+                        </For>
+                    </>
+                )}
+            </Match>
+            <Match when={props.cell.cell === 'damagedEntry' && props.cell}>
+                {(cell) => (
+                    <>
+                        <div class="wb-tr wb-tr-more" style={{ 'padding-left': `${16 + props.depth * 20}px` }}>
+                            <span />
+                            <span class="wb-dim">
+                                <Show when={(cell() as DamagedEntryCell).label}>
+                                    {(label) => (
+                                        <>
+                                            <Label named={label()} />{' '}
+                                        </>
+                                    )}
+                                </Show>
+                                {t("This entry is damaged and can't be read.")}
+                            </span>
+                        </div>
+                        <For each={(cell() as DamagedEntryCell).region}>
                             {(inner) => <EntryRows cell={inner} depth={props.depth + 1} context={props.context} />}
                         </For>
                     </>

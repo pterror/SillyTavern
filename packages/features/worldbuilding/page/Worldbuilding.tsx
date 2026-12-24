@@ -19,8 +19,10 @@ import {
 import type {
     NavigationTarget,
     AxesView,
+    DamagedEntryView,
     EntryView,
     LastChangeView,
+    OpenEntryView,
     OverviewView,
     BacklinksViewport,
     BacklinksView,
@@ -37,7 +39,7 @@ import type { Asked } from './compat.ts';
 import { WbProvider } from './context.ts';
 import type { Wb } from './context.ts';
 import { DragLayer, dragControl } from './Drag.tsx';
-import { EntryPage } from './Entry.tsx';
+import { DamagedEntryPage, EntryPage } from './Entry.tsx';
 import { Icon } from './icons.tsx';
 import { PLAIN_ROWS_PER_SCREEN, aheadIn, pageLayout, sameLayout } from './layout.ts';
 import type { PageLayout } from './layout.ts';
@@ -391,15 +393,28 @@ export function Worldbuilding(props: Props) {
                                     }
                                 >
                                     {(entry) => (
-                                        <EntryPage
-                                            entry={entry()}
-                                            backlinks={visibleBacklinks()}
-                                            kinds={currentKinds()}
-                                            worldName={selectedWorld().name}
-                                            groupBy={currentOverview()?.groupBy ?? null}
-                                            actions={actions}
-                                            onWorld={() => void navigate({ kind: 'back' })}
-                                        />
+                                        <Show
+                                            when={!('damaged' in entry()) && entry()}
+                                            fallback={
+                                                <DamagedEntryPage
+                                                    entry={entry() as DamagedEntryView}
+                                                    worldName={selectedWorld().name}
+                                                    onWorld={() => void navigate({ kind: 'back' })}
+                                                />
+                                            }
+                                        >
+                                            {(readable) => (
+                                                <EntryPage
+                                                    entry={readable() as OpenEntryView}
+                                                    backlinks={visibleBacklinks()}
+                                                    kinds={currentKinds()}
+                                                    worldName={selectedWorld().name}
+                                                    groupBy={currentOverview()?.groupBy ?? null}
+                                                    actions={actions}
+                                                    onWorld={() => void navigate({ kind: 'back' })}
+                                                />
+                                            )}
+                                        </Show>
                                     )}
                                 </Show>
                             )}

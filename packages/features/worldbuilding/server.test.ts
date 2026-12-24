@@ -412,9 +412,10 @@ function world(
         worlds.set(id, { id, name, entries: 0, isGlobal: false, picture: null });
         return { book: id };
     };
-    const entries = new Map<string, { text: string; deleted: boolean; picture: string | null }>([
+    const entries = new Map<string, { text: string; deleted: boolean; damaged?: true; picture: string | null }>([
         ['7', { text: 'Ilse keeps the lamp.', deleted: false, picture: null }],
         ['8', { text: 'The Lantern House', deleted: false, picture: null }],
+        ['9', { text: '', deleted: false, damaged: true, picture: null }],
     ]);
     const descriptions = new Map<string, string>();
     // Character `42`'s embedded lorebook; not in the world list.
@@ -438,6 +439,7 @@ function world(
         const found = entries.get(entry);
         if (!found) return null;
         if (found.deleted) return { deleted: true };
+        if (found.damaged) return { deleted: false, damaged: true, label: named(entry, `name ${entry}`) };
         return {
             deleted: false,
             entryKey: entry,
@@ -1581,7 +1583,8 @@ test("keeps a range's width when following a rank", () => {
 });
 
 const entryOpen = (view: EntryView): OpenEntryView => {
-    if (view.book === null || view.deleted) throw new Error(`no open entry: ${JSON.stringify(view)}`);
+    if (view.book === null || view.deleted || 'damaged' in view)
+        throw new Error(`no open entry: ${JSON.stringify(view)}`);
     return view;
 };
 
@@ -1829,6 +1832,19 @@ test('shows an entry deleted elsewhere under its last label', async () => {
         entry: '8',
         deleted: true,
         label: named('8', 'name 8'),
+    });
+});
+
+test('opens a damaged entry as damaged, under its label', async () => {
+    const w = world(3);
+    await w.act('worldbuilding.navigate', overviewNavigation(open));
+    await w.act('worldbuilding.navigate', navigation({ kind: 'entry', entry: '9' }, { backlinks }));
+    expect(await w.view<EntryView>(ENTRY_VIEW)).toEqual({
+        book: '1',
+        entry: '9',
+        deleted: false,
+        damaged: true,
+        label: named('9', 'name 9'),
     });
 });
 

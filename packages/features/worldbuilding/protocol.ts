@@ -178,13 +178,25 @@ export type DeletedEntryPlaceholderCell = {
     region: RegionCell[];
 };
 
+// An entry whose content can't be read. `label` is null if that can't be read either.
+export type DamagedEntryCell = {
+    cell: 'damagedEntry';
+    occurrence: string;
+    entry: string;
+    entryKey: string | null;
+    label: Named | null;
+    groupingKindRelationsTargetingThis: number;
+    alreadyOpenAbove: boolean;
+    region: RegionCell[];
+};
+
 export type OverflowTile = {
     cell: 'overflowTile';
     occurrence: string;
     groupingKindRelationsTargetingRegionEntryHidden: number;
 };
 
-export type RegionCell = EntryCell | DeletedEntryPlaceholderCell | OverflowTile;
+export type RegionCell = EntryCell | DamagedEntryCell | DeletedEntryPlaceholderCell | OverflowTile;
 
 export type StepLanding = { occurrence: string; topLevelRank: number };
 
@@ -205,7 +217,7 @@ export function sameLayout(one: OverviewLayout, other: OverviewLayout): boolean 
 }
 
 // Top-level card. Its rank (index across the overview's pages) is implied by list order.
-export type OverviewCell = EntryCell | DeletedEntryPlaceholderCell;
+export type OverviewCell = EntryCell | DamagedEntryCell | DeletedEntryPlaceholderCell;
 
 // One read's worth of top-level entries; page `k` holds ranks from `k * pageSize`.
 export type OverviewPage = { firstRank: number; entries: OverviewCell[] };
@@ -366,12 +378,14 @@ export type FilterItem = v.InferOutput<typeof filterItem>;
 
 export type DeletedEntryView = EntryAt & { deleted: true; label: Named | null };
 
+export type DamagedEntryView = EntryAt & { deleted: false; damaged: true; label: Named | null };
+
 export type BacklinksSection = {
     kind: string;
     kindName: string | null;
     count: number;
     firstRank: number;
-    entries: EntryCell[];
+    entries: (EntryCell | DamagedEntryCell)[];
     stepLanding: StepLanding | null;
 };
 
@@ -379,7 +393,7 @@ export type BacklinksView = (EntryAt & { sections: BacklinksSection[] }) | { boo
 
 export type BacklinksViewport = v.InferOutput<typeof backlinksViewport>;
 
-export type EntryView = OpenEntryView | DeletedEntryView | { book: null };
+export type EntryView = OpenEntryView | DamagedEntryView | DeletedEntryView | { book: null };
 
 // The first KEY_SUGGESTIONS_LIMIT of the world's keys starting with `typed`, in byte order. `keys`: how many of the
 // world's keys have that text.
@@ -527,7 +541,8 @@ export const shapeOf = (view: Pick<SavedView, 'drawing' | 'columns' | 'rows'>): 
 
 // Card in a board or grid cell, nested in the regions of the grouping relation's targets. `inCell` is false for a region
 // head drawn only to hold members that are in the cell.
-export type CellCard = Omit<EntryCell, 'region'> & { inCell: boolean; region: CellCard[] };
+export type ReadableCellCard = Omit<EntryCell, 'region'> & { inCell: boolean; region: CellCard[] };
+export type CellCard = ReadableCellCard | (Omit<DamagedEntryCell, 'region'> & { inCell: boolean; region: CellCard[] });
 
 // `count` stops at CELL_COUNT_LIMIT or when the request's reads run out; `capped`: there may be more. `drops`: the item is
 // a relation to one entry, so a card dropped in its column or row gains that relation.
@@ -569,7 +584,11 @@ export type ResolvedChip = {
     depth: Depth;
 };
 
-export type ResultsPage = { cursor: string | null; entries: EntryCell[]; next: string | null };
+export type ResultsPage = {
+    cursor: string | null;
+    entries: (EntryCell | DamagedEntryCell)[];
+    next: string | null;
+};
 
 // `generation` counts filters set, so the page can tell a new filter from the shown one. `pages`: the requested run, as
 // in MentionedIn.
