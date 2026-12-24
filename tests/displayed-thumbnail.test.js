@@ -1,22 +1,19 @@
-import { describe, expect, jest, test, mock } from 'bun:test';
+import { describe, expect, test, mock } from 'bun:test';
 
-/** @type {any} */
-let backgroundSettings = {};
-mock.module('../public/scripts/new-ui-page.js', () => ({ newUi: () => ({ backgrounds: { background_settings: backgroundSettings } }) }));
+let animated = true;
+mock.module('../public/scripts/new-ui-page.js', () => ({ newUi: () => ({ backgrounds: { animatedThumbnails: () => animated } }) }));
 const { displayedThumbnail } = await import('../public/scripts/displayed-thumbnail.js');
 
 describe('displayedThumbnail', () => {
     test('shows the animated thumbnail unless animated thumbnails are off', () => {
-        backgroundSettings = {};
-        expect(displayedThumbnail('/thumbnail/animated', '/thumbnail/still')).toBe('/thumbnail/animated');
-        backgroundSettings = { animatedThumbnails: false };
+        animated = false;
         expect(displayedThumbnail('/thumbnail/animated', '/thumbnail/still')).toBe('/thumbnail/still');
-        backgroundSettings = { animatedThumbnails: true };
+        animated = true;
         expect(displayedThumbnail('/thumbnail/animated', '/thumbnail/still')).toBe('/thumbnail/animated');
     });
 
     test('shows the thumbnail of an image without a still', () => {
-        backgroundSettings = { animatedThumbnails: false };
+        animated = false;
         expect(displayedThumbnail('/thumbnail/plain', null)).toBe('/thumbnail/plain');
     });
 });
