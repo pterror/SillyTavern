@@ -36,6 +36,8 @@ fn temp_dir(name: &str) -> PathBuf {
 struct NoHooks;
 
 impl Hooks for NoHooks {
+    fn died(&self, _: &str) {}
+
     fn flush_extra(&self, _: &Keyspace, _: &Mem, _: &[Arc<Run>]) -> KsResult<Vec<(Vec<u8>, Val)>> {
         Ok(Vec::new())
     }

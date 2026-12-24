@@ -47,7 +47,8 @@ pub mod world_search;
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, RwLock, Weak};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock, Weak};
 
 use damage::{BatchItem, guarded};
 use derive::{Layer, Loc, Memo, Out, Pending, View, apply, deriver};
@@ -60,6 +61,7 @@ use crate::keyspace::val::{Val, counter_value, fold};
 use crate::keyspace::{Hooks, Keyspace, KsConfig, KsError, Mem};
 use crate::log::format::{FieldRef, Record, Value, kind_by_name};
 use crate::log::{self, Cursor, Layout, Log, LogError, Opened, Start, TailFile, max_commit};
+use crate::sync::lock;
 
 pub type EntityKey = (u64, Vec<u8>);
 
@@ -118,6 +120,8 @@ pub enum StoreError {
     Entry(String),
     Replay(String),
     Failed(String),
+    /// One of the store's own threads panicked.
+    Broken(String),
     Closed,
     InUse(std::path::PathBuf),
 }
@@ -134,6 +138,10 @@ impl std::fmt::Display for StoreError {
             StoreError::Failed(why) => write!(
                 f,
                 "store stopped after a failed write ({why}); reopen it"
+            ),
+            StoreError::Broken(why) => write!(
+                f,
+                "store stopped after an internal error ({why}); reopen it"
             ),
             StoreError::Closed => write!(f, "store closed"),
             StoreError::InUse(dir) => write!(
@@ -246,10 +254,10 @@ impl Done {
         }
     }
 
-    fn fail(self, why: &str) {
+    fn fail(self, e: StoreError) {
         match self {
-            Done::Commit(d, _) => d(Err(StoreError::Failed(why.into()))),
-            Done::Job(d) => d(Err(StoreError::Failed(why.into()))),
+            Done::Commit(d, _) => d(Err(e)),
+            Done::Job(d) => d(Err(e)),
         }
     }
 }
@@ -359,6 +367,11 @@ struct Inner {
     watchers: Mutex<Vec<Watcher>>,
     /// Count of `Changed` sent to watchers.
     told: AtomicU64,
+    /// Why the store broke: the message of a panic on one of its own threads. The state in memory is unknown then, so
+    /// it is neither read nor flushed anymore; the log has every answered commit.
+    broken: OnceLock<String>,
+    /// A cleaned file is kept because a snapshot older than its relocation is held; dropping it retries.
+    held_back: AtomicBool,
 }
 
 /// Called on each publish of derived entries, on the publishing thread.
@@ -374,8 +387,6 @@ struct CleanState {
     /// Cleaned file -> first sequence whose snapshots see its records relocated. Files cleaned before this opening
     /// have no entry, since no older snapshot can be held.
     removable_from: std::collections::HashMap<u64, u64>,
-    /// A cleaned file is kept because a snapshot older than its relocation is held; dropping it retries.
-    held_back: bool,
     /// Files that hold, or need, a damaged record: left as they are, and not tried again until the next opening.
     kept: HashSet<u64>,
 }
@@ -383,6 +394,9 @@ struct CleanState {
 pub struct Store {
     inner: Arc<Inner>,
     closed: AtomicBool,
+    /// Whether `close` is done, not just begun.
+    shut: Mutex<bool>,
+    shut_cv: Condvar,
 }
 
 impl Store {
@@ -461,8 +475,15 @@ impl Store {
         let inner = Arc::new_cyclic(|me: &Weak<Inner>| {
             let activity = |step: fn(&Inner) -> bool| {
                 let a = Activity::new(exec);
-                let me = me.clone();
-                a.set_step(Box::new(move || me.upgrade().is_some_and(|i| step(&i))));
+                let (me, dying) = (me.clone(), me.clone());
+                a.set_step(Box::new(move || {
+                    me.upgrade().is_some_and(|i| i.broken.get().is_none() && step(&i))
+                }));
+                a.set_died(Box::new(move |why| {
+                    if let Some(i) = dying.upgrade() {
+                        i.died(why);
+                    }
+                }));
                 a
             };
             Inner {
@@ -520,6 +541,8 @@ impl Store {
                 id: OPENINGS.fetch_add(1, Ordering::Relaxed),
                 watchers: Mutex::default(),
                 told: AtomicU64::new(0),
+                broken: OnceLock::new(),
+                held_back: AtomicBool::new(false),
             }
         });
         if !read_only {
@@ -536,6 +559,8 @@ impl Store {
         Ok(Store {
             inner,
             closed: AtomicBool::new(false),
+            shut: Mutex::new(false),
+            shut_cv: Condvar::new(),
         })
     }
 
@@ -638,6 +663,7 @@ impl Store {
     /// entries, runs and log files it reads are not dropped.
     pub fn snapshot(&self) -> StoreResult<Snapshot> {
         self.inner.wait_ready()?;
+        self.inner.intact()?;
         Ok(Snapshot {
             snap: Some(self.inner.ks.snapshot_shared()),
             inner: self.inner.clone(),
@@ -680,6 +706,7 @@ impl Store {
             )));
         }
         self.inner.wait_ready()?;
+        self.inner.intact()?;
         let _g = self.inner.gate.read().unwrap();
         self.inner.preview(records, f)
     }
@@ -820,10 +847,12 @@ impl Store {
     }
 
     pub fn read(&self, pos: u64) -> StoreResult<Record> {
+        self.inner.intact()?;
         Ok(self.inner.log.read(pos)?)
     }
 
     pub fn feed(&self, from: u64, limit: usize) -> StoreResult<(Vec<(u64, Record)>, u64)> {
+        self.inner.intact()?;
         let mut out = Vec::new();
         let mut next = from;
         let mut copy = false;
@@ -895,6 +924,7 @@ impl Store {
         let mut c = self.inner.clean.lock().unwrap();
         loop {
             drop(c);
+            self.inner.intact()?;
             self.inner.clean_act.wait_idle();
             c = self.inner.clean.lock().unwrap();
             if !c.relocating {
@@ -911,8 +941,20 @@ impl Store {
 
     fn shut(&self, flush: bool) {
         if self.closed.swap(true, Ordering::AcqRel) {
+            let shut = lock(&self.shut);
+            drop(self.shut_cv.wait_while(shut, |shut| !*shut));
             return;
         }
+        let result = catch_unwind(AssertUnwindSafe(|| self.wind_down(flush)));
+        lock(&self.inner.lock).take();
+        *lock(&self.shut) = true;
+        self.shut_cv.notify_all();
+        if let Err(panic) = result {
+            resume_unwind(panic);
+        }
+    }
+
+    fn wind_down(&self, flush: bool) {
         let i = &self.inner;
         i.clean.lock().unwrap().stop = true;
         i.clean_cv.notify_all();
@@ -943,14 +985,14 @@ impl Store {
         i.check_off.store(true, Ordering::Release);
         i.check_act.wait_idle();
         i.protect_act.wait_idle();
-        if flush && !i.read_only && i.is_ready() {
+        if flush && !i.read_only && i.is_ready() && i.broken.get().is_none() {
             i.ks.freeze_at(i.log.durable_end());
             let _ = i.ks.wait_flushed();
         }
         i.ks.stop();
-        i.lock.lock().unwrap().take();
     }
 
+    /// Returns once the store is closed, also when another call closes it.
     pub fn close(&self) {
         self.shut(true);
     }
@@ -1323,6 +1365,7 @@ pub struct Snapshot {
 
 impl Reads for Snapshot {
     fn derived<T>(&self, f: impl FnOnce(&View) -> StoreResult<T>) -> StoreResult<T> {
+        self.inner.intact()?;
         let view = View {
             layers: Vec::new(),
             pending: Vec::new(),
@@ -1349,7 +1392,8 @@ impl Reads for Snapshot {
 impl Drop for Snapshot {
     fn drop(&mut self) {
         drop(self.snap.take());
-        if self.inner.clean.lock().unwrap().held_back {
+        // Not behind the cleaner's lock, which it holds while it reads from disk.
+        if self.inner.held_back.load(Ordering::SeqCst) {
             self.inner.clean_act.kick();
         }
     }
@@ -1357,7 +1401,11 @@ impl Drop for Snapshot {
 
 impl Drop for Store {
     fn drop(&mut self) {
-        self.close();
+        if std::thread::panicking() {
+            let _ = catch_unwind(AssertUnwindSafe(|| self.close()));
+        } else {
+            self.close();
+        }
     }
 }
 
@@ -1388,8 +1436,52 @@ impl Inner {
         }
     }
 
+    fn intact(&self) -> StoreResult<()> {
+        match self.broken.get() {
+            Some(why) => Err(StoreError::Broken(why.clone())),
+            None => Ok(()),
+        }
+    }
+
+    /// After a panic on one of the store's threads: answers everything outstanding with an error, and makes everything
+    /// later fail.
+    fn died(&self, why: &str) {
+        let broken = || StoreError::Broken(why.into());
+        let _ = self.broken.set(why.into());
+        self.check_off.store(true, Ordering::Release);
+        self.pipe.clear_poison();
+        self.jobs.clear_poison();
+        self.tail.clear_poison();
+        self.unchecked.clear_poison();
+        self.ready.clear_poison();
+        self.clean.clear_poison();
+        self.watchers.clear_poison();
+        self.gate.clear_poison();
+        self.ks.die();
+        let (open, syncing) = {
+            let mut p = lock(&self.pipe);
+            p.failed.get_or_insert_with(|| why.into());
+            (std::mem::take(&mut p.open), p.syncing.take())
+        };
+        let queued: Vec<Job> = lock(&self.jobs).queue.drain(..).collect();
+        for d in [Some(open), syncing].into_iter().flatten().flat_map(|g| g.dones) {
+            d.fail(broken());
+        }
+        for j in queued {
+            fail_job(j, broken());
+        }
+        if matches!(*lock(&self.ready), Replay::Running(_)) {
+            self.set_ready(Err(why.into()));
+        }
+        self.clean_cv.notify_all();
+    }
+
     fn submit(&self, job: Job) {
         let mut j = self.jobs.lock().unwrap();
+        if let Some(why) = self.broken.get() {
+            drop(j);
+            return fail_job(job, StoreError::Broken(why.clone()));
+        }
         if j.closed {
             drop(j);
             return fail_job(job, StoreError::Closed);
@@ -1457,6 +1549,18 @@ impl Inner {
         f: impl FnOnce(&View) -> StoreResult<T>,
     ) -> StoreResult<T> {
         let p = self.pipe.lock().unwrap();
+        // A panic here changes nothing in the pipe, so it must not poison it.
+        let result = catch_unwind(AssertUnwindSafe(|| self.preview_over(&p, records, f)));
+        drop(p);
+        result.unwrap_or_else(|panic| resume_unwind(panic))
+    }
+
+    fn preview_over<T>(
+        &self,
+        p: &Pipe,
+        records: Vec<Record>,
+        f: impl FnOnce(&View) -> StoreResult<T>,
+    ) -> StoreResult<T> {
         if let Some(why) = &p.failed {
             return Err(StoreError::Failed(why.clone()));
         }
@@ -1853,7 +1957,9 @@ impl Inner {
             }
             return true;
         }
-        let mut p = self.pipe.lock().unwrap();
+        let Ok(mut p) = self.pipe.lock() else {
+            return false; // the step that panicked reports it
+        };
         let full = p.loading.is_none()
             && p.open
                 .layout
@@ -2084,7 +2190,9 @@ impl Inner {
     }
 
     fn sync_step(&self) -> bool {
-        let mut p = self.pipe.lock().unwrap();
+        let Ok(mut p) = self.pipe.lock() else {
+            return false; // the step that panicked reports it
+        };
         if p.open.dones.is_empty() || !self.ks.pool().room_or_wait(&self.sync_act) {
             return false;
         }
@@ -2107,8 +2215,16 @@ impl Inner {
         drop(p);
         self.prepare_act.kick();
         let written = self.tail.lock().unwrap().write(&self.log, file, &runs);
-        let mut p = self.pipe.lock().unwrap();
-        let group = p.syncing.take().unwrap();
+        let mut p = lock(&self.pipe);
+        // None after a panic elsewhere (`died`): these records are in the log, but not in the state.
+        let Some(group) = p.syncing.take() else {
+            drop(p);
+            let why = self.broken.get().cloned().unwrap_or_default();
+            for d in dones {
+                d.fail(StoreError::Broken(why.clone()));
+            }
+            return false;
+        };
         match written {
             Ok(bytes) => {
                 self.log.set_durable(end);
@@ -2126,7 +2242,7 @@ impl Inner {
                 let queued: Vec<Job> = self.jobs.lock().unwrap().queue.drain(..).collect();
                 drop(p);
                 for d in dones.into_iter().chain(open.dones) {
-                    d.fail(&why);
+                    d.fail(StoreError::Failed(why.clone()));
                 }
                 for j in queued {
                     fail_job(j, StoreError::Failed(why.clone()));
@@ -2138,7 +2254,7 @@ impl Inner {
 
     fn clean_step(&self) -> bool {
         if !self.is_ready() || {
-            let p = self.pipe.lock().unwrap();
+            let p = lock(&self.pipe);
             p.loading.is_some() || p.failed.is_some()
         } {
             return false;
@@ -2307,9 +2423,13 @@ impl Inner {
                     .get(&file)
                     .copied()
                     .unwrap_or(0);
-                if self.ks.oldest_snapshot().is_some_and(|oldest| oldest < from) {
-                    held_back = true;
-                    continue;
+                let held = || self.ks.oldest_snapshot().is_some_and(|oldest| oldest < from);
+                if held() {
+                    self.held_back.store(true, Ordering::SeqCst);
+                    if held() {
+                        held_back = true;
+                        continue;
+                    }
                 }
                 let size = std::fs::metadata(self.log.file_path(file)).map_or(0, |m| m.len());
                 {
@@ -2323,7 +2443,9 @@ impl Inner {
                 self.clean.lock().unwrap().removable_from.remove(&file);
             }
         }
-        self.clean.lock().unwrap().held_back = held_back;
+        if !held_back {
+            self.held_back.store(false, Ordering::SeqCst);
+        }
         Ok(())
     }
 
@@ -2421,6 +2543,12 @@ impl Hooks for StoreHooks {
         Ok(out)
     }
 
+    fn died(&self, why: &str) {
+        if let Some(inner) = self.0.upgrade() {
+            inner.died(why);
+        }
+    }
+
     fn flushed(&self, _: &Keyspace) {
         if let Some(inner) = self.0.upgrade() {
             inner.clean_act.kick();
@@ -2434,6 +2562,8 @@ mod basis_tests;
 mod bench_tests;
 #[cfg(test)]
 mod books_tests;
+#[cfg(test)]
+mod broken_tests;
 #[cfg(test)]
 mod carriers_tests;
 #[cfg(test)]

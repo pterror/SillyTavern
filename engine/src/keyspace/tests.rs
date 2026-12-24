@@ -29,6 +29,8 @@ fn small_pool() -> Arc<Pool> {
 struct NoHooks;
 
 impl Hooks for NoHooks {
+    fn died(&self, _: &str) {}
+
     fn flush_extra(&self, _: &Keyspace, _: &Mem, _: &[Arc<Run>]) -> KsResult<Vec<(Vec<u8>, Val)>> {
         Ok(Vec::new())
     }

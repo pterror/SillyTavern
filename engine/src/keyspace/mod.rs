@@ -21,6 +21,8 @@ use run::{
 };
 use val::Val;
 
+use crate::sync::lock;
+
 #[derive(Debug)]
 pub enum KsError {
     Io(io::Error),
@@ -113,7 +115,7 @@ impl std::ops::Deref for SnapshotOf<'_> {
 
 impl Drop for Snapshot<'_> {
     fn drop(&mut self) {
-        let mut seqs = self.ks.seqs.lock().unwrap();
+        let mut seqs = lock(&self.ks.seqs);
         if let std::collections::btree_map::Entry::Occupied(mut e) = seqs.readers.entry(self.seq) {
             *e.get_mut() -= 1;
             if *e.get() == 0 {
@@ -235,6 +237,8 @@ pub trait Hooks: Send + Sync {
         older: &[Arc<Run>],
     ) -> KsResult<Vec<(Vec<u8>, Val)>>;
     fn flushed(&self, ks: &Keyspace);
+    /// A flush or merge panicked; the keyspace does nothing anymore.
+    fn died(&self, why: &str);
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -306,6 +310,8 @@ pub struct Keyspace {
     seqs: Mutex<Seqs>,
     /// Set by `open_read_only`: never writes a file, so never flushes or merges.
     read_only: bool,
+    /// See `die`.
+    dead: AtomicBool,
 }
 
 #[derive(Default)]
@@ -400,8 +406,17 @@ impl Keyspace {
         let ks = Arc::new_cyclic(|me: &std::sync::Weak<Keyspace>| {
             let activity = |step: fn(&Keyspace) -> bool| {
                 let a = Activity::new(&pool.exec);
-                let me = me.clone();
-                a.set_step(Box::new(move || me.upgrade().is_some_and(|ks| step(&ks))));
+                let (me, dying) = (me.clone(), me.clone());
+                a.set_step(Box::new(move || {
+                    me.upgrade().is_some_and(|ks| !ks.dead.load(Ordering::SeqCst) && step(&ks))
+                }));
+                a.set_died(Box::new(move |why| {
+                    let Some(ks) = dying.upgrade() else { return };
+                    ks.die();
+                    if let Some(h) = ks.hooks.get() {
+                        h.died(why);
+                    }
+                }));
                 a
             };
             Keyspace {
@@ -430,6 +445,7 @@ impl Keyspace {
                 hooks: OnceLock::new(),
                 flush_unit: AtomicU64::new(unit),
                 read_only,
+                dead: AtomicBool::new(false),
             }
         });
         pool.register(&ks);
@@ -828,9 +844,28 @@ impl Keyspace {
         self.pool.after_insert();
     }
 
+    /// Stops flushing and merging for good, after a panic left the entries in memory in an unknown state. Waiting
+    /// calls return, and the locks work again.
+    pub(crate) fn die(&self) {
+        self.dead.store(true, Ordering::SeqCst);
+        self.version.clear_poison();
+        self.write.clear_poison();
+        self.jobs.clear_poison();
+        self.merging.clear_poison();
+        self.seqs.clear_poison();
+        for m in &self.version().mems {
+            m.clear_poison();
+        }
+        let _w = lock(&self.write);
+        self.flushed_cv.notify_all();
+    }
+
     pub fn freeze_at(&self, end: u64) {
         let mut w = self.write.lock().unwrap();
         while self.version().mems.len() > self.cfg.max_frozen {
+            if self.dead.load(Ordering::SeqCst) {
+                return;
+            }
             self.flush_act.kick();
             w = self.pool.exec.wait(&self.write, &self.flushed_cv, w);
         }
@@ -865,7 +900,9 @@ impl Keyspace {
         let failures = self.jobs.lock().unwrap().flush_failures;
         let mut w = self.write.lock().unwrap();
         while self.version().mems.len() > 1 {
-            if self.jobs.lock().unwrap().flush_failures > failures {
+            if self.dead.load(Ordering::SeqCst)
+                || self.jobs.lock().unwrap().flush_failures > failures
+            {
                 return Err(KsError::Io(io::Error::other("flush failed")));
             }
             self.flush_act.kick();
@@ -1244,10 +1281,10 @@ impl Keyspace {
     }
 
     pub fn stop(&self) {
-        self.jobs.lock().unwrap().stop = true;
+        lock(&self.jobs).stop = true;
         self.flush_act.wait_idle();
         self.merge_act.wait_idle();
-        Self::abandon(&mut self.merging.lock().unwrap());
+        Self::abandon(&mut lock(&self.merging));
     }
 
     pub fn inserted(&self) -> u64 {
@@ -1282,12 +1319,12 @@ impl Keyspace {
 
 impl Drop for Keyspace {
     fn drop(&mut self) {
-        self.jobs.lock().unwrap().stop = true;
-        let v = self.version();
+        lock(&self.jobs).stop = true;
+        let v = lock(&self.version).clone();
         let bytes: Vec<i64> = v
             .mems
             .iter()
-            .map(|m| m.read().unwrap().bytes() as i64)
+            .map(|m| m.read().unwrap_or_else(|e| e.into_inner()).bytes() as i64)
             .collect();
         self.pool.released(bytes[1..].iter().sum(), bytes[0]);
     }

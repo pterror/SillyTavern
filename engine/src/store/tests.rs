@@ -1158,6 +1158,10 @@ fn assert_same_files(dir: &Path, before: &BTreeMap<PathBuf, Vec<u8>>) {
     assert!(changed.is_empty(), "refused open changed {changed:?}");
 }
 
+fn is_load_part(path: &Path) -> bool {
+    path.file_name().unwrap().to_string_lossy().starts_with("parts-")
+}
+
 const QUIET: StoreConfig = StoreConfig {
     ks: KsConfig {
         log_bytes: 1 << 40,
@@ -1192,7 +1196,19 @@ fn second_open_fails() {
         );
         assert!(e.to_string().contains(&dir.display().to_string()), "{e}");
     }
-    assert_same_files(&dir, &before);
+    // The load's threads append to their `parts-` files meanwhile.
+    let (parts, others): (BTreeMap<_, _>, BTreeMap<_, _>) = files_in(&dir)
+        .into_iter()
+        .partition(|(p, _)| is_load_part(p));
+    for (path, was) in &before {
+        let now = parts.get(path).or(others.get(path));
+        let kept = match is_load_part(path) {
+            true => now.is_some_and(|now| now.starts_with(was)),
+            false => now == Some(was),
+        };
+        assert!(kept, "refused open changed {path:?}");
+    }
+    assert!(others.keys().all(|p| before.contains_key(p)), "refused open added a file");
     l.finish().unwrap();
     workload(&s, &mut model, 300, 100);
     model.check(&s);

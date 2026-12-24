@@ -11,6 +11,7 @@ pub mod log;
 pub mod memory;
 pub mod search;
 pub mod store;
+pub mod sync;
 #[cfg(not(feature = "measure"))]
 mod store_binding;
 
