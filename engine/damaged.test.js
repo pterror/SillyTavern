@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
+import { damageText, damageable, dropRepairData } from '../tests/util/damage.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 import { testEngines } from '../tests/util/test-engines.js';
 import { DamagedItem } from './damaged.js';
@@ -35,6 +36,7 @@ for (const [name, engine] of Object.entries(testEngines())) {
             if (id === 2n) damaged.push(positions[1], positions[2], positions[5]);
         }
         const file = fs.readdirSync(dir).find(f => f.startsWith('log-')) ?? '';
+        dropRepairData(dir);
         const bytes = fs.readFileSync(path.join(dir, file));
         for (const position of damaged) bytes[Number(position) + 6000] ^= 1;
         fs.writeFileSync(path.join(dir, file), bytes);
@@ -77,5 +79,30 @@ for (const [name, engine] of Object.entries(testEngines())) {
         assert.equal(found.atLeast, false);
         assert.equal(found.offsets.length, 3);
         await store.close();
+    });
+}
+
+for (const [name, engine] of Object.entries(testEngines())) {
+    test(`${name}: a damaged text is repaired and the repair reported`, async () => {
+        const root = path.join(tmp, `${name}-repaired`);
+        const dir = path.join(root, 'store');
+        const store = await engine.Store.open(dir);
+        const [, position] = await store.commit([
+            { kind: 'entityCreate', entity: 1n, type: 0, key: 'card', added: 0 },
+            { kind: 'textValue', entity: 1n, field: 1, text: damageable('ada') },
+        ]);
+        await store.close();
+        const file = fs.readdirSync(dir).find(f => f.startsWith('log-')) ?? '';
+        const before = fs.readFileSync(path.join(dir, file));
+        const at = before.indexOf('<ada>') + 1;
+        assert.equal(damageText({ root }, 'ada', { repairable: true }), 1);
+
+        const again = await engine.Store.open(dir);
+        assert.equal((await again.read(position)).text, damageable('ada'));
+        const { damagedLogFiles, repairedLogFiles } = again.stats();
+        assert.deepEqual(damagedLogFiles, []);
+        assert.deepEqual(repairedLogFiles, [{ file, blocks: 1, offsets: [at - at % 4096], written: true }]);
+        await again.close();
+        assert.deepEqual(fs.readFileSync(path.join(dir, file)), before);
     });
 }

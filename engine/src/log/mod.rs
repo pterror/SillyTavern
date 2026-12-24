@@ -1,4 +1,7 @@
 pub mod format;
+mod parity;
+mod repair;
+mod rs;
 mod sums;
 
 use std::collections::VecDeque;
@@ -13,6 +16,8 @@ use format::{
     get_uvarint, kind_by_header, skip_body,
 };
 
+pub use repair::RepairedFile;
+use repair::Repairs;
 pub use sums::DamagedFile;
 use sums::{Kept, Sums};
 
@@ -175,6 +180,36 @@ fn find_damage(cfg: &Config, file: u64, rest: &[u8], base: u64) -> Option<Corrup
     })
 }
 
+struct Groups {
+    /// Where the last whole group ends.
+    end: Cursor,
+    count: u64,
+    /// Checksums of the blocks read.
+    seen: Vec<u32>,
+}
+
+/// Follows a file's groups up to the first that isn't whole or can't be read.
+fn follow_groups(cfg: &Config, file: u64, reader: &LogFile, len: u64) -> LogResult<Groups> {
+    let mut scanner = Scanner::unchecked(cfg, file, reader, 0, len);
+    scanner.seen = Some(Vec::new());
+    let (mut end, mut count) = (Cursor::file_start(file), 0);
+    loop {
+        match scanner.next() {
+            Ok(Some((_, Item::Trailer(true)))) => {
+                (end.offset, end.ctx) = (scanner.offset, scanner.ctx);
+                count += 1;
+            }
+            Ok(Some((_, Item::Trailer(false))))
+            | Ok(None)
+            | Err(LogError::Format { .. } | LogError::Io(_)) => break,
+            Ok(Some(_)) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let seen = scanner.seen.unwrap();
+    Ok(Groups { end, count, seen })
+}
+
 pub fn position(file: u64, offset: u64) -> u64 {
     (file << FILE_SHIFT) | offset
 }
@@ -211,34 +246,55 @@ fn after(block: u64, start: u64, end: u64) -> u64 {
     }
 }
 
-struct LogFile {
-    #[cfg(any(unix, windows))]
-    file: File,
-    #[cfg(not(any(unix, windows)))]
-    file: Mutex<File>,
+enum LogFile {
+    Disk {
+        #[cfg(any(unix, windows))]
+        file: File,
+        #[cfg(not(any(unix, windows)))]
+        file: Mutex<File>,
+        #[cfg(test)]
+        path: PathBuf,
+    },
+    Memory(Vec<u8>),
 }
 
 impl LogFile {
-    fn new(file: File) -> Self {
-        #[cfg(any(unix, windows))]
-        return LogFile { file };
-        #[cfg(not(any(unix, windows)))]
-        return LogFile {
+    fn open(path: &Path) -> io::Result<Self> {
+        let file = File::open(path)?;
+        Ok(LogFile::Disk {
+            #[cfg(any(unix, windows))]
+            file,
+            #[cfg(not(any(unix, windows)))]
             file: Mutex::new(file),
-        };
+            #[cfg(test)]
+            path: path.to_path_buf(),
+        })
     }
 
     fn read_at(&self, mut buf: &mut [u8], mut offset: u64) -> io::Result<usize> {
+        let file = match self {
+            LogFile::Memory(bytes) => {
+                let from = bytes.get(offset as usize..).unwrap_or_default();
+                let n = from.len().min(buf.len());
+                buf[..n].copy_from_slice(&from[..n]);
+                return Ok(n);
+            }
+            LogFile::Disk { file, .. } => file,
+        };
+        #[cfg(test)]
+        if let LogFile::Disk { path, .. } = self {
+            crate::faults::read(path, offset, buf.len())?;
+        }
         let mut total = 0;
         while !buf.is_empty() {
             #[cfg(unix)]
-            let n = std::os::unix::fs::FileExt::read_at(&self.file, buf, offset)?;
+            let n = std::os::unix::fs::FileExt::read_at(file, buf, offset)?;
             #[cfg(windows)]
-            let n = std::os::windows::fs::FileExt::seek_read(&self.file, buf, offset)?;
+            let n = std::os::windows::fs::FileExt::seek_read(file, buf, offset)?;
             #[cfg(not(any(unix, windows)))]
             let n = {
                 use std::io::{Read, Seek, SeekFrom};
-                let mut f = self.file.lock().unwrap();
+                let mut f = file.lock().unwrap();
                 f.seek(SeekFrom::Start(offset))?;
                 f.read(buf)?
             };
@@ -273,6 +329,8 @@ struct Scanner<'a> {
     last_len: u64,
     /// Checksums that each block read must match, and where a mismatch is reported.
     sums: Option<(Arc<Sums>, &'a Shared)>,
+    /// Whether blocks that don't match are repaired.
+    repair: bool,
     /// Collects the checksum of each block read.
     seen: Option<Vec<u32>>,
 }
@@ -300,6 +358,7 @@ impl<'a> Scanner<'a> {
             crc: group_seed(position(file_index, start)),
             last_len: 0,
             sums: None,
+            repair: false,
             seen: None,
         }
     }
@@ -314,23 +373,13 @@ impl<'a> Scanner<'a> {
             return Ok(());
         }
         let old = self.buf.len();
-        let (read_to, crcs) = match &self.sums {
-            Some((sums, _)) => sums.expected(have, want),
-            None => (want, Vec::new()),
-        };
-        self.buf.resize(old + (read_to - have) as usize, 0);
-        let n = self.file.read_at(&mut self.buf[old..], have)?;
-        self.buf.truncate(old + n);
         if let Some((sums, shared)) = &self.sums {
-            for (offset, crc) in (have..).step_by(self.block as usize).zip(crcs) {
-                let at = old + (offset - have) as usize;
-                let len = (read_to - offset).min(self.block) as usize;
-                let read = self.buf.get(at..at + len);
-                if read.is_none_or(|b| crc32c::crc32c(b) != crc) && !sums.was_unread(offset) {
-                    self.buf.truncate(old);
-                    return Err(shared.found_block(self.file_index, offset));
-                }
-            }
+            let range = (have, want);
+            shared.read_blocks(self.file_index, self.file, sums, range, self.repair, &mut self.buf)?;
+        } else {
+            self.buf.resize(old + (want - have) as usize, 0);
+            let n = self.file.read_at(&mut self.buf[old..], have)?;
+            self.buf.truncate(old + n);
         }
         if let Some(seen) = &mut self.seen {
             seen.extend(self.buf[old..].chunks(self.block as usize).map(crc32c::crc32c));
@@ -497,6 +546,7 @@ struct Shared {
     readers: Mutex<VecDeque<(u64, Arc<LogFile>)>>,
     stats: Mutex<Stats>,
     sums: Kept,
+    repairs: Repairs,
     read_only: bool,
 }
 
@@ -664,6 +714,9 @@ impl Log {
                 }
             }
         }
+        let (copies, protected) = repair::list(&cfg, dir)?;
+        // Files after the last log file are never protected, so if there seem to be any, a log file is missing.
+        last = last.max(protected);
         let tail_file = last.unwrap_or(match start {
             Start::List => 0,
             Start::From(f) => f,
@@ -674,48 +727,39 @@ impl Log {
             ctx: Ctx::default(),
         };
         let mut tail_sums = Sums::new(cfg.block_size);
+        let (mut exists, mut repaired, mut lost) = (false, Vec::new(), false);
         if let Some(file) = last {
             let path = dir.join(file_name(&cfg, file));
-            let read_handle = File::open(&path)?;
-            let len = read_handle.metadata()?.len();
-            let reader = LogFile::new(read_handle);
-            let mut scanner = Scanner::unchecked(&cfg, file, &reader, 0, len);
-            scanner.seen = Some(Vec::new());
-            let mut groups = 0;
-            loop {
-                match scanner.next() {
-                    Ok(Some((_, Item::Trailer(true)))) => {
-                        (cursor.offset, cursor.ctx) = (scanner.offset, scanner.ctx);
-                        groups += 1;
-                    }
-                    Ok(Some((_, Item::Trailer(false))))
-                    | Ok(None)
-                    | Err(LogError::Format { .. }) => break,
-                    Ok(Some(_)) => {}
-                    Err(e) => return Err(e),
+            let (mut reader, len) = match LogFile::open(&path) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (LogFile::Memory(Vec::new()), 0),
+                f => (f?, fs::metadata(&path)?.len()),
+            };
+            let copies = copies.get(&file).cloned().unwrap_or_default();
+            let mut groups = follow_groups(&cfg, file, &reader, len)?;
+            let end = groups.end.offset;
+            if len > end || repair::reaches_past(&cfg, dir, file, &copies, end) {
+                let m = repair::mend(&cfg, dir, file, &copies, end)?;
+                if let Some(e) = m.unread_after {
+                    return Err(e.into());
                 }
-            }
-            let seen = scanner.seen.unwrap();
-            tail_sums = sums::of_tail(&cfg, &reader, &seen, cursor.offset)?;
-            if len > cursor.offset {
-                let mut rest = vec![0; (len - cursor.offset) as usize];
-                let n = reader.read_at(&mut rest, cursor.offset)?;
-                rest.truncate(n);
-                if let Some(corruption) = find_damage(&cfg, file, &rest, cursor.offset) {
+                let good = m.good.len() as u64;
+                reader = LogFile::Memory(m.good.clone());
+                groups = follow_groups(&cfg, file, &reader, good)?;
+                if let Some(corruption) = m.corruption {
                     return Err(LogError::Corrupt(Corruption {
                         file: file_name(&cfg, file),
-                        groups_before: groups,
+                        groups_before: groups.count,
                         ..corruption
                     }));
                 }
                 if !read_only {
-                    let handle = OpenOptions::new().write(true).open(&path)?;
-                    crate::faults::set_len(&path, cursor.offset)?;
-                    handle.set_len(cursor.offset)?;
-                    crate::faults::op(crate::faults::Op::Sync, &path)?;
-                    handle.sync_data()?;
+                    repair::write_mended(&cfg, dir, file, &m)?;
                 }
+                (repaired, lost) = (m.changed, m.stored_to > good);
             }
+            cursor = groups.end;
+            tail_sums = sums::of_tail(&cfg, &reader, &groups.seen, cursor.offset)?;
+            exists = path.exists();
         }
         let shared = Arc::new(Shared {
             cfg,
@@ -733,8 +777,16 @@ impl Log {
             readers: Mutex::new(VecDeque::new()),
             stats: Mutex::new(Stats::default()),
             sums: Kept::new(tail_file, tail_sums),
+            repairs: Repairs::new(copies),
             read_only,
         });
+        shared.repaired(tail_file, &repaired, !read_only);
+        if lost {
+            shared.found_block(tail_file, cursor.offset);
+        }
+        if !read_only {
+            shared.settle()?;
+        }
         Ok(Opened {
             log: Log {
                 shared,
@@ -743,7 +795,7 @@ impl Log {
             cursor,
             tail: TailFile {
                 file: cursor.file,
-                exists: last.is_some(),
+                exists,
                 handle: None,
             },
             first_file,
@@ -806,8 +858,8 @@ impl Log {
     }
 
     fn open_reader(&self, file: u64) -> LogResult<Arc<LogFile>> {
-        match File::open(self.file_path(file)) {
-            Ok(f) => Ok(Arc::new(LogFile::new(f))),
+        match LogFile::open(&self.file_path(file)) {
+            Ok(f) => Ok(Arc::new(f)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Err(LogError::Removed(file)),
             Err(e) => Err(e.into()),
         }
@@ -906,8 +958,8 @@ impl Log {
 
     pub fn read_staged(&self, dir: &Path, pos: u64) -> LogResult<(Record, u64)> {
         let (file, offset) = split(pos);
-        let reader = match File::open(dir.join(file_name(&self.shared.cfg, file))) {
-            Ok(f) => LogFile::new(f),
+        let reader = match LogFile::open(&dir.join(file_name(&self.shared.cfg, file))) {
+            Ok(f) => f,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(LogError::Removed(file)),
             Err(e) => return Err(e.into()),
         };
@@ -1271,5 +1323,7 @@ fn write_all_at(file: &File, bytes: &[u8], offset: u64) -> io::Result<()> {
     }
 }
 
+#[cfg(test)]
+mod repair_tests;
 #[cfg(test)]
 mod tests;

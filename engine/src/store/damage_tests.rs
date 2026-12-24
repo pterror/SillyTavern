@@ -135,8 +135,19 @@ fn flip(path: &Path, at: u64, mask: u8) {
     fs::write(path, bytes).unwrap();
 }
 
-/// Turns an `x` well inside the text of the record at `pos` into a `y`, and gives the block it is in.
+/// Deletes what damage could be repaired from.
+fn unprotect(s: &Store) {
+    s.inner.check_act.wait_idle();
+    s.inner.protect_act.wait_idle();
+    let dir = &s.inner.dir;
+    for n in [names(dir, "parity-"), names(dir, "copy-")].concat() {
+        fs::remove_file(dir.join(n)).unwrap();
+    }
+}
+
+/// Turns an `x` well inside the text of the record at `pos` into a `y`, beyond repair, and gives the block it is in.
 fn damage_text(s: &Store, pos: u64) -> u64 {
+    unprotect(s);
     let at = offset_of(pos) + 200;
     let path = s.log().file_path(file_of(pos));
     assert_eq!(fs::read(&path).unwrap()[at as usize], b'x');
@@ -510,12 +521,14 @@ fn cleaning_gives_up_on_a_file_whose_records_cant_be_copied() {
     let (s, pos) = mostly_dead(&dir);
     drop(s);
     let s = open(&dir, SMALL);
-    wait_checked(&s);
+    // Before the opening's own cleaning gets to the file.
+    s.inner.clean.lock().unwrap().stop = true;
+    s.wait_ready().unwrap();
+    s.clean().unwrap();
     let file = file_of(pos);
-    s.inner.clean_act.wait_idle();
     {
         let mut c = s.inner.clean.lock().unwrap();
-        (c.file, c.relocating) = (Some((file, pos)), true);
+        (c.file, c.relocating, c.stop) = (Some((file, pos)), true, false);
     }
     s.inner.relocated()(Err(StoreError::Entry("made up".into())));
     clean_all(&s);
@@ -713,4 +726,134 @@ fn damage_in_data_to_replay_refuses_to_open() {
         drop(s);
         fs::remove_dir_all(&dir).unwrap();
     }
+}
+
+/// Like `damage_text`, but leaves what it can be repaired from.
+fn damage_text_repairably(s: &Store, pos: u64) {
+    let at = offset_of(pos) + 200;
+    let path = s.log().file_path(file_of(pos));
+    assert_eq!(fs::read(&path).unwrap()[at as usize], b'x');
+    flip(&path, at, 1);
+}
+
+fn assert_repaired(s: &Store, files: &[u64]) {
+    let repaired = s.repaired_log_files();
+    let names: Vec<String> = files.iter().map(|f| s.log().file_name(*f)).collect();
+    assert_eq!(repaired.iter().map(|r| r.file.clone()).collect::<Vec<_>>(), names);
+    assert!(repaired.iter().all(|r| r.written && r.blocks > 0), "{repaired:?}");
+    assert_eq!(s.damaged_log_files(), []);
+}
+
+#[test]
+fn damaged_texts_are_repaired_in_all_log_files() {
+    let dir = temp_dir("repair");
+    let s = filled(&dir, SMALL);
+    let files: std::collections::BTreeMap<u64, u64> =
+        (1..=CARDS).map(|e| text_at(&s, e)).map(|pos| (file_of(pos), pos)).collect();
+    wait_checked(&s);
+    s.close();
+    assert_eq!(names(&dir, "parity-").len(), names(&dir, "log-").len() - 1);
+    assert_eq!(names(&dir, "copy-").len(), 1);
+    let before: Vec<Vec<u8>> = files.keys().map(|f| fs::read(s.log().file_path(*f)).unwrap()).collect();
+    for pos in files.values() {
+        damage_text_repairably(&s, *pos);
+    }
+    drop(s);
+    let s = open(&dir, SMALL);
+    for e in 1..=CARDS {
+        assert_eq!(read_text(&s, e).unwrap(), card_text(e));
+    }
+    assert_repaired(&s, &files.keys().copied().collect::<Vec<_>>());
+    s.close();
+    let after: Vec<Vec<u8>> = files.keys().map(|f| fs::read(s.log().file_path(*f)).unwrap()).collect();
+    assert!(before == after, "not written back");
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_store_from_before_gets_extra_blocks_in_the_background() {
+    let dir = temp_dir("unprotected");
+    let s = filled(&dir, SMALL);
+    let pos = text_at(&s, 10);
+    wait_checked(&s);
+    s.close();
+    let expected = names(&dir, "parity-");
+    unprotect(&s);
+    drop(s);
+    let s = open(&dir, SMALL);
+    wait_checked(&s);
+    s.inner.protect_act.wait_idle();
+    assert_eq!(names(&dir, "parity-"), expected);
+    assert_eq!(names(&dir, "copy-").len(), 1);
+    damage_text_repairably(&s, pos);
+    assert_eq!(read_text(&s, 10).unwrap(), card_text(10));
+    assert_repaired(&s, &[file_of(pos)]);
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn damage_in_data_to_replay_is_repaired() {
+    let dir = temp_dir("replay-repair");
+    let s = filled(&dir, UNFLUSHED);
+    let positions = [text_at(&s, 10), text_at(&s, CARDS)];
+    wait_checked(&s);
+    s.abandon();
+    for pos in positions {
+        damage_text_repairably(&s, pos);
+    }
+    drop(s);
+    let s = open(&dir, UNFLUSHED);
+    s.wait_ready().unwrap();
+    for e in 1..=CARDS {
+        assert_eq!(read_text(&s, e).unwrap(), card_text(e));
+    }
+    assert_repaired(&s, &positions.map(file_of));
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn cleaning_repairs_a_file_and_removes_all_that_belongs_to_it() {
+    let dir = temp_dir("clean-repair");
+    let (s, pos) = mostly_dead(&dir);
+    damage_text_repairably(&s, pos);
+    drop(s);
+    let s = open(&dir, SMALL);
+    clean_all(&s);
+    wait_checked(&s);
+    assert!(!s.log().file_path(file_of(pos)).exists());
+    assert_eq!(read_text(&s, 10).unwrap(), card_text(10));
+    assert_repaired(&s, &[file_of(pos)]);
+    s.close();
+    let logs = names(&dir, "log-");
+    let protected: Vec<String> = logs[..logs.len() - 1]
+        .iter()
+        .map(|n| n.replace("log-", "parity-").replace(".blk", ".ecc"))
+        .collect();
+    assert_eq!(names(&dir, "parity-"), protected);
+    assert_eq!(names(&dir, "copy-").len(), 1);
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_bulk_load_is_protected() {
+    let dir = temp_dir("bulk-repair");
+    let s = open(&dir, SMALL);
+    let mut l = s.loader().unwrap();
+    let recs = (1..=CARDS).flat_map(|e| [create(e), set_text(e, card_text(e))]);
+    l.add(recs.collect::<Vec<_>>()).unwrap();
+    l.finish().unwrap();
+    wait_checked(&s);
+    s.inner.protect_act.wait_idle();
+    let positions = [text_at(&s, 10), text_at(&s, CARDS)];
+    for (pos, e) in positions.into_iter().zip([10, CARDS]) {
+        damage_text_repairably(&s, pos);
+        assert_eq!(read_text(&s, e).unwrap(), card_text(e));
+    }
+    assert_repaired(&s, &positions.map(file_of));
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
 }

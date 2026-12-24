@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 
 use super::{
     Config, End, Item, Log, LogError, LogFile, LogResult, Scanner, Shared, file_name,
-    parse_file_name, split, sync_dir,
+    parse_file_name, repair, split, sync_dir,
 };
 use crate::faults;
 
@@ -29,7 +29,7 @@ const AT_LEAST: u32 = 2;
 const HELD: usize = 1024;
 
 /// Damaged blocks listed per file.
-const LISTED: usize = 64;
+pub(super) const LISTED: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Damage {
@@ -74,7 +74,7 @@ impl Sums {
         Sums::of(block, 0, Vec::new())
     }
 
-    fn of(block: u64, len: u64, crcs: Vec<u32>) -> Sums {
+    pub(super) fn of(block: u64, len: u64, crcs: Vec<u32>) -> Sums {
         Sums {
             block,
             blocks: Mutex::new(Blocks { len, crcs }),
@@ -106,8 +106,32 @@ impl Sums {
         (end, b.crcs[blocks].to_vec())
     }
 
+    pub(super) fn len(&self) -> u64 {
+        self.blocks.lock().unwrap().len
+    }
+
+    /// Block `b`'s length and checksum.
+    pub(super) fn block(&self, b: u64) -> Option<(usize, u32)> {
+        let blocks = self.blocks.lock().unwrap();
+        let crc = *blocks.crcs.get(b as usize)?;
+        let len = (blocks.len - b * self.block).min(self.block);
+        Some((len as usize, crc))
+    }
+
+    /// Whether the blocks from `start` on have the checksums `crcs`.
+    pub(super) fn has(&self, start: u64, crcs: &[u32]) -> bool {
+        let first = (start / self.block) as usize;
+        let blocks = self.blocks.lock().unwrap();
+        blocks.crcs.get(first..first + crcs.len()) == Some(crcs)
+    }
+
     pub(super) fn is_damaged(&self) -> bool {
         self.damage.is_some()
+    }
+
+    /// The disk didn't return some blocks when the file was checked, so they have no checksum.
+    pub(super) fn is_incomplete(&self) -> bool {
+        !self.unread.is_empty()
     }
 
     pub(super) fn was_unread(&self, offset: u64) -> bool {
@@ -272,8 +296,9 @@ pub(super) struct Kept {
     staged: Mutex<HashMap<u64, Arc<Sums>>>,
     unsaved: Mutex<Vec<(u64, Arc<Sums>)>>,
     waiting: Mutex<Option<Waiting>>,
-    /// Held while a checksum file is written or removed, so none is written for a removed log file.
-    disk: Mutex<()>,
+    /// Held while a checksum file or a finished file's extra blocks are put in place or removed, so none is written
+    /// for a removed log file.
+    pub(super) disk: Mutex<()>,
     found: Mutex<BTreeMap<u64, DamagedFile>>,
     /// Some file's records are read unverified.
     unverified: AtomicBool,
@@ -364,9 +389,18 @@ impl Shared {
             return;
         }
         self.sums.unsaved.lock().unwrap().push((file, sums));
+        self.wake();
+    }
+
+    pub(super) fn wake(&self) {
         if let Some(f) = &*self.sums.waiting.lock().unwrap() {
             f();
         }
+    }
+
+    /// The growing file and its checksums.
+    pub(super) fn growing(&self) -> (u64, Arc<Sums>) {
+        self.sums.tail.lock().unwrap().clone()
     }
 
     fn finish(&self, file: u64, sums: Arc<Sums>) {
@@ -398,21 +432,56 @@ impl Shared {
         Sums::decode(self.cfg.block_size, file, &bytes)
     }
 
+    /// A finished file's checksums from its commit groups, if it still has what protected it while it grew, and every
+    /// group is whole with the help of that. What had to be repaired is written back.
+    fn mended(&self, file: u64) -> LogResult<Option<Sums>> {
+        if !self.has_growing_protection(file) {
+            return Ok(None);
+        }
+        let m = repair::mend(&self.cfg, &self.dir, file, &self.copies_of(file), 0)?;
+        let len = m.good.len() as u64;
+        if len == 0 || m.cut || m.stored_to > len || m.unread_after.is_some() {
+            return Ok(None);
+        }
+        let sums = check(&self.cfg, file, &LogFile::Memory(m.good.clone()), len)?;
+        if !m.changed.is_empty() {
+            let written = if self.read_only {
+                Ok(false)
+            } else {
+                repair::write_mended(&self.cfg, &self.dir, file, &m).map(|()| true)
+            };
+            if let Err(e) = &written {
+                self.unwritten(file, e);
+            }
+            self.repaired(file, &m.changed, written.unwrap_or(false));
+        }
+        Ok(Some(sums))
+    }
+
     /// A finished file's saved checksums, or new ones from a full check. Also whether it was checked now.
     fn saved_or_checked(&self, file: u64) -> LogResult<(Arc<Sums>, bool)> {
-        let saved = self.saved(file);
+        let saved = self.saved(file).map(Arc::new).or_else(|| {
+            let sums = Arc::new(self.sums_from_ecc(file)?);
+            self.save_later(file, sums.clone());
+            Some(sums)
+        });
         let checked = saved.is_none();
         let sums = match saved {
-            Some(s) => Arc::new(s),
+            Some(s) => s,
             None => {
-                let f = match File::open(self.dir.join(file_name(&self.cfg, file))) {
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                        return Err(LogError::Removed(file));
+                let sums = Arc::new(match self.mended(file)? {
+                    Some(sums) => sums,
+                    None => {
+                        let path = self.dir.join(file_name(&self.cfg, file));
+                        let f = match LogFile::open(&path) {
+                            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                                return Err(LogError::Removed(file));
+                            }
+                            f => f?,
+                        };
+                        check(&self.cfg, file, &f, fs::metadata(&path)?.len())?
                     }
-                    f => f?,
-                };
-                let len = f.metadata()?.len();
-                let sums = Arc::new(check(&self.cfg, file, &LogFile::new(f), len)?);
+                });
                 if sums.unread.is_empty() {
                     self.save_later(file, sums.clone());
                 }
@@ -482,10 +551,12 @@ impl Log {
                 self.file_name(file)
             );
         }
+        self.shared.protect_later(file);
         true
     }
 
-    /// The finished files. Also removes checksum files that belong to none of them, or whose writing was cut short.
+    /// The finished files. Also removes checksum files, extra blocks and copies that belong to none of them nor to the
+    /// growing one, or whose writing was cut short.
     pub fn finished_files(&self) -> io::Result<Vec<u64>> {
         let sh = &self.shared;
         let _disk = sh.sums.disk.lock().unwrap();
@@ -499,13 +570,18 @@ impl Log {
                 if f < tail {
                     files.push(f);
                 }
-            } else if name.starts_with("sums-") {
+            } else {
                 ours.push(name);
             }
         }
         for name in ours {
             let of = name.replace("sums-", "log-").replace(".crc", ".blk");
-            if parse_file_name(&sh.cfg, &of).is_none_or(|f| !files.contains(&f)) {
+            let leftover = if name.starts_with("sums-") {
+                parse_file_name(&sh.cfg, &of).is_none_or(|f| !files.contains(&f))
+            } else {
+                sh.is_leftover(&name, &files, tail)
+            };
+            if leftover {
                 let path = sh.dir.join(name);
                 faults::op(faults::Op::Remove, &path)?;
                 fs::remove_file(path)?;
@@ -515,16 +591,18 @@ impl Log {
         Ok(files)
     }
 
-    /// Checks a finished file in full unless it has a valid checksum file; whether it did.
+    /// Checks a finished file in full unless it has a valid checksum file, and makes its extra blocks unless it has
+    /// them; whether it did either.
     pub fn check_file(&self, file: u64) -> LogResult<bool> {
         let held = {
             let f = self.shared.sums.finished.lock().unwrap();
             f.held.get(&file).map(|(_, slot)| slot.clone())
         };
-        if held.is_some_and(|slot| slot.lock().unwrap().is_some()) {
-            return Ok(false);
-        }
-        Ok(self.shared.saved_or_checked(file)?.1)
+        let (sums, checked) = match held.and_then(|slot| slot.lock().unwrap().clone()) {
+            Some(sums) => (sums, false),
+            None => self.shared.saved_or_checked(file)?,
+        };
+        Ok(self.shared.protect_finished(file, &sums)? || checked)
     }
 
     /// Whether the file failed its first full check, so its records are read unverified.
@@ -590,6 +668,7 @@ impl Log {
 
     /// Forgets a removed log file.
     pub(super) fn remove_sums(&self, file: u64) -> io::Result<()> {
+        self.shared.remove_protection(file)?;
         let sums = &self.shared.sums;
         sums.finished.lock().unwrap().held.remove(&file);
         sums.unsaved.lock().unwrap().retain(|(f, _)| *f != file);
@@ -617,6 +696,7 @@ impl Log {
         };
         let mut s = Scanner::unchecked(&self.shared.cfg, file, reader, start, limit);
         s.sums = Some((self.shared.sums_of(file)?, &self.shared));
+        s.repair = true;
         Ok(s)
     }
 

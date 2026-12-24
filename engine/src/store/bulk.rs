@@ -1411,6 +1411,7 @@ impl Loader {
                 inner.log.set_durable(end);
                 *inner.tail.lock().unwrap() = TailFile::existing(last_file);
             }
+            inner.protect_act.kick();
             let _ = fs::remove_dir_all(&self.dir);
             Ok(())
         };

@@ -32,6 +32,30 @@ const SMALL: StoreConfig = StoreConfig {
     relocate_bytes: 1024,
 };
 
+struct Case {
+    cfg: StoreConfig,
+    /// The longest text.
+    text: u64,
+}
+
+/// Log files of less than one stretch of blocks, and of up to three.
+const CASES: [Case; 2] = [
+    Case {
+        cfg: SMALL,
+        text: 60,
+    },
+    Case {
+        cfg: StoreConfig {
+            log: log::Config {
+                block_size: 64,
+                file_target: 16 << 10,
+            },
+            ..SMALL
+        },
+        text: 1200,
+    },
+];
+
 const ENTITIES: u64 = 11;
 
 fn rec(kind: &str, values: Vec<Value>) -> Record {
@@ -69,14 +93,14 @@ struct Run {
     uncleaned: usize,
 }
 
-fn workload(dir: &Path, seed: u64, commits: usize) -> Run {
+fn workload(dir: &Path, case: &Case, seed: u64, commits: usize) -> Run {
     let mut run = Run {
         states: vec![vec![(None, None); ENTITIES as usize]],
         acked: 0,
         uncleaned: 0,
     };
     let mut leaked = None;
-    crate::faults::catch_crash(|| drive(dir, seed, commits, &mut run, &mut leaked));
+    crate::faults::catch_crash(|| drive(dir, case, seed, commits, &mut run, &mut leaked));
     if let Some(inner) = leaked {
         run.uncleaned = inner.clean.lock().unwrap().kept.len();
         inner.lock.lock().unwrap().take();
@@ -84,11 +108,18 @@ fn workload(dir: &Path, seed: u64, commits: usize) -> Run {
     run
 }
 
-fn drive(dir: &Path, seed: u64, commits: usize, run: &mut Run, leaked: &mut Option<Arc<Inner>>) {
+fn drive(
+    dir: &Path,
+    case: &Case,
+    seed: u64,
+    commits: usize,
+    run: &mut Run,
+    leaked: &mut Option<Arc<Inner>>,
+) {
     let pool = Pool::simulated(16 << 10, 64 << 10, 2, 2, seed);
     let mut rng = Rng(seed);
     let mut state = run.states[0].clone();
-    let Ok(s) = Store::open_in(dir, SMALL, pool) else {
+    let Ok(s) = Store::open_in(dir, case.cfg, pool) else {
         return;
     };
     *leaked = Some(s.inner.clone());
@@ -102,7 +133,7 @@ fn drive(dir: &Path, seed: u64, commits: usize, run: &mut Run, leaked: &mut Opti
                 state[e as usize].0 = Some(on);
                 recs.push(rec("fav", vec![Value::Id(e), Value::Bit(on)]));
             } else {
-                let t = format!("v{i}{}", "x".repeat(rng.below(60) as usize));
+                let t = format!("v{i}{}", "x".repeat(rng.below(case.text) as usize));
                 state[e as usize].1 = Some(text(&t));
                 recs.push(rec(
                     "textValue",
@@ -150,8 +181,8 @@ fn drive(dir: &Path, seed: u64, commits: usize, run: &mut Run, leaked: &mut Opti
     s.abandon();
 }
 
-fn check_reopened(dir: &Path, seed: u64, run: &Run, at: &str) {
-    let s = Store::open_in(dir, SMALL, Pool::simulated(16 << 10, 64 << 10, 2, 2, seed))
+fn check_reopened(dir: &Path, case: &Case, seed: u64, run: &Run, at: &str) {
+    let s = Store::open_in(dir, case.cfg,Pool::simulated(16 << 10, 64 << 10, 2, 2, seed))
         .unwrap_or_else(|e| panic!("{at}: doesn't reopen: {e}"));
     let now = read_state(&s).unwrap_or_else(|e| panic!("{at}: unreadable after reopen: {e}"));
     assert!(
@@ -186,14 +217,14 @@ fn points(ops: u64) -> Vec<u64> {
     (0..want).map(|i| 1 + i * ops / want).collect()
 }
 
-fn count_ops(seed: u64) -> u64 {
+fn count_ops(case: &Case, seed: u64) -> u64 {
     let dir = temp_dir("count");
     let faults = Faults::install(&dir, None, seed);
-    let run = workload(&dir, seed, commits());
+    let run = workload(&dir, case, seed, commits());
     assert_eq!(run.acked, commits(), "seed {seed}: a fault-free run failed");
     let ops = faults.ops();
     drop(faults);
-    check_reopened(&dir, seed, &run, &format!("seed {seed}, no fault"));
+    check_reopened(&dir, case, seed, &run, &format!("seed {seed}, no fault"));
     let _ = fs::remove_dir_all(&dir);
     ops
 }
@@ -209,41 +240,97 @@ impl Drop for Named<'_> {
 }
 
 fn each_point(fault: Fault, cut: bool) {
-    for seed in crate::keyspace::exec::sim_seeds(2) {
-        let ops = count_ops(seed);
-        assert!(ops > 50, "seed {seed}: only {ops} operations");
-        for n in points(ops) {
-            let at = format!("seed {seed}, {fault:?} at operation {n} of {ops}");
-            let _named = Named(&at);
-            let dir = temp_dir("fault");
-            let faults = Faults::install(&dir, Some((n, fault)), seed ^ n);
-            let run = workload(&dir, seed, commits());
-            assert!(faults.fired(), "{at}: the fault never came");
-            if cut {
-                faults.crash_cut();
+    each_point_then(fault, cut, check_reopened);
+}
+
+fn each_point_then(fault: Fault, cut: bool, then: impl Fn(&Path, &Case, u64, &Run, &str)) {
+    for (i, case) in CASES.iter().enumerate() {
+        for seed in crate::keyspace::exec::sim_seeds(2) {
+            let ops = count_ops(case, seed);
+            assert!(ops > 50, "seed {seed}: only {ops} operations");
+            for n in points(ops) {
+                let at = format!("case {i}, seed {seed}, {fault:?} at operation {n} of {ops}");
+                let _named = Named(&at);
+                let dir = temp_dir("fault");
+                let faults = Faults::install(&dir, Some((n, fault)), seed ^ n);
+                let run = workload(&dir, case, seed, commits());
+                assert!(faults.fired(), "{at}: the fault never came");
+                if cut {
+                    faults.crash_cut();
+                }
+                drop(faults);
+                then(&dir, case, seed ^ n, &run, &at);
+                let _ = fs::remove_dir_all(&dir);
             }
-            drop(faults);
-            check_reopened(&dir, seed, &run, &at);
-            let _ = fs::remove_dir_all(&dir);
         }
     }
 }
 
+/// After a crash, a bit of the log changes: the store holds the acknowledged commits, or says it's damaged. Only a
+/// last commit that wasn't copied yet may be missing.
+#[test]
+fn damage_after_a_crash_is_repaired_or_reported() {
+    let whole = std::cell::Cell::new([0; 3]);
+    each_point_then(Fault::Crash, true, |dir, case, seed, run, at| {
+        let mut rng = Rng(seed);
+        let logs: Vec<PathBuf> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|e| e == "blk"))
+            .filter(|p| fs::metadata(p).unwrap().len() > 0)
+            .collect();
+        if logs.is_empty() {
+            return;
+        }
+        let path = &logs[rng.below(logs.len() as u64) as usize];
+        let mut bytes = fs::read(path).unwrap();
+        let i = rng.below(bytes.len() as u64) as usize;
+        bytes[i] ^= 1 << rng.below(8);
+        fs::write(path, bytes).unwrap();
+
+        let mut counts = whole.get();
+        let pool = Pool::simulated(16 << 10, 64 << 10, 2, 2, seed);
+        let state = Store::open_in(dir, case.cfg, pool).and_then(|s| {
+            s.wait_ready()?;
+            read_state(&s)
+        });
+        match state {
+            Ok(now) if run.states[run.acked..].contains(&now) => counts[0] += 1,
+            Ok(now) => {
+                assert!(
+                    run.acked > 0 && now == run.states[run.acked - 1],
+                    "{at}: neither the acknowledged state nor the one before"
+                );
+                counts[1] += 1;
+            }
+            Err(e) => {
+                assert!(e.to_string().contains("damage"), "{at}: {e}");
+                counts[2] += 1;
+            }
+        }
+        whole.set(counts);
+    });
+    let [whole, last_lost, reported] = whole.get();
+    eprintln!("{whole} repaired or not hit, {last_lost} without the last commit, {reported} reported");
+    assert!(whole > 9 * (last_lost + reported), "{whole}, {last_lost}, {reported}");
+}
+
 #[test]
 fn cleaning_stops_after_failed_write() {
-    // Appending the first record that cleaning relocates.
-    let (seed, n) = (2, 194);
-    let dir = temp_dir("stopped-clean");
-    let faults = Faults::install(&dir, Some((n, Fault::Eio)), seed ^ n);
-    let run = workload(&dir, seed, 60);
-    assert!(faults.fired());
-    drop(faults);
-    assert_eq!(
-        run.uncleaned, 1,
-        "the failed write wasn't cleaning's, or cleaning went on after it"
-    );
-    check_reopened(&dir, seed, &run, "seed 2, Eio at operation 194");
-    let _ = fs::remove_dir_all(&dir);
+    let seed = 2;
+    let ops = count_ops(&CASES[0], seed);
+    let mut stopped = 0;
+    for n in ops / 4..ops {
+        let dir = temp_dir("stopped-clean");
+        let faults = Faults::install(&dir, Some((n, Fault::Eio)), seed ^ n);
+        let run = workload(&dir, &CASES[0], seed, 60);
+        assert!(faults.fired());
+        drop(faults);
+        assert!(run.uncleaned <= 1, "cleaning went on after the write that failed at {n}");
+        stopped += run.uncleaned;
+        let _ = fs::remove_dir_all(&dir);
+    }
+    assert!(stopped > 0, "no failed write was cleaning's");
 }
 
 #[test]
