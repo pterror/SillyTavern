@@ -9,7 +9,7 @@
 - Top-down rewrite toward the 30k-line goal (~260k now; not a hard budget): architecture first, then rebuild each feature into it, deleting its old code in the same change. Direction, not settled: the extension-points design, `docs/design/modules.md` at 362049b6f.
 - Worldbuilding overview updates that slow with scroll: blocked on the store watch.
 - Accounts redesign.
-- Store integrity: `core/engine` has scrubbing and backups (716be8d3d); missing: restore, repair of a damaged block on read, a content-hashed blob store with pins and per-account charges, all in the app's `engine/`.
+- Store integrity: missing: scrubbing, backups, restore, repair of a damaged block on read, a content-hashed blob store with pins and per-account charges, all in the app's `engine/`.
 - Request timing in the architecture, no per-endpoint code: time per step (store reads, queue waits, engine calls, each answer part), answer size and its large parts from the answer's one serialization (no extra pass); total covers the whole request. Always measured; sent as Server-Timing only on request (a few hundred bytes is a large share of a typical answer).
 - Fold in the SillyTavern-CharacterLibrary extension without its custom protocol: first inventory everything it does from its code, as architecture input, then build it from its libraries.
 
@@ -97,7 +97,7 @@
 - Cloud sync.
 - Card image formats: export writes only PNG (`src/character-card-parser.js` has no WebP/JPEG writer); a WebP/JPEG avatar exports PNG bytes under its own extension and Content-Type. No AVIF/GIF cards, no CharX export. Check whether other tools read the `PNGC` chunk.
 - Budget tracking, management, enforcement (money).
-- Opt-in encryption at rest in the app (`core/engine` has it, 716be8d3d). A CLI for the engine and one for the app.
+- Opt-in encryption at rest in the app. A CLI for the engine and one for the app.
 - Auto-install and manage llama.cpp / koboldcpp / ollama and models (optionally TTS and image gen).
 
 ## Tests

@@ -9,7 +9,7 @@ import './bound-children.js';
 
 // Run root path: `<base>/st-test-run-<pid>-<start>-<kind>-<random>`, where pid and start (on Linux, clock ticks since
 // boot from `/proc/<pid>/stat`) identify the owning process, so a reused pid doesn't pass for the owner. The Rust
-// tests (`core/test-run-root`) create and sweep run roots with the same name format and base.
+// tests (`engine/test-run-root`) create and sweep run roots with the same name format and base.
 const PREFIX = 'st-test-run-';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const boundChildren = path.join(path.dirname(fileURLToPath(import.meta.url)), 'bound-children.js');

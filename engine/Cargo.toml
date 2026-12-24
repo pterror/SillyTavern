@@ -45,7 +45,7 @@ name = "edits"
 required-features = ["measure"]
 
 [dev-dependencies]
-st-test-run-root = { path = "../core/test-run-root" }
+st-test-run-root = { path = "test-run-root" }
 
 [build-dependencies]
 napi-build = "2.6.0"
