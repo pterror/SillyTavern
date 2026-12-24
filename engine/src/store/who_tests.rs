@@ -583,5 +583,5 @@ fn the_indexes_survive_faults() {
         fs::remove_dir_all(&dir).unwrap();
         out
     };
-    check_faults("whofault", commits, check);
+    check_faults("whofault", commits, super::bin_tests::entries, check);
 }

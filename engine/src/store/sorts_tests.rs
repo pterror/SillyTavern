@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 use std::fs;
 
-use super::books::ENTRY;
+use super::books::PLACE;
 use super::entry_label::{COMMENT, CONTENT};
-use super::relations_tests::{book, create, history_user, rec, text};
+use super::place_records::{also_kept, entry_of, placed};
+use super::relations_tests::{book, history_user, rec, text};
 use super::sorts::{self, SORTS, Sort};
 use super::*;
 use crate::log::format::{FieldRef, Record, Value};
@@ -53,8 +54,8 @@ impl Changes {
         ]
     }
 
-    fn set(&mut self, entity: u64, code: u64, value: &str, json: bool) -> Record {
-        let mut values = vec![Value::Id(entity), Value::Field(FieldRef::Code(code)), text(value), Value::Bit(json)];
+    fn set(&mut self, place: u64, code: u64, value: &str, json: bool) -> Record {
+        let mut values = vec![Value::Id(entry_of(place)),Value::Field(FieldRef::Code(code)), text(value), Value::Bit(json)];
         values.extend(self.meta());
         rec("histSet", values)
     }
@@ -66,7 +67,7 @@ impl Changes {
     }
 
     fn restore(&mut self, entity: u64, own_key: &str) -> Record {
-        let mut values = vec![Value::Id(entity), Value::UInt(ENTRY), text(own_key), Value::F64(0.0)];
+        let mut values = vec![Value::Id(entity), Value::UInt(PLACE), text(own_key), Value::F64(0.0)];
         values.extend(self.meta());
         rec("histRestore", values)
     }
@@ -227,13 +228,8 @@ fn writes_keep_sorts() {
                 entry.live = true;
                 let fields: Vec<Record> =
                     (0..rng.below(4)).filter_map(|_| write_field(&mut changes, &mut rng, entity, entry)).collect();
-                if rng.below(2) == 0 {
-                    records.extend(fields);
-                    records.push(create(entity, ENTRY, &own_key));
-                } else {
-                    records.push(create(entity, ENTRY, &own_key));
-                    records.extend(fields);
-                }
+                let made = [placed(entity, &own_key, None), also_kept(entity)].concat();
+                records.extend(if rng.below(2) == 0 { [fields, made] } else { [made, fields] }.concat());
             }
             2 => {
                 let entity = live[rng.below(live.len() as u64) as usize];

@@ -5,6 +5,8 @@ use super::chat_query::Js;
 use super::derive::View;
 use super::kinds::{key, text_value};
 use super::library::{self, item_field};
+use super::places::Place;
+use super::references::KEYS;
 use crate::log::format::FieldRef;
 
 pub const COMMENT: u64 = 103;
@@ -58,19 +60,12 @@ impl Named {
     }
 }
 
-pub fn keys_of(
-    view: &View,
-    keys_list: Option<u64>,
-    entity: u64,
-) -> Result<Vec<Vec<u8>>, StoreError> {
+pub fn keys_of(view: &View, entry: u64) -> Result<Vec<Vec<u8>>, StoreError> {
     let mut keys = Vec::new();
-    let Some(list) = keys_list else {
-        return Ok(keys);
-    };
-    let prefix = key::ids(key::ITEM, entity, list);
+    let prefix = key::ids(key::ITEM, entry, KEYS);
     for (_, value) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
         let item = library::parse_uvarint(&value)?;
-        if let Some(key_text) = text_value(view, entity, &item_field(list, item))? {
+        if let Some(key_text) = text_value(view, entry, &item_field(KEYS, item))? {
             keys.push(key_text);
         }
     }
@@ -162,24 +157,25 @@ pub fn label(
     })
 }
 
-pub fn named(view: &View, keys_list: Option<u64>, entity: u64) -> Result<Named, StoreError> {
-    let title = text_value(view, entity, &FieldRef::Code(COMMENT))?;
-    let keys = keys_of(view, keys_list, entity)?;
-    let names = names_among(view, entity, &keys)?;
-    label(entity, title.as_deref(), &names, || {
-        Ok(text_value(view, entity, &FieldRef::Code(CONTENT))?.unwrap_or_default())
+pub fn named(view: &View, place: &Place) -> Result<Named, StoreError> {
+    let entry = place.entry;
+    let title = text_value(view, entry, &FieldRef::Code(COMMENT))?;
+    let keys = keys_of(view, entry)?;
+    let names = names_among(view, entry, &keys)?;
+    label(place.id, title.as_deref(), &names, || {
+        Ok(text_value(view, entry, &FieldRef::Code(CONTENT))?.unwrap_or_default())
     })
 }
 
 /// The entry's label, or null if damaged records leave none to read.
-pub fn readable(view: &View, keys_list: Option<u64>, entity: u64) -> Result<Js, StoreError> {
+pub fn readable(view: &View, place: &Place) -> Result<Js, StoreError> {
     use super::damage::readable;
-    if let Some(named) = readable(view.log, || named(view, keys_list, entity))? {
+    if let Some(named) = readable(view.log, || named(view, place))? {
         return Ok(named.js());
     }
-    let title = readable(view.log, || text_value(view, entity, &FieldRef::Code(COMMENT)))?.flatten();
+    let title = readable(view.log, || text_value(view, place.entry, &FieldRef::Code(COMMENT)))?.flatten();
     Ok(match title.filter(|title| has_title(Some(title))) {
-        Some(text) => Named { thing: entity, text, label_kind: LabelKind::Title }.js(),
+        Some(text) => Named { thing: place.id, text, label_kind: LabelKind::Title }.js(),
         None => Js::Null,
     })
 }

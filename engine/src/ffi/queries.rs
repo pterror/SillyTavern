@@ -912,9 +912,19 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
     Ok(query)
 }
 
+fn edge_arg(a: &Obj, name: &str) -> Result<Option<crate::store::places::Edge>> {
+    a.given(name)?
+        .map(|v| {
+            let edge = <&Obj>::of(name, v)?;
+            Ok((req_integer(edge, "position")?, req_integer(edge, "place")?))
+        })
+        .transpose()
+}
+
 pub fn world_query(op: &str, a: &Obj) -> Result<TreeQuery> {
     use crate::store::books as b;
     use crate::store::history as h;
+    use crate::store::places as p;
     let query: TreeQuery = match op {
         "books" => {
             let after = match a.given("after")? {
@@ -931,12 +941,31 @@ pub fn world_query(op: &str, a: &Obj) -> Result<TreeQuery> {
         "entries" => {
             let (book, after, before, limit) = (
                 req_integer(a, "book")?,
-                opt_integer(a, "after")?,
-                opt_integer(a, "before")?,
+                edge_arg(a, "after")?,
+                edge_arg(a, "before")?,
                 req_integer(a, "limit")? as usize,
             );
             Box::new(move |s| {
-                s.chat_query(|v| b::entries_page(v, book, after, before, limit))
+                s.chat_query(|v| p::entries_page(v, book, after, before, limit))
+            })
+        }
+        "matching" => {
+            let (book, after, limit) =
+                (req_integer(a, "book")?, edge_arg(a, "after")?, req_integer(a, "limit")? as usize);
+            Box::new(move |s| s.chat_query(|v| crate::store::matching::matching(v, book, after, limit)))
+        }
+        "places" => {
+            let ids = integers(a, "ids")?;
+            Box::new(move |s| s.chat_query(|v| p::places_js(v, &ids)))
+        }
+        "entryPlaces" => {
+            let entries = integers(a, "entries")?;
+            Box::new(move |s| s.chat_query(|v| p::entry_places(v, &entries)))
+        }
+        "entryChangeCount" => {
+            let entry = req_integer(a, "entry")?;
+            Box::new(move |s| {
+                s.chat_query(|v| Ok(Js::Num(h::entry_change_count(v, entry)? as f64)))
             })
         }
         "itemPositions" => {

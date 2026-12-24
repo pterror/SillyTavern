@@ -9,7 +9,6 @@ use super::chat_query::Js;
 use super::derive::View;
 use super::kinds::key;
 use super::overview;
-use super::references::key_list;
 use super::relations;
 use super::world_order_tree::{self as tree, CountScope};
 use super::world_search::{self, Chip, Depth, Reach, SCANNED_AT_ONCE, reaches};
@@ -319,7 +318,7 @@ struct Node {
 // Nests the cell's entries under region heads of the grouping kind: an entry with that relation is drawn in its
 // target's region, the target in its own target's, up to HEADS_ABOVE levels. Heads not in the cell are still drawn
 // to place their members.
-fn grouped(view: &View, query: &CellsQuery, keys_list: Option<u64>, hits: &[u64]) -> Result<Vec<Js>, StoreError> {
+fn grouped(view: &View, query: &CellsQuery, hits: &[u64]) -> Result<Vec<Js>, StoreError> {
     let mut nodes: HashMap<u64, Node> = HashMap::new();
     let mut roots: Vec<u64> = Vec::new();
     let mut placed: HashSet<u64> = HashSet::new();
@@ -374,7 +373,6 @@ fn grouped(view: &View, query: &CellsQuery, keys_list: Option<u64>, hits: &[u64]
     fn draw(
         view: &View,
         query: &CellsQuery,
-        keys_list: Option<u64>,
         nodes: &HashMap<u64, Node>,
         entity: u64,
         path: &mut Vec<u64>,
@@ -386,7 +384,6 @@ fn grouped(view: &View, query: &CellsQuery, keys_list: Option<u64>, hits: &[u64]
             query.book,
             query.grouping_kind,
             query.card_text_characters,
-            keys_list,
             entity,
             occurrence,
         )?;
@@ -394,7 +391,7 @@ fn grouped(view: &View, query: &CellsQuery, keys_list: Option<u64>, hits: &[u64]
         let mut members = Vec::new();
         for &member in &node.members {
             if !path.contains(&member) {
-                members.push(draw(view, query, keys_list, nodes, member, path)?);
+                members.push(draw(view, query, nodes, member, path)?);
             }
         }
         path.pop();
@@ -408,13 +405,12 @@ fn grouped(view: &View, query: &CellsQuery, keys_list: Option<u64>, hits: &[u64]
     }
     let mut rendered_roots = Vec::with_capacity(roots.len());
     for root in roots {
-        rendered_roots.push(draw(view, query, keys_list, &nodes, root, &mut Vec::new())?);
+        rendered_roots.push(draw(view, query, &nodes, root, &mut Vec::new())?);
     }
     Ok(rendered_roots)
 }
 
 pub fn read_cells(view: &View, cache: &StatsCache, query: &CellsQuery) -> Result<(Js, Vec<Tighten>), StoreError> {
-    let keys_list = key_list(view, query.book)?;
     let mut tighten = Vec::new();
     let mut cells = Vec::with_capacity(query.cells.len());
     for ask in &query.cells {
@@ -428,7 +424,7 @@ pub fn read_cells(view: &View, cache: &StatsCache, query: &CellsQuery) -> Result
         let entries = if found.entries.is_empty() {
             Vec::new()
         } else {
-            grouped(view, query, keys_list, &found.entries)?
+            grouped(view, query, &found.entries)?
         };
         cells.push(Js::Obj(vec![
             ("entries", Js::Arr(entries)),

@@ -1,12 +1,12 @@
 use super::StoreError;
-use super::books::EntryKey;
 use super::chat_query::Js;
 use super::derive::View;
 use super::entry_label::{self, COMMENT, CONTENT};
 use super::kinds::text_value;
-use super::overview::{relations_line, uid_in};
-use super::references::{key_items_with_text, key_list};
-use super::relations::{self, order_key_of_entry, order_tree_space};
+use super::overview::relations_line;
+use super::places::{Place, books_holding, place_in};
+use super::references::key_items_with_text;
+use super::relations::{self, order_key_of, order_tree_space};
 use super::world_order_tree as tree;
 use crate::log::format::FieldRef;
 
@@ -15,39 +15,32 @@ pub const ORDER_VALUES_MOVED_AT_MOST: usize = 1000;
 /// `{ deleted: true }` for a deleted entry, `{ deleted: false, damaged: true, label }` for a damaged one, whose `label`
 /// is null unless it can be read.
 pub fn read_entry(view: &View, book: u64, entity: u64) -> Result<Js, StoreError> {
-    let Some(own_key) = uid_in(view, book, entity)? else {
+    let Some(place) = place_in(view, book, entity)? else {
         return Ok(if relations::is_deleted_entry_of(view, book, entity)? {
             Js::Obj(vec![("deleted", Js::Bool(true))])
         } else {
             Js::Null
         });
     };
-    let keys_list = key_list(view, book)?;
-    let read = super::damage::readable(view.log, || {
-        read_existing(view, book, entity, keys_list, &own_key)
-    })?;
+    let read = super::damage::readable(view.log, || read_existing(view, &place))?;
     Ok(match read {
         Some(entry) => entry,
         None => Js::Obj(vec![
             ("deleted", Js::Bool(false)),
             ("damaged", Js::Bool(true)),
-            ("label", entry_label::readable(view, keys_list, entity)?),
+            ("entry", Js::Big(place.entry)),
+            ("label", entry_label::readable(view, &place)?),
         ]),
     })
 }
 
-fn read_existing(
-    view: &View,
-    book: u64,
-    entity: u64,
-    keys_list: Option<u64>,
-    own_key: &EntryKey,
-) -> Result<Js, StoreError> {
-    let title = text_value(view, entity, &FieldRef::Code(COMMENT))?;
-    let content = text_value(view, entity, &FieldRef::Code(CONTENT))?.unwrap_or_default();
-    let keys = entry_label::keys_of(view, keys_list, entity)?;
-    let names = entry_label::names_among(view, entity, &keys)?;
-    let label = entry_label::label(entity, title.as_deref(), &names, || Ok(content.clone()))?;
+fn read_existing(view: &View, place: &Place) -> Result<Js, StoreError> {
+    let (book, entry) = (place.book, place.entry);
+    let title = text_value(view, entry, &FieldRef::Code(COMMENT))?;
+    let content = text_value(view, entry, &FieldRef::Code(CONTENT))?.unwrap_or_default();
+    let keys = entry_label::keys_of(view, entry)?;
+    let names = entry_label::names_among(view, entry, &keys)?;
+    let label = entry_label::label(place.id, title.as_deref(), &names, || Ok(content.clone()))?;
     let mut keys_js = Vec::with_capacity(keys.len());
     for key_text in &keys {
         let own = keys.iter().filter(|other| *other == key_text).count() as u64;
@@ -60,23 +53,25 @@ fn read_existing(
     }
     Ok(Js::Obj(vec![
         ("deleted", Js::Bool(false)),
-        ("entryKey", Js::Text(own_key.text())),
-        ("version", Js::Big(super::history::last_change(view, entity)?)),
+        ("entry", Js::Big(entry)),
+        ("alsoIn", Js::Arr(books_holding(view, entry, Some(place.id))?)),
+        ("entryKey", Js::Text(place.key.text())),
+        ("version", Js::Big(super::history::last_change(view, entry)?)),
+        ("placeVersion", Js::Big(super::history::last_change(view, place.id)?)),
         ("label", label.js()),
-        ("picture", entry_label::picture(view, entity)?),
+        ("picture", entry_label::picture(view, entry)?),
         ("title", title.map_or(Js::Null, Js::Text)),
         ("keys", Js::Arr(keys_js)),
         ("text", Js::Text(content)),
-        ("relations", Js::Arr(relations_line(view, book, keys_list, entity)?)),
+        ("relations", Js::Arr(relations_line(view, book, place.id)?)),
     ]))
 }
 
 pub fn labels(view: &View, book: u64, entities: &[u64]) -> Result<Js, StoreError> {
-    let keys_list = key_list(view, book)?;
     let mut out = Vec::with_capacity(entities.len());
     for &entity in entities {
-        out.push(match uid_in(view, book, entity)? {
-            Some(_) => entry_label::readable(view, keys_list, entity)?,
+        out.push(match place_in(view, book, entity)? {
+            Some(place) => entry_label::readable(view, &place)?,
             None => Js::Null,
         });
     }
@@ -87,15 +82,15 @@ pub fn labels(view: &View, book: u64, entities: &[u64]) -> Result<Js, StoreError
 pub fn pictures(view: &View, book: u64, entities: &[u64]) -> Result<Js, StoreError> {
     let mut out = Vec::with_capacity(entities.len());
     for &entity in entities {
-        out.push(match uid_in(view, book, entity)? {
-            Some(_) => entry_label::picture(view, entity)?,
+        out.push(match place_in(view, book, entity)? {
+            Some(place) => entry_label::picture(view, place.entry)?,
             None => Js::Null,
         });
     }
     Ok(Js::Arr(out))
 }
 
-fn number_of_order_value(order_key: &tree::OrderKey) -> Option<f64> {
+pub(super) fn number_of_order_value(order_key: &tree::OrderKey) -> Option<f64> {
     let bits = u64::from_be_bytes(order_key[..8].try_into().expect("8 bytes"));
     let number = f64::from_bits(if bits >> 63 == 1 { bits & !(1 << 63) } else { !bits });
     number.is_finite().then_some(number)
@@ -157,13 +152,13 @@ pub fn position_after(view: &View, book: u64, after: Option<u64>) -> Result<Js, 
     let Some(after) = after else {
         return Ok(at_the_end(last_number()?));
     };
-    let Some(own_key) = uid_in(view, book, after)? else {
+    let Some(place) = place_in(view, book, after)? else {
         return Ok(Js::Obj(vec![(
             "rejected",
             Js::Text(b"That entry isn't in this world.".to_vec()),
         )]));
     };
-    let after_key = order_key_of_entry(view, after, &own_key)?;
+    let after_key = order_key_of(&place);
     let Some(low) = number_of_order_value(&after_key) else {
         return Ok(at_the_end(last_number()?));
     };

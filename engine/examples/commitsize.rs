@@ -3,8 +3,8 @@ use std::time::Instant;
 
 use st_engine::log::format::{FieldRef, Record, Value, kind_by_name};
 use st_engine::store::library::HISTORY;
-use st_engine::store::books;
 use st_engine::store::chat::{KEYED_SESSION, KEYED_USER};
+use st_engine::store::{books, places};
 use st_engine::store::{Store, StoreConfig};
 
 fn rec(kind: &str, values: Vec<Value>) -> Record {
@@ -72,17 +72,30 @@ fn book() -> Vec<Record> {
             vec![
                 Value::Id(10),
                 Value::UInt(books::ENTRY),
-                Value::Text(b"1:0".to_vec()),
+                Value::Text(b"10".to_vec()),
                 Value::F64(0.0),
             ],
         ),
         rec(
-            "itemPlace",
+            "histSet",
             vec![
-                Value::Id(1),
-                Value::UInt(books::ENTRIES),
-                Value::UInt(10),
-                Value::UInt(5),
+                Value::Id(11),
+                Value::Field(places::place_field()),
+                Value::Text(br#"{"entry":"10","position":5}"#.to_vec()),
+                Value::Bit(true),
+                Value::Id(1 << 40),
+                Value::Time(0),
+                Value::Absent,
+                Value::Absent,
+            ],
+        ),
+        rec(
+            "entityCreate",
+            vec![
+                Value::Id(11),
+                Value::UInt(books::PLACE),
+                Value::Text(b"1:0".to_vec()),
+                Value::F64(0.0),
             ],
         ),
     ]

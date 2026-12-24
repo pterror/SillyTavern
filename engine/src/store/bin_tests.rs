@@ -135,7 +135,13 @@ pub(super) fn settle(s: &Store) {
     s.inner.kick_prunes();
     s.inner.kick_depths();
     while s
-        .derived(|v| Ok(hidden_lines::any_pending(v)? || prune::any_pending(v)? || sessions::any_pending(v)?))
+        .derived(|v| {
+            Ok(hidden_lines::any_pending(v)?
+                || prune::any_pending(v)?
+                || sessions::any_pending(v)?
+                || history::any_purge_pending(v)?
+                || places::any_erasing(v)?)
+        })
         .unwrap()
     {
         s.inner.ks.pool().exec.pause(std::time::Duration::from_millis(1));
@@ -144,7 +150,7 @@ pub(super) fn settle(s: &Store) {
 
 /// Every derived entry, except those that say when something last changed, what the log no longer needs, where tabs are and were,
 /// which chats a character has, or which random slot an entity has.
-fn entries(s: &Store) -> BTreeMap<Vec<u8>, Vec<u8>> {
+pub(super) fn entries(s: &Store) -> BTreeMap<Vec<u8>, Vec<u8>> {
     const LEFT_OUT: [u64; 15] = [
         key::CLEAN,
         key::DEAD,
@@ -181,7 +187,7 @@ fn entries(s: &Store) -> BTreeMap<Vec<u8>, Vec<u8>> {
         .collect()
 }
 
-fn assert_same(before: &BTreeMap<Vec<u8>, Vec<u8>>, after: &BTreeMap<Vec<u8>, Vec<u8>>, when: &str) {
+pub(super) fn assert_same(before: &BTreeMap<Vec<u8>, Vec<u8>>, after: &BTreeMap<Vec<u8>, Vec<u8>>, when: &str) {
     let mut wrong = Vec::new();
     for k in before.keys().chain(after.keys()).collect::<BTreeSet<_>>() {
         if before.get(k) != after.get(k) {
@@ -604,9 +610,15 @@ fn bin_commits(seed: u64) -> Vec<Vec<Record>> {
     out
 }
 
-/// Makes `commits` with a fault at sampled operations: after reopening, the store holds what one without a fault does
-/// after the same commits, once both have finished their background work, and passes `check`.
-pub(super) fn check_faults(name: &str, commits: impl Fn(u64) -> Vec<Vec<Record>>, check: impl Fn(&Store, &str)) {
+/// Makes `commits` with a fault at sampled operations (`ST_FAULT_POINTS` of each kind for each seed): after reopening,
+/// `read` gives what it does for a store without a fault after the same commits, once both have finished their
+/// background work, and the store passes `check`.
+pub(super) fn check_faults(
+    name: &str,
+    commits: impl Fn(u64) -> Vec<Vec<Record>>,
+    read: impl Fn(&Store) -> BTreeMap<Vec<u8>, Vec<u8>>,
+    check: impl Fn(&Store, &str),
+) {
     use crate::faults::{Fault, Faults, catch_crash};
     let points = std::env::var("ST_FAULT_POINTS").map_or(25, |n| n.parse().unwrap());
     let run = |dir: &std::path::Path, commits: &[Vec<Record>], seed: u64| {
@@ -643,7 +655,7 @@ pub(super) fn check_faults(name: &str, commits: impl Fn(u64) -> Vec<Vec<Record>>
                 s.commit_wait(c.clone()).unwrap_or_else(|e| panic!("{name}, seed {seed}, commit {i}: {e}"));
             }
             settle(&s);
-            wanted.push(entries(&s));
+            wanted.push(read(&s));
             drop(s);
             fs::remove_dir_all(&dir).unwrap();
         }
@@ -666,7 +678,7 @@ pub(super) fn check_faults(name: &str, commits: impl Fn(u64) -> Vec<Vec<Record>>
                 drop(faults);
                 let s = Store::open_in(&dir, SMALL, pool()).unwrap_or_else(|e| panic!("{at}: {e}"));
                 settle(&s);
-                let found = entries(&s);
+                let found = read(&s);
                 if wanted.get(acked + 1) != Some(&found) {
                     assert_same(&wanted[acked], &found, &at);
                 }
@@ -744,7 +756,7 @@ fn hiding_again_before_restoring_is_done_is_like_after() {
 
 #[test]
 fn the_bin_survives_faults() {
-    check_faults("binfault", bin_commits, check_tips);
+    check_faults("binfault", bin_commits, entries, check_tips);
 }
 
 /// `s` with a history under each of `ids` that is missing.

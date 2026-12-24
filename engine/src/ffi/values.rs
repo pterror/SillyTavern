@@ -4,7 +4,7 @@ use super::args::slot_names;
 use crate::ecc::repaired::{DamagedFile, RepairedFile};
 use crate::log::format::{FieldRef, Record, Value};
 use crate::search::query::Found;
-use crate::store::books::BookWithEntries;
+use crate::store::books::{BookWithEntries, PlacedEntry};
 use crate::store::bulk::LoadStats;
 use crate::store::chat_query::Js;
 use crate::store::damage::{BatchItem, damaged_js};
@@ -246,7 +246,6 @@ pub fn entity(e: library_query::Entity) -> Js {
             Js::Obj(vec![("book", Js::Big(book)), ("key", Js::Text(key)), ("version", Js::Big(version))]),
         ));
     }
-    o.extend(e.entry_index.map(|x| ("entryIndex", Js::Num(x))));
     Js::Obj(o)
 }
 
@@ -258,22 +257,22 @@ pub fn entities(items: Vec<BatchItem<Option<library_query::Entity>>>) -> Js {
     arr(items, |e| e.existing().map_or(Js::Null, |e| item(e, entity)))
 }
 
-fn placed(entries: Vec<(BatchItem<library_query::Entity>, u64)>) -> Js {
-    arr(entries, |(e, position)| Js::Obj(vec![("entity", item(e, entity)), ("position", num(position))]))
+fn placed(entries: Vec<PlacedEntry>) -> Js {
+    arr(entries, |PlacedEntry { place, entry }| {
+        let mut o = vec![("place", Js::Big(place.id))];
+        o.extend(place.js());
+        o.push(("entity", item(entry, entity)));
+        Js::Obj(o)
+    })
 }
 
-pub fn card(
-    character: Option<library_query::Entity>,
-    book: Option<library_query::Entity>,
-    entries: Vec<(BatchItem<library_query::Entity>, u64)>,
-) -> Js {
+pub fn card(character: Option<library_query::Entity>, book: Option<BookWithEntries>) -> Js {
+    let (book, entries) = book.map_or((None, Vec::new()), |b| (b.entity, b.entries));
     Js::Obj(vec![("character", opt_entity(character)), ("book", opt_entity(book)), ("entries", placed(entries))])
 }
 
 pub fn book_with_entries(b: BookWithEntries) -> Js {
-    let mut o = vec![("id", Js::Big(b.id)), ("entity", opt_entity(b.entity)), ("entries", placed(b.entries))];
-    o.extend(b.original.map(|b| ("original", book_with_entries(*b))));
-    Js::Obj(o)
+    Js::Obj(vec![("id", Js::Big(b.id)), ("entity", opt_entity(b.entity)), ("entries", placed(b.entries))])
 }
 
 pub fn found(f: Found) -> Js {

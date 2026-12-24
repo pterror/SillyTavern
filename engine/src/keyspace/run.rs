@@ -14,7 +14,7 @@ use super::{KsError, KsResult};
 use crate::disk::{self, DataFile};
 use crate::log::format::{get_uvarint, put_uvarint};
 
-const MAGIC: &[u8; 8] = b"st-run\0\x02";
+const MAGIC: &[u8; 8] = b"st-run\0\x03";
 const FOOTER: usize = 64;
 const KINDS_BYTES: usize = 36;
 

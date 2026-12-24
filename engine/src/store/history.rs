@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use super::StoreError;
-use super::books::{self, ENTRIES, ENTRY, LINKS};
+use super::books::{self, ENTRY, LINKS, PLACE};
 use super::chat_query::Js;
 use super::derive::{Deriver, Loc, Out, View};
 use super::kinds::{
@@ -12,6 +12,7 @@ use super::library::{
     self, ITEM_BASE, LISTS, entity_info, entity_key_key, host_bytes, item_field, parse_host,
     parse_position, parse_uvarint, position_bytes, uvarint,
 };
+use super::places::{self, Place};
 use super::sessions::check_actor;
 use super::state::{CHANGE, NEXT_CHANGE, change_loc};
 use crate::keyspace::val::{Val, get_bytes, get_u64, max_value, put_bytes, put_u64};
@@ -645,7 +646,7 @@ fn changed(
     }
     let (oj, nj) = (json(old), json(new));
     if oj != nj {
-        super::searched::json_written(view, out, e, f, nj.as_deref())?;
+        super::book_stats::value_changed(view, out, e, f, true, nj.as_deref())?;
         books::field_written(view, out, e, f, nj.is_some())?;
         let w = match &nj {
             Some(j) => super::tags::Written::Json(j),
@@ -796,6 +797,35 @@ fn unfile_from_set(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError>
 
 pub fn is_deleted_entry_of_book(view: &View, book: u64, e: u64) -> Result<bool, StoreError> {
     Ok(view.get(&deleted_key(book, e))?.is_some())
+}
+
+/// `p` was taken out of its lorebook, or its entry went into the recycle bin (`binned`).
+pub fn put_gone(out: &mut Out, p: &Place, binned: bool) {
+    let flags = u64::from(binned) | (u64::from(p.index.is_some()) << 1);
+    let index = p.index.map_or(0, f64::to_bits);
+    out.put(deleted_key(p.book, p.id), varints(&[flags, p.entry, p.position, index]));
+}
+
+pub fn forget_gone(view: &View, out: &mut Out, book: u64, place: u64) -> Result<(), StoreError> {
+    out.del(deleted_key(book, place));
+    unfile_from_set(view, out, place)
+}
+
+/// The entry that a place no longer counting showed.
+pub fn gone_entry(view: &View, book: u64, place: u64) -> Result<Option<u64>, StoreError> {
+    let Some(b) = view.get(&deleted_key(book, place))? else {
+        return Ok(None);
+    };
+    let [_, entry, _, _] = parse_varints::<4>(&b)?;
+    Ok(Some(entry))
+}
+
+pub fn gone_places(view: &View, book: u64, limit: usize) -> Result<Vec<u64>, StoreError> {
+    let p = key::id(DELETED, book);
+    view.scan(&p, &key::prefix_end(&p), limit)?
+        .iter()
+        .map(|(k, _)| get_u64(k, &mut p.len()).ok_or_else(|| corrupt("a deleted key doesn't decode")))
+        .collect()
 }
 
 fn place_change(
@@ -1162,24 +1192,13 @@ impl Deriver for EntityDelete {
         };
         if !library::has_history(kind) {
             return Err(rejected(format!(
-                "entity {e} is of type {kind}; only world-info entries and settings entities keep history when deleted"
+                "entity {e} is of type {kind}; only an entry's places and settings entities keep history when deleted"
             )));
         }
-        place_change(view, out, e, None, Family::Entity, m.change())?;
         if kind == ENTRY {
-            let (book, _) = books::parse_entry_key(&k)?;
-            let position = view
-                .get(&item_at_key(book, ENTRIES, e))?
-                .map(|b| parse_position(&b))
-                .transpose()?
-                .map(|(p, _)| p);
-            let index = books::entry_index(view, e)?;
-            let flags = u64::from(position.is_some()) | (u64::from(index.is_some()) << 1);
-            out.put(
-                deleted_key(book, e),
-                varints(&[flags, position.unwrap_or(0), index.map_or(0, f64::to_bits)]),
-            );
+            return Err(rejected(format!("entry {e} goes into the recycle bin instead")));
         }
+        place_change(view, out, e, None, Family::Entity, m.change())?;
         let made = take_down(view, out, e, kind, &k, at, false)?;
         out.put(key::id(DELETION, e), varints(&[made.pos, made.len, at.pos]));
         let mut local = BTreeMap::new();
@@ -1217,14 +1236,14 @@ fn take_down(
     erased: bool,
 ) -> Result<Loc, StoreError> {
     super::searched::entity_deleted(view, out, e, kind, k)?;
-    super::book_stats::entity_deleted(view, out, e, kind, k, erased)?;
+    super::book_stats::entity_deleted(view, out, e, kind)?;
     super::tags::entity_deleted(view, out, e)?;
     super::local_import::entity_deleted(view, out, e)?;
     super::choices::owner_deleted(view, out, e)?;
     super::drafts::entity_deleted(view, out, e)?;
-    if kind == ENTRY {
+    if kind == PLACE {
         books::touched(view, out, e, at)?;
-        books::entry_deleted(view, out, e, k)?;
+        places::place_deleted(view, out, e, k, erased)?;
     }
     let p = key::id(key::HEAD, e);
     for (vk, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
@@ -1269,11 +1288,9 @@ pub fn erase(view: &View, out: &mut Out, e: u64, at: Loc) -> Result<bool, StoreE
             };
             let made = Loc { pos, len };
             let (was, _) = view.record(made.pos)?;
-            if id(&was, 1) == ENTRY {
+            if id(&was, 1) == PLACE {
                 let (book, _) = books::parse_entry_key(bytes(&was, 2))?;
-                out.del(deleted_key(book, e));
-                unfile_from_set(view, out, e)?;
-                super::relations::deleted_entry_erased(view, out, book, e)?;
+                places::taken_out_erased(view, out, e, book)?;
             }
             out.del(key::id(DELETION, e));
             made
@@ -1359,11 +1376,11 @@ impl Deriver for Restore {
                 id(&was, 1)
             )));
         }
-        let book = if kind == ENTRY {
+        let book = if kind == PLACE {
             let (book, _) = books::parse_entry_key(&k)?;
             let (from, _) = books::parse_entry_key(bytes(&was, 2))?;
             if book != from {
-                return Err(rejected(format!("entry {e} is of book {from}, not {book}")));
+                return Err(rejected(format!("place {e} is of book {from}, not {book}")));
             }
             Some(book)
         } else {
@@ -1375,17 +1392,13 @@ impl Deriver for Restore {
             )));
         }
         place_change(view, out, e, None, Family::Entity, m.change())?;
-        if kind == ENTRY {
-            books::entry_created(view, out, &k)?;
-        }
         let mut local = BTreeMap::new();
         let mut o = Out::default();
         o.put(key::id(key::ENTITY, e), host_bytes(at, None));
         o.put(entity_key_key(kind, &k), uvarint(e));
         o.del(key::id(DELETION, e));
         if let Some(book) = book {
-            o.del(deleted_key(book, e));
-            unfile_from_set(view, &mut o, e)?;
+            forget_gone(view, &mut o, book, e)?;
         }
         o.del(key::ids(key::ENTITY_CHANGE, deleted_at, e));
         out.entries.extend(o.entries.iter().cloned());
@@ -1405,9 +1418,14 @@ impl Deriver for Restore {
         }
         let lv = view.with_layer(&local);
         super::searched::created(&lv, out, e, kind, &k, false)?;
-        super::book_stats::created(&lv, out, e, kind, &k)?;
+        let mut came = Out::default();
+        super::book_stats::created(&lv, &mut came, e, kind)?;
+        if kind == PLACE {
+            places::created(&lv, &mut came, e, &k)?;
+        }
+        out.entries.extend(came.entries);
         version(&lv, out, e, at)?;
-        books::container_touched(&lv, out, kind, &k, at)
+        books::container_touched(&lv, out, kind, e, &k, at)
     }
 
     fn is_live(&self, rec: &Record, pos: u64, view: &View) -> Result<bool, StoreError> {
@@ -2054,15 +2072,12 @@ pub fn deleted_page(
     for (k, v) in found.into_iter().take(limit) {
         let mut at = p.len();
         let e = get_u64(&k, &mut at).ok_or_else(|| corrupt("a deleted key doesn't decode"))?;
-        let [flags, stored_position, index] = parse_varints::<3>(&v)?;
-        let [gp, _, _] = deletion(view, e)?.ok_or_else(|| corrupt("deleted entry has no deletion"))?;
-        let (r, _) = view.record(gp)?;
-        let (_, ek) = books::parse_entry_key(bytes(&r, 2))?;
-        let position = if flags & 1 != 0 {
-            Js::Num(stored_position as f64)
-        } else {
-            Js::Null
+        let [flags, entry, position, index] = parse_varints::<4>(&v)?;
+        let place_key = match deletion(view, e)? {
+            Some([gp, _, _]) => bytes(&view.record(gp)?.0, 2).to_vec(),
+            None => entity_info(view, e)?.ok_or_else(|| corrupt("a deleted place has no key"))?.1,
         };
+        let (_, ek) = books::parse_entry_key(&place_key)?;
         let index = if flags & 2 != 0 {
             Js::Num(f64::from_bits(index))
         } else {
@@ -2070,9 +2085,11 @@ pub fn deleted_page(
         };
         rows.push(Js::Obj(vec![
             ("id", Js::Big(e)),
+            ("entry", Js::Big(entry)),
             ("key", Js::Text(ek.text())),
-            ("position", position),
+            ("position", Js::Num(position as f64)),
             ("index", index),
+            ("binned", Js::Bool(flags & 1 != 0)),
         ]));
     }
     Ok(Js::Obj(vec![
@@ -2243,6 +2260,100 @@ impl Deriver for DeletedIn {
     }
 }
 
+/// Logged as the changes of `from` under new change ids, then the copy's `entityCreate`.
+struct EntryCopy;
+
+struct Copied {
+    change: u64,
+    record: Record,
+}
+
+/// The changes of entry `e` in the order they were made, those being forgotten left out. An edit of a value that was
+/// left out is given as the whole value.
+fn changes_to_copy(view: &View, e: u64) -> Result<Vec<Copied>, StoreError> {
+    let purge = pending_purge(view, e)?;
+    let mut out = Vec::new();
+    for slot in slots(view, e)? {
+        let Some(f) = &slot else { continue };
+        for part in [VALUES, POSITIONS] {
+            let mut found = Vec::new();
+            walk_back(view, e, Some(f), part, None, 32, |c, marker| {
+                if marker.is_none() {
+                    found.push(c);
+                }
+                Ok(true)
+            })?;
+            let mut before_copied = true;
+            for c in found.into_iter().rev() {
+                if hidden(view, e, &purge, Some(f), part, c)? {
+                    before_copied = false;
+                    continue;
+                }
+                let (_, mut record) = change(view, None, c)?;
+                if !before_copied && record.kind.name == "histEdit" {
+                    let (json, v) = value_at(view, e, f, c)?.ok_or_else(|| corrupt("edit with no base value"))?;
+                    record = set_record(e, f, json, v, &Meta::of(&record));
+                }
+                before_copied = true;
+                out.push(Copied { change: c, record });
+            }
+        }
+    }
+    out.sort_by_key(|c| c.change);
+    Ok(out)
+}
+
+/// How many change ids an `entryCopy` of `e` needs.
+pub fn entry_change_count(view: &View, e: u64) -> Result<u64, StoreError> {
+    Ok(changes_to_copy(view, e)?.len() as u64)
+}
+
+impl Deriver for EntryCopy {
+    fn expand(&self, rec: Record, view: &View) -> Result<Vec<Record>, StoreError> {
+        let (e, from, first, room) = (id(&rec, 0), id(&rec, 1), id(&rec, 2), id(&rec, 3));
+        let Some((ENTRY, _, added)) = entity_info(view, from)? else {
+            return Err(rejected(format!("no entry {from}")));
+        };
+        if super::bin::is_hidden(view, from)? {
+            return Err(rejected(format!("entry {from} is in the recycle bin")));
+        }
+        if entity_info(view, e)?.is_some() {
+            return Err(rejected(format!("entity {e} exists")));
+        }
+        let copied = changes_to_copy(view, from)?;
+        if copied.len() as u64 > room {
+            return Err(rejected(format!("entry {from} has {} changes, more than {room}", copied.len())));
+        }
+        let mut out = Vec::with_capacity(copied.len() + 1);
+        for (n, Copied { mut record, .. }) in copied.into_iter().enumerate() {
+            let [id_slot, ..] = meta_slots(record.kind.name).expect("a history kind");
+            record.values[0] = Value::Id(e);
+            record.values[id_slot] = Value::Id(first + n as u64);
+            out.push(record);
+        }
+        let create = vec![
+            Value::Id(e),
+            Value::UInt(ENTRY),
+            Value::Text(e.to_string().into_bytes()),
+            Value::F64(added),
+        ];
+        out.push(Record::new(kind_by_name("entityCreate").expect("a kind"), create).expect("an entityCreate"));
+        Ok(out)
+    }
+
+    fn derive(&self, _: &Record, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {
+        Err(rejected("entryCopy is logged as the records it amounts to".into()))
+    }
+
+    fn is_live(&self, _: &Record, _: u64, _: &View) -> Result<bool, StoreError> {
+        Ok(false)
+    }
+
+    fn repoint(&self, _: &Record, _: u64, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {
+        Ok(())
+    }
+}
+
 static VALUE_CHANGE: ValueChange = ValueChange;
 
 pub fn deriver(kind: &str) -> Option<&'static dyn Deriver> {
@@ -2254,6 +2365,7 @@ pub fn deriver(kind: &str) -> Option<&'static dyn Deriver> {
         "histRevert" => &Revert,
         "histPurge" => &Purge,
         "deletedIn" => &DeletedIn,
+        "entryCopy" => &EntryCopy,
         _ => return None,
     })
 }

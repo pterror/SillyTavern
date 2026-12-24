@@ -543,26 +543,19 @@ fn on_store(
                 Ok(Js::Obj(vec![("records", Js::Arr(out)), ("next", Js::Big(next))]))
             })
         }
-        // The character and its owned book for `slot` as they would be after committing `records`; bases are ignored.
+        // The character and lorebook `book` as they would be after committing `records`; bases are ignored.
         "cardPreview" => {
             let records = list("records", args.at(0), |name, v| Ok(based_record(<&Obj>::of(name, v)?)?.0))?;
             let character = args.number(1, "character")?;
-            let slot = args.of::<String>(2, "slot")?;
+            let book = match args.at(2) {
+                Arg::Undefined | Arg::Null => None,
+                _ => Some(args.number(2, "book")?),
+            };
             read(port, store, head, move || {
-                use crate::store::{books, library, library_query};
+                use crate::store::{books, library_query};
                 s.preview(records.clone(), |v| {
-                    let owner = library_query::entity(v, character)?;
-                    let book_key = format!("{character}:{slot}");
-                    let Some(book) = library::entity_by_key(v, books::OWNED, book_key.as_bytes())? else {
-                        return Ok(values::card(owner, None, Vec::new()));
-                    };
-                    let mut entries = Vec::new();
-                    for (id, position) in books::all_entries(v, book)? {
-                        if let Some(e) = books::entry_entity(v, id)? {
-                            entries.push((e, position));
-                        }
-                    }
-                    Ok(values::card(owner, library_query::entity(v, book)?, entries))
+                    let book = book.map(|b| books::read_book(v, b)).transpose()?;
+                    Ok(values::card(library_query::entity(v, character)?, book))
                 })
             })
         }

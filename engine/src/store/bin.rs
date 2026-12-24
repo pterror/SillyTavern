@@ -9,7 +9,7 @@ use super::chat_query::Js;
 use super::derive::{Deriver, Loc, Out, Steps, View};
 use super::kinds::{Cur, dead, id, key, loc_bytes, parse_loc, parse_varints, varints};
 use super::library::{self, CHARACTER, counter};
-use super::{books, carriers, chat, hidden_lines, searched, sessions, tags};
+use super::{books, carriers, chat, hidden_lines, places, searched, sessions, tags};
 use crate::keyspace::val::{get_u64, put_u64};
 use crate::log::format::{Record, Value, kind_by_name};
 
@@ -156,8 +156,10 @@ fn things_of(view: &View, item: Thing) -> Result<Vec<Thing>, StoreError> {
 }
 
 /// Takes `e` out of the indexes only its type has. The entity's own values are still readable.
-fn type_hidden(view: &View, out: &mut Out, e: u64, kind: u64, _k: &[u8], _at: Loc) -> Result<(), StoreError> {
+fn type_hidden(view: &View, out: &mut Out, e: u64, kind: u64, k: &[u8], at: Loc) -> Result<(), StoreError> {
     match kind {
+        books::BOOK => books::unlisted(view, out, e, k),
+        books::ENTRY => places::entry_hidden(view, out, e, at),
         CHARACTER => books::linker_deleted(view, out, e),
         library::HISTORY => hidden_lines::hide_all(view, out, e),
         _ => Ok(()),
@@ -165,8 +167,10 @@ fn type_hidden(view: &View, out: &mut Out, e: u64, kind: u64, _k: &[u8], _at: Lo
 }
 
 /// Puts `e` back into them from its values as they are now.
-fn type_shown(view: &View, out: &mut Out, e: u64, kind: u64, _k: &[u8], _at: Loc) -> Result<(), StoreError> {
+fn type_shown(view: &View, out: &mut Out, e: u64, kind: u64, k: &[u8], at: Loc) -> Result<(), StoreError> {
     match kind {
+        books::BOOK => books::created(view, out, e, k),
+        books::ENTRY => places::entry_shown(view, out, e, at),
         CHARACTER => books::linker_shown(view, out, e),
         library::HISTORY => hidden_lines::show_all(view, out, e),
         _ => Ok(()),
@@ -174,8 +178,11 @@ fn type_shown(view: &View, out: &mut Out, e: u64, kind: u64, _k: &[u8], _at: Loc
 }
 
 /// Approximate bytes beyond the entity's own values. A history's messages are added by the background as it hides them.
-fn type_bytes(_view: &View, _e: u64, _kind: u64) -> Result<u64, StoreError> {
-    Ok(0)
+fn type_bytes(view: &View, e: u64, kind: u64) -> Result<u64, StoreError> {
+    match kind {
+        books::BOOK => Ok(super::book_stats::book_stat(view, e)?.bytes.max(0) as u64),
+        _ => Ok(0),
+    }
 }
 
 fn value_bytes(view: &View, e: u64) -> Result<u64, StoreError> {
@@ -208,7 +215,7 @@ fn hide_entity(view: &View, out: &mut Out, e: u64, at: Loc) -> Result<u64, Store
     let Some((kind, k, _)) = library::entity_info(view, e)? else {
         return Err(rejected(format!("no entity {e}")));
     };
-    if !matches!(kind, CHARACTER | library::HISTORY | books::BOOK) {
+    if !matches!(kind, CHARACTER | library::HISTORY | books::BOOK | books::ENTRY) {
         return Err(rejected(format!("entity {e} is of type {kind}, which doesn't go to the bin")));
     }
     let bytes = value_bytes(view, e)? + type_bytes(view, e, kind)?;
@@ -485,8 +492,7 @@ impl Deriver for BinEmptied {
                             out.push(line(m)?);
                         }
                     }
-                    out.extend(super::who::erased_by_deletion(view, e)?);
-                    entities.push(new("entityDelete", vec![Value::Id(e)])?);
+                    entities.extend(library::deletions(view, e)?);
                 }
             }
         }

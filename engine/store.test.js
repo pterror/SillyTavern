@@ -190,16 +190,19 @@ test('shares one store per directory until close', async () => {
         { kind: 'entityCreate', entity: 1n, type: 3, key: 'lore', added: 0 },
         { kind: 'jsonValue', entity: 1n, field: 41, json: '' },
         { kind: 'textValue', entity: 1n, field: 'name', text: 'Lore' },
-        { kind: 'entityCreate', entity: 2n, type: 5, key: '1:0', added: 0 },
-        { kind: 'itemPlace', entity: 1n, list: 0, item: 2n, position: 10n },
+        { kind: 'entityCreate', entity: 2n, type: 4, key: '2', added: 0 },
         { kind: 'textValue', entity: 2n, field: 'content', text: 'hi' },
+        { kind: 'histSet', entity: 3n, field: '\x01place', value: '{"entry":"2","position":10,"displayIndex":-1.5}', json: true, id: 1n, time: 0 },
+        { kind: 'entityCreate', entity: 3n, type: 5, key: '1:0', added: 0 },
     ]);
     const book = sync.worldBookSync('lore');
     assert.equal(book.id, 1n);
     assert.equal(book.entity.values.find(v => v.field === 'name')?.text, 'Lore');
     assert.equal(book.entity.values.find(v => v.field === 41)?.json, '');
-    assert.deepEqual(book.entries.map(x => [x.entity.key, x.position, x.entity.values.map(v => v.text)]), [['1:0', 10, ['hi']]]);
-    assert.equal(book.original, undefined);
+    assert.deepEqual(
+        book.entries.map(({ entity, ...place }) => [place, entity.values.map(v => v.text)]),
+        [[{ place: 3n, entry: 2n, key: '0', position: 10, displayIndex: -1.5 }, ['hi']]],
+    );
     assert.equal(sync.worldBookSync('nothing'), null);
     await sync.close();
     const after = engine.Store.openSync(dir);

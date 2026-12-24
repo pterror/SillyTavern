@@ -7,7 +7,7 @@ use super::derive::View;
 use super::entry_label;
 use super::kinds::key;
 use super::overview;
-use super::references::key_list;
+use super::places::{counting, place_in};
 use super::relations;
 use crate::search::Scope;
 use crate::search::query::{self, After, CheckFn, Clause, DocCheck, Filter, Limits, Order, StatsCache, TagNames, Tighten};
@@ -477,7 +477,7 @@ pub struct Walked {
 }
 
 fn world_entries_prefix(book: u64) -> Vec<u8> {
-    let mut prefix = key::id(key::ENTITY_KEY, super::books::ENTRY);
+    let mut prefix = key::id(key::ENTITY_KEY, super::books::PLACE);
     prefix.extend_from_slice(format!("{book}:").as_bytes());
     prefix
 }
@@ -618,7 +618,6 @@ pub fn read_results(
     cache: &StatsCache,
     query: &ResultsQuery,
 ) -> Result<(Js, Vec<Tighten>), StoreError> {
-    let keys_list = key_list(view, query.book)?;
     let mut tighten = Vec::new();
     let mut chips = Vec::with_capacity(query.chips.len());
     for chip in &query.chips {
@@ -629,8 +628,8 @@ pub fn read_results(
             ),
             (
                 "target",
-                match overview::uid_in(view, query.book, chip.target)? {
-                    Some(_) => entry_label::named(view, keys_list, chip.target)?.js(),
+                match place_in(view, query.book, chip.target)? {
+                    Some(place) => entry_label::named(view, &place)?.js(),
                     None => Js::Null,
                 },
             ),
@@ -654,7 +653,6 @@ pub fn read_results(
                 query.book,
                 query.grouping_kind,
                 query.card_text_characters,
-                keys_list,
                 entity,
                 occurrence,
             )?);
@@ -690,13 +688,13 @@ pub fn find_entries(
         ));
     }
     let page = relevance_page(view, cache, Scope::book(book), clauses, Vec::new(), None, limit, &mut tighten)?;
-    let keys_list = key_list(view, book)?;
     let mut entries = Vec::with_capacity(page.entries.len());
     for (entity, _) in page.entries {
+        let place = counting(view, entity)?;
         entries.push(Js::Obj(vec![
-            ("label", entry_label::named(view, keys_list, entity)?.js()),
-            ("picture", entry_label::picture(view, entity)?),
-            ("relations", Js::Arr(overview::relations_line(view, book, keys_list, entity)?)),
+            ("label", entry_label::named(view, &place)?.js()),
+            ("picture", entry_label::picture(view, place.entry)?),
+            ("relations", Js::Arr(overview::relations_line(view, book, entity)?)),
         ]));
     }
     Ok((

@@ -4,9 +4,10 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::book_stats::{self, book_stat, entry_stat};
-use super::books::{self, BOOK, ENTRY, EntryKey, OWNED};
+use super::books::{self, BOOK};
 use super::chat_query::Js;
-use super::library::{self, CHARACTER};
+use super::library;
+use super::place_records::{entry_of, placed};
 use super::references::{self, CONTENT_FIELD, KEY_FIELD};
 use super::*;
 use crate::log::format::{FieldRef, Record, Value, kind_by_name};
@@ -56,15 +57,20 @@ fn create(e: u64, kind: u64, key: &str) -> Record {
     )
 }
 
+/// What holds the values of `id`: a lorebook itself, or the entry at a place.
+fn holder(id: u64) -> u64 {
+    if id < 10 { id } else { entry_of(id) }
+}
+
 fn delete(e: u64) -> Record {
-    rec("entityDelete", vec![Value::Id(e)])
+    rec("entityDelete", vec![Value::Id(holder(e))])
 }
 
 fn set_text(e: u64, f: u64, t: &str) -> Record {
     rec(
         "textValue",
         vec![
-            Value::Sel(0, e),
+            Value::Sel(0, holder(e)),
             Value::Field(FieldRef::Code(f)),
             text(t),
             Value::Absent,
@@ -77,7 +83,7 @@ fn set_json(e: u64, f: u64, j: &str) -> Record {
     rec(
         "jsonValue",
         vec![
-            Value::Sel(0, e),
+            Value::Sel(0, holder(e)),
             Value::Field(FieldRef::Code(f)),
             text(j),
             Value::Absent,
@@ -90,7 +96,7 @@ fn set_names(e: u64, names: &[&str]) -> Record {
     rec(
         "jsonValue",
         vec![
-            Value::Sel(0, e),
+            Value::Sel(0, holder(e)),
             Value::Field(super::entry_label::names_field()),
             text(&names_json(names)),
             Value::Absent,
@@ -111,7 +117,7 @@ fn drop_value(e: u64, f: u64) -> Record {
     rec(
         "valueDelete",
         vec![
-            Value::Sel(0, e),
+            Value::Sel(0, holder(e)),
             Value::Field(FieldRef::Code(f)),
             Value::Absent,
             Value::Absent,
@@ -123,7 +129,7 @@ fn append(e: u64, f: u64, at: usize, t: &str) -> Record {
     rec(
         "textEdit",
         vec![
-            Value::Sel(0, e),
+            Value::Sel(0, holder(e)),
             Value::Field(FieldRef::Code(f)),
             Value::UInt(at as u64),
             Value::UInt(0),
@@ -274,8 +280,11 @@ impl Model {
             let mut key_entries: BTreeMap<(String, u64), i64> = BTreeMap::new();
             for (e, ent) in entries {
                 let (b, h) = ent_hash(ent);
-                let got = read(s, |v| entry_stat(v, *e));
+                let got = read(s, |v| entry_stat(v, entry_of(*e)));
                 assert_eq!((got.bytes, got.hash), (b, h), "entry {e}");
+                let placed = read(s, |v| entry_stat(v, *e));
+                bytes += placed.bytes;
+                hash = hash.wrapping_add(placed.hash);
                 bytes += b;
                 hash = hash.wrapping_add(h);
                 for key_text in keys_of_ent(ent, *list) {
@@ -326,13 +335,11 @@ fn step(s: &Store, m: &mut Model, rng: &mut Rng, next: &mut u64) {
             0 | 1 => {
                 let id = *next;
                 *next += 1;
-                let ek = books::entry_key(book, &EntryKey::parse(id.to_string().as_bytes()));
                 let c = words(rng);
+                let mut made = placed(id, &format!("{book}:{id}"), None);
+                made.push(set_text(id, CONTENT, &c));
                 (
-                    vec![
-                        create(id, ENTRY, std::str::from_utf8(&ek).unwrap()),
-                        set_text(id, CONTENT, &c),
-                    ],
+                    made,
                     Box::new(move |es| {
                         let mut ent = Ent::default();
                         ent.values.insert((CONTENT, false), c);
@@ -441,14 +448,13 @@ fn setup(s: &Store, m: &mut Model) {
     s.commit_wait_current(vec![
         create(1, BOOK, "one"),
         set_json(1, books::DEFINED, ""),
-        create(3, CHARACTER, "c.png"),
-        create(2, OWNED, "3:c"),
+        create(2, BOOK, "two"),
     ])
     .unwrap();
     let mut own = BTreeMap::new();
     own.insert((books::DEFINED, true), String::new());
     m.books.insert(1, (0, BTreeMap::new(), own));
-    m.books.insert(2, (3, BTreeMap::new(), BTreeMap::new()));
+    m.books.insert(2, (0, BTreeMap::new(), BTreeMap::new()));
 }
 
 #[test]
@@ -483,19 +489,21 @@ fn deleted_book_leaves_nothing() {
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut m = Model::default();
     setup(&s, &mut m);
-    s.commit_wait_current(vec![
-        create(10, ENTRY, "1:10"),
+    let mut made = placed(10, "1:10", None);
+    made.extend([
         set_text(10, CONTENT, "the tavern"),
         set_text(10, key_field(0, 0), "/tav/i"),
         set_text(10, key_field(0, 1), "Tavern"),
         set_names(10, &["/tav/i", "Tavern"]),
-    ])
-    .unwrap();
+    ]);
+    s.commit_wait_current(made).unwrap();
     assert_eq!(read(&s, |v| book_stat(v, 1)).entries, 1);
     s.commit_wait_current(vec![delete(10)]).unwrap();
     let left = read(&s, |v| book_stat(v, 1));
     assert_eq!((left.entries, left.bytes), (0, 0));
-    assert_eq!(read(&s, |v| entry_stat(v, 10)), Default::default());
+    for e in [10, entry_of(10)] {
+        assert_eq!(read(&s, |v| entry_stat(v, e)), Default::default());
+    }
     s.commit_wait_current(vec![
         create(4, BOOK, "four"),
         drop_value(1, books::DEFINED),
@@ -558,7 +566,7 @@ fn text_finds_named_entries() {
     ];
     let mut r = Vec::new();
     for (e, n) in names {
-        r.push(create(*e, ENTRY, &format!("1:{e}")));
+        r.extend(placed(*e, &format!("1:{e}"), None));
         r.push(set_text(*e, key_field(0, 0), n));
         r.push(set_names(*e, &[n]));
         r.push(set_text(*e, CONTENT, &format!("about {n}, and more about the Vale")));
@@ -584,11 +592,8 @@ fn text_finds_named_entries() {
     assert!(long.contains(&12));
     assert!(!long.contains(&11));
 
-    s.commit_wait_current(vec![
-        create(20, ENTRY, "1:20"),
-        set_text(20, CONTENT, "hailing from Rowan's lands"),
-    ])
-    .unwrap();
+    let text = set_text(20, CONTENT, "hailing from Rowan's lands");
+    s.commit_wait_current([placed(20, "1:20", None), vec![text]].concat()).unwrap();
     assert!(mentioning(&s, 1, "lord rowan's lands").unwrap().contains(&20));
     assert!(!mentioning(&s, 1, "lord rowan's lands").unwrap().contains(&10));
 }
@@ -601,7 +606,7 @@ fn field_write_touches_own_totals_only() {
     setup(&s, &mut m);
     let mut r = Vec::new();
     for e in 10..60 {
-        r.push(create(e, ENTRY, &format!("1:{e}")));
+        r.extend(placed(e, &format!("1:{e}"), None));
         r.push(set_text(e, key_field(0, 0), &format!("name{e}")));
         r.push(set_text(e, CONTENT, "mentions name11 and name12"));
     }
@@ -700,7 +705,7 @@ fn text_finds_folded_names_within_bound() {
     ];
     let mut r = Vec::new();
     for (e, n) in names {
-        r.push(create(*e, ENTRY, &format!("1:{e}")));
+        r.extend(placed(*e, &format!("1:{e}"), None));
         r.push(set_text(*e, key_field(0, 0), n));
         r.push(set_text(*e, key_field(0, 1), "a trigger"));
         r.push(set_names(*e, &[n]));
@@ -741,7 +746,8 @@ fn nameless_world_costs_one_read() {
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut m = Model::default();
     setup(&s, &mut m);
-    s.commit_wait_current(vec![create(10, ENTRY, "1:10"), set_text(10, key_field(0, 0), "Ilse")]).unwrap();
+    let key = set_text(10, key_field(0, 0), "Ilse");
+    s.commit_wait_current([placed(10, "1:10", None), vec![key]].concat()).unwrap();
     let text = "Ilse walks to the harbour and back again. ".repeat(20);
     let page = read(&s, |v| references::link_candidates(v, 1, 0, &text, usize::MAX));
     assert_eq!(field(&page, "complete"), &Js::Bool(true));
@@ -764,7 +770,7 @@ fn entries_with_key_listed_by_id() {
     setup(&s, &mut m);
     let mut r = Vec::new();
     for e in 10..16 {
-        r.push(create(e, ENTRY, &format!("1:{e}")));
+        r.extend(placed(e, &format!("1:{e}"), None));
         r.push(set_text(e, key_field(0, 0), if e == 15 { "Ledger" } else { "ledger" }));
         r.push(set_text(e, COMMENT, &format!("entry {e}")));
     }
@@ -795,7 +801,7 @@ fn key_prefix_lists_counts() {
     setup(&s, &mut m);
     let mut r = Vec::new();
     for (e, key) in [(10, "ledger"), (11, "ledger"), (12, "lamp"), (13, "Ledger"), (14, "lamp post")] {
-        r.push(create(e, ENTRY, &format!("1:{e}")));
+        r.extend(placed(e, &format!("1:{e}"), None));
         r.push(set_text(e, key_field(0, 0), key));
     }
     s.commit_wait_current(r).unwrap();

@@ -3,14 +3,13 @@
 // ascending, backward for descending (which also reverses the tie-breakers).
 use super::StoreError;
 use super::books::EntryKey;
-use std::collections::BTreeMap;
-
-use super::derive::{AddMapKind, Out, View, apply};
+use super::derive::{AddMapKind, Out, View};
 use super::entry_label::COMMENT;
 use super::kinds::{key, text_value};
+use super::places::{Place, layer_of};
 use super::relations::sortable_bits;
 use super::world_order_tree::{self as tree, CountScope, LayeredWrites, ReadDerived, Tree, TreeKind};
-use crate::keyspace::val::{Val, get_bytes, get_u64, put_bytes, put_u64};
+use crate::keyspace::val::{get_bytes, get_u64, put_bytes, put_u64};
 use crate::log::format::FieldRef;
 
 pub const SORTED_EDGE: u64 = 251;
@@ -20,16 +19,13 @@ pub const SORTED_LEAF: u64 = 253;
 
 pub static SORTED: TreeKind = TreeKind::new(SORTED_EDGE, SORTED_COUNT, is_sorted_leaf);
 
-// Upstream entry field codes (`ENTRY_KEYS` in src/world-info-engine.js, from 100). A character's own book stores
-// `insertion_order` and `enabled` instead of `order` and `disable`.
+// Upstream entry field codes (`ENTRY_KEYS` in src/world-info-engine.js, from 100).
 const CONSTANT: u64 = 105;
 const ORDER: u64 = 110;
 const DISABLE: u64 = 112;
 const PROBABILITY: u64 = 123;
 const DEPTH: u64 = 125;
-const INSERTION_ORDER: u64 = 148;
-const ENABLED: u64 = 149;
-const READ: [u64; 8] = [COMMENT, CONSTANT, ORDER, DISABLE, PROBABILITY, DEPTH, INSERTION_ORDER, ENABLED];
+const READ: [u64; 6] = [COMMENT, CONSTANT, ORDER, DISABLE, PROBABILITY, DEPTH];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sort {
@@ -89,6 +85,7 @@ pub fn entity_of_leaf(leaf: &[u8]) -> Result<u64, StoreError> {
 
 #[derive(Clone, Default, PartialEq)]
 struct SortFields {
+    // Ascending by field code.
     values: Vec<(u64, bool, Vec<u8>)>,
 }
 
@@ -117,7 +114,8 @@ impl SortFields {
         match value {
             Some(v) => {
                 self.values.retain(|(c, _, _)| *c != code);
-                self.values.push((code, json, v.to_vec()));
+                let at = self.values.partition_point(|(c, _, _)| *c < code);
+                self.values.insert(at, (code, json, v.to_vec()));
             }
             None => self.values.retain(|(c, j, _)| !(*c == code && *j == json)),
         }
@@ -125,13 +123,11 @@ impl SortFields {
     }
 
     fn order(&self) -> Option<f64> {
-        self.number(ORDER).or_else(|| self.number(INSERTION_ORDER))
+        self.number(ORDER)
     }
 
     fn disabled(&self) -> bool {
-        self.flag(DISABLE)
-            .or_else(|| self.flag(ENABLED).map(|enabled| !enabled))
-            .unwrap_or(false)
+        self.flag(DISABLE).unwrap_or(false)
     }
 }
 
@@ -267,26 +263,14 @@ fn place(
     Ok(())
 }
 
-// This record's derive output so far, as a layer.
-fn written_so_far(out: &Out) -> BTreeMap<Vec<u8>, Val> {
-    let mut layer = BTreeMap::new();
-    for (stored_key, value) in &out.entries {
-        apply(&mut layer, stored_key.clone(), value.clone());
-    }
-    layer
-}
-
 pub fn reads_field(f: &FieldRef) -> bool {
     matches!(f, FieldRef::Code(code) if READ.contains(code))
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn entry_value_written(
     view: &View,
     out: &mut Out,
-    book: u64,
-    entity: u64,
-    own_key: &EntryKey,
+    p: &Place,
     f: &FieldRef,
     json: bool,
     new: Option<&[u8]>,
@@ -297,45 +281,32 @@ pub fn entry_value_written(
     let FieldRef::Code(code) = f else {
         return Ok(());
     };
-    let layer = written_so_far(out);
+    let layer = layer_of(out);
     let layered = view.with_layer(&layer);
     let mut writes = LayeredWrites::new(&layered);
-    let Some(placed) = placed_sort_fields(&writes, entity)? else {
+    let Some(sorted) = placed_sort_fields(&writes, p.id)? else {
         return Ok(());
     };
-    let now = placed.with(*code, json, new);
-    place(&mut writes, book, entity, own_key, Some(&now))?;
+    let now = sorted.with(*code, json, new);
+    place(&mut writes, p.book, p.id, &p.key, Some(&now))?;
     writes.finish(out);
     Ok(())
 }
 
-pub fn entry_came(
-    view: &View,
-    out: &mut Out,
-    book: u64,
-    entity: u64,
-    own_key: &EntryKey,
-) -> Result<(), StoreError> {
-    let sort_fields = stored_sort_fields(view, entity)?;
-    let layer = written_so_far(out);
-    let layered = view.with_layer(&layer);
-    let mut writes = LayeredWrites::new(&layered);
-    place(&mut writes, book, entity, own_key, Some(&sort_fields))?;
-    writes.finish(out);
-    Ok(())
+pub fn place_came(view: &View, out: &mut Out, p: &Place) -> Result<(), StoreError> {
+    let sort_fields = stored_sort_fields(view, p.entry)?;
+    replace_leaves(view, out, p, Some(&sort_fields))
 }
 
-pub fn entry_deleted(
-    view: &View,
-    out: &mut Out,
-    book: u64,
-    entity: u64,
-    own_key: &EntryKey,
-) -> Result<(), StoreError> {
-    let layer = written_so_far(out);
+pub fn place_left(view: &View, out: &mut Out, p: &Place) -> Result<(), StoreError> {
+    replace_leaves(view, out, p, None)
+}
+
+fn replace_leaves(view: &View, out: &mut Out, p: &Place, now: Option<&SortFields>) -> Result<(), StoreError> {
+    let layer = layer_of(out);
     let layered = view.with_layer(&layer);
     let mut writes = LayeredWrites::new(&layered);
-    place(&mut writes, book, entity, own_key, None)?;
+    place(&mut writes, p.book, p.id, &p.key, now)?;
     writes.finish(out);
     Ok(())
 }

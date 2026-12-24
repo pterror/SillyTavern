@@ -2,11 +2,12 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 
-use super::books::{self, BOOK, ENTRY};
+use super::books::{self, BOOK, ENTRY, PLACE};
 use super::chat;
 use super::chat_query::Js;
 use super::history::{self, PURGE_SLICE};
 use super::library_query::Stored;
+use super::place_records::{KEEPER, as_change, create, keeper, place_value, placed};
 use super::*;
 use crate::log::format::{FieldRef, Record, Value, kind_by_name};
 use crate::search::Scope;
@@ -52,6 +53,7 @@ fn text(s: &str) -> Value {
 
 const BOOK_ID: u64 = 1;
 const ENTRY_ID: u64 = 10;
+const PLACE_ID: u64 = 20;
 const USER: u64 = 1;
 const TAB: u64 = 7;
 const OTHER_TAB: u64 = 8;
@@ -124,16 +126,16 @@ fn place(c: u64, list: u64, item: u64, position: Option<u64>, b: By) -> Record {
     rec("histPlace", vals)
 }
 
-fn entity_delete(c: u64) -> Record {
-    let mut vals = vec![Value::Id(ENTRY_ID)];
+fn take_out(c: u64) -> Record {
+    let mut vals = vec![Value::Id(PLACE_ID)];
     vals.extend(meta(c, NOBODY).into_iter().take(4));
     rec("histEntityDelete", vals)
 }
 
 fn restore(c: u64, key: &str) -> Record {
     let mut vals = vec![
-        Value::Id(ENTRY_ID),
-        Value::UInt(ENTRY),
+        Value::Id(PLACE_ID),
+        Value::UInt(PLACE),
         text(key),
         Value::F64(0.0),
     ];
@@ -206,24 +208,12 @@ fn open_with(dir: &std::path::Path, pool: Arc<Pool>) -> Store {
                     Value::F64(0.0),
                 ],
             ),
-            rec(
-                "entityCreate",
-                vec![
-                    Value::Id(ENTRY_ID),
-                    Value::UInt(ENTRY),
-                    text("1:0"),
-                    Value::F64(0.0),
-                ],
-            ),
-            rec(
-                "itemPlace",
-                vec![
-                    Value::Id(BOOK_ID),
-                    Value::UInt(books::ENTRIES),
-                    Value::UInt(ENTRY_ID),
-                    Value::UInt(5),
-                ],
-            ),
+            create(ENTRY_ID, ENTRY, "10"),
+            as_change(1, place_value(PLACE_ID, ENTRY_ID, 5, None)),
+            create(PLACE_ID, PLACE, "1:0"),
+            keeper(),
+            as_change(2, place_value(21, ENTRY_ID, 0, None)),
+            create(21, PLACE, &format!("{KEEPER}:0")),
         ])
         .unwrap();
     }
@@ -235,7 +225,11 @@ fn rejected(s: &Store, r: Vec<Record>) -> bool {
 }
 
 fn values(s: &Store) -> Vec<(FieldRef, String)> {
-    let Some(e) = s.library_entities(&[ENTRY_ID]).unwrap().pop().unwrap() else {
+    values_of(s, ENTRY_ID)
+}
+
+fn values_of(s: &Store, e: u64) -> Vec<(FieldRef, String)> {
+    let Some(e) = s.library_entities(&[e]).unwrap().pop().unwrap() else {
         return Vec::new();
     };
     let mut out: Vec<(FieldRef, String)> = e
@@ -265,8 +259,12 @@ fn get<'a>(o: &'a Js, name: &str) -> &'a Js {
 }
 
 fn changes(s: &Store, f: Option<&FieldRef>) -> Vec<(u64, String)> {
+    changes_of(s, ENTRY_ID, f)
+}
+
+fn changes_of(s: &Store, e: u64, f: Option<&FieldRef>) -> Vec<(u64, String)> {
     let page = s
-        .chat_query(|v| history::history_page(v, ENTRY_ID, f, None, 1000))
+        .chat_query(|v| history::history_page(v, e, f, None, 1000))
         .unwrap();
     let Js::Arr(rows) = get(&page, "changes") else {
         panic!()
@@ -430,9 +428,8 @@ fn changes_kept_with_author_and_time() {
     .unwrap();
     assert_eq!(value(&s, &f), Some(long(" loud")));
     assert_eq!(value(&s, &uid).as_deref(), Some("json:12"));
-    assert_eq!(found(&s, "loud"), vec![ENTRY_ID]);
+    assert_eq!(found(&s, "loud"), vec![PLACE_ID]);
     assert!(found(&s, "quiet").is_empty());
-    assert_eq!(found(&s, "12"), vec![ENTRY_ID]);
     assert_eq!(
         changes(&s, Some(&f)),
         vec![(101, "edit".into()), (100, "set".into())]
@@ -455,7 +452,7 @@ fn changes_kept_with_author_and_time() {
     assert!(found(&s, "loud").is_empty());
     assert_eq!(at(&s, &f, 104), Some(None));
     let live = live_kinds(&s);
-    assert_eq!(count(&live, "histSet"), 3);
+    assert_eq!(count(&live, "histSet"), 5, "with the places' own");
     assert_eq!(count(&live, "histEdit"), 1);
     assert_eq!(count(&live, "histDelete"), 1);
     s.close();
@@ -572,7 +569,7 @@ fn revert_is_new_change() {
     s.commit_wait_current(vec![del(102, &f, NOBODY)]).unwrap();
     s.commit_wait_current(vec![revert(103, &f, 100)]).unwrap();
     assert_eq!(value(&s, &f).as_deref(), Some("one"));
-    assert_eq!(found(&s, "one"), vec![ENTRY_ID]);
+    assert_eq!(found(&s, "one"), vec![PLACE_ID]);
     s.commit_wait_current(vec![revert(104, &f, 102)]).unwrap();
     assert_eq!(value(&s, &f), None);
     assert_eq!(
@@ -623,7 +620,7 @@ fn revert_is_new_change() {
 }
 
 #[test]
-fn deleted_entry_restores_values() {
+fn taken_out_entry_comes_back_as_it_was() {
     let dir = temp_dir("restore");
     let s = open(&dir);
     let f = content();
@@ -633,15 +630,13 @@ fn deleted_entry_restores_values() {
         set(101, &FieldRef::Code(UID), "0", true, NOBODY),
         set(102, &item, "wyrm", false, NOBODY),
         place(103, KEYS, 0, Some(1), NOBODY),
-        rec(
-            "entryIndex",
-            vec![Value::Id(ENTRY_ID), Value::Id(BOOK_ID), Value::F64(3.0)],
-        ),
+        place_value(PLACE_ID, ENTRY_ID, 5, Some(3.0)),
     ])
     .unwrap();
-    let before = values(&s);
-    s.commit_wait_current(vec![entity_delete(104)]).unwrap();
-    assert!(s.library_entities(&[ENTRY_ID]).unwrap()[0].is_none());
+    let before = (values(&s), values_of(&s, PLACE_ID));
+    s.commit_wait_current(vec![take_out(104)]).unwrap();
+    assert!(s.library_entities(&[PLACE_ID]).unwrap()[0].is_none());
+    assert_eq!(values(&s), before.0, "the entry itself is untouched");
     assert!(found(&s, "dragon").is_empty());
     assert!(found(&s, "wyrm").is_empty());
     let page = s
@@ -654,37 +649,28 @@ fn deleted_entry_restores_values() {
     assert_eq!(*get(&rows[0], "key"), Js::Text(b"0".to_vec()));
     assert_eq!(*get(&rows[0], "position"), Js::Num(5.0));
     assert_eq!(*get(&rows[0], "index"), Js::Num(3.0));
-    assert!(rejected(&s, vec![set(105, &f, "x", false, NOBODY)]));
-    assert_eq!(at(&s, &f, 100), Some(Some("a dragon".into())));
-    s.commit_wait_current(vec![rec(
-        "entityCreate",
-        vec![
-            Value::Id(11),
-            Value::UInt(ENTRY),
-            text("1:0"),
-            Value::F64(0.0),
-        ],
-    )])
-    .unwrap();
+    assert_eq!(*get(&rows[0], "entry"), Js::Big(ENTRY_ID));
+    assert_eq!(*get(&rows[0], "binned"), Js::Bool(false));
+    assert!(rejected(&s, vec![place_value(PLACE_ID, ENTRY_ID, 6, None)]));
+    s.commit_wait_current(placed(11, "1:0", None)).unwrap();
     assert!(rejected(&s, vec![restore(105, "1:0")]));
     assert!(rejected(&s, vec![restore(105, "2:0")]));
     s.commit_wait_current(vec![restore(105, "1:1")]).unwrap();
     s.close();
     drop(s);
     let s = open(&dir);
-    assert_eq!(values(&s), before);
+    assert_eq!((values(&s), values_of(&s, PLACE_ID)), before);
     let e = s
-        .library_entities(&[ENTRY_ID])
+        .library_entities(&[PLACE_ID])
         .unwrap()
         .pop()
         .unwrap()
         .unwrap();
     assert_eq!(e.key, b"1:1".to_vec());
-    assert_eq!(e.items, vec![(KEYS, 0, 1)]);
-    assert_eq!(found(&s, "dragon"), vec![ENTRY_ID]);
-    assert_eq!(found(&s, "wyrm"), vec![ENTRY_ID]);
+    assert_eq!(found(&s, "dragon"), vec![PLACE_ID]);
+    assert_eq!(found(&s, "wyrm"), vec![PLACE_ID]);
     assert_eq!(
-        changes(&s, None),
+        changes_of(&s, PLACE_ID, None),
         vec![(105, "restored".into()), (104, "deleted".into())]
     );
     let page = s
@@ -693,7 +679,7 @@ fn deleted_entry_restores_values() {
     assert_eq!(*get(&page, "entries"), Js::Arr(Vec::new()));
     assert!(rejected(&s, vec![restore(106, "1:2")]));
     churn(&s, 300, 60, &FieldRef::Code(105));
-    s.commit_wait_current(vec![entity_delete(400)]).unwrap();
+    s.commit_wait_current(vec![take_out(400)]).unwrap();
     for _ in 0..60 {
         s.commit_wait_current(vec![filler()]).unwrap();
     }
@@ -703,7 +689,7 @@ fn deleted_entry_restores_values() {
         .into_iter()
         .filter(|(f, _)| *f != FieldRef::Code(105))
         .collect();
-    assert_eq!(after, before);
+    assert_eq!((after, values_of(&s, PLACE_ID)), before);
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
 }
@@ -714,11 +700,10 @@ fn whole_value_survives_delete_and_restore() {
     let s = open(&dir);
     let f = FieldRef::Key(b"ext:x".to_vec());
     s.commit_wait_current(vec![
-        set(100, &content(), "a dragon", false, NOBODY),
         rec(
             "jsonValue",
             vec![
-                Value::Sel(0, ENTRY_ID),
+                Value::Sel(0, PLACE_ID),
                 Value::Field(f.clone()),
                 text("{\"a\":1}"),
                 Value::Absent,
@@ -727,15 +712,15 @@ fn whole_value_survives_delete_and_restore() {
         ),
     ])
     .unwrap();
-    let before = values(&s);
+    let before = values_of(&s, PLACE_ID);
     assert!(before.contains(&(f.clone(), "json:{\"a\":1}".into())));
-    s.commit_wait_current(vec![entity_delete(101)]).unwrap();
+    s.commit_wait_current(vec![take_out(101)]).unwrap();
     s.commit_wait_current(vec![restore(102, "1:0")]).unwrap();
-    assert_eq!(values(&s), before);
+    assert_eq!(values_of(&s, PLACE_ID), before);
     s.close();
     drop(s);
     let s = open(&dir);
-    assert_eq!(values(&s), before);
+    assert_eq!(values_of(&s, PLACE_ID), before);
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
 }
@@ -799,7 +784,7 @@ fn forgetting_change_keeps_current_value() {
     let live = live_kinds(&s);
     assert_eq!(count(&live, "histPurge"), 0);
     assert_eq!(count(&live, "histEdit"), 1);
-    assert_eq!(count(&live, "histSet"), 1);
+    assert_eq!(count(&live, "histSet"), 3, "with the places' own");
     churn(&s, 300, 60, &FieldRef::Code(105));
     clean(&s);
     s.close();
@@ -926,7 +911,7 @@ fn forgetting_all_runs_in_slices() {
     let live = live_kinds(&s);
     assert_eq!(count(&live, "histPurge"), 0);
     assert_eq!(count(&live, "histEdit"), 0);
-    assert_eq!(count(&live, "histSet"), 3);
+    assert_eq!(count(&live, "histSet"), 5, "with the places' own");
     assert_eq!(count(&live, "histPlace"), 1);
     assert_eq!(count(&live, "histDelete"), 1);
     s.commit_wait_current(vec![purge(None, None, Some(marker + 2))])
@@ -1251,11 +1236,11 @@ fn entities_page_by_key_without_deleted() {
         (vec!["b\u{0}x".into(), "c".into()], false)
     );
     assert_eq!(keys(Some("c"), 10), (vec![], false));
-    let (entries, _) = s.library_of_type(ENTRY, None, 10).unwrap();
-    assert_eq!(entries.len(), 1);
-    s.commit_wait_current(vec![entity_delete(104)]).unwrap();
-    let (entries, _) = s.library_of_type(ENTRY, None, 10).unwrap();
-    assert!(entries.is_empty());
+    let (places, _) = s.library_of_type(PLACE, None, 10).unwrap();
+    assert_eq!(places.len(), 2);
+    s.commit_wait_current(vec![take_out(104)]).unwrap();
+    let (places, _) = s.library_of_type(PLACE, None, 10).unwrap();
+    assert_eq!(places.len(), 1);
     s.close();
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
@@ -1353,7 +1338,7 @@ fn nothing_of_the_entry_left(s: &Store) {
     for kind in ["histSet", "histEdit", "histEntityDelete", "histRestore", "entityDelete", "histPurge"] {
         assert_eq!(count(&kinds, kind), 0, "{kind} in {kinds:?}");
     }
-    assert_eq!(count(&kinds, "entityCreate"), 1, "only the book's: {kinds:?}");
+    assert_eq!(count(&kinds, "entityCreate"), 2, "only the books': {kinds:?}");
     assert_eq!(count(&kinds, "jsonValue"), 1, "only the book's: {kinds:?}");
 }
 
@@ -1381,11 +1366,11 @@ fn erasing_deleted_entry_removes_history() {
         whole(),
     ])
     .unwrap();
-    s.commit_wait_current(vec![entity_delete(102)]).unwrap();
+    s.commit_wait_current(vec![take_out(102)]).unwrap();
     s.commit_wait_current(vec![restore(103, "1:0")]).unwrap();
     s.commit_wait_current(vec![set(104, &f, "wyrm", false, NOBODY)]).unwrap();
-    s.commit_wait_current(vec![entity_delete(105)]).unwrap();
-    assert_eq!(deleted_ids(&s), vec![ENTRY_ID]);
+    s.commit_wait_current(vec![take_out(105)]).unwrap();
+    assert_eq!(deleted_ids(&s), vec![PLACE_ID]);
     s.commit_wait_current(vec![erase()]).unwrap();
     assert_eq!(deleted_ids(&s), Vec::<u64>::new());
     assert_eq!(changes(&s, Some(&f)), Vec::new());
@@ -1517,17 +1502,24 @@ fn kept_version_matches_random_changes() {
         let mut s = open(&dir);
         let fields = [content(), FieldRef::Key(b"note".to_vec()), FieldRef::Code(UID)];
         let mut newest = 0u64;
+        let first_place_change = s.chat_query(|v| history::last_change(v, PLACE_ID)).unwrap();
         let mut has = [false; 3];
         let mut placed = false;
         let mut deleted = false;
         let mut next = 1000u64;
         for step in 0..200 {
             let c = next;
-            let rec = match rng.below(10) {
-                _ if deleted => {
-                    deleted = false;
-                    restore(c, "1:0")
-                }
+            let last = |s: &Store, e: u64| s.chat_query(|v| history::last_change(v, e)).unwrap();
+            let what = rng.below(10);
+            if deleted || what == 7 {
+                deleted = !deleted;
+                let rec = if deleted { take_out(c) } else { restore(c, "1:0") };
+                s.commit_wait_current(vec![rec]).unwrap();
+                next += 1;
+                assert_eq!((last(&s, ENTRY_ID), last(&s, PLACE_ID)), (newest, first_place_change.max(c)));
+                continue;
+            }
+            let rec = match what {
                 0..=4 => {
                     let fi = rng.below(3) as usize;
                     has[fi] = true;
@@ -1541,10 +1533,6 @@ fn kept_version_matches_random_changes() {
                 6 => {
                     placed = !placed;
                     place(c, KEYS, 1, placed.then_some(10 + c), NOBODY)
-                }
-                7 => {
-                    deleted = true;
-                    entity_delete(c)
                 }
                 8 => {
                     s.inner.ks.freeze_at(s.durable_end());
@@ -1561,11 +1549,7 @@ fn kept_version_matches_random_changes() {
                 .unwrap_or_else(|e| panic!("seed {seed} step {step}: {e:?}"));
             next += 1;
             newest = c;
-            assert_eq!(
-                s.chat_query(|v| history::last_change(v, ENTRY_ID)).unwrap(),
-                newest,
-                "seed {seed} step {step}"
-            );
+            assert_eq!(last(&s, ENTRY_ID), newest, "seed {seed} step {step}");
         }
         drop(s);
         let s = open(&dir);
@@ -1603,10 +1587,10 @@ fn deletes_set_tracks_restores() {
     let s = open(&dir);
     s.commit_wait_current(vec![set(100, &content(), "x", false, NOBODY)])
         .unwrap();
-    assert!(rejected(&s, vec![deleted_in(ENTRY_ID, 7)]), "a live entry");
-    s.commit_wait_current(vec![entity_delete(101), deleted_in(ENTRY_ID, 7)])
+    assert!(rejected(&s, vec![deleted_in(PLACE_ID, 7)]), "a live entry");
+    s.commit_wait_current(vec![take_out(101), deleted_in(PLACE_ID, 7)])
         .unwrap();
-    assert_eq!(listed(&s, 7), vec![ENTRY_ID]);
+    assert_eq!(listed(&s, 7), vec![PLACE_ID]);
     assert_eq!(listed(&s, 8), Vec::<u64>::new(), "another delete's set");
     s.commit_wait_current(vec![restore(102, "1:0")]).unwrap();
     assert_eq!(listed(&s, 7), Vec::<u64>::new(), "restored");

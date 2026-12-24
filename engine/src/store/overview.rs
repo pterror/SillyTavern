@@ -1,10 +1,9 @@
 use super::StoreError;
-use super::books::{ENTRY, EntryKey, parse_entry_key};
 use super::chat_query::Js;
 use super::derive::View;
 use super::entry_label::{self, COMMENT, CONTENT};
 use super::kinds::{key, text_value};
-use super::library::entity_info;
+use super::places::{Place, place_in};
 use super::relations;
 use super::world_order_tree as tree;
 use crate::log::format::FieldRef;
@@ -77,10 +76,10 @@ pub enum OverviewStep {
 
 struct RenderedEntry {
     entity: u64,
-    own_key: Option<EntryKey>,
+    /// None for a deleted entry's placeholder.
+    place: Option<Place>,
     occurrence: String,
     grouping_kind_relations_targeting_this: u64,
-    deleted_entry_placeholder: bool,
     already_open_above: bool,
     cells: Vec<RegionCell>,
 }
@@ -92,16 +91,6 @@ enum RegionCell {
 
 fn rejected(why: String) -> StoreError {
     StoreError::Rejected(format!("overview: {why}"))
-}
-
-pub fn uid_in(view: &View, book: u64, entity: u64) -> Result<Option<EntryKey>, StoreError> {
-    Ok(match entity_info(view, entity)? {
-        Some((ENTRY, stored_key, _)) => match parse_entry_key(&stored_key)? {
-            (entry_book, own_key) if entry_book == book => Some(own_key),
-            _ => None,
-        },
-        _ => None,
-    })
 }
 
 fn occurrence_key(grouping: Grouping, path: &[u64]) -> String {
@@ -118,23 +107,19 @@ fn draw_entry(
 ) -> Result<RenderedEntry, StoreError> {
     let entity = *path.last().expect("path ends at the drawn entry");
     let book = grouping.book();
-    let (own_key, deleted_entry_placeholder) = match uid_in(view, book, entity)? {
-        Some(own_key) => (Some(own_key), false),
-        None => match relations::deletion_in_progress(view, entity)? {
-            Some(deleting) if deleting.book == book => (None, true),
-            _ => return Err(StoreError::Entry(format!("{entity} not an entry of this world"))),
-        },
-    };
+    let place = place_in(view, book, entity)?;
+    if place.is_none() && !relations::deletion_in_progress(view, entity)?.is_some_and(|d| d.book == book) {
+        return Err(StoreError::Entry(format!("{entity} not an entry of this world")));
+    }
     let occurrence = occurrence_key(grouping, path);
     let already_open_above = path[..path.len() - 1].contains(&entity);
     let mut rendered_entry = RenderedEntry {
         entity,
         occurrence,
         grouping_kind_relations_targeting_this: 0,
-        deleted_entry_placeholder,
         already_open_above,
         cells: Vec::new(),
-        own_key,
+        place,
     };
     let Some(kind) = grouping.kind() else {
         return Ok(rendered_entry);
@@ -269,7 +254,7 @@ fn top_level_rank_of(
             return tree::rank(view, &sources, &leaf, tree::CountScope::Every).map(Some);
         }
     };
-    let Some(own_key) = uid_in(view, book, entity)? else {
+    let Some(place) = place_in(view, book, entity)? else {
         let (Some(kind), Some(deleting)) = (kind, relations::deletion_in_progress(view, entity)?)
         else {
             return Ok(None);
@@ -288,7 +273,7 @@ fn top_level_rank_of(
     {
         return Ok(None);
     }
-    let order_key = relations::order_key_of_entry(view, entity, &own_key)?;
+    let order_key = relations::order_key_of(&place);
     let book_tree = relations::order_tree_space(book);
     if !tree::contains_entry(view, &book_tree, &order_key)? {
         return Ok(None);
@@ -495,35 +480,31 @@ fn cut_text(text: &[u8], characters: usize) -> (Vec<u8>, bool) {
     (text.to_vec(), false)
 }
 
-pub fn relations_line(
-    view: &View,
-    book: u64,
-    keys_list: Option<u64>,
-    entity: u64,
-) -> Result<Vec<Js>, StoreError> {
+fn uid_js(place: Option<&Place>) -> Js {
+    place.map_or(Js::Null, |place| Js::Text(place.key.text()))
+}
+
+pub fn relations_line(view: &View, book: u64, entity: u64) -> Result<Vec<Js>, StoreError> {
     let mut line = Vec::new();
     for ((kind, target), stored) in relations::stored_relations_of_entry(view, entity)? {
-        let target_key = uid_in(view, book, target)?;
+        let target_place = place_in(view, book, target)?;
         line.push(Js::Obj(vec![
             ("kind", Js::Text(kind.to_string().into_bytes())),
             (
                 "kindName",
                 relations::relation_kind_name(view, book, kind)?.map_or(Js::Null, Js::Text),
             ),
-            ("targetDeleted", Js::Bool(target_key.is_none())),
+            ("targetDeleted", Js::Bool(target_place.is_none())),
             (
                 "inUse",
                 Js::Bool(stored.state == relations::RelationState::InUse),
             ),
-            (
-                "targetKey",
-                target_key.as_ref().map_or(Js::Null, |own_key| Js::Text(own_key.text())),
-            ),
+            ("targetKey", uid_js(target_place.as_ref())),
             ("targetEntry", Js::Text(target.to_string().into_bytes())),
             (
                 "target",
-                match target_key {
-                    Some(_) => entry_label::readable(view, keys_list, target)?,
+                match &target_place {
+                    Some(place) => entry_label::readable(view, place)?,
                     None => Js::Null,
                 },
             ),
@@ -537,27 +518,26 @@ fn card(
     view: &View,
     grouping: Grouping,
     layout: &OverviewLayout,
-    keys_list: Option<u64>,
     entry: &RenderedEntry,
 ) -> Result<Vec<(&'static str, Js)>, StoreError> {
-    if entry.deleted_entry_placeholder {
+    let Some(place) = &entry.place else {
         return Ok(vec![
             ("cell", Js::Text(b"deletedEntryPlaceholder".to_vec())),
             ("occurrence", Js::Text(entry.occurrence.clone().into_bytes())),
-            ("entryKey", entry.own_key.as_ref().map_or(Js::Null, |own_key| Js::Text(own_key.text()))),
+            ("entryKey", Js::Null),
             (
                 "groupingKindRelationsTargetingThis",
                 Js::Num(entry.grouping_kind_relations_targeting_this as f64),
             ),
             ("alreadyOpenAbove", Js::Bool(entry.already_open_above)),
         ]);
-    }
-    let content = text_value(view, entry.entity, &FieldRef::Code(CONTENT))?.unwrap_or_default();
+    };
+    let content = text_value(view, place.entry, &FieldRef::Code(CONTENT))?.unwrap_or_default();
     let (text, text_cut) = cut_text(&content, layout.card_text_characters);
-    let keys = entry_label::keys_of(view, keys_list, entry.entity)?;
-    let names = entry_label::names_among(view, entry.entity, &keys)?;
-    let title = text_value(view, entry.entity, &FieldRef::Code(COMMENT))?;
-    let label = entry_label::label(entry.entity, title.as_deref(), &names, || Ok(content.clone()))?;
+    let keys = entry_label::keys_of(view, place.entry)?;
+    let names = entry_label::names_among(view, place.entry, &keys)?;
+    let title = text_value(view, place.entry, &FieldRef::Code(COMMENT))?;
+    let label = entry_label::label(place.id, title.as_deref(), &names, || Ok(content.clone()))?;
     Ok(vec![
         ("cell", Js::Text(b"entry".to_vec())),
         (
@@ -565,31 +545,33 @@ fn card(
             Js::Text(entry.occurrence.clone().into_bytes()),
         ),
         ("entry", Js::Text(entry.entity.to_string().into_bytes())),
-        ("entryKey", entry.own_key.as_ref().map_or(Js::Null, |own_key| Js::Text(own_key.text()))),
+        ("entryKey", uid_js(Some(place))),
         ("label", label.js()),
-        ("picture", entry_label::picture(view, entry.entity)?),
+        ("picture", entry_label::picture(view, place.entry)?),
         ("title", title.map_or(Js::Null, Js::Text)),
         ("text", Js::Text(text)),
         ("textCut", Js::Bool(text_cut)),
         ("keys", Js::Arr(keys.into_iter().map(Js::Text).collect())),
         ("names", Js::Arr(names.into_iter().map(Js::Text).collect())),
-        ("relations", Js::Arr(relations_line(view, grouping.book(), keys_list, entry.entity)?)),
+        ("relations", Js::Arr(relations_line(view, grouping.book(), entry.entity)?)),
         ("groupingKindRelationsTargetingThis", Js::Num(entry.grouping_kind_relations_targeting_this as f64)),
         ("alreadyOpenAbove", Js::Bool(entry.already_open_above)),
     ])
 }
 
-fn damaged_card(
-    view: &View,
-    keys_list: Option<u64>,
-    entry: &RenderedEntry,
-) -> Result<Vec<(&'static str, Js)>, StoreError> {
+fn damaged_card(view: &View, entry: &RenderedEntry) -> Result<Vec<(&'static str, Js)>, StoreError> {
     Ok(vec![
         ("cell", Js::Text(b"damagedEntry".to_vec())),
         ("occurrence", Js::Text(entry.occurrence.clone().into_bytes())),
         ("entry", Js::Text(entry.entity.to_string().into_bytes())),
-        ("entryKey", entry.own_key.as_ref().map_or(Js::Null, |own_key| Js::Text(own_key.text()))),
-        ("label", entry_label::readable(view, keys_list, entry.entity)?),
+        ("entryKey", uid_js(entry.place.as_ref())),
+        (
+            "label",
+            match &entry.place {
+                Some(place) => entry_label::readable(view, place)?,
+                None => Js::Null,
+            },
+        ),
         ("groupingKindRelationsTargetingThis", Js::Num(entry.grouping_kind_relations_targeting_this as f64)),
         ("alreadyOpenAbove", Js::Bool(entry.already_open_above)),
     ])
@@ -599,18 +581,17 @@ fn rendered_js(
     view: &View,
     grouping: Grouping,
     layout: &OverviewLayout,
-    keys_list: Option<u64>,
     entry: &RenderedEntry,
 ) -> Result<Js, StoreError> {
-    let read = super::damage::readable(view.log, || card(view, grouping, layout, keys_list, entry))?;
+    let read = super::damage::readable(view.log, || card(view, grouping, layout, entry))?;
     let mut fields = match read {
         Some(fields) => fields,
-        None => damaged_card(view, keys_list, entry)?,
+        None => damaged_card(view, entry)?,
     };
     let mut cells = Vec::new();
     for cell in &entry.cells {
         cells.push(match cell {
-            RegionCell::RelatedEntry(related) => rendered_js(view, grouping, layout, keys_list, related)?,
+            RegionCell::RelatedEntry(related) => rendered_js(view, grouping, layout, related)?,
             RegionCell::OverflowTile {
                 occurrence,
                 hidden_relations,
@@ -630,7 +611,6 @@ pub fn lone_card(
     book: u64,
     grouping_kind: Option<u64>,
     card_text_characters: usize,
-    keys_list: Option<u64>,
     entity: u64,
     occurrence: String,
 ) -> Result<Js, StoreError> {
@@ -644,7 +624,7 @@ pub fn lone_card(
     };
     let mut top_entry = draw_entry(view, grouping, &[], &mut vec![entity])?;
     top_entry.occurrence = occurrence;
-    rendered_js(view, grouping, &layout, keys_list, &top_entry)
+    rendered_js(view, grouping, &layout, &top_entry)
 }
 
 pub fn read_overview(
@@ -658,13 +638,12 @@ pub fn read_overview(
     let total = top_level_count(view, grouping)?;
     let first_rank = first_rank.min(total);
     let end_rank = end_rank.clamp(first_rank, total);
-    let keys_list = super::references::key_list(view, grouping.book())?;
     let mut entries = Vec::new();
     let levels = layout.regions_by_nesting_level;
     let found = top_level_from_rank(view, grouping, first_rank, (end_rank - first_rank) as usize)?;
     for (index, top) in found.into_iter().enumerate() {
         let top_entry = draw_entry(view, grouping, levels, &mut grouping.path_from(top))?;
-        let Js::Obj(mut fields) = rendered_js(view, grouping, layout, keys_list, &top_entry)? else {
+        let Js::Obj(mut fields) = rendered_js(view, grouping, layout, &top_entry)? else {
             unreachable!("card is an object")
         };
         fields.push(("topLevelRank", Js::Num((first_rank + index as u64) as f64)));
@@ -699,12 +678,11 @@ pub fn read_sorted_overview(
     let total = super::sorts::count(view, book, sort)?;
     let first_rank = first_rank.min(total);
     let end_rank = end_rank.clamp(first_rank, total);
-    let keys_list = super::references::key_list(view, book)?;
     let mut entries = Vec::new();
     let found = super::sorts::from_rank(view, book, sort, descending, first_rank, (end_rank - first_rank) as usize)?;
     for (index, top) in found.into_iter().enumerate() {
         let top_entry = draw_entry(view, grouping, &[], &mut grouping.path_from(top))?;
-        let Js::Obj(mut fields) = rendered_js(view, grouping, layout, keys_list, &top_entry)? else {
+        let Js::Obj(mut fields) = rendered_js(view, grouping, layout, &top_entry)? else {
             unreachable!("card is an object")
         };
         fields.push(("topLevelRank", Js::Num((first_rank + index as u64) as f64)));
@@ -745,7 +723,7 @@ pub fn read_backlinks(
     default_end_rank: u64,
     max_cards: u64,
 ) -> Result<Js, StoreError> {
-    if uid_in(view, book, entry)?.is_none() {
+    if place_in(view, book, entry)?.is_none() {
         return Ok(Js::Null);
     }
     let kinds = relations::kinds_of_relations_in_use_targeting(view, book, entry)?;

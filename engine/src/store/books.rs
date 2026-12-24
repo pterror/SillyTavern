@@ -4,21 +4,22 @@ use super::derive::{Deriver, Loc, Out, View};
 use super::kinds::{dead, id, key, loc_bytes, parse_loc, text_value, version, whole_json};
 use super::library::{self, entity_info, uvarint};
 use super::library_query;
+use super::bin::is_hidden;
+use super::places::Place;
 use crate::keyspace::val::{get_u64, put_bytes, put_u64};
-use crate::log::format::{FieldRef, Record, Value, get_uvarint, put_uvarint};
+use crate::log::format::{FieldRef, Record, get_uvarint, put_uvarint};
 
 pub const BOOK: u64 = 3;
-pub const OWNED: u64 = 4;
-pub const ENTRY: u64 = 5;
+/// What an entry says, whatever lorebooks it is in.
+pub const ENTRY: u64 = 4;
+/// An entry being in one lorebook (`places`).
+pub const PLACE: u64 = 5;
 
-pub const ENTRIES: u64 = 0;
 pub const LINKS: u64 = 4;
 
 pub const DEFINED: u64 = 41;
 
 pub const BOOKS: u64 = 190;
-pub const ENTRY_INDEX: u64 = 191;
-pub const ENTRY_INDEX_AT: u64 = 192;
 pub const LINKED: u64 = 194;
 pub const FORWARD: u64 = 195;
 pub const FORWARDED: u64 = 196;
@@ -110,15 +111,26 @@ pub fn field_written(
     let Some((BOOK, k, _)) = entity_info(view, e)? else {
         return Ok(());
     };
+    if !on && super::choices::is_chosen(view, e)? {
+        return Err(StoreError::Rejected(format!(
+            "book {e} is chosen in settings; unchoose it first"
+        )));
+    }
+    if is_hidden(view, e)? {
+        return Ok(());
+    }
     if on {
         out.put(books_key(&k), uvarint(e));
     } else {
-        if super::choices::is_chosen(view, e)? {
-            return Err(StoreError::Rejected(format!(
-                "book {e} is chosen in settings; unchoose it first"
-            )));
-        }
         out.del(books_key(&k));
+    }
+    Ok(())
+}
+
+/// The lorebook goes into the recycle bin.
+pub fn unlisted(view: &View, out: &mut Out, e: u64, k: &[u8]) -> Result<(), StoreError> {
+    if is_defined(view, e)? {
+        out.del(books_key(k));
     }
     Ok(())
 }
@@ -144,49 +156,9 @@ pub fn rekeyed(
     Ok(())
 }
 
-pub fn entry_created(view: &View, out: &mut Out, k: &[u8]) -> Result<(), StoreError> {
-    let (book, ek) = parse_entry_key(k)?;
-    if !matches!(entity_info(view, book)?, Some((BOOK | OWNED, _, _))) {
-        return Err(StoreError::Rejected(format!("no book {book}")));
-    }
-    if view.is_bulk() {
-        return Err(StoreError::Rejected("entries aren't bulk loaded".into()));
-    }
-    if let EntryKey::Int(n) = ek {
-        take_free(view, out, book, n)?;
-    }
-    Ok(())
-}
-
-pub fn entry_deleted(view: &View, out: &mut Out, e: u64, k: &[u8]) -> Result<(), StoreError> {
-    let (book, ek) = parse_entry_key(k)?;
-    let ak = item_at_key(book, e);
-    if let Some(b) = view.get(&ak)? {
-        let mut at = 0;
-        let p = get_uvarint(&b, &mut at).map_err(|_| err("an entry's place doesn't decode"))?;
-        dead(out, parse_loc(&b[at..])?);
-        let mut ik = key::ids(key::ITEM, book, ENTRIES);
-        put_u64(&mut ik, p);
-        out.del(ik);
-        out.del(ak);
-        super::item_order::placed(view, out, book, ENTRIES, e, Some(p), None)?;
-    }
-    drop_index(view, out, e)?;
-    if let EntryKey::Int(n) = ek {
-        give_free(view, out, book, n)?;
-    }
-    Ok(())
-}
-
-fn item_at_key(book: u64, entry: u64) -> Vec<u8> {
-    let mut k = key::ids(key::ITEM_AT, book, ENTRIES);
-    put_u64(&mut k, entry);
-    k
-}
-
 pub fn touched(view: &View, out: &mut Out, e: u64, at: Loc) -> Result<(), StoreError> {
     match entity_info(view, e)? {
-        Some((kind, k, _)) => container_touched(view, out, kind, &k, at),
+        Some((kind, k, _)) => container_touched(view, out, kind, e, &k, at),
         None => Ok(()),
     }
 }
@@ -195,12 +167,12 @@ pub fn container_touched(
     view: &View,
     out: &mut Out,
     kind: u64,
+    e: u64,
     k: &[u8],
     at: Loc,
 ) -> Result<(), StoreError> {
     let up = match kind {
-        ENTRY => parse_entry_key(k)?.0,
-        OWNED => owner_of(k)?,
+        ENTRY | PLACE => return super::places::touched(view, out, kind, e, k, at),
         library::CONDITION | library::RANGE => {
             let view_key = k.split(|c| *c == b':').next().unwrap_or_default();
             match view.get(&library::entity_key_key(library::VIEW, view_key))? {
@@ -212,16 +184,6 @@ pub fn container_touched(
     };
     version(view, out, up, at)?;
     touched(view, out, up, at)
-}
-
-pub fn owner_of(k: &[u8]) -> Result<u64, StoreError> {
-    let colon = k.iter().position(|c| *c == b':');
-    colon
-        .and_then(|c| std::str::from_utf8(&k[..c]).ok())
-        .and_then(|d| d.parse::<u64>().ok())
-        .ok_or_else(|| {
-            StoreError::Rejected("owned book key must be `<owner id>:<slot>`".into())
-        })
 }
 
 fn free_key(book: u64, end: u64) -> Vec<u8> {
@@ -256,7 +218,7 @@ fn put_free(out: &mut Out, book: u64, s: u64, e: u64) {
     }
 }
 
-fn take_free(view: &View, out: &mut Out, book: u64, n: u64) -> Result<(), StoreError> {
+pub fn take_free(view: &View, out: &mut Out, book: u64, n: u64) -> Result<(), StoreError> {
     let any = !view
         .scan(
             &key::id(FREE, book),
@@ -281,7 +243,15 @@ fn take_free(view: &View, out: &mut Out, book: u64, n: u64) -> Result<(), StoreE
     Ok(())
 }
 
-fn give_free(view: &View, out: &mut Out, book: u64, n: u64) -> Result<(), StoreError> {
+pub fn drop_free(view: &View, out: &mut Out, book: u64) -> Result<(), StoreError> {
+    let prefix = key::id(FREE, book);
+    for (k, _) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
+        out.del(k);
+    }
+    Ok(())
+}
+
+pub fn give_free(view: &View, out: &mut Out, book: u64, n: u64) -> Result<(), StoreError> {
     let mut s = n;
     if n > 0
         && let Some(v) = view.get(&free_key(book, n))?
@@ -309,131 +279,6 @@ pub fn lowest_free(view: &View, book: u64) -> Result<u64, StoreError> {
             None => 0,
         },
     )
-}
-
-fn index_key(book: u64, index: f64, entry: u64) -> Vec<u8> {
-    let mut k = key::id(ENTRY_INDEX, book);
-    library::num_key(&mut k, Some(canonical(index)));
-    put_u64(&mut k, entry);
-    k
-}
-
-fn canonical(x: f64) -> f64 {
-    if x.is_nan() { f64::NAN } else { x }
-}
-
-fn drop_index(view: &View, out: &mut Out, entry: u64) -> Result<(), StoreError> {
-    let ak = key::id(ENTRY_INDEX_AT, entry);
-    if let Some(b) = view.get(&ak)? {
-        let l = parse_loc(&b)?;
-        let (rec, _) = view.record(l.pos)?;
-        if let Value::F64(x) = rec.values[2] {
-            out.del(index_key(id(&rec, 1), x, entry));
-        }
-        dead(out, l);
-        out.del(ak);
-    }
-    Ok(())
-}
-
-pub fn entry_index(view: &View, entry: u64) -> Result<Option<f64>, StoreError> {
-    let Some(b) = view.get(&key::id(ENTRY_INDEX_AT, entry))? else {
-        return Ok(None);
-    };
-    let (rec, _) = view.record(parse_loc(&b)?.pos)?;
-    Ok(match rec.values[2] {
-        Value::F64(x) => Some(x),
-        _ => None,
-    })
-}
-
-pub fn max_index(view: &View, book: u64) -> Result<Option<f64>, StoreError> {
-    let start = key::id(ENTRY_INDEX, book);
-    let found = view.scan_vals_rev(&start, &key::prefix_end(&start), 1)?;
-    let Some((k, _)) = found.into_iter().next() else {
-        return Ok(None);
-    };
-    let b = k
-        .get(start.len() + 1..start.len() + 9)
-        .ok_or_else(|| err("an index key doesn't decode"))?;
-    let bits = u64::from_be_bytes(b.try_into().expect("8 bytes"));
-    let bits = if bits >> 63 == 1 {
-        bits & !(1 << 63)
-    } else {
-        !bits
-    };
-    Ok(Some(f64::from_bits(bits)))
-}
-
-pub struct EntryIndex;
-
-impl Deriver for EntryIndex {
-    fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
-        let (entry, book) = (id(rec, 0), id(rec, 1));
-        match entity_info(view, entry)? {
-            Some((ENTRY, k, _)) if parse_entry_key(&k)?.0 == book => {}
-            _ => {
-                return Err(StoreError::Rejected(format!(
-                    "no entry {entry} in book {book}"
-                )));
-            }
-        }
-        if let Some((tracked_book, own_key)) = super::book_stats::entry_of_tracked_book(view, entry)? {
-            let new_index = match rec.values[2] {
-                Value::F64(index) => Some(index),
-                _ => None,
-            };
-            super::relations::display_index_changed(
-                view,
-                out,
-                tracked_book,
-                entry,
-                &own_key,
-                entry_index(view, entry)?,
-                new_index,
-            )?;
-        }
-        drop_index(view, out, entry)?;
-        if let Value::F64(x) = rec.values[2] {
-            out.put(index_key(book, x, entry), Vec::new());
-            out.put(key::id(ENTRY_INDEX_AT, entry), loc_bytes(at));
-        } else {
-            dead(out, at);
-        }
-        version(view, out, entry, at)?;
-        touched(view, out, entry, at)?;
-        Ok(())
-    }
-
-    fn is_live(&self, rec: &Record, pos: u64, view: &View) -> Result<bool, StoreError> {
-        live_at(view, &key::id(ENTRY_INDEX_AT, id(rec, 0)), pos)
-    }
-
-    fn repoint(
-        &self,
-        rec: &Record,
-        from: u64,
-        to: Loc,
-        view: &View,
-        out: &mut Out,
-    ) -> Result<(), StoreError> {
-        repoint_at(view, out, &key::id(ENTRY_INDEX_AT, id(rec, 0)), from, to)
-    }
-}
-
-fn live_at(view: &View, k: &[u8], pos: u64) -> Result<bool, StoreError> {
-    Ok(view
-        .get(k)?
-        .map(|b| parse_loc(&b))
-        .transpose()?
-        .is_some_and(|l| l.pos == pos))
-}
-
-fn repoint_at(view: &View, out: &mut Out, k: &[u8], from: u64, to: Loc) -> Result<(), StoreError> {
-    if live_at(view, k, from)? {
-        out.put(k.to_vec(), loc_bytes(to));
-    }
-    Ok(())
 }
 
 pub fn scope_bytes(book: u64) -> Vec<u8> {
@@ -640,7 +485,7 @@ pub fn link_text_changed(
 }
 
 fn multi_link(view: &View, out: &mut Out, e: u64, d: i64) -> Result<(), StoreError> {
-    if super::bin::is_hidden(view, e)? {
+    if is_hidden(view, e)? {
         return Ok(());
     }
     let prefix = key::ids(key::ITEM, e, LINKS);
@@ -699,12 +544,11 @@ pub fn linker_created(view: &View, out: &mut Out, e: u64) -> Result<(), StoreErr
     Ok(())
 }
 
-/// Links again what a character linked when it was hidden, except lorebooks deleted since.
+/// Links again what a character linked when it was hidden. A lorebook deleted since stays linked, as it does by a
+/// character that wasn't hidden.
 pub fn linker_shown(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError> {
     for (item, b) in links_of(view, e)? {
-        if matches!(entity_info(view, b)?, Some((BOOK, _, _))) {
-            out.put(key::ids(LINKED, b, e), linked_bytes(item, None));
-        }
+        out.put(key::ids(LINKED, b, e), linked_bytes(item, None));
     }
     let prefix = key::ids(key::ITEM, e, LINKS);
     if view.scan(&prefix, &key::prefix_end(&prefix), 2)?.len() >= 2 {
@@ -719,24 +563,6 @@ pub fn linker_deleted(view: &View, out: &mut Out, e: u64) -> Result<(), StoreErr
     }
     out.del(key::id(MULTI_LINK, e));
     Ok(())
-}
-
-pub struct BookLink;
-
-impl Deriver for BookLink {
-    fn derive(&self, _: &Record, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {
-        Err(StoreError::Rejected(
-            "bookLink is reserved; character links are list `LINKS`".into(),
-        ))
-    }
-
-    fn is_live(&self, _: &Record, _: u64, _: &View) -> Result<bool, StoreError> {
-        Ok(false)
-    }
-
-    fn repoint(&self, _: &Record, _: u64, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {
-        Ok(())
-    }
 }
 
 fn forward_bytes(into: u64, l: Loc) -> Vec<u8> {
@@ -829,8 +655,9 @@ fn any_under(view: &View, prefix: &[u8]) -> Result<bool, StoreError> {
     Ok(!view.scan(prefix, &key::prefix_end(prefix), 1)?.is_empty())
 }
 
+/// Nothing keeps a lorebook in the recycle bin from being deleted for good: what links it reads as linking nothing.
 pub fn reject_referenced(view: &View, e: u64) -> Result<(), StoreError> {
-    if view.get(&key::id(FORWARD, e))?.is_some() {
+    if is_hidden(view, e)? || view.get(&key::id(FORWARD, e))?.is_some() {
         return Ok(());
     }
     let still_has = |what: &str| {
@@ -849,14 +676,11 @@ pub fn reject_referenced(view: &View, e: u64) -> Result<(), StoreError> {
     if super::choices::is_chosen(view, e)? {
         return still_has("settings choosing it");
     }
-    if any_under(view, &key::ids(key::ITEM, e, ENTRIES))? {
+    if any_under(view, &key::id(super::places::BOOK_ORDER, e))? {
         return still_has("entries");
     }
     if any_under(view, &key::id(super::history::DELETED, e))? {
         return still_has("deleted entries");
-    }
-    if library::entity_by_key(view, OWNED, format!("{e}:o").as_bytes())?.is_some() {
-        return still_has("its original data");
     }
     Ok(())
 }
@@ -865,8 +689,8 @@ pub fn book_deleted(view: &View, out: &mut Out, e: u64, k: &[u8]) -> Result<(), 
     if view.get(&key::id(FORWARD, e))?.is_some() {
         return Ok(());
     }
-    if is_defined(view, e)? {
-        out.del(books_key(k));
+    if !is_hidden(view, e)? {
+        unlisted(view, out, e, k)?;
     }
     for from in resolving_as(view, e)?.into_iter().skip(1) {
         let fk = key::id(FORWARD, from);
@@ -884,8 +708,6 @@ static BOOK_FORWARD: super::identity::Indexed = super::identity::Indexed(&BookFo
 
 pub fn deriver(kind: &str) -> Option<&'static dyn Deriver> {
     Some(match kind {
-        "entryIndex" => &EntryIndex,
-        "bookLink" => &BookLink,
         "bookForward" => &BOOK_FORWARD,
         _ => return None,
     })
@@ -921,67 +743,6 @@ pub fn books_page(view: &View, after: Option<&[u8]>, limit: usize) -> Result<Js,
     ]))
 }
 
-pub fn entries_page(
-    view: &View,
-    book: u64,
-    after: Option<u64>,
-    before: Option<u64>,
-    limit: usize,
-) -> Result<Js, StoreError> {
-    let prefix = key::ids(key::ITEM, book, ENTRIES);
-    let found: Vec<(Vec<u8>, Vec<u8>)> = match (after, before) {
-        (Some(_), Some(_)) => {
-            return Err(StoreError::Rejected(
-                "entries: `after` and `before` are exclusive".into(),
-            ));
-        }
-        (_, Some(b)) => {
-            let mut end = prefix.clone();
-            put_u64(&mut end, b);
-            view.scan_vals_rev(&prefix, &end, limit + 1)?
-                .into_iter()
-                .map(|(k, v)| {
-                    let v = v.into_bytes(&k);
-                    (k, v)
-                })
-                .collect()
-        }
-        (a, None) => {
-            let mut start = prefix.clone();
-            if let Some(a) = a {
-                put_u64(&mut start, a + 1);
-            }
-            view.scan(&start, &key::prefix_end(&prefix), limit + 1)?
-        }
-    };
-    let more = found.len() > limit;
-    let mut entries = Vec::new();
-    for (k, v) in found.into_iter().take(limit) {
-        let mut at = prefix.len();
-        let position = get_u64(&k, &mut at).ok_or_else(|| err("an entry place doesn't decode"))?;
-        entries.push(Js::Obj(vec![
-            ("id", Js::Big(library::parse_uvarint(&v)?)),
-            ("position", Js::Num(position as f64)),
-        ]));
-    }
-    Ok(Js::Obj(vec![
-        ("entries", Js::Arr(entries)),
-        ("more", Js::Bool(more)),
-    ]))
-}
-
-/// `(entry id, place)` for every entry of `book`, in book order.
-pub fn all_entries(view: &View, book: u64) -> Result<Vec<(u64, u64)>, StoreError> {
-    let prefix = key::ids(key::ITEM, book, ENTRIES);
-    let mut out = Vec::new();
-    for (k, v) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
-        let mut at = prefix.len();
-        let position = get_u64(&k, &mut at).ok_or_else(|| err("an entry place doesn't decode"))?;
-        out.push((library::parse_uvarint(&v)?, position));
-    }
-    Ok(out)
-}
-
 pub fn item_positions(view: &View, entity: u64, list: u64, items: &[u64]) -> Result<Js, StoreError> {
     let mut out = Vec::with_capacity(items.len());
     for item in items {
@@ -1009,10 +770,10 @@ fn resolved_batch(view: &View, ids: &[u64]) -> Result<Vec<Js>, StoreError> {
     for b in ids {
         let r = resolve(view, *b)?;
         out.push(match entity_info(view, r)? {
-            Some((kind @ (BOOK | OWNED), k, _)) => Js::Obj(vec![
+            Some((BOOK, k, _)) if !is_hidden(view, r)? => Js::Obj(vec![
                 ("id", Js::Big(r)),
-                ("key", if kind == BOOK { Js::Text(k) } else { Js::Null }),
-                ("defined", Js::Bool(kind == OWNED || is_defined(view, r)?)),
+                ("key", Js::Text(k)),
+                ("defined", Js::Bool(is_defined(view, r)?)),
             ]),
             _ => Js::Null,
         });
@@ -1042,24 +803,12 @@ pub fn multi_links_page(view: &View, after: Option<u64>, limit: usize) -> Result
 }
 
 pub fn book_numbers(view: &View, book: u64) -> Result<Js, StoreError> {
-    let prefix = key::ids(key::ITEM, book, ENTRIES);
-    let last = match view
-        .scan_vals_rev(&prefix, &key::prefix_end(&prefix), 1)?
-        .into_iter()
-        .next()
-    {
-        Some((k, _)) => {
-            let mut at = prefix.len();
-            Js::Num(
-                get_u64(&k, &mut at).ok_or_else(|| err("an entry place doesn't decode"))? as f64,
-            )
-        }
-        None => Js::Null,
-    };
+    let last = super::places::last_position(view, book)?;
+    let max_index = super::places::max_index(view, book)?;
     Ok(Js::Obj(vec![
-        ("lastPosition", last),
+        ("lastPosition", last.map_or(Js::Null, |p| Js::Num(p as f64))),
         ("freeKey", Js::Num(lowest_free(view, book)? as f64)),
-        ("maxIndex", max_index(view, book)?.map_or(Js::Null, Js::Num)),
+        ("maxIndex", max_index.map_or(Js::Null, Js::Num)),
     ]))
 }
 
@@ -1098,59 +847,27 @@ pub fn resolving_page(view: &View, book: u64) -> Result<Js, StoreError> {
 pub struct BookWithEntries {
     pub id: u64,
     pub entity: Option<library_query::Entity>,
-    pub entries: Vec<(BatchItem<library_query::Entity>, u64)>,
-    pub original: Option<Box<BookWithEntries>>,
+    /// In list order.
+    pub entries: Vec<PlacedEntry>,
 }
 
-const POSITIONS_PAGE: usize = 1000;
-
-pub fn entry_entity(
-    view: &View,
-    entry: u64,
-) -> Result<Option<BatchItem<library_query::Entity>>, StoreError> {
-    let read = library_query::entities(view, &[entry], None)?.pop();
-    Ok(read.and_then(BatchItem::existing))
+pub struct PlacedEntry {
+    pub place: Place,
+    pub entry: BatchItem<library_query::Entity>,
 }
 
-fn read_book(view: &View, book: u64, world: bool) -> Result<BookWithEntries, StoreError> {
-    let prefix = key::ids(key::ITEM, book, ENTRIES);
-    let end = key::prefix_end(&prefix);
-    let mut start = prefix.clone();
+pub fn read_book(view: &View, book: u64) -> Result<BookWithEntries, StoreError> {
     let mut entries = Vec::new();
-    loop {
-        let found = view.scan(&start, &end, POSITIONS_PAGE)?;
-        let full = found.len() == POSITIONS_PAGE;
-        let mut last = None;
-        for (k, v) in found {
-            let mut at = prefix.len();
-            let position =
-                get_u64(&k, &mut at).ok_or_else(|| err("an entry place doesn't decode"))?;
-            last = Some(position);
-            if let Some(e) = entry_entity(view, library::parse_uvarint(&v)?)? {
-                entries.push((e, position));
-            }
-        }
-        match last {
-            Some(p) if full => {
-                start = prefix.clone();
-                put_u64(&mut start, p + 1);
-            }
-            _ => break,
+    for place in super::places::all_places(view, book)? {
+        let read = library_query::entities(view, &[place.entry], None)?.pop();
+        if let Some(entry) = read.and_then(BatchItem::existing) {
+            entries.push(PlacedEntry { place, entry });
         }
     }
-    let original = if world {
-        match library::entity_by_key(view, OWNED, format!("{book}:o").as_bytes())? {
-            Some(o) => Some(Box::new(read_book(view, o, false)?)),
-            None => None,
-        }
-    } else {
-        None
-    };
     Ok(BookWithEntries {
         id: book,
         entity: library_query::entity(view, book)?,
         entries,
-        original,
     })
 }
 
@@ -1168,5 +885,5 @@ pub fn world_book(view: &View, k: &[u8]) -> Result<Option<BookWithEntries>, Stor
     if resolve(view, id)? != id || !is_defined(view, id)? {
         return Ok(None);
     }
-    read_book(view, id, true).map(Some)
+    read_book(view, id).map(Some)
 }

@@ -31,9 +31,10 @@ test('a batch gives its other items beside a damaged one, whose values throw', a
             { kind: 'entityCreate', entity: id, type: 0, key: `card-${id}`, added: 0 },
             { kind: 'textValue', entity: id, field: 1, text: long(`card ${id}`) },
             { kind: 'messageAppend', id, owner: 20n, speaker: 1n, time: 0, text: long(`message ${id}`), flags: 0, user: 1n, ...(id === 1n ? {} : { parent: id - 1n }) },
-            { kind: 'entityCreate', entity: 10n + id, type: 5, key: `10:${id}`, added: 0 },
-            { kind: 'itemPlace', entity: 10n, list: 0, item: 10n + id, position: id },
+            { kind: 'entityCreate', entity: 10n + id, type: 4, key: String(10n + id), added: 0 },
+            { kind: 'histSet', entity: 20n + id, field: '\x01place', value: JSON.stringify({ entry: String(10n + id), position: Number(id) }), json: true, id, time: 0 },
             { kind: 'textValue', entity: 10n + id, field: 'content', text: long(`entry ${id}`) },
+            { kind: 'entityCreate', entity: 20n + id, type: 5, key: `10:${id}`, added: 0 },
         ]);
         if (id === 2n) damaged.push(positions[1], positions[2], positions[5]);
     }
@@ -70,7 +71,7 @@ test('a batch gives its other items beside a damaged one, whose values throw', a
     assert.deepEqual(await store.chatQuery('path', { tree: 20n, at: 2n }), [1n, 2n]);
 
     const book = store.worldBookSync('lore');
-    assert.deepEqual(book.entries.map((/** @type {any} */ e) => [e.entity.id, e.position]), [[11n, 1], [12n, 2], [13n, 3]]);
+    assert.deepEqual(book.entries.map((/** @type {any} */ e) => [e.place, e.entry, e.position]), [[21n, 11n, 1], [22n, 12n, 2], [23n, 13n, 3]]);
     assert.equal(book.entries[2].entity.values[0].text, long('entry 3'));
     assert.throws(() => book.entries[1].entity.values, (/** @type {unknown} */ e) => e instanceof DamagedItem && e.kind === 'entity' && e.id === 12n);
 

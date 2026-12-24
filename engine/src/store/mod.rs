@@ -26,10 +26,12 @@ pub mod library_query;
 pub mod library_search;
 pub mod local_import;
 pub mod lock;
+pub mod matching;
 pub mod name_suggestion;
 pub mod openings;
 pub mod order;
 pub mod overview;
+pub mod places;
 pub mod prune;
 pub mod references;
 pub mod relations;
@@ -1819,7 +1821,8 @@ impl Inner {
             Box::new(move |view, out| {
                 let found_one = prune::step(view, out)?
                     || hidden_lines::step(view, out)?
-                    || history::purge_step(view, out)?;
+                    || history::purge_step(view, out)?
+                    || places::erase_step(view, out)?;
                 found.store(found_one, Ordering::Relaxed);
                 Ok(())
             }),
@@ -2037,10 +2040,11 @@ impl Inner {
             let pending = key::of(prune::PRUNE);
             let purges = key::of(history::PURGE);
             let hides = key::of(hidden_lines::HIDE_STEP);
-            let waiting = |p: &[u8]| {
+            let erasing = key::of(places::BOOKS_ERASING);
+            let waiting = |p: &Vec<u8>| {
                 !matches!(self.ks.scan(p, &key::prefix_end(p), 1), Ok(f) if f.is_empty())
             };
-            if waiting(&pending) || waiting(&purges) || waiting(&hides) {
+            if [pending, purges, hides, erasing].iter().any(waiting) {
                 self.kick_prunes();
             }
             return true;
@@ -2757,9 +2761,15 @@ mod library_search_diff_tests;
 #[cfg(test)]
 mod library_tests;
 #[cfg(test)]
+mod lorebook_bench_tests;
+#[cfg(test)]
 mod name_suggestion_tests;
 #[cfg(test)]
 mod overview_tests;
+#[cfg(test)]
+mod place_records;
+#[cfg(test)]
+mod places_tests;
 #[cfg(test)]
 mod references_tests;
 #[cfg(test)]

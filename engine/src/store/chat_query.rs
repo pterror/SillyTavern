@@ -24,7 +24,7 @@ fn opt_big(v: Option<u64>) -> Js {
     v.map_or(Js::Null, Js::Big)
 }
 
-fn field_js(f: &FieldRef) -> Js {
+pub(super) fn field_js(f: &FieldRef) -> Js {
     match f {
         FieldRef::Code(c) => Js::Num(*c as f64),
         FieldRef::Key(k) => Js::Text(k.clone()),

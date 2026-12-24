@@ -209,7 +209,7 @@ fn placing_survives_faults() {
         fs::remove_dir_all(&dir).unwrap();
         out
     };
-    check_faults("placefault", commits, check);
+    check_faults("placefault", commits, super::bin_tests::entries, check);
 }
 
 #[test]

@@ -44,7 +44,9 @@ so changing one leaves the others alone.
 
 - **Muted** is present without replying unasked. Their greetings are offered.
 - **The user** is present through their messages, each of which names the character they played. Whom they play next is a
-  setting, as today, so two tabs can differ, and starts don't split by it.
+  setting, as today, so starts don't split by it, and two tabs at the same point can differ. It counts for what is written
+  next in that tab. A reply counts as answering whoever the last user message above it names, whichever tab asks for it;
+  only where there is none yet does the tab's setting decide.
 - How replies are chosen, whose definitions are sent, and how long until the next automatic reply are ordinary settings.
 
 ### Messages
@@ -62,15 +64,25 @@ is, because it is nobody's, or from a name. A narrator's or unknown speaker's me
   can be played, and any can be brought into a chat.
 - Where the played character's description goes in the prompt is a setting, and can be stated on a character.
 - A character's chats are those it is or was in, found by an index, newest first.
-- **Deleting a character** leaves the chats, where its name stays on its messages. Deleting it with its chats deletes the
-  chats no other character is in, the user's own not counted.
+- **Deleting a character** deletes the chats no other character is in, the user's own not counted. (user) A chat with others
+  in it stays, and keeps the character's messages and name, and its picture unless the user chooses otherwise. It goes when
+  the last of its characters does.
+
+## Deleting
+
+Characters, chats, lorebooks and entries go to a recycle bin when they are deleted, and come back from it as they were: a
+character with the chats deleted with it, an entry with its places. The bin shows what is in it and how much space it
+takes. Only the user empties it, all of it or one thing.
 
 ## Lorebooks and entries
 
 - An entry has an id of its own. A lorebook lists entries, each with its place in that lorebook and the number upstream's
   format needs. The same entry can be in several.
+- **Editing an entry that is in several** works as editing a message that several chats share does: there is one action to
+  change it wherever it is, and one to change it only here, which puts a copy in its place in this lorebook and leaves the
+  others alone. (user: not unconditionally everywhere) The editor shows where else it is.
 - **Taking an entry out of a lorebook** and **deleting it** are two actions. Taken out of the last thing that holds it, it
-  is deleted. Both can be undone.
+  goes to the recycle bin. Both can be undone.
 - Relations belong to the lorebook, as their kinds do: the same entry can stand in different relations in two of them.
 - A card's own lorebook is a lorebook like any other that its character links to. It goes along when the card is exported.
 - What names an entry (sticky, cooldown, activation records) names its id, never a lorebook's name and a number.
@@ -103,6 +115,7 @@ one beside it, and changes nothing in the old one. No code in the app reads the 
 | a persona's file name that a character also has | gets a new name |
 | a message without a recorded persona | keeps its name, speaker unknown |
 | a deleted character that still speaks | only a name |
+| chats kept when their character was deleted | in the recycle bin, under that character's name |
 | `currentChat`, `conversationName`, `conversationActive`, chat variables, `setting:*`, `bundle:*` | dropped; nothing reads them |
 
 - Histories aren't merged, even where their starts are equal.
