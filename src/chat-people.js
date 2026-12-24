@@ -20,13 +20,16 @@ export function libraryPeople(lib) {
         return { id: e.id, name: value, avatar: e.key, ...(history === undefined ? {} : { renames: renamesOf(history) }) };
     };
     return {
-        /** @param {bigint[]} ids */
-        async speakers(ids) {
+        /**
+         * @param {bigint[]} ids
+         * @param {{ shown?: boolean }} [o] `shown`: leave out damaged characters instead of throwing
+         */
+        async speakers(ids, { shown = false } = {}) {
             const found = await lib.entities(ids, ONLY);
             /** @type {Map<bigint, import('./chat-codec.js').Speaker>} */
             const out = new Map();
             found.forEach((e, i) => {
-                const s = speakerOf(e);
+                const s = shown && e?.damaged ? null : speakerOf(e);
                 if (s) out.set(ids[i], s);
             });
             return out;

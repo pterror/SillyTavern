@@ -350,7 +350,7 @@ export function nameStylesPorts({ libOf }) {
         async readThings(user, things) {
             const lib = await libOf(user);
             const ids = things.map(t => (t.startsWith(BOOKMARK_THING) ? null : BigInt(t)));
-            const entities = await lib.entities(ids, { fields: [NAME_STYLE_FIELD], lists: [] });
+            const entities = (await lib.entities(ids, { fields: [NAME_STYLE_FIELD], lists: [] })).map(e => (e?.damaged ? null : e));
             // A deleted world keeps its entity, not `defined`, for existing references.
             const books = entities.flatMap(e => (e?.type === TYPE.book ? [e.id] : []));
             const resolved = books.length > 0 ? await lib.store.worldQuery('resolved', { ids: books }) : [];

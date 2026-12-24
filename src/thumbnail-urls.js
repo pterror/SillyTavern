@@ -63,20 +63,22 @@ export function stillUrl(hex, kind, crop = null) {
 }
 
 /**
- * @param {{ hashes?: { which: number, hash: Buffer }[] } | null | undefined} entity
+ * @param {{ hashes?: { which: number, hash: Buffer }[], damaged?: object } | null | undefined} entity
  * @param {number} which
- * @returns {string | null}
+ * @returns {string | null} null for a damaged entity
  */
 export function hashHex(entity, which) {
+    if (entity?.damaged) return null;
     const found = entity?.hashes?.find(h => h.which === which);
     return found ? Buffer.from(found.hash).toString('hex') : null;
 }
 
 /**
- * @param {{ values?: { field: string, json?: string }[] } | null | undefined} entity
- * @returns {Crop | null}
+ * @param {{ values?: { field: string, json?: string }[], damaged?: object } | null | undefined} entity
+ * @returns {Crop | null} null for a damaged entity
  */
 export function cropOf(entity) {
+    if (entity?.damaged) return null;
     const value = entity?.values?.find(v => CROP_FIELDS.includes(v.field) && v.json !== undefined);
     if (!value?.json) return null;
     try {

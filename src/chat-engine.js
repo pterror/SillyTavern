@@ -19,6 +19,7 @@ import { authoredContent } from './message-authorship.js';
 import { countCommits } from './store-revision.js';
 import { changing } from '../engine/changes.js';
 import { fromUpstreamMetadata } from './upstream-chat-metadata.js';
+import { DAMAGED_MESSAGE, DamagedRefusal, damagedId, idOfDamaged } from './damaged.js';
 
 export { SPACE };
 
@@ -344,6 +345,15 @@ function avatarOf(o) {
     return avatar;
 }
 
+/** Page form of a message that can't be read. */
+const damagedMessage = () => ({ damaged: true, name: '', is_user: false, is_system: false, mes: '', extra: {} });
+
+/** @param {any} stored */
+const isItemized = stored => !stored.damaged && !!stored.itemized;
+
+/** @param {Record<string, any> | undefined} o */
+const textInList = o => (o?.damaged ? DAMAGED_MESSAGE : o?.mes || null);
+
 /**
  * @param {string|null} nodeId
  * @param {Record<string, any>} o
@@ -351,7 +361,7 @@ function avatarOf(o) {
  */
 function swipeEntry(nodeId, o, itemized) {
     /** @type {Record<string, any> & { node_id: string|null, mes: string, extra: Record<string, any> }} */
-    const entry = { node_id: nodeId, mes: o?.mes ?? '', send_date: o?.send_date, extra: o?.extra ?? {}, name: o?.name, is_user: !!o?.is_user, ...avatarOf(o), ...(typeof o?.persona === 'string' ? { persona: o.persona } : {}) };
+    const entry = { ...(o?.damaged ? { damaged: true } : {}), node_id: nodeId, mes: o?.mes ?? '', send_date: o?.send_date, extra: o?.extra ?? {}, name: o?.name, is_user: !!o?.is_user, ...avatarOf(o), ...(typeof o?.persona === 'string' ? { persona: o.persona } : {}) };
     if (itemized) entry.extra = { ...(entry.extra && typeof entry.extra === 'object' ? entry.extra : {}), [ITEMIZED_PROMPT_FLAG]: true };
     return entry;
 }
@@ -359,7 +369,8 @@ function swipeEntry(nodeId, o, itemized) {
 /**
  * @typedef {import('./chat-codec.js').Speaker} Speaker
  * @typedef {object} People
- * @property {(ids: bigint[]) => Promise<Map<bigint, Speaker>>} speakers
+ * @property {(ids: bigint[], o?: { shown?: boolean }) => Promise<Map<bigint, Speaker>>} speakers a damaged one throws, or is
+ *   left out with `shown`
  * @property {(avatars: string[]) => Promise<Map<string, Speaker>>} byAvatar
  * @property {(ids: bigint[]) => Promise<Map<bigint, { group: boolean, name: string, created: number }>>} owners
  * @property {(card: bigint) => Promise<{ greetings: { id: number, text: string }[], defaultId: number | null, defaultEpoch: number } | null>} [greetingModel]
@@ -833,7 +844,10 @@ export class ChatEngine {
      * @returns {Promise<(bigint | null)[]>}
      */
     async messageIds(externals) {
-        return this.store.chatQuery('ids', { space: SPACE.message, keys: externals });
+        const damaged = externals.map(idOfDamaged);
+        const ids = await this.store.chatQuery('ids', { space: SPACE.message, keys: externals.filter((_, i) => damaged[i] === null) });
+        let next = 0;
+        return damaged.map(id => id ?? ids[next++]);
     }
 
     /**
@@ -845,9 +859,10 @@ export class ChatEngine {
     }
 
     /**
-     * @param {{ id: bigint, oldKey: string | null }} stored
+     * @param {{ id: bigint, oldKey: string | null, damaged?: object }} stored
      */
     externalId(stored) {
+        if (stored.damaged) return damagedId(stored.id);
         if (typeof stored.oldKey !== 'string') throw new Error(`Message ${stored.id} has no key`);
         return stored.oldKey;
     }
@@ -976,7 +991,8 @@ export class ChatEngine {
 
     /**
      * @param {bigint[]} ids
-     * @returns {Promise<Map<bigint, any>>}
+     * @returns {Promise<Map<bigint, any>>} a damaged message has only its id and place, and throws for anything else
+     *   (engine/damaged.js)
      */
     async stored(ids) {
         const unique = [...new Set(ids)];
@@ -986,16 +1002,23 @@ export class ChatEngine {
 
     /**
      * @param {any[]} stored
+     * @param {{ shown?: boolean }} [o] `shown`: for display only. A damaged message is given as `damagedMessage` and one
+     *   by a damaged speaker without the speaker's name; both throw otherwise.
      * @returns {Promise<Record<string, any>[]>}
      */
-    async decoded(stored) {
+    async decoded(stored, { shown = false } = {}) {
+        if (shown && stored.some(s => s.damaged)) {
+            const readable = await this.decoded(stored.filter(s => !s.damaged), { shown });
+            let next = 0;
+            return stored.map(s => (s.damaged ? damagedMessage() : readable[next++]));
+        }
         const speakerIds = new Set();
         for (const s of stored) {
             if (s.speaker !== null) speakerIds.add(s.speaker);
             const id = speakerIdOf(s);
             if (id !== null) speakerIds.add(id);
         }
-        const speakers = speakerIds.size ? await this.people.speakers([...speakerIds]) : new Map();
+        const speakers = speakerIds.size ? await this.people.speakers([...speakerIds], { shown }) : new Map();
         const messages = stored.map(s => JSON.parse(decodeMessage(s, id => speakers.get(id) ?? null)));
         return resolveAvatars(this.store, messages);
     }
@@ -1089,8 +1112,8 @@ export class ChatEngine {
         const page = await this.store.chatQuery('children', { tree: s.owner, ...(s.parent === null ? { group: BigInt(here.group) } : { parent: s.parent }), from: from + 1, limit: limit ?? Number(here.total) });
         const window = page.ids;
         const stored = await this.stored(window);
-        const decoded = await this.decoded(window.map(x => stored.get(x)));
-        const swipes = window.map((x, i) => swipeEntry(this.externalId(stored.get(x)), decoded[i], !!stored.get(x).itemized));
+        const decoded = await this.decoded(window.map(x => stored.get(x)), { shown: true });
+        const swipes = window.map((x, i) => swipeEntry(this.externalId(stored.get(x)), decoded[i], isItemized(stored.get(x))));
         return { selected: Number(here.rank) - 1, total: Number(here.total), swipes };
     }
 
@@ -1100,7 +1123,7 @@ export class ChatEngine {
     async firstMessages(tree) {
         const ids = await this.children(tree, null);
         const stored = await this.stored(ids);
-        const decoded = await this.decoded(ids.map(id => stored.get(id)));
+        const decoded = await this.decoded(ids.map(id => stored.get(id)), { shown: true });
         return ids.map((id, i) => ({ id, stored: stored.get(id), message: decoded[i] }));
     }
 
@@ -1131,7 +1154,7 @@ export class ChatEngine {
         ];
         const edits = [];
         for (const { message, stored } of await this.firstMessages(tree)) {
-            if (!only(message)) continue;
+            if (stored.damaged || !only(message)) continue;
             const extra = linkedToCard(message, own, firstMessageCard(tree, speakerIdOf(stored))).extra;
             if (JSON.stringify(extra) !== JSON.stringify(message?.extra ?? {})) edits.push({ node_id: this.externalId(stored), patch: { extra } });
         }
@@ -1245,13 +1268,13 @@ export class ChatEngine {
      */
     async openingSwipes(tree, entries) {
         const cards = [...new Set(entries.flatMap(e => ('greeting' in e ? [e.greeting.card] : e.holds ? [e.holds.card] : [])))];
-        const speakers = cards.length ? await this.people.speakers(cards) : new Map();
+        const speakers = cards.length ? await this.people.speakers(cards, { shown: true }) : new Map();
         const greetingOf = (/** @type {OpeningGreeting} */ g) => ({ id: g.id, hash: hashGreetingText(g.text), avatar: speakers.get(g.card)?.avatar ?? '' });
         const times = cards.length && this.people.greetingTimes ? await this.people.greetingTimes(cards) : new Map();
         const writtenOf = (/** @type {OpeningGreeting} */ g) => times.get(g.card)?.get(g.id) ?? null;
         const ids = entries.flatMap(e => ('node' in e ? [e.node] : []));
         const stored = await this.stored(ids);
-        const decoded = await this.decoded(ids.map(id => stored.get(id)));
+        const decoded = await this.decoded(ids.map(id => stored.get(id)), { shown: true });
         const messages = new Map(ids.map((id, i) => [id, decoded[i]]));
         const greetingMessages = await resolveAvatars(this.store, entries.flatMap(e => {
             if (!('greeting' in e)) return [];
@@ -1268,7 +1291,7 @@ export class ChatEngine {
             const row = stored.get(e.node);
             const message = messages.get(e.node) ?? {};
             const entry = { ...swipeEntry(this.externalId(row), message, false), is_system: !!message.is_system, greeting: e.holds ? greetingOf(e.holds) : null, ...(e.holds ? { written: writtenOf(e.holds) } : {}) };
-            return row.itemized ? { ...entry, extra: { ...(entry.extra && typeof entry.extra === 'object' ? entry.extra : {}), [ITEMIZED_PROMPT_FLAG]: true } } : entry;
+            return isItemized(row) ? { ...entry, extra: { ...(entry.extra && typeof entry.extra === 'object' ? entry.extra : {}), [ITEMIZED_PROMPT_FLAG]: true } } : entry;
         });
     }
 
@@ -2437,8 +2460,8 @@ export class ChatEngine {
     async displayedMessage(tree, nodeId) {
         const s = await this.messageOf(tree, nodeId);
         if (!s) return null;
-        const [message] = await this.decoded([s]);
-        if (s.itemized) message.extra = { ...(message.extra && typeof message.extra === 'object' ? message.extra : {}), [ITEMIZED_PROMPT_FLAG]: true };
+        const [message] = await this.decoded([s], { shown: true });
+        if (isItemized(s)) message.extra = { ...(message.extra && typeof message.extra === 'object' ? message.extra : {}), [ITEMIZED_PROMPT_FLAG]: true };
         return message;
     }
 
@@ -3049,7 +3072,7 @@ export class ChatEngine {
         if (!found) return null;
         const above = (await this.store.chatQuery('path', { tree: s.owner, at: id })).slice(0, -1).reverse();
         const stored = await this.stored(above);
-        const previous = above.find(m => stored.get(m)?.itemized?.raw === true);
+        const previous = above.find(m => stored.has(m) && isItemized(stored.get(m)) && stored.get(m).itemized.raw === true);
         return {
             entry: JSON.parse((await zstdDecompress(found.data)).toString('utf8')),
             previous_node_id: previous === undefined ? null : this.externalId(stored.get(previous)),
@@ -3095,7 +3118,7 @@ export class ChatEngine {
         const ats = entries.map(e => e.at).filter(a => a !== null);
         const stored = await this.stored(/** @type {bigint[]} */ (ats));
         const ids = [...stored.keys()];
-        const decoded = new Map((await this.decoded(ids.map(id => stored.get(id)))).map((d, i) => [ids[i], d]));
+        const decoded = new Map((await this.decoded(ids.map(id => stored.get(id)), { shown: true })).map((d, i) => [ids[i], d]));
         const rows = [];
         for (const [i, e] of entries.entries()) {
             const s = sessions[i];
@@ -3111,8 +3134,8 @@ export class ChatEngine {
                 at: m ? this.externalId(m) : null,
                 message_count: count.count,
                 count_estimate: count.estimate,
-                last_mes: m ? decoded.get(e.at)?.mes || null : null,
-                last_activity: m ? m.time : null,
+                last_mes: m ? textInList(decoded.get(e.at)) : null,
+                last_activity: m && !m.damaged ? m.time : null,
             };
             if (withMetadata) row.chat_metadata = await this.metadata(e.tree, e.at, s.key);
             rows.push(row);
@@ -3160,7 +3183,7 @@ export class ChatEngine {
         const ats = items.flatMap(i => [i.message, i.split]).filter(a => a !== null);
         const stored = await this.stored(/** @type {bigint[]} */ (ats));
         const ids = [...stored.keys()];
-        const decoded = new Map((await this.decoded(ids.map(id => stored.get(id)))).map((d, i) => [ids[i], d]));
+        const decoded = new Map((await this.decoded(ids.map(id => stored.get(id)), { shown: true })).map((d, i) => [ids[i], d]));
         const rows = [];
         for (const item of items) {
             const m = item.message === null ? undefined : stored.get(item.message);
@@ -3185,8 +3208,8 @@ export class ChatEngine {
                 position: listCursor(item.key),
                 message_count: count.count,
                 count_estimate: count.estimate,
-                last_mes: m ? decoded.get(/** @type {bigint} */ (item.message))?.mes || null : null,
-                last_activity: m ? m.time : null,
+                last_mes: m ? textInList(decoded.get(/** @type {bigint} */ (item.message))) : null,
+                last_activity: m && !m.damaged ? m.time : null,
             };
             if (withMetadata) row.chat_metadata = await this.metadata(tree, item.message, null);
             rows.push(row);
@@ -3311,12 +3334,12 @@ export class ChatEngine {
     async historyMessages(ids) {
         const stored = await this.stored(ids);
         const found = [...stored.keys()];
-        const decoded = await this.decoded(found.map(id => stored.get(id)));
+        const decoded = await this.decoded(found.map(id => stored.get(id)), { shown: true });
         return new Map(found.map((id, i) => {
             const m = decoded[i];
             return [id, {
                 node_id: this.externalId(stored.get(id)),
-                mes: typeof m?.mes === 'string' ? m.mes : '',
+                mes: m?.damaged ? DAMAGED_MESSAGE : typeof m?.mes === 'string' ? m.mes : '',
                 name: typeof m?.name === 'string' ? m.name : '',
                 is_user: m?.is_user === true,
                 is_system: m?.is_system === true,
@@ -3664,16 +3687,17 @@ export class ChatEngine {
      * @param {bigint} p.tree
      * @param {string | null} p.at
      * @param {string | null} [p.session]
-     * @param {boolean} [p.full]
+     * @param {'none' | 'last' | 'all'} [p.damaged] which messages may be damaged (`damaged: true`, without content); any
+     *   other throws a `DamagedRefusal`
      */
-    async load({ tree, at, session = null }) {
+    async load({ tree, at, session = null, damaged = 'none' }) {
         let atId = null;
         if (at !== null) {
             [atId] = await this.messageIds([at]);
             if (atId === null) return null;
         }
         const ids = atId === null ? [] : await this.store.chatQuery('path', { tree, at: atId });
-        const { messages, all } = await this.sent(tree, ids);
+        const { messages, all } = await this.sent(tree, ids, { damaged });
         return { messages, metadata: await this.metadata(tree, atId, session), node_id: atId === null ? null : this.externalId(/** @type {any} */ (all.get(atId))) };
     }
 
@@ -3681,12 +3705,17 @@ export class ChatEngine {
      * Page form of a line's messages: id, sibling position, bookmarks at each, and the itemized-prompt flag.
      * @param {bigint} tree
      * @param {bigint[]} ids
+     * @param {{ damaged?: 'none' | 'last' | 'all' }} [o] as for `load`
      */
-    async sent(tree, ids) {
+    async sent(tree, ids, { damaged = 'all' } = {}) {
         const all = await this.stored(ids);
-        const decodedList = await this.decoded(ids.map(id => all.get(id)));
+        const read = damaged === 'last' && all.get(ids[ids.length - 1])?.damaged ? ids.slice(0, -1) : ids;
+        const refused = damaged === 'all' ? -1 : read.findIndex(id => all.get(id).damaged);
+        if (refused >= 0) throw new DamagedRefusal(`Message #${refused} in this chat`);
+        const decodedList = await this.decoded(read.map(id => all.get(id)), { shown: damaged === 'all' });
+        if (read !== ids) decodedList.push(damagedMessage());
         const decoded = new Map(ids.map((id, i) => [id, decodedList[i]]));
-        const bookmarkIds = [...new Set(ids.flatMap(id => all.get(id).branches))];
+        const bookmarkIds = [...new Set(ids.flatMap(id => (all.get(id).damaged ? [] : all.get(id).branches)))];
         const bookmarks = bookmarkIds.length ? await this.store.chatQuery('bookmarks', { ids: bookmarkIds }) : [];
         const labels = new Map(bookmarkIds.map((b, i) => [b, bookmarks[i]?.name]).filter(([, name]) => name));
         const places = await this.siblingPlaces(tree, ids, all);
@@ -3697,6 +3726,10 @@ export class ChatEngine {
             msg.node_id = this.externalId(s);
             msg.sibling_index = places[i].index;
             msg.sibling_count = places[i].count;
+            if (s.damaged) {
+                messages.push(msg);
+                continue;
+            }
             const made = s.branches.filter(b => labels.has(b)).map(b => labels.get(b));
             if (made.length) {
                 if (!msg.extra || typeof msg.extra !== 'object') msg.extra = {};

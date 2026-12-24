@@ -1,6 +1,7 @@
 import { readCardContent } from './endpoints/characters.js';
 import { getGroupsByIds } from './endpoints/groups.js';
 import { FIELD, TYPE } from './library-codes.js';
+import { isDamage } from './damaged.js';
 
 /**
  * @typedef {object} GroupLike
@@ -27,7 +28,8 @@ async function readCard(directories, avatar) {
     try {
         const raw = await readCardContent(directories, avatar);
         return raw === undefined ? null : JSON.parse(raw);
-    } catch {
+    } catch (error) {
+        if (isDamage(error)) throw error;
         return null;
     }
 }
@@ -59,11 +61,16 @@ async function readName(directories, avatar) {
 /**
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {{ avatar?: string | null, groupId?: string | null }} who
- * @param {{ namesOnly?: boolean }} [options]
+ * @param {{ namesOnly?: boolean, shown?: boolean }} [options] `shown`: for display only, so damaged characters are left
+ *   out instead of throwing
  * @returns {Promise<Speakers>}
  */
-export async function resolveSpeakers(directories, { avatar, groupId }, { namesOnly = false } = {}) {
-    const read = namesOnly ? readName : readCard;
+export async function resolveSpeakers(directories, { avatar, groupId }, { namesOnly = false, shown = false } = {}) {
+    /** @type {typeof readCard} */
+    const read = (...of) => (namesOnly ? readName : readCard)(...of).catch(error => {
+        if (shown && isDamage(error)) return null;
+        throw error;
+    });
     const character = avatar != null ? await read(directories, avatar) : null;
     let name2 = nameOf(character);
     /** @type {string[]} */

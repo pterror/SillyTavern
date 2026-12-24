@@ -32,6 +32,7 @@ import { CharXParser, persistCharXAssets } from '../charx.js';
 import cacheBuster from '../middleware/cacheBuster.js';
 import { savedViewsEvents } from '../saved-views.js';
 import { getAtPath, getStringHash, normalizeFav, setAtPath } from '../../public/scripts/hash-utils.js';
+import { DamagedItem, damageMessage, idOfDamaged, sentDamaged } from '../damaged.js';
 import { applyGreetingsModelToCard } from '../greeting-list.js';
 import { defaultPositionOf, greetingOperation, hashGreetingText } from '../greeting-ops.js';
 import { cardGreetingListOf, greetingEditOwner, firstMessageState } from '../first-message-state.js';
@@ -384,7 +385,8 @@ function imageDisplayName(inputFile, request) {
  * @param {import('express').Response} response
  * @param {unknown} err
  */
-function sendWriteFailure(response, err) {
+async function sendWriteFailure(response, err) {
+    if (await sentDamaged(response, err)) return;
     if (err instanceof ImageReadError) {
         return response.status(400).send(err.message);
     }
@@ -395,19 +397,25 @@ function sendWriteFailure(response, err) {
 /**
  * @param {import('express').Request} request
  * @param {string[]} avatars
- * @param {{ shallow: boolean }} o
+ * @param {{ shallow: boolean, shown?: boolean }} o `shown`: `avatars` may have `damagedId`s, and a damaged character is
+ *   given as its `LibraryEngine.damagedItem` instead of throwing
  * @returns {Promise<(Record<string, any> | null)[]>} unless `shallow`, each has `card_greetings` (readCardGreetings())
  */
-export async function characterObjects(request, avatars, { shallow }) {
+export async function characterObjects(request, avatars, { shallow, shown = false }) {
     const store = await requestStore(request);
     const { lib } = store;
-    const entities = await lib.entities(await lib.ids(TYPE.character, avatars));
-    const present = /** @type {import('../library-engine.js').StoredEntity[]} */ (entities.filter(e => e !== null));
-    const tagKeys = new Map((await lib.tagKeys(present)).map((k, i) => [present[i].id, k]));
-    const stats = await lib.chatStats(present.map(e => e.id));
+    const stored = await lib.ids(TYPE.character, avatars);
+    const entities = await lib.entities(shown ? avatars.map((avatar, i) => idOfDamaged(avatar) ?? stored[i]) : stored);
+    const readable = /** @type {import('../library-engine.js').StoredEntity[]} */ (entities.filter(e => e !== null && !(shown && e.damaged)));
+    const tagKeys = new Map((await lib.tagKeys(readable, { shown })).map((k, i) => [readable[i].id, k]));
+    const stats = await lib.chatStats(readable.map(e => e.id));
     return Promise.all(entities.map(async e => {
         if (!e) return null;
-        const card = await lib.assembled(e);
+        const card = await lib.assembled(e).catch(error => {
+            if (shown && error instanceof DamagedItem) return null;
+            throw error;
+        });
+        if (card === null) return lib.damagedItem(e.id);
         const json = JSON.stringify(card);
         const character = getCharaCardV2(JSON.parse(json), false);
         character.avatar = e.key;
@@ -842,7 +850,7 @@ router.post('/rename', validateAvatarUrlMiddleware, async function (request, res
         return response.send({ avatar: avatarName, ...macroValues });
     } catch (err) {
         console.error(err);
-        return response.sendStatus(500);
+        return sendWriteFailure(response, err);
     }
 });
 
@@ -1153,6 +1161,7 @@ router.post('/merge-attributes', getFileNameValidationFunction('avatar'), async 
             response.status(400).send({ message: `Validation failed for ${update.avatar}`, error: result.error });
         }
     } catch (exception) {
+        if (await sentDamaged(response, exception)) return;
         response.status(500).send({ message: 'Unexpected error while saving character.', error: exception.toString() });
     }
 });
@@ -1410,6 +1419,7 @@ router.post('/greetings/add', validateAvatarUrlMiddleware, async function (reque
         if (!Number.isInteger(expectedLength)) return response.status(400).send({ ok: false, reason: 'expected_length is required' });
         return await sendGreetingChange(request, response, { op: 'add', text, position, expectedLength });
     } catch (error) {
+        if (await sentDamaged(response, error)) return;
         console.error('Error adding greeting:', error);
         return response.status(500).send({ ok: false, reason: 'internal error' });
     }
@@ -1426,6 +1436,7 @@ router.post('/greetings/edit', validateAvatarUrlMiddleware, async function (requ
         if (!Number.isFinite(expectedHash)) return response.status(400).send({ ok: false, reason: 'expected_hash is required' });
         return await sendGreetingChange(request, response, { op: 'edit', id, hash: expectedHash, text });
     } catch (error) {
+        if (await sentDamaged(response, error)) return;
         console.error('Error editing greeting:', error);
         return response.status(500).send({ ok: false, reason: 'internal error' });
     }
@@ -1440,6 +1451,7 @@ router.post('/greetings/delete', validateAvatarUrlMiddleware, async function (re
         if (!Number.isFinite(expectedHash)) return response.status(400).send({ ok: false, reason: 'expected_hash is required' });
         return await sendGreetingChange(request, response, { op: 'delete', id, hash: expectedHash });
     } catch (error) {
+        if (await sentDamaged(response, error)) return;
         console.error('Error deleting greeting:', error);
         return response.status(500).send({ ok: false, reason: 'internal error' });
     }
@@ -1530,6 +1542,7 @@ router.post('/fav', getFileNameValidationFunction('avatar'), async function (req
         }
         return response.sendStatus(204);
     } catch (err) {
+        if (await sentDamaged(response, err)) return;
         console.error('[characters/fav] Failed to update favorite status:', err);
         return response.status(500).send({ error: true });
     }
@@ -1558,6 +1571,7 @@ router.post('/allow-global-styles', async function (request, response) {
         }
         return response.sendStatus(204);
     } catch (err) {
+        if (await sentDamaged(response, err)) return;
         console.error('[characters/allow-global-styles] Failed to update:', err);
         return response.status(500).send({ error: true });
     }
@@ -1567,7 +1581,7 @@ router.post('/allow-global-styles', async function (request, response) {
  * @param {import('express').Request} request
  * @param {string} avatarUrl
  * @param {boolean} deleteChats
- * @returns {Promise<{ok: true, dropped: any}|{ok: false, status: number}>}
+ * @returns {Promise<{ok: true, dropped: any}|{ok: false, status: number, message?: string|null}>}
  */
 async function deleteOneCharacter(request, avatarUrl, deleteChats) {
     if (avatarUrl !== sanitize(avatarUrl)) {
@@ -1577,6 +1591,10 @@ async function deleteOneCharacter(request, avatarUrl, deleteChats) {
     const store = await requestStore(request);
     const e = await store.lib.entity(TYPE.character, avatarUrl);
     if (!e) return { ok: false, status: 400 };
+    if (e.damaged) {
+        const message = await damageMessage(request.user.directories, new DamagedItem(e, 'entity'), 'It wasn\'t deleted.');
+        return { ok: false, status: 409, message };
+    }
 
     /** @type {any} */
     let dropped = null;
@@ -1612,7 +1630,7 @@ router.post('/delete', requireSessionHeader, validateAvatarUrlMiddleware, async 
                 continue;
             }
             const result = await deleteOneCharacter(request, avatarUrl, deleteChats);
-            results.push(result.ok ? { avatar_url: avatarUrl, ok: true, ...(result.dropped ? { dropped: result.dropped } : {}) } : { avatar_url: avatarUrl, ok: false });
+            results.push(result.ok ? { avatar_url: avatarUrl, ok: true, ...(result.dropped ? { dropped: result.dropped } : {}) } : { avatar_url: avatarUrl, ok: false, ...(result.message ? { error: result.message } : {}) });
         }
         return response.send({ results });
     }
@@ -1623,6 +1641,7 @@ router.post('/delete', requireSessionHeader, validateAvatarUrlMiddleware, async 
 
     const result = await deleteOneCharacter(request, request.body.avatar_url, request.body.delete_chats == true);
     if (!result.ok) {
+        if (result.message) return response.status(result.status).send({ error: result.message, message: result.message });
         return response.sendStatus(result.status);
     }
 
@@ -2068,7 +2087,7 @@ async function runQuery(request, body, { compat = true } = {}) {
         : undefined;
 
     const groupKeys = keys.filter(k => k.group).map(k => k.key);
-    const groups = new Map((compat && groupKeys.length ? await groupObjects(request, groupKeys) : []).filter(g => g !== null).map(g => [(g).id, g]));
+    const groups = new Map((compat && groupKeys.length ? await groupObjects(request, groupKeys, { shown: true }) : []).filter(g => g !== null && !g.damaged).map(g => [(g).id, g]));
     const nameStyles = draws ? await listNameStyles(request, draws, lib, [...ids, ...leadThings], [...groups.values()], body.drawsMore === true) : undefined;
 
     if (includeHashes) {
@@ -2590,8 +2609,9 @@ router.post('/batch', async function (request, response) {
         }
 
         if (fields) {
-            const rows = (await characterObjects(request, avatars, { shallow: true })).filter(Boolean);
+            const rows = (await characterObjects(request, avatars, { shallow: true, shown: true })).filter(Boolean);
             return response.send(rows.map(row => {
+                if (/** @type {any} */ (row).damaged) return row;
                 /** @type {Record<string, any>} */
                 const filtered = { avatar: /** @type {any} */ (row).avatar };
                 for (const field of fields) {
@@ -2605,7 +2625,7 @@ router.post('/batch', async function (request, response) {
         if (full && avatars.length > FULL_BATCH_MAX) {
             return response.status(400).send({ error: `at most ${FULL_BATCH_MAX} avatars with full` });
         }
-        const data = /** @type {Record<string, any>[]} */ ((await characterObjects(request, avatars, { shallow: full ? false : useShallowCharacters })).filter(Boolean));
+        const data = /** @type {Record<string, any>[]} */ ((await characterObjects(request, avatars, { shallow: full ? false : useShallowCharacters, shown: true })).filter(Boolean));
         return response.send(data);
     } catch (err) {
         console.error(err);
@@ -2631,6 +2651,7 @@ router.post('/get', validateAvatarUrlMiddleware, async function (request, respon
         if (!data) return response.sendStatus(404);
         return response.send(data);
     } catch (err) {
+        if (await sentDamaged(response, err, '')) return;
         console.error(err);
         response.sendStatus(500);
     }
@@ -2871,6 +2892,13 @@ async function duplicateOneCharacter(request, avatarUrl) {
     return { ok: true, newAvatar };
 }
 
+/** @param {import('express').Request} request */
+const refusedDuplicate = request => async (/** @type {unknown} */ error) => {
+    const message = await damageMessage(request.user.directories, error, 'It wasn\'t duplicated.');
+    if (message === null) throw error;
+    return /** @type {const} */ ({ ok: false, status: 409, error: message });
+};
+
 router.post('/duplicate', validateAvatarUrlMiddleware, async function (request, response) {
     try {
         if (Array.isArray(request.body.avatar_urls)) {
@@ -2881,7 +2909,7 @@ router.post('/duplicate', validateAvatarUrlMiddleware, async function (request, 
                     results.push({ avatar_url: avatarUrl, ok: false, error: 'invalid avatar_url' });
                     continue;
                 }
-                const result = await duplicateOneCharacter(request, avatarUrl);
+                const result = await duplicateOneCharacter(request, avatarUrl).catch(refusedDuplicate(request));
                 if (result.ok) {
                     results.push({ avatar_url: avatarUrl, ok: true, path: result.newAvatar });
                 } else {
@@ -2896,7 +2924,7 @@ router.post('/duplicate', validateAvatarUrlMiddleware, async function (request, 
             return response.sendStatus(400);
         }
 
-        const result = await duplicateOneCharacter(request, request.body.avatar_url);
+        const result = await duplicateOneCharacter(request, request.body.avatar_url).catch(refusedDuplicate(request));
         if (!result.ok) {
             return response.status(result.status).send({ error: true, message: result.error });
         }
@@ -3234,7 +3262,7 @@ async function applyBulkAction(request, action, avatar, options) {
     switch (action) {
         case 'delete': {
             const result = await deleteOneCharacter(request, avatar, options.deleteChats === true);
-            return result.ok ? { ok: true } : { ok: false, error: `status ${result.status}` };
+            return result.ok ? { ok: true } : { ok: false, error: result.message ?? `status ${result.status}` };
         }
         case 'fav': {
             const e = await lib.entity(TYPE.character, avatar);
@@ -3298,7 +3326,7 @@ router.post('/bulk/run', requireSessionHeader, async function (request, response
                     outcome = gone ? { ok: false, error: 'not found' } : await applyBulkAction(request, action, avatar, actionOptions);
                 } catch (err) {
                     console.error(`[characters/bulk/run] ${action} failed for ${avatar}:`, err);
-                    outcome = { ok: false, error: err instanceof Error ? err.message : String(err) };
+                    outcome = { ok: false, error: await damageMessage(request.user.directories, err) ?? (err instanceof Error ? err.message : String(err)) };
                 }
                 if (outcome.ok) {
                     done++;
@@ -3364,6 +3392,7 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
 
         return response.sendStatus(400);
     } catch (err) {
+        if (await sentDamaged(response, err, 'It wasn\'t exported.')) return;
         console.error('Character export failed', err);
         response.sendStatus(500);
     }

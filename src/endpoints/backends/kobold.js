@@ -1,6 +1,7 @@
 import express from 'express';
 
 import { delay } from '../../util.js';
+import { isDamage, promptFailure } from '../../damaged.js';
 import { getOverrideHeaders } from '../../additional-headers.js';
 import { connectionOfRequest, settingsContextOf } from '../../settings-reads.js';
 import { carriedSettings } from '../settings.js';
@@ -63,7 +64,9 @@ export async function buildRawActionKoboldRequest(directories, {
         let raw;
         try {
             raw = await readCardContent(directories, characterAvatar);
-        } catch { /* treated as not-found below */ }
+        } catch (error) {
+            if (isDamage(error)) throw error; // the rest are treated as not-found below
+        }
         if (raw === undefined) {
             throw new Error(`Character not found: ${characterAvatar}`);
         }
@@ -210,7 +213,7 @@ export const generateKobold = withGenerationStop(async function (request, respon
             });
         } catch (error) {
             console.error('Failed to build raw-action Kobold request:', error);
-            return response_generate.status(400).send({ error: true, message: error?.message ?? 'Could not resolve this generation request' });
+            return response_generate.status(400).send({ error: true, message: await promptFailure(directories, error) });
         }
         warnings.push(...built.warnings);
         tokenCountRows = built.tokenCountRows;

@@ -61,7 +61,7 @@ export async function previewNames(request, body = request.body ?? {}, { withCha
  * @returns {Promise<ScopeNames>}
  */
 export async function scopeNamesOf(directories, { avatar, groupId, chat = null, at = null, name2: speaker = null, persona = null }) {
-    const speakers = await resolveSpeakers(directories, { avatar, groupId }, { namesOnly: true });
+    const speakers = await resolveSpeakers(directories, { avatar, groupId }, { namesOnly: true, shown: true });
     const settingsContext = await settingsContextOf(directories, { avatar, groupId, chat, nodeId: at });
     const { username, persona: userAvatar } = /** @type {Record<string, any>} */ (readSettingsFor(directories, settingsContext, ['username', 'persona']));
     const name1 = typeof username === 'string' && username !== '' ? username : 'User';

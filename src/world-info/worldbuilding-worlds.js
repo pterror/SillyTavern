@@ -96,6 +96,7 @@ async function cardBookOf(lib, entity) {
  * @returns {string | null}
  */
 function pictureOf(book) {
+    if (book?.damaged) return null;
     const id = book?.values.find(v => v.field === WORLD_PICTURE_FIELD)?.text;
     return id ? storedImageUrl(id) : null;
 }

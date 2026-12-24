@@ -136,6 +136,8 @@ export type UiOptions = {
     reading?: () => Reading;
     // Without it, session states live in memory only while their tabs are open.
     sessionStore?: SessionStore;
+    // The message for a failed action whose cause the user can be told; null for any other error.
+    refusalOf?: (user: User, error: unknown) => Promise<string | null>;
 };
 
 // A window's push stream for its attached sessions; pushes start after `window.sync`. `actsFor`: see
@@ -218,7 +220,7 @@ const isParts = (value: unknown): value is AsyncIterable<unknown> =>
     typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
 const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-export function createUi(features: Feature[], { userOf, chatOf, reading, sessionStore }: UiOptions): Ui {
+export function createUi(features: Feature[], { userOf, chatOf, reading, sessionStore, refusalOf }: UiOptions): Ui {
     const views = new Map<string, Feature['views'][string]>();
     const actions = new Map<string, { schema: v.GenericSchema; run: Feature['actions'][string]; views: string[] }>();
     const followChat = new Set<string>();
@@ -691,7 +693,8 @@ export function createUi(features: Feature[], { userOf, chatOf, reading, session
         } catch (error) {
             console.error(`[ui] ${type} failed:`, error);
             if (tab && mayHaveChanged.length > 0) markEverywhere(tab.user, mayHaveChanged, null);
-            if (!response.headersSent) refuse('internal', 500);
+            const refusal = (tab && (await refusalOf?.(tab.user, error))) ?? null;
+            if (!response.headersSent) refuse(refusal ?? 'internal', refusal === null ? 500 : 409);
             return;
         } finally {
             if (acting && --acting.acting === 0 && acting.dirty.size > 0) schedule(acting);

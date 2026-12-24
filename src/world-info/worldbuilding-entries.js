@@ -398,7 +398,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
             const form = await lib.books.bookForm(b);
             /** @type {bigint[]} */
             const versions = await lib.store.worldQuery('lastChanges', { entities: entries.map(BigInt) });
-            const stored = await Promise.all(entries.map(entry => lib.books.entryIn(b, BigInt(entry))));
+            const stored = await Promise.all(entries.map(entry => lib.books.entryIn(b, BigInt(entry), { shown: true })));
             const worlds = stored.map(one => (one && form ? entryAsWorld(one, form.form) : null));
             const counts = tokens ? (await countTokens(user, worlds.flatMap(world => (world ? [String(world.content ?? '')] : []))))?.counts ?? null : null;
             let counted = 0;
@@ -425,7 +425,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
             const [b, e] = [BigInt(book), BigInt(entry)];
             const entryContent = await lib.store.worldQuery('worldbuildingEntry', { book: b, entry: e });
             if (entryContent === null) return null;
-            if (entryContent.deleted) return { deleted: true };
+            if (entryContent.deleted || entryContent.damaged) return entryContent;
             const [stored, form] = await Promise.all([lib.books.entryIn(b, e), lib.books.bookForm(b)]);
             const asWorld = stored && form ? entryAsWorld(stored, form.form) : {};
             const { settings, differs } = entrySettingsOf(asWorld);

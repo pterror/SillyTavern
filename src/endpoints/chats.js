@@ -30,6 +30,7 @@ import { CHATS_NAME_STYLES, CHAT_NAME_STYLES } from '../../public/scripts/name-s
 import { pageSettingsHash } from '../settings-hash.js';
 import { PlaceError, insertPositionOf, numberedName, storedForm } from '../chat-engine.js';
 import { TYPE } from '../library-engine.js';
+import { sentDamaged } from '../damaged.js';
 import { draftOwnerOf, endDraft } from '../chat-drafts.js';
 import { baseOf } from '../draft-merge.js';
 import { readReasoningFormat, splitImportedReasoning } from '../reply-reasoning.js';
@@ -473,7 +474,7 @@ async function loadSameSwipe(request, response, chat, parent, same) {
     const { chats } = chat.store;
     const actor = chat.session.actor();
     const firstMessage = parent === null ? await firstMessageStateForPage(request, chat) : {};
-    const loaded = await chats.load({ tree: chat.tree, at: await chats.landingOf(chat.tree, actor), session: actor.session });
+    const loaded = await chats.load({ tree: chat.tree, at: await chats.landingOf(chat.tree, actor), session: actor.session, damaged: 'all' });
     const path = loaded?.messages ?? [];
     const from = parent === null ? 0 : path.findIndex(m => m.node_id === parent) + 1;
     const messages = from > 0 || parent === null ? path.slice(from) : [];
@@ -506,7 +507,7 @@ async function openedChatOf(request, response, body) {
         if (!went.ok) return { status: 404 };
     }
     const at = fresh ? null : await chats.landingOf(chat.tree, chat.session.reader());
-    const loaded = at === null ? null : await chats.load({ tree: chat.tree, at, session: chat.session.reader().session });
+    const loaded = at === null ? null : await chats.load({ tree: chat.tree, at, session: chat.session.reader().session, damaged: 'all' });
     const metadata = loaded?.metadata ?? await chats.metadata(chat.tree, null, chat.session.reader().session);
     const tab = chat.session.reader().session;
     if (tab !== null) ui.showChat(uiUser(request), tab, deviceHeaderOf(request), { tree: String(chat.tree) });
@@ -565,6 +566,7 @@ router.post('/open', validateAvatarUrlMiddleware, async function (request, respo
         const { status, body } = await openedChatOf(request, response, request.body);
         return body ? response.send(body) : response.sendStatus(status);
     } catch (error) {
+        if (await sentDamaged(response, error, 'The chat wasn\'t opened.')) return;
         console.error('Error opening a chat:', error);
         return response.status(500).send({ error: true });
     }
@@ -727,7 +729,7 @@ router.post('/ancestry', async function (request, response) {
             return response.status(400).send({ error: 'node_id is required' });
         }
         const chat = await chatOfMessage(request, nodeId);
-        const loaded = chat ? await chat.store.chats.load({ tree: chat.tree, at: nodeId, session: chat.session.reader().session }) : null;
+        const loaded = chat ? await chat.store.chats.load({ tree: chat.tree, at: nodeId, session: chat.session.reader().session, damaged: 'all' }) : null;
         if (!chat || !loaded) {
             return response.status(404).send({ error: 'Node not found' });
         }
@@ -762,6 +764,7 @@ router.post('/message/edit', validateAvatarUrlMiddleware, async function (reques
         }
         return response.send({ ok: true, message_counts: await storedMessageCounts(request, chat, [nodeId]), macro_values: await storedMessageMacros(request, chat, [nodeId]), authorship: await storedAuthorship(chat, [nodeId]), links: await storedChatLinks(request.user.directories, chat, [nodeId]), ...(result.first_message_edit ? { first_message_edit: result.first_message_edit } : {}) });
     } catch (error) {
+        if (await sentDamaged(response, error)) return;
         console.error('Error editing message:', error);
         return response.status(500).send({ error: true });
     }
@@ -780,6 +783,7 @@ router.post('/message/edit-batch', validateAvatarUrlMiddleware, async function (
         const counts = await storedMessageCounts(request, chat, edited);
         return response.status(ok ? 200 : 409).send({ ...result, ok, message_counts: counts, macro_values: await storedMessageMacros(request, chat, edited), authorship: await storedAuthorship(chat, edited), links: await storedChatLinks(request.user.directories, chat, edited) });
     } catch (error) {
+        if (await sentDamaged(response, error)) return;
         console.error('Error editing messages:', error);
         return response.status(500).send({ error: true });
     }
@@ -843,6 +847,7 @@ router.post('/message/append', validateAvatarUrlMiddleware, async function (requ
         const result = await chat.store.chats.appendMessages({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, contents, sendKeys, actor: chat.session.actor(), draftSent: chat.draftSent ?? null, writer: (await chat.writer?.()) ?? null });
         return response.status(result.ok ? 200 : 409).send(await appendedBody(request, chat, result));
     } catch (error) {
+        if (await sentDamaged(response, error)) return;
         console.error('Error appending messages:', error);
         return response.status(500).send({ error: true });
     }
@@ -942,6 +947,7 @@ router.post('/message/swipe', validateAvatarUrlMiddleware, async function (reque
             throw error;
         }
     } catch (error) {
+        if (await sentDamaged(response, error)) return;
         console.error('Error adding alternative:', error);
         return response.status(500).send({ error: true });
     }
@@ -961,6 +967,7 @@ router.post('/message/graft', validateAvatarUrlMiddleware, async function (reque
         });
         return response.status(result.ok ? 200 : 409).send(await graftedBody(request, response, chat, after, result));
     } catch (error) {
+        if (await sentDamaged(response, error)) return;
         console.error('Error grafting message:', error);
         return response.status(500).send({ error: true });
     }
@@ -977,6 +984,7 @@ router.post('/message/cut', validateAvatarUrlMiddleware, async function (request
         const result = await chat.store.chats.cutFromPath({ tree: chat.tree, first, last, actor: chat.session.actor(), preview, confirm: request.body.confirm });
         return response.status(result.ok ? 200 : 409).send(result.ok && !preview ? { ...result, shown: await shownLine(request, response, chat, request.body.below) } : result);
     } catch (error) {
+        if (await sentDamaged(response, error)) return;
         console.error('Error cutting messages:', error);
         return response.status(500).send({ error: true });
     }
@@ -995,6 +1003,7 @@ router.post('/message/swipe/delete', validateAvatarUrlMiddleware, async function
         });
         return response.status(result.ok ? 200 : 409).send(result.ok && !preview ? { ...result, ...await chatEndFields(response, chat) } : result);
     } catch (error) {
+        if (await sentDamaged(response, error)) return;
         console.error('Error deleting alternative:', error);
         return response.status(500).send({ error: true });
     }
@@ -1065,7 +1074,7 @@ async function besideOf(given, chat) {
 async function shownLine(request, response, chat, below) {
     const { chats } = chat.store;
     const reader = chat.session.reader();
-    const loaded = await chats.load({ tree: chat.tree, at: await chats.landingOf(chat.tree, reader), session: reader.session });
+    const loaded = await chats.load({ tree: chat.tree, at: await chats.landingOf(chat.tree, reader), session: reader.session, damaged: 'all' });
     const line = loaded?.messages ?? [];
     const at = typeof below === 'string' && below !== '' ? line.findIndex(m => m.node_id === below) : -1;
     const messages = line.slice(at + 1);
@@ -1145,7 +1154,7 @@ router.post('/message/select', validateAvatarUrlMiddleware, async function (requ
         } else if (!(await chats.goTo({ tree: chat.tree, node_id: child, actor })).ok) {
             return response.status(409).send({ ok: false, reason: 'unknown node' });
         }
-        const loaded = await chats.load({ tree: chat.tree, at: await chats.landingOf(chat.tree, actor), session: actor.session });
+        const loaded = await chats.load({ tree: chat.tree, at: await chats.landingOf(chat.tree, actor), session: actor.session, damaged: 'all' });
         const messages = loaded?.messages ?? [];
         const at = messages.findIndex(m => m.node_id === child);
         const sent = at === -1 ? [] : request.body.with_ancestry ? messages : messages.slice(at);
@@ -1439,6 +1448,7 @@ router.post('/timed-effect/set', validateAvatarUrlMiddleware, async function (re
         });
         if (written) return response.send({ ok: true, [TIMED_EFFECTS_KEY]: effects });
     } catch (error) {
+        if (await sentDamaged(response, error)) return;
         console.error('Error setting a timed effect:', error);
         return response.status(500).send({ error: true });
     }
@@ -1463,6 +1473,7 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
         }
         return response.status(200).json({ message: `Chat saved to ${exportfilename}`, result: buffer });
     } catch (err) {
+        if (await sentDamaged(response, err, 'The chat wasn\'t exported.')) return;
         console.error('Chat export failed:', err);
         return response.sendStatus(400);
     }

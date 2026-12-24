@@ -10,6 +10,7 @@ import { markUpstreamImportPending } from './upstream-import.js';
 import { countCommits } from './store-revision.js';
 import { openReading } from '../engine/reads.js';
 import { flushTabUse } from './tab-use.js';
+import { sentDamaged } from './damaged.js';
 
 export const STORE_DIR = 'store';
 export const NAMED_THUMBNAILS = Object.freeze(['bg', 'avatar', 'persona'].map(d => path.join('thumbnails', d)));
@@ -256,6 +257,7 @@ export function storeRoute(what, handler) {
         try {
             await handler(request, response);
         } catch (error) {
+            if (await sentDamaged(response, error, 'Nothing was changed.')) return;
             console.error(`Error ${what}:`, error);
             if (!response.headersSent) response.status(500).send({ error: true });
         }

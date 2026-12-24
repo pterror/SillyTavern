@@ -57,6 +57,7 @@ import {
 
 import { connectionSecret } from '../secrets.js';
 import { createGenerationParameters } from '../../chat-completion-generation-data.js';
+import { isDamage, promptFailure } from '../../damaged.js';
 import { getCustomStoppingStrings } from '../../stopping-strings.js';
 import { substituteNames } from '../../name-substitution.js';
 import { refreshLlamaCppDetection } from '../../custom-llamacpp.js';
@@ -2460,7 +2461,9 @@ export async function buildRawActionChatCompletionRequest(directories, {
         let raw;
         try {
             raw = await readCardContent(directories, characterAvatar);
-        } catch { /* treated as not-found below, matching buildRawActionTextCompletionRequest()'s convention */ }
+        } catch (error) {
+            if (isDamage(error)) throw error; // the rest are treated as not-found below, matching buildRawActionTextCompletionRequest()'s convention
+        }
         if (raw === undefined) {
             throw new Error(`Character not found: ${characterAvatar}`);
         }
@@ -3114,7 +3117,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
                 });
             } catch (error) {
                 console.error('Failed to build raw-action chat completion request:', error);
-                return response.status(400).send({ error: true, message: error?.message ?? 'Could not resolve this generation request' });
+                return response.status(400).send({ error: true, message: await promptFailure(directories, error) });
             }
             warnings.push(...built.warnings);
             tokenCountRows = built.tokenCountRows;

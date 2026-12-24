@@ -1,5 +1,6 @@
 import express from 'express';
 import { requireSessionHeader } from '../request-session.js';
+import { promptFailure } from '../damaged.js';
 import { generationEntryOf, handleGenerationDiscard, handleGenerationStop, recordGenerationPersisted, trackGenerationPersist } from '../generation-stop.js';
 import { retryPersistReply, storedReplyRemover, unstoredReply } from '../assistant-reply-persist.js';
 import { readReasoningFormat } from '../reply-reasoning.js';
@@ -130,7 +131,7 @@ router.post('/prompt', requireSessionHeader, applyCarriedSettings, async functio
         });
     } catch (error) {
         console.error('Could not build the prompt:', error);
-        return response.status(400).send({ error: { message: error?.message ?? 'Could not build the prompt' } });
+        return response.status(400).send({ error: { message: await promptFailure(directories, error, 'Could not build the prompt') } });
     }
 });
 
@@ -192,6 +193,6 @@ router.post('/raw', applyCarriedSettings, async function (request, response) {
         return GENERATORS[api](request, response);
     } catch (error) {
         console.error('Could not make the raw generation:', error);
-        return response.status(400).send({ error: { message: error?.message ?? 'Could not make the generation' } });
+        return response.status(400).send({ error: { message: await promptFailure(directories, error, 'Could not make the generation') } });
     }
 });
