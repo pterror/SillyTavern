@@ -14,8 +14,7 @@ use super::{KsError, KsResult};
 use crate::disk::{self, DataFile};
 use crate::log::format::{get_uvarint, put_uvarint};
 
-const MAGIC: &[u8; 8] = b"st-run\0\x01";
-const MAGIC_KINDS: &[u8; 8] = b"st-run\0\x02";
+const MAGIC: &[u8; 8] = b"st-run\0\x02";
 const FOOTER: usize = 64;
 const KINDS_BYTES: usize = 36;
 
@@ -221,7 +220,6 @@ impl Stored {
 }
 
 struct Footer {
-    has_kinds: bool,
     top: Handle,
     levels: u32,
     entries: u64,
@@ -233,14 +231,13 @@ impl Footer {
     fn parse(f: &[u8], (lo, hi): RunId) -> Result<Footer, String> {
         let u64_at = |i: usize| u64::from_le_bytes(f[i..i + 8].try_into().unwrap());
         let u32_at = |i: usize| u32::from_le_bytes(f[i..i + 4].try_into().unwrap());
-        if (&f[..8] != MAGIC && &f[..8] != MAGIC_KINDS) || crc32c::crc32c(&f[..56]) != u32_at(56) {
+        if &f[..8] != MAGIC || crc32c::crc32c(&f[..56]) != u32_at(56) {
             return Err("bad footer magic or checksum".into());
         }
         if (u64_at(40), u64_at(48)) != (lo, hi) {
             return Err("footer flush range doesn't match file name".into());
         }
         Ok(Footer {
-            has_kinds: &f[..8] == MAGIC_KINDS,
             top: Handle {
                 offset: u64_at(8),
                 len: u64::from(u32_at(16)),
@@ -367,15 +364,11 @@ impl Run {
             return Err(corrupt("shorter than a footer"));
         };
         let footer = stored.get(footer_at, FOOTER as u64, |f| Footer::parse(&f, stored.id))?;
-        let (kinds, blocks_end) = if footer.has_kinds {
-            let Some(at) = footer_at.checked_sub(KINDS_BYTES as u64) else {
-                return Err(corrupt("too short for footer and kinds"));
-            };
-            let parse = |k: Vec<u8>| Kinds::parse(&k).ok_or_else(|| "bad kinds section".to_string());
-            (stored.get(at, KINDS_BYTES as u64, parse)?, at)
-        } else {
-            (Kinds::ALL, footer_at)
+        let Some(blocks_end) = footer_at.checked_sub(KINDS_BYTES as u64) else {
+            return Err(corrupt("too short for footer and kinds"));
         };
+        let parse = |k: Vec<u8>| Kinds::parse(&k).ok_or_else(|| "bad kinds section".to_string());
+        let kinds = stored.get(blocks_end, KINDS_BYTES as u64, parse)?;
         let Footer { top: top_at, levels, .. } = footer;
         if levels == 0 || top_at.offset.checked_add(top_at.len).is_none_or(|end| end > blocks_end) {
             return Err(corrupt("top block outside the file"));
@@ -1103,12 +1096,10 @@ impl Walk {
         let id = self.run.stored.id;
         let is_end = |b: Vec<u8>| {
             let (kinds, footer) = b.split_at(b.len() - FOOTER);
-            let has_kinds = Footer::parse(footer, id)?.has_kinds;
-            let whole = if has_kinds { Kinds::parse(kinds).is_some() } else { kinds.is_empty() };
-            if whole { Ok(b) } else { Err("bad kinds section".to_string()) }
+            Footer::parse(footer, id)?;
+            if Kinds::parse(kinds).is_some() { Ok(b) } else { Err("bad kinds section".to_string()) }
         };
-        let end = [FOOTER, FOOTER + KINDS_BYTES].contains(&(rest as usize));
-        if !end || !self.waiting.is_empty() {
+        if rest != (KINDS_BYTES + FOOTER) as u64 || !self.waiting.is_empty() {
             return Err(self.run.corrupt(format!("no block at {}", self.next)));
         }
         let part = self.run.stored.get(self.next, rest, is_end)?;
@@ -1142,7 +1133,7 @@ pub(super) fn restamp(path: &Path, covered: u64, (lo, hi): RunId) -> io::Result<
     let bytes = fs::metadata(path)?.len();
     let mut f = [0u8; FOOTER];
     DataFile::open(path)?.read_exact_at(&mut f, bytes - FOOTER as u64)?;
-    if &f[..8] != MAGIC && &f[..8] != MAGIC_KINDS {
+    if &f[..8] != MAGIC {
         return Err(io::Error::other("not a run file"));
     }
     f[32..40].copy_from_slice(&covered.to_le_bytes());
@@ -1185,7 +1176,7 @@ mod writer_tests {
             writer.add(k, &Val::Add(1)).unwrap();
         }
         let bytes = writer.finish_in_memory(0, 0, 0).unwrap();
-        let run = Run::in_memory(Path::new("kinds.run"), bytes.clone(), 0, 0).unwrap();
+        let run = Run::in_memory(Path::new("kinds.run"), bytes, 0, 0).unwrap();
         let cache = Cache::new(1 << 20);
         let counts = ReadCounts::default();
         for other in [kinded(18, 5), kinded(33, 0), kinded(300, 1)] {
@@ -1194,17 +1185,6 @@ mod writer_tests {
         assert_eq!(counts.blocks.load(Ordering::Relaxed), 0);
         assert!(!run.may_contain(&kinded(18, 0), &kinded(31, 0)));
         assert!(run.may_contain(&kinded(18, 0), &kinded(40, 0)));
-        for k in &mine {
-            assert_eq!(run.get(k, &cache, &counts).unwrap(), Some(Val::Add(1)));
-        }
-        let mut old = bytes;
-        let at = old.len() - FOOTER;
-        old[at..at + 8].copy_from_slice(MAGIC);
-        let crc = crc32c::crc32c(&old[at..at + 56]);
-        old[at + 56..at + 60].copy_from_slice(&crc.to_le_bytes());
-        let run = Run::in_memory(Path::new("old.run"), old, 0, 0).unwrap();
-        assert_eq!(run.kinds, Kinds::ALL);
-        assert!(run.may_contain(&kinded(18, 0), &kinded(18, 0)));
         for k in &mine {
             assert_eq!(run.get(k, &cache, &counts).unwrap(), Some(Val::Add(1)));
         }
@@ -1390,7 +1370,7 @@ impl RunWriter {
         let kinds = self.kinds.bytes();
         self.write_block(&kinds)?;
         let mut f = Vec::with_capacity(FOOTER);
-        f.extend_from_slice(MAGIC_KINDS);
+        f.extend_from_slice(MAGIC);
         f.extend_from_slice(&top.offset.to_le_bytes());
         f.extend_from_slice(&(top.len as u32).to_le_bytes());
         f.extend_from_slice(&(self.index.len() as u32).to_le_bytes());

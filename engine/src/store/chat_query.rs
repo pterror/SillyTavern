@@ -445,23 +445,6 @@ pub fn recent(view: &View, before: Option<u64>, limit: usize) -> Result<Js, Stor
     Ok(order_page(sessions::recent(view, before, limit)?))
 }
 
-/// `sessions::former_greeting_choices` as `{ session, tree, card, index }`, `card` null for the tree's own character.
-pub fn former_greeting_choices(view: &View) -> Result<Js, StoreError> {
-    Ok(Js::Arr(
-        sessions::former_greeting_choices(view)?
-            .into_iter()
-            .map(|(_, s, tree, card, index)| {
-                Js::Obj(vec![
-                    ("session", Js::Big(s)),
-                    ("tree", Js::Big(tree)),
-                    ("card", opt_big(card)),
-                    ("index", Js::Num(index as f64)),
-                ])
-            })
-            .collect(),
-    ))
-}
-
 pub fn in_tree(
     view: &View,
     tree: u64,

@@ -1690,28 +1690,22 @@ impl Deriver for SessionFork {
 /// tree): a fork selection at the tree's root naming a card greeting not stored as an opening.
 pub struct GreetingChoice;
 
-/// `(session, tree, card, index)`; the card is the tree's own for `greetingChoice`, which names none.
-fn greeting_choice_of(rec: &Record) -> (u64, u64, Option<u64>, u64) {
-    if rec.kind.name == "memberGreetingChoice" {
-        (id(rec, 0), id(rec, 2), Some(id(rec, 3)), id(rec, 4))
-    } else {
-        (id(rec, 0), id(rec, 2), None, id(rec, 3))
-    }
-}
-
 impl Deriver for GreetingChoice {
     fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
-        let (s, tree, card, index) = greeting_choice_of(rec);
-        let u = id(rec, 1);
+        let (s, u, tree) = (id(rec, 0), id(rec, 1), id(rec, 2));
+        let (card, index) = if rec.kind.name == "memberGreetingChoice" {
+            (id(rec, 3), id(rec, 4))
+        } else {
+            (tree, id(rec, 3))
+        };
         sessions::check_actor(view, Some(s), Some(u))?;
-        let chosen = Chosen::Greeting { card: card.unwrap_or(tree), index };
+        let chosen = Chosen::Greeting { card, index };
         sessions::chosen(view, out, s, u, Fork::Root(tree), chosen, at, true)?;
         sessions::activity(view, out, s, tree, at.pos)
     }
 
     fn is_live(&self, rec: &Record, pos: u64, view: &View) -> Result<bool, StoreError> {
-        let (s, tree, card, _) = greeting_choice_of(rec);
-        Ok(sessions::selection_live(view, rec, pos)? || sessions::greeting_choice_live(view, s, tree, card, pos)?)
+        sessions::selection_live(view, rec, pos)
     }
 
     fn repoint(
@@ -1722,9 +1716,7 @@ impl Deriver for GreetingChoice {
         view: &View,
         out: &mut Out,
     ) -> Result<(), StoreError> {
-        let (s, tree, card, _) = greeting_choice_of(rec);
-        sessions::selection_repoint(view, out, rec, from, to)?;
-        sessions::greeting_choice_repoint(view, out, s, tree, card, from, to)
+        sessions::selection_repoint(view, out, rec, from, to)
     }
 }
 
