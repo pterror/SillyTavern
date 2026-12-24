@@ -76,6 +76,12 @@ test('applyTokens sets the color scheme by whether the surface is darker than th
     preview('--st-surface', 'oklch(0.98 0.01 90)');
     flush();
     expect(scheme()).toBe('only light');
+    preview('--st-surface', 'color(srgb 0.05 0.05 0.08)');
+    flush();
+    expect(scheme()).toBe('only dark');
+    preview('--st-surface', 'lab(97 0 4)');
+    flush();
+    expect(scheme()).toBe('only light');
     preview('--st-surface', null);
     flush();
     expect(scheme()).toBe('only dark');
