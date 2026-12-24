@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'bun:test';
 
 import { textMatches } from './text-matches.js';
-import { testEngines } from '../tests/util/test-engines.js';
+import { testEngine } from '../tests/util/test-engines.js';
 
 /**
  * @param {(number[] | null)[]} found
@@ -10,25 +10,25 @@ import { testEngines } from '../tests/util/test-engines.js';
  */
 const parts = (found, texts) => found.map((spans, i) => spans && Array.from({ length: spans.length / 2 }, (_, k) => texts[i].slice(spans[2 * k], spans[2 * k + 1])));
 
-for (const [kind, engine] of Object.entries(testEngines())) {
-    test(`matches every word with the last as a prefix, ignoring case and accents (${kind})`, () => {
-        const texts = ['A red Lighthouse.', 'A lighthouse.', 'Rouge Phare', 'Café crème'];
-        assert.deepEqual(parts(textMatches(engine, 'red LIGHTH', texts), texts), [['red', 'Lighthouse'], null, null, null]);
-        assert.deepEqual(parts(textMatches(engine, 'cafe', texts), texts), [null, null, null, ['Café']]);
-    });
+const engine = testEngine();
 
-    test(`matches a quoted phrase as whole words in order (${kind})`, () => {
-        const texts = ['the big sister came', 'the big sisters came', 'sister big'];
-        assert.deepEqual(parts(textMatches(engine, '"big sister"', texts), texts), [['big', 'sister'], null, null]);
-    });
+test('matches every word with the last as a prefix, ignoring case and accents', () => {
+    const texts = ['A red Lighthouse.', 'A lighthouse.', 'Rouge Phare', 'Café crème'];
+    assert.deepEqual(parts(textMatches(engine, 'red LIGHTH', texts), texts), [['red', 'Lighthouse'], null, null, null]);
+    assert.deepEqual(parts(textMatches(engine, 'cafe', texts), texts), [null, null, null, ['Café']]);
+});
 
-    test(`gives UTF-16 ranges past the basic plane (${kind})`, () => {
-        const texts = ['🎉 party time'];
-        const [spans] = textMatches(engine, 'party', texts);
-        assert.deepEqual(spans, [3, 8]);
-    });
+test('matches a quoted phrase as whole words in order', () => {
+    const texts = ['the big sister came', 'the big sisters came', 'sister big'];
+    assert.deepEqual(parts(textMatches(engine, '"big sister"', texts), texts), [['big', 'sister'], null, null]);
+});
 
-    test(`matches everything with an empty search (${kind})`, () => {
-        assert.deepEqual(textMatches(engine, '', ['a', 'b']), [[], []]);
-    });
-}
+test('gives UTF-16 ranges past the basic plane', () => {
+    const texts = ['🎉 party time'];
+    const [spans] = textMatches(engine, 'party', texts);
+    assert.deepEqual(spans, [3, 8]);
+});
+
+test('matches everything with an empty search', () => {
+    assert.deepEqual(textMatches(engine, '', ['a', 'b']), [[], []]);
+});

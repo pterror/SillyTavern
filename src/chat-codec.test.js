@@ -6,7 +6,7 @@ import { afterAll, test } from 'bun:test';
 import { wellFormed } from './well-formed.js';
 import { decodeMessage, encodeMessage, messageRecords, speakerNameAt } from './chat-codec.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
-import { testEngines } from '../tests/util/test-engines.js';
+import { testEngine } from '../tests/util/test-engines.js';
 
 const tmp = fs.mkdtempSync(path.join(testTmpdir(), 'chat-codec-test-'));
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -29,36 +29,36 @@ const corpus = [
     [{ name: 'Bot', is_user: false, is_system: true, send_date: new Date(t + 5).toISOString(), mes: 'sys', extra: { type: 'narrator', isSmallSys: true }, gen_started: null, gen_finished: 'yesterday' }, bot],
 ];
 
-for (const [name, engine] of Object.entries(testEngines())) {
-    test(`${name}: round-trips every message shape byte for byte`, async () => {
-        const store = await engine.Store.open(path.join(tmp, name));
-        await store.commit([{ kind: 'keyMap', user: 1n, key: Buffer.from('user') }]);
-        const records = [];
-        for (const [i, [message, speaker]] of corpus.entries()) {
-            const enc = encodeMessage(message, t + i, speaker);
-            records.push(...messageRecords(BigInt(i), enc, { parent: i > 0 ? BigInt(i - 1) : null, owner: 1n, time: t + i, user: 1n }));
-        }
-        await store.commit(records);
-        const stored = await store.chatQuery('messages', { ids: corpus.map((_, i) => BigInt(i)) });
-        for (const [i, [message]] of corpus.entries()) {
-            const json = decodeMessage(stored[i], id => speakers.get(id) ?? null);
-            assert.equal(json, JSON.stringify(wellFormed(message)), `message ${i}`);
-        }
-        const renamed = id => (id === 7n ? { ...alice, name: 'Alicia', avatar: 'alicia.png' } : speakers.get(id) ?? null);
-        const four = JSON.parse(decodeMessage(stored[4], renamed));
-        assert.equal(four.name, 'Alicia');
-        assert.equal(four.original_avatar, 'alicia.png');
-        assert.equal(four.force_avatar, '/thumbnail?type=avatar&file=alicia.png');
-        assert.equal(JSON.parse(decodeMessage(stored[5], renamed)).name, 'Old name');
-        for (const i of [0, 1, 2, 4]) {
-            const enc = encodeMessage(corpus[i][0], t + i, corpus[i][1]);
-            assert.ok(enc.flags < 128 || i === 4, `flags of ${i}: ${enc.flags}`);
-            assert.ok(!enc.values.has(10), `order of ${i}`);
-            assert.equal(enc.name, i === 0 ? 'User' : null);
-        }
-        await store.close();
-    });
-}
+const engine = testEngine();
+
+test('round-trips every message shape byte for byte', async () => {
+    const store = await engine.Store.open(path.join(tmp, 'store'));
+    await store.commit([{ kind: 'keyMap', user: 1n, key: Buffer.from('user') }]);
+    const records = [];
+    for (const [i, [message, speaker]] of corpus.entries()) {
+        const enc = encodeMessage(message, t + i, speaker);
+        records.push(...messageRecords(BigInt(i), enc, { parent: i > 0 ? BigInt(i - 1) : null, owner: 1n, time: t + i, user: 1n }));
+    }
+    await store.commit(records);
+    const stored = await store.chatQuery('messages', { ids: corpus.map((_, i) => BigInt(i)) });
+    for (const [i, [message]] of corpus.entries()) {
+        const json = decodeMessage(stored[i], id => speakers.get(id) ?? null);
+        assert.equal(json, JSON.stringify(wellFormed(message)), `message ${i}`);
+    }
+    const renamed = id => (id === 7n ? { ...alice, name: 'Alicia', avatar: 'alicia.png' } : speakers.get(id) ?? null);
+    const four = JSON.parse(decodeMessage(stored[4], renamed));
+    assert.equal(four.name, 'Alicia');
+    assert.equal(four.original_avatar, 'alicia.png');
+    assert.equal(four.force_avatar, '/thumbnail?type=avatar&file=alicia.png');
+    assert.equal(JSON.parse(decodeMessage(stored[5], renamed)).name, 'Old name');
+    for (const i of [0, 1, 2, 4]) {
+        const enc = encodeMessage(corpus[i][0], t + i, corpus[i][1]);
+        assert.ok(enc.flags < 128 || i === 4, `flags of ${i}: ${enc.flags}`);
+        assert.ok(!enc.values.has(10), `order of ${i}`);
+        assert.equal(enc.name, i === 0 ? 'User' : null);
+    }
+    await store.close();
+});
 
 test('speaker name at time; stores differing names only', () => {
     const renamed = { id: 7n, name: 'Third', avatar: 'a.png', renames: [{ until: 100, name: 'First' }, { until: 200, name: 'Second' }] };
