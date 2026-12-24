@@ -210,14 +210,32 @@ function messageDisplayedIn(element) {
 const isAppMessage = message => Boolean(message.is_system) && message.name === page.systemName;
 
 /**
+ * Shows the message's actions, or hides them for a damaged message, as they all need its content.
+ * @param {Element} element The `.mes`.
+ * @param {ChatMessage} message
+ */
+export function showMessageActions(element, message) {
+    const actions = /** @type {HTMLElement | null} */ (element.querySelector('.mes_buttons'));
+    if (actions) actions.style.display = message.damaged ? 'none' : '';
+}
+
+/**
  * Renders `message.mes` into `element`. App system messages are inserted as sanitized HTML; others go through the
- * text reader.
+ * text reader. A damaged message is shown as a sentence saying so.
  * @param {Element} element The message's `.mes_text`.
  * @param {ChatMessage} message
  * @param {{ fade?: boolean, streamedFrom?: number }} [options] `fade`: fade in appended text while streaming.
  *   `streamedFrom`: offset where model-streamed text starts; see `streamedMacros`.
  */
 export function showMessageText(element, message, { fade = false, streamedFrom } = {}) {
+    if (message.damaged) {
+        stopText(element);
+        const notice = document.createElement('div');
+        notice.className = MESSAGE_TEXT;
+        notice.textContent = page.t('This message is damaged and can\'t be read.');
+        element.replaceChildren(notice);
+        return;
+    }
     const text = String(message.mes ?? '');
     if (isAppMessage(message)) {
         stopText(element);
