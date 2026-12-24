@@ -11,6 +11,7 @@ import { countCommits } from './store-revision.js';
 import { openReading } from '../engine/reads.js';
 import { flushTabUse } from './tab-use.js';
 import { sentDamaged } from './damaged.js';
+import { logDamagedFiles } from './damaged-log-files.js';
 
 export const STORE_DIR = 'store';
 export const NAMED_THUMBNAILS = Object.freeze(['bg', 'avatar', 'persona'].map(d => path.join('thumbnails', d)));
@@ -23,6 +24,7 @@ export const NAMED_THUMBNAILS = Object.freeze(['bg', 'avatar', 'persona'].map(d 
  * @property {TokenCache} tokens
  * @property {string} handle
  * @property {EventEmitter} events
+ * @property {() => void} stopDamageLog
  */
 
 /** @type {Map<string, Promise<UserStore>>} */
@@ -113,7 +115,7 @@ async function openStore(root, handle) {
         lib.books.jobs.resume().catch(error => console.error('[user-stores] cannot resume worldbuilding jobs:', error));
         const people = libraryPeople(lib);
         const chats = await ChatEngine.open(lib.store, people, await lib.nextIds());
-        return { lib, chats, people, tokens: new TokenCache(lib.store), handle, events };
+        return { lib, chats, people, tokens: new TokenCache(lib.store), handle, events, stopDamageLog: logDamagedFiles(lib.store, handle) };
     } catch (err) {
         await lib.close();
         throw err;
@@ -182,6 +184,7 @@ export async function closeUserStore(directories) {
         }
         if (store) {
             store.events.emit('close');
+            store.stopDamageLog();
             await store.tokens.idle?.();
             await flushTabUse(store.lib).catch(err => console.error('[user-stores] cannot flush tab use:', err));
             await store.lib.close();
@@ -207,6 +210,7 @@ export async function closeUserStores() {
     for (const p of all) {
         try {
             const s = await p;
+            s.stopDamageLog();
             await s.tokens.idle?.();
             await flushTabUse(s.lib).catch(err => console.error('[user-stores] cannot flush tab use:', err));
             await s.lib.close();
