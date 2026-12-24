@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 
-use super::bin_tests::{SMALL, bookmark, opt, pool, rec, settle, temp_dir};
+use super::bin_tests::{SMALL, bookmark, check_faults, opt, pool, rec, settle, temp_dir};
 use super::chat::{self, Speaker};
 use super::kinds::{self, key};
 use super::recent_history::{self, Entry, Listed};
@@ -181,23 +181,44 @@ fn placing(s: &Store) -> Vec<Record> {
     .unwrap()
 }
 
+/// Makes changes in `s` that move tabs about, and returns them.
+fn move_about(s: &Store, seed: u64, changes: usize) -> Vec<Record> {
+    s.commit_wait(characters_and_histories()).unwrap();
+    let mut w = Changes::new(seed);
+    let mut written = Vec::new();
+    for _ in 0..changes {
+        let changes = w.change();
+        let kept = ["messageAppend", "pointerMove", "positionCreate", "stateChange"];
+        if changes.iter().all(|r| kept.contains(&r.kind.name)) && s.commit_wait(changes.clone()).is_ok() {
+            written.extend(changes);
+        }
+    }
+    written
+}
+
+#[test]
+fn placing_survives_faults() {
+    let commits = |seed: u64| {
+        let dir = temp_dir("placefrom");
+        let from = Store::open_in(&dir, SMALL, pool()).unwrap();
+        let written = move_about(&from, seed + 70, 80);
+        let mut out = vec![characters_and_histories()];
+        out.extend(by_history(written).into_values());
+        out.extend(placing(&from).chunks(4).map(<[Record]>::to_vec));
+        drop(from);
+        fs::remove_dir_all(&dir).unwrap();
+        out
+    };
+    check_faults("placefault", commits, check);
+}
+
 #[test]
 fn placed_tabs_and_leaves_are_where_moves_left_them() {
     for seed in 0..10 {
         let dirs = [temp_dir("placing"), temp_dir("placed")];
         let [from, to] = [0, 1].map(|i| Store::open_in(&dirs[i], SMALL, pool()).unwrap());
-        for s in [&from, &to] {
-            s.commit_wait(characters_and_histories()).unwrap();
-        }
-        let mut w = Changes::new(seed + 30);
-        let mut written = Vec::new();
-        for _ in 0..250 {
-            let changes = w.change();
-            let kept = ["messageAppend", "pointerMove", "positionCreate", "stateChange"];
-            if changes.iter().all(|r| kept.contains(&r.kind.name)) && from.commit_wait(changes.clone()).is_ok() {
-                written.extend(changes);
-            }
-        }
+        let written = move_about(&from, seed + 30, 250);
+        to.commit_wait(characters_and_histories()).unwrap();
         for records in by_history(written).into_values() {
             to.commit_wait(records).unwrap();
         }

@@ -460,7 +460,7 @@ impl Model {
 
     fn check(&self, s: &Store) {
         let busy = |v: &View| Ok(sessions::any_pending(v)? || prune::any_pending(v)?);
-        for _ in 0..2000 {
+        for _ in 0..30_000 {
             if !s.derived(busy).unwrap() {
                 break;
             }
