@@ -418,6 +418,7 @@ impl Store {
     }
 
     fn open_with(dir: &Path, cfg: StoreConfig, pool: Arc<Pool>, read_only: bool) -> StoreResult<Store> {
+        crate::memory::return_freed_soon();
         let held = if read_only {
             lock::DirLock::take_existing(dir)?
         } else {
