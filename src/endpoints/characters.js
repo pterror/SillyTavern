@@ -20,7 +20,7 @@ import { deepMerge, humanizedDateTime, isPlainObject, tryParse, getConfigValue, 
 import { TavernCardValidator } from '../validator/TavernCardValidator.js';
 import { importFailure, NO_CARD_DATA } from '../character-import-error.js';
 import { cardExtension, nativeCardMime, parse, write } from '../character-card-parser.js';
-import { getCharaCardV2, convertToV2, readFromV2, charaFormatData, unsetPrivateFields, omitInstallLocalFields, omitFavField, omitChatField, V1_V2_FIELD_MAPPINGS } from '../character-card-normalize.js';
+import { getCharaCardV2, convertToV2, readFromV2, charaFormatData, unsetPrivateFields, omitInstallLocalFields, omitFavField, omitChatField, withV2FieldsOnTop } from '../character-card-normalize.js';
 import { calculateDataSize, toShallow } from '../character-shallow.js';
 import { assignThumbnails, cropOf, normalizeCrop, thumbnailsOf } from '../thumbnail-urls.js';
 import { avatarRefString } from '../avatar-refs.js';
@@ -232,19 +232,6 @@ export async function readCardContent(directories, avatar) {
  */
 export async function readExtraBooks(directories, avatar) {
     return (await userStore(directories)).lib.extraBookNames(avatar);
-}
-
-/**
- * @param {any} card
- * @returns {any}
- */
-function withV2FieldsOnTop(card) {
-    if (card.spec === undefined || card.data === undefined) return card;
-    for (const [charField, v2Path] of Object.entries(V1_V2_FIELD_MAPPINGS)) {
-        const v2Value = getAtPath(card.data, v2Path);
-        if (v2Value !== undefined) card[charField] = v2Value;
-    }
-    return card;
 }
 
 /**

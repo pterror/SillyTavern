@@ -2,7 +2,7 @@ import express from 'express';
 
 import { connectionSecret } from './secrets.js';
 import { chosenSecretFor, connectionOfRequest, readSettingsFor, settingsContextOf } from '../settings-reads.js';
-import { isDamage, promptFailure } from '../damaged.js';
+import { promptFailure } from '../damaged.js';
 import { carriedSettings } from './settings.js';
 import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, describeTokenizer, tokenizerIdentity } from '../tokenizer-resolve.js';
 import { createStoredCounter, writeBack } from '../token-count-store.js';
@@ -11,15 +11,11 @@ import { readTextCompletionConnection, resolveTextCompletionGenerationInput } fr
 import { createTextCompletionParameters } from '../text-completion-parameters.js';
 import { tokenizerStateFor } from '../connection-counts.js';
 import { buildTextCompletionPrompt } from '../prompt/text-prompt.js';
-import { startItemizing } from '../prompt-itemization.js';
-import { generateTurnOf, textCompletionQuietInput } from '../page-writes.js';
-import { storeUserMessage, withStoredMessages } from '../stored-messages.js';
-import { readCardContent } from './characters.js';
-import { getGroupsByIds } from './groups.js';
+import { textCompletionQuietInput } from '../page-writes.js';
+import { withStoredMessages } from '../stored-messages.js';
 import { answerLogprobs, novelAiTokenLogprobs } from '../reply-logprobs.js';
-import { answerReply, unstoredReply } from '../assistant-reply-persist.js';
-import { readReasoningFormat, readReplyFinishSettings } from '../reply-reasoning.js';
-import { chatContext } from '../chat-request.js';
+import { answerReply } from '../assistant-reply-persist.js';
+import { anchorOf, isChatTurn, openReplyTurn, pendingReplyOf } from '../reply-turn.js';
 import { withGenerationStop } from '../generation-stop.js';
 import { forwardAndPersistCompactStream } from './backends/text-completions.js';
 import { fetchOutgoing } from '../outgoing-fetch.js';
@@ -190,6 +186,7 @@ router.post('/status', carriedSettings('the connection wasn\'t checked'), async 
  * @param {boolean} [params.isSwipe]
  * @param {string} [params.userMessageText]
  * @param {object} [params.userMessageExtra]
+ * @param {string|null} [params.userMessagePersona]
  * @param {boolean} [params.skipWorldInfoAndNote] omit world info entries and the author's note
  * @param {boolean} [params.forceName2] start the reply with the character's name
  * @param {boolean} [params.dryRun] build the prompt without the side effects of a send
@@ -197,42 +194,9 @@ router.post('/status', carriedSettings('the connection wasn\'t checked'), async 
  */
 export async function buildRawActionNovelRequest(directories, {
     request, characterAvatar, groupId, chat, nodeId,
-    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra,
+    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra, userMessagePersona,
     tokenizerOptions = {}, quiet = {}, responseLength, dryRun = false, skipWorldInfoAndNote = false, forceName2 = false,
 } = {}) {
-    if (!characterAvatar && !groupId) {
-        throw new Error('character_avatar or group_id is required');
-    }
-    if (nodeId === undefined) {
-        throw new Error('node_id is required (pass null explicitly for a brand-new, empty conversation)');
-    }
-
-    if (characterAvatar) {
-        let raw;
-        try {
-            raw = await readCardContent(directories, characterAvatar);
-        } catch (error) {
-            if (isDamage(error)) throw error; // the rest are treated as not-found below
-        }
-        if (raw === undefined) {
-            throw new Error(`Character not found: ${characterAvatar}`);
-        }
-    }
-    if (groupId) {
-        const group = (await getGroupsByIds(directories, [groupId]))[groupId];
-        if (!group) {
-            throw new Error(`Group not found: ${groupId}`);
-        }
-    }
-
-    let anchorNodeId = null;
-    if (nodeId !== null) {
-        if (!await chat.store.chats.messageOf(chat.tree, nodeId)) {
-            throw new Error(`Chat node not found: ${nodeId}`);
-        }
-        anchorNodeId = nodeId;
-    }
-
     const settingsContext = await settingsContextOf(directories, { avatar: characterAvatar, groupId, chat, nodeId });
     const { nai_settings: naiSettings = {} } = readSettingsFor(directories, settingsContext, ['nai_settings']);
     const tokenizer = await novelTokenizer(directories, { request, settingsContext, tokenizerOptions });
@@ -240,21 +204,12 @@ export async function buildRawActionNovelRequest(directories, {
 
     const orchestratorInput = await resolveTextCompletionGenerationInput(directories, {
         avatar: characterAvatar, groupId, mainApi: 'novel', chatContext: chat, nodeId,
-        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, skipWorldInfoAndNote, forceName2,
+        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, userMessagePersona, skipWorldInfoAndNote, forceName2,
         countTokens, encodeTokens, amountGen: responseLength,
         macroExtras: { encodeTokensByType, novelTokenizerType, ...textCompletionQuietInput(quiet), isDryRun: dryRun },
     });
 
-    if (nodeId === null) {
-        if (orchestratorInput.chatResolutionAmbiguous) {
-            throw new Error('node_id is required: this chat is not at its start - pass the node_id of the message to generate from (null is only valid in a new chat)');
-        }
-        anchorNodeId = orchestratorInput.resolvedNodeId;
-    }
-
-    if ((isContinue || isSwipe) && orchestratorInput.chat.length === 0) {
-        throw new Error('Cannot continue/swipe an empty chat.');
-    }
+    const anchorNodeId = anchorOf(orchestratorInput, { nodeId, isContinue, isSwipe, messages: orchestratorInput.chat.length });
 
     const assembled = await buildTextCompletionPrompt(orchestratorInput);
     const anchorContent = orchestratorInput.chat.length > 0 ? orchestratorInput.chat[orchestratorInput.chat.length - 1] : null;
@@ -311,8 +266,8 @@ export async function novelRawRequest(directories, { request, settingsContext, p
     const tokenizer = await novelTokenizer(directories, { request, settingsContext });
     const connection = readTextCompletionConnection(directories, settingsContext, 'novel', responseLength);
     const { generate_data } = await createTextCompletionParameters(connection, {
-        prompt, type: 'quiet', name1: String(macroContext.name1 ?? ''), name2: String(macroContext.name2 ?? ''), isGroup: Boolean(macroContext.isGroup),
-        groupMemberNames: macroContext.groupMembers ?? [], macroContext,
+        prompt, type: 'quiet', name1: String(macroContext.name1 ?? ''), name2: String(macroContext.name2 ?? ''), severalPresent: Boolean(macroContext.severalPresent),
+        presentNames: macroContext.presentNames ?? [], macroContext,
         encodeTokens: tokenizer.encodeTokens, encodeTokensByType: tokenizer.encodeTokensByType, novelTokenizerType: tokenizer.novelTokenizerType,
     });
     return { body: { ...generate_data, input: prompt, streaming: false }, tokenCountRows: tokenizer.pending };
@@ -331,30 +286,14 @@ export const generateNovel = withGenerationStop(async function (req, res) {
     let tokenCountRows = null;
     /** @type {string | null} the stored secret the settings choose, read where the turn is built */
     let secretId = null;
-    if (req.body.owner_id && (req.body.character_avatar || req.body.group_id)) {
-        const {
-            character_avatar: characterAvatar, group_id: groupId,
-            type = 'normal',
-        } = req.body;
-        const isImpersonate = type === 'impersonate';
-        const isContinue = type === 'continue';
-        const isSwipe = type === 'swipe' || type === 'regenerate';
-
-        const directories = req.user.directories;
-        const chat = await chatContext(req, { avatar: characterAvatar, group: groupId });
-        if (!chat) {
-            return res.status(400).send({ error: true, message: groupId ? `Group not found: ${groupId}` : `Character not found: ${characterAvatar}` });
-        }
-        const turn = await generateTurnOf(res, chat, req.body);
+    if (isChatTurn(req.body)) {
+        const { directories } = req.user;
+        const turn = await openReplyTurn(req, res);
         if (!turn) return;
-        const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, skipWorldInfoAndNote, forceName2 } = turn;
 
         let built;
         try {
-            built = await buildRawActionNovelRequest(directories, {
-                request: req, characterAvatar, groupId, chat, nodeId,
-                type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, quiet, responseLength, skipWorldInfoAndNote, forceName2,
-            });
+            built = await buildRawActionNovelRequest(directories, { ...turn.prompt, quiet: turn.quiet });
         } catch (error) {
             console.error('Failed to build raw-action NovelAI request:', error);
             return res.status(400).send({ error: true, message: await promptFailure(directories, error) });
@@ -363,36 +302,8 @@ export const generateNovel = withGenerationStop(async function (req, res) {
         tokenCountRows = built.tokenCountRows;
         secretId = built.secretId;
 
-        const skipPersistence = isImpersonate || type === 'quiet';
-        let replyAnchorNodeId = built.anchorNodeId;
-        const userMessage = turn.userMessage;
-        if (!skipPersistence && typeof userMessageText === 'string') {
-            const userNodeId = await storeUserMessage(res, {
-                chat, anchorNodeId: built.anchorNodeId, ref: req.body.user_message_ref,
-                message: userMessage,
-            });
-            if (!userNodeId) return;
-            replyAnchorNodeId = userNodeId;
-        }
-        const continuesUserMessage = isContinue && replyAnchorNodeId !== built.anchorNodeId;
-        if (!skipPersistence) {
-            pendingAssistantPersist = {
-                chat, anchorNodeId: replyAnchorNodeId, name2: built.name2,
-                isSwipe, isContinue, anchorContent: continuesUserMessage ? userMessage : built.anchorContent,
-                activations: built.activations,
-                sentNodeId: replyAnchorNodeId !== built.anchorNodeId ? replyAnchorNodeId : null,
-                warnings, generationStop: res.locals.generationStop,
-                itemization: startItemizing(built.itemize),
-                countText: built.countText,
-                finish: await readReplyFinishSettings(req.user.directories, {
-                    mainApi: 'novel', avatar: characterAvatar, groupId, name1: built.name1, name2: built.name2,
-                    model: built.params?.model ?? null,
-                }),
-            };
-            chat.session.actor();
-        } else {
-            pendingAssistantPersist = unstoredReply(await readReasoningFormat(directories, { avatar: characterAvatar, groupId }));
-        }
+        pendingAssistantPersist = await pendingReplyOf(req, res, turn, built, { mainApi: 'novel', model: built.params?.model ?? null }, warnings);
+        if (!pendingAssistantPersist) return;
 
         req.body = built.params;
     }

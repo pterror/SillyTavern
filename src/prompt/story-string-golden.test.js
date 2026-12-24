@@ -14,6 +14,8 @@ import { CONTEXT_PROMPT_ORDER, CONTEXT_PROMPTS } from '../../public/scripts/sett
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const { buildTextCompletionPrompt } = await import('./text-prompt.js');
+const { definitionsOf } = await import('../character-card-fields.js');
+const { presentIn } = await import('../present.js');
 const stores = await import('../user-stores.js');
 const { loadEngine } = await import('../../engine/load.js');
 const engineBinding = loadEngine().binding;
@@ -89,8 +91,12 @@ async function inputFor(on, context, instruct, position) {
     const injects = {};
     if (on.anchorBefore) injects['ext-before'] = { value: 'Page before {{char}}.', position: 2, depth: 0, scan: false, role: 0 };
     if (on.anchorAfter) injects['ext-after'] = { value: 'Page after.', position: 0, depth: 0, scan: false, role: 0 };
+    const avatar = await cardWith(on);
+    const personaDescription = on.persona ? '{{user}} is tall.' : '';
+    const { lib } = await stores.userStore(directories);
+    const { fields } = await definitionsOf(lib, await presentIn(lib, { avatar }), { personaDescription, macroContext: { name1: 'User' } });
     return {
-        type: 'normal', name1: 'User', name2: 'Aria', directories, avatar: await cardWith(on), chat,
+        type: 'normal', name1: 'User', name2: 'Aria', directories, avatar, fields, chat,
         chatMetadata: { script_injects: injects },
         thisMaxContext: 100000, countTokens: async (/** @type {string} */ text) => text.length,
         encodeTokens: (/** @type {string} */ text) => Array.from(text).map(c => /** @type {number} */ (c.codePointAt(0))),
@@ -98,7 +104,7 @@ async function inputFor(on, context, instruct, position) {
         worldInfoCandidates: [...(on.wiBefore ? [lore(0, 'Before char lore.')] : []), ...(on.wiAfter ? [lore(1, 'After char lore.')] : [])],
         hasCharacterOrGroup: true, settings: { type: 'ooba' }, model: 'm', isDryRun: true,
         sysPromptEnabled: on.system, sysPromptContent: 'You are {{char}}, talking to {{user}}.',
-        personaDescription: on.persona ? '{{user}} is tall.' : '', personaDescriptionPosition: 0,
+        personaDescription, personaDescriptionPosition: 0,
         contextSettings: { ...context, story_string_position: STORY_STRING_POSITIONS[position] }, chatStart: context.chat_start ?? '',
         storyStringPosition: STORY_STRING_POSITIONS[position], storyStringDepth: context.story_string_depth ?? 1, storyStringRole: context.story_string_role ?? 0,
         instructPreset: resolvedTemplateOfFile(instruct ?? PLAIN), instructWrap: Boolean((instruct ?? PLAIN).wrap),

@@ -29,7 +29,7 @@ function novelInstruction(text) {
 export function rawPrompt(api, { prompt, systemPrompt = '', prefill = '', instruct = true, quietToLoud = false }, { macroContext, powerUser }) {
     const name1 = String(macroContext.name1 ?? '');
     const name2 = String(macroContext.name2 ?? '');
-    const isGroup = Boolean(macroContext.isGroup);
+    const severalPresent = Boolean(macroContext.severalPresent);
     const preset = powerUser.instruct ?? {};
     // A template that writes plain lines gets upstream's instruct-off format, same as no template.
     const templated = api !== 'openai' && api !== 'novel' && instruct && !writesPlainLines(preset);
@@ -46,7 +46,7 @@ export function rawPrompt(api, { prompt, systemPrompt = '', prefill = '', instru
         return {
             role: message.role,
             content: templated
-                ? formatInstructModeChat(name, content, message.role === 'user', message.role === 'system', isGroup, undefined, name1, name2, undefined, preset, macroContext)
+                ? formatInstructModeChat(name, content, message.role === 'user', message.role === 'system', severalPresent, undefined, name1, name2, undefined, preset, macroContext)
                 : content,
         };
     });
@@ -66,6 +66,6 @@ export function rawPrompt(api, { prompt, systemPrompt = '', prefill = '', instru
     let text = messages.map(message => message.content).join(templated ? '' : '\n');
     if (api === 'novel') text = novelInstruction(text);
     return text + (templated
-        ? formatInstructModePrompt(name2, false, filledPrefill, name1, name2, true, quietToLoud, isGroup, preset, macroContext)
+        ? formatInstructModePrompt(name2, false, filledPrefill, name1, name2, true, quietToLoud, severalPresent, preset, macroContext)
         : `\n${filledPrefill}`);
 }

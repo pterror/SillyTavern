@@ -67,8 +67,8 @@ export function getCustomStoppingStrings({
  * @property {string} [name1]
  * @property {string} [name2]
  * @property {{is_user?: boolean}[]} [chat]
- * @property {boolean} [isGroup]
- * @property {{name?: string}[]} [groupMemberNames]
+ * @property {boolean} [severalPresent]
+ * @property {{name?: string}[]} [presentNames]
  * @property {boolean} [singleLine] one-line context template: newline is the first stop string
  * @property {import('./instruct-template-format.js').InstructSettings} [instructPreset]
  * @property {{use_stop_strings?: boolean, chat_start?: string, example_separator?: string}} [contextSettings]
@@ -90,8 +90,8 @@ export function getStoppingStrings({
     name1 = '',
     name2 = '',
     chat = [],
-    isGroup = false,
-    groupMemberNames = [],
+    severalPresent = false,
+    presentNames = [],
     singleLine = false,
     instructPreset,
     contextSettings,
@@ -119,8 +119,8 @@ export function getStoppingStrings({
             result.push(charString);
         }
 
-        if (isGroup && (name2 || isImpersonate)) {
-            const names = (groupMemberNames || [])
+        if (severalPresent && (name2 || isImpersonate)) {
+            const names = (presentNames || [])
                 .map(x => (typeof x === 'string' ? x : x?.name))
                 .filter(name => name && name !== name2)
                 .map(name => `\n${name}:`);

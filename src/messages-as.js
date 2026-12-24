@@ -1,5 +1,6 @@
 import { avatarRefString } from './avatar-refs.js';
 import { TYPE } from './library-codes.js';
+import { peopleOf } from './present.js';
 import { extractMessageBias } from './prompt-line-formatting.js';
 import { tagNameKey } from '../public/scripts/hash-utils.js';
 
@@ -33,9 +34,8 @@ function extraOf(compact, more = {}) {
  */
 export async function characterNamed(chat, name) {
     const { people, lib } = chat.store;
-    const own = chat.groupId === null
-        ? (chat.treeSpeaker ? [chat.treeSpeaker] : [])
-        : [...(await people.speakers((await people.members(chat.tree)).map(m => m.id))).values()];
+    const present = await peopleOf(lib, chat);
+    const own = [...(await people.speakers((present?.people ?? []).map(person => person.id))).values()];
     const key = tagNameKey(name);
     const ownMatch = own.find(s => s.avatar === name || tagNameKey(s.name) === key);
     if (ownMatch) return ownMatch;

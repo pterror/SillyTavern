@@ -56,7 +56,7 @@ test('buildChatCompletionMessages assigns user and assistant roles', () => {
         { is_user: false, mes: 'hello', name: 'Bot', extra: {} },
     ];
     const messages = buildChatCompletionMessages(chat, {
-        name1: 'User', name2: 'Bot', namesBehavior: character_names_behavior.NONE,
+        name1: 'User', namesBehavior: character_names_behavior.NONE,
     });
     assert.equal(messages.length, 2);
     assert.equal(messages[1].role, 'user');
@@ -70,7 +70,7 @@ test('buildChatCompletionMessages gives narrator messages the system role', () =
         { is_user: false, mes: 'The wind blows.', name: 'Narrator', extra: { type: 'narrator' } },
     ];
     const messages = buildChatCompletionMessages(chat, {
-        name1: 'User', name2: 'Bot', namesBehavior: character_names_behavior.NONE,
+        name1: 'User', namesBehavior: character_names_behavior.NONE,
     });
     assert.equal(messages[0].role, 'system');
 });
@@ -82,7 +82,7 @@ test('buildChatCompletionMessages leaves a gap for an IGNORE_SYMBOL message', ()
         { is_user: false, mes: 'third', name: 'Bot', extra: {} },
     ];
     const messages = buildChatCompletionMessages(chat, {
-        name1: 'User', name2: 'Bot', namesBehavior: character_names_behavior.NONE,
+        name1: 'User', namesBehavior: character_names_behavior.NONE,
     });
     assert.equal(messages.length, 3);
     assert.equal(messages[2].content, 'first');
@@ -94,7 +94,7 @@ test('buildChatCompletionMessages leaves a gap for an IGNORE_SYMBOL message', ()
 test('buildChatCompletionMessages never prepends names with character_names_behavior.NONE', () => {
     const chat = [{ is_user: false, mes: 'hey', name: 'Bot', extra: {}, force_avatar: 'x' }];
     const messages = buildChatCompletionMessages(chat, {
-        isGroup: true, name1: 'User', name2: 'Zzz', namesBehavior: character_names_behavior.NONE,
+        severalPresent: true, name1: 'User', namesBehavior: character_names_behavior.NONE,
     });
     assert.equal(messages[0].content, 'hey');
 });
@@ -102,7 +102,7 @@ test('buildChatCompletionMessages never prepends names with character_names_beha
 test('buildChatCompletionMessages never prepends names with character_names_behavior.COMPLETION', () => {
     const chat = [{ is_user: false, mes: 'hey', name: 'Bot', extra: {}, force_avatar: 'x' }];
     const messages = buildChatCompletionMessages(chat, {
-        isGroup: true, name1: 'User', name2: 'Zzz', namesBehavior: character_names_behavior.COMPLETION,
+        severalPresent: true, name1: 'User', namesBehavior: character_names_behavior.COMPLETION,
     });
     assert.equal(messages[0].content, 'hey');
 });
@@ -113,7 +113,7 @@ test('buildChatCompletionMessages prepends non-narrator names with character_nam
         { is_user: false, mes: 'narrated', name: 'Narrator', extra: { type: 'narrator' } },
     ];
     const messages = buildChatCompletionMessages(chat, {
-        name1: 'User', name2: 'Bot', namesBehavior: character_names_behavior.CONTENT,
+        name1: 'User', namesBehavior: character_names_behavior.CONTENT,
     });
     assert.equal(messages[1].content, 'Bot: hey');
     assert.equal(messages[0].content, 'narrated');
@@ -122,7 +122,7 @@ test('buildChatCompletionMessages prepends non-narrator names with character_nam
 test('buildChatCompletionMessages prepends a group member\'s name by default', () => {
     const chat = [{ is_user: false, mes: 'hey', name: 'Other', extra: {} }];
     const messages = buildChatCompletionMessages(chat, {
-        isGroup: true, name1: 'User', name2: 'Bot', namesBehavior: character_names_behavior.DEFAULT,
+        severalPresent: true, name1: 'User', namesBehavior: character_names_behavior.DEFAULT,
     });
     assert.equal(messages[0].content, 'Other: hey');
 });
@@ -130,7 +130,7 @@ test('buildChatCompletionMessages prepends a group member\'s name by default', (
 test('buildChatCompletionMessages skips the user\'s name in a group by default', () => {
     const chat = [{ is_user: true, mes: 'hey', name: 'User', extra: {} }];
     const messages = buildChatCompletionMessages(chat, {
-        isGroup: true, name1: 'User', name2: 'Bot', namesBehavior: character_names_behavior.DEFAULT,
+        severalPresent: true, name1: 'User', namesBehavior: character_names_behavior.DEFAULT,
     });
     assert.equal(messages[0].content, 'hey');
 });
@@ -138,7 +138,7 @@ test('buildChatCompletionMessages skips the user\'s name in a group by default',
 test('buildChatCompletionMessages prepends the name for force_avatar outside a group', () => {
     const chat = [{ is_user: false, mes: 'hey', name: 'Someone', extra: {}, force_avatar: 'avatar.png' }];
     const messages = buildChatCompletionMessages(chat, {
-        isGroup: false, name1: 'User', name2: 'Bot', namesBehavior: character_names_behavior.DEFAULT,
+        severalPresent: false, name1: 'User', namesBehavior: character_names_behavior.DEFAULT,
     });
     assert.equal(messages[0].content, 'Someone: hey');
 });
@@ -146,7 +146,7 @@ test('buildChatCompletionMessages prepends the name for force_avatar outside a g
 test('buildChatCompletionMessages skips the narrator\'s name despite force_avatar', () => {
     const chat = [{ is_user: false, mes: 'hey', name: 'Someone', extra: { type: 'narrator' }, force_avatar: 'avatar.png' }];
     const messages = buildChatCompletionMessages(chat, {
-        isGroup: false, name1: 'User', name2: 'Bot', namesBehavior: character_names_behavior.DEFAULT,
+        severalPresent: false, name1: 'User', namesBehavior: character_names_behavior.DEFAULT,
     });
     assert.equal(messages[0].content, 'hey');
 });
@@ -154,7 +154,7 @@ test('buildChatCompletionMessages skips the narrator\'s name despite force_avata
 test('buildChatCompletionMessages skips the user\'s name despite force_avatar', () => {
     const chat = [{ is_user: false, mes: 'hey', name: 'User', extra: {}, force_avatar: 'avatar.png' }];
     const messages = buildChatCompletionMessages(chat, {
-        isGroup: false, name1: 'User', name2: 'Bot', namesBehavior: character_names_behavior.DEFAULT,
+        severalPresent: false, name1: 'User', namesBehavior: character_names_behavior.DEFAULT,
     });
     assert.equal(messages[0].content, 'hey');
 });
@@ -162,7 +162,7 @@ test('buildChatCompletionMessages skips the user\'s name despite force_avatar', 
 test('buildChatCompletionMessages strips carriage returns', () => {
     const chat = [{ is_user: true, mes: 'line1\r\nline2\r', name: 'User', extra: {} }];
     const messages = buildChatCompletionMessages(chat, {
-        name1: 'User', name2: 'Bot', namesBehavior: character_names_behavior.NONE,
+        name1: 'User', namesBehavior: character_names_behavior.NONE,
     });
     assert.equal(messages[0].content, 'line1\nline2');
 });
@@ -173,7 +173,7 @@ test('buildChatCompletionMessages passes same-model reasoning and signature thro
         extra: { api: 'openai', model: 'gpt-x', reasoning: 'thinking...', reasoning_signature: 'sig123' },
     }];
     const messages = buildChatCompletionMessages(chat, {
-        name1: 'User', name2: 'Bot', namesBehavior: character_names_behavior.NONE,
+        name1: 'User', namesBehavior: character_names_behavior.NONE,
         currentApi: 'openai', currentModel: 'gpt-x',
     });
     assert.equal(messages[0].reasoning, 'thinking...');
@@ -186,7 +186,7 @@ test('buildChatCompletionMessages strips another model\'s reasoning and signatur
         extra: { api: 'openai', model: 'gpt-old', reasoning: 'thinking...', reasoning_signature: 'sig123' },
     }];
     const messages = buildChatCompletionMessages(chat, {
-        name1: 'User', name2: 'Bot', namesBehavior: character_names_behavior.NONE,
+        name1: 'User', namesBehavior: character_names_behavior.NONE,
         currentApi: 'openai', currentModel: 'gpt-new',
     });
     assert.equal(messages[0].reasoning, '');
@@ -203,7 +203,7 @@ test('buildChatCompletionMessages strips another model\'s invocation reasoning o
         },
     }];
     const messages = buildChatCompletionMessages(chat, {
-        name1: 'User', name2: 'Bot', namesBehavior: character_names_behavior.NONE,
+        name1: 'User', namesBehavior: character_names_behavior.NONE,
         currentApi: 'openai', currentModel: 'gpt-new',
     });
     assert.equal(originalInvocation.signature, 'sig');
@@ -226,7 +226,7 @@ test('buildChatCompletionMessages passes same-model invocations through unchange
         },
     }];
     const messages = buildChatCompletionMessages(chat, {
-        name1: 'User', name2: 'Bot', namesBehavior: character_names_behavior.NONE,
+        name1: 'User', namesBehavior: character_names_behavior.NONE,
         currentApi: 'openai', currentModel: 'gpt-x',
     });
     assert.equal(messages[0].invocations[0].signature, 'sig');
@@ -235,11 +235,11 @@ test('buildChatCompletionMessages passes same-model invocations through unchange
 
 test('buildChatCompletionMessages drops reasoning for another group member', () => {
     const chat = [{
-        is_user: false, mes: 'hi', name: 'OtherBot',
+        is_user: false, mes: 'hi', name: 'Bot', original_avatar: 'other.png',
         extra: { api: 'openai', model: 'gpt-x', reasoning: 'thinking...', reasoning_signature: 'sig123' },
     }];
     const messages = buildChatCompletionMessages(chat, {
-        isGroup: true, name1: 'User', name2: 'Bot', namesBehavior: character_names_behavior.NONE,
+        severalPresent: true, name1: 'User', speaker: 'bot.png', namesBehavior: character_names_behavior.NONE,
         currentApi: 'openai', currentModel: 'gpt-x',
     });
     assert.equal(messages[0].reasoning, '');
@@ -248,11 +248,11 @@ test('buildChatCompletionMessages drops reasoning for another group member', () 
 
 test('buildChatCompletionMessages keeps reasoning for the generating group member', () => {
     const chat = [{
-        is_user: false, mes: 'hi', name: 'Bot',
+        is_user: false, mes: 'hi', name: 'Bot', original_avatar: 'bot.png',
         extra: { api: 'openai', model: 'gpt-x', reasoning: 'thinking...', reasoning_signature: 'sig123' },
     }];
     const messages = buildChatCompletionMessages(chat, {
-        isGroup: true, name1: 'User', name2: 'Bot', namesBehavior: character_names_behavior.NONE,
+        severalPresent: true, name1: 'User', speaker: 'bot.png', namesBehavior: character_names_behavior.NONE,
         currentApi: 'openai', currentModel: 'gpt-x',
     });
     assert.equal(messages[0].reasoning, 'thinking...');
@@ -271,7 +271,7 @@ test('parseExampleIntoIndividual parses a two-turn example block', () => {
 test('parseExampleIntoIndividual recognizes bot names from groupBotNames', () => {
     const block = '{Example Dialogue:}\nUser: hello there\nGroupie: hi from groupie';
     const result = parseExampleIntoIndividual(block, {
-        name1: 'User', name2: 'Bot', isGroup: true, groupBotNames: ['Groupie:'], appendNamesForGroup: false,
+        name1: 'User', name2: 'Bot', severalPresent: true, groupBotNames: ['Groupie:'], appendNamesForGroup: false,
     });
     assert.deepEqual(result, [
         { role: 'system', content: 'hello there', name: 'example_user' },
@@ -282,13 +282,13 @@ test('parseExampleIntoIndividual recognizes bot names from groupBotNames', () =>
 test('parseExampleIntoIndividual prepends names with appendNamesForGroup in a group', () => {
     const block = '{Example Dialogue:}\nUser: hello there\nBot: hi there';
     const withNames = parseExampleIntoIndividual(block, {
-        name1: 'User', name2: 'Bot', isGroup: true, appendNamesForGroup: true,
+        name1: 'User', name2: 'Bot', severalPresent: true, appendNamesForGroup: true,
     });
     assert.equal(withNames[0].content, 'User: hello there');
     assert.equal(withNames[1].content, 'Bot: hi there');
 
     const withoutNames = parseExampleIntoIndividual(block, {
-        name1: 'User', name2: 'Bot', isGroup: true, appendNamesForGroup: false,
+        name1: 'User', name2: 'Bot', severalPresent: true, appendNamesForGroup: false,
     });
     assert.equal(withoutNames[0].content, 'hello there');
     assert.equal(withoutNames[1].content, 'hi there');
@@ -297,7 +297,7 @@ test('parseExampleIntoIndividual prepends names with appendNamesForGroup in a gr
 test('parseExampleIntoIndividual ignores appendNamesForGroup outside a group', () => {
     const block = '{Example Dialogue:}\nUser: hello there\nBot: hi there';
     const result = parseExampleIntoIndividual(block, {
-        name1: 'User', name2: 'Bot', isGroup: false, appendNamesForGroup: true,
+        name1: 'User', name2: 'Bot', severalPresent: false, appendNamesForGroup: true,
     });
     assert.equal(result[0].content, 'hello there');
     assert.equal(result[1].content, 'hi there');

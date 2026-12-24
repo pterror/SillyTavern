@@ -57,7 +57,7 @@ import {
 
 import { connectionSecret } from '../secrets.js';
 import { createGenerationParameters } from '../../chat-completion-generation-data.js';
-import { isDamage, promptFailure } from '../../damaged.js';
+import { promptFailure } from '../../damaged.js';
 import { getCustomStoppingStrings } from '../../stopping-strings.js';
 import { substituteNames } from '../../name-substitution.js';
 import { refreshLlamaCppDetection } from '../../custom-llamacpp.js';
@@ -77,16 +77,13 @@ import {
 import { resolveTokenizer, sendTokenizerWarnings, createTokenizerOutcome } from '../../tokenizer-resolve.js';
 import { fetchOpenRouterModels, rememberOpenRouterModels } from '../../openrouter-models.js';
 import { buildChatCompletionPrompt } from '../../prompt/chat-prompt.js';
-import { generateTurnOf } from '../../page-writes.js';
-import { readCardContent } from '../characters.js';
-import { getGroupsByIds } from '../groups.js';
-import { answerReply, isStoredReply, isUnstoredReply, persistAssistantReply, replyTextAsPageShows, unreadableReplyWarning, unstoredReply } from '../../assistant-reply-persist.js';
-import { readReasoningFormat, readReplyFinishSettings, StreamedChoices } from '../../reply-reasoning.js';
+import { anchorOf, isChatTurn, openReplyTurn, pendingReplyOf } from '../../reply-turn.js';
+import { answerReply, isStoredReply, isUnstoredReply, persistAssistantReply, replyTextAsPageShows, unreadableReplyWarning } from '../../assistant-reply-persist.js';
+import { StreamedChoices } from '../../reply-reasoning.js';
 import { noteReplyImages } from '../../reply-images.js';
-import { presetNamesOf, samplerConfigOf, startItemizing, promptSummaryOf } from '../../prompt-itemization.js';
-import { chatContext } from '../../chat-request.js';
+import { presetNamesOf, samplerConfigOf, promptSummaryOf } from '../../prompt-itemization.js';
 import { storedForm } from '../../chat-engine.js';
-import { storeUserMessage, withStoredMessages } from '../../stored-messages.js';
+import { withStoredMessages } from '../../stored-messages.js';
 import {
     TEXT_COMPLETION_MODELS,
 } from '../tokenizers.js';
@@ -2436,6 +2433,7 @@ export async function chatCompletionParameters(directories, {
  * @param {boolean} [params.isSwipe]
  * @param {string} [params.userMessageText]
  * @param {object} [params.userMessageExtra]
+ * @param {string|null} [params.userMessagePersona]
  * @param {any[]} [params.clientToolSchemas]
  * @param {object} [params.jsonSchema]
  * @param {string[]} [params.stealthClientToolNames]
@@ -2447,42 +2445,9 @@ export async function chatCompletionParameters(directories, {
  */
 export async function buildRawActionChatCompletionRequest(directories, {
     characterAvatar, groupId, chat, nodeId,
-    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra,
+    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra, userMessagePersona,
     clientToolSchemas, stealthClientToolNames, jsonSchema = null, quiet = {}, responseLength, dryRun = false, skipWorldInfoAndNote = false,
 } = {}) {
-    if (!characterAvatar && !groupId) {
-        throw new Error('character_avatar or group_id is required');
-    }
-    if (nodeId === undefined) {
-        throw new Error('node_id is required (pass null explicitly for a brand-new, empty conversation)');
-    }
-
-    if (characterAvatar) {
-        let raw;
-        try {
-            raw = await readCardContent(directories, characterAvatar);
-        } catch (error) {
-            if (isDamage(error)) throw error; // the rest are treated as not-found below, matching buildRawActionTextCompletionRequest()'s convention
-        }
-        if (raw === undefined) {
-            throw new Error(`Character not found: ${characterAvatar}`);
-        }
-    }
-    if (groupId) {
-        const group = (await getGroupsByIds(directories, [groupId]))[groupId];
-        if (!group) {
-            throw new Error(`Group not found: ${groupId}`);
-        }
-    }
-
-    let anchorNodeId = null;
-    if (nodeId !== null) {
-        if (!await chat.store.chats.messageOf(chat.tree, nodeId)) {
-            throw new Error(`Chat node not found: ${nodeId}`);
-        }
-        anchorNodeId = nodeId;
-    }
-
     const settingsContext = await settingsContextOf(directories, { avatar: characterAvatar, groupId, chat, nodeId });
     const { oai_settings: savedSettings = {} } = readSettingsFor(directories, settingsContext, ['oai_settings']);
 
@@ -2492,23 +2457,14 @@ export async function buildRawActionChatCompletionRequest(directories, {
     const tokenCountRows = { counts: [], ids: [] };
     const orchestratorInput = await resolveChatCompletionGenerationInput(directories, {
         avatar: characterAvatar, groupId, chatContext: chat, nodeId,
-        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, llamaCppProps, tokenCountRows,
+        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, userMessagePersona, llamaCppProps, tokenCountRows,
         quietPrompt: quiet.quietPrompt, quietImage: quiet.quietImage, responseLength, dryRun, skipWorldInfoAndNote,
         macroExtras: {
             imageInlining: mediaInliningEnabled, videoInlining: mediaInliningEnabled, audioInlining: mediaInliningEnabled,
         },
     });
 
-    if (nodeId === null) {
-        if (orchestratorInput.chatResolutionAmbiguous) {
-            throw new Error('node_id is required: this chat is not at its start - pass the node_id of the message to generate from (null is only valid in a new chat)');
-        }
-        anchorNodeId = orchestratorInput.resolvedNodeId;
-    }
-
-    if ((isContinue || isSwipe) && orchestratorInput.rawChatLength === 0) {
-        throw new Error('Cannot continue/swipe an empty chat.');
-    }
+    const anchorNodeId = anchorOf(orchestratorInput, { nodeId, isContinue, isSwipe, messages: orchestratorInput.rawChatLength });
 
     const { chat: messages, itemize: itemizeParts, promptManagerParts, canPerformToolCalls: toolCallsAllowed } = await buildChatCompletionPrompt(orchestratorInput);
 
@@ -3064,25 +3020,20 @@ export const generateChatCompletion = withGenerationStop(async function (request
     try {
         if (!request.body) return response.status(400).send({ error: true });
 
-        if (request.body.owner_id && (request.body.character_avatar || request.body.group_id)) {
+        if (isChatTurn(request.body)) {
             const {
-                character_avatar: characterAvatar, group_id: groupId,
-                type = 'normal',
                 client_tools: clientToolSchemas,
                 stealth_tool_names: stealthClientToolNames,
                 tool_results: toolResults,
                 json_schema: jsonSchema,
             } = request.body;
             const directories = request.user.directories;
-            const chat = await chatContext(request, { avatar: characterAvatar, group: groupId });
-            if (!chat) {
-                return response.status(400).send({ error: true, message: groupId ? `Group not found: ${groupId}` : `Character not found: ${characterAvatar}` });
-            }
-            const turn = await generateTurnOf(response, chat, request.body);
+            const turn = await openReplyTurn(request, response);
             if (!turn) return;
-            const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, skipWorldInfoAndNote } = turn;
+            const { chat } = turn;
+            const { nodeId } = turn.prompt;
 
-            const isToolResult = type === 'tool_result';
+            const isToolResult = turn.type === 'tool_result';
             if (isToolResult) {
                 if (typeof nodeId !== 'string' || !nodeId) {
                     return response.status(400).send({ error: true, message: 'node_id is required for type: "tool_result" (the pending tool-call node being resolved).' });
@@ -3094,26 +3045,18 @@ export const generateChatCompletion = withGenerationStop(async function (request
                 if (!resolved.ok) {
                     return response.status(resolved.status).send({ error: true, message: resolved.message });
                 }
+                Object.assign(turn.prompt, { type: 'normal', userMessageText: undefined, userMessageExtra: undefined, responseLength: undefined });
             }
-
-            const isImpersonate = type === 'impersonate';
-            const isContinue = type === 'continue';
-            const isSwipe = type === 'swipe' || type === 'regenerate';
 
             /** @type {Awaited<ReturnType<typeof buildRawActionChatCompletionRequest>>} */
             let built;
             try {
                 built = await buildRawActionChatCompletionRequest(directories, {
-                    characterAvatar, groupId, chat, nodeId,
-                    type: isToolResult ? 'normal' : type, isImpersonate, isContinue, isSwipe,
-                    userMessageText: isToolResult ? undefined : userMessageText,
-                    userMessageExtra: isToolResult ? undefined : userMessageExtra,
+                    ...turn.prompt,
                     clientToolSchemas,
                     stealthClientToolNames,
                     jsonSchema,
-                    quiet: isToolResult ? undefined : quiet,
-                    responseLength: isToolResult ? undefined : responseLength,
-                    skipWorldInfoAndNote,
+                    quiet: isToolResult ? undefined : turn.quiet,
                 });
             } catch (error) {
                 console.error('Failed to build raw-action chat completion request:', error);
@@ -3123,44 +3066,14 @@ export const generateChatCompletion = withGenerationStop(async function (request
             tokenCountRows = built.tokenCountRows;
             response.locals.promptSummary = await promptSummaryOf(built);
 
-            const skipPersistence = isImpersonate || type === 'quiet';
-            let replyAnchorNodeId = built.anchorNodeId;
-            const userMessage = turn.userMessage;
-            if (!isToolResult && !skipPersistence && typeof userMessageText === 'string') {
-                const userNodeId = await storeUserMessage(response, {
-                    chat, anchorNodeId: built.anchorNodeId, ref: request.body.user_message_ref,
-                    message: userMessage,
-                });
-                if (!userNodeId) return;
-                replyAnchorNodeId = userNodeId;
-            }
-
-            const continuesUserMessage = isContinue && replyAnchorNodeId !== built.anchorNodeId;
-            if (!skipPersistence) {
-                chat.session.actor();
-                pendingAssistantPersist = {
-                    chat, directories, anchorNodeId: replyAnchorNodeId, name2: built.name2,
-                    isSwipe, isContinue, anchorContent: continuesUserMessage ? userMessage : built.anchorContent,
-                    activations: built.activations,
-                    sentNodeId: replyAnchorNodeId !== built.anchorNodeId ? replyAnchorNodeId : null,
-                    warnings,
-                    generationStop: response.locals.generationStop,
-                    itemization: startItemizing(built.itemize),
-                    countText: built.countText,
-                    finish: await readReplyFinishSettings(directories, {
-                        mainApi: 'openai', source: built.source, model: built.params?.model ?? null,
-                        avatar: characterAvatar, groupId, name1: built.name1, name2: built.name2,
-                    }),
+            pendingAssistantPersist = await pendingReplyOf(request, response, turn, built, { mainApi: 'openai', source: built.source, model: built.params?.model ?? null }, warnings);
+            if (!pendingAssistantPersist) return;
+            if (turn.isStored && built.enabledClientToolNames.size > 0) {
+                toolHandOff = {
+                    chat,
+                    clientToolNames: built.enabledClientToolNames,
+                    stealthToolNames: built.enabledStealthClientToolNames,
                 };
-                if (built.enabledClientToolNames.size > 0) {
-                    toolHandOff = {
-                        chat,
-                        clientToolNames: built.enabledClientToolNames,
-                        stealthToolNames: built.enabledStealthClientToolNames,
-                    };
-                }
-            } else {
-                pendingAssistantPersist = unstoredReply(await readReasoningFormat(directories, { avatar: characterAvatar, groupId }));
             }
 
             request.body = { ...built.params, stream: !isToolResult && Boolean(built.params.stream), chat_completion_source: built.source };

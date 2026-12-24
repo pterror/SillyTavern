@@ -56,7 +56,7 @@ function resolveMacros(block, name1, name2) {
     const block = resolveMacros(exampleBlock, 'Alice', 'Bob');
     const result = formatInstructModeExamples([block], 'Alice', 'Bob', {
         instructPreset: { ...basePreset, names_behavior: 'force' },
-        isGroup: false,
+        severalPresent: false,
     });
     assert.deepEqual(result, [
         '<|im_start|>user\nAlice: hi there<|im_end|>\n',

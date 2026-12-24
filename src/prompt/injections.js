@@ -65,7 +65,7 @@ export function roleName(role) {
  * @property {Section|null} [storyStringAtDepth]
  * @property {number} [storyStringDepth]
  * @property {number} [storyStringRole]
- * @property {{ text: string, depth: number, role: number }[]} [groupDepthPrompts]
+ * @property {{ text: string, depth: number, role: number }[]} [depthPromptsOfPresent]
  * @property {{ text: string, depth: number, role: number } | null} [characterDepthPrompt]
  * @property {(text: string) => string} substitute
  */
@@ -78,7 +78,7 @@ export function positionedEntries({
     injections = {}, authorsNote, anBefore = [], anAfter = [],
     personaDescription = '', personaDescriptionPosition, personaDescriptionDepth, personaDescriptionRole,
     worldInfoDepth = [], storyStringAtDepth = null, storyStringDepth = 1, storyStringRole = extension_prompt_roles.SYSTEM,
-    groupDepthPrompts = [], characterDepthPrompt = null, substitute,
+    depthPromptsOfPresent = [], characterDepthPrompt = null, substitute,
 }) {
     /** @type {Map<string, PositionedEntry>} */
     const entries = new Map();
@@ -140,8 +140,8 @@ export function positionedEntries({
         });
     }
 
-    if (groupDepthPrompts.length > 0) {
-        groupDepthPrompts.forEach((prompt, index) => {
+    if (depthPromptsOfPresent.length > 0) {
+        depthPromptsOfPresent.forEach((prompt, index) => {
             set(inject_ids.DEPTH_PROMPT_INDEX(index), extension_prompt_types.IN_CHAT, prompt.depth, prompt.role, { text: substitute(prompt.text), part: 'injections' });
         });
     } else if (characterDepthPrompt?.text) {

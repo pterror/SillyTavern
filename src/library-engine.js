@@ -1,5 +1,6 @@
 import { characterBasename, isCharacterFilename, characterImageExtensions } from '../public/scripts/character-filename.js';
 import { CARD_COLUMNS, assembleCard, splitCard } from './character-card-storage.js';
+import { withV2FieldsOnTop } from './character-card-normalize.js';
 import { computeContentIdentityHash } from './card-identity-hash.js';
 import { LIST_EXTRA_PATHS, cardListValues } from './card-list-values.js';
 import { calculateDataSize } from './character-shallow.js';
@@ -322,6 +323,30 @@ export function cardParts(entity) {
     if (parts.columns.world === undefined && entity.link) parts.columns.world = entity.link.key;
     parts.columns.fav = entity.fav;
     return parts;
+}
+
+// What `assembleCard` needs to put any value back in its place.
+const CARD_SHAPE = Object.freeze([
+    FIELD.name, 'whole', 'present:data', 'present:extensions', 'name:data', 'name:top', 'data:name', 'top:name', 'mirror:name', 'top:spec', 'top:data', 'data:extensions',
+]);
+
+/**
+ * Stored fields that hold a card's `keys`, each wherever `splitCard` may have put it.
+ * @param {readonly string[]} keys card `data` keys, or `extensions.<key>`
+ * @returns {(number | string)[]}
+ */
+function cardFieldsHolding(keys) {
+    /** @type {Set<number | string>} */
+    const fields = new Set(CARD_SHAPE);
+    for (const key of keys) {
+        const extension = key.startsWith('extensions.') ? key.slice('extensions.'.length) : null;
+        if (extension !== null) fields.add(`${EXTENSION_PREFIX}${extension}`);
+        else if (Object.hasOwn(CARD_COLUMNS, key)) fields.add(FIELD[/** @type {keyof typeof FIELD} */ (key)]);
+        for (const place of ['data', 'top', 'mirror']) fields.add(`${place}:${extension ?? key}`);
+        if (extension === 'world') fields.add(FIELD.world);
+        if (key === 'creator_notes') fields.add('top:creatorcomment').add('mirror:creatorcomment');
+    }
+    return [...fields];
 }
 
 const GROUP_CODE_NAMES = new Map(Object.entries(GROUP_FIELD).map(([k, v]) => [v, k]));
@@ -1541,6 +1566,39 @@ export class LibraryEngine {
     async cards(avatars) {
         const entities = await this.entities(await this.ids(TYPE.character, avatars));
         return Promise.all(entities.map(e => (e ? this.assembled(e) : null)));
+    }
+
+    /**
+     * Cards with only `keys` and the name, reading nothing else of them. `lore` adds the character book and world link,
+     * the names of the extra books, and the tag keys.
+     * @param {(bigint | null)[]} ids
+     * @param {readonly string[]} keys as `cardFieldsHolding` takes them
+     * @param {{ lore?: boolean, shown?: boolean }} [o] `shown`: null for a damaged character instead of throwing
+     * @returns {Promise<({ card: Record<string, any>, extraBooks: string[], tagKeys: string[] } | null)[]>}
+     */
+    async cardsWith(ids, keys, { lore = false, shown = false } = {}) {
+        const entities = await this.entities(ids, {
+            fields: cardFieldsHolding(lore ? [...keys, 'extensions.world', 'character_book'] : keys),
+            lists: lore ? [LIST.links] : [],
+        });
+        return Promise.all(entities.map(async e => {
+            if (!e || (shown && e.damaged)) return null;
+            const book = lore ? await this.books.owned(e.id, SLOT.characterBook) : undefined;
+            const card = withV2FieldsOnTop(cardWithBook(e, book));
+            return { card, extraBooks: lore ? await this.extraBooksOf(e) : [], tagKeys: lore ? (await this.tagKeys([e]))[0] : [] };
+        }));
+    }
+
+    /**
+     * @param {string} key
+     * @returns {Promise<Record<string, any> | null>} the group's own values, members as avatars
+     */
+    async groupValuesOf(key) {
+        const entity = await this.entity(TYPE.group, key);
+        if (!entity) return null;
+        const group = groupObject(entity);
+        await this.withMembersByAvatar([group]);
+        return group;
     }
 
     /**

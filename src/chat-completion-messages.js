@@ -45,6 +45,7 @@ export const MEDIA_DISPLAY = {
  * @property {string} [mes]
  * @property {string} [name]
  * @property {string} [force_avatar]
+ * @property {string} [original_avatar]
  * @property {ChatMessageExtra} [extra]
  */
 
@@ -76,9 +77,9 @@ export function getMediaIndex(mes) {
 
 /**
  * @typedef {object} BuildChatCompletionMessagesContext
- * @property {boolean} [isGroup]
+ * @property {boolean} [severalPresent]
  * @property {string} name1
- * @property {string} name2
+ * @property {string} [speaker] avatar of the character replying; only their own reasoning goes back to the model
  * @property {string} namesBehavior one of character_names_behavior
  * @property {string} [currentApi]
  * @property {string} [currentModel]
@@ -91,9 +92,9 @@ export function getMediaIndex(mes) {
  * @returns {object[]}
  */
 export function buildChatCompletionMessages(chat, {
-    isGroup = false,
+    severalPresent = false,
     name1,
-    name2,
+    speaker,
     namesBehavior,
     currentApi,
     currentModel,
@@ -119,7 +120,7 @@ export function buildChatCompletionMessages(chat, {
             case character_names_behavior.NONE:
                 break;
             case character_names_behavior.DEFAULT:
-                if ((isGroup && chat[j].name !== name1) || (chat[j].force_avatar && chat[j].name !== name1 && chat[j].extra?.type !== system_message_types.NARRATOR)) {
+                if ((severalPresent && chat[j].name !== name1) || (chat[j].force_avatar && chat[j].name !== name1 && chat[j].extra?.type !== system_message_types.NARRATOR)) {
                     content = `${chat[j].name}: ${content}`;
                 }
                 break;
@@ -145,9 +146,9 @@ export function buildChatCompletionMessages(chat, {
         const originApi = chat[j]?.extra?.api;
         const originModel = chat[j]?.extra?.model;
         const isSameModel = originApi === currentApi && originModel === currentModel;
-        const isOtherGroupMember = isGroup && chat[j].name !== name2;
-        const signature = isSameModel && !isOtherGroupMember ? chat[j]?.extra?.reasoning_signature : null;
-        const reasoning = isSameModel && !isOtherGroupMember ? (reasoningOf(chat[j]?.extra) ?? '') : '';
+        const isOthers = severalPresent && chat[j].original_avatar !== speaker;
+        const signature = isSameModel && !isOthers ? chat[j]?.extra?.reasoning_signature : null;
+        const reasoning = isSameModel && !isOthers ? (reasoningOf(chat[j]?.extra) ?? '') : '';
 
         if (Array.isArray(invocations) && invocations.length > 0) {
             invocations.forEach((invocation, index) => {
@@ -170,7 +171,7 @@ export function buildChatCompletionMessages(chat, {
 /**
  * @typedef {object} ParseExampleContext
  * @property {boolean} [appendNamesForGroup]
- * @property {boolean} [isGroup]
+ * @property {boolean} [severalPresent]
  * @property {string} name1
  * @property {string} name2
  * @property {string[]} [groupBotNames]
@@ -183,7 +184,7 @@ export function buildChatCompletionMessages(chat, {
  */
 export function parseExampleIntoIndividual(messageExampleString, {
     appendNamesForGroup = true,
-    isGroup = false,
+    severalPresent = false,
     name1,
     name2,
     groupBotNames = [],
@@ -198,7 +199,7 @@ export function parseExampleIntoIndividual(messageExampleString, {
     function add_msg(name, role, system_name) {
         let parsed_msg = cur_msg_lines.join('\n').replace(name + ':', '').trim();
 
-        if (appendNamesForGroup && isGroup && ['example_user', 'example_assistant'].includes(system_name)) {
+        if (appendNamesForGroup && severalPresent && ['example_user', 'example_assistant'].includes(system_name)) {
             parsed_msg = `${name}: ${parsed_msg}`;
         }
 

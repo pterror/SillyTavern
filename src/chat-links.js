@@ -6,6 +6,7 @@ import { character_world_link } from '../public/scripts/character-world-link.js'
 import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
 import { CHAT_LINKS_NAME_STYLES } from '../public/scripts/name-scopes.js';
 import { TYPE } from './library-codes.js';
+import { peopleOfTree } from './present.js';
 import { readSettingsFor, settingsContextOf } from './settings-reads.js';
 import { personaRecordsOf } from './persona-records.js';
 import { onUserStoreOpened, userStore } from './user-stores.js';
@@ -39,10 +40,10 @@ const TRACKED_SESSIONS_MAX = 256;
  * @returns {Promise<bigint[]>}
  */
 export async function chatWorlds(directories, store, tree, metadata) {
-    const taking = await chatMembers(store, tree);
-    if (!taking) return [];
-    const { group, members } = taking;
-    const settings = readSettingsFor(directories, await settingsContextOf(directories, { avatar: group === null ? members[0] : null, groupId: group, chat: { tree } }), ['world_info_settings', 'persona']);
+    const present = await peopleOfTree(store.lib, tree);
+    if (present === null) return [];
+    const members = present.people.map(person => person.avatar);
+    const settings = readSettingsFor(directories, await settingsContextOf(directories, { ...present.owner, chat: { tree } }), ['world_info_settings', 'persona']);
     const persona = typeof settings.persona === 'string' ? personaRecordsOf(directories)[settings.persona]?.lorebook : undefined;
     /** @type {Set<string>} */
     const names = new Set(settings.world_info_settings?.world_info?.globalSelect ?? []);
@@ -67,22 +68,6 @@ export async function chatWorlds(directories, store, tree, metadata) {
 }
 
 /**
- * @param {import('./user-stores.js').UserStore} store
- * @param {bigint} tree
- * @returns {Promise<{ group: string | null, members: string[] } | null>} null if the tree has no owner; `group` null for
- *   a character chat
- */
-async function chatMembers(store, tree) {
-    const [owner] = await store.lib.store.libraryKeys([tree]);
-    if (!owner) return null;
-    const group = owner.type === TYPE.group ? owner.key : null;
-    const members = group === null
-        ? [owner.key]
-        : (await store.lib.groups([group]))[0]?.members?.filter((/** @type {unknown} */ m) => typeof m === 'string') ?? [];
-    return { group, members };
-}
-
-/**
  * Whether a reply in the chat reads `book`: one of `chatWorlds`, or a member's embedded card book when the card's
  * world link isn't FILE (`getCharacterLore`).
  * @param {import('./users.js').UserDirectoryList} directories
@@ -97,7 +82,7 @@ export async function chatReadsBook(directories, store, tree, actor, book) {
     const character = entity ? characterOfBook(entity) : null;
     if (character !== null) {
         const [owner] = await store.lib.entities([character]);
-        if (!owner || !((await chatMembers(store, tree))?.members.includes(owner.key) ?? false)) return false;
+        if (!owner || !((await peopleOfTree(store.lib, tree))?.people.some(person => person.id === character) ?? false)) return false;
         const [card] = await store.lib.cards([owner.key]);
         return getCharacterWorldLink(directories, card) !== character_world_link.FILE;
     }

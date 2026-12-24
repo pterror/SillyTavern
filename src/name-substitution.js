@@ -6,18 +6,18 @@ import { substituteNames as substituteNameMacros } from '../public/scripts/name-
  * @property {string} [name1] `{{user}}`: persona name
  * @property {string} [name2] `{{char}}`: character name
  * @property {string} [group] `{{group}}` override; replaces the joined member names
- * @property {boolean} [isGroup]
- * @property {string[]} [groupMembers] member names, muted members included
+ * @property {boolean} [severalPresent]
+ * @property {string[]} [presentNames] member names, muted members included
  */
 
 /**
  * @param {NameContext} context
  * @returns {string} `{{group}}`: member names joined, or `name2` outside a group
  */
-function groupValue({ name2 = '', group, groupMembers, isGroup = false }) {
+function groupValue({ name2 = '', group, presentNames, severalPresent = false }) {
     if (typeof group === 'string') return group;
-    if (!isGroup) return name2;
-    return Array.isArray(groupMembers) ? groupMembers.join(', ') : '';
+    if (!severalPresent) return name2;
+    return Array.isArray(presentNames) ? presentNames.join(', ') : '';
 }
 
 /**

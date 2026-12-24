@@ -11,7 +11,7 @@ import {
     OPENAI_KEYS,
 } from '../../constants.js';
 import { forEachBodyText, forwardFetchResponse, trimV1, getConfigValue, pickKeys } from '../../util.js';
-import { isDamage, promptFailure } from '../../damaged.js';
+import { promptFailure } from '../../damaged.js';
 import { setAdditionalHeaders, setAdditionalHeadersByType } from '../../additional-headers.js';
 import { createHash } from 'node:crypto';
 import { pipeLlamaCppCompactStream, createBackpressureWriter, createGenerationRecord, createResumableWriter, detachFromResponse, encodeContent, encodeReplyFrame, encodeIndexFrame, encodeReasoningFrame, encodeProbabilitiesFrame, encodeControlFrame, writeStoredMessagesFrame } from './llamacpp-compact-stream.js';
@@ -27,15 +27,12 @@ import { readTextCompletionConnection, resolveTextCompletionGenerationInput } fr
 import { createTextCompletionParameters } from '../../text-completion-parameters.js';
 import { tokenizerStateFor } from '../../connection-counts.js';
 import { buildTextCompletionPrompt } from '../../prompt/text-prompt.js';
-import { startItemizing } from '../../prompt-itemization.js';
-import { generateTurnOf, textCompletionQuietInput } from '../../page-writes.js';
-import { storeUserMessage, withStoredMessages } from '../../stored-messages.js';
-import { readCardContent } from '../characters.js';
-import { getGroupsByIds } from '../groups.js';
+import { textCompletionQuietInput } from '../../page-writes.js';
+import { withStoredMessages } from '../../stored-messages.js';
 import { answerLogprobs } from '../../reply-logprobs.js';
-import { answerReply, isStoredReply, isUnstoredReply, persistAssistantReply, replyTextAsPageShows, unreadableReplyWarning, unstoredReply } from '../../assistant-reply-persist.js';
-import { noteReplyReasoning, noteReplyText, readReasoningFormat, readReplyFinishSettings, StreamedChoices } from '../../reply-reasoning.js';
-import { chatContext } from '../../chat-request.js';
+import { answerReply, isStoredReply, isUnstoredReply, persistAssistantReply, replyTextAsPageShows, unreadableReplyWarning } from '../../assistant-reply-persist.js';
+import { noteReplyReasoning, noteReplyText, StreamedChoices } from '../../reply-reasoning.js';
+import { anchorOf, isChatTurn, openReplyTurn, pendingReplyOf } from '../../reply-turn.js';
 import { logBackendFailure } from '../../backend-unreachable.js';
 import { withGenerationStop, generationIdFor, isGenerationStopped, onGenerationStop, onGenerationStopFlush, stoppableController } from '../../generation-stop.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
@@ -437,6 +434,7 @@ router.post('/props', carriedSettings('server properties weren\'t loaded'), asyn
  * @param {boolean} [params.isSwipe]
  * @param {string} [params.userMessageText]
  * @param {object} [params.userMessageExtra]
+ * @param {string|null} [params.userMessagePersona]
  * @param {import('../../page-writes.js').QuietPrompt} [params.quiet]
  * @param {boolean} [params.skipWorldInfoAndNote] Omit lorebook entries and the author's note.
  * @param {boolean} [params.forceName2] Start the reply line with `name2`.
@@ -445,44 +443,11 @@ router.post('/props', carriedSettings('server properties weren\'t loaded'), asyn
  */
 export async function buildRawActionTextCompletionRequest(directories, {
     request, characterAvatar, groupId, chat, nodeId,
-    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra,
+    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra, userMessagePersona,
     tokenizerOptions = {}, quiet = {}, responseLength, dryRun = false, skipWorldInfoAndNote = false, forceName2 = false,
 } = {}) {
-    if (!characterAvatar && !groupId) {
-        throw new Error('character_avatar or group_id is required');
-    }
-    if (nodeId === undefined) {
-        throw new Error('node_id is required (pass null explicitly for a brand-new, empty conversation)');
-    }
-
     const settingsContext = await settingsContextOf(directories, { avatar: characterAvatar, groupId, chat, nodeId });
     const backend = resolveTextGenBackend(directories, settingsContext);
-
-    if (characterAvatar) {
-        let raw;
-        try {
-            raw = await readCardContent(directories, characterAvatar);
-        } catch (error) {
-            if (isDamage(error)) throw error; // the rest are treated as not-found below, matching resolveSpeakers()'s convention
-        }
-        if (raw === undefined) {
-            throw new Error(`Character not found: ${characterAvatar}`);
-        }
-    }
-    if (groupId) {
-        const group = (await getGroupsByIds(directories, [groupId]))[groupId];
-        if (!group) {
-            throw new Error(`Group not found: ${groupId}`);
-        }
-    }
-
-    let anchorNodeId = null;
-    if (nodeId !== null) {
-        if (!await chat.store.chats.messageOf(chat.tree, nodeId)) {
-            throw new Error(`Chat node not found: ${nodeId}`);
-        }
-        anchorNodeId = nodeId;
-    }
 
     const { textgenerationwebui_settings: textgenSettings = {} } = readSettingsFor(directories, settingsContext, ['textgenerationwebui_settings']);
     const tokenizer = await textgenTokenizer(directories, { request, backend, settingsContext, tokenizerOptions });
@@ -494,20 +459,11 @@ export async function buildRawActionTextCompletionRequest(directories, {
 
     const orchestratorInput = await resolveTextCompletionGenerationInput(directories, {
         avatar: characterAvatar, groupId, chatContext: chat, nodeId,
-        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, skipWorldInfoAndNote, forceName2,
+        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, userMessagePersona, skipWorldInfoAndNote, forceName2,
         countTokens, encodeTokens, countPromptTokens, amountGen: responseLength, macroExtras: { ...textCompletionQuietInput(quiet), isDryRun: dryRun },
     });
 
-    if (nodeId === null) {
-        if (orchestratorInput.chatResolutionAmbiguous) {
-            throw new Error('node_id is required: this chat is not at its start - pass the node_id of the message to generate from (null is only valid in a new chat)');
-        }
-        anchorNodeId = orchestratorInput.resolvedNodeId;
-    }
-
-    if ((isContinue || isSwipe) && orchestratorInput.chat.length === 0) {
-        throw new Error('Cannot continue/swipe an empty chat.');
-    }
+    const anchorNodeId = anchorOf(orchestratorInput, { nodeId, isContinue, isSwipe, messages: orchestratorInput.chat.length });
 
     const assembled = await buildTextCompletionPrompt(orchestratorInput);
 
@@ -574,8 +530,8 @@ export async function textgenRawRequest(directories, { request, settingsContext,
     const tokenizer = await textgenTokenizer(directories, { request, backend, settingsContext });
     const connection = readTextCompletionConnection(directories, settingsContext, 'textgenerationwebui', responseLength);
     const { generate_data } = await createTextCompletionParameters(connection, {
-        prompt, type: 'quiet', name1: String(macroContext.name1 ?? ''), name2: String(macroContext.name2 ?? ''), isGroup: Boolean(macroContext.isGroup),
-        groupMemberNames: macroContext.groupMembers ?? [], macroContext, encodeTokens: tokenizer.encodeTokens,
+        prompt, type: 'quiet', name1: String(macroContext.name1 ?? ''), name2: String(macroContext.name2 ?? ''), severalPresent: Boolean(macroContext.severalPresent),
+        presentNames: macroContext.presentNames ?? [], macroContext, encodeTokens: tokenizer.encodeTokens,
     });
     return { body: { ...generate_data, prompt, stream: false, api_type: backend.type, api_server: backend.serverUrl, secret_id: backend.secretId }, tokenCountRows: tokenizer.pending };
 }
@@ -602,30 +558,15 @@ export const generateTextCompletion = withGenerationStop(async function (request
     };
 
     try {
-        if (request.body.owner_id && (request.body.character_avatar || request.body.group_id)) {
-            const {
-                character_avatar: characterAvatar, group_id: groupId, type = 'normal',
-            } = request.body;
-            const isImpersonate = type === 'impersonate';
-            const isContinue = type === 'continue';
-            const isSwipe = type === 'swipe' || type === 'regenerate';
-
-            const directories = request.user.directories;
-            const chat = await chatContext(request, { avatar: characterAvatar, group: groupId });
-            if (!chat) {
-                return response.status(400).send({ error: true, message: groupId ? `Group not found: ${groupId}` : `Character not found: ${characterAvatar}` });
-            }
-            const turn = await generateTurnOf(response, chat, request.body);
+        if (isChatTurn(request.body)) {
+            const { directories } = request.user;
+            const turn = await openReplyTurn(request, response);
             if (!turn) return;
-            const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, skipWorldInfoAndNote, forceName2 } = turn;
 
             /** @type {Awaited<ReturnType<typeof buildRawActionTextCompletionRequest>>} */
             let built;
             try {
-                built = await buildRawActionTextCompletionRequest(directories, {
-                    request, characterAvatar, groupId, chat, nodeId,
-                    type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, quiet, responseLength, skipWorldInfoAndNote, forceName2,
-                });
+                built = await buildRawActionTextCompletionRequest(directories, { ...turn.prompt, quiet: turn.quiet });
             } catch (error) {
                 console.error('Failed to build raw-action text completion request:', error);
                 return response.status(400).send({ error: true, message: await promptFailure(directories, error) });
@@ -633,38 +574,8 @@ export const generateTextCompletion = withGenerationStop(async function (request
             warnings.push(...built.warnings);
             tokenCountRows = built.tokenCountRows;
 
-            const skipPersistence = isImpersonate || type === 'quiet';
-            let replyAnchorNodeId = built.anchorNodeId;
-            const userMessage = turn.userMessage;
-            if (!skipPersistence && typeof userMessageText === 'string') {
-                const userNodeId = await storeUserMessage(response, {
-                    chat, anchorNodeId: built.anchorNodeId, ref: request.body.user_message_ref,
-                    message: userMessage,
-                });
-                if (!userNodeId) return;
-                replyAnchorNodeId = userNodeId;
-            }
-
-            const continuesUserMessage = isContinue && replyAnchorNodeId !== built.anchorNodeId;
-            if (!skipPersistence) {
-                pendingAssistantPersist = {
-                    chat, anchorNodeId: replyAnchorNodeId, name2: built.name2,
-                    isSwipe, isContinue, anchorContent: continuesUserMessage ? userMessage : built.anchorContent,
-                    activations: built.activations,
-                    sentNodeId: replyAnchorNodeId !== built.anchorNodeId ? replyAnchorNodeId : null,
-                    warnings,
-                    generationStop: response.locals.generationStop,
-                    itemization: startItemizing(built.itemize),
-                    countText: built.countText,
-                    finish: await readReplyFinishSettings(request.user.directories, {
-                        mainApi: 'textgenerationwebui', source: built.backend.type, avatar: characterAvatar, groupId, name1: built.name1, name2: built.name2,
-                        model: built.model,
-                    }),
-                };
-                chat.session.actor();
-            } else {
-                pendingAssistantPersist = unstoredReply(await readReasoningFormat(request.user.directories, { avatar: characterAvatar, groupId }));
-            }
+            pendingAssistantPersist = await pendingReplyOf(request, response, turn, built, { mainApi: 'textgenerationwebui', source: built.backend.type, model: built.model }, warnings);
+            if (!pendingAssistantPersist) return;
 
             request.body = { ...built.params, stream: built.stream, api_type: built.backend.type, api_server: built.backend.serverUrl, secret_id: built.backend.secretId };
         }

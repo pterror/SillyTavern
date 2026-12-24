@@ -85,6 +85,19 @@ export const V1_V2_FIELD_MAPPINGS = {
 };
 
 /**
+ * @param {any} card
+ * @returns {any}
+ */
+export function withV2FieldsOnTop(card) {
+    if (card.spec === undefined || card.data === undefined) return card;
+    for (const [charField, v2Path] of Object.entries(V1_V2_FIELD_MAPPINGS)) {
+        const v2Value = getAtPath(card.data, v2Path);
+        if (v2Value !== undefined) card[charField] = v2Value;
+    }
+    return card;
+}
+
+/**
  * @param {object} char
  * @returns {object}
  */

@@ -1,4 +1,6 @@
 import { storedForm } from './chat-engine.js';
+import { avatarRefString } from './avatar-refs.js';
+import { TYPE } from './library-codes.js';
 import { sentMacroValues } from './message-macros.js';
 import { appendUnderStart } from './pending-first-message.js';
 import { isGenerationDiscarded, recordGenerationPersisted, trackGenerationPersist } from './generation-stop.js';
@@ -518,9 +520,24 @@ const REPLIED = Object.freeze({ key: 'tainted', value: true });
 /** @type {import('./message-authorship.js').MessageWriter} */
 const MODEL = Object.freeze({ origin: 'model' });
 
+/**
+ * Who said the reply; in a chat that is its speaker's own, the chat says it.
+ * @param {{ chat: import('./chat-request.js').ChatContext, name2: string, speaker?: string | null }} pending
+ */
+function spokenBy({ chat, name2, speaker = null }) {
+    if (speaker === null || speaker === chat.treeSpeaker?.avatar) return { name: name2 };
+    return { name: name2, original_avatar: speaker, force_avatar: avatarRefString(TYPE.character, speaker) };
+}
+
+/**
+ * @param {{ round?: { id: number } | null }} pending
+ * @returns {{ gen_id?: number }} the round the reply belongs to, by which it is generated again as a whole
+ */
+const roundOf = ({ round }) => (round ? { gen_id: round.id } : {});
+
 /** @returns {Promise<StoredReply|{error: string}|null>} */
 async function storeReply(pending, generatedText) {
-    const { chat, anchorNodeId, name2, isSwipe, isContinue, anchorContent } = pending;
+    const { chat, anchorNodeId, isSwipe, isContinue, anchorContent } = pending;
     if (!generatedText) {
         return null;
     }
@@ -530,12 +547,12 @@ async function storeReply(pending, generatedText) {
 
     const times = generationTimes(pending);
     const finished = finishReply(pending, generatedText, pending.completion);
-    Object.assign(finished.extra, await generatedBy(pending));
+    Object.assign(finished.extra, await generatedBy(pending), isContinue ? {} : roundOf(pending));
     const activations = activationsOf(pending);
     if (activations) /** @type {Record<string, unknown>} */ (finished.extra).activations = activations;
     await storeReplyImages(pending, /** @type {Record<string, unknown>} */ (finished.extra));
     const title = typeof pending.title === 'string' ? pending.title : '';
-    const replyContent = { name: name2, is_user: false, mes: finished.mes, title, extra: { ...finished.extra }, send_date: Date.now(), ...times };
+    const replyContent = { ...spokenBy(pending), is_user: false, mes: finished.mes, title, extra: { ...finished.extra }, send_date: Date.now(), ...times };
 
     if (isContinue && anchorNodeId === null && chat.pendingFirstMessage && anchorContent) {
         const mes = finished.mes;
@@ -609,9 +626,9 @@ async function storeAlternatives(pending, nodeId, { title, times, changes, write
             ? { reasoning: alternative.reasoning, reasoningEndedAt: null, signature: null, parseOff: false, suffixFrom: 0 }
             : null;
         const finished = finishReply({ ...pending, isContinue: false, replyStream }, alternative.text, alternative.completion ?? {});
-        Object.assign(finished.extra, by);
+        Object.assign(finished.extra, by, roundOf(pending));
         if (activations) /** @type {Record<string, unknown>} */ (finished.extra).activations = activations;
-        const content = { name: pending.name2, is_user: false, mes: finished.mes, title, extra: { ...finished.extra }, send_date: Date.now(), ...times };
+        const content = { ...spokenBy(pending), is_user: false, mes: finished.mes, title, extra: { ...finished.extra }, send_date: Date.now(), ...times };
         const added = await store.chats.appendMessages({ tree, treeSpeaker, after, contents: [content], changes: [changes], actor: { user: session.actor().user }, writer });
         if (!added.ok || !added.node_ids.length) {
             console.error('reply alternative not stored:', added.reason);
