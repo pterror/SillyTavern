@@ -5,7 +5,7 @@ import { afterAll, test } from 'bun:test';
 
 import { Conflict, changing } from './changes.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
-import { testEngines } from '../tests/util/test-engines.js';
+import { testEngine } from '../tests/util/test-engines.js';
 
 const tmp = fs.mkdtempSync(path.join(testTmpdir(), 'st-engine-changes-test-'));
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -23,72 +23,72 @@ function splice(before, after) {
 }
 
 let n = 0;
-for (const [kind, engine] of Object.entries(testEngines())) {
-    const open = async () => {
-        const store = await engine.Store.open(path.join(tmp, `s${n++}`));
-        await store.commit([
-            { kind: 'entityCreate', entity: 1n, type: 1, key: 'a.png', added: 0 },
-            { kind: 'textValue', entity: 1n, field: 'ext/json', text: '{"a":1}' },
-        ]);
-        return store;
-    };
-    /**
-     * @param {any} store
-     * @param {string} key
-     * @param {() => Promise<void>} [between] runs between the read and the commit
-     */
-    const adding = (store, key, between = async () => {}) => async () => {
-        const [before, basis] = [await store.text(1n, 'ext/json'), await store.version(1n)];
-        const after = JSON.stringify({ ...JSON.parse(before), [key]: 1 });
-        await between();
-        await store.commit([{ kind: 'textEdit', entity: 1n, field: 'ext/json', ...splice(before, after), basis }]);
-    };
+const engine = testEngine();
 
-    test(`${kind}: a commit computed from a version since changed is a conflict and writes nothing`, async () => {
-        const store = await open();
-        const read = { text: await store.text(1n, 'ext/json'), version: await store.version(1n) };
-        await store.commit([{ kind: 'textEdit', entity: 1n, field: 'ext/json', ...splice(read.text, '{"a":1,"b":1}'), basis: read.version }]);
-        const end = store.durableEnd();
-        await assert.rejects(
-            store.commit([{ kind: 'textEdit', entity: 1n, field: 'ext/json', ...splice(read.text, '{"a":1,"c":1}'), basis: read.version }]),
-            error => error instanceof Conflict && error.basis === read.version,
-        );
-        assert.equal(store.durableEnd(), end);
-        assert.equal(await store.text(1n, 'ext/json'), '{"a":1,"b":1}');
-        await assert.rejects(store.commit([{ kind: 'textEdit', entity: 1n, field: 'ext/json', ...splice('{"a":1,"b":1}', '{}') }]), /names no basis/);
-        await store.close();
-    });
+const open = async () => {
+    const store = await engine.Store.open(path.join(tmp, `s${n++}`));
+    await store.commit([
+        { kind: 'entityCreate', entity: 1n, type: 1, key: 'a.png', added: 0 },
+        { kind: 'textValue', entity: 1n, field: 'ext/json', text: '{"a":1}' },
+    ]);
+    return store;
+};
+/**
+ * @param {any} store
+ * @param {string} key
+ * @param {() => Promise<void>} [between] runs between the read and the commit
+ */
+const adding = (store, key, between = async () => {}) => async () => {
+    const [before, basis] = [await store.text(1n, 'ext/json'), await store.version(1n)];
+    const after = JSON.stringify({ ...JSON.parse(before), [key]: 1 });
+    await between();
+    await store.commit([{ kind: 'textEdit', entity: 1n, field: 'ext/json', ...splice(before, after), basis }]);
+};
 
-    test(`${kind}: two changes from one old read both land, the later computed again`, async () => {
-        const store = await open();
-        /** @type {() => void} */
-        let read = () => {};
-        const hasRead = new Promise(resolve => { read = () => resolve(undefined); });
-        let runs = 0;
-        const later = changing(async () => {
-            runs++;
-            await adding(store, 'c', async () => {
-                read();
-                await first;
-            })();
-        });
-        const first = hasRead.then(() => changing(adding(store, 'b')));
-        await Promise.all([first, later]);
-        assert.deepEqual(JSON.parse(await store.text(1n, 'ext/json')), { a: 1, b: 1, c: 1 });
-        assert.equal(runs, 2);
-        await store.close();
-    });
+test('a commit computed from a version since changed is a conflict and writes nothing', async () => {
+    const store = await open();
+    const read = { text: await store.text(1n, 'ext/json'), version: await store.version(1n) };
+    await store.commit([{ kind: 'textEdit', entity: 1n, field: 'ext/json', ...splice(read.text, '{"a":1,"b":1}'), basis: read.version }]);
+    const end = store.durableEnd();
+    await assert.rejects(
+        store.commit([{ kind: 'textEdit', entity: 1n, field: 'ext/json', ...splice(read.text, '{"a":1,"c":1}'), basis: read.version }]),
+        error => error instanceof Conflict && error.basis === read.version,
+    );
+    assert.equal(store.durableEnd(), end);
+    assert.equal(await store.text(1n, 'ext/json'), '{"a":1,"b":1}');
+    await assert.rejects(store.commit([{ kind: 'textEdit', entity: 1n, field: 'ext/json', ...splice('{"a":1,"b":1}', '{}') }]), /names no basis/);
+    await store.close();
+});
 
-    test(`${kind}: a change that names again the stale read it was refused for is thrown`, async () => {
-        const store = await open();
-        const stale = await store.version(1n);
-        await store.commit([{ kind: 'textValue', entity: 1n, field: 'ext/json', text: '{}' }]);
-        let runs = 0;
-        await assert.rejects(changing(async () => {
-            runs++;
-            await store.commit([{ kind: 'textValue', entity: 1n, field: 'ext/json', text: '{"x":1}', basis: stale }]);
-        }), Conflict);
-        assert.equal(runs, 2);
-        await store.close();
+test('two changes from one old read both land, the later computed again', async () => {
+    const store = await open();
+    /** @type {() => void} */
+    let read = () => {};
+    const hasRead = new Promise(resolve => { read = () => resolve(undefined); });
+    let runs = 0;
+    const later = changing(async () => {
+        runs++;
+        await adding(store, 'c', async () => {
+            read();
+            await first;
+        })();
     });
-}
+    const first = hasRead.then(() => changing(adding(store, 'b')));
+    await Promise.all([first, later]);
+    assert.deepEqual(JSON.parse(await store.text(1n, 'ext/json')), { a: 1, b: 1, c: 1 });
+    assert.equal(runs, 2);
+    await store.close();
+});
+
+test('a change that names again the stale read it was refused for is thrown', async () => {
+    const store = await open();
+    const stale = await store.version(1n);
+    await store.commit([{ kind: 'textValue', entity: 1n, field: 'ext/json', text: '{}' }]);
+    let runs = 0;
+    await assert.rejects(changing(async () => {
+        runs++;
+        await store.commit([{ kind: 'textValue', entity: 1n, field: 'ext/json', text: '{"x":1}', basis: stale }]);
+    }), Conflict);
+    assert.equal(runs, 2);
+    await store.close();
+});

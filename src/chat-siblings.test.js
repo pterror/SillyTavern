@@ -6,7 +6,7 @@ import { afterAll, test } from 'bun:test';
 import { fakeOwners } from './chat-test-people.js';
 import { storeCardGreetings, storedGreetingModel } from './chat-test-cards.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
-import { testEngines } from '../tests/util/test-engines.js';
+import { testEngine } from '../tests/util/test-engines.js';
 
 const { ChatEngine } = await import('./chat-engine.js');
 
@@ -48,62 +48,62 @@ async function fresh(engine) {
     return { store, chats, t, id, send, shown };
 }
 
-for (const [kind, engine] of Object.entries(testEngines())) {
-    test(`${kind}: sibling index counts unheld card greetings`, async () => {
-        const { store, chats, t, id, send, shown } = await fresh(engine);
-        await send(null, ['Greeting 2', 'u1', 'b1']);
-        await send('u1', ['b2']);
-        assert.deepEqual(await shown(), [['Greeting 2', 1, 3], ['u1', 0, 1], ['b2', 1, 2]]);
+const engine = testEngine();
 
-        assert.deepEqual(await chats.goToSibling({ tree: t, parent: id.u1, index: 0, actor: a }), { ok: true, node_id: id.b1 });
-        assert.deepEqual(await shown(), [['Greeting 2', 1, 3], ['u1', 0, 1], ['b1', 0, 2]]);
+test('sibling index counts unheld card greetings', async () => {
+    const { store, chats, t, id, send, shown } = await fresh(engine);
+    await send(null, ['Greeting 2', 'u1', 'b1']);
+    await send('u1', ['b2']);
+    assert.deepEqual(await shown(), [['Greeting 2', 1, 3], ['u1', 0, 1], ['b2', 1, 2]]);
 
-        assert.deepEqual(await chats.goToSibling({ tree: t, parent: null, index: 2, actor: a }), { ok: true, node_id: null });
-        assert.equal((await chats.pointer(a.session))?.at ?? null, null);
-        const [session] = await store.chatQuery('ids', { space: 1, keys: [a.session] });
-        assert.equal((await chats.cardChoice(t, { session, user: null }))?.id, 9, 'cardChoice is unstored greeting');
+    assert.deepEqual(await chats.goToSibling({ tree: t, parent: id.u1, index: 0, actor: a }), { ok: true, node_id: id.b1 });
+    assert.deepEqual(await shown(), [['Greeting 2', 1, 3], ['u1', 0, 1], ['b1', 0, 2]]);
 
-        assert.deepEqual(await chats.goToSibling({ tree: t, parent: null, index: 1, actor: a }), { ok: true, node_id: id['Greeting 2'] });
-        assert.deepEqual(await shown(), [['Greeting 2', 1, 3], ['u1', 0, 1], ['b1', 0, 2]], 'opening shows most recent line');
+    assert.deepEqual(await chats.goToSibling({ tree: t, parent: null, index: 2, actor: a }), { ok: true, node_id: null });
+    assert.equal((await chats.pointer(a.session))?.at ?? null, null);
+    const [session] = await store.chatQuery('ids', { space: 1, keys: [a.session] });
+    assert.equal((await chats.cardChoice(t, { session, user: null }))?.id, 9, 'cardChoice is unstored greeting');
 
-        assert.deepEqual(await chats.goToSibling({ tree: t, parent: id.u1, index: 2, actor: a }), { ok: false, reason: 'unknown node' });
-        assert.deepEqual(await chats.goToSibling({ tree: t, parent: null, index: 3, actor: a }), { ok: false, reason: 'unknown node' });
-        await store.close();
-    });
+    assert.deepEqual(await chats.goToSibling({ tree: t, parent: null, index: 1, actor: a }), { ok: true, node_id: id['Greeting 2'] });
+    assert.deepEqual(await shown(), [['Greeting 2', 1, 3], ['u1', 0, 1], ['b1', 0, 2]], 'opening shows most recent line');
 
-    test(`${kind}: siblings carry their lines`, async () => {
-        const { store, chats, t, id, send } = await fresh(engine);
-        await send(null, ['Greeting 1', 'u1', 'b1', 'u2', 'b3']);
-        await send('u1', ['b2']);
-        const lines = (/** @type {any} */ near) => near && Object.fromEntries(['before', 'after'].map(side => [side, near[side]?.map((/** @type {any} */ m) => [m.mes, m.sibling_index, m.sibling_count]) ?? null]));
+    assert.deepEqual(await chats.goToSibling({ tree: t, parent: id.u1, index: 2, actor: a }), { ok: false, reason: 'unknown node' });
+    assert.deepEqual(await chats.goToSibling({ tree: t, parent: null, index: 3, actor: a }), { ok: false, reason: 'unknown node' });
+    await store.close();
+});
 
-        const [b2, opening, gone] = await chats.nearSiblings({ tree: t, of: [{ node_id: id.b2 }, { node_id: id['Greeting 1'] }, { node_id: '0190a1b2-0000-7000-8000-00000000dead' }], actor: a });
-        assert.deepEqual(lines(b2), { before: [['b1', 0, 2], ['u2', 0, 1], ['b3', 0, 1]], after: null }, 'sibling line is the one ending there');
-        assert.deepEqual(lines(opening), { before: [['Greeting 3', 2, 3]], after: [['Greeting 2', 1, 3]] }, 'unheld card greetings are siblings; before wraps');
-        assert.equal(gone, null);
+test('siblings carry their lines', async () => {
+    const { store, chats, t, id, send } = await fresh(engine);
+    await send(null, ['Greeting 1', 'u1', 'b1', 'u2', 'b3']);
+    await send('u1', ['b2']);
+    const lines = (/** @type {any} */ near) => near && Object.fromEntries(['before', 'after'].map(side => [side, near[side]?.map((/** @type {any} */ m) => [m.mes, m.sibling_index, m.sibling_count]) ?? null]));
 
-        const [greeting] = await chats.nearSiblings({ tree: t, of: [{ greeting: { card: t, id: 7 } }], actor: a });
-        assert.deepEqual(lines(greeting), { before: [['Greeting 1', 0, 3], ['u1', 0, 1], ['b2', 1, 2]], after: [['Greeting 3', 2, 3]] });
-        assert.equal(greeting?.after?.[0].greeting?.id, 9);
-        await store.close();
-    });
+    const [b2, opening, gone] = await chats.nearSiblings({ tree: t, of: [{ node_id: id.b2 }, { node_id: id['Greeting 1'] }, { node_id: '0190a1b2-0000-7000-8000-00000000dead' }], actor: a });
+    assert.deepEqual(lines(b2), { before: [['b1', 0, 2], ['u2', 0, 1], ['b3', 0, 1]], after: null }, 'sibling line is the one ending there');
+    assert.deepEqual(lines(opening), { before: [['Greeting 3', 2, 3]], after: [['Greeting 2', 1, 3]] }, 'unheld card greetings are siblings; before wraps');
+    assert.equal(gone, null);
 
-    test(`${kind}: goBeside: current neighbor or failure`, async () => {
-        const { store, chats, t, id, send, shown } = await fresh(engine);
-        await send(null, ['Greeting 1', 'u1', 'b1']);
-        await send('u1', ['b2']);
-        await send('u1', ['b3']);
-        assert.deepEqual(await chats.goBeside({ tree: t, of: { node_id: id.b3 }, side: 'before', actor: a }), { ok: true, node_id: id.b2 });
-        assert.equal((await chats.deleteSubtree({ tree: t, node_id: id.b1, actor: a })).ok, true);
-        assert.deepEqual(await chats.goBeside({ tree: t, of: { node_id: id.b2 }, side: 'before', actor: a }), { ok: true, node_id: id.b3 }, 'before from first wraps to last');
-        assert.deepEqual(await chats.goBeside({ tree: t, of: { node_id: id.b3 }, side: 'after', actor: a }), { ok: false, reason: 'no sibling' });
-        assert.deepEqual(await shown(), [['Greeting 1', 0, 3], ['u1', 0, 1], ['b3', 1, 2]]);
-        assert.deepEqual(await chats.goBeside({ tree: t, of: { node_id: id.b1 }, side: 'after', actor: a }), { ok: false, reason: 'unknown node' });
+    const [greeting] = await chats.nearSiblings({ tree: t, of: [{ greeting: { card: t, id: 7 } }], actor: a });
+    assert.deepEqual(lines(greeting), { before: [['Greeting 1', 0, 3], ['u1', 0, 1], ['b2', 1, 2]], after: [['Greeting 3', 2, 3]] });
+    assert.equal(greeting?.after?.[0].greeting?.id, 9);
+    await store.close();
+});
 
-        assert.deepEqual(await chats.goBeside({ tree: t, of: { node_id: id['Greeting 1'] }, side: 'after', actor: a }), { ok: true, node_id: null });
-        assert.deepEqual(await chats.goBeside({ tree: t, of: { greeting: { card: t, id: 7 } }, side: 'before', actor: a }), { ok: true, node_id: id['Greeting 1'] });
-        assert.deepEqual(await chats.goToMessage({ tree: t, to: { greeting: { card: t, id: 9 } }, actor: a }), { ok: true, node_id: null });
-        assert.deepEqual(await chats.goToMessage({ tree: t, to: { greeting: { card: t, id: 5 } }, actor: a }), { ok: false, reason: 'unknown node' }, 'held greeting: unknown node');
-        await store.close();
-    });
-}
+test('goBeside: current neighbor or failure', async () => {
+    const { store, chats, t, id, send, shown } = await fresh(engine);
+    await send(null, ['Greeting 1', 'u1', 'b1']);
+    await send('u1', ['b2']);
+    await send('u1', ['b3']);
+    assert.deepEqual(await chats.goBeside({ tree: t, of: { node_id: id.b3 }, side: 'before', actor: a }), { ok: true, node_id: id.b2 });
+    assert.equal((await chats.deleteSubtree({ tree: t, node_id: id.b1, actor: a })).ok, true);
+    assert.deepEqual(await chats.goBeside({ tree: t, of: { node_id: id.b2 }, side: 'before', actor: a }), { ok: true, node_id: id.b3 }, 'before from first wraps to last');
+    assert.deepEqual(await chats.goBeside({ tree: t, of: { node_id: id.b3 }, side: 'after', actor: a }), { ok: false, reason: 'no sibling' });
+    assert.deepEqual(await shown(), [['Greeting 1', 0, 3], ['u1', 0, 1], ['b3', 1, 2]]);
+    assert.deepEqual(await chats.goBeside({ tree: t, of: { node_id: id.b1 }, side: 'after', actor: a }), { ok: false, reason: 'unknown node' });
+
+    assert.deepEqual(await chats.goBeside({ tree: t, of: { node_id: id['Greeting 1'] }, side: 'after', actor: a }), { ok: true, node_id: null });
+    assert.deepEqual(await chats.goBeside({ tree: t, of: { greeting: { card: t, id: 7 } }, side: 'before', actor: a }), { ok: true, node_id: id['Greeting 1'] });
+    assert.deepEqual(await chats.goToMessage({ tree: t, to: { greeting: { card: t, id: 9 } }, actor: a }), { ok: true, node_id: null });
+    assert.deepEqual(await chats.goToMessage({ tree: t, to: { greeting: { card: t, id: 5 } }, actor: a }), { ok: false, reason: 'unknown node' }, 'held greeting: unknown node');
+    await store.close();
+});

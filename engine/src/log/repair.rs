@@ -459,8 +459,8 @@ impl Shared {
         let record = read_record(cfg, &f, size, file, per, b / per);
         let record = record.filter(|r| sums.has(r.table.start, &r.table.data));
         let make_again = || {
-            if per == SECTION && self.repairs.remake.lock().unwrap().insert(file) {
-                self.protect_later(file);
+            if per == SECTION {
+                self.make_ecc_again(file);
             }
         };
         let Some(record) = record else {
@@ -802,6 +802,77 @@ impl Shared {
                     r.whole && r.table.total == sums.len() && sums.has(r.table.start, &r.table.data)
                 })
             })
+    }
+
+    pub(super) fn make_ecc_again(&self, file: u64) {
+        if self.repairs.remake.lock().unwrap().insert(file) {
+            self.protect_later(file);
+        }
+    }
+
+    /// Reads all of a finished file's extra blocks, and has them made again if any is bad; how many bytes it read.
+    pub(super) fn check_extra(&self, file: u64, sums: &Sums) -> u64 {
+        if sums.is_damaged() || sums.is_incomplete() || sums.len() == 0 {
+            return 0;
+        }
+        let Some((f, size)) = open_len(&self.beside(ecc_name(&self.cfg, file))) else {
+            self.make_ecc_again(file);
+            return 0;
+        };
+        f.uncache(0, size);
+        let good = size == records_size(&self.cfg, SECTION, sums.len())
+            && (0..sums.len().div_ceil(SECTION * self.cfg.block_size)).all(|index| {
+                read_record(&self.cfg, &f, size, file, SECTION, index).is_some_and(|r| {
+                    r.whole
+                        && r.table.total == sums.len()
+                        && sums.has(r.table.start, &r.table.data)
+                        && r.extra_is_whole(&self.cfg, &f)
+                })
+            });
+        f.uncache(0, size);
+        if !good {
+            self.make_ecc_again(file);
+        }
+        size
+    }
+
+    /// Compares what protects the growing file with it; whether some is to be made again, by `protect_next`.
+    pub(super) fn check_growing_protection(&self, file: u64, sums: &Sums) -> bool {
+        let mut w = self.repairs.work.lock().unwrap();
+        if w.file != Some(file) {
+            return false;
+        }
+        let part = open_len(&self.beside(part_name(&self.cfg, file)));
+        if let Some((f, size)) = &part {
+            f.uncache(0, *size);
+        }
+        let good = |s: u64| {
+            part.as_ref().is_some_and(|(f, size)| {
+                read_record(&self.cfg, f, *size, file, STRETCH, s).is_some_and(|r| {
+                    r.whole
+                        && sums.has(r.table.start, &r.table.data)
+                        && r.extra_is_whole(&self.cfg, f)
+                })
+            })
+        };
+        let bad: Vec<u64> = (0..w.full).filter(|s| !w.todo.contains(s) && !good(*s)).collect();
+        w.todo.extend(&bad);
+        let copy_is_bad = w.copied.is_some_and(|(s, len)| {
+            let start = s * stretch_bytes(&self.cfg);
+            let Ok(reader) = LogFile::open(&self.dir.join(file_name(&self.cfg, file))) else {
+                return false;
+            };
+            let mut log = Vec::new();
+            let read = self.read_blocks(file, &reader, sums, (start, start + len), true, &mut log);
+            read.is_ok()
+                && read_copy(&self.cfg, &self.dir, file, s).is_none_or(|copy| {
+                    copy.len() as u64 != len || !log.starts_with(&copy)
+                })
+        });
+        if copy_is_bad {
+            w.copied = None;
+        }
+        !bad.is_empty() || copy_is_bad
     }
 
     /// Makes a finished file's extra blocks unless it has them; whether it did.

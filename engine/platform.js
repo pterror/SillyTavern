@@ -13,7 +13,6 @@ import { ENGINE_DIR } from './source-hash.js';
  * @property {string} [zigTarget]
  * @property {string} [ndkClang]
  * @property {string} [rustflags]
- * @property {boolean} [optional]
  */
 
 /** @type {{ native: NativeTarget[] }} */
@@ -43,11 +42,11 @@ export function currentPlatform() {
     let key;
     if (platform === 'linux') {
         const libc = glibcRuntime() ? 'gnu' : 'musl';
-        key = arch === 'arm' ? `linux-arm-${libc}eabihf` : `linux-${arch}-${libc}`;
+        key = `linux-${arch}-${libc}`;
     } else if (platform === 'win32') {
         key = `win32-${arch}-msvc`;
     } else if (platform === 'android') {
-        key = arch === 'arm' ? 'android-arm-eabi' : `android-${arch}`;
+        key = `android-${arch}`;
     } else {
         key = `${platform}-${arch}`;
     }

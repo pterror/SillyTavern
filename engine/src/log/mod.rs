@@ -1,4 +1,5 @@
 pub mod format;
+mod full_check;
 mod parity;
 pub mod records;
 mod repair;
@@ -18,6 +19,7 @@ use format::{
 };
 
 use crate::direct;
+pub use full_check::Step;
 pub use repair::RepairedFile;
 use repair::Repairs;
 pub use sums::DamagedFile;
@@ -309,6 +311,20 @@ impl LogFile {
         }
         Ok(total)
     }
+
+    /// Makes the next read of a range come from the disk and not from what the system keeps in memory, where it lets us.
+    fn uncache(&self, from: u64, len: u64) {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        if let LogFile::Disk { file, .. } = self {
+            use std::os::fd::AsRawFd;
+            // SAFETY: the descriptor is open, and the call only gives the system a hint.
+            unsafe {
+                libc::posix_fadvise(file.as_raw_fd(), from as _, len as _, libc::POSIX_FADV_DONTNEED);
+            }
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        let _ = (from, len);
+    }
 }
 
 enum Item {
@@ -550,6 +566,7 @@ struct Shared {
     stats: Mutex<Stats>,
     sums: Kept,
     repairs: Repairs,
+    check: Mutex<full_check::Check>,
     read_only: bool,
 }
 
@@ -776,6 +793,7 @@ impl Log {
             stats: Mutex::new(Stats::default()),
             sums: Kept::new(tail_file, tail_sums),
             repairs: Repairs::new(copies),
+            check: Mutex::default(),
             read_only,
         });
         shared.repaired(tail_file, &repaired, !read_only);
@@ -1353,6 +1371,8 @@ fn write_all_at(file: &File, bytes: &[u8], offset: u64) -> io::Result<()> {
     }
 }
 
+#[cfg(test)]
+mod full_check_tests;
 #[cfg(test)]
 mod repair_tests;
 #[cfg(test)]

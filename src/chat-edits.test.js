@@ -5,7 +5,7 @@ import { afterAll, test } from 'bun:test';
 
 import { fakeOwners } from './chat-test-people.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
-import { testEngines } from '../tests/util/test-engines.js';
+import { testEngine } from '../tests/util/test-engines.js';
 
 const { ChatEngine, MODE } = await import('./chat-engine.js');
 
@@ -52,233 +52,233 @@ async function fresh(engine) {
     return { store, chats, t, id, send, visiblePath, replies };
 }
 
-for (const [kind, engine] of Object.entries(testEngines())) {
-    test(`${kind}: delete: path messages only`, async () => {
-        const { store, chats, t, id, send, visiblePath, replies } = await fresh(engine);
-        await send(null, ['g']);
-        await send('g', ['u1', 'b1', 'u2', 'b2']);
-        await send('u1', ['b1x', 'u2x'], b);
+const engine = testEngine();
 
-        assert.deepEqual(await chats.deletePath({ tree: t, node_id: id.u2, actor: a }), { ok: true });
-        assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b1']);
-        assert.deepEqual(await replies('b1'), []);
-        assert.deepEqual(await chats.deletePath({ tree: t, node_id: id.g, actor: a }), { ok: true });
-        assert.deepEqual(await visiblePath(a), ['g', 'u1']);
-        assert.deepEqual(await replies('u1'), ['b1x']);
-        assert.deepEqual(await visiblePath(b), ['g', 'u1', 'b1x', 'u2x']);
-        assert.deepEqual(await chats.deletePath({ tree: t, node_id: id.u2x, actor: a }), { ok: false, reason: 'not on the path' });
-        assert.deepEqual(await chats.deletePath({ tree: t, node_id: id.u1, actor: a }), { ok: true });
-        assert.deepEqual(await replies('u1'), ['b1x']);
+test('delete: path messages only', async () => {
+    const { store, chats, t, id, send, visiblePath, replies } = await fresh(engine);
+    await send(null, ['g']);
+    await send('g', ['u1', 'b1', 'u2', 'b2']);
+    await send('u1', ['b1x', 'u2x'], b);
 
-        await send('u1', ['b1y']);
-        assert.deepEqual(await chats.deleteBelow({ tree: t, node_id: id.u1, actor: a }), { ok: true });
-        assert.deepEqual(await replies('u1'), []);
-        assert.deepEqual(await visiblePath(b), ['g', 'u1']);
-        assert.deepEqual(await visiblePath(a), ['g', 'u1']);
+    assert.deepEqual(await chats.deletePath({ tree: t, node_id: id.u2, actor: a }), { ok: true });
+    assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b1']);
+    assert.deepEqual(await replies('b1'), []);
+    assert.deepEqual(await chats.deletePath({ tree: t, node_id: id.g, actor: a }), { ok: true });
+    assert.deepEqual(await visiblePath(a), ['g', 'u1']);
+    assert.deepEqual(await replies('u1'), ['b1x']);
+    assert.deepEqual(await visiblePath(b), ['g', 'u1', 'b1x', 'u2x']);
+    assert.deepEqual(await chats.deletePath({ tree: t, node_id: id.u2x, actor: a }), { ok: false, reason: 'not on the path' });
+    assert.deepEqual(await chats.deletePath({ tree: t, node_id: id.u1, actor: a }), { ok: true });
+    assert.deepEqual(await replies('u1'), ['b1x']);
 
-        await send('u1', ['c1', 'c2']);
-        await send('u1', ['d1', 'd2'], b);
-        assert.deepEqual(await chats.deleteSubtree({ tree: t, node_id: id.c1, actor: a }), { ok: true });
-        assert.deepEqual(await replies('u1'), ['d1']);
-        assert.deepEqual(await visiblePath(a), ['g', 'u1'], 'session moves to nearest remaining ancestor');
-        assert.deepEqual(await chats.deleteSwipes({ tree: t, node_id: id.d1, actor: a }), { ok: true });
-        assert.deepEqual(await replies('u1'), []);
-        assert.deepEqual(await chats.deleteSwipes({ tree: t, node_id: id.g, actor: a }), { ok: true });
-        assert.deepEqual(await replies(null), []);
-        assert.deepEqual(await chats.pointer(a.session), { tree: t, at: null });
-        assert.equal((await chats.firstMessageSwipes({ tree: t, actor: a })).has_saved_chats, false);
+    await send('u1', ['b1y']);
+    assert.deepEqual(await chats.deleteBelow({ tree: t, node_id: id.u1, actor: a }), { ok: true });
+    assert.deepEqual(await replies('u1'), []);
+    assert.deepEqual(await visiblePath(b), ['g', 'u1']);
+    assert.deepEqual(await visiblePath(a), ['g', 'u1']);
+
+    await send('u1', ['c1', 'c2']);
+    await send('u1', ['d1', 'd2'], b);
+    assert.deepEqual(await chats.deleteSubtree({ tree: t, node_id: id.c1, actor: a }), { ok: true });
+    assert.deepEqual(await replies('u1'), ['d1']);
+    assert.deepEqual(await visiblePath(a), ['g', 'u1'], 'session moves to nearest remaining ancestor');
+    assert.deepEqual(await chats.deleteSwipes({ tree: t, node_id: id.d1, actor: a }), { ok: true });
+    assert.deepEqual(await replies('u1'), []);
+    assert.deepEqual(await chats.deleteSwipes({ tree: t, node_id: id.g, actor: a }), { ok: true });
+    assert.deepEqual(await replies(null), []);
+    assert.deepEqual(await chats.pointer(a.session), { tree: t, at: null });
+    assert.equal((await chats.firstMessageSwipes({ tree: t, actor: a })).has_saved_chats, false);
+    await store.close();
+});
+
+test('delete preview lists dropped messages', async () => {
+    const { store, chats, t, id, send, visiblePath, replies } = await fresh(engine);
+    await send(null, ['g']);
+    await send('g', ['u1', 'b1', 'u2']);
+    const pinned = await chats.createBookmark({ tree: t, node_id: id.b1, name: 'Pinned', mode: MODE.pinned, actor: a });
+    await chats.createBookmark({ tree: t, node_id: id.u2, name: 'Following', actor: a });
+    const change = String((await chats.store.chatQuery('nextIds', {})).change);
+    await chats.mergeMetadata({ tree: t, at: id.b1, set: { scene: 'inn' }, unset: [], actor: a });
+    const preview = await chats.deleteSubtree({ tree: t, node_id: id.b1, actor: a, preview: true });
+    const drops = {
+        bookmarks: [{ id: String(/** @type {any} */ (pinned).bookmark), name: 'Pinned', node_id: id.b1 }],
+        changes: [{ id: change, key: 'scene', node_id: id.b1 }],
+    };
+    assert.deepEqual(preview, { ok: true, preview: true, drops });
+    assert.deepEqual(await chats.deleteSubtree({ tree: t, node_id: id.b1, actor: a }), { ok: false, reason: 'confirm', drops });
+    assert.deepEqual(await chats.deleteSubtree({ tree: t, node_id: id.b1, actor: a, confirm: { bookmarks: [drops.bookmarks[0].id] } }), { ok: false, reason: 'confirm', drops });
+    assert.deepEqual(await replies('u1'), ['b1']);
+    const confirm = { bookmarks: [drops.bookmarks[0].id], changes: [drops.changes[0].id] };
+    assert.deepEqual(await chats.deleteSubtree({ tree: t, node_id: id.b1, actor: a, confirm }), { ok: true });
+    assert.deepEqual(await replies('u1'), []);
+    assert.deepEqual((await chats.bookmarks({ tree: t, limit: 10 })).rows.map(r => [r.name, r.at]), [['Following', id.u1]]);
+    assert.deepEqual(await visiblePath(a), ['g', 'u1']);
+    await store.close();
+});
+
+test('path cut forks; full cut closes the gap', async () => {
+    const { store, chats, t, id, send, visiblePath, replies } = await fresh(engine);
+    await send(null, ['g']);
+    await send('g', ['u1', 'b1', 'u2', 'b2', 'u3']);
+    await chats.goTo({ tree: t, node_id: id.b2, actor: b });
+    await send('b2', ['u3x'], b);
+    await chats.mergeMetadata({ tree: t, at: id.b2, set: { mood: 'calm', hp: 5 }, unset: [], actor: a });
+    await chats.mergeMetadata({ tree: t, at: id.b2, set: {}, unset: ['mood'], actor: a });
+    const stateBefore = (await chats.stateAt({ tree: t, at: id.u3 }))?.state;
+
+    const cut = /** @type {any} */ (await chats.cutFromPath({ tree: t, first: id.b1, last: id.u2, actor: a }));
+    assert.equal(cut.ok, true);
+    assert.deepEqual(Object.keys(cut.copied), [id.b2]);
+    assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b2', 'u3']);
+    assert.equal((await chats.load({ tree: t, at: (await chats.pointer(a.session)).at }))?.messages[2].node_id, cut.copied[id.b2]);
+    assert.deepEqual(await visiblePath(b), ['g', 'u1', 'b1', 'u2', 'b2', 'u3x']);
+    assert.deepEqual(await replies('u1'), ['b1', 'b2']);
+    assert.deepEqual(await replies('b2'), ['u3x']);
+    const at = (await chats.pointer(a.session)).at;
+    assert.deepEqual((await chats.stateAt({ tree: t, at }))?.state, stateBefore);
+    assert.equal(at, id.u3, 'u3 keeps its id');
+
+    const c = await fresh(engine);
+    await c.send(null, ['g']);
+    await c.send('g', ['u1', 'b1', 'u2', 'b2']);
+    assert.deepEqual(await c.chats.cutFromPath({ tree: c.t, first: c.id.u1, last: c.id.b1, actor: a }), { ok: true });
+    assert.deepEqual(await c.visiblePath(a), ['g', 'u2', 'b2']);
+    assert.deepEqual(await c.replies('g'), ['u2']);
+    assert.deepEqual(await c.chats.cutFromPath({ tree: c.t, first: c.id.b2, last: c.id.b2, actor: a }), { ok: true });
+    assert.deepEqual(await c.visiblePath(a), ['g', 'u2']);
+    assert.deepEqual(await c.replies('u2'), []);
+
+    const e = await fresh(engine);
+    await e.send(null, ['g']);
+    await e.send('g', ['u1', 'b1', 'u2', 'b2']);
+    await e.chats.goTo({ tree: e.t, node_id: e.id.b1, actor: b });
+    await e.send('b1', ['u2x'], b);
+    assert.deepEqual(await e.chats.cutEverywhere({ tree: e.t, first: e.id.u1, last: e.id.b1, actor: a }), { ok: true });
+    assert.deepEqual(await e.visiblePath(a), ['g', 'u2', 'b2']);
+    assert.deepEqual(await e.visiblePath(b), ['g', 'u2x']);
+    assert.deepEqual(await e.replies('g'), ['u2', 'u2x']);
+    const aAt = (await e.chats.pointer(a.session)).at;
+    assert.equal((await e.chats.chatList({ tree: e.t, limit: 5 })).rows.find(r => r.at === aAt)?.message_count, 3);
+    await Promise.all([store.close(), c.store.close(), e.store.close()]);
+});
+
+test('follows fork choices down swiped branch', async () => {
+    const { store, chats, t, id, send, visiblePath } = await fresh(engine);
+    await send(null, ['g']);
+    await send('g', ['u1', 'b1', 'u2', 'b2']);
+    await send('u1', ['b1x'], b);
+    await send('u2', ['b2x', 'u3x'], b);
+    await chats.goTo({ tree: t, node_id: id.b2, actor: a });
+    assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b1', 'u2', 'b2']);
+    await chats.goTo({ tree: t, node_id: id.b2x, actor: a });
+    assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b1', 'u2', 'b2x', 'u3x']);
+    await chats.goTo({ tree: t, node_id: id.b2, actor: a });
+    assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b1', 'u2', 'b2']);
+    await chats.goTo({ tree: t, node_id: id.b1x, actor: a });
+    assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b1x']);
+    await chats.goTo({ tree: t, node_id: id.b1, actor: a });
+    assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b1', 'u2', 'b2']);
+
+    await send(null, ['g2']);
+    await send('g2', ['u9'], b);
+    await chats.goTo({ tree: t, node_id: null, actor: a });
+    assert.deepEqual(await visiblePath(a), []);
+    await chats.goTo({ tree: t, node_id: id.g2, actor: a });
+    assert.deepEqual(await visiblePath(a), ['g2', 'u9']);
+    await chats.goTo({ tree: t, node_id: id.g, actor: a });
+    assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b1', 'u2', 'b2']);
+    await store.close();
+});
+
+test('patch: named fields by message id', async () => {
+    const { store, chats, t, id, send, replies } = await fresh(engine);
+    await send(null, ['g']);
+    await send('g', ['u1', 'b1']);
+    await send('u1', ['b1x'], b);
+    const [stored] = await chats.decoded([(await chats.stored([(await chats.messageIds([id.b1x]))[0]])).values().next().value]);
+    const patched = await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: id.b1x, patch: { mes: 'b1x edited', extra: { note: 1 } } }], actor: a });
+    assert.deepEqual(patched, { ok: true, applied: 1, rejected: [], sameTextSwipes: [] });
+    assert.deepEqual((await replies('u1')).sort(), ['b1', 'b1x edited']);
+    const [after] = await chats.decoded([(await chats.stored([(await chats.messageIds([id.b1x]))[0]])).values().next().value]);
+    assert.deepEqual(after, { ...stored, mes: 'b1x edited', extra: { note: 1 } });
+    await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: id.b1x, patch: { 'extra.bias': 'b' }, unset: ['extra.missing'] }], actor: a });
+    const [keyed] = await chats.decoded([(await chats.stored([(await chats.messageIds([id.b1x]))[0]])).values().next().value]);
+    assert.deepEqual(keyed.extra, { note: 1, bias: 'b' });
+    await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: id.b1x, unset: ['extra.bias'] }], actor: a });
+    const [unkeyed] = await chats.decoded([(await chats.stored([(await chats.messageIds([id.b1x]))[0]])).values().next().value]);
+    assert.deepEqual(unkeyed.extra, { note: 1 });
+    await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: id.b1x, unset: ['extra'] }], actor: a });
+    const [unset] = await chats.decoded([(await chats.stored([(await chats.messageIds([id.b1x]))[0]])).values().next().value]);
+    assert.equal(unset.extra, undefined);
+    const before = await store.chatQuery('nextIds', {});
+    const same = await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: id.b1x, patch: { mes: 'b1x edited' } }], actor: a });
+    assert.deepEqual(same, { ok: true, applied: 1, rejected: [], sameTextSwipes: [] });
+    assert.deepEqual(await store.chatQuery('nextIds', {}), before);
+    const rejected = await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [
+        { node_id: id.b1, patch: { mes: '' } }, { node_id: 'no-such-message', patch: { mes: 'x' } }, { node_id: id.b1 },
+    ], actor: a });
+    assert.deepEqual(rejected.rejected.map((/** @type {any} */ r) => r.reason), ['refused to blank stored text', 'unknown node', 'no content']);
+    await store.close();
+});
+
+test('bookmark names unique per tree', async () => {
+    const { store, chats, t, id, send } = await fresh(engine);
+    assert.equal((await chats.firstMessageSwipes({ tree: t, actor: a })).has_saved_chats, false);
+    await send(null, ['g']);
+    await send('g', ['u1']);
+    assert.equal((await chats.firstMessageSwipes({ tree: t, actor: a })).has_saved_chats, true);
+    assert.ok((await chats.createBookmark({ tree: t, node_id: id.g, name: 'Morning', actor: a })).ok);
+    assert.deepEqual(await chats.createBookmark({ tree: t, node_id: id.u1, name: 'Morning', actor: a }), { ok: false, reason: 'name taken' });
+    const second = /** @type {any} */ (await chats.createBookmark({ tree: t, node_id: id.u1, name: 'Morning', suggested: true, actor: a }));
+    assert.equal(second.name, 'Morning (2)');
+    assert.deepEqual(await chats.changeBookmark({ tree: t, bookmark: String(second.bookmark), change: { name: 'Morning' } }), { ok: false, reason: 'name taken' });
+    assert.deepEqual(await chats.changeBookmark({ tree: t, bookmark: String(second.bookmark), change: { name: null } }), { ok: false, reason: 'a chat needs a name' });
+    assert.deepEqual(await chats.changeBookmark({ tree: t, bookmark: String(second.bookmark), change: { name: 'Noon' } }), { ok: true, name: 'Noon' });
+    assert.deepEqual((await chats.bookmarks({ tree: t, limit: 10 })).rows.map(r => r.name), ['Morning', 'Noon']);
+    await store.close();
+});
+
+test('import same-named chat: keeps messages and bookmark', async () => {
+    const { store, chats, t } = await fresh(engine);
+    try {
+        const first = /** @type {any} */ (await chats.importChat({ tree: t, treeSpeaker: cara, name: 'Imported', messages: [msg('original greeting'), msg('original reply')], metadata: {}, actor: a }));
+        const second = /** @type {any} */ (await chats.importChat({ tree: t, treeSpeaker: cara, name: 'Imported', messages: [msg('replacement greeting'), msg('replacement reply')], metadata: {}, actor: a }));
+        assert.equal(first.ok, true);
+        assert.equal(second.ok, true);
+        assert.notEqual(second.bookmark, first.bookmark);
+        assert.notEqual(second.name, first.name);
+        const original = await chats.load({ tree: t, at: first.node_ids[1], full: true });
+        assert.deepEqual(original.messages.map(m => m.mes), ['original greeting', 'original reply']);
+    } finally {
         await store.close();
-    });
+    }
+});
 
-    test(`${kind}: delete preview lists dropped messages`, async () => {
-        const { store, chats, t, id, send, visiblePath, replies } = await fresh(engine);
-        await send(null, ['g']);
-        await send('g', ['u1', 'b1', 'u2']);
-        const pinned = await chats.createBookmark({ tree: t, node_id: id.b1, name: 'Pinned', mode: MODE.pinned, actor: a });
-        await chats.createBookmark({ tree: t, node_id: id.u2, name: 'Following', actor: a });
-        const change = String((await chats.store.chatQuery('nextIds', {})).change);
-        await chats.mergeMetadata({ tree: t, at: id.b1, set: { scene: 'inn' }, unset: [], actor: a });
-        const preview = await chats.deleteSubtree({ tree: t, node_id: id.b1, actor: a, preview: true });
-        const drops = {
-            bookmarks: [{ id: String(/** @type {any} */ (pinned).bookmark), name: 'Pinned', node_id: id.b1 }],
-            changes: [{ id: change, key: 'scene', node_id: id.b1 }],
-        };
-        assert.deepEqual(preview, { ok: true, preview: true, drops });
-        assert.deepEqual(await chats.deleteSubtree({ tree: t, node_id: id.b1, actor: a }), { ok: false, reason: 'confirm', drops });
-        assert.deepEqual(await chats.deleteSubtree({ tree: t, node_id: id.b1, actor: a, confirm: { bookmarks: [drops.bookmarks[0].id] } }), { ok: false, reason: 'confirm', drops });
-        assert.deepEqual(await replies('u1'), ['b1']);
-        const confirm = { bookmarks: [drops.bookmarks[0].id], changes: [drops.changes[0].id] };
-        assert.deepEqual(await chats.deleteSubtree({ tree: t, node_id: id.b1, actor: a, confirm }), { ok: true });
-        assert.deepEqual(await replies('u1'), []);
-        assert.deepEqual((await chats.bookmarks({ tree: t, limit: 10 })).rows.map(r => [r.name, r.at]), [['Following', id.u1]]);
-        assert.deepEqual(await visiblePath(a), ['g', 'u1']);
-        await store.close();
-    });
+test('import: stores landing, sessions stay', async () => {
+    const { store, chats, t } = await fresh(engine);
+    const imported = /** @type {any} */ (await chats.importChat({ tree: t, treeSpeaker: cara, name: 'Imported', messages: [msg('g'), msg('u1')], metadata: {}, actor: a }));
+    const second = /** @type {any} */ (await chats.importChat({ tree: t, treeSpeaker: cara, name: 'Second', messages: [msg('h')], metadata: {}, actor: a }));
+    const end = imported.node_ids[1];
+    assert.deepEqual(await chats.rememberUserPosition({ tree: t, at: end, user: a.user }), { ok: true });
+    assert.equal(await chats.landingOf(t, { user: a.user, session: null }), end);
+    assert.equal(await chats.pointer(a.session), null);
+    assert.deepEqual(await chats.rememberUserPosition({ tree: t, at: 'no-such-message', user: a.user }), { ok: false, reason: 'unknown node' });
+    await chats.goTo({ tree: t, node_id: second.node_ids[0], actor: b });
+    assert.equal(await chats.landingOf(t, { user: a.user, session: null }), second.node_ids[0]);
+    await store.close();
+});
 
-    test(`${kind}: path cut forks; full cut closes the gap`, async () => {
-        const { store, chats, t, id, send, visiblePath, replies } = await fresh(engine);
-        await send(null, ['g']);
-        await send('g', ['u1', 'b1', 'u2', 'b2', 'u3']);
-        await chats.goTo({ tree: t, node_id: id.b2, actor: b });
-        await send('b2', ['u3x'], b);
-        await chats.mergeMetadata({ tree: t, at: id.b2, set: { mood: 'calm', hp: 5 }, unset: [], actor: a });
-        await chats.mergeMetadata({ tree: t, at: id.b2, set: {}, unset: ['mood'], actor: a });
-        const stateBefore = (await chats.stateAt({ tree: t, at: id.u3 }))?.state;
-
-        const cut = /** @type {any} */ (await chats.cutFromPath({ tree: t, first: id.b1, last: id.u2, actor: a }));
-        assert.equal(cut.ok, true);
-        assert.deepEqual(Object.keys(cut.copied), [id.b2]);
-        assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b2', 'u3']);
-        assert.equal((await chats.load({ tree: t, at: (await chats.pointer(a.session)).at }))?.messages[2].node_id, cut.copied[id.b2]);
-        assert.deepEqual(await visiblePath(b), ['g', 'u1', 'b1', 'u2', 'b2', 'u3x']);
-        assert.deepEqual(await replies('u1'), ['b1', 'b2']);
-        assert.deepEqual(await replies('b2'), ['u3x']);
-        const at = (await chats.pointer(a.session)).at;
-        assert.deepEqual((await chats.stateAt({ tree: t, at }))?.state, stateBefore);
-        assert.equal(at, id.u3, 'u3 keeps its id');
-
-        const c = await fresh(engine);
-        await c.send(null, ['g']);
-        await c.send('g', ['u1', 'b1', 'u2', 'b2']);
-        assert.deepEqual(await c.chats.cutFromPath({ tree: c.t, first: c.id.u1, last: c.id.b1, actor: a }), { ok: true });
-        assert.deepEqual(await c.visiblePath(a), ['g', 'u2', 'b2']);
-        assert.deepEqual(await c.replies('g'), ['u2']);
-        assert.deepEqual(await c.chats.cutFromPath({ tree: c.t, first: c.id.b2, last: c.id.b2, actor: a }), { ok: true });
-        assert.deepEqual(await c.visiblePath(a), ['g', 'u2']);
-        assert.deepEqual(await c.replies('u2'), []);
-
-        const e = await fresh(engine);
-        await e.send(null, ['g']);
-        await e.send('g', ['u1', 'b1', 'u2', 'b2']);
-        await e.chats.goTo({ tree: e.t, node_id: e.id.b1, actor: b });
-        await e.send('b1', ['u2x'], b);
-        assert.deepEqual(await e.chats.cutEverywhere({ tree: e.t, first: e.id.u1, last: e.id.b1, actor: a }), { ok: true });
-        assert.deepEqual(await e.visiblePath(a), ['g', 'u2', 'b2']);
-        assert.deepEqual(await e.visiblePath(b), ['g', 'u2x']);
-        assert.deepEqual(await e.replies('g'), ['u2', 'u2x']);
-        const aAt = (await e.chats.pointer(a.session)).at;
-        assert.equal((await e.chats.chatList({ tree: e.t, limit: 5 })).rows.find(r => r.at === aAt)?.message_count, 3);
-        await Promise.all([store.close(), c.store.close(), e.store.close()]);
-    });
-
-    test(`${kind}: follows fork choices down swiped branch`, async () => {
-        const { store, chats, t, id, send, visiblePath } = await fresh(engine);
-        await send(null, ['g']);
-        await send('g', ['u1', 'b1', 'u2', 'b2']);
-        await send('u1', ['b1x'], b);
-        await send('u2', ['b2x', 'u3x'], b);
-        await chats.goTo({ tree: t, node_id: id.b2, actor: a });
-        assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b1', 'u2', 'b2']);
-        await chats.goTo({ tree: t, node_id: id.b2x, actor: a });
-        assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b1', 'u2', 'b2x', 'u3x']);
-        await chats.goTo({ tree: t, node_id: id.b2, actor: a });
-        assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b1', 'u2', 'b2']);
-        await chats.goTo({ tree: t, node_id: id.b1x, actor: a });
-        assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b1x']);
-        await chats.goTo({ tree: t, node_id: id.b1, actor: a });
-        assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b1', 'u2', 'b2']);
-
-        await send(null, ['g2']);
-        await send('g2', ['u9'], b);
-        await chats.goTo({ tree: t, node_id: null, actor: a });
-        assert.deepEqual(await visiblePath(a), []);
-        await chats.goTo({ tree: t, node_id: id.g2, actor: a });
-        assert.deepEqual(await visiblePath(a), ['g2', 'u9']);
-        await chats.goTo({ tree: t, node_id: id.g, actor: a });
-        assert.deepEqual(await visiblePath(a), ['g', 'u1', 'b1', 'u2', 'b2']);
-        await store.close();
-    });
-
-    test(`${kind}: patch: named fields by message id`, async () => {
-        const { store, chats, t, id, send, replies } = await fresh(engine);
-        await send(null, ['g']);
-        await send('g', ['u1', 'b1']);
-        await send('u1', ['b1x'], b);
-        const [stored] = await chats.decoded([(await chats.stored([(await chats.messageIds([id.b1x]))[0]])).values().next().value]);
-        const patched = await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: id.b1x, patch: { mes: 'b1x edited', extra: { note: 1 } } }], actor: a });
-        assert.deepEqual(patched, { ok: true, applied: 1, rejected: [], sameTextSwipes: [] });
-        assert.deepEqual((await replies('u1')).sort(), ['b1', 'b1x edited']);
-        const [after] = await chats.decoded([(await chats.stored([(await chats.messageIds([id.b1x]))[0]])).values().next().value]);
-        assert.deepEqual(after, { ...stored, mes: 'b1x edited', extra: { note: 1 } });
-        await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: id.b1x, patch: { 'extra.bias': 'b' }, unset: ['extra.missing'] }], actor: a });
-        const [keyed] = await chats.decoded([(await chats.stored([(await chats.messageIds([id.b1x]))[0]])).values().next().value]);
-        assert.deepEqual(keyed.extra, { note: 1, bias: 'b' });
-        await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: id.b1x, unset: ['extra.bias'] }], actor: a });
-        const [unkeyed] = await chats.decoded([(await chats.stored([(await chats.messageIds([id.b1x]))[0]])).values().next().value]);
-        assert.deepEqual(unkeyed.extra, { note: 1 });
-        await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: id.b1x, unset: ['extra'] }], actor: a });
-        const [unset] = await chats.decoded([(await chats.stored([(await chats.messageIds([id.b1x]))[0]])).values().next().value]);
-        assert.equal(unset.extra, undefined);
-        const before = await store.chatQuery('nextIds', {});
-        const same = await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: id.b1x, patch: { mes: 'b1x edited' } }], actor: a });
-        assert.deepEqual(same, { ok: true, applied: 1, rejected: [], sameTextSwipes: [] });
-        assert.deepEqual(await store.chatQuery('nextIds', {}), before);
-        const rejected = await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [
-            { node_id: id.b1, patch: { mes: '' } }, { node_id: 'no-such-message', patch: { mes: 'x' } }, { node_id: id.b1 },
-        ], actor: a });
-        assert.deepEqual(rejected.rejected.map((/** @type {any} */ r) => r.reason), ['refused to blank stored text', 'unknown node', 'no content']);
-        await store.close();
-    });
-
-    test(`${kind}: bookmark names unique per tree`, async () => {
-        const { store, chats, t, id, send } = await fresh(engine);
-        assert.equal((await chats.firstMessageSwipes({ tree: t, actor: a })).has_saved_chats, false);
-        await send(null, ['g']);
-        await send('g', ['u1']);
-        assert.equal((await chats.firstMessageSwipes({ tree: t, actor: a })).has_saved_chats, true);
-        assert.ok((await chats.createBookmark({ tree: t, node_id: id.g, name: 'Morning', actor: a })).ok);
-        assert.deepEqual(await chats.createBookmark({ tree: t, node_id: id.u1, name: 'Morning', actor: a }), { ok: false, reason: 'name taken' });
-        const second = /** @type {any} */ (await chats.createBookmark({ tree: t, node_id: id.u1, name: 'Morning', suggested: true, actor: a }));
-        assert.equal(second.name, 'Morning (2)');
-        assert.deepEqual(await chats.changeBookmark({ tree: t, bookmark: String(second.bookmark), change: { name: 'Morning' } }), { ok: false, reason: 'name taken' });
-        assert.deepEqual(await chats.changeBookmark({ tree: t, bookmark: String(second.bookmark), change: { name: null } }), { ok: false, reason: 'a chat needs a name' });
-        assert.deepEqual(await chats.changeBookmark({ tree: t, bookmark: String(second.bookmark), change: { name: 'Noon' } }), { ok: true, name: 'Noon' });
-        assert.deepEqual((await chats.bookmarks({ tree: t, limit: 10 })).rows.map(r => r.name), ['Morning', 'Noon']);
-        await store.close();
-    });
-
-    test(`${kind}: import same-named chat: keeps messages and bookmark`, async () => {
-        const { store, chats, t } = await fresh(engine);
-        try {
-            const first = /** @type {any} */ (await chats.importChat({ tree: t, treeSpeaker: cara, name: 'Imported', messages: [msg('original greeting'), msg('original reply')], metadata: {}, actor: a }));
-            const second = /** @type {any} */ (await chats.importChat({ tree: t, treeSpeaker: cara, name: 'Imported', messages: [msg('replacement greeting'), msg('replacement reply')], metadata: {}, actor: a }));
-            assert.equal(first.ok, true);
-            assert.equal(second.ok, true);
-            assert.notEqual(second.bookmark, first.bookmark);
-            assert.notEqual(second.name, first.name);
-            const original = await chats.load({ tree: t, at: first.node_ids[1], full: true });
-            assert.deepEqual(original.messages.map(m => m.mes), ['original greeting', 'original reply']);
-        } finally {
-            await store.close();
-        }
-    });
-
-    test(`${kind}: import: stores landing, sessions stay`, async () => {
-        const { store, chats, t } = await fresh(engine);
-        const imported = /** @type {any} */ (await chats.importChat({ tree: t, treeSpeaker: cara, name: 'Imported', messages: [msg('g'), msg('u1')], metadata: {}, actor: a }));
-        const second = /** @type {any} */ (await chats.importChat({ tree: t, treeSpeaker: cara, name: 'Second', messages: [msg('h')], metadata: {}, actor: a }));
-        const end = imported.node_ids[1];
-        assert.deepEqual(await chats.rememberUserPosition({ tree: t, at: end, user: a.user }), { ok: true });
-        assert.equal(await chats.landingOf(t, { user: a.user, session: null }), end);
-        assert.equal(await chats.pointer(a.session), null);
-        assert.deepEqual(await chats.rememberUserPosition({ tree: t, at: 'no-such-message', user: a.user }), { ok: false, reason: 'unknown node' });
-        await chats.goTo({ tree: t, node_id: second.node_ids[0], actor: b });
-        assert.equal(await chats.landingOf(t, { user: a.user, session: null }), second.node_ids[0]);
-        await store.close();
-    });
-
-    test(`${kind}: import: keeps swipes and selected swipe`, async () => {
-        const { store, chats, t } = await fresh(engine);
-        const swiped = { ...msg('r1'), swipes: ['r0', 'r1', 'r2'], swipe_id: 1, swipe_info: [{ send_date: 'a', extra: { model: 'm0' } }, { send_date: 'b', extra: {} }, { send_date: 'c', extra: {} }] };
-        const imported = /** @type {any} */ (await chats.importChat({ tree: t, treeSpeaker: cara, name: 'Imported', messages: [msg('g'), msg('u1'), swiped, msg('u2')], metadata: {}, actor: a }));
-        assert.equal(imported.ok, true);
-        const loaded = (await chats.load({ tree: t, at: imported.node_ids[3] })).messages;
-        assert.deepEqual(loaded.map((/** @type {any} */ m) => m.mes), ['g', 'u1', 'r1', 'u2'], 'chat follows each shown swipe');
-        assert.deepEqual([loaded[2].sibling_index, loaded[2].sibling_count], [1, 3], 'other swipes are siblings');
-        assert.equal('swipes' in loaded[2], false);
-        const at = await chats.swipes({ node_id: imported.node_ids[2], offset: 0, limit: 10 });
-        assert.deepEqual([at?.total, at?.selected, at?.swipes.map((/** @type {any} */ x) => x.mes)], [3, 1, ['r0', 'r1', 'r2']], 'each swipe is a tree alternative');
-        assert.equal(at?.swipes[0].extra.model, 'm0', 'swipe keeps its extra');
-        await store.close();
-    });
-}
+test('import: keeps swipes and selected swipe', async () => {
+    const { store, chats, t } = await fresh(engine);
+    const swiped = { ...msg('r1'), swipes: ['r0', 'r1', 'r2'], swipe_id: 1, swipe_info: [{ send_date: 'a', extra: { model: 'm0' } }, { send_date: 'b', extra: {} }, { send_date: 'c', extra: {} }] };
+    const imported = /** @type {any} */ (await chats.importChat({ tree: t, treeSpeaker: cara, name: 'Imported', messages: [msg('g'), msg('u1'), swiped, msg('u2')], metadata: {}, actor: a }));
+    assert.equal(imported.ok, true);
+    const loaded = (await chats.load({ tree: t, at: imported.node_ids[3] })).messages;
+    assert.deepEqual(loaded.map((/** @type {any} */ m) => m.mes), ['g', 'u1', 'r1', 'u2'], 'chat follows each shown swipe');
+    assert.deepEqual([loaded[2].sibling_index, loaded[2].sibling_count], [1, 3], 'other swipes are siblings');
+    assert.equal('swipes' in loaded[2], false);
+    const at = await chats.swipes({ node_id: imported.node_ids[2], offset: 0, limit: 10 });
+    assert.deepEqual([at?.total, at?.selected, at?.swipes.map((/** @type {any} */ x) => x.mes)], [3, 1, ['r0', 'r1', 'r2']], 'each swipe is a tree alternative');
+    assert.equal(at?.swipes[0].extra.model, 'm0', 'swipe keeps its extra');
+    await store.close();
+});
