@@ -8,6 +8,7 @@ pub mod chat_query;
 pub mod chat_search;
 pub mod choices;
 pub mod commit_checks;
+pub mod damage;
 pub mod derive;
 pub mod drafts;
 pub mod entry_label;
@@ -48,6 +49,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock, Weak};
 
+use damage::{BatchItem, guarded};
 use derive::{Layer, Loc, Memo, Out, Pending, View, apply, deriver};
 use kinds::{file_of, key};
 
@@ -320,6 +322,11 @@ struct Inner {
     prepare_act: Arc<Activity>,
     sync_act: Arc<Activity>,
     clean_act: Arc<Activity>,
+    check_act: Arc<Activity>,
+    /// Finished log files not looked at since opening, the next one last. None until they are listed.
+    unchecked: Mutex<Option<Vec<u64>>>,
+    /// Set once the store may no longer write.
+    check_off: AtomicBool,
     replay_from: u64,
     replayed: AtomicBool,
     ready: Mutex<Replay>,
@@ -364,6 +371,8 @@ struct CleanState {
     removable_from: std::collections::HashMap<u64, u64>,
     /// A cleaned file is kept because a snapshot older than its relocation is held; dropping it retries.
     held_back: bool,
+    /// Files that hold, or need, a damaged record: left as they are, and not tried again until the next opening.
+    kept: HashSet<u64>,
 }
 
 pub struct Store {
@@ -472,6 +481,9 @@ impl Store {
                 prepare_act: activity(Inner::prepare_step),
                 sync_act: activity(Inner::sync_step),
                 clean_act: activity(Inner::clean_step),
+                check_act: activity(Inner::check_step),
+                unchecked: Mutex::default(),
+                check_off: AtomicBool::new(read_only),
                 replay_from: covered,
                 replayed: AtomicBool::new(read_only),
                 ready: Mutex::new(if read_only {
@@ -506,6 +518,12 @@ impl Store {
         });
         if !read_only {
             ks.start(Box::new(StoreHooks(Arc::downgrade(&inner))))?;
+            let me = Arc::downgrade(&inner);
+            inner.log.when_unsaved(Box::new(move || {
+                if let Some(i) = me.upgrade() {
+                    i.check_act.kick();
+                }
+            }));
             inner.prepare_act.kick();
         }
         Ok(Store {
@@ -824,6 +842,16 @@ impl Store {
         }
     }
 
+    /// Log files found damaged since the store was opened.
+    pub fn damaged_log_files(&self) -> Vec<log::DamagedFile> {
+        self.inner.log.damaged_files()
+    }
+
+    /// Whether the record at `pos` is in a log file that was damaged before its blocks had checksums.
+    pub fn is_unverified(&self, pos: u64) -> StoreResult<bool> {
+        Ok(self.inner.log.is_unverified(file_of(pos))?)
+    }
+
     pub fn durable_end(&self) -> u64 {
         self.inner.log.durable_end()
     }
@@ -895,6 +923,10 @@ impl Store {
             i.ks.pool().exec.pause(std::time::Duration::from_millis(1));
         }
         i.clean_act.wait_idle();
+        i.check_act.kick();
+        i.check_act.wait_idle();
+        i.check_off.store(true, Ordering::Release);
+        i.check_act.wait_idle();
         if flush && !i.read_only && i.is_ready() {
             i.ks.freeze_at(i.log.durable_end());
             let _ = i.ks.wait_flushed();
@@ -1069,18 +1101,16 @@ pub trait Reads {
     }
 
     fn library_entities(&self, ids: &[u64]) -> StoreResult<Vec<Option<library_query::Entity>>> {
-        self.library_entities_with(ids, None)
+        let found = self.library_entities_with(ids, None)?;
+        found.into_iter().map(BatchItem::whole).collect()
     }
 
     fn library_entities_with(
         &self,
         ids: &[u64],
         only: Option<&library_query::Only>,
-    ) -> StoreResult<Vec<Option<library_query::Entity>>> {
-        self.derived(|v| match only {
-            Some(only) => library_query::entities_only(v, ids, only),
-            None => ids.iter().map(|e| library_query::entity(v, *e)).collect(),
-        })
+    ) -> StoreResult<Vec<BatchItem<Option<library_query::Entity>>>> {
+        self.derived(|v| library_query::entities(v, ids, only))
     }
 
     fn world_book(&self, k: &[u8]) -> StoreResult<Option<books::BookWithEntries>> {
@@ -1172,7 +1202,7 @@ pub trait Reads {
         self.derived(tags::max_order)
     }
 
-    fn library_keys(&self, ids: &[u64]) -> StoreResult<Vec<Option<EntityKey>>> {
+    fn library_keys(&self, ids: &[u64]) -> StoreResult<Vec<BatchItem<Option<EntityKey>>>> {
         self.derived(|v| library_query::keys_many(v, ids))
     }
 
@@ -1288,7 +1318,7 @@ impl Reads for Snapshot {
             memo: None,
             visited: self.visited.as_deref(),
         };
-        f(&view)
+        guarded(&self.inner.log, || f(&view))
     }
 
     fn search_stats(&self) -> &crate::search::query::StatsCache {
@@ -1699,6 +1729,10 @@ impl Inner {
     fn replay(&self, from: u64) -> StoreResult<()> {
         let started = std::time::Instant::now();
         let end = self.log.durable_end();
+        self.log.verify_from(from)?;
+        for file in file_of(from) + 1..=file_of(end) {
+            self.log.verify_from(file << log::FILE_SHIFT)?;
+        }
         let mut entries = BTreeMap::new();
         let mut next = from;
         let mut moved_from = None;
@@ -1761,13 +1795,15 @@ impl Inner {
 
     fn prepare_step(&self) -> bool {
         if !self.replayed.load(Ordering::Acquire) {
-            let replayed = self.replay(self.replay_from).map_err(|e| e.to_string());
+            let replayed = guarded(&self.log, || self.replay(self.replay_from));
+            let replayed = replayed.map_err(|e| e.to_string());
             if let Err(why) = &replayed {
                 self.pipe.lock().unwrap().failed = Some(why.clone());
             }
             self.replayed.store(true, Ordering::Release);
             self.set_ready(replayed);
             self.clean_act.kick();
+            self.check_act.kick();
             let fold = key::of(key::FOLD);
             if !matches!(self.ks.scan(&fold, &key::prefix_end(&fold), 1), Ok(f) if f.is_empty()) {
                 self.kick_folds();
@@ -1857,7 +1893,7 @@ impl Inner {
                 }
                 let view = self.view(layers, pending, None);
                 let mut out = Out::default();
-                let r = f(&view, &mut out);
+                let r = guarded(&self.log, || f(&view, &mut out));
                 drop(view);
                 commit_checks::strip(&mut out);
                 match r {
@@ -1888,7 +1924,7 @@ impl Inner {
             pending_below.push(&s.records);
         }
         let memo = Memo::default();
-        let result = (|| -> StoreResult<Vec<u64>> {
+        let result = guarded(&self.log, || {
             let mut positions = Vec::new();
             let step = |layout: &mut Layout,
                         entries: &mut BTreeMap<Vec<u8>, Val>,
@@ -1997,7 +2033,7 @@ impl Inner {
                 )));
             }
             Ok(positions)
-        })();
+        });
         match result {
             Ok(positions) => {
                 if layout.is_empty() {
@@ -2119,7 +2155,13 @@ impl Inner {
         let mut batch = Vec::new();
         let (mut at, mut bytes) = (next, 0);
         while bytes < self.cfg.relocate_bytes && file_of(at) == file {
-            let (recs, n) = self.log.iterate_file(at, 256)?;
+            let (recs, n) = match self.log.iterate_file(at, 256) {
+                Ok(read) => read,
+                Err(e) => {
+                    self.keep(&mut c, file, &e.to_string());
+                    return Ok(true);
+                }
+            };
             for (pos, rec, len) in recs {
                 bytes += len;
                 batch.push((pos, rec));
@@ -2153,6 +2195,50 @@ impl Inner {
         Ok(false)
     }
 
+    fn keep(&self, c: &mut CleanState, file: u64, why: &str) {
+        eprintln!("st-engine: log cleaning keeps {}: {why}", self.log.file_name(file));
+        c.kept.insert(file);
+        c.file = None;
+    }
+
+    /// Writes a waiting checksum file, or else checks the next finished log file that has none. After a full check
+    /// it rests as long as the check took, which leaves at least half of a slow disk's time to other reads.
+    fn check_step(&self) -> bool {
+        if self.check_off.load(Ordering::Acquire) {
+            return false;
+        }
+        if self.log.save_next() {
+            return true;
+        }
+        if !self.is_ready() || self.clean.lock().unwrap().stop {
+            return false;
+        }
+        let next = {
+            let mut files = self.unchecked.lock().unwrap();
+            files
+                .get_or_insert_with(|| {
+                    self.log.finished_files().unwrap_or_else(|e| {
+                        eprintln!("st-engine: can't list the record log's files: {e}");
+                        Vec::new()
+                    })
+                })
+                .pop()
+        };
+        let Some(file) = next else {
+            return false;
+        };
+        let started = std::time::Instant::now();
+        match self.log.check_file(file) {
+            Ok(true) if !self.ks.pool().exec.is_simulated() => std::thread::sleep(started.elapsed()),
+            Ok(_) | Err(LogError::Removed(_)) => {}
+            Err(e) => {
+                let name = self.log.file_name(file);
+                eprintln!("st-engine: can't check record log file {name}: {e}");
+            }
+        }
+        true
+    }
+
     fn relocated(&self) -> JobDone {
         let me = self.me.clone();
         Box::new(move |r| {
@@ -2161,8 +2247,10 @@ impl Inner {
                 let mut c = i.clean.lock().unwrap();
                 c.relocating = false;
                 if let Err(e) = r {
-                    eprintln!("st-engine: log cleaning failed: {e}");
-                    c.file = None;
+                    match c.file {
+                        Some((file, _)) => i.keep(&mut c, file, &e.to_string()),
+                        None => eprintln!("st-engine: log cleaning failed: {e}"),
+                    }
                 }
             }
             i.clean_cv.notify_all();
@@ -2213,7 +2301,7 @@ impl Inner {
             .scan(&queued, &key::prefix_end(&queued), usize::MAX)?
         {
             let file = file_from_key(&k)?;
-            if file >= file_of(covered) {
+            if file >= file_of(covered) || self.clean.lock().unwrap().kept.contains(&file) {
                 continue;
             }
             let dead = self
@@ -2226,7 +2314,12 @@ impl Inner {
                 self.publish([(k, Val::Del)], None);
                 continue;
             }
-            return Ok(Some(file));
+            let why = match self.log.is_unverified(file) {
+                Ok(false) => return Ok(Some(file)),
+                Ok(true) => "it was damaged before its blocks had checksums".to_string(),
+                Err(e) => e.to_string(),
+            };
+            self.keep(&mut self.clean.lock().unwrap(), file, &why);
         }
         Ok(None)
     }
@@ -2311,6 +2404,8 @@ mod books_tests;
 mod carriers_tests;
 #[cfg(test)]
 mod chat_tests;
+#[cfg(test)]
+mod damage_tests;
 #[cfg(test)]
 mod order_tests;
 #[cfg(test)]

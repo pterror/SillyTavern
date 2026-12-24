@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::StoreError;
 use super::books;
+use super::damage::{BatchItem, each};
 use super::derive::View;
 use super::kinds::{Cur, Head, key, text_value};
 use super::library::{
@@ -1035,6 +1036,18 @@ fn sizes(view: &View, e: u64, out: &mut Entity) -> Result<(), StoreError> {
     Ok(())
 }
 
+/// Each entity's stored state, or null for one that doesn't exist.
+pub fn entities(
+    view: &View,
+    ids: &[u64],
+    only: Option<&Only>,
+) -> Result<Vec<BatchItem<Option<Entity>>>, StoreError> {
+    each(view.log, ids, &|ids| match only {
+        Some(only) => entities_only(view, ids, only),
+        None => ids.iter().map(|e| entity(view, *e)).collect(),
+    })
+}
+
 pub fn entities_only(
     view: &View,
     ids: &[u64],
@@ -1295,7 +1308,14 @@ pub fn entities_only(
     Ok(out)
 }
 
-pub fn keys_many(view: &View, ids: &[u64]) -> Result<Vec<Option<super::EntityKey>>, StoreError> {
+pub fn keys_many(
+    view: &View,
+    ids: &[u64],
+) -> Result<Vec<BatchItem<Option<super::EntityKey>>>, StoreError> {
+    each(view.log, ids, &|ids| keys_batch(view, ids))
+}
+
+fn keys_batch(view: &View, ids: &[u64]) -> Result<Vec<Option<super::EntityKey>>, StoreError> {
     let keys: Vec<Vec<u8>> = ids.iter().map(|&e| key::id(key::ENTITY, e)).collect();
     let got = view.get_many(&keys)?;
     let mut positions = Vec::new();

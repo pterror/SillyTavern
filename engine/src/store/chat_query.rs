@@ -37,6 +37,10 @@ fn field_version(view: &View, m: u64, f: &FieldRef) -> Result<Js, StoreError> {
 
 /// Each message's texts, values and times, each with its `super::basis` version.
 pub fn messages(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
+    super::damage::each_js(view.log, ids, &|ids| messages_batch(view, ids))
+}
+
+fn messages_batch(view: &View, ids: &[u64]) -> Result<Vec<Js>, StoreError> {
     let entries = chat::message_entries(view, ids)?;
     let found: Vec<usize> = (0..ids.len()).filter(|&i| entries[i].is_some()).collect();
     let fids: Vec<u64> = found.iter().map(|&i| ids[i]).collect();
@@ -201,7 +205,7 @@ pub fn messages(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
             ("replies", Js::Num(shape.replies as f64)),
         ]);
     }
-    Ok(Js::Arr(out))
+    Ok(out)
 }
 
 pub fn children(
@@ -310,6 +314,10 @@ fn position_name(view: &View, p: u64) -> Result<Js, StoreError> {
 }
 
 pub fn sessions(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
+    super::damage::each_js(view.log, ids, &|ids| sessions_batch(view, ids))
+}
+
+fn sessions_batch(view: &View, ids: &[u64]) -> Result<Vec<Js>, StoreError> {
     let mut out = Vec::new();
     for &s in ids {
         let key = chat::key_by_id(view, chat::KEYED_SESSION, s)?;
@@ -334,7 +342,7 @@ pub fn sessions(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
             ("length", Js::Num(sessions::history_len(view, s)? as f64)),
         ]))
     }
-    Ok(Js::Arr(out))
+    Ok(out)
 }
 
 pub fn session_in_tree(view: &View, s: u64, tree: u64) -> Result<Js, StoreError> {

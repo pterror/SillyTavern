@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterAll, test } from 'bun:test';
+
+import { testTmpdir } from '../tests/util/temp-run-root.js';
+import { testEngines } from '../tests/util/test-engines.js';
+
+const tmp = fs.mkdtempSync(path.join(testTmpdir(), 'st-engine-damaged-test-'));
+afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+const long = (/** @type {string} */ name) => `${name} ${'x'.repeat(12_000)}`;
+
+for (const [name, engine] of Object.entries(testEngines())) {
+    test(`${name}: a batch gives its other items beside a damaged one, whose values throw`, async () => {
+        const dir = path.join(tmp, name);
+        const store = await engine.Store.open(dir);
+        await store.commit([
+            { kind: 'keyMap', user: 1n, key: Buffer.from('user') },
+            { kind: 'entityCreate', entity: 10n, type: 3, key: 'lore', added: 0 },
+            { kind: 'jsonValue', entity: 10n, field: 41, json: '' },
+        ]);
+        /** @type {bigint[]} */
+        const damaged = [];
+        for (const id of [1n, 2n, 3n]) {
+            const positions = await store.commit([
+                { kind: 'entityCreate', entity: id, type: 0, key: `card-${id}`, added: 0 },
+                { kind: 'textValue', entity: id, field: 1, text: long(`card ${id}`) },
+                { kind: 'messageAppend', id, owner: 1n, time: 0, text: long(`message ${id}`), flags: 0, user: 1n },
+                { kind: 'entityCreate', entity: 10n + id, type: 5, key: `10:${id}`, added: 0 },
+                { kind: 'itemPlace', entity: 10n, list: 0, item: 10n + id, position: id },
+                { kind: 'textValue', entity: 10n + id, field: 'content', text: long(`entry ${id}`) },
+            ]);
+            if (id === 2n) damaged.push(positions[1], positions[2], positions[5]);
+        }
+        const file = fs.readdirSync(dir).find(f => f.startsWith('log-')) ?? '';
+        const bytes = fs.readFileSync(path.join(dir, file));
+        for (const position of damaged) bytes[Number(position) + 6000] ^= 1;
+        fs.writeFileSync(path.join(dir, file), bytes);
+
+        const only = { fields: [1], lists: [] };
+        const cards = {
+            whole: await store.libraryEntities([1n, 2n, 3n]),
+            only: await store.libraryEntities([1n, 2n, 3n], only),
+            sync: store.libraryEntitiesSync([1n, 2n, 3n], only),
+        };
+        for (const [how, [first, second, third]] of Object.entries(cards)) {
+            assert.equal(first.values[0].text, long('card 1'), how);
+            assert.equal(third.values[0].text, long('card 3'), how);
+            assert.equal(second.id, 2n);
+            assert.equal(second.damaged.file, file);
+            assert.ok(second.damaged.offset > 0);
+            const thrown = new RegExp(`Item 2 can't be read: record log file ${file} is damaged at byte ${second.damaged.offset}`);
+            assert.throws(() => second.values, thrown);
+            assert.throws(() => ({ ...second }), thrown);
+            assert.throws(() => JSON.stringify(second), thrown);
+            assert.equal(await second, second);
+        }
+
+        const [first, second, third] = await store.chatQuery('messages', { ids: [1n, 2n, 3n] });
+        assert.deepEqual([first, third].map(m => m.texts[0].text), [long('message 1'), long('message 3')]);
+        assert.equal(second.id, 2n);
+        assert.throws(() => second.texts, /Item 2 can't be read/);
+
+        const book = store.worldBookSync('lore');
+        assert.deepEqual(book.entries.map((/** @type {any} */ e) => [e.entity.id, e.position]), [[11n, 1], [12n, 2], [13n, 3]]);
+        assert.equal(book.entries[2].entity.values[0].text, long('entry 3'));
+        assert.throws(() => book.entries[1].entity.values, /Item 12 can't be read/);
+
+        await assert.rejects(store.read(damaged[0]), new RegExp(`${file} is damaged at byte`));
+        const [found, ...others] = store.stats().damagedLogFiles;
+        assert.deepEqual(others, []);
+        assert.equal(found.file, file);
+        assert.equal(found.atLeast, false);
+        assert.equal(found.offsets.length, 3);
+        await store.close();
+    });
+}

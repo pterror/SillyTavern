@@ -273,6 +273,7 @@ impl Store {
             (first_file, lock)
         };
         let start = || -> StoreResult<()> {
+            inner.log.drop_staged();
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir)?;
             Ok(())
@@ -1406,6 +1407,7 @@ impl Loader {
             {
                 let mut p = inner.pipe.lock().unwrap();
                 p.cursor = end;
+                inner.log.install_staged(last_file);
                 inner.log.set_durable(end);
                 *inner.tail.lock().unwrap() = TailFile::existing(last_file);
             }
@@ -1480,6 +1482,7 @@ impl Loader {
         if p.loading.is_some() {
             p.loading = None;
             drop(p);
+            inner.log.drop_staged();
             if !self.keep_staging {
                 let _ = fs::remove_dir_all(&self.dir);
             }

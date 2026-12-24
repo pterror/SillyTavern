@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+import { guardDamaged } from './damaged.js';
+
 /**
  * Snapshot-isolated reads. Within a `reading`, all reads of one store, across any awaits, see the store as of the
  * reading's first read of it. A write inside the reading (or a nested one) releases that snapshot, so reads after the
@@ -153,13 +155,14 @@ function moved(native) {
 function throughSnapshots(native, reads) {
     /** @type {Record<string, any>} */
     const store = {};
+    const whole = (/** @type {any} */ out) => typeof out?.then === 'function' ? out.then(guardDamaged) : guardDamaged(out);
     for (const name of reads) {
         store[name] = (/** @type {unknown[]} */ ...args) => {
             const r = active();
-            if (r) return held(r, store, native).snapshot[name](...args);
+            if (r) return whole(held(r, store, native).snapshot[name](...args));
             const snapshot = native.snapshot();
             try {
-                return snapshot[name](...args);
+                return whole(snapshot[name](...args));
             } finally {
                 snapshot.release();
             }
@@ -173,7 +176,7 @@ function throughSnapshots(native, reads) {
             return out.then(
                 (/** @type {unknown} */ value) => {
                     moved(native);
-                    return value;
+                    return guardDamaged(value);
                 },
                 (/** @type {unknown} */ error) => {
                     moved(native);

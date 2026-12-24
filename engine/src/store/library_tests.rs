@@ -444,6 +444,7 @@ fn narrow_is_whole(
     only: &library_query::Only,
 ) {
     let narrow = s.library_entities_with(ids, Some(only)).unwrap();
+    let narrow: Vec<_> = narrow.into_iter().map(|e| e.whole().unwrap()).collect();
     let sorted = |mut v: Vec<String>| {
         v.sort();
         v

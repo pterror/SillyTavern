@@ -1,0 +1,714 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicU64;
+
+use super::damage::BatchItem;
+use super::kinds::Cur;
+use super::*;
+use crate::log::DamagedFile;
+
+fn temp_dir(name: &str) -> PathBuf {
+    static N: AtomicU64 = AtomicU64::new(0);
+    let dir = st_test_run_root::run_root().join(format!(
+        "st-engine-damage-{}-{name}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    dir
+}
+
+const SMALL: StoreConfig = StoreConfig {
+    log: log::Config {
+        block_size: 256,
+        file_target: 4096,
+    },
+    ks: KsConfig {
+        log_bytes: 8 << 10,
+        fan_in: 3,
+        block_size: 256,
+        max_frozen: 1,
+    },
+    live_fraction: 0.5,
+    relocate_bytes: 1024,
+};
+
+/// Never flushed before it's closed, so all of its log is replayed after a crash.
+const UNFLUSHED: StoreConfig = StoreConfig {
+    ks: KsConfig {
+        log_bytes: 16 << 20,
+        ..SMALL.ks
+    },
+    ..SMALL
+};
+
+const FIELD: FieldRef = FieldRef::Code(1);
+const CARDS: u64 = 100;
+
+fn rec(kind: &str, values: Vec<Value>) -> Record {
+    Record::new(kind_by_name(kind).unwrap(), values).unwrap()
+}
+
+fn card_text(e: u64) -> Vec<u8> {
+    format!("card {e} {}", "x".repeat(300)).into_bytes()
+}
+
+fn create(e: u64) -> Record {
+    let key = format!("card-{e}").into_bytes();
+    rec(
+        "entityCreate",
+        vec![Value::Id(e), Value::UInt(0), Value::Text(key), Value::F64(1.0)],
+    )
+}
+
+fn set_text(e: u64, t: Vec<u8>) -> Record {
+    rec(
+        "textValue",
+        vec![
+            Value::Sel(0, e),
+            Value::Field(FIELD),
+            Value::Text(t),
+            Value::Absent,
+            Value::Absent,
+        ],
+    )
+}
+
+fn message(m: u64) -> Record {
+    rec(
+        "messageAppend",
+        vec![
+            Value::Id(m),
+            if m == 1 { Value::Absent } else { Value::Id(m - 1) },
+            Value::Id(1),
+            Value::Absent,
+            Value::Absent,
+            Value::Time(1_700_000_000_000 + m as i64),
+            Value::Text(card_text(m)),
+            Value::UInt(0),
+            Value::Absent,
+            Value::Id(1),
+            Value::Absent,
+        ],
+    )
+}
+
+fn open(dir: &Path, cfg: StoreConfig) -> Store {
+    Store::open_in(dir, cfg, small_pool()).unwrap()
+}
+
+fn small_pool() -> Arc<Pool> {
+    Pool::new(16 << 20, 64 << 10, 4, 1, 2, 2)
+}
+
+fn filled(dir: &Path, cfg: StoreConfig) -> Store {
+    let s = open(dir, cfg);
+    for e in 1..=CARDS {
+        s.commit_wait_current(vec![create(e), set_text(e, card_text(e))])
+            .unwrap();
+    }
+    s
+}
+
+fn text_at(s: &Store, e: u64) -> u64 {
+    s.derived(|v| {
+        let head = v.get(&key::field(key::HEAD, e, &FIELD))?.unwrap();
+        match Cur::parse(&head)? {
+            Cur::Text(h) => Ok(h.full.pos),
+            _ => panic!("card {e} has no text"),
+        }
+    })
+    .unwrap()
+}
+
+fn read_text(s: &Store, e: u64) -> StoreResult<Vec<u8>> {
+    s.text(e, &FIELD).map(Option::unwrap)
+}
+
+fn offset_of(pos: u64) -> u64 {
+    pos & ((1 << log::FILE_SHIFT) - 1)
+}
+
+fn flip(path: &Path, at: u64, mask: u8) {
+    let mut bytes = fs::read(path).unwrap();
+    bytes[at as usize] ^= mask;
+    fs::write(path, bytes).unwrap();
+}
+
+/// Turns an `x` well inside the text of the record at `pos` into a `y`, and gives the block it is in.
+fn damage_text(s: &Store, pos: u64) -> u64 {
+    let at = offset_of(pos) + 200;
+    let path = s.log().file_path(file_of(pos));
+    assert_eq!(fs::read(&path).unwrap()[at as usize], b'x');
+    flip(&path, at, 1);
+    at / 256 * 256
+}
+
+fn sums_path(s: &Store, file: u64) -> PathBuf {
+    let path = s.log().file_path(file);
+    let name = path.file_name().unwrap().to_str().unwrap();
+    path.with_file_name(name.replace("log-", "sums-").replace(".blk", ".crc"))
+}
+
+fn names(dir: &Path, prefix: &str) -> Vec<String> {
+    let mut all: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.starts_with(prefix))
+        .collect();
+    all.sort();
+    all
+}
+
+fn drop_sums(dir: &Path) {
+    for n in names(dir, "sums-") {
+        fs::remove_file(dir.join(n)).unwrap();
+    }
+}
+
+fn assert_damaged<T: std::fmt::Debug>(result: StoreResult<T>, s: &Store, file: u64, offset: u64) {
+    let name = s.log().file_name(file);
+    match result {
+        Err(StoreError::Log(LogError::Damaged { file, offset: at })) => {
+            assert_eq!((file, at), (name, offset));
+        }
+        other => panic!("expected damage in {name} at {offset}, got {other:?}"),
+    }
+}
+
+fn wait_checked(s: &Store) {
+    s.wait_ready().unwrap();
+    s.inner.check_act.kick();
+    s.inner.check_act.wait_idle();
+}
+
+/// A store as an engine without checksum files left it, one text of its first files damaged.
+fn damaged_unchecked(dir: &Path) -> (u64, u64) {
+    let s = filled(dir, SMALL);
+    let pos = text_at(&s, 10);
+    s.close();
+    damage_text(&s, pos);
+    drop(s);
+    drop_sums(dir);
+    (10, pos)
+}
+
+#[test]
+fn every_finished_file_gets_its_checksums() {
+    let dir = temp_dir("sums");
+    let s = filled(&dir, SMALL);
+    s.close();
+    let logs = names(&dir, "log-");
+    let expected: Vec<String> = logs[..logs.len() - 1]
+        .iter()
+        .map(|n| n.replace("log-", "sums-").replace(".blk", ".crc"))
+        .collect();
+    assert!(expected.len() > 5);
+    assert_eq!(names(&dir, "sums-"), expected);
+    let contents = |dir: &Path| -> Vec<Vec<u8>> {
+        let names = names(dir, "sums-");
+        names.iter().map(|n| fs::read(dir.join(n)).unwrap()).collect()
+    };
+    let written = contents(&dir);
+    drop(s);
+    drop_sums(&dir);
+    let s = open(&dir, SMALL);
+    wait_checked(&s);
+    assert_eq!(written, contents(&dir), "from a full check, not from the writes");
+    assert_eq!(s.damaged_log_files(), []);
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_bulk_load_gets_its_checksums() {
+    let dir = temp_dir("bulk");
+    let s = open(&dir, SMALL);
+    let mut l = s.loader().unwrap();
+    let recs = (1..=CARDS).flat_map(|e| [create(e), set_text(e, card_text(e))]);
+    l.add(recs.collect::<Vec<_>>()).unwrap();
+    l.finish().unwrap();
+    let pos = text_at(&s, 10);
+    assert_eq!(read_text(&s, 10).unwrap(), card_text(10));
+    let block = damage_text(&s, pos);
+    assert_damaged(read_text(&s, 10), &s, file_of(pos), block);
+    s.commit_wait_current(vec![set_text(200, card_text(200))]).unwrap();
+    assert_eq!(read_text(&s, 200).unwrap(), card_text(200));
+    s.close();
+    assert_eq!(names(&dir, "sums-").len(), names(&dir, "log-").len() - 1);
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn damage_after_the_check_loses_only_its_block() {
+    let dir = temp_dir("after");
+    let s = filled(&dir, SMALL);
+    let pos = text_at(&s, 10);
+    let neighbors: Vec<u64> = (1..=CARDS)
+        .filter(|e| *e != 10 && file_of(text_at(&s, *e)) == file_of(pos))
+        .collect();
+    assert!(neighbors.len() > 3);
+    s.close();
+    let block = damage_text(&s, pos);
+    drop(s);
+    let s = open(&dir, SMALL);
+    assert_damaged(read_text(&s, 10), &s, file_of(pos), block);
+    assert_damaged(s.read(pos), &s, file_of(pos), block);
+    assert_damaged(s.feed(pos, 5), &s, file_of(pos), block);
+    for e in neighbors {
+        assert_eq!(read_text(&s, e).unwrap(), card_text(e));
+    }
+    let found = DamagedFile {
+        file: s.log().file_name(file_of(pos)),
+        records: None,
+        at_least: false,
+        offsets: vec![block],
+    };
+    assert_eq!(s.damaged_log_files(), [found]);
+    assert!(!s.is_unverified(pos).unwrap());
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn damage_in_the_growing_file_is_found() {
+    let dir = temp_dir("growing");
+    let s = filled(&dir, SMALL);
+    let last = file_of(s.durable_end() - 1);
+    let in_last = |s: &Store| (1..=CARDS).rev().find(|e| file_of(text_at(s, *e)) == last);
+    let (e, pos) = in_last(&s).map(|e| (e, text_at(&s, e))).expect("a text in the last file");
+    let block = damage_text(&s, pos);
+    assert_damaged(read_text(&s, e), &s, last, block);
+    assert_eq!(read_text(&s, 1).unwrap(), card_text(1));
+    s.commit_wait_current(vec![set_text(200, card_text(200))]).unwrap();
+    assert_eq!(read_text(&s, 200).unwrap(), card_text(200));
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn damage_before_the_check_stays_readable_and_known() {
+    let dir = temp_dir("before");
+    let (e, pos) = damaged_unchecked(&dir);
+    let file = file_of(pos);
+    let s = open(&dir, SMALL);
+    wait_checked(&s);
+    let (mut records, mut from) = (0, log::position(file, 0));
+    while file_of(from) == file {
+        let (batch, next) = s.log().iterate_file(from, 256).unwrap();
+        records += batch.len() as u64;
+        from = next;
+    }
+    let found = DamagedFile {
+        file: s.log().file_name(file),
+        records: Some(records),
+        at_least: false,
+        offsets: Vec::new(),
+    };
+    assert_eq!(s.damaged_log_files(), [found.clone()]);
+    let wrong = read_text(&s, e).unwrap();
+    assert_ne!(wrong, card_text(e));
+    assert!(s.is_unverified(pos).unwrap());
+    let sums = fs::read(sums_path(&s, file)).unwrap();
+    drop(s);
+
+    let s = open(&dir, SMALL);
+    assert_eq!(read_text(&s, e).unwrap(), wrong);
+    assert_eq!(s.damaged_log_files(), [found]);
+    assert_eq!(fs::read(sums_path(&s, file)).unwrap(), sums);
+    s.close();
+
+    let block = damage_text(&s, pos + 1);
+    drop(s);
+    let s = open(&dir, SMALL);
+    assert_damaged(read_text(&s, e), &s, file, block);
+    for other in (1..=CARDS).filter(|o| *o != e && file_of(text_at(&s, *o)) == file) {
+        assert_eq!(read_text(&s, other).unwrap(), card_text(other));
+    }
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn undecodable_records_of_an_unverified_file_are_errors() {
+    let dir = temp_dir("undecodable");
+    let (e, pos) = damaged_unchecked(&dir);
+    let s = open(&dir, SMALL);
+    let path = s.log().file_path(file_of(pos));
+    drop(s);
+    let mut bytes = fs::read(&path).unwrap();
+    bytes[offset_of(pos) as usize] = 0xff;
+    bytes[offset_of(pos) as usize + 1] = 0xff;
+    fs::write(&path, bytes).unwrap();
+    drop_sums(&dir);
+    let s = open(&dir, SMALL);
+    assert_damaged(read_text(&s, e), &s, file_of(pos), offset_of(pos));
+    let found = &s.damaged_log_files()[0];
+    assert!(found.at_least && found.records.is_some(), "{found:?}");
+    assert_eq!(read_text(&s, 90).unwrap(), card_text(90));
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_panic_over_an_unverified_record_is_an_error() {
+    let dir = temp_dir("panic");
+    let (_, pos) = damaged_unchecked(&dir);
+    let s = open(&dir, SMALL);
+    let read: StoreResult<()> = s.derived(|v| {
+        v.record(pos)?;
+        unreachable!("another kind than the one looked for")
+    });
+    assert_damaged(read, &s, file_of(pos), offset_of(pos));
+    assert_eq!(read_text(&s, 90).unwrap(), card_text(90));
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn invalid_checksum_files_are_made_again_from_a_full_check() {
+    let dir = temp_dir("invalid");
+    let s = filled(&dir, SMALL);
+    let pos = text_at(&s, 10);
+    s.close();
+    let path = sums_path(&s, file_of(pos));
+    let other = fs::read(sums_path(&s, file_of(pos) + 1)).unwrap();
+    drop(s);
+    let good = fs::read(&path).unwrap();
+    let mut flipped = good.clone();
+    flipped[60] ^= 4;
+    let mut newer = good.clone();
+    newer[8] = 2;
+    let end = newer.len() - 4;
+    let crc = crc32c::crc32c(&newer[..end]).to_le_bytes();
+    newer[end..].copy_from_slice(&crc);
+    let bad = [
+        None,
+        Some(Vec::new()),
+        Some(good[..good.len() / 2].to_vec()),
+        Some(flipped),
+        Some(other),
+        Some(newer),
+    ];
+    let put = |bad: &Option<Vec<u8>>| match bad {
+        Some(b) => fs::write(&path, b).unwrap(),
+        None => fs::remove_file(&path).unwrap(),
+    };
+    for (i, b) in bad.iter().enumerate() {
+        put(b);
+        let s = open(&dir, SMALL);
+        assert_eq!(read_text(&s, 10).unwrap(), card_text(10));
+        wait_checked(&s);
+        assert_eq!(fs::read(&path).unwrap(), good, "case {i}");
+        assert_eq!(s.damaged_log_files(), []);
+        s.close();
+        if i + 1 == bad.len() {
+            damage_text(&s, pos);
+        }
+    }
+    for (i, b) in bad.iter().enumerate() {
+        put(b);
+        let s = open(&dir, SMALL);
+        wait_checked(&s);
+        assert!(s.is_unverified(pos).unwrap(), "case {i} took damaged bytes for good");
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn leftover_checksum_files_are_removed() {
+    let dir = temp_dir("leftover");
+    let s = filled(&dir, SMALL);
+    s.close();
+    let kept = names(&dir, "sums-");
+    let tail = sums_path(&s, file_of(s.durable_end() - 1));
+    let gone = sums_path(&s, 5000);
+    drop(s);
+    let torn = dir.join(kept[0].replace(".crc", ".tmp"));
+    for p in [&gone, &torn, &tail] {
+        fs::write(p, b"x").unwrap();
+    }
+    let s = open(&dir, SMALL);
+    wait_checked(&s);
+    assert!(!tail.exists());
+    assert_eq!(names(&dir, "sums-"), kept);
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+fn commit_soon_dead(s: &Store) {
+    for i in 0..30 {
+        let favs = (0..300).map(|e| rec("fav", vec![Value::Id(e % 5 + 1), Value::Bit(i % 2 == 0)]));
+        s.commit_wait_current(favs.collect()).unwrap();
+    }
+}
+
+/// Records that are soon replaced, and among them the text of card 10, none cleaned yet. Gives the text's position.
+fn mostly_dead(dir: &Path) -> (Store, u64) {
+    let s = open(dir, SMALL);
+    s.inner.clean.lock().unwrap().stop = true;
+    s.commit_wait_current(vec![set_text(10, card_text(10))])
+        .unwrap();
+    commit_soon_dead(&s);
+    let pos = text_at(&s, 10);
+    s.close();
+    (s, pos)
+}
+
+fn clean_all(s: &Store) {
+    commit_soon_dead(s);
+    s.inner.ks.freeze_at(s.durable_end());
+    s.inner.ks.wait_flushed().unwrap();
+    for _ in 0..10 {
+        s.clean().unwrap();
+        s.inner.ks.freeze_at(s.durable_end());
+        s.inner.ks.wait_flushed().unwrap();
+    }
+}
+
+#[test]
+fn cleaning_copies_an_undamaged_text() {
+    let dir = temp_dir("clean-good");
+    let (s, pos) = mostly_dead(&dir);
+    drop(s);
+    let s = open(&dir, SMALL);
+    clean_all(&s);
+    assert!(!s.log().file_path(file_of(pos)).exists());
+    assert_ne!(text_at(&s, 10), pos);
+    assert_eq!(read_text(&s, 10).unwrap(), card_text(10));
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn cleaning_keeps_a_file_damaged_after_its_check() {
+    let dir = temp_dir("clean-after");
+    let (s, pos) = mostly_dead(&dir);
+    let file = file_of(pos);
+    let block = damage_text(&s, pos);
+    drop(s);
+    let before = fs::read(dir.join(log::file_name(&SMALL.log, file))).unwrap();
+    let s = open(&dir, SMALL);
+    clean_all(&s);
+    assert!(s.stats().cleaned_files > 2, "{:?}", s.stats());
+    assert_eq!(fs::read(s.log().file_path(file)).unwrap(), before);
+    assert_eq!(text_at(&s, 10), pos, "the damaged record wasn't copied");
+    assert_damaged(read_text(&s, 10), &s, file, block);
+    s.close();
+    let logs = names(&dir, "log-");
+    for n in names(&dir, "sums-") {
+        assert!(logs.contains(&n.replace("sums-", "log-").replace(".crc", ".blk")));
+    }
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn cleaning_gives_up_on_a_file_whose_records_cant_be_copied() {
+    let dir = temp_dir("clean-fails");
+    let (s, pos) = mostly_dead(&dir);
+    drop(s);
+    let s = open(&dir, SMALL);
+    wait_checked(&s);
+    let file = file_of(pos);
+    s.inner.clean_act.wait_idle();
+    {
+        let mut c = s.inner.clean.lock().unwrap();
+        (c.file, c.relocating) = (Some((file, pos)), true);
+    }
+    s.inner.relocated()(Err(StoreError::Entry("made up".into())));
+    clean_all(&s);
+    assert!(s.log().file_path(file).exists());
+    assert!(s.stats().cleaned_files > 2, "{:?}", s.stats());
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn cleaning_keeps_a_file_damaged_before_its_check() {
+    let dir = temp_dir("clean-before");
+    let (s, pos) = mostly_dead(&dir);
+    let file = file_of(pos);
+    damage_text(&s, pos);
+    drop(s);
+    drop_sums(&dir);
+    let before = fs::read(dir.join(log::file_name(&SMALL.log, file))).unwrap();
+    let s = open(&dir, SMALL);
+    let wrong = read_text(&s, 10).unwrap();
+    clean_all(&s);
+    assert!(s.stats().cleaned_files > 2, "{:?}", s.stats());
+    assert_eq!(fs::read(s.log().file_path(file)).unwrap(), before);
+    assert_eq!(text_at(&s, 10), pos, "the unverified record wasn't copied");
+    assert_eq!(read_text(&s, 10).unwrap(), wrong);
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_batch_gives_damage_per_card() {
+    let dir = temp_dir("batch");
+    let s = filled(&dir, SMALL);
+    let pos = text_at(&s, 10);
+    let created = s
+        .derived(|v| {
+            let b = v.get(&key::id(key::ENTITY, 20))?.unwrap();
+            Ok(library::parse_host(&b)?.0.pos)
+        })
+        .unwrap();
+    s.close();
+    let block = damage_text(&s, pos);
+    flip(
+        &s.log().file_path(file_of(created)),
+        offset_of(created) + 3,
+        1,
+    );
+    drop(s);
+    let s = open(&dir, SMALL);
+    let ids: Vec<u64> = (1..=50).collect();
+    let only = library_query::Only {
+        fields: vec![FIELD],
+        lists: Vec::new(),
+    };
+    for only in [None, Some(&only)] {
+        let got = s.library_entities_with(&ids, only).unwrap();
+        assert_eq!(got.len(), ids.len());
+        let mut whole = 0;
+        for (e, item) in ids.iter().zip(got) {
+            match item {
+                BatchItem::Read(card) => {
+                    let card = card.unwrap();
+                    assert_eq!(card.id, *e);
+                    assert_eq!(card.values, [(FIELD, library_query::Stored::Text(card_text(*e)))]);
+                    whole += 1;
+                }
+                BatchItem::Damaged { id, .. } => assert_eq!(id, *e),
+                other => panic!("card {e}: {other:?}"),
+            }
+        }
+        assert!((40..=48).contains(&whole), "{whole}");
+        let one = s.library_entities_with(&[10], only).unwrap().pop().unwrap();
+        let name = s.log().file_name(file_of(pos));
+        assert!(
+            matches!(&one, BatchItem::Damaged { id: 10, file, offset } if *file == name && *offset == block),
+            "{one:?}"
+        );
+    }
+    let keys = s.library_keys(&ids).unwrap();
+    assert!(matches!(&keys[19], BatchItem::Damaged { id: 20, .. }), "{:?}", keys[19]);
+    assert!(matches!(&keys[40], BatchItem::Read(Some(_))));
+    assert_damaged(s.library_entities(&ids), &s, file_of(pos), block);
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_batch_marks_unverified_cards() {
+    let dir = temp_dir("batch-unverified");
+    let (_, pos) = damaged_unchecked(&dir);
+    let s = open(&dir, SMALL);
+    let ids: Vec<u64> = (1..=CARDS).collect();
+    for (e, item) in ids.iter().zip(s.library_entities_with(&ids, None).unwrap()) {
+        let in_file = file_of(text_at(&s, *e)) == file_of(pos);
+        match item {
+            BatchItem::Unverified(Some(card)) => assert_eq!(card.id, *e),
+            BatchItem::Read(Some(_)) => assert!(!in_file, "card {e}"),
+            other => panic!("card {e}: {other:?}"),
+        }
+    }
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_batch_gives_damage_per_message() {
+    use super::chat_query::{Js, messages};
+    let dir = temp_dir("messages");
+    let s = open(&dir, SMALL);
+    let user = Value::Sel(chat::KEYED_USER, 1);
+    s.commit_wait_current(vec![rec("keyMap", vec![user, Value::Bytes(b"user-1".to_vec())])])
+        .unwrap();
+    for m in 1..=50 {
+        s.commit_wait_current(vec![message(m)]).unwrap();
+    }
+    let pos = s
+        .derived(|v| Ok(chat::message_entry(v, 10)?.unwrap().0.pos))
+        .unwrap();
+    s.close();
+    let block = damage_text(&s, pos);
+    drop(s);
+    let s = open(&dir, SMALL);
+    let ids: Vec<u64> = (1..=50).collect();
+    let Js::Arr(got) = s.derived(|v| messages(v, &ids)).unwrap() else {
+        panic!("not a list")
+    };
+    assert_eq!(got.len(), 50);
+    assert_eq!(
+        got[9],
+        super::damage::damaged_js(10, s.log().file_name(file_of(pos)), block)
+    );
+    let whole = got.iter().filter(|m| match m {
+        Js::Obj(fields) => fields.iter().any(|(k, _)| *k == "texts"),
+        _ => false,
+    });
+    assert!(whole.count() >= 47);
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_change_that_needs_a_damaged_text_is_refused() {
+    let dir = temp_dir("edit");
+    let s = filled(&dir, SMALL);
+    let pos = text_at(&s, 10);
+    s.close();
+    let block = damage_text(&s, pos);
+    drop(s);
+    let s = open(&dir, SMALL);
+    let edit = rec(
+        "textEdit",
+        vec![
+            Value::Sel(0, 10),
+            Value::Field(FIELD),
+            Value::UInt(0),
+            Value::UInt(0),
+            Value::Text(b"new ".to_vec()),
+            Value::Absent,
+            Value::Absent,
+        ],
+    );
+    for change in [edit, set_text(10, card_text(11))] {
+        let refused = s.commit_wait_current(vec![change]);
+        assert_damaged(refused, &s, file_of(pos), block);
+    }
+    assert_damaged(read_text(&s, 10), &s, file_of(pos), block);
+    s.commit_wait_current(vec![set_text(11, card_text(12))]).unwrap();
+    assert_eq!(read_text(&s, 11).unwrap(), card_text(12));
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn damage_in_data_to_replay_refuses_to_open() {
+    for checked in [false, true] {
+        let dir = temp_dir("replay");
+        let s = filled(&dir, UNFLUSHED);
+        let pos = text_at(&s, 10);
+        wait_checked(&s);
+        s.abandon();
+        let block = damage_text(&s, pos);
+        let name = s.log().file_name(file_of(pos));
+        std::mem::forget(s);
+        if !checked {
+            drop_sums(&dir);
+        }
+        let s = open(&dir, UNFLUSHED);
+        let why = s.wait_ready().unwrap_err().to_string();
+        assert!(why.contains(&format!("{name} is damaged at byte ")), "{why}");
+        let at: u64 = why.split("at byte ").nth(1).unwrap().split(':').next().unwrap().parse().unwrap();
+        assert!(at <= block + 255 && at + 512 > block, "{why}: damage in block {block}");
+        assert!(s.commit_wait_current(vec![set_text(1, card_text(1))]).is_err());
+        drop(s);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}
