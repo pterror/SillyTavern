@@ -552,9 +552,6 @@ describe('/api/images', () => {
         expect(saved.path).toBe('/' + rawKey.split('/').map(encodeURIComponent).join('/'));
         expect((await get(saved.path)).bytes.equals(png)).toBe(true);
         expect((await user.store.lib.ids(codes.TYPE.userImage, [rawKey]))[0]).not.toBeNull();
-        const { DataMaidService } = await import('../src/endpoints/data-maid.js');
-        fs.writeFileSync(path.join(user.directories.groupChats, 'image-reference.jsonl'), JSON.stringify({ extra: { media: [{ url: saved.path }] } }));
-        expect((await new DataMaidService('u', user.directories).generateReport()).images).not.toContain(path.join(user.root, rawKey));
         expect((await post('/api/images/delete', { path: saved.path })).status).toBe(200);
         expect(fs.existsSync(path.join(user.root, rawKey))).toBe(false);
         expect((await user.store.lib.ids(codes.TYPE.userImage, [rawKey]))[0]).toBeNull();

@@ -239,7 +239,6 @@ import { streamDiagnostics } from './scripts/stream-diagnostics.js';
 import { accountStorage } from './scripts/util/AccountStorage.js';
 import { refreshViewState, takeViewState } from './scripts/view-state.js';
 import { PAGE_SETTINGS } from './scripts/page-setting-names.js';
-import { initDataMaid } from './scripts/data-maid.js';
 import { initDevices } from './scripts/devices.js';
 import { initFailedSends, keepFailedSend, recordSend, localSendKeys, clearStoredSends } from './scripts/failed-sends.js';
 import { hasItemizedPrompt, initItemizedPrompts, itemizedPrompts, showMessageItemization } from './scripts/itemized-prompts.js';
@@ -1511,7 +1510,6 @@ async function firstLoadInit() {
     initReasoning();
 
     setStage('Starting up');
-    initDataMaid();
     initDevices();
     initFailedSends({
         addOneMessage, deleteMessage, getCurrentChatContext, redisplayChat, reloadCurrentChat, updateViewMessageIds,

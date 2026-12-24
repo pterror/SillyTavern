@@ -24,7 +24,6 @@ const listSelectors = [
     '#rm_group_members',
     '#rm_group_add_members',
     '.recentChatList',
-    '.dataMaidCategoryContent',
     '#userList',
 ].join(', ');
 
@@ -35,7 +34,6 @@ const listItemSelectors = [
     '#rm_group_members .group_member',
     '#rm_group_add_members .group_member',
     '.recentChatList .recentChat',
-    '.dataMaidCategoryContent .dataMaidItem',
     '#userList .userSelect',
 ].join(', ');
 
