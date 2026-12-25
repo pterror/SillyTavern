@@ -259,8 +259,7 @@ export type LiveView = {
     status: { tag: string; status: ConnectionStatus } | null;
 };
 
-// Cascade levels, broadest first. `group` and `character` share a position since a tab has
-// at most one chat owner. Each preset is its own level `preset:<key>`, placed where the cascade reads it: by default
+// Cascade levels, broadest first. Each preset is its own level `preset:<key>`, placed where the cascade reads it: by default
 // broader than `user`. A preset no level switches on is placed broader still, so it remains editable.
 export const LEVELS = [
     'default',
@@ -268,7 +267,6 @@ export const LEVELS = [
     'user',
     'device',
     'world',
-    'group',
     'character',
     'bookmarks',
     'chat',
@@ -297,9 +295,9 @@ function placed(present: readonly Level[]): Level[] {
     return out;
 }
 
-// `character` maps to `group`'s position. -1 for a preset not in `present`.
+// -1 for a preset not in `present`.
 export const positionOf = (level: Level, present: readonly Level[] = []): number =>
-    placed(present).indexOf(level === 'character' ? 'group' : level);
+    placed(present).indexOf(level);
 
 // Levels of `present` within `range`, in `present` order.
 export const levelsIn = (range: LevelRange, present: readonly Level[]): Level[] => {

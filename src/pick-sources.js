@@ -11,6 +11,7 @@ import { MODEL_CHOICES, NANOGPT_PROVIDERS, OPENROUTER_PROVIDERS, OPENROUTER_QUAN
 import { TOKENIZER_CHOICES } from '../public/scripts/tokenizer-choices.js';
 import { CHAT_GROUP_MODELS, CHAT_SORT_MODELS, CONNECTION_BYPASS_STATUS_CHECK, CONNECTION_TYPE } from '../public/scripts/settings.js';
 import { read } from '../packages/features/settings/setting.js';
+import { idIn } from './settings-reads.js';
 
 /**
  * @typedef {import('@st/settings/server').PickSource} PickSource
@@ -52,11 +53,7 @@ function connectionCheckAt(at) {
     const last = lastChecks.get(at.context.user.handle);
     if (last?.key === key) return last.check;
     const directories = directoriesOf(at);
-    const owner = at.owner;
-    const namesOf = async () => (await scopeNamesOf(directories, {
-        avatar: owner && 'avatar' in owner ? owner.avatar : null,
-        groupId: owner && 'group' in owner ? owner.group : null,
-    })).names;
+    const namesOf = async () => (await scopeNamesOf(directories, { character: idIn(at.character), tab: at.context })).names;
     const check = checkConnection(directories, connectionOf(at.values), namesOf);
     const handle = at.context.user.handle;
     const entry = { key, check };

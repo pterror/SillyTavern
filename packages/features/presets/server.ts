@@ -1,12 +1,11 @@
 import { defineFeature } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
-import type { ChatOwner } from '@st/protocol';
 import { actions, VIEW } from './protocol.ts';
 import type { AnyPreset, BuiltIn, PresetsView, UpstreamKind } from './protocol.ts';
 
-// A tab's chat owner and settings-level range, as the settings feature resolves them, so a preset applies at the level
+// The character whose settings the tab reads (its id) and the tab's range of settings levels, as the settings feature resolves them, so a preset applies at the level
 // the tab's settings are written to.
-export type Scope = ViewContext & { owner: ChatOwner | null; range: { from: string; to: string } };
+export type Scope = ViewContext & { character: string | null; range: { from: string; to: string } };
 
 // Writes resolve to a refusal message, or null on success.
 export type Ports = {

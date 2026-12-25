@@ -21,7 +21,7 @@ function world() {
     const ports: Ports = {
         scopeOf: async (context) => ({
             ...context,
-            owner: context.chat ? { avatar: 'Cara.png' } : null,
+            character: context.chat ? '7' : null,
             range,
         }),
         all: async () => structuredClone(all),
@@ -112,7 +112,7 @@ test("switches a preset on in the tab's chat and range, never at the defaults", 
         {
             ...w.context,
             chat: { tree: '1' },
-            owner: { avatar: 'Cara.png' },
+            character: '7',
             range: { from: 'default', to: 'character' },
         },
     ]);

@@ -75,9 +75,9 @@ export function newCharacterPorts(
     return {
         readCard: async () => {
             const now = get();
-            return { name: now.name, values: now.values as never, fav: now.fav, world: now.world, book: false };
+            return { avatar: null, name: now.name, values: now.values as never, fav: now.fav, lorebook: null };
         },
-        edit: async (_who, _avatar, part, decide) => {
+        edit: async (_who, _character, part, decide) => {
             const now = get();
             const current = partOf(now, part);
             if (current === undefined) return 'gone';
@@ -101,7 +101,7 @@ export function newCharacterPorts(
             set({ ...now, values, greetings, changes: now.changes + 1, last: { ...now.last, [part]: change } });
             return { change, previous, value, before: current };
         },
-        around: async (_user, _avatar, part) => {
+        around: async (_user, _character, part) => {
             const after = partOf(get(), part);
             return after === undefined ? null : { before: null, after };
         },
@@ -111,14 +111,14 @@ export function newCharacterPorts(
             return { list, defaultId: now.defaultId };
         },
         shownGreeting: async () => get().shown,
-        showGreeting: async (_context, _avatar, id, hash, order) => {
+        showGreeting: async (_context, _character, id, hash, order) => {
             const now = get();
             const greeting = now.greetings.find((each) => each.id === id);
             if (!greeting || ports.hashGreeting(greeting.text) !== hash) return false;
             if (order >= now.shownOrder) set({ ...now, shown: id, shownOrder: order });
             return true;
         },
-        changeGreetings: async (_context, _avatar, change) => {
+        changeGreetings: async (_context, _character, change) => {
             const now = get();
             const changed = ports.changeGreetingList(listOf(now), change);
             if (!changed.ok) {

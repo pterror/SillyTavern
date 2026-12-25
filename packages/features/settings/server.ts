@@ -39,7 +39,6 @@ import type {
 import { SETTINGS } from './settings-index.js';
 import type { Source } from './settings-index.js';
 import { rangeOnStops } from './sources.ts';
-import type { ChatOwner } from '@st/protocol';
 import { levelName } from '@st/protocol/levels';
 import { defineFeature } from '@st/server-ui';
 import type { ActionResult, ChatRef, User, ViewContext } from '@st/server-ui';
@@ -65,11 +64,11 @@ const TOKEN_SETTINGS: ReadonlySet<string> = new Set(
 export const isTokenSetting = (name: string): boolean => TOKEN_SETTINGS.has(name);
 
 export type Ports = {
-    // The cascade reads the tab's own levels (tab, device, line) from `context` in addition to `owner`'s. `settings`
+    // The cascade reads the tab's own levels (tab, device, point) from `context` in addition to `character`'s. `settings`
     // and `sources` are in upstream's format, by page path; `values` and `valueSources` are by setting name.
     view(
         context: ViewContext,
-        owner: ChatOwner | null,
+        character: string | null,
         range: LevelRange,
     ): Promise<{
         settings: Record<string, unknown>;
@@ -79,26 +78,27 @@ export type Ports = {
         connection?: LimitedConnection;
     }>;
     // Broadest first.
-    levels(context: ViewContext, owner: ChatOwner | null): Promise<PresentLevel[]>;
+    levels(context: ViewContext, character: string | null): Promise<PresentLevel[]>;
     // Writes each entry at the range's top level, else at the nearest narrower level in the range that holds it.
     // Writes nothing if some entry has no such level. Resolves to a rejection reason, or null on success.
     write(
         context: ViewContext,
-        owner: ChatOwner | null,
+        character: string | null,
         range: LevelRange,
         entries: [settingOrPath: string, value: unknown][],
     ): Promise<string | null>;
     // Switches preset `key` at the range's top level. Resolves to a rejection reason, or null on success.
     switchPreset(
         context: ViewContext,
-        owner: ChatOwner | null,
+        character: string | null,
         range: LevelRange,
         key: string,
         on: boolean,
     ): Promise<string | null>;
     // Extracts from `view`'s `settings` the parts the page holds outside the panel fields.
     held(settings: Record<string, unknown>): HeldSettings;
-    ownerOf(user: User, chat: ChatRef): Promise<ChatOwner | null>;
+    // Id of the character whose settings the tab reads: the only one present where it is.
+    characterOf(context: ViewContext): Promise<string | null>;
     models(user: User, source: string): readonly ModelRecord[];
     // By setting name; settings missing have no default of the app's own.
     defaults(): Record<string, unknown>;
@@ -106,17 +106,17 @@ export type Ports = {
     // `touching`: per level, the places it has statements about. `cycles`: settings whose resolution doesn't converge.
     places(
         context: ViewContext,
-        owner: ChatOwner | null,
+        character: string | null,
     ): Promise<{ members: Record<string, string[]>; touching: Record<string, string[]>; cycles: Cycle[] }>;
     // Settings matching `set` under the tab's resolved metadata.
-    covered(context: ViewContext, owner: ChatOwner | null, set: Predicate): Promise<string[]>;
+    covered(context: ViewContext, character: string | null, set: Predicate): Promise<string[]>;
     // Statements at `level`, in the order edits address them; null if the tab lacks the level.
-    statements(context: ViewContext, owner: ChatOwner | null, level: Level): Promise<Statement[] | null>;
+    statements(context: ViewContext, character: string | null, level: Level): Promise<Statement[] | null>;
     // `list`: move or remove one statement; rejected unless the statement at the index still equals `saw`. `put`:
     // prepend statements. Resolves to a rejection reason, or null on success.
     editStatements(
         context: ViewContext,
-        owner: ChatOwner | null,
+        character: string | null,
         level: Level,
         change:
             | {
@@ -135,7 +135,7 @@ export type Ports = {
 // `force`: the user asked for a fresh check (`settings.live.recheck` with `force`); sources skip their own caches.
 export type LiveContext = {
     context: ViewContext;
-    owner: ChatOwner | null;
+    character: string | null;
     values: Record<string, unknown>;
     force: boolean;
 };
@@ -321,11 +321,10 @@ export function settingsFeature(
     ports: Ports,
     { followRange = [], sources = {}, status, settleMs = 500 }: { followRange?: string[] } & LiveOptions = {},
 ) {
-    const ownerOf = async (context: ViewContext) => (context.chat ? ports.ownerOf(context.user, context.chat) : null);
     const presentRange = async (context: ViewContext) => {
         const [stated, levels] = await Promise.all([
             ports.viewState(context, RANGE_STATE),
-            ownerOf(context).then((owner) => ports.levels(context, owner)),
+            ports.characterOf(context).then((character) => ports.levels(context, character)),
         ]);
         const range = rangeOnStops(
             rangeWithin(
@@ -337,11 +336,11 @@ export function settingsFeature(
         return { range, levels };
     };
     // Per preset the tab reads, the narrowest level, presets read last, whose first statement switching it says on.
-    const switchesOf = async (context: ViewContext, owner: ChatOwner | null, levels: PresentLevel[]) => {
+    const switchesOf = async (context: ViewContext, character: string | null, levels: PresentLevel[]) => {
         const stops = levels.filter(({ level }) => level !== 'default' && !isPresetLevel(level)).reverse();
         const read = levels.filter(({ level, on }) => isPresetLevel(level) && on === true);
         const narrowFirst = [...stops, ...read].map(({ level }) => level);
-        const lists = await Promise.all(narrowFirst.map((level) => ports.statements(context, owner, level)));
+        const lists = await Promise.all(narrowFirst.map((level) => ports.statements(context, character, level)));
         const switches: SettingsView['switches'] = {};
         for (const { level, on } of levels) {
             if (!isPresetLevel(level) || on !== true) continue;
@@ -368,7 +367,7 @@ export function settingsFeature(
     };
 
     const readTokens = async (context: ViewContext): Promise<TokensView> => {
-        const { values } = await ports.view(context, await ownerOf(context), FULL_RANGE);
+        const { values } = await ports.view(context, await ports.characterOf(context), FULL_RANGE);
         const resolved = { ...ports.defaults(), ...values };
         const tokens: TokensView = {};
         for (const [name, schema] of Object.entries(SETTINGS)) {
@@ -379,14 +378,14 @@ export function settingsFeature(
     };
 
     const read = async (context: ViewContext): Promise<SettingsView> => {
-        const owner = await ownerOf(context);
+        const character = await ports.characterOf(context);
         const { range, levels } = await presentRange(context);
         const [settingsView, whole, places, statements, switches] = await Promise.all([
-            ports.view(context, owner, range),
-            ports.view(context, owner, FULL_RANGE),
-            ports.places(context, owner),
-            range.to === 'default' ? null : ports.statements(context, owner, range.to),
-            switchesOf(context, owner, levels),
+            ports.view(context, character, range),
+            ports.view(context, character, FULL_RANGE),
+            ports.places(context, character),
+            range.to === 'default' ? null : ports.statements(context, character, range.to),
+            switchesOf(context, character, levels),
         ]);
         const values: SettingsView['values'] = {};
         const sources: SettingsView['sources'] = {};
@@ -465,12 +464,12 @@ export function settingsFeature(
         context: ViewContext,
         range: LevelRange,
     ): Promise<LiveContext & { view: SettingsView['api'] }> => {
-        const owner = await ownerOf(context);
-        const settingsView = await ports.view(context, owner, range);
+        const character = await ports.characterOf(context);
+        const settingsView = await ports.view(context, character, range);
         const connection = settingsView.connection ?? NO_CONNECTION;
         return {
             context,
-            owner,
+            character,
             values: { ...ports.defaults(), ...settingsView.values },
             force: false,
             view: {
@@ -599,8 +598,8 @@ export function settingsFeature(
             refused === null ? changedBy(settings, followRange) : { rejected: refused };
     // The settings whose values an edit of `statement` (adding, moving or removing it) can change: switching a level
     // on or off can change any; other aspects only the covered ones.
-    const changesOf = async (context: ViewContext, owner: ChatOwner | null, statement: Statement) =>
-        statement.aspect.startsWith('on:') ? 'any' : await ports.covered(context, owner, statement.set);
+    const changesOf = async (context: ViewContext, character: string | null, statement: Statement) =>
+        statement.aspect.startsWith('on:') ? 'any' : await ports.covered(context, character, statement.set);
     // A write at a preset's level restates the preset, which `followRange` views (the presets list) read.
     const writtenAt = (level: Level, settings: readonly string[]) =>
         isPresetLevel(level)
@@ -617,10 +616,10 @@ export function settingsFeature(
             'settings.set': async (context, { setting, level, value }) => {
                 const field = fieldOfSetting(setting);
                 if (!field) return { rejected: 'There is no such setting.' };
-                const owner = await ownerOf(context);
+                const character = await ports.characterOf(context);
                 const range = await rangeTo(context, level);
                 if (typeof range === 'string') return { rejected: range };
-                const settingsView = await ports.view(context, owner, range);
+                const settingsView = await ports.view(context, character, range);
                 const ranges = rangesFor(
                     settingsView.values,
                     (source) => ports.models(context.user, source),
@@ -643,7 +642,7 @@ export function settingsFeature(
                 return writtenAt(
                     level,
                     entries.map(([name]) => name),
-                )(await ports.write(context, owner, range, entries));
+                )(await ports.write(context, character, range, entries));
             },
             'settings.unset': async (context, { setting, level }) => {
                 if (!fieldOfSetting(setting)) return { rejected: 'There is no such setting.' };
@@ -651,7 +650,7 @@ export function settingsFeature(
                 const range = await rangeTo(context, level);
                 if (typeof range === 'string') return { rejected: range };
                 return writtenAt(level, [setting])(
-                    await ports.write(context, await ownerOf(context), range, [[setting, undefined]]),
+                    await ports.write(context, await ports.characterOf(context), range, [[setting, undefined]]),
                 );
             },
             'settings.reset': async (context, { setting, level }) => {
@@ -660,51 +659,51 @@ export function settingsFeature(
                 const range = await rangeTo(context, level);
                 if (typeof range === 'string') return { rejected: range };
                 return writtenAt(level, [setting])(
-                    await ports.write(context, await ownerOf(context), range, [
+                    await ports.write(context, await ports.characterOf(context), range, [
                         [setting, structuredClone(ports.defaults()[setting])],
                     ]),
                 );
             },
             'settings.fitContext': async (context, { size }) => {
-                const owner = await ownerOf(context);
+                const character = await ports.characterOf(context);
                 const range = await tabRange(context);
                 if (range.to === 'default') return { rejected: 'Defaults can’t be changed.' };
                 if (size > LIMITS.context.unlocked.max)
                     return { rejected: `Context size can’t exceed ${LIMITS.context.unlocked.max}.` };
                 const entries: [string, unknown][] = [['max_context', size]];
                 if (size > LIMITS.context.locked.max) entries.push(['max_context_unlocked', true]);
-                return written(entries.map(([name]) => name))(await ports.write(context, owner, range, entries));
+                return written(entries.map(([name]) => name))(await ports.write(context, character, range, entries));
             },
             'settings.neutralize': async (context) => {
-                const owner = await ownerOf(context);
+                const character = await ports.characterOf(context);
                 const range = await tabRange(context);
                 if (range.to === 'default') return { rejected: 'Defaults can’t be changed.' };
-                const settingsView = await ports.view(context, owner, range);
+                const settingsView = await ports.view(context, character, range);
                 const backend = (settingsView.connection ?? NO_CONNECTION).textType;
                 if (backend === '') return { rejected: NO_BACKEND };
                 const entries = Object.entries(neutralOf(backend));
-                return written(entries.map(([name]) => name))(await ports.write(context, owner, range, entries));
+                return written(entries.map(([name]) => name))(await ports.write(context, character, range, entries));
             },
             'settings.samplers': async (context, change) => {
-                const owner = await ownerOf(context);
+                const character = await ports.characterOf(context);
                 const range = await tabRange(context);
-                const own = await ports.view(context, owner, range);
+                const own = await ports.view(context, character, range);
                 const backend = change.backend ?? (own.connection ?? NO_CONNECTION).textType;
                 if (backend === '') return { rejected: NO_BACKEND };
                 const selects = samplerSelectsOf(own.values);
                 const now = selects[backend] ?? { manual: false, visible: [] };
                 selects[backend] = { manual: change.manual ?? now.manual, visible: change.visible ?? now.visible };
-                return written([SAMPLER_SELECT])(await ports.write(context, owner, range, [[SAMPLER_SELECT, selects]]));
+                return written([SAMPLER_SELECT])(await ports.write(context, character, range, [[SAMPLER_SELECT, selects]]));
             },
             'settings.samplers.reset': async (context, { backend }) => {
-                const owner = await ownerOf(context);
+                const character = await ports.characterOf(context);
                 const range = await tabRange(context);
-                const own = await ports.view(context, owner, range);
+                const own = await ports.view(context, character, range);
                 const selects = samplerSelectsOf(own.values);
                 const of = backend ?? (own.connection ?? NO_CONNECTION).textType;
                 if (of === '') return { rejected: NO_BACKEND };
                 delete selects[of];
-                return written([SAMPLER_SELECT])(await ports.write(context, owner, range, [[SAMPLER_SELECT, selects]]));
+                return written([SAMPLER_SELECT])(await ports.write(context, character, range, [[SAMPLER_SELECT, selects]]));
             },
             // Migrates selections from the page's local storage into the user level; existing backends are kept.
             'settings.samplers.import': async (context, byBackend) => {
@@ -728,9 +727,9 @@ export function settingsFeature(
             'settings.statements.move': async (context, { from, to, saw, level }) => {
                 const at = level ?? (await tabRange(context)).to;
                 if (at === 'default') return { rejected: 'Defaults can’t be changed.' };
-                const owner = await ownerOf(context);
-                return restated(await changesOf(context, owner, saw))(
-                    await ports.editStatements(context, owner, at, {
+                const character = await ports.characterOf(context);
+                return restated(await changesOf(context, character, saw))(
+                    await ports.editStatements(context, character, at, {
                         list: { move: { from, to, saw } },
                     }),
                 );
@@ -738,9 +737,9 @@ export function settingsFeature(
             'settings.statements.remove': async (context, { at: index, saw, level }) => {
                 const at = level ?? (await tabRange(context)).to;
                 if (at === 'default') return { rejected: 'Defaults can’t be changed.' };
-                const owner = await ownerOf(context);
-                return restated(await changesOf(context, owner, saw))(
-                    await ports.editStatements(context, owner, at, {
+                const character = await ports.characterOf(context);
+                return restated(await changesOf(context, character, saw))(
+                    await ports.editStatements(context, character, at, {
                         list: { remove: { at: index, saw } },
                     }),
                 );
@@ -748,11 +747,11 @@ export function settingsFeature(
             'settings.statements.add': async (context, { statement, level }) => {
                 const at = level ?? (await tabRange(context)).to;
                 if (at === 'default') return { rejected: 'Defaults can’t be changed.' };
-                const owner = await ownerOf(context);
-                const error = await statementError(statement, () => ports.covered(context, owner, statement.set));
+                const character = await ports.characterOf(context);
+                const error = await statementError(statement, () => ports.covered(context, character, statement.set));
                 if (error !== null) return { rejected: error };
-                return restated(await changesOf(context, owner, statement))(
-                    await ports.editStatements(context, owner, at, { put: [statement] }),
+                return restated(await changesOf(context, character, statement))(
+                    await ports.editStatements(context, character, at, { put: [statement] }),
                 );
             },
             'settings.switch': async (context, { level, on }) => {
@@ -760,7 +759,7 @@ export function settingsFeature(
                 if (range.to === 'default') return { rejected: 'Defaults can’t be changed.' };
                 const refused = await ports.switchPreset(
                     context,
-                    await ownerOf(context),
+                    await ports.characterOf(context),
                     range,
                     level.slice('preset:'.length),
                     on,
@@ -787,7 +786,7 @@ export function settingsFeature(
                     pick.field.many === true
                         ? [...(Array.isArray(current) ? current : []), created.value]
                         : created.value;
-                return written([setting])(await ports.write(context, at.owner, range, [[setting, next]]));
+                return written([setting])(await ports.write(context, at.character, range, [[setting, next]]));
             },
             'settings.pick.rename': async (context, { setting, value, label }) => {
                 const pick = pickOf(setting);
@@ -804,7 +803,7 @@ export function settingsFeature(
                 return edited(context, await pick.source.remove(at, value, pick.field));
             },
             'settings.range': async (context, range) => {
-                const present = await ports.levels(context, await ownerOf(context));
+                const present = await ports.levels(context, await ports.characterOf(context));
                 const missing = [range.from, range.to].find((end) => !present.some(({ level }) => level === end));
                 if (missing !== undefined) return { rejected: `This tab has no “${levelName(missing)}” level.` };
                 const levels = present.map(({ level }) => level);

@@ -45,10 +45,11 @@ export async function emptyUser(prefix, stores) {
  * @param {string} avatar
  * @param {string} cardJson
  * @param {Buffer} png
+ * @returns {Promise<bigint>} the character
  */
 export async function writeLibraryCard({ directories, store }, avatar, cardJson, png) {
     fs.writeFileSync(path.join(directories.characters, avatar), png);
-    await store.lib.writeCard(directories, avatar, cardJson);
+    return (await store.lib.writeCard({ avatar }, cardJson)).id;
 }
 
 /**
@@ -60,7 +61,7 @@ export async function writeLibraryCard({ directories, store }, avatar, cardJson,
 export async function writeCardWithImage({ directories, store }, avatar, cardJson, png) {
     const { avatarImage, writeWithAvatar } = await import('../src/character-avatars.js');
     const stored = avatarImage(png);
-    return writeWithAvatar(store.lib, directories, avatar, stored, () => store.lib.writeCard(directories, avatar, cardJson, {
+    return writeWithAvatar(store.lib, directories, avatar, stored, () => store.lib.writeCard({ avatar }, cardJson, {
         avatarIdentityHash: stored.avatarIdentityHash,
     }));
 }

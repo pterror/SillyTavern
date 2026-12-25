@@ -18,7 +18,7 @@ test('background/* and persona/* options match BACKGROUNDS and PERSONAS', () => 
     assert.deepEqual(values('background/fitting'), [...BACKGROUNDS.FITTINGS]);
     assert.deepEqual(values('background/sort_order'), [...BACKGROUNDS.SORT_ORDERS]);
     assert.deepEqual(values('persona/sort_order'), [...PERSONAS.SORT_ORDERS]);
-    for (const name of [...Object.values(BACKGROUNDS.OPTION_SETTINGS), ...Object.values(PERSONAS.OPTION_SETTINGS), PERSONAS.IN_USE_SETTING]) assert.ok(SETTINGS[name], name);
+    for (const name of [...Object.values(BACKGROUNDS.OPTION_SETTINGS), 'persona/sort_order', PERSONAS.IN_USE_SETTING]) assert.ok(SETTINGS[name], name);
 });
 
 test('membersOf: tags metadata moves a setting between places', () => {

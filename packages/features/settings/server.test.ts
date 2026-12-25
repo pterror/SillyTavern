@@ -1,4 +1,3 @@
-import type { ChatOwner } from '@st/protocol';
 import { data } from '@st/protocol/test-data';
 import * as v from 'valibot';
 import { LEVELS, LIMITS, actions, levelsIn, rangeWithin, samplerSelectOf, settingAtPath } from './protocol.ts';
@@ -60,7 +59,7 @@ function world(live: LiveOptions = {}) {
     const models: Record<string, ModelRecord[]> = {};
     // Returned by the `view` port alongside the settings.
     const connection: LimitedConnection = { ...NO_CONNECTION };
-    const writes: { owner: ChatOwner | null; range: LevelRange; key: string; value: unknown }[] = [];
+    const writes: { character: string | null; range: LevelRange; key: string; value: unknown }[] = [];
     const batches: number[] = [];
     const switches: { range: LevelRange; key: string; on: boolean }[] = [];
     const nest = (flat: Record<string, unknown>) => {
@@ -75,7 +74,7 @@ function world(live: LiveOptions = {}) {
     };
     const lists: Partial<Record<Level, Statement[]>> = {};
     const ports: Ports = {
-        async view(_context, _owner, range) {
+        async view(_context, _character, range) {
             const inRange = levelsIn(range, LEVELS);
             const flat: Record<string, unknown> = {};
             const sources: Record<string, string> = {};
@@ -93,18 +92,18 @@ function world(live: LiveOptions = {}) {
             }
             return { settings: nest(flat), sources, values, valueSources, connection: { ...connection } };
         },
-        async write(_context, owner, range, entries) {
+        async write(_context, character, range, entries) {
             batches.push(entries.length);
             for (const [key, value] of entries) {
-                writes.push({ owner, range, key, value });
+                writes.push({ character, range, key, value });
                 const at = levels[range.to as Shipped];
                 if (value === undefined) delete at[key];
                 else at[key] = value;
             }
             return null;
         },
-        levels: async (context, owner) => presentLevels(context.chat !== null, owner),
-        switchPreset: async (_context, _owner, range, key, on) => {
+        levels: async (context, character) => presentLevels(context.chat !== null, character),
+        switchPreset: async (_context, _character, range, key, on) => {
             if (key === 'gone') return 'The preset no longer exists.';
             switches.push({ range, key, on });
             return null;
@@ -116,7 +115,7 @@ function world(live: LiveOptions = {}) {
             touching: { user: ['ccSamplers'] },
             cycles: [],
         }),
-        covered: async (_context, _owner, set) => {
+        covered: async (_context, _character, set) => {
             const names = (p: unknown): string[] => {
                 const q = p as { key?: string; equals?: unknown; or?: unknown[] };
                 if (q.key === 'name') return [String(q.equals)];
@@ -124,8 +123,8 @@ function world(live: LiveOptions = {}) {
             };
             return names(set);
         },
-        statements: async (_context, _owner, level) => lists[level] ?? null,
-        editStatements: async (_context, _owner, level, change) => {
+        statements: async (_context, _character, level) => lists[level] ?? null,
+        editStatements: async (_context, _character, level, change) => {
             const list = (lists[level] ??= []);
             if ('put' in change) {
                 list.unshift(...change.put);
@@ -140,7 +139,7 @@ function world(live: LiveOptions = {}) {
             if ('move' in edit) list.splice(edit.move.to, 0, moved!);
             return null;
         },
-        ownerOf: async (_user, chat) => ({ avatar: `${chat.tree}.png` }),
+        characterOf: async ({ chat }) => chat && CARA,
         models: (_user, source) => models[source] ?? [],
         defaults: () => ({
             'chat/temperature': 1,
@@ -171,10 +170,12 @@ function world(live: LiveOptions = {}) {
     return { levels, writes, batches, switches, models, lists, connection, view, tokens, act, parts };
 }
 
-// Tab levels, plus the chat and owner levels when a chat is open. The tab reads preset p1.
-function presentLevels(chat: boolean, owner: ChatOwner | null): PresentLevel[] {
-    const owners: Level[] = owner === null ? [] : 'avatar' in owner ? ['character'] : ['group'];
-    const levels: Level[] = ['default', 'preset:p1', 'user', ...owners, ...(chat ? (['chat'] as const) : []), 'tab'];
+const CARA = '7';
+
+// Tab levels, plus the chat and character levels when a chat is open. The tab reads preset p1.
+function presentLevels(chat: boolean, character: string | null): PresentLevel[] {
+    const ofCharacter: Level[] = character === null ? [] : ['character'];
+    const levels: Level[] = ['default', 'preset:p1', 'user', ...ofCharacter, ...(chat ? (['chat'] as const) : []), 'tab'];
     return levels.map((level) => (level === 'preset:p1' ? { level, name: null, on: true } : { level, name: null }));
 }
 
@@ -215,7 +216,7 @@ test("writes a set to the range's top level for the tab's chat", async () => {
     });
     await w.act('settings.set', { setting: 'chat/temperature', level: 'character', value: 0.7 });
     expect(w.writes.at(-1)).toEqual({
-        owner: { avatar: 'cara.png' },
+        character: CARA,
         range: { from: 'default', to: 'character' },
         key: 'chat/temperature',
         value: 0.7,
@@ -231,7 +232,7 @@ test('writes a setting at the level given, falling back within the range, and th
         changed: ['settings', 'settings.live'],
     });
     expect(w.writes.at(-1)).toEqual({
-        owner: { avatar: 'cara.png' },
+        character: CARA,
         range: { from: 'default', to: 'character' },
         key: 'chat/temperature',
         value: 0.4,
@@ -242,8 +243,8 @@ test('writes a setting at the level given, falling back within the range, and th
     await w.act('settings.range', { from: 'chat', to: 'tab' });
     await w.act('settings.set', { setting: 'chat/temperature', level: 'user', value: 0.5 });
     expect(w.writes.at(-1)).toMatchObject({ range: { from: 'user', to: 'user' } });
-    expect(await w.act('settings.set', { setting: 'chat/temperature', level: 'group', value: 0.6 })).toEqual({
-        rejected: 'This tab has no “Group” level.',
+    expect(await w.act('settings.set', { setting: 'chat/temperature', level: 'device', value: 0.6 })).toEqual({
+        rejected: 'This tab has no “This device” level.',
     });
 });
 
@@ -423,10 +424,10 @@ test("keeps the sampler select at the range's top level, and imports the page's 
     w.connection.textType = 'ooba';
     await w.act('settings.range', { from: 'default', to: 'character' });
     await w.act('settings.samplers', { manual: true, visible: ['temp'] });
-    expect(w.writes.at(-1)).toMatchObject({ owner: { avatar: 'cara.png' }, range: { to: 'character' } });
+    expect(w.writes.at(-1)).toMatchObject({ character: CARA, range: { to: 'character' } });
     expect(samplerSelectOf(await w.view())).toEqual({ manual: true, visible: ['temp'] });
     await w.act('settings.samplers.import', { tabby: { manual: true, visible: ['min_p'] } });
-    expect(w.writes.at(-1)).toMatchObject({ owner: null, range: { to: 'user' } });
+    expect(w.writes.at(-1)).toMatchObject({ character: null, range: { to: 'user' } });
     await w.act('settings.range', { from: 'default', to: 'user' });
     expect(samplerSelectOf(await w.view())).toEqual({ manual: false, visible: [] });
 });
@@ -437,7 +438,7 @@ test('answers a write that has no place at the top level with why', async () => 
         write: async () => 'No place.',
         levels: async () => presentLevels(false, null),
         ...unswitchable,
-        ownerOf: async () => null,
+        characterOf: async () => null,
         models: () => [],
         defaults: () => ({}),
         ...viewStatePorts(),
@@ -510,7 +511,7 @@ test("resends dependent views when a tab's range changes", async () => {
             write: async () => null,
             levels: async () => presentLevels(false, null),
             ...unswitchable,
-            ownerOf: async () => null,
+            characterOf: async () => null,
             models: () => [],
             defaults: () => ({}),
             ...viewStatePorts(),
@@ -531,13 +532,13 @@ test('writes into a preset at its level, resending the views that follow the ran
     const feature = settingsFeature(
         {
             view: async () => ({ settings: {}, sources: {}, values: {}, valueSources: {} }),
-            write: async (_context, _owner, range) => {
+            write: async (_context, _character, range) => {
                 written.push(range);
                 return null;
             },
             levels: async () => presentLevels(false, null),
             ...unswitchable,
-            ownerOf: async () => null,
+            characterOf: async () => null,
             models: () => [],
             defaults: () => ({ 'chat/temperature': 1 }),
             ...viewStatePorts(),
@@ -558,8 +559,8 @@ test('writes into a preset at its level, resending the views that follow the ran
 
 test('offers only the levels the tab has, and reads a range within them', async () => {
     const w = world();
-    expect(await w.act('settings.range', { from: 'default', to: 'group' })).toMatchObject({
-        rejected: 'This tab has no “Group” level.',
+    expect(await w.act('settings.range', { from: 'default', to: 'device' })).toMatchObject({
+        rejected: 'This tab has no “This device” level.',
     });
     expect(await w.act('settings.range', { from: 'user', to: 'chat' })).toEqual({
         changed: ['settings', 'settings.live'],
@@ -576,7 +577,7 @@ test('offers only the levels the tab has, and reads a range within them', async 
 
 test("moves a range's ends inward onto the levels a tab has", () => {
     const solo: Level[] = ['default', 'preset:p1', 'user', 'character', 'chat', 'tab'];
-    expect(rangeWithin({ from: 'default', to: 'group' }, solo)).toEqual({ from: 'default', to: 'character' });
+    expect(rangeWithin({ from: 'default', to: 'device' }, solo)).toEqual({ from: 'default', to: 'user' });
     expect(rangeWithin({ from: 'device', to: 'tab' }, solo)).toEqual({ from: 'character', to: 'tab' });
     expect(rangeWithin({ from: 'bookmarks', to: 'bookmarks' }, solo)).toEqual({ from: 'character', to: 'character' });
 });
@@ -584,7 +585,7 @@ test("moves a range's ends inward onto the levels a tab has", () => {
 test('places each preset level below the level that has it above, and leaves a gone preset for the default end', () => {
     const levels: Level[] = ['default', 'preset:a', 'user', 'preset:b', 'character', 'tab'];
     expect(rangeWithin({ from: 'preset:b', to: 'tab' }, levels)).toEqual({ from: 'preset:b', to: 'tab' });
-    expect(rangeWithin({ from: 'device', to: 'group' }, levels)).toEqual({ from: 'character', to: 'character' });
+    expect(rangeWithin({ from: 'device', to: 'character' }, levels)).toEqual({ from: 'character', to: 'character' });
     expect(rangeWithin({ from: 'preset:gone', to: 'preset:gone' }, levels)).toEqual({ from: 'default', to: 'user' });
     expect(rangeWithin({ from: 'default', to: 'preset:a' }, levels)).toEqual({ from: 'default', to: 'preset:a' });
 });
