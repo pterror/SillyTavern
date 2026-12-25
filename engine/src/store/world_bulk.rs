@@ -4,6 +4,7 @@ use super::StoreError;
 use super::chat_query::Js;
 use super::derive::{Out, View};
 use super::kinds::key;
+use super::order;
 use super::relations::{self, RELATION_CHANGES_PER_STEP};
 use super::world_search::{self, Selected};
 use crate::keyspace::val::get_u64;
@@ -95,7 +96,7 @@ fn chosen(walked: &[u64], except: &HashSet<u64>) -> Vec<u64> {
 
 fn relations_in_use_targeting(view: &View, book: u64, entity: u64) -> Result<u64, StoreError> {
     let mut count = 0;
-    for kind in relations::kinds_of_relations_in_use_targeting(view, book, entity)? {
+    for kind in order::relation_kinds(view, book, entity)? {
         count += relations::count_of_relations_of_kind_targeting(view, book, kind, entity)?;
         if count >= RELATION_CHANGES_PER_STEP as u64 {
             break;
@@ -167,10 +168,10 @@ pub fn bulk_chunk(view: &View, cache: &StatsCache, query: &BulkQuery) -> Result<
     let entities = chosen(&walked.entries, &query.except);
     let rewrites = match query.action {
         BulkAction::MoveTo { kind, target } => {
-            relations::bulk_relation_rewrites(view, query.book, kind, target, &entities, true)?
+            relations::bulk_relation_rewrites(view, kind, target, &entities, true)?
         }
         BulkAction::AlsoPutIn { kind, target } => {
-            relations::bulk_relation_rewrites(view, query.book, kind, target, &entities, false)?
+            relations::bulk_relation_rewrites(view, kind, target, &entities, false)?
         }
         BulkAction::Delete | BulkAction::Set => Js::Arr(Vec::new()),
     };

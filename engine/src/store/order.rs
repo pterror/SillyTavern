@@ -2,6 +2,9 @@
 //!
 //! A node's height is a function of its id, so it never changes and nothing is rebalanced or renumbered. Ranks are
 //! 1-based; the head is rank 0. Expected costs: O(1) append; O(log n) insert elsewhere, remove, rank, select.
+//!
+//! A node is *counted*, or only keeps its place: `count`, `rank`, `at_rank`, `from_rank` and `next_counted` see counted
+//! nodes only, everything else sees all of them. Messages are always counted.
 
 use std::collections::BTreeMap;
 
@@ -19,7 +22,7 @@ pub const LIST_GROUPS: u64 = 304;
 pub const LEVELS: usize = 32;
 
 /// List identity: fixed-width `(space, id, group)`. A tree's openings form one list per group (`greeting_id + 1`, or
-/// 0 if none); a message's replies form one list.
+/// 0 if none); a message's replies form one list; a lorebook's relations of one kind to one place form one list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct List {
     space: u64,
@@ -29,6 +32,8 @@ pub struct List {
 
 pub const CHILDREN: u64 = 0;
 pub const ROOTS: u64 = 1;
+/// The lorebook's id is added.
+const RELATIONS: u64 = 2;
 
 impl List {
     pub fn children(parent: u64) -> List {
@@ -47,6 +52,15 @@ impl List {
         }
     }
 
+    /// The places in `book` that have a relation of `kind` to `target`.
+    pub fn relations(book: u64, kind: u64, target: u64) -> List {
+        List {
+            space: RELATIONS + book,
+            id: target,
+            group: kind,
+        }
+    }
+
     pub fn group(self) -> u64 {
         self.group
     }
@@ -59,8 +73,9 @@ impl List {
         k
     }
 
+    /// Set while the list has a counted node.
     fn groups_key(self) -> Option<Vec<u8>> {
-        (self.space == ROOTS).then(|| self.key(LIST_GROUPS))
+        (self.space != CHILDREN).then(|| self.key(LIST_GROUPS))
     }
 
     fn link_key(self, x: u64, level: usize) -> Vec<u8> {
@@ -148,8 +163,15 @@ fn enc(v: Option<u64>) -> u64 {
 struct Link {
     prev: At,
     next: Option<u64>,
+    /// Counted nodes after this one, up to and including `next`.
     span: u64,
 }
+
+const NO_LINK: Link = Link {
+    prev: At::Head,
+    next: None,
+    span: 0,
+};
 
 /// Reads see this operation's own writes; writes are kept in commit order.
 pub struct Writes<'v, 'w> {
@@ -240,6 +262,11 @@ fn link(r: &impl Read, list: List, at: At, level: usize) -> Result<Option<Link>,
     }
 }
 
+/// `at`'s link on a level it must have.
+fn link_at(r: &impl Read, list: List, at: At, level: usize) -> Result<Link, StoreError> {
+    link(r, list, at, level)?.ok_or_else(|| bad("link"))
+}
+
 fn put_link(w: &mut Writes, list: List, at: At, level: usize, l: Link) {
     match at {
         At::Head => w.put(list.head_key(level), varints(&[enc(l.next), l.span])),
@@ -256,6 +283,7 @@ fn put_link(w: &mut Writes, list: List, at: At, level: usize, l: Link) {
     }
 }
 
+/// The last node with this level, and how many counted nodes there are up to and including it.
 fn tail(r: &impl Read, list: List, level: usize) -> Result<Option<(u64, u64)>, StoreError> {
     r.read(&list.tail_key(level))?
         .map(|b| {
@@ -266,6 +294,7 @@ fn tail(r: &impl Read, list: List, level: usize) -> Result<Option<(u64, u64)>, S
         .transpose()
 }
 
+/// Counted nodes.
 pub fn count(r: &impl Read, list: List) -> Result<u64, StoreError> {
     Ok(match r.read(&list.count_key())? {
         Some(b) => parse_varints::<1>(&b).map_err(|_| bad("count"))?[0],
@@ -286,66 +315,94 @@ pub fn last(r: &impl Read, list: List) -> Result<Option<u64>, StoreError> {
 }
 
 pub fn next(r: &impl Read, list: List, x: u64) -> Result<Option<u64>, StoreError> {
-    Ok(link(r, list, At::Node(x), 0)?
-        .ok_or_else(|| bad("member"))?
-        .next)
+    Ok(link_at(r, list, At::Node(x), 0)?.next)
 }
 
 pub fn prev(r: &impl Read, list: List, x: u64) -> Result<Option<u64>, StoreError> {
-    Ok(
-        match link(r, list, At::Node(x), 0)?
-            .ok_or_else(|| bad("member"))?
-            .prev
-        {
-            At::Head => None,
-            At::Node(p) => Some(p),
-        },
-    )
+    Ok(match link_at(r, list, At::Node(x), 0)?.prev {
+        At::Head => None,
+        At::Node(p) => Some(p),
+    })
 }
 
-/// Distance from the head to `at`, climbing each node's top level.
+/// Whether `x`, a node of the list, is counted.
+pub fn is_counted(r: &impl Read, list: List, x: u64) -> Result<bool, StoreError> {
+    let prev = link_at(r, list, At::Node(x), 0)?.prev;
+    Ok(link_at(r, list, prev, 0)?.span == 1)
+}
+
+/// Counted nodes up to and including `at`, climbing each node's top level.
 fn place_of(r: &impl Read, list: List, mut at: At) -> Result<u64, StoreError> {
     let mut rank = 0;
     while let At::Node(x) = at {
         let top = height(x) - 1;
-        let l = link(r, list, at, top)?.ok_or_else(|| bad("member"))?;
-        let span = link(r, list, l.prev, top)?.ok_or_else(|| bad("link"))?.span;
-        rank += span;
-        at = l.prev;
+        let prev = link_at(r, list, at, top)?.prev;
+        rank += link_at(r, list, prev, top)?.span;
+        at = prev;
     }
     Ok(rank)
 }
 
-/// 1-based rank of `x` in its list.
+/// 1-based rank of `x` in its list. If `x` isn't counted, that of the counted node before it, 0 if there is none.
 pub fn rank(r: &impl Read, list: List, x: u64) -> Result<u64, StoreError> {
     place_of(r, list, At::Node(x))
 }
 
-/// Node at 1-based `rank`.
+/// Counted node at 1-based `rank`.
 pub fn at_rank(r: &impl Read, list: List, rank: u64) -> Result<Option<u64>, StoreError> {
     if rank == 0 {
         return Ok(None);
     }
+    // Above an empty level, all are empty.
+    let mut levels = 0;
+    while levels < LEVELS && link(r, list, At::Head, levels)?.is_some() {
+        levels += 1;
+    }
     let mut at = At::Head;
     let mut pos = 0;
-    for level in (0..LEVELS).rev() {
-        while let Some(l) = link(r, list, at, level)? {
+    let mut found = None;
+    for level in (0..levels).rev() {
+        loop {
+            let l = link_at(r, list, at, level)?;
             match l.next {
-                Some(n) if pos + l.span <= rank => {
+                Some(n) if pos + l.span < rank => {
                     pos += l.span;
                     at = At::Node(n);
                 }
-                _ => break,
+                next => {
+                    found = next;
+                    break;
+                }
             }
         }
-        if pos == rank {
-            return Ok(match at {
-                At::Head => None,
-                At::Node(x) => Some(x),
-            });
-        }
     }
-    Ok(None)
+    Ok(found)
+}
+
+/// The counted node after `x`, a node that need not be counted itself.
+pub fn next_counted(r: &impl Read, list: List, x: u64) -> Result<Option<u64>, StoreError> {
+    let l = link_at(r, list, At::Node(x), 0)?;
+    match l.next {
+        Some(_) if l.span == 0 => at_rank(r, list, rank(r, list, x)? + 1),
+        next => Ok(next),
+    }
+}
+
+/// Up to `limit` counted nodes in order, starting at 1-based `rank`.
+pub fn from_rank(r: &impl Read, list: List, rank: u64, limit: usize) -> Result<Vec<u64>, StoreError> {
+    let mut out = Vec::new();
+    if limit == 0 {
+        return Ok(out);
+    }
+    let mut cur = at_rank(r, list, rank)?;
+    while let Some(x) = cur {
+        out.push(x);
+        if out.len() == limit {
+            break;
+        }
+        cur = next_counted(r, list, x)?;
+    }
+    Ok(out)
 }
 
 /// Up to `limit` nodes in order, starting with `from`.
@@ -367,7 +424,8 @@ pub fn page_from(
     Ok(out)
 }
 
-/// Per level: the nearest node at or before `from` with that level, and its distance to the slot after `from`.
+/// Per level: the nearest node at or before `from` with that level, and how many counted nodes come after it, up to and
+/// including `from`.
 fn predecessors(
     r: &impl Read,
     list: List,
@@ -376,13 +434,13 @@ fn predecessors(
     let mut p = [At::Head; LEVELS];
     let mut d = [0u64; LEVELS];
     let mut cur = from;
-    let mut dist = 1;
+    let mut dist = 0;
     for level in 0..LEVELS {
         while cur.height() <= level {
             let top = cur.height() - 1;
-            let l = link(r, list, cur, top)?.ok_or_else(|| bad("member"))?;
-            dist += link(r, list, l.prev, top)?.ok_or_else(|| bad("link"))?.span;
-            cur = l.prev;
+            let prev = link_at(r, list, cur, top)?.prev;
+            dist += link_at(r, list, prev, top)?.span;
+            cur = prev;
         }
         p[level] = cur;
         d[level] = dist;
@@ -390,7 +448,8 @@ fn predecessors(
     Ok((p, d))
 }
 
-fn rank_after(
+/// Rank of the node `predecessors` was asked about.
+fn rank_of(
     r: &impl Read,
     list: List,
     p: &[At; LEVELS],
@@ -407,63 +466,67 @@ pub enum Where {
     Last,
 }
 
-fn shift_tails(
-    w: &mut Writes,
-    list: List,
-    from_rank: u64,
-    by: i64,
-    skip: &[bool; LEVELS],
-) -> Result<(), StoreError> {
-    for (level, &skipped) in skip.iter().enumerate() {
-        if skipped {
-            continue;
-        }
-        if let Some((x, rank)) = tail(w, list, level)?
-            && rank >= from_rank
-        {
-            w.put(
-                list.tail_key(level),
-                varints(&[x, rank.saturating_add_signed(by)]),
-            );
+fn shift_tail(w: &mut Writes, list: List, level: usize, by: i64) -> Result<(), StoreError> {
+    let (x, rank) = tail(w, list, level)?.ok_or_else(|| bad("tail"))?;
+    w.put(list.tail_key(level), varints(&[x, rank.saturating_add_signed(by)]));
+    Ok(())
+}
+
+/// Adds `by` to the span each of `p` has on its level, from level `from` up.
+fn shift_spans(w: &mut Writes, list: List, p: &[At; LEVELS], from: usize, by: i64) -> Result<(), StoreError> {
+    for (level, at) in p.iter().enumerate().skip(from) {
+        let Some(mut l) = link(w, list, *at, level)?.filter(|l| l.next.is_some()) else {
+            break; // nor does anything follow on the levels above
+        };
+        l.span = l.span.saturating_add_signed(by);
+        put_link(w, list, *at, level, l);
+        shift_tail(w, list, level, by)?;
+    }
+    Ok(())
+}
+
+fn change_count(w: &mut Writes, list: List, by: i64) -> Result<(), StoreError> {
+    let was = count(w, list)?;
+    let now = was.checked_add_signed(by).ok_or_else(|| bad("count"))?;
+    if now == 0 {
+        w.del(list.count_key());
+    } else {
+        w.put(list.count_key(), varints(&[now]));
+    }
+    if let Some(k) = list.groups_key() {
+        if was == 0 {
+            w.put(k, Vec::new());
+        } else if now == 0 {
+            w.del(k);
         }
     }
     Ok(())
 }
 
-/// Inserts `x`, which must not be in the list yet.
+/// Inserts `x`, which must not be in the list yet, and counts it.
 pub fn insert(w: &mut Writes, list: List, x: u64, to: Where) -> Result<(), StoreError> {
+    insert_as(w, list, x, to, true)
+}
+
+pub fn insert_as(w: &mut Writes, list: List, x: u64, to: Where, counted: bool) -> Result<(), StoreError> {
     if contains(w, list, x)? {
         return Err(StoreError::Rejected(format!("{x} already in list")));
     }
-    let n = count(w, list)?;
+    let one = u64::from(counted);
     let h = height(x);
     match to {
         Where::Last => {
-            let rank = n + 1;
+            let rank = count(w, list)? + one;
             for level in 0..h {
                 let (p, p_rank) = match tail(w, list, level)? {
                     Some((t, tp)) => (At::Node(t), tp),
                     None => (At::Head, 0),
                 };
-                let mut pl = link(w, list, p, level)?.unwrap_or(Link {
-                    prev: At::Head,
-                    next: None,
-                    span: 0,
-                });
+                let mut pl = link(w, list, p, level)?.unwrap_or(NO_LINK);
                 pl.next = Some(x);
                 pl.span = rank - p_rank;
                 put_link(w, list, p, level, pl);
-                put_link(
-                    w,
-                    list,
-                    At::Node(x),
-                    level,
-                    Link {
-                        prev: p,
-                        next: None,
-                        span: 0,
-                    },
-                );
+                put_link(w, list, At::Node(x), level, Link { prev: p, ..NO_LINK });
                 w.put(list.tail_key(level), varints(&[x, rank]));
             }
         }
@@ -478,55 +541,35 @@ pub fn insert(w: &mut Writes, list: List, x: u64, to: Where) -> Result<(), Store
                 _ => At::Head,
             };
             let (p, d) = predecessors(w, list, from)?;
-            let rank = rank_after(w, list, &p, &d)?;
-            shift_tails(w, list, rank, 1, &[false; LEVELS])?;
-            for level in 0..LEVELS {
-                let pl = link(w, list, p[level], level)?;
-                if level < h {
-                    let mut pl = pl.unwrap_or(Link {
-                        prev: At::Head,
-                        next: None,
-                        span: 0,
-                    });
-                    let mine = match pl.next {
-                        Some(nx) => {
-                            let mut nl =
-                                link(w, list, At::Node(nx), level)?.ok_or_else(|| bad("link"))?;
-                            nl.prev = At::Node(x);
-                            put_link(w, list, At::Node(nx), level, nl);
-                            Link {
-                                prev: p[level],
-                                next: Some(nx),
-                                span: pl.span + 1 - d[level],
-                            }
+            let rank = rank_of(w, list, &p, &d)? + one;
+            for level in 0..h {
+                let mut pl = link(w, list, p[level], level)?.unwrap_or(NO_LINK);
+                let mut mine = Link { prev: p[level], ..NO_LINK };
+                match pl.next {
+                    Some(nx) => {
+                        let mut nl = link_at(w, list, At::Node(nx), level)?;
+                        nl.prev = At::Node(x);
+                        put_link(w, list, At::Node(nx), level, nl);
+                        mine.next = Some(nx);
+                        mine.span = pl.span - d[level];
+                        if counted {
+                            shift_tail(w, list, level, 1)?;
                         }
-                        None => {
-                            w.put(list.tail_key(level), varints(&[x, rank]));
-                            Link {
-                                prev: p[level],
-                                next: None,
-                                span: 0,
-                            }
-                        }
-                    };
-                    pl.next = Some(x);
-                    pl.span = d[level];
-                    put_link(w, list, p[level], level, pl);
-                    put_link(w, list, At::Node(x), level, mine);
-                } else if let Some(mut pl) = pl
-                    && pl.next.is_some()
-                {
-                    pl.span += 1;
-                    put_link(w, list, p[level], level, pl);
+                    }
+                    None => w.put(list.tail_key(level), varints(&[x, rank])),
                 }
+                pl.next = Some(x);
+                pl.span = d[level] + one;
+                put_link(w, list, p[level], level, pl);
+                put_link(w, list, At::Node(x), level, mine);
+            }
+            if counted {
+                shift_spans(w, list, &p, h, 1)?;
             }
         }
     }
-    w.put(list.count_key(), varints(&[n + 1]));
-    if n == 0
-        && let Some(k) = list.groups_key()
-    {
-        w.put(k, Vec::new());
+    if counted {
+        change_count(w, list, 1)?;
     }
     Ok(())
 }
@@ -535,68 +578,55 @@ pub fn remove(w: &mut Writes, list: List, x: u64) -> Result<(), StoreError> {
     let Some(l0) = link(w, list, At::Node(x), 0)? else {
         return Err(StoreError::Rejected(format!("{x} not in list")));
     };
+    let counted = is_counted(w, list, x)?;
     let (p, d) = predecessors(w, list, l0.prev)?;
-    let rank = rank_after(w, list, &p, &d)?;
+    let before = rank_of(w, list, &p, &d)?;
     let h = height(x);
-    let mut tail_set = [false; LEVELS];
-    for level in 0..LEVELS {
-        let pl = link(w, list, p[level], level)?;
-        if level < h {
-            let mine = link(w, list, At::Node(x), level)?.ok_or_else(|| bad("link"))?;
-            let mut pl = pl.ok_or_else(|| bad("link"))?;
-            match mine.next {
-                Some(nx) => {
-                    let mut nl = link(w, list, At::Node(nx), level)?.ok_or_else(|| bad("link"))?;
-                    nl.prev = p[level];
-                    put_link(w, list, At::Node(nx), level, nl);
-                    pl.next = Some(nx);
-                    pl.span = d[level] + mine.span - 1;
-                    put_link(w, list, p[level], level, pl);
-                }
-                None => {
-                    match p[level] {
-                        At::Head => {
-                            w.del(list.head_key(level));
-                            w.del(list.tail_key(level));
-                        }
-                        at => {
-                            pl.next = None;
-                            pl.span = 0;
-                            put_link(w, list, at, level, pl);
-                            w.put(
-                                list.tail_key(level),
-                                varints(&[
-                                    match at {
-                                        At::Node(t) => t,
-                                        At::Head => unreachable!(),
-                                    },
-                                    rank - d[level],
-                                ]),
-                            );
-                        }
-                    }
-                    tail_set[level] = true;
+    for level in 0..h {
+        let mine = link_at(w, list, At::Node(x), level)?;
+        let mut pl = link_at(w, list, p[level], level)?;
+        match (mine.next, p[level]) {
+            (Some(nx), at) => {
+                let mut nl = link_at(w, list, At::Node(nx), level)?;
+                nl.prev = at;
+                put_link(w, list, At::Node(nx), level, nl);
+                pl.next = Some(nx);
+                pl.span = d[level] + mine.span;
+                put_link(w, list, at, level, pl);
+                if counted {
+                    shift_tail(w, list, level, -1)?;
                 }
             }
-            w.del(list.link_key(x, level));
-        } else if let Some(mut pl) = pl
-            && pl.next.is_some()
-        {
-            pl.span -= 1;
-            put_link(w, list, p[level], level, pl);
+            (None, At::Head) => {
+                w.del(list.head_key(level));
+                w.del(list.tail_key(level));
+            }
+            (None, At::Node(t)) => {
+                pl.next = None;
+                pl.span = 0;
+                put_link(w, list, At::Node(t), level, pl);
+                w.put(list.tail_key(level), varints(&[t, before - d[level]]));
+            }
         }
+        w.del(list.link_key(x, level));
     }
-    shift_tails(w, list, rank + 1, -1, &tail_set)?;
-    let n = count(w, list)?;
-    if n <= 1 {
-        w.del(list.count_key());
-        if let Some(k) = list.groups_key() {
-            w.del(k);
-        }
-    } else {
-        w.put(list.count_key(), varints(&[n - 1]));
+    if counted {
+        shift_spans(w, list, &p, h, -1)?;
+        change_count(w, list, -1)?;
     }
     Ok(())
+}
+
+/// Counts `x`, a node of the list, or no longer does. It keeps its place.
+pub fn set_counted(w: &mut Writes, list: List, x: u64, counted: bool) -> Result<(), StoreError> {
+    if is_counted(w, list, x)? == counted {
+        return Ok(());
+    }
+    let by = if counted { 1 } else { -1 };
+    let before = link_at(w, list, At::Node(x), 0)?.prev;
+    let (p, _) = predecessors(w, list, before)?;
+    shift_spans(w, list, &p, 0, by)?;
+    change_count(w, list, by)
 }
 
 /// Every node in order. Conversions and tests only: reads the whole list.
@@ -609,8 +639,16 @@ pub fn all(r: &impl Read, list: List) -> Result<Vec<u64>, StoreError> {
 
 /// Groups that hold the tree's openings, ascending.
 pub fn root_groups(view: &View, tree: u64) -> Result<Vec<u64>, StoreError> {
-    let p = groups_prefix(tree);
-    view.scan(&p, &key::prefix_end(&p), usize::MAX)?
+    groups(view, &groups_prefix(ROOTS, tree))
+}
+
+/// Kinds of the counted relations to `target`, ascending.
+pub fn relation_kinds(view: &View, book: u64, target: u64) -> Result<Vec<u64>, StoreError> {
+    groups(view, &groups_prefix(RELATIONS + book, target))
+}
+
+fn groups(view: &View, p: &[u8]) -> Result<Vec<u64>, StoreError> {
+    view.scan(p, &key::prefix_end(p), usize::MAX)?
         .into_iter()
         .map(|(k, _)| {
             let mut at = p.len();
@@ -621,7 +659,7 @@ pub fn root_groups(view: &View, tree: u64) -> Result<Vec<u64>, StoreError> {
 
 /// The lowest group above `group` (None: the lowest of all) that holds openings of the tree.
 pub fn root_group_after(view: &View, tree: u64, group: Option<u64>) -> Result<Option<u64>, StoreError> {
-    let p = groups_prefix(tree);
+    let p = groups_prefix(ROOTS, tree);
     let start = match group {
         Some(g) => {
             let mut k = p.clone();
@@ -639,7 +677,7 @@ pub fn root_group_after(view: &View, tree: u64, group: Option<u64>) -> Result<Op
 
 /// Up to `limit` of the highest groups holding the tree's openings, descending.
 pub fn last_root_groups(view: &View, tree: u64, limit: usize) -> Result<Vec<u64>, StoreError> {
-    let p = groups_prefix(tree);
+    let p = groups_prefix(ROOTS, tree);
     view.scan_vals_rev(&p, &key::prefix_end(&p), limit)?
         .into_iter()
         .map(|(k, _)| {
@@ -649,9 +687,9 @@ pub fn last_root_groups(view: &View, tree: u64, limit: usize) -> Result<Vec<u64>
         .collect()
 }
 
-fn groups_prefix(tree: u64) -> Vec<u8> {
+fn groups_prefix(space: u64, id: u64) -> Vec<u8> {
     let mut k = key::of(LIST_GROUPS);
-    put_u64(&mut k, ROOTS);
-    put_u64(&mut k, tree);
+    put_u64(&mut k, space);
+    put_u64(&mut k, id);
     k
 }

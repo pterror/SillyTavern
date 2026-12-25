@@ -849,11 +849,14 @@ pub struct BookWithEntries {
     pub entity: Option<library_query::Entity>,
     /// In list order.
     pub entries: Vec<PlacedEntry>,
+    pub relation_orders: Js,
 }
 
 pub struct PlacedEntry {
     pub place: Place,
     pub entry: BatchItem<library_query::Entity>,
+    /// The place's relations as they are stored.
+    pub relations: Option<Vec<u8>>,
 }
 
 pub fn read_book(view: &View, book: u64) -> Result<BookWithEntries, StoreError> {
@@ -861,13 +864,15 @@ pub fn read_book(view: &View, book: u64) -> Result<BookWithEntries, StoreError> 
     for place in super::places::all_places(view, book)? {
         let read = library_query::entities(view, &[place.entry], None)?.pop();
         if let Some(entry) = read.and_then(BatchItem::existing) {
-            entries.push(PlacedEntry { place, entry });
+            let relations = super::relations::stored_relations_field(view, place.id)?;
+            entries.push(PlacedEntry { place, entry, relations });
         }
     }
     Ok(BookWithEntries {
         id: book,
         entity: library_query::entity(view, book)?,
         entries,
+        relation_orders: super::relations::all_relation_orders(view, book)?,
     })
 }
 

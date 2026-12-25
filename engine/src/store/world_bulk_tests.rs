@@ -2,10 +2,12 @@ use std::collections::HashSet;
 use std::fs;
 
 use super::chat_query::Js;
-use super::relations_tests::{IN, drop_value, set_json, set_text, soft_delete};
+use super::order::Where;
+use super::relations;
+use super::relations_tests::{IN, drop_value, relation_place, set_json, set_text, soft_delete, strong};
 use super::world_bulk::{self, BulkAction, BulkQuery};
-use super::world_search::{Selected, walk_selected};
-use super::world_search_tests::{SMALL, field, list, pool, set_code_text, text_of, words, world};
+use super::world_search::{Chip, Depth, Selected, walk_selected};
+use super::world_search_tests::{SMALL, entry, field, list, pool, set_code_text, text_of, words, world};
 use super::*;
 use crate::log::format::FieldRef;
 use crate::search::query::StatsCache;
@@ -104,11 +106,6 @@ fn rewrites(chunk: &Js) -> Vec<(u64, String)> {
         .collect()
 }
 
-fn position_of(json: &str, target: u64) -> String {
-    let at = json.find(&format!("\"targetEntry\":\"{target}\"")).unwrap();
-    let from = json[at..].find("\"position\":\"").unwrap() + at + 12;
-    json[from..from + json[from..].find('"').unwrap()].to_string()
-}
 
 #[test]
 fn running_bulk_job_found_by_marker() {
@@ -224,20 +221,9 @@ fn move_to_replaces_and_put_in_adds() {
         vec![105, 104, 109],
         "target not put in itself; entry already only in it unchanged"
     );
-    let (new_one, moved_one) = (&moved[0].1, &moved[1].1);
-    assert!(!new_one.contains("\"102\"") && new_one.contains("\"targetEntry\":\"103\""));
-    assert!(
-        position_of(new_one, 103).as_str() > "c",
-        "after the region's last entry"
-    );
-    assert!(
-        position_of(moved_one, 103) > position_of(new_one, 103),
-        "positions ascend"
-    );
-    assert_eq!(
-        moved[2].1,
-        r#"[{"kind":1,"targetEntry":"103","position":"c"}]"#
-    );
+    for (_, json) in &moved {
+        assert_eq!(json, r#"[{"kind":1,"targetEntry":"103"}]"#);
+    }
 
     let added = rewrites(&chunk(
         &store,
@@ -281,6 +267,30 @@ fn move_to_replaces_and_put_in_adds() {
         text_of(field(&ended, "ended")),
         "This world has no such relation kind."
     );
+    store.close();
+}
+
+#[test]
+fn a_walk_of_relations_goes_on_after_moving_what_it_walked() {
+    let store = opened("moved");
+    let entries: Vec<u64> = (121..=129).collect();
+    let made = entries.iter().flat_map(|e| entry(*e, 1, "", "", &[(IN, 105, false)])).collect();
+    store.commit_wait(made).unwrap();
+    let to = |e: u64, target: u64| set_json(e, relations::relations_field(), &strong(&[(IN, target)]));
+    for depth in [Depth::Directly, Depth::AnyDepth] {
+        let chip = Selected::Filter { clauses: Vec::new(), chips: vec![Chip { kind: IN, target: 105, depth }] };
+        let (first, cursor) = walk(&store, &chip, None, 3);
+        assert_eq!(first, [121, 122, 123]);
+        store.commit_wait(first.iter().map(|e| to(*e, 104)).collect()).unwrap();
+        let (second, cursor) = walk(&store, &chip, cursor, 2);
+        assert_eq!(second, [124, 125]);
+        // The next one goes too, but not by the walk.
+        store.commit_wait(second.iter().chain(&[126]).map(|e| to(*e, 104)).collect()).unwrap();
+        let (third, cursor) = walk(&store, &chip, cursor, 100);
+        assert_eq!((third, cursor), (vec![127, 128, 129], None));
+        store.commit_wait((121..=126).rev().map(|e| to(e, 105)).collect()).unwrap();
+        store.commit_wait(entries.iter().map(|e| relation_place(*e, IN, 105, Where::Last)).collect()).unwrap();
+    }
     store.close();
 }
 

@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use super::StoreError;
+use super::background::Picking;
 use super::chat::{self, APPEND_OWNER, parent_of, require_message};
 use super::order::{self, List, Writes};
 use super::derive::{Deriver, Layer, Loc, Out, View};
@@ -243,12 +244,16 @@ impl Deriver for SubtreeDelete {
 }
 
 /// The line to delete next. One inside another goes first, since its messages are deleted by the messages above them.
-fn next_root(view: &View) -> Result<Option<(u64, [u64; 4])>, StoreError> {
-    let pp = key::of(PRUNE);
-    let Some((pk, v)) = view.scan(&pp, &key::prefix_end(&pp), 1)?.into_iter().next() else {
+fn next_root(view: &View, picking: &mut Picking) -> Result<Option<(u64, [u64; 4])>, StoreError> {
+    let tree_of = |v: &[u8]| parse_varints::<4>(v).ok().map(|[tree, ..]| tree);
+    let waits = |_: &[u8], v: &[u8]| tree_of(v).is_some_and(|tree| picking.is_tree_held(PRUNE, tree));
+    let Some((pk, v)) = picking.first(view, PRUNE, waits)? else {
         return Ok(None);
     };
-    let mut r = get_u64(&pk, &mut pp.len()).ok_or_else(|| bad("pending root key"))?;
+    picking.pick(&pk, tree_of(&v), "deleting messages".into());
+    let mut r = get_u64(&pk, &mut key::of(PRUNE).len()).ok_or_else(|| bad("pending root key"))?;
+    let what = |r: u64| format!("deleting message {r} and those below it");
+    picking.pick(&pk, tree_of(&v), what(r));
     let mut at = parse_varints::<4>(&v)?;
     let tree = at[0];
     // None comes to be inside a line whose deletion has begun.
@@ -258,6 +263,7 @@ fn next_root(view: &View) -> Result<Option<(u64, [u64; 4])>, StoreError> {
                 r = inner;
             }
         }
+        picking.pick(&key::id(PRUNE, r), Some(tree), what(r));
         let v = view.get(&key::id(PRUNE, r))?.ok_or_else(|| bad("pending root"))?;
         at = parse_varints::<4>(&v)?;
     }
@@ -268,8 +274,8 @@ fn first_reply(view: &View, m: u64) -> Result<Option<u64>, StoreError> {
     order::first(view, List::children(m))
 }
 
-pub fn step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
-    let Some((r, [tree, cur, rp, rl])) = next_root(view)? else {
+pub fn step(view: &View, out: &mut Out, picking: &mut Picking) -> Result<bool, StoreError> {
+    let Some((r, [tree, cur, rp, rl])) = next_root(view, picking)? else {
         return Ok(false);
     };
     let time = chat::time_at(&view.record(rp)?.0, 3);

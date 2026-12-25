@@ -2,7 +2,8 @@ use super::StoreError;
 use super::chat_query::Js;
 use super::derive::View;
 use super::entry_label::{self, COMMENT, CONTENT};
-use super::kinds::{key, text_value};
+use super::kinds::text_value;
+use super::order::{self, List};
 use super::places::{Place, place_in};
 use super::relations;
 use super::world_order_tree as tree;
@@ -142,10 +143,7 @@ fn draw_entry(
     } else {
         cells - 1
     };
-    let prefix = relations::relations_of_kind_targeting_prefix(book, kind, entity);
-    for (stored_key, _) in view.scan(&prefix, &key::prefix_end(&prefix), fitting_relations as usize)? {
-        let (_, source) =
-            relations::position_and_source_of_relation_of_kind_targeting(&prefix, &stored_key)?;
+    for source in order::from_rank(view, List::relations(book, kind, entity), 1, fitting_relations as usize)? {
         path.push(source);
         let related = draw_entry(view, grouping, layout, path);
         path.pop();
@@ -213,16 +211,9 @@ fn top_level_from_rank(
         .iter()
         .map(tree::entity_of_order_key)
         .collect()),
-        Grouping::Backlinks { book, kind, entry } => tree::from_rank(
-            view,
-            &relations::sources_tree(book, kind, entry),
-            tree::CountScope::Every,
-            rank,
-            amount,
-        )?
-        .iter()
-        .map(|leaf| relations::source_of_leaf(leaf))
-        .collect(),
+        Grouping::Backlinks { book, kind, entry } => {
+            order::from_rank(view, List::relations(book, kind, entry), rank + 1, amount)
+        }
     }
 }
 
@@ -246,12 +237,10 @@ fn top_level_rank_of(
     let (book, kind) = match grouping {
         Grouping::World { book, kind } => (book, kind),
         Grouping::Backlinks { book, kind, entry } => {
-            let Some(position) = relations::position_in_use(view, entity, kind, entry)? else {
+            if !relations::is_in_use(view, entity, kind, entry)? {
                 return Ok(None);
-            };
-            let leaf = relations::source_leaf(&position, entity);
-            let sources = relations::sources_tree(book, kind, entry);
-            return tree::rank(view, &sources, &leaf, tree::CountScope::Every).map(Some);
+            }
+            return Ok(Some(order::rank(view, List::relations(book, kind, entry), entity)? - 1));
         }
     };
     let Some(place) = place_in(view, book, entity)? else {
@@ -726,7 +715,7 @@ pub fn read_backlinks(
     if place_in(view, book, entry)?.is_none() {
         return Ok(Js::Null);
     }
-    let kinds = relations::kinds_of_relations_in_use_targeting(view, book, entry)?;
+    let kinds = order::relation_kinds(view, book, entry)?;
     let per_source = cards_per_top_level_entry(layout.regions_by_nesting_level).max(1);
     let mut cards_left = max_cards;
     let mut ranges = std::collections::BTreeMap::new();

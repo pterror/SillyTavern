@@ -7,7 +7,7 @@ use std::sync::Arc;
 use super::StoreError;
 use super::chat_query::Js;
 use super::derive::View;
-use super::kinds::key;
+use super::order::{self, List};
 use super::overview;
 use super::relations;
 use super::world_order_tree::{self as tree, CountScope};
@@ -78,7 +78,7 @@ impl Checks {
         for (filter, memo) in self.filters.iter().zip(&mut self.memos) {
             let inside = match filter.is {
                 Is::Target(target, Depth::Directly) => {
-                    entity != target && relations::position_in_use(view, entity, filter.kind, target)?.is_some()
+                    entity != target && relations::is_in_use(view, entity, filter.kind, target)?
                 }
                 Is::Target(target, Depth::AnyDepth) => reaches(view, filter.kind, target, entity, memo)?,
                 Is::Any | Is::No => {
@@ -151,51 +151,38 @@ impl Walk<'_> {
     }
 
     fn sources(&mut self, kind: u64, target: u64) -> Result<(), StoreError> {
-        let prefix = relations::relations_of_kind_targeting_prefix(self.book, kind, target);
-        let end = key::prefix_end(&prefix);
-        let mut start = prefix.clone();
-        loop {
-            let found = self.view.scan(&start, &end, SCANNED_AT_ONCE)?;
-            if found.is_empty() {
+        let list = List::relations(self.book, kind, target);
+        let mut next = order::at_rank(self.view, list, 1)?;
+        while let Some(source) = next {
+            if source != target
+                && let Went::Done = self.take(source)?
+            {
                 return Ok(());
             }
-            for (stored_key, _) in found {
-                let (_, source) = relations::position_and_source_of_relation_of_kind_targeting(&prefix, &stored_key)?;
-                if source != target
-                    && let Went::Done = self.take(source)?
-                {
-                    return Ok(());
-                }
-                start = stored_key;
-                start.push(0);
-            }
+            next = order::next_counted(self.view, list, source)?;
         }
+        Ok(())
     }
 
     // Depth-first walk from `target` through sources of `kind` in drawing order, visiting each entry once.
     fn region(&mut self, kind: u64, target: u64) -> Result<(), StoreError> {
-        let mut frames: Vec<(u64, Option<Vec<u8>>)> = vec![(target, None)];
+        let list = |node| List::relations(self.book, kind, node);
+        let mut frames = vec![(list(target), order::at_rank(self.view, list(target), 1)?)];
         let mut visited = HashSet::from([target]);
-        while let Some((node, after)) = frames.last_mut() {
-            let prefix = relations::relations_of_kind_targeting_prefix(self.book, kind, *node);
-            let mut start = prefix.clone();
-            if let Some(after) = after.as_ref() {
-                start = after.clone();
-                start.push(0);
-            }
-            let Some((stored_key, _)) = self.view.scan(&start, &key::prefix_end(&prefix), 1)?.pop() else {
+        while let Some((siblings, next)) = frames.last_mut() {
+            let Some(source) = *next else {
                 frames.pop();
                 continue;
             };
-            let (_, source) = relations::position_and_source_of_relation_of_kind_targeting(&prefix, &stored_key)?;
-            *after = Some(stored_key);
+            *next = order::next_counted(self.view, *siblings, source)?;
             if !visited.insert(source) {
                 continue;
             }
             if let Went::Done = self.take(source)? {
                 return Ok(());
             }
-            frames.push((source, None));
+            let below = List::relations(self.book, kind, source);
+            frames.push((below, order::at_rank(self.view, below, 1)?));
         }
         Ok(())
     }

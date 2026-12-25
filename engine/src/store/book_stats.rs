@@ -327,10 +327,8 @@ pub fn place_came(view: &View, out: &mut Out, p: &Place) -> Result<(), StoreErro
     relations::place_came(view, &mut came, p)?;
     out.entries.extend(came.entries.iter().cloned());
     came.apply(&mut layer);
-    let field = relations::relations_field();
-    if let Some(json) = super::history::json_value(view, p.id, &field)? {
-        relations::relations_field_written(&view.with_layer(&layer), out, p, Some(&json))?;
-    }
+    let json = super::history::json_value(view, p.id, &relations::relations_field())?;
+    relations::relations_field_written(&view.with_layer(&layer), out, p, json.as_deref())?;
     entry_indexed(view, out, p)?;
     out.add(key::ids(STAT_BOOK, p.book, ENTRIES), 1);
     add(out, STAT_BOOK, p.book, placed_stat(view, p)?);

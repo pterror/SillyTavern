@@ -55,7 +55,9 @@ order upstream's editor showed (`displayIndex`).
 A relation has a **kind** and goes from a source entry to a target entry. A world keeps a list of its kinds, each named
 by the author; a relation names its kind by id, so renaming a kind renames it everywhere. Any shape is allowed:
 several targets of one kind, loops. The relations of a kind targeting an entry are an ordered list
-(`ordered-lists.md`).
+(`ordered-lists.md`); a relation is placed by naming the one it goes after. A new relation goes last, as do those that
+merging kinds brings. In a world file, `relationOrder` has the lists of two relations or more:
+`{ kind, target, entries }`, by uid.
 
 - A **weak** relation draws the entry in the target's region but doesn't keep it off the top level. It is how loops
   are drawn: when a change leaves an entry held only by a loop, the answer says so and the page offers making a

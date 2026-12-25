@@ -12,6 +12,7 @@
 //! whichever is restored first.
 
 use super::StoreError;
+use super::background::Picking;
 use super::bin::{self, Thing};
 use super::chat::{self, APPEND_OWNER, parent_of, require_message};
 use super::derive::{Loc, Out, Steps, View};
@@ -303,15 +304,16 @@ struct Waiting {
     next: u64,
 }
 
+impl Waiting {
+    fn parse(k: &[u8], v: &[u8]) -> Result<Waiting, StoreError> {
+        let [tree, what, next, turn] = super::kinds::parse_varints::<4>(v)?;
+        Ok(Waiting { what, turn, thing: Thing::get(k, &mut key::of(HIDE_STEP).len())?, tree, next })
+    }
+}
+
 fn waiting(view: &View) -> Result<Vec<Waiting>, StoreError> {
     let p = key::of(HIDE_STEP);
-    view.scan(&p, &key::prefix_end(&p), usize::MAX)?
-        .into_iter()
-        .map(|(k, v)| {
-            let [tree, what, next, turn] = super::kinds::parse_varints::<4>(&v)?;
-            Ok(Waiting { what, turn, thing: Thing::get(&k, &mut p.len())?, tree, next })
-        })
-        .collect()
+    view.scan(&p, &key::prefix_end(&p), usize::MAX)?.iter().map(|(k, v)| Waiting::parse(k, v)).collect()
 }
 
 /// Messages of `tree` are about to change places: what is being hidden or restored starts over, as where it has got to
@@ -679,12 +681,30 @@ pub fn tab_gone(view: &View, out: &mut Out, m: u64, split: u64, activity: u64) -
 
 /// One bounded step. What is being restored goes first, so that a step hiding what it is in finds it done; what was
 /// hidden first is hidden first.
-pub fn step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
-    let next = waiting(view)?.into_iter().min_by_key(|w| (w.what == HIDE, w.turn));
+pub fn step(view: &View, out: &mut Out, picking: &mut Picking) -> Result<bool, StoreError> {
+    let p = key::of(HIDE_STEP);
+    let mut ready = Vec::new();
+    for (k, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
+        if picking.is_held(&k) {
+            continue;
+        }
+        picking.pick(&k, None, "hiding or restoring messages".into());
+        let w = Waiting::parse(&k, &v)?;
+        if ![prune::PRUNE, HIDE_STEP].iter().any(|of| picking.is_tree_held(*of, w.tree)) {
+            ready.push(w);
+        }
+    }
+    let next = ready.into_iter().min_by_key(|w| (w.what == HIDE, w.turn));
     let Some(Waiting { what, turn, thing, tree, next }) = next else {
         return Ok(false);
     };
     let hiding = what == HIDE;
+    let doing = if hiding { "hiding" } else { "restoring" };
+    let messages = match thing {
+        Thing::Line(r) => format!("message {r} and those below it"),
+        Thing::Entity(e) => format!("the messages of {e}"),
+    };
+    picking.pick(&thing.key(HIDE_STEP), Some(tree), format!("{doing} {messages}"));
     let mut steps = Steps::new(view);
     let item = bin::item_of(view, thing)?;
     let mut cur = match (next.checked_sub(1), thing) {

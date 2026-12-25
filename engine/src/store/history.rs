@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use super::StoreError;
+use super::background::Picking;
 use super::books::{self, ENTRY, LINKS, PLACE};
 use super::chat_query::Js;
 use super::derive::{Deriver, Loc, Out, View};
@@ -1856,13 +1857,21 @@ pub fn any_purge_pending(view: &View) -> Result<bool, StoreError> {
     Ok(!view.scan(&p, &key::prefix_end(&p), 1)?.is_empty())
 }
 
-pub fn purge_step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
-    let fp = key::of(PURGE);
-    let Some((fk, v)) = view.scan(&fp, &key::prefix_end(&fp), 1)?.into_iter().next() else {
+/// Whether a purge that failed may have been begun by the record at `pos`.
+pub fn failed_purge_of(view: &View, picking: &Picking, pos: u64) -> Result<bool, StoreError> {
+    for k in picking.held_under(PURGE) {
+        let purge = view.get(k)?.map(|v| PendingPurge::parse(&v));
+        if purge.is_some_and(|purge| purge.map_or(true, |purge| purge.at.pos == pos)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+pub fn purge_step(view: &View, out: &mut Out, picking: &mut Picking) -> Result<bool, StoreError> {
+    let Some((e, fk, v)) = picking.pick_first(view, PURGE, "erasing the history of")? else {
         return Ok(false);
     };
-    let mut at = fp.len();
-    let e = get_u64(&fk, &mut at).ok_or_else(|| corrupt("a purge key doesn't decode"))?;
     let mut f = PendingPurge::parse(&v)?;
     let hp = key::id(HIST, e);
     let found = view.scan(&f.cursor, &key::prefix_end(&hp), PURGE_SLICE)?;

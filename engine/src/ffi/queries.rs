@@ -1470,6 +1470,17 @@ pub fn world_query(op: &str, a: &Obj) -> Result<TreeQuery> {
                     })
             })
         }
+        "worldbuildingRelationOrders" => {
+            let (book, limit) = (req_integer(a, "book")?, req_integer(a, "limit")? as usize);
+            let after = match opt_integer(a, "afterKind")? {
+                Some(kind) => Some((kind, req_integer(a, "afterTarget")?)),
+                None => None,
+            };
+            Box::new(move |store| {
+                store
+                    .chat_query(|view| crate::store::relations::relation_orders(view, book, after, limit))
+            })
+        }
         "worldbuildingRelationsOfNewEntry" => {
             let (book, kind, target) = (
                 req_integer(a, "book")?,

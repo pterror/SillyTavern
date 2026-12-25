@@ -30,7 +30,7 @@ use wake::{Wake, WakeFn};
 use wire::Status;
 
 /// Raised with every change to the functions or the encoding.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 /// Changed keys one notice lists; past that it says that anything may have changed.
 const NOTICE_KEYS: usize = 100_000;
