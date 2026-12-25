@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use super::StoreError;
+use super::background::Picking;
 use super::bin::is_hidden;
 use super::books::{self, BOOK, ENTRY, EntryKey, PLACE, parse_entry_key};
 use super::chat_query::Js;
@@ -358,7 +359,7 @@ pub fn taken_out_erased(view: &View, out: &mut Out, id: u64, book: u64) -> Resul
     relations::deleted_entry_erased(view, out, book, id)
 }
 
-fn touch_place(view: &View, out: &mut Out, p: &Place, at: Loc) -> Result<(), StoreError> {
+pub fn touch_place(view: &View, out: &mut Out, p: &Place, at: Loc) -> Result<(), StoreError> {
     version(view, out, p.id, at)?;
     if is_book(view, p.book)? {
         version(view, out, p.book, at)?;
@@ -442,20 +443,30 @@ fn next_of_book(view: &View, book: u64, limit: usize) -> Result<Vec<u64>, StoreE
 }
 
 /// Erases some places of a lorebook deleted for good, and the entries that nothing holds without them. Whether there
-/// was anything to do. Run only when no purge is pending: the `entityDelete` must stay in the log until the histories
-/// erased for it are gone, and the last step lets go of it.
-pub fn erase_step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
-    let marks = key::of(BOOKS_ERASING);
-    let Some((k, v)) = view.scan(&marks, &key::prefix_end(&marks), 1)?.into_iter().next() else {
+/// was anything to do. Run only when no purge is pending but ones that failed: the `entityDelete` must stay in the log
+/// until the histories erased for it are gone, and the last step lets go of it.
+pub fn erase_step(view: &View, out: &mut Out, picking: &mut Picking) -> Result<bool, StoreError> {
+    let waits = |_: &[u8], v: &[u8]| {
+        parse_loc(v).is_ok_and(|at| history::failed_purge_of(view, picking, at.pos).unwrap_or(true))
+    };
+    let Some((k, v)) = picking.first(view, BOOKS_ERASING, waits)? else {
         return Ok(false);
     };
-    let book = get_u64(&k, &mut marks.len()).ok_or_else(|| corrupt("erasing key"))?;
+    picking.pick(&k, None, "erasing a lorebook".into());
+    let book = get_u64(&k, &mut key::of(BOOKS_ERASING).len()).ok_or_else(|| corrupt("erasing key"))?;
+    picking.pick(&k, None, format!("erasing lorebook {book}"));
     let at = parse_loc(&v)?;
     // The record is accounted dead once, at the end.
     let none = Loc { pos: at.pos, len: 0 };
     let found = next_of_book(view, book, ERASED_AT_ONCE)?;
+    // An earlier erasing of the same history failed, and one record can't stand for both.
+    let check = |e: u64| match picking.is_held(&key::id(history::PURGE, e)) {
+        true => Err(StoreError::Entry(format!("erasing the history of {e}, which is part of it, failed"))),
+        false => Ok(()),
+    };
     let mut steps = Steps::new(view);
     for &id in &found {
+        check(id)?;
         let entry = match place(view, id)? {
             Some(p) => Some(p.entry),
             None => history::gone_entry(view, book, id)?,
@@ -464,6 +475,7 @@ pub fn erase_step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
         if let Some(entry) = entry {
             steps.run(|view, out| {
                 if holders(view, entry)?.is_empty() && !is_hidden(view, entry)? {
+                    check(entry)?;
                     history::erase(view, out, entry, none)?;
                 }
                 Ok(())

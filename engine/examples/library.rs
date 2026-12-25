@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use st_engine::log::format::{FieldRef, Record, Value, kind_by_name};
 use st_engine::store::library::{BY_NAME, CHARACTER, CREATED, DATA, NAME, TAG, WORLD};
 use st_engine::store::library_query::{Filter, Query, RangeField, Sort};
-use st_engine::store::{Store, StoreConfig};
+use st_engine::store::{Reads, Store, StoreConfig};
 
 fn rec(kind: &str, values: Vec<Value>) -> Record {
     Record::new(kind_by_name(kind).unwrap(), values).unwrap()
@@ -228,7 +228,7 @@ fn disk_sectors(dev: &str) -> u64 {
 fn isolated(s: &Store, dev: &str, n: u64, mut action: impl FnMut(u64) -> Vec<Record>) -> [f64; 5] {
     let probe = Instant::now();
     for i in 0..5 {
-        s.commit_wait(action(i)).unwrap();
+        s.commit_wait_current(action(i)).unwrap();
     }
     let est = probe.elapsed() * (n as u32) / 5;
     let d0 = disk_sectors(dev);
@@ -239,7 +239,7 @@ fn isolated(s: &Store, dev: &str, n: u64, mut action: impl FnMut(u64) -> Vec<Rec
     let d1 = disk_sectors(dev);
     let t = Instant::now();
     for i in 5..5 + n {
-        s.commit_wait(action(i)).unwrap();
+        s.commit_wait_current(action(i)).unwrap();
     }
     let ms = t.elapsed().as_secs_f64() * 1000.0 / n as f64;
     let dev_bytes = (disk_sectors(dev) - d1).saturating_sub(idle) as f64 * 512.0 / n as f64;

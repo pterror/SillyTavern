@@ -1,3 +1,4 @@
+pub mod background;
 pub mod basis;
 pub mod bin;
 pub mod who;
@@ -55,6 +56,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock, Weak};
 
+use background::Queue;
 use damage::{BatchItem, guarded};
 use derive::{Layer, Loc, Memo, Out, Pending, View, apply, deriver};
 use kinds::{file_of, key};
@@ -363,18 +365,10 @@ struct Inner {
     clean_cv: Condvar,
     counters: Counters,
     search_stats: crate::search::query::StatsCache,
+    background: background::Background,
     tightening: Mutex<HashSet<crate::search::query::Tighten>>,
     #[cfg(test)]
     tightened: AtomicU64,
-    folding: Mutex<(bool, bool)>,
-    depthing: Mutex<(bool, bool)>,
-    pruning: Mutex<(bool, bool)>,
-    moving: Mutex<(bool, bool)>,
-    residing: Mutex<(bool, bool)>,
-    #[cfg(test)]
-    carriers_paused: AtomicBool,
-    #[cfg(test)]
-    folds_paused: AtomicBool,
     lock: Mutex<Option<Arc<lock::DirLock>>>,
     /// Unique per opening, so one store's `Visited` never matches another store's `Changed`.
     id: u64,
@@ -558,18 +552,10 @@ impl Store {
                 clean_cv: Condvar::new(),
                 counters: Counters::default(),
                 search_stats: Default::default(),
+                background: Default::default(),
                 tightening: Default::default(),
                 #[cfg(test)]
                 tightened: AtomicU64::new(0),
-                folding: Default::default(),
-                depthing: Default::default(),
-                pruning: Default::default(),
-                moving: Default::default(),
-                residing: Default::default(),
-                #[cfg(test)]
-                carriers_paused: AtomicBool::new(false),
-                #[cfg(test)]
-                folds_paused: AtomicBool::new(false),
                 lock: Mutex::new(Some(Arc::new(held))),
                 id: OPENINGS.fetch_add(1, Ordering::Relaxed),
                 watchers: Mutex::default(),
@@ -649,13 +635,13 @@ impl Store {
                 done(r);
                 if ok && let Some(i) = me.upgrade() {
                     if merges {
-                        i.kick_folds();
+                        i.kick(Queue::Folds);
                     }
                     if moves {
-                        i.kick_depths();
+                        i.kick(Queue::Depths);
                     }
                     if prunes {
-                        i.kick_prunes();
+                        i.kick(Queue::Clearing);
                     }
                 }
             });
@@ -669,7 +655,7 @@ impl Store {
     }
 
     /// Commits `records` with bases taken from the current state.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "measure"))]
     pub fn commit_wait_current(&self, records: Vec<Record>) -> StoreResult<Vec<u64>> {
         let bases = self.derived(|v| basis::current(v, &records))?;
         self.commit_wait_from(records, bases)
@@ -832,15 +818,7 @@ impl Store {
         limit: usize,
         done: Box<dyn FnOnce(StoreResult<Option<relations::RelationStep>>) + Send>,
     ) {
-        let next = Arc::new(Mutex::new(None));
-        let found = next.clone();
-        self.inner.submit(Job::Derive(
-            Box::new(move |view, out| {
-                *found.lock().unwrap() = relations::relation_step(view, out, limit)?;
-                Ok(())
-            }),
-            Box::new(move |r| done(r.map(|()| next.lock().unwrap().take()))),
-        ));
+        self.inner.relation_step(limit, done);
     }
 
     #[cfg(test)]
@@ -900,19 +878,16 @@ impl Store {
 
     #[cfg(test)]
     pub(crate) fn pause_carriers(&self, paused: bool) {
-        self.inner.carriers_paused.store(paused, Ordering::SeqCst);
-        if !paused {
-            self.inner.kick_carriers(true);
-            self.inner.kick_carriers(false);
+        for queue in [Queue::Moves, Queue::Reside] {
+            self.inner.background.pause(queue, paused);
+            self.inner.kick(queue);
         }
     }
 
     #[cfg(test)]
     pub(crate) fn pause_folds(&self, paused: bool) {
-        self.inner.folds_paused.store(paused, Ordering::SeqCst);
-        if !paused {
-            self.inner.kick_folds();
-        }
+        self.inner.background.pause(Queue::Folds, paused);
+        self.inner.kick(Queue::Folds);
     }
 
     pub fn read(&self, pos: u64) -> StoreResult<Record> {
@@ -945,6 +920,11 @@ impl Store {
             }
             next = batch_next;
         }
+    }
+
+    /// Background work that failed since the store was opened, each once. It is tried again at the next opening.
+    pub fn failed_steps(&self) -> Vec<background::FailedStep> {
+        self.inner.background.failed()
     }
 
     /// Log files found damaged since the store was opened.
@@ -1740,186 +1720,21 @@ impl Inner {
                     }
                     Ok(())
                 }),
-                Box::new(move |_| {
-                    if let Some(i) = me.upgrade() {
-                        i.tightening.lock().unwrap().remove(&done);
+                Box::new(move |r| {
+                    let Some(i) = me.upgrade() else { return };
+                    match r {
+                        Ok(()) => {
+                            i.tightening.lock().unwrap().remove(&done);
+                        }
+                        // It stays in `tightening`, so each search that meets the block doesn't try it again.
+                        Err(e) => i.background.note(
+                            format!("tightening block {} of a term in the search index of {:?}", done.block, done.scope),
+                            &e,
+                        ),
                     }
                 }),
             ));
         }
-    }
-
-    pub(crate) fn kick_folds(&self) {
-        #[cfg(test)]
-        if self.folds_paused.load(Ordering::SeqCst) {
-            return;
-        }
-        {
-            let mut f = self.folding.lock().unwrap();
-            if f.0 {
-                f.1 = true;
-                return;
-            }
-            *f = (true, false);
-        }
-        self.queue_fold();
-    }
-
-    fn queue_fold(&self) {
-        let more = Arc::new(AtomicBool::new(false));
-        let found = more.clone();
-        let me = self.me.clone();
-        self.submit(Job::Derive(
-            Box::new(move |view, out| {
-                found.store(library::fold_step(view, out)?, Ordering::Relaxed);
-                Ok(())
-            }),
-            Box::new(move |r| {
-                let Some(i) = me.upgrade() else { return };
-                let again = {
-                    let mut f = i.folding.lock().unwrap();
-                    #[cfg(test)]
-                    let paused = i.folds_paused.load(Ordering::SeqCst);
-                    #[cfg(not(test))]
-                    let paused = false;
-                    let again = r.is_ok() && !paused && (more.load(Ordering::Relaxed) || f.1);
-                    *f = (again, false);
-                    again
-                };
-                if again {
-                    i.queue_fold();
-                }
-            }),
-        ));
-    }
-
-    pub(crate) fn kick_depths(&self) {
-        {
-            let mut f = self.depthing.lock().unwrap();
-            if f.0 {
-                f.1 = true;
-                return;
-            }
-            *f = (true, false);
-        }
-        self.queue_depth();
-    }
-
-    pub(crate) fn kick_prunes(&self) {
-        {
-            let mut f = self.pruning.lock().unwrap();
-            if f.0 {
-                f.1 = true;
-                return;
-            }
-            *f = (true, false);
-        }
-        self.queue_prune();
-    }
-
-    fn queue_prune(&self) {
-        let more = Arc::new(AtomicBool::new(false));
-        let found = more.clone();
-        let me = self.me.clone();
-        self.submit(Job::Derive(
-            Box::new(move |view, out| {
-                let found_one = prune::step(view, out)?
-                    || hidden_lines::step(view, out)?
-                    || history::purge_step(view, out)?
-                    || places::erase_step(view, out)?;
-                found.store(found_one, Ordering::Relaxed);
-                Ok(())
-            }),
-            Box::new(move |r| {
-                let Some(i) = me.upgrade() else { return };
-                let again = {
-                    let mut f = i.pruning.lock().unwrap();
-                    let again = r.is_ok() && (more.load(Ordering::Relaxed) || f.1);
-                    *f = (again, false);
-                    again
-                };
-                if again {
-                    i.queue_prune();
-                }
-            }),
-        ));
-    }
-
-    fn queue_depth(&self) {
-        let more = Arc::new(AtomicBool::new(false));
-        let found = more.clone();
-        let me = self.me.clone();
-        self.submit(Job::Derive(
-            Box::new(move |view, out| {
-                found.store(sessions::depth_step(view, out)?, Ordering::Relaxed);
-                Ok(())
-            }),
-            Box::new(move |r| {
-                let Some(i) = me.upgrade() else { return };
-                let again = {
-                    let mut f = i.depthing.lock().unwrap();
-                    let again = r.is_ok() && (more.load(Ordering::Relaxed) || f.1);
-                    *f = (again, false);
-                    again
-                };
-                if again {
-                    i.queue_depth();
-                }
-            }),
-        ));
-    }
-
-    fn kick_carriers(&self, moves: bool) {
-        #[cfg(test)]
-        if self.carriers_paused.load(Ordering::SeqCst) {
-            return;
-        }
-        {
-            let mut f = self.carrier_queue(moves).lock().unwrap();
-            if f.0 {
-                f.1 = true;
-                return;
-            }
-            *f = (true, false);
-        }
-        self.queue_carriers(moves);
-    }
-
-    fn carrier_queue(&self, moves: bool) -> &Mutex<(bool, bool)> {
-        if moves { &self.moving } else { &self.residing }
-    }
-
-    fn queue_carriers(&self, moves: bool) {
-        let more = Arc::new(AtomicBool::new(false));
-        let found = more.clone();
-        let me = self.me.clone();
-        self.submit(Job::Derive(
-            Box::new(move |view, out| {
-                let step = if moves {
-                    carriers::move_step
-                } else {
-                    carriers::reside_step
-                };
-                found.store(step(view, out)?, Ordering::Relaxed);
-                Ok(())
-            }),
-            Box::new(move |r| {
-                let Some(i) = me.upgrade() else { return };
-                let again = {
-                    let mut f = i.carrier_queue(moves).lock().unwrap();
-                    #[cfg(test)]
-                    let paused = i.carriers_paused.load(Ordering::SeqCst);
-                    #[cfg(not(test))]
-                    let paused = false;
-                    let again = r.is_ok() && !paused && (more.load(Ordering::Relaxed) || f.1);
-                    *f = (again, false);
-                    again
-                };
-                if again {
-                    i.queue_carriers(moves);
-                }
-            }),
-        ));
     }
 
     fn carrier_wake(&self, (moves, resides): (bool, bool)) -> Option<Done> {
@@ -1932,10 +1747,10 @@ impl Inner {
                 && let Some(i) = me.upgrade()
             {
                 if moves {
-                    i.kick_carriers(true);
+                    i.kick(Queue::Moves);
                 }
                 if resides {
-                    i.kick_carriers(false);
+                    i.kick(Queue::Reside);
                 }
             }
         })))
@@ -2021,12 +1836,12 @@ impl Inner {
             self.check_act.kick();
             let fold = key::of(key::FOLD);
             if !matches!(self.ks.scan(&fold, &key::prefix_end(&fold), 1), Ok(f) if f.is_empty()) {
-                self.kick_folds();
+                self.kick(Queue::Folds);
             }
             let moving = key::of(key::MOVING);
             if !matches!(self.ks.scan(&moving, &key::prefix_end(&moving), 1), Ok(f) if f.is_empty())
             {
-                self.kick_carriers(true);
+                self.kick(Queue::Moves);
             }
             let scanning = self
                 .ks
@@ -2034,12 +1849,12 @@ impl Inner {
                 .map_err(StoreError::from)
                 .and_then(|b| b.map(|b| carriers::Reside::parse(&b)).transpose());
             if !matches!(&scanning, Ok(r) if r.as_ref().is_none_or(|r| r.scan.is_none())) {
-                self.kick_carriers(false);
+                self.kick(Queue::Reside);
             }
             let pending = key::of(sessions::DEPTH_PENDING);
             if !matches!(self.ks.scan(&pending, &key::prefix_end(&pending), 1), Ok(f) if f.is_empty())
             {
-                self.kick_depths();
+                self.kick(Queue::Depths);
             }
             let pending = key::of(prune::PRUNE);
             let purges = key::of(history::PURGE);
@@ -2049,7 +1864,7 @@ impl Inner {
                 !matches!(self.ks.scan(p, &key::prefix_end(p), 1), Ok(f) if f.is_empty())
             };
             if [pending, purges, hides, erasing].iter().any(waiting) {
-                self.kick_prunes();
+                self.kick(Queue::Clearing);
             }
             return true;
         }
@@ -2366,7 +2181,7 @@ impl Inner {
         match self.clean_next() {
             Ok(more) => more,
             Err(e) => {
-                eprintln!("st-engine: log cleaning failed: {e}");
+                self.background.note("cleaning the record log".into(), &e);
                 let mut c = self.clean.lock().unwrap();
                 c.file = None;
                 self.clean_cv.notify_all();
@@ -2726,6 +2541,8 @@ impl Hooks for StoreHooks {
     }
 }
 
+#[cfg(test)]
+mod background_tests;
 #[cfg(test)]
 mod basis_tests;
 #[cfg(test)]

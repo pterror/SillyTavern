@@ -6,6 +6,7 @@ use super::chat_query::Js;
 use super::derive::View;
 use super::entry_label;
 use super::kinds::key;
+use super::order::{self, List};
 use super::overview;
 use super::places::{counting, place_in};
 use super::relations;
@@ -130,7 +131,7 @@ impl Chips {
             let inside = match chip.depth {
                 Depth::Directly => {
                     entity != chip.target
-                        && relations::position_in_use(view, entity, chip.kind, chip.target)?.is_some()
+                        && relations::is_in_use(view, entity, chip.kind, chip.target)?
                 }
                 Depth::AnyDepth => reaches(view, chip.kind, chip.target, entity, memo)?,
             };
@@ -264,25 +265,51 @@ pub(super) fn relevance_page(
     })
 }
 
-fn after_key(prefix: &[u8], after: Option<&[u8]>) -> Vec<u8> {
-    let mut start = prefix.to_vec();
-    if let Some(after) = after {
-        start.extend_from_slice(after);
-        start.push(0);
-    }
-    start
+/// Where a walk of a list goes on: at `source`, with `left` relations in use from there to the end.
+#[derive(Clone, Copy)]
+struct Next {
+    source: u64,
+    left: u64,
 }
 
-fn source_after(
-    view: &View,
-    prefix: &[u8],
-    after: Option<&[u8]>,
-) -> Result<Option<(Vec<u8>, u64)>, StoreError> {
-    let Some((stored_key, _)) = view.scan(&after_key(prefix, after), &key::prefix_end(prefix), 1)?.pop() else {
-        return Ok(None);
-    };
-    let (_, source) = relations::position_and_source_of_relation_of_kind_targeting(prefix, &stored_key)?;
-    Ok(Some((stored_key[prefix.len()..].to_vec(), source)))
+impl Next {
+    fn at_rank(view: &View, list: List, rank: u64) -> Result<Option<Next>, StoreError> {
+        let left = (order::count(view, list)? + 1).saturating_sub(rank);
+        Ok(order::at_rank(view, list, rank)?.map(|source| Next { source, left }))
+    }
+
+    /// The list may have changed since: bulk jobs take out what they walked. If `source` left it too, the walk goes on
+    /// as far from the end as it was, which is at most as far on as it had come unless relations were added.
+    fn resumed(self, view: &View, list: List) -> Result<Option<Next>, StoreError> {
+        let rank = if !order::contains(view, list, self.source)? {
+            (order::count(view, list)? + 1).saturating_sub(self.left).max(1)
+        } else if order::is_counted(view, list, self.source)? {
+            order::rank(view, list, self.source)?
+        } else {
+            order::rank(view, list, self.source)? + 1
+        };
+        Next::at_rank(view, list, rank)
+    }
+
+    fn following(self, view: &View, list: List) -> Result<Option<Next>, StoreError> {
+        let next = order::next_counted(view, list, self.source)?;
+        Ok(next.map(|source| Next {
+            source,
+            left: self.left - 1,
+        }))
+    }
+
+    fn text(self) -> String {
+        format!("{}{}", hex_u64(self.source), hex_u64(self.left))
+    }
+
+    fn parse(text: &str) -> Option<Next> {
+        (text.len() == 32).then_some(())?;
+        Some(Next {
+            source: unhex_u64(text.get(..16)?)?,
+            left: unhex_u64(text.get(16..)?)?,
+        })
+    }
 }
 
 fn sources_page(
@@ -294,49 +321,42 @@ fn sources_page(
     limit: usize,
     steps_left: &mut usize,
 ) -> Result<Page, StoreError> {
-    let mut after = match cursor {
-        None => None,
-        Some(cursor) => Some(
-            cursor
-                .strip_prefix('d')
-                .and_then(unhex)
-                .ok_or_else(|| rejected("cursor from another search"))?,
-        ),
+    let list = List::relations(book, lead.kind, lead.target);
+    let mut next = match cursor {
+        None => Next::at_rank(view, list, 1)?,
+        Some(cursor) => cursor
+            .strip_prefix('d')
+            .and_then(Next::parse)
+            .ok_or_else(|| rejected("cursor from another search"))?
+            .resumed(view, list)?,
     };
-    let prefix = relations::relations_of_kind_targeting_prefix(book, lead.kind, lead.target);
-    let end = key::prefix_end(&prefix);
     let mut entries = Vec::new();
-    loop {
-        let found = view.scan(&after_key(&prefix, after.as_deref()), &end, SCANNED_AT_ONCE)?;
-        if found.is_empty() {
-            return Ok(Page { entries, next: None });
+    while let Some(at) = next {
+        if entries.len() == limit || *steps_left == 0 {
+            break;
         }
-        for (stored_key, _) in found {
-            if entries.len() == limit || *steps_left == 0 {
-                return Ok(Page {
-                    entries,
-                    next: after.map(|after| format!("d{}", hex(&after))),
-                });
-            }
-            *steps_left -= 1;
-            let (_, source) = relations::position_and_source_of_relation_of_kind_targeting(&prefix, &stored_key)?;
-            if source != lead.target && others.pass(view, source)? {
-                entries.push((source, format!("{}/{source}", lead.target)));
-            }
-            after = Some(stored_key[prefix.len()..].to_vec());
+        *steps_left -= 1;
+        if at.source != lead.target && others.pass(view, at.source)? {
+            entries.push((at.source, format!("{}/{}", lead.target, at.source)));
         }
+        next = at.following(view, list)?;
     }
+    Ok(Page {
+        entries,
+        next: next.map(|next| format!("d{}", next.text())),
+    })
 }
 
+/// `next`: the first source of a relation to `node` not walked yet.
 struct Frame {
     node: u64,
-    after: Option<Vec<u8>>,
+    next: Option<Next>,
 }
 
 fn walk_cursor(frames: &[Frame]) -> String {
     let parts: Vec<String> = frames
         .iter()
-        .map(|frame| format!("{}{}", hex_u64(frame.node), frame.after.as_deref().map(hex).unwrap_or_default()))
+        .map(|frame| format!("{}{}", hex_u64(frame.node), frame.next.map(Next::text).unwrap_or_default()))
         .collect();
     format!("w{}", parts.join("."))
 }
@@ -347,11 +367,11 @@ fn parse_walk_cursor(cursor: &str, target: u64) -> Option<Vec<Frame>> {
         .split('.')
         .map(|part| {
             let node = unhex_u64(part.get(..16)?)?;
-            let after = unhex(&part[16..])?;
-            Some(Frame {
-                node,
-                after: (!after.is_empty()).then_some(after),
-            })
+            let next = match &part[16..] {
+                "" => None,
+                next => Some(Next::parse(next)?),
+            };
+            Some(Frame { node, next })
         })
         .collect::<Option<Vec<_>>>()?;
     (frames.first()?.node == target).then_some(frames)
@@ -366,50 +386,52 @@ fn region_page(
     limit: usize,
     steps_left: &mut usize,
 ) -> Result<Page, StoreError> {
+    let list = |node| List::relations(book, lead.kind, node);
+    let frame = |node| -> Result<Frame, StoreError> {
+        Ok(Frame {
+            node,
+            next: Next::at_rank(view, list(node), 1)?,
+        })
+    };
     let mut frames = match cursor {
-        None => vec![Frame {
-            node: lead.target,
-            after: None,
-        }],
+        None => vec![frame(lead.target)?],
         Some(cursor) => {
-            parse_walk_cursor(cursor, lead.target).ok_or_else(|| rejected("cursor from another search"))?
+            let mut frames =
+                parse_walk_cursor(cursor, lead.target).ok_or_else(|| rejected("cursor from another search"))?;
+            for frame in &mut frames {
+                if let Some(next) = frame.next {
+                    frame.next = next.resumed(view, list(frame.node))?;
+                }
+            }
+            frames
         }
     };
     let mut entries = Vec::new();
     loop {
-        let Some(frame) = frames.last() else {
+        let Some(last) = frames.last() else {
             return Ok(Page { entries, next: None });
         };
-        if *steps_left == 0 {
+        let (node, next) = (last.node, last.next);
+        if *steps_left == 0 || (entries.len() == limit && next.is_some()) {
             return Ok(Page {
                 entries,
                 next: Some(walk_cursor(&frames)),
             });
         }
         *steps_left -= 1;
-        let prefix = relations::relations_of_kind_targeting_prefix(book, lead.kind, frame.node);
-        let Some((after, source)) = source_after(view, &prefix, frame.after.as_deref())? else {
+        let Some(at) = next else {
             frames.pop();
             continue;
         };
-        if entries.len() == limit {
-            return Ok(Page {
-                entries,
-                next: Some(walk_cursor(&frames)),
-            });
-        }
-        frames.last_mut().expect("frame was read").after = Some(after);
-        if frames.iter().any(|frame| frame.node == source) {
+        frames.last_mut().expect("frame was read").next = at.following(view, list(node))?;
+        if frames.iter().any(|frame| frame.node == at.source) {
             continue;
         }
-        if others.pass(view, source)? {
+        if others.pass(view, at.source)? {
             let path: Vec<String> = frames.iter().map(|frame| frame.node.to_string()).collect();
-            entries.push((source, format!("{}/{source}", path.join("/"))));
+            entries.push((at.source, format!("{}/{}", path.join("/"), at.source)));
         }
-        frames.push(Frame {
-            node: source,
-            after: None,
-        });
+        frames.push(frame(at.source)?);
     }
 }
 

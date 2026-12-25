@@ -23,12 +23,35 @@ export class WorldbuildingJobs {
         this.running = null;
         this.runAgain = false;
         this.closed = false;
+        /** @type {Set<string>} */
+        this.failed = new Set();
         /** @type {Map<bigint, UnreachableLoop[]>} */
         this.loopsLeftByWorld = new Map();
         /** @type {Set<bigint>} */
         this.worldsWithJobsSinceStart = new Set();
         /** @type {((book: bigint, touched: Touched) => void) | null} */
         this.onStepDone = null;
+    }
+
+    /**
+     * Runs a step of a job. A job whose step failed is logged, and not run again until the store is next opened, so the
+     * others go on.
+     * @template T
+     * @param {bigint} book
+     * @param {string} what
+     * @param {() => Promise<T>} step
+     * @returns {Promise<T | 'missing'>} 'missing' as well when it failed
+     */
+    async attempt(book, what, step) {
+        const job = `${what} in lorebook ${book}`;
+        if (this.failed.has(job)) return 'missing';
+        try {
+            return await step();
+        } catch (error) {
+            this.failed.add(job);
+            console.error(`background work failed: ${job}:`, error);
+            return 'missing';
+        }
     }
 
     /**

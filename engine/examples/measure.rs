@@ -9,7 +9,7 @@ use st_engine::keyspace::pool::Pool;
 use st_engine::keyspace::val::get_u64;
 use st_engine::log::format::{Record, Value, kind_by_name};
 use st_engine::store::kinds::{key, parse_loc};
-use st_engine::store::{Store, StoreConfig, StoreStats};
+use st_engine::store::{Reads, Store, StoreConfig, StoreStats};
 
 const BATCH: u64 = 1000;
 

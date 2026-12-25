@@ -1088,7 +1088,7 @@ fn query_pages_through_steps(s: &Store, flown: &mut Flown) -> QueryPages {
             let mut out = derive::Out::default();
             let lv = v.with_layer(&layer);
             let stepped =
-                carriers::move_step(&lv, &mut out)? || carriers::reside_step(&lv, &mut out)?;
+                carriers::move_step(&lv, &mut out, &mut Default::default())? || carriers::reside_step(&lv, &mut out, &mut Default::default())?;
             if stepped {
                 out.apply(&mut layer);
                 steps += 1;

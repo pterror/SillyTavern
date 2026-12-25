@@ -6,10 +6,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::books::{BOOK, EntryKey, PLACE};
 use super::chat_query::Js;
 use super::place_records::{KEEPER, also_kept, entry_of, index, keeper, placed};
+use super::order::{self, List, Where};
 use super::relations::{
     self, DELETION_IN_PROGRESS, RETAINED_RELATIONS_BY_KIND, RETAINED_RELATIONS_BY_TARGET, KIND_MERGE_RECORDS_DUE,
-    KINDS_BEING_MERGED, RELATIONS_BY_TARGET, RELATIONS_OF_DELETED_ENTRIES_BY_KIND, RELATIONS_OF_ENTRY,
-    RESTORE_IN_PROGRESS, SOURCES_ORDER_COUNT, SOURCES_ORDER_EDGE,
+    KINDS_BEING_MERGED, RELATIONS_OF_DELETED_ENTRIES_BY_KIND, RELATIONS_OF_ENTRY,
+    RESTORE_IN_PROGRESS, TARGETS_IN_USE_BY_KIND,
 };
 use super::world_order_tree::{self as tree, ORDER_TREE_COUNT, ORDER_TREE_EDGE, ORDER_TREE_SLOT_COUNTS};
 use super::*;
@@ -106,21 +107,35 @@ pub(super) fn drop_value(entity: u64, field: FieldRef) -> Record {
 pub(super) const IN: u64 = 1;
 pub(super) const OWES: u64 = 2;
 
-pub(super) fn json_of(rels: &[(u64, u64, &str, bool)]) -> String {
+pub(super) fn relation_place(source: u64, kind: u64, target: u64, to: Where) -> Record {
+    let after = if let Where::After(after) = to { Value::Id(after) } else { Value::Absent };
+    let values = vec![
+        Value::Id(source),
+        Value::UInt(kind),
+        Value::Id(target),
+        after,
+        Value::Bit(to == Where::First),
+        Value::Absent,
+        Value::Absent,
+    ];
+    rec("relationPlace", values)
+}
+
+pub(super) fn json_of(rels: &[(u64, u64, bool)]) -> String {
     let items: Vec<String> = rels
         .iter()
-        .map(|(kind, target, position, weak)| {
+        .map(|(kind, target, weak)| {
             let weak_suffix = if *weak { r#","weak":true"# } else { "" };
-            format!(r#"{{"kind":{kind},"targetEntry":"{target}","position":"{position}"{weak_suffix}}}"#)
+            format!(r#"{{"kind":{kind},"targetEntry":"{target}"{weak_suffix}}}"#)
         })
         .collect();
     format!("[{}]", items.join(","))
 }
 
-pub(super) fn strong(rels: &[(u64, u64, &str)]) -> String {
+pub(super) fn strong(rels: &[(u64, u64)]) -> String {
     let with_strength: Vec<_> = rels
         .iter()
-        .map(|(kind, target, position)| (*kind, *target, *position, false))
+        .map(|(kind, target)| (*kind, *target, false))
         .collect();
     json_of(&with_strength)
 }
@@ -145,8 +160,6 @@ fn read<T>(store: &Store, field: impl FnOnce(&derive::View) -> StoreResult<T>) -
 
 const B: u64 = 1;
 
-type SourcesByPosition = Vec<(Vec<u8>, u64)>;
-
 #[derive(Clone, Default)]
 struct Ent {
     own_key: u64,
@@ -157,6 +170,8 @@ struct Ent {
 #[derive(Default)]
 struct Model {
     entries: BTreeMap<u64, Ent>,
+    /// The sources of the relations of a kind to a target.
+    lists: BTreeMap<(u64, u64), Vec<u64>>,
 }
 
 impl Model {
@@ -189,22 +204,6 @@ impl Model {
             .collect();
         ordered.sort();
         ordered.into_iter().map(|(_, entity)| entity).collect()
-    }
-
-    fn groups(&self) -> BTreeMap<(u64, u64), SourcesByPosition> {
-        let mut groups_by_target: BTreeMap<_, Vec<_>> = BTreeMap::new();
-        for entity in self.entries.keys() {
-            for ((kind, target), relation) in self.set(*entity) {
-                groups_by_target
-                    .entry((kind, target))
-                    .or_default()
-                    .push((relation.position, *entity));
-            }
-        }
-        for sources in groups_by_target.values_mut() {
-            sources.sort();
-        }
-        groups_by_target
     }
 
     fn check(&self, store: &Store) {
@@ -246,68 +245,46 @@ impl Model {
                 Ok(())
             });
         }
-        let groups = self.groups();
+
+        let lists: BTreeMap<(u64, u64), Vec<u64>> =
+            self.lists.iter().filter(|(_, sources)| !sources.is_empty()).map(|(of, list)| (*of, list.clone())).collect();
+        assert_eq!(relation_lists(store), lists);
         read(store, |view| {
-            for ((kind, target), sources) in &groups {
-                assert_eq!(
-                    relations::count_of_relations_of_kind_targeting(view, B, *kind, *target)?,
-                    sources.len() as u64
-                );
-                let prefix = relations::relations_of_kind_targeting_prefix(B, *kind, *target);
-                let got: Vec<u64> = view
-                    .scan(&prefix, &kinds::key::prefix_end(&prefix), usize::MAX)?
-                    .iter()
-                    .map(|(key, _)| {
-                        relations::position_and_source_of_relation_of_kind_targeting(&prefix, key)
-                            .map(|(_, source)| source)
-                    })
-                    .collect::<Result<_, _>>()?;
-                let want: Vec<u64> = sources.iter().map(|(_, entity)| *entity).collect();
-                assert_eq!(got, want);
-            }
             for entity in self.entries.keys() {
-                assert_eq!(
-                    relations::relations_of_entry(view, *entity)?,
-                    self.set(*entity),
-                    "entry {entity}"
-                );
+                assert_eq!(relations::relations_of_entry(view, *entity)?, self.set(*entity), "entry {entity}");
             }
             Ok(())
         });
-        let sources_by_group: BTreeMap<(u64, u64), Vec<u64>> = groups
-            .into_iter()
-            .map(|(pair, sources)| (pair, sources.into_iter().map(|(_, source)| source).collect()))
-            .collect();
-        assert_eq!(sources_trees(store), sources_by_group);
+    }
+
+    /// Writes `rels` as the relations of `entity`: new ones go last in their lists.
+    fn relate(&mut self, entity: u64, rels: Option<String>) {
+        self.entries.get_mut(&entity).unwrap().rels = rels;
+        let now = self.set(entity);
+        for (of, list) in &mut self.lists {
+            list.retain(|source| *source != entity || now.contains_key(of));
+        }
+        for of in now.into_keys() {
+            let list = self.lists.entry(of).or_default();
+            if !list.contains(&entity) {
+                list.push(entity);
+            }
+        }
     }
 
     fn pointers_rewritten(&self, deleted_entity: u64) -> Vec<(u64, String)> {
         let mut out = Vec::new();
-        for entity in self.entries.keys() {
-            if *entity == deleted_entity {
-                continue;
-            }
+        for entity in self.entries.keys().filter(|entity| **entity != deleted_entity) {
             let set = self.set(*entity);
             if !set.keys().any(|(_, target)| *target == deleted_entity) {
                 continue;
             }
-            let kept: Vec<(u64, u64, String, bool)> = set
+            let kept: Vec<(u64, u64, bool)> = set
                 .iter()
                 .filter(|((_, target), _)| *target != deleted_entity)
-                .map(|((kind, target), relation)| {
-                    (
-                        *kind,
-                        *target,
-                        String::from_utf8(relation.position.clone()).unwrap(),
-                        relation.weak,
-                    )
-                })
+                .map(|((kind, target), relation)| (*kind, *target, relation.weak))
                 .collect();
-            let with_strength: Vec<_> = kept
-                .iter()
-                .map(|(kind, target, position, weak)| (*kind, *target, position.as_str(), *weak))
-                .collect();
-            out.push((*entity, json_of(&with_strength)));
+            out.push((*entity, json_of(&kept)));
         }
         out
     }
@@ -317,56 +294,47 @@ impl Model {
     }
 }
 
-// Checks each sources tree against RELATIONS_BY_TARGET (same sources, same order, rank and select agree, no tree for
-// an untargeted (kind, target)); returns the trees' sources.
-fn sources_trees(store: &Store) -> BTreeMap<(u64, u64), Vec<u64>> {
+/// The relations in use of the lorebook, checked against the relations of their sources: those retained are in the
+/// lists too, uncounted.
+fn relation_lists(store: &Store) -> BTreeMap<(u64, u64), Vec<u64>> {
     read(store, |view| {
-        let mut by_target: BTreeMap<(u64, u64), SourcesByPosition> = BTreeMap::new();
-        let prefix = kinds::key::id(RELATIONS_BY_TARGET, B);
+        let mut in_use: BTreeMap<(u64, u64), Vec<u64>> = BTreeMap::new();
+        let prefix = kinds::key::id(TARGETS_IN_USE_BY_KIND, B);
         for (stored_key, _) in view.scan(&prefix, &kinds::key::prefix_end(&prefix), usize::MAX)? {
             let mut read_at = prefix.len();
-            let target = crate::keyspace::val::get_u64(&stored_key, &mut read_at).unwrap();
-            let kind = crate::keyspace::val::get_u64(&stored_key, &mut read_at).unwrap();
-            let (position, source) = relations::position_and_source_of_relation_of_kind_targeting(
-                &relations::relations_of_kind_targeting_prefix(B, kind, target),
-                &stored_key,
-            )?;
-            by_target.entry((kind, target)).or_default().push((position, source));
-        }
-        let mut trees = BTreeMap::new();
-        let roots = kinds::key::of(SOURCES_ORDER_COUNT.id());
-        for (stored_key, _) in view.scan(&roots, &kinds::key::prefix_end(&roots), usize::MAX)? {
-            let mut read_at = roots.len();
-            assert_eq!(crate::keyspace::val::get_u64(&stored_key, &mut read_at), Some(B));
             let kind = crate::keyspace::val::get_u64(&stored_key, &mut read_at).unwrap();
             let target = crate::keyspace::val::get_u64(&stored_key, &mut read_at).unwrap();
-            assert!(by_target.contains_key(&(kind, target)), "sources tree for ({kind}, {target}) with no target in use");
-        }
-        for ((kind, target), in_order) in by_target {
-            let sources = relations::sources_tree(B, kind, target);
-            let every = tree::CountScope::Every;
-            assert_eq!(tree::count(view, &sources, every)?, in_order.len() as u64);
-            assert_eq!(relations::count_of_relations_of_kind_targeting(view, B, kind, target)?, in_order.len() as u64);
-            let leaves = tree::from_rank(view, &sources, every, 0, usize::MAX)?;
-            let want: Vec<Vec<u8>> = in_order
-                .iter()
-                .map(|(position, source)| relations::source_leaf(position, *source))
-                .collect();
-            assert_eq!(leaves, want, "({kind}, {target})");
-            for (rank, leaf) in want.iter().enumerate() {
-                assert_eq!(tree::rank(view, &sources, leaf, every)?, rank as u64);
-                assert_eq!(tree::from_rank(view, &sources, every, rank as u64, 1)?, vec![leaf.clone()]);
-                assert_eq!(
-                    tree::from_rank(view, &sources, every, rank as u64, 2)?,
-                    want[rank..(rank + 2).min(want.len())].to_vec()
-                );
+            assert!(order::relation_kinds(view, B, target)?.contains(&kind));
+            let list = List::relations(B, kind, target);
+            let sources = order::from_rank(view, list, 1, usize::MAX)?;
+            assert!(!sources.is_empty(), "({kind}, {target}) has no relation in use");
+            assert_eq!(order::count(view, list)?, sources.len() as u64);
+            for (rank, source) in (1..).zip(&sources) {
+                assert_eq!(order::rank(view, list, *source)?, rank);
+                assert_eq!(order::at_rank(view, list, rank)?, Some(*source));
             }
-            trees.insert(
-                (kind, target),
-                leaves.iter().map(|leaf| relations::source_of_leaf(leaf)).collect::<Result<_, _>>()?,
-            );
+            in_use.insert((kind, target), sources);
         }
-        Ok(trees)
+        let mut stored: BTreeMap<(u64, u64), BTreeMap<u64, bool>> = BTreeMap::new();
+        let prefix = kinds::key::of(RELATIONS_OF_ENTRY);
+        for (stored_key, _) in view.scan(&prefix, &kinds::key::prefix_end(&prefix), usize::MAX)? {
+            let source = crate::keyspace::val::get_u64(&stored_key, &mut prefix.len()).unwrap();
+            for (of, relation) in relations::stored_relations_of_entry(view, source)? {
+                stored.entry(of).or_default().insert(source, relation.state == relations::RelationState::InUse);
+            }
+        }
+        assert!(in_use.keys().all(|of| stored.contains_key(of)));
+        for ((kind, target), sources) in stored {
+            let list = List::relations(B, kind, target);
+            let all = order::all(view, list)?;
+            assert_eq!(all.len(), sources.len(), "({kind}, {target})");
+            for source in &all {
+                assert_eq!(order::is_counted(view, list, *source)?, sources[source], "({kind}, {target}) of {source}");
+            }
+            let counted: Vec<u64> = all.into_iter().filter(|source| sources[source]).collect();
+            assert_eq!(in_use.get(&(kind, target)).cloned().unwrap_or_default(), counted);
+        }
+        Ok(in_use)
     })
 }
 
@@ -394,8 +362,7 @@ fn random_rels(rng: &mut Rng, targets: &[u64]) -> String {
     for _ in 0..count {
         let kind = [IN, OWES, IN][rng.below(3) as usize];
         let target = targets[rng.below(targets.len() as u64) as usize];
-        let position = ["a", "b", "m", "mm", "z", ""][rng.below(6) as usize];
-        rels.push((kind, target, position, rng.below(4) == 0));
+        rels.push((kind, target, rng.below(4) == 0));
     }
     json_of(&rels)
 }
@@ -424,9 +391,12 @@ fn dump(store: &Store) -> Vec<(Vec<u8>, Vec<u8>)> {
         ORDER_TREE_COUNT.id(),
         ORDER_TREE_SLOT_COUNTS.id(),
         RELATIONS_OF_ENTRY,
-        RELATIONS_BY_TARGET,
-        SOURCES_ORDER_EDGE,
-        SOURCES_ORDER_COUNT.id(),
+        TARGETS_IN_USE_BY_KIND,
+        order::LIST_LINK,
+        order::LIST_HEAD,
+        order::LIST_TAIL,
+        order::LIST_COUNT,
+        order::LIST_GROUPS,
         DELETION_IN_PROGRESS,
         RESTORE_IN_PROGRESS,
         RETAINED_RELATIONS_BY_TARGET,
@@ -474,7 +444,9 @@ fn step(store: &Store, model: &mut Model, rng: &mut Rng, next: &mut u64) {
                 ent.rels = Some(json);
             }
             store.commit_wait(records).unwrap();
+            let rels = ent.rels.take();
             model.entries.insert(entity, ent);
+            model.relate(entity, rels);
         }
         3 | 4 if !entity_ids.is_empty() => {
             let entity = pick(rng);
@@ -482,7 +454,7 @@ fn step(store: &Store, model: &mut Model, rng: &mut Rng, next: &mut u64) {
             store
                 .commit_wait(vec![set_json(entity, relations_field_of(), &json)])
                 .unwrap();
-            model.entries.get_mut(&entity).unwrap().rels = Some(json);
+            model.relate(entity, Some(json));
         }
         5 if !entity_ids.is_empty() => {
             let entity = pick(rng);
@@ -505,8 +477,9 @@ fn step(store: &Store, model: &mut Model, rng: &mut Rng, next: &mut u64) {
             records.push(rec("entityDelete", vec![Value::Id(entry_of(entity))]));
             store.commit_wait(records).unwrap();
             for (pointer, json) in rewrites {
-                model.entries.get_mut(&pointer).unwrap().rels = Some(json);
+                model.relate(pointer, Some(json));
             }
+            model.relate(entity, None);
             model.entries.remove(&entity);
         }
         7 if !entity_ids.is_empty() => {
@@ -517,7 +490,7 @@ fn step(store: &Store, model: &mut Model, rng: &mut Rng, next: &mut u64) {
                     set_json(
                         entity,
                         relations_field_of(),
-                        r#"[{"kind":1,"targetEntry":"1.5","position":"a"}]"#,
+                        r#"[{"kind":1,"targetEntry":"1.5"}]"#,
                     ),
                     Some("[]".into()),
                 ),
@@ -530,7 +503,7 @@ fn step(store: &Store, model: &mut Model, rng: &mut Rng, next: &mut u64) {
                 return;
             }
             store.commit_wait(vec![records]).unwrap();
-            model.entries.get_mut(&entity).unwrap().rels = json;
+            model.relate(entity, json);
         }
         8 if entity_ids.len() >= 2 => {
             let (first_entry, second_entry) = (pick(rng), pick(rng));
@@ -542,9 +515,26 @@ fn step(store: &Store, model: &mut Model, rng: &mut Rng, next: &mut u64) {
             }
             records.push(set_json(second_entry, relations_field_of(), &json_for_both));
             store.commit_wait(records).unwrap();
-            model.entries.get_mut(&first_entry).unwrap().rels = Some(json_for_both.clone());
+            model.relate(first_entry, Some(json_for_both.clone()));
             model.entries.get_mut(&second_entry).unwrap().index = index_for_second;
-            model.entries.get_mut(&second_entry).unwrap().rels = Some(json_for_both);
+            model.relate(second_entry, Some(json_for_both));
+        }
+        9 => {
+            let of: Vec<(u64, u64)> = model.lists.iter().filter(|(_, l)| !l.is_empty()).map(|(of, _)| *of).collect();
+            if of.is_empty() {
+                return;
+            }
+            let (kind, target) = of[rng.below(of.len() as u64) as usize];
+            let list = model.lists.get_mut(&(kind, target)).unwrap();
+            let source = list.remove(rng.below(list.len() as u64) as usize);
+            let at = rng.below(list.len() as u64 + 1) as usize;
+            let to = match at {
+                _ if at == list.len() => Where::Last,
+                0 => Where::First,
+                _ => Where::After(list[at - 1]),
+            };
+            list.insert(at, source);
+            store.commit_wait(vec![relation_place(source, kind, target, to)]).unwrap();
         }
         _ => {}
     }
@@ -560,6 +550,9 @@ fn fresh(model: &Model) -> Vec<(Vec<u8>, Vec<u8>)> {
             records.push(set_json(*entity, relations::relations_field(), json));
         }
         records.extend(placed(*entity, &format!("{B}:{}", entry_state.own_key), entry_state.index));
+    }
+    for ((kind, target), sources) in &model.lists {
+        records.extend(sources.iter().map(|source| relation_place(*source, *kind, *target, Where::Last)));
     }
     store.commit_wait(records).unwrap();
     let built = dump(&store);
@@ -620,84 +613,34 @@ fn non_list_value_holds_no_relations() {
     };
     none("{}");
     none("[1]");
-    none(r#"[{"kind":1,"targetEntry":"3"}]"#);
-    none(r#"[{"kind":0,"targetEntry":"3","position":"a"}]"#);
-    none(r#"[{"kind":1,"target":3,"position":"a"}]"#);
-    none(r#"[{"kind":1,"targetEntry":3,"position":"a"}]"#);
-    none(r#"[{"kind":1,"targetEntry":"03","position":"a"}]"#);
-    none(r#"[{"kind":1,"targetEntry":"3","position":"a","weak":1}]"#);
+    none(r#"[{"kind":0,"targetEntry":"3"}]"#);
+    none(r#"[{"kind":1,"target":3}]"#);
+    none(r#"[{"kind":1,"targetEntry":3}]"#);
+    none(r#"[{"kind":1,"targetEntry":"03"}]"#);
+    none(r#"[{"kind":1,"targetEntry":"3","weak":1}]"#);
     let got = relations::parse_relations_field(
-        r#" [ {"kind":1,"targetEntry":"3","position":"b","note":{"x":[1,2]}},
-              {"kind":1,"targetEntry":"3","position":"a"},
-              {"kind":7,"targetEntry":"40","position":"é😀","weak":true} ] "#
+        r#" [ {"kind":1,"targetEntry":"3","note":{"x":[1,2]}},
+              {"kind":1,"targetEntry":"3"},
+              {"kind":7,"targetEntry":"40","weak":true} ] "#
             .as_bytes(),
     );
-    let got: Vec<(u64, u64, Vec<u8>, bool)> = got
+    let got: Vec<(u64, u64, bool)> = got
         .into_iter()
-        .map(|((kind, target), relation)| (kind, target, relation.position, relation.weak))
+        .map(|((kind, target), relation)| (kind, target, relation.weak))
         .collect();
     assert_eq!(
         got,
         vec![
-            (1, 3, b"b".to_vec(), false),
-            (7, 40, "é😀".as_bytes().to_vec(), true),
+            (1, 3, false),
+            (7, 40, true),
         ]
     );
-}
-
-#[test]
-fn position_between_is_strictly_between() {
-    let cases: [(Option<&str>, Option<&str>); 9] = [
-        (None, None),
-        (Some("a"), None),
-        (None, Some("a")),
-        (Some("a"), Some("b")),
-        (Some("a"), Some("a0")),
-        (Some("z"), Some("z1")),
-        (Some("m"), Some("mm")),
-        (Some(""), Some("0")),
-        (Some("é"), Some("ê")),
-    ];
-    for (low, high) in cases {
-        let position = relations::position_between(low.map(str::as_bytes), high.map(str::as_bytes))
-            .unwrap_or_else(|| panic!("{low:?} {high:?}"));
-        assert!(std::str::from_utf8(&position).is_ok());
-        assert!(low.is_none_or(|low| low.as_bytes() < position.as_slice()));
-        assert!(high.is_none_or(|high| position.as_slice() < high.as_bytes()));
-    }
-    assert_eq!(relations::position_between(Some(b"a"), Some(b"a\x00")), None);
-    assert_eq!(relations::position_between(Some(b"b"), Some(b"a")), None);
-}
-
-#[test]
-fn end_positions_grow_a_byte_per_62() {
-    let mut last = relations::position_between(None, None).unwrap();
-    let mut first = last.clone();
-    for _ in 0..10_000 {
-        let after = relations::position_between(Some(&last), None).unwrap();
-        assert!(after > last, "{after:?} after {last:?}");
-        last = after;
-        let before = relations::position_between(None, Some(&first)).unwrap();
-        assert!(before < first, "{before:?} before {first:?}");
-        first = before;
-    }
-    assert!(last.len() <= 4 && first.len() <= 4, "{last:?} {first:?}");
-    for held in ["", "a", "a0V", "m", "z", "zz", "zzzz", "~", "é", "Zz", "Z0", "A", "A0", "0", "\u{1}"] {
-        let held = held.as_bytes();
-        let after = relations::position_between(Some(held), None).unwrap();
-        assert!(after.as_slice() > held && std::str::from_utf8(&after).is_ok(), "after {held:?}");
-        if let Some(before) = relations::position_between(None, Some(held)) {
-            assert!(before.as_slice() < held && std::str::from_utf8(&before).is_ok(), "before {held:?}");
-        } else {
-            assert!(held.is_empty() || held == b"\x01", "nothing before {held:?}");
-        }
-    }
 }
 
 const LIKES: u64 = 3;
 
 #[test]
-fn source_trees_order_relations_by_target() {
+fn lists_keep_order_through_deletes_and_merges() {
     let seeds: u64 = std::env::var("ST_MODEL_SEEDS")
         .ok()
         .and_then(|view| view.parse().ok())
@@ -728,8 +671,7 @@ fn source_trees_order_relations_by_target() {
                     let kinds: &[u64] = if merged { &[IN, OWES] } else { &[IN, OWES, LIKES] };
                     let kind = kinds[rng.below(kinds.len() as u64) as usize];
                     let target = targets[rng.below(targets.len() as u64) as usize];
-                    let position = ["a0", "a1", "a0V", "m", "", "a0"][rng.below(6) as usize];
-                    rels.push((kind, target, position, rng.below(3) == 0));
+                    rels.push((kind, target, rng.below(3) == 0));
                 }
                 json_of(&rels)
             };
@@ -770,36 +712,76 @@ fn source_trees_order_relations_by_target() {
                 }
                 8..=9 => {
                     let limit = 1 + rng.below(4) as usize;
-                    derive_job(&store, move |view, out| relations::relation_step(view, out, limit));
+                    derive_job(&store, move |view, out| relations::relation_step(view, out, limit, &mut Default::default()));
                 }
                 10 if !merged => {
                     merged = true;
                     store
                         .commit_wait(vec![set_text(B, relations::relation_kind_merge_field(LIKES), "1")])
                         .unwrap();
+                    let mut want = live_lists(&store, IN);
+                    for (target, sources) in live_lists(&store, LIKES) {
+                        let list = want.entry(target).or_default();
+                        let new: Vec<u64> = sources.into_iter().filter(|source| !list.contains(source)).collect();
+                        list.extend(new);
+                    }
                     loop {
-                        let (rewrites, more) = rewrites_of(&read(&store, |view| {
-                            relations::rewrites_merging_relation_kind(view, B, LIKES, IN, 2)
-                        }));
-                        for (source, json) in rewrites {
-                            change += 1;
-                            store.commit_wait(vec![hist_set_relations(change, source, &json)]).unwrap();
-                        }
-                        sources_trees(&store);
+                        let chunk = read(&store, |view| relations::rewrites_merging_relation_kind(view, B, LIKES, IN, 2));
+                        let more = commit_merge(&store, &chunk, IN, &mut change);
+                        relation_lists(&store);
                         if !more {
                             break;
                         }
                     }
+                    assert_eq!(live_lists(&store, IN), want, "seed {seed}: merged relations go last in their old order");
+                    assert_eq!(live_lists(&store, LIKES), BTreeMap::new());
                 }
                 _ => {}
             }
-            sources_trees(&store);
+            relation_lists(&store);
         }
-        while derive_job(&store, |view, out| relations::relation_step(view, out, 1000)).is_some() {}
-        assert!(sources_trees(&store).values().all(|sources| !sources.is_empty()));
+        while derive_job(&store, |view, out| relations::relation_step(view, out, 1000, &mut Default::default())).is_some() {}
+        assert!(relation_lists(&store).values().all(|sources| !sources.is_empty()));
         store.close();
         let _ = fs::remove_dir_all(&dir);
     }
+}
+
+/// By target, the relations of `kind` whose source isn't deleted, in order, those to deleted targets too.
+fn live_lists(store: &Store, kind: u64) -> BTreeMap<u64, Vec<u64>> {
+    read(store, |view| {
+        let mut lists: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
+        for target in 100..1000 {
+            for source in order::all(view, List::relations(B, kind, target))? {
+                let stored = relations::stored_relations_of_entry(view, source)?;
+                if stored[&(kind, target)].state != relations::RelationState::RetainedWhileSourceIsDeleted {
+                    lists.entry(target).or_default().push(source);
+                }
+            }
+        }
+        Ok(lists)
+    })
+}
+
+/// Commits a merge's chunk; whether there is more.
+fn commit_merge(store: &Store, chunk: &Js, into: u64, change: &mut u64) -> bool {
+    let (rewrites, more) = rewrites_of(chunk);
+    let Js::Obj(fields) = chunk else { panic!() };
+    let Js::Arr(places) = &fields.iter().find(|(name, _)| *name == "places").unwrap().1 else { panic!() };
+    let mut records = Vec::new();
+    for (source, json) in rewrites {
+        *change += 1;
+        records.push(hist_set_relations(*change, source, &json));
+    }
+    for place in places {
+        let Js::Obj(parts) = place else { panic!() };
+        let [("entity", Js::Big(source)), ("target", Js::Big(target))] = parts[..] else { panic!("{parts:?}") };
+        records.push(relation_place(source, into, target, Where::Last));
+    }
+    if !records.is_empty() {
+        store.commit_wait(records).unwrap();
+    }
+    more
 }
 
 fn history_meta(change: u64) -> Vec<Value> {
@@ -875,7 +857,7 @@ pub(super) fn derive_job<T: Send + 'static>(
 
 fn steps_until_done(store: &Store, limit: usize) -> usize {
     let mut steps = 0;
-    while let Some(step) = derive_job(store, move |view, out| relations::relation_step(view, out, limit)) {
+    while let Some(step) = derive_job(store, move |view, out| relations::relation_step(view, out, limit, &mut Default::default())) {
         steps += 1;
         if !step.more && steps > 10_000 {
             break;
@@ -902,7 +884,7 @@ fn delete_and_restore_step_sources() {
         records.push(hist_set_relations(
             1 + source,
             entity,
-            &json_of(&[(IN, 10, "a", false), (OWES, 10, "b", true)]),
+            &json_of(&[(IN, 10, false), (OWES, 10, true)]),
         ));
     }
     store.commit_wait(records).unwrap();
@@ -931,7 +913,7 @@ fn delete_and_restore_step_sources() {
     assert_eq!(top_of(&store, Some(IN)).len() as u64, sources + 1, "all sources plus the new entry under key 1");
     assert_eq!(
         read(&store, |view| relations::relations_of_entry(view, 100)),
-        relations::parse_relations_field(json_of(&[(IN, 10, "a", false), (OWES, 10, "b", true)]).as_bytes()),
+        relations::parse_relations_field(json_of(&[(IN, 10, false), (OWES, 10, true)]).as_bytes()),
         "source field unchanged"
     );
     store
@@ -956,9 +938,9 @@ fn dangling_relation_commit_is_rejected() {
     store
         .commit_wait(
             [
-                vec![set_json(10, field(), &strong(&[(IN, 11, "a")]))],
+                vec![set_json(10, field(), &strong(&[(IN, 11)]))],
                 placed(10, "1:1", None),
-                vec![set_json(11, field(), &strong(&[(IN, 10, "a")]))],
+                vec![set_json(11, field(), &strong(&[(IN, 10)]))],
                 placed(11, "1:2", None),
             ]
             .concat(),
@@ -966,7 +948,7 @@ fn dangling_relation_commit_is_rejected() {
         .expect("write a loop in one commit");
     let rejected = |result: StoreResult<Vec<u64>>| matches!(result, Err(StoreError::Rejected(_)));
     for (kind, target) in [(IN, 1 << 50), (IN, B), (5, 10)] {
-        let relation = set_json(12, field(), &strong(&[(kind, target, "a")]));
+        let relation = set_json(12, field(), &strong(&[(kind, target)]));
         assert!(rejected(store.commit_wait([placed(12, "1:3", None), vec![relation]].concat())));
     }
     store
@@ -979,7 +961,7 @@ fn dangling_relation_commit_is_rejected() {
     store.commit_wait(vec![rec("entityDelete", vec![Value::Id(entry_of(10))])]).unwrap();
     let left = read(&store, |view| relations::stored_relations_of_entry(view, 11));
     assert_eq!(left[&(IN, 10)].state, relations::RelationState::RetainedWhileTargetIsDeleted, "a relation to an erased entry");
-    store.commit_wait(vec![set_json(11, field(), &strong(&[(IN, 10, "a"), (IN, 12, "b")]))]).expect("kept in an edit");
+    store.commit_wait(vec![set_json(11, field(), &strong(&[(IN, 10), (IN, 12)]))]).expect("kept in an edit");
     store.commit_wait(vec![rec("entityDelete", vec![Value::Id(entry_of(11))])]).unwrap();
     assert!(dump(&store).iter().all(|(stored_key, _)| !commit_checks::is_check(stored_key)));
     store.close();
@@ -1011,9 +993,9 @@ fn relation_edits_keep_other_relations() {
     for (entity, own_key) in [(10, 1), (11, 2), (12, 3), (13, 4)] {
         records.extend(placed(entity, &format!("1:{own_key}"), None));
     }
-    records.push(set_json(11, field(), &strong(&[(IN, 10, "b")])));
-    records.push(set_json(12, field(), &strong(&[(IN, 10, "d")])));
-    records.push(set_json(13, field(), r#"[{"kind":2,"targetEntry":"11","position":"a","note":"kept"}]"#));
+    records.push(set_json(11, field(), &strong(&[(IN, 10)])));
+    records.push(set_json(12, field(), &strong(&[(IN, 10)])));
+    records.push(set_json(13, field(), r#"[{"kind":2,"targetEntry":"11","note":"kept"}]"#));
     store.commit_wait(records).unwrap();
     let base = |change| relations::RelationEdit {
         entry: 13,
@@ -1024,8 +1006,8 @@ fn relation_edits_keep_other_relations() {
         before: None,
     };
     let last = edit(&store, base(relations::RelationChange::Add { weak: false })).unwrap();
-    assert!(last.starts_with(r#"[{"kind":2,"targetEntry":"11","position":"a","note":"kept"},"#), "{last}");
-    assert!(relations::parse_relations_field(last.as_bytes())[&(IN, 10)].position.as_slice() > b"d".as_slice());
+    assert!(last.starts_with(r#"[{"kind":2,"targetEntry":"11","note":"kept"},"#), "{last}");
+    assert!(relations::parse_relations_field(last.as_bytes()).contains_key(&(IN, 10)));
     let between = edit(
         &store,
         relations::RelationEdit {
@@ -1035,8 +1017,7 @@ fn relation_edits_keep_other_relations() {
         },
     )
     .unwrap();
-    let placed = &relations::parse_relations_field(between.as_bytes())[&(IN, 10)];
-    assert!(placed.weak && placed.position.as_slice() > b"b".as_slice() && placed.position.as_slice() < b"d".as_slice());
+    assert!(relations::parse_relations_field(between.as_bytes())[&(IN, 10)].weak);
     assert_eq!(
         edit(&store, relations::RelationEdit { kind: 9, ..base(relations::RelationChange::Remove) }),
         Err("This world has no such relation kind.".into())
@@ -1047,7 +1028,7 @@ fn relation_edits_keep_other_relations() {
         ..base(change)
     };
     let weak_retained = edit(&store, owes(relations::RelationChange::SetWeak(true))).unwrap();
-    assert!(weak_retained.contains(r#"{"kind":2,"targetEntry":"11","position":"a","note":"kept","weak":true}"#), "{weak_retained}");
+    assert!(weak_retained.contains(r#"{"kind":2,"targetEntry":"11","note":"kept","weak":true}"#), "{weak_retained}");
     let moved_retained = edit(&store, owes(relations::RelationChange::Move { new_target: 12 })).unwrap();
     assert!(moved_retained.contains(r#""targetEntry":"12""#) && moved_retained.contains(r#""note":"kept""#), "{moved_retained}");
     let both = edit_over(&store, owes(relations::RelationChange::Move { new_target: 12 }), Some(&last)).unwrap();
@@ -1057,6 +1038,90 @@ fn relation_edits_keep_other_relations() {
         edit_over(&store, base(relations::RelationChange::Add { weak: false }), Some(&last)),
         Err("The entry already has that relation.".into())
     );
+    store.close();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// What the server commits for an edit.
+fn commit_edit(store: &Store, change: relations::RelationEdit) -> Result<(), String> {
+    let edited = read(store, |view| relations::relation_edit(view, B, &change, None));
+    let Js::Obj(fields) = edited else { panic!() };
+    let get = |name: &str| fields.iter().find(|(key_name, _)| *key_name == name).map(|(_, value)| value.clone());
+    if let Some(Js::Text(why)) = get("rejected") {
+        return Err(String::from_utf8(why).unwrap());
+    }
+    let (Some(before), Some(Js::Text(json))) = (get("before"), get("json")) else { panic!() };
+    let mut records = Vec::new();
+    if before != Js::Text(json.clone()) {
+        records.push(set_json(change.entry, relations::relations_field(), &String::from_utf8(json).unwrap()));
+    }
+    if let Some(Js::Obj(place)) = get("place") {
+        let [("target", Js::Big(target)), ("after", after), ("first", Js::Bool(first))] = &place[..] else { panic!() };
+        let to = match after {
+            Js::Big(after) => Where::After(*after),
+            _ if *first => Where::First,
+            _ => Where::Last,
+        };
+        records.push(relation_place(change.entry, change.kind, *target, to));
+    }
+    store.commit_wait(records).unwrap();
+    Ok(())
+}
+
+#[test]
+fn relations_are_placed_by_their_neighbors() {
+    let dir = temp_dir("neighbors");
+    let store = Store::open_in(&dir, SMALL, pool()).unwrap();
+    history_user(&store);
+    book(&store, B, "one");
+    let mut records = Vec::new();
+    for entity in 10..18 {
+        records.extend([placed(entity, &format!("1:{entity}"), None), also_kept(entity)].concat());
+    }
+    store.commit_wait(records).unwrap();
+    let order = |target| read(&store, |view| order::from_rank(view, List::relations(B, IN, target), 1, usize::MAX));
+    let edit = |entry, target, change, after, before| {
+        commit_edit(&store, relations::RelationEdit { entry, kind: IN, target, change, after, before })
+    };
+    let add = || relations::RelationChange::Add { weak: false };
+    let to = |new_target| relations::RelationChange::Move { new_target };
+    edit(12, 10, add(), None, None).unwrap();
+    edit(13, 10, add(), None, None).unwrap();
+    edit(14, 10, add(), None, Some(12)).unwrap();
+    edit(15, 10, add(), Some(12), None).unwrap();
+    edit(16, 10, add(), Some(12), Some(15)).unwrap();
+    assert_eq!(order(10), [14, 12, 16, 15, 13]);
+    edit(14, 10, to(10), None, None).unwrap();
+    assert_eq!(order(10), [12, 16, 15, 13, 14]);
+    edit(15, 10, to(10), None, Some(13)).unwrap();
+    assert_eq!(order(10), [12, 16, 15, 13, 14], "it is there already");
+    edit(13, 10, to(10), None, Some(12)).unwrap();
+    assert_eq!(order(10), [13, 12, 16, 15, 14]);
+    edit(17, 11, add(), None, None).unwrap();
+    edit(16, 10, to(11), None, Some(17)).unwrap();
+    assert_eq!((order(10), order(11)), (vec![13, 12, 15, 14], vec![16, 17]));
+    assert!(edit(13, 10, to(10), Some(14), Some(12)).unwrap_err().contains("comes after"));
+    assert!(edit(13, 10, to(10), Some(13), None).unwrap_err().contains("next to itself"));
+    assert!(edit(13, 10, to(10), Some(17), None).unwrap_err().contains("no relation of this kind"));
+
+    store.commit_wait(vec![soft_delete(12, 1)]).unwrap();
+    assert_eq!(order(10), [13, 15, 14]);
+    edit(17, 11, to(10), Some(13), None).unwrap();
+    store.commit_wait(vec![restore_record(12, "1:12", 2)]).unwrap();
+    assert_eq!(order(10), [13, 17, 12, 15, 14], "a restored place is where it was");
+    store.commit_wait(vec![soft_delete(10, 3)]).unwrap();
+    assert_eq!(order(10), []);
+    store.commit_wait(vec![relation_place(14, IN, 10, Where::First)]).expect("the target is gone");
+    store.commit_wait(vec![restore_record(10, "1:10", 4)]).unwrap();
+    assert_eq!(order(10), [14, 13, 17, 12, 15], "so are the relations of a restored target");
+
+    let rejected = |record| matches!(store.commit_wait(vec![record]), Err(StoreError::Rejected(_)));
+    assert!(rejected(relation_place(16, IN, 10, Where::Last)), "no such relation");
+    assert!(rejected(relation_place(13, OWES, 10, Where::Last)), "no relation of the kind");
+    assert!(rejected(relation_place(13, IN, 10, Where::After(13))));
+    assert!(rejected(relation_place(13, IN, 10, Where::After(16))));
+    store.commit_wait(vec![soft_delete(13, 5)]).unwrap();
+    assert!(rejected(relation_place(13, IN, 10, Where::Last)), "its place is gone");
     store.close();
     let _ = fs::remove_dir_all(&dir);
 }
@@ -1071,10 +1136,10 @@ fn loop_check_finds_loop_only_entries() {
     for (entity, own_key) in [(10, 1), (11, 2), (12, 3), (13, 4)] {
         records.extend(placed(entity, &format!("1:{own_key}"), None));
     }
-    records.push(set_json(10, field(), &strong(&[(IN, 11, "a")])));
-    records.push(set_json(11, field(), &strong(&[(IN, 12, "a")])));
-    records.push(set_json(12, field(), &strong(&[(IN, 10, "a")])));
-    records.push(set_json(13, field(), &strong(&[(IN, 10, "a")])));
+    records.push(set_json(10, field(), &strong(&[(IN, 11)])));
+    records.push(set_json(11, field(), &strong(&[(IN, 12)])));
+    records.push(set_json(12, field(), &strong(&[(IN, 10)])));
+    records.push(set_json(13, field(), &strong(&[(IN, 10)])));
     store.commit_wait(records).unwrap();
     let unreachable = |entities: &[u64], limit| {
         read(&store, |view| relations::unreachable_among(view, B, entities, limit))
@@ -1090,7 +1155,7 @@ fn loop_check_finds_loop_only_entries() {
     assert_eq!(unreachable(&[13, 10, 11], 10), vec![(13, IN, vec![10, 11, 12, 13])]);
     assert_eq!(unreachable(&[13], 3), vec![]);
     store
-        .commit_wait(vec![set_json(12, field(), &json_of(&[(IN, 10, "a", true)]))])
+        .commit_wait(vec![set_json(12, field(), &json_of(&[(IN, 10, true)]))])
         .unwrap();
     assert_eq!(unreachable(&[13], 10), vec![], "weak relation is at the top");
     assert_eq!(top_of(&store, Some(IN)), vec![12]);
@@ -1112,9 +1177,9 @@ fn kind_merge_rewrites_sources() {
     records.push(hist_set_relations(
         1,
         12,
-        r#"[{"kind":2,"targetEntry":"10","position":"a","note":"kept"},{"kind":1,"targetEntry":"10","position":"b","weak":true},{"kind":2,"targetEntry":"14","position":"a"}]"#,
+        r#"[{"kind":2,"targetEntry":"10","note":"kept"},{"kind":1,"targetEntry":"10","weak":true},{"kind":2,"targetEntry":"14"}]"#,
     ));
-    records.push(hist_set_relations(2, 13, &json_of(&[(OWES, 11, "a", false)])));
+    records.push(hist_set_relations(2, 13, &json_of(&[(OWES, 11, false)])));
     store.commit_wait(records).unwrap();
     store.commit_wait(vec![soft_delete(14, 3), soft_delete(13, 4)]).unwrap();
     store
@@ -1156,7 +1221,7 @@ fn kind_merge_rewrites_sources() {
     let Js::Obj(fields) = kept else { panic!("{kept:?}") };
     let Js::Text(json) = &fields.iter().find(|(name, _)| *name == "json").unwrap().1 else { panic!() };
     let json = String::from_utf8(json.clone()).unwrap();
-    assert_eq!(json, json_of(&[(IN, 11, "a", false)]), "restore rewrites the merged kind from the record");
+    assert_eq!(json, json_of(&[(IN, 11, false)]), "restore rewrites the merged kind from the record");
     store
         .commit_wait(vec![restore_record(13, "1:4", 6), hist_set_relations(7, 13, &json)])
         .unwrap();

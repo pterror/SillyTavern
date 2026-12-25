@@ -10,7 +10,7 @@ import { AnswerReader, DONE, FAILED, NOTICE, REFUSED, RequestWriter } from './wi
  */
 
 /** `VERSION` in `src/ffi/mod.rs`. */
-const VERSION = 2;
+const VERSION = 3;
 
 /**
  * An entry's being in a lorebook: `place` is that place's id, `entity` the entry's own values.

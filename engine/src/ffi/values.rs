@@ -258,21 +258,28 @@ pub fn entities(items: Vec<BatchItem<Option<library_query::Entity>>>) -> Js {
 }
 
 fn placed(entries: Vec<PlacedEntry>) -> Js {
-    arr(entries, |PlacedEntry { place, entry }| {
+    arr(entries, |PlacedEntry { place, entry, relations }| {
         let mut o = vec![("place", Js::Big(place.id))];
         o.extend(place.js());
         o.push(("entity", item(entry, entity)));
+        o.extend(relations.map(|json| ("relations", Js::Text(json))));
         Js::Obj(o)
     })
 }
 
 pub fn card(character: Option<library_query::Entity>, book: Option<BookWithEntries>) -> Js {
-    let (book, entries) = book.map_or((None, Vec::new()), |b| (b.entity, b.entries));
-    Js::Obj(vec![("character", opt_entity(character)), ("book", opt_entity(book)), ("entries", placed(entries))])
+    let (book, entries, orders) =
+        book.map_or((None, Vec::new(), Js::Arr(Vec::new())), |b| (b.entity, b.entries, b.relation_orders));
+    Js::Obj(vec![
+        ("character", opt_entity(character)),
+        ("book", opt_entity(book)),
+        ("entries", placed(entries)),
+        ("relationOrders", orders),
+    ])
 }
 
 pub fn book_with_entries(b: BookWithEntries) -> Js {
-    Js::Obj(vec![("id", Js::Big(b.id)), ("entity", opt_entity(b.entity)), ("entries", placed(b.entries))])
+    Js::Obj(vec![("id", Js::Big(b.id)), ("entity", opt_entity(b.entity)), ("entries", placed(b.entries)), ("relationOrders", b.relation_orders)])
 }
 
 pub fn found(f: Found) -> Js {
@@ -382,6 +389,9 @@ pub fn stats(store: &Store) -> Js {
         ("repairedLogFiles", repaired(store.repaired_log_files())),
         ("damagedRunFiles", damaged(store.damaged_run_files())),
         ("repairedRunFiles", repaired(store.repaired_run_files())),
+        ("failedSteps", arr(store.failed_steps(), |f| {
+            Js::Obj(vec![("what", Js::Text(f.what.into_bytes())), ("why", Js::Text(f.why.into_bytes()))])
+        })),
     ])
 }
 

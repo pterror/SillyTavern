@@ -132,7 +132,7 @@ const LAYOUT: OverviewLayout = OverviewLayout {
 fn world(store: &Store) {
     book(store, 1, "one");
     let entity_of_uid = |own_key: u64| 100 + own_key;
-    let entry = |own_key: u64, landing: f64, relations_line: &[(u64, u64, &str)]| {
+    let entry = |own_key: u64, landing: f64, relations_line: &[(u64, u64)]| {
         let id = entity_of_uid(own_key);
         let mut records = [placed(id, &format!("1:{own_key}"), Some(landing)), also_kept(id)].concat();
         if !relations_line.is_empty() {
@@ -142,7 +142,7 @@ fn world(store: &Store) {
                 &strong(
                     &relations_line
                         .iter()
-                        .map(|(kind, target, position)| (*kind, entity_of_uid(*target), *position))
+                        .map(|(kind, target)| (*kind, entity_of_uid(*target)))
                         .collect::<Vec<_>>(),
                 ),
             ));
@@ -152,15 +152,15 @@ fn world(store: &Store) {
     let mut records = Vec::new();
     records.extend(entry(11, -1.0, &[]));
     records.extend(entry(1, 0.0, &[]));
-    records.extend(entry(2, 1.0, &[(IN_KIND, 1, "a")]));
-    records.extend(entry(3, 2.0, &[(IN_KIND, 1, "b")]));
-    records.extend(entry(4, 3.0, &[(IN_KIND, 1, "c")]));
-    records.extend(entry(5, 4.0, &[(IN_KIND, 1, "d"), (OWES, 8, "a")]));
-    records.extend(entry(6, 5.0, &[(IN_KIND, 2, "a")]));
-    records.extend(entry(7, 6.0, &[(IN_KIND, 6, "a")]));
+    records.extend(entry(2, 1.0, &[(IN_KIND, 1)]));
+    records.extend(entry(3, 2.0, &[(IN_KIND, 1)]));
+    records.extend(entry(4, 3.0, &[(IN_KIND, 1)]));
+    records.extend(entry(5, 4.0, &[(IN_KIND, 1), (OWES, 8)]));
+    records.extend(entry(6, 5.0, &[(IN_KIND, 2)]));
+    records.extend(entry(7, 6.0, &[(IN_KIND, 6)]));
     records.extend(entry(8, 7.0, &[]));
-    records.extend(entry(9, 8.0, &[(IN_KIND, 8, "a"), (IN_KIND, 9, "a")]));
-    records.extend(entry(10, 9.0, &[(IN_KIND, 1, "e")]));
+    records.extend(entry(9, 8.0, &[(IN_KIND, 8), (IN_KIND, 9)]));
+    records.extend(entry(10, 9.0, &[(IN_KIND, 1)]));
     records.push(set_code_text(entity_of_uid(1), 103, "The Lantern House"));
     records.push(set_code_text(entity_of_uid(1), 104, &"word ".repeat(100)));
     records.push(set_code_text(
@@ -456,7 +456,7 @@ fn card_label_falls_back_to_greeting() {
     records.push(set_code_text(202, 103, "A choir"));
     records.push(set_json(entry_of(203), entry_label::names_field(), r#"["Saltmarrow"]"#));
     records.extend(key_item(203, 0, "Saltmarrow"));
-    records.push(set_json(203, relations::relations_field(), &strong(&[(IN_KIND, 201, "a")])));
+    records.push(set_json(203, relations::relations_field(), &strong(&[(IN_KIND, 201)])));
     records.extend(key_item(204, 0, "Saltmarrow"));
     records.push(set_json(entry_of(204), entry_label::names_field(), r#"{"third":"party"}"#));
     records.push(set_code_text(204, 104, &format!("\n  {}  \nsecond line", "é".repeat(130))));
@@ -639,14 +639,11 @@ fn thousands_of_sources_step_from_any_rank() {
     book(&store, 1, "one");
     let target = 10;
     let mut records = placed(target, "1:1", None);
-    let mut position = relations::position_between(None, None).unwrap();
     let sources = 3000u64;
     for at in 0..sources {
         let source = 100 + (at * 7919) % sources;
         records.extend(placed(source, &format!("1:{}", 2 + at), None));
-        let written = String::from_utf8(position.clone()).unwrap();
-        records.push(set_json(source, relations::relations_field(), &strong(&[(IN_KIND, target, &written)])));
-        position = relations::position_between(Some(&position), None).unwrap();
+        records.push(set_json(source, relations::relations_field(), &strong(&[(IN_KIND, target)])));
     }
     store.commit_wait(records).unwrap();
     let order: Vec<u64> = (0..sources).map(|at| 100 + (at * 7919) % sources).collect();
