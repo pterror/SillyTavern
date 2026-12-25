@@ -868,7 +868,7 @@ await check('one model, several official files: the vendor\'s own API gets its f
     assert.deepEqual({ kind: llamacpp.kind, localCopy: llamacpp.localCopy }, { kind: 'remote', localCopy: null });
 });
 
-await check('a DeepSeek-V4-Pro name: V4 on llama.cpp and Ollama; the estimate on DeepSeek\'s API, every hosted API and Ollama\'s cloud models', async () => {
+await check('a DeepSeek-V4-Pro name: V4 on llama.cpp, Ollama and DeepSeek\'s API; the estimate on every other hosted API and Ollama\'s cloud models', async () => {
     const v4 = { id: tokenizers.DEEPSEEK_V4, source: 'deepseek-v4', name: 'DeepSeek-V4 (official)' };
 
     const llamacpp = await resolveTokenizer({
@@ -886,10 +886,16 @@ await check('a DeepSeek-V4-Pro name: V4 on llama.cpp and Ollama; the estimate on
             { kind: 'local', ...v4, localCopy: v4 },
             model,
         );
+        const deepseek = await resolveTokenizer({ api: 'openai', source: 'deepseek', model });
+        assert.deepEqual(
+            { kind: deepseek.kind, id: deepseek.id, source: deepseek.source, name: deepseek.name },
+            { kind: 'local', ...v4 },
+            model,
+        );
     }
 
     const hosted = [
-        [{ api: 'openai', source: 'deepseek' }, ['deepseek-v4-pro', 'DeepSeek-V4-Pro']],
+        [{ api: 'openai', source: 'deepseek' }, ['deepseek-v4-pro-0813']],
         [{ api: 'openai', source: 'openrouter' }, ['deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4-pro-0813']],
         [{ api: TEXTGEN, type: TEXTGEN_TYPES.OPENROUTER }, ['deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4-pro-0813']],
         [{ api: 'openai', source: 'aimlapi' }, ['deepseek-v4-pro', 'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4-pro-0813']],
@@ -1224,6 +1230,33 @@ await check('an OpenRouter model resolves by the hugging_face_id OpenRouter list
     } finally {
         openRouterModels.clearOpenRouterModels?.();
         openRouterModels.rememberOpenRouterModels?.([]);
+    }
+});
+
+await check('an OpenRouter alias resolves as the model it now stands for', async () => {
+    const latest = slug => ({ id: '~vendor/model-latest', alias_target: { slug } });
+    const resolveLatest = async (models) => {
+        openRouterModels.rememberOpenRouterModels(models);
+        const { kind, source, model } = await resolveTokenizer({ api: 'openai', source: 'openrouter', model: '~vendor/model-latest' });
+        return { kind, source, model };
+    };
+    try {
+        assert.deepEqual(await resolveLatest([...OPENROUTER_LIST, latest('moonshotai/kimi-k3')]), { kind: 'local', source: 'kimi-k3', model: undefined }, 'by the target\'s repo');
+        assert.deepEqual(await resolveLatest([...OPENROUTER_LIST, latest('qwen/qwen-2.5-72b-instruct')]), { kind: 'local', source: 'qwen2.5', model: undefined }, 'the alias moved');
+        assert.deepEqual(await resolveLatest([{ id: 'openai/gpt-5.1' }, latest('openai/gpt-5.1')]), { kind: 'local', source: undefined, model: 'gpt-5' }, 'by the target\'s name');
+        assert.deepEqual(await resolveLatest([{ id: 'anthropic/claude-sonnet-4' }, latest('anthropic/claude-sonnet-4')]), { kind: 'estimate', source: undefined, model: undefined });
+    } finally {
+        openRouterModels.rememberOpenRouterModels([]);
+    }
+});
+
+await check('an OpenRouter model whose listed repo is not in the registry resolves by the repo\'s name', async () => {
+    try {
+        openRouterModels.rememberOpenRouterModels([{ id: 'vendor/tune', hugging_face_id: 'someone/Qwen3-8B-Tune' }]);
+        const resolved = await resolveTokenizer({ api: 'openai', source: 'openrouter', model: 'vendor/tune' });
+        assert.deepEqual({ kind: resolved.kind, source: resolved.source }, { kind: 'local', source: 'qwen3' });
+    } finally {
+        openRouterModels.rememberOpenRouterModels([]);
     }
 });
 

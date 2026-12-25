@@ -641,7 +641,7 @@ for (const name of [
     'command', 'command-light', 'command-nightly', 'command-light-nightly', 'command-r7b', 'command-a-vision',
     'command-a-plus', 'north-mini-code', 'c4ai-aya-23', 'aya-expanse', 'c4ai-aya-vision', 'tiny-aya',
     'aya-vision-2-8b', 'tiny-aya-2-global', 'aya-expanse-2-8b', 'North-Mini-Code-1.1', 'command-a-plus-09-2026',
-    'North-Small-Translate-1.0', 'North-Micro-Vision-Instruct', 'aya-101',
+    'North-Small-Translate-1.0', 'aya-101',
 ]) {
     check(GENERAL_API, name, null);
     check('openai', name, null);
@@ -719,7 +719,7 @@ for (const [name, expected] of vendorFamilyCases) {
 }
 for (const name of [
     'glm-4.5-flash', 'glm-4.5-x', 'glm-4.5-airx', 'glm-4.7-flashx', 'glm-5-turbo', 'glm-5v-turbo', 'glm-4-plus', 'glm-4-flash-250414',
-    'glm-4.1v-thinking-flash', 'autoglm-phone-multilingual', 'glm4', 'glm4:latest', 'thudm/glm-4-32b', 'glm-4.8', 'glm-5.4',
+    'glm-4.1v-thinking-flash', 'autoglm-phone-multilingual', 'glm4', 'glm4:latest', 'thudm/glm-4-32b', 'glm-4.8', 'glm-5.5',
     'LongWriter-glm4-9b', 'LongCite-glm4-9b', 'LongReward-glm4-9b-DPO', 'webrl-glm-4-9b', 'codegeex4-all-9b', 'chatglm3-6b', 'chatglm2-6b',
     'kimi-k2', 'kimi-k2-0711-preview', 'kimi-k2-turbo-preview', 'kimi-k2-thinking-turbo', 'kimi-k2.7', 'kimi-k2.8', 'kimi-k3.1',
     'kimi-latest', 'moonshot-v1-8k', 'Kimi-Audio-7B-Instruct',
@@ -883,9 +883,36 @@ for (const name of [
     'nemotron', 'nemotron:latest', 'nemotron-3.6-nano-30b', 'nemotron-4.5-340b', 'AceReason-Nemotron-1.2-7B',
     'Nemotron-Mini-4B-Instruct', 'nemotron-mini:4b', 'nvidia/Minitron-8B-Base', 'Nemotron-4-Mini-Hindi-4B-Instruct',
     'Llama-3.1-Nemotron-Nano-VL-8B-V1-mcore', 'Nemotron-3-Super-120B-A12B-BF16-MTPv2', 'NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4-DFlash',
-    'nemotron-3-8b-chat-4k-sft', 'Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16', 'nemotron3:33b', 'Nemotron-Labs-Diffusion-VLM-8B',
+    'nemotron-3-8b-chat-4k-sft', 'nemotron3:33b', 'Nemotron-Labs-Diffusion-VLM-8B',
     'Nemotron-Labs-Audex-30B-A3B', 'Nemotron-Mini-4B-Instruct-ONNX-INT4', 'Nemotron-3-Embed-1B-BF16', 'llama-nemotron-embed-1b-v2',
     'llama-nemotron-rerank-vl-1b-v2', 'NVIDIA-Nemotron-Parse-v1.1', 'nemotron-speech-streaming-en-0.6b', 'mistralai/mistral-nemotron',
+]) {
+    check(GENERAL_API, name, null);
+    check('openai', name, null);
+}
+
+// Names listed in the registry (`names`, `servedNames`)
+checkOnEveryBackend([
+    ['CohereLabs/North-Micro-Vision-Instruct', selfHostedOnly('north-micro-vision')],
+    ['glm-5.4', selfHostedOnly('glm-5')],
+    ['zai-org/GLM-5.4-FP8', selfHostedOnly('glm-5')],
+    ['Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16', selfHostedOnly('nemotron-3.5-super-vl')],
+    ['kimi-k3.1-pro', selfHostedOnly('kimi-k3')],
+    ['hy3', selfHostedOnly('hy3')],
+    ['inkling-small-Q4_K_M.gguf', selfHostedOnly('inkling')],
+    ['inkling-2-mini', selfHostedOnly('inkling-2')],
+    ['sarvam-30b-uncensored', selfHostedOnly('sarvam')],
+    ['longcat-flash-thinking', selfHostedOnly('longcat-flash')],
+    ['longcat-flash-thinking-2601', selfHostedOnly('longcat-flash-2601')],
+    ['ibm-granite/granite-4.0-1b', { source: 'granite-4' }],
+    ['intellect-3.1', { source: 'intellect-3' }],
+    ['INTELLECT-4-GGUF', { source: 'intellect-4' }],
+    ['a.x-3.1', { source: 'a.x-3.1' }],
+]);
+// A version number after a listed name makes it another model, as does an unknown word after a name without a size.
+for (const name of [
+    'glm-5.4.1', 'hy3.5', 'inkling-3', 'intellect-3.2', 'intellect-4.1', 'a.x-3.1.5', 'granite-4.0-1b-2', 'sarvam-30b-2',
+    'longcat-flash-thinking-2602', 'inkling-large', 'kimi-k3.1-pro-turbo',
 ]) {
     check(GENERAL_API, name, null);
     check('openai', name, null);
