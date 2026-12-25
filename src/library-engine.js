@@ -11,49 +11,30 @@ import { LibraryTags } from './library-engine-tags.js';
 import { hashGreetingText } from './greeting-ops.js';
 import { textEdit, wtf8Length } from './text-edit.js';
 import {
-    basedOn, historyWrites, itemField, pushAll, storedValues, valueRecords, withoutNameStyle, withoutStatements, withoutTagUses,
+    basedOn, historyWrites, itemField, pushAll, storedValues, valueRecords, withoutNameStyle, withoutOwnFields,
 } from './entity-values.js';
-import { GREETING_LIST, collapseGreetings, removedGreetings, greetingModelOf, greetingRecords, greetingTextsOf, hasSameGreetings, matchedGreetings } from './greeting-items.js';
+import { GREETING_LIST, collapseGreetings, greetingModelOf, greetingRecords, greetingTextsOf, hasSameGreetings, matchedGreetings } from './greeting-items.js';
 import { SPACE, actorIds } from './actor-ids.js';
 import { LINKS, characterLinks, linkList, linkListRecords } from './character-links.js';
-import { FIELD, HASH, NAME_STYLE_FIELD, NAME_HISTORY, STATEMENT_PREFIX, TAG_KEY_PREFIX, TAG_ORDER_FIELD, TAG_USES_FIELD, TYPE, renameItem, renamesOf } from './library-codes.js';
+import { FIELD, HASH, HISTORY_PICTURE_FIELD, LISTS, LISTS_FIELD, NAME_STYLE_FIELD, NAME_HISTORY, TAG_KEY_PREFIX, TYPE, isOwnField, renameItem, renamesOf } from './library-codes.js';
 import { assignThumbnails, cropOf, thumbnailsOf } from './thumbnail-urls.js';
-import { imageThumbnails, userImageKey } from './image-entities.js';
+import { imageThumbnails } from './image-entities.js';
 import { committing } from './action-memory.js';
 import { avatarRefString } from './avatar-refs.js';
-import { damagedId, readableOf } from './damaged.js';
+import { readableOf } from './damaged.js';
 import { bookKey } from './world-info-keys.js';
 import { wellFormed } from './well-formed.js';
 import { LIBRARY_LABELS, cursorWeights, cursorWeightsOf, searchClauses } from './search-clauses.js';
-import { SLOT, WorldInfoEngine, isEntryList } from './world-info-engine.js';
+import { WorldInfoEngine, isEntryList } from './world-info-engine.js';
 import { wrote } from '../engine/reads.js';
 import { changing } from '../engine/changes.js';
-import { groupDigestContentHash, groupDigestFavHash, groupDigestTagIdsHash, normalizeFav, normalizeTagIds, tagNameKey } from '../public/scripts/hash-utils.js';
+import { groupDigestTagIdsHash, normalizeFav, normalizeTagIds, tagNameKey } from '../public/scripts/hash-utils.js';
 
 export { FIELD, HASH, TAG_KEY_PREFIX, TYPE, textEdit, wtf8Length, itemField, valueRecords };
 
 /** @typedef {import('./entity-values.js').StoredEntity} StoredEntity */
 
 export const LIST = Object.freeze({ alternate_greetings: 0, group_only_greetings: 1, tags: 2, nameHistory: NAME_HISTORY, links: LINKS });
-
-export const GROUP_FIELD = Object.freeze({
-    name: 1,
-    avatar_url: 50,
-    allow_self_responses: 51,
-    activation_strategy: 52,
-    generation_mode: 53,
-    auto_mode_delay: 54,
-    generation_mode_join_prefix: 55,
-    generation_mode_join_suffix: 56,
-    /** Retired Visual Novel `hideMutedSprites`; kept so stored groups decode. Never reuse 57. */
-    retiredHideMutedSprites: 57,
-});
-
-export const GROUP_LIST = Object.freeze({ members: 3, disabled_members: 4 });
-
-const GROUP_KEY_PREFIX = 'group:';
-
-const GROUP_READ_KEYS = new Set(['id', 'thing', 'fav', 'tag_ids', 'date_added', 'create_date', 'date_last_chat', 'chat_size', 'chat_id', 'chats']);
 
 const TAG_READ_KEYS = new Set(['id', 'thing', ...TAG_COLOR_KEYS]);
 
@@ -191,6 +172,7 @@ export function listRowValues() {
     return {
         fields: [
             FIELD.name, FIELD.creator, FIELD.character_version, FIELD.world, FIELD.create_date, FIELD.allow_global_styles, FIELD.creator_notes,
+            LISTS_FIELD, HISTORY_PICTURE_FIELD,
             `${EXTENSION_PREFIX}world`, `${EXTENSION_PREFIX}avatar_crop`, ...LIST_EXTRA_PATHS,
         ],
         lists: [LIST.tags],
@@ -199,36 +181,68 @@ export function listRowValues() {
 
 const NO_VALUES = Object.freeze({ fields: [], lists: [] });
 
-const THUMBNAIL_FIELDS = Object.freeze(['member_thumbnails', 'member_thumbnails_still', 'avatar_thumbnail', 'avatar_thumbnail_still']);
-
 const COLLAGE_MEMBERS = 4;
 
-/**
- * Members shown in a group's avatar collage.
- * @param {Record<string, any>} group
- * @returns {string[]}
- */
-const collageMembers = group => (Array.isArray(group.members) ? group.members.filter(m => typeof m === 'string').slice(0, COLLAGE_MEMBERS) : []);
+const CROP = `${EXTENSION_PREFIX}avatar_crop`;
 
-/**
- * Image keys a group's `avatar_url` may be stored under: raw and URI-decoded.
- * @param {Record<string, any>} group
- * @returns {string[]}
- */
-function groupAvatarKeys(group) {
-    if (typeof group.avatar_url !== 'string' || !group.avatar_url) return [];
-    const key = userImageKey(group.avatar_url);
-    try {
-        return [...new Set([key, decodeURIComponent(key)])];
-    } catch {
-        return [key];
-    }
+// Entities the change feed and the library queries give.
+const LISTED_TYPES = new Map([[TYPE.character, 'character'], [TYPE.history, 'history']]);
+
+const NO_CHATS = Object.freeze({ date_last_chat: 0, chat_size: 0 });
+
+/** @param {{ values: { field: number | string, text?: string, json?: string }[] }} entity */
+function nameOf(entity) {
+    const v = entity.values.find(x => x.field === FIELD.name);
+    return v === undefined ? '' : String(v.text !== undefined ? v.text : JSON.parse(/** @type {string} */ (v.json)));
 }
 
-// Change-feed type name per entity type; characters have none.
-const FEED_TYPE = new Map([[TYPE.character, undefined], [TYPE.group, 'group'], [TYPE.persona, 'persona']]);
+/**
+ * @param {{ values: { field: number | string, json?: string }[] }} entity a character
+ * @returns {string[]} `LISTS` values
+ */
+export function listsOf(entity) {
+    const json = entity.values.find(v => v.field === LISTS_FIELD)?.json;
+    return json === undefined ? [LISTS.characters] : JSON.parse(json);
+}
 
-const FEED_GROUP_PAGE = 500;
+/**
+ * @param {bigint} entity
+ * @param {readonly string[]} lists `LISTS` values
+ */
+export function listsRecord(entity, lists) {
+    const known = Object.values(LISTS).filter(list => lists.includes(list));
+    if (known.length === 0) throw new Error('A character is in at least one list');
+    return { kind: 'jsonValue', entity, field: LISTS_FIELD, json: JSON.stringify(known) };
+}
+
+/**
+ * What a write to a card without all of it at hand has to go with: its identity hash is then worked out when an import
+ * asks for it (`refreshIdentityHash`).
+ * @param {StoredEntity} stored
+ * @returns {object[]}
+ */
+function staleIdentity(stored) {
+    return stored.hashes.some(h => h.which === HASH.identity) ? [{ kind: 'cardHash', entity: stored.id, which: HASH.identity }] : [];
+}
+
+/**
+ * @param {bigint} id
+ * @param {StoredEntity | null} stored
+ * @param {bigint | null} book
+ * @returns {object[]}
+ */
+function mainLinkRecords(id, stored, book) {
+    const { items, extras } = characterLinks(stored);
+    return linkListRecords(id, items, linkList(book, extras));
+}
+
+/**
+ * @param {Record<string, any>} card in the V2 layout; its lorebook doesn't count, as it is an item of its own
+ */
+function cardDataSize({ data = {} }) {
+    const { character_book: _, ...own } = data;
+    return calculateDataSize(own);
+}
 
 /**
  * @param {import('./character-card-storage.js').CardParts} parts
@@ -302,7 +316,7 @@ export function cardParts(entity) {
     const { values, lists } = storedValues(entity);
     for (const [field, v] of values) {
         if (typeof field === 'string') {
-            if (field.startsWith(STATEMENT_PREFIX) || field === NAME_STYLE_FIELD || field === TAG_USES_FIELD || field === TAG_ORDER_FIELD) continue;
+            if (isOwnField(field)) continue;
             if (field.startsWith(EXTENSION_PREFIX)) parts.extensions.push({ key: field.slice(EXTENSION_PREFIX.length), value: /** @type {string} */ (v.json) });
             else parts.extra.push({ path: field, value: v.json === '' ? null : /** @type {string} */ (v.json) });
             continue;
@@ -347,86 +361,6 @@ function cardFieldsHolding(keys) {
         if (key === 'creator_notes') fields.add('top:creatorcomment').add('mirror:creatorcomment');
     }
     return [...fields];
-}
-
-const GROUP_CODE_NAMES = new Map(Object.entries(GROUP_FIELD).map(([k, v]) => [v, k]));
-const GROUP_LIST_NAMES = new Map(Object.entries(GROUP_LIST).map(([k, v]) => [v, k]));
-
-/**
- * @param {Record<string, unknown>} group
- * @returns {{ values: Map<number | string, { text?: string, json?: string }>, lists: Map<number, string[]> }}
- */
-export function groupValues(group) {
-    /** @type {Map<number | string, { text?: string, json?: string }>} */
-    const values = new Map();
-    /** @type {Map<number, string[]>} */
-    const lists = new Map();
-    for (const [key, value] of Object.entries(group)) {
-        if (value === undefined || GROUP_READ_KEYS.has(key)) continue;
-        const list = Object.hasOwn(GROUP_LIST, key) ? GROUP_LIST[/** @type {keyof typeof GROUP_LIST} */ (key)] : undefined;
-        if (list !== undefined && Array.isArray(value) && value.length > 0 && value.every(v => typeof v === 'string')) {
-            lists.set(list, value);
-            continue;
-        }
-        const field = Object.hasOwn(GROUP_FIELD, key) ? GROUP_FIELD[/** @type {keyof typeof GROUP_FIELD} */ (key)] : GROUP_KEY_PREFIX + key;
-        values.set(field, typeof value === 'string' ? { text: value } : { json: JSON.stringify(value) });
-    }
-    return { values, lists };
-}
-
-/**
- * @param {bigint} id
- * @param {StoredEntity | null} stored
- * @param {Record<string, unknown>} group
- */
-function groupRecords(id, stored, group) {
-    const records = [];
-    const fav = normalizeFav(group.fav);
-    if (stored ? stored.fav !== fav : fav) records.push({ kind: 'fav', entity: id, fav });
-    records.push(...valueRecords(id, withoutNameStyle(withoutStatements(stored)), groupValues(group)));
-    return records;
-}
-
-/**
- * @param {StoredEntity} entity
- * @returns {Record<string, unknown>}
- */
-export function groupObject(entity) {
-    const { values, lists } = storedValues(entity);
-    /** @type {Record<string, unknown>} */
-    const group = { id: entity.key };
-    const set = (/** @type {string} */ key, /** @type {unknown} */ value) => Object.defineProperty(group, key, { value, enumerable: true, writable: true, configurable: true });
-    for (const [field, v] of values) {
-        const key = typeof field === 'number' ? GROUP_CODE_NAMES.get(field) : field.startsWith(GROUP_KEY_PREFIX) ? field.slice(GROUP_KEY_PREFIX.length) : undefined;
-        if (key !== undefined) set(key, v.text !== undefined ? v.text : JSON.parse(/** @type {string} */ (v.json)));
-    }
-    for (const [list, texts] of lists) {
-        const key = GROUP_LIST_NAMES.get(list);
-        if (key !== undefined) set(key, texts);
-    }
-    return group;
-}
-
-/** @typedef {Awaited<ReturnType<LibraryEngine['damagedItem']>>} DamagedListItem */
-
-/**
- * @param {DamagedListItem} item
- * @param {{ date_last_chat: number, chat_size: number }} stats
- */
-function damagedRow(item, stats) {
-    return { type: item.id === undefined ? 'character' : 'group', id: item.id ?? item.avatar, fav: false, date_added: 0, ...stats, item };
-}
-
-/**
- * @param {DamagedListItem} item
- * @param {{ date_last_chat: number, chat_size: number }} stats
- */
-function damagedHashRow(item, stats) {
-    const isGroup = item.id !== undefined;
-    return {
-        id: item.id ?? item.avatar, isGroup, chat: null, date_added: 0, create_date: null, ...stats, data_size: 0,
-        version: isGroup ? null : 0, favHash: 0, tagIdsHash: 0, contentHash: 0,
-    };
 }
 
 export const FIND_WORK_CAP = 20000;
@@ -647,9 +581,40 @@ export class LibraryEngine {
     }
 
     /**
-     * @param {import('./users.js').UserDirectoryList} directories
-     * @param {string} avatar
-     * @param {string} cardJson
+     * Runs `write` after earlier writes to the stored character or history `id`.
+     * @template T
+     * @param {bigint} id
+     * @param {() => Promise<T>} write
+     * @returns {Promise<T>}
+     */
+    inLane(id, write) {
+        return this.serialized(TYPE.character, String(id), write);
+    }
+
+    /**
+     * @param {bigint} id
+     * @param {{ fields: (number | string)[], lists: number[] }} [only]
+     * @returns {Promise<StoredEntity | null>} null if `id` is no character, or one in the bin
+     */
+    async character(id, only) {
+        const [e] = await this.entities([id], only);
+        return e && !e.binned && e.type === TYPE.character ? e : null;
+    }
+
+    /**
+     * @param {bigint[]} ids
+     * @returns {Promise<(string | null)[]>} the image names of characters, also of those in the bin
+     */
+    async avatars(ids) {
+        const found = ids.length > 0 ? await this.store.libraryKeys(ids) : [];
+        return found.map((/** @type {{ type: number, key: string } | null} */ k) => (k?.type === TYPE.character ? k.key : null));
+    }
+
+    /**
+     * @param {bigint | { avatar: string, lists?: readonly string[] }} target a stored character, or a new one: the name
+     *   of its image, and the lists it goes in (`LISTS`; default: Characters)
+     * @param {string} cardJson its `character_book` becomes a new lorebook that the character links to; without one, the
+     *   links beside the main one stay as they are
      * @param {object} [options]
      * @param {string | null} [options.contentHash]
      * @param {string | null} [options.avatarIdentityHash] null: no image; omitted: keep the stored hash
@@ -659,24 +624,30 @@ export class LibraryEngine {
      * @param {{ from: string, pastChats: boolean, at?: number }} [options.renamed]
      * @param {bigint[]} [options.tags]
      * @param {import('./greeting-items.js').GreetingModel} [options.greetings] the card's greetings with ids, in card order
+     * @param {(id: bigint) => object[]} [options.extra] further records of the same commit
      * @returns {Promise<{ id: bigint, records: number, unreachableLoops: import('./world-info-engine.js').UnreachableLoop[], dropped: string[] }>} `dropped`: duplicate greeting texts removed from the card
      */
-    writeCard(directories, avatar, cardJson, { contentHash = null, avatarIdentityHash, animatedHash, dateAdded = Date.now(), fav, renamed, tags = [], greetings } = {}) {
-        return this.serialized(TYPE.character, avatar, async () => {
+    writeCard(target, cardJson, { contentHash = null, avatarIdentityHash, animatedHash, dateAdded = Date.now(), fav, renamed, tags = [], greetings, extra } = {}) {
+        const created = typeof target === 'bigint' ? null : target;
+        const write = async () => {
             const { card, dropped } = collapseGreetings(wellFormed(JSON.parse(cardJson)));
-            const stored = await this.entity(TYPE.character, avatar);
+            const stored = typeof target === 'bigint' ? await this.character(target) : null;
+            if (!created && !stored) throw new Error(`writeCard(): there is no character ${target}`);
+            /** @type {object[]} */
             const records = [];
-            const id = stored ? stored.id : await this.newId(ownerKeyOf(avatar), records);
-            const based = stored ?? (await this.entities([id]))[0];
+            const id = stored ? stored.id : this.nextId++;
             if (!stored) {
                 const seeded = fav ?? normalizeFav(card?.fav ?? card?.data?.extensions?.fav);
                 if (seeded) records.push({ kind: 'fav', entity: id, fav: true });
+                if (created?.lists) records.push(listsRecord(id, created.lists));
             }
+            const { getCharaCardV2 } = await import('./character-card-normalize.js');
+            const normalized = getCharaCardV2(structuredClone(card), false);
             const parts = splitCard(card);
-            const bookAt = parts.extra.findIndex(x => x.path === 'data:character_book');
-            const book = bookAt === -1 ? undefined : JSON.parse(/** @type {string} */ (parts.extra[bookAt].value));
-            if (isEntryList(book)) parts.extra.splice(bookAt, 1);
-            pushAll(records, (await this.books.ownedRecords(id, SLOT.characterBook, isEntryList(book) ? book : undefined)));
+            const bookAt = parts.extra.findIndex(x => x.path === CHARACTER_BOOK_PATH);
+            const given = bookAt === -1 ? undefined : JSON.parse(/** @type {string} */ (parts.extra[bookAt].value));
+            const book = isEntryList(given) ? /** @type {Record<string, unknown>} */ (given) : null;
+            if (book) parts.extra.splice(bookAt, 1);
             const next = cardValues(parts);
             const storedLists = stored ? storedValues(stored).lists : new Map();
             const kept = storedLists.get(NAME_HISTORY) ?? [];
@@ -685,56 +656,61 @@ export class LibraryEngine {
             if (storedLists.has(LIST.links)) next.lists.set(LIST.links, storedLists.get(LIST.links));
             const world = next.values.get(FIELD.world)?.text;
             const linkKey = world ? bookKey(world) : '';
-            if (linkKey && world === linkKey) next.values.delete(FIELD.world);
+            if (book || (linkKey && world === linkKey)) next.values.delete(FIELD.world);
             const written = greetingTextsOf(parts);
             const model = greetings ?? matchedGreetings(greetingModelOf(stored), written);
             if (model.greetings.length !== written.texts.length || model.greetings.some((g, i) => g.text !== written.texts[i]) || (model.defaultId === null) !== (written.defaultIndex === null)) {
-                throw new Error(`writeCard(): the greetings given for ${avatar} aren't the card's`);
+                throw new Error(`writeCard(): the greetings given for ${id} aren't the card's`);
             }
-            if (hasSameGreetings(model)) throw new Error(`writeCard(): the greetings given for ${avatar} have the same text twice`);
+            if (hasSameGreetings(model)) throw new Error(`writeCard(): the greetings given for ${id} have the same text twice`);
             const byId = greetingRecords(id, stored, model);
             next.lists.delete(GREETING_LIST);
             for (const [field, value] of byId.values) next.values.set(field, value);
-            records.push(...basedOn(based, valueRecords(id, withoutGreetingItems(withoutTagUses(withoutNameStyle(withoutStatements(stored)))), next)));
-            records.push(...basedOn(based, byId.records));
-            for (const greeting of removedGreetings(stored, model)) {
-                if (await this.store.chatQuery('draft', { tree: id, greeting }) !== null) records.push({ kind: 'draftValue', tree: id, greeting, text: '' });
-            }
-            const { getCharaCardV2 } = await import('./character-card-normalize.js');
-            const normalized = getCharaCardV2(structuredClone(card), false);
-            const size = calculateDataSize(normalized.data ?? {});
-            if (stored?.dataSize !== size) records.push(...basedOn(based, [{ kind: 'dataSize', entity: id, size }]));
+            records.push(...basedOn(stored, valueRecords(id, withoutGreetingItems(withoutOwnFields(stored)), next)));
+            records.push(...basedOn(stored, byId.records));
+            const size = cardDataSize(normalized);
+            if (stored?.dataSize !== size) records.push(...basedOn(stored, [{ kind: 'dataSize', entity: id, size }]));
             const ms = parseCreateDateToEpochMs(normalized.create_date);
-            if (!stored || (stored.createMs ?? null) !== ms) records.push(...basedOn(based, [{ kind: 'createDate', entity: id, ...(ms === null ? {} : { ms }) }]));
-            const hashes = [[HASH.identity, computeContentIdentityHash(card)], [HASH.content, contentHash]];
+            if (!stored || (stored.createMs ?? null) !== ms) records.push(...basedOn(stored, [{ kind: 'createDate', entity: id, ...(ms === null ? {} : { ms }) }]));
+            /** @type {[number, string | null | undefined][]} */
+            const hashes = [
+                [HASH.content, contentHash ?? undefined],
+                [HASH.avatarIdentity, avatarIdentityHash],
+                [HASH.animated, animatedHash],
+                // Of a card whose lorebook isn't at hand it is worked out when it is asked for (`refreshIdentityHash`).
+                [HASH.identity, book || !linkKey ? computeContentIdentityHash(card) : records.length > 0 ? null : undefined],
+            ];
             for (const [which, hex] of hashes) {
-                if (hex === null) continue;
-                const had = stored?.hashes.find(h => h.which === which);
-                if (had && had.hash.toString('hex') === hex) continue;
-                records.push(...basedOn(based, [{ kind: 'cardHash', entity: id, which, hash: Buffer.from(hex, 'hex') }]));
-            }
-            for (const [which, hex] of [[HASH.avatarIdentity, avatarIdentityHash], [HASH.animated, animatedHash]]) {
-                if (hex === undefined) continue;
-                const had = stored?.hashes.find(h => h.which === which);
-                if ((had ? had.hash.toString('hex') : null) === hex) continue;
-                records.push(...basedOn(based, [hex === null
-                    ? { kind: 'cardHash', entity: id, which }
-                    : { kind: 'cardHash', entity: id, which, hash: Buffer.from(hex, 'hex') }]));
+                const had = stored?.hashes.find(h => h.which === which)?.hash.toString('hex') ?? null;
+                if (hex === undefined || (hex === had && stored)) continue;
+                records.push(...basedOn(stored, [{ kind: 'cardHash', entity: id, which, ...(hex === null ? {} : { hash: Buffer.from(hex, 'hex') }) }]));
             }
             records.push(...this.tags.addRecords(stored ?? { id, tags: [] }, tags));
-            if (!stored) records.push({ kind: 'entityCreate', entity: id, type: TYPE.character, key: avatar, added: dateAdded });
+            if (created) records.push({ kind: 'entityCreate', entity: id, type: TYPE.character, key: created.avatar, added: dateAdded });
+            if (extra) records.push(...extra(id));
             const commit = async () => {
-                records.push(...(await this.linkRecords(id, stored, linkKey)));
                 if (records.length === 0) return;
                 if (this.batches > 0) await this.cardCommits.commit(records);
                 else await this.store.commit(records);
             };
-            if (linkKey) await this.serialized(TYPE.book, linkKey, commit);
-            else await commit();
-            const [embeddedBook] = this.batches > 0 ? [null] : await this.ids(TYPE.ownedBook, [`${id}:${SLOT.characterBook}`]);
-            const unreachableLoops = embeddedBook === null ? [] : await this.books.unreachableLoops(embeddedBook, records);
-            return { id, records: records.length, unreachableLoops, dropped };
-        });
+            if (book) {
+                const name = typeof book.name === 'string' && book.name ? book.name : world || `${normalized.data?.name ?? ''}'s Lorebook`;
+                const { unreachableLoops } = await this.books.addCardBook(book, name, async (bookId, bookRecords) => {
+                    pushAll(records, bookRecords);
+                    pushAll(records, mainLinkRecords(id, stored, bookId));
+                    await commit();
+                });
+                return { id, records: records.length, unreachableLoops, dropped };
+            }
+            const commitLinked = async () => {
+                pushAll(records, await this.linkRecords(id, stored, linkKey));
+                await commit();
+            };
+            if (linkKey) await this.serialized(TYPE.book, linkKey, commitLinked);
+            else await commitLinked();
+            return { id, records: records.length, unreachableLoops: [], dropped };
+        };
+        return created ? this.serialized(TYPE.character, created.avatar, write) : this.inLane(/** @type {bigint} */ (target), write);
     }
 
     /**
@@ -744,8 +720,7 @@ export class LibraryEngine {
      * @returns {Promise<object[]>}
      */
     async linkRecords(id, stored, key) {
-        const { items, extras } = characterLinks(stored);
-        if (!key) return linkListRecords(id, items, linkList(null, extras));
+        if (!key) return mainLinkRecords(id, stored, null);
         if (stored?.link?.key === key) return [];
         const records = [];
         let [book] = await this.ids(TYPE.book, [key]);
@@ -753,7 +728,7 @@ export class LibraryEngine {
             book = this.nextId++;
             records.push({ kind: 'entityCreate', entity: book, type: TYPE.book, key, added: Date.now() });
         }
-        pushAll(records, linkListRecords(id, items, linkList(book, extras)));
+        pushAll(records, mainLinkRecords(id, stored, book));
         return records;
     }
 
@@ -797,12 +772,11 @@ export class LibraryEngine {
     }
 
     /**
-     * @param {string} avatar
+     * @param {bigint} id
      * @returns {Promise<string[]>}
      */
-    async extraBookNames(avatar) {
-        const [id] = await this.ids(TYPE.character, [avatar]);
-        const [e] = await this.entities([id], { fields: [], lists: [LIST.links] });
+    async extraBookNames(id) {
+        const e = await this.character(id, { fields: [], lists: [LIST.links] });
         return e ? this.extraBooksOf(e) : [];
     }
 
@@ -850,149 +824,82 @@ export class LibraryEngine {
     }
 
     /**
-     * @param {string} avatar
+     * Changes which lorebooks character `id` links to beside its main one.
+     * @param {bigint} id
      * @param {'add' | 'remove' | 'set'} op
-     * @param {string[]} names
-     * @returns {Promise<string[] | null>}
+     * @param {bigint[]} books
+     * @returns {Promise<bigint[] | null>} those it links to now; null if there is no such character
      */
-    extraLinks(avatar, op, names) {
-        return this.serialized(TYPE.character, avatar, async () => {
-            const stored = await this.entity(TYPE.character, avatar);
+    extraLinks(id, op, books) {
+        return this.inLane(id, async () => {
+            const stored = await this.character(id);
             if (!stored) return null;
             const { items, main, extras } = characterLinks(stored);
-            const namesByBook = await this.bookNames(main === null ? extras : [main, ...extras]);
-            const keys = [...new Set(names.map(n => bookKey(n)))];
-            const ids = await this.ids(TYPE.book, keys);
-            const byKey = new Map(keys.map((k, i) => [k, ids[i]]));
-            const nameOf = (/** @type {bigint} */ b) => namesByBook.get(b) ?? null;
-            const mainName = main === null ? null : nameOf(main);
-            /** @type {(bigint | null | undefined)[]} */
-            let rest;
-            if (op === 'remove') {
-                rest = extras.filter(b => !keys.includes(/** @type {string} */ (nameOf(b))));
-            } else if (op === 'set') {
-                const keptByName = new Map(extras.filter(b => keys.includes(/** @type {string} */ (nameOf(b)))).map(b => [nameOf(b), b]));
-                rest = keys.filter(k => k !== mainName).map(k => keptByName.get(k) ?? byKey.get(k));
-            } else {
-                const there = new Set([mainName, ...extras.map(nameOf)]);
-                rest = [...extras, ...keys.filter(k => !there.has(k)).map(k => byKey.get(k))];
-            }
-            const kept = /** @type {bigint[]} */ (rest.filter(b => b !== null && b !== undefined));
-            const after = linkList(main, kept);
-            const records = linkListRecords(stored.id, items, after);
+            const ids = [...new Set(books)];
+            const names = await this.bookNames(ids);
+            const known = ids.filter(b => names.get(b) !== null);
+            const rest = op === 'remove' ? extras.filter(b => !ids.includes(b)) : op === 'set' ? known : [...extras, ...known];
+            const after = linkList(main, rest);
+            const records = linkListRecords(id, items, after);
             if (records.length > 0) await this.store.commit(records);
-            return this.extraNames(main, kept);
+            return /** @type {bigint[]} */ (after.slice(1));
         });
     }
 
     /**
-     * @param {Record<string, unknown> & { id: string }} group
-     * @param {object} [options]
-     * @param {number} [options.dateAdded]
-     * @returns {Promise<{ id: bigint, records: number }>}
+     * Makes `book` the main lorebook of character `id`; null: none.
+     * @param {bigint} id
+     * @param {bigint | null} book
+     * @returns {Promise<boolean>} whether there is such a character
      */
-    writeGroup(group, { dateAdded = Date.now() } = {}) {
-        const key = String(group.id);
-        return this.serialized(TYPE.group, key, async () => {
-            const stored = await this.entity(TYPE.group, key);
-            const records = [];
-            const id = stored ? stored.id : await this.newId(key, records);
-            const based = stored ?? (await this.entities([id]))[0];
-            records.push(...basedOn(based, groupRecords(id, stored, group)));
-            if (!stored) records.push({ kind: 'entityCreate', entity: id, type: TYPE.group, key, added: dateAdded });
-            if (records.length > 0) await this.store.commit(records);
-            return { id, records: records.length };
-        });
-    }
-
-    /**
-     * @param {string} key
-     * @param {(group: Record<string, any>) => void} change
-     * @returns {Promise<boolean>}
-     */
-    updateGroup(key, change) {
-        return this.serialized(TYPE.group, key, async () => {
-            const stored = await this.entity(TYPE.group, key);
+    linkBook(id, book) {
+        return this.inLane(id, async () => {
+            const stored = await this.character(id);
             if (!stored) return false;
-            const group = { ...groupObject(stored), fav: stored.fav };
-            change(group);
-            const records = groupRecords(stored.id, stored, { ...group, id: key });
-            if (records.length > 0) await this.store.commit(records);
+            if (characterLinks(stored).main === book) return true;
+            const records = mainLinkRecords(id, stored, book);
+            if (stored.values.some(v => v.field === FIELD.world)) records.push({ kind: 'valueDelete', entity: id, field: FIELD.world });
+            await this.store.commit([...records, ...staleIdentity(stored)]);
             return true;
         });
     }
 
     /**
-     * Reuses the id of `ownerKey`'s orphaned tree (pushing its delete onto `records`), else allocates a new id.
-     * @param {string} ownerKey
-     * @param {object[]} records
-     * @returns {Promise<bigint>}
+     * Makes `lists` the lists character `id` is in.
+     * @param {bigint} id
+     * @param {readonly string[]} lists `LISTS` values, at least one
+     * @returns {Promise<boolean>} whether there is such a character
      */
-    async newId(ownerKey, records) {
-        const [tree] = await this.ids(TYPE.tree, [ownerKey]);
-        if (tree === null) return this.nextId++;
-        records.push({ kind: 'entityDelete', entity: tree });
-        return tree;
+    setLists(id, lists) {
+        return this.inLane(id, async () => {
+            const stored = await this.character(id, { fields: [LISTS_FIELD], lists: [] });
+            if (!stored) return false;
+            const record = listsRecord(id, lists);
+            if (stored.values[0]?.json !== record.json) await this.store.commit([record]);
+            return true;
+        });
     }
 
     /**
-     * What a page shows for a damaged character or group. One whose type can't be read either is given as a character.
+     * What a page shows for a damaged character or history. One whose type can't be read either is given as a character.
      * @param {bigint} id
-     * @returns {Promise<{ damaged: true, name: string, thing: string, avatar?: string, id?: string }>} `avatar` for a
-     *   character and `id` for a group is its key, or a `damagedId` if that can't be read
+     * @returns {Promise<{ damaged: true, type: 'character' | 'history', id: string, name: string, avatar: string | null }>}
      */
     async damagedItem(id) {
         const { type, key, name } = await readableOf(this.store, id);
-        return { damaged: true, name: name ?? '', thing: String(id), [type === TYPE.group ? 'id' : 'avatar']: key ?? damagedId(id) };
+        const history = type === TYPE.history;
+        return { damaged: true, type: history ? 'history' : 'character', id: String(id), name: name ?? '', avatar: history ? null : key };
     }
 
     /**
-     * @param {string[]} keys
-     * @param {{ shown?: boolean }} [o] `shown`: a damaged group is given as its `damagedItem` instead of throwing
-     * @returns {Promise<(Record<string, unknown> | null)[]>}
-     */
-    async groups(keys, { shown = false } = {}) {
-        const entities = await this.entities(await this.ids(TYPE.group, keys));
-        const readable = /** @type {StoredEntity[]} */ (entities.filter(e => e !== null && !(shown && e.damaged)));
-        const tagKeys = await this.tagKeys(readable, { shown });
-        const groups = new Map(readable.map((e, i) => [e.id, { ...groupObject(e), id: e.key, thing: String(e.id), fav: e.fav, tag_ids: tagKeys[i] }]));
-        await this.withMembersByAvatar([...groups.values()]);
-        await this.withMemberThumbnails([...groups.values()]);
-        return Promise.all(entities.map(e => (e === null ? null : groups.get(e.id) ?? this.damagedItem(e.id))));
-    }
-
-    /**
-     * Older upstream groups list members by character name; resolve those to avatars by exact name match on read,
-     * without rewriting the stored group.
-     * @param {Record<string, any>[]} groups
-     */
-    async withMembersByAvatar(groups) {
-        const listed = (/** @type {unknown} */ m) => (Array.isArray(m) ? m.filter(x => typeof x === 'string') : []);
-        const entries = [...new Set(groups.flatMap(g => [...listed(g.members), ...listed(g.disabled_members)]))];
-        if (!entries.length) return;
-        const ids = await this.ids(TYPE.character, entries);
-        /** @type {Map<string, string>} */
-        const byName = new Map();
-        for (const [i, entry] of entries.entries()) {
-            if (ids[i] !== null) continue;
-            const [avatar] = (await this.findCharacters({ name: entry, allowAvatar: false, insensitive: false })).ids;
-            if (avatar !== undefined) byName.set(entry, avatar);
-        }
-        if (!byName.size) return;
-        const resolve = (/** @type {unknown} */ m) => (Array.isArray(m) ? m.map(x => (typeof x === 'string' ? byName.get(x) ?? x : x)) : m);
-        for (const g of groups) {
-            g.members = resolve(g.members);
-            if ('disabled_members' in g) g.disabled_members = resolve(g.disabled_members);
-        }
-    }
-
-    /**
-     * Gives each folder row the first characters it holds in the list's sort as `members`, so its picture is a
-     * collage built as a group's (`withMemberThumbnails`). One store read for all folders.
+     * Gives each folder row the first characters it holds in the list's sort as `members`, for a collage. One store
+     * read for all folders.
      * @param {Record<string, any>[]} folders rows with `id`, a tag key
-     * @param {{ sortField?: string, sortOrder?: 'asc' | 'desc', seed?: number }} sort
+     * @param {{ sortField?: string, sortOrder?: 'asc' | 'desc', seed?: number, personas?: boolean }} sort `personas`:
+     *   the list is Personas, not Characters
+     * @returns {Promise<Record<string, any>[]>} `members`: `{ id, avatar, thumbnail, thumbnail_still? }` each
      */
-    async withFolderMembers(folders, { sortField, sortOrder, seed }) {
+    async withFolderMembers(folders, { sortField, sortOrder, seed, personas = false }) {
         if (folders.length === 0) return folders;
         // Tag ids as `query()` resolves them: a tag merged away stands for the tag it went into.
         const statuses = /** @type {({ id: bigint, state: string, into?: string } | null)[]} */ (await this.store.tagStatus(folders.map(f => String(f.id))));
@@ -1001,45 +908,20 @@ export class LibraryEngine {
         const tagIds = statuses.map(s => (!s ? 0n : s.state !== 'deleted' ? s.id : s.into === undefined ? 0n : intoIds.get(s.into) ?? 0n));
         const sort = listSort(sortField, sortOrder, seed);
         const pages = await this.store.libraryPages(tagIds.map(id => ({
-            characters: true, groups: false, count: false, offset: 0, limit: COLLAGE_MEMBERS, cap: 0, sort, allTags: [id],
+            characters: !personas, personas, count: false, offset: 0, limit: COLLAGE_MEMBERS, cap: 0, sort, allTags: [id],
         })));
-        const ids = pages.flatMap(p => p.ids);
-        const keyOf = new Map((await this.entities(ids, NO_VALUES)).flatMap(e => (e && !e.damaged ? [[e.id, e.key]] : [])));
-        folders.forEach((f, i) => { f.members = pages[i].ids.flatMap(id => keyOf.get(id) ?? []); });
-        return this.withMemberThumbnails(folders);
-    }
-
-    /**
-     * @param {Record<string, any>[]} groups
-     */
-    async withMemberThumbnails(groups) {
-        const listedMembers = collageMembers;
-        const members = [...new Set(groups.flatMap(listedMembers))];
-        const found = members.length ? await this.entities(await this.ids(TYPE.character, members), { fields: [`${EXTENSION_PREFIX}avatar_crop`], lists: [] }) : [];
-        const thumbnailsOfMember = new Map(members.map((m, i) => [m, thumbnailsOf(found[i], 'avatar')]));
-        const avatars = groups.map(g => groupAvatarKeys(g)[0] ?? null);
-        const decodedAvatars = groups.map(g => groupAvatarKeys(g).at(-1) ?? null);
-        const avatarThumbnails = await imageThumbnails(this, TYPE.userImage, /** @type {string[]} */ ([...avatars, ...decodedAvatars].filter(Boolean)), 'avatar');
-        for (const [i, g] of groups.entries()) {
-            const decoded = decodedAvatars[i] === null ? undefined : avatarThumbnails.get(decodedAvatars[i]);
-            const own = decoded?.thumbnail ? decoded : avatars[i] === null ? undefined : avatarThumbnails.get(avatars[i]);
-            if (own?.thumbnail) assignThumbnails(g, own, 'avatar_thumbnail');
-            else assignThumbnails(g, { thumbnail: null, thumbnail_still: null }, 'avatar_thumbnail');
-        }
-        for (const g of groups) {
-            g.member_thumbnails = Object.fromEntries(listedMembers(g).map(m => [m, thumbnailsOfMember.get(m)?.thumbnail ?? null]));
-            const stills = listedMembers(g).flatMap(m => (thumbnailsOfMember.get(m)?.thumbnail_still ? [[m, thumbnailsOfMember.get(m)?.thumbnail_still]] : []));
-            if (stills.length) g.member_thumbnails_still = Object.fromEntries(stills);
-            else delete g.member_thumbnails_still;
-        }
-        return groups;
+        const ids = [...new Set(pages.flatMap(p => p.ids))];
+        const shown = new Map((await this.entities(ids, { fields: [CROP], lists: [] })).flatMap(e => (e && !e.damaged
+            ? [[e.id, { id: String(e.id), avatar: e.key, ...thumbnailsOf(e, 'avatar') }]] : [])));
+        folders.forEach((f, i) => { f.members = pages[i].ids.flatMap(id => shown.get(id) ?? []); });
+        return folders;
     }
 
     /**
      * @param {number} sinceSeq
      * @param {number} limit
      * @param {{ revisions?: boolean }} [options]
-     * @returns {Promise<{ seq: number, changes: { id: string, op: 'upsert' | 'delete', fields?: null, type?: 'group' }[], truncated: false, hasMore: boolean }>}
+     * @returns {Promise<{ seq: number, changes: FeedChange[], truncated: false, hasMore: boolean }>}
      */
     async changes(sinceSeq, limit, { revisions = false } = {}) {
         const page = await this.store.chatQuery('entityChanges', { after: BigInt(Math.max(0, Math.trunc(sinceSeq))), limit });
@@ -1065,84 +947,31 @@ export class LibraryEngine {
     }
 
     /**
-     * Change feed entries: a record is reported when it, or anything it displays, changed. Each record appears once, in
-     * its latest state.
+     * Characters and histories among change feed entries, each once, in its latest state. One that goes to the bin is a
+     * `delete`.
+     * @typedef {{ id: string, type: 'character' | 'history', op: 'upsert' | 'delete', revision?: string }} FeedChange
      * @param {{ pos: bigint, id: bigint, deletedEntity: { kind: number, key: string } | null }[]} entries
      * @param {{ revisions?: boolean }} [options]
-     * @returns {Promise<{ id: string, op: 'upsert' | 'delete', fields?: null, type?: 'group' | 'persona', revision?: string }[]>}
+     * @returns {Promise<FeedChange[]>}
      */
     async feedOf(entries, { revisions = false } = {}) {
         const live = entries.filter(e => e.deletedEntity === null);
         const keys = live.length ? await this.store.libraryKeys(live.map(e => e.id)) : [];
-        const keyOf = new Map(live.map((e, i) => [e.id, keys[i]]));
-        const changed = entries.flatMap(e => {
-            if (e.deletedEntity !== null) return [{ type: e.deletedEntity.kind, key: e.deletedEntity.key, deleted: true, pos: e.pos }];
-            const k = keyOf.get(e.id);
-            return k ? [{ type: k.type, key: k.key, deleted: false, pos: e.pos }] : [];
-        });
-        const displayers = await this.displayersOf(changed);
-        /** @type {Map<string, { id: string, op: 'upsert' | 'delete', fields?: null, type?: 'group' | 'persona', revision?: string }>} */
+        const typeOf = new Map(live.map((e, i) => [e.id, keys[i]?.type]));
+        /** @type {Map<bigint, FeedChange>} */
         const feed = new Map();
-        const put = (/** @type {number} */ type, /** @type {string} */ id, /** @type {boolean} */ deleted, /** @type {bigint | null} */ pos) => {
-            const named = FEED_TYPE.get(type);
-            const change = { id, op: deleted ? /** @type {const} */ ('delete') : /** @type {const} */ ('upsert'), ...(named ? { type: named } : {}) };
-            if (type === TYPE.character && !deleted) Object.assign(change, { fields: null }, revisions && pos !== null ? { revision: String(pos) } : {});
-            const at = `${type}:${id}`;
-            feed.delete(at);
-            feed.set(at, change);
-        };
-        for (const c of changed) {
-            if (FEED_TYPE.has(c.type)) put(c.type, c.key, c.deleted, c.pos);
-            for (const shown of displayers.get(`${c.type}:${c.key}`) ?? []) put(shown.type, shown.key, false, null);
+        for (const { pos, id, deletedEntity } of entries) {
+            const type = /** @type {FeedChange['type'] | undefined} */ (LISTED_TYPES.get(deletedEntity ? deletedEntity.kind : typeOf.get(id)));
+            if (type === undefined) continue;
+            feed.delete(id);
+            feed.set(id, {
+                id: String(id),
+                type,
+                op: deletedEntity ? 'delete' : 'upsert',
+                ...(revisions && !deletedEntity ? { revision: String(pos) } : {}),
+            });
         }
         return [...feed.values()];
-    }
-
-    /**
-     * For each of `changed`, the records displaying it: groups whose avatar or collage shows it, and the persona whose
-     * image it is.
-     * @param {{ type: number, key: string }[]} changed
-     * @returns {Promise<Map<string, { type: number, key: string }[]>>} keyed by `type:key` of the changed record
-     */
-    async displayersOf(changed) {
-        /** @type {Map<string, { type: number, key: string }[]>} */
-        const displayers = new Map();
-        const add = (/** @type {number} */ type, /** @type {string} */ key, /** @type {{ type: number, key: string }} */ shown) => {
-            const at = `${type}:${key}`;
-            if (!displayers.has(at)) displayers.set(at, []);
-            displayers.get(at)?.push(shown);
-        };
-        for (const c of changed) if (c.type === TYPE.personaImage) add(c.type, c.key, { type: TYPE.persona, key: c.key });
-        const shownByGroups = new Set(changed.filter(c => c.type === TYPE.character || c.type === TYPE.userImage).map(c => `${c.type}:${c.key}`));
-        if (shownByGroups.size === 0) return displayers;
-        for (const group of await this.allGroups()) {
-            const shows = [...collageMembers(group).map(m => `${TYPE.character}:${m}`), ...groupAvatarKeys(group).map(k => `${TYPE.userImage}:${k}`)];
-            for (const at of new Set(shows)) if (shownByGroups.has(at)) {
-                const [type, ...key] = at.split(':');
-                add(Number(type), key.join(':'), { type: TYPE.group, key: String(group.id) });
-            }
-        }
-        return displayers;
-    }
-
-    /**
-     * Every group's avatar and members, with members resolved to avatars.
-     * @returns {Promise<Record<string, any>[]>}
-     */
-    async allGroups() {
-        /** @type {Record<string, any>[]} */
-        const groups = [];
-        /** @type {string | null} */
-        let after = null;
-        for (;;) {
-            const { entities, more } = await this.store.libraryOfType(TYPE.group, after, FEED_GROUP_PAGE);
-            const stored = await this.entities(entities.map((/** @type {{ id: bigint }} */ e) => e.id), { fields: [GROUP_FIELD.avatar_url], lists: [GROUP_LIST.members] });
-            for (const e of stored) if (e) groups.push(groupObject(e));
-            if (!more || entities.length === 0) break;
-            after = entities[entities.length - 1].key;
-        }
-        await this.withMembersByAvatar(groups);
-        return groups;
     }
 
     /**
@@ -1153,10 +982,13 @@ export class LibraryEngine {
     }
 
     /**
-     * @param {{ name?: string | null, allowAvatar?: boolean, insensitive?: boolean, tags?: string[] | null }} q
-     * @returns {Promise<{ ids: string[], capped: boolean }>}
+     * Characters by exact name, or by the name of their image.
+     * @param {{ name?: string | null, allowAvatar?: boolean, insensitive?: boolean, tags?: string[] | null, lists?: readonly string[] }} q
+     *   `lists`: `LISTS` values to look in; default: all
+     * @returns {Promise<{ ids: bigint[], capped: boolean }>} at most two, enough to tell that it isn't unique
      */
-    async findCharacters({ name = null, allowAvatar = true, insensitive = true, tags = null }) {
+    async findCharacters({ name = null, allowAvatar = true, insensitive = true, tags = null, lists = Object.values(LISTS) }) {
+        const within = { characters: lists.includes(LISTS.characters), personas: lists.includes(LISTS.personas) };
         const hasName = typeof name === 'string' && name !== '';
         const tagNames = Array.isArray(tags) && tags.length > 0 ? tags.map(String) : null;
         /** @type {string[]} */
@@ -1178,41 +1010,29 @@ export class LibraryEngine {
             return ids.filter((_, i) => filterTagIds.every(t => (carried[i] ?? []).includes(t)));
         };
         if (allowAvatar && hasName) {
-            for (const avatar of isCharacterFilename(name) ? [name] : [name, ...characterImageExtensions.map(ext => `${name}.${ext}`)]) {
-                const [id] = await this.ids(TYPE.character, [avatar]);
-                if (id !== null && (await withTags([id])).length > 0) return { ids: [avatar], capped: false };
+            const avatars = isCharacterFilename(name) ? [name] : [name, ...characterImageExtensions.map(ext => `${name}.${ext}`)];
+            for (const id of await this.ids(TYPE.character, avatars)) {
+                if (id !== null && (await withTags([id])).length > 0) return { ids: [id], capped: false };
             }
         }
         if (hasName) {
             const nameKey = tagNameKey(name);
-            const candidates = await this.store.chatQuery('libraryNamed', { type: TYPE.character, name, limit: FIND_WORK_CAP + 1 });
+            const candidates = await this.store.chatQuery('libraryNamed', { ...within, name, limit: FIND_WORK_CAP + 1 });
             const capped = candidates.length > FIND_WORK_CAP;
             const firstCandidates = candidates.slice(0, FIND_WORK_CAP);
             const entities = await this.entities(firstCandidates.map((/** @type {any} */ c) => c.id), { fields: [FIELD.name], lists: [] });
-            const named = entities.filter(e => {
+            const named = /** @type {StoredEntity[]} */ (entities.filter(e => {
                 if (!e) return false;
-                const v = e.values.find(x => x.field === FIELD.name);
-                const candidate = v === undefined ? '' : String(v.text !== undefined ? v.text : JSON.parse(/** @type {string} */ (v.json)));
+                const candidate = nameOf(e);
                 return insensitive && candidate !== '' ? tagNameKey(candidate) === nameKey : candidate === name;
-            }).map(e => /** @type {StoredEntity} */ (e));
-            const kept = new Set(await withTags(named.map(e => e.id)));
-            const found = named.filter(e => kept.has(e.id)).map(e => e.key).sort();
+            }));
+            const found = await withTags(named.map(e => e.id));
             return { ids: found.slice(0, 2), capped: capped && found.length < 2 };
         }
-        const page = await this.query({ tags: tagNames ? { include: tagKeys } : undefined, sortField: 'name', sortOrder: 'asc', limit: FIND_WORK_CAP, includeRows: false, includeHashes: true, groupsOnly: false, includeGroups: false });
-        const found = /** @type {{ id: string }[]} */ (page.hashRows).map(r => r.id).sort();
-        return { ids: found.slice(0, 2), capped: Boolean(page.more) && found.length < 2 };
-    }
-
-    /**
-     * @param {string} name
-     * @returns {Promise<string[]>}
-     */
-    async findGroups(name) {
-        const key = tagNameKey(String(name));
-        const candidates = await this.store.chatQuery('libraryNamed', { type: TYPE.group, name: String(name), limit: FIND_WORK_CAP });
-        const groups = await this.groups((await this.store.libraryKeys(candidates.map((/** @type {any} */ c) => c.id))).filter(Boolean).map((/** @type {any} */ k) => k.key));
-        return groups.filter(g => g && tagNameKey(String(g.name)) === key).map(g => /** @type {any} */ (g).id).sort().slice(0, 2);
+        const page = await this.store.libraryPage({
+            ...within, allTags: filterTagIds, count: false, offset: 0, limit: 2, cap: FIND_WORK_CAP, sort: { key: SORT_KEYS.name, desc: false },
+        });
+        return { ids: page.ids, capped: false };
     }
 
     /**
@@ -1233,13 +1053,12 @@ export class LibraryEngine {
     /**
      * @param {string} path
      * @param {number} mtimeMs
-     * @param {string | null} [duplicateOf]
+     * @param {bigint | null} [duplicateOf]
      */
     async setLocalImportMtime(path, mtimeMs, duplicateOf = null) {
-        const dup = duplicateOf === null ? null : (await this.ids(TYPE.character, [duplicateOf]))[0];
         const [now] = await this.store.chatQuery('localImportMtimes', { paths: [path] });
-        if (now && now.mtime === mtimeMs && (now.duplicateOf ?? null) === dup) return;
-        await this.store.commit([{ kind: 'localImportMtime', path, mtime: mtimeMs, ...(dup === null ? {} : { duplicateOf: dup }) }]);
+        if (now && now.mtime === mtimeMs && (now.duplicateOf ?? null) === duplicateOf) return;
+        await this.store.commit([{ kind: 'localImportMtime', path, mtime: mtimeMs, ...(duplicateOf === null ? {} : { duplicateOf }) }]);
     }
 
     /** @param {string} path */
@@ -1290,42 +1109,39 @@ export class LibraryEngine {
         /** @type {Map<bigint, { date_last_chat: number, chat_size: number }>} */
         const out = new Map();
         if (ids.length === 0) return out;
-        const { owners } = await this.store.chatQuery('stats', { owners: ids });
-        ids.forEach((id, i) => out.set(id, { date_last_chat: owners[i]?.lastAt ?? 0, chat_size: owners[i]?.chatSize ?? 0 }));
+        const { characters } = await this.store.chatQuery('stats', { characters: ids });
+        ids.forEach((id, i) => out.set(id, { date_last_chat: characters[i]?.lastAt ?? 0, chat_size: characters[i]?.chatSize ?? 0 }));
         return out;
     }
 
     /**
-     * @param {string} avatar
+     * @param {bigint} id
      * @param {boolean} allowed
      * @returns {Promise<boolean>}
      */
-    setAllowGlobalStyles(avatar, allowed) {
-        return this.serialized(TYPE.character, avatar, async () => {
-            const stored = await this.entity(TYPE.character, avatar);
+    setAllowGlobalStyles(id, allowed) {
+        return this.inLane(id, async () => {
+            const stored = await this.character(id, { fields: [FIELD.allow_global_styles], lists: [] });
             if (!stored) return false;
             const json = JSON.stringify(!!allowed);
-            if (stored.values.find(v => v.field === FIELD.allow_global_styles)?.json !== json) {
-                await this.store.commit([{ kind: 'jsonValue', entity: stored.id, field: FIELD.allow_global_styles, json }]);
-            }
+            if (stored.values[0]?.json !== json) await this.store.commit([{ kind: 'jsonValue', entity: id, field: FIELD.allow_global_styles, json }]);
             return true;
         });
     }
 
     /**
-     * @param {number} type
-     * @param {string} key
-     * @param {{ key?: string, dateAdded?: number }} change
-     * @returns {Promise<boolean>}
+     * @param {bigint} id
+     * @param {{ avatar?: string, dateAdded?: number }} change
+     * @returns {Promise<boolean>} false if there is no such character, or another one's image has that name
      */
-    updateEntity(type, key, change) {
-        return this.serialized(type, key, async () => {
-            const stored = await this.entity(type, key);
+    updateCharacter(id, { avatar, dateAdded }) {
+        return this.inLane(id, async () => {
+            const stored = await this.character(id, NO_VALUES);
             if (!stored) return false;
-            const next = { key: change.key ?? stored.key, added: change.dateAdded ?? stored.added };
+            const next = { key: avatar ?? stored.key, added: dateAdded ?? stored.added };
             if (next.key === stored.key && next.added === stored.added) return true;
-            if (next.key !== stored.key && (await this.ids(type, [next.key]))[0] !== null) return false;
-            await this.store.commit([{ kind: 'entityUpdate', entity: stored.id, type, key: next.key, added: next.added }]);
+            if (next.key !== stored.key && (await this.ids(TYPE.character, [next.key]))[0] !== null) return false;
+            await this.store.commit([{ kind: 'entityUpdate', entity: id, type: TYPE.character, ...next }]);
             return true;
         });
     }
@@ -1333,7 +1149,7 @@ export class LibraryEngine {
     /**
      * @param {number} which
      * @param {string | null} hex
-     * @returns {Promise<string | null>}
+     * @returns {Promise<bigint | null>}
      */
     async findByHash(which, hex) {
         if (hex === null) return null;
@@ -1342,35 +1158,32 @@ export class LibraryEngine {
             for (const dirty of await this.store.chatQuery('dirtyCardIdentities', {})) await this.refreshIdentityHash(dirty);
             [id] = await this.store.libraryByHash(which, Buffer.from(hex, 'hex'), 1);
         }
-        return id === undefined ? null : (await this.entities([id]))[0]?.key ?? null;
+        return id ?? null;
     }
 
     /** @param {bigint} id */
-    async refreshIdentityHash(id) {
-        const [key] = await this.store.libraryKeys([id]);
-        if (!key || key.type !== TYPE.character) return;
-        await this.serialized(TYPE.character, key.key, async () => {
-            const [metadata] = await this.entities([id], { fields: [], lists: [] });
+    refreshIdentityHash(id) {
+        return this.inLane(id, async () => {
+            const metadata = await this.character(id, NO_VALUES);
             if (!metadata || metadata.hashes.some(h => h.which === HASH.identity)) return;
-            const [e] = await this.entities([id]);
+            const e = await this.character(id);
             if (!e) return;
-            const record = await this.identityHashRecord(e);
-            if (record) await this.store.commit([record]);
+            const hash = Buffer.from(computeContentIdentityHash(await this.assembled(e)), 'hex');
+            await this.store.commit(basedOn(e, [{ kind: 'cardHash', entity: id, which: HASH.identity, hash }]));
         });
     }
 
     /**
-     * @param {number} type
-     * @param {string} key
+     * @param {bigint} id a character or history
      * @param {boolean} fav
-     * @returns {Promise<boolean | null>}
+     * @returns {Promise<boolean | null>} whether that changed it; null if there is no such thing
      */
-    setFav(type, key, fav) {
-        return this.serialized(type, key, async () => {
-            const stored = await this.entity(type, key);
-            if (!stored) return null;
+    setFav(id, fav) {
+        return this.inLane(id, async () => {
+            const [stored] = await this.entities([id], NO_VALUES);
+            if (!stored || stored.binned || !LISTED_TYPES.has(stored.type)) return null;
             if (stored.fav === fav) return false;
-            await this.store.commit([{ kind: 'fav', entity: stored.id, fav }]);
+            await this.store.commit([{ kind: 'fav', entity: id, fav }]);
             return true;
         });
     }
@@ -1429,21 +1242,6 @@ export class LibraryEngine {
     }
 
     /**
-     * @param {number} type
-     * @param {string} key
-     * @param {string} tagKey
-     * @param {boolean} assigned
-     * @returns {Promise<boolean>}
-     */
-    async assignTag(type, key, tagKey, assigned) {
-        const [entity] = await this.ids(type, [key]);
-        const [tag] = await this.ids(TYPE.tag, [tagKey]);
-        if (entity === null || tag === null) return false;
-        await this.store.commit([{ kind: 'tagAssign', entity, tag, assigned }]);
-        return true;
-    }
-
-    /**
      * @param {string} tagKey
      * @param {string | null} intoKey
      */
@@ -1458,60 +1256,29 @@ export class LibraryEngine {
         return true;
     }
 
-    /**
-     * @param {number} type
-     * @param {string} key
-     * @param {{ keepChats?: boolean }} [options]
-     */
-    deleteEntity(type, key, { keepChats = false } = {}) {
-        return this.serialized(type, key, async () => {
-            const [id] = await this.ids(type, [key]);
-            if (id === null) return false;
-            const book = type === TYPE.character ? await this.books.ownedRecords(id, SLOT.characterBook, undefined) : [];
-            /** @type {object[]} */
-            const records = [...book, { kind: 'entityDelete', entity: id }];
-            if (keepChats && (type === TYPE.character || type === TYPE.group) && await this.hasChats(id)) {
-                records.push({ kind: 'entityCreate', entity: id, type: TYPE.tree, key: type === TYPE.character ? ownerKeyOf(key) : key, added: Date.now() });
-            }
-            await this.store.commit(records);
-            return true;
-        });
-    }
-
-    /**
-     * @param {bigint} tree
-     */
-    async hasChats(tree) {
-        if ((await this.store.chatQuery('rootGroups', { tree })).length > 0) return true;
-        return (await this.store.chatQuery('treeBookmarks', { tree, limit: 1 })).length > 0;
-    }
-
-    /** @param {string} avatar @param {number} id */
-    async readGreeting(avatar, id) {
-        const [card] = await this.ids(TYPE.character, [avatar]);
-        if (card === null || !Number.isSafeInteger(id) || id < 0) return null;
+    /** @param {bigint} card @param {number} id */
+    async readGreeting(card, id) {
+        if (!Number.isSafeInteger(id) || id < 0) return null;
         const field = await this.store.chatQuery('greetingField', { card, id });
         if (field === null) return null;
-        const [entity] = await this.entities([card], { fields: [field], lists: [] });
+        const entity = await this.character(card, { fields: [field], lists: [] });
         return entity ? { id, text: entity.values.find(value => value.field === field)?.text ?? '' } : null;
     }
 
     /**
      * Edit one stored greeting in the character lane. Whole-card validation belongs to card imports/writes.
-     * @param {string} avatar
+     * @param {bigint} id
      * @param {number} greetingId
      * @param {number} expectedHash
      * @param {string} text
      */
-    editGreeting(avatar, greetingId, expectedHash, text) {
-        return this.serialized(TYPE.character, avatar, async () => {
+    editGreeting(id, greetingId, expectedHash, text) {
+        return this.inLane(id, async () => {
             if (typeof text !== 'string' || text === '') return { ok: false, status: 400, reason: 'refused to blank stored greeting text' };
             if (!Number.isSafeInteger(greetingId) || greetingId < 0 || !Number.isFinite(expectedHash)) return { ok: false, status: 400, reason: 'greeting_id and expected_hash are required' };
-            const [id] = await this.ids(TYPE.character, [avatar]);
-            if (id === null) return { ok: false, status: 404, reason: 'character not found' };
             const field = await this.store.chatQuery('greetingField', { card: id, id: greetingId });
             if (field === null) return { ok: false, status: 409, reason: 'the greeting is gone' };
-            const [e] = await this.entities([id], { fields: [field, FIELD.first_mes_item], lists: [] });
+            const e = await this.character(id, { fields: [field, FIELD.first_mes_item], lists: [] });
             if (!e) return { ok: false, status: 404, reason: 'character not found' };
             const old = e.values.find(v => v.field === field)?.text ?? '';
             if (hashGreetingText(old) !== expectedHash && old !== text) return { ok: false, status: 409, reason: 'the greeting changed since it was loaded' };
@@ -1537,40 +1304,47 @@ export class LibraryEngine {
         });
     }
 
-    /** @param {string} avatar @returns {Promise<import('./greeting-items.js').GreetingModel>} */
-    async greetingModel(avatar) {
-        return greetingModelOf(await this.entity(TYPE.character, avatar));
+    /** @param {bigint} id @returns {Promise<import('./greeting-items.js').GreetingModel>} */
+    async greetingModel(id) {
+        return greetingModelOf(await this.character(id));
     }
 
     /**
-     * Each card's `data.extensions.world` and whether it has a `data.character_book`, without reading the whole card.
-     * @param {string[]} avatars
-     * @returns {Promise<({ world: unknown, book: boolean } | null)[]>}
+     * The main lorebook each character links to, without reading the whole card.
+     * @param {bigint[]} ids
+     * @returns {Promise<({ world: unknown, book: bigint | null } | null)[]>} `world`: what the card names it
      */
-    async cardWorlds(avatars) {
-        const ids = await this.ids(TYPE.character, avatars);
-        const entities = await this.entities(ids, { fields: [FIELD.world, CHARACTER_BOOK_PATH], lists: [] });
-        const owned = await this.ids(TYPE.ownedBook, ids.map(id => `${id}:${SLOT.characterBook}`));
-        return entities.map((e, i) => {
+    async cardWorlds(ids) {
+        const entities = await this.entities(ids, { fields: [FIELD.world], lists: [LIST.links] });
+        return entities.map(e => {
             if (!e) return null;
             const named = e.values.find(v => v.field === FIELD.world);
             const world = named === undefined ? e.link?.key : named.text !== undefined ? named.text : JSON.parse(/** @type {string} */ (named.json));
-            return { world, book: owned[i] !== null || e.values.some(v => v.field === CHARACTER_BOOK_PATH) };
+            return { world, book: characterLinks(e).main };
         });
     }
 
     /**
-     * @param {string[]} avatars
-     * @returns {Promise<(unknown | null)[]>}
+     * Cards without the lorebooks they link to. `writeCard` takes them back changed.
+     * @param {bigint[]} ids
+     * @returns {Promise<(Record<string, any> | null)[]>}
      */
-    async cards(avatars) {
-        const entities = await this.entities(await this.ids(TYPE.character, avatars));
-        return Promise.all(entities.map(e => (e ? this.assembled(e) : null)));
+    async cards(ids) {
+        return (await this.entities(ids)).map(e => (e ? cardWithBook(e, undefined) : null));
     }
 
     /**
-     * Cards with only `keys` and the name, reading nothing else of them. `lore` adds the character book and world link,
-     * the names of the extra books, and the tag keys.
+     * Cards as they are exported, each with its main lorebook as its `character_book`.
+     * @param {bigint[]} ids
+     * @returns {Promise<(Record<string, any> | null)[]>}
+     */
+    async wholeCards(ids) {
+        return Promise.all((await this.entities(ids)).map(e => (e ? this.assembled(e) : null)));
+    }
+
+    /**
+     * Cards with only `keys` and the name, reading nothing else of them. `lore` adds the world link, the names of the
+     * extra books, and the tag keys.
      * @param {(bigint | null)[]} ids
      * @param {readonly string[]} keys as `cardFieldsHolding` takes them
      * @param {{ lore?: boolean, shown?: boolean }} [o] `shown`: null for a damaged character instead of throwing
@@ -1578,51 +1352,30 @@ export class LibraryEngine {
      */
     async cardsWith(ids, keys, { lore = false, shown = false } = {}) {
         const entities = await this.entities(ids, {
-            fields: cardFieldsHolding(lore ? [...keys, 'extensions.world', 'character_book'] : keys),
+            fields: cardFieldsHolding(lore ? [...keys, 'extensions.world'] : keys),
             lists: lore ? [LIST.links] : [],
         });
         return Promise.all(entities.map(async e => {
             if (!e || (shown && e.damaged)) return null;
-            const book = lore ? await this.books.owned(e.id, SLOT.characterBook) : undefined;
-            const card = withV2FieldsOnTop(cardWithBook(e, book));
+            const card = withV2FieldsOnTop(cardWithBook(e, undefined));
             return { card, extraBooks: lore ? await this.extraBooksOf(e) : [], tagKeys: lore ? (await this.tagKeys([e]))[0] : [] };
         }));
     }
 
     /**
-     * @param {string} key
-     * @returns {Promise<Record<string, any> | null>} the group's own values, members as avatars
-     */
-    async groupValuesOf(key) {
-        const entity = await this.entity(TYPE.group, key);
-        if (!entity) return null;
-        const group = groupObject(entity);
-        await this.withMembersByAvatar([group]);
-        return group;
-    }
-
-    /**
      * @param {StoredEntity} e
+     * @returns {Promise<Record<string, any>>}
      */
     async assembled(e) {
-        return cardWithBook(e, await this.books.owned(e.id, SLOT.characterBook));
-    }
-
-    /**
-     * @param {StoredEntity} e
-     * @param {string} world
-     * @returns {Promise<object | null>}
-     */
-    async identityRecord(e, world) {
-        const values = e.link ? e.values : e.values.filter(v => v.field !== FIELD.world);
-        return this.identityHashRecord({ ...e, values, link: { book: e.link?.book ?? 0n, version: e.link?.version ?? 0n, key: world } });
+        const { main } = characterLinks(e);
+        return cardWithBook(e, main === null ? undefined : await this.books.cardBook(main));
     }
 
     /**
      * Applies `edit` to the current value of a `CARD_FIELDS` field in the character's lane, recording the change in the
      * store's history with `actor`, like world entry writes.
      * @template R
-     * @param {string} avatar
+     * @param {bigint} id
      * @param {string} field
      * @param {(current: CardValue) => { value: CardValue } | { refused: R }} edit
      * @param {import('./world-info-engine.js').Actor | null} actor
@@ -1632,18 +1385,17 @@ export class LibraryEngine {
      *   the overwritten value in that case, since `cardFieldChange` can't recover it (the store rejects no-op changes,
      *   so it can't be recorded first).
      */
-    editCardField(avatar, field, edit, actor) {
+    editCardField(id, field, edit, actor) {
         const { store } = this;
         const spec = CARD_FIELDS[field];
         if (!spec) throw new Error(`editCardField(): no card field ${field}`);
-        return this.serialized(TYPE.character, avatar, async () => {
-            const stored = await this.entity(TYPE.character, avatar);
+        return this.inLane(id, async () => {
+            const stored = await this.character(id);
             if (!stored) return 'missing';
             const raw = stored.values.find(v => v.field === spec.code);
             const current = cardFieldValue(spec, raw);
             const decided = edit(current);
             if ('refused' in decided) return decided;
-            const { id } = stored;
             const { changes: [last] } = await store.worldQuery('history', { entity: id, field: spec.code, limit: 1 });
             if (JSON.stringify(decided.value) === JSON.stringify(current)) {
                 return { change: null, previous: last?.id ?? null, value: current };
@@ -1671,7 +1423,11 @@ export class LibraryEngine {
             if (!('text' in next)) pushAll(records, writes.json(id, spec.code, next.json, over?.json));
             else if (over?.text === undefined) records.push(writes.text(id, spec.code, next.text));
             else records.push(writes.edit(id, spec.code, textEdit(over.text, next.text)));
-            await this.commitWithCardFigures(id, [...keyed, ...basedOn(stored, records)]);
+            const written = { ...stored, values: [...stored.values.filter(v => v.field !== spec.code), { field: spec.code, ...next }] };
+            const { getCharaCardV2 } = await import('./character-card-normalize.js');
+            const size = cardDataSize(getCharaCardV2(cardWithBook(written, undefined), false));
+            if (size !== stored.dataSize) records.push({ kind: 'dataSize', entity: id, size });
+            await this.store.commit([...keyed, ...basedOn(stored, [...records, ...staleIdentity(stored)])]);
             return ends
                 ? { change, previous: last?.id ?? null, value: decided.value }
                 : { change, previous: null, value: decided.value, before: current };
@@ -1680,17 +1436,16 @@ export class LibraryEngine {
 
     /**
      * The field's value after history entry `change`, and its value before `from` (defaults to `change`).
-     * @param {string} avatar
+     * @param {bigint} id
      * @param {string} field
      * @param {bigint} change
      * @param {bigint} [from]
      * @returns {Promise<{ before: CardValue, after: CardValue } | null>} null when the character or the history entry is
      *   gone
      */
-    async cardFieldChange(avatar, field, change, from = change) {
+    async cardFieldChange(id, field, change, from = change) {
         const spec = CARD_FIELDS[field];
-        const [id] = await this.ids(TYPE.character, [avatar]);
-        if (!spec || id === null) return null;
+        if (!spec || !(await this.character(id, NO_VALUES))) return null;
         const at = async (/** @type {bigint} */ c) => {
             /** @type {{ json: boolean, value: string } | null} */
             const got = await this.store.worldQuery('historyValue', { entity: id, field: spec.code, id: c });
@@ -1711,7 +1466,7 @@ export class LibraryEngine {
     /**
      * `editCardField` for one greeting's text. Refuses blank text and text another greeting of the card already has.
      * @template R
-     * @param {string} avatar
+     * @param {bigint} id
      * @param {number} greetingId
      * @param {(current: string) => { value: string } | { refused: R }} edit
      * @param {import('./world-info-engine.js').Actor | null} actor
@@ -1720,14 +1475,13 @@ export class LibraryEngine {
      *   `gone`: no such greeting. `same`: id of the greeting that already has the text. Otherwise as `editCardField`,
      *   plus the revisions before and after the write.
      */
-    writeGreeting(avatar, greetingId, edit, actor) {
+    writeGreeting(id, greetingId, edit, actor) {
         const { store } = this;
-        return this.serialized(TYPE.character, avatar, async () => {
-            const [id] = await this.ids(TYPE.character, [avatar]);
-            if (id === null) return 'missing';
+        return this.inLane(id, async () => {
+            if (!(await this.character(id, NO_VALUES))) return 'missing';
             const field = await store.chatQuery('greetingField', { card: id, id: greetingId });
             if (field === null) return 'gone';
-            const [stored] = await this.entities([id], { fields: [field, FIELD.first_mes_item], lists: [] });
+            const stored = await this.character(id, { fields: [field, FIELD.first_mes_item], lists: [] });
             if (!stored) return 'missing';
             const raw = stored.values.find(v => v.field === field);
             const current = raw?.text ?? '';
@@ -1761,10 +1515,11 @@ export class LibraryEngine {
             });
             // Diff against the history's last value when it is the current text; otherwise write the whole text.
             const record = ends ? writes.edit(id, field, textEdit(current, text)) : writes.text(id, field, text);
-            const records = [...keyed, ...basedOn(stored, [record])];
+            const size = stored.dataSize === undefined ? [] : [{ kind: 'dataSize', entity: id, size: stored.dataSize + text.length - current.length }];
+            const records = [...keyed, ...basedOn(stored, [record, ...size, ...staleIdentity(stored)])];
             // Chat views learn of the edit from the caller's `greeting-edited` event.
             Object.assign(records, { greetingEdit: true });
-            await this.commitWithCardFigures(id, records);
+            await store.commit(records);
             const revision = String(await store.version(id));
             return ends
                 ? { change, previous: last?.id ?? null, value: text, card: id, baseRevision, revision }
@@ -1774,16 +1529,15 @@ export class LibraryEngine {
 
     /**
      * `cardFieldChange` for a greeting's text.
-     * @param {string} avatar
+     * @param {bigint} id
      * @param {number} greetingId
      * @param {bigint} change
      * @param {bigint} [from]
      * @returns {Promise<{ before: string, after: string } | null>} null when the character, greeting or history
      *   entry is gone
      */
-    async greetingChange(avatar, greetingId, change, from = change) {
-        const [id] = await this.ids(TYPE.character, [avatar]);
-        if (id === null) return null;
+    async greetingChange(id, greetingId, change, from = change) {
+        if (!(await this.character(id, NO_VALUES))) return null;
         const field = await this.store.chatQuery('greetingField', { card: id, id: greetingId });
         if (field === null) return null;
         const at = async (/** @type {bigint} */ c) => {
@@ -1803,54 +1557,8 @@ export class LibraryEngine {
     }
 
     /**
-     * Commits `records` (writes to the character's own book) together with the card's updated identity hash and data
-     * size, in one commit so they always match the book. Call from the character's lane.
-     * @param {bigint} id
-     * @param {object[]} records
-     */
-    async commitWithCardFigures(id, records) {
-        const { character, book } = await this.books.ownedAfter(id, SLOT.characterBook, records);
-        if (!character || character.type !== TYPE.character) return this.store.commit(records);
-        const card = cardWithBook(character, book);
-        const figures = [];
-        const hex = computeContentIdentityHash(card);
-        if (character.hashes.find(h => h.which === HASH.identity)?.hash.toString('hex') !== hex) figures.push({ kind: 'cardHash', entity: id, which: HASH.identity, hash: Buffer.from(hex, 'hex') });
-        const { getCharaCardV2 } = await import('./character-card-normalize.js');
-        const size = calculateDataSize(getCharaCardV2(card, false).data ?? {});
-        if (character.dataSize !== size) figures.push({ kind: 'dataSize', entity: id, size });
-        return this.store.commit([...records, ...figures]);
-    }
-
-    /**
-     * Removes the card's embedded `character_book`.
-     * @param {bigint} id
-     * @returns {Promise<'ok' | 'missing' | 'none'>}
-     */
-    async removeCharacterBook(id) {
-        const [found] = await this.entities([id]);
-        if (!found || found.type !== TYPE.character) return 'missing';
-        return this.serialized(TYPE.character, found.key, async () => {
-            const [e] = await this.entities([id]);
-            if (!e || e.type !== TYPE.character) return 'missing';
-            const records = await this.books.ownedRecords(id, SLOT.characterBook, undefined);
-            if (records.length === 0) return 'none';
-            await this.commitWithCardFigures(id, records);
-            return 'ok';
-        });
-    }
-
-    /**
-     * @param {StoredEntity} e
-     * @returns {Promise<object | null>}
-     */
-    async identityHashRecord(e) {
-        const hex = computeContentIdentityHash(await this.assembled(e));
-        if (e.hashes.find(h => h.which === HASH.identity)?.hash.toString('hex') === hex) return null;
-        return { kind: 'cardHash', entity: e.id, which: HASH.identity, hash: Buffer.from(hex, 'hex') };
-    }
-
-    /**
-     * Leaves out damaged characters, which keep their links, as nothing may be written from what is left of them.
+     * Records that unlink `gone` from characters `ids`. Leaves out damaged characters, which keep their links, as
+     * nothing may be written from what is left of them.
      * @param {bigint[]} ids
      * @param {Set<bigint>} gone
      * @returns {Promise<{ records: object[], changed: bigint[] }>}
@@ -1859,7 +1567,7 @@ export class LibraryEngine {
         const records = [];
         const changed = [];
         for (let i = 0; i < ids.length; i += 256) {
-            for (const e of await this.entities(ids.slice(i, i + 256))) {
+            for (const e of await this.entities(ids.slice(i, i + 256), { fields: [FIELD.world], lists: [LIST.links] })) {
                 if (!e || e.damaged || e.type !== TYPE.character) continue;
                 const { items, main, extras } = characterLinks(e);
                 const mainRemoved = main !== null && gone.has(main);
@@ -1868,31 +1576,23 @@ export class LibraryEngine {
                 changed.push(e.id);
                 pushAll(records, linkListRecords(e.id, items, linkList(mainRemoved ? null : main, kept)));
                 if (!mainRemoved) continue;
-                const values = e.values.filter(v => v.field !== FIELD.world);
-                if (values.length !== e.values.length) records.push({ kind: 'valueDelete', entity: e.id, field: FIELD.world });
-                const r = await this.identityHashRecord({ ...e, values, link: undefined });
-                if (r) records.push(r);
+                if (e.values.some(v => v.field === FIELD.world)) records.push({ kind: 'valueDelete', entity: e.id, field: FIELD.world });
+                pushAll(records, staleIdentity(e));
             }
         }
         return { records, changed };
     }
 
     /**
-     * Leaves out damaged characters, whose identity can't be computed.
+     * Records for when the main lorebook of characters `ids` changes what their exported cards say: its name, or what
+     * is in it.
      * @param {bigint[]} ids
-     * @param {string} world
-     * @param {string[]} reading
      * @returns {Promise<object[]>}
      */
-    async identityRecords(ids, world, reading) {
+    async identityRecords(ids) {
         const records = [];
         for (let i = 0; i < ids.length; i += 256) {
-            const entities = await this.entities(ids.slice(i, i + 256));
-            for (const e of entities) {
-                if (!e || e.damaged || e.type !== TYPE.character || !e.link || !reading.includes(e.link.key)) continue;
-                const r = await this.identityRecord(e, world);
-                if (r) records.push(r);
-            }
+            for (const e of await this.entities(ids.slice(i, i + 256), NO_VALUES)) if (e && !e.damaged) pushAll(records, staleIdentity(e));
         }
         return records;
     }
@@ -1910,25 +1610,24 @@ export class LibraryEngine {
     }
 
     /**
-     * @param {StoredEntity[]} entities
+     * @param {StoredEntity[]} entities characters
      */
-    async listRows(entities) {
+    async characterRows(entities) {
         const tagKeys = await this.tagKeys(entities, { shown: true });
         const stats = await this.chatStats(entities.map(e => e.id));
         return entities.map((e, i) => {
             const card = assembleCard(cardParts(e));
             const values = cardListValues(card);
             /** @type {Record<string, unknown>} */
-            const row = { shallow: true };
+            const row = { shallow: true, id: String(e.id), avatar: e.key };
             if (values.name !== undefined) row.name = values.name;
-            row.avatar = e.key;
             assignThumbnails(row, thumbnailsOf(e, 'avatar'));
             row.avatar_ref = avatarRefString(TYPE.character, e.key);
+            row.lists = listsOf(e);
             row.fav = e.fav;
             row.date_added = e.added;
             if (values.create_date !== undefined) row.create_date = values.create_date;
-            row.date_last_chat = stats.get(e.id)?.date_last_chat ?? 0;
-            row.chat_size = stats.get(e.id)?.chat_size ?? 0;
+            Object.assign(row, stats.get(e.id) ?? NO_CHATS);
             row.data_size = e.dataSize ?? 0;
             if (values.tags !== undefined) row.tags = values.tags;
             row.tag_ids = tagKeys[i];
@@ -1942,13 +1641,73 @@ export class LibraryEngine {
     }
 
     /**
+     * @param {StoredEntity[]} entities histories
+     * @returns {Promise<Record<string, unknown>[]>} `picture`: the `TYPE.userImage` key, or null
+     */
+    async historyRows(entities) {
+        const tagKeys = await this.tagKeys(entities, { shown: true });
+        const stats = await this.chatStats(entities.map(e => e.id));
+        const pictures = entities.map(e => e.values.find(v => v.field === HISTORY_PICTURE_FIELD)?.text || null);
+        const thumbnails = await imageThumbnails(this, TYPE.userImage, pictures.filter(p => p !== null), 'avatar');
+        return entities.map((e, i) => {
+            const row = {
+                id: String(e.id), name: nameOf(e), picture: pictures[i], fav: e.fav, date_added: e.added, tag_ids: tagKeys[i],
+                ...(stats.get(e.id) ?? NO_CHATS),
+            };
+            const shown = pictures[i] === null ? undefined : thumbnails.get(/** @type {string} */ (pictures[i]));
+            return shown ? assignThumbnails(row, shown) : row;
+        });
+    }
+
+    /**
+     * What lists show of characters and histories, in the order of `ids`.
+     * @param {bigint[]} ids
+     * @returns {Promise<(ListRow | null)[]>} null for one that isn't there, or is in the bin
+     */
+    async rows(ids) {
+        return this.rowsOf(await this.entities(ids, listRowValues()));
+    }
+
+    /**
+     * @typedef {{ type: 'character' | 'history', id: string, fav: boolean, date_added: number, date_last_chat: number,
+     *   chat_size: number, item: Record<string, unknown> }} ListRow `item`: a `characterRows` or `historyRows` row, or a
+     *   `damagedItem`
+     * @param {(StoredEntity | null)[]} entities with `listRowValues`
+     * @returns {Promise<(ListRow | null)[]>}
+     */
+    async rowsOf(entities) {
+        const listed = entities.filter(e => e !== null && !e.binned && (e.damaged || LISTED_TYPES.has(e.type)));
+        const whole = /** @type {StoredEntity[]} */ (listed.filter(e => !e?.damaged));
+        const ofType = (/** @type {number} */ type) => whole.filter(e => e.type === type);
+        /** @type {Map<string, any>} */
+        const items = new Map([
+            ...await this.characterRows(ofType(TYPE.character)),
+            ...await this.historyRows(ofType(TYPE.history)),
+            ...await Promise.all(listed.filter(e => e?.damaged).map(e => this.damagedItem(/** @type {StoredEntity} */ (e).id))),
+        ].map(item => [String(item.id), item]));
+        return entities.map(e => {
+            const item = e ? items.get(String(e.id)) : undefined;
+            if (!e || !item) return null;
+            const type = /** @type {ListRow['type']} */ (item.damaged ? item.type : LISTED_TYPES.get(e.type));
+            const { id, date_last_chat = 0, chat_size = 0 } = item;
+            return { type, id, fav: e.fav ?? false, date_added: e.added ?? 0, date_last_chat, chat_size, item };
+        });
+    }
+
+    /**
+     * @typedef {{ characters?: boolean, personas?: boolean, histories?: boolean }} Within what to look through; a
+     *   character in both lists comes up once
+     */
+
+    /**
      * @param {object} params
+     * @param {Within} [params.within] default: Characters
      * @param {{ include?: string[], exclude?: string[], mode?: 'and' | 'or' }} [params.tags]
      * @param {boolean} [params.fav]
-     * @param {string} [params.world]
+     * @param {bigint} [params.world] characters whose main lorebook this is
      * @param {Record<string, { min?: number, max?: number }>} [params.ranges]
-     * @param {string[]} [params.excludeIds]
-     * @param {string[]} [params.ids]
+     * @param {bigint[]} [params.excludeIds]
+     * @param {bigint[]} [params.ids]
      * @param {string} [params.sortField]
      * @param {'asc' | 'desc'} [params.sortOrder]
      * @param {number} [params.seed]
@@ -1961,22 +1720,21 @@ export class LibraryEngine {
      * @param {boolean} [params.includeRows]
      * @param {boolean} [params.includeTotal]
      * @param {boolean} [params.includeHashes]
-     * @param {boolean} [params.groupsOnly]
-     * @param {boolean} [params.includeGroups]
-     * @param {boolean} [params.includeHidden]
-     * @param {{ characters: boolean, groups: boolean }} [params.hiddenKinds]
+     * @param {boolean} [params.includeHidden] adds `hidden`: how many of `within` the query leaves out
      * @param {number} [params.cap]
      * @param {string} [params.search]
      */
     async query(params) {
-        const { tags, fav, world, ranges, excludeIds, ids, sortField, sortOrder, seed, tieSortField, tieSortOrder, tieSeed, offset = 0, limit = 500, cursor, includeRows = true, includeTotal = true, includeHashes = false, includeHidden = false, groupsOnly = false, includeGroups = true, cap = 20_000, search } = params;
-        const hiddenKinds = params.hiddenKinds ?? { characters: !groupsOnly, groups: groupsOnly || includeGroups };
+        const { within = { characters: true }, tags, fav, world, ranges, excludeIds, ids, sortField, sortOrder, seed, tieSortField, tieSortOrder, tieSeed, offset = 0, limit = 500, cursor, includeRows = true, includeTotal = true, includeHashes = false, includeHidden = false, cap = 20_000, search } = params;
         const clauses = typeof search === 'string' ? searchClauses(search, LIBRARY_LABELS) : [];
         const hiddenOf = async (/** @type {number} */ listedCount) => {
             if (!includeHidden) return {};
-            const all = await this.store.libraryPage({ ...hiddenKinds, count: true, limit: 0, cap, sort: { key: SORT_KEYS.name, desc: false } });
+            const all = await this.store.libraryPage({ ...within, count: true, limit: 0, cap, sort: { key: SORT_KEYS.name, desc: false } });
             return { hidden: Math.max(0, Number(all.total) - listedCount), approxHidden: !all.totalExact };
         };
+        if (Array.isArray(ids) && ids.length === 0) {
+            return { rows: includeRows ? [] : undefined, hashRows: includeHashes ? [] : undefined, total: includeTotal ? 0 : undefined, approxTotal: false, ...(await hiddenOf(0)) };
+        }
         const include = (tags?.include ?? []).filter(Boolean).map(String);
         const exclude = (tags?.exclude ?? []).filter(Boolean).map(String);
         const tagIds = new Map();
@@ -1988,8 +1746,7 @@ export class LibraryEngine {
         const known = (/** @type {string[]} */ keys) => keys.map(k => tagIds.get(k)).filter(t => t !== null && t !== undefined);
         /** @type {Record<string, unknown>} */
         const q = {
-            characters: !groupsOnly,
-            groups: groupsOnly || includeGroups,
+            ...within,
             count: includeTotal,
             offset: Math.max(0, Math.trunc(Number(offset) || 0)),
             limit: Math.max(0, Math.trunc(Number(limit) || 0)),
@@ -2002,19 +1759,9 @@ export class LibraryEngine {
             else q.allTags = found.length === include.length ? found : [0n];
         }
         if (exclude.length > 0) q.noTags = known(exclude);
-        if (typeof world === 'string' && world) q.world = bookKey(world);
-        const keyIds = async (/** @type {string[]} */ keys) => {
-            const types = groupsOnly ? [TYPE.group] : includeGroups ? [TYPE.character, TYPE.group] : [TYPE.character];
-            const out = [];
-            for (const type of types) out.push(...(await this.ids(type, keys)).filter(id => id !== null));
-            return out;
-        };
-        if (Array.isArray(ids)) {
-            if (ids.length === 0) return { rows: includeRows ? [] : undefined, hashRows: includeHashes ? [] : undefined, total: includeTotal ? 0 : undefined, approxTotal: false, ...(await hiddenOf(0)) };
-            q.ids = await keyIds(ids.map(String));
-            if (q.ids.length === 0) q.ids = [0n];
-        }
-        if (Array.isArray(excludeIds) && excludeIds.length > 0) q.notIds = await keyIds(excludeIds.map(String));
+        if (world !== undefined) q.world = (await this.bookNames([world])).get(world) ?? '';
+        if (Array.isArray(ids)) q.ids = ids;
+        if (Array.isArray(excludeIds) && excludeIds.length > 0) q.notIds = excludeIds;
         if (ranges) {
             q.ranges = Object.entries(ranges).map(([field, b]) => ({
                 field: field.startsWith('tag:') ? (tagIds.get(field.slice(4)) ?? 0n) : field,
@@ -2048,8 +1795,6 @@ export class LibraryEngine {
         } else {
             page = await this.store.libraryPage(q);
         }
-        const wantedValues = includeRows && !includeHashes ? listRowValues() : NO_VALUES;
-        const pageEntities = /** @type {StoredEntity[]} */ ((await this.entities(page.ids, wantedValues)).filter(e => e !== null));
         const out = {
             total: includeTotal ? page.total : undefined,
             approxTotal: includeTotal ? !page.totalExact : false,
@@ -2057,69 +1802,44 @@ export class LibraryEngine {
             ...(page.relevanceCursor ? { cursor: page.relevanceCursor } : {}),
             ...(page.more ? { more: true } : {}),
         };
-        const pageGroups = /** @type {StoredEntity[]} */ ((await this.entities(pageEntities.filter(e => !e.damaged && e.type === TYPE.group).map(e => e.id))).filter(e => e !== null));
-        const damaged = new Map(await Promise.all([...pageEntities, ...pageGroups].filter(e => e.damaged).map(async e => /** @type {const} */ ([e.id, await this.damagedItem(e.id)]))));
-        const groups = pageGroups.filter(e => !e.damaged);
-        const groupOf = new Map(groups.map(g => [g.id, g]));
-        const listed = pageEntities.filter(e => damaged.has(e.id) || e.type !== TYPE.group || groupOf.has(e.id));
-        const entities = listed.filter(e => !damaged.has(e.id));
-        const groupTags = new Map((await this.tagKeys(groups, { shown: true })).map((t, i) => [groups[i].id, t]));
-        const pageCharacters = entities.filter(e => e.type !== TYPE.group);
-        const characterTags = includeHashes ? new Map((await this.tagKeys(pageCharacters, { shown: true })).map((t, i) => [pageCharacters[i].id, t])) : new Map();
-        const stats = await this.chatStats(listed.map(e => e.id));
-        const statsOf = (/** @type {bigint} */ id) => stats.get(id) ?? { date_last_chat: 0, chat_size: 0 };
         if (includeHashes) {
-            const thumbnailFields = (/** @type {Record<string, any>} */ g) => Object.fromEntries(Object.entries(g).filter(([k]) => THUMBNAIL_FIELDS.includes(k)));
-            const memberThumbnails = new Map((await this.withMemberThumbnails(groups.map(groupObject))).map((g, i) => [groups[i].id, thumbnailFields(g)]));
-            const hashRows = listed.map(e => damaged.has(e.id) ? damagedHashRow(/** @type {any} */ (damaged.get(e.id)), statsOf(e.id)) : this.hashRow(groupOf.get(e.id) ?? e, groupTags.get(e.id) ?? characterTags.get(e.id) ?? [], statsOf(e.id), memberThumbnails.get(e.id)));
+            const hashRows = await this.hashRows(page.ids);
             return { ...out, rows: undefined, hashRows, ...(await hiddenOf(hashRows.length)) };
         }
         if (!includeRows) return { ...out, rows: undefined, hashRows: undefined, ...(await hiddenOf(0)) };
-        const characters = entities.filter(e => e.type === TYPE.character);
-        const listRows = new Map((await this.listRows(characters)).map((r, i) => [characters[i].id, r]));
-        const rows = listed.map(e => damaged.has(e.id) ? damagedRow(/** @type {any} */ (damaged.get(e.id)), statsOf(e.id)) : ({
-            type: e.type === TYPE.group ? 'group' : 'character',
-            id: e.key,
-            fav: e.fav,
-            date_added: e.added,
-            ...statsOf(e.id),
-            item: e.type === TYPE.group
-                ? { ...groupObject(groupOf.get(e.id) ?? e), fav: e.fav, date_added: e.added, ...statsOf(e.id), tag_ids: groupTags.get(e.id) ?? [] }
-                : listRows.get(e.id) ?? null,
-        }));
-        await this.withMemberThumbnails(rows.filter(r => r.type === 'group' && !r.item?.damaged).map(r => /** @type {Record<string, any>} */ (r.item)));
+        const rows = (await this.rows(page.ids)).filter(r => r !== null);
         return { ...out, hashRows: undefined, rows, ...(await hiddenOf(rows.length)) };
     }
 
     /**
-     * @param {StoredEntity} e
-     * @param {string[]} tagKeys
-     * @param {{ date_last_chat: number, chat_size: number }} stats
-     * @param {Record<string, unknown>} [thumbnails]
+     * What tells whether a page still has a character or history as it is.
+     * @typedef {{ id: string, type: 'character' | 'history', date_added: number, create_date: number | null, date_last_chat: number,
+     *   chat_size: number, data_size: number, version: number, tagIdsHash: number }} HashRow
+     * @param {bigint[]} ids
+     * @returns {Promise<HashRow[]>}
      */
-    hashRow(e, tagKeys, stats, thumbnails = { member_thumbnails: {}, avatar_thumbnail: null }) {
-        const row = {
-            id: e.key,
-            isGroup: e.type === TYPE.group,
-            chat: null,
-            date_added: e.added,
-            create_date: e.type === TYPE.group ? e.added : (e.createMs ?? null),
-            date_last_chat: stats.date_last_chat,
-            chat_size: stats.chat_size,
-            data_size: e.dataSize ?? 0,
-            version: e.type === TYPE.group ? null : Number(e.link && e.link.version > e.version ? e.link.version : e.version),
-            favHash: 0,
-            tagIdsHash: 0,
-            contentHash: 0,
-        };
-        if (e.type === TYPE.group) {
-            const group = { ...groupObject(e), id: e.key, fav: e.fav, tag_ids: tagKeys, ...thumbnails };
-            row.favHash = groupDigestFavHash(group) >>> 0;
-            row.tagIdsHash = groupDigestTagIdsHash(group) >>> 0;
-            row.contentHash = groupDigestContentHash(group) >>> 0;
-        } else {
-            row.tagIdsHash = groupDigestTagIdsHash({ tag_ids: tagKeys }) >>> 0;
-        }
-        return row;
+    async hashRows(ids) {
+        const listed = /** @type {StoredEntity[]} */ ((await this.entities(ids, NO_VALUES)).filter(e => e !== null));
+        const whole = listed.filter(e => !e.damaged);
+        const tagKeys = new Map((await this.tagKeys(whole, { shown: true })).map((t, i) => [whole[i].id, t]));
+        const stats = await this.chatStats(listed.map(e => e.id));
+        return Promise.all(listed.map(async e => {
+            const chats = stats.get(e.id) ?? NO_CHATS;
+            if (e.damaged) {
+                const { id, type } = await this.damagedItem(e.id);
+                return { id, type, date_added: 0, create_date: null, ...chats, data_size: 0, version: 0, tagIdsHash: 0 };
+            }
+            const history = e.type === TYPE.history;
+            return {
+                id: String(e.id),
+                type: history ? 'history' : 'character',
+                date_added: e.added,
+                create_date: history ? e.added : e.createMs ?? null,
+                ...chats,
+                data_size: e.dataSize ?? 0,
+                version: Number(e.link && e.link.version > e.version ? e.link.version : e.version),
+                tagIdsHash: groupDigestTagIdsHash({ tag_ids: tagKeys.get(e.id) ?? [] }) >>> 0,
+            };
+        }));
     }
 }
