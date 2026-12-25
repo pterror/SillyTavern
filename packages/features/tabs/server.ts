@@ -26,8 +26,8 @@ import {
 } from './layout.ts';
 import type { ChatTab, ContentTab, Grid, Group, PageTab, SessionTab, Stored, StoredTab } from './layout.ts';
 import { defineFeature, entity } from '@st/server-ui';
-import type { ActionResult, Reading, Subject, User, Visited } from '@st/server-ui';
-import type { Chat, PageSpec } from '@st/protocol';
+import type { ActionResult, Reading, Subject, User, ViewContext, Visited } from '@st/server-ui';
+import type { Chat, ChatStart, PageSpec } from '@st/protocol';
 
 export type { Stored, StoredTab } from './layout.ts';
 
@@ -49,6 +49,8 @@ export type Ports = {
     // Takes the session to a point of the history; `at` as in `tabs.open`. Returns the rejection reason, or null on
     // success.
     goTo(user: User, session: string, history: string, at: string | null | undefined): Promise<string | null>;
+    // Takes the session to the start that holds this. Returns as `goTo`.
+    startChat(user: User, session: string, start: ChatStart): Promise<string | null>;
     // Deletes the session and its feature states.
     deleteSession(user: User, session: string): Promise<void>;
     named(user: User, session: string): Promise<boolean>;
@@ -390,10 +392,42 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
     const NO_GROUP = 'There is no such group.';
     const NOT_IN_LAYOUT = 'That group is in no layout tab.';
 
+    // Shows the window's chat tab, made if missing, after `go` took its session to a chat. `go` gives the rejection
+    // reason, or null. `preview`, `from`: as in `tabs.open`.
+    const inChatTab = (
+        { user, session }: ViewContext,
+        { preview, from }: { preview?: boolean | undefined; from?: string | undefined },
+        go: (session: string) => Promise<string | null>,
+    ) =>
+        change(user, session, async (window) => {
+            const at = from === undefined ? null : findTab(window, from);
+            if (from !== undefined && !(at && isContent(at.tab))) return NO_TAB;
+            const { group } = at ?? focusedOf(window);
+            const shown = at?.tab ?? activeOf(window);
+            const kept = chatTabOf(window);
+            const tab: ChatTab = kept ?? { id: newId(), kind: 'chat', session: ports.newSession() };
+            if (!kept) await ports.copyTabStatements(user, statementsFrom(session, shown), tab.session);
+            // Before changing the window, so a rejection doesn't delete a replaced preview tab's session.
+            const rejected = await go(tab.session);
+            if (rejected !== null) return rejected;
+            if (!kept) {
+                if (preview === true) await placePreview(user, window, group, tab, shown);
+                else place(group, tab, shown);
+            } else if (shown?.kind === 'new') {
+                // One chat tab per window: move it to the empty tab's place.
+                remove(window, tab.id);
+                place(group, tab, shown);
+            }
+            if (preview === false) delete tab.preview;
+            activate(window, tab.id);
+            return null;
+        });
+
     const feature = defineFeature({
         schemas: actions,
         saves: {
             'tabs.open': 'steps',
+            'tabs.startChat': 'steps',
             'tabs.openPage': 'steps',
             'tabs.close': 'steps',
             'tabs.closeMany': 'steps',
@@ -401,30 +435,10 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
         },
         views: { [VIEW]: readList },
         actions: {
-            'tabs.open': ({ user, session }, { history, at: point, preview, from }) =>
-                change(user, session, async (window) => {
-                    const at = from === undefined ? null : findTab(window, from);
-                    if (from !== undefined && !(at && isContent(at.tab))) return NO_TAB;
-                    const { group } = at ?? focusedOf(window);
-                    const shown = at?.tab ?? activeOf(window);
-                    const kept = chatTabOf(window);
-                    const tab: ChatTab = kept ?? { id: newId(), kind: 'chat', session: ports.newSession() };
-                    if (!kept) await ports.copyTabStatements(user, statementsFrom(session, shown), tab.session);
-                    // Before changing the window, so a rejection doesn't delete a replaced preview tab's session.
-                    const rejected = await ports.goTo(user, tab.session, history, point);
-                    if (rejected !== null) return rejected;
-                    if (!kept) {
-                        if (preview === true) await placePreview(user, window, group, tab, shown);
-                        else place(group, tab, shown);
-                    } else if (shown?.kind === 'new') {
-                        // One chat tab per window: move it to the empty tab's place.
-                        remove(window, tab.id);
-                        place(group, tab, shown);
-                    }
-                    if (preview === false) delete tab.preview;
-                    activate(window, tab.id);
-                    return null;
-                }),
+            'tabs.open': (context, { history, at, ...how }) =>
+                inChatTab(context, how, (session) => ports.goTo(context.user, session, history, at)),
+            'tabs.startChat': (context, { people, hold, ...how }) =>
+                inChatTab(context, how, (session) => ports.startChat(context.user, session, { people, hold })),
             'tabs.openPage': ({ user, session }, payload) => {
                 const { page, from, new: separate, preview, subject } = payload;
                 let opened: string | null = null;

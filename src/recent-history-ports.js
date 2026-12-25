@@ -1,23 +1,16 @@
-import { NO_CHAT, NO_MESSAGE, refusedFor } from './chat-refusals.js';
+import { NO_CHAT, NO_MESSAGE } from './chat-refusals.js';
 import { chatsShown, historyNamed } from './chats-shown.js';
 import { pin, pins, unpin } from './pins.js';
 import { userStore } from './user-stores.js';
 
 /**
  * @typedef {import('@st/server-ui').User} User
- * @typedef {import('@st/server-ui').ViewContext} ViewContext
  * @typedef {import('@st/recent-history/protocol').Place} Place
  * @typedef {import('@st/protocol/text').Data} Data
  */
 
 /** @param {User} user */
 const storeOf = user => userStore(/** @type {any} */ (user.directories), user.handle);
-
-/** @param {ViewContext} context */
-const actorOf = context => ({ user: context.user.handle, session: context.session });
-
-/** @param {{ ok: boolean, reason?: string }} done */
-const refusal = done => (done.ok ? null : refusedFor(done.reason).refused);
 
 /**
  * @param {import('./chat-engine.js').HistoryMessage} m
@@ -34,15 +27,15 @@ const historyMessageOf = m => ({
 /**
  * @param {import('./chat-engine.js').ChatEngine} chats
  * @param {bigint[]} messages
- * @returns {Promise<(Data | null)[]>} the first bookmark's name at each
+ * @returns {Promise<{ bookmark: string | null, label: Data | null }[]>} the first bookmark at each and its name
  */
-async function labelsOf(chats, messages) {
+async function marksAt(chats, messages) {
     const marks = await chats.bookmarkAt(messages);
     const ids = marks.filter(mark => mark !== null);
     /** @type {({ id: bigint, name: Data | null } | null)[]} */
     const bookmarks = ids.length ? await chats.store.chatQuery('bookmarks', { ids }) : [];
     const names = new Map(bookmarks.flatMap(b => (b ? [[b.id, b.name]] : [])));
-    return marks.map(mark => (mark === null ? null : names.get(mark) ?? null));
+    return marks.map(mark => (mark === null ? { bookmark: null, label: null } : { bookmark: String(mark), label: names.get(mark) ?? null }));
 }
 
 /**
@@ -50,8 +43,8 @@ async function labelsOf(chats, messages) {
  * @param {{ tree: bigint, at: bigint }[]} places messages of the store
  */
 async function shownAt({ lib, chats }, places) {
-    const [shown, labels] = await Promise.all([chatsShown(lib, places), labelsOf(chats, places.map(place => place.at))]);
-    return places.map((_, i) => ({ chat: shown[i], label: labels[i] }));
+    const [shown, marks] = await Promise.all([chatsShown(lib, places), marksAt(chats, places.map(place => place.at))]);
+    return places.map((_, i) => ({ chat: shown[i], ...marks[i] }));
 }
 
 /**
@@ -120,22 +113,6 @@ export const recentHistoryPorts = {
         if ('refused' in found) return found.refused;
         await pin(store.lib, place.at);
         return null;
-    },
-    async rename(context, place, name) {
-        const store = await storeOf(context.user);
-        const found = await placeNamed(store, place);
-        if ('refused' in found) return found.refused;
-        const { tree, message } = found;
-        const [bookmark] = await store.chats.bookmarkAt([message]);
-        return refusal(bookmark === null
-            ? await store.chats.createBookmark({ tree, node_id: place.at, name, actor: actorOf(context) })
-            : await store.chats.changeBookmark({ tree, bookmark: String(bookmark), change: { name } }));
-    },
-    async deleteLine(context, place) {
-        const store = await storeOf(context.user);
-        const found = await placeNamed(store, place);
-        if ('refused' in found) return found.refused;
-        return refusal(await store.chats.deleteLine({ tree: found.tree, node_id: place.at, actor: actorOf(context) }));
     },
     async find(user, query, limit) {
         const { lib } = await storeOf(user);

@@ -28,10 +28,8 @@ export type Ports = {
     // The account's pinned messages, most recently pinned first; pins to messages that are deleted or in the recycle bin
     // are omitted.
     pinned(context: ViewContext): Promise<Pinned[]>;
-    // This and the next two return a refusal reason, or null on success.
+    // Returns a refusal reason, or null on success.
     pin(context: ViewContext, place: Place, pinned: boolean): Promise<string | null>;
-    rename(context: ViewContext, place: Place, name: string): Promise<string | null>;
-    deleteLine(context: ViewContext, place: Place): Promise<string | null>;
     // Characters matching `query`, best match first.
     find(user: User, query: string, limit: number): Promise<Character[]>;
 };
@@ -172,9 +170,6 @@ export function recentHistoryFeature(ports: Ports) {
                 return { changed: [VIEW] };
             },
             'recentHistory.pin': async (context, { pinned, ...place }) => done(await ports.pin(context, place, pinned)),
-            'recentHistory.rename': async (context, { name, ...place }) =>
-                done(await ports.rename(context, place, name)),
-            'recentHistory.delete': async (context, place) => done(await ports.deleteLine(context, place)),
             'recentHistory.find': async (context, { query }) => {
                 change(context, (history) => ({ ...history, finding: query === null ? null : { query } }));
                 if (query === null) return { changed: [FOUND_VIEW] };

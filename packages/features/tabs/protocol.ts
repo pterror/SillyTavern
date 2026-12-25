@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { entityId, messageId } from '@st/protocol';
+import { chatStart, entityId, messageId } from '@st/protocol';
 import type { ActionSchemas, Chat } from '@st/protocol';
 
 export const VIEW = 'tabs.list';
@@ -74,6 +74,8 @@ export const actions = {
         preview: v.optional(v.boolean()),
         from: v.optional(id),
     }),
+    // Starts a chat (`chats.start`) in the window's chat tab, which is found, placed and shown as `tabs.open` does.
+    'tabs.startChat': v.object({ ...chatStart.entries, preview: v.optional(v.boolean()), from: v.optional(id) }),
     // Activates an existing tab of the page: with `subject`, the one whose subject has that key (`Subject`); else the
     // most recently active. If none, opens the page in the group of `from` (the opening content tab), else in the
     // focused group: it replaces `from` if that is an empty tab, else goes right of it; without `from`, last.

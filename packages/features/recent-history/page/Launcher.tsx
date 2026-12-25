@@ -77,6 +77,11 @@ export function Launcher(props: {
         if (rejected !== null) throw text`${rejected as Data}`;
     };
     const place = (line: Line) => ({ history: line.chat.history, at: line.message.nodeId });
+    const lineEnd = (line: Line) => ({ history: line.chat.history, message: line.message.nodeId });
+    const rename = (line: Line, name: string) =>
+        line.bookmark === null
+            ? send('chats.bookmark', { ...lineEnd(line), name })
+            : send('chats.renameBookmark', { history: line.chat.history, bookmark: line.bookmark, name });
     const actions = (line: Line): readonly MenuAction[] => [
         {
             label: line.pinned ? text`Unpin` : text`Pin`,
@@ -141,7 +146,7 @@ export function Launcher(props: {
                         <RenameLine
                             line={now().line}
                             onDone={() => setAsking(null)}
-                            rename={(name) => send('recentHistory.rename', { ...place(now().line), name })}
+                            rename={(name) => rename(now().line, name)}
                         />
                     ) : (
                         <Dialog
@@ -154,7 +159,7 @@ export function Launcher(props: {
                                     tone="danger"
                                     onPress={async () => {
                                         const line = now().line;
-                                        await send('recentHistory.delete', place(line));
+                                        await send('messages.delete', { ...lineEnd(line), what: 'line' });
                                         setAsking(null);
                                         props.old.lineDeleted(line.chat);
                                     }}
