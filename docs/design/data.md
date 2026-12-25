@@ -63,7 +63,8 @@ branch or inplace". (user) So each change says which:
 
 - **In place:** the state itself changes, for every line that goes through it.
 - **Beside it:** a new state with the change stands beside the old one, and only the line one is on goes through it. What
-  follows moves along; what other lines go through too is copied. Beside a start, that is another start.
+  follows moves along; what other lines go through too is copied. Beside a start, that is another start. The line's own old
+  states then go to the bin.
 
 The answer to a change says how many other lines go through the state, so that a page can ask first. It is the same for text,
 people, notes and settings, and at the start as anywhere. Beginning somewhere else, by choosing other people at a start that
@@ -75,10 +76,14 @@ nothing follows, is no change but going to another start.
   are one group, which shows its latest. Bookmarks mark the ends they are at. The list of everything and the list within a
   line are the same list with another limit. Whether a tab was ever there doesn't matter.
 - A start that nothing follows is an end if it holds more than people, or unsent text.
+- A reply passed over for another, with nothing after it, is listed only if it has a bookmark.
+- A search shows every end it finds by itself, not grouped.
+- An end is shown under the nearest name and picture at or above it.
 - An end's time is when its message was written; a start's, when it was last changed.
 - **The last time and size of a character** are those of the states the character is or was in; of a history, of all its
   states.
-- **A bookmark** stays at its state, or follows what is added after it, whichever the user chose. Names needn't be unique.
+- **A bookmark** stays at its state, or follows what is added after it, whichever the user chose. Only one at
+  an end can follow. Names needn't be unique.
 - Replies being written, and automatic ones, belong to the state they answer.
 
 ### Messages
