@@ -1,39 +1,26 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from 'bun:test';
-import path from 'node:path';
-import { Buffer } from 'node:buffer';
+
+import { NamedThings } from './tag-store-reads.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
 /** @type {typeof import('./converted-user.fixture.js')} */
 let fixture;
-/** @type {typeof import('../src/library-codes.js').TYPE} */
-let TYPE;
-/** @type {import('../src/character-card-parser.js').write} */
-let writeCard;
+/** @type {NamedThings} */
+let things;
 /** @type {import('node:http').Server} */
 let server;
 let baseUrl;
 
-/** @type {import('../src/users.js').UserDirectoryList} */
-let directories;
-
-const BLANK_PNG = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-    'base64',
-);
-
 beforeAll(async () => {
-
     fixture = await import('./converted-user.fixture.js');
-    ({ TYPE } = await import('../src/library-codes.js'));
-    ({ write: writeCard } = await import('../src/character-card-parser.js'));
     const { router: tagsRouter } = await import('../src/endpoints/tags.js');
 
     const express = (await import('express')).default;
     const app = express();
     app.use(express.json());
     app.use((req, res, next) => {
-        req.user = { directories, profile: { handle: `test-user-${path.basename(directories.root)}` } };
+        req.user = user.user;
         next();
     });
     app.use('/api/tags', tagsRouter);
@@ -45,8 +32,8 @@ beforeAll(async () => {
 afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
+    things = new NamedThings();
     user = await fixture.emptyUser('st-tags-assignment-changes-test-');
-    directories = user.directories;
     globalThis.DATA_ROOT = user.dataRoot;
 });
 
@@ -65,23 +52,18 @@ async function post(urlPath, body = {}) {
     return { status: response.status, body: parsed };
 }
 
-/** @param {string} avatar */
-function cardJson(avatar) {
-    const name = avatar.replace(/\.png$/, '');
-    return JSON.stringify({
+/** @param {string} name */
+async function seedCharacter(name) {
+    const cardJson = JSON.stringify({
         name,
         data: { name, tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } },
     });
+    things.set(name, (await user.store.lib.writeCard({ avatar: `${name}.png` }, cardJson)).id);
 }
 
-/** @param {string} avatar */
-async function seedCharacter(avatar) {
-    await fixture.writeCardWithImage(user, avatar, cardJson(avatar), writeCard(BLANK_PNG, cardJson(avatar)));
-}
-
-/** @param {string} id */
-async function seedGroup(id) {
-    await user.store.lib.writeGroup({ id, name: `Group ${id}`, members: [], fav: false });
+/** @param {string} name */
+async function seedHistory(name) {
+    things.set(name, await fixture.writeHistory(user.store.lib, { name }));
 }
 
 /** @param {string[]} ids */
@@ -91,57 +73,54 @@ async function createTags(ids) {
     }
 }
 
-/** @returns {Promise<{ sinceSeq: number, sinceGroupsVersion: number }>} */
-async function cursors() {
+const idOf = (/** @type {string} */ name) => String(things.id(name));
+const assign = (/** @type {string} */ name, /** @type {string} */ tagId) => post('/api/tags/assign', { id: idOf(name), tagId });
+
+/** @returns {Promise<number>} */
+async function currentSeq() {
     const { status, body } = await post('/api/tags/manifest');
     expect(status).toBe(200);
-    expect(typeof body.assignmentChanges.seq).toBe('number');
-    expect(typeof body.assignmentChanges.groupsVersion).toBe('number');
-    return { sinceSeq: body.assignmentChanges.seq, sinceGroupsVersion: body.assignmentChanges.groupsVersion };
+    expect(typeof body.assignmentChangesSeq).toBe('number');
+    return body.assignmentChangesSeq;
 }
 
-/** @param {unknown} since */
-async function changes(since) {
-    const { status, body } = await post('/api/tags/assignment-changes', since);
+/** @param {unknown} sinceSeq */
+async function changes(sinceSeq) {
+    const { status, body } = await post('/api/tags/assignment-changes', { sinceSeq });
     expect(status).toBe(200);
     return body;
 }
 
-/** @param {{ seq: number, groupsVersion: number }} page */
-const next = page => ({ sinceSeq: page.seq, sinceGroupsVersion: page.groupsVersion });
-
 describe('POST /api/tags/assignment-changes', () => {
-    test('lists entities with tag changes past the cursors once', async () => {
-        await seedCharacter('Alice.png');
-        await seedCharacter('Bob.png');
-        await seedGroup('1001');
-        await seedGroup('1002');
-        const since = await cursors();
+    test('lists characters and histories with later tag changes once', async () => {
+        for (const name of ['Alice', 'Bob']) await seedCharacter(name);
+        for (const name of ['Trio', 'Duo']) await seedHistory(name);
+        const since = await currentSeq();
 
-        expect((await post('/api/tags/assign', { id: 'Alice.png', tagId: 'a' })).status).toBe(200);
-        expect((await post('/api/tags/assign', { id: 'Alice.png', tagId: 'b' })).status).toBe(200);
-        expect((await post('/api/tags/assign', { id: '1001', tagId: 'a' })).status).toBe(200);
-        expect((await post('/api/tags/unassign', { id: 'Alice.png', tagId: 'b' })).status).toBe(200);
+        expect((await assign('Alice', 'a')).status).toBe(200);
+        expect((await assign('Alice', 'b')).status).toBe(200);
+        expect((await assign('Trio', 'a')).status).toBe(200);
+        expect((await post('/api/tags/unassign', { id: idOf('Alice'), tagId: 'b' })).status).toBe(200);
 
         const page = await changes(since);
         expect(page.reset).toBe(false);
         expect(page.hasMore).toBe(false);
-        expect(page.ids.sort()).toEqual(['1001', 'Alice.png']);
+        expect(page.ids.sort()).toEqual([idOf('Alice'), idOf('Trio')].sort());
         expect(page.seq).toBe(page.endSeq);
-        expect(page.groupsVersion).toBe(page.endGroupsVersion);
 
-        const after = await changes(next(page));
-        expect(after).toMatchObject({ reset: false, ids: [], hasMore: false, seq: page.seq, groupsVersion: page.groupsVersion });
+        expect(await changes(page.seq)).toMatchObject({ reset: false, ids: [], hasMore: false, seq: page.seq });
     });
 
-    test('omits characters without tag writes and deleted characters', async () => {
-        await seedCharacter('Alice.png');
-        await seedCharacter('Bob.png');
-        const since = await cursors();
+    test('omits characters without tag writes and those deleted for good', async () => {
+        const { deleteCharacters, emptyBin } = await import('../src/bin.js');
+        await seedCharacter('Alice');
+        await seedCharacter('Bob');
+        const since = await currentSeq();
 
-        await user.store.lib.setFav(TYPE.character, 'Alice.png', true);
-        expect((await post('/api/tags/assign', { id: 'Bob.png', tagId: 'a' })).status).toBe(200);
-        await user.store.lib.deleteEntity(TYPE.character, 'Bob.png');
+        await user.store.lib.setFav(things.id('Alice'), true);
+        expect((await assign('Bob', 'a')).status).toBe(200);
+        await deleteCharacters(user.store, user.directories, [things.id('Bob')], { actor: { user: 'u', session: null } });
+        await emptyBin(user.store, user.directories);
 
         const page = await changes(since);
         expect(page.reset).toBe(false);
@@ -149,97 +128,80 @@ describe('POST /api/tags/assignment-changes', () => {
         expect(page.seq).toBe(page.endSeq);
     });
 
-    test('lists the entities a restore wrote', async () => {
+    test('lists what a restore wrote', async () => {
         await createTags(['a', 'b']);
-        await seedCharacter('Alice.png');
-        await seedGroup('1001');
+        await seedCharacter('Alice');
+        await seedHistory('Trio');
 
-        const since = await cursors();
-        const restore = await post('/api/tags/restore', { tags: [], tagMap: { 'Alice.png': ['a'], 1001: ['b'] }, overwrite: false });
+        const since = await currentSeq();
+        const restore = await post('/api/tags/restore', { tags: [], tagMap: { 'Alice.png': ['a'], [`history-${idOf('Trio')}`]: ['b'] }, overwrite: false });
         expect(restore.status).toBe(200);
-        const page = await changes(since);
-        expect(page.ids.sort()).toEqual(['1001', 'Alice.png']);
+        expect((await changes(since)).ids.sort()).toEqual([idOf('Alice'), idOf('Trio')].sort());
     });
 
-    test('pages at 500 entities until the cursors reach the end', async () => {
-        const characters = Array.from({ length: 550 }, (_, i) => `C${String(i).padStart(3, '0')}.png`);
-        for (const id of characters) await seedCharacter(id);
-        await seedGroup('1001');
-        const since = await cursors();
+    test('pages at 500 until the end is reached', async () => {
+        const { tags } = user.store.lib;
+        const characters = Array.from({ length: 550 }, (_, i) => `C${String(i).padStart(3, '0')}`);
+        for (const name of characters) await seedCharacter(name);
+        await seedHistory('Trio');
+        const since = await currentSeq();
 
-        for (const id of characters) expect((await user.store.lib.tags.assign(id, 't')).result).toBe('ok');
+        for (const name of characters) expect((await tags.assign(things.id(name), 't')).result).toBe('ok');
         for (let i = 0; i < 150; i++) {
-            expect((await user.store.lib.tags.assign('1001', 't')).result).toBe('ok');
-            expect(await user.store.lib.tags.unassign('1001', 't')).toBe('ok');
+            expect((await tags.assign(things.id('Trio'), 't')).result).toBe('ok');
+            expect(await tags.unassign(things.id('Trio'), 't')).toBe('ok');
         }
 
         const first = await changes(since);
         expect(first.reset).toBe(false);
         expect(first.hasMore).toBe(true);
-        expect(first.ids).toHaveLength(500);
-        expect(first.ids).toEqual(characters.slice(0, 500));
+        expect(first.ids).toEqual(characters.slice(0, 500).map(idOf));
 
-        const second = await changes(next(first));
+        const second = await changes(first.seq);
         expect(second.hasMore).toBe(false);
-        expect(second.ids).toEqual([...characters.slice(500), '1001']);
+        expect(second.ids).toEqual([...characters.slice(500), 'Trio'].map(idOf));
         expect(second.seq).toBe(second.endSeq);
-        expect(second.groupsVersion).toBe(second.endGroupsVersion);
     }, 60000);
 
-    test.each([
-        [{}],
-        [{ sinceSeq: 0 }],
-        [{ sinceSeq: null, sinceGroupsVersion: 0 }],
-        [{ sinceSeq: -1, sinceGroupsVersion: 0 }],
-        [{ sinceSeq: 1.5, sinceGroupsVersion: 0 }],
-        [{ sinceSeq: '3', sinceGroupsVersion: 0 }],
-        [{ sinceSeq: 0, sinceGroupsVersion: 999999 }],
-        [{ sinceSeq: 999999, sinceGroupsVersion: 0 }],
-    ])('resets for cursors the logs cannot answer (%j)', async (since) => {
-        await seedCharacter('Alice.png');
-        await seedGroup('1001');
-        expect((await post('/api/tags/assign', { id: 'Alice.png', tagId: 'a' })).status).toBe(200);
-        expect((await post('/api/tags/assign', { id: '1001', tagId: 'a' })).status).toBe(200);
-        const end = await cursors();
-
-        const page = await changes(since);
-        expect(page).toEqual({
-            seq: end.sinceSeq, groupsVersion: end.sinceGroupsVersion, endSeq: end.sinceSeq, endGroupsVersion: end.sinceGroupsVersion,
-            reset: true, ids: [], hasMore: false,
-        });
+    test.each([undefined, null, -1, 1.5, '3', 999999])('resets for %j, which is no place in the feed', async (since) => {
+        await seedCharacter('Alice');
+        expect((await assign('Alice', 'a')).status).toBe(200);
+        const end = await currentSeq();
+        expect(await changes(since)).toEqual({ seq: end, endSeq: end, reset: true, ids: [], hasMore: false });
     });
 });
 
 describe('POST /api/tags/assign', () => {
+    const tagsFor = async (/** @type {string[]} */ ...names) => things.named((await post('/api/tags/for', { ids: names.map(idOf) })).body);
+
     test('returns the requested tag and whether it is stored', async () => {
         await createTags(['a']);
-        await seedCharacter('Alice.png');
-        await seedGroup('1001');
-        expect((await post('/api/tags/assign', { id: 'Alice.png', tagId: 'a' })).body).toEqual({ result: 'ok', assigned: 'a', reason: null, defined: true });
-        expect((await post('/api/tags/assign', { id: '1001', tagId: 'a' })).body).toEqual({ result: 'ok', assigned: 'a', reason: null, defined: true });
-        expect((await post('/api/tags/assign', { id: 'Alice.png', tagId: 'a' })).body).toEqual({ result: 'ok', assigned: 'a', reason: null, defined: true });
+        await seedCharacter('Alice');
+        await seedHistory('Trio');
+        for (const name of ['Alice', 'Trio', 'Alice']) {
+            expect((await assign(name, 'a')).body).toEqual({ result: 'ok', assigned: 'a', reason: null, defined: true });
+        }
 
-        expect((await post('/api/tags/assign', { id: 'Alice.png', tagId: 'nobody' })).body).toEqual({ result: 'ok', assigned: 'nobody', reason: null, defined: false });
-        expect((await post('/api/tags/for', { ids: ['Alice.png'] })).body).toEqual({ 'Alice.png': ['a', 'nobody'] });
+        expect((await assign('Alice', 'nobody')).body).toEqual({ result: 'ok', assigned: 'nobody', reason: null, defined: false });
+        expect(await tagsFor('Alice')).toEqual({ Alice: ['a', 'nobody'] });
     });
 
     test('returns the merge target of a deleted tag, or null', async () => {
         jest.spyOn(console, 'warn').mockImplementation(() => {});
         await createTags(['x', 'y', 'd']);
-        await seedCharacter('Alice.png');
-        await seedGroup('1001');
+        await seedCharacter('Alice');
+        await seedHistory('Trio');
         expect((await user.store.lib.tags.delete('x', 'y')).rejected).toEqual([]);
         expect((await user.store.lib.tags.delete('d')).rejected).toEqual([]);
 
-        expect((await post('/api/tags/assign', { id: 'Alice.png', tagId: 'x' })).body).toEqual({ result: 'ok', assigned: 'y', reason: 'merged', defined: true });
-        expect((await post('/api/tags/assign', { id: '1001', tagId: 'x' })).body).toEqual({ result: 'ok', assigned: 'y', reason: 'merged', defined: true });
-        expect((await post('/api/tags/assign', { id: 'Alice.png', tagId: 'd' })).body).toEqual({ result: 'ok', assigned: null, reason: 'deleted', defined: false });
-        expect((await post('/api/tags/assign', { id: '1001', tagId: 'd' })).body).toEqual({ result: 'ok', assigned: null, reason: 'deleted', defined: false });
-        expect((await post('/api/tags/for', { ids: ['Alice.png', '1001'] })).body).toEqual({ 'Alice.png': ['y'], 1001: ['y'] });
+        for (const name of ['Alice', 'Trio']) {
+            expect((await assign(name, 'x')).body).toEqual({ result: 'ok', assigned: 'y', reason: 'merged', defined: true });
+            expect((await assign(name, 'd')).body).toEqual({ result: 'ok', assigned: null, reason: 'deleted', defined: false });
+        }
+        expect(await tagsFor('Alice', 'Trio')).toEqual({ Alice: ['y'], Trio: ['y'] });
     });
 
-    test('returns 404 for an unknown character or group', async () => {
-        expect((await post('/api/tags/assign', { id: 'Nobody.png', tagId: 'a' })).status).toBe(404);
+    test('returns 404 for an unknown character or history', async () => {
         expect((await post('/api/tags/assign', { id: '4242', tagId: 'a' })).status).toBe(404);
     });
 });

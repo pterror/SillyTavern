@@ -338,8 +338,8 @@ router.post('/manifest', async (request, response) => {
     try {
         const { lib } = await requestStore(request);
         const changesSeq = await lib.tags.changesSeq();
-        const assignmentChanges = await lib.tags.entityChangesEnd();
-        response.send({ changesSeq, assignmentChanges });
+        const assignmentChangesSeq = await lib.tags.entityChangesEnd();
+        response.send({ changesSeq, assignmentChangesSeq });
     } catch (err) {
         console.error('Could not read the tag change cursors', err);
         response.sendStatus(500);
@@ -360,8 +360,7 @@ router.post('/changes', async (request, response) => {
 
 router.post('/assignment-changes', async (request, response) => {
     try {
-        const { sinceSeq, sinceGroupsVersion } = request.body ?? {};
-        const page = await (await requestStore(request)).lib.tags.entityChanges({ sinceSeq, sinceGroupsVersion }, { limit: TAG_CHANGES_PAGE_SIZE });
+        const page = await (await requestStore(request)).lib.tags.entityChanges(request.body?.sinceSeq, { limit: TAG_CHANGES_PAGE_SIZE });
         response.send(page);
     } catch (err) {
         console.error('Could not read tag assignment changes', err);

@@ -1,3 +1,4 @@
+/* global BigInt */
 import { expect } from 'bun:test';
 
 /**
@@ -58,3 +59,39 @@ export const EMPTY_NAME_STYLES = Object.freeze({ styles: {}, things: {} });
 
 // `thing` of a tag row: its entity id.
 export const A_THING = expect.stringMatching(/^\d+$/);
+
+/** The characters and histories of a test, by the names it gives them. */
+export class NamedThings {
+    /** @type {Map<string, bigint>} */
+    #ids = new Map();
+
+    /**
+     * @param {string} name
+     * @param {bigint | string} id
+     */
+    set(name, id) {
+        this.#ids.set(name, BigInt(id));
+    }
+
+    /** @param {string} name */
+    has(name) {
+        return this.#ids.has(name);
+    }
+
+    /** @param {string} name */
+    id(name) {
+        const id = this.#ids.get(name);
+        if (id === undefined) throw new Error(`the test has no "${name}"`);
+        return id;
+    }
+
+    /**
+     * @template T
+     * @param {Record<string, T>} byId
+     * @returns {Record<string, T>} by name
+     */
+    named(byId) {
+        const names = new Map([...this.#ids].map(([name, id]) => [String(id), name]));
+        return Object.fromEntries(Object.entries(byId).map(([id, value]) => [names.get(id) ?? id, value]));
+    }
+}

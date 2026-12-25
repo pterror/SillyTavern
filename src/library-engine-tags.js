@@ -748,28 +748,26 @@ export class LibraryTags extends EventEmitter {
     }
 
     async entityChangesEnd() {
-        const end = Number((await this.store.tagFeed('entities', 0n, 0)).end);
-        return { seq: end, groupsVersion: end };
+        return Number((await this.store.tagFeed('entities', 0n, 0)).end);
     }
 
     /**
-     * @param {{ sinceSeq: unknown, sinceGroupsVersion: unknown }} cursors
+     * Characters and histories whose tags changed.
+     * @param {unknown} sinceSeq
      * @param {{ limit: number }} options
+     * @returns {Promise<{ seq: number, endSeq: number, reset: boolean, ids: string[], hasMore: boolean }>} `reset`: the feed
+     *   has no such place, so anything may have changed
      */
-    async entityChanges({ sinceSeq, sinceGroupsVersion }, { limit }) {
-        const isCursor = (/** @type {unknown} */ v) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
-        const usable = isCursor(sinceSeq) && isCursor(sinceGroupsVersion);
-        const from = usable ? Math.min(/** @type {number} */ (sinceSeq), /** @type {number} */ (sinceGroupsVersion)) : 0;
-        const feed = await this.store.tagFeed('entities', BigInt(from), usable ? limit : 0);
+    async entityChanges(sinceSeq, { limit }) {
+        const from = typeof sinceSeq === 'number' && Number.isSafeInteger(sinceSeq) && sinceSeq >= 0 ? sinceSeq : null;
+        const feed = await this.store.tagFeed('entities', BigInt(from ?? 0), from === null ? 0 : limit);
         const end = Number(feed.end);
-        if (!usable || /** @type {number} */ (sinceSeq) > end || /** @type {number} */ (sinceGroupsVersion) > end) {
-            return { seq: end, groupsVersion: end, endSeq: end, endGroupsVersion: end, reset: true, ids: [], hasMore: false };
-        }
+        if (from === null || from > end) return { seq: end, endSeq: end, reset: true, ids: [], hasMore: false };
         const entries = /** @type {{ pos: bigint, id: bigint }[]} */ (feed.entries);
         const keys = entries.length > 0 ? await this.store.libraryKeys(entries.map(e => e.id)) : [];
-        const ids = keys.filter((/** @type {any} */ k) => k !== null && k.type !== TYPE.tag).map((/** @type {any} */ k) => k.key);
+        const ids = entries.filter((_, i) => keys[i] !== null && (keys[i].damaged || keys[i].type !== TYPE.tag)).map(e => String(e.id));
         const seq = entries.length > 0 ? Number(entries[entries.length - 1].pos) : from;
-        return { seq, groupsVersion: seq, endSeq: end, endGroupsVersion: end, reset: false, ids, hasMore: feed.more };
+        return { seq, endSeq: end, reset: false, ids, hasMore: feed.more };
     }
 
     /**
@@ -1626,7 +1624,7 @@ export class LibraryTags extends EventEmitter {
                 const st = statuses[n];
                 const target = st?.state === 'deleted' ? st.into : st ? id : undefined;
                 if (typeof target !== 'string' || Object.hasOwn(own, target)) continue;
-                await this.setUse(character, target,/** @type {boolean} */ (isPublic));
+                await this.setUse(character, target, /** @type {boolean} */ (isPublic));
             }
         }
     }
