@@ -5,10 +5,13 @@ How the first version of the new chat page works. The model is in [data.md](data
 
 ## Built so far
 
-The server's side, except the blocks under [Reading](#reading): `replies.start` and `replies.running`, unfinished edits,
-any number of chat tabs in a window, and the lorebook entries several selected messages brought up. On the page: drawing
-and editing a message without the old page's globals, and a feed that stays at its end. **The page itself isn't built**:
-`model.ts`, the actions and what draws a chat tab are still to write, and chat tabs still show the old page.
+Chat tabs show the new page, `packages/features/chats/page`: `model.ts` holds what one tab shows and can do, `actions.ts`
+the actions and where they have controls, `Chat.tsx` and `Message.tsx` draw. All of the server's side is there except the
+blocks under [Reading](#reading).
+
+Not built: the actions `character.lastPoint` and `character.newChat` (the launcher does both, without the command
+registry), and a click on a character in the character list, which still asks for a chat the old way and is refused.
+The old chat is hidden but still loaded: old code for replies, groups and extensions works on it.
 
 Until there are blocks, `chats.line` holds the newest 30 messages, and each `chats.more` adds 30. Every change to the
 draft or the line reads all of what is loaded again.
@@ -38,7 +41,8 @@ Easy to change.
   exist yet. Only the character list's default names that action; nothing else may rely on it.
 - What a point changes (who is present, a note, a lorebook, a setting) will show in one general way for all kinds. It
   isn't built. The page draws a list of rows; messages are one kind of row, so these can be another.
-- Deleting acts at once and offers Undo, which restores from the recycle bin.
+- Deleting acts at once and offers Undo (`bin.undoMessages`), which restores from the recycle bin and puts a message
+  taken out of the middle of a line back in its place.
 - An error shows on the message it concerns.
 - A reply goes on when its tab closes. A tab opened later shows it.
 - Not in this version: auto-swipe and its blacklist, the list and gallery switch, "expand message actions", settings
@@ -52,7 +56,8 @@ views and scroll position, so any number can be open, also on the same history.
 
 ## Reading
 
-The page reads through one module, `model.ts` of the chats feature. Components get rows from it and never see a view.
+The page reads the views of the chats feature through one module, `line.ts`. Components get rows from `model.ts` and never
+see a view.
 Keeping chats on the device and changes made offline fit in there later without touching what draws.
 
 | View | Holds |
