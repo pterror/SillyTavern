@@ -85,15 +85,18 @@ test('never loads another hash\'s file', () => {
     assert.throws(() => loadEngine({ distDir }), EngineLoadError);
 });
 
-test('removes other hashes\' files once this hash\'s file exists', async () => {
+test('keeps the builds used last, so that an earlier version starts without a network', async () => {
     publish();
-    const old = '0000000000000000';
     for (const present of [true, false]) {
         const distDir = freshDist();
-        fs.writeFileSync(path.join(distDir, libraryFileName(old, platform)), '');
+        const others = Array.from({ length: 7 }, (_, i) => libraryFileName(String(i).padStart(16, '0'), platform));
+        others.forEach((name, i) => {
+            fs.writeFileSync(path.join(distDir, name), '');
+            fs.utimesSync(path.join(distDir, name), 1000 + i, 1000 + i);
+        });
         fs.writeFileSync(path.join(distDir, 'unrelated.txt'), '');
         if (present) fs.copyFileSync(path.join(DIST_DIR, libraryName), path.join(distDir, libraryName));
         assert.equal(await ensureEngine({ releaseBase, distDir }), path.join(distDir, libraryName));
-        assert.deepEqual(fs.readdirSync(distDir).sort(), [libraryName, 'unrelated.txt'].sort());
+        assert.deepEqual(fs.readdirSync(distDir).sort(), [...others.slice(2), libraryName, 'unrelated.txt'].sort());
     }
 });
