@@ -1,6 +1,7 @@
 import { test, expect } from './fixtures.js';
 import { characterRows, newTabButton, openCharactersPage, testSetup, windowTabs } from './frontent-test-utils.js';
 import { connectLlamaCpp, createCharacter, startLlamaCpp } from './llamacpp-mock.js';
+import { connectOpenAICompat, startOpenAICompat } from './openai-mock.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -373,6 +374,57 @@ test('deleting a character asks what goes along, and Undo brings all of it back'
     await page.getByRole('button', { name: 'Undo' }).click();
     await expect(messages).toHaveCount(3);
     await expect(last).toContainText('Mock reply 1.');
+});
+
+test('somebody is added and asked by a command, a scenario applies, and other commands are held back', async ({ page }) => {
+    const { messages, last, box, undo } = chatOf(page);
+    const tab = page.locator('.page-tab[data-page=chat]').filter({ visible: true });
+    const boxMenu = async (/** @type {string} */ name) => {
+        await tab.getByRole('button', { name: 'More', exact: true }).last().click();
+        await page.getByRole('menuitem', { name, exact: true }).click();
+    };
+    const dialog = page.getByRole('dialog').filter({ visible: true });
+    const chat = await startOpenAICompat({ reply: 'Said over there.' });
+    try {
+        await connectOpenAICompat(page, chat.url);
+        await createCharacter(page, 'Oren', 'Oren nods.');
+        await boxMenu('Add somebody');
+        await dialog.getByRole('combobox').fill('Oren');
+        await page.getByRole('option', { name: 'Oren', exact: true }).filter({ visible: true }).click();
+        await expect(last.getByRole('button', { name: /^Oren is here/ })).toBeVisible();
+        await undo.click();
+        await expect(last.getByRole('button', { name: /^Oren is here/ })).toBeHidden();
+        await boxMenu('Add somebody');
+        await dialog.getByRole('combobox').fill('Oren');
+        await page.getByRole('option', { name: 'Oren', exact: true }).filter({ visible: true }).click();
+        await expect(last.getByRole('button', { name: /^Oren is here/ })).toBeVisible();
+
+        await boxMenu('Set a scenario, prompt texts or guidance');
+        await dialog.getByRole('button', { name: /^Scenario/ }).click();
+        await last.getByRole('textbox').last().click();
+        await page.keyboard.type('A boat at night.');
+        await box.click();
+
+        await send(page, '/setvar key=x 1');
+        await expect(tab.getByRole('button', { name: 'Send as written' })).toBeVisible();
+        await expect(box).toHaveText('/setvar key=x 1');
+        await expect(messages).toHaveCount(1);
+        await box.click();
+        await page.keyboard.press('Control+a');
+        await page.keyboard.type('/trigger oren');
+        await page.keyboard.press('Enter');
+        await expect(last).toContainText('Said over there.');
+        await expect(last).toHaveAttribute('ch_name', 'Oren');
+        await expect(box).toHaveText('Write a message');
+        const prompt = JSON.stringify(chat.log.findLast(({ url }) => url.endsWith('/chat/completions'))?.body.messages);
+        expect(prompt).toContain('A boat at night.');
+        expect(prompt).not.toContain('/setvar');
+
+        await page.reload();
+        await expect(messages.first().getByRole('button', { name: /^Oren is here/ })).toBeVisible();
+    } finally {
+        await chat.close();
+    }
 });
 
 test('each tab is in its own chat, and the last point with a character is found again', async ({ page }) => {

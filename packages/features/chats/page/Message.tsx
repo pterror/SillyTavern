@@ -78,6 +78,20 @@ export function ActionMenu(props: { page: ChatPage; ids: readonly string[]; row:
     );
 }
 
+/** What custom CSS knows a message by, as it did in the page before this one. */
+export function messageCss(page: ChatPage, key: string): Readonly<Record<string, string>> {
+    const row = page.row(key);
+    if (row === undefined) return {};
+    const { message, reply, isNewest } = row;
+    const speaker = message?.speaker ?? reply?.speaker?.id;
+    const name = (speaker === undefined ? undefined : page.line.speaker(speaker)?.name) ?? message?.name;
+    return {
+        class: isNewest ? 'mes last_mes' : 'mes',
+        is_user: String(message === null ? reply === null : message.role === 'user'),
+        ...(name == null ? {} : { ch_name: name }),
+    };
+}
+
 /** Who speaks in a row, when, and its state. */
 export function MessageTitle(props: { page: ChatPage; row: Row }): View {
     const message = () => props.row.message;
@@ -100,6 +114,7 @@ export function MessageTitle(props: { page: ChatPage; row: Row }): View {
             <Show when={speaker()}>
                 {(known) => (
                     <Avatar
+                        cssName="mesAvatarWrapper"
                         label={text`${name()}`}
                         of={{ images: known().picture === null ? [] : [known().picture!], collage: false }}
                         animated={props.page.ports.animated()}
@@ -108,7 +123,7 @@ export function MessageTitle(props: { page: ChatPage; row: Row }): View {
             </Show>
             <Show when={name() !== ''} fallback={<Note text={props.row.reply ? text`Reply` : text`You`} />}>
                 <Show when={speaker()} fallback={<Note text={text`${name()}`} />}>
-                    {(known) => <Name name={name()} thing={known().id} />}
+                    {(known) => <Name cssName="name_text" name={name()} thing={known().id} />}
                 </Show>
             </Show>
             <Show when={!isRunning() && message()?.date}>{(date) => <DateTime at={date()} />}</Show>
@@ -186,12 +201,19 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
             </Show>
             <Show when={reasoning() !== ''}>
                 <Section title={text`Reasoning`} collapsible>
-                    <UserText source={reasoning()} voice={reasoningVoice()} />
+                    <UserText cssName="mes_reasoning" source={reasoning()} voice={reasoningVoice()} />
                 </Section>
             </Show>
             <For
                 each={isEditing() ? [page.edits.keyOf(message()!)] : []}
-                fallback={<UserText source={source()} voice={voice()} onPress={canEdit() ? edit : undefined} />}
+                fallback={
+                    <UserText
+                        cssName="mes_text"
+                        source={source()}
+                        voice={voice()}
+                        onPress={canEdit() ? edit : undefined}
+                    />
+                }
             >
                 {(editing) => (
                     <>

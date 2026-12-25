@@ -469,7 +469,7 @@ input[type='checkbox']:focus-visible {
     color: var(--SmartThemeQuoteColor);
 }
 
-.mes_reasoning {
+.mes_reasoning:where(:not([data-kit])) {
     display: block;
     border-left: 2px solid var(--reasoning-body-color);
     border-radius: 2px;
@@ -1272,7 +1272,7 @@ body .panelControlBar {
     content-visibility: auto;
 }
 
-.mes {
+.mes:where(:not([role='article'])) {
     display: flex;
     align-items: flex-start;
     padding: 10px 10px 0 10px;
@@ -1493,7 +1493,7 @@ body.hideAllSwipeButtons :is(.swipe_left, .swipe_right),
     transition: var(--animation-duration-2x);
 }
 
-.last_mes .mesAvatarWrapper {
+.last_mes .mesAvatarWrapper:where(:not([data-kit])) {
     padding-bottom: var(--avatar-base-height);
 }
 
@@ -1629,7 +1629,7 @@ body.hideAllSwipeButtons :is(.swipe_left, .swipe_right),
     overflow-wrap: anywhere;
 }
 
-.mes_text {
+.mes_text:where(:not([data-kit])) {
     padding-left: 0;
     padding-top: 5px;
     padding-bottom: 5px;
@@ -6030,7 +6030,7 @@ body:has(.drawer-content.open) #top-settings-holder:has(.drawer-content.openDraw
         outline-width: 2px;
     }
 
-    .mes {
+    .mes:where(:not([role='article'])) {
         border: 2px solid var(--SmartThemeBorderColor);
     }
 

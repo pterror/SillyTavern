@@ -141,6 +141,24 @@ export function Feed(props: FeedProps): JSX.Element {
         return now?.id === id && now.side === side ? '' : undefined;
     };
 
+    // interact draws the article itself, which is known only from what is drawn in it.
+    const namesArticle = (id: string) => {
+        let heading: HTMLElement | undefined;
+        createEffect(
+            () => props.cssAttributes?.(id) ?? {},
+            (attributes) => {
+                const article = heading?.closest('[role=article]');
+                for (const [name, value] of Object.entries(attributes)) article?.setAttribute(name, value);
+                return () => {
+                    for (const name of Object.keys(attributes)) article?.removeAttribute(name);
+                };
+            },
+        );
+        return (element: HTMLElement) => {
+            heading = element;
+        };
+    };
+
     const rankOf = createMemo(() => new Map(items().map((id, at) => [id, at])));
     const marks = createMemo(() => {
         const count = items().length;
@@ -182,6 +200,7 @@ export function Feed(props: FeedProps): JSX.Element {
                             item: (id: string | number, collection: string) =>
                                 collection === 'titles' ? (
                                     <span
+                                        ref={namesArticle(String(id))}
                                         data-part="heading"
                                         data-item={String(id)}
                                         data-drop={dropAt(String(id), 'before')}

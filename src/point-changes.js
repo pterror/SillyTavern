@@ -13,7 +13,7 @@ import { userStore } from './user-stores.js';
  * @typedef {import('@st/server-ui').ViewContext} ViewContext
  * @typedef {import('./chat-request.js').ChatContext} ChatContext
  * @typedef {import('@st/chats/server').Written} Written
- * @typedef {{ character: bigint, muted: boolean }} Person
+ * @typedef {{ character: bigint, muted: boolean, order?: number }} Person `order`: the number they have now, not their place
  */
 
 /** What marks a stored link; see `linkedLorebook`. */
@@ -86,7 +86,22 @@ function peopleIn(held) {
             return { character: BigInt(key.slice(PRESENT.length)), order, muted };
         })
         .sort((a, b) => a.order - b.order || Number(a.character - b.character))
-        .map(({ character, muted = false }) => ({ character, muted }));
+        .map(({ character, order, muted = false }) => ({ character, order, muted }));
+}
+
+/**
+ * What to write so that `people` are present in that order. Past a start, where equal people make equal starts, whoever
+ * can keep their number does, so that one person's change isn't also one to the others.
+ * @param {Person[]} people
+ * @param {boolean} isStart
+ * @returns {import('./chat-engine.js').StateOp[]}
+ */
+function presenceOf(people, isStart) {
+    let last = -1;
+    return people.map(({ character, order, muted }) => {
+        last = !isStart && order !== undefined && order > last ? order : last + 1;
+        return { key: presentKey(character), value: JSON.parse(presentJson(last, muted)) };
+    });
 }
 
 /**
@@ -111,10 +126,7 @@ export async function changePoint(chat, { at, how }, change) {
                 : [];
             return [
                 ...left.map(({ character }) => ({ key: presentKey(character) })),
-                ...(people ?? []).map(({ character, muted }, i) => ({
-                    key: presentKey(character),
-                    value: JSON.parse(presentJson(i, muted)),
-                })),
+                ...presenceOf(people ?? [], point.at === null),
                 ...Object.entries(set).map(([key, value]) => ({ key, value })),
                 ...unset.map((key) => ({ key })),
             ];

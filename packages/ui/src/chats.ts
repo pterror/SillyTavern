@@ -12,6 +12,7 @@ import { RUNNING_VIEW } from '@st/replies/protocol';
 import type { RunningView } from '@st/replies/protocol';
 import { Swipes } from '@st/swipes/page';
 import type { OldPage as SwipesOldPage, SeenLists } from '@st/swipes/page';
+import { characterFinder } from '@st/recent-history/page';
 import type { TabsCompat } from '@st/tabs/page';
 import type { OpenedHow } from './character-actions.ts';
 
@@ -38,6 +39,8 @@ export type OldChats = {
     sendsOnEnter(): boolean;
     /** Whether the editor in focus shows suggestions, which take Enter, Escape and the arrow keys. */
     suggesting(): boolean;
+    /** What a setting is called; null for one that isn't known. */
+    settingLabel(setting: string): Text | null;
 };
 
 const said = (error: string): Text => text`${error as Data}`;
@@ -140,6 +143,9 @@ export function chatPorts(options: {
     old: OldChats;
     animated: () => boolean;
     openEntryAt: (book: string, entry: string) => void;
+    lorebooks: ChatPorts['lorebooks'];
+    /** Resolves to the failure, or null. */
+    editCharacter: (character: string) => Promise<string | null>;
     swipes: { old: SwipesOldPage; seen: SeenLists };
 }): ChatPorts {
     const { old } = options;
@@ -199,8 +205,17 @@ export function chatPorts(options: {
                 start: (asked) => client.send('replies.start', asked),
                 stop: (round) => client.send('replies.stop', { round }),
                 dismiss: (round) => client.send('replies.dismiss', { round }),
+                automatic: () => view()?.automatic ?? false,
+                setAutomatic: (on) => client.send('replies.automatic', { on }),
             };
         },
+        characters: characterFinder,
+        lorebooks: options.lorebooks,
+        async editCharacter(character) {
+            const failure = await options.editCharacter(character);
+            if (failure !== null) throw said(failure);
+        },
+        settingLabel: old.settingLabel,
         undoDelete: (client, history, { binned, cut }) => client.send('bin.undoMessages', { history, binned, cut }),
         brought: (client, of) =>
             viewOf(Brought, {

@@ -169,7 +169,8 @@ test('files wait where they were attached, in every tab, until they are sent or 
 
 test('what the states of a line change is told in order, without what changes nothing', async () => {
     const t = tab();
-    await t.act('chats.start', only(await character('Ida')));
+    const ida = await character('Ida');
+    await t.act('chats.start', only(ida));
     const { history } = t;
     const said = async (/** @type {string | null} */ after, /** @type {string} */ text) =>
         (await t.act('messages.add', { history, after, messages: [{ text }] })).messages[0];
@@ -183,14 +184,26 @@ test('what the states of a line change is told in order, without what changes no
     // Set and taken back at the same state.
     await hold(one, { set: { 'note:b': { text: 'Wind' } } });
     await hold(one, { unset: ['note:b'] });
+    await t.act('chats.join', { history, at: two, character: bob, muted: true });
+    await t.act('chats.leave', { history, at: three, character: bob });
     const changes = [
         { at: null, key: 'note:a', value: { text: 'Rain' } },
         { at: two, key: 'note:a', value: { text: 'Snow' } },
         { at: three, key: 'note:a' },
+        { at: two, key: `present:${bob}`, value: { order: 1, muted: true } },
+        { at: three, key: `present:${bob}` },
+        { at: null, key: `present:${ida}`, value: { order: 0 } },
     ];
-    assert.deepEqual(await t.changes(), { history, changes });
+    const byKey = (/** @type {{ key: string }[]} */ all) => all.toSorted((a, b) => a.key.localeCompare(b.key));
+    const told = await t.changes();
+    assert.deepEqual(byKey(told.changes), byKey(changes));
+    assert.deepEqual(told.about, {
+        [`present:${ida}`]: { name: 'Ida', isGone: false },
+        [`present:${bob}`]: { name: 'Bob', isGone: false },
+    });
     await said(one, 'Something else');
-    assert.deepEqual((await t.changes()).changes, changes.slice(0, 1), 'only those of the line shown');
+    const atStart = changes.filter(({ at }) => at === null);
+    assert.deepEqual(byKey((await t.changes()).changes), byKey(atStart), 'only those of the line shown');
 });
 
 test('a new chat with the same people begins in the same history, and one with others in another', async () => {

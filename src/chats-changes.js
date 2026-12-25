@@ -87,12 +87,13 @@ export function chatChanges({ shows, historyDeleted }) {
         ),
 
         chatJoin: moving(
-            inChat(async (chat, { character, muted, ...where }) => {
+            inChat(async (chat, { character, muted, place, ...where }) => {
                 if (!(await areCharacters(chat.store.lib, [character]))) return { refused: NO_CHARACTER };
                 const id = BigInt(character);
-                return changePoint(chat, where, (now) => ({
-                    people: [...now.filter((person) => person.character !== id), { character: id, muted }],
-                }));
+                return changePoint(chat, where, (now) => {
+                    const others = now.filter((person) => person.character !== id);
+                    return { people: others.toSpliced(place ?? others.length, 0, { character: id, muted }) };
+                });
             }),
         ),
 
@@ -112,8 +113,9 @@ export function chatChanges({ shows, historyDeleted }) {
                 // Whoever joined meanwhile stays, last; whoever left meanwhile doesn't come back.
                 return changePoint(chat, where, (now) => ({
                     people: now
-                        .map(({ character, muted }) => ({
+                        .map(({ character, order, muted }) => ({
                             character,
+                            order,
                             muted: asked.get(String(character))?.muted ?? muted,
                         }))
                         .sort((a, b) => placeOf(a) - placeOf(b)),

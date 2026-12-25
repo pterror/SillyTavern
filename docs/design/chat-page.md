@@ -9,9 +9,8 @@ Chat tabs show the new page, `packages/features/chats/page`: `messages.ts` reads
 `model.ts` holds what one tab shows and can do, `actions.ts` the actions and where they have controls, `Chat.tsx` and
 `Message.tsx` draw. All of the server's side is there.
 
-Not built: who joins and leaves, lorebooks and settings from a point on, branches and moving between chats, export, and
-the rest of the old menu. The old chat is hidden but still loaded: old code for replies, groups and extensions works
-on it.
+Not built: branches and moving between chats, export, and the rest of the old menu. The old chat is hidden but still
+loaded: old code for replies, groups and extensions works on it.
 
 ## Settled with the user
 
@@ -38,10 +37,17 @@ Easy to change.
   exist yet. Only the character list's default names that action; nothing else may rely on it.
 - What a state changes shows at its message, and what the start holds above the first one, in one way for all kinds
   (`Changes.tsx`): a line that opens in place. A change is stored as it is made and offers Undo; there is no Save. A
-  kind says how it is worded and which controls it has, in `KINDS`; `CHANGES_SHOWN` in the protocol says which held
-  keys are sent. Notes and pictures from other sites are there; people, lorebooks and settings are to come. What
-  changes nothing (set again to what holds already) isn't shown. The list at the text box of all that applies leads to
-  the state that says each.
+  kind says how it is worded and which controls it has, in `kinds.tsx`; a key no kind claims shows by its name, so
+  nothing applies unseen. What changes nothing (set again to what holds already) isn't shown. The list at the text box
+  of all that applies leads to the state that says each, and can begin a change of it from the end of the line on.
+- Who is there is such a kind, with an order and whether they are muted. Muted people reply only when chosen. If nobody
+  can reply, the server says why (`whyNobody` in `src/rounds.js`).
+- An action names the slash commands that run it (`commands`). What begins with any other command of the old chat
+  (`commands.ts`) stays in the text box, with an offer to send it as written.
+- Avatar shape, chat width and message style of User Settings work on the feed by the classes on `body`. For custom CSS,
+  messages have the classes `mes` and `last_mes` and the attributes `is_user` and `ch_name`, and their parts `mes_text`,
+  `mes_reasoning`, `name_text` and `mesAvatarWrapper`. The old classes `avatar` and `ch_name` have rules of their own
+  elsewhere in the app, so they aren't used.
 - Deleting acts at once and offers Undo (`bin.undoMessages`), which restores from the recycle bin and puts a message
   taken out of the middle of a line back in its place.
 - A change to a state that other lines go through is asked about at that state (`questions.ts`): how many other lines
@@ -70,7 +76,7 @@ Easy to change.
 - An error shows on the message it concerns.
 - A reply goes on when its tab closes. A tab opened later shows it.
 - Not in this version: auto-swipe and its blacklist, the list and gallery switch, "expand message actions", settings
-  for click-to-edit, delete confirmation and auto-saving edits, token probabilities, CFG, tool calls.
+  for click-to-edit, delete confirmation and auto-saving edits, token probabilities (the server doesn't keep them), tool calls.
 
 ## What a tab holds
 
@@ -132,7 +138,13 @@ message and at the text box are lists of command ids, held in one place, so choo
 | `message.versions` | lists every version of a message, the greetings among those of the first |
 | `message.attach`, `chat.attach` | attaches files to a message; to the next one |
 | `message.notes`, `chat.notes` | begins a note that applies from a message on; from the end of the line on |
-| `chat.applying` | lists what applies at the end of the line |
+| `message.join`, `chat.join` | adds somebody from a message on; from the end of the line on |
+| `message.lorebook`, `chat.lorebook` | uses a lorebook from there on |
+| `message.set`, `chat.set` | sets a scenario, prompt texts or guidance from there on |
+| `message.applying`, `chat.applying` | lists what applies at a message; at the end of the line |
+| `chat.sendTo` | sends, and asks who replies |
+| `chat.automatic`, `chat.notAutomatic` | has replies go on by themselves; ends that |
+| `message.character` | opens the editor of the character who wrote a message |
 | `message.showOutside` | shows what other sites hold, from a message on |
 | `message.prompt`, `chat.prompt` | the prompt a reply was written with; the one the next would get |
 | `chat.impersonate` | has the model write the user's next message into the text box |

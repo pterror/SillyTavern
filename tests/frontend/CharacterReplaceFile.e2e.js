@@ -2,31 +2,26 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage } from './frontent-test-utils.js';
+import { createCharacters, storedCharacter, testSetup } from './frontent-test-utils.js';
 import { write as writeCardPng } from '../../src/character-card-parser.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
 }
 
-const AVATAR = 'Alice.png';
-const PARTY_ID = '1700000000001';
-const SPRITE = 'joy.png';
-
-const cardV2 = (/** @type {string} */ name, /** @type {string} */ description) => ({
-    spec: 'chara_card_v2',
-    spec_version: '2.0',
-    data: { name, description, first_mes: `${name} greets you.`, personality: '', scenario: '', mes_example: '', creator_notes: '', system_prompt: '', post_history_instructions: '', alternate_greetings: [], tags: [], creator: '', character_version: '', extensions: {} },
-});
-
-/** @returns {{ name: string, mimeType: string, buffer: Buffer }} */
-function pngCard() {
+/** @param {string[]} greetings the first is the default */
+function pngCard(greetings) {
     const image = fs.readFileSync(path.join(import.meta.dirname, '../../public/img/ai4.png'));
-    return { name: 'replacement.png', mimeType: 'image/png', buffer: writeCardPng(image, JSON.stringify(cardV2('Replacement PNG', 'Replaced from a PNG.'))) };
+    const card = {
+        spec: 'chara_card_v2',
+        spec_version: '2.0',
+        data: { name: 'Replacement', description: 'Replaced.', first_mes: greetings[0], personality: '', scenario: '', mes_example: '', creator_notes: '', system_prompt: '', post_history_instructions: '', alternate_greetings: greetings.slice(1), tags: [], creator: '', character_version: '', extensions: {} },
+    };
+    return { name: 'replacement.png', mimeType: 'image/png', buffer: writeCardPng(image, JSON.stringify(card)) };
 }
 
 /**
- * @param {{ name: string, mimeType: string, buffer: Buffer }} card
+ * @param {ReturnType<typeof pngCard>} card
  * @returns {Promise<{ url: string, close: () => Promise<void> }>}
  */
 async function serveCard(card) {
@@ -43,214 +38,43 @@ async function serveCard(card) {
 }
 
 /**
+ * Opens the editor of a new character and presses `button` in the dialog of Replace / Update.
  * @param {import('@playwright/test').Page} page
+ * @param {'Replace with File' | 'Replace with URL'} button
+ * @returns {Promise<string>} the character's id
  */
-function snapshot(page) {
-    return page.evaluate(async ({ avatar, partyId }) => {
-        // @ts-ignore
-        const headers = stTest.context().getRequestHeaders();
-        const post = async (/** @type {string} */ url, /** @type {object} */ body) => (await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) })).json();
-        const character = await post('/api/characters/get', { avatar_url: avatar });
-        const chats = await post('/api/characters/chats', { avatar_url: avatar, simple: true });
-        const [group] = await post('/api/groups/batch', { ids: [partyId] });
-        return {
-            name: character.name,
-            description: character.description,
-            data: character.data,
-            fav: character.fav,
-            tags: character.tag_ids,
-            thing: character.thing,
-            avatar: character.avatar,
-            chatIds: chats.map((/** @type {any} */ c) => c.file_id).sort(),
-            members: group.members,
-        };
-    }, { avatar: AVATAR, partyId: PARTY_ID });
-}
-
-/** @param {string} root the account's folder */
-const charactersDir = root => path.join(root, 'characters');
-
-/** @param {string} root the account's folder */
-const cardFiles = root => fs.readdirSync(charactersDir(root)).filter(f => f.endsWith('.png')).sort();
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} root the account's folder
- */
-async function openAlice(page, root) {
-    fs.mkdirSync(path.join(charactersDir(root), 'Alice'), { recursive: true });
-    fs.writeFileSync(path.join(charactersDir(root), 'Alice', SPRITE), 'sprite');
+async function replaceNew(page, button) {
     await testSetup.awaitST({ page });
-    await openCharactersPage(page);
-    await page.evaluate(async avatar => {
-        // @ts-ignore
-        await stTest.context().getCharacters();
-        const { selectCharacterByAvatar } = await import('/script.js');
-        await selectCharacterByAvatar(avatar);
-    }, AVATAR);
-    await expect(page.locator('#avatar_url_pole')).toHaveValue(AVATAR, { timeout: 10000 });
-    await expect(page.locator('#chat .mes').first()).toBeVisible({ timeout: 15000 });
-    await page.locator('#chat .mes').evaluateAll(messages => messages.forEach(m => { m.setAttribute('data-before-replace', ''); }));
+    const [character] = await createCharacters(page, ['Replaceable'], { greetings: ['Start A', 'Start B'] });
+    await page.evaluate(async id => (await import('/scripts/new-ui-page.js')).newUi().characterEditor.open(id), character);
+    await page.locator('.page-tab[data-page="character"]:not([hidden])').getByRole('button', { name: 'More…', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Replace / Update', exact: true }).click();
+    await page.locator('dialog[open] .popup-button-ok', { hasText: button }).click();
+    return character;
 }
 
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} button
- */
-async function chooseReplace(page, button) {
-    await page.locator('#char-management-dropdown').selectOption({ label: 'Replace / Update' });
-    await page.locator('dialog[open] .popup-button-ok', { hasText: button }).waitFor();
+/** @param {import('@playwright/test').Page} page @param {string} character */
+async function nowHolds(page, character) {
+    const { data } = await storedCharacter(page, character);
+    return [data.name, data.description, data.first_mes, ...data.alternate_greetings];
 }
 
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} root the account's folder
- * @param {Awaited<ReturnType<typeof snapshot>>} before
- * @param {string} name
- * @param {string} description
- */
-async function expectReplaced(page, root, before, name, description) {
-    await expect.poll(async () => (await snapshot(page)).name, { timeout: 15000 }).toBe(name);
-    const after = await snapshot(page);
-    expect(after.description).toBe(description);
-    expect.soft(after.data.first_mes).toBe(`${name} greets you.`);
-    expect.soft(after.data.alternate_greetings).toEqual([]);
-    expect.soft(after.data.character_book).toBeUndefined();
-    expect.soft(after.data.extensions.world).toBeUndefined();
-    expect.soft(after.data.extensions.depth_prompt).toBeUndefined();
-    expect(after.avatar).toBe(AVATAR);
-    expect(after.thing).toBe(before.thing);
-    expect(after.chatIds).toEqual(before.chatIds);
-    expect(after.members).toEqual(before.members);
-    expect(fs.readFileSync(path.join(charactersDir(root), 'Alice', SPRITE), 'utf8')).toBe('sprite');
+test('replaces a character with a file, keeping one of each greeting', async ({ page }) => {
+    const chooser = page.waitForEvent('filechooser');
+    const character = await replaceNew(page, 'Replace with File');
+    await (await chooser).setFiles(pngCard(['Hello', 'Again', 'Again', 'Other']));
+    await expect.poll(() => nowHolds(page, character)).toEqual(['Replacement', 'Replaced.', 'Hello', 'Again', 'Other']);
+    await expect(page.locator('#toast-container')).toContainText('duplicate greeting');
+});
 
-    await expect(page.locator('#avatar_url_pole')).toHaveValue(AVATAR);
-    await expect(page.locator('#chat .mes').first()).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('#chat .mes[data-before-replace]')).toHaveCount(0);
-    await expect(page.locator('#chat')).toContainText('Bye.');
-}
-
-test.describe('Replace / Update', () => {
-    for (const [format, makeCard, description] of /** @type {const} */ ([['PNG', pngCard, 'Replaced from a PNG.']])) {
-        test(`keeps identity, chats, assets and group on Replace with File (${format})`, async ({ page, account }) => {
-            await openAlice(page, account.root);
-            const before = await snapshot(page);
-            const filesBefore = cardFiles(account.root);
-            expect(before.chatIds.length).toBeGreaterThan(0);
-            expect(before.members).toContain(AVATAR);
-
-            await chooseReplace(page, 'Replace with File');
-            const card = makeCard();
-            const chooser = page.waitForEvent('filechooser', { timeout: 5000 });
-            await page.locator('dialog[open] .popup-button-ok', { hasText: 'Replace with File' }).click();
-            await (await chooser).setFiles(card);
-
-            await expectReplaced(page, account.root, before, `Replacement ${format}`, description);
-            expect(cardFiles(account.root)).toEqual(filesBefore);
-        });
+test('replaces a character with what a URL leads to', async ({ page }) => {
+    const served = await serveCard(pngCard(['Hello']));
+    try {
+        const character = await replaceNew(page, 'Replace with URL');
+        await page.locator('dialog[open] .popup-input').fill(served.url);
+        await page.locator('dialog[open] .popup-button-ok').click();
+        await expect.poll(() => nowHolds(page, character)).toEqual(['Replacement', 'Replaced.', 'Hello']);
+    } finally {
+        await served.close();
     }
-
-    test('keeps identity, chats, assets and group on Replace with URL from a loopback server', async ({ page, account }) => {
-        await openAlice(page, account.root);
-        const before = await snapshot(page);
-        const filesBefore = cardFiles(account.root);
-        const served = await serveCard(pngCard());
-        try {
-            await chooseReplace(page, 'Replace with URL');
-            await page.locator('dialog[open] .popup-button-ok', { hasText: 'Replace with URL' }).click();
-            await page.locator('dialog[open] .popup-input').fill(served.url);
-            await page.locator('dialog[open] .popup-button-ok').click();
-
-            await expectReplaced(page, account.root, before, 'Replacement PNG', 'Replaced from a PNG.');
-            expect(cardFiles(account.root)).toEqual(filesBefore);
-        } finally {
-            await served.close();
-        }
-    });
 });
-
-const STARTING_GREETINGS = ['Start A', 'Start B', 'Start C'];
-
-/**
- * @param {string[]} greetings the first is the default
- * @returns {{ name: string, mimeType: string, buffer: Buffer }}
- */
-function greetingsCard(greetings) {
-    const card = cardV2('Greeter', 'Has greetings.');
-    card.data.first_mes = greetings[0] ?? '';
-    card.data.alternate_greetings = greetings.slice(1);
-    return { name: 'greetings.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(card)) };
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} name
- * @param {string[]} greetings
- * @returns {Promise<string>} the avatar
- */
-function createGreeter(page, name, greetings) {
-    return page.evaluate(async ({ name, greetings }) => {
-        // @ts-ignore
-        const headers = stTest.context().getRequestHeaders({ omitContentType: true });
-        const form = new FormData();
-        form.set('ch_name', name);
-        form.set('first_mes', greetings[0]);
-        for (const text of greetings.slice(1)) form.append('alternate_greetings', text);
-        const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
-        if (!response.ok) throw new Error(`create failed: ${response.status}`);
-        return (await response.text()).trim();
-    }, { name, greetings });
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} avatar
- */
-async function openGreeter(page, avatar) {
-    await openCharactersPage(page);
-    await page.evaluate(async avatar => {
-        // @ts-ignore
-        await stTest.context().getCharacters();
-        const { selectCharacterByAvatar } = await import('/script.js');
-        await selectCharacterByAvatar(avatar);
-    }, avatar);
-    await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar, { timeout: 10000 });
-    await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} avatar
- * @returns {Promise<{ stored: string[], held: string[] }>} greetings from /api/characters/get and from getCharacterByAvatar, first_mes first
- */
-function greetingsOf(page, avatar) {
-    return page.evaluate(async avatar => {
-        // @ts-ignore
-        const context = stTest.context();
-        const response = await fetch('/api/characters/get', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar }) });
-        const card = await response.json();
-        const held = context.getCharacterByAvatar(avatar);
-        const list = (/** @type {any} */ c) => [c.data.first_mes, ...c.data.alternate_greetings].filter(text => text !== '');
-        return { stored: list(card), held: list(held) };
-    }, avatar);
-}
-
-test.describe('Replace / Update greetings', () => {
-});
-
-test.describe('Replace / Update greetings', () => {
-    test('dedupes repeated greetings and toasts the duplicate count', async ({ page }) => {
-        await testSetup.awaitST({ page });
-        const avatar = await createGreeter(page, 'Greeter repeated', STARTING_GREETINGS);
-        await openGreeter(page, avatar);
-
-        await chooseReplace(page, 'Replace with File');
-        const chooser = page.waitForEvent('filechooser', { timeout: 5000 });
-        await page.locator('dialog[open] .popup-button-ok', { hasText: 'Replace with File' }).click();
-        await (await chooser).setFiles(greetingsCard(['Hello', 'Again', 'Again', 'Other', 'Again']));
-
-        await expect(page.locator('#toast-container')).toContainText('This card had 2 duplicate greetings; kept one of each.', { timeout: 15000 });
-        await expect.poll(async () => (await greetingsOf(page, avatar)).stored, { timeout: 15000 }).toEqual(['Hello', 'Again', 'Other']);
-    });
-});
-

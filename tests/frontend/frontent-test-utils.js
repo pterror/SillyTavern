@@ -134,6 +134,65 @@ export async function openCharactersPage(page) {
 }
 
 /**
+ * Creates characters over the API, without telling the page's own code.
+ * @param {import('@playwright/test').Page} page
+ * @param {string[]} names
+ * @param {{ greetings?: string[] }} [options]
+ * @returns {Promise<string[]>} their ids
+ */
+export function createCharacters(page, names, { greetings = [] } = {}) {
+    return page.evaluate(async ({ names, greetings }) => {
+        const headers = window['stTest'].context().getRequestHeaders({ omitContentType: true });
+        const ids = [];
+        for (const name of names) {
+            const form = new FormData();
+            form.set('ch_name', name);
+            form.set('first_mes', greetings[0] ?? '');
+            for (const text of greetings.slice(1)) form.append('alternate_greetings', text);
+            const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
+            if (!response.ok) throw new Error(`create failed: ${response.status}`);
+            ids.push((await response.json()).character);
+        }
+        return ids;
+    }, { names, greetings });
+}
+
+/**
+ * Moves characters to the recycle bin, with the messages of nobody else.
+ * @param {import('@playwright/test').Page} page
+ * @param {string[]} characters ids
+ */
+export async function deleteCharacters(page, characters) {
+    const answer = await page.evaluate(async (characters) => {
+        const { act, homeSession } = await import('/scripts/tab-session.js');
+        return act(homeSession(), 'characters.delete', { characters, along: { alone: true } });
+    }, characters);
+    expect(answer.ok).toBe(true);
+}
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {string} character id
+ * @returns {Promise<any>} the card, from /api/characters/get
+ */
+export function storedCharacter(page, character) {
+    return page.evaluate(async (character) => {
+        const headers = window['stTest'].context().getRequestHeaders();
+        const response = await fetch('/api/characters/get', { method: 'POST', headers, body: JSON.stringify({ character }) });
+        return response.json();
+    }, character);
+}
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {string} character id
+ * @returns {Promise<boolean>}
+ */
+export async function isFavorite(page, character) {
+    return String((await storedCharacter(page, character)).fav) === 'true';
+}
+
+/**
  * Clicks the character `name` in the Characters page list and waits for `#char-info-panel` to open.
  * @param {import('@playwright/test').Page} page
  * @param {string} name

@@ -373,9 +373,12 @@ body.big-avatars .collage_4 .img_4 {
 
 
 
+/* Rules for `.mes` and its parts leave out `[role='article']` and `[data-kit]`: the messages of the new page, which
+   have the classes for custom CSS only and are styled in packages/kit/src/style.css. */
+
 /*bubble chat style*/
 
-body.bubblechat .mes {
+body.bubblechat .mes:where(:not([role='article'])) {
     padding: 10px;
     border-radius: 10px;
     background-color: var(--SmartThemeBotMesBlurTintColor);
@@ -383,7 +386,7 @@ body.bubblechat .mes {
     border: 1px solid var(--SmartThemeBorderColor);
 }
 
-body.bubblechat .mes[is_user="true"] {
+body.bubblechat .mes[is_user="true"]:where(:not([role='article'])) {
     background-color: var(--SmartThemeUserMesBlurTintColor);
 }
 
@@ -394,7 +397,7 @@ body.documentstyle #chat .mes:not(.last_mes) {
     padding: 5px 10px 0px 10px;
 }
 
-body.documentstyle .last_mes {
+body.documentstyle .last_mes:where(:not([role='article'])) {
     padding-top: 0;
 }
 

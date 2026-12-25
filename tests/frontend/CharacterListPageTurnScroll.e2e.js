@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage } from './frontent-test-utils.js';
+import { createCharacters, openCharactersPage, testSetup } from './frontent-test-utils.js';
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -7,29 +7,12 @@ import { testSetup, openCharactersPage } from './frontent-test-utils.js';
  * @param {number} perPage
  */
 async function showOwnCharacters(page, n, perPage) {
-    await page.evaluate(async ({ n, perPage }) => {
-        const { getRequestHeaders } = await import('./script.js');
-        const prefix = 'PageTurn';
-        const tagId = `${prefix}-tag`;
-        const post = (url, body) => fetch(url, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
-        await post('/api/tags/create', { tag: { id: tagId, name: tagId, folder_type: 'NONE', is_hidden_on_character_card: false, color: '', color2: '', create_date: 1 } });
-        for (let i = 0; i < n; i++) {
-            const form = new FormData();
-            form.append('ch_name', `${prefix}-${String(i).padStart(2, '0')}`);
-            const headers = getRequestHeaders();
-            delete headers['Content-Type'];
-            const avatar = (await (await fetch('/api/characters/create', { method: 'POST', headers, body: form })).text()).trim();
-            await post('/api/tags/assign', { id: avatar, tagId });
-        }
-    }, { n, perPage });
+    await createCharacters(page, Array.from({ length: n }, (_, i) => `PageTurn-${String(i).padStart(2, '0')}`));
     await openCharactersPage(page);
     await page.evaluate(async (perPage) => {
-        const { charactersPageList } = await import('./scripts/characters-page.js');
-        const { FILTER_TYPES } = await import('./scripts/filters.js');
-        const list = charactersPageList();
+        const list = (await import('/scripts/characters-page.js')).charactersPageList();
         list.view.set('page_size', perPage);
-        list.filter.setFilterData(FILTER_TYPES.TAG, { selected: ['PageTurn-tag'], excluded: [] }, true);
-        await list.print(true);
+        list.setView({ text: 'PageTurn', sort: { field: 'name', order: 'asc' } });
     }, perPage);
     await expect(page.locator('.characters-page-rows .character_select')).toHaveCount(perPage, { timeout: 30000 });
 }
@@ -72,7 +55,12 @@ test('characters page: a page turn from one end of .characters-page-rows scrolls
     await expect.poll(() => firstName(page)).not.toBe(second);
     await expect.poll(async () => { const s = await scroll(page); return s.top === s.max; }).toBe(true);
 
-    await scrollTo(page, 50);
+    // While the page is still being laid out, the list undoes scrolls.
+    await expect.poll(async () => {
+        const before = (await scroll(page)).top;
+        await scrollTo(page, 50);
+        return before;
+    }).toBe(50);
     const first = await firstName(page);
     await page.locator('.characters-page-pagination .paginationjs-next').click();
     await expect.poll(() => firstName(page)).not.toBe(first);

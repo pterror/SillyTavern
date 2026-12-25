@@ -394,13 +394,25 @@
         padding: var(--st-space-1) var(--st-space-2);
         white-space: nowrap;
         pointer-events: none;
-        opacity: 0;
     }
 
+    /* Not only unseen: what holds the button would scroll to a tooltip that sticks out of it. */
     :is([data-kit='button'], [data-kit='toggle-button'], [data-kit='menu-button'])
-        > span:is(:hover, :focus-within)
+        > span:not(:hover, :focus-within)
         > [data-part='tooltip'] {
-        opacity: 1;
+        display: none;
+    }
+
+    /* At the end of a row, where a centered one would stick out. */
+    :is([data-kit='push'], [data-kit='popover'] > [data-part='header']) [data-part='tooltip'] {
+        inset-inline: auto 0;
+        translate: 0 var(--st-space-1);
+    }
+
+    /* Below the last article's buttons, one would make the feed scroll as it shows, moving the button from under the
+       press. */
+    [data-kit='feed'] [data-part='body'] [data-part='tooltip'] {
+        inset-block: auto calc(100% + 2 * var(--st-space-1));
     }
 
     [role='menu'] {
@@ -956,6 +968,55 @@
 
     [data-kit='feed'] [data-part='heading'] [data-kit='avatar'] {
         inline-size: calc(var(--st-font) * 2.5);
+    }
+
+    /* A page of messages, by the user's appearance settings, which public/scripts/power-user.js puts on the page:
+       "Chat width" as --sheldWidth, "Avatar shape" and "Message style" as classes of the body. */
+    [data-kit='feed'][data-follows] [role='article'],
+    [data-kit='stack']:has(> [data-kit='feed'][data-follows]) > :not([data-kit='feed']) {
+        inline-size: min(100%, var(--sheldWidth, 100%));
+        margin-inline: auto;
+    }
+
+    [data-kit='feed'][data-follows] [data-part='heading'] [data-kit='avatar'] {
+        aspect-ratio: 1;
+        border-radius: 50%;
+    }
+
+    body.square-avatars [data-kit='feed'][data-follows] [data-part='heading'] [data-kit='avatar'] {
+        border-radius: 0;
+    }
+
+    body.rounded-avatars [data-kit='feed'][data-follows] [data-part='heading'] [data-kit='avatar'] {
+        border-radius: var(--st-popup-radius);
+    }
+
+    body.big-avatars [data-kit='feed'][data-follows] [data-part='heading'] [data-kit='avatar'] {
+        aspect-ratio: 2 / 3;
+        border-radius: var(--st-radius);
+    }
+
+    /* The gap between bubbles is a border, as the feed measures articles without their margins. */
+    body.bubblechat [data-kit='feed'][data-follows] [role='article'] {
+        border-block-end: var(--st-space-2) solid transparent;
+        border-radius: var(--st-popup-radius);
+        background: var(--SmartThemeBotMesBlurTintColor) padding-box;
+    }
+
+    body.bubblechat [data-kit='feed'][data-follows] [role='article'][is_user='true'] {
+        background-color: var(--SmartThemeUserMesBlurTintColor);
+    }
+
+    body.documentstyle [data-kit='feed'][data-follows] [role='article'] {
+        border-block-end: none;
+        padding-block: var(--st-space-1);
+    }
+
+    body.documentstyle
+        [data-kit='feed'][data-follows]
+        [data-part='heading']
+        > :is([data-kit='avatar'], [data-kit='name'], [data-kit='note']) {
+        display: none;
     }
 
     [data-kit='feed'] [data-part='drag'] {

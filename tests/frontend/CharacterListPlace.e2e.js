@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage } from './frontent-test-utils.js';
+import { createCharacters, deleteCharacters, openCharactersPage, testSetup } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -15,27 +15,6 @@ async function appReady(page) {
         eventSource.once(eventTypes.APP_READY, () => { window['__appReady'] = true; });
     });
     await page.waitForFunction(() => window['__appReady'], null, { timeout: 60000 });
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string[]} names
- * @returns {Promise<string[]>} avatars
- */
-function createCharacters(page, names) {
-    return page.evaluate(async (names) => {
-        const headers = window['stTest'].context().getRequestHeaders({ omitContentType: true });
-        const avatars = [];
-        for (const name of names) {
-            const form = new FormData();
-            form.set('ch_name', name);
-            form.set('first_mes', 'Hello.');
-            const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
-            if (!response.ok) throw new Error(`create failed: ${response.status}`);
-            avatars.push((await response.text()).trim());
-        }
-        return avatars;
-    }, names);
 }
 
 /**
@@ -116,34 +95,14 @@ async function setUp(page, prefix, count) {
     await testSetup.awaitST({ page });
     await appReady(page);
     const names = Array.from({ length: count }, (_, i) => `${prefix} M${String(i).padStart(2, '0')}`);
-    const avatars = await createCharacters(page, names);
+    const characters = await createCharacters(page, names);
     await showOwnList(page, prefix);
     await page.reload();
     await appReady(page);
     await openList(page);
     await expect(page.locator('.characters-page-rows .character_select')).toHaveCount(PER_PAGE, { timeout: 30000 });
     await expect(page.locator('.characters-page-rows .character_select .ch_name').first()).toHaveText(names[0]);
-    return { names, avatars };
-}
-
-for (const browserName of /** @type {const} */ (['chromium', 'firefox'])) {
-    test(`${browserName}: .characters-page-rows: a click on #sheld keeps the scroll position`, async ({ page: chromiumPage, playwright, baseURL }) => {
-        const firefox = browserName === 'firefox' ? await playwright.firefox.launch() : null;
-        try {
-            const page = firefox ? await (await firefox.newContext({ baseURL })).newPage() : chromiumPage;
-            const { names } = await setUp(page, 'Reopen', PER_PAGE);
-            await scrollToRow(page, names[4]);
-            const before = await topRow(page);
-
-            await page.locator('#sheld').click({ position: { x: 20, y: 300 } });
-
-            await expect.poll(() => topRow(page)).toEqual(before);
-            await page.waitForTimeout(1000);
-            expect(await topRow(page)).toEqual(before);
-        } finally {
-            await firefox?.close();
-        }
-    });
+    return { names, characters };
 }
 
 test('.characters-page-rows: rows above the view growing keep the top row in place', async ({ page }) => {
@@ -172,7 +131,7 @@ test('character_list/place: restores the top row and offset after reload', async
 });
 
 test('character_list/place: restores the top row after reload when rows were added or it was deleted', async ({ page }) => {
-    const { names, avatars } = await setUp(page, 'Moved', PER_PAGE);
+    const { names, characters } = await setUp(page, 'Moved', PER_PAGE);
     await scrollToRow(page, names[6]);
     const before = await topRow(page);
     await awaitPlaceStored(page);
@@ -184,11 +143,7 @@ test('character_list/place: restores the top row after reload when rows were add
     await expect.poll(() => topRow(page)).toEqual(before);
 
     await awaitPlaceStored(page);
-    await page.evaluate(async (avatar) => {
-        const { getRequestHeaders } = await import('./script.js');
-        const response = await fetch('/api/characters/delete', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar, delete_chats: true }) });
-        if (!response.ok) throw new Error(`delete failed: ${response.status}`);
-    }, avatars[6]);
+    await deleteCharacters(page, [characters[6]]);
     await page.reload();
     await appReady(page);
     await openList(page);

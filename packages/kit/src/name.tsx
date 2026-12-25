@@ -18,7 +18,7 @@ export function Look(props: { thing: string; children: JSX.Element }): JSX.Eleme
 
 /** An entity's name, in its name style. */
 export const Name = (props: NameProps): JSX.Element => (
-    <span data-kit="name">
+    <span data-kit="name" class={props.cssName}>
         <Look thing={props.thing}>{props.name}</Look>
     </span>
 );

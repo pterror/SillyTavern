@@ -11,7 +11,7 @@ import { chatContext, chatSettings, pointOfReply } from './chat-request.js';
 import { promptFailure } from './damaged.js';
 import { closeGenerationStop, discardGenerationById, openGenerationStop, stopGenerationById } from './generation-stop.js';
 import { greetingShown } from './pending-first-message.js';
-import { NotInLibrary, REPLY_RULE_SETTINGS, presentAt, replyRulesOf } from './present.js';
+import { CHOOSING, NotInLibrary, REPLY_RULE_SETTINGS, presentAt, presentIds, replyRulesOf } from './present.js';
 import { nextSpeakers, SpeakerUnknown } from './next-speakers.js';
 import { openReplyTurn } from './reply-turn.js';
 import { sessionHeaderOf } from './request-session.js';
@@ -106,6 +106,8 @@ export class Round extends EventEmitter {
         this.regenerated = null;
         /** Why there is no reply, for the user, until they dismiss it. @type {string | null} */
         this.error = null;
+        /** Why nobody replies, where that needs an explanation. @type {string | null} */
+        this.nobody = null;
         /** @type {ReturnType<typeof setTimeout> | undefined} */
         this.telling = undefined;
         /** @type {{ swipe: { minimum: number, blocked: string[], threshold: number } | null, continueTo: { tokens: number, chatCompletions: boolean } | null }} */
@@ -224,6 +226,7 @@ export class Round extends EventEmitter {
     #errorOf({ type, response, entry }) {
         if (this.stopped || entry.discarded || UNSTORED.has(type)) return null;
         if (entry.unsaved) return `The reply couldn't be saved (${entry.unsaved.reason}).`;
+        if (!this.failed && this.nobody !== null) return this.nobody;
         // A reply that waits for the page's tools isn't stored yet.
         if (!this.failed) return this.began && !entry.persisted && !this.asked.body.client_tools?.length ? 'The model gave no reply.' : null;
         try {
@@ -247,7 +250,7 @@ export class Round extends EventEmitter {
             return false;
         };
         try {
-            const { present, speakers } = await reading(async () => {
+            const { present, speakers, nobody } = await reading(async () => {
                 const chat = await chatContext(request, body.history);
                 if (!chat) throw new NotInLibrary('Chat not found.');
                 const { lib } = chat.store;
@@ -260,9 +263,11 @@ export class Round extends EventEmitter {
                     said: { typed: typeof typed === 'string' ? typed : '', up },
                     talkativeness: people => talkativenessOf(lib, people),
                 });
-                return { present, speakers };
+                const nobody = speakers.length ? null : await whyNobody(chat.store, point, present, rules);
+                return { present, speakers, nobody };
             });
             const [first, ...waiting] = speakers;
+            this.nobody = nobody;
             if (this.stopped || first === undefined) {
                 await this.#storeWithoutReply(turn, this.stopped ? 'stopped' : present.people.length ? 'nobody_chosen' : 'nobody_present');
                 return false;
@@ -408,12 +413,17 @@ export class Round extends EventEmitter {
      * @param {Turn} turn
      * @param {'stopped' | 'nobody_chosen' | 'nobody_present'} why
      */
-    async #storeWithoutReply({ request, response }, why) {
+    async #storeWithoutReply(turn, why) {
+        const { request, response } = turn;
         const express = /** @type {any} */ (response);
-        const turn = await openReplyTurn(request, express);
-        if (!turn) return;
-        const { chat, prompt, userMessage } = turn;
-        if (userMessage && !await storeUserMessage(express, { chat, anchorNodeId: prompt.nodeId ?? null, ref: request.body.message_ref, message: userMessage })) return;
+        const opened = await openReplyTurn(request, express);
+        if (!opened) return;
+        const { chat, prompt, userMessage } = opened;
+        if (userMessage) {
+            const stored = await storeUserMessage(express, { chat, anchorNodeId: prompt.nodeId ?? null, ref: request.body.message_ref, message: userMessage });
+            if (stored === null) return;
+            turn.after = stored;
+        }
         response.send(withStoredMessages({ no_reply: why }, express));
     }
 
@@ -428,6 +438,24 @@ export class Round extends EventEmitter {
         }
         return this.turns[n];
     }
+}
+
+/**
+ * @param {import('./user-stores.js').UserStore} store
+ * @param {import('./held.js').Point} point
+ * @param {import('./present.js').Present} present
+ * @param {import('./present.js').ReplyRules} rules
+ * @returns {Promise<string | null>} for the user; null where they'd expect no reply
+ */
+async function whyNobody({ lib, people }, point, present, { choosing }) {
+    if (present.people.length) {
+        return choosing !== CHOOSING.manual && present.people.every(({ muted }) => muted) ? 'Everyone here is muted. Unmute somebody, or choose who replies.' : null;
+    }
+    const listed = await presentIds(lib.store, point);
+    if (!listed.length) return null;
+    const known = await people.speakers(listed.map(({ id }) => id), { shown: true });
+    const names = listed.flatMap(({ id }) => known.get(id)?.name || []).join(', ');
+    return `${names || 'Whoever was here'} was deleted, so nobody is here to reply. Bring them back from the recycle bin, or add somebody.`;
 }
 
 /**

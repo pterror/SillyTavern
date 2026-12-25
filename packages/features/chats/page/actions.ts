@@ -1,11 +1,12 @@
 import { chooseFiles } from '@st/kit';
 import type { IconName, Tone } from '@st/kit';
-import { text } from '@st/protocol/text';
-import type { Text } from '@st/protocol/text';
+import { isText, text } from '@st/protocol/text';
+import type { Data, Text } from '@st/protocol/text';
 import { OUTSIDE_MEDIA } from '../protocol.ts';
 import type { Actions, Message, Reached } from '../protocol.ts';
 import { hasOutside } from './attachments.ts';
-import { NEW_NOTE } from './Changes.tsx';
+import { commandIn } from './commands.ts';
+import { NEW_NOTE } from './kinds.tsx';
 import { done } from './model.ts';
 import type { ChatPage } from './model.ts';
 import type { Deleted } from './ports.ts';
@@ -30,9 +31,13 @@ export type ChatAction = {
     readonly keys?: readonly string[];
     /** Whether its keys apply with the keyboard there; by default where nothing is being typed. */
     readonly keysIn?: (page: ChatPage, place: Place) => boolean;
+    /** The slash commands (`commands.ts`) that do it when they are sent. */
+    readonly commands?: readonly string[];
     readonly applies: (page: ChatPage, row: Row | null) => boolean;
     /** Rejects with a Text saying why it wasn't done. */
     readonly run: (page: ChatPage, row: Row | null) => PromiseLike<unknown> | void;
+    /** In place of `run` where something comes after the command; without it, the command takes nothing. */
+    readonly runWith?: (page: ChatPage, rest: string) => PromiseLike<unknown> | void;
 };
 
 const isInEmptyBox = (page: ChatPage, place: Place) => place === 'page' || (place === 'box' && page.box.text() === '');
@@ -116,6 +121,37 @@ const editRow = (page: ChatPage, row: Row | null | undefined) => {
     page.reveal(row.key);
 };
 
+/** What can be done at any state: at a message, and at the end from the text box. `name`: that at the end. */
+const fromHere = (
+    action: Pick<ChatAction, 'label' | 'icon' | 'commands' | 'runWith'> & {
+        id: string;
+        name: Text;
+        run: (page: ChatPage, at: string | null) => void;
+    },
+): ChatAction[] => {
+    const { id, label, name, icon, run, ...asCommand } = action;
+    return [
+        onMessage({ id: `message.${id}`, label, icon, run: (page, { message }) => run(page, message) }),
+        {
+            ...asCommand,
+            id: `chat.${id}`,
+            about: 'chat',
+            label: name,
+            icon,
+            applies: (page) => page.line.isLoaded(),
+            run: (page) => run(page, page.where().at),
+        },
+    ];
+};
+
+/** Asks somebody present to reply next. */
+const askNamed = (page: ChatPage, name: string) => {
+    const wanted = name.toLowerCase();
+    const found = page.line.present().find((person) => person.name.toLowerCase() === wanted);
+    if (found === undefined) throw text`Nobody called ${name as Data} is here.`;
+    return page.send({ speaker: found.id });
+};
+
 export const CHAT_ACTIONS: readonly ChatAction[] = [
     // The order is that of the actions a key shared by several is offered to.
     onMessage({
@@ -156,8 +192,34 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         tone: 'primary',
         keys: ['Enter', '$mod+Enter'],
         keysIn: (page, place) => place === 'box' && (page.box.text() !== '' || page.attached().length > 0),
+        commands: ['trigger'],
         applies: (page) => page.line.isCurrent(),
-        run: (page) => page.send(),
+        run: (page) => sendUnlessCommand(page, page.send),
+        runWith: askNamed,
+    },
+    {
+        id: 'chat.sendTo',
+        about: 'chat',
+        label: text`Send, and choose who replies`,
+        icon: 'characters',
+        applies: (page) => page.line.isCurrent() && !hasOnlyOneToReply(page),
+        run: (page) => sendUnlessCommand(page, () => page.open({ is: 'choosing' })),
+    },
+    {
+        id: 'chat.automatic',
+        about: 'chat',
+        label: text`Let replies go on by themselves`,
+        icon: 'start',
+        applies: (page) => page.line.present().length > 1 && !page.isAutomatic(),
+        run: (page) => page.setAutomatic(true),
+    },
+    {
+        id: 'chat.notAutomatic',
+        about: 'chat',
+        label: text`Stop replies going on by themselves`,
+        icon: 'stop',
+        applies: (page) => page.isAutomatic(),
+        run: (page) => page.setAutomatic(false),
     },
     {
         id: 'chat.regenerate',
@@ -167,6 +229,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         icon: 'refresh',
         keys: ['$mod+Enter'],
         keysIn: isInEmptyBox,
+        commands: ['regenerate', 'regen'],
         applies: (page, row) => isIdleReply(row) && page.canAskAgain(),
         run: (page) => done(page.ask({ type: 'regenerate' })),
     },
@@ -178,6 +241,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         icon: 'later',
         keys: ['alt+Enter'],
         keysIn: (_page, place) => place !== 'edit',
+        commands: ['continue', 'cont'],
         applies: (page, row) => isIdleReply(row) && page.canAskAgain(),
         run: (page) => done(page.ask({ type: 'continue' })),
     },
@@ -189,6 +253,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         icon: 'stop',
         keys: ['Escape'],
         keysIn: () => true,
+        commands: ['stop', 'generate-stop'],
         applies: (page) => page.isWriting(),
         run: (page) => page.stop(),
     },
@@ -209,6 +274,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         icon: 'next',
         keys: ['ArrowRight'],
         keysIn: isInEmptyBox,
+        commands: ['swipe'],
         applies: (page, row) =>
             row?.message != null &&
             (row.message.index < row.message.count - 1 || (isIdleReply(row) && page.canAskAgain())),
@@ -274,12 +340,14 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         id: 'message.bookmark',
         label: text`Bookmark`,
         icon: 'pin',
+        commands: ['checkpoint-create', 'branch-create'],
         run: (page, { message }) => done(page.client.send('chats.bookmark', { history: page.line.history, message })),
     }),
     onStored({
         id: 'message.hide',
         label: text`Exclude from prompts`,
         icon: 'personal',
+        commands: ['hide'],
         applies: (_page, message) => !message.hidden,
         run: (page, { message }) => setHidden(page, message, true),
     }),
@@ -287,6 +355,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         id: 'message.unhide',
         label: text`Include in prompts`,
         icon: 'public',
+        commands: ['unhide'],
         applies: (_page, message) => message.hidden,
         run: (page, { message }) => setHidden(page, message, false),
     }),
@@ -325,11 +394,56 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
             if (added.length > 0) await page.reattach(message, (now) => [...now, ...added]);
         },
     }),
-    onMessage({
-        id: 'message.notes',
+    ...fromHere({
+        id: 'notes',
         label: text`Add a note from here on`,
+        name: text`Add a note`,
         icon: 'add',
-        run: (page, { message }) => addNote(page, message),
+        commands: ['note'],
+        run: (page, at) => page.begin(at, noteKey(page), NEW_NOTE),
+        runWith: (page, note) =>
+            page.changes.set(
+                { at: page.where().at, key: noteKey(page) },
+                { ...NEW_NOTE, text: note },
+                text`The note was added.`,
+            ),
+    }),
+    ...fromHere({
+        id: 'join',
+        label: text`Add somebody from here on`,
+        name: text`Add somebody`,
+        icon: 'characters',
+        commands: ['member-add', 'addmember', 'memberadd'],
+        run: (page, at) => page.open({ is: 'adding', at, what: 'person' }),
+    }),
+    ...fromHere({
+        id: 'lorebook',
+        label: text`Use a lorebook from here on`,
+        name: text`Use a lorebook`,
+        icon: 'world',
+        run: (page, at) => page.open({ is: 'adding', at, what: 'lorebook' }),
+    }),
+    ...fromHere({
+        id: 'set',
+        label: text`Set something else from here on`,
+        name: text`Set a scenario, prompt texts or guidance`,
+        icon: 'settings',
+        run: (page, at) => page.open({ is: 'adding', at, what: 'other' }),
+    }),
+    ...fromHere({
+        id: 'applying',
+        label: text`What applies from here on`,
+        name: text`What applies here`,
+        icon: 'info',
+        run: (page, at) => page.open({ is: 'applying', at }),
+    }),
+    onMessage({
+        id: 'message.character',
+        label: text`Edit character`,
+        name: text`Edit the character who wrote the message`,
+        icon: 'character',
+        applies: (_page, { speaker }) => /^\d+$/.test(speaker),
+        run: (page, { speaker }) => page.ports.editCharacter(speaker),
     }),
     onMessage({
         id: 'message.showOutside',
@@ -371,25 +485,9 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         label: text`Write my message`,
         name: text`Have the model write your next message`,
         icon: 'personas',
+        commands: ['impersonate', 'imp'],
         applies: (page) => page.canAskAgain(),
         run: (page) => page.writeForUser(),
-    },
-    {
-        id: 'chat.notes',
-        about: 'chat',
-        label: text`Add a note`,
-        name: text`Add a note at the end`,
-        icon: 'add',
-        applies: (page) => page.line.isLoaded(),
-        run: (page) => addNote(page, page.where().at),
-    },
-    {
-        id: 'chat.applying',
-        about: 'chat',
-        label: text`What applies here`,
-        icon: 'info',
-        applies: (page) => page.line.isLoaded(),
-        run: (page) => page.open({ is: 'applying' }),
     },
     {
         id: 'chat.prompt',
@@ -408,6 +506,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         about: 'chat',
         label: text`Start over with the same people`,
         icon: 'add',
+        commands: ['newchat'],
         applies: (page) => page.line.present().length > 0,
         run: (page) => done(page.client.send('chats.open', { history: page.line.history, at: null })),
     },
@@ -423,13 +522,50 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     },
 ];
 
-function addNote(page: ChatPage, at: string | null) {
-    page.changes.begin({ at, key: `note:${page.ports.newId()}` }, NEW_NOTE);
-    const row = page.rows().find(({ message }) => message !== null && message.message === at);
-    if (row) page.reveal(row.key);
-}
+const noteKey = (page: ChatPage) => `note:${page.ports.newId()}`;
 
 const setHidden = (page: ChatPage, message: string, hidden: boolean) => page.change(message, { hidden });
+
+/** Whether there is nothing to choose: one person, who replies anyway. */
+function hasOnlyOneToReply(page: ChatPage): boolean {
+    const present = page.line.present();
+    return present.length === 0 || (present.length === 1 && !present[0]!.muted);
+}
+
+/** What a slash command does, or why it can't be done. */
+function ranBy(page: ChatPage, command: { name: string; rest: string }): (() => PromiseLike<unknown> | void) | Text {
+    const { rest } = command;
+    const name = command.name as Data;
+    const action = CHAT_ACTIONS.find(({ commands = [] }) => commands.includes(command.name));
+    if (action === undefined) return text`/${name} doesn’t work here, so nothing was sent.`;
+    if (!appliesHere(page, action)) return text`/${name} can’t be done now, so nothing was sent.`;
+    if (rest === '') return () => action.run(page, rowFor(page, action));
+    const { runWith } = action;
+    if (runWith === undefined) return text`/${name} takes nothing after it here, so nothing was sent.`;
+    return () => runWith(page, rest);
+}
+
+/** Does what the slash command in the text box says, or says why it can't be done; `send` for any other text. */
+async function sendUnlessCommand(page: ChatPage, send: () => PromiseLike<unknown> | void): Promise<void> {
+    const typed = page.box.text();
+    const command = commandIn(typed);
+    if (command === null) {
+        await send();
+        return;
+    }
+    const run = ranBy(page, command);
+    if (isText(run)) {
+        page.holdBack(run);
+        return;
+    }
+    await done(page.box.clear());
+    try {
+        await run();
+    } catch (error) {
+        await page.box.add(typed);
+        throw error;
+    }
+}
 
 export const chatAction = (id: string): ChatAction => {
     const found = CHAT_ACTIONS.find((action) => action.id === id);
@@ -469,7 +605,12 @@ export const PLACED = {
         'message.versions',
         'message.bookmark',
         'message.attach',
+        'message.applying',
         'message.notes',
+        'message.join',
+        'message.lorebook',
+        'message.set',
+        'message.character',
         'message.prompt',
         'message.hide',
         'message.unhide',
@@ -484,10 +625,16 @@ export const PLACED = {
     edit: ['message.acceptEdit', 'message.leaveEdit', 'message.dropEdit'],
     box: ['chat.stop', 'chat.send'],
     boxMenu: [
+        'chat.sendTo',
+        'chat.automatic',
+        'chat.notAutomatic',
         'chat.attach',
         'chat.impersonate',
-        'chat.notes',
         'chat.applying',
+        'chat.notes',
+        'chat.join',
+        'chat.lorebook',
+        'chat.set',
         'chat.prompt',
         'chat.regenerate',
         'chat.continue',

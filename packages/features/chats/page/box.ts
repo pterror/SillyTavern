@@ -38,6 +38,8 @@ export function chatBox(options: {
     // While the text is on its way to another end, the box writes nothing and doesn't take the end's text.
     let isMoving = false;
     let typedMeanwhile = false;
+    // Settles once everything typed so far is written.
+    let written = Promise.resolve();
     const [shown, setShown] = createSignal('');
     // `shown`, which only changes with the next flush.
     let latestShown = '';
@@ -72,7 +74,10 @@ export function chatBox(options: {
         },
         undo: () => {},
         redo: () => {},
-        ...(options.track === undefined ? {} : { track: options.track }),
+        track(run) {
+            written = run;
+            options.track?.(run);
+        },
     });
     const save = (at: Unsent, payload: { text: string; changes: readonly DraftChange[]; change?: string }) =>
         client.send('chats.draft', { history: at.history, owner: at.owner, ...payload });
@@ -136,6 +141,24 @@ export function chatBox(options: {
             typedMeanwhile = false;
             writer.document.edited();
         }
+    };
+    const rewrite = async (with_: (text: string) => string): Promise<ActionResult> => {
+        // The server lays changes made before a write's answer beside that write, which would leave some of its text.
+        await written;
+        const at = place;
+        if (at === null || isMoving) return { ok: false, error: 'The text box is busy.' };
+        const text = with_(held().text);
+        const known = editor?.unincluded().text ?? at.text;
+        isMoving = true;
+        const change = newestEdit();
+        take({ ...at, text }, change);
+        const saved = await save(at, {
+            text,
+            changes: [{ from: 0, to: known.length, insert: text, deleted: known }],
+            ...(change === null ? {} : { change }),
+        });
+        settled();
+        return saved;
     };
     const carry = async (from: Unsent, to: Unsent) => {
         const { text } = held();
@@ -217,23 +240,10 @@ export function chatBox(options: {
                 ? ({ ok: false, error: 'The text box isn’t ready.' } as const)
                 : saveFiles(at, { add, remove });
         },
+        /** Takes the text out of the box. */
+        clear: () => rewrite(() => ''),
         /** Puts `added` after what the box holds. */
-        async add(added: string): Promise<ActionResult> {
-            const from = place;
-            if (from === null || isMoving) return { ok: false, error: 'The text box is busy.' };
-            const { text, changes } = held();
-            const insert = text === '' || /\s$/.test(text) ? added : ` ${added}`;
-            isMoving = true;
-            const change = newestEdit();
-            take({ ...from, text: `${text}${insert}` }, change);
-            const saved = await save(from, {
-                text: `${text}${insert}`,
-                changes: [...changes, { from: text.length, to: text.length, insert, deleted: '' }],
-                ...(change === null ? {} : { change }),
-            });
-            settled();
-            return saved;
-        },
+        add: (added: string) => rewrite((text) => `${text}${text === '' || /\s$/.test(text) ? '' : ' '}${added}`),
     };
 }
 

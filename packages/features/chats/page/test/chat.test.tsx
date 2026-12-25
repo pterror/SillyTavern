@@ -58,14 +58,29 @@ function mount(
         changes?: Change[];
         /** How many other lines go through each state. */
         others?: number;
+        typed?: string;
     } = {},
 ) {
     const [shown] = createSignal(line);
     const views: Record<string, () => unknown> = {
         [BOX_VIEW]: () =>
-            ({ history: '1', owner: { message: 'c' }, text: '', files: [], includes: null }) satisfies BoxView,
+            ({
+                history: '1',
+                owner: { message: 'c' },
+                text: options.typed ?? '',
+                files: [],
+                includes: null,
+            }) satisfies BoxView,
         [EDITS_VIEW]: () => ({ history: '1', edits: options.edits ?? {}, includes: {} }) satisfies EditsView,
-        [CHANGES_VIEW]: () => ({ history: '1', changes: options.changes ?? [] }) satisfies ChangesView,
+        [CHANGES_VIEW]: () =>
+            ({
+                history: '1',
+                changes: options.changes ?? [],
+                about: {
+                    'present:7': { name: data('Mira'), isGone: false },
+                    'present:8': { name: data('Oren'), isGone: false },
+                },
+            }) satisfies ChangesView,
     };
     const [running] = createSignal<readonly RunningReply[]>(options.replies ?? []);
     const did: [string, unknown][] = [];
@@ -91,7 +106,13 @@ function mount(
             start: (asked) => answer('start', asked),
             stop: (reply) => answer('stop', reply),
             dismiss: (reply) => answer('dismiss', reply),
+            automatic: () => false,
+            setAutomatic: (on) => answer('automatic', on),
         }),
+        characters: () => async () => [{ id: '8', name: data('Oren') }],
+        lorebooks: () => [],
+        editCharacter: async (character) => void did.push(['editCharacter', character]),
+        settingLabel: () => null,
         undoDelete: (_client, history, deleted) => answer('undoDelete', { history, deleted }),
         brought: () => null as never,
         versions: () => null as never,
@@ -323,6 +344,48 @@ test('a note shows where it was set, and is taken back from there on, with Undo'
     await vi.waitFor(() =>
         expect(did.at(-1)).toEqual(['chats.hold', { history: '1', at: 'b', set: { 'note:n': note }, how: 'inPlace' }]),
     );
+});
+
+test('people come, are muted and go at a state, with Undo', async () => {
+    const changes: Change[] = [
+        { at: null, key: 'present:7', value: { order: 0 } },
+        { at: 'b', key: 'present:8', value: { order: 1 } },
+    ];
+    const { did, article, host } = mount(LINE, { changes });
+    use(article(1), 'Oren is here');
+    press(theOne(article(1), 'switch', 'Muted: replies only when you choose them'), 'Enter');
+    const oren = { history: '1', at: 'b', character: '8' };
+    await vi.waitFor(() => expect(did).toEqual([['chats.join', { ...oren, muted: true, place: 1 }]]));
+    use(article(1), 'Remove from here on');
+    await vi.waitFor(() => expect(did.at(-1)).toEqual(['chats.leave', oren]));
+    await vi.waitFor(() => expect(host.textContent).toContain('Undo'));
+    use(host, 'Undo');
+    await vi.waitFor(() =>
+        expect(did.at(-1)).toEqual(['chats.join', { ...oren, muted: false, place: 1, how: 'inPlace' }]),
+    );
+});
+
+test('a slash command does what it names, or is held back until it is sent as written', async () => {
+    const send = async (typed: string) => {
+        const mounted = mount(LINE, { typed });
+        await vi.waitFor(() => expect(mounted.page().box.text()).toBe(typed));
+        use(mounted.host, 'Send');
+        return {
+            ...mounted,
+            started: () => mounted.did.filter(([type]) => type === 'start').map(([, asked]) => asked),
+        };
+    };
+    const known = await send('/regenerate');
+    await vi.waitFor(() => expect(known.started()).toEqual([expect.objectContaining({ type: 'regenerate' })]));
+
+    const held = await send('/setvar key=x 1');
+    await vi.waitFor(() => expect(held.host.textContent).toContain('/setvar doesn’t work here'));
+    expect(held.started()).toEqual([]);
+    use(held.host, 'Send as written');
+    await vi.waitFor(() => expect(held.started()).toHaveLength(1));
+
+    const ordinary = await send('/shrugs and leaves');
+    await vi.waitFor(() => expect(ordinary.started()).toHaveLength(1));
 });
 
 test('a picture of another site is fetched only when asked for, or where the line says so', async () => {
