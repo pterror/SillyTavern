@@ -13,6 +13,7 @@ const client: Client = {
     view: () => () => undefined,
     write: () => {},
     flush: async () => true,
+    keptView: () => ({ now: () => undefined, before: () => undefined }),
     sessionMoved: async () => {},
     reread: async () => {},
     version: () => 0,

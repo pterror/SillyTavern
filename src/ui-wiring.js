@@ -14,7 +14,7 @@ import { presetPorts } from './preset-ui-ports.js';
 import { heldOf } from './settings-held.js';
 import { coveredBy } from './settings-model/interface-places.js';
 import { settingNames } from '../public/scripts/setting-schemas.js';
-import { LINE_VIEW } from '@st/chats/protocol';
+import { BOX_VIEW, MESSAGES_VIEW } from '@st/chats/protocol';
 import { chatsFeature } from '@st/chats/server';
 import { chatChanges } from './chats-changes.js';
 import { chatReads } from './chats-reads.js';
@@ -565,7 +565,7 @@ onUserStoreOpened(({ lib, events, root, handle }) => {
         ui.storeChanged(user, changes);
         outsideReadings(() => tabs.storeChanged(user, changes)).catch(error => console.error('[tabs] cannot close pages with deleted subjects:', error));
     });
-    events.on(MESSAGE_COUNTS_EVENT, () => ui.changed(user, [LINE_VIEW]));
+    events.on(MESSAGE_COUNTS_EVENT, () => ui.changed(user, [MESSAGES_VIEW]));
     // Job steps keep found loops in memory only, so refresh the view.
     events.on('worldbuildingJobStep', () => ui.changed(user, ['worldbuilding.loopsLeftByJobs']));
 });
@@ -905,7 +905,7 @@ async function showTabsChat(context) {
 /** @param {unknown} error e.g. the account was closed */
 const notRemembered = error => console.warn('[actions] an action is not remembered:', error);
 
-export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isToken: isTokenSetting }), chats, swipesFeature(swipesPorts), activationsFeature(activationsPorts), repliesFeature(repliesPorts, [LINE_VIEW]), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature, characters, binFeature(binPorts)], {
+export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isToken: isTokenSetting }), chats, swipesFeature(swipesPorts), activationsFeature(activationsPorts), repliesFeature(repliesPorts, [MESSAGES_VIEW, BOX_VIEW]), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature, characters, binFeature(binPorts)], {
     sessionStore: {
         read: async (user, session) => readTabStates(await libOf(user), session),
         write: async (user, session, name, value) => writeTabState(await libOf(user), session, name, value),

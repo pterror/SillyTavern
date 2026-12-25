@@ -170,6 +170,8 @@ export function chatPage(options: {
             setUndo(null);
         },
         isWriting,
+        /** Whether a reply can be asked for in place of the last one. */
+        canAskAgain: () => line.isCurrent() && !isWriting(),
         ask,
         async send() {
             if (box.text().trim() === '') {

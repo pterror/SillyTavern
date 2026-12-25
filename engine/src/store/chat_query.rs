@@ -314,6 +314,12 @@ pub fn path(view: &View, at: Option<u64>) -> Result<Js, StoreError> {
     ))
 }
 
+pub fn path_end(view: &View, at: u64, limit: usize) -> Result<Js, StoreError> {
+    Ok(Js::Arr(
+        chat::path_end(view, at, limit)?.into_iter().map(Js::Big).collect(),
+    ))
+}
+
 pub fn landing(view: &View, tree: u64, s: Option<u64>, u: Option<u64>) -> Result<Js, StoreError> {
     Ok(opt_big(sessions::landing(view, s, u, tree)?))
 }

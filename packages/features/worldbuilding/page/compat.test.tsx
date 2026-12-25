@@ -15,6 +15,7 @@ const clientOf = (send: Client['send'], views: Record<string, unknown> = {}): Cl
     view: ((key: string) => () => views[key]) as Client['view'],
     write: () => {},
     flush: async () => true,
+    keptView: () => ({ now: () => undefined, before: () => undefined }),
     sessionMoved: async () => {},
     reread: async () => {},
     version: (key) => (views[key] !== undefined ? 1 : 0),

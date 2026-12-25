@@ -5,17 +5,13 @@ How the first version of the new chat page works. The model is in [data.md](data
 
 ## Built so far
 
-Chat tabs show the new page, `packages/features/chats/page`: `model.ts` holds what one tab shows and can do, `actions.ts`
-the actions and where they have controls, `Chat.tsx` and `Message.tsx` draw. All of the server's side is there except the
-blocks under [Reading](#reading).
+Chat tabs show the new page, `packages/features/chats/page`: `messages.ts` reads a chat from the device and the server,
+`model.ts` holds what one tab shows and can do, `actions.ts` the actions and where they have controls, `Chat.tsx` and
+`Message.tsx` draw. All of the server's side is there.
 
 Not built: the actions `character.lastPoint` and `character.newChat` (the launcher does both, without the command
 registry), and a click on a character in the character list, which still asks for a chat the old way and is refused.
 The old chat is hidden but still loaded: old code for replies, groups and extensions works on it.
-
-Until there are blocks, `chats.line` holds the newest 30 messages, and each `chats.more` adds 30. Every change to the
-draft or the line reads all of what is loaded again.
-
 ## Settled with the user
 
 - A chat isn't a thing of its own. There are points in a history; a chat is the line from a point back to the start.
@@ -56,20 +52,29 @@ views and scroll position, so any number can be open, also on the same history.
 
 ## Reading
 
-The page reads the views of the chats feature through one module, `line.ts`. Components get rows from `model.ts` and never
-see a view.
-Keeping chats on the device and changes made offline fit in there later without touching what draws.
+The page reads the views of the chats feature through `line.ts`, which adds the unfinished edits to what `messages.ts`
+has. Components get rows from `model.ts` and never see a view. Changes made offline fit in there later without touching
+what draws.
 
 | View | Holds |
 |---|---|
-| `chats.line` | the point, who is present, and the messages of its line in blocks |
+| `chats.messages` | the point, who is present, and the messages of its line in blocks |
 | `chats.box` | the unsent text at the point |
 | `chats.edits` | the unfinished edits of messages on the line |
 | `replies.running` | the replies being written or failed, with their text |
 
-- **Blocks.** Messages come in blocks of a fixed number, counted from the start of the line, so adding a message changes
-  only the last block. Each block is an entity with a hash: a device that has a block sends its hash and isn't sent the
-  block again. The newest blocks are sent first, as parts of one view.
+- **Each message is sent once.** A message is an entity of its own, also when several lines or chats share it. Its token
+  count, its links to lorebook entries and its speaker's name change without it, so they stand beside it.
+- **Blocks** are lists of messages, about 32 long. The hash of a block stands for everything in it, so a device says
+  what it has of a long chat in a few kilobytes, and is sent the rest. Whether a block ends at a message depends only on
+  that message's id. Counted from the start of the line, one message put in or deleted would change every block after it;
+  and blocks holding the text itself would send 32 messages again for one edit.
+- **The newest messages are sent first,** then parts that double in size. After a lost connection the device says what it
+  has got, and the parts go on from there.
+- **The device keeps** what it got of a chat, by history and account, up to 64 million characters; the chats used longest
+  ago go first. It shows a chat from there before the server answers.
+- **The server keeps** the stretches of the lines it read and what each read, and reads one again only after a change to
+  that.
 - **Typing doesn't reread the line.** The unsent text and the edits are views of their own.
 - **Growing text.** A field that only got longer is sent as what was added. The server holds the length and hash of
   what it sent, not the text. On a slow connection several steps go as one.
@@ -104,7 +109,7 @@ has the stored message, the row for the running one goes.
 
 ## New on the server
 
-- `chats.line` sends the whole line in blocks, newest first. `chats.more` goes.
+- `chats.messages` sends the whole line, newest messages first, and `chats.box` the unsent text.
 - `replies.start` starts a reply over the connection: send, regenerate, swipe or continue, in one trip with the text
   sent. `replies.running` carries the text so far, and a failed reply with its error until it is dismissed or another
   is asked for there.

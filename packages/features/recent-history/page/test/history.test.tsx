@@ -53,6 +53,7 @@ function mount(first: ListView) {
         view: <T,>(key: string) => (key === VIEW ? view : () => undefined) as unknown as () => T | undefined,
         write: () => {},
         flush: async () => true,
+        keptView: () => ({ now: () => undefined, before: () => undefined }),
         sessionMoved: async () => {},
         reread: async () => {},
         version: () => 0,

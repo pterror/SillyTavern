@@ -181,6 +181,7 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
     };
     const client: AppClient = {
         view: (name) => tab.client.view(name),
+        keptView: (name, group, stateOf) => tab.client.keptView(name, group, stateOf),
         send: (type, payload, file) => {
             const sent = tab.client.send(type, payload, file);
             track(sent);

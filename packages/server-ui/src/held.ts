@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { REF } from '@st/protocol';
 import type { EntityChange, FieldChange } from '@st/protocol';
+import { Kept } from './kept.ts';
 
 const entityKeys = new WeakMap<object, string>();
 
@@ -12,8 +13,10 @@ export function entity<T extends object>(key: string, value: T): T {
     return value;
 }
 
-const keyOf = (value: unknown): string | undefined =>
-    typeof value === 'object' && value !== null ? entityKeys.get(value) : undefined;
+const keyOf = (value: unknown): string | undefined => {
+    if (value instanceof Kept) return value.key;
+    return typeof value === 'object' && value !== null ? entityKeys.get(value) : undefined;
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> => {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
@@ -56,46 +59,56 @@ const recHash = (fields: Map<string, { h: string }>): string => {
 
 const listOf = (ids: string[]): List => ({ t: 'list', h: hash(`l${JSON.stringify(ids)}`), ids });
 
-export type Built = { root: Rec; refs: Set<string>; entities: Map<string, { node: Rec; refs: Set<string> }> };
+// `refs` don't name the kept ones: they have no part in what a window drops as views close.
+export type Built = {
+    root: Rec;
+    refs: Set<string>;
+    entities: Map<string, { node: Rec; refs: Set<string> }>;
+    kept: Map<string, Kept>;
+};
 
-// Builds `{ value }` as a node tree, collecting every entity it reaches.
+// Builds `{ value }` as a node tree, collecting every entity it reaches; of kept ones, only those it names itself.
 export function build(value: unknown): Built {
     const entities: Built['entities'] = new Map();
-    const see = (key: string, found: object) => {
+    const keeps: Built['kept'] = new Map();
+    const see = (key: string, found: object, refs: Set<string>) => {
+        if (found instanceof Kept) {
+            keeps.set(key, found);
+            return;
+        }
+        refs.add(key);
         if (entities.has(key)) return;
-        const refs = new Set<string>();
-        const placeholder = { node: { t: 'rec', h: '', f: new Map() } as Rec, refs };
+        const own = new Set<string>();
+        const placeholder = { node: { t: 'rec', h: '', f: new Map() } as Rec, refs: own };
         entities.set(key, placeholder);
         if (!isRecord(found)) throw new Error(`entity ${key} is not a record`);
-        placeholder.node = recordOf(found, refs);
-    };
-    const plain = (value: unknown, refs: Set<string>): unknown => {
-        const key = keyOf(value);
-        if (key !== undefined) {
-            refs.add(key);
-            see(key, value as object);
-            return { [REF]: key };
-        }
-        if (Array.isArray(value)) return value.map((item: unknown) => plain(item, refs) ?? null);
-        if (isRecord(value)) {
-            const out: Record<string, unknown> = {};
-            for (const [name, field] of Object.entries(value)) if (field !== undefined) out[name] = plain(field, refs);
-            return out;
-        }
-        return value;
+        placeholder.node = recordOf(found, own);
     };
     const leafOf = (value: unknown, refs: Set<string>): Leaf => {
-        const own = new Set<string>();
-        const v = plain(value, own) ?? null;
-        for (const key of own) refs.add(key);
-        return { t: 'leaf', h: leafHash(v), v, refs: own.size > 0 };
+        let named = false;
+        const plain = (value: unknown): unknown => {
+            const key = keyOf(value);
+            if (key !== undefined) {
+                named = true;
+                see(key, value as object, refs);
+                return { [REF]: key };
+            }
+            if (Array.isArray(value)) return value.map((item: unknown) => plain(item) ?? null);
+            if (isRecord(value)) {
+                const out: Record<string, unknown> = {};
+                for (const [name, field] of Object.entries(value)) if (field !== undefined) out[name] = plain(field);
+                return out;
+            }
+            return value;
+        };
+        const v = plain(value) ?? null;
+        return { t: 'leaf', h: leafHash(v), v, refs: named };
     };
     const nodeOf = (value: unknown, refs: Set<string>): Node => {
         if (Array.isArray(value) && value.every((item) => keyOf(item) !== undefined)) {
             const ids = value.map((item: object) => {
                 const key = keyOf(item)!;
-                refs.add(key);
-                see(key, item);
+                see(key, item, refs);
                 return key;
             });
             return listOf(ids);
@@ -111,7 +124,7 @@ export function build(value: unknown): Built {
     };
     const refs = new Set<string>();
     const fields = new Map<string, Node>([['value', nodeOf(value, refs)]]);
-    return { root: { t: 'rec', h: recHash(fields), f: fields }, refs, entities };
+    return { root: { t: 'rec', h: recHash(fields), f: fields }, refs, entities, kept: keeps };
 }
 
 const kept = (node: Node): HeldNode => {

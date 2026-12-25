@@ -24,10 +24,12 @@ export type FieldChange =
     | { m: unknown };
 
 // `f`: changed fields; `v`: whole entity. `h`: hash after the change, null if the server doesn't know it. `b`: hash
-// of the entity `f` applies to; omitted means apply to whatever is held.
-export type EntityChange =
+// of the entity `f` applies to; omitted means apply to whatever is held. `w`: the entity is kept, by the window after the
+// last view showing it closes and by the device across reloads; 1: its hash also stands for the kept entities in it.
+export type EntityChange = { w?: 0 | 1 } & (
     | { k: string; h: string | null; b?: string; f: Record<string, FieldChange> }
-    | { k: string; h: string; v: Record<string, unknown> };
+    | { k: string; h: string; v: Record<string, unknown> }
+);
 
 // Ordered by `seq` within connection `conn`. `drop`: entities no open view reaches anymore, applied after
 // `entities`. `read`: version each view was read at, by root key.
@@ -53,6 +55,7 @@ export const VIEW_ACTIONS: ReadonlySet<string> = new Set([
     'chat.close',
     'view.open',
     'view.close',
+    'window.keeps',
 ]);
 
 // The answer of an action's own HTTP endpoint, where nothing is shown.
@@ -107,10 +110,13 @@ export const viewActions = {
     'view.close': v.object({ key: v.string() }),
     'chat.open': v.object({ history: entityId }),
     'chat.close': v.object({}),
-    // Sent by a window on a new connection: hashes of held entities, and per session its open views and, if given,
-    // the history the old page shows (null: none).
+    // Hashes of kept entities the device had; those that a whole one stands for are left out.
+    'window.keeps': v.object({ kept: v.record(v.string(), v.string()) }),
+    // Sent by a window on a new connection: hashes of held entities, those of kept ones as in `window.keeps`, and per
+    // session its open views and, if given, the history the old page shows (null: none).
     'window.sync': v.object({
         held: v.record(v.string(), v.string()),
+        kept: v.optional(v.record(v.string(), v.string()), {}),
         sessions: v.record(
             v.string(),
             v.object({ views: v.array(v.string()), chat: v.optional(v.nullable(entityId)) }),

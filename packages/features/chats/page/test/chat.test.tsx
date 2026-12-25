@@ -8,8 +8,8 @@ import type { Client } from '@st/page/client';
 import { TabProvider } from '@st/page/context';
 import { data } from '@st/protocol/test-data';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
-import { EDITS_VIEW, LINE_VIEW } from '../../protocol.ts';
-import type { EditsView, LineView, Message } from '../../protocol.ts';
+import { BOX_VIEW, EDITS_VIEW } from '../../protocol.ts';
+import type { BoxView, EditsView, KeptMessage, MessagesView } from '../../protocol.ts';
 import { CHAT_ACTIONS, Chat } from '../index.ts';
 import type { ChatPage, ChatPorts, RunningReply } from '../index.ts';
 import { PLACED } from '../actions.ts';
@@ -19,10 +19,9 @@ afterEach(() => {
     for (const cleanup of cleanups.splice(0)) cleanup();
 });
 
-const message = (id: string, said: string, more: Partial<Message> = {}): Message => ({
+const message = (id: string, said: string, more: Partial<KeptMessage> = {}): KeptMessage => ({
     message: id,
     speaker: '7',
-    name: data('Mira'),
     role: 'assistant',
     hidden: false,
     text: data(said),
@@ -34,27 +33,30 @@ const message = (id: string, said: string, more: Partial<Message> = {}): Message
     extra: {},
     ...more,
 });
-// The last message first, as the server gives them.
-const LINE: NonNullable<LineView> = {
+const LINE: NonNullable<MessagesView> = {
     history: '1',
     at: 'c',
     more: false,
-    messages: [
-        message('c', 'The rain stops.', { index: 1, count: 2 }),
-        message('b', 'What now?', { role: 'user', speaker: 'nobody', name: data('Ana') }),
+    blocks: [],
+    end: [
         message('a', 'Hello.'),
+        message('b', 'What now?', { role: 'user', speaker: 'nobody', name: data('Ana') }),
+        message('c', 'The rain stops.', { index: 1, count: 2 }),
     ],
+    notes: { blocks: [], end: { tokens: [3, 4, null] } },
     speakers: { 7: { avatar: 'mira.png', name: data('Mira') } },
     macros: [],
-    links: {},
-    nameStyles: { styles: {}, things: {} } as unknown as NonNullable<LineView>['nameStyles'],
+    nameStyles: { styles: {}, things: {} } as unknown as NonNullable<MessagesView>['nameStyles'],
     present: [{ id: '7', avatar: 'mira.png', name: data('Mira'), muted: false }],
-    draft: { owner: { message: 'c' }, text: '' },
 };
 
-function mount(line: LineView, options: { edits?: Record<string, string>; replies?: RunningReply[] } = {}) {
+function mount(
+    line: NonNullable<MessagesView>,
+    options: { edits?: Record<string, string>; replies?: RunningReply[] } = {},
+) {
     const [shown] = createSignal(line);
-    const [edits] = createSignal<EditsView>({ history: '1', edits: options.edits ?? {}, includes: {}, box: null });
+    const [box] = createSignal<BoxView>({ history: '1', owner: { message: 'c' }, text: '', includes: null });
+    const [edits] = createSignal<EditsView>({ history: '1', edits: options.edits ?? {}, includes: {} });
     const [running] = createSignal<readonly RunningReply[]>(options.replies ?? []);
     const did: [string, unknown][] = [];
     const answer = async (type: string, payload: unknown): Promise<ActionResult> => {
@@ -64,9 +66,8 @@ function mount(line: LineView, options: { edits?: Record<string, string>; replie
     const client: Client = {
         send: answer,
         view: <T,>(key: string) =>
-            (key === LINE_VIEW ? shown : key === EDITS_VIEW ? edits : () => undefined) as unknown as () =>
-                | T
-                | undefined,
+            (key === BOX_VIEW ? box : key === EDITS_VIEW ? edits : () => undefined) as unknown as () => T | undefined,
+        keptView: <T,>() => ({ now: shown as unknown as () => T | undefined, before: () => undefined }),
         write: () => {},
         flush: async () => true,
         sessionMoved: async () => {},

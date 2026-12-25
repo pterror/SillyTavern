@@ -46,6 +46,7 @@ function stand() {
         view: <T,>(key: string) => (key === PANEL_VIEW ? panel : () => undefined) as () => T | undefined,
         write: () => {},
         flush: async () => true,
+        keptView: () => ({ now: () => undefined, before: () => undefined }),
         sessionMoved: async () => {},
         reread: async () => {},
         version: () => 1,

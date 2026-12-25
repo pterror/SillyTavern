@@ -9,6 +9,7 @@ import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 import { RUNNING_VIEW } from '@st/replies/protocol';
 import type { RunningView } from '@st/replies/protocol';
+import type { TabsCompat } from '@st/tabs/page';
 
 // What the chat page gets from the other features and from old code, and its actions as the window's commands.
 
@@ -25,8 +26,8 @@ export type OldChats = {
 const said = (error: string): Text => text`${error as Data}`;
 
 /** Opening a chat; each resolves to the failure, or null. `from`: the tab opened from, null for the active one. */
-export function chatOpening(options: { home: Client; old: OldChats; shown: () => void }) {
-    const { home, old, shown } = options;
+export function chatOpening(options: { home: Client; old: OldChats; open: TabsCompat['open']; shown: () => void }) {
+    const { home, old, open, shown } = options;
     const start = async (
         people: readonly { character: string; muted?: boolean }[],
         from: string | null,
@@ -42,14 +43,7 @@ export function chatOpening(options: { home: Client; old: OldChats; shown: () =>
         if (!found.ok) return found.error;
         const [last] = (found.value as { chats: ChatOf[] }).chats;
         if (last === undefined) return start([{ character }], from);
-        const opened = await home.send('tabs.open', {
-            history: last.history,
-            at: last.at,
-            ...(from === null ? {} : { from }),
-        });
-        if (!opened.ok) return opened.error;
-        shown();
-        return null;
+        return open(last.history, { at: last.at, from });
     };
     return { start, lastPoint };
 }

@@ -15,7 +15,15 @@ afterEach(() => {
 const under = (message: string): Draft['owner'] => ({ message });
 
 // A server that keeps unsent text by its owner and shows a write before it answers it.
-function setup(options: { follows?: (before: Draft['owner']) => boolean; kept?: Record<string, string> } = {}) {
+// `afterWrite`: what happens there between the two.
+function setup(
+    options: {
+        follows?: (before: Draft['owner']) => boolean;
+        kept?: Record<string, string>;
+        afterWrite?: (kept: Map<string, string>) => void;
+    } = {},
+) {
+    let includes: string | null = null;
     const kept = new Map(Object.entries(options.kept ?? {}));
     const keyOf = (owner: Draft['owner']) => ('message' in owner ? owner.message : JSON.stringify(owner));
     const [at, setAt] = createSignal('a');
@@ -23,8 +31,10 @@ function setup(options: { follows?: (before: Draft['owner']) => boolean; kept?: 
     const client = {
         async send(type: string, payload: unknown): Promise<ActionResult> {
             if (type !== 'chats.draft') throw new Error(`Unexpected ${type}`);
-            const { owner, text } = payload as Actions['chats.draft'];
+            const { owner, text, change } = payload as Actions['chats.draft'];
             kept.set(keyOf(owner), text);
+            includes = change ?? includes;
+            options.afterWrite?.(kept);
             setVersion((now) => now + 1);
             flush();
             for (let i = 0; i < 5; i++) await Promise.resolve();
@@ -36,7 +46,7 @@ function setup(options: { follows?: (before: Draft['owner']) => boolean; kept?: 
             client,
             unsent: () => {
                 version();
-                return { history: '1', owner: under(at()), text: kept.get(at()) ?? '' };
+                return { history: '1', owner: under(at()), text: kept.get(at()) ?? '', includes };
             },
             follows: options.follows ?? (() => false),
             page: 'p',
@@ -97,6 +107,16 @@ test('what is typed a key at a time is shown and kept once', async () => {
         await isKept('a', all);
         expect(shown()).toBe(all);
     }
+});
+
+test('what another tab adds while a write is answered is shown too', async () => {
+    const { type, isShown } = setup({
+        afterWrite: (kept) => {
+            if (kept.get('a') === 'Hi') kept.set('a', 'Oh! Hi');
+        },
+    });
+    type('Hi');
+    await isShown('Oh! Hi');
 });
 
 test('unsent text goes along when the line gets longer', async () => {

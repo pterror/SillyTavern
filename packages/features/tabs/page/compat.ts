@@ -47,6 +47,7 @@ export function tabsCompat(window: PageWindow, openPage: PageOpener, shown: () =
                 from,
             }: { at?: string | null; preview?: boolean; new?: boolean; from?: string | null } = {},
         ): Promise<string | null> => {
+            await window.recall(history);
             const opened = await window.home.send('tabs.open', {
                 history,
                 ...(at === undefined ? {} : { at }),

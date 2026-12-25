@@ -7,10 +7,14 @@ import { ACTION_ID_HEADER, SESSION_HEADER, rootKey, viewActions } from '@st/prot
 import type { ActionAnswer, ActionSchemas, EntityChange, HttpAnswer, QueryValueOrError, ViewPush } from '@st/protocol';
 import { build, diffEntity, reachOf } from './held.ts';
 import type { Held } from './held.ts';
+import { KeptByWindow } from './kept.ts';
+import type { Kept } from './kept.ts';
 import { keptOf } from './session-state.ts';
 import type { SessionState, SessionStore } from './session-state.ts';
 
 export { contextKey, entity } from './held.ts';
+export { kept, keptWhole } from './kept.ts';
+export type { Kept } from './kept.ts';
 export { sessionState } from './session-state.ts';
 export type { SessionState, SessionStore } from './session-state.ts';
 
@@ -47,8 +51,9 @@ type Handlers<S extends ActionSchemas> = {
 };
 
 // Returns the view's value, or an async iterable of parts: each part is the whole value so far, or a `patch()` merged
-// into the previous one. Mark entities with `entity()`.
-export type ViewReader = (context: ViewContext) => Promise<unknown> | AsyncIterable<unknown>;
+// into the previous one. Mark entities with `entity()`. `before`: the last value or part the window got of the view;
+// undefined if it has none.
+export type ViewReader = (context: ViewContext, before?: unknown) => Promise<unknown> | AsyncIterable<unknown>;
 
 // Only the user: a query caller isn't a tab, so it has no session.
 export type QueryContext = { user: User };
@@ -214,12 +219,15 @@ type Tab = {
     ready: Promise<void>;
 };
 
-// A view shown in a window. `reach`: entities its last read reached, including its root. `visited`: that read's
-// dependencies. `started` numbers reads as they start; a part from a read older than `applied` is dropped.
+// A view shown in a window. `last`: see `ViewReader`. `kept` and `reach`: the kept entities its last read named, and the others it reached, including
+// its root. `visited`: that read's dependencies. `started` numbers reads as they start; a part from a read older than
+// `applied` is dropped.
 type Shown = {
     tab: Tab;
     key: string;
     root: string;
+    last?: unknown;
+    kept: Map<string, Kept>;
     reach: Set<string>;
     visited: Visited | null;
     reading: number;
@@ -244,6 +252,7 @@ type Window = {
     closed: boolean;
     seq: number;
     held: Map<string, Held>;
+    kept: KeptByWindow;
     refs: Map<string, number>;
     shown: Map<string, Shown>;
     dirty: Set<string>;
@@ -463,6 +472,7 @@ export function createUi(
     const show = (window: Window, shown: Shown, started: number, part: unknown, read: Reading | null): boolean => {
         if (window.closed || started < shown.applied || window.shown.get(shown.root) !== shown) return false;
         shown.applied = started;
+        shown.last = part;
         if (read) shown.visited = read.visited();
         const merge = part instanceof Patch;
         const built = build(merge ? part.value : part);
@@ -473,10 +483,12 @@ export function createUi(
             if (change) entities.push(change);
         };
         // Entities go before the root so the page has them when it resolves refs.
+        for (const one of built.kept.values()) window.kept.take(one, entities);
         for (const [key, { node, refs }] of built.entities) take(key, node, refs, false);
         take(shown.root, built.root, built.refs, merge);
+        shown.kept = merge ? new Map([...shown.kept, ...built.kept]) : built.kept;
         const reach = reachOf(shown.root, window.held);
-        const drop: string[] = [];
+        const drop = window.kept.sweep(() => [...window.shown.values()].flatMap((each) => [...each.kept.values()]));
         release(window, shown.reach, reach, drop);
         shown.reach = reach;
         if (entities.length > 0 || drop.length > 0 || !shown.told) {
@@ -503,7 +515,7 @@ export function createUi(
         const { tab } = shown;
         let value: unknown;
         try {
-            value = within(() => reader(contextOf(tab)));
+            value = within(() => reader(contextOf(tab), shown.last));
         } catch (error) {
             finish();
             throw error;
@@ -597,6 +609,7 @@ export function createUi(
                 tab,
                 key,
                 root,
+                kept: new Map(),
                 reach: new Set(),
                 visited: null,
                 reading: 0,
@@ -657,6 +670,8 @@ export function createUi(
         window.held = new Map(
             Object.entries(payload.held).map(([key, hash]) => [key, { node: null, hash, refs: new Set<string>() }]),
         );
+        window.kept = new KeptByWindow();
+        window.kept.reported(payload.kept);
         for (const [session, { views: keys, chat }] of Object.entries(payload.sessions)) {
             if (!UUID.test(session)) continue;
             const shownTab = tabOf(user, session, null);
@@ -691,6 +706,12 @@ export function createUi(
             return { ok: true, at: seqAt(window) };
         }
         if (window.syncing) await window.syncing;
+        if (type === 'window.keeps') {
+            const parsed = v.safeParse(viewActions[type], payload);
+            if (!parsed.success) return refused('invalid window.keeps payload');
+            window.kept.reported(parsed.output.kept);
+            return { ok: true, at: null };
+        }
         if (type === 'chat.open' || type === 'chat.close') {
             const parsed = v.safeParse(viewActions[type], payload);
             if (!parsed.success) return refused('invalid history');
@@ -903,6 +924,7 @@ export function createUi(
                 closed: false,
                 seq: 0,
                 held: new Map(),
+                kept: new KeptByWindow(),
                 refs: new Map(),
                 shown: new Map(),
                 dirty: new Set(),

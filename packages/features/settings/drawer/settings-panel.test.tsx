@@ -98,6 +98,7 @@ function stand(
         view: <T,>(name: string) => (name === LIVE_VIEW ? live : current) as unknown as () => T | undefined,
         write: () => {},
         flush: async () => true,
+        keptView: () => ({ now: () => undefined, before: () => undefined }),
         sessionMoved: async () => {},
         reread: async () => {},
         version: () => 0,

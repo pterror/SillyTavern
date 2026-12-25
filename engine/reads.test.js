@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
-import { openReading, reading } from './reads.js';
+import { openReading, reading, visitAgain } from './reads.js';
 import { countCommits } from '../src/store-revision.js';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 import { testEngine } from '../tests/util/test-engines.js';
@@ -57,7 +57,12 @@ test('a reading\'s visits meet a change to what it read, and no other', async ()
         return told.slice(before);
     };
     assert.ok((await toldOf([fav(2n, true)])).every(changes => !r.visited().meets(changes)), 'another entity');
-    assert.ok((await toldOf([fav(1n, true)])).some(changes => r.visited().meets(changes)), 'the entity read');
+    const again = openReading();
+    again.run(() => visitAgain(r.visited()));
+    again.end();
+    const told1 = await toldOf([fav(1n, true)]);
+    assert.ok(told1.some(changes => r.visited().meets(changes)), 'the entity read');
+    assert.ok(told1.some(changes => again.visited().meets(changes)), 'by a reading that used the result again too');
     await store.close();
 });
 
