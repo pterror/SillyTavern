@@ -147,7 +147,7 @@ export function openDeviceStorage(account: string, most = MOST): DeviceStorage {
                     result(transaction.objectStore(VIEWS).getAllKeys(inGroup(group))) as Promise<[string, string][]>,
                     result(transaction.objectStore(VIEWS).getAll(inGroup(group)) as IDBRequest<unknown[]>),
                 ]);
-                if (entities.length === 0) return null;
+                if (entities.length === 0 && names.length === 0) return null;
                 tidy(group, entities, values);
                 return { entities, views: Object.fromEntries(names.map(([, view], i) => [view, values[i]])) };
             } catch (error) {
