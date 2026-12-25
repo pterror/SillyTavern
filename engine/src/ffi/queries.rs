@@ -793,6 +793,15 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
             let (after, limit) = (thing("afterEntity", "afterMessage")?, limit(a)?);
             Box::new(move |s| s.chat_query(|v| crate::store::bin::contents(v, item, after, limit)))
         }
+        "binnedBelow" => {
+            let m = req_integer(a, "message")?;
+            Box::new(move |s| {
+                s.chat_query(|v| {
+                    let lines = crate::store::hidden_lines::below(v, m)?;
+                    Ok(cr::Js::Arr(lines.into_iter().map(cr::Js::Big).collect()))
+                })
+            })
+        }
         "stats" => {
             let characters = integers(a, "characters")?;
             Box::new(move |s| s.chat_query(|v| cr::chat_stats(v, &characters)))
