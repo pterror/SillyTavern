@@ -36,7 +36,7 @@ async function chat(speakers, name) {
         ...records,
         { kind: 'entityCreate', entity: history, type: TYPE.history, key: `h${history}`, added: 1 },
         ...(name === undefined ? [] : [{ kind: 'textValue', entity: history, field: FIELD.name, text: name }]),
-        ...speakers.map((id, i) => ({ kind: 'stateChange', id: chats.next.change++, tree: history, time: 1, author: 0, key: presentKey(id), value: presentJson(i, false), user: by })),
+        ...[...new Set(speakers)].map((id, i) => ({ kind: 'stateChange', id: chats.next.change++, tree: history, time: 1, author: 0, key: presentKey(id), value: presentJson(i, false), user: by })),
         ...speakers.map((speaker, i) => ({ kind: 'messageAppend', id: messages[i], owner: history, speaker, time: 1, text: `Message ${messages[i]}`, flags: 0, user: by, ...(i === 0 ? {} : { parent: messages[i - 1] }) })),
     ]);
     return { history, messages };
