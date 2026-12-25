@@ -16,11 +16,14 @@ export const SAVED_VIEW_JSON_MAX = 64 * 1024;
 export const SAVED_VIEWS_PAGE_MAX = 200;
 const NAME_SCAN_PAGE = 200;
 
+/** What a list of the library can look through. */
+export const VIEW_LISTS = Object.freeze(['characters', 'personas', 'histories']);
+
 const F = Object.freeze({
     text: 42,
     tagMode: 43,
     fav: 44,
-    group: 45,
+    lists: 45,
     folderCase: 46,
     sortField: 47,
     sortOrder: 48,
@@ -130,8 +133,13 @@ export function canonicalView(view) {
                 if (got !== undefined) out[key] = got;
                 break;
             }
-            case 'fav':
-            case 'group': {
+            case 'lists': {
+                if (isEmpty(x)) break;
+                if (Array.isArray(x) && x.every(list => VIEW_LISTS.includes(list))) out.lists = [...x];
+                else problems.push(`lists: not some of ${VIEW_LISTS.join(', ')}`);
+                break;
+            }
+            case 'fav': {
                 const got = leaf(x, 'boolean', key);
                 if (got !== undefined) out[key] = got;
                 break;
@@ -243,7 +251,7 @@ function conditionProblem(c) {
 /**
  * @param {Record<string, unknown>} view
  */
-const otherKeys = view => Object.keys(view).filter(k => !['text', 'folderCase', 'fav', 'group', 'tags', 'sort', 'ranges', 'conditions'].includes(k));
+const otherKeys = view => Object.keys(view).filter(k => !['text', 'folderCase', 'fav', 'lists', 'tags', 'sort', 'ranges', 'conditions'].includes(k));
 
 const put = (/** @type {unknown} */ v) => (typeof v === 'string' ? { text: v } : { json: JSON.stringify(v) });
 
@@ -259,7 +267,7 @@ function ownValues(name, view) {
     if (name !== '') values.set(FIELD.name, { text: name });
     if (view.text !== undefined) values.set(F.text, put(view.text));
     if (view.fav !== undefined) values.set(F.fav, put(view.fav));
-    if (view.group !== undefined) values.set(F.group, put(view.group));
+    if (view.lists !== undefined) values.set(F.lists, put(view.lists));
     if (view.folderCase !== undefined) values.set(F.folderCase, put(view.folderCase));
     const tags = /** @type {Record<string, unknown> | undefined} */ (view.tags);
     if (tags?.mode !== undefined) values.set(F.tagMode, put(tags.mode));
@@ -394,7 +402,7 @@ export function assembleView(s) {
     if (values.has(F.tagMode)) tags.mode = values.get(F.tagMode);
     if (!isEmpty(tags)) view.tags = tags;
     if (values.has(F.fav)) view.fav = values.get(F.fav);
-    if (values.has(F.group)) view.group = values.get(F.group);
+    if (values.has(F.lists)) view.lists = values.get(F.lists);
     if (s.ranges.size > 0) {
         /** @type {Record<string, unknown>} */
         const ranges = {};

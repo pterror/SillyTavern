@@ -782,14 +782,11 @@ const NO_STATS = { userMsgs: 0, charMsgs: 0, userWords: 0, charWords: 0, swipes:
 
 const usageStats = usageStatsFeature({
     async totals(user) {
-        const { totals } = await (await libOf(user)).store.chatQuery('stats', { owners: [] });
+        const { totals } = await (await libOf(user)).store.chatQuery('stats', { characters: [] });
         return totals;
     },
-    async character(user, avatar) {
-        const lib = await libOf(user);
-        const [id] = await lib.ids(TYPE.character, [avatar]);
-        if (id === null || id === undefined) return NO_STATS;
-        const { owners: [stats] } = await lib.store.chatQuery('stats', { owners: [id] });
+    async character(user, character) {
+        const { characters: [stats] } = await (await libOf(user)).store.chatQuery('stats', { characters: [BigInt(character)] });
         return stats ?? NO_STATS;
     },
     async oldStatsFile(user) {
@@ -801,28 +798,28 @@ export const nameStyles = nameStylesFeature(nameStylesPorts({ libOf }), {
     renderedChanged: user => ui.changed(user, [NAME_STYLES_RENDERED_VIEW]),
 });
 export const characterEditor = characterEditorFeature(characterEditorPorts({ libOf, greetings: {
-    async write(user, actor, avatar, id, edit) {
+    async write(user, actor, character, id, edit) {
         const directories = directoriesOf(user);
         const store = await userStore(directories, user.handle);
-        return writeGreeting({ directories, store, avatar, id, edit, actor });
+        return writeGreeting({ directories, store, character: BigInt(character), id, edit, actor });
     },
-    async change(context, avatar, change) {
+    async change(context, character, change) {
         const directories = directoriesOf(context.user);
         const store = await userStore(directories, context.user.handle);
-        const { result } = await changeGreetings({ directories, store, actor: null, avatar, change });
+        const result = await changeGreetings({ directories, store, character: BigInt(character), change });
         if (result.ok) return { ok: true, ...(Number.isInteger(result.id) ? { id: result.id } : {}) };
         const same = Number.isInteger(result.sameId) ? { same: result.sameId } : {};
         return { ok: false, reason: result.reason ?? 'The greetings changed elsewhere; reload and try again.', ...same };
     },
-    async shown(context, avatar) {
+    async shown(context, character) {
         const document = settingsDocumentOf(context.user.directories);
-        return document ? editorGreeting(document, { session: context.session, device: context.device }, avatar) : null;
+        return document ? editorGreeting(document, { session: context.session, device: context.device }, character) : null;
     },
-    async show(context, avatar, id, order) {
+    async show(context, character, id, order) {
         const document = settingsDocumentOf(context.user.directories);
         if (!document) throw new Error('settings not open');
         const tab = { session: context.session, device: context.device };
-        return showEditorGreeting(document, tab, { user: context.user.handle, session: context.session }, avatar, id, order);
+        return showEditorGreeting(document, tab, { user: context.user.handle, session: context.session }, character, id, order);
     },
 } }));
 resolveChatLinkNameStyles((context, scope, things, o) => nameStyles.nameStylesOf(context, scope, things, o));

@@ -199,7 +199,7 @@ describe('/api/views', () => {
         ],
         tags: { include: ['t1', 't2'], exclude: ['t3'], mode: 'or' },
         fav: true,
-        group: false,
+        lists: ['personas', 'histories'],
         ranges: { tokens: { min: 1, max: 5 }, chats: { max: 2 } },
         sort: { field: 'search', order: 'asc', tie: { field: 'random', order: 'desc', seed: 7 } },
         folderCase: 'none',

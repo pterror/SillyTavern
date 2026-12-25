@@ -1,5 +1,4 @@
 import { isCharacterFilename } from '../public/scripts/character-filename.js';
-import { normalizeFav } from '../public/scripts/hash-utils.js';
 
 const GROUP_ID_PATTERN = /^\d+$/;
 
@@ -41,15 +40,4 @@ export function normalizeGroupRecord(group) {
 export function tagEntityTypeOf(id) {
     if (typeof id !== 'string' || id === '') return null;
     return isCharacterFilename(id) ? 'character' : 'group';
-}
-
-/**
- * @param {Record<string, any>} group
- */
-export function storedGroup(group) {
-    normalizeGroupRecord(group);
-    const stored = { ...group, fav: normalizeFav(group.fav), disabled_members: Array.isArray(group.disabled_members) ? group.disabled_members : [] };
-    delete stored.chat_id;
-    delete stored.chats;
-    return stored;
 }

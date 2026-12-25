@@ -14,7 +14,7 @@ import { textCountKey } from '../../public/scripts/text-count-key.js';
 import { chatContext } from '../chat-request.js';
 import { firstMessageState } from '../first-message-state.js';
 import { shownFirstMessages } from '../message-counts.js';
-import { settingsContextOf } from '../settings-reads.js';
+import { idIn, settingsContextOf } from '../settings-reads.js';
 
 export const router = express.Router();
 
@@ -270,20 +270,20 @@ async function displayedChatCounts(request, displayedChat, counting) {
 router.post('/current/tokenizer', currentTokenizerRoute(
     body => ({
         displayedChat: body.displayed_chat && typeof body.displayed_chat === 'object' ? body.displayed_chat : null,
-        displayedCard: typeof body.displayed_card === 'string' && body.displayed_card ? body.displayed_card : null,
+        displayedCard: idIn(body.displayed_card),
         shownTexts: Array.isArray(body.shown_texts) ? [...new Set(body.shown_texts.filter(text => typeof text === 'string' && text !== ''))] : [],
     }),
     async ({ displayedChat, displayedCard, shownTexts }, _resolved, _options, storedCounter, { request, state, opened }) => {
         const { countingKey, countingWith } = await import('../message-count-service.js');
         const key = await countingKey(state, opened);
-        if (key === request.body.counts_key || (!displayedChat && !displayedCard && shownTexts.length === 0)) return { counts_key: key };
+        if (key === request.body.counts_key || (!displayedChat && displayedCard === null && shownTexts.length === 0)) return { counts_key: key };
         const counter = await storedCounter();
         const messageCounts = displayedChat ? await displayedChatCounts(request, displayedChat, countingWith(counter, state.api, key, opened.writeTokenCounts)) : null;
         const textCounts = await countTextsWith(counter, state, shownTexts);
         const { wholeCharacter } = await import('./characters.js');
         const { cardTokenCounts } = await import('../card-token-counts.js');
-        const card = displayedCard ? await wholeCharacter(request, displayedCard) : null;
-        const cardCounts = card ? await cardTokenCounts(request, { avatar: displayedCard, card }, async texts => ({ counts: await countTextsWith(counter, state, texts), tokenizer: null, key })) : null;
+        const card = displayedCard !== null ? await wholeCharacter(request, displayedCard) : null;
+        const cardCounts = card && displayedCard !== null ? await cardTokenCounts(request, { character: displayedCard, card }, async texts => ({ counts: await countTextsWith(counter, state, texts), tokenizer: null, key })) : null;
         return {
             counts_key: key,
             ...(messageCounts ? { message_counts: messageCounts } : {}),

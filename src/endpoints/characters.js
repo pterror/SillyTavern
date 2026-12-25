@@ -35,10 +35,13 @@ import { withSearchTiming } from '../search-timing.js';
 import { requestStore, userStore } from '../user-stores.js';
 import { FIELD, HASH, listsOf, TYPE } from '../library-engine.js';
 import { LISTS } from '../library-codes.js';
+import { characterLinks } from '../character-links.js';
+import { PLACE_FIELD } from '../settings-places.js';
 import { deleteCharacters, deletedPictures, isDeletedPicture } from '../bin.js';
 import { avatarFile, avatarImage, avatarPathOf, repairAvatarExtension, inAvatarLane, linkWithAvatar, writeWithAvatar } from '../character-avatars.js';
 import { writeUserImage } from '../image-entities.js';
 import { requireSessionHeader, sessionHeaderOf } from '../request-session.js';
+import { VIEW_LISTS } from '../saved-views.js';
 import { idIn, idsIn, settingsContextOf } from '../settings-reads.js';
 import { pageNameStyles, tabs, uiUser } from '../ui-wiring.js';
 import { tagNameStyles } from './tags.js';
@@ -1520,7 +1523,6 @@ router.post('/metadata/batch-import/end', async function (request, response) {
     }
 });
 
-const QUERY_LISTS = ['characters', 'personas', 'histories'];
 const QUERY_RANGE_FIELDS = new Set(['create_date', 'date_last_chat', 'chat_size', 'data_size', 'closed_folders']);
 const QUERY_RANGE_TAG_PREFIX = 'tag:';
 
@@ -1619,8 +1621,8 @@ async function runQuery(request, body) {
     const sort = body.sort ?? {};
     const include = Array.isArray(body.include) ? body.include : ['rows', 'total'];
     const lists = filter.lists ?? ['characters'];
-    if (!Array.isArray(lists) || lists.length === 0 || lists.some(list => !QUERY_LISTS.includes(list))) {
-        return queryReply(400, { error: true, reason: 'invalid-lists', message: `filter.lists takes some of: ${QUERY_LISTS.join(', ')}.` });
+    if (!Array.isArray(lists) || lists.length === 0 || lists.some(list => !VIEW_LISTS.includes(list))) {
+        return queryReply(400, { error: true, reason: 'invalid-lists', message: `filter.lists takes some of: ${VIEW_LISTS.join(', ')}.` });
     }
     const within = Object.fromEntries(lists.map(list => [list, true]));
     const only = filter.ids === undefined ? undefined : idsIn(filter.ids);
@@ -2188,6 +2190,7 @@ async function duplicateOneCharacter(request, id) {
     const [card] = await lib.cards([source.id]);
     if (!card) return { ok: false, status: 404, error: 'not found' };
     const [tags] = await lib.store.libraryTagIds([source.id]);
+    const stated = source.values.find(v => v.field === PLACE_FIELD)?.json;
     const hashOf = (/** @type {number} */ which) => source.hashes.find(h => h.which === which)?.hash.toString('hex') ?? null;
     try {
         const character = await inAvatarLane(lib, newAvatar, async () => {
@@ -2201,7 +2204,11 @@ async function duplicateOneCharacter(request, id) {
                 fs.copyFileSync(from, to, fs.constants.COPYFILE_FICLONE);
             }
             try {
-                const { id: copy } = await lib.writeCard({ avatar: newAvatar, lists: listsOf(source) }, JSON.stringify(card), { avatarIdentityHash: hashOf(HASH.avatarIdentity), animatedHash: hashOf(HASH.animated), fav: source.fav, tags });
+                const { id: copy } = await lib.writeCard({ avatar: newAvatar, lists: listsOf(source) }, JSON.stringify(card), {
+                    avatarIdentityHash: hashOf(HASH.avatarIdentity), animatedHash: hashOf(HASH.animated), fav: source.fav, tags,
+                    extra: entity => (stated === undefined ? [] : [{ kind: 'jsonValue', entity, field: PLACE_FIELD, json: stated }]),
+                });
+                await lib.extraLinks(copy, 'set', characterLinks(source).extras);
                 await lib.tags.copyTagState(source.id, copy);
                 return copy;
             } catch (err) {
@@ -2223,7 +2230,7 @@ const refusedDuplicate = request => async (/** @type {unknown} */ error) => {
     return /** @type {const} */ ({ ok: false, status: 409, error: message });
 };
 
-/** Copies the character, in the lists it is in. Answers `{ character }`, the copy. */
+/** Copies the character, with its lists, tags, lorebooks and settings. Answers `{ character }`, the copy. */
 router.post('/duplicate', requireCharacter, async function (request, response) {
     try {
         const result = await duplicateOneCharacter(request, characterOf(request)).catch(refusedDuplicate(request));
