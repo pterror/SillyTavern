@@ -94,7 +94,7 @@ test.describe('personas page', () => {
         const ann = await createPersona(page, 'Ann');
         await openPersonas(page);
         await expect(tabs(page).last()).toHaveText('Personas');
-        await expect(personasPage(page).getByRole('combobox', { name: 'Chat tab', exact: true })).toHaveValue(/Seraphina/);
+        await expect(personasPage(page).getByRole('combobox', { name: 'For the tab', exact: true })).toHaveValue(/Seraphina/);
         await editPersona(personasPage(page), ann, 'Ann');
         await expect(cell(page, ann)).not.toHaveAttribute('aria-current', 'true');
         await use(page, ann);

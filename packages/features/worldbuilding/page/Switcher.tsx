@@ -157,8 +157,8 @@ function WorldsMenu(props: {
                             type="checkbox"
                             class="wb-world-row-global"
                             checked={world.isGlobal}
-                            aria-label={fill(t('${0}: used in every chat'), world.name)}
-                            title={t('Used in every chat')}
+                            aria-label={fill(t('${0}: used everywhere'), world.name)}
+                            title={t('Used everywhere')}
                             onChange={() =>
                                 void wb.act('worldbuilding.setGlobal', {
                                     changes: [{ book: world.id, isGlobal: !world.isGlobal }],

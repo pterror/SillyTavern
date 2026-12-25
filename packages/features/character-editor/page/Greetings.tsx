@@ -305,7 +305,7 @@ export function Greetings(props: {
                             <UndoScope of={props.editing.scopes} part={slot.part()}>
                                 <UserTextEditor
                                     label={text`Greeting`}
-                                    placeholder={text`This will be the greeting from the character that starts every chat.`}
+                                    placeholder={text`What the character says first.`}
                                     document={slot.writer.document}
                                     voice={cardVoice(props.editing.avatar, 'greeting')}
                                     find

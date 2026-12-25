@@ -86,7 +86,7 @@ test.describe('tabs', () => {
         await expect(page.locator('#tab_strip .layout-grid > .layout-cell')).toHaveCount(1);
         await expect(tabs(page)).toHaveCount(1);
         await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
-        await expect(tabs(page).first()).toContainText('New chat');
+        await expect(tabs(page).first()).toContainText('New tab');
 
         await openChat(page, SERAPHINA);
         await expect(tabs(page)).toHaveCount(1);
@@ -392,7 +392,7 @@ test.describe('layouts', () => {
         await expect(top.nth(1)).toHaveAttribute('aria-selected', 'true');
         await closeOf(top.nth(1)).click();
         await expect(top).toHaveCount(0);
-        await expect(tabs(page).first()).toContainText('New chat');
+        await expect(tabs(page).first()).toContainText('New tab');
     });
 
     test('at 800px width draws only the focused group', async ({ page }) => {

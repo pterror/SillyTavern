@@ -373,7 +373,7 @@ function InUse(props: {
                 </Show>
                 <Show when={props.view?.chat === true && props.inUse !== null}>
                     <Button
-                        label={text`Attribute every user message of this chat to the persona in use`}
+                        label={text`Attribute all of your messages here to the persona in use`}
                         icon="refresh"
                         iconOnly
                         onPress={props.onAttribute}

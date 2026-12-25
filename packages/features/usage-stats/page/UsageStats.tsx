@@ -56,7 +56,7 @@ function Report(props: { report: Stats }): View {
             <Show when={oldStatsFile()}>
                 {(file) => (
                     <Note
-                        text={text`Your stats from before they were counted from your chats are kept in ${file()} in your data folder.`}
+                        text={text`Your stats from before they were counted from your messages are kept in ${file()} in your data folder.`}
                     />
                 )}
             </Show>

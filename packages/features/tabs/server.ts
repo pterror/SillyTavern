@@ -562,9 +562,9 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
                 change(user, session, async (window) => {
                     const tab = findTab(window, id)?.tab;
                     if (tab?.kind !== 'page') return 'There is no such page tab.';
-                    if (pageSpecs.get(tab.page)?.actsOnChat !== true) return 'This page acts on no chat.';
+                    if (pageSpecs.get(tab.page)?.actsOnChat !== true) return 'This page is for no particular tab.';
                     if (target !== null && findTab(window, target)?.tab.kind !== 'chat')
-                        return 'There is no such chat tab.';
+                        return 'There is no such tab with messages.';
                     tab.target = target;
                     return null;
                 }),

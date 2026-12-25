@@ -138,7 +138,7 @@ export function recentHistoryFeature(ports: Ports) {
         actions: {
             'recentHistory.open': async (context, { of }) => {
                 if (of === 'line' && !boundIn(context))
-                    return { rejected: 'This tab acts on no chat.', changed: [VIEW] };
+                    return { rejected: 'This page is for no tab with messages.', changed: [VIEW] };
                 change(context, (before) =>
                     ofIn(before, context) === of
                         ? { ...before, of, pages: 1 }

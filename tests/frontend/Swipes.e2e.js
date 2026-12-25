@@ -148,7 +148,7 @@ const article = (page, n) => list(page).getByRole('article', { name: new RegExp(
 /** @param {import('@playwright/test').Page} page */
 const selectByNumber = page => list(page).getByRole('spinbutton', { name: 'Select by number' });
 /** The list's own Switch or Show in chat, before the articles. @param {import('@playwright/test').Page} page */
-const goSelected = page => list(page).getByRole('button', { name: /^(Switch|Show in chat)$/ }).first();
+const goSelected = page => list(page).getByRole('button', { name: /^(Switch|Show in the tab)$/ }).first();
 
 test.describe('swipe list', () => {
     test.beforeEach(testSetup.awaitST);
@@ -500,7 +500,7 @@ test.describe('swipe list', () => {
         await openInfoTab(page, 'greeting');
         await page.locator('.open_alternate_greetings').click();
         await expect(rows(page)).toHaveCount(3);
-        await rows(page).nth(2).getByRole('button', { name: 'Show in chat' }).click();
+        await rows(page).nth(2).getByRole('button', { name: 'Show in the tab' }).click();
         await expect(list(page)).toBeHidden();
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toContainText('Night.');
 
@@ -511,8 +511,8 @@ test.describe('swipe list', () => {
             newUi().swipes.openGreetings(avatar, 'x');
         }, avatar);
         await expect(rows(page)).toHaveCount(3);
-        await rows(page).nth(1).getByRole('button', { name: 'Show in chat' }).click();
-        await expect(rows(page).nth(1)).toContainText('Open a chat with this character first.');
+        await rows(page).nth(1).getByRole('button', { name: 'Show in the tab' }).click();
+        await expect(rows(page).nth(1)).toContainText('Go to a tab where this character is first.');
         await expect(list(page)).toBeVisible();
         await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toContainText('Other.');
     });

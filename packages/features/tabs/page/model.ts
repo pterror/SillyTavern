@@ -62,7 +62,7 @@ export function tabsModel(options: {
     const title = (tab: Tab) => {
         if (tab.layout) return tab.layout.name;
         if (tab.kind === 'new') return t('New tab');
-        if (tab.kind === 'chat') return (tab.title && chatName(tab.title)) ?? t('New chat');
+        if (tab.kind === 'chat') return (tab.title && chatName(tab.title)) ?? t('New tab');
         const page = options.pages[tab.page ?? '']?.label ?? tab.page ?? '';
         return tab.subject === null ? page : `${page} · ${tab.subject}`;
     };

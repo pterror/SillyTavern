@@ -404,7 +404,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     {
         id: 'chat.new',
         about: 'chat',
-        label: text`New chat with the same people`,
+        label: text`Start over with the same people`,
         icon: 'add',
         applies: (page) => page.line.present().length > 0,
         run: (page) => done(page.client.send('chats.open', { history: page.line.history, at: null })),

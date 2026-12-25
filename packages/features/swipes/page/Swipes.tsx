@@ -238,11 +238,11 @@ function List(props: {
 
     const cannotGo = (item: Item): Text | null => {
         if (greetingsList) {
-            if (list()?.chatOpen !== true) return text`Open a chat with this character first.`;
-            if (item.inChat === null) return text`The chat can’t show this greeting.`;
+            if (list()?.chatOpen !== true) return text`Go to a tab where this character is first.`;
+            if (item.inChat === null) return text`The tab can’t show this greeting.`;
             return null;
         }
-        if (item.index === current()) return text`Already shown in the chat.`;
+        if (item.index === current()) return text`Already shown.`;
         return mesId === null ? null : props.old.cantGo(mesId);
     };
     const go = async (item: Item | undefined) => {
@@ -253,7 +253,7 @@ function List(props: {
         if (greetingsList) await props.old.go(0, { nodeId: item.inChat!.nodeId, card: item.card });
         else await props.old.go(mesId!, { nodeId: item.nodeId, card: item.card });
     };
-    const goLabel = greetingsList ? text`Show in chat` : text`Switch`;
+    const goLabel = greetingsList ? text`Show in the tab` : text`Switch`;
     const goSelected = () => go(selected() === null ? undefined : itemAt(selected()!));
 
     // Old code keeps each card's greetings too: it hears every change the list sees, by whomever (an op's outcome
@@ -442,7 +442,7 @@ function List(props: {
         }
         if (canRemove(item))
             actions.push({
-                label: text`Delete from chat`,
+                label: text`Delete the message`,
                 icon: 'delete',
                 tone: 'danger',
                 onPress: () => removeSwipe(item),

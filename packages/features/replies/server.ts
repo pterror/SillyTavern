@@ -56,7 +56,7 @@ export function repliesFeature(ports: Ports, ownViews: string[] = []) {
                     ? { changed: [RUNNING_VIEW] }
                     : { rejected: 'The reply already ended.', changed: [RUNNING_VIEW] },
             'replies.automatic': async (context, { on }) => {
-                if (!context.chat) return { rejected: 'Open a chat first.' };
+                if (!context.chat) return { rejected: 'Open a tab with messages first.' };
                 if (on) await ports.automatic.start(context);
                 else ports.automatic.stop(context.actsFor);
                 return { changed: [RUNNING_VIEW] };

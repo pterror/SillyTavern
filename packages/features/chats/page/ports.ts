@@ -5,11 +5,11 @@ import type { ActionResult, AppClient } from '@st/page/app';
 import type { Draft, Greeting, Reached } from '../protocol.ts';
 import type { Attached } from './attachments.ts';
 
-/** A reply being written in the chat, or one that ended without a reply (`error`), as @st/replies tells of it. */
+/** A reply being written in the tab's line, or one that ended without a reply (`error`), as @st/replies tells of it. */
 export type RunningReply = {
     readonly id: string;
     readonly type: string;
-    /** The message it goes under, or in place of; null for the start, or while that isn't known. */
+    /** The message it goes under, or in place of; null for the start. */
     readonly after: string | null;
     /** Whether this tab asked for it. */
     readonly here: boolean;

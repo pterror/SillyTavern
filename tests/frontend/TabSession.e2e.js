@@ -65,7 +65,7 @@ test('tabSession: a new window gets its own session and one chat tab; sessionHea
     const context = await browser.newContext({ baseURL });
     try {
         const first = await freshTab(context);
-        expect((await windowState(first)).tabs.map(tab => tab.title)).toEqual(['New chat']);
+        expect((await windowState(first)).tabs.map(tab => tab.title)).toEqual(['New tab']);
         await openChat(first);
         const before = await windowState(first);
         expect(before.chat).not.toBeNull();
@@ -75,7 +75,7 @@ test('tabSession: a new window gets its own session and one chat tab; sessionHea
         const second = await freshTab(context);
         await expect(windowTabs(second)).toHaveCount(1);
         const copied = await windowState(second);
-        expect(copied.tabs.map(tab => tab.title)).toEqual(['New chat']);
+        expect(copied.tabs.map(tab => tab.title)).toEqual(['New tab']);
         expect(copied.home).not.toBe(before.home);
         expect(copied.chat).not.toBe(before.chat);
         expect(copied.old).toBe(copied.chat);

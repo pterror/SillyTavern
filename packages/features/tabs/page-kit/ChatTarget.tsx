@@ -14,7 +14,7 @@ const LAST = '';
 
 const nameOf = (tab: Tab): Text => {
     const name = tab.title && chatName(tab.title);
-    return name === null ? text`New chat` : text`${name}`;
+    return name === null ? text`New tab` : text`${name}`;
 };
 
 /**
@@ -27,14 +27,14 @@ export function ChatTarget(props: { home: AppClient }): View {
     const chats = (): Tab[] => view()?.tabs.filter((tab) => tab.kind === 'chat') ?? [];
     const following = (): Text => {
         const last = chats().find((tab) => tab.id === view()?.lastChat);
-        return text`Last chat tab (${last === undefined ? text`none` : nameOf(last)})`;
+        return text`The tab used last (${last === undefined ? text`none` : nameOf(last)})`;
     };
     const own = () => view()?.tabs.find((tab) => tab.id === id);
     return (
         <Show when={own()}>
             {(tab) => (
                 <Picker
-                    label={text`Chat tab`}
+                    label={text`For the tab`}
                     options={[
                         { id: LAST, label: following() },
                         ...chats().map((chat) => ({ id: chat.id, label: nameOf(chat) })),

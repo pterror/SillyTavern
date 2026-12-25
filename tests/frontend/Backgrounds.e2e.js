@@ -166,14 +166,14 @@ test.describe('Backgrounds page', () => {
         await openPage(page);
         const pageTab = tabs(page).filter({ hasText: /^Backgrounds$/ });
         await expect(pageTab).toHaveAttribute('aria-selected', 'true');
-        await expect(backgroundsPage(page).getByRole('combobox', { name: 'Chat tab', exact: true })).toHaveValue(/Backdrop/);
+        await expect(backgroundsPage(page).getByRole('combobox', { name: 'For the tab', exact: true })).toHaveValue(/Backdrop/);
 
         await tabs(page).first().click();
         await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
         await openPage(page);
         await expect(tabs(page).filter({ hasText: 'Backgrounds' })).toHaveCount(1);
         await expect(pageTab).toHaveAttribute('aria-selected', 'true');
-        await expect(backgroundsPage(page).getByRole('combobox', { name: 'Chat tab', exact: true })).toHaveValue(/Backdrop/);
+        await expect(backgroundsPage(page).getByRole('combobox', { name: 'For the tab', exact: true })).toHaveValue(/Backdrop/);
     });
 
     test('#bg1 follows the background/name the active tab resolves', async ({ page }) => {

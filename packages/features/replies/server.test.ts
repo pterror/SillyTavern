@@ -73,7 +73,9 @@ test('any tab stops a reply; one that ended is refused', async () => {
 
 test('automatic replies are of one tab in one chat, until it closes', async () => {
     const { made, read, setAutomatic } = feature();
-    expect(await setAutomatic(tab('a', null), { on: true })).toMatchObject({ rejected: 'Open a chat first.' });
+    expect(await setAutomatic(tab('a', null), { on: true })).toMatchObject({
+        rejected: 'Open a tab with messages first.',
+    });
     await setAutomatic(tab('a'), { on: true });
     expect(await read(tab('a'))).toMatchObject({ automatic: true });
     expect(await read(tab('a', '8'))).toMatchObject({ automatic: false });

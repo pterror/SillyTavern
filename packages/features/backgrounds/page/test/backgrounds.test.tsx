@@ -128,5 +128,5 @@ test('adds the picked backgrounds to the folders chosen in a dialog', async () =
 test('says to open a chat for chat images when none is open', async () => {
     const { host } = mount();
     press(theOne(host, 'tab', 'Library'), 'ArrowRight');
-    await vi.waitFor(() => expect(host.textContent).toContain('Open a chat to add a background to it.'));
+    await vi.waitFor(() => expect(host.textContent).toContain('Open a tab with messages to add a background there.'));
 });

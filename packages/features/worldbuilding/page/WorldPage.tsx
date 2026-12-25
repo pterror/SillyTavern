@@ -109,7 +109,7 @@ export function WorldPage(props: {
                             <Show when={props.world.inCurrentChat}>
                                 <span class="wb-in-chat">
                                     <Icon name="check" size={14} />
-                                    {t('Used in this chat')}
+                                    {t('Used here')}
                                 </span>
                             </Show>
                         </div>

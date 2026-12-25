@@ -236,7 +236,7 @@ export function chatCommands(options: {
     return CHAT_ACTIONS.map((action) => ({
         id: action.id,
         label: t(action.name ?? action.label),
-        category: t(action.about === 'chat' ? text`Chat` : text`Message`),
+        category: t(action.about === 'chat' ? text`Messages` : text`Message`),
         icon: iconClass(action.icon),
         ...(action.keys === undefined ? {} : { keys: action.keys, typing: true }),
         when: () => {
