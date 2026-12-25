@@ -10,7 +10,7 @@ import { filledMessageText } from '../public/scripts/text-authorship.js';
  * @property {string | null} user the user's name where they wrote as no character
  */
 
-/** @typedef {Readonly<Record<string, { name?: unknown }>>} PersonaNames characters the user played, by id */
+/** @typedef {Readonly<Record<string, { name?: unknown, avatar?: string }>>} PersonaNames characters the user played, by id */
 
 const isId = (/** @type {unknown} */ value) => typeof value === 'string' && /^\d+$/.test(value);
 const textOr = (/** @type {unknown} */ value) => (typeof value === 'string' && value !== '' ? value : null);
@@ -37,7 +37,7 @@ export const playedIn = messages => [...new Set(messages.flatMap(message => mess
  */
 export async function personaNames(people, ids) {
     const speakers = ids.length ? await people.speakers(ids, { shown: true }) : new Map();
-    return Object.fromEntries([...speakers].map(([id, { name }]) => [String(id), { name }]));
+    return Object.fromEntries([...speakers].map(([id, { name, avatar }]) => [String(id), { name, avatar }]));
 }
 
 /**

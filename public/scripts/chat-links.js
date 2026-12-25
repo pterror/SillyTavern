@@ -2,6 +2,7 @@ import { getStringHash } from './hash-utils.js';
 import { isStoredNodeId } from './node-identity.js';
 import { newUi } from './new-ui-page.js';
 import { CHAT_LINKS_NAME_STYLES } from './name-scopes.js';
+import { entryNameRanges } from './chat-text/entry-names.js';
 
 /**
  * @typedef {{ of: number, links: [number, number, string][], complete: boolean }} MessageLinks
@@ -39,12 +40,6 @@ export function takeChatLinks(links, { replace = false } = {}) {
 }
 
 /**
- * @param {string} thing entity id
- * @returns {LinkedEntry | null}
- */
-export const linkedEntry = thing => linked.get(thing) ?? null;
-
-/**
  * Overlay that styles and links entry names in a message. Applies only while the text's hash equals
  * `MessageLinks.of`. The listener is dropped once `displayedIn` is detached.
  * @param {Element} displayedIn
@@ -60,14 +55,10 @@ export function chatLinkOverlay(displayedIn, message) {
             if (!found || from !== 0) return [];
             const text = slice(from, to);
             if (getStringHash(text) !== found.of) return [];
-            return found.links.flatMap(([start, end, thing]) => {
-                if (!(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end <= text.length && start < end)) return [];
-                const [box, name] = newUi().names.inline(thing, linked.get(thing)?.picture ?? null);
-                return [
-                    { from: start, to: end, class: `${box.class} chat-name`, attributes: { ...box.attributes, tabindex: '0', role: 'link' } },
-                    { from: start, to: end, class: name.class, attributes: name.attributes },
-                ];
-            });
+            return entryNameRanges(text, found.links.flatMap(([start, end, thing]) => {
+                const entry = linked.get(thing);
+                return entry ? [{ from: start, to: end, entry: thing, ...entry }] : [];
+            }), newUi().names.inline);
         },
         watch(listener) {
             listeners.set(listener, displayedIn);

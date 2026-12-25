@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, chatBox, windowTabs } from './frontent-test-utils.js';
+import { testSetup, beginWith, openCharactersPage, chatBox, messagesTab, seraphina, windowTabs } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -65,20 +65,13 @@ test.describe('top-layer floating elements', () => {
         };
         await sweep('start');
 
-        await openCharactersPage(page);
-        // Opening a chat closes the Characters page, like anything over #sheld.
-        await page.locator('.character_select', { hasText: 'Alice' }).first().click();
-        await sweep('a chat');
+        await beginWith(page, [await seraphina(page)]);
+        await sweep('messages');
 
-        await page.locator('#talkativeness_button').click();
-        await expect(page.locator('#talkativeness_div')).toBeVisible();
-        await sweep('the talkativeness popover');
-        await page.locator('#talkativeness_button').click();
-
-        await page.locator('#options_button').click();
-        await expect(page.locator('.commandMenu')).toBeVisible();
-        await sweep('the options menu');
-        await page.locator('#options_button').click();
+        await messagesTab(page).getByRole('button', { name: 'More', exact: true }).last().click();
+        await expect(page.getByRole('menu')).toBeVisible();
+        await sweep('the text box\'s menu');
+        await page.keyboard.press('Escape');
 
         await page.evaluate(() => { window['toastr'].info('A toast.'); });
         await expect(page.locator('#toast-container .toast')).toBeVisible();
@@ -92,7 +85,7 @@ test.describe('top-layer floating elements', () => {
 
         await chatBox(page).click();
         await page.keyboard.type('Hi @');
-        await expect(page.locator('#chat_box .cm-tooltip-autocomplete')).toBeVisible();
+        await expect(page.locator('.cm-tooltip-autocomplete')).toBeVisible();
         await sweep('mention suggestions');
         await page.keyboard.press('Escape');
 

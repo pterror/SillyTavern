@@ -3,7 +3,6 @@ import { getCurrentCharacter } from '../script.js';
 import { chat, chat_metadata } from './chat-state.js';
 import { getRequestHeaders } from './request-headers.js';
 import { selected_group } from './group-chats.js';
-import { setMetadataStoredListener } from './chat-store.js';
 import { delay } from './utils.js';
 import { debounce_timeout } from './constants.js';
 import { t } from './i18n.js';
@@ -57,7 +56,8 @@ export function noteMetadataSent(ref, changes) {
     _sentMetadataChanges.set(ref, changes);
 }
 
-setMetadataStoredListener(({ ref, integrity, notSaved, state }) => {
+/** @param {{ ref: string, integrity: string|null, notSaved?: true, state?: ChatMetadata }} entry */
+export function noteMetadataStored({ ref, integrity, notSaved, state }) {
     const changes = _sentMetadataChanges.get(ref);
     if (!changes) return;
     _sentMetadataChanges.delete(ref);
@@ -67,7 +67,7 @@ setMetadataStoredListener(({ ref, integrity, notSaved, state }) => {
     }
     chat_metadata.integrity = integrity ?? undefined;
     noteMetadataChangesStored(changes);
-});
+}
 
 /**
  * @returns {{ avatar_url: string } | { group_id: string } | null}

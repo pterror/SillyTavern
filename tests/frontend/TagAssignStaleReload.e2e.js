@@ -1,13 +1,13 @@
 import { pickTag, tagsField } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
-import { testSetup, createCharacterWithInfoOpen } from './frontent-test-utils.js';
+import { testSetup, createAndEdit } from './frontent-test-utils.js';
 
 /**
  * @param {import('@playwright/test').Page} page
  */
 async function openNewCharacter(page) {
     const name = 'TagAssignStaleReload';
-    const avatar = await createCharacterWithInfoOpen(page, name);
+    const avatar = await createAndEdit(page, name);
     await tagsField(page).waitFor({ state: 'visible', timeout: 10000 });
     return avatar;
 }
@@ -56,7 +56,7 @@ async function startStaleReload(page, avatar) {
 async function residentTagNames(page, avatar) {
     return await page.evaluate(async (avatar) => {
         const { tagsStore } = await import('/scripts/tags.js');
-        const character = stTest.context().characters.find(c => c.avatar === avatar);
+        const character = stTest.context().characters.find(c => c.id === avatar);
         return (character.tag_ids ?? []).map(id => tagsStore.get(id)?.name);
     }, avatar);
 }

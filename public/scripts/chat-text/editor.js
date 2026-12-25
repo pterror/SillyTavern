@@ -474,7 +474,7 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
             history(),
             keymap.of(editorKeymap()),
             EditorView.lineWrapping,
-            boxSize('75dvh'),
+            boxSize('var(--st-editor-max-height, 75dvh)'),
             editorTooltips(),
             macroCursorTooltip(valueSource, person, page.t, authorship),
             opened.extension,

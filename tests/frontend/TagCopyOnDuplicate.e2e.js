@@ -41,7 +41,7 @@ async function createCharacter(page, name) {
         form.append('ch_name', name);
         const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
         if (!response.ok) throw new Error(`create -> ${response.status}`);
-        return response.text();
+        return (await response.json()).character;
     }, name);
 }
 
@@ -119,7 +119,7 @@ async function hideChangesOf(page, avatar) {
     await page.route('**/api/characters/batch', async route => {
         const response = await route.fetch();
         const json = await response.json();
-        await route.fulfill({ response, json: json.filter(c => c.avatar !== avatar) });
+        await route.fulfill({ response, json: json.filter(c => c.id !== avatar) });
     });
 }
 
@@ -131,7 +131,7 @@ async function hideChangesOf(page, avatar) {
 async function duplicate(page, avatar) {
     return page.evaluate(async (avatar) => {
         const { duplicateCharacter } = await import('/script.js');
-        return duplicateCharacter({ avatar, silent: true });
+        return duplicateCharacter({ character: avatar, silent: true });
     }, avatar);
 }
 

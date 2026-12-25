@@ -1,6 +1,5 @@
 import { actionAnswered } from './connection.js';
 import { expect } from '@playwright/test';
-import { openInfoTab } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 export const greetingsList = page => page.locator('[data-kit=dialog]').filter({ has: page.getByRole('feed') });
@@ -64,13 +63,26 @@ export async function rowAction(row, name) {
 }
 
 /**
+ * Opens the list of a character's greetings.
  * @param {import('@playwright/test').Page} page
+ * @param {string} character id
  * @param {number} count
  */
-export async function openGreetingsList(page, count) {
-    await openInfoTab(page, 'greeting');
-    await page.locator('.open_alternate_greetings').click();
+export async function openGreetingsList(page, character, count) {
+    await page.evaluate(async character => (await import('/scripts/new-ui-page.js')).newUi().swipes.openGreetings(character, ''), character);
     await expect(swipeRows(page)).toHaveCount(count, { timeout: 10000 });
+}
+
+/**
+ * Opens the list of a message's versions.
+ * @param {import('@playwright/test').Locator} message its article
+ */
+export async function openVersions(message) {
+    // A message shows its buttons once pointed at.
+    await message.hover();
+    await message.getByRole('button', { name: 'More', exact: true }).click();
+    await message.page().getByRole('menuitem', { name: 'All versions', exact: true }).click();
+    await expect(greetingsList(message.page())).toBeVisible();
 }
 
 /**

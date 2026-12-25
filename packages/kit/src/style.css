@@ -1521,13 +1521,14 @@
         resize: vertical;
     }
 
+    /* The root's editor scrolls itself: its suggestions stick out of it and would be cut off here. */
     [data-kit='user-text-editor'][data-grows] [data-part='editor'] {
+        --st-editor-max-height: 30dvh;
         min-block-size: 1lh;
-        max-block-size: 30dvh;
-        overflow-y: auto;
     }
 
     [data-kit='user-text-editor'][data-grows] textarea[data-part='editor'] {
+        max-block-size: var(--st-editor-max-height);
         field-sizing: content;
         resize: none;
     }

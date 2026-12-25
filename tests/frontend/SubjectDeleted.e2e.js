@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, windowTabs } from './frontent-test-utils.js';
+import { createCharacters, deleteCharacters, testSetup, windowTabs } from './frontent-test-utils.js';
 import { deleteWorld, makeWorld, openWorld } from './worlds.js';
 
 /**
@@ -13,57 +13,29 @@ const homeTab = page => windowTabs(page).first();
 
 /**
  * @param {import('@playwright/test').Page} page
- * @param {string} name
- * @returns {Promise<string>} avatar file name
- */
-async function createCharacter(page, name) {
-    return page.evaluate(async (name) => {
-        // @ts-ignore
-        const headers = stTest.context().getRequestHeaders({ omitContentType: true });
-        const form = new FormData();
-        form.set('ch_name', name);
-        form.set('first_mes', 'Hello.');
-        const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
-        if (!response.ok) throw new Error(`create failed: ${response.status}`);
-        return response.text();
-    }, name);
-}
-
-/**
- * Selects the character, then opens its Look tab through #character_name_style_inline.
- * @param {import('@playwright/test').Page} page
- * @param {string} avatar
+ * @param {string} character id
  * @param {string} name
  */
-async function openLook(page, avatar, name) {
-    await page.evaluate(async (avatar) => {
-        // @ts-ignore
-        await stTest.context().getCharacters();
-        const { selectCharacterByAvatar } = await import('/script.js');
-        await selectCharacterByAvatar(avatar);
-    }, avatar);
-    await page.locator('#character_name_style_inline').click();
+async function openLook(page, character, name) {
+    await page.evaluate(async character => (await import('/scripts/new-ui-page.js')).newUi().nameStyles.open(character), character);
     await expect(pageTabs(page, 'Look')).toHaveAccessibleName(`Look · ${name}`);
 }
 
 test.describe('#tab_strip page tab of a deleted subject', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('deleteCharacter closes the Look tab in every window, selected or not', async ({ page }) => {
+    test('deleting a character closes its Look tab in every window, selected or not', async ({ page }) => {
         const name = 'Fleeting';
-        const avatar = await createCharacter(page, name);
-        await openLook(page, avatar, name);
+        const [character] = await createCharacters(page, [name]);
+        await openLook(page, character, name);
 
         const other = await page.context().newPage();
         await testSetup.awaitST({ page: other });
-        await openLook(other, avatar, name);
+        await openLook(other, character, name);
         await homeTab(other).click();
         await expect(homeTab(other)).toHaveAttribute('aria-selected', 'true');
 
-        await page.evaluate(async (avatar) => {
-            const { deleteCharacter } = await import('/script.js');
-            await deleteCharacter(avatar);
-        }, avatar);
+        await deleteCharacters(page, [character]);
         await expect(pageTabs(page, 'Look')).toHaveCount(0);
         await expect(pageTabs(other, 'Look')).toHaveCount(0);
         await other.close();

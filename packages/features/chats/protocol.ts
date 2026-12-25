@@ -332,6 +332,9 @@ export type Notes = {
     entries?: Record<string, { world: string; picture: string | null }>;
 };
 
+// The name of a lorebook entry from `from` to `to` in a text.
+export type NamedEntry = { from: number; to: number; entry: string; world: string; picture: string | null };
+
 // The tab's line, the first message first: those in `blocks`, then those in `end`. Where a block ends depends only on
 // the message it ends with, so a change to the line changes only blocks it is in, and lines that part share those above.
 // `more`: there are messages above these, which come next. At a start `at` is null and the only message is the greeting
@@ -375,9 +378,12 @@ export type ChangesView = { history: string; changes: Change[]; about: Record<st
  * `chat`: names the place its chat is drawn, whose messages share their styles. `generated`: the parts `[from, to)` a
  * model wrote, whose macros stay as written; `to` null is the text's end, however long it grows. `present`: avatars of
  * those there, whose preferences say whether media from other sites load. `outside`: it loads whatever they say;
- * otherwise the user can ask for each.
+ * otherwise the user can ask for each. `written`: where the text is and by whom, for the macros an editor is given that
+ * `macros` doesn't have; `at` left out is where the tab is. `entries`: names in the text that lead to lorebook entries.
  */
 export type MessageVoice = {
+    entries?: readonly NamedEntry[];
+    written?: { history: string; at?: string } & Pick<MacroValues[number], 'speaker' | 'persona' | 'user'>;
     chat: string;
     present: readonly string[];
     outside: boolean;

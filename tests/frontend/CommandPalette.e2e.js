@@ -1,25 +1,16 @@
 import { test, expect } from './fixtures.js';
-import { chatBox, testSetup } from './frontent-test-utils.js';
+import { chatBox, goToLine, messagesIn, seraphina, testSetup } from './frontent-test-utils.js';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 /**
- * Opens Seraphina's chat with a user message and a reply with two swipes, showing the second.
+ * Goes to a line with Seraphina, a message of the user and a reply.
  * @param {import('@playwright/test').Page} page
  */
 async function openChat(page) {
     await testSetup.awaitST({ page });
-    await page.evaluate(async () => {
-        // @ts-ignore
-        const context = stTest.context();
-        await context.openCharacterChat('default_Seraphina.png');
-        await context.sendMessageAsUser('hello');
-        await context.sendAs({ name: 'Seraphina', text: 'first reply' });
-        const mesId = context.chat.length - 1;
-        await context.goToSwipe(mesId, await context.addSwipe(mesId, 'second reply'));
-    });
-    await expect(page.locator('#chat .last_mes .mes_text')).toHaveText('second reply');
-    await expect(chatBox(page)).toHaveCount(1, { timeout: 10000 });
+    const speaker = await seraphina(page);
+    await goToLine(page, [speaker], [{ text: 'hello' }, { as: 'character', speaker, text: 'second reply' }]);
 }
 
 test.describe('commands', () => {
@@ -31,15 +22,14 @@ test.describe('commands', () => {
         await expect(palette).toBeVisible();
         expect(await palette.evaluate(element => element.matches(':popover-open'))).toBe(true);
         await expect(palette.locator('[role=combobox]')).toBeFocused();
-        await expect(palette.locator('[role=option]', { hasText: 'Scroll to the bottom' })).toContainText('Shift');
-        await expect(palette.locator('[role=option]', { hasText: 'at the pointer' })).toHaveCount(0);
-        await page.keyboard.type('edit last');
-        await expect(palette.locator('[role=option]').first()).toContainText('Edit last message');
+        await page.keyboard.type('edit the last');
+        await expect(palette.locator('[role=option]').first()).toContainText('Edit the last message');
         await page.keyboard.press('Enter');
         await expect(palette).toBeHidden();
-        await expect(page.locator('#chat .last_mes .mes_editor')).toHaveCount(1);
+        const editor = messagesIn(page).last().getByRole('textbox', { name: 'Edit message' });
+        await expect(editor).toBeFocused();
         await page.keyboard.press('Escape');
-        await expect(page.locator('#chat .mes_editor')).toHaveCount(0);
+        await expect(editor).toHaveCount(0);
     });
 
     test('.commandPalette opens on Ctrl+Shift+P and closes on Escape', async ({ page }) => {

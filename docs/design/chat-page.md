@@ -139,6 +139,8 @@ message and at the text box are lists of command ids, held in one place, so choo
 | `message.attach`, `chat.attach` | attaches files to a message; to the next one |
 | `message.notes`, `chat.notes` | begins a note that applies from a message on; from the end of the line on |
 | `message.join`, `chat.join` | adds somebody from a message on; from the end of the line on |
+| `chat.leave`, `chat.mute`, `chat.unmute` | takes somebody away; keeps somebody from replying; ends that |
+| `chat.earlier`, `chat.later` | moves somebody in the order of who replies |
 | `message.lorebook`, `chat.lorebook` | uses a lorebook from there on |
 | `message.set`, `chat.set` | sets a scenario, prompt texts or guidance from there on |
 | `message.applying`, `chat.applying` | lists what applies at a message; at the end of the line |

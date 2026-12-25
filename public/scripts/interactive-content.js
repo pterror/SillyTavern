@@ -1,8 +1,8 @@
 /**
- * Elements with native click behavior. Only a details element's first summary toggles it.
+ * Elements with native click behavior, and links that scripts open. Only a details element's first summary toggles it.
  * https://html.spec.whatwg.org/multipage/dom.html#interactive-content
  */
-const INTERACTIVE_CONTENT = 'a[href], audio[controls], video[controls], button, details > summary:first-of-type, embed, iframe, '
+const INTERACTIVE_CONTENT = 'a[href], [role="link"], audio[controls], video[controls], button, details > summary:first-of-type, embed, iframe, '
     + 'img[usemap], input:not([type="hidden" i]), label, select, textarea';
 
 /**

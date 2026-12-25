@@ -124,7 +124,7 @@ import { characterActions, characterCommands, characterInUse } from './character
 import type { OpenedHow } from './character-actions.ts';
 import { characterDeletion } from './character-deletion.tsx';
 import type { OldDeletion } from './character-deletion.tsx';
-import { chatCommands, chatOpening, chatPages, chatPorts } from './chats.ts';
+import { chatCommands, chatOpening, chatPages, chatPorts, quietReply } from './chats.ts';
 import type { OldChats } from './chats.ts';
 import { createSeen } from './swipes-seen.ts';
 import { Activations } from '@st/activations/page';
@@ -222,7 +222,6 @@ export type StartOptions = {
     // Session old code acts for: the last active chat tab's, or `home` while there is no chat tab.
     oldSession: () => string;
     t: (text: string | Text, key?: string) => string;
-    quietPrompt: (prompt: string) => Promise<string>;
     swipes: OldPage;
     activations: ActivationsOldPage;
     replies: RepliesOldPage;
@@ -693,7 +692,7 @@ export function start(options: StartOptions) {
         body: () =>
             toElement(
                 viewOf(Backgrounds, {
-                    quietPrompt: options.quietPrompt,
+                    quietPrompt: quietReply(useTab().client, options.chats),
                     prepare: videoAsImage,
                     levels: [viewOf(ChatTarget, { home: pageWindow.home }), viewOf(PageLevels, {})],
                     thumbnailSize: viewOf(NamedSetting, { setting: 'theme/thumbnail_size' }),
@@ -765,6 +764,18 @@ export function start(options: StartOptions) {
     mount(tgCfg, () => <TgCfg />);
 
     const [openedList, setOpenedList] = createSignal<OpenedList | null>(null);
+    // Shows a first message or greeting in the messages tab used last. Resolves to an error message, or null.
+    const showOpening: (to: Parameters<OldPage['go']>[1]) => Promise<string | null> = async ({ nodeId, card }) => {
+        const tab = untrack(tabs.chatTab);
+        if (!tab?.title) return options.t('Go to a tab where this character is first.');
+        const to = nodeId !== null ? { message: nodeId } : { greeting: { speaker: card!.character, id: card!.id } };
+        const done = await client.send('messages.show', { history: tab.title.history, to });
+        if (!done.ok) return done.error;
+        const activated = await pageWindow.home.send('tabs.activate', { id: tab.id });
+        if (!activated.ok) return activated.error;
+        shown();
+        return null;
+    };
     const swipesHost = document.createElement('div');
     document.body.append(swipesHost);
     const seenSwipes = createSeen(() => client.version(SWIPES_LIST_VIEW));
@@ -775,7 +786,13 @@ export function start(options: StartOptions) {
                 get openedList() {
                     return openedList();
                 },
-                old: options.swipes,
+                old: {
+                    ...options.swipes,
+                    async go(_place, to) {
+                        const error = await showOpening(to);
+                        if (error !== null) options.tabs.failed(error);
+                    },
+                },
                 seen: seenSwipes,
                 onClose: () => setOpenedList(null),
             }),

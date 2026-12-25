@@ -16,12 +16,14 @@ export function chatVoices(line: ChatLine, place: string, loadsOutside: (message
         const avatars = line.present().map((person) => person.avatar);
         return avatar === undefined || avatars.includes(avatar) ? avatars : [...avatars, avatar];
     };
-    const macrosOf = (message: Message): MessageVoice['macros'] => {
+    const scopeOf = (message: Message) => {
         const played = message.role === 'user' && isId(message.speaker) ? message.speaker : null;
-        const scope =
-            message.role === 'user'
-                ? { speaker: null, persona: played, user: played === null && message.name !== '' ? message.name : null }
-                : { speaker: message.name, persona: message.authorship?.persona ?? null, user: null };
+        return message.role === 'user'
+            ? { speaker: null, persona: played, user: played === null && message.name !== '' ? message.name : null }
+            : { speaker: message.name, persona: message.authorship?.persona ?? null, user: null };
+    };
+    const macrosOf = (message: Message): MessageVoice['macros'] => {
+        const scope = scopeOf(message);
         return (
             line
                 .macros()
@@ -40,6 +42,12 @@ export function chatVoices(line: ChatLine, place: string, loadsOutside: (message
                 outside: loadsOutside(message),
                 generated: message.authorship?.generated ?? [],
                 macros: macrosOf(message),
+                entries: part === 'text' ? line.links(message) : [],
+                written: {
+                    history: line.history,
+                    ...(message.message === null ? {} : { at: message.message }),
+                    ...scopeOf(message),
+                },
             }),
         /** `continued`: the message the reply adds to. */
         reply: (reply: RunningReply, continued: Message | null, part: MessageVoice['part'] = 'text') =>
@@ -60,6 +68,7 @@ export function chatVoices(line: ChatLine, place: string, loadsOutside: (message
                 outside: loadsOutside(),
                 generated: [],
                 macros: line.draftMacros(),
+                written: { history: line.history, speaker: null, persona: null, user: null },
             }),
     };
 }

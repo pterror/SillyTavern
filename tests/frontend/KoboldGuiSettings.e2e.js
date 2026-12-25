@@ -50,7 +50,7 @@ test('kai_settings.gui_settings: #kobold_gui_settings disables samplers, persist
         await page.evaluate(async (url) => {
             // @ts-ignore
             const headers = stTest.context().getRequestHeaders();
-            const keys = { main_api: 'kobold', 'kai_settings.api_server': url };
+            const keys = { main_api: 'kobold', 'kai_settings.api_server': url, 'kai_settings.gui_settings': false };
             const response = await fetch('/api/settings/save-partial', { method: 'POST', headers, body: JSON.stringify({ keys }) });
             if (!response.ok) throw new Error(`save-partial: ${response.status}`);
         }, kobold.url);

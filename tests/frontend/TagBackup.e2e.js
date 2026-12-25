@@ -1,7 +1,7 @@
 import { openTagManager } from './tag-manager-utils.js';
 import fs from 'node:fs';
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage } from './frontent-test-utils.js';
+import { storedCharacter, testSetup, openCharactersPage } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -44,7 +44,7 @@ async function createUncachedCharacter(page, name) {
         form.set('ch_name', name);
         const response = await fetch('/api/characters/create', { method: 'POST', headers: getRequestHeaders({ omitContentType: true }), body: form });
         if (!response.ok) throw new Error(`create failed: ${response.status}`);
-        return response.text();
+        return (await response.json()).character;
     }, name);
 }
 
@@ -65,7 +65,7 @@ test('Save to a file: includes uncached characters and tags', async ({ page }) =
     const backup = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
 
     expect(backup.tags.map(tag => tag.id)).toContain(tagId);
-    expect(backup.tag_map[avatar]).toEqual([tagId]);
+    expect(backup.tag_map[(await storedCharacter(page, avatar)).avatar]).toEqual([tagId]);
 });
 
 test('Save to a file: shows an error toast and downloads nothing on a 500', async ({ page }) => {

@@ -71,21 +71,6 @@ export const testSetup = {
 };
 
 /**
- * Waits until the chat `chat` of the character `avatar` holds `count` messages.
- * @param {import('@playwright/test').Page} page
- * @param {string} avatar
- * @param {string} chat
- * @param {number} count
- */
-export async function awaitChatMessages(page, avatar, chat, count) {
-    await expect.poll(() => page.evaluate(async ({ avatar, chat }) => {
-        // @ts-ignore
-        const response = await fetch('/api/chats/open', { method: 'POST', headers: stTest.context().getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar, chat }) });
-        return response.ok ? (await response.json()).messages.length : 0;
-    }, { avatar, chat }), { timeout: 30000 }).toBe(count);
-}
-
-/**
  * @param {import('@playwright/test').Page} page
  */
 export async function awaitLoaderGone(page) {
@@ -137,11 +122,12 @@ export async function openCharactersPage(page) {
  * Creates characters over the API, without telling the page's own code.
  * @param {import('@playwright/test').Page} page
  * @param {string[]} names
- * @param {{ greetings?: string[] }} [options]
+ * @param {{ greetings?: string[], fields?: Record<string, string> }} [options] `fields`: others of the form
+ *   /api/characters/create takes
  * @returns {Promise<string[]>} their ids
  */
-export function createCharacters(page, names, { greetings = [] } = {}) {
-    return page.evaluate(async ({ names, greetings }) => {
+export function createCharacters(page, names, { greetings = [], fields = {} } = {}) {
+    return page.evaluate(async ({ names, greetings, fields }) => {
         const headers = window['stTest'].context().getRequestHeaders({ omitContentType: true });
         const ids = [];
         for (const name of names) {
@@ -149,12 +135,13 @@ export function createCharacters(page, names, { greetings = [] } = {}) {
             form.set('ch_name', name);
             form.set('first_mes', greetings[0] ?? '');
             for (const text of greetings.slice(1)) form.append('alternate_greetings', text);
+            for (const [field, value] of Object.entries(fields)) form.set(field, value);
             const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
             if (!response.ok) throw new Error(`create failed: ${response.status}`);
             ids.push((await response.json()).character);
         }
         return ids;
-    }, { names, greetings });
+    }, { names, greetings, fields });
 }
 
 /**
@@ -192,23 +179,18 @@ export async function isFavorite(page, character) {
     return String((await storedCharacter(page, character)).fav) === 'true';
 }
 
-/**
- * Clicks the character `name` in the Characters page list and waits for `#char-info-panel` to open.
- * @param {import('@playwright/test').Page} page
- * @param {string} name
- */
-export async function openCharacterChatFromList(page, name) {
-    await openCharactersPage(page);
-    await characterRows(page).locator('.character_select', { hasText: name }).first().click();
-    await expect(page.locator('#char-info-panel')).toHaveClass(/openDrawer/);
-}
+/** The character editor, if its tab is in use. @param {import('@playwright/test').Page} page */
+export const characterEditor = page => page.locator('.page-tab[data-page="character"]:not([hidden])');
 
 /**
+ * Opens a character in the character editor.
  * @param {import('@playwright/test').Page} page
- * @param {string} tab
+ * @param {string} character id
  */
-export async function openInfoTab(page, tab) {
-    await page.locator(`label:has(> input[name="charInfoTabs_tab"][value="${tab}"])`).click();
+export async function editCharacter(page, character) {
+    const error = await page.evaluate(async character => (await import('/scripts/new-ui-page.js')).newUi().characterEditor.open(character), character);
+    expect(error).toBeNull();
+    await expect(characterEditor(page).getByRole('textbox', { name: 'Name', exact: true })).toBeVisible();
 }
 
 /**
@@ -291,31 +273,122 @@ export async function cacheCharacters(page, avatars) {
     if (missing.length > 0) throw new Error(`cacheCharacters: no such characters: ${missing.join(', ')}`);
 }
 
+/** The page with the messages, if its tab is in use. @param {import('@playwright/test').Page} page */
+export const messagesTab = page => page.locator('.page-tab[data-page=chat]').filter({ visible: true });
+
+/** The messages of the tab in use. @param {import('@playwright/test').Page} page */
+export const messagesIn = page => messagesTab(page).getByRole('feed', { name: 'Messages' }).getByRole('article');
+
+/** The text box for the next message. @param {import('@playwright/test').Page} page */
+export const chatBox = page => messagesTab(page).getByRole('textbox', { name: 'Message', exact: true });
+
 /**
- * @param {import('@playwright/test').Page} page
- * @param {string[]} ids
+ * Begins an edit of the message.
+ * @param {import('@playwright/test').Locator} message its article
+ * @returns {Promise<import('@playwright/test').Locator>} the editor, which has the focus
  */
-export async function cacheGroups(page, ids) {
-    const missing = await page.evaluate(async (ids) => {
-        const { getGroups, retainCachedGroups } = await import('/scripts/group-store.js');
-        if (!window['__testCachedGroups']) {
-            const kept = new Set();
-            window['__testCachedGroups'] = kept;
-            retainCachedGroups(() => kept);
-        }
-        for (const id of ids) window['__testCachedGroups'].add(id);
-        const cachedGroups = await getGroups(ids);
-        return ids.filter(id => !cachedGroups.has(id));
-    }, ids);
-    if (missing.length > 0) throw new Error(`cacheGroups: no such groups: ${missing.join(', ')}`);
+export async function editMessage(message) {
+    // A message shows its buttons once pointed at.
+    await message.hover();
+    await message.getByRole('button', { name: 'Edit', exact: true }).click();
+    const editor = message.getByRole('textbox', { name: 'Edit message' });
+    await expect(editor).toBeFocused();
+    return editor;
+}
+
+/**
+ * Types a message and sends it with Enter.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} text
+ */
+export async function say(page, text) {
+    await chatBox(page).click();
+    await page.keyboard.type(text);
+    await page.keyboard.press('Enter');
+}
+
+/**
+ * What an editor holds; macros and markup are drawn as something else.
+ * @param {import('@playwright/test').Locator} content its `.cm-content`
+ * @returns {Promise<string>}
+ */
+export function editorSource(content) {
+    return content.evaluate(async (element) => {
+        const { view } = await import('/live-editor-lib.js');
+        return view.EditorView.findFromDOM(element)?.state.doc.toString() ?? '';
+    });
+}
+
+/**
+ * Goes to the start with these characters.
+ * @param {import('@playwright/test').Page} page
+ * @param {string[]} characters ids
+ */
+export async function beginWith(page, characters) {
+    const failure = await page.evaluate(async ids => (await import('/scripts/new-ui-page.js')).newUi().characterActions('states.begin', ids), characters);
+    expect(failure).toBeNull();
+    await expect(chatBox(page)).toBeVisible({ timeout: 10000 });
+}
+
+/**
+ * Goes to a line with these characters that has these messages after the first one's greeting.
+ * @param {import('@playwright/test').Page} page
+ * @param {string[]} characters ids
+ * @param {({ text: string } | { as: 'character', speaker: string, text: string })[]} messages
+ * @returns {Promise<string[]>} the messages' ids
+ */
+export async function goToLine(page, characters, messages) {
+    await beginWith(page, characters);
+    const ids = await page.evaluate(async ({ characters, messages }) => {
+        const { act, sessionHeaderValue } = await import('/scripts/tab-session.js');
+        const done = async (type, payload) => {
+            const answer = await act(sessionHeaderValue(), type, payload);
+            if (!answer.ok) throw new Error(`${type}: ${answer.error}`);
+            return answer.outcome;
+        };
+        const { history } = await done('chats.start', { people: characters.map(character => ({ character })), hold: {} });
+        const { messages: ids } = await done('messages.add', { history, after: null, greeting: { speaker: characters[0], id: 0 }, messages });
+        await done('chats.open', { history, at: ids.at(-1) });
+        return ids;
+    }, { characters, messages });
+    await expect(messagesIn(page)).toHaveCount(messages.length + 1);
+    return ids;
 }
 
 /**
  * @param {import('@playwright/test').Page} page
+ * @param {string} character id
+ * @returns {Promise<any[]>} the messages up to the last point with the character, as `Message` in @st/chats/protocol
  */
-export function chatBox(page) {
-    return page.locator('#chat_box .cm-content');
+export function storedLine(page, character) {
+    return page.evaluate(async (character) => {
+        const headers = window['stTest'].context().getRequestHeaders();
+        const query = async (type, payload) => {
+            const answer = await (await fetch(`/api/ui/${type}`, { method: 'POST', headers, body: JSON.stringify(payload) })).json();
+            if (!answer.ok) throw new Error(`${type}: ${answer.error}`);
+            return answer.value;
+        };
+        const last = await query('states.last', { character });
+        if (last === null || last.at === null) return [];
+        return (await query('messages.read', { history: last.history, at: last.at, limit: 200 })).messages.reverse();
+    }, character);
 }
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name
+ * @returns {Promise<string>} the id of the first character of that name
+ */
+export function characterNamed(page, name) {
+    return page.evaluate(async (name) => {
+        const headers = window['stTest'].context().getRequestHeaders();
+        const response = await fetch('/api/characters/find', { method: 'POST', headers, body: JSON.stringify({ name }) });
+        return (await response.json()).ids[0];
+    }, name);
+}
+
+/** The character that every new account has. @param {import('@playwright/test').Page} page */
+export const seraphina = page => characterNamed(page, 'Seraphina');
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -527,31 +600,15 @@ export async function personaRows(page, avatars) {
 }
 
 /**
- * Creates a character with `/api/characters/create`, selects it with `selectCharacterByAvatar`, and opens
- * `#char-info-panel`.
+ * Creates a character and opens it in the character editor.
  * @param {import('@playwright/test').Page} page
  * @param {string} name
- * @returns {Promise<string>} the character's avatar
+ * @returns {Promise<string>} its id
  */
-export async function createCharacterWithInfoOpen(page, name) {
-    const avatar = await page.evaluate(async (name) => {
-        // @ts-ignore
-        const ctx = stTest.context();
-        const form = new FormData();
-        form.set('ch_name', name);
-        const response = await fetch('/api/characters/create', { method: 'POST', headers: ctx.getRequestHeaders({ omitContentType: true }), body: form });
-        if (!response.ok) throw new Error(`create failed: ${response.status}`);
-        const avatar = await response.text();
-        await ctx.getCharacters();
-        const { selectCharacterByAvatar } = await import('/script.js');
-        await selectCharacterByAvatar(avatar);
-        return avatar;
-    }, name);
-    await page.waitForFunction(n => window['stTest'].context().name2 === n, name);
-    const panel = page.locator('#char-info-panel');
-    if (!(await panel.evaluate(el => el.classList.contains('openDrawer')))) await page.locator('#charInfoDrawerIcon').click();
-    await expect(panel).toHaveClass(/openDrawer/);
-    return avatar;
+export async function createAndEdit(page, name) {
+    const [character] = await createCharacters(page, [name]);
+    await editCharacter(page, character);
+    return character;
 }
 
 /**

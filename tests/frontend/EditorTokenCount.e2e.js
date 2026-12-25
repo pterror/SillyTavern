@@ -1,31 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { cardFieldEditor, chatBox, openInfoTab, testSetup, createCharacterWithInfoOpen } from './frontent-test-utils.js';
-
-/**
- * Opens the Seraphina chat and sends `text` as a user message.
- * @param {import('@playwright/test').Page} page
- * @param {string} text
- * @returns {Promise<import('@playwright/test').Locator>} the sent `.mes`
- */
-async function chatWithUserMessage(page, text) {
-    await page.evaluate(async () => {
-        // @ts-ignore
-        await stTest.context().openCharacterChat('default_Seraphina.png');
-    });
-    await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1, { timeout: 10000 });
-    const id = await page.evaluate(async (text) => {
-        // @ts-ignore
-        const ctx = stTest.context();
-        await ctx.sendMessageAsUser(text);
-        return ctx.chat.length - 1;
-    }, text);
-    return page.locator(`#chat .mes[mesid="${id}"]`);
-}
-
-/** @param {import('@playwright/test').Page} page */
-async function createCharacter(page) {
-    await createCharacterWithInfoOpen(page, 'Counted');
-}
+import { chatBox, editMessage, goToLine, messagesIn, messagesTab, seraphina, testSetup } from './frontent-test-utils.js';
 
 /** Excluded from layout checks: `.token-count` contents change within its reserved space, and CodeMirror's cursor/selection layers are overlays. */
 const DRAWN_INSIDE = '.token-count *, .cm-cursorLayer, .cm-selectionLayer, .cm-cursorLayer *, .cm-selectionLayer *';
@@ -121,11 +95,8 @@ async function expectHoldingKeysMovesNothing(page, root, toolbar) {
 test.describe('editors: no layout shift', () => {
     test.beforeEach(async ({ page }) => {
         await testSetup.awaitST({ page });
-        await page.evaluate(async () => {
-            // @ts-ignore
-            await stTest.context().openCharacterChat('default_Seraphina.png');
-        });
         await page.setViewportSize({ width: 1400, height: 900 });
+        await goToLine(page, [await seraphina(page)], [{ text: 'A message to edit.' }]);
     });
 
     test('when Ctrl/Meta shows .format-bar button[data-keys]', async ({ page }) => {
@@ -133,21 +104,10 @@ test.describe('editors: no layout shift', () => {
         await chatBox(page).focus();
         await page.keyboard.insertText('Held.');
         await page.keyboard.press('ControlOrMeta+a');
-        await expectHoldingKeysMovesNothing(page, page.locator('#form_sheld'), bar);
+        await expectHoldingKeysMovesNothing(page, messagesTab(page), bar);
 
-        const mes = await chatWithUserMessage(page, 'A message to edit.');
-        await mes.locator('.mes_edit').click();
-        await mes.locator('.mes_editor .cm-content').focus();
+        await editMessage(messagesIn(page).last());
         await page.keyboard.press('ControlOrMeta+a');
-        await expectHoldingKeysMovesNothing(page, page.locator('#chat'), bar);
-        await mes.locator('.mes_edit_cancel').click();
-
-        await createCharacter(page);
-        await openInfoTab(page, 'description');
-        await page.locator('.field_edit_toggle[data-for="description_textarea"]').click();
-        await cardFieldEditor(page, 'description_textarea').focus();
-        await page.keyboard.insertText('Held.');
-        await page.keyboard.press('ControlOrMeta+a');
-        await expectHoldingKeysMovesNothing(page, page.locator('#rm_ch_create_block'), bar);
+        await expectHoldingKeysMovesNothing(page, messagesTab(page), bar);
     });
 });

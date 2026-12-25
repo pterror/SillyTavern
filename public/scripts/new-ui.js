@@ -59,6 +59,14 @@ async function post(path, body) {
     }
 }
 
+/** @type {import('./chat-text/message-drawing.js').NameValues} */
+async function nameValues({ history, at, speaker, persona, user }, sources) {
+    const answer = await post('/api/macros/values', { history, node_id: at, speaker, persona, user, macros: sources });
+    if (!answer.ok) return null;
+    const { values, about } = /** @type {any} */ (answer.value);
+    return { values: Object.fromEntries(sources.map((source, i) => [source, values[i]])), about };
+}
+
 /** @type {import('/ui/entry.js').StartOptions['chats']['attach']} */
 async function attach(file) {
     const refusal = await attachmentRefusal(file);
@@ -96,9 +104,9 @@ async function importFile(file, into) {
 }
 
 /**
- * @param {{ messages: ReturnType<typeof import('./chat-text/message-drawing.js').messageDrawing>, presets: import('/ui/entry.js').StartOptions['presets'], quietPrompt: (prompt: string) => Promise<string>, swipes: import('/ui/entry.js').StartOptions['swipes'], activations: import('/ui/entry.js').StartOptions['activations'], replies: import('/ui/entry.js').StartOptions['replies'], worldbuilding: import('/ui/entry.js').StartOptions['worldbuilding'], groupLists: import('/ui/entry.js').StartOptions['groupLists'], characterTags: import('/ui/entry.js').StartOptions['characterTags'], tagManager: import('/ui/entry.js').StartOptions['tagManager'], characterFields: import('/ui/entry.js').StartOptions['characterFields'], currentCharacter: () => string | null }} options
+ * @param {{ messages: ReturnType<typeof import('./chat-text/message-drawing.js').messageDrawing>, settingsStored: () => Promise<void>, presets:import('/ui/entry.js').StartOptions['presets'], swipes: import('/ui/entry.js').StartOptions['swipes'], activations: import('/ui/entry.js').StartOptions['activations'], replies: import('/ui/entry.js').StartOptions['replies'], worldbuilding: import('/ui/entry.js').StartOptions['worldbuilding'], groupLists: import('/ui/entry.js').StartOptions['groupLists'], characterTags: import('/ui/entry.js').StartOptions['characterTags'], tagManager: import('/ui/entry.js').StartOptions['tagManager'], characterFields: import('/ui/entry.js').StartOptions['characterFields'], currentCharacter: () => string | null }} options
  */
-export function startNewUi({ messages, quietPrompt, swipes, activations, replies, worldbuilding, currentCharacter, presets, groupLists, characterTags, tagManager, characterFields }) {
+export function startNewUi({ messages, settingsStored, swipes, activations, replies, worldbuilding, currentCharacter, presets, groupLists, characterTags, tagManager, characterFields }) {
     if (newUiStarted()) return newUi();
     const element = (/** @type {string} */ id) => {
         const found = document.getElementById(id);
@@ -124,9 +132,12 @@ export function startNewUi({ messages, quietPrompt, swipes, activations, replies
         characters: charactersPage,
         characterEditor: characterEditorPage,
         t: (text, key) => (isText(text) ? textString(text, { translate: (textKey) => translate(textKey) }) : translate(text, key ?? null)),
-        quietPrompt,
         chats: {
-            query, post, importFile, attach, generated, copy: copyText, sendsOnEnter: shouldSendOnEnter, suggesting: messages.suggesting,
+            query, post, importFile, attach, copy: copyText, sendsOnEnter: shouldSendOnEnter, suggesting: messages.suggesting, settingsStored,
+            async generated(body) {
+                await settingsStored();
+                return generated(body);
+            },
             settingLabel: setting => schemaOf(setting)?.label ?? null,
         },
         swipes,
@@ -136,7 +147,7 @@ export function startNewUi({ messages, quietPrompt, swipes, activations, replies
         },
         userTextEditor(host, editing) {
             const message = messageVoiceOf(editing.voice);
-            return message ? messages.editor(host, editing, message) : userTextEditor(host, editing);
+            return message ? messages.editor(host, editing, message, nameValues) : userTextEditor(host, editing);
         },
         activations,
         replies,

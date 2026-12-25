@@ -1,6 +1,6 @@
 import { assignedTag, chooseIn, chooseTag, listedTagIds, openTagManager, pickTag, tagDetail, tagRow, tagsField } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, createCharacterWithInfoOpen } from './frontent-test-utils.js';
+import { characterEditor, testSetup, openCharactersPage, createAndEdit } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -97,7 +97,7 @@ function recordRequests(page, path) {
  * @returns {Promise<string>}
  */
 async function openNewCharacter(page, name) {
-    const avatar = await createCharacterWithInfoOpen(page, name);
+    const avatar = await createAndEdit(page, name);
     await tagsField(page).waitFor({ state: 'visible', timeout: 10000 });
     return avatar;
 }
@@ -117,7 +117,7 @@ async function pickInTagInput(page, tagName) {
  */
 function pageCharacterTagIds(page, avatar) {
     return page.evaluate(avatar => {
-        const character = window['stTest'].context().characters.find(c => c.avatar === avatar);
+        const character = window['stTest'].context().characters.find(c => c.id === avatar);
         return [...(character.tag_ids ?? [])];
     }, avatar);
 }
@@ -216,7 +216,7 @@ test.describe('tag manager and character tag edits', () => {
         await createTags(browser, [{ id }]);
         await loadApp(page);
         const avatar = await openNewCharacter(page, 'TagEditsShowServerState');
-        const pill = assignedTag(page.locator('#tags_div'), id);
+        const pill = assignedTag(characterEditor(page), id);
 
         await page.route('**/api/tags/assign', route => route.fulfill(FAIL));
         await pickInTagInput(page, id);
@@ -250,7 +250,7 @@ test.describe('tag manager and character tag edits', () => {
         await page.route('**/api/tags/create', route => route.fulfill(FAIL));
         await pickInTagInput(page, tagName);
         await expect(page.locator('.toast-error', { hasText: 'Tags could not be created' })).toBeVisible();
-        await expect(page.locator('#tags_div [data-part=chip]')).toHaveCount(0);
+        await expect(assignedTag(characterEditor(page), tagName)).toHaveCount(0);
         expect(await pageCharacterTagIds(page, avatar)).toEqual([]);
         expect(await page.evaluate(async name => (await import('/scripts/tags.js')).tagsStore.getAll().some(tag => tag.name === name), tagName)).toBe(false);
         expect(assigns).toEqual([]);
@@ -260,7 +260,7 @@ test.describe('tag manager and character tag edits', () => {
         await pickInTagInput(page, tagName);
         await assigned;
         const id = await page.evaluate(async name => (await import('/scripts/tags.js')).tagsStore.getAll().find(tag => tag.name === name).id, tagName);
-        await expect(assignedTag(page.locator('#tags_div'), tagName)).toHaveCount(1);
+        await expect(assignedTag(characterEditor(page), tagName)).toHaveCount(1);
         expect(await storedCharacterTagIds(page, avatar)).toEqual([id]);
         expect((await storedTag(page, id)).name).toBe(tagName);
     });

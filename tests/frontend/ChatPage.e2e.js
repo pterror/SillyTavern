@@ -61,7 +61,7 @@ test.beforeEach(async ({ page }) => {
         pieceDelayMs: 50,
     });
     await testSetup.awaitST({ page });
-    mira = JSON.parse(await createCharacter(page, 'Mira', GREETING)).character;
+    mira = await createCharacter(page, 'Mira', GREETING);
     await connectLlamaCpp(page, mock.url, { streaming: true });
     await pick(page, /Start with/, 'Mira');
     await expect(chatOf(page).last).toContainText(GREETING);

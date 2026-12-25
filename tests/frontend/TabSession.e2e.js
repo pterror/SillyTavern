@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { betweenConnection } from './connection.js';
-import { testSetup, windowTabs } from './frontent-test-utils.js';
+import { beginWith, seraphina, testSetup, windowTabs } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -50,14 +50,11 @@ async function freshTab(context) {
 }
 
 /**
- * Opens Seraphina's chat and waits until the first #tab_strip tab names it.
+ * Goes to the start with Seraphina and waits until the first #tab_strip tab names her.
  * @param {import('@playwright/test').Page} page
  */
 async function openChat(page) {
-    await page.evaluate(async () => {
-        // @ts-ignore
-        await stTest.context().openCharacterChat('default_Seraphina.png');
-    });
+    await beginWith(page, [await seraphina(page)]);
     await expect(windowTabs(page).first()).toContainText('Seraphina');
 }
 

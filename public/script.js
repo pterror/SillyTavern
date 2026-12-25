@@ -118,7 +118,6 @@ import {
 import {
     debounce,
     delay,
-    trimToEndSentence,
     timestampToMoment,
     download,
     isDataURL,
@@ -958,7 +957,7 @@ function takeNotices() {
                 onTagsChanged();
                 return;
             }
-            if (message?.type === 'groups-changed') {
+            if (message?.type === 'tag-assignments-changed') {
                 onEntityTagsChanged();
                 return;
             }
@@ -1412,13 +1411,14 @@ async function firstLoadInit() {
             mediaAllowed: isExternalMediaAllowedWith,
             autoplay: mediaAutoplay,
             failed: error => console.error('The message editor could not be loaded:', error),
+            inlineName: (thing, picture) => newUi().names.inline(thing, picture),
             t,
         }),
         characterTags: characterTagsUi(),
         tagManager: tagManagerUi(),
         characterFields: characterFieldsUi(),
         groupLists: groupListsUi(() => { selected_button = 'characters'; select_rm_characters(); }),
-        quietPrompt: prompt => generateQuietPrompt({ quietPrompt: prompt }),
+        settingsStored,
         swipes: swipesOldPage,
         activations: activationsOldPage,
         replies: repliesOldPage,
@@ -3135,41 +3135,6 @@ export function substituteNames(content, { name1Override, name2Override, groupOv
     const char = name2Override ?? name2 ?? '';
     const group = groupOverride ?? (selected_group ? getGroupNames().join(', ') : char);
     return substituteNameMacros(String(content), { user: name1Override ?? name1 ?? '', char, group });
-}
-
-/**
- * Background generation based on the provided prompt.
- * @typedef {object} GenerateQuietPromptParams
- * @prop {string} [quietPrompt] Instruction prompt for the AI
- * @prop {boolean} [quietToLoud] Whether the message should be sent in a foreground (loud) or background (quiet) mode
- * @prop {boolean} [skipWIAN] Whether to skip addition of World Info and Author's Note into the prompt
- * @prop {string} [quietImage] Image to use for the quiet prompt
- * @prop {string} [quietName] Name to use for the quiet prompt (defaults to "System:")
- * @prop {number} [responseLength] Maximum response length. If unset, the global default value is used.
- * @prop {string} [forceAvatar] Avatar key of the character to use for this generation run. Works in groups only.
- * @prop {object} [jsonSchema] JSON schema to use for the structured generation. Usually requires a special instruction.
- * @prop {boolean} [removeReasoning] Parses and removes the reasoning block according to reasoning format preferences
- * @prop {boolean} [trimToSentence] Whether to trim the response to the last complete sentence
- * @param {GenerateQuietPromptParams} params Parameters for the quiet prompt generation
- * @returns {Promise<string>} Generated text. If using structured output, will contain a serialized JSON object.
- */
-export async function generateQuietPrompt({ quietPrompt = '', quietToLoud = false, skipWIAN = false, quietImage = null, quietName = null, responseLength = null, forceAvatar = null, jsonSchema = null, removeReasoning = true, trimToSentence = false } = {}) {
-    /** @type {GenerateOptions} */
-    const generateOptions = {
-        quiet_prompt: quietPrompt ?? '',
-        quietToLoud: quietToLoud ?? false,
-        skipWIAN: skipWIAN ?? false,
-        force_name2: true,
-        quietImage: quietImage ?? null,
-        quietName: quietName ?? null,
-        force_avatar: forceAvatar,
-        jsonSchema: jsonSchema ?? null,
-        responseLength: typeof responseLength === 'number' && responseLength > 0 ? responseLength : undefined,
-        removeReasoning,
-    };
-    let result = await Generate('quiet', generateOptions);
-    result = trimToSentence ? trimToEndSentence(result) : result;
-    return result;
 }
 
 /**
@@ -5027,6 +4992,15 @@ export async function saveSettings(...keys) {
         _settingsSaveWindow = { full: false };
     }
     return runSettingsSave(save);
+}
+
+/** Resolves once the server has the settings changed so far, or the user was told why not. */
+export async function settingsStored() {
+    const { full } = _settingsSaveWindow;
+    if (!full && pendingSettingsKeys.size === 0) return _saveQueue;
+    cancelDebounce(_debouncedSaveImpl);
+    _settingsSaveWindow = { full: false };
+    return runSettingsSave({ full });
 }
 
 /**

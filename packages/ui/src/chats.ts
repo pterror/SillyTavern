@@ -1,9 +1,12 @@
 import { chooseFiles } from '@st/kit';
 import { iconClass, viewOf } from '@st/kit/host';
+import { untrack } from 'solid-js';
 import { Brought } from '@st/activations/page';
 import { CHAT_ACTIONS, appliesHere, runByKey, runHere } from '@st/chats/page';
 import type { Attached, ChatAction, ChatPage, ChatPorts, Place, PromptShown, Where } from '@st/chats/page';
-import type { Listed } from '@st/chats/protocol';
+import { BOX_VIEW } from '@st/chats/protocol';
+import type { BoxView, Listed } from '@st/chats/protocol';
+import type { AppClient } from '@st/page/app';
 import type { Client } from '@st/page/client';
 import type { Command } from '@st/page/commands';
 import { text } from '@st/protocol/text';
@@ -34,6 +37,11 @@ export type OldChats = {
     attach(file: File): Promise<Attached>;
     /** The text a generation that isn't stored gives, as the active tab. Rejects with an Error for the user. */
     generated(body: unknown): Promise<string>;
+    /**
+     * Resolves once the server has the settings changed so far, which old code sends after a delay. `generated` waits
+     * for it itself.
+     */
+    settingsStored(): Promise<void>;
     copy(text: string): Promise<void>;
     /** Whether Enter in the text box sends, by the user's setting for this device. */
     sendsOnEnter(): boolean;
@@ -185,6 +193,7 @@ export function chatPorts(options: {
         writeForUser: (where) => orSaid(old.generated({ type: 'impersonate', ...asked(where) })),
         prompt: {
             async next(where, typed) {
+                await old.settingsStored();
                 const body = { type: 'normal', ...asked(where), ...(typed === '' ? {} : { message: { text: typed } }) };
                 const { itemization } = await answered<{ itemization: Itemization }>(
                     old.post('/api/generation/prompt', body),
@@ -202,7 +211,10 @@ export function chatPorts(options: {
             const view = client.view<RunningView>(RUNNING_VIEW);
             return {
                 running: () => view()?.rounds ?? [],
-                start: (asked) => client.send('replies.start', asked),
+                async start(asked) {
+                    await old.settingsStored();
+                    return client.send('replies.start', asked);
+                },
                 stop: (round) => client.send('replies.stop', { round }),
                 dismiss: (round) => client.send('replies.dismiss', { round }),
                 automatic: () => view()?.automatic ?? false,
@@ -228,6 +240,25 @@ export function chatPorts(options: {
         copy: (copied) => old.copy(copied),
         animated: options.animated,
         newId: () => crypto.randomUUID(),
+    };
+}
+
+/**
+ * Asks the model for a reply that isn't stored, where the messages end that the tab of `client` acts on. Call it while
+ * the tab is drawn. What it gives rejects with a Text.
+ */
+export function quietReply(client: AppClient, old: OldChats): (prompt: string) => Promise<string> {
+    const box = client.view<BoxView>(BOX_VIEW);
+    return async (prompt) => {
+        const end = untrack(box);
+        if (end == null) throw text`Open messages in a tab first.`;
+        const { history, owner } = end;
+        const where: Where = {
+            history,
+            at: 'message' in owner ? owner.message : null,
+            ...('greeting' in owner ? { greeting: owner.greeting } : {}),
+        };
+        return orSaid(old.generated({ type: 'quiet', quiet_prompt: prompt, ...asked(where) }));
     };
 }
 

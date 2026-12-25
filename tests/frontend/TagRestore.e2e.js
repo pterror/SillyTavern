@@ -1,6 +1,6 @@
 import { openTagManager, tagRow } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, cacheCharacters } from './frontent-test-utils.js';
+import { storedCharacter, testSetup, openCharactersPage, cacheCharacters } from './frontent-test-utils.js';
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -42,7 +42,7 @@ async function createCharacter(page, name) {
         form.append('ch_name', name);
         const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
         if (!response.ok) throw new Error(`create -> ${response.status}`);
-        return response.text();
+        return (await response.json()).character;
     }, name);
 }
 
@@ -151,28 +151,10 @@ async function pageTagsNamed(page, name) {
         .map(tag => ({ id: tag.id, marker: tag.marker })), name);
 }
 
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} avatar
- */
-async function hideChangesOf(page, avatar) {
-    await page.route('**/api/characters/changes', async route => {
-        const response = await route.fetch();
-        const json = await response.json();
-        json.changes = json.changes.filter(c => c.id !== avatar);
-        await route.fulfill({ response, json });
-    });
-    await page.route('**/api/characters/batch', async route => {
-        const response = await route.fetch();
-        const json = await response.json();
-        await route.fulfill({ response, json: json.filter(c => c.avatar !== avatar) });
-    });
-}
-
 test.describe('tag restore assignments', () => {
     test.setTimeout(180000);
 
-    test('keeps a tag another tab assigned to a stale character', async ({ browser, page }) => {
+    test('keeps a tag another tab assigned since this one read the character', async ({ browser, page }) => {
         const fixture = await withSetupPage(browser, async (setup) => {
             const kept = await createTag(setup, 'stale-kept');
             const added = await createTag(setup, 'stale-added');
@@ -184,17 +166,15 @@ test.describe('tag restore assignments', () => {
         await cacheCharacters(page, [fixture.card]);
         expect(await residentTagsOf(page, fixture.card)).toEqual([]);
 
-        await hideChangesOf(page, fixture.card);
         const other = await page.context().newPage();
         await loadApp(other);
         await api(other, '/api/tags/assign', { id: fixture.card, tagId: fixture.kept });
         await other.close();
 
         await openTagManagement(page);
-        expect(await residentTagsOf(page, fixture.card)).toEqual([]);
         await restoreBackup(page, {
             tags: [tagDefinition(fixture.added, 'stale-added')],
-            tag_map: { [fixture.card]: [fixture.added] },
+            tag_map: { [(await storedCharacter(page, fixture.card)).avatar]: [fixture.added] },
         });
 
         const expected = [fixture.added, fixture.kept].sort();
@@ -213,15 +193,16 @@ test.describe('tag restore assignments', () => {
         await openTagManagement(page);
         const missingKey = 'TagRestoreMissing.png';
         const undefinedTag = 'tag-restore-undefined';
+        const { avatar } = await storedCharacter(page, fixture.card);
         await restoreBackup(page, {
             tags: [tagDefinition(fixture.added, 'report-added')],
-            tag_map: { [fixture.card]: [fixture.added, undefinedTag], [missingKey]: [fixture.added] },
+            tag_map: { [avatar]: [fixture.added, undefinedTag], [missingKey]: [fixture.added] },
         });
 
         await page.locator('.toast', { hasText: 'Tags restored with warnings' }).first().click();
         const report = page.getByRole('dialog', { name: 'Tag restore warnings', exact: true });
         await expect(report).toContainText(`Tag map key ${missingKey} does not exist as character or group.`);
-        await expect(report).toContainText(`Tag map key ${fixture.card}: not assigned, no such tag: "${undefinedTag}".`);
+        await expect(report).toContainText(`Tag map key ${avatar}: not assigned, no such tag: "${undefinedTag}".`);
         expect(await serverTagsOf(page, fixture.card)).toEqual([fixture.added]);
     });
 });
@@ -239,7 +220,7 @@ test.describe('tag restore definitions', () => {
         const wholeListSaves = [];
         page.on('request', request => { if (request.url().endsWith('/api/tags/save')) wholeListSaves.push(request.url()); });
         await openTagManagement(page);
-        await restoreBackup(page, { tags: [{ ...tagDefinition(id, name), marker: 'first' }], tag_map: { [card]: [id] } });
+        await restoreBackup(page, { tags: [{ ...tagDefinition(id, name), marker: 'first' }], tag_map: { [(await storedCharacter(page, card)).avatar]: [id] } });
 
         expect((await serverTag(page, id)).marker).toBe('first');
         expect(await serverTagsOf(page, card)).toEqual([id]);

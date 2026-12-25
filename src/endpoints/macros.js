@@ -24,7 +24,8 @@ const MAX_MACRO_LENGTH = 100_000;
 /**
  * Descriptions shown in a name macro's pill. `user`: of the character the user plays. `group`: the card of each person
  * present. `char`: `characterAbout` of the named character, or all those cards where `{{char}}` is everyone present.
- * @typedef {{ user?: string, char?: string | CharacterAboutCard[], group?: CharacterAboutCard[] }} MentionAbout
+ * `avatars`: of the characters that `user` and `char` describe.
+ * @typedef {{ user?: string, char?: string | CharacterAboutCard[], group?: CharacterAboutCard[], avatars?: { user?: string, char?: string } }} MentionAbout
  */
 
 /**
@@ -98,6 +99,7 @@ export async function scopeNamesOf(directories, { chat = null, point: named, cha
             user: baseChatReplace(user?.card.data?.description?.trim(), { ...names, name2: mentioned?.name || undefined }) ?? '',
             char: present.speaker === null && scope.speaker === null ? members : mentioned ? abouts.get(mentioned.id) ?? '' : '',
             group: members,
+            avatars: { user: personas[String(played)]?.avatar, char: mentioned?.avatar },
         },
     };
 }
@@ -116,6 +118,7 @@ function macroValues({ names, about }, macros) {
             ...(named.includes('user') ? { user: about.user } : {}),
             ...(named.includes('char') ? { char: about.char } : {}),
             ...(named.includes('group') ? { group: about.group } : {}),
+            ...(named.includes('user') || named.includes('char') ? { avatars: about.avatars } : {}),
         },
     };
 }

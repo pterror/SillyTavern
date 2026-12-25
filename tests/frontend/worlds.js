@@ -108,7 +108,7 @@ export async function openWorld(page, name) {
  * @param {import('@playwright/test').Page} page
  * @param {string} name
  * @param {Record<string, unknown>} [more]
- * @returns {Promise<string>} the character's avatar
+ * @returns {Promise<string>} the character's id
  */
 export async function makeCharacter(page, name, more = {}) {
     return page.evaluate(async ({ name, more }) => {
@@ -120,19 +120,22 @@ export async function makeCharacter(page, name, more = {}) {
         form.set('json_data', JSON.stringify(card));
         const response = await fetch('/api/characters/create', { method: 'POST', headers: getRequestHeaders({ omitContentType: true }), body: form });
         if (!response.ok) throw new Error(`create failed: ${response.status}`);
-        return response.text();
+        return (await response.json()).character;
     }, { name, more });
 }
 
 /**
+ * Opens a character's own lorebook.
  * @param {import('@playwright/test').Page} page
- * @param {string} avatar
+ * @param {string} character id
  */
-export async function deleteCharacter(page, avatar) {
-    await page.evaluate(async (avatar) => {
-        const { getRequestHeaders } = await import('/scripts/request-headers.js');
-        await fetch('/api/characters/delete', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar, delete_chats: true }) });
-    }, avatar);
+export async function openCharacterBook(page, character) {
+    // In a setTimeout for the reason in openWorld().
+    await page.evaluate(async (character) => {
+        const { openCharacterBook } = await import('/scripts/world-links.js');
+        setTimeout(() => openCharacterBook(character));
+    }, character);
+    await expect(worldsPane(page)).toBeVisible();
 }
 
 /**

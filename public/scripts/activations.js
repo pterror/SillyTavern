@@ -3,7 +3,6 @@ import { isStoredNodeId } from './node-identity.js';
 import { attachActions, newUi } from './new-ui-page.js';
 import { chat } from '/scripts/chat-state.js';
 import { loreMarkRanges, loreMarksOf } from './chat-text/lore-marks.js';
-import { linkedEntry } from './chat-links.js';
 
 /** @type {Map<() => void, Element>} loreMarks() listener -> element showing the message text; dropped once that element is disconnected */
 const listeners = new Map();
@@ -118,7 +117,7 @@ function peekOf(word) {
     const latest = latestReply();
     if (word.matches('.chat-name')) {
         const thing = word.querySelector('[data-thing]')?.getAttribute('data-thing');
-        const world = thing ? linkedEntry(thing)?.world : null;
+        const world = word.getAttribute('data-world');
         const reply = latest !== null && chat.findLast(isReply)?.extra?.activations ? latest : null;
         return thing && world ? { entries: [{ book: world, entry: thing }], reply, latest: reply !== null } : null;
     }
@@ -152,7 +151,7 @@ let peekRequest = 0;
  */
 function openNamed(name) {
     const thing = name.querySelector('[data-thing]')?.getAttribute('data-thing');
-    const world = thing ? linkedEntry(thing)?.world : null;
+    const world = name.getAttribute('data-world');
     if (thing && world) newUi().worldbuilding.openEntryAt(world, thing);
 }
 
@@ -228,7 +227,7 @@ export function initLoreMarks() {
     });
     const focusedMark = () => document.activeElement?.closest('.mes_text .lore-mark') ?? null;
     const focusedName = () => document.activeElement?.closest('.mes_text .chat-name') ?? null;
-    attachActions(document.getElementById('chat'), {
+    attachActions(document.getElementById('sheld'), {
         when: () => focusedMark() !== null || focusedName() !== null,
         activate: () => {
             const mark = focusedMark();
