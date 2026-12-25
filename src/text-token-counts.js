@@ -1,5 +1,5 @@
 import { readSettingsFor } from './settings-reads.js';
-import { personaRecordsOf } from './persona-records.js';
+import { personaIn } from './persona-records.js';
 import { countWithConnection } from './connection-counts.js';
 import { textCountKey } from '../public/scripts/text-count-key.js';
 
@@ -34,9 +34,6 @@ const CHAT_TEXT_KEYS = Object.freeze([
     'system_prompt',
 ]);
 
-/** Group fields shown in text boxes. */
-const GROUP_TEXT_FIELDS = Object.freeze(['generation_mode_join_prefix', 'generation_mode_join_suffix']);
-
 /**
  * @param {unknown} value
  * @param {string[]} into
@@ -50,16 +47,14 @@ function textsIn(value, into = []) {
 }
 
 /**
- * Text-box settings texts plus the active persona's description.
+ * Text-box settings texts.
  * @param {Record<string, any>} settings as stored
- * @param {Readonly<Record<string, { description?: unknown }>>} personas by avatar (`personaRecordsOf`)
  * @returns {string[]}
  */
-export function settingsTexts(settings, personas) {
+function settingsTexts(settings) {
     const read = (/** @type {string} */ path) => path.split('.').reduce((at, key) => at?.[key], settings);
-    const persona = typeof settings.persona === 'string' && Object.hasOwn(personas, settings.persona) ? personas[settings.persona]?.description : undefined;
     const prompts = Array.isArray(settings.oai_settings?.prompts) ? settings.oai_settings.prompts.map((/** @type {any} */ prompt) => prompt?.content) : [];
-    return [...SETTINGS_TEXT_ROOTS.flatMap(path => textsIn(read(path))), ...textsIn(prompts), ...(typeof persona === 'string' ? [persona] : [])];
+    return [...SETTINGS_TEXT_ROOTS.flatMap(path => textsIn(read(path))), ...textsIn(prompts)];
 }
 
 /**
@@ -68,14 +63,6 @@ export function settingsTexts(settings, personas) {
  */
 export function chatTexts(metadata) {
     return CHAT_TEXT_KEYS.map(key => metadata?.[key]).filter(text => typeof text === 'string');
-}
-
-/**
- * @param {Record<string, any> | null | undefined} group
- * @returns {string[]}
- */
-export function groupTexts(group) {
-    return GROUP_TEXT_FIELDS.map(key => group?.[key]).filter(text => typeof text === 'string');
 }
 
 /**
@@ -99,14 +86,14 @@ export async function textCounts(directories, settingsContext, texts) {
 }
 
 /**
- * `textCounts` of `settingsTexts` for the context, plus `more`.
+ * `textCounts` of the text boxes' settings and the description of whom the user plays there, plus `more`.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./settings-reads.js').SettingsContext} settingsContext
  * @param {string[]} [more] e.g. the open chat's texts
  * @returns {Promise<TextCounts|null>}
  */
 export async function shownTextCounts(directories, settingsContext, more = []) {
-    const roots = [...new Set([...SETTINGS_TEXT_ROOTS.map(path => path.split('.')[0]), 'persona', 'power_user', 'oai_settings'])];
-    const settings = readSettingsFor(directories, settingsContext, roots);
-    return textCounts(directories, settingsContext, [...settingsTexts(settings, personaRecordsOf(directories)), ...more]);
+    const roots = [...new Set([...SETTINGS_TEXT_ROOTS.map(path => path.split('.')[0]), 'oai_settings'])];
+    const persona = await personaIn(directories, settingsContext);
+    return textCounts(directories, settingsContext, [...settingsTexts(readSettingsFor(directories, settingsContext, roots)), ...(persona ? [persona.description] : []), ...more]);
 }
