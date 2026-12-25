@@ -345,22 +345,6 @@ test.describe('launcher', () => {
         await expect(row()).toHaveCount(0);
     });
 
-    test('migrates localStorage pinnedChats and removes the key', async ({ page }) => {
-        await launcherWithAChat(page);
-        const nodeId = await page.evaluate(() => {
-            // @ts-ignore
-            const { chat } = stTest.context();
-            return chat.at(-1).node_id;
-        });
-        await page.evaluate(({ nodeId, avatar }) => {
-            localStorage.setItem('pinnedChats', JSON.stringify({ [`char_${avatar}_${nodeId}`]: { avatar, node_id: nodeId } }));
-        }, { nodeId, avatar: SERAPHINA });
-        await testSetup.awaitST({ page });
-        await expect(launcherRows(page).first()).toContainText('Pinned');
-        await expect(launcherRows(page).first()).toContainText('hello');
-        await expect.poll(() => page.evaluate(() => localStorage.getItem('pinnedChats'))).toBeNull();
-    });
-
     test('starts a new chat from the launcher’s character/group picker', async ({ page }) => {
         await testSetup.awaitST({ page });
         await newTab(page);

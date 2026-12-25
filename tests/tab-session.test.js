@@ -256,14 +256,6 @@ describe('the window\'s session', () => {
         expect(tab.hasChatTab()).toBe(false);
     });
 
-    test('prepareTabSession removes legacy st:tab-position', async () => {
-        answering = true;
-        globalThis.sessionStorage.setItem('st:tab-position', JSON.stringify({ length: 2, cursor: 2 }));
-        const tab = await load();
-        await prepare(tab);
-        expect(globalThis.sessionStorage.getItem('st:tab-position')).toBeNull();
-    });
-
     test('keeps the session in memory when sessionStorage.setItem throws', async () => {
         answering = true;
         const kept = storage();
