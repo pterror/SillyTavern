@@ -3,7 +3,7 @@ import express from 'express';
 import { delay } from '../../util.js';
 import { promptFailure } from '../../damaged.js';
 import { getOverrideHeaders } from '../../additional-headers.js';
-import { connectionOfRequest, settingsContextOf } from '../../settings-reads.js';
+import { connectionOfRequest } from '../../settings-reads.js';
 import { carriedSettings } from '../settings.js';
 import { connectionFor, koboldApiOf } from '../../connection.js';
 import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, describeTokenizer, tokenizerIdentity } from '../../tokenizer-resolve.js';
@@ -13,10 +13,9 @@ import { readTextCompletionConnection, resolveTextCompletionGenerationInput } fr
 import { createTextCompletionParameters } from '../../text-completion-parameters.js';
 import { tokenizerStateFor } from '../../connection-counts.js';
 import { buildTextCompletionPrompt } from '../../prompt/text-prompt.js';
-import { textCompletionQuietInput } from '../../page-writes.js';
 import { withStoredMessages } from '../../stored-messages.js';
 import { answerReply } from '../../assistant-reply-persist.js';
-import { anchorOf, isChatTurn, openReplyTurn, pendingReplyOf } from '../../reply-turn.js';
+import { anchorOf, isChatTurn, openReplyTurn, pendingReplyOf, textCompletionQuietInput } from '../../reply-turn.js';
 import { withGenerationStop } from '../../generation-stop.js';
 import { forwardAndPersistCompactStream } from './text-completions.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
@@ -28,17 +27,15 @@ export const router = express.Router();
  * @param {import('../../users.js').UserDirectoryList} directories
  * @param {object} params
  * @param {import('express').Request} [params.request]
- * @param {string} [params.characterAvatar]
- * @param {string} [params.groupId]
+ * @param {bigint | null} [params.speaker] who replies
  * @param {import('../../chat-request.js').ChatContext} params.chat
  * @param {string|null} params.nodeId
  * @param {string} [params.type]
  * @param {boolean} [params.isImpersonate]
  * @param {boolean} [params.isContinue]
  * @param {boolean} [params.isSwipe]
- * @param {string} [params.userMessageText]
- * @param {object} [params.userMessageExtra]
- * @param {string|null} [params.userMessagePersona]
+ * @param {import('../../settings-reads.js').SettingsContext} params.settingsContext
+ * @param {Record<string, any> | null} [params.userMessage] sent with the request, not stored yet
  * @param {object} [params.macroExtras]
  * @param {boolean} [params.skipWorldInfoAndNote] Omit lorebook entries and the author's note.
  * @param {boolean} [params.forceName2] Start the reply line with `name2`.
@@ -46,16 +43,16 @@ export const router = express.Router();
  * @returns {Promise<{ params: object, prompt: string, anchorNodeId: string|null, anchorContent: object|null, activations: import('../../world-info/activation-record.js').ActivationRecord|null, tokenCountRows: import('../../token-count-store.js').PendingTokenRows, name1: string, name2: string, warnings: object[], itemize: () => Promise<import('../../prompt-itemization.js').PromptItemization> }>}
  */
 export async function buildRawActionKoboldRequest(directories, {
-    request, characterAvatar, groupId, chat, nodeId,
-    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra, userMessagePersona,
+    request, speaker = null, chat, nodeId, settingsContext,
+    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessage,
     tokenizerOptions = {}, macroExtras = {}, responseLength, dryRun = false, skipWorldInfoAndNote = false, forceName2 = false,
 } = {}) {
-    const tokenizer = await koboldTokenizer(directories, { request, settingsContext: await settingsContextOf(directories, { avatar: characterAvatar, groupId, chat, nodeId }), isHorde: Boolean(macroExtras.isHorde), tokenizerOptions });
+    const tokenizer = await koboldTokenizer(directories, { request, settingsContext, isHorde: Boolean(macroExtras.isHorde), tokenizerOptions });
     const { encodeTokens, countTokens, koboldFlags } = tokenizer;
 
     const orchestratorInput = await resolveTextCompletionGenerationInput(directories, {
-        avatar: characterAvatar, groupId, mainApi: 'kobold', chatContext: chat, nodeId,
-        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, userMessagePersona, skipWorldInfoAndNote, forceName2,
+        speaker, mainApi: 'kobold', chatContext: chat, nodeId,
+        type, isImpersonate, isContinue, isSwipe, userMessage, skipWorldInfoAndNote, forceName2,
         countTokens, encodeTokens, amountGen: responseLength, macroExtras: { ...macroExtras, koboldFlags, isDryRun: dryRun },
     });
 
@@ -65,7 +62,7 @@ export async function buildRawActionKoboldRequest(directories, {
     const anchorContent = orchestratorInput.chat.length > 0 ? orchestratorInput.chat[orchestratorInput.chat.length - 1] : null;
 
     return {
-        params: assembled.generate_data, prompt: assembled.combinedPrompt, anchorNodeId, anchorContent, activations: assembled.activations, tokenCountRows: tokenizer.pending,
+        params: assembled.generate_data, prompt: assembled.combinedPrompt, anchorNodeId, anchorContent, activations: assembled.activations, timedEffects: assembled.timedEffects, tokenCountRows: tokenizer.pending,
         name1: orchestratorInput.name1, name2: orchestratorInput.name2,
         warnings: tokenizer.warnings(assembled.droppedEntries),
         itemize: async () => ({ ...(await assembled.itemize()), tokenizer: tokenizer.describe() }),

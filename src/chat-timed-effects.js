@@ -8,7 +8,7 @@ import { entryObject } from './world-info-engine.js';
  * @typedef {import('./world-info/timed-effects.js').HeldEffect} HeldEffect
  * @typedef {import('./world-info/timed-effects.js').TimedEffect} TimedEffect
  * @typedef {import('./world-info/timed-effects.js').TimedEffects} TimedEffects
- * @typedef {{ key: string, value: string | null }} HeldChange `value` null: the key is unset
+ * @typedef {import('./chat-engine.js').StateOp} StateOp
  */
 
 /**
@@ -18,7 +18,9 @@ export function scannedMessageCount(messages) {
     return messages.filter(message => !isSystemChatItem(message)).length;
 }
 
-const valueOf = (/** @type {TimedEffect} */ { start, end, protected: isProtected }) => JSON.stringify({ start, end, protected: isProtected });
+const valueOf = (/** @type {TimedEffect} */ { start, end, protected: isProtected }) => ({ start, end, protected: isProtected });
+
+const isSame = (/** @type {TimedEffect} */ a, /** @type {TimedEffect} */ b) => a.start === b.start && a.end === b.end && a.protected === b.protected;
 
 /**
  * The timed effects a point holds.
@@ -39,18 +41,18 @@ export async function timedEffectsAt(store, point) {
  * What to write at a point that holds `before` so that it holds `after`.
  * @param {TimedEffects} before
  * @param {TimedEffects} after
- * @returns {HeldChange[]}
+ * @returns {StateOp[]}
  */
 export function timedEffectChanges(before, after) {
-    /** @type {HeldChange[]} */
+    /** @type {StateOp[]} */
     const changes = [];
     for (const effect of HELD_EFFECTS) {
         for (const entry of before[effect].keys()) {
-            if (!after[effect].has(entry)) changes.push({ key: timedKey(effect, entry), value: null });
+            if (!after[effect].has(entry)) changes.push({ key: timedKey(effect, entry) });
         }
         for (const [entry, now] of after[effect]) {
             const had = before[effect].get(entry);
-            if (!had || valueOf(had) !== valueOf(now)) changes.push({ key: timedKey(effect, entry), value: valueOf(now) });
+            if (!had || !isSame(had, now)) changes.push({ key: timedKey(effect, entry), value: valueOf(now) });
         }
     }
     return changes;
@@ -61,11 +63,11 @@ export function timedEffectChanges(before, after) {
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @param {{ entry: bigint, effect: HeldEffect, active: boolean, start: number }} p `entry`: its own id, not that of its
  *   place in a lorebook; `start`: messages scanned now (`scannedMessageCount`)
- * @returns {Promise<HeldChange | null>}
+ * @returns {Promise<StateOp | null>}
  */
 export async function timedEffectChange(lib, { entry, effect, active, start }) {
     const key = timedKey(effect, entry);
-    if (!active) return { key, value: null };
+    if (!active) return { key };
     const [stored] = await lib.entities([entry]);
     if (!stored || stored.type !== TYPE.entry || stored.binned) return null;
     const duration = Number(/** @type {Record<string, any>} */ (entryObject(stored))[effect]);

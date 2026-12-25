@@ -16,7 +16,7 @@ import { setAdditionalHeaders, setAdditionalHeadersByType } from '../../addition
 import { createHash } from 'node:crypto';
 import { pipeLlamaCppCompactStream, createBackpressureWriter, createGenerationRecord, createResumableWriter, detachFromResponse, encodeContent, encodeReplyFrame, encodeIndexFrame, encodeReasoningFrame, encodeProbabilitiesFrame, encodeControlFrame, writeStoredMessagesFrame } from './llamacpp-compact-stream.js';
 import { resolveTextGenBackend, textServerOf } from '../../textgen-backend-resolve.js';
-import { connectionOfRequest, readSettingsFor, settingsContextOf } from '../../settings-reads.js';
+import { connectionOfRequest, readSettingsFor } from '../../settings-reads.js';
 import { carriedSettings } from '../settings.js';
 import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, describeTokenizer, tokenizerIdentity } from '../../tokenizer-resolve.js';
 import { createLlamaCppPropsCheck, llamaCppPropsModelName } from '../../llamacpp-props.js';
@@ -27,12 +27,11 @@ import { readTextCompletionConnection, resolveTextCompletionGenerationInput } fr
 import { createTextCompletionParameters } from '../../text-completion-parameters.js';
 import { tokenizerStateFor } from '../../connection-counts.js';
 import { buildTextCompletionPrompt } from '../../prompt/text-prompt.js';
-import { textCompletionQuietInput } from '../../page-writes.js';
 import { withStoredMessages } from '../../stored-messages.js';
 import { answerLogprobs } from '../../reply-logprobs.js';
 import { answerReply, isStoredReply, isUnstoredReply, persistAssistantReply, replyTextAsPageShows, unreadableReplyWarning } from '../../assistant-reply-persist.js';
 import { noteReplyReasoning, noteReplyText, StreamedChoices } from '../../reply-reasoning.js';
-import { anchorOf, isChatTurn, openReplyTurn, pendingReplyOf } from '../../reply-turn.js';
+import { anchorOf, isChatTurn, openReplyTurn, pendingReplyOf, textCompletionQuietInput } from '../../reply-turn.js';
 import { logBackendFailure } from '../../backend-unreachable.js';
 import { withGenerationStop, generationIdFor, isGenerationStopped, onGenerationStop, onGenerationStopFlush, stoppableController } from '../../generation-stop.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
@@ -424,29 +423,26 @@ router.post('/props', carriedSettings('server properties weren\'t loaded'), asyn
  * @param {import('../../users.js').UserDirectoryList} directories
  * @param {object} params
  * @param {import('express').Request} [params.request]
- * @param {string} [params.characterAvatar]
- * @param {string} [params.groupId]
+ * @param {bigint | null} [params.speaker] who replies
  * @param {import('../../chat-request.js').ChatContext} params.chat
  * @param {string|null} params.nodeId
  * @param {string} [params.type]
  * @param {boolean} [params.isImpersonate]
  * @param {boolean} [params.isContinue]
  * @param {boolean} [params.isSwipe]
- * @param {string} [params.userMessageText]
- * @param {object} [params.userMessageExtra]
- * @param {string|null} [params.userMessagePersona]
- * @param {import('../../page-writes.js').QuietPrompt} [params.quiet]
+ * @param {import('../../settings-reads.js').SettingsContext} params.settingsContext
+ * @param {Record<string, any> | null} [params.userMessage] sent with the request, not stored yet
+ * @param {import('../../reply-turn.js').QuietPrompt} [params.quiet]
  * @param {boolean} [params.skipWorldInfoAndNote] Omit lorebook entries and the author's note.
  * @param {boolean} [params.forceName2] Start the reply line with `name2`.
  * @param {boolean} [params.dryRun] Build the prompt without side effects.
  * @returns {Promise<{ params: object, prompt: string, backend: {type: string, serverUrl: string, model: string|undefined, secretId: string|undefined}, stream: boolean, anchorNodeId: string|null, anchorContent: object|null, activations: import('../../world-info/activation-record.js').ActivationRecord|null, tokenizerIdentity: string|null, tokenCountRows: import('../../token-count-store.js').PendingTokenRows, name1: string, name2: string, warnings: object[], itemize: () => Promise<import('../../prompt-itemization.js').PromptItemization> }>}
  */
 export async function buildRawActionTextCompletionRequest(directories, {
-    request, characterAvatar, groupId, chat, nodeId,
-    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra, userMessagePersona,
+    request, speaker = null, chat, nodeId, settingsContext,
+    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessage,
     tokenizerOptions = {}, quiet = {}, responseLength, dryRun = false, skipWorldInfoAndNote = false, forceName2 = false,
 } = {}) {
-    const settingsContext = await settingsContextOf(directories, { avatar: characterAvatar, groupId, chat, nodeId });
     const backend = resolveTextGenBackend(directories, settingsContext);
 
     const { textgenerationwebui_settings: textgenSettings = {} } = readSettingsFor(directories, settingsContext, ['textgenerationwebui_settings']);
@@ -458,8 +454,8 @@ export async function buildRawActionTextCompletionRequest(directories, {
     else if (llamaCppProps.props) rememberChatTemplate(backend, /** @type {any} */ (llamaCppProps.props).chat_template);
 
     const orchestratorInput = await resolveTextCompletionGenerationInput(directories, {
-        avatar: characterAvatar, groupId, chatContext: chat, nodeId,
-        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, userMessagePersona, skipWorldInfoAndNote, forceName2,
+        speaker, chatContext: chat, nodeId,
+        type, isImpersonate, isContinue, isSwipe, userMessage, skipWorldInfoAndNote, forceName2,
         countTokens, encodeTokens, countPromptTokens, amountGen: responseLength, macroExtras: { ...textCompletionQuietInput(quiet), isDryRun: dryRun },
     });
 
@@ -470,7 +466,7 @@ export async function buildRawActionTextCompletionRequest(directories, {
     const anchorContent = orchestratorInput.chat.length > 0 ? orchestratorInput.chat[orchestratorInput.chat.length - 1] : null;
 
     return {
-        params: assembled.generate_data, prompt: assembled.combinedPrompt, backend, anchorNodeId, anchorContent, activations: assembled.activations, tokenizerIdentity: tokenizer.identity,
+        params: assembled.generate_data, prompt: assembled.combinedPrompt, backend, anchorNodeId, anchorContent, activations: assembled.activations, timedEffects: assembled.timedEffects, tokenizerIdentity: tokenizer.identity,
         stream: Boolean(textgenSettings.streaming) && type !== 'quiet',
         model: backend.model
             ?? (llamaCppProps.props ? llamaCppPropsModelName(llamaCppProps.props) : undefined)

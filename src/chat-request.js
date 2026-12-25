@@ -1,9 +1,10 @@
 import { draftOwnerOf } from './chat-drafts.js';
 import { baseOf } from './draft-merge.js';
 import { TYPE } from './library-codes.js';
-import { messageWriter } from './message-writer.js';
+import { messageWriter, pointOfTab } from './message-writer.js';
+import { presentIds } from './present.js';
 import { deviceHeaderOf, requestSession, sessionHeaderOf } from './request-session.js';
-import { idIn } from './settings-reads.js';
+import { idIn, settingsContextOf } from './settings-reads.js';
 import { requestStore } from './user-stores.js';
 
 /**
@@ -70,6 +71,17 @@ async function isAtStart({ store: { chats }, tree, session }) {
 }
 
 /**
+ * The point whose state applies to a reply.
+ * @param {ChatContext} chat
+ * @param {{ nodeId?: string | null, replacesLast?: boolean }} at as for `loadChatHistory`
+ * @returns {Promise<import('./held.js').Point>} the start where `nodeId` names no message
+ */
+export async function pointOfReply({ store: { chats }, tree }, { nodeId, replacesLast = false }) {
+    const message = nodeId == null ? null : await chats.messageOf(tree, nodeId);
+    return { tree, at: (replacesLast ? message?.parent : message?.id) ?? null };
+}
+
+/**
  * What a prompt is built from. A damaged message throws a `DamagedRefusal`.
  * @param {ChatContext | null | undefined} chat
  * @param {{ nodeId?: string | null, replacesLast?: boolean }} at `replacesLast`: the reply takes the place of the last
@@ -86,9 +98,20 @@ export async function loadChatHistory(chat, { nodeId, replacesLast = false }) {
         const messages = chat.pendingFirstMessage?.messages.map(message => ({ ...message, node_id: null })) ?? [];
         return { chat: messages, metadata: await chats.held(tree, null), point: { tree, at: null }, resolvedNodeId: null };
     }
-    const end = await chats.messageOf(tree, nodeId);
-    const loaded = end ? await chats.load({ tree, at: nodeId, damaged: replacesLast ? 'last' : 'none' }) : null;
+    const loaded = await chats.load({ tree, at: nodeId, damaged: replacesLast ? 'last' : 'none' });
     if (!loaded) return none;
-    const point = { tree, at: replacesLast ? end.parent ?? null : end.id };
+    const point = await pointOfReply(chat, { nodeId, replacesLast });
     return { chat: loaded.messages, metadata: replacesLast ? await chats.held(tree, point.at) : loaded.metadata, point, resolvedNodeId: loaded.node_id };
+}
+
+/**
+ * The settings of a chat where nobody is about to speak: those of the only person present, too.
+ * @param {ChatContext} chat
+ * @param {import('./held.js').Point} [point] default: where the tab is
+ * @returns {Promise<import('./settings-reads.js').SettingsContext>}
+ */
+export async function chatSettings(chat, point) {
+    const at = point ?? await pointOfTab(chat);
+    const present = await presentIds(chat.store.lib.store, at);
+    return settingsContextOf(chat.directories, { character: present.length === 1 ? present[0].id : null, point: at, tab: chat.tab });
 }

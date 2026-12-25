@@ -89,7 +89,7 @@ export function getMediaIndex(mes) {
  * @param {ChatMessage} message
  * @param {string | undefined} speaker
  */
-const isByAnother = (message, speaker) => message.speaker !== undefined && message.speaker !== 'unknown' && message.speaker !== speaker;
+const isByAnother = (message, speaker) => message.speaker !== undefined && message.speaker !== 'unknown' && message.speaker !== speaker && !message.extra?.tool_invocations;
 
 /**
  * @param {ChatMessage[]} chat

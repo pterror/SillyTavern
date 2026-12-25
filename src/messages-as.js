@@ -1,15 +1,17 @@
-import { avatarRefString } from './avatar-refs.js';
-import { TYPE } from './library-codes.js';
-import { peopleOf } from './present.js';
+/**
+ * Messages a person writes: as whom they play, as a character, or as nobody.
+ */
 import { extractMessageBias } from './prompt-line-formatting.js';
-import { tagNameKey } from '../public/scripts/hash-utils.js';
+import { readSettingsFor, idIn, settingsContextOf } from './settings-reads.js';
+import { sanitizeUserMessageExtra } from './user-message-extra.js';
 
+/** Held at a point: the name narration has there. */
 export const NARRATOR_NAME_KEY = 'narrator_name';
 const NARRATOR_NAME_DEFAULT = 'System';
 const COMMENT_NAME = 'Note';
-const DEFAULT_AVATAR = 'img/ai4.png';
-const NARRATOR_AVATAR = 'img/five.png';
-const COMMENT_AVATAR = 'img/quill.png';
+
+/** The character asked to speak isn't in the library. */
+export class NoSuchSpeaker extends Error {}
 
 /**
  * True when `text` is only a `{{bias}}` macro; such messages are left out of prompts.
@@ -20,91 +22,98 @@ function onlyBias(text) {
 }
 
 /**
- * @param {boolean} compact
- * @param {Record<string, unknown>} [more]
+ * @param {import('./user-stores.js').UserStore} store
+ * @param {bigint} id
+ * @returns {Promise<string>} the character's name
+ * @throws {NoSuchSpeaker}
  */
-function extraOf(compact, more = {}) {
-    return { ...more, gen_id: Date.now(), isSmallSys: compact, api: 'manual' };
+async function nameOf({ lib, people }, id) {
+    if (await lib.character(id, { fields: [], lists: [] }) === null) throw new NoSuchSpeaker(`Character not found: ${id}`);
+    return (await people.speakers([id])).get(id)?.name ?? '';
 }
 
 /**
  * @param {import('./chat-request.js').ChatContext} chat
- * @param {string} name character name or avatar
- * @returns {Promise<import('./chat-codec.js').Speaker | null>} the chat's own characters match first, then the library
+ * @param {object} p
+ * @param {string} p.text
+ * @param {unknown} [p.extra] files and media; anything else in it is left out
+ * @param {string} [p.speaker] a character's id or `'nobody'`; default: whom the tab plays
+ * @returns {Promise<Record<string, any>>}
+ * @throws {NoSuchSpeaker}
  */
-export async function characterNamed(chat, name) {
-    const { people, lib } = chat.store;
-    const present = await peopleOf(lib, chat);
-    const own = [...(await people.speakers((present?.people ?? []).map(person => person.id))).values()];
-    const key = tagNameKey(name);
-    const ownMatch = own.find(s => s.avatar === name || tagNameKey(s.name) === key);
-    if (ownMatch) return ownMatch;
-    const [avatar] = (await lib.findCharacters({ name })).ids;
-    return avatar === undefined ? null : (await people.byAvatar([avatar])).get(avatar) ?? null;
+export async function userMessage(chat, { text, extra, speaker }) {
+    const { persona } = speaker === undefined ? await chat.writer() : { persona: speaker };
+    const id = idIn(persona);
+    const character = id !== null && (speaker !== undefined || await chat.store.lib.character(id, { fields: [], lists: [] }) !== null) ? id : null;
+    const bias = extractMessageBias(text);
+    return {
+        name: character === null ? await username(chat) : await nameOf(chat.store, character),
+        speaker: character === null ? 'nobody' : String(character),
+        is_user: true,
+        is_system: onlyBias(text),
+        send_date: new Date().toISOString(),
+        mes: text,
+        extra: { ...sanitizeUserMessageExtra(extra), ...(bias ? { bias } : {}) },
+    };
+}
+
+/** @param {import('./chat-request.js').ChatContext} chat */
+async function username({ directories, tab, tree }) {
+    const { username: name } = /** @type {Record<string, any>} */ (readSettingsFor(directories, await settingsContextOf(directories, { point: { tree, at: null }, tab }), ['username']));
+    return typeof name === 'string' && name !== '' ? name : 'User';
 }
 
 /**
- * @param {object} p
- * @param {string} p.text
- * @param {string} p.name
- * @param {import('./chat-codec.js').Speaker | null} p.character
- * @param {import('./chat-codec.js').Speaker | null} p.avatarCharacter character whose avatar the message shows
- * @param {string | null} p.chatAvatar the chat's character; null in a group chat
- * @param {boolean} p.compact
+ * @param {import('./user-stores.js').UserStore} store
+ * @param {{ text: string, speaker: bigint, compact?: boolean }} p
+ * @returns {Promise<Record<string, any>>}
+ * @throws {NoSuchSpeaker}
  */
-export function characterMessage({ text, name, character, avatarCharacter, chatAvatar, compact }) {
+export async function characterMessage(store, { text, speaker, compact = false }) {
     const mes = text.trim();
-    /** @type {{ force_avatar?: string, original_avatar?: string }} */
-    let avatar = {};
-    if (avatarCharacter && avatarCharacter.avatar !== chatAvatar) {
-        avatar = { force_avatar: avatarRefString(TYPE.character, avatarCharacter.avatar), original_avatar: avatarCharacter.avatar };
-    } else if (!avatarCharacter) {
-        avatar = { force_avatar: DEFAULT_AVATAR, original_avatar: DEFAULT_AVATAR };
-    }
     return {
-        name: character?.name || name,
+        name: await nameOf(store, speaker),
+        speaker: String(speaker),
         is_user: false,
         is_system: onlyBias(mes),
         send_date: new Date().toISOString(),
         mes,
-        ...avatar,
-        extra: extraOf(compact),
+        extra: { isSmallSys: compact, api: 'manual' },
     };
 }
 
 /**
  * @param {object} p
  * @param {string} p.text
- * @param {string | null} p.name
- * @param {Record<string, unknown>} p.chatMetadata
- * @param {boolean} p.compact
+ * @param {string | null} [p.name]
+ * @param {Record<string, unknown>} p.held what the point holds
+ * @param {boolean} [p.compact]
  */
-export function narratorMessage({ text, name, chatMetadata, compact }) {
-    const stored = chatMetadata[NARRATOR_NAME_KEY];
+export function narratorMessage({ text, name = null, held, compact = false }) {
+    const stated = held[NARRATOR_NAME_KEY];
     return {
-        name: name ?? (typeof stored === 'string' && stored !== '' ? stored : NARRATOR_NAME_DEFAULT),
+        name: name ?? (typeof stated === 'string' && stated !== '' ? stated : NARRATOR_NAME_DEFAULT),
+        speaker: 'nobody',
         is_user: false,
         is_system: onlyBias(text),
         send_date: new Date().toISOString(),
         mes: text.trim(),
-        force_avatar: NARRATOR_AVATAR,
-        extra: extraOf(compact, { type: 'narrator' }),
+        extra: { type: 'narrator', isSmallSys: compact, api: 'manual' },
     };
 }
 
 /**
- * @param {object} p
- * @param {string} p.text
- * @param {boolean} p.compact
+ * A message prompts leave out.
+ * @param {{ text: string, compact?: boolean }} p
  */
-export function commentMessage({ text, compact }) {
+export function commentMessage({ text, compact = false }) {
     return {
         name: COMMENT_NAME,
+        speaker: 'nobody',
         is_user: false,
         is_system: true,
         send_date: new Date().toISOString(),
         mes: text.trim(),
-        force_avatar: COMMENT_AVATAR,
-        extra: extraOf(compact, { type: 'comment' }),
+        extra: { type: 'comment', isSmallSys: compact, api: 'manual' },
     };
 }

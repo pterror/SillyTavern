@@ -250,19 +250,15 @@ router.post('/current/trim', currentTokenizerRoute(
 
 /**
  * @param {import('express').Request} request
- * @param {{ avatar_url?: unknown, group_id?: unknown }} shown
+ * @param {{ history?: unknown, node_ids?: unknown }} displayed the messages the page shows
  * @param {import('../message-count-service.js').Counting} counting
  * @returns {Promise<Record<string, import('../message-count-service.js').CountRecord>|null>}
  */
-async function displayedChatCounts(request, displayedChat, counting) {
-    const chat = await chatContext(request, { avatar: displayedChat.avatar_url, group: displayedChat.group_id });
-    if (!chat) return null;
-    const reader = chat.session.reader();
-    const at = await chat.store.chats.landingOf(chat.tree, reader);
-    const loaded = at === null ? null : await chat.store.chats.load({ tree: chat.tree, at, session: reader.session, damaged: 'all' });
-    const chatFirstMessageState = await firstMessageState({ store: chat.store, tree: chat.tree, actor: reader });
-    const { countForPage } = await import('../message-count-service.js');
-    return countForPage(chat.store, counting, { messages: loaded?.messages ?? [], swipes: shownFirstMessages(chatFirstMessageState), avatar: chat.avatar });
+async function displayedChatCounts(request, { history, node_ids: nodeIds }, counting) {
+    const chat = await chatContext(request, history);
+    if (!chat || !Array.isArray(nodeIds)) return null;
+    const { countForPage, storedMessages } = await import('../message-count-service.js');
+    return countForPage(chat.store, counting, { messages: await storedMessages(chat, nodeIds) });
 }
 
 // Returns the settings' tokenizer. If its counts differ from `counts_key`, also recounts the displayed chat, the
