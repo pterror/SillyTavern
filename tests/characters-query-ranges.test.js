@@ -36,7 +36,8 @@ beforeEach(async () => {
 afterEach(() => user.close());
 
 const CHARACTERS = Array.from({ length: 12 }, (_, i) => ({ id: `c${String(i).padStart(2, '0')}.png`, fav: i % 3 === 0, created: 1000 + i * 100, messages: i, dataSize: 50 + i * 5 }));
-const GROUPS = Array.from({ length: 4 }, (_, i) => ({ id: `g${i}`, fav: i % 2 === 1, created: 1050 + i * 300, messages: i }));
+const HISTORIES = Array.from({ length: 4 }, (_, i) => ({ name: `g${i}`, fav: i % 2 === 1, added: 1050 + i * 300 }));
+const EVERYTHING = { characters: true, histories: true };
 
 /** @type {{ type: string, id: string, fav: boolean, created: number, lastChat: number, chatSize: number, dataSize?: number }[]} */
 let ALL = [];
@@ -48,17 +49,15 @@ async function seed() {
             data: { name: c.id, description: 'd'.repeat(c.dataSize), tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } },
         });
         await user.store.lib.writeCard({ avatar: c.id }, cardJson, { fav: c.fav, dateAdded: c.created });
-        if (c.messages > 0) await fixture.saveBranch(user.store, { avatar: c.id }, `chat ${c.id}`, [{}, ...Array.from({ length: c.messages }, (_, m) => ({ name: 'User', is_user: true, mes: `message ${m} `.repeat(m + 1), send_date: 'x', extra: {} }))]);
+        if (c.messages > 0) await fixture.saveBranch(user.store, { avatar: c.id }, `chat ${c.id}`, [{}, ...Array.from({ length: c.messages }, (_, m) => ({ name: c.id, is_user: false, mes: `message ${m} `.repeat(m + 1), send_date: 'x', extra: {} }))]);
     }
-    for (const g of GROUPS) {
-        await user.store.lib.writeGroup({ id: g.id, name: g.id, members: [], fav: g.fav }, { dateAdded: g.created });
-        if (g.messages > 0) await fixture.saveBranch(user.store, { group: g.id }, `chat ${g.id}`, [{}, ...Array.from({ length: g.messages }, (_, m) => ({ name: 'User', is_user: true, mes: `message ${m} `.repeat(m + 1), send_date: 'x', extra: {} }))]);
-    }
-    const page = await user.store.lib.query({ limit: 100, includeRows: true, includeTotal: false });
-    ALL = /** @type {any[]} */ (page.rows).map(({ type, item }) => (type === 'group'
-        ? { type, id: item.id, fav: item.fav, created: item.date_added, lastChat: item.date_last_chat, chatSize: item.chat_size }
-        : { type, id: item.avatar, fav: item.fav, created: Date.parse(item.create_date), lastChat: item.date_last_chat, chatSize: item.chat_size, dataSize: item.data_size }));
-    expect(ALL).toHaveLength(CHARACTERS.length + GROUPS.length);
+    for (const h of HISTORIES) await fixture.writeHistory(user.store.lib, h);
+    const page = await user.store.lib.query({ within: EVERYTHING, limit: 100, includeTotal: false });
+    ALL = /** @type {any[]} */ (page.rows).map(({ type, id, item }) => (type === 'history'
+        ? { type, id, fav: item.fav, created: item.date_added, lastChat: item.date_last_chat, chatSize: item.chat_size }
+        : { type, id, fav: item.fav, created: Date.parse(item.create_date), lastChat: item.date_last_chat, chatSize: item.chat_size, dataSize: item.data_size }));
+    // One history for each character with a chat.
+    expect(ALL).toHaveLength(CHARACTERS.length + HISTORIES.length + CHARACTERS.filter(c => c.messages > 0).length);
 }
 
 /**
@@ -66,7 +65,7 @@ async function seed() {
  * @param {Record<string, { min?: number, max?: number }>} ranges
  */
 function inRanges(e, ranges) {
-    const value = { create_date: e.created, date_last_chat: e.lastChat, chat_size: e.chatSize, data_size: e.type === 'group' ? null : e.dataSize };
+    const value = { create_date: e.created, date_last_chat: e.lastChat, chat_size: e.chatSize, data_size: e.type === 'history' ? null : e.dataSize };
     return Object.entries(ranges).every(([field, { min, max }]) => value[field] !== null
         && (min === undefined || value[field] >= min) && (max === undefined || value[field] <= max));
 }
@@ -95,8 +94,8 @@ function rangesList() {
 async function listedSet(params) {
     const rows = [];
     for (let offset = 0; ; offset += 4) {
-        const result = await user.store.lib.query({ offset, limit: 4, includeTotal: false, ...params });
-        rows.push(...result.rows.map(r => `${r.type}:${r.type === 'group' ? r.item.id : r.item.avatar}`));
+        const result = await user.store.lib.query({ within: EVERYTHING, offset, limit: 4, includeTotal: false, ...params });
+        rows.push(...result.rows.map(r => `${r.type}:${r.id}`));
         if (result.rows.length < 4) break;
     }
     return rows;
@@ -134,15 +133,15 @@ describe('/query filter.ranges', () => {
         const favWant = ALL.filter(e => e.fav && inRanges(e, ranges)).map(e => `${e.type}:${e.id}`).sort();
         expect((await listedSet({ ranges, fav: true, sortField: 'name', sortOrder: 'asc' })).sort()).toEqual(favWant);
 
-        const result = await user.store.lib.query({ ranges, sortField: 'name', sortOrder: 'asc', offset: 0, limit: 100, includeTotal: true, includeGroups: false });
+        const result = await user.store.lib.query({ ranges, sortField: 'name', sortOrder: 'asc', offset: 0, limit: 100, includeTotal: true });
         const charsWant = ALL.filter(e => e.type === 'character' && inRanges(e, ranges)).map(e => e.id).sort();
-        expect(result.rows.map(r => r.item.avatar).sort()).toEqual(charsWant);
+        expect(result.rows.map(r => r.id).sort()).toEqual(charsWant);
     });
 
     test('counts or estimates the total of a ranged query', async () => {
         await seed();
         const ranges = { chat_size: { min: median(e => e.chatSize) } };
-        const result = await user.store.lib.query({ ranges, offset: 0, limit: 2, includeTotal: true });
+        const result = await user.store.lib.query({ within: EVERYTHING, ranges, offset: 0, limit: 2, includeTotal: true });
         const want = ALL.filter(e => inRanges(e, ranges)).length;
         expect(result.total).toBe(want);
     });
@@ -156,13 +155,13 @@ describe('/query filter.ranges', () => {
         expect((await post({ filter: { ranges: [] } })).status).toBe(400);
 
         const min = median(e => e.chatSize);
-        const ok = await post({ filter: { ranges: { chat_size: { min } }, includeGroups: true }, sort: { field: 'name', order: 'asc' }, pageSize: 100 });
+        const ok = await post({ filter: { ranges: { chat_size: { min } }, lists: ['characters', 'histories'] }, sort: { field: 'name', order: 'asc' }, pageSize: 100 });
         expect(ok.status).toBe(200);
         const body = await ok.json();
         const want = ALL.filter(e => inRanges(e, { chat_size: { min } })).length;
         expect(body.rows).toHaveLength(want);
 
-        const empty = await post({ filter: { ranges: { chat_size: {} }, includeGroups: true }, sort: { field: 'name', order: 'asc' }, pageSize: 100 });
+        const empty = await post({ filter: { ranges: { chat_size: {} }, lists: ['characters', 'histories'] }, sort: { field: 'name', order: 'asc' }, pageSize: 100 });
         expect((await empty.json()).rows).toHaveLength(ALL.length);
     });
 });

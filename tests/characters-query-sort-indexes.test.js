@@ -1,4 +1,7 @@
+/* global BigInt */
 import { describe, test, expect, jest, beforeAll, beforeEach, afterEach } from 'bun:test';
+
+import { TYPE } from '../src/library-codes.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
@@ -24,16 +27,16 @@ const CHARACTERS = [
     { id: 'm.png', name: 'Zed', fav: false, date: 100, chat: true, longer: true },
     { id: 'k.png', name: 'Same', fav: false, date: 100, chat: true, noCreateDate: true },
 ];
-const GROUPS = [
-    { id: 'a', name: 'Same', fav: false, date: 100, chat: true },
-    { id: 'a-b', name: 'Same', fav: false, date: 100, chat: true },
-    { id: 'q', name: 'Other', fav: true, date: 200, chat: false },
+const HISTORIES = [
+    { name: 'Same', fav: false, date: 100 },
+    { name: 'Same', fav: false, date: 100 },
+    { name: 'Other', fav: true, date: 200 },
 ];
 
 /** @type {{ type: string, id: string, name_fold: string, fav: boolean, date: number, lastChat: number, size: number, create_date: number | null, data_size: number | null }[]} */
 let MODEL = [];
 
-const message = (long) => ({ name: 'User', is_user: true, mes: long ? 'a longer message of this chat' : 'a message', send_date: 'x', extra: {} });
+const message = (name, long) => ({ name, is_user: false, mes: long ? 'a longer message of this chat' : 'a message', send_date: 'x', extra: {} });
 
 async function seed() {
     const now = jest.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000);
@@ -41,20 +44,19 @@ async function seed() {
         for (const c of CHARACTERS) {
             const card = { name: c.name, ...(c.noCreateDate ? {} : { create_date: new Date(c.date).toISOString() }), data: { name: c.name, description: 'd', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } };
             await user.store.lib.writeCard({ avatar: c.id }, JSON.stringify(card), { fav: c.fav, dateAdded: c.date });
-            if (c.chat) await fixture.saveBranch(user.store, { avatar: c.id }, `chat ${c.id}`, [{}, message(c.longer)]);
+            if (c.chat) await fixture.saveBranch(user.store, { avatar: c.id }, `chat ${c.id}`, [{}, message(c.name, c.longer)]);
         }
-        for (const g of GROUPS) {
-            await user.store.lib.writeGroup({ id: g.id, name: g.name, members: [], fav: g.fav }, { dateAdded: g.date });
-            if (g.chat) await fixture.saveBranch(user.store, { group: g.id }, `chat ${g.id}`, [{}, message(false)]);
+        for (const g of HISTORIES) {
+            await fixture.writeHistory(user.store.lib, { name: g.name, fav: g.fav, added: g.date });
         }
     } finally {
         now.mockRestore();
     }
-    const page = await user.store.lib.query({ limit: 100, includeRows: true, includeTotal: false });
-    MODEL = /** @type {any[]} */ (page.rows).map(({ type, item }) => (type === 'group'
-        ? { type, id: item.id, name_fold: item.name.toLowerCase(), fav: item.fav, date: item.date_added, lastChat: item.date_last_chat, size: item.chat_size, create_date: item.date_added, data_size: null }
-        : { type, id: item.avatar, name_fold: item.name.toLowerCase(), fav: item.fav, date: item.date_added, lastChat: item.date_last_chat, size: item.chat_size, create_date: item.create_date === undefined ? null : Date.parse(item.create_date), data_size: item.data_size }));
-    expect(MODEL).toHaveLength(CHARACTERS.length + GROUPS.length);
+    const page = await user.store.lib.query({ within: EVERYTHING, limit: 100, includeTotal: false });
+    MODEL = /** @type {any[]} */ (page.rows).map(({ type, id, item }) => (type === 'history'
+        ? { type, id, name_fold: item.name.toLowerCase(), fav: item.fav, date: item.date_added, lastChat: item.date_last_chat, size: item.chat_size, create_date: item.date_added, data_size: null }
+        : { type, id, name_fold: item.name.toLowerCase(), fav: item.fav, date: item.date_added, lastChat: item.date_last_chat, size: item.chat_size, create_date: item.create_date === undefined ? null : Date.parse(item.create_date), data_size: item.data_size }));
+    expect(MODEL).toHaveLength(CHARACTERS.length + HISTORIES.length + CHARACTERS.filter(c => c.chat).length);
 }
 
 const bytes = (a, b) => Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
@@ -72,8 +74,7 @@ function expected(sortField, sortOrder, fav) {
         create_date: e => e.create_date, data_size: e => e.data_size,
     }[sortField];
     const byNumber = (ka, kb) => (ka === null || kb === null) ? (ka === kb ? 0 : ka === null ? -1 : 1) : ka - kb;
-    const created = e => (e.type === 'group' ? CHARACTERS.length + GROUPS.findIndex(g => g.id === e.id) : CHARACTERS.findIndex(c => c.id === e.id));
-    const tie = (a, b) => (a.type === b.type ? 0 : a.type === 'group' ? 1 : -1) || created(a) - created(b);
+    const tie = (a, b) => (a.type === b.type ? Number(a.id) - Number(b.id) : a.type === 'history' ? 1 : -1);
     return [...entities].sort((a, b) => {
         if (sortField === 'fav') return dir * (Number(a.fav) - Number(b.fav)) || bytes(a.name_fold, b.name_fold) || tie(a, b);
         const ka = key(a), kb = key(b);
@@ -83,14 +84,15 @@ function expected(sortField, sortOrder, fav) {
 }
 
 /** @param {object} params */
-const idOf = r => `${r.type}:${r.type === 'group' ? r.item.id : r.item.avatar}`;
+const idOf = r => `${r.type}:${r.id}`;
 
 /** @param {object} params */
 async function listed(params) {
-    const result = await user.store.lib.query({ offset: 0, limit: 100, includeTotal: false, ...params });
+    const result = await user.store.lib.query({ within: EVERYTHING, offset: 0, limit: 100, includeTotal: false, ...params });
     return result.rows.map(idOf);
 }
 
+const EVERYTHING = { characters: true, histories: true };
 const SORTS = ['name', 'fav', 'date_added', 'date_last_chat', 'chat_size', 'create_date', 'data_size'];
 const FAVS = [undefined, true, false];
 
@@ -122,7 +124,7 @@ describe('/query sorted pages with creation-order ties', () => {
                     const followed = [];
                     let cursor;
                     for (let offset = 0; offset < want.length + 2; offset += 2) {
-                        const result = await user.store.lib.query({ sortField, sortOrder, fav, offset, limit: 2, includeTotal: false, cursor });
+                        const result = await user.store.lib.query({ within: EVERYTHING, sortField, sortOrder, fav, offset, limit: 2, includeTotal: false, cursor });
                         followed.push(...result.rows.map(idOf));
                         cursor = result.cursor;
                         if (result.rows.length < 2) break;
@@ -135,15 +137,15 @@ describe('/query sorted pages with creation-order ties', () => {
 
     test('keeps a cursor valid when rows are added before it', async () => {
         await seed();
-        const first = await user.store.lib.query({ sortField: 'name', sortOrder: 'asc', offset: 0, limit: 3, includeTotal: false });
+        const first = await user.store.lib.query({ within: EVERYTHING, sortField: 'name', sortOrder: 'asc', offset: 0, limit: 7, includeTotal: false });
         const seen = first.rows.map(idOf);
         const cardJson = JSON.stringify({ name: 'Aaa', data: { name: 'Aaa', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         await user.store.lib.writeCard({ avatar: 'new.png' }, cardJson);
-        const next = await user.store.lib.query({ sortField: 'name', sortOrder: 'asc', offset: 3, limit: 100, includeTotal: false, cursor: first.cursor });
+        const next = await user.store.lib.query({ within: EVERYTHING, sortField: 'name', sortOrder: 'asc', offset: 7, limit: 100, includeTotal: false, cursor: first.cursor });
         const rest = expected('name', 'asc', undefined).filter(e => !seen.includes(e));
         expect(next.rows.map(idOf)).toEqual(rest);
         for (const sort of [{ sortField: 'date_added', sortOrder: 'asc' }, { sortField: 'name', sortOrder: 'desc' }, { sortField: 'random', seed: 3 }]) {
-            expect(await user.store.lib.query({ ...sort, offset: 0, limit: 100, includeTotal: false, cursor: first.cursor })).toBe('invalid-cursor');
+            expect(await user.store.lib.query({ within: EVERYTHING, ...sort, offset: 0, limit: 100, includeTotal: false, cursor: first.cursor })).toBe('invalid-cursor');
         }
     });
 });
@@ -162,14 +164,14 @@ describe('/query with characters only', () => {
             for (const sortOrder of ['asc', 'desc']) {
                 for (const fav of FAVS) {
                     const want = expectedCharacters(sortField, sortOrder, fav);
-                    const all = await user.store.lib.query({ includeGroups: false, sortField, sortOrder, fav, offset: 0, limit: 100, includeTotal: false });
-                    expect({ sortField, sortOrder, fav, rows: all.rows.map(r => r.item.avatar) }).toEqual({ sortField, sortOrder, fav, rows: want });
+                    const all = await user.store.lib.query({ sortField, sortOrder, fav, offset: 0, limit: 100, includeTotal: false });
+                    expect({ sortField, sortOrder, fav, rows: all.rows.map(r => r.id) }).toEqual({ sortField, sortOrder, fav, rows: want });
                     const followed = [];
                     const fullPagesWithoutCursor = [];
                     let cursor;
                     for (let offset = 0; offset < want.length + 2; offset += 2) {
-                        const page = await user.store.lib.query({ includeGroups: false, sortField, sortOrder, fav, offset, limit: 2, includeTotal: false, cursor });
-                        followed.push(...page.rows.map(r => r.item.avatar));
+                        const page = await user.store.lib.query({ sortField, sortOrder, fav, offset, limit: 2, includeTotal: false, cursor });
+                        followed.push(...page.rows.map(r => r.id));
                         if (page.rows.length === 2 && typeof page.cursor !== 'string') fullPagesWithoutCursor.push(offset);
                         cursor = page.cursor;
                         if (page.rows.length < 2) break;
@@ -183,15 +185,15 @@ describe('/query with characters only', () => {
     test('returns `more` and a cursor past the work cap', async () => {
         await seed();
         {
-            const excludeIds = ['a.png', 'b.png'];
-            const want = expectedCharacters('name', 'asc', undefined).filter(id => !excludeIds.includes(id));
+            const excludeIds = await user.store.lib.ids(TYPE.character, ['a.png', 'b.png']);
+            const want = expectedCharacters('name', 'asc', undefined).filter(id => !excludeIds.includes(BigInt(id)));
             const followed = [];
             let cursor;
             let sawMore = false;
             for (let i = 0; i < 50; i++) {
-                const page = await user.store.lib.query({ includeGroups: false, sortField: 'name', sortOrder: 'asc', excludeIds, offset: 0, limit: 1, includeTotal: false, cursor, cap: 1 });
+                const page = await user.store.lib.query({ sortField: 'name', sortOrder: 'asc', excludeIds, offset: 0, limit: 1, includeTotal: false, cursor, cap: 1 });
                 if (page.more) sawMore = true;
-                followed.push(...page.rows.map(r => r.item.avatar));
+                followed.push(...page.rows.map(r => r.id));
                 cursor = page.cursor;
                 if (!page.more && page.rows.length < 1) break;
             }
@@ -202,9 +204,8 @@ describe('/query with characters only', () => {
 
     test('returns hash rows in the same order as rows', async () => {
         await seed();
-        const result = await user.store.lib.query({ includeGroups: false, sortField: 'date_added', sortOrder: 'desc', offset: 0, limit: 100, includeTotal: false, includeRows: false, includeHashes: true });
+        const result = await user.store.lib.query({ sortField: 'date_added', sortOrder: 'desc', offset: 0, limit: 100, includeTotal: false, includeRows: false, includeHashes: true });
         expect(result.hashRows.map(r => r.id)).toEqual(expectedCharacters('date_added', 'desc', undefined));
-        expect(result.hashRows[0]).toHaveProperty('chat');
         expect(result.hashRows[0]).toEqual(expect.objectContaining({ version: expect.any(Number) }));
     });
 });
