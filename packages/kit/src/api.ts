@@ -355,6 +355,8 @@ export type StatusProps = {
     tone: StatusTone;
     text: Text;
     action?: { label: Text; onPress: () => PromiseLike<unknown> | void } | undefined;
+    /** For what is only offered for a while: called 30 s after it was drawn, not while the pointer or focus is on it. */
+    onExpire?: (() => void) | undefined;
 };
 export type HelpProps = { about: Text; text: Text };
 export type NoteProps = { text: Text };

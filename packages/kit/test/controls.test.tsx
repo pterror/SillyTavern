@@ -450,6 +450,30 @@ test('Status announces errors at once and the rest politely', () => {
     expect(ok?.getAttribute('role')).toBe('status');
 });
 
+test('a Status that expires waits for focus to leave it', () => {
+    vi.useFakeTimers();
+    try {
+        const onExpire = vi.fn();
+        const m = mounted(() => (
+            <Status
+                tone="info"
+                text={text`Deleted.`}
+                action={{ label: text`Undo`, onPress: () => {} }}
+                onExpire={onExpire}
+            />
+        ));
+        const undo = m.host.querySelector<HTMLElement>('[role=button], button')!;
+        undo.focus();
+        vi.advanceTimersByTime(60_000);
+        expect(onExpire).not.toHaveBeenCalled();
+        undo.blur();
+        vi.advanceTimersByTime(30_000);
+        expect(onExpire).toHaveBeenCalledTimes(1);
+    } finally {
+        vi.useRealTimers();
+    }
+});
+
 test('Help opens a popup by keyboard with its text, which Escape closes, and describes by its id while closed', async () => {
     const m = mounted(() => (
         <Help id="seed-help" about={text`Seed`} text={text`The same seed gives the same reply.`} />

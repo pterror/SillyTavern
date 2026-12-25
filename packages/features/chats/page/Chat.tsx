@@ -72,7 +72,12 @@ function History(props: { history: string; ports: ChatPorts; attach: (page: Chat
             <For each={page.undo() === null ? [] : [page.undo()!]}>
                 {(undo) => (
                     <Row>
-                        <Status tone="info" text={undo.about} action={{ label: text`Undo`, onPress: undo.run }} />
+                        <Status
+                            tone="info"
+                            text={undo.about}
+                            action={{ label: text`Undo`, onPress: undo.run }}
+                            onExpire={page.dropUndo}
+                        />
                         <Button label={text`Dismiss`} icon="close" iconOnly onPress={page.dropUndo} />
                     </Row>
                 )}
