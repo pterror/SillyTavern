@@ -1,6 +1,6 @@
 import { chooseTag, openTagManager, searchTags, tagRow } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, windowTabs } from './frontent-test-utils.js';
+import { createCharacters, testSetup, openCharactersPage, windowTabs } from './frontent-test-utils.js';
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -15,23 +15,6 @@ async function api(page, path, body = {}) {
         if (!response.ok) throw new Error(`${path} -> ${response.status}`);
         return response.json();
     }, { path, body });
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} name
- */
-async function createCharacter(page, name) {
-    return page.evaluate(async (name) => {
-        // @ts-ignore
-        const headers = stTest.context().getRequestHeaders({ omitContentType: true });
-        const form = new FormData();
-        form.set('ch_name', name);
-        form.set('first_mes', 'Hello.');
-        const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
-        if (!response.ok) throw new Error(`create failed: ${response.status}`);
-        return response.text();
-    }, name);
 }
 
 /**
@@ -65,11 +48,11 @@ test('nameStyles: styles a tag chip and its tag manager row, opens Look from the
     await testSetup.awaitST({ page });
     const name = 'Tagged';
     const tagId = 'looked';
-    const avatar = await createCharacter(page, name);
+    const [character] = await createCharacters(page, [name]);
     const { tag } = await api(page, '/api/tags/create', { tag: { id: tagId, name: 'Rogue', color: 'rgb(10, 20, 30)', color2: 'rgb(1, 2, 3)' } });
     expect(tag.thing).toMatch(/^\d+$/);
     expect(tag).not.toHaveProperty('color');
-    await api(page, '/api/tags/assign', { id: avatar, tagId });
+    await api(page, '/api/tags/assign', { id: character, tagId });
 
     await openCharactersPage(page);
     await page.evaluate(async () => {
@@ -77,7 +60,7 @@ test('nameStyles: styles a tag chip and its tag manager row, opens Look from the
         await stTest.context().getCharacters();
     });
     await search(page, name);
-    const chip = page.locator(`.characters-page-rows .character_select[data-avatar="${avatar}"] .tags .tag[id="${tagId}"]`);
+    const chip = page.locator(`.characters-page-rows .character_select[data-avatar="${character}"] .tags .tag[id="${tagId}"]`);
     await expect(chip).toHaveText('Rogue');
     await expect(chip).toHaveClass(new RegExp(`(^| )named named-name name-style-${tag.thing}( |$)`));
     await expect(chip).toHaveAttribute('data-thing', tag.thing);
@@ -123,25 +106,4 @@ test('nameStyles: styles a tag chip and its tag manager row, opens Look from the
 
     expect(await setRest(page, String(tag.thing), [{ property: 'color', value: 'rgb(4, 5, 6)' }])).toBeNull();
     await expect.poll(() => styleOf(chip, 'color')).toBe('rgb(4, 5, 6)');
-});
-
-test('nameStyles: styles a group name in its .group_select row', async ({ page }) => {
-    test.setTimeout(120_000);
-    await testSetup.awaitST({ page });
-    const name = 'Styled Party';
-    const group = await api(page, '/api/groups/create', { name, members: [] });
-    expect(group.thing).toMatch(/^\d+$/);
-
-    await openCharactersPage(page);
-    await page.evaluate(async () => {
-        // @ts-ignore
-        await stTest.context().getCharacters();
-    });
-    await search(page, name);
-    const listed = page.locator(`.characters-page-rows .group_select[data-grid="${group.id}"] .ch_name .named`);
-    await expect(listed).toHaveText(name);
-    await expect(listed).toHaveClass(`named named-name name-style-${group.thing}`);
-
-    expect(await setRest(page, String(group.thing), [{ property: 'color', value: 'rgb(7, 8, 9)' }])).toBeNull();
-    await expect.poll(() => styleOf(listed, 'color')).toBe('rgb(7, 8, 9)');
 });

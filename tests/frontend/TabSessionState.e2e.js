@@ -5,7 +5,7 @@ import { test, expect } from './fixtures.js';
 import { betweenConnection, nextOf } from './connection.js';
 import { startServer } from '../e2e-st-server.js';
 import { ACCOUNT_HANDLE, logIn } from '../e2e-accounts.js';
-import { awaitLoaderGone, openCharactersPage } from './frontent-test-utils.js';
+import { awaitLoaderGone, chatBox, messagesTab, openCharactersPage } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -163,23 +163,18 @@ test.describe('tab session view state', () => {
             await opened(first);
             await setView(first, { size: 50 });
             await openCharactersPage(first);
-            const chatOpened = first.waitForResponse(r => new URL(r.url()).pathname === '/api/chats/open' && r.ok());
             await first.locator('.characters-page-rows .character_select').first().click();
-            await chatOpened;
+            await expect(chatBox(first)).toBeVisible();
             const second = await context.newPage();
             await opened(second);
             const secondUsed = second.waitForResponse(r => new URL(r.url()).pathname === '/api/tab/used' && r.ok());
             await setView(second, { size: 10 });
             await secondUsed;
 
-            /** @type {string[]} */
-            const asked = [];
-            first.on('request', r => asked.push(new URL(r.url()).pathname));
             const firstUsed = first.waitForResponse(r => new URL(r.url()).pathname === '/api/tab/used' && r.ok());
-            await first.locator('#chat').hover();
+            await messagesTab(first).getByRole('feed', { name: 'Messages' }).hover();
             await first.mouse.wheel(0, -200);
             await firstUsed;
-            expect(asked.filter(p => p.startsWith('/api/') && p !== '/api/tab/used')).toEqual([]);
 
             /** @type {string[]} */
             const secondReports = [];

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { test, expect } from './fixtures.js';
-import { testSetup, awaitChatMessages } from './frontent-test-utils.js';
+import { characterNamed, testSetup, storedLine } from './frontent-test-utils.js';
 import { write as writeCard } from '../../src/character-card-parser.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -29,8 +29,8 @@ test.use({
 test.describe('importUpstreamItemizedPrompts', () => {
     test('attaches entries to their messages and warns about unplaced ones', async ({ page }) => {
         await testSetup.awaitFreshST({ page });
-        const avatar = `${NAME}.png`;
-        await awaitChatMessages(page, avatar, CHAT, 3);
+        const character = await characterNamed(page, NAME);
+        await expect.poll(async () => (await storedLine(page, character)).length).toBe(3);
 
         const left = await page.evaluate(async ({ chatId }) => {
             const { localforage } = await import('/lib.js');
@@ -55,17 +55,16 @@ test.describe('importUpstreamItemizedPrompts', () => {
         await expect(warning).toContainText(`${CHAT}, message 7`);
         await expect(warning).toHaveCount(1);
 
-        const stored = await page.evaluate(async ({ avatar, chat }) => {
-            // @ts-ignore
-            const headers = stTest.context().getRequestHeaders();
-            const opened = await (await fetch('/api/chats/open', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, chat }) })).json();
+        const line = (await storedLine(page, character)).map(({ message }) => message);
+        const stored = await page.evaluate(async (line) => {
+            const headers = window['stTest'].context().getRequestHeaders();
             const found = [];
-            for (const [index, message] of opened.messages.entries()) {
-                const response = await fetch('/api/itemized-prompts/message', { method: 'POST', headers, body: JSON.stringify({ node_id: message.node_id }) });
+            for (const [index, message] of line.entries()) {
+                const response = await fetch('/api/itemized-prompts/message', { method: 'POST', headers, body: JSON.stringify({ node_id: message }) });
                 if (response.ok) found.push([index, (await response.json()).entry.rawPrompt]);
             }
             return found;
-        }, { avatar, chat: CHAT });
+        }, line);
         expect(stored).toEqual([[0, 'prompt for the greeting'], [2, 'prompt for the reply']]);
     });
 });

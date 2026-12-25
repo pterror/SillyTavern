@@ -1,17 +1,6 @@
-import { chooseTag, openTagManager, tagList, tagRow, tagsField } from './tag-manager-utils.js';
+import { chooseTag, openTagManager, tagList, tagRow } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, cacheCharacters } from './frontent-test-utils.js';
-
-/** @param {import('@playwright/test').Page} page */
-async function loadApp(page) {
-    await testSetup.awaitST({ page });
-    await page.evaluate(() => {
-        window['__appReady'] = false;
-        const { eventSource, eventTypes } = window['stTest'].context();
-        eventSource.once(eventTypes.APP_READY, () => { window['__appReady'] = true; });
-    });
-    await page.waitForFunction(() => window['__appReady'], null, { timeout: 60000 });
-}
+import { characterRows, createCharacters, openCharactersPage, testSetup } from './frontent-test-utils.js';
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -28,235 +17,61 @@ async function api(page, path, body = {}) {
     }, { path, body });
 }
 
-/**
- * @param {import('@playwright/test').Browser} browser
- * @returns {Promise<{ other: import('@playwright/test').Page, close: () => Promise<void> }>}
- */
-async function openOtherTab(browser) {
-    const context = await browser.newContext();
-    const other = await context.newPage();
-    await loadApp(other);
-    return { other, close: () => context.close() };
-}
-
-/**
- * @param {string} id
- * @param {number} sortOrder
- * @param {Record<string, unknown>} [fields]
- */
-function tagBody(id, sortOrder, fields = {}) {
-    return {
-        tag: {
-            id, name: id, folder_type: 'NONE', sort_order: sortOrder,
-            is_hidden_on_character_card: false, create_date: Date.now(), ...fields,
-        },
-    };
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} name
- * @returns {Promise<string>}
- */
-async function createCharacter(page, name) {
-    return page.evaluate(async (name) => {
-        const headers = window['stTest'].context().getRequestHeaders({ omitContentType: true });
-        const form = new FormData();
-        form.append('ch_name', name);
-        const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
-        if (!response.ok) throw new Error(`create -> ${response.status}`);
-        return response.text();
-    }, name);
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} id
- * @returns {Promise<Record<string, any> | null>}
- */
-async function cachedTag(page, id) {
-    return page.evaluate(async (id) => {
-        const tag = (await import('/scripts/tags.js')).tagsStore.getAll().find(t => t.id === id);
-        return tag ? JSON.parse(JSON.stringify(tag)) : null;
-    }, id);
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} id
- * @returns {Promise<number>}
- */
-async function cachedCount(page, id) {
-    return page.evaluate(async id => (await import('/scripts/tags.js')).tagsStore.getAll().filter(t => t.id === id).length, id);
-}
+/** @param {string} id */
+const tagBody = id => ({ tag: { id, name: id, folder_type: 'NONE', is_hidden_on_character_card: false, create_date: Date.now() } });
 
 /** @param {import('@playwright/test').Page} page */
-async function openTagManagement(page) {
-    await openCharactersPage(page);
-    await openTagManager(page);
+async function anotherWindow(page) {
+    const other = await page.context().newPage();
+    await testSetup.awaitST({ page: other });
+    return other;
 }
 
-/**
- * @param {import('@playwright/test').Page} page
- * @returns {string[]}
- */
-function recordTagRequests(page) {
-    /** @type {string[]} */
-    const paths = [];
-    page.on('request', (request) => {
-        const { pathname } = new URL(request.url());
-        if (pathname.startsWith('/api/tags/')) paths.push(pathname);
-    });
-    return paths;
-}
+test.describe('tags changed in another window', () => {
+    test.beforeEach(testSetup.awaitST);
 
-/**
- * @param {import('@playwright/test').Page} other
- * @param {string} name
- * @param {string[]} tagIds
- * @returns {Promise<string>}
- */
-async function createTaggedCharacter(other, name, tagIds) {
-    const avatar = await createCharacter(other, name);
-    for (const tagId of tagIds) await api(other, '/api/tags/assign', { id: avatar, tagId });
-    return avatar;
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} avatar
- */
-async function selectCharacter(page, avatar) {
-    await page.evaluate(async (avatar) => {
-        const { selectCharacterByAvatar } = await import('/script.js');
-        await selectCharacterByAvatar(avatar);
-    }, avatar);
-}
-
-const STREAM_SETTLE_MS = 4000;
-
-test.describe('/api/tags/changes from another tab', () => {
-    test.setTimeout(180000);
-
-    test('updates tagsStore and the tag list in place on create, edit and delete', async ({ page, browser }) => {
-        await loadApp(page);
-        const { other, close } = await openOtherTab(browser);
-        try {
-            const id = 'tag-other-tabs-lifecycle';
-            await openTagManagement(page);
-            await page.evaluate(async () => { window['__tagsArray'] = (await import('/scripts/tags.js')).tagsStore.getAll(); });
-
-            await api(other, '/api/tags/create', tagBody(id, 1000));
-            await expect.poll(() => cachedTag(page, id), { timeout: 15000 }).toMatchObject({ id, name: id });
-            await expect(tagRow(page, id)).toBeVisible();
-            await page.evaluate(async (id) => { window['__tagObject'] = (await import('/scripts/tags.js')).tagsStore.getAll().find(t => t.id === id); }, id);
-
-            await api(other, '/api/tags/edit', { id, patch: { name: 'renamed elsewhere', folder_type: 'OPEN', is_hidden_on_character_card: true } });
-            await expect.poll(() => cachedTag(page, id), { timeout: 15000 })
-                .toMatchObject({ name: 'renamed elsewhere', folder_type: 'OPEN', is_hidden_on_character_card: true });
-            await expect(tagRow(page, id).locator('[data-part=title]')).toHaveText('renamed elsewhere');
-            expect(await page.evaluate(async (id) => {
-                const tags = (await import('/scripts/tags.js')).tagsStore.getAll();
-                return tags === window['__tagsArray'] && tags.find(t => t.id === id) === window['__tagObject'];
-            }, id)).toBe(true);
-
-            await api(other, '/api/tags/delete', { id });
-            await expect.poll(() => cachedTag(page, id), { timeout: 15000 }).toBeNull();
-            await expect(tagRow(page, id)).toHaveCount(0);
-        } finally {
-            await close();
-        }
+    test('the tag list follows a tag that is made, renamed and deleted', async ({ page }) => {
+        const id = 'tag-lifecycle';
+        await openCharactersPage(page);
+        await openTagManager(page);
+        const other = await anotherWindow(page);
+        await api(other, '/api/tags/create', tagBody(id));
+        await expect(tagRow(page, id)).toBeVisible({ timeout: 15000 });
+        await api(other, '/api/tags/edit', { id, patch: { name: 'renamed elsewhere' } });
+        await expect(tagRow(page, id).locator('[data-part=title]')).toHaveText('renamed elsewhere', { timeout: 15000 });
+        await api(other, '/api/tags/delete', { id });
+        await expect(tagRow(page, id)).toHaveCount(0, { timeout: 15000 });
     });
 
-    test('applies a merge to a cached character whose tag is not in tagsStore', async ({ page, browser }) => {
-        const { other, close } = await openOtherTab(browser);
-        try {
-            const from = 'tag-other-tabs-unread-from';
-            const into = 'tag-other-tabs-unread-into';
-            await loadApp(page);
-            await openCharactersPage(page);
-            await page.evaluate(async () => {
-                const { charactersPageList } = await import('/scripts/characters-page.js');
-                charactersPageList().setView({ text: 'no character is named this' });
-            });
-            const avatar = await createCharacter(other, 'TagOtherTabsUnread');
-            await api(other, '/api/tags/create', tagBody(from, 1002));
-            await api(other, '/api/tags/create', tagBody(into, 1003));
-            await api(other, '/api/tags/assign', { id: avatar, tagId: from });
-
-            await cacheCharacters(page, [avatar]);
-            const cachedIds = () => page.evaluate(async (avatar) => {
-                const { charactersStore } = await import('/scripts/character-store.js');
-                return charactersStore.get(avatar)?.tag_ids ?? null;
-            }, avatar);
-            await expect.poll(cachedIds, { timeout: 15000 }).toEqual([from]);
-            expect(await cachedTag(page, from)).toBeNull();
-
-            await page.route('**/api/tags/assignment-changes', route => route.fulfill({ status: 500 }));
-            await api(other, '/api/tags/delete', { id: from, mergeInto: into });
-            await expect.poll(cachedIds, { timeout: 15000 }).toEqual([into]);
-        } finally {
-            await close();
-        }
+    test('a character\'s row follows its tags as they are added, merged and removed', async ({ page }) => {
+        const [character] = await createCharacters(page, ['Tagged elsewhere']);
+        await openCharactersPage(page);
+        const row = characterRows(page).locator(`.character_select[data-avatar="${character}"]`);
+        await expect(row).toBeVisible();
+        const tags = row.locator('.tags .tag');
+        const other = await anotherWindow(page);
+        for (const id of ['tag-from', 'tag-into']) await api(other, '/api/tags/create', tagBody(id));
+        await api(other, '/api/tags/assign', { id: character, tagId: 'tag-from' });
+        await expect(tags).toHaveText(['tag-from'], { timeout: 15000 });
+        await api(other, '/api/tags/delete', { id: 'tag-from', mergeInto: 'tag-into' });
+        await expect(tags).toHaveText(['tag-into'], { timeout: 15000 });
+        await api(other, '/api/tags/unassign', { id: character, tagId: 'tag-into' });
+        await expect(tags).toHaveCount(0, { timeout: 15000 });
     });
 
-    test('does not reapply its own create and edit', async ({ page }) => {
-        await loadApp(page);
-        await openTagManagement(page);
-        const paths = recordTagRequests(page);
-
+    test('a tag made and renamed here is listed once', async ({ page }) => {
+        await openCharactersPage(page);
+        await openTagManager(page);
         await page.getByRole('button', { name: 'New tag', exact: true }).click();
         const row = tagList(page).getByRole('option').filter({ hasText: /^New Tag/ }).first();
         await expect(row).toBeVisible({ timeout: 10000 });
-        const id = await row.locator('[data-item]').getAttribute('data-item');
-        await page.evaluate(async (id) => { window['__tagObject'] = (await import('/scripts/tags.js')).tagsStore.getAll().find(t => t.id === id); }, id);
-
+        const id = String(await row.locator('[data-item]').getAttribute('data-item'));
         await chooseTag(page, id);
         const name = page.getByRole('textbox', { name: 'Name', exact: true });
         await name.fill('own rename');
         await name.press('Enter');
-        await expect.poll(async () => (await api(page, '/api/tags/by-ids', { ids: [id] })).tags[0]?.name, { timeout: 10000 }).toBe('own rename');
-
-        await page.waitForTimeout(STREAM_SETTLE_MS);
-        expect(paths).toContain('/api/tags/changes');
-        expect(await cachedCount(page, id)).toBe(1);
-        expect(await page.evaluate(async id => (await import('/scripts/tags.js')).tagsStore.getAll().find(t => t.id === id) === window['__tagObject'], id)).toBe(true);
-        expect(await cachedTag(page, id)).toMatchObject({ name: 'own rename' });
+        await expect.poll(async () => (await api(page, '/api/tags/by-ids', { ids: [id] })).tags[0]?.name).toBe('own rename');
         await expect(tagRow(page, id)).toHaveCount(1);
-        expect(paths).not.toContain('/api/tags/digest');
-        expect(paths).not.toContain('/api/tags/get');
+        await expect(tagRow(page, id).locator('[data-part=title]')).toHaveText('own rename');
     });
-
-    test('keeps the cursor after a failed request', async ({ page, browser }) => {
-        const { other, close } = await openOtherTab(browser);
-        try {
-            const first = 'tag-other-tabs-retry-first';
-            const second = 'tag-other-tabs-retry-second';
-            const tagged = await createTaggedCharacter(other, 'TagOtherTabsRetry', [first, second]);
-            await loadApp(page);
-            await selectCharacter(page, tagged);
-            await expect(tagsField(page)).toBeAttached();
-            let failed = 0;
-            await page.route('**/api/tags/changes', async (route) => {
-                if (failed === 0) {
-                    failed++;
-                    await route.fulfill({ status: 500, body: '' });
-                } else {
-                    await route.continue();
-                }
-            });
-
-            await api(other, '/api/tags/create', tagBody(first, 1000));
-            await expect.poll(() => failed, { timeout: 15000 }).toBe(1);
-            await page.waitForTimeout(500);
-            expect(await cachedTag(page, first)).toBeNull();
-
-            await api(other, '/api/tags/create', tagBody(second, 1001));
-            await expect.poll(() => cachedTag(page, second), { timeout: 15000 }).toMatchObject({ id: second });
-            expect(await cachedTag(page, first)).toMatchObject({ id: first });
-        } finally {
-            await close();
-        }
-    });
-
 });

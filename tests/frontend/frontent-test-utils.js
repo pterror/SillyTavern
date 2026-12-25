@@ -322,6 +322,20 @@ export const messagesIn = page => messagesTab(page).getByRole('feed', { name: 'M
 export const chatBox = page => messagesTab(page).getByRole('textbox', { name: 'Message', exact: true });
 
 /**
+ * Begins an edit of the message.
+ * @param {import('@playwright/test').Locator} message its article
+ * @returns {Promise<import('@playwright/test').Locator>} the editor, which has the focus
+ */
+export async function editMessage(message) {
+    // A message shows its buttons once pointed at.
+    await message.hover();
+    await message.getByRole('button', { name: 'Edit', exact: true }).click();
+    const editor = message.getByRole('textbox', { name: 'Edit message' });
+    await expect(editor).toBeFocused();
+    return editor;
+}
+
+/**
  * Types a message and sends it with Enter.
  * @param {import('@playwright/test').Page} page
  * @param {string} text
@@ -399,14 +413,21 @@ export function storedLine(page, character) {
     }, character);
 }
 
-/** The character that every new account has. @param {import('@playwright/test').Page} page @returns {Promise<string>} its id */
-export function seraphina(page) {
-    return page.evaluate(async () => {
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name
+ * @returns {Promise<string>} the id of the first character of that name
+ */
+export function characterNamed(page, name) {
+    return page.evaluate(async (name) => {
         const headers = window['stTest'].context().getRequestHeaders();
-        const response = await fetch('/api/characters/find', { method: 'POST', headers, body: JSON.stringify({ name: 'Seraphina' }) });
+        const response = await fetch('/api/characters/find', { method: 'POST', headers, body: JSON.stringify({ name }) });
         return (await response.json()).ids[0];
-    });
+    }, name);
 }
+
+/** The character that every new account has. @param {import('@playwright/test').Page} page */
+export const seraphina = page => characterNamed(page, 'Seraphina');
 
 /**
  * @param {import('@playwright/test').Page} page

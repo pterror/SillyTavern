@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, chatBox, windowTabs } from './frontent-test-utils.js';
+import { beginWith, chatBox, seraphina, testSetup, windowTabs } from './frontent-test-utils.js';
 
 async function awaitAppReady(page) {
     await page.evaluate(() => new Promise(resolve => {
@@ -18,15 +18,10 @@ async function openHelp(page, topic = '') {
 }
 
 /**
- * Opens the Seraphina chat and waits for `chatBox`.
+ * Goes to the start with Seraphina.
  * @param {import('@playwright/test').Page} page
  */
-async function openChat(page) {
-    await page.evaluate(async () => {
-        await window['stTest'].context().openCharacterChat('default_Seraphina.png');
-    });
-    await expect(chatBox(page)).toBeVisible();
-}
+const openChat = async page => beginWith(page, [await seraphina(page)]);
 
 /** @param {import('@playwright/test').Page} page */
 const tabs = windowTabs;
@@ -133,6 +128,7 @@ test.describe('Hotkeys', () => {
     });
 
     test('runs Ctrl+Shift+P pressed while the cheatsheet is visible', async ({ page }) => {
+        await openChat(page);
         await chatBox(page).focus();
         await page.keyboard.down('Control');
         await expect(overlay(page)).toBeVisible();
@@ -184,6 +180,7 @@ test.describe('Hotkeys', () => {
     });
 
     test('stays hidden after Ctrl+A', async ({ page }) => {
+        await openChat(page);
         await chatBox(page).focus();
         await page.keyboard.down('Control');
         await page.keyboard.press('a');

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharacterChatFromList, setClipBehindOverlays, stackMismatches, chatBox } from './frontent-test-utils.js';
+import { beginWith, chatBox, messagesTab, seraphina, setClipBehindOverlays, stackMismatches, testSetup } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -20,11 +20,6 @@ const settle = (/** @type {import('@playwright/test').Page} */ page) => page.wai
 const LAYERS = '#sheld';
 
 /** @param {import('@playwright/test').Page} page */
-async function openAliceChat(page) {
-    await openCharacterChatFromList(page, 'Alice');
-}
-
-/** @param {import('@playwright/test').Page} page */
 async function openAPopoverOverTheChat(page) {
     await page.evaluate(() => {
         const box = document.getElementById('sheld').getBoundingClientRect();
@@ -41,7 +36,7 @@ test.describe('clip_behind_overlays', () => {
     test.beforeEach(async ({ page }) => {
         await page.setViewportSize({ width: 1400, height: 900 });
         await loadApp(page);
-        await openAliceChat(page);
+        await beginWith(page, [await seraphina(page)]);
     });
 
     test('clips #sheld under a popover and restores clipPath on hidePopover', async ({ page }) => {
@@ -57,18 +52,18 @@ test.describe('clip_behind_overlays', () => {
         await expect.poll(clip).toBe(before);
     });
 
-    test('clips #sheld under the .commandMenu dropdown, then under .format-bar, neither of them registered', async ({ page }) => {
+    test('clips #sheld under a menu, then under .format-bar, neither of them registered', async ({ page }) => {
         await setClipBehindOverlays(page, true);
         await settle(page);
         const clip = () => page.locator('#sheld').evaluate(el => el.style.clipPath);
         const before = await clip();
-        await page.locator('#options_button').click();
-        await expect(page.locator('.commandMenu')).toBeVisible();
+        await messagesTab(page).getByRole('button', { name: 'More', exact: true }).last().click();
+        await expect(page.getByRole('menu')).toBeVisible();
         await settle(page);
-        expect(await stackMismatches(page, { layers: LAYERS, overlays: '.commandMenu' })).toEqual([]);
+        expect(await stackMismatches(page, { layers: LAYERS, overlays: '[role=menu]' })).toEqual([]);
         expect(await clip()).not.toBe(before);
         await page.keyboard.press('Escape');
-        await expect(page.locator('.commandMenu')).toBeHidden();
+        await expect(page.getByRole('menu')).toBeHidden();
         await expect.poll(clip).toBe(before);
 
         // The menu takes focus, and the format bar shows only while the editor has it, so the two never show together.

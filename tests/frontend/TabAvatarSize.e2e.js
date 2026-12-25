@@ -1,7 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { newTabButton, testSetup, windowTabs } from './frontent-test-utils.js';
-
-const SERAPHINA = 'default_Seraphina.png';
+import { beginWith, createCharacters, goToLine, newTabButton, seraphina, testSetup, windowTabs } from './frontent-test-utils.js';
 
 /**
  * The boxes of a tab's avatar: the kit's element, each drawn image with its `object-fit`, and the tab title's font size.
@@ -27,10 +25,7 @@ test.describe('a tab avatar', () => {
     });
 
     test('is a square of 1.5 times the tab text, its picture filling it, cropped to cover', async ({ page }) => {
-        await page.evaluate(async (avatar) => {
-            // @ts-ignore
-            await stTest.context().openCharacterChat(avatar);
-        }, SERAPHINA);
+        await beginWith(page, [await seraphina(page)]);
         const tab = windowTabs(page).first();
         await expect(tab.locator('[data-kit=avatar] img')).toHaveCount(1);
         const { avatar, font, images: [image] } = await boxesOf(tab);
@@ -39,23 +34,10 @@ test.describe('a tab avatar', () => {
         expect(image).toEqual({ ...avatar, fit: 'cover' });
     });
 
-    test('draws a group collage of two as two halves of the square', async ({ page }) => {
-        await page.evaluate(async (first) => {
-            // @ts-ignore
-            const ctx = stTest.context();
-            const form = new FormData();
-            form.set('ch_name', 'Second');
-            const created = await fetch('/api/characters/create', { method: 'POST', headers: ctx.getRequestHeaders({ omitContentType: true }), body: form });
-            if (!created.ok) throw new Error(`create failed: ${created.status}`);
-            await ctx.getCharacters();
-            const members = [first, await created.text()];
-            const response = await fetch('/api/groups/create', { method: 'POST', headers: ctx.getRequestHeaders(), body: JSON.stringify({ name: 'Pair', members }) });
-            if (!response.ok) throw new Error(`group create failed: ${response.status}`);
-            const { openGroupById } = await import('/scripts/group-chats.js');
-            await openGroupById(String((await response.json()).id));
-        }, SERAPHINA);
+    test('draws two characters as two halves of the square', async ({ page }) => {
+        const [second] = await createCharacters(page, ['Second']);
+        await beginWith(page, [await seraphina(page), second]);
         const tab = windowTabs(page).first();
-        await expect(tab).toContainText('Pair');
         await expect(tab.locator('[data-kit=avatar][data-collage="2"] img')).toHaveCount(2);
         const { avatar, font, images } = await boxesOf(tab);
         expect(avatar.width).toBeCloseTo(font * 1.5, 0);
@@ -68,12 +50,7 @@ test.describe('a tab avatar', () => {
     });
 
     test("in a Recent row is 2:3 at the row's height, its picture filling it", async ({ page }) => {
-        await page.evaluate(async (avatar) => {
-            // @ts-ignore
-            await stTest.context().openCharacterChat(avatar);
-            // @ts-ignore
-            await stTest.context().sendMessageAsUser('hello');
-        }, SERAPHINA);
+        await goToLine(page, [await seraphina(page)], [{ text: 'hello' }]);
         await newTabButton(page).click();
         const row = page
             .locator('#tab_strip .layout-launcher')
