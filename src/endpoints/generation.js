@@ -15,7 +15,7 @@ import { generateHorde, hordeJobOf } from './horde.js';
 import { previewNames } from './macros.js';
 import { rawPrompt } from '../raw-prompt.js';
 import { chatContext, chatSettings, pointOfReply } from '../chat-request.js';
-import { promptAsked } from '../reply-turn.js';
+import { messageAsked, promptAsked } from '../reply-turn.js';
 import { handleGenerationDiscard, handleGenerationStop, roundOf, startRound } from '../rounds.js';
 import { writeBack } from '../token-count-store.js';
 import { carriedSettings } from './settings.js';
@@ -134,7 +134,7 @@ router.post('/prompt', requireSessionHeader, applyCarriedSettings, async functio
     const chat = /** @type {import('../chat-request.js').ChatContext} */ (target.chat);
     const directories = request.user.directories;
     try {
-        const built = await PROMPT_BUILDERS[api](directories, { ...await promptAsked(request, chat), dryRun: true });
+        const built = await PROMPT_BUILDERS[api](directories, { ...await promptAsked(request, chat, { message: await messageAsked(chat, request.body) }), dryRun: true });
         const itemization = await built.itemize();
         writeBack(directories, built.tokenCountRows).catch(error => console.error('Failed to store token counts:', error));
         return response.send({

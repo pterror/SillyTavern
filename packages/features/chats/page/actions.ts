@@ -1,3 +1,4 @@
+import { chooseFiles } from '@st/kit';
 import type { IconName, Tone } from '@st/kit';
 import { text } from '@st/protocol/text';
 import type { Text } from '@st/protocol/text';
@@ -43,6 +44,7 @@ const reached = (message: Message): Reached | null =>
 const show = (page: ChatPage, message: Message, side: 'before' | 'after') =>
     done(page.client.send('messages.show', { history: page.line.history, to: reached(message), side }));
 
+const isBeingWritten = (row: Row) => row.reply !== null && row.reply.error === null;
 const isLastReply = (row: Row | null) =>
     row !== null && row.isNewest && row.message !== null && row.message.role === 'assistant';
 const isIdleReply = (row: Row | null) => isLastReply(row) && (row!.reply === null || row!.reply.error !== null);
@@ -132,7 +134,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         icon: 'send',
         tone: 'primary',
         keys: ['Enter', '$mod+Enter'],
-        keysIn: (page, place) => place === 'box' && page.box.text() !== '',
+        keysIn: (page, place) => place === 'box' && (page.box.text() !== '' || page.attached().length > 0),
         applies: (page) => page.line.isCurrent(),
         run: (page) => page.send(),
     },
@@ -284,6 +286,84 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         run: (page, message) => remove(page, message, 'swipe', text`The message and everything below it were deleted.`),
     }),
     {
+        id: 'message.versions',
+        about: 'message',
+        label: text`All versions`,
+        icon: 'layout',
+        applies: (page, row) => row?.message != null && row.message.count > 1 && !isBeingWritten(row),
+        run: (page, row) =>
+            page.open({ is: 'versions', message: row!.message!, isFirst: page.line.isWhole() && row!.number === 1 }),
+    },
+    onStored({
+        id: 'message.attach',
+        label: text`Attach files`,
+        icon: 'image',
+        run: async (page, message) => {
+            const files = await chooseFiles({ accept: '', multiple: true });
+            const added = await Promise.all(files.map(page.ports.attach));
+            if (added.length > 0) await page.reattach(message, (now) => [...now, ...added]);
+        },
+    }),
+    {
+        id: 'message.notes',
+        about: 'message',
+        label: text`Notes from here on`,
+        icon: 'edit',
+        applies: (_page, row) => row?.message != null,
+        run: (page, row) => page.open({ is: 'notes', at: row!.message!.message }),
+    },
+    onStored({
+        id: 'message.prompt',
+        label: text`Prompt it was written with`,
+        icon: 'info',
+        // `ITEMIZED_PROMPT_FLAG` in src/prompt-itemization.js.
+        applies: (_page, { extra }) => extra['has_itemized_prompt'] === true,
+        run: (page, { message }) =>
+            page.open({
+                is: 'prompt',
+                title: text`Prompt this was written with`,
+                load: () => page.ports.prompt.of(message),
+            }),
+    }),
+    {
+        id: 'chat.attach',
+        about: 'chat',
+        label: text`Attach files`,
+        name: text`Attach files to the next message`,
+        icon: 'image',
+        applies: (page) => page.line.isCurrent(),
+        run: async (page) => page.attach(await chooseFiles({ accept: '', multiple: true })),
+    },
+    {
+        id: 'chat.impersonate',
+        about: 'chat',
+        label: text`Write my message`,
+        name: text`Have the model write your next message`,
+        icon: 'personas',
+        applies: (page) => page.canAskAgain(),
+        run: (page) => page.writeForUser(),
+    },
+    {
+        id: 'chat.notes',
+        about: 'chat',
+        label: text`Notes`,
+        icon: 'edit',
+        applies: (page) => page.line.isLoaded(),
+        run: (page) => page.open({ is: 'notes', at: page.where().at }),
+    },
+    {
+        id: 'chat.prompt',
+        about: 'chat',
+        label: text`Next prompt`,
+        name: text`Show the prompt the next reply would get`,
+        icon: 'info',
+        applies: (page) => page.line.isCurrent(),
+        run: (page) => {
+            const [where, typed] = [page.where(), page.box.text()];
+            page.open({ is: 'prompt', title: text`Next prompt`, load: () => page.ports.prompt.next(where, typed) });
+        },
+    },
+    {
         id: 'chat.new',
         about: 'chat',
         label: text`New chat with the same people`,
@@ -342,7 +422,11 @@ export const PLACED = {
     messageMenu: [
         'message.select',
         'message.unselect',
+        'message.versions',
         'message.bookmark',
+        'message.attach',
+        'message.notes',
+        'message.prompt',
         'message.hide',
         'message.unhide',
         'message.dropEdit',
@@ -354,5 +438,14 @@ export const PLACED = {
     running: ['chat.stop'],
     edit: ['message.acceptEdit', 'message.leaveEdit', 'message.dropEdit'],
     box: ['chat.stop', 'chat.send'],
-    boxMenu: ['chat.regenerate', 'chat.continue', 'chat.toBottom', 'chat.new'],
+    boxMenu: [
+        'chat.attach',
+        'chat.impersonate',
+        'chat.notes',
+        'chat.prompt',
+        'chat.regenerate',
+        'chat.continue',
+        'chat.toBottom',
+        'chat.new',
+    ],
 } as const satisfies Record<string, readonly string[]>;

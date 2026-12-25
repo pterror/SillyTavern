@@ -52,8 +52,8 @@ export type OldPage = {
     /** Why the chat can't show another swipe of message `mesId` now, or null. */
     cantGo(mesId: number): Text | null;
     /** `to`: message to show by node id, or by `card` for a card greeting no stored opening holds. */
-    go(mesId: number, to: { nodeId: string | null; card: { avatar: string; id: number } | null }): Promise<void>;
-    remove(mesId: number, index: number): Promise<void>;
+    go(mesId: number, to: { nodeId: string | null; card: { character: string; id: number } | null }): Promise<void>;
+    remove(mesId: number, index: number, nodeId: string): Promise<void>;
     confirmRemove(): boolean;
     copy(text: string): Promise<void>;
     greetingsChanged(card: CardView, outcome: unknown): void;
@@ -111,7 +111,7 @@ export function Swipes(props: {
 // text and a write under way outlive its editor. `held`: the server's refusal of its text, if any. A new greeting's
 // writer (`at` null) adds it on its first write and then writes it as any other.
 type Writer = {
-    at: Accessor<{ avatar: string; id: number } | null>;
+    at: Accessor<{ character: string; id: number } | null>;
     held: Accessor<Held>;
     writer: FieldWriter;
 };
@@ -223,17 +223,17 @@ function List(props: {
         setReveal({ id: first.id });
     };
 
-    const cardOf = (avatar: string | undefined) => list()?.cards.find((card) => card.avatar === avatar);
-    const isCardRow = (item: Item) => item.card !== null && cardOf(item.card.avatar) !== undefined;
+    const cardOf = (character: string | undefined) => list()?.cards.find((card) => card.character === character);
+    const isCardRow = (item: Item) => item.card !== null && cardOf(item.card.character) !== undefined;
     const isDefault = (item: Item) => {
-        const card = item.card === null ? undefined : cardOf(item.card.avatar);
+        const card = item.card === null ? undefined : cardOf(item.card.character);
         return card !== undefined && card.defaultPosition !== null && card.ids[card.defaultPosition] === item.card!.id;
     };
     const reorders = 'message' in target;
     const canReorder = (item: Item) => isCardRow(item) || (reorders && item.nodeId !== null);
     // A card orders its own greetings, so a card row only moves among its card's rows.
     const reordersWith = (item: Item, other: Item) =>
-        reorders ? other.nodeId !== null : isCardRow(other) && other.card!.avatar === item.card?.avatar;
+        reorders ? other.nodeId !== null : isCardRow(other) && other.card!.character === item.card?.character;
     const canRemove = (item: Item) => !greetingsList && item.nodeId !== null && total() > 1;
 
     const cannotGo = (item: Item): Text | null => {
@@ -266,8 +266,8 @@ function List(props: {
             ),
         (cards) => {
             for (const [card, now] of cards) {
-                const was = cardsSeen.get(card.avatar);
-                cardsSeen.set(card.avatar, now);
+                const was = cardsSeen.get(card.character);
+                cardsSeen.set(card.character, now);
                 if (was !== undefined && was !== now) props.old.greetingsChanged(card, null);
             }
         },
@@ -275,12 +275,12 @@ function List(props: {
     const greeting = async (op: GreetingOp) => {
         const result = await props.client.send('swipes.greeting', op);
         if (!result.ok) throw text`${result.error as Data}`;
-        const card = cardOf(op.avatar);
+        const card = cardOf(op.character);
         if (card) props.old.greetingsChanged(card, result.outcome);
     };
     const setDefault = (item: Item) => {
-        const { avatar, id, hash } = item.card!;
-        return greeting({ op: isDefault(item) ? 'undefault' : 'default', avatar, id, hash });
+        const { character, id, hash } = item.card!;
+        return greeting({ op: isDefault(item) ? 'undefault' : 'default', character, id, hash });
     };
     const move = async (item: Item, placement: Placement) => {
         const [targetId, side] =
@@ -297,7 +297,7 @@ function List(props: {
         }
         await greeting({
             op: 'move',
-            avatar: item.card!.avatar,
+            character: item.card!.character,
             id: item.card!.id,
             hash: item.card!.hash,
             side,
@@ -321,23 +321,23 @@ function List(props: {
     // outside it, and closes.
     const [asking, setAsking] = createSignal<{ id: string; question: Text; run: () => Promise<unknown> } | null>(null);
     const removeSwipe = (item: Item) => {
-        const run = () => props.old.remove(mesId!, item.index);
+        const run = () => props.old.remove(mesId!, item.index, item.nodeId!);
         if (!props.old.confirmRemove()) return run();
         setAsking({ id: item.id, question: text`Delete swipe #${item.index + 1}?`, run });
         return undefined;
     };
     const removeGreeting = (item: Item) => {
-        const { avatar, id, hash } = item.card!;
+        const { character, id, hash } = item.card!;
         setAsking({
             id: item.id,
             question: text`Delete this greeting from the card?`,
-            run: () => greeting({ op: 'delete', avatar, id, hash }),
+            run: () => greeting({ op: 'delete', character, id, hash }),
         });
     };
 
     // Writers by greeting part, and the new greeting's while one is drafted.
     const writers = new Map<string, Writer>();
-    const writerFor = (first: { avatar: string; id: number } | null): Writer => {
+    const writerFor = (first: { character: string; id: number } | null): Writer => {
         const [at, setAt] = createSignal(first);
         const [held, setHeld] = createSignal<Held>(null);
         const writer = fieldWriter({
@@ -345,27 +345,27 @@ function List(props: {
             read: () => {
                 const now = at();
                 if (now === null) return { text: '', includes: undefined };
-                const item = items().find((each) => each.card?.avatar === now.avatar && each.card.id === now.id);
-                const part = greetingPart(now.avatar, now.id);
+                const item = items().find((each) => each.card?.character === now.character && each.card.id === now.id);
+                const part = greetingPart(now.character, now.id);
                 return item ? { text: item.text, includes: props.views.edits()?.includes[part] } : null;
             },
             send: async (payload) => {
                 const now = at();
                 if (now !== null) return props.client.send('swipes.write', { ...now, ...payload });
-                const avatar = list()?.addsTo ?? null;
-                if (avatar === null) return { ok: false, error: 'No card to add to.' } as const;
+                const character = list()?.addsTo ?? null;
+                if (character === null) return { ok: false, error: 'No card to add to.' } as const;
                 const sent = await props.client.send('swipes.add', {
-                    avatar,
+                    character,
                     text: payload.text,
                     change: payload.change,
                 });
                 const outcome = sent.ok ? (sent.outcome as AddOutcome) : null;
                 if (outcome && 'id' in outcome) {
-                    const added = { avatar, id: outcome.id };
+                    const added = { character, id: outcome.id };
                     setAt(added);
-                    writers.set(greetingPart(avatar, outcome.id), made);
+                    writers.set(greetingPart(character, outcome.id), made);
                     setDraft(null);
-                    setEditing({ part: greetingPart(avatar, outcome.id) });
+                    setEditing({ part: greetingPart(character, outcome.id) });
                 }
                 return sent;
             },
@@ -380,12 +380,12 @@ function List(props: {
             held: setHeld,
         });
         const made: Writer = { at, held, writer };
-        if (first !== null) writers.set(greetingPart(first.avatar, first.id), made);
+        if (first !== null) writers.set(greetingPart(first.character, first.id), made);
         return made;
     };
     const writerOf = (item: Item) =>
-        writers.get(greetingPart(item.card!.avatar, item.card!.id)) ??
-        writerFor({ avatar: item.card!.avatar, id: item.card!.id });
+        writers.get(greetingPart(item.card!.character, item.card!.id)) ??
+        writerFor({ character: item.card!.character, id: item.card!.id });
     createEffect(
         () => [items(), props.views.edits()] as const,
         () => {
@@ -398,9 +398,9 @@ function List(props: {
     const [editing, setEditing] = createSignal<{ part: string; at?: number } | null>(null);
     const isEditing = (item: Item) => isCardRow(item) && editing()?.part === partOf(item);
     const [draft, setDraft] = createSignal<Writer | null>(null);
-    const partOf = (item: Item) => (item.card === null ? null : greetingPart(item.card.avatar, item.card.id));
+    const partOf = (item: Item) => (item.card === null ? null : greetingPart(item.card.character, item.card.id));
     const showGreeting = (id: number) => {
-        const shown = items().find((each) => each.card?.id === id && cardOf(each.card.avatar) !== undefined);
+        const shown = items().find((each) => each.card?.id === id && cardOf(each.card.character) !== undefined);
         if (!shown) return;
         setEditing(null);
         setDraft(null);
@@ -550,7 +550,7 @@ function List(props: {
                                     at={untrack(editing)?.at}
                                     label={text`Greeting`}
                                     document={writer.writer.document}
-                                    voice={greetingVoice(item.card!.avatar)}
+                                    voice={greetingVoice(item.card!.character)}
                                     find
                                 />
                                 <Held held={writer.held()} />

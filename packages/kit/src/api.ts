@@ -669,7 +669,7 @@ export type DateTimeProps = { at: number | string };
 export type BadgeProps = { text: Text; of?: string | undefined };
 export type LinkProps = { label: Text; url: string };
 /** `url`: on this server; what other sites hold isn't loaded unasked, so it is given as a `Link`. */
-export type MediaProps = { kind: 'image' | 'video' | 'audio'; url: string; label: Text };
+export type MediaProps = { kind: 'image' | 'video' | 'audio'; url: string; label: Text; small?: boolean | undefined };
 
 export declare const Stack: (props: Children) => View;
 /**

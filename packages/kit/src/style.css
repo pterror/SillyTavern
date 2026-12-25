@@ -839,6 +839,10 @@
         max-block-size: 40vh;
     }
 
+    [data-kit='media'][data-small] :is(img, video) {
+        max-block-size: calc(var(--st-line) * 3);
+    }
+
     [data-kit='media'] audio {
         display: block;
         max-inline-size: 100%;

@@ -51,6 +51,8 @@ const start = v.object({
                     changes: v.array(draftChange),
                 }),
             ),
+            // `files` and `media`: what is attached; anything else in it is left out.
+            extra: v.optional(v.record(v.string(), v.unknown())),
         }),
     ),
 });

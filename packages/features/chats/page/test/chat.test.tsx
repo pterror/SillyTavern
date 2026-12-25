@@ -84,6 +84,16 @@ function mount(
         undoDelete: (_client, history, deleted) => answer('undoDelete', { history, deleted }),
         brought: () => null as never,
         startChat: async () => {},
+        notes: {
+            read: async () => [],
+            others: async () => null,
+            reaches: ['following'],
+            change: (_client, change) => answer('notes', change),
+        },
+        versions: () => null as never,
+        attach: async () => ({ list: 'files', entry: { url: '/user/files/a.txt', name: 'a.txt' } }),
+        writeForUser: async () => 'written',
+        prompt: { next: async () => null as never, of: async () => null as never },
         copy: async (copied) => void did.push(['copy', copied]),
         animated: () => false,
         newId: () => 'new',
@@ -175,6 +185,21 @@ test('another version is shown by its button, and written after the last one', a
     );
     use(article(2), 'Next version');
     await vi.waitFor(() => expect(did).toContainEqual(['start', { type: 'swipe', history: '1', at: 'c' }]));
+});
+
+test('at a start, the greeting shown is what is answered, stored or not', async () => {
+    const greeting = { speaker: '7', id: 0 };
+    const start = { ...LINE, at: null, notes: { blocks: [], end: { tokens: [null] } } };
+    const stored = mount({ ...start, end: [message('a', 'Hello.')] });
+    use(stored.host, 'Send');
+    await vi.waitFor(() => expect(stored.did).toContainEqual(['start', { type: 'normal', history: '1', at: 'a' }]));
+
+    const { message: _none, ...unstored } = message('a', 'Hello.');
+    const card = mount({ ...start, end: [{ ...unstored, message: null, greeting }] });
+    use(card.host, 'Send');
+    await vi.waitFor(() =>
+        expect(card.did).toContainEqual(['start', { type: 'normal', history: '1', at: null, greeting }]),
+    );
 });
 
 test('a deleted message comes back by Undo, with the tab where it was', async () => {

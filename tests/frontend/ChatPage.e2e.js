@@ -221,17 +221,68 @@ test('what is erased for good leaves the device', async ({ page }) => {
         return JSON.stringify(all);
     });
     await expect.poll(kept).toContain('A secret.');
-    await page.evaluate(async () => {
+    await page.evaluate(async (character) => {
         const { act } = await import('/scripts/tab-session.js');
         const { newUi } = await import('/scripts/new-ui-page.js');
         const session = newUi().tabs.chatSession();
-        const [{ history }] = newUi().tabs.view().tabs.flatMap((/** @type {any} */ tab) => tab.title?.history ? [tab.title] : []);
+        // @ts-ignore
+        const headers = stTest.context().getRequestHeaders();
+        const answer = await fetch('/api/ui/chats.of', { method: 'POST', headers, body: JSON.stringify({ character, limit: 1 }) });
+        const [{ history }] = (await answer.json()).value.chats;
         for (const [type, payload] of /** @type {[string, object][]} */ ([['chats.delete', { history }], ['bin.emptyAll', {}]])) {
             const done = await act(session, type, payload);
             if (!done.ok) throw new Error(done.error);
         }
-    });
+    }, mira);
     await expect.poll(kept).not.toContain('A secret.');
+});
+
+test('a picture is sent along, a note goes into the prompt, and the model writes for the user', async ({ page }) => {
+    const { messages, last, box, stop } = chatOf(page);
+    const tab = page.locator('.page-tab[data-page=chat]').filter({ visible: true });
+    const boxMenu = async (/** @type {string} */ name) => {
+        await tab.getByRole('button', { name: 'More', exact: true }).last().click();
+        await page.getByRole('menuitem', { name, exact: true }).click();
+    };
+    const chooser = page.waitForEvent('filechooser');
+    await boxMenu('Attach files');
+    const buffer = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    await (await chooser).setFiles({ name: 'dot.png', mimeType: 'image/png', buffer });
+    await expect(tab.getByRole('button', { name: 'Take off dot.png' })).toBeVisible();
+    await send(page, 'Look.');
+    await expect(last).toContainText('Mock reply 1.');
+    await expect(messages.nth(1).getByRole('img', { name: 'dot.png' })).toBeVisible();
+    await expect(tab.getByRole('button', { name: 'Take off dot.png' })).toHaveCount(1);
+
+    const dialog = page.getByRole('dialog').filter({ visible: true });
+    await boxMenu('Notes');
+    await dialog.getByRole('button', { name: 'Add a note' }).click();
+    await dialog.getByRole('textbox', { name: 'Text' }).click();
+    await page.keyboard.type('It is raining.');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog.getByRole('button', { name: 'It is raining.' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await boxMenu('Next prompt');
+    await expect(dialog).toContainText('It is raining.');
+    await page.keyboard.press('Escape');
+
+    await expect(stop).toBeHidden();
+    await boxMenu('Write my message');
+    await expect(box).toHaveText('Mock reply 2.');
+    await expect(messages).toHaveCount(3);
+});
+
+test('a second chat with a character begins with the greeting too', async ({ page }) => {
+    const { messages, last } = chatOf(page);
+    await send(page, 'One.');
+    await expect(last).toContainText('Mock reply 1.');
+    await newTabButton(page).click();
+    await pick(page, /New chat with/, 'Mira');
+    await expect(messages).toHaveCount(1);
+    await send(page, 'Two.');
+    await expect(last).toContainText('Mock reply 2.');
+    await expect(messages).toHaveCount(3);
+    await expect(messages.first()).toContainText(GREETING);
 });
 
 test('a long chat can be scrolled up from its end, and stays there while a reply is written', async ({ page }) => {

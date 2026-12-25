@@ -8,7 +8,7 @@ export function Media(props: MediaProps): JSX.Element {
     const string = useTextString();
     const label = () => string(props.label);
     return (
-        <span data-kit="media" data-of={props.kind}>
+        <span data-kit="media" data-of={props.kind} data-small={props.small === true ? '' : undefined}>
             <Switch>
                 <Match when={props.kind === 'image'}>
                     <a href={props.url} target="_blank" rel="noopener noreferrer" title={label()}>

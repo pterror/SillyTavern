@@ -966,6 +966,7 @@ export function start(options: StartOptions) {
             start: opening.start,
             animated: backgrounds.animatedThumbnails,
             openEntryAt: (book, entry) => void worldbuilding.openEntryAt(book, entry),
+            swipes: { old: options.swipes, seen: seenSwipes },
         });
         return toElement(viewOf(Chat, { ports, attach: drawnChats.attach(id), nowhere: () => launcher(() => id) }));
     };

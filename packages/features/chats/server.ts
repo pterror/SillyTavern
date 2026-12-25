@@ -146,6 +146,7 @@ export function chatsFeature(ports: Ports) {
             'chats.lines': ports.lines,
         },
         saves: {
+            'chats.delete': 'steps',
             'chats.draft': 'steps',
             'messages.draftEdit': 'steps',
             'messages.finishEdit': 'steps',
