@@ -18,9 +18,14 @@ import {
     UserTextEditor,
 } from '@st/kit';
 import type { View } from '@st/kit';
+import type { Thumbnail } from '@st/protocol';
 import { text } from '@st/protocol/text';
 import type { Data } from '@st/protocol/text';
+import type { Message } from '../protocol.ts';
+import { Attachments } from './Attachments.tsx';
 import { PLACED, chatAction } from './actions.ts';
+import { attachedTo } from './attachments.ts';
+import type { Attached } from './attachments.ts';
 import type { ChatPage } from './model.ts';
 import type { Row } from './rows.ts';
 import { sameVoice } from './voices.ts';
@@ -75,11 +80,12 @@ export function ActionMenu(props: { page: ChatPage; ids: readonly string[]; row:
 export function MessageTitle(props: { page: ChatPage; row: Row }): View {
     const message = () => props.row.message;
     // A reply in place of a message is its speaker's, who may be another.
-    const speaker = (): { id: string; avatar: string; name: string } | null => {
-        if (props.row.reply?.speaker && props.row.reply.error === null) return props.row.reply.speaker;
-        const id = message()?.speaker;
+    const speaker = (): { id: string; picture: Thumbnail | null; name: string } | null => {
+        const replying = props.row.reply?.error === null ? props.row.reply.speaker : null;
+        const id = replying?.id ?? message()?.speaker;
         const known = id === undefined ? undefined : props.page.line.speaker(id);
-        return id === undefined || known === undefined ? null : { id, avatar: known.avatar, name: known.name };
+        if (id === undefined || (known === undefined && replying === null)) return null;
+        return { id, picture: known?.picture ?? null, name: known?.name ?? replying!.name };
     };
     const name = () => (speaker()?.name ?? message()?.name ?? '') as Data;
     const isRunning = () => props.row.reply !== null && props.row.reply.error === null;
@@ -93,7 +99,7 @@ export function MessageTitle(props: { page: ChatPage; row: Row }): View {
                 {(known) => (
                     <Avatar
                         label={text`${name()}`}
-                        of={props.page.ports.picture(known().avatar)}
+                        of={{ images: known().picture === null ? [] : [known().picture!], collage: false }}
                         animated={props.page.ports.animated()}
                     />
                 )}
@@ -158,8 +164,17 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
     const voice = voiceOf('text');
     const reasoningVoice = voiceOf('reasoning');
 
+    const attached = createMemo(() => attachedTo(message()?.extra ?? {}), {
+        equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
+    });
+    const takeOff = (one: Attached) =>
+        page.reattach(message() as Message & { message: string }, (now) =>
+            now.filter(({ list, entry }) => list !== one.list || entry['url'] !== one.entry['url']),
+        );
+
+    const canEdit = () => message() !== null && running() === null;
     const edit = (at: number) => {
-        if (id() !== null && running() === null) page.edits.open(id()!, at);
+        page.attempt(row().key, () => page.edit(row(), at));
     };
     return (
         <>
@@ -170,13 +185,7 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
             </Show>
             <For
                 each={isEditing() ? [id()!] : []}
-                fallback={
-                    <UserText
-                        source={source()}
-                        voice={voice()}
-                        onPress={id() === null || running() !== null ? undefined : edit}
-                    />
-                }
+                fallback={<UserText source={source()} voice={voice()} onPress={canEdit() ? edit : undefined} />}
             >
                 {(editing) => (
                     <>
@@ -192,6 +201,11 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
                     </>
                 )}
             </For>
+            <Attachments
+                attached={running() === null ? attached() : []}
+                quiet={!row().isNewest}
+                onRemove={id() === null ? undefined : takeOff}
+            />
             <Show when={running()?.text === null && reasoning() === ''}>
                 <Status tone="busy" text={text`Waiting for the reply…`} />
             </Show>
@@ -226,7 +240,7 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
                 )}
             </Show>
             <Show when={!isEditing() && row().sending === null}>
-                <Line>
+                <Line quiet={!row().isNewest && row().reply === null}>
                     <Show when={running() !== null}>
                         <ActionButtons page={page} ids={PLACED.running} row={row} />
                     </Show>

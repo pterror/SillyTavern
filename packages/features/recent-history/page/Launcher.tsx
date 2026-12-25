@@ -82,7 +82,7 @@ export function Launcher(props: {
     const rename = (line: Line, name: string) => {
         const [bookmark] = line.bookmarks;
         return bookmark === undefined
-            ? send('chats.bookmark', { ...lineEnd(line), name, follow: true })
+            ? send('chats.bookmark', { ...lineEnd(line), name })
             : send('chats.changeBookmark', { history: line.chat.history, bookmark: bookmark.id, name });
     };
     const actions = (line: Line): readonly MenuAction[] => [

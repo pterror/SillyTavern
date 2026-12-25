@@ -111,6 +111,18 @@ export async function promptAsked(request, chat, { message = null, record = () =
 }
 
 /**
+ * What the user says first, as it would be stored.
+ * @param {import('./chat-request.js').ChatContext} chat
+ * @param {any} body `ReplyAsked`
+ * @returns {Promise<Record<string, any> | null>}
+ * @throws {NoSuchSpeaker}
+ */
+export async function messageAsked(chat, { message }) {
+    if (typeof message?.text !== 'string') return null;
+    return authoredContent(null, storedForm(await userMessage(chat, message)), await chat.writer());
+}
+
+/**
  * @param {import('express').Request} request
  * @param {import('express').Response} response
  * @returns {Promise<ReplyTurn | null>} null after an error response was sent
@@ -123,15 +135,13 @@ export async function openReplyTurn(request, response) {
         return null;
     }
     /** @type {Record<string, any> | null} */
-    let message = null;
-    if (typeof body.message?.text === 'string') {
-        try {
-            message = await authoredContent(null, storedForm(await userMessage(chat, body.message)), await chat.writer());
-        } catch (error) {
-            if (!(error instanceof NoSuchSpeaker)) throw error;
-            response.status(400).send({ error: { message: error.message } });
-            return null;
-        }
+    let message;
+    try {
+        message = await messageAsked(chat, body);
+    } catch (error) {
+        if (!(error instanceof NoSuchSpeaker)) throw error;
+        response.status(400).send({ error: { message: error.message } });
+        return null;
     }
     const prompt = await promptAsked(request, chat, { message, record: stored => recordStored(response, stored) });
     return { chat, isStored: !prompt.isImpersonate && prompt.type !== 'quiet', userMessage: message, quiet: quietOf(body), prompt };

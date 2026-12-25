@@ -310,7 +310,10 @@ const generator = (/** @type {number} */ seed) => () => {
 /** @type {Set<string>} */
 const did = new Set();
 
-test.each([2, 9, 31])('two tabs and a page that keeps coming back show what a reread gives, whatever is done (seed %i)', async (seed) => {
+// ST_TEST_SEEDS: others to try, separated by commas.
+const SEEDS = process.env.ST_TEST_SEEDS?.split(',').map(Number) ?? [2, 9, 31];
+
+test.each(SEEDS)('two tabs and a page that keeps coming back show what a reread gives, whatever is done (seed %i)', async (seed) => {
     const random = generator(seed);
     const { shown: one, history } = await chatOf(90);
     const two = await page();
@@ -367,8 +370,12 @@ test.each([2, 9, 31])('two tabs and a page that keeps coming back show what a re
             for (let tries = 0; ; tries++) {
                 await shown.whole();
                 const now = shown.messages();
-                const again = await reread(history, shown.view(MESSAGES_VIEW).at).catch(error => error);
-                if (isDeepStrictEqual(now, again)) break;
+                const { at } = shown.view(MESSAGES_VIEW);
+                // At the start there is no line to read, only a greeting.
+                const again = at === null
+                    ? [expect.objectContaining({ message: null, greeting: { speaker: mira, id: 0 } })]
+                    : await reread(history, at).catch(error => error);
+                if (at === null ? now.length === 1 && now[0].greeting?.speaker === mira : isDeepStrictEqual(now, again)) break;
                 if (tries === 100) expect({ step, kind, messages: now }).toEqual({ step, kind, messages: again });
                 await new Promise(resolve => setTimeout(resolve, 5));
             }

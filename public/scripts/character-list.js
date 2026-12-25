@@ -36,6 +36,8 @@ export const DEFAULT_PRINT_TIMEOUT = debounce_timeout.quick;
 const PAGE_WANT = ['rows', 'total'];
 const HOTSWAP_FAVS_LIMIT = 25;
 const FIND_PAGE_CHUNK_SIZE = 1000;
+/** Which of `newUi().characterActions` a click on a character is. Nothing else relies on it. */
+const CHARACTER_CLICK = 'character.lastPoint';
 
 const fieldLabels = { name: 'Name', tag: 'Tag name', creator: 'Creator', description: 'Description', personality: 'Personality', scenario: 'Scenario', greeting: 'Greeting', alternate: 'Other greetings', example: 'Example messages', notes: 'Creator\'s notes', member: 'Group member', id: 'Group id' };
 const rangeLabels = { create_date: 'Created', date_last_chat: 'Last chat', chat_size: 'Chat history size', data_size: 'Card length' };
@@ -1046,7 +1048,13 @@ export function createCharacterList({
                         if (item) cacheGroup(item);
                         await openGroupById(id, { preview: !permanent });
                     } else {
-                        await selectCharacterByAvatar(id, { preview: !permanent });
+                        const character = renderedPageEntities.find(row => row.type === 'character' && String(row.id) === id)?.item?.id;
+                        if (character === undefined) {
+                            await selectCharacterByAvatar(id, { preview: !permanent });
+                            return;
+                        }
+                        const failure = await newUi().characterActions(CHARACTER_CLICK, String(character), { preview: !permanent });
+                        if (failure !== null) toastr.error(failure);
                     }
                 },
                 async bulk(action) {

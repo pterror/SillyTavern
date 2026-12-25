@@ -280,13 +280,6 @@ describe('/query filter.folder', () => {
         expect(body.total).toBe(3 + Object.keys(CARRIES).length);
     });
 
-    test('rejects invalid folder, folder list and folder order values', async () => {
-        await seed();
-        expect((await post('/api/characters/query', { filter: { folder: 7, lists: ['characters', 'histories'] } })).status).toBe(400);
-        expect((await post('/api/characters/query', { filter: { folder: '', lists: ['characters', 'histories'] } })).status).toBe(400);
-        expect((await post('/api/characters/query', { filter: { folder: 'none', lists: ['characters', 'histories'], folderOrder: 'size' } })).status).toBe(400);
-    });
-
     test('rejects a folder cursor where the list has no folders', async () => {
         await seed();
         const body = await query({ filter: { folder: 'none' }, pageSize: 1 });

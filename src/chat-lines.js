@@ -7,6 +7,7 @@ import { contextKey, kept, keptWhole } from '@st/server-ui';
 import { outsideReadings } from '../engine/reads.js';
 import { linkSources, linksIn } from './chat-links.js';
 import { tabChat } from './chat-request.js';
+import { peopleShown } from './chats-shown.js';
 import { authorshipOfStored } from './message-authorship.js';
 import { MESSAGE_COUNTS_EVENT, countingOf, countsOf } from './message-count-service.js';
 import { greetingKey } from './message-counts.js';
@@ -122,11 +123,12 @@ class Lines {
     /**
      * @param {bigint} tree
      * @param {bigint} end
-     * @returns {Promise<Stretch>}
+     * @returns {Promise<Stretch | null>} null if `end` was deleted since it was read; what read it is then read again
      */
     stretch(tree, end) {
         return this.#reads.get(`stretch ${end}`, async () => {
             const { chats, people, lib } = this.#store;
+            if ((await chats.stored([end])).size === 0) return null;
             /** @type {bigint[]} */
             let ids = [];
             let from = -1;
@@ -259,14 +261,15 @@ export async function* tabLine(context, before, nameStylesFor) {
      * @param {{ speakers: bigint[], macros: import('./message-macros.js').DisplayedMacros[], entries: string[] }} shown
      */
     const around = async ({ speakers, macros, entries }) => {
-        const known = await people.speakers([...new Set(speakers)], { shown: true });
+        const ids = [...new Set([...speakers, ...present.people.map(person => person.id)])];
+        const [known, shownPeople] = await Promise.all([people.speakers(ids, { shown: true }), peopleShown(lib, ids)]);
         const [values, nameStyles] = await Promise.all([
             scopeMacroValues(chat.directories, { chat, point }, macros),
             nameStylesFor(context.user, [...new Set([...known.keys()].map(String).concat(entries))]),
         ]);
         return {
             history: String(tree), present: presentOf(present.people), macros: values, nameStyles,
-            speakers: Object.fromEntries([...known].map(([id, { avatar, name }]) => [String(id), { avatar, name }])),
+            speakers: Object.fromEntries([...known].map(([id, { avatar, name }]) => [String(id), { avatar, name, picture: shownPeople.get(id)?.picture ?? null }])),
         };
     };
 
@@ -295,6 +298,10 @@ export async function* tabLine(context, before, nameStylesFor) {
     do {
         while (next !== null && length < least) {
             const stretch = await lines.stretch(tree, next);
+            if (stretch === null) {
+                if (read.length === 0) throw new Error('The line changed while it was read');
+                return;
+            }
             read.push({ stretch, noted: await lines.notes(stretch, sources) });
             length += stretch.messages.length;
             next = stretch.above;

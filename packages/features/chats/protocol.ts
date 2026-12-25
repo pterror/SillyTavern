@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 import { chatStart } from '@st/protocol';
-import type { ActionSchemas } from '@st/protocol';
+import type { ActionSchemas, Thumbnail } from '@st/protocol';
 import { documentWrite, draftChange } from '@st/protocol/documents';
 import type { NameStyles } from '@st/protocol/name-styles';
 import type { Data } from '@st/protocol/text';
@@ -100,7 +100,8 @@ export const actions = {
         tags: v.optional(v.array(key)),
     }),
     // Outcome: the bookmark. Without `name`, the first free numbered one. `message` null: the start. `follow`: at the end
-    // of a line, it goes along as messages are added there.
+    // of a line, it marks where the line has got to: it goes along as messages are added, and to another version of the
+    // last one when a tab at it passes to that and nothing follows it either.
     'chats.bookmark': v.object({
         history: id,
         message: v.nullable(nodeId),
@@ -121,8 +122,10 @@ export const actions = {
     'chats.step': v.object({ back: v.boolean() }),
 
     // Adds messages at the end `after`; null: at the start, under `greeting` if one is shown, which is stored then.
-    // `before`: puts the one message between `after` and that reply to it, for whom `how` says. A `sendKey` stored before
-    // isn't stored again. `draft`: what of it was typed, which leaves the draft as the message is stored.
+    // `before`: puts the one message between `after`, which can be the start, and that message under it, for whom `how`
+    // says. A `sendKey` stored before isn't stored again. `draft`: what of it was typed, which leaves the draft as the
+    // message is stored. Without `messages`, only the greeting is stored. Outcome: `messages`, the new ones, and
+    // `greeting`, the message that stands for it now; with `before` also as `Changed`.
     'messages.add': v.object({
         history: id,
         after: v.nullable(nodeId),
@@ -130,7 +133,7 @@ export const actions = {
         how,
         greeting: v.optional(greeting),
         draft: v.optional(draft),
-        messages: v.pipe(v.array(v.object({ ...written.entries, sendKey: v.optional(v.string()) })), v.minLength(1)),
+        messages: v.array(v.object({ ...written.entries, sendKey: v.optional(v.string()) })),
     }),
     // Another in place of the message, which stays beside it.
     'messages.addSwipe': v.object({ history: id, beside: reached, message: written }),
@@ -306,7 +309,8 @@ export type MessagesView = {
     end: KeptMessage[];
     notes: { blocks: Notes[]; end: Notes };
     present: Present[];
-    speakers: Record<string, Speaker>;
+    // Also those present who said nothing yet. `picture`: null if theirs can't be read.
+    speakers: Record<string, Speaker & { picture: Thumbnail | null }>;
     macros: MacroValues;
     nameStyles: NameStyles;
 } | null;

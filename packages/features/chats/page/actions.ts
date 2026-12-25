@@ -1,3 +1,4 @@
+import { chooseFiles } from '@st/kit';
 import type { IconName, Tone } from '@st/kit';
 import { text } from '@st/protocol/text';
 import type { Text } from '@st/protocol/text';
@@ -17,7 +18,10 @@ export type Place = 'box' | 'edit' | 'page';
 export type ChatAction = {
     readonly id: string;
     readonly about: 'chat' | 'message';
+    /** On its control, beside what it is about. */
     readonly label: Text;
+    /** In lists away from there, if `label` says too little. */
+    readonly name?: Text;
     readonly icon: IconName;
     readonly tone?: Tone;
     readonly keys?: readonly string[];
@@ -40,8 +44,9 @@ const reached = (message: Message): Reached | null =>
 const show = (page: ChatPage, message: Message, side: 'before' | 'after') =>
     done(page.client.send('messages.show', { history: page.line.history, to: reached(message), side }));
 
+const isBeingWritten = (row: Row) => row.reply !== null && row.reply.error === null;
 const isLastReply = (row: Row | null) =>
-    row !== null && row.isNewest && row.message?.message != null && row.message.role === 'assistant';
+    row !== null && row.isNewest && row.message !== null && row.message.role === 'assistant';
 const isIdleReply = (row: Row | null) => isLastReply(row) && (row!.reply === null || row!.reply.error !== null);
 
 async function remove(page: ChatPage, message: Message, what: Actions['messages.delete']['what'], about: Text) {
@@ -83,12 +88,12 @@ const onStored = (
 
 const isOwn = (message: Message) => message.role === 'user';
 
-// Edits the last stored message that `isIt` accepts.
-const editLast = (page: ChatPage, isIt: (message: Message) => boolean) => {
-    const row = page.rows().findLast(({ message }) => message?.message != null && isIt(message));
-    if (row?.message?.message == null) return;
-    const { message, text: stored } = row.message;
-    page.edits.open(message, (page.line.edit(message) ?? stored).length);
+const lastRow = (page: ChatPage, isIt: (message: Message) => boolean) =>
+    page.rows().findLast(({ message }) => message !== null && isIt(message));
+
+const editRow = async (page: ChatPage, row: Row | null | undefined) => {
+    if (row == null) return;
+    await page.edit(row);
     page.reveal(row.key);
 };
 
@@ -96,7 +101,8 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     // The order is that of the actions a key shared by several is offered to.
     onStored({
         id: 'message.acceptEdit',
-        label: text`Save the message edit`,
+        label: text`Save`,
+        name: text`Save the message edit`,
         icon: 'check',
         keys: ['$mod+Enter'],
         keysIn: (_page, place) => place === 'edit',
@@ -105,7 +111,8 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     }),
     onStored({
         id: 'message.leaveEdit',
-        label: text`Stop editing the message`,
+        label: text`Close`,
+        name: text`Close the message edit`,
         icon: 'close',
         keys: ['Escape'],
         keysIn: (_page, place) => place === 'edit',
@@ -114,7 +121,8 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     }),
     onStored({
         id: 'message.dropEdit',
-        label: text`Discard the edit`,
+        label: text`Discard`,
+        name: text`Discard the message edit`,
         icon: 'undo',
         tone: 'danger',
         applies: (page, { message }) => page.edits.isOpen(message) || page.line.edit(message) !== undefined,
@@ -127,14 +135,15 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         icon: 'send',
         tone: 'primary',
         keys: ['Enter', '$mod+Enter'],
-        keysIn: (page, place) => place === 'box' && page.box.text() !== '',
+        keysIn: (page, place) => place === 'box' && (page.box.text() !== '' || page.attached().length > 0),
         applies: (page) => page.line.isCurrent(),
         run: (page) => page.send(),
     },
     {
         id: 'chat.regenerate',
         about: 'message',
-        label: text`Regenerate the last reply`,
+        label: text`Regenerate`,
+        name: text`Regenerate the last reply`,
         icon: 'refresh',
         keys: ['$mod+Enter'],
         keysIn: isInEmptyBox,
@@ -144,7 +153,8 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     {
         id: 'chat.continue',
         about: 'message',
-        label: text`Continue the last reply`,
+        label: text`Continue`,
+        name: text`Continue the last reply`,
         icon: 'later',
         keys: ['alt+Enter'],
         keysIn: (_page, place) => place !== 'edit',
@@ -154,7 +164,8 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     {
         id: 'chat.stop',
         about: 'chat',
-        label: text`Stop the reply`,
+        label: text`Stop`,
+        name: text`Stop the reply`,
         icon: 'stop',
         keys: ['Escape'],
         keysIn: () => true,
@@ -182,19 +193,19 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
             row?.message != null &&
             (row.message.index < row.message.count - 1 || (isIdleReply(row) && page.canAskAgain())),
         run: (page, row) => {
-            const { index, count, message } = row!.message!;
-            return index < count - 1
-                ? show(page, row!.message!, 'after')
-                : done(page.ask({ type: 'swipe', at: message! }));
+            const { index, count } = row!.message!;
+            return index < count - 1 ? show(page, row!.message!, 'after') : done(page.ask({ type: 'swipe' }));
         },
     },
-    onStored({
+    {
         id: 'message.edit',
+        about: 'message',
         label: text`Edit`,
         icon: 'edit',
-        applies: (page, { message }) => !page.edits.isOpen(message),
-        run: (page, { message }) => editLast(page, (each) => each.message === message),
-    }),
+        applies: (page, row) =>
+            row?.message != null && (row.message.message === null || !page.edits.isOpen(row.message.message)),
+        run: editRow,
+    },
     {
         id: 'chat.editLast',
         about: 'chat',
@@ -202,8 +213,11 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         icon: 'edit',
         keys: ['ArrowUp'],
         keysIn: (page, place) => place === 'box' && page.box.text() === '',
-        applies: (page) => page.rows().some((row) => row.message?.message != null),
-        run: (page) => editLast(page, () => true),
+        applies: (page) => lastRow(page, () => true) !== undefined,
+        run: (page) => {
+            const last = lastRow(page, () => true);
+            return editRow(page, last);
+        },
     },
     {
         id: 'chat.editLastOwn',
@@ -212,15 +226,17 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         icon: 'edit',
         keys: ['ctrl+ArrowUp'],
         keysIn: (page, place) => place === 'box' && page.box.text() === '',
-        applies: (page) => page.rows().some((row) => row.message?.message != null && isOwn(row.message)),
-        run: (page) => editLast(page, isOwn),
+        applies: (page) => lastRow(page, isOwn) !== undefined,
+        run: (page) => editRow(page, lastRow(page, isOwn)),
     },
-    onStored({
+    {
         id: 'message.copy',
+        about: 'message',
         label: text`Copy`,
         icon: 'copy',
-        run: (page, message) => page.ports.copy(message.text),
-    }),
+        applies: (_page, row) => row?.message != null,
+        run: (page, row) => page.ports.copy(row!.message!.text),
+    },
     onStored({
         id: 'message.select',
         label: text`Select`,
@@ -270,6 +286,84 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         applies: (page, { message }) => page.line.at() !== message,
         run: (page, message) => remove(page, message, 'swipe', text`The message and everything below it were deleted.`),
     }),
+    {
+        id: 'message.versions',
+        about: 'message',
+        label: text`All versions`,
+        icon: 'layout',
+        applies: (page, row) => row?.message != null && row.message.count > 1 && !isBeingWritten(row),
+        run: (page, row) =>
+            page.open({ is: 'versions', message: row!.message!, isFirst: page.line.isWhole() && row!.number === 1 }),
+    },
+    onStored({
+        id: 'message.attach',
+        label: text`Attach files`,
+        icon: 'image',
+        run: async (page, message) => {
+            const files = await chooseFiles({ accept: '', multiple: true });
+            const added = await Promise.all(files.map(page.ports.attach));
+            if (added.length > 0) await page.reattach(message, (now) => [...now, ...added]);
+        },
+    }),
+    {
+        id: 'message.notes',
+        about: 'message',
+        label: text`Notes from here on`,
+        icon: 'edit',
+        applies: (_page, row) => row?.message != null,
+        run: (page, row) => page.open({ is: 'notes', at: row!.message!.message }),
+    },
+    onStored({
+        id: 'message.prompt',
+        label: text`Prompt it was written with`,
+        icon: 'info',
+        // `ITEMIZED_PROMPT_FLAG` in src/prompt-itemization.js.
+        applies: (_page, { extra }) => extra['has_itemized_prompt'] === true,
+        run: (page, { message }) =>
+            page.open({
+                is: 'prompt',
+                title: text`Prompt this was written with`,
+                load: () => page.ports.prompt.of(message),
+            }),
+    }),
+    {
+        id: 'chat.attach',
+        about: 'chat',
+        label: text`Attach files`,
+        name: text`Attach files to the next message`,
+        icon: 'image',
+        applies: (page) => page.line.isCurrent(),
+        run: async (page) => page.attach(await chooseFiles({ accept: '', multiple: true })),
+    },
+    {
+        id: 'chat.impersonate',
+        about: 'chat',
+        label: text`Write my message`,
+        name: text`Have the model write your next message`,
+        icon: 'personas',
+        applies: (page) => page.canAskAgain(),
+        run: (page) => page.writeForUser(),
+    },
+    {
+        id: 'chat.notes',
+        about: 'chat',
+        label: text`Notes`,
+        icon: 'edit',
+        applies: (page) => page.line.isLoaded(),
+        run: (page) => page.open({ is: 'notes', at: page.where().at }),
+    },
+    {
+        id: 'chat.prompt',
+        about: 'chat',
+        label: text`Next prompt`,
+        name: text`Show the prompt the next reply would get`,
+        icon: 'info',
+        applies: (page) => page.line.isCurrent(),
+        run: (page) => {
+            const [where, typed] = [page.where(), page.box.text()];
+            page.open({ is: 'prompt', title: text`Next prompt`, load: () => page.ports.prompt.next(where, typed) });
+        },
+    },
     {
         id: 'chat.new',
         about: 'chat',
@@ -330,7 +424,11 @@ export const PLACED = {
     messageMenu: [
         'message.select',
         'message.unselect',
+        'message.versions',
         'message.bookmark',
+        'message.attach',
+        'message.notes',
+        'message.prompt',
         'message.hide',
         'message.unhide',
         'message.dropEdit',
@@ -342,5 +440,14 @@ export const PLACED = {
     running: ['chat.stop'],
     edit: ['message.acceptEdit', 'message.leaveEdit', 'message.dropEdit'],
     box: ['chat.stop', 'chat.send'],
-    boxMenu: ['chat.regenerate', 'chat.continue', 'chat.toBottom', 'chat.new'],
+    boxMenu: [
+        'chat.attach',
+        'chat.impersonate',
+        'chat.notes',
+        'chat.prompt',
+        'chat.regenerate',
+        'chat.continue',
+        'chat.toBottom',
+        'chat.new',
+    ],
 } as const satisfies Record<string, readonly string[]>;

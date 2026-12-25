@@ -2,7 +2,7 @@ import * as v from 'valibot';
 
 import { along } from '@st/characters/protocol';
 import { LISTS } from './library-codes.js';
-import { deleteCharacters, emptyBin, emptyFromBin, insideBin, listBin, restoreFromBin } from './bin.js';
+import { deleteCharacters, emptyBin, emptyFromBin, insideBin, lastErased, listBin, restoreFromBin } from './bin.js';
 import { linkedShown, linkedTo } from './linked-to-characters.js';
 import { userStore } from './user-stores.js';
 
@@ -46,17 +46,14 @@ export function alongAsked(given) {
 /** @type {import('@st/bin/server').Ports} */
 export const binPorts = {
     list: async (user, page) => listBin(await storeOf(user), page),
+    erased: async user => lastErased((await storeOf(user)).lib),
     contents: async (user, thing, { after, limit }) => insideBin(await storeOf(user), thingOf(thing), { after: after && thingOf(after), limit }),
     restore: async (user, thing) => restoreFromBin(await storeOf(user), thingOf(thing)),
-    async undoMessages(user, actsFor, { history, binned, moved }) {
+    async undoMessages(user, actsFor, { history, binned, cut }) {
         const store = await storeOf(user);
         const restored = binned === null ? 'ok' : await restoreFromBin(store, thingOf(binned));
-        if (restored !== 'ok' || !moved.length) return restored;
-        const back = await store.chats.putBack({
-            tree: BigInt(history),
-            moved,
-            actor: { user: user.handle, session: actsFor },
-        });
+        if (restored !== 'ok' || cut === null) return restored;
+        const back = await store.chats.undoCut({ tree: BigInt(history), ...cut, actor: { user: user.handle, session: actsFor } });
         return back.ok ? 'ok' : 'apart';
     },
     empty: async (user, thing) => emptyFromBin(await storeOf(user), directoriesOf(user), thingOf(thing)),

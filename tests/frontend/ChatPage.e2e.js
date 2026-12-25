@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { newTabButton, testSetup, windowTabs } from './frontent-test-utils.js';
+import { characterRows, newTabButton, openCharactersPage, testSetup, windowTabs } from './frontent-test-utils.js';
 import { connectLlamaCpp, createCharacter, startLlamaCpp } from './llamacpp-mock.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -21,12 +21,16 @@ function chatOf(page) {
         last: messages.last(),
         box: tab.getByRole('textbox', { name: 'Message', exact: true }),
         undo: tab.getByRole('button', { name: 'Undo' }),
-        stop: tab.getByRole('button', { name: 'Stop the reply' }).last(),
+        stop: tab.getByRole('button', { name: 'Stop', exact: true }).last(),
     };
 }
 
 /** @param {Locator} message @param {string} name */
-const use = (message, name) => message.getByRole('button', { name, exact: true }).click();
+async function use(message, name) {
+    // A message shows its buttons once pointed at.
+    await message.hover();
+    await message.getByRole('button', { name, exact: true }).click();
+}
 
 /** @param {Page} page @param {RegExp} picker @param {string} name */
 async function pick(page, picker, name) {
@@ -74,7 +78,7 @@ test('a message is sent and answered; the reply is written again, swiped and con
     await expect(messages).toHaveCount(3);
     await expect(box).toHaveText('Write a message');
 
-    await use(last, 'Regenerate the last reply');
+    await use(last, 'Regenerate');
     await expect(last).toContainText('Mock reply 2.');
     await use(last, 'Next version');
     await expect(last).toContainText('Mock reply 3.');
@@ -82,7 +86,7 @@ test('a message is sent and answered; the reply is written again, swiped and con
     await expect(last).toContainText('Mock reply 2.');
 
     next = ' And more';
-    await use(last, 'Continue the last reply');
+    await use(last, 'Continue');
     await expect(last).toContainText('Mock reply 2. And more 4.');
     await expect(messages).toHaveCount(3);
 });
@@ -137,7 +141,7 @@ test('Escape closes an edit and keeps it; it can be gone on with, saved or disca
     await expect(mine).toContainText('This message has an unfinished edit.');
     await use(mine, 'Go on editing');
     await expect(editor).toHaveText('First. Then more.');
-    await use(mine, 'Save the message edit');
+    await use(mine, 'Save');
     await expect(mine).toContainText('First. Then more.');
     await expect(mine).not.toContainText('unfinished edit');
 
@@ -145,7 +149,7 @@ test('Escape closes an edit and keeps it; it can be gone on with, saved or disca
     await expect(editor).toBeFocused();
     await page.keyboard.press('End');
     await page.keyboard.type(' No.');
-    await use(mine, 'Discard the edit');
+    await use(mine, 'Discard');
     await expect(editor).toBeHidden();
     await expect(mine).not.toContainText('No.');
     await expect(mine).not.toContainText('unfinished edit');
@@ -161,6 +165,124 @@ test('a deleted message comes back with Undo, in its place', async ({ page }) =>
     await expect(messages).toHaveCount(3);
     await expect(messages.nth(1)).toContainText('First.');
     await expect(undo).toBeHidden();
+});
+
+test('a greeting is edited and swiped like any message, and what followed it comes back', async ({ page }) => {
+    const { messages, last } = chatOf(page);
+    await use(last, 'Edit');
+    await expect(last.getByRole('textbox', { name: 'Edit message' })).toBeFocused();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' And glad.');
+    await use(last, 'Save');
+    await expect(last).toContainText(`${GREETING} And glad.`);
+    await expect(messages).toHaveCount(1);
+
+    await send(page, 'Hello.');
+    await expect(last).toContainText('Mock reply 1.');
+    const greeting = messages.first();
+    const edited = `${GREETING} And glad.`;
+    await use(greeting, 'Next version');
+    await expect(messages).toHaveCount(1);
+    await expect(greeting).not.toContainText(edited);
+    await use(greeting, 'Previous version');
+    await expect(messages).toHaveCount(3);
+    await expect(greeting).toContainText(edited);
+    await expect(last).toContainText('Mock reply 1.');
+});
+
+test('a click on a character goes to the last point with them, or starts a chat', async ({ page }) => {
+    const { last } = chatOf(page);
+    await createCharacter(page, 'Oren', 'Oren nods.');
+    await send(page, 'To Mira.');
+    await expect(last).toContainText('Mock reply 1.');
+    const click = async (/** @type {string} */ name) => {
+        await openCharactersPage(page);
+        await characterRows(page).locator('.character_select', { hasText: name }).first().click();
+    };
+    await click('Oren');
+    await expect(last).toContainText('Oren nods.');
+    await click('Mira');
+    await expect(last).toContainText('Mock reply 1.');
+});
+
+test('what is erased for good leaves the device', async ({ page }) => {
+    const { last } = chatOf(page);
+    await send(page, 'A secret.');
+    await expect(last).toContainText('Mock reply 1.');
+    const kept = () => page.evaluate(async () => {
+        const { name } = /** @type {IDBDatabaseInfo} */ ((await indexedDB.databases()).find(each => each.name?.startsWith('st-kept:')));
+        const read = (/** @type {IDBRequest} */ request) => new Promise((resolve, reject) => {
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+        const db = await read(indexedDB.open(/** @type {string} */ (name)));
+        const all = await read(db.transaction('entities').objectStore('entities').getAll());
+        db.close();
+        return JSON.stringify(all);
+    });
+    await expect.poll(kept).toContain('A secret.');
+    await page.evaluate(async (character) => {
+        const { act } = await import('/scripts/tab-session.js');
+        const { newUi } = await import('/scripts/new-ui-page.js');
+        const session = newUi().tabs.chatSession();
+        // @ts-ignore
+        const headers = stTest.context().getRequestHeaders();
+        const answer = await fetch('/api/ui/chats.of', { method: 'POST', headers, body: JSON.stringify({ character, limit: 1 }) });
+        const [{ history }] = (await answer.json()).value.chats;
+        for (const [type, payload] of /** @type {[string, object][]} */ ([['chats.delete', { history }], ['bin.emptyAll', {}]])) {
+            const done = await act(session, type, payload);
+            if (!done.ok) throw new Error(done.error);
+        }
+    }, mira);
+    await expect.poll(kept).not.toContain('A secret.');
+});
+
+test('a picture is sent along, a note goes into the prompt, and the model writes for the user', async ({ page }) => {
+    const { messages, last, box, stop } = chatOf(page);
+    const tab = page.locator('.page-tab[data-page=chat]').filter({ visible: true });
+    const boxMenu = async (/** @type {string} */ name) => {
+        await tab.getByRole('button', { name: 'More', exact: true }).last().click();
+        await page.getByRole('menuitem', { name, exact: true }).click();
+    };
+    const chooser = page.waitForEvent('filechooser');
+    await boxMenu('Attach files');
+    const buffer = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    await (await chooser).setFiles({ name: 'dot.png', mimeType: 'image/png', buffer });
+    await expect(tab.getByRole('button', { name: 'Take off dot.png' })).toBeVisible();
+    await send(page, 'Look.');
+    await expect(last).toContainText('Mock reply 1.');
+    await expect(messages.nth(1).getByRole('img', { name: 'dot.png' })).toBeVisible();
+    await expect(tab.getByRole('button', { name: 'Take off dot.png' })).toHaveCount(1);
+
+    const dialog = page.getByRole('dialog').filter({ visible: true });
+    await boxMenu('Notes');
+    await dialog.getByRole('button', { name: 'Add a note' }).click();
+    await dialog.getByRole('textbox', { name: 'Text' }).click();
+    await page.keyboard.type('It is raining.');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog.getByRole('button', { name: 'It is raining.' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await boxMenu('Next prompt');
+    await expect(dialog).toContainText('It is raining.');
+    await page.keyboard.press('Escape');
+
+    await expect(stop).toBeHidden();
+    await boxMenu('Write my message');
+    await expect(box).toHaveText('Mock reply 2.');
+    await expect(messages).toHaveCount(3);
+});
+
+test('a second chat with a character begins with the greeting too', async ({ page }) => {
+    const { messages, last } = chatOf(page);
+    await send(page, 'One.');
+    await expect(last).toContainText('Mock reply 1.');
+    await newTabButton(page).click();
+    await pick(page, /New chat with/, 'Mira');
+    await expect(messages).toHaveCount(1);
+    await send(page, 'Two.');
+    await expect(last).toContainText('Mock reply 2.');
+    await expect(messages).toHaveCount(3);
+    await expect(messages.first()).toContainText(GREETING);
 });
 
 test('a long chat can be scrolled up from its end, and stays there while a reply is written', async ({ page }) => {

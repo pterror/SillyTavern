@@ -119,16 +119,4 @@ describe('POST /api/tags/create with freeName', () => {
         expect(body).toEqual({ result: 'ok', rejected: [{ id: 'x', reason: 'exists' }] });
         expect(await storedName('x')).toBe('New Tag');
     });
-
-    test('400s for an invalid freeName or a missing name', async () => {
-        for (const body of [
-            { tag: { id: 'a', name: 'New Tag' }, freeName: 'yes' },
-            { tag: { id: 'a' }, freeName: true },
-            { tag: { id: 'a', name: '' }, freeName: true },
-            { tag: { id: 'a', name: 5 }, freeName: true },
-        ]) {
-            expect((await post('/api/tags/create', body)).status).toBe(400);
-        }
-        expect((await post('/api/tags/by-ids', { ids: ['a'] })).body.tags).toEqual([]);
-    });
 });

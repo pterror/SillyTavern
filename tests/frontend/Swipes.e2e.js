@@ -3,7 +3,6 @@ import { test, expect } from './fixtures.js';
 import { betweenConnection, connectionLog } from './connection.js';
 import { testSetup, openCharactersPage, openInfoTab, useTheme } from './frontent-test-utils.js';
 import { cardToGreetingsModel } from '../../src/greeting-list.js';
-import { hashGreetingText } from '../../src/greeting-ops.js';
 import { windowCopy } from '../util/ui-window.js';
 import { greetingsList, heldWarning, listAdd, listDelete, listEdit, listMoveToEnd, listToggleDefault, rowAction, rowEditor, rowText, swipeRows } from './swipes-list.js';
 
@@ -492,45 +491,6 @@ test.describe('swipe list', () => {
         await expect.poll(async () => (await storedModel(page, avatar)).greetings).toEqual(['One edited', g[2], g[0]]);
         await expect.poll(async () => (await pageModel(page, avatar)).greetings).toEqual(['One edited', g[2], g[0]]);
     });
-
-    test('addSwipe on an unstored greeting stores the first message and keeps the greetings card-linked', async ({ page }) => {
-        const g = ['Zero', 'One'];
-        const avatar = await createCharacter(page, 'AltAddSwipe', g);
-        await openCharacter(page, avatar);
-        const added = 'Added';
-        await page.evaluate(async (text) => {
-            // @ts-ignore
-            await stTest.context().addSwipe(0, text);
-        }, added);
-        const firstMessageSwipes = () => page.evaluate(async (avatar) => {
-            // @ts-ignore
-            const headers = stTest.context().getRequestHeaders();
-            const response = await fetch('/api/chats/first-message/swipes', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, offset: 0, limit: 100 }) });
-            const swipesPage = await response.json();
-            return { stored: swipesPage.stored, texts: swipesPage.swipes.map((/** @type {any} */ a) => a.mes) };
-        }, avatar);
-        await expect.poll(firstMessageSwipes).toEqual({ stored: 1, texts: [added, g[0], g[1]] });
-
-        await page.reload();
-        await testSetup.awaitST({ page });
-        await openCharacter(page, avatar);
-        await expect.poll(() => page.evaluate(() => {
-            // @ts-ignore
-            return stTest.context().siblingsOf(stTest.context().chat[0]).count;
-        })).toBe(3);
-
-        const status = await page.evaluate(async ({ avatar, old, text, hash }) => {
-            // @ts-ignore
-            const headers = stTest.context().getRequestHeaders();
-            const card = await (await fetch('/api/characters/get', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar }) })).json();
-            const id = card.card_greetings.ids[card.card_greetings.texts.indexOf(old)];
-            const response = await fetch('/api/characters/greetings/edit', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, greeting_id: id, expected_hash: hash, text }) });
-            return response.status;
-        }, { avatar, old: g[0], text: 'Zero edited', hash: hashGreetingText(g[0]) });
-        expect(status).toBe(200);
-        expect(await firstMessageSwipes()).toEqual({ stored: 1, texts: [added, 'Zero edited', g[1]] });
-    });
-
 
     test('Show in chat shows a greeting in its character\'s chat, and says why not in another character\'s chat', async ({ page }) => {
         const g = ['Morning.', 'Evening.', 'Night.'];

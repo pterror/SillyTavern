@@ -254,35 +254,19 @@ async function postHashQuery(body) {
 
 const BATCH_FIELDS_CHUNK_SIZE = 500;
 
-const HASH_MODE_BATCH_FIELDS = /** @type {const} */ (['name', 'thing', 'fav', 'tags', 'tag_ids', 'data', 'thumbnail', 'avatar_ref']);
+const HASH_MODE_BATCH_FIELDS = /** @type {const} */ (['id', 'avatar', 'name', 'thing', 'fav', 'tags', 'tag_ids', 'data', 'thumbnail', 'avatar_ref']);
 
 /**
- * @param {string[]} ids
- * @param {readonly string[]} fields
- * @returns {Promise<object[]>}
+ * @param {string[]} ids of characters and histories
+ * @returns {Promise<Record<string, any>[]>} without those that aren't there
  */
-async function fetchBatchFields(ids, fields) {
-    if (ids.length === 0) return [];
+async function fetchRows(ids) {
     const chunks = [];
     for (let i = 0; i < ids.length; i += BATCH_FIELDS_CHUNK_SIZE) {
         chunks.push(ids.slice(i, i + BATCH_FIELDS_CHUNK_SIZE));
     }
-    const chunkResults = await Promise.all(chunks.map(chunk => postJson('/api/characters/batch', { avatars: chunk, fields: [...fields] })));
-    return chunkResults.flat();
-}
-
-/**
- * @param {string[]} ids
- * @returns {Promise<object[]>}
- */
-async function fetchGroupBatchFields(ids) {
-    if (ids.length === 0) return [];
-    const chunks = [];
-    for (let i = 0; i < ids.length; i += BATCH_FIELDS_CHUNK_SIZE) {
-        chunks.push(ids.slice(i, i + BATCH_FIELDS_CHUNK_SIZE));
-    }
-    const chunkResults = await Promise.all(chunks.map(chunk => postJson('/api/groups/batch', { ids: chunk })));
-    return chunkResults.flat();
+    const rows = await Promise.all(chunks.map(chunk => postJson('/api/characters/batch', { ids: chunk })));
+    return rows.flat().map(({ item }) => item);
 }
 
 /**
@@ -728,21 +712,21 @@ export class CharacterRepository {
         hashRows.forEach((hr, i) => {
             const row = keys[i] === null ? undefined : storedQuery.get(/** @type {string} */ (keys[i]));
             if (row) {
-                result.set(hr.id, { avatar: hr.id, ...projectCachedCharacter(row), ...liveFieldsFromHashRow(hr), shallow: true });
+                result.set(hr.id, { ...projectCachedCharacter(row), ...liveFieldsFromHashRow(hr), shallow: true });
             } else {
                 staleRows.push(hr);
             }
         });
 
         if (staleRows.length > 0) {
-            const fetched = await fetchBatchFields(staleRows.map(hr => hr.id), HASH_MODE_BATCH_FIELDS);
-            const fetchedByAvatar = new Map(fetched.map(c => [c.avatar, c]));
+            const fetched = await fetchRows(staleRows.map(hr => hr.id));
+            const fetchedById = new Map(fetched.map(c => [String(c.id), c]));
             /** @type {{ key: string, row: Record<string, any> }[]} */
             const toKeep = [];
             for (const hr of staleRows) {
-                const partial = fetchedByAvatar.get(hr.id);
+                const partial = fetchedById.get(hr.id);
                 if (!partial) continue;
-                const merged = { ...partial, ...liveFieldsFromHashRow(hr), avatar: hr.id, shallow: true };
+                const merged = { ...partial, ...liveFieldsFromHashRow(hr), shallow: true };
                 result.set(hr.id, merged);
                 const key = characterRowKey(hr);
                 if (key !== null && !partial.damaged) toKeep.push({ key, row: projectCachedCharacter(merged) });
@@ -775,7 +759,7 @@ export class CharacterRepository {
         });
 
         if (staleRows.length > 0) {
-            const fetched = await fetchGroupBatchFields(staleRows.map(hr => hr.id));
+            const fetched = await fetchRows(staleRows.map(hr => hr.id));
             const fetchedById = new Map(fetched.map(g => [g.id, g]));
             /** @type {{ key: string, row: Record<string, any> }[]} */
             const toKeep = [];

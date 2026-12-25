@@ -46,7 +46,7 @@ export async function historyNamed(lib, history) {
  * @param {bigint[]} ids
  * @returns {Promise<Map<bigint, { name: Data, picture: Thumbnail }>>} without those whose record is damaged
  */
-async function peopleShown(lib, ids) {
+export async function peopleShown(lib, ids) {
     const found = ids.length ? await lib.entities(ids, { fields: [FIELD.name, ...CROP_FIELDS], lists: [] }) : [];
     const gone = ids.filter((_, i) => found[i] === null);
     /** @type {({ key: string, name: Data | null } | null)[]} */

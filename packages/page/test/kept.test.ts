@@ -87,6 +87,7 @@ const newSession = () => `00000000-0000-4000-9000-${String(++data.sessions).padS
 
 function deviceInMemory() {
     const groups = new Map<string, { entities: Map<string, KeptEntity>; views: Record<string, unknown> }>();
+    let mark = '';
     const copied = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
     const storage: DeviceStorage = {
         async read(group) {
@@ -98,6 +99,12 @@ function deviceInMemory() {
             groups.set(group, into);
             for (const entity of entities) into.entities.set(entity.key, copied(entity));
             Object.assign(into.views, copied(views));
+        },
+        async keepSince(given) {
+            if (given === mark) return false;
+            mark = given;
+            groups.clear();
+            return true;
         },
     };
     return { storage, groups };
@@ -139,6 +146,23 @@ async function page(device?: DeviceStorage) {
             .flatMap(({ k }) => (k.startsWith(`${kind}:`) ? [k.slice(kind.length + 1)] : []));
     return { window, pushes, connect, connection, open, sentOf };
 }
+
+test('under another mark the device drops what it had, but keeps what is shown', async () => {
+    const { storage, groups } = deviceInMemory();
+    const { window, open } = await page(storage);
+    await window.keepSince('first');
+    open('two');
+    data.book = 'two';
+    await changed();
+    open('one');
+    data.book = 'one';
+    await changed();
+    await window.keepSince('first');
+    expect([...groups.keys()].sort()).toEqual(['one', 'two']);
+    await window.keepSince('second');
+    expect([...groups.keys()]).toEqual(['one']);
+    expect(groups.get('one')!.entities.size).toBe(7);
+});
 
 test('a kept entity is read only when the page lacks it, and only what changed is sent', async () => {
     const { open, sentOf, pushes } = await page();

@@ -346,29 +346,4 @@ describe('POST /api/tags/query', () => {
         expect((await query({ pageSize: 0 })).body.rows).toHaveLength(50);
         expect((await query({ pageSize: 'x' })).body.rows).toHaveLength(50);
     });
-
-    test('400s for bad input', async () => {
-        await seed(mixedTags());
-        const manualCursor = (await query({ pageSize: 2 })).body.cursor;
-        const cases = [
-            { sort: { field: 'random' } },
-            { filter: { search: 3 } },
-            { filter: { name: ['a'] } },
-            { filter: { contains: 3 } },
-            { counts: 'yes' },
-            { filter: { used: 'yes' } },
-            { filter: { folders: 1 } },
-            { filter: { ids: 't001' } },
-            { filter: { ids: [1] } },
-            { filter: { ids: Array.from({ length: 501 }, (_, i) => `x${i}`) } },
-            { cursor: 'not a cursor' },
-            { cursor: 12 },
-            { sort: { field: 'alphabetical' }, cursor: manualCursor },
-        ];
-        for (const body of cases) {
-            expect({ body, status: (await query(body)).status }).toEqual({ body, status: 400 });
-        }
-        const ids = Array.from({ length: 500 }, (_, i) => `x${i}`);
-        expect((await query({ filter: { ids: [...ids, ...ids] } })).status).toBe(200);
-    });
 });

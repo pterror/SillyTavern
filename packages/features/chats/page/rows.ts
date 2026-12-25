@@ -25,11 +25,18 @@ export type Shown = {
 
 const REPLACING = new Set(['swipe', 'regenerate', 'continue']);
 
-// Where a reply goes in the line: the number of messages shown above it. null: elsewhere in the history.
-const placeOf = ({ at, messages }: Shown, { after, type, here }: RunningReply): number | null => {
+/**
+ * Where a reply goes in the line: the number of messages shown above it. null: on another line. The only place that
+ * tells which line a reply is of; one whose `after` isn't known yet is taken to be where it was asked for, or at the
+ * start.
+ */
+export const placeOf = (
+    { at, messages }: Pick<Shown, 'at' | 'messages'>,
+    { after, type, here, error }: RunningReply,
+): number | null => {
     const replaces = REPLACING.has(type);
     const end = replaces ? messages.length - 1 : messages.length;
-    if (after === null) return here || at === null ? Math.max(0, end) : null;
+    if (after === null) return here || (at === null && error === null) ? Math.max(0, end) : null;
     const index = messages.findIndex((message) => message.message === after);
     if (index === -1) return null;
     if (replaces) return index;

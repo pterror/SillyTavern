@@ -1,7 +1,7 @@
 import { createMemo } from 'solid-js';
 import type { AppClient } from '@st/page/app';
 import { BOX_VIEW, MESSAGES_VIEW } from '../protocol.ts';
-import type { BoxView, Draft, KeptMessage, MacroValues, Message, MessagesView, Notes, Speaker } from '../protocol.ts';
+import type { BoxView, Draft, KeptMessage, MacroValues, Message, MessagesView, Notes } from '../protocol.ts';
 
 type Shown = NonNullable<MessagesView>;
 
@@ -98,7 +98,8 @@ export function chatMessages(client: AppClient, history: string) {
         made.set(of, message);
         return message;
     };
-    const speaker = (id: string): Speaker | undefined => now()?.speakers[id] ?? before()?.speakers[id];
+    const speaker = (id: string): Shown['speakers'][string] | undefined =>
+        now()?.speakers[id] ?? before()?.speakers[id];
 
     const lineOf = (view: Shown): Line => {
         const messages: Message[] = [];

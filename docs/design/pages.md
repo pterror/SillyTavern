@@ -95,7 +95,7 @@ Step 3 of the [backlog](../backlog.md): the part for a page is read when that pa
 
 - The commit checks go back in after all of this; Git points at a hook that checks nothing now. The old code has 1,666 type errors.
 - Tests run in under a minute, ideally under 15 s (`tests/` alone takes about 108 s).
-- Browser tests reported failing: `SolidGroupLists`, `TagUnloading`, sometimes `CharacterEditorPage`; one server test about cutting a path fails now and then.
+- Browser tests reported failing: `SolidGroupLists`, sometimes `CharacterEditorPage`; one server test about cutting a path fails now and then.
 - Engine corruption errors name keys by their constant, not in prose; two comments reported wrong (`createNewGroupChat`, SiliconFlow).
 - Text rules (regex): **the user decides the design.** First learn how users think of them: when they need find and replace, what edits they make, which bad cards they patch, regex for display. A prompt-only rule keeps the original text on Continue (`e2bd69112`). Imported regex presets state `regex/*` settings nothing reads.
 - **Decide** for each feature `3c14df094` removed: quick replies, Data Bank, expressions, TTS, image generation, vectors, translate, memory. Keep upstream's fixes: `34c64d4ec`, `7f5b14760`, `a3dbc3858`, `d4c16a106`, `44de27b9d`, `94b97b7c9`.

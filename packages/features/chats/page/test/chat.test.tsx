@@ -44,7 +44,7 @@ const LINE: NonNullable<MessagesView> = {
         message('c', 'The rain stops.', { index: 1, count: 2 }),
     ],
     notes: { blocks: [], end: { tokens: [3, 4, null] } },
-    speakers: { 7: { avatar: 'mira.png', name: data('Mira') } },
+    speakers: { 7: { avatar: 'mira.png', name: data('Mira'), picture: null } },
     macros: [],
     nameStyles: { styles: {}, things: {} } as unknown as NonNullable<MessagesView>['nameStyles'],
     present: [{ id: '7', avatar: 'mira.png', name: data('Mira'), muted: false }],
@@ -61,7 +61,7 @@ function mount(
     const did: [string, unknown][] = [];
     const answer = async (type: string, payload: unknown): Promise<ActionResult> => {
         did.push([type, payload]);
-        return { ok: true, outcome: { binned: 'bin', moved: 'moved' } };
+        return { ok: true, outcome: { binned: 'bin', cut: 'cut' } };
     };
     const client: Client = {
         send: answer,
@@ -84,8 +84,17 @@ function mount(
         undoDelete: (_client, history, deleted) => answer('undoDelete', { history, deleted }),
         brought: () => null as never,
         startChat: async () => {},
+        notes: {
+            read: async () => [],
+            others: async () => null,
+            reaches: ['following'],
+            change: (_client, change) => answer('notes', change),
+        },
+        versions: () => null as never,
+        attach: async () => ({ list: 'files', entry: { url: '/user/files/a.txt', name: 'a.txt' } }),
+        writeForUser: async () => 'written',
+        prompt: { next: async () => null as never, of: async () => null as never },
         copy: async (copied) => void did.push(['copy', copied]),
-        picture: () => ({ images: [], collage: false }),
         animated: () => false,
         newId: () => 'new',
     };
@@ -152,8 +161,8 @@ test('shows the messages in order, with what can be done at each', () => {
         'Edit',
         'Copy',
         'Delete',
-        'Continue the last reply',
-        'Regenerate the last reply',
+        'Continue',
+        'Regenerate',
         'More',
         'Previous version',
         'Next version',
@@ -178,6 +187,21 @@ test('another version is shown by its button, and written after the last one', a
     await vi.waitFor(() => expect(did).toContainEqual(['start', { type: 'swipe', history: '1', at: 'c' }]));
 });
 
+test('at a start, the greeting shown is what is answered, stored or not', async () => {
+    const greeting = { speaker: '7', id: 0 };
+    const start = { ...LINE, at: null, notes: { blocks: [], end: { tokens: [null] } } };
+    const stored = mount({ ...start, end: [message('a', 'Hello.')] });
+    use(stored.host, 'Send');
+    await vi.waitFor(() => expect(stored.did).toContainEqual(['start', { type: 'normal', history: '1', at: 'a' }]));
+
+    const { message: _none, ...unstored } = message('a', 'Hello.');
+    const card = mount({ ...start, end: [{ ...unstored, message: null, greeting }] });
+    use(card.host, 'Send');
+    await vi.waitFor(() =>
+        expect(card.did).toContainEqual(['start', { type: 'normal', history: '1', at: null, greeting }]),
+    );
+});
+
 test('a deleted message comes back by Undo, with the tab where it was', async () => {
     const { host, did, article } = mount(LINE);
     use(article(1), 'Delete');
@@ -186,7 +210,7 @@ test('a deleted message comes back by Undo, with the tab where it was', async ()
     use(host, 'Undo');
     await vi.waitFor(() => expect(byRole(host, 'button', 'Undo')).toEqual([]));
     expect(did.slice(-2)).toEqual([
-        ['undoDelete', { history: '1', deleted: { binned: 'bin', moved: 'moved' } }],
+        ['undoDelete', { history: '1', deleted: { binned: 'bin', cut: 'cut' } }],
         ['chats.open', { history: '1', at: 'c' }],
     ]);
 });
@@ -195,10 +219,22 @@ test('a reply being written shows its text and can be stopped where it is', asyn
     const { did, article, host } = mount(LINE, { replies: [running({})] });
     expect(byRole(host, 'article')).toHaveLength(4);
     expect(article(3).textContent).toContain('A new');
-    expect(buttons(article(3))).toEqual(['Stop the reply']);
-    expect(buttons(article(2))).not.toContain('Regenerate the last reply');
-    use(article(3), 'Stop the reply');
+    expect(buttons(article(3))).toEqual(['Stop']);
+    expect(buttons(article(2))).not.toContain('Regenerate');
+    use(article(3), 'Stop');
     await vi.waitFor(() => expect(did).toContainEqual(['stop', 'r1']));
+});
+
+test('stopping leaves the replies on other lines', async () => {
+    const elsewhere = running({ id: 'r2', after: 'on-another-line', here: false });
+    const alone = mount(LINE, { replies: [elsewhere] });
+    expect(byRole(alone.host, 'button', 'Stop')).toEqual([]);
+    expect(buttons(alone.article(2))).toContain('Regenerate');
+
+    const { did, article } = mount(LINE, { replies: [elsewhere, running({})] });
+    use(article(3), 'Stop');
+    await vi.waitFor(() => expect(did).toContainEqual(['stop', 'r1']));
+    expect(did).not.toContainEqual(['stop', 'r2']);
 });
 
 test('a reply that failed says why, until it is dismissed', async () => {
@@ -212,17 +248,29 @@ test('closing an edit keeps it and says so at the message; discarding it is its 
     const { did, article, page } = mount(LINE, { edits: { b: 'What then?' } });
     expect(article(1).textContent).toContain('This message has an unfinished edit.');
     use(article(1), 'Go on editing');
-    await vi.waitFor(() =>
-        expect(buttons(article(1))).toEqual(['Save the message edit', 'Stop editing the message', 'Discard the edit']),
-    );
-    use(article(1), 'Stop editing the message');
+    await vi.waitFor(() => expect(buttons(article(1))).toEqual(['Save', 'Close', 'Discard']));
+    use(article(1), 'Close');
     await vi.waitFor(() => expect(article(1).textContent).toContain('This message has an unfinished edit.'));
     expect(did.filter(([type]) => type.startsWith('messages.'))).toEqual([]);
 
     page().edits.open('b', 0);
     flush();
-    use(article(1), 'Discard the edit');
+    use(article(1), 'Discard');
     await vi.waitFor(() => expect(did).toContainEqual(['messages.dropEdit', { history: '1', message: 'b' }]));
+});
+
+test('editing a greeting nobody has replied to stores it as the first message', async () => {
+    const greeting = { speaker: '7', id: 0 };
+    const { did, article } = mount({
+        ...LINE,
+        at: null,
+        end: [message('unused', 'Hello.', { message: null, greeting, count: 2 })],
+        notes: { blocks: [], end: { tokens: [3] } },
+    });
+    use(article(0), 'Edit');
+    await vi.waitFor(() =>
+        expect(did).toContainEqual(['messages.add', { history: '1', after: null, greeting, messages: [] }]),
+    );
 });
 
 test('what a failed action says shows at the message it was for', async () => {

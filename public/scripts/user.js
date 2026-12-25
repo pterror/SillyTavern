@@ -56,6 +56,13 @@ export function getCurrentUserHandle() {
 }
 
 /**
+ * @returns {string | null} the account in use, the only one without accounts; null if it couldn't be read
+ */
+export function knownUserHandle() {
+    return accountsEnabled ? currentUser?.handle ?? null : getCurrentUserHandle();
+}
+
+/**
  * Get the current user.
  * @returns {Promise<void>}
  */

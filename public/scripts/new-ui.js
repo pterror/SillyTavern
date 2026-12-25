@@ -6,7 +6,7 @@ import { isText, textString } from '../../packages/protocol/src/text.js';
 import { recentHistoryOldPage } from './recent-history.js';
 import { attributeMessagesToPersona } from './personas.js';
 import { adjustCrop } from './popup.js';
-import { currentUser } from './user.js';
+import { knownUserHandle } from './user.js';
 import { copyText, ensureImageFormatSupported } from './utils.js';
 import { countWithConnection } from './tokenizers.js';
 import { getRequestHeaders, uncoverSheld } from '../script.js';
@@ -17,6 +17,8 @@ import { charactersPage } from './characters-page.js';
 import { userTextEditor, userTextReader } from './message-text.js';
 import { messageVoiceOf } from './chat-text/message-drawing.js';
 import { characterEditorPage } from './character-editor-page.js';
+import { attachmentRefusal, storeAttachment } from './chats.js';
+import { sendGeneration, wholeReplyOf } from './generation-request.js';
 
 /** Legacy accountStorage key for welcome-screen pins, from before the server stored them. */
 const OLD_PINS_KEY = 'pinnedChats';
@@ -45,6 +47,37 @@ async function query(type, payload) {
     } catch (error) {
         console.error(`query ${type} failed:`, error);
         return { ok: false, error: t`The server couldn't be reached.` };
+    }
+}
+
+/** @type {import('/ui/entry.js').StartOptions['chats']['post']} */
+async function post(path, body) {
+    try {
+        const response = await fetch(path, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
+        const value = await response.json().catch(() => null);
+        if (response.ok) return { ok: true, value };
+        return { ok: false, error: value?.error?.message ?? t`The server answered with an error (${response.status}).` };
+    } catch (error) {
+        console.error(`${path} failed:`, error);
+        return { ok: false, error: t`The server couldn't be reached.` };
+    }
+}
+
+/** @type {import('/ui/entry.js').StartOptions['chats']['attach']} */
+async function attach(file) {
+    const refusal = await attachmentRefusal(file);
+    if (refusal !== null) throw new Error(refusal);
+    return storeAttachment(file);
+}
+
+/** @type {import('/ui/entry.js').StartOptions['chats']['generated']} */
+async function generated(body) {
+    try {
+        const { stream, data } = await sendGeneration(body, new AbortController().signal);
+        const whole = stream ? await wholeReplyOf(stream) : data;
+        return whole?.reply?.mes ?? whole?.generated?.text ?? '';
+    } catch (error) {
+        throw new Error(/** @type {any} */ (error)?.error?.message ?? String(error));
     }
 }
 
@@ -95,14 +128,14 @@ export function startNewUi({ messages, quietPrompt, swipes, activations, replies
         groupLists,
         act,
         home: homeSession,
-        account: currentUser?.handle ?? null,
+        account: knownUserHandle(),
         oldSession: sessionHeaderValue,
         tabs: tabsOldPage,
         characters: charactersPage,
         characterEditor: characterEditorPage,
         t: (text, key) => (isText(text) ? textString(text, { translate: (textKey) => translate(textKey) }) : translate(text, key ?? null)),
         quietPrompt,
-        chats: { query, copy: copyText, sendsOnEnter: shouldSendOnEnter, suggesting: messages.suggesting },
+        chats: { query, post, attach, generated, copy: copyText, sendsOnEnter: shouldSendOnEnter, suggesting: messages.suggesting },
         swipes,
         userText(host, voice) {
             const message = messageVoiceOf(voice);

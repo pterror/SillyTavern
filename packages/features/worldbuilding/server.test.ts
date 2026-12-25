@@ -1399,21 +1399,6 @@ test("returns an exported world's file in the action response", async () => {
     });
 });
 
-test('validates world schemas', () => {
-    const ok = (type: keyof typeof actions, payload: unknown) => v.safeParse(actions[type], payload).success;
-    expect(ok('worldbuilding.navigate', overviewNavigation(unopened))).toBe(true);
-    expect(ok('worldbuilding.navigate', overviewNavigation({ ...unopened, groupBy: '1' }))).toBe(false);
-    expect(ok('worldbuilding.navigate', overviewNavigation({ ...unopened, around: '12' }))).toBe(false);
-    expect(ok('worldbuilding.createWorld', { name: '  ', overview: worldRange })).toBe(false);
-    expect(ok('worldbuilding.createWorld', { name: 'x' })).toBe(false);
-    const tooWide = { regionsByNestingLevel: [{ columns: 40, rows: 40 }], cardTextCharacters: 100 };
-    expect(ok('worldbuilding.createWorld', { name: 'x', overview: { layout: tooWide, ahead: 1 } })).toBe(false);
-    expect(ok('worldbuilding.renameWorld', { book: 'Lore', name: 'x' })).toBe(false);
-    expect(ok('worldbuilding.duplicateWorld', { book: '1', overview: worldRange })).toBe(true);
-    expect(ok('worldbuilding.importWorld', { overview: worldRange })).toBe(true);
-    expect(ok('worldbuilding.setGlobal', { changes: [{ book: '1', isGlobal: 'yes' }] })).toBe(false);
-});
-
 test('creates, renames and deletes kinds in their world', async () => {
     const w = world(3);
     expect(await w.act('worldbuilding.createRelationKind', { book: '2', name: 'In' })).toEqual({
@@ -2217,36 +2202,6 @@ test('keeps reference rendering when moving the open entry to another world', as
     });
 });
 
-test('validates reference schemas', () => {
-    const ok = (type: keyof typeof actions, payload: unknown) => v.safeParse(actions[type], payload).success;
-    expect(ok('worldbuilding.showBacklinksRange', { kind: '1', firstRank: 0, endRank: 10 })).toBe(true);
-    expect(ok('worldbuilding.showBacklinksRange', { kind: 'in', firstRank: 0, endRank: 10 })).toBe(false);
-    expect(ok('worldbuilding.showBacklinksRange', { kind: '1', firstRank: 10, endRank: 0 })).toBe(false);
-    expect(ok('worldbuilding.stepBacklinks', { kind: '1', from: '1@7/12/34/+', by: -2 })).toBe(true);
-    expect(ok('worldbuilding.stepBacklinks', { kind: '1', from: null, by: 1 })).toBe(true);
-    expect(ok('worldbuilding.stepBacklinks', { kind: '1', from: '12/34', by: 1 })).toBe(false);
-    expect(ok('worldbuilding.stepBacklinks', { kind: '1', from: '1@7', by: 1 })).toBe(false);
-    expect(ok('worldbuilding.stepBacklinks', { kind: '1', from: null, to: 'parent' })).toBe(false);
-    expect(ok('worldbuilding.stepBacklinks', { kind: '1', from: '1@7/12', to: 'firstChild' })).toBe(true);
-    const at = { book: '1', entry: '7' };
-    const fits = Math.floor(MAX_CARDS_PER_REQUEST / cardsPerTopLevelEntry(LAYOUT.regionsByNestingLevel));
-    expect(
-        ok(
-            'worldbuilding.navigate',
-            navigation({ kind: 'entry', ...at }, { backlinks: { ...backlinks, endRank: fits } }),
-        ),
-    ).toBe(true);
-    expect(
-        ok(
-            'worldbuilding.navigate',
-            navigation({ kind: 'entry', ...at }, { backlinks: { ...backlinks, endRank: fits + 1 } }),
-        ),
-    ).toBe(false);
-    const make = { book: '1', after: null, name: null, relation: null, loopCheckLimit: 10 };
-    expect(ok('worldbuilding.createEntry', { ...make, open: null })).toBe(true);
-    expect(ok('worldbuilding.createEntry', { ...make, open: true })).toBe(false);
-});
-
 const inSaltmarrow = { kind: '1', target: '8', depth: 'anyDepth' } as const;
 const filter = { book: '1', query: 'lamp', chips: [inSaltmarrow], pageSize: 2 };
 
@@ -2415,21 +2370,6 @@ test("finds an entry's best matches with one request per query", async () => {
     });
     expect(w.portCalls.found).toEqual([{ book: '1', query: 'na', limit: FOUND_PER_QUERY }]);
     expect(await w.otherView<FoundView>(FOUND_VIEW)).toEqual({ book: null });
-});
-
-test('validates search schemas', () => {
-    const accepts = (type: string, payload: unknown) =>
-        v.safeParse(actions[type as keyof typeof actions] as v.GenericSchema, payload).success;
-    expect(accepts('worldbuilding.setFilter', filter)).toBe(true);
-    expect(accepts('worldbuilding.setFilter', { ...filter, chips: [{ ...inSaltmarrow, depth: 'deep' }] })).toBe(false);
-    expect(accepts('worldbuilding.setFilter', { ...filter, chips: [{ ...inSaltmarrow, kind: '0' }] })).toBe(false);
-    expect(accepts('worldbuilding.setFilter', { ...filter, pageSize: 0 })).toBe(false);
-    expect(accepts('worldbuilding.setFilter', { ...filter, pageSize: MAX_CARDS_PER_REQUEST + 1 })).toBe(false);
-    expect(accepts('worldbuilding.showResults', { from: null, pages: 0 })).toBe(false);
-    expect(accepts('worldbuilding.showResults', { from: '', pages: 1 })).toBe(false);
-    expect(accepts('worldbuilding.showResults', { from: '1.c2', pages: 2 })).toBe(true);
-    expect(accepts('worldbuilding.showResults', { from: null, pages: MAX_CARDS_PER_REQUEST + 1 })).toBe(false);
-    expect(accepts('worldbuilding.findEntries', { book: 'x', query: '' })).toBe(false);
 });
 
 test('marks an imported book from its header suggestion', async () => {

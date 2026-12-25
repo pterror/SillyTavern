@@ -1,22 +1,28 @@
 import { createEffect, createMemo, createSignal } from 'solid-js';
 import { focusable } from '@st/kit';
+import type { ChosenFile } from '@st/kit';
 import type { ActionResult, AppClient } from '@st/page/app';
 import { isText, text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
-import type { Draft } from '../protocol.ts';
+import type { Draft, Message } from '../protocol.ts';
+import { attachedTo, extraOf, newExtraOf } from './attachments.ts';
+import type { Attached } from './attachments.ts';
 import { chatBox } from './box.ts';
 import { messageEdits } from './edits.ts';
 import { chatLine } from './line.ts';
-import type { ChatPorts, ReplyAsked } from './ports.ts';
-import { rowMaker } from './rows.ts';
+import type { ChatPorts, PromptShown, ReplyAsked, Where } from './ports.ts';
+import { placeOf, rowMaker } from './rows.ts';
 import type { Row } from './rows.ts';
 import { chatVoices } from './voices.ts';
 
 // The most replies whose lorebook entries are looked through for the messages selected.
 const MOST_REPLIES = 50;
 
+/** The type of a reply that is the user's next message. */
+const FOR_USER = 'impersonate';
+
 const refusal = (error: string): Text => text`${error as Data}`;
-const textOf = (error: unknown): Text => (isText(error) ? error : text`${String(error) as Data}`);
+export const textOf = (error: unknown): Text => (isText(error) ? error : text`${String(error) as Data}`);
 
 /** Resolves once the server did it, with its outcome; rejects with its refusal as a Text. */
 export async function done(answer: Promise<ActionResult>): Promise<unknown> {
@@ -24,6 +30,13 @@ export async function done(answer: Promise<ActionResult>): Promise<unknown> {
     if (!result.ok) throw refusal(result.error);
     return result.outcome;
 }
+
+/** A dialog of the chat's. */
+export type Opened =
+    | { readonly is: 'versions'; readonly message: Message; readonly isFirst: boolean }
+    /** `at`: the state whose notes they are; null for the start. */
+    | { readonly is: 'notes'; readonly at: string | null }
+    | { readonly is: 'prompt'; readonly title: Text; readonly load: () => Promise<PromptShown> };
 
 /** The chat one tab shows, and what can be done there. Every part of the page and every action is given this. */
 export function chatPage(options: {
@@ -37,7 +50,15 @@ export function chatPage(options: {
     const { client, ports, history } = options;
     const page = ports.newId();
     const line = chatLine(client, history);
-    const replies = ports.replies(client);
+    const all = ports.replies(client);
+    const replies = {
+        ...all,
+        /** Those of the line shown. */
+        running: createMemo(() => {
+            const shown = { at: line.at(), messages: line.messages() };
+            return all.running().filter((reply) => placeOf(shown, reply) !== null);
+        }),
+    };
     const voices = chatVoices(line, options.tab);
 
     // `at`: the end it goes under; once the message is stored, the line ends elsewhere.
@@ -53,7 +74,8 @@ export function chatPage(options: {
                   at: line.at(),
                   messages: line.messages(),
                   isWhole: line.isWhole(),
-                  replies: replies.running(),
+                  // What is written for the user goes into the text box.
+                  replies: replies.running().filter(({ type }) => type !== FOR_USER),
                   sending: unstored(),
               })
             : [],
@@ -104,11 +126,17 @@ export function chatPage(options: {
     };
     const selectedHere = () => line.messages().filter(({ message }) => message !== null && selected().has(message));
 
-    const ask = (asked: Pick<ReplyAsked, 'type' | 'message'> & { at?: string }) => {
-        const at = asked.at ?? line.at();
-        const greeting = at === null ? line.messages()[0]?.greeting : undefined;
-        return replies.start({ ...asked, history, at, ...(greeting ? { greeting } : {}) });
+    const where = (): Where => {
+        // The greeting shown at a start is a message once something was written under it.
+        const { message = null, greeting } = line.messages().at(-1) ?? {};
+        return { history, at: message, ...(message === null && greeting ? { greeting } : {}) };
     };
+    const ask = (asked: Pick<ReplyAsked, 'type' | 'message'>) => replies.start({ ...asked, ...where() });
+
+    // Sent with the next message.
+    const [attached, setAttached] = createSignal<readonly Attached[]>([]);
+    const [opened, setOpened] = createSignal<Opened | null>(null);
+    const [forUserFailure, setForUserFailure] = createSignal<Text | null>(null);
     const isWriting = () => replies.running().some((reply) => reply.error === null);
 
     return {
@@ -127,6 +155,23 @@ export function chatPage(options: {
         revealed,
         reveal(key: string) {
             setRevealed({ id: key });
+        },
+        /**
+         * Opens an editor on the row's message, its caret at `caret` or the end. A greeting is a card's until something
+         * is stored under it; to be edited here it is stored first, so the card keeps its own.
+         */
+        async edit(row: Row, caret?: number) {
+            const { message } = row;
+            if (message === null) return;
+            const { greeting, text: written } = message;
+            let id = message.message;
+            if (id === null && greeting !== undefined) {
+                const stored = await done(
+                    client.send('messages.add', { history, after: null, greeting, messages: [] }),
+                );
+                id = (stored as { greeting: string }).greeting;
+            }
+            if (id !== null) edits.open(id, caret ?? (line.edit(id) ?? written).length);
         },
         failure: (key: string | null) => failures().get(key) ?? null,
         setFailure,
@@ -173,18 +218,70 @@ export function chatPage(options: {
         /** Whether a reply can be asked for in place of the last one. */
         canAskAgain: () => line.isCurrent() && !isWriting(),
         ask,
+        where,
+        opened,
+        open(dialog: Opened) {
+            setOpened(dialog);
+        },
+        close() {
+            setOpened(null);
+        },
+        attached,
+        /** Attaches to what is being written. */
+        async attach(files: readonly ChosenFile[]) {
+            for (const file of files) {
+                // oxlint-disable-next-line no-await-in-loop -- in the order chosen
+                const one = await ports.attach(file);
+                setAttached((now) => [...now, one]);
+            }
+        },
+        unattach(one: Attached) {
+            setAttached((now) => now.filter((each) => each !== one));
+        },
+        /** Makes `next` of what is attached to a stored message all that is. */
+        reattach: (message: Message & { message: string }, next: (now: Attached[]) => Attached[]) =>
+            done(
+                client.send('messages.edit', {
+                    history,
+                    edits: [{ message: message.message, extra: extraOf(next(attachedTo(message.extra))) }],
+                    how: 'inPlace',
+                }),
+            ),
+        isWritingForUser: () => replies.running().some(({ type }) => type === FOR_USER),
+        /** Why the user's next message couldn't be written for them. */
+        forUserFailure,
+        /** Returns at once: the menu that runs it takes nothing else until then. */
+        writeForUser() {
+            setForUserFailure(null);
+            void ports
+                .writeForUser(where())
+                .then((written) => (written === '' ? null : done(box.add(written))))
+                .catch((error: unknown) => setForUserFailure(textOf(error)));
+        },
+        dropForUserFailure() {
+            setForUserFailure(null);
+        },
         async send() {
-            if (box.text().trim() === '') {
+            const files = attached();
+            if (box.text().trim() === '' && files.length === 0) {
                 await done(ask({ type: 'normal' }));
                 return;
             }
-            const answer = box.sent(({ text: typed, owner, changes }) => {
-                setSending({ text: typed as Data, at: line.at() });
-                return ask({
-                    type: 'normal',
-                    message: { text: typed, sendKey: ports.newId(), draft: { owner, text: typed, changes } },
-                }).finally(() => setSending(null));
-            });
+            const answer = box.sent(
+                ({ text: typed, owner, changes }) => {
+                    setSending({ text: typed as Data, at: line.at() });
+                    return ask({
+                        type: 'normal',
+                        message: {
+                            text: typed,
+                            sendKey: ports.newId(),
+                            draft: { owner, text: typed, changes },
+                            ...(files.length > 0 ? { extra: newExtraOf(files) } : {}),
+                        },
+                    }).finally(() => setSending(null));
+                },
+                () => setAttached((now) => now.filter((each) => !files.includes(each))),
+            );
             const newest = rows().at(-1);
             if (newest) setRevealed({ id: newest.key });
             await done(answer);

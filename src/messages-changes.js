@@ -72,15 +72,11 @@ function patchOf({ text, title, hidden, extra = {} }) {
  * @returns {Promise<Written>}
  */
 export async function addMessages(chat, { after, before, how, greeting, draft, messages }) {
-    const {
-        store: { chats },
-        tree,
-        session,
-    } = chat;
+    const { store: { chats }, tree, session } = chat;
     const at = after === null ? null : (await chats.messageOf(tree, after))?.id;
     if (at === undefined) return { refused: NO_MESSAGE };
-    if (before !== undefined && (after === null || messages.length > 1))
-        return { refused: 'Only one message can be put between two others.' };
+    if (messages.length === 0 && (before !== undefined || after !== null || !greeting)) return { refused: 'There is nothing to add.' };
+    if (before !== undefined && messages.length > 1) return { refused: 'Only one message can be put before another.' };
     const { others, way } = before === undefined ? { others: 0, way: 'inPlace' } : await wayOf(chat, [before], how);
     if (way === null) return unasked(others);
 
@@ -97,20 +93,22 @@ export async function addMessages(chat, { after, before, how, greeting, draft, m
         const one = { tree, before, content: contents[0], sendKey: sendKeys[0], actor, writer };
         if (way === 'beside') {
             const put = await chats.insertApart(one);
-            return put.ok ? { outcome: { messages: put.made, others, done: true } } : refusedFor(put.reason);
+            return put.ok ? { outcome: { messages: put.put, others, done: true } } : refusedFor(put.reason);
         }
         const put = await chats.graftMessage({ ...one, after });
         return put.ok ? { outcome: { messages: [put.node_id], others, done: true } } : refusedFor(put.reason);
     }
+    /** @type {string | undefined} */
+    let first;
     if (after === null && greeting) {
         const shown = await greetingShown(chat, greeting);
         if (!shown) return refusedFor('no such greeting');
-        chat.pendingFirstMessage = { messages: [shown], record: () => {} };
+        chat.pendingFirstMessage = { messages: [shown], record: stored => { first = stored.node_id; } };
     }
     const added = after === null
         ? await appendUnderStart(chat, { contents, sendKeys, writer })
         : await chats.appendMessages({ tree, after, contents, sendKeys, actor, draftSent: chat.draftSent ?? null, writer });
-    return added.ok ? { outcome: { messages: added.node_ids } } : refusedFor(added.reason);
+    return added.ok ? { outcome: { messages: added.node_ids, ...(first === undefined ? {} : { greeting: first }) } } : refusedFor(added.reason);
 }
 
 /**
@@ -124,7 +122,7 @@ export async function addSwipe(chat, { beside, message }) {
     if (!of) return { refused: NO_MESSAGE };
     const [after] = of.parent === null ? [null] : await chats.externalIds([of.parent]);
     const content = storedForm(await contentOf(chat, message, of.parent));
-    const added = await chats.appendMessages({ tree, after, contents: [content], actor: session.actor(), writer: await chat.writer() });
+    const added = await chats.appendMessages({ tree, after, contents: [content], actor: session.actor(), writer: await chat.writer(), passesOver: 'message' in beside ? [beside.message] : [] });
     return added.ok ? { outcome: { message: added.node_ids[0] } } : refusedFor(added.reason);
 }
 
@@ -191,7 +189,7 @@ export async function setSpeaker(chat, { messages, speaker, how }) {
  * @param {ChatContext} chat
  * @param {Actions['messages.delete']} payload
  * @param {(history: string) => Promise<void>} historyDeleted told when a start went with everything that followed it
- * @returns {Promise<Written>} outcome: what holds them in the recycle bin
+ * @returns {Promise<Written>} outcome: what `bin.undoMessages` takes, with `others` and `done`
  */
 export async function deleteMessages(chat, { message, what, last, how }, historyDeleted) {
     const { store, tree, session } = chat;
@@ -230,7 +228,7 @@ export async function deleteMessages(chat, { message, what, last, how }, history
         }[what]();
     }
     return deleted.ok
-        ? { outcome: { others, done: true, binned: await binThing(store, deleted.item), moved: deleted.moved ?? [] } }
+        ? { outcome: { others, done: true, binned: await binThing(store, deleted.item), cut: deleted.undo ?? null } }
         : refusedFor(deleted.reason);
 }
 

@@ -1,21 +1,30 @@
 import { iconClass, viewOf } from '@st/kit/host';
 import { Brought } from '@st/activations/page';
 import { CHAT_ACTIONS, appliesHere, runByKey, runHere } from '@st/chats/page';
-import type { ChatAction, ChatPage, ChatPorts, Place } from '@st/chats/page';
-import type { Listed } from '@st/chats/protocol';
+import type { Attached, ChatAction, ChatPage, ChatPorts, Place, PromptShown, Where } from '@st/chats/page';
+import type { Held, Listed } from '@st/chats/protocol';
 import type { Client } from '@st/page/client';
 import type { Command } from '@st/page/commands';
 import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 import { RUNNING_VIEW } from '@st/replies/protocol';
 import type { RunningView } from '@st/replies/protocol';
+import { Swipes } from '@st/swipes/page';
+import type { OldPage as SwipesOldPage, SeenLists } from '@st/swipes/page';
 import type { TabsCompat } from '@st/tabs/page';
+import type { OpenedHow } from './character-actions.ts';
 
 // What the chat page gets from the other features and from old code, and its actions as the window's commands.
 
 export type OldChats = {
     /** A query (`Queries` of a feature's protocol). */
     query(type: string, payload: unknown): Promise<{ ok: true; value: unknown } | { ok: false; error: string }>;
+    /** A route old code asks, as the active tab. */
+    post(path: string, body: unknown): Promise<{ ok: true; value: unknown } | { ok: false; error: string }>;
+    /** Stores a file to be attached. Rejects with an Error for the user. */
+    attach(file: File): Promise<Attached>;
+    /** The text a generation that isn't stored gives, as the active tab. Rejects with an Error for the user. */
+    generated(body: unknown): Promise<string>;
     copy(text: string): Promise<void>;
     /** Whether Enter in the text box sends, by the user's setting for this device. */
     sendsOnEnter(): boolean;
@@ -25,25 +34,72 @@ export type OldChats = {
 
 const said = (error: string): Text => text`${error as Data}`;
 
-/** Opening a chat; each resolves to the failure, or null. `from`: the tab opened from, null for the active one. */
+const orSaid = <T>(run: Promise<T>): Promise<T> =>
+    run.catch((error: unknown) => {
+        throw said(error instanceof Error ? error.message : String(error));
+    });
+
+// As `PromptItemization` in src/prompt-itemization.js.
+type Itemization = {
+    preset: string | null;
+    total: number;
+    max_context: number;
+    parts: { part: string; tokens: number }[];
+    rawPrompt: unknown;
+};
+
+const contentOf = (content: unknown): string => {
+    if (typeof content === 'string') return content;
+    if (!Array.isArray(content)) return content == null ? '' : JSON.stringify(content, null, 2);
+    return content.map((part) => (typeof part?.text === 'string' ? part.text : `[${String(part?.type)}]`)).join('\n');
+};
+
+const promptText = (prompt: unknown): string =>
+    Array.isArray(prompt)
+        ? prompt
+              .map(({ role, content, tool_calls: calls }: Record<string, unknown>) => {
+                  const called = calls === undefined ? '' : JSON.stringify(calls, null, 2);
+                  return [`[${String(role)}]`, contentOf(content), called].filter((part) => part !== '').join('\n');
+              })
+              .join('\n\n')
+        : contentOf(prompt);
+
+const promptShown = ({ preset, total, max_context: most, parts, rawPrompt }: Itemization): PromptShown => ({
+    text: promptText(rawPrompt),
+    preset: preset as Data | null,
+    total,
+    most,
+    parts,
+});
+
+const asked = ({ history, at, greeting }: Where) => ({
+    history,
+    node_id: at,
+    ...(greeting === undefined ? {} : { greeting }),
+});
+
+/**
+ * Opening a chat; each resolves to the failure, or null. `how`: as for `tabs.open`, `from` null or left out for the
+ * active tab.
+ */
 export function chatOpening(options: { home: Client; old: OldChats; open: TabsCompat['open']; shown: () => void }) {
     const { home, old, open, shown } = options;
     const start = async (
         people: readonly { character: string; muted?: boolean }[],
-        from: string | null,
+        { from, ...how }: OpenedHow = {},
     ): Promise<string | null> => {
-        const started = await home.send('tabs.startChat', { people, ...(from === null ? {} : { from }) });
+        const started = await home.send('tabs.startChat', { people, ...how, ...(from == null ? {} : { from }) });
         if (!started.ok) return started.error;
         shown();
         return null;
     };
     /** Goes to the last point with a character; without one, starts a chat. */
-    const lastPoint = async (character: string, from: string | null): Promise<string | null> => {
+    const lastPoint = async (character: string, how: OpenedHow = {}): Promise<string | null> => {
         const found = await old.query('states.of', { character, limit: 1 });
         if (!found.ok) return found.error;
         const [last] = (found.value as { states: Listed[] }).states;
-        if (last === undefined) return start([{ character }], from);
-        return open(last.history, { at: last.at, from });
+        if (last === undefined) return start([{ character }], how);
+        return open(last.history, { ...how, at: last.at });
     };
     return { start, lastPoint };
 }
@@ -55,9 +111,65 @@ export function chatPorts(options: {
     start: ReturnType<typeof chatOpening>['start'];
     animated: () => boolean;
     openEntryAt: (book: string, entry: string) => void;
+    swipes: { old: SwipesOldPage; seen: SeenLists };
 }): ChatPorts {
     const { old } = options;
+    const answered = async <T>(answer: ReturnType<OldChats['post']>): Promise<T> => {
+        const result = await answer;
+        if (!result.ok) throw said(result.error);
+        return result.value as T;
+    };
     return {
+        notes: {
+            read: (history, at, prefix) => answered<Held[]>(old.query('chats.held', { history, at, prefix })),
+            others: async () => null,
+            reaches: ['following'],
+            change: (client, { reach, ...change }) =>
+                client.send('chats.hold', { ...change, how: reach === 'beside' ? 'beside' : 'inPlace' }),
+        },
+        versions: (client, { message, by, cannotShow, show, remove, onClose }) =>
+            viewOf(Swipes, {
+                client,
+                openedList: {
+                    target: message === null ? { firstMessage: true } : { message },
+                    // Only old code finds the message by its place.
+                    mesId: 0,
+                    title: by,
+                },
+                old: {
+                    ...options.swipes.old,
+                    cantGo: cannotShow,
+                    go: (_place, { nodeId, card }) =>
+                        nodeId !== null
+                            ? show({ message: nodeId })
+                            : card === null
+                              ? Promise.resolve()
+                              : show({ greeting: { speaker: card.character, id: card.id } }),
+                    remove: (_place, _index, nodeId) => remove(nodeId),
+                    greetingsChanged: () => {},
+                    reordered: () => {},
+                },
+                seen: options.swipes.seen,
+                onClose,
+            }),
+        // A ChosenFile is the File the kit's chooser gave.
+        attach: (file) => orSaid(old.attach(file as unknown as File)),
+        writeForUser: (where) => orSaid(old.generated({ type: 'impersonate', ...asked(where) })),
+        prompt: {
+            async next(where, typed) {
+                const body = { type: 'normal', ...asked(where), ...(typed === '' ? {} : { message: { text: typed } }) };
+                const { itemization } = await answered<{ itemization: Itemization }>(
+                    old.post('/api/generation/prompt', body),
+                );
+                return promptShown(itemization);
+            },
+            async of(message) {
+                const { entry } = await answered<{ entry: Itemization }>(
+                    old.post('/api/itemized-prompts/message', { node_id: message }),
+                );
+                return promptShown(entry);
+            },
+        },
         replies(client) {
             const view = client.view<RunningView>(RUNNING_VIEW);
             return {
@@ -67,7 +179,7 @@ export function chatPorts(options: {
                 dismiss: (round) => client.send('replies.dismiss', { round }),
             };
         },
-        undoDelete: (client, history, { binned, moved }) => client.send('bin.undoMessages', { history, binned, moved }),
+        undoDelete: (client, history, { binned, cut }) => client.send('bin.undoMessages', { history, binned, cut }),
         brought: (client, of) =>
             viewOf(Brought, {
                 client,
@@ -77,15 +189,10 @@ export function chatPorts(options: {
                 openEntryAt: options.openEntryAt,
             }),
         async startChat(people) {
-            const failure = await options.start(people, options.tab);
+            const failure = await options.start(people, { from: options.tab });
             if (failure !== null) throw said(failure);
         },
         copy: (copied) => old.copy(copied),
-        // TODO: thumbnails, once `chats.line` sends its speakers' (it has only the picture's file).
-        picture: (avatar) => ({
-            images: avatar === '' ? [] : [{ url: `/characters/${encodeURIComponent(avatar)}`, still: null }],
-            collage: false,
-        }),
         animated: options.animated,
         newId: () => crypto.randomUUID(),
     };
@@ -142,7 +249,7 @@ export function chatCommands(options: {
     };
     return CHAT_ACTIONS.map((action) => ({
         id: action.id,
-        label: t(action.label),
+        label: t(action.name ?? action.label),
         category: t(action.about === 'chat' ? text`Chat` : text`Message`),
         icon: iconClass(action.icon),
         ...(action.keys === undefined ? {} : { keys: action.keys, typing: true }),

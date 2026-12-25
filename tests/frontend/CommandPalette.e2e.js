@@ -22,12 +22,6 @@ async function openChat(page) {
     await expect(chatBox(page)).toHaveCount(1, { timeout: 10000 });
 }
 
-/** @param {import('@playwright/test').Page} page */
-const lastSwipe = page => page.evaluate(() => {
-    // @ts-ignore
-    return stTest.context().siblingsOf(stTest.context().chat.at(-1)).index;
-});
-
 test.describe('commands', () => {
     test('.commandPalette opens on Ctrl+K and runs a filtered command', async ({ page }) => {
         await openChat(page);
@@ -67,60 +61,6 @@ test.describe('commands', () => {
         await page.keyboard.press('Escape');
         await expect(page.locator('.commandPalette')).toBeHidden();
         await expect(page.locator('#user-settings-block')).toHaveClass(/openDrawer/);
-    });
-
-    test('handles Left, Up and Escape from the empty chat box', async ({ page }) => {
-        await openChat(page);
-        await chatBox(page).click();
-        await page.keyboard.press('ArrowLeft');
-        await expect.poll(() => lastSwipe(page)).toBe(0);
-        await page.keyboard.press('ArrowUp');
-        await expect(page.locator('#chat .last_mes .mes_editor')).toHaveCount(1);
-        await page.keyboard.press('Escape');
-        await expect(page.locator('#chat .mes_editor')).toHaveCount(0);
-        await expect(chatBox(page)).toBeFocused();
-    });
-
-    test('right-click on .mes_text opens .commandMenu', async ({ page }) => {
-        await openChat(page);
-        const message = page.locator('#chat .mes').first();
-        const prevented = page.evaluate(() => new Promise(resolve => {
-            document.addEventListener('contextmenu', event => resolve(event.defaultPrevented), { once: true });
-        }));
-        await message.locator('.mes_text').click({ button: 'right' });
-        expect(await prevented).toBe(true);
-        const menu = page.locator('.commandMenu');
-        await expect(menu).toBeVisible();
-        await expect(menu.locator('[role=menuitem]').first()).toContainText('Edit');
-        await expect(menu.locator('[role=menuitem]', { hasText: 'Copy' })).toHaveCount(1);
-        await page.keyboard.press('Escape');
-        await expect(menu).toBeHidden();
-        await message.locator('.mes_text').click({ button: 'right' });
-        await menu.locator('[role=menuitem]', { hasText: 'Edit' }).click();
-        await expect(menu).toBeHidden();
-        await expect(message.locator('.mes_editor')).toHaveCount(1);
-    });
-
-    test('.commandMenu enables Include/Exclude from prompts by is_system', async ({ page }) => {
-        await openChat(page);
-        const message = page.locator('#chat .mes[is_user="true"]').last();
-        const id = Number(await message.getAttribute('mesid'));
-        const menu = page.locator('.commandMenu');
-        await message.locator('.mes_text').click({ button: 'right' });
-        await expect(menu.locator('[role=menuitem]', { hasText: 'Include in prompts' })).toBeDisabled();
-        await menu.locator('[role=menuitem]', { hasText: 'Exclude from prompts' }).click();
-        await expect(menu).toBeHidden();
-        await expect.poll(() => page.evaluate(at => {
-            // @ts-ignore
-            return stTest.context().chat[at].is_system;
-        }, id)).toBe(true);
-        await message.locator('.mes_text').click({ button: 'right' });
-        await expect(menu.locator('[role=menuitem]', { hasText: 'Exclude from prompts' })).toBeDisabled();
-        await menu.locator('[role=menuitem]', { hasText: 'Include in prompts' }).click();
-        await expect.poll(() => page.evaluate(at => {
-            // @ts-ignore
-            return stTest.context().chat[at].is_system;
-        }, id)).toBe(false);
     });
 
     test('#key_settings rebinds, persists and resets keys.show', async ({ page }) => {

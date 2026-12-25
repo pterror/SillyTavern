@@ -102,6 +102,8 @@ export class Round extends EventEmitter {
         this.over = false;
         this.failed = false;
         this.began = false;
+        /** Last message of the round this one is generated instead of. @type {string | null} */
+        this.regenerated = null;
         /** Why there is no reply, for the user, until they dismiss it. @type {string | null} */
         this.error = null;
         /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -160,6 +162,7 @@ export class Round extends EventEmitter {
         };
         response.locals.round = {
             id: this.mark,
+            regenerated: () => this.regenerated,
             began: (/** @type {{ after: string | null, before: string }} */ at) => {
                 Object.assign(turn, at);
                 this.began = true;
@@ -307,6 +310,7 @@ export class Round extends EventEmitter {
                 replaced++;
             }
             if (replaced === 0) turn.type = body.type = 'normal';
+            else this.regenerated = at;
         }
         return async function* () {
             if (greeting) yield greeting;

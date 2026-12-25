@@ -82,8 +82,9 @@ nothing follows, is no change but going to another start.
 - An end's time is when its message was written; a start's, when it was last changed.
 - **The last time and size of a character** are those of the states the character is or was in; of a history, of all its
   states.
-- **A bookmark** stays at its state, or follows what is added after it, whichever the user chose. Only one at
-  an end can follow. Names needn't be unique.
+- **A bookmark** stays at its state, or marks where its line has got to, if the user chose that. Such a one, at an end, goes
+  along with what is added there, and to another version when its state is passed over for one that nothing follows. Names
+  needn't be unique.
 - Replies being written, and automatic ones, belong to the state they answer.
 
 ### Messages

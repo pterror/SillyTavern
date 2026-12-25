@@ -343,16 +343,23 @@ function swipeEntry(nodeId, o, itemized) {
 
 /**
  * `item`: what went to the recycle bin; null when nothing did. `copied`: node ids of messages that had to be copied, to
- * those of their copies. `made`: node ids of what was put in the line. `moved`: the messages that took the place of what
- * was cut, each with the one it was under; the line's own is last.
- * @typedef {{ message: string, under: string }[]} Moved
- * @typedef {{ ok: true, item: BinThing | null, copied?: Record<string, string>, made?: string[], moved?: Moved }
+ * those of their copies. `put`: node ids of what was put in the line. `undo`: what `undoCut` takes, unless a cut only put
+ * something in the recycle bin.
+ * @typedef {{ ok: true, item: BinThing | null, copied?: Record<string, string>, put?: string[], undo?: CutUndo }
  *   | { ok: false, reason: string }} EditOutcome
  */
 
 /**
  * As `EditOutcome`, in the store's ids. `roots`: first messages of the lines that go to the recycle bin, as one item.
- * @typedef {{ roots: bigint[], records?: object[], copies?: [bigint, bigint][], made?: bigint[], moved?: { message: bigint, under: bigint }[] }} EditPlan
+ * `moved`, `made`: as in `CutUndo`; `made` has all of the copies.
+ * @typedef {{ roots: bigint[], records?: object[], copies?: [bigint, bigint][], put?: bigint[], moved?: { message: bigint, under: bigint, after: bigint | null }[], made?: bigint[] }} EditPlan
+ */
+
+/**
+ * `moved`: the messages that took the place of what was cut, each with the one it was under and the one it came after
+ * there, null if it was the first. `made`: the first and last of the copies that were not there before; each is under the
+ * one before it.
+ * @typedef {{ moved: { message: string, under: string, after: string | null }[], made: { first: string, last: string } | null }} CutUndo
  */
 
 /**
@@ -1387,9 +1394,10 @@ export class ChatEngine {
      * @param {import('./message-authorship.js').MessageWriter | null} [p.writer]
      * @param {(import('./message-authorship.js').MessageWriter | null | undefined)[]} [p.writers] per-message override of
      *   `writer`
+     * @param {string[]} [p.passesOver] messages these stand in for, for `followersMoved`
      * @returns {Promise<{ ok: boolean, reason?: string, node_ids: string[], already_stored?: string[] }>}
      */
-    appendMessages({ tree, after, contents, sendKeys = [], changes = [], author = AUTHOR.user, ref = null, insertAt = LAST, actor, draftSent = null, writer = null, writers = [] }) {
+    appendMessages({ tree, after, contents, sendKeys = [], changes = [], author = AUTHOR.user, ref = null, insertAt = LAST, actor, draftSent = null, writer = null, writers = [], passesOver = [] }) {
         return this.serialized(tree, async () => {
             /** @type {object[]} */
             const records = [];
@@ -1457,6 +1465,7 @@ export class ChatEngine {
                 const record = base === null ? null : draftRecord(draftSent.owner, now, draftAfterSend(base, now.text, draftSent.text), { user, ...(session === null ? {} : { session }) }, draftSent);
                 if (record !== null) records.push(record);
             }
+            if (end !== undefined && passesOver.length) records.push(...await this.followersMoved((await this.messageIds(passesOver)).filter(id => id !== null), end));
             await placing.finish();
             if (records.length) await this.store.commit(records);
             const external = await this.externalIds(ids);
@@ -2053,9 +2062,10 @@ export class ChatEngine {
      * @param {bigint} p.tree
      * @param {string | null} p.node_id
      * @param {Actor} p.actor
+     * @param {boolean} [p.passesOver] bookmarks that follow the tab's line go along if it ends at another version now
      * @returns {Promise<{ ok: boolean, reason?: string }>}
      */
-    async goToNow({ tree, node_id, actor }) {
+    async goToNow({ tree, node_id, actor, passesOver = false }) {
         if (node_id === null) return this.chooseCardGreetingNow({ tree, greeting: null, epoch: 0, actor });
         const s = await this.messageOf(tree, node_id);
         if (!s) return { ok: false, reason: 'unknown node' };
@@ -2067,8 +2077,27 @@ export class ChatEngine {
         const shown = await this.store.chatQuery('followed', { tree, ...(s.parent === null ? {} : { at: s.parent }), session, user });
         if (now?.tree === tree && now.at === moves[1].target && shown === s.id) return { ok: true };
         records.push(...moves);
+        if (passesOver && now?.tree === tree && now.at !== null && moves[1].target === s.id) {
+            const left = (await this.stored([now.at])).get(now.at);
+            if (left?.parent === s.parent) records.push(...await this.followersMoved([left.id], s.id));
+        }
         await this.store.commit(records);
         return { ok: true };
+    }
+
+    /**
+     * Records that take the bookmarks that follow a line from messages passed over to where the line ends instead.
+     * @param {bigint[]} from those that something follows keep theirs
+     * @param {bigint} to
+     * @returns {Promise<object[]>}
+     */
+    async followersMoved(from, to) {
+        const ends = [...(await this.stored(from)).values()].filter(s => s.replies === 0 && s.id !== to);
+        const ids = (await Promise.all(ends.map(({ id }) => this.store.chatQuery('bookmarksAt', { message: id })))).flat();
+        /** @type {{ id: bigint, mode: number }[]} */
+        const bookmarks = ids.length ? await this.store.chatQuery('bookmarks', { ids }) : [];
+        const time = this.now();
+        return bookmarks.filter(({ mode }) => mode === MODE.following).map(({ id }) => ({ kind: 'positionMove', id, time, at: to }));
     }
 
     /**
@@ -2170,9 +2199,10 @@ export class ChatEngine {
     }
 
     /**
+     * Puts a message between two for every line that goes through both.
      * @param {object} p
      * @param {bigint} p.tree
-     * @param {string} p.after
+     * @param {string | null} p.after null: the start
      * @param {string} p.before
      * @param {Record<string, any>} p.content
      * @param {string | null} [p.sendKey]
@@ -2188,24 +2218,23 @@ export class ChatEngine {
                 const [stored] = await this.store.chatQuery('sent', { owner: tree, keys: [Buffer.from(sendKey, 'utf8')] });
                 if (stored !== null) return { ok: true, node_id: (await this.externalIds([stored]))[0], already_stored: true };
             }
-            const [a, b] = await this.messageIds([after, before]);
-            const stored = await this.stored([a, b].filter(x => x !== null));
-            const sa = a === null ? undefined : stored.get(a);
-            const sb = b === null ? undefined : stored.get(b);
-            if (!sa || sa.owner !== tree) return { ok: false, reason: 'unknown after node' };
-            if (!sb || sb.owner !== tree) return { ok: false, reason: 'unknown before node' };
-            if (sb.parent !== a) return { ok: false, reason: 'not adjacent' };
-            const content = await authoredContent(null, given, writer);
+            const above = after === null ? null : await this.messageOf(tree, after);
+            const below = await this.messageOf(tree, before);
+            if (after !== null && !above) return { ok: false, reason: 'unknown after node' };
+            if (!below) return { ok: false, reason: 'unknown before node' };
+            const [a, b] = [above?.id ?? null, below.id];
+            if (below.parent !== a) return { ok: false, reason: 'not adjacent' };
+            const content = await this.contentToStore(a, given, a === null ? ChatEngine.treeGreetings(await this.cardGreetings(tree)) : [], writer);
             const [now] = session === null ? [null] : await this.store.chatQuery('sessions', { ids: [session] });
             const moves = session !== null && !(now?.tree === tree && now.at !== null && await this.store.chatQuery('within', { message: b, at: now.at }));
             const placing = new Placement(this, tree, { user, session }, records);
-            placing.leaving(/** @type {bigint} */ (b));
+            placing.leaving(b);
             const time = this.now();
             const { id, made } = await placing.add(a, await this.identityOf(content, []),
                 () => this.newMessageRecords(records, tree, a, content, { time, session: moves ? session : null, user, sendKey: sendKey ? Buffer.from(sendKey, 'utf8') : null }));
             if (!made && moves) records.push(...this.moveTo(session, user, a, id));
             records.push({ kind: 'messagePlace', message: id, after: b, first: false, user, ...(session === null ? {} : { session }) });
-            const under = await placing.move(/** @type {bigint} */ (b), id);
+            const under = await placing.move(b, id);
             if (moves) records.push(...this.moveTo(session, user, id, under));
             await placing.finish();
             await this.store.commit(records);
@@ -2231,30 +2260,41 @@ export class ChatEngine {
      * @param {object[]} keys
      * @returns {Promise<EditOutcome>}
      */
-    async applyEdit({ roots, records: before = [], copies = [], made = [], moved = [] }, who, keys) {
+    async applyEdit({ roots, records: before = [], copies = [], put = [], made = [], moved = [] }, who, keys) {
         const actorPart = { user: who.user, ...(who.session === null ? {} : { session: who.session }) };
         const time = this.now();
         const [first] = roots;
         const item = first === undefined ? null : { message: /** @type {string} */ ((await this.externalIds([first]))[0]) };
         // Read before the commit: one in the recycle bin has no node id.
-        const were = /** @type {string[]} */ (
-            await this.externalIds(moved.flatMap(({ message, under }) => [message, under]))
-        );
-        const binned = roots.map((message) => ({
-            kind: 'binned',
-            message,
-            ...(message === first ? {} : { withMessage: first }),
-            ...actorPart,
-            time,
-        }));
+        const places = moved.flatMap(({ message, under, after }) => [message, under, ...(after === null ? [] : [after])]);
+        const names = new Map((await this.externalIds(places)).map((name, i) => [places[i], /** @type {string} */ (name)]));
+        const nameOf = (/** @type {bigint} */ id) => /** @type {string} */ (names.get(id));
+        const binned = roots.map(message => ({ kind: 'binned', message, ...(message === first ? {} : { withMessage: first }), ...actorPart, time }));
         if (before.length || binned.length) await this.store.commit([...keys, ...before, ...binned]);
+        const [firstMade, lastMade] = made.length ? /** @type {string[]} */ (await this.externalIds([made[0], made[made.length - 1]])) : [];
+        /** @type {CutUndo} */
+        const undo = {
+            moved: moved.map(({ message, under, after }) => ({ message: nameOf(message), under: nameOf(under), after: after === null ? null : nameOf(after) })),
+            made: made.length ? { first: firstMade, last: lastMade } : null,
+        };
         return {
             ok: true,
             item,
             ...(copies.length ? { copied: await this.copiedIds(copies) } : {}),
-            ...(made.length ? { made: /** @type {string[]} */ (await this.externalIds(made)) } : {}),
-            ...(moved.length ? { moved: moved.map((_, i) => ({ message: were[2 * i], under: were[2 * i + 1] })) } : {}),
+            ...(put.length ? { put: /** @type {string[]} */ (await this.externalIds(put)) } : {}),
+            ...(moved.length || made.length ? { undo } : {}),
         };
+    }
+
+    /**
+     * @param {bigint} tree
+     * @param {bigint} id
+     * @param {bigint} parent of `id`
+     * @returns {Promise<bigint | null>} what `id` comes after among the messages under `parent`
+     */
+    async siblingBefore(tree, id, parent) {
+        const siblings = await this.children(tree, parent);
+        return siblings[siblings.indexOf(id) - 1] ?? null;
     }
 
     /**
@@ -2432,9 +2472,11 @@ export class ChatEngine {
             while (k > to && replies(k - 1) === 1) k--;
         }
         const before = from > 0 ? path[from - 1] : null;
+        const isCut = !instead.length;
+        const place = isCut && k <= end ? { message: path[k], under: path[k - 1], after: await this.siblingBefore(tree, path[k], path[k - 1]) } : null;
         /** @type {bigint[]} */
         const roots = [];
-        if (!instead.length && replies(to - 1) - (k === to && k <= end ? 1 : 0) <= 0) {
+        if (isCut && replies(to - 1) - (k === to && k <= end ? 1 : 0) <= 0) {
             let t = to - 1;
             while (t > from && replies(t - 1) === 1) t--;
             roots.push(path[t]);
@@ -2454,9 +2496,13 @@ export class ChatEngine {
             line.push(under);
             if (of !== undefined) copies.push([of, under]);
         }
-        const made = [...line];
+        const put = [...line];
+        const firstNew = this.next.message;
+        /** @type {bigint[]} */
+        const made = [];
         for (let i = to; i < k; i++) {
             under = await this.addCopy(placing, stored.get(path[i]), under, user);
+            if (isCut && under >= firstNew) made.push(under);
             copies.push([path[i], under]);
             line.push(under);
         }
@@ -2485,20 +2531,13 @@ export class ChatEngine {
                     ? { kind: 'pointerRoot', session, user, tree, time: this.now() }
                     : { kind: 'pointerMove', session, user, target: newEnd },
             );
-            if (instead.length && newEnd !== null)
-                records.push(
-                    ...(await this.draftMoved({ message: path[end] }, { message: newEnd }, { user, session })),
-                );
+            if (!isCut && newEnd !== null) {
+                records.push(...await this.draftMoved({ message: path[end] }, { message: newEnd }, { user, session }));
+                if (to > end) records.push(...await this.followersMoved([path[end]], newEnd));
+            }
         }
         await placing.finish();
-        return {
-            roots,
-            records,
-            copies,
-            made,
-            moved:
-                !instead.length && k <= end && !placing.gone(path[k]) ? [{ message: path[k], under: path[k - 1] }] : [],
-        };
+        return { roots, records, copies, put, made, moved: place && !placing.gone(place.message) ? [place] : [] };
     }
 
     /**
@@ -2732,7 +2771,8 @@ export class ChatEngine {
             const at = await this.onLine(tree, before, who.session);
             if ('ok' in at) return at;
             const { path, index } = at;
-            const content = await authoredContent(null, given, writer);
+            const above = index === 0 ? null : path[index - 1];
+            const content = await this.contentToStore(above, given, above === null ? ChatEngine.treeGreetings(await this.cardGreetings(tree)) : [], writer);
             return this.apart(
                 tree,
                 { path, from: index, to: index },
@@ -2845,32 +2885,51 @@ export class ChatEngine {
     }
 
     /**
-     * Undoes the moves a cut made: each message goes back under the one it was under, and the session's line takes the last
-     * from there.
-     * @param {EditRequest & { moved: Moved }} p
+     * Undoes what a cut did besides putting messages in the recycle bin, which have to be back by then: what moved goes
+     * back, and the copies go to the bin unless something follows them now.
+     * @param {EditRequest & CutUndo} p
+     * @returns {Promise<{ ok: true } | { ok: false, reason: string }>}
+     */
+    async undoCut({ tree, actor, moved, made }) {
+        for (const each of moved) {
+            const back = await this.putBack({ tree, actor, ...each });
+            if (!back.ok) return back;
+        }
+        if (made === null) return { ok: true };
+        const dropped = await this.edit({ tree, actor }, async () => {
+            const [first, last] = await Promise.all([this.messageOf(tree, made.first), this.messageOf(tree, made.last)]);
+            if (!first || !last) return { roots: [] };
+            let id = first.id;
+            while (id !== last.id) {
+                const below = await this.children(tree, id);
+                if (below.length !== 1) return { roots: [] };
+                [id] = below;
+            }
+            return { roots: (await this.children(tree, id)).length === 0 ? [first.id] : [] };
+        });
+        return dropped.ok ? { ok: true } : dropped;
+    }
+
+    /**
+     * `message` goes back under `under`, after `after` or as the first. If the session's line goes through it, it still does.
+     * @param {EditRequest & CutUndo['moved'][number]} p
      */
     putBack(p) {
         return this.edit(p, async ({ user, session }) => {
-            /** @type {{ message: bigint, under: bigint }[]} */
-            const back = [];
-            for (const one of p.moved) {
-                const [message, under] = await Promise.all([
-                    this.messageOf(p.tree, one.message),
-                    this.messageOf(p.tree, one.under),
-                ]);
-                if (!message || !under) return { ok: false, reason: 'unknown node' };
-                if (message.parent === under.id) continue;
-                const above = await this.store.chatQuery('path', { tree: p.tree, at: under.id });
-                if (above.includes(message.id)) return { ok: false, reason: 'not adjacent' };
-                back.push({ message: message.id, under: under.id });
-            }
+            const [message, under, after] = await Promise.all([p.message, p.under, p.after].map(node => (node === null ? null : this.messageOf(p.tree, node))));
+            if (!message || !under) return { ok: false, reason: 'unknown node' };
+            if (message.parent === under.id) return { roots: [] };
+            const above = await this.store.chatQuery('path', { tree: p.tree, at: under.id });
+            if (above.includes(message.id)) return { ok: false, reason: 'not adjacent' };
             /** @type {object[]} */
             const records = [];
             const placing = new Placement(this, p.tree, { user, session }, records);
-            for (const [i, { message, under }] of back.entries()) {
-                const at = await placing.move(message, under);
-                if (session !== null && i === back.length - 1) records.push(this.moveTo(session, user, under, at)[0]);
+            const at = await placing.move(message.id, under.id);
+            const hasPlace = p.after === null || after?.parent === under.id;
+            if (at === message.id && hasPlace) {
+                records.push({ kind: 'messagePlace', message: at, first: p.after === null, user, ...(after ? { after: after.id } : {}), ...(session === null ? {} : { session }) });
             }
+            if (session !== null && (await this.currentPath(p.tree, session))?.includes(message.id)) records.push(this.moveTo(session, user, under.id, at)[0]);
             await placing.finish();
             return { roots: [], records };
         });
@@ -2890,24 +2949,25 @@ export class ChatEngine {
             const records = [];
             const placing = new Placement(this, p.tree, { user, session }, records);
             placing.deleting([path[fi]]);
-            /** @type {{ message: bigint, under: bigint }[]} */
+            /** @type {{ message: bigint, under: bigint, after: bigint | null }[]} */
             const moved = [];
             let anchor = path[fi];
             for (let i = fi; i <= li; i++) {
+                /** @type {bigint | null} */
+                let after = null;
                 for (const c of await this.children(p.tree, path[i])) {
+                    const previous = after;
+                    after = c;
                     if (i < li && c === path[i + 1]) continue;
-                    if ((await placing.move(c, before)) !== c) continue;
-                    moved.push({ message: c, under: path[i] });
-                    if (before === null) continue;
+                    moved.push({ message: c, under: path[i], after: previous });
+                    if (await placing.move(c, before) !== c || before === null) continue;
                     records.push({ kind: 'messagePlace', message: c, after: anchor, first: false, ...actorPart });
                     anchor = c;
                 }
             }
             if (li < path.length - 1) records.push(this.moveTo(/** @type {bigint} */ (session), user, before, path[li + 1])[0]);
             await placing.finish();
-            const own = path[li + 1];
-            moved.sort((a, b) => Number(a.message === own) - Number(b.message === own));
-            return { roots: [path[fi]], records, moved };
+            return { roots: [path[fi]], records, moved: moved.filter(({ message }) => !placing.gone(message)) };
         });
     }
 
@@ -3968,7 +4028,7 @@ export class ChatEngine {
     goToMessage({ tree, to, actor }) {
         return this.serialized(tree, async () => {
             if ('node_id' in to) {
-                const went = await this.goToNow({ tree, node_id: to.node_id, actor });
+                const went = await this.goToNow({ tree, node_id: to.node_id, actor, passesOver: true });
                 return went.ok ? { ok: true, node_id: to.node_id } : { ok: false, reason: 'unknown node' };
             }
             const place = await this.greetingPlace(tree, to.greeting);
@@ -3990,7 +4050,7 @@ export class ChatEngine {
             return { ok: true, node_id: null };
         }
         const [nodeId] = await this.externalIds([there.id]);
-        await this.goToNow({ tree, node_id: nodeId, actor });
+        await this.goToNow({ tree, node_id: nodeId, actor, passesOver: true });
         return { ok: true, node_id: nodeId };
     }
 

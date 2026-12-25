@@ -6,6 +6,7 @@
         "@solidjs/web": "2.0.0",
         "@st/activations": "workspace:*",
         "@st/backgrounds": "workspace:*",
+        "@st/bin": "workspace:*",
         "@st/character-browser": "workspace:*",
         "@st/character-editor": "workspace:*",
         "@st/characters": "workspace:*",

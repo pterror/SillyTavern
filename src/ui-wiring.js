@@ -497,7 +497,7 @@ const repliesPorts = {
     async start(context, payload) {
         const chat = await tabChat(context, payload.history);
         if (!chat) return null;
-        for (const round of await roundsAt(context, failedRounds(context.user.handle))) dismissFailure(round);
+        for (const failed of await roundsAt(context, failedRounds(context.user.handle))) dismissFailure(failed);
         const round = startReply(context, payload, generateTurn);
         await round.asking();
         return round.id;

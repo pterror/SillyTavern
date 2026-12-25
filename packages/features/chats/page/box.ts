@@ -157,7 +157,10 @@ export function chatBox(options: {
         document,
         text: shown,
         /** Empties the box and sends what it held with `send`; the text comes back unless it was stored. */
-        async sent(send: (taken: Taken) => Promise<ActionResult>): Promise<ActionResult> {
+        async sent(
+            send: (taken: Taken) => Promise<ActionResult>,
+            onStored: () => void = () => {},
+        ): Promise<ActionResult> {
             const from = place;
             if (from === null || isMoving) return { ok: true };
             const taken = held();
@@ -167,9 +170,27 @@ export function chatBox(options: {
             const now = untrack(unsent);
             // A message that is stored is the end, or above it.
             const isStored = now === null || !isSamePlace(from, now);
-            if (!isStored && taken.changes.length > 0) await save(from, taken);
+            if (isStored) onStored();
+            else if (taken.changes.length > 0) await save(from, taken);
             settled();
             return answer;
+        },
+        /** Puts `added` after what the box holds. */
+        async add(added: string): Promise<ActionResult> {
+            const from = place;
+            if (from === null || isMoving) return { ok: false, error: 'The text box is busy.' };
+            const { text, changes } = held();
+            const insert = text === '' || /\s$/.test(text) ? added : ` ${added}`;
+            isMoving = true;
+            const change = newestEdit();
+            take({ ...from, text: `${text}${insert}` }, change);
+            const saved = await save(from, {
+                text: `${text}${insert}`,
+                changes: [...changes, { from: text.length, to: text.length, insert, deleted: '' }],
+                ...(change === null ? {} : { change }),
+            });
+            settled();
+            return saved;
         },
     };
 }

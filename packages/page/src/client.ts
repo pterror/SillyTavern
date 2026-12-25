@@ -42,6 +42,8 @@ export type PageWindow = {
     // Brings what the device kept of `group` and tells the server of it, so that it sends only the rest. Await it before
     // an action that shows the group in a tab whose view of it is open already; `keptView` does it for a new one.
     recall(group: string): Promise<void>;
+    // The device drops what it kept under another `mark`; what is shown now is kept again.
+    keepSince(mark: string): Promise<void>;
     // Call when connected to a server that knows nothing about the window. Sends `window.sync` (held hashes and open
     // views) before it returns, and resolves once the server has pushed what is missing.
     reconnected(): Promise<void>;
@@ -341,6 +343,12 @@ export function createWindow({ act, home, nameStyleSheet, device }: WindowOption
         return running;
     };
 
+    const keepSince = async (mark: string) => {
+        if (!device || !(await device.keepSince(mark))) return;
+        stored.clear();
+        for (const watch of watches) keep(watch);
+    };
+
     // False if a base hash doesn't match or the push references an entity the window lacks; the caller then resyncs
     // instead of applying.
     const fits = (push: ViewPush): boolean => {
@@ -565,6 +573,7 @@ export function createWindow({ act, home, nameStyleSheet, device }: WindowOption
         follow: makeClient,
         receive,
         recall,
+        keepSince,
         async reconnected() {
             for (const each of clients) each.moved();
             await sync();

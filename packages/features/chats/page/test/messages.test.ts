@@ -30,7 +30,7 @@ const view = (more: Partial<Shown>): Shown => ({
     end: [],
     notes: { blocks: [], end: { tokens: [] } },
     present: [],
-    speakers: { 7: { avatar: 'mira.png', name: 'Mira' as Data } },
+    speakers: { 7: { avatar: 'mira.png', name: 'Mira' as Data, picture: null } },
     macros: [],
     nameStyles: { styles: {}, things: {} } as unknown as Shown['nameStyles'],
     ...more,

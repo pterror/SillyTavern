@@ -4,11 +4,14 @@ import { Button, Feed, For, Note, Push, Row, Show, Stack, Status, UserTextEditor
 import type { View } from '@st/kit';
 import { useTab } from '@st/page/app';
 import { text } from '@st/protocol/text';
+import { Attachments } from './Attachments.tsx';
 import { ActionButtons, ActionMenu, MessageBody, MessageTitle } from './Message.tsx';
+import { Notes } from './Notes.tsx';
+import { Prompt } from './Prompt.tsx';
 import { PLACED } from './actions.ts';
 import { shownHistory } from './line.ts';
-import { chatPage } from './model.ts';
-import type { ChatPage } from './model.ts';
+import { chatPage, done } from './model.ts';
+import type { ChatPage, Opened } from './model.ts';
 import type { ChatPorts } from './ports.ts';
 
 /**
@@ -80,6 +83,21 @@ function History(props: { history: string; ports: ChatPorts; attach: (page: Chat
                     />
                 )}
             </Show>
+            <Show when={page.isWritingForUser()}>
+                <Status tone="busy" text={text`Writing your message…`} />
+            </Show>
+            <Show when={page.forUserFailure()}>
+                {(why) => (
+                    <Status
+                        tone="error"
+                        text={text`Your message wasn't written: ${why()}`}
+                        action={{ label: text`Dismiss`, onPress: page.dropForUserFailure }}
+                    />
+                )}
+            </Show>
+            <Row>
+                <Attachments attached={page.attached()} onRemove={page.unattach} small />
+            </Row>
             <Show when={page.line.isLoaded()}>
                 <UserTextEditor
                     document={page.box.document}
@@ -96,6 +114,36 @@ function History(props: { history: string; ports: ChatPorts; attach: (page: Chat
                     <ActionButtons page={page} ids={PLACED.box} row={newest} />
                 </Push>
             </Row>
+            <For each={page.opened() === null ? [] : [page.opened()!]}>
+                {(opened) => <OpenedDialog page={page} opened={opened} />}
+            </For>
         </Stack>
     );
+}
+
+function OpenedDialog(props: { page: ChatPage; opened: Opened }): View {
+    const page = untrack(() => props.page);
+    const opened = untrack(() => props.opened);
+    const { client, ports, line } = page;
+    const { history } = line;
+    switch (opened.is) {
+        case 'notes':
+            return <Notes page={page} at={opened.at} onClose={page.close} />;
+        case 'prompt':
+            return <Prompt page={page} title={opened.title} load={opened.load} onClose={page.close} />;
+        case 'versions':
+            return ports.versions(client, {
+                // The first message's versions have the greetings among them.
+                message: opened.isFirst ? null : opened.message.message,
+                by: opened.message.name,
+                cannotShow: () => (page.isWriting() ? text`A reply is being written.` : null),
+                show: async (to) => {
+                    await done(client.send('messages.show', { history, to }));
+                },
+                remove: async (message) => {
+                    await done(client.send('messages.delete', { history, message, what: 'swipe', how: 'inPlace' }));
+                },
+                onClose: page.close,
+            });
+    }
 }
