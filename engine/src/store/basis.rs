@@ -142,7 +142,7 @@ pub fn check(view: &View, records: &[Record], bases: &[Basis]) -> Result<(), Sto
 }
 
 /// Bases for `records`' edits at their current versions in `view`.
-#[cfg(test)]
+#[cfg(any(test, feature = "measure"))]
 pub fn current(view: &View, records: &[Record]) -> Result<Vec<Basis>, StoreError> {
     let mut out = Vec::new();
     for rec in records.iter().filter(|r| EDITS.contains(&r.kind.name)) {

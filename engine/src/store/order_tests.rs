@@ -178,6 +178,94 @@ fn random_edits_match_plain_list() {
 }
 
 #[test]
+fn uncounted_nodes_only_keep_their_place() {
+    let list = List::relations(3, 1, 7);
+    let (s, dir) = store("uncounted");
+    let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+    let mut model: Vec<(u64, bool)> = Vec::new();
+    for step in 0..3000u64 {
+        let at = |rng: &mut Rng, model: &Vec<(u64, bool)>| rng.below(model.len() as u64) as usize;
+        let edit: Box<dyn FnOnce(&mut Writes) -> Result<(), StoreError> + Send> = match rng.below(6) {
+            0..=2 => {
+                let (x, counted) = (step, rng.below(3) > 0);
+                let (to, i) = match rng.below(3) {
+                    1 => (Where::First, 0),
+                    2 if !model.is_empty() => {
+                        let i = at(&mut rng, &model);
+                        (Where::After(model[i].0), i + 1)
+                    }
+                    _ => (Where::Last, model.len()),
+                };
+                model.insert(i, (x, counted));
+                Box::new(move |w| order::insert_as(w, list, x, to, counted))
+            }
+            3 if !model.is_empty() => {
+                let i = at(&mut rng, &model);
+                let (x, _) = model.remove(i);
+                Box::new(move |w| order::remove(w, list, x))
+            }
+            _ if !model.is_empty() => {
+                let i = at(&mut rng, &model);
+                let counted = rng.below(2) == 0;
+                let x = model[i].0;
+                model[i].1 = counted;
+                Box::new(move |w| order::set_counted(w, list, x, counted))
+            }
+            _ => continue,
+        };
+        s.derive_now(move |v, out| {
+            let mut w = Writes::new(v);
+            edit(&mut w)?;
+            w.finish(out);
+            Ok(())
+        })
+        .unwrap();
+        if step % 25 > 0 && model.len() > 6 {
+            continue;
+        }
+        let model = model.clone();
+        s.derived_read(move |v| {
+            assert_eq!(order::all(v, list)?, model.iter().map(|(x, _)| *x).collect::<Vec<_>>());
+            let counted: Vec<u64> = model.iter().filter(|(_, counted)| *counted).map(|(x, _)| *x).collect();
+            assert_eq!(order::count(v, list)?, counted.len() as u64);
+            assert_eq!(order::relation_kinds(v, 3, 7)?, if counted.is_empty() { vec![] } else { vec![1] });
+            assert_eq!(order::from_rank(v, list, 1, usize::MAX)?, counted);
+            assert_eq!(order::from_rank(v, list, 3, 2)?, counted.iter().skip(2).take(2).copied().collect::<Vec<_>>());
+            let mut rank = 0;
+            for (x, is_counted) in &model {
+                assert_eq!(order::is_counted(v, list, *x)?, *is_counted);
+                rank += u64::from(*is_counted);
+                assert_eq!(order::rank(v, list, *x)?, rank, "rank of {x}");
+                assert_eq!(order::next_counted(v, list, *x)?, counted.get(rank as usize).copied(), "after {x}");
+            }
+            for (rank, x) in (1..).zip(&counted) {
+                assert_eq!(order::at_rank(v, list, rank)?, Some(*x));
+            }
+            assert_eq!(order::at_rank(v, list, counted.len() as u64 + 1)?, None);
+            Ok(())
+        })
+        .unwrap();
+    }
+    for (x, _) in model {
+        s.derive_now(move |v, out| {
+            let mut w = Writes::new(v);
+            order::remove(&mut w, list, x)?;
+            w.finish(out);
+            Ok(())
+        })
+        .unwrap();
+    }
+    s.derived_read(|v| {
+        let from = key::of(order::LIST_LINK);
+        assert!(v.scan(&from, &key::of(order::LIST_GROUPS + 1), 1)?.is_empty(), "emptied list left entries");
+        Ok(())
+    })
+    .unwrap();
+    s.close();
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn invalid_inserts_are_rejected() {
     let (s, dir) = store("refused");
     run(&s, Op::Insert(1, Where::Last));

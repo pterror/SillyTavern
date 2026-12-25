@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::StoreError;
+use super::background::Picking;
 use super::derive::{Out, View};
 use super::kinds::{key, search_texts};
 use super::library::{FOLD_SLICE, counter};
@@ -710,13 +711,10 @@ pub fn folded(view: &View, out: &mut Out, tag: u64) -> Result<(), StoreError> {
     Ok(())
 }
 
-pub fn move_step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
-    let qp = key::of(key::MOVING);
-    let Some((qk, _)) = view.scan(&qp, &key::prefix_end(&qp), 1)?.into_iter().next() else {
+pub fn move_step(view: &View, out: &mut Out, picking: &mut Picking) -> Result<bool, StoreError> {
+    let Some((tag, qk, _)) = picking.pick_first(view, key::MOVING, "indexing the carriers of tag")? else {
         return Ok(false);
     };
-    let mut at = qp.len();
-    let tag = get_u64(&qk, &mut at).ok_or_else(|| entry_err("a move key doesn't decode"))?;
     let Some(TagMap {
         heavy,
         flight: Some(mut f),
@@ -881,7 +879,12 @@ pub fn move_step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
     Ok(true)
 }
 
-pub fn reside_step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
+pub fn reside_step(view: &View, out: &mut Out, picking: &mut Picking) -> Result<bool, StoreError> {
+    let row = key::of(key::RESIDE);
+    if picking.is_held(&row) {
+        return Ok(false);
+    }
+    picking.pick(&row, None, "choosing which tags' carriers are indexed".into());
     let mut r = reside(view)?;
     let Some((phase, cursor)) = r.scan.clone() else {
         return Ok(false);

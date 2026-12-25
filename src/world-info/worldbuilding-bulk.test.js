@@ -67,7 +67,7 @@ test('deletes the whole world except exceptions', async () => {
     assert.deepEqual(Object.keys(await entriesOf('Small')).sort(), ['2', '4']);
 
     const heavy = Math.floor(RELATION_CHANGES_PER_STEP * 0.6);
-    const sources = Array.from({ length: 2 * heavy }, (_, i) => entry(10 + i, `source ${i}`, [{ kind: IN, target: i < heavy ? 1 : 2, position: 'a' }]));
+    const sources = Array.from({ length: 2 * heavy }, (_, i) => entry(10 + i, `source ${i}`, [{ kind: IN, target: i < heavy ? 1 : 2 }]));
     const hubs = await write('Hubs', [entry(1, 'hub one'), entry(2, 'hub two'), entry(3, 'plain'), ...sources]);
     const picked = { selected: { entries: [hubs.id(1), hubs.id(2), hubs.id(3)] }, except: [] };
     assert.deepEqual(await lib.books.startBulk(hubs.book, picked, { delete: true }, LOOPS), { unreachableLoops: [] });
@@ -84,9 +84,9 @@ test('replaces relations with Move to and adds with Also put in', async () => {
         entry(2, 'B'),
         entry(3, 'C'),
         entry(4, 'D'),
-        entry(5, 'X', [{ kind: IN, target: 1, position: 'a' }]),
-        entry(6, 'Y', [{ kind: IN, target: 1, position: 'b' }, { kind: IN, target: 2, position: 'a', weak: true }]),
-        entry(7, 'Z', [{ kind: IN, target: 3, position: 'a' }]),
+        entry(5, 'X', [{ kind: IN, target: 1 }]),
+        entry(6, 'Y', [{ kind: IN, target: 1 }, { kind: IN, target: 2, weak: true }]),
+        entry(7, 'Z', [{ kind: IN, target: 3 }]),
     ]);
     const inA = { selected: { query: '', chips: [{ kind: String(IN), target: id(1), depth: 'directly' }] }, except: [] };
     assert.deepEqual(await lib.books.selectionCount(book, inA, 1000, WALK), { matching: 2, capped: false });
@@ -113,7 +113,7 @@ test('replaces relations with Move to and adds with Also put in', async () => {
 test('reports loops from job steps and resumes on store open', async () => {
     const count = RELATION_CHANGES_PER_STEP + 3;
     const { book, id } = await write('Ring', [
-        entry(1, 'the ring', [{ kind: IN, target: 2, position: 'a' }]),
+        entry(1, 'the ring', [{ kind: IN, target: 2 }]),
         ...Array.from({ length: count }, (_, i) => entry(10 + i, `bead ${i}`)),
         entry(2, 'the clasp'),
     ]);
@@ -148,7 +148,7 @@ afterAll(async () => {
 
 test('copies selected entries to another world without relations', async () => {
     const count = RELATION_CHANGES_PER_STEP + 3;
-    const from = await write('Shelf', [entry(0, 'the hub'), ...Array.from({ length: count }, (_, i) => entry(i + 1, `book ${i + 1}`, [{ kind: IN, target: 0, position: 'a' }]))]);
+    const from = await write('Shelf', [entry(0, 'the hub'), ...Array.from({ length: count }, (_, i) => entry(i + 1, `book ${i + 1}`, [{ kind: IN, target: 0 }]))]);
     const to = await write('Library', [entry(0, 'already here')]);
     const all = { selected: { world: true }, except: [from.id(0)] };
 
@@ -172,7 +172,7 @@ test('copies selected entries to another world without relations', async () => {
 });
 
 test('inserts a duplicate after its entry', async () => {
-    const w = await write('Twins', [entry(0, 'the hub'), entry(1, 'first', [{ kind: IN, target: 0, position: 'a' }]), entry(2, 'second')]);
+    const w = await write('Twins', [entry(0, 'the hub'), entry(1, 'first', [{ kind: IN, target: 0 }]), entry(2, 'second')]);
     const made = await lib.books.duplicateIn(w.book, BigInt(w.id(1)), LOOPS);
     assert.ok(typeof made === 'object' && 'entry' in made);
     const stored = await entriesOf('Twins');

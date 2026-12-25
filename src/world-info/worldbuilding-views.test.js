@@ -39,7 +39,7 @@ const WORLD = {
     ],
     entries: {
         0: { uid: 0, key: ['Saltmarrow'], content: 'A town.' },
-        1: { uid: 1, key: ['Lantern House'], content: 'An inn.', extensions: { relations: [{ kind: 1, target: 0, position: 'a0' }] } },
+        1: { uid: 1, key: ['Lantern House'], content: 'An inn.', extensions: { relations: [{ kind: 1, target: 0 }] } },
     },
 };
 

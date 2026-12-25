@@ -2645,8 +2645,8 @@ fn equal_through_steps(lib: &Lib, at: &str, flown: &mut Flown) {
             loop {
                 let mut out = crate::store::derive::Out::default();
                 let lv = v.with_layer(&layer);
-                let stepped = crate::store::carriers::move_step(&lv, &mut out)?
-                    || crate::store::carriers::reside_step(&lv, &mut out)?;
+                let stepped = crate::store::carriers::move_step(&lv, &mut out, &mut Default::default())?
+                    || crate::store::carriers::reside_step(&lv, &mut out, &mut Default::default())?;
                 if stepped {
                     out.apply(&mut layer);
                     steps += 1;

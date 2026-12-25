@@ -11,7 +11,6 @@ Fixing something on an old page that step 3 replaces is not a task.
 ## Now: the new data
 
 - Engine: histories and the recycle bin (`feat/engine-histories`), entries in several lorebooks (`feat/engine-lorebooks`). The recycle bin test for chats fails now and then.
-- Engine: the order of relations as one ordered list instead of fractional positions. It changes what is stored, so it comes before the conversion.
 - Conversion: the report, then the writing half. Only it reads earlier forms; the app's code for them goes (`settings-document.js`, `adoptCardTags`).
 - Server on the new data. Along with it: a card's own lorebook can be renamed; identical prompt breakdown settings are stored once; a stricter check of text edits; why a lorebook with 19 entries showed none (perhaps card entries without `enabled`).
 - The new chat page.
@@ -20,7 +19,6 @@ Fixing something on an old page that step 3 replaces is not a task.
 
 ## Any time
 
-- `engine/examples/measure.rs` no longer compiles; fix it once the engine branches are merged.
 - Six `instruct/*` sequences had Alpaca-style values with a Gemma model on December 21: find out what set them, if the user did not.
 - Tokenizers: find names by alias at request time; cover the missing model families.
 - Server logging: short and structured, nothing logged on success.

@@ -1,29 +1,37 @@
+//! Relations between places of a lorebook, from a source to a target.
+//!
+//! Which relations a source has is the JSON value of its `RELATIONS_FIELD`. The relations of one kind to one target are
+//! an ordered list of their sources (`order::List::relations`), which only `relationPlace` rearranges; a new one goes
+//! last. Those that aren't in use, because the source or the target is gone, stay in the list without being counted, so
+//! they come back where they were.
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use super::StoreError;
+use super::background::Picking;
 use super::books::EntryKey;
-use super::places::{Place, place_in};
+use super::places::{self, Place, place_in};
+use super::chat::opt_id;
 use super::chat_query::Js;
 use super::commit_checks;
-use super::derive::{Out, View};
-use super::kinds::{key, text_value};
-use super::derive::AddMapKind;
-use super::world_order_tree::{self as tree, CountSlot, LayeredWrites, OrderKey, ReadDerived, Tree, TreeKind};
-use crate::keyspace::val::{counter_value, get_bytes, get_u64, max_value, put_bytes, put_u64};
-use crate::log::format::FieldRef;
+use super::derive::{Deriver, Loc, Out, View};
+use super::kinds::{dead, id, key, text_value};
+use super::order::{self, List, Where};
+use super::world_order_tree::{self as tree, CountSlot, LayeredWrites, OrderKey, ReadDerived, Tree};
+use crate::keyspace::val::{counter_value, get_u64, max_value, put_u64};
+use crate::log::format::{FieldRef, Record, Value};
 
 pub const RELATIONS_OF_ENTRY: u64 = 228;
-pub const RELATIONS_BY_TARGET: u64 = 229;
+/// (book, kind, target): the targets with a relation of the kind in use
+pub const TARGETS_IN_USE_BY_KIND: u64 = 229;
 pub const DELETION_IN_PROGRESS: u64 = 232;
 pub const RESTORE_IN_PROGRESS: u64 = 233;
 pub const RETAINED_RELATIONS_BY_TARGET: u64 = 234;
 pub const KINDS_BEING_MERGED: u64 = 235;
+/// (book, kind, target, source)
 pub const RETAINED_RELATIONS_BY_KIND: u64 = 236;
 pub const RELATIONS_OF_DELETED_ENTRIES_BY_KIND: u64 = 237;
 pub const KIND_MERGE_RECORDS_DUE: u64 = 238;
-pub const SOURCES_ORDER_EDGE: u64 = 240;
-pub const SOURCES_ORDER_COUNT: AddMapKind = AddMapKind::new(241);
 
 pub const RELATIONS_FIELD: &[u8] = b"\x01relations";
 pub const RELATION_KIND_FIELD_PREFIX: &[u8] = b"\x01relationKind:";
@@ -95,8 +103,8 @@ fn corrupt(why: &str) -> StoreError {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Relation {
-    pub position: Vec<u8>,
     pub weak: bool,
+    /// Its JSON, with members the engine doesn't know.
     pub item: Vec<u8>,
 }
 
@@ -108,65 +116,39 @@ pub fn order_tree_space(book: u64) -> Tree {
     Tree::new(&tree::WORLD_ORDER, space)
 }
 
-pub static SOURCES_ORDER: TreeKind = TreeKind::new(SOURCES_ORDER_EDGE, SOURCES_ORDER_COUNT, is_source_leaf);
-
-fn is_source_leaf(prefix: &[u8]) -> bool {
-    let mut read_at = 0;
-    get_bytes(prefix, &mut read_at).is_some()
-        && get_u64(prefix, &mut read_at).is_some()
-        && read_at == prefix.len()
+fn targets_in_use_prefix(book: u64, kind: u64) -> Vec<u8> {
+    let mut stored_key = key::id(TARGETS_IN_USE_BY_KIND, book);
+    put_u64(&mut stored_key, kind);
+    stored_key
 }
 
-fn sources_space(book: u64, kind: u64, target: u64) -> Vec<u8> {
-    let mut space = Vec::new();
-    put_u64(&mut space, book);
-    put_u64(&mut space, kind);
-    put_u64(&mut space, target);
-    space
+fn target_in_use_key(book: u64, kind: u64, target: u64) -> Vec<u8> {
+    let mut stored_key = targets_in_use_prefix(book, kind);
+    put_u64(&mut stored_key, target);
+    stored_key
 }
 
-pub fn sources_tree(book: u64, kind: u64, target: u64) -> Tree {
-    Tree::new(&SOURCES_ORDER, sources_space(book, kind, target))
-}
-
-pub fn source_leaf(position: &[u8], source: u64) -> Vec<u8> {
-    let mut leaf = Vec::new();
-    put_bytes(&mut leaf, position);
-    put_u64(&mut leaf, source);
-    leaf
-}
-
-pub fn source_of_leaf(leaf: &[u8]) -> Result<u64, StoreError> {
-    let mut read_at = 0;
-    get_bytes(leaf, &mut read_at)
-        .and_then(|_| get_u64(leaf, &mut read_at))
-        .ok_or_else(|| corrupt("bad source leaf"))
-}
-
-fn sources_of_kind_prefix(book: u64, kind: u64) -> Vec<u8> {
-    let mut space = Vec::new();
-    put_u64(&mut space, book);
-    put_u64(&mut space, kind);
-    Tree::count_prefix(&SOURCES_ORDER, &space)
-}
-
-fn next_target_of_relations_in_use_of_kind(
+/// The target after `after` that sources not deleted themselves have a relation of `kind` to, in use or retained.
+fn next_target_of_kind(
     reader: &impl ReadDerived,
     book: u64,
     kind: u64,
     after: Option<u64>,
 ) -> Result<Option<u64>, StoreError> {
-    let prefix = sources_of_kind_prefix(book, kind);
-    let from = match after {
-        Some(target) => key::prefix_end(&Tree::count_prefix(&SOURCES_ORDER, &sources_space(book, kind, target))),
-        None => prefix.clone(),
-    };
-    let Some((stored_key, _)) = reader.read_first_in(&from, &key::prefix_end(&prefix))? else {
-        return Ok(None);
-    };
-    get_u64(&stored_key, &mut prefix.len())
-        .map(Some)
-        .ok_or_else(|| corrupt("bad sources tree key"))
+    let mut next: Option<u64> = None;
+    for prefix in [targets_in_use_prefix(book, kind), retained_by_kind_prefix(book, kind)] {
+        let mut from = prefix.clone();
+        if let Some(after) = after {
+            put_u64(&mut from, after);
+            from = key::prefix_end(&from);
+        }
+        let Some((stored_key, _)) = reader.read_first_in(&from, &key::prefix_end(&prefix))? else {
+            continue;
+        };
+        let target = get_u64(&stored_key, &mut prefix.len()).ok_or_else(|| corrupt("bad target of a kind"))?;
+        next = Some(next.map_or(target, |other| other.min(target)));
+    }
+    Ok(next)
 }
 
 pub fn sortable_bits(number: f64) -> u64 {
@@ -228,72 +210,44 @@ fn stored_relation_value(stored: &StoredRelation) -> Vec<u8> {
         RelationState::RetainedWhileSourceIsDeleted => 4,
     };
     let mut value = vec![state_bits | u8::from(stored.relation.weak)];
-    put_bytes(&mut value, &stored.relation.position);
     value.extend_from_slice(&stored.relation.item);
     value
 }
 
 fn stored_relation_of_value(value: &[u8]) -> Result<StoredRelation, StoreError> {
     let bad = || corrupt("bad relation value");
-    let (&bits, rest) = value.split_first().ok_or_else(bad)?;
+    let (&bits, item) = value.split_first().ok_or_else(bad)?;
     let state = match bits & !1 {
         0 => RelationState::InUse,
         2 => RelationState::RetainedWhileTargetIsDeleted,
         4 => RelationState::RetainedWhileSourceIsDeleted,
         _ => return Err(bad()),
     };
-    let mut read_at = 0;
-    let position = get_bytes(rest, &mut read_at).ok_or_else(bad)?;
     Ok(StoredRelation {
         relation: Relation {
-            position,
             weak: bits & 1 == 1,
-            item: rest[read_at..].to_vec(),
+            item: item.to_vec(),
         },
         state,
     })
 }
 
-pub fn relations_targeting_prefix(book: u64, target: u64) -> Vec<u8> {
-    let mut stored_key = key::id(RELATIONS_BY_TARGET, book);
-    put_u64(&mut stored_key, target);
-    stored_key
-}
-
-pub fn relations_of_kind_targeting_prefix(book: u64, kind: u64, target: u64) -> Vec<u8> {
-    let mut stored_key = relations_targeting_prefix(book, target);
-    put_u64(&mut stored_key, kind);
-    stored_key
-}
-
-fn relation_by_target_key(book: u64, kind: u64, target: u64, position: &[u8], source: u64) -> Vec<u8> {
-    let mut stored_key = relations_of_kind_targeting_prefix(book, kind, target);
-    put_bytes(&mut stored_key, position);
-    put_u64(&mut stored_key, source);
-    stored_key
-}
-
-pub fn position_and_source_of_relation_of_kind_targeting(
-    prefix: &[u8],
-    stored_key: &[u8],
-) -> Result<(Vec<u8>, u64), StoreError> {
-    let mut read_at = prefix.len();
-    let bad = || corrupt("bad relation-by-target key");
-    let position = get_bytes(stored_key, &mut read_at).ok_or_else(bad)?;
-    let source = get_u64(stored_key, &mut read_at).ok_or_else(bad)?;
-    Ok((position, source))
-}
-
-fn kind_position_and_source_of_relation_targeting(
-    prefix: &[u8],
-    stored_key: &[u8],
-) -> Result<(u64, Vec<u8>, u64), StoreError> {
-    let mut read_at = prefix.len();
-    let bad = || corrupt("bad relation-by-target key");
-    let kind = get_u64(stored_key, &mut read_at).ok_or_else(bad)?;
-    let position = get_bytes(stored_key, &mut read_at).ok_or_else(bad)?;
-    let source = get_u64(stored_key, &mut read_at).ok_or_else(bad)?;
-    Ok((kind, position, source))
+/// Up to `limit` relations in use to `target`, as kind and source, by kind and in the order of their lists.
+fn relations_in_use_targeting(
+    view: &View,
+    book: u64,
+    target: u64,
+    limit: usize,
+) -> Result<Vec<(u64, u64)>, StoreError> {
+    let mut found = Vec::new();
+    for kind in order::relation_kinds(view, book, target)? {
+        let sources = order::from_rank(view, List::relations(book, kind, target), 1, limit - found.len())?;
+        found.extend(sources.into_iter().map(|source| (kind, source)));
+        if found.len() == limit {
+            break;
+        }
+    }
+    Ok(found)
 }
 
 fn counter_at(reader: &impl ReadDerived, stored_key: &[u8]) -> Result<u64, StoreError> {
@@ -316,12 +270,12 @@ fn change_counter(writes: &mut LayeredWrites, stored_key: Vec<u8>, change: i64) 
 }
 
 pub fn count_of_relations_of_kind_targeting(
-    reader: &impl ReadDerived,
+    reader: &impl order::Read,
     book: u64,
     kind: u64,
     target: u64,
 ) -> Result<u64, StoreError> {
-    tree::count(reader, &sources_tree(book, kind, target), tree::CountScope::Every)
+    order::count(reader, List::relations(book, kind, target))
 }
 
 fn first_under(reader: &impl ReadDerived, prefix: &[u8]) -> Result<Option<Vec<u8>>, StoreError> {
@@ -347,10 +301,15 @@ pub fn retained_by_kind_prefix(book: u64, kind: u64) -> Vec<u8> {
     stored_key
 }
 
-fn retained_by_kind_key(book: u64, kind: u64, source: u64, target: u64) -> Vec<u8> {
+fn retained_of_kind_to_prefix(book: u64, kind: u64, target: u64) -> Vec<u8> {
     let mut stored_key = retained_by_kind_prefix(book, kind);
-    put_u64(&mut stored_key, source);
     put_u64(&mut stored_key, target);
+    stored_key
+}
+
+fn retained_by_kind_key(book: u64, kind: u64, source: u64, target: u64) -> Vec<u8> {
+    let mut stored_key = retained_of_kind_to_prefix(book, kind, target);
+    put_u64(&mut stored_key, source);
     stored_key
 }
 
@@ -360,21 +319,9 @@ fn relations_of_deleted_entries_count_key(book: u64, kind: u64) -> Vec<u8> {
     stored_key
 }
 
-pub fn any_relation_targets(
-    reader: &impl ReadDerived,
-    book: u64,
-    target: u64,
-) -> Result<bool, StoreError> {
-    Ok(first_under(reader, &relations_targeting_prefix(book, target))?.is_some()
-        || first_under(reader, &retained_by_target_prefix(book, target))?.is_some())
-}
-
-fn any_relation_in_use_targets(
-    reader: &impl ReadDerived,
-    book: u64,
-    target: u64,
-) -> Result<bool, StoreError> {
-    Ok(first_under(reader, &relations_targeting_prefix(book, target))?.is_some())
+pub fn any_relation_targets(view: &View, book: u64, target: u64) -> Result<bool, StoreError> {
+    Ok(!order::relation_kinds(view, book, target)?.is_empty()
+        || first_under(view, &retained_by_target_prefix(book, target))?.is_some())
 }
 
 pub fn relation_kind_retained(view: &View, book: u64, kind: u64) -> Result<bool, StoreError> {
@@ -387,25 +334,8 @@ pub fn relation_kind_in_use(
     book: u64,
     kind: u64,
 ) -> Result<bool, StoreError> {
-    Ok(first_under(reader, &sources_of_kind_prefix(book, kind))?.is_some()
-        || first_under(reader, &retained_by_kind_prefix(book, kind))?.is_some()
+    Ok(next_target_of_kind(reader, book, kind, None)?.is_some()
         || counter_at(reader, &relations_of_deleted_entries_count_key(book, kind))? > 0)
-}
-
-pub fn kinds_of_relations_in_use_targeting(
-    reader: &impl ReadDerived,
-    book: u64,
-    target: u64,
-) -> Result<Vec<u64>, StoreError> {
-    let prefix = relations_targeting_prefix(book, target);
-    let mut kinds = Vec::new();
-    let mut from = prefix.clone();
-    while let Some((stored_key, _)) = reader.read_first_in(&from, &key::prefix_end(&prefix))? {
-        let (kind, _, _) = kind_position_and_source_of_relation_targeting(&prefix, &stored_key)?;
-        kinds.push(kind);
-        from = key::prefix_end(&relations_of_kind_targeting_prefix(book, kind, target));
-    }
-    Ok(kinds)
 }
 
 fn deletion_in_progress_key(entity: u64) -> Vec<u8> {
@@ -518,15 +448,13 @@ pub fn targets_in_use_of_kind(view: &View, source: u64, kind: u64) -> Result<Vec
     targets_in_use_of_kind_where(view, source, kind, |_| true)
 }
 
-pub fn position_in_use(
+pub fn is_in_use(
     reader: &impl ReadDerived,
     source: u64,
     kind: u64,
     target: u64,
-) -> Result<Option<Vec<u8>>, StoreError> {
-    Ok(stored_relation(reader, source, kind, target)?
-        .filter(|stored| stored.state == RelationState::InUse)
-        .map(|stored| stored.relation.position))
+) -> Result<bool, StoreError> {
+    Ok(stored_relation(reader, source, kind, target)?.is_some_and(|stored| stored.state == RelationState::InUse))
 }
 
 pub fn strong_kinds(set: &RelationSet) -> Vec<u64> {
@@ -553,46 +481,39 @@ fn strong_relation_slots(kinds: &BTreeSet<u64>) -> Vec<CountSlot> {
     kinds.iter().map(|kind| CountSlot::StrongRelationOfKind(*kind)).collect()
 }
 
-fn put_into_use(
+/// `in_use`: whether the relation counts in its list; None if it isn't in there.
+fn change_list(
     writes: &mut LayeredWrites,
     book: u64,
     source: u64,
-    kind: u64,
-    target: u64,
-    relation: &Relation,
+    (kind, target): (u64, u64),
+    was_in_use: Option<bool>,
+    in_use: Option<bool>,
 ) -> Result<(), StoreError> {
-    writes.put(
-        relation_by_target_key(book, kind, target, &relation.position, source),
-        Vec::new(),
-    );
-    tree::insert_entry(
-        writes,
-        &sources_tree(book, kind, target),
-        &source_leaf(&relation.position, source),
-        &[],
-    )
-}
-
-fn take_out_of_use(
-    writes: &mut LayeredWrites,
-    book: u64,
-    source: u64,
-    kind: u64,
-    target: u64,
-    relation: &Relation,
-) -> Result<(), StoreError> {
-    writes.del(relation_by_target_key(
-        book,
-        kind,
-        target,
-        &relation.position,
-        source,
-    ));
-    let sources = sources_tree(book, kind, target);
-    tree::remove_entry(writes, &sources, &source_leaf(&relation.position, source), &[])?;
-    if tree::count(writes, &sources, tree::CountScope::Every)? == 0
-        && let Some(deleting) = deletion_in_progress(writes, target)?
-    {
+    if was_in_use == in_use {
+        return Ok(());
+    }
+    let list = List::relations(book, kind, target);
+    let (before, after) = writes.run(|view, out| {
+        let mut w = order::Writes::new(view);
+        let before = order::count(&w, list)?;
+        match (was_in_use, in_use) {
+            (None, Some(counted)) => order::insert_as(&mut w, list, source, Where::Last, counted)?,
+            (Some(_), Some(counted)) => order::set_counted(&mut w, list, source, counted)?,
+            (_, None) => order::remove(&mut w, list, source)?,
+        }
+        let after = order::count(&w, list)?;
+        w.finish(out);
+        Ok((before, after))
+    })?;
+    if before == 0 && after > 0 {
+        writes.put(target_in_use_key(book, kind, target), Vec::new());
+    }
+    if before == 0 || after > 0 {
+        return Ok(());
+    }
+    writes.del(target_in_use_key(book, kind, target));
+    if let Some(deleting) = deletion_in_progress(writes, target)? {
         let order_key = tree::order_key(deleting.order_value, target);
         let book_tree = order_tree_space(book);
         tree::add_slot_count(
@@ -602,7 +523,7 @@ fn take_out_of_use(
             CountSlot::DeletedEntryPlaceholderForKind(kind),
             -1,
         )?;
-        if !any_relation_in_use_targets(writes, book, target)? {
+        if writes.with_view(|view| order::relation_kinds(view, book, target))?.is_empty() {
             tree::remove_entry(
                 writes,
                 &book_tree,
@@ -638,45 +559,77 @@ fn change_relations_of_deleted_entries(
     Ok(())
 }
 
-fn add_stored(
+/// The relation of `source` changes from `was` to `now`; None: there is none. A new one goes last in its list, others
+/// keep their place.
+fn change_stored(
     writes: &mut LayeredWrites,
     book: u64,
     source: u64,
-    kind: u64,
-    target: u64,
-    stored: &StoredRelation,
+    (kind, target): (u64, u64),
+    was: Option<&StoredRelation>,
+    now: Option<&StoredRelation>,
 ) -> Result<(), StoreError> {
-    match stored.state {
-        RelationState::InUse => put_into_use(writes, book, source, kind, target, &stored.relation)?,
-        RelationState::RetainedWhileTargetIsDeleted => {
-            put_retained_while_target_is_deleted(writes, book, source, kind, target)
+    let state = |stored: Option<&StoredRelation>| stored.map(|stored| stored.state);
+    let (was_state, now_state) = (state(was), state(now));
+    if was_state != now_state {
+        match was_state {
+            Some(RelationState::RetainedWhileTargetIsDeleted) => {
+                drop_retained_while_target_is_deleted(writes, book, source, kind, target)
+            }
+            Some(RelationState::RetainedWhileSourceIsDeleted) => {
+                change_relations_of_deleted_entries(writes, book, kind, -1)?
+            }
+            Some(RelationState::InUse) | None => {}
         }
-        RelationState::RetainedWhileSourceIsDeleted => {
-            change_relations_of_deleted_entries(writes, book, kind, 1)?
+        let in_use = |state: Option<RelationState>| state.map(|state| state == RelationState::InUse);
+        change_list(writes, book, source, (kind, target), in_use(was_state), in_use(now_state))?;
+        match now_state {
+            Some(RelationState::RetainedWhileTargetIsDeleted) => {
+                put_retained_while_target_is_deleted(writes, book, source, kind, target)
+            }
+            Some(RelationState::RetainedWhileSourceIsDeleted) => {
+                change_relations_of_deleted_entries(writes, book, kind, 1)?
+            }
+            Some(RelationState::InUse) | None => {}
         }
     }
-    writes.put(relation_of_entry_key(source, kind, target), stored_relation_value(stored));
+    let stored_key = relation_of_entry_key(source, kind, target);
+    match now {
+        Some(now) if was != Some(now) => writes.put(stored_key, stored_relation_value(now)),
+        None if was.is_some() => writes.del(stored_key),
+        _ => {}
+    }
     Ok(())
 }
 
-fn remove_stored(
+/// Changes the state of a relation whose source is in the lorebook.
+fn change_state(
     writes: &mut LayeredWrites,
     book: u64,
     source: u64,
-    kind: u64,
-    target: u64,
-    stored: &StoredRelation,
+    (kind, target): (u64, u64),
+    state: RelationState,
 ) -> Result<(), StoreError> {
-    match stored.state {
-        RelationState::InUse => take_out_of_use(writes, book, source, kind, target, &stored.relation)?,
-        RelationState::RetainedWhileTargetIsDeleted => {
-            drop_retained_while_target_is_deleted(writes, book, source, kind, target)
-        }
-        RelationState::RetainedWhileSourceIsDeleted => {
-            change_relations_of_deleted_entries(writes, book, kind, -1)?
-        }
+    let source_relations = stored_relations_of_entry(writes, source)?;
+    let Some(before) = source_relations.get(&(kind, target)) else {
+        return Err(corrupt("indexed relation missing from its source"));
+    };
+    let after = StoredRelation {
+        relation: before.relation.clone(),
+        state,
+    };
+    change_stored(writes, book, source, (kind, target), Some(before), Some(&after))?;
+    if let Some(source_place) = writes.with_view(|view| place_in(view, book, source))? {
+        let mut after_relations = source_relations.clone();
+        after_relations.insert((kind, target), after);
+        update_strong_relation_counts(
+            writes,
+            book,
+            &order_key_of(&source_place),
+            &strong_kinds_in_use(&source_relations),
+            &strong_kinds_in_use(&after_relations),
+        )?;
     }
-    writes.del(relation_of_entry_key(source, kind, target));
     Ok(())
 }
 
@@ -727,20 +680,15 @@ pub fn relations_field_written(
     if next == was {
         return Ok(());
     }
-    for ((kind, target), before) in &was {
-        if next.get(&(*kind, *target)) != Some(before) {
-            remove_stored(&mut writes, book, source, *kind, *target, before)?;
-        }
+    for (pair, before) in was.iter().filter(|(pair, _)| !next.contains_key(pair)) {
+        change_stored(&mut writes, book, source, *pair, Some(before), None)?;
     }
-    for ((kind, target), after) in &next {
-        let before = was.get(&(*kind, *target));
-        if before == Some(after) {
-            continue;
-        }
-        add_stored(&mut writes, book, source, *kind, *target, after)?;
-        if before.is_none() {
-            commit_checks::require_target(&mut writes, book, *target);
-            commit_checks::require_relation_kind(&mut writes, book, *kind);
+    for (pair, after) in &next {
+        let before = was.get(pair);
+        change_stored(&mut writes, book, source, *pair, before, Some(after))?;
+        if before.is_none_or(|before| before.state == RelationState::RetainedWhileSourceIsDeleted) {
+            commit_checks::require_target(&mut writes, book, pair.1);
+            commit_checks::require_relation_kind(&mut writes, book, pair.0);
         }
     }
     update_strong_relation_counts(
@@ -760,33 +708,11 @@ fn make_retained_while_target_is_deleted(
     target: u64,
     limit: usize,
 ) -> Result<(Vec<u64>, bool), StoreError> {
-    let prefix = relations_targeting_prefix(book, target);
-    let found = writes.with_view(|view| view.scan(&prefix, &key::prefix_end(&prefix), limit + 1))?;
+    let found = writes.with_view(|view| relations_in_use_targeting(view, book, target, limit + 1))?;
     let more = found.len() > limit;
     let mut changed = Vec::new();
-    for (stored_key, _) in found.into_iter().take(limit) {
-        let (kind, _, source) = kind_position_and_source_of_relation_targeting(&prefix, &stored_key)?;
-        let Some(before) = stored_relation(writes, source, kind, target)? else {
-            return Err(corrupt("in-use relation missing from its source"));
-        };
-        let source_relations = stored_relations_of_entry(writes, source)?;
-        let mut after_relations = source_relations.clone();
-        let after = StoredRelation {
-            relation: before.relation.clone(),
-            state: RelationState::RetainedWhileTargetIsDeleted,
-        };
-        after_relations.insert((kind, target), after.clone());
-        remove_stored(writes, book, source, kind, target, &before)?;
-        add_stored(writes, book, source, kind, target, &after)?;
-        if let Some(source_place) = writes.with_view(|view| place_in(view, book, source))? {
-            update_strong_relation_counts(
-                writes,
-                book,
-                &order_key_of(&source_place),
-                &strong_kinds_in_use(&source_relations),
-                &strong_kinds_in_use(&after_relations),
-            )?;
-        }
+    for (kind, source) in found.into_iter().take(limit) {
+        change_state(writes, book, source, (kind, target), RelationState::RetainedWhileTargetIsDeleted)?;
         changed.push(source);
     }
     Ok((changed, more))
@@ -807,27 +733,7 @@ fn put_back_in_use(
         let bad = || corrupt("bad kept relation key");
         let source = get_u64(&stored_key, &mut read_at).ok_or_else(bad)?;
         let kind = get_u64(&stored_key, &mut read_at).ok_or_else(bad)?;
-        let Some(before) = stored_relation(writes, source, kind, target)? else {
-            return Err(corrupt("kept relation missing from its source"));
-        };
-        let source_relations = stored_relations_of_entry(writes, source)?;
-        let after = StoredRelation {
-            relation: before.relation.clone(),
-            state: RelationState::InUse,
-        };
-        let mut after_relations = source_relations.clone();
-        after_relations.insert((kind, target), after.clone());
-        remove_stored(writes, book, source, kind, target, &before)?;
-        add_stored(writes, book, source, kind, target, &after)?;
-        if let Some(source_place) = writes.with_view(|view| place_in(view, book, source))? {
-            update_strong_relation_counts(
-                writes,
-                book,
-                &order_key_of(&source_place),
-                &strong_kinds_in_use(&source_relations),
-                &strong_kinds_in_use(&after_relations),
-            )?;
-        }
+        change_state(writes, book, source, (kind, target), RelationState::InUse)?;
         changed.push(source);
     }
     if !more {
@@ -836,6 +742,7 @@ fn put_back_in_use(
     Ok((changed, more))
 }
 
+/// The place's own relations are left for `relations_field_written`.
 pub fn place_came(view: &View, out: &mut Out, place: &Place) -> Result<(), StoreError> {
     let (book, entity) = (place.book, place.id);
     let mut writes = LayeredWrites::new(view);
@@ -851,7 +758,7 @@ pub fn place_came(view: &View, out: &mut Out, place: &Place) -> Result<(), Store
                 CountSlot::DeletedWhileRelationsTargetIt,
                 -1,
             )?;
-            for kind in kinds_of_relations_in_use_targeting(view, book, entity)? {
+            for kind in order::relation_kinds(view, book, entity)? {
                 tree::add_slot_count(
                     &mut writes,
                     &book_tree,
@@ -867,9 +774,6 @@ pub fn place_came(view: &View, out: &mut Out, place: &Place) -> Result<(), Store
             }
         }
         None => tree::insert_entry(&mut writes, &book_tree, &order_key, &[])?,
-    }
-    for ((kind, target), stored) in stored_relations_of_entry(view, entity)? {
-        remove_stored(&mut writes, book, entity, kind, target, &stored)?;
     }
     let (_, more) = put_back_in_use(&mut writes, book, entity, RELATION_CHANGES_PER_STEP)?;
     if more {
@@ -888,24 +792,15 @@ pub fn place_left(view: &View, out: &mut Out, place: &Place, erased: bool) -> Re
     let book_tree = order_tree_space(book);
     let order_key = order_key_of(place);
     let mut writes = LayeredWrites::new(view);
-    for ((kind, target), stored) in &was {
-        remove_stored(&mut writes, book, entity, *kind, *target, stored)?;
-        if !erased {
-            add_stored(
-                &mut writes,
-                book,
-                entity,
-                *kind,
-                *target,
-                &StoredRelation {
-                    relation: stored.relation.clone(),
-                    state: RelationState::RetainedWhileSourceIsDeleted,
-                },
-            )?;
-        }
+    for (pair, stored) in &was {
+        let retained = StoredRelation {
+            relation: stored.relation.clone(),
+            state: RelationState::RetainedWhileSourceIsDeleted,
+        };
+        change_stored(&mut writes, book, entity, *pair, Some(stored), (!erased).then_some(&retained))?;
     }
     let slots = strong_relation_slots(&strong_kinds_in_use(&was));
-    let targeting_kinds = kinds_of_relations_in_use_targeting(&writes, book, entity)?;
+    let targeting_kinds = writes.with_view(|view| order::relation_kinds(view, book, entity))?;
     writes.del(restore_in_progress_key(entity));
     if targeting_kinds.is_empty() {
         tree::remove_entry(&mut writes, &book_tree, &order_key, &slots)?;
@@ -950,8 +845,8 @@ pub fn deleted_entry_erased(
     entity: u64,
 ) -> Result<(), StoreError> {
     let mut writes = LayeredWrites::new(view);
-    for ((kind, target), stored) in stored_relations_of_entry(view, entity)? {
-        remove_stored(&mut writes, book, entity, kind, target, &stored)?;
+    for (pair, stored) in stored_relations_of_entry(view, entity)? {
+        change_stored(&mut writes, book, entity, pair, Some(&stored), None)?;
     }
     writes.finish(out);
     Ok(())
@@ -964,13 +859,15 @@ pub struct RelationStep {
     pub more: bool,
 }
 
-pub fn relation_step(view: &View, out: &mut Out, limit: usize) -> Result<Option<RelationStep>, StoreError> {
+pub fn relation_step(
+    view: &View,
+    out: &mut Out,
+    limit: usize,
+    picking: &mut Picking,
+) -> Result<Option<RelationStep>, StoreError> {
     let mut writes = LayeredWrites::new(view);
-    let deletions = key::of(DELETION_IN_PROGRESS);
-    let restores = key::of(RESTORE_IN_PROGRESS);
-    let step = if let Some((stored_key, _)) = view.read_first_under(&deletions)? {
-        let entry = get_u64(&stored_key, &mut deletions.len())
-            .ok_or_else(|| corrupt("bad deletion in progress"))?;
+    let deletion = picking.pick_first(view, DELETION_IN_PROGRESS, "retaining the relations to")?;
+    let step = if let Some((entry, _, _)) = deletion {
         let deleting = deletion_in_progress(view, entry)?
             .ok_or_else(|| corrupt("bad deletion in progress"))?;
         let (changed_sources, more) =
@@ -981,9 +878,9 @@ pub fn relation_step(view: &View, out: &mut Out, limit: usize) -> Result<Option<
             changed_sources,
             more,
         }
-    } else if let Some((stored_key, value)) = view.read_first_under(&restores)? {
-        let entry = get_u64(&stored_key, &mut restores.len())
-            .ok_or_else(|| corrupt("bad restore in progress"))?;
+    } else if let Some((entry, _, value)) =
+        picking.pick_first(view, RESTORE_IN_PROGRESS, "restoring the relations to")?
+    {
         let book = get_u64(&value, &mut 0).ok_or_else(|| corrupt("bad restore in progress"))?;
         let (changed_sources, more) = put_back_in_use(&mut writes, book, entry, limit)?;
         RelationStep {
@@ -1119,10 +1016,6 @@ fn item_of(value: Json, span: Range<usize>, raw: &[u8]) -> Option<Item> {
         Some(Json::Str(digits)) => entity_id_of(digits)?,
         _ => return None,
     };
-    let position = match get("position") {
-        Some(Json::Str(text)) => text.clone(),
-        _ => return None,
-    };
     let weak = match get("weak") {
         None => false,
         Some(Json::Bool(flag)) => *flag,
@@ -1132,7 +1025,6 @@ fn item_of(value: Json, span: Range<usize>, raw: &[u8]) -> Option<Item> {
         kind,
         target,
         relation: Relation {
-            position,
             weak,
             item: raw.to_vec(),
         },
@@ -1205,11 +1097,9 @@ fn json_string(out: &mut Vec<u8>, text: &[u8]) {
     out.push(b'"');
 }
 
-fn item_json(kind: u64, target: u64, relation: &Relation) -> Vec<u8> {
+fn item_json(kind: u64, target: u64, weak: bool) -> Vec<u8> {
     let mut json = format!("{{\"kind\":{kind},\"targetEntry\":\"{target}\"").into_bytes();
-    json.extend_from_slice(b",\"position\":");
-    json_string(&mut json, &relation.position);
-    if relation.weak {
+    if weak {
         json.extend_from_slice(b",\"weak\":true");
     }
     json.push(b'}');
@@ -1220,7 +1110,6 @@ fn item_json(kind: u64, target: u64, relation: &Relation) -> Vec<u8> {
 struct ItemChange {
     kind: Option<u64>,
     target: Option<u64>,
-    position: Option<Vec<u8>>,
     weak: Option<bool>,
     added_fields: Vec<Vec<u8>>,
 }
@@ -1256,11 +1145,6 @@ fn object_rewritten(object: &[u8], change: &ItemChange) -> Vec<u8> {
             }
             b"targetEntry" if change.target.is_some() => {
                 parts.push(field(&name, target_json(change.target.expect("some"))));
-            }
-            b"position" if change.position.is_some() => {
-                let mut value = Vec::new();
-                json_string(&mut value, change.position.as_deref().expect("some"));
-                parts.push(field(&name, value));
             }
             b"weak" if change.weak == Some(false) => {}
             b"weak" if change.weak == Some(true) => {
@@ -1305,7 +1189,7 @@ fn rewritten(
     out
 }
 
-fn stored_relations_field(view: &View, entity: u64) -> Result<Option<Vec<u8>>, StoreError> {
+pub fn stored_relations_field(view: &View, entity: u64) -> Result<Option<Vec<u8>>, StoreError> {
     super::history::json_value(view, entity, &relations_field())
 }
 
@@ -1319,10 +1203,6 @@ fn rewrite_js(source: u64, before: Option<Vec<u8>>, json: Vec<u8>) -> Js {
         ("before", text_js(before)),
         ("json", Js::Text(json)),
     ])
-}
-
-fn chunk_js(rewrites: Vec<Js>, more: bool) -> Js {
-    Js::Obj(vec![("rewrites", Js::Arr(rewrites)), ("more", Js::Bool(more))])
 }
 
 pub fn relation_kind_being_merged_into(
@@ -1350,6 +1230,43 @@ pub fn resolved_relation_kind(
     Ok(into)
 }
 
+/// Up to `limit` relations of kind `merged` whose source isn't deleted, as target and source: target by target, each in
+/// the order of its list. Whether there are more.
+fn relations_of_kind(
+    view: &View,
+    book: u64,
+    kind: u64,
+    limit: usize,
+) -> Result<(Vec<(u64, u64)>, bool), StoreError> {
+    let mut found = Vec::new();
+    let mut after = None;
+    while let Some(target) = next_target_of_kind(view, book, kind, after)? {
+        after = Some(target);
+        if found.len() > limit {
+            break;
+        }
+        let list = List::relations(book, kind, target);
+        if first_under(view, &retained_of_kind_to_prefix(book, kind, target))?.is_none() {
+            let sources = order::from_rank(view, list, 1, limit + 1 - found.len())?;
+            found.extend(sources.into_iter().map(|source| (target, source)));
+            continue;
+        }
+        let mut at = order::first(view, list)?;
+        while let Some(source) = at.filter(|_| found.len() <= limit) {
+            let stored = stored_relation(view, source, kind, target)?;
+            if stored.is_some_and(|stored| stored.state != RelationState::RetainedWhileSourceIsDeleted) {
+                found.push((target, source));
+            }
+            at = order::next(view, list, source)?;
+        }
+    }
+    let more = found.len() > limit;
+    found.truncate(limit);
+    Ok((found, more))
+}
+
+/// The writes that turn relations of kind `merged` into ones of `into`, up to `limit` of them. In each list of `into`
+/// they go last, in the order they had. `places`: relations to put last in their lists after the rewrites, in turn.
 pub fn rewrites_merging_relation_kind(
     view: &View,
     book: u64,
@@ -1357,31 +1274,30 @@ pub fn rewrites_merging_relation_kind(
     into: u64,
     limit: usize,
 ) -> Result<Js, StoreError> {
-    let mut sources = BTreeSet::new();
-    let mut more = false;
-    let mut target = None;
-    'targets: while let Some(next) = next_target_of_relations_in_use_of_kind(view, book, merged, target)? {
-        target = Some(next);
-        let prefix = relations_of_kind_targeting_prefix(book, merged, next);
-        for (stored_key, _) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
-            let (_, source) = position_and_source_of_relation_of_kind_targeting(&prefix, &stored_key)?;
-            if !sources.contains(&source) && sources.len() == limit {
-                more = true;
-                break 'targets;
-            }
-            sources.insert(source);
+    let (found, more) = relations_of_kind(view, book, merged, limit)?;
+    let mut sources: Vec<u64> = Vec::new();
+    let mut targets_of: BTreeMap<u64, BTreeSet<u64>> = BTreeMap::new();
+    let mut moved_to: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
+    for (target, source) in found {
+        if !targets_of.contains_key(&source) {
+            sources.push(source);
+        }
+        targets_of.entry(source).or_default().insert(target);
+        if stored_relation(view, source, into, target)?.is_none() {
+            moved_to.entry(target).or_default().push(source);
         }
     }
-    if !more {
-        let retained_prefix = retained_by_kind_prefix(book, merged);
-        for (stored_key, _) in view.scan(&retained_prefix, &key::prefix_end(&retained_prefix), usize::MAX)? {
-            let source = get_u64(&stored_key, &mut retained_prefix.len())
-                .ok_or_else(|| corrupt("bad kept relation key"))?;
-            if !sources.contains(&source) && sources.len() == limit {
-                more = true;
-                break;
-            }
-            sources.insert(source);
+    let turn_of: BTreeMap<u64, usize> = sources.iter().enumerate().map(|(turn, source)| (*source, turn)).collect();
+    let mut places = Vec::new();
+    for (target, in_order) in moved_to {
+        if in_order.is_sorted_by_key(|source| turn_of[source]) {
+            continue;
+        }
+        for source in in_order {
+            places.push(Js::Obj(vec![
+                ("entity", Js::Big(source)),
+                ("target", Js::Big(target)),
+            ]));
         }
     }
     let mut rewrites = Vec::new();
@@ -1391,15 +1307,21 @@ pub fn rewrites_merging_relation_kind(
         };
         let items = items_of(&before)
             .ok_or_else(|| corrupt("bad indexed relations"))?;
-        let json = merged_field(&before, &items, merged, into);
+        let json = merged_field(&before, &items, merged, into, &targets_of[&source]);
         rewrites.push(rewrite_js(source, Some(before), json));
     }
-    Ok(chunk_js(rewrites, more))
+    Ok(Js::Obj(vec![
+        ("rewrites", Js::Arr(rewrites)),
+        ("places", Js::Arr(places)),
+        ("more", Js::Bool(more)),
+    ]))
 }
 
-fn merged_field(before: &[u8], items: &[Item], merged: u64, into: u64) -> Vec<u8> {
+/// The relations of kind `merged` to `targets` become ones of `into`.
+fn merged_field(before: &[u8], items: &[Item], merged: u64, into: u64, targets: &BTreeSet<u64>) -> Vec<u8> {
+    let is_merged = |item: &Item| item.kind == merged && targets.contains(&item.target);
     let mut merged_into: BTreeMap<usize, (bool, Vec<Vec<u8>>)> = BTreeMap::new();
-    for item in items.iter().filter(|item| item.kind == merged) {
+    for item in items.iter().filter(|item| is_merged(item)) {
         if let Some(kept) = items
             .iter()
             .find(|kept| kept.kind == into && kept.target == item.target)
@@ -1425,10 +1347,8 @@ fn merged_field(before: &[u8], items: &[Item], merged: u64, into: u64) -> Vec<u8
         before,
         items,
         |item| {
-            if item.kind == merged {
-                let has_duplicate = items
-                    .iter()
-                    .any(|kept| kept.kind == into && kept.target == item.target);
+            if is_merged(item) {
+                let has_duplicate = items.iter().any(|kept| kept.kind == into && kept.target == item.target);
                 return (!has_duplicate).then(|| {
                     Some(item_rewritten(
                         before,
@@ -1460,11 +1380,8 @@ fn merged_field(before: &[u8], items: &[Item], merged: u64, into: u64) -> Vec<u8
 pub fn sources_targeting(view: &View, book: u64, targets: &[u64], limit: usize) -> Result<Js, StoreError> {
     let mut sources = BTreeSet::new();
     for target in targets {
-        let prefix = relations_targeting_prefix(book, *target);
-        for (stored_key, _) in view.scan(&prefix, &key::prefix_end(&prefix), limit)? {
-            let (_, _, source) = kind_position_and_source_of_relation_targeting(&prefix, &stored_key)?;
-            sources.insert(source);
-        }
+        let found = relations_in_use_targeting(view, book, *target, limit)?;
+        sources.extend(found.into_iter().map(|(_, source)| source));
     }
     Ok(Js::Arr(sources.into_iter().take(limit).map(Js::Big).collect()))
 }
@@ -1611,242 +1528,6 @@ fn entry_key_in(view: &View, book: u64, entity: u64) -> Result<Option<EntryKey>,
     Ok(place_in(view, book, entity)?.map(|p| p.key))
 }
 
-const POSITION_DIGITS: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-
-// A whole number is a head char followed by the digit count it encodes: 'a'..='z' → 1..=26 digits; 'Z'..='A' →
-// 1..=26 digits, for numbers below "a0".
-fn whole_number_digits(head: u8) -> Option<usize> {
-    match head {
-        b'a'..=b'z' => Some(usize::from(head - b'a') + 1),
-        b'A'..=b'Z' => Some(usize::from(b'Z' - head) + 1),
-        _ => None,
-    }
-}
-
-fn whole_number_of(position: &[u8]) -> Option<&[u8]> {
-    let digits = whole_number_digits(*position.first()?)?;
-    let whole = position.get(..1 + digits)?;
-    whole[1..]
-        .iter()
-        .all(|digit| POSITION_DIGITS.contains(digit))
-        .then_some(whole)
-}
-
-fn smallest_with_head(head: u8) -> Option<Vec<u8>> {
-    let mut out = vec![head];
-    out.extend(std::iter::repeat_n(b'0', whole_number_digits(head)?));
-    Some(out)
-}
-
-fn largest_with_head(head: u8) -> Option<Vec<u8>> {
-    let mut out = vec![head];
-    out.extend(std::iter::repeat_n(b'z', whole_number_digits(head)?));
-    Some(out)
-}
-
-fn next_whole_number(whole: &[u8]) -> Option<Vec<u8>> {
-    let mut out = whole.to_vec();
-    for at in (1..out.len()).rev() {
-        let index = POSITION_DIGITS.iter().position(|digit| *digit == out[at])?;
-        if let Some(next) = POSITION_DIGITS.get(index + 1) {
-            out[at] = *next;
-            return Some(out);
-        }
-        out[at] = b'0';
-    }
-    match whole[0] {
-        b'Z' => Some(b"a0".to_vec()),
-        b'z' => None,
-        head => smallest_with_head(head + 1),
-    }
-}
-
-fn previous_whole_number(whole: &[u8]) -> Option<Vec<u8>> {
-    let mut out = whole.to_vec();
-    for at in (1..out.len()).rev() {
-        let index = POSITION_DIGITS.iter().position(|digit| *digit == out[at])?;
-        if index > 0 {
-            out[at] = POSITION_DIGITS[index - 1];
-            return Some(out);
-        }
-        out[at] = b'z';
-    }
-    match whole[0] {
-        b'a' => Some(b"Zz".to_vec()),
-        b'A' => None,
-        head => largest_with_head(head - 1),
-    }
-}
-
-fn position_after(low: &[u8]) -> Option<Vec<u8>> {
-    if let Some(whole) = whole_number_of(low) {
-        return next_whole_number(whole);
-    }
-    match low.first() {
-        None => Some(b"a0".to_vec()),
-        Some(&head) if head < b'a' => Some(b"a0".to_vec()),
-        Some(&head) if head < b'z' => smallest_with_head(head + 1),
-        Some(_) => None,
-    }
-}
-
-fn position_before(high: &[u8]) -> Option<Vec<u8>> {
-    if let Some(whole) = whole_number_of(high) {
-        return previous_whole_number(whole);
-    }
-    match *high.first()? {
-        head if head > b'a' => Some(b"a0".to_vec()),
-        b'a' => Some(b"Zz".to_vec()),
-        head if head > b'A' && head <= b'Z' => largest_with_head(head - 1),
-        _ => None,
-    }
-}
-
-pub fn position_between(low: Option<&[u8]>, high: Option<&[u8]>) -> Option<Vec<u8>> {
-    match (low, high) {
-        (None, None) => Some(b"a0".to_vec()),
-        (Some(low), None) => position_after(low).or_else(|| position_bisecting(Some(low), None)),
-        (None, Some(high)) => position_before(high).or_else(|| position_bisecting(None, Some(high))),
-        (Some(_), Some(_)) => position_bisecting(low, high),
-    }
-}
-
-fn position_bisecting(low: Option<&[u8]>, high: Option<&[u8]>) -> Option<Vec<u8>> {
-    if let (Some(low_byte), Some(high_byte)) = (low, high)
-        && low_byte >= high_byte
-    {
-        return None;
-    }
-    let low = low.unwrap_or(b"");
-    let mut out = Vec::new();
-    let (mut lo_bound, mut hi_bound) = (true, high.is_some());
-    for index in 0.. {
-        let low_byte = if lo_bound {
-            low.get(index).copied()
-        } else {
-            None
-        };
-        let high_byte: u16 = if hi_bound {
-            u16::from(*high.expect("bound").get(index)?)
-        } else {
-            0x100
-        };
-        let boundary = |byte_value: Option<u8>| {
-            byte_value.is_none_or(|byte_value| !(0x80..0xc0).contains(&byte_value))
-        };
-        let at_boundary =
-            (!lo_bound || boundary(low_byte)) && (!hi_bound || boundary(Some(high_byte as u8)));
-        let fits: Vec<u8> = POSITION_DIGITS
-            .iter()
-            .copied()
-            .filter(|candidate| {
-                low_byte.is_none_or(|low_byte| *candidate > low_byte)
-                    && u16::from(*candidate) < high_byte
-            })
-            .collect();
-        if at_boundary && !fits.is_empty() {
-            out.push(fits[fits.len() / 2]);
-            return Some(out);
-        }
-        let below = (u16::from(low_byte.unwrap_or(0)) + 1..high_byte.min(0x80))
-            .map(|candidate| candidate as u8)
-            .next_back();
-        if at_boundary && let Some(candidate) = below {
-            out.push(candidate);
-            return Some(out);
-        }
-        match low_byte {
-            Some(low_byte) => {
-                out.push(low_byte);
-                hi_bound = hi_bound && u16::from(low_byte) == high_byte;
-            }
-            None if at_boundary && high_byte == 1 => {
-                out.push(0);
-                (lo_bound, hi_bound) = (false, false);
-            }
-            None => return None,
-        }
-    }
-    unreachable!("loop returns")
-}
-
-fn neighbour_positions(
-    view: &View,
-    prefix: &[u8],
-    moving: u64,
-    after: Option<u64>,
-    before: Option<u64>,
-    position_of: impl Fn(u64) -> Result<Option<Vec<u8>>, StoreError>,
-) -> Result<Result<(Option<Vec<u8>>, Option<Vec<u8>>), String>, StoreError> {
-    let end = key::prefix_end(prefix);
-    let others =
-        |start: Vec<u8>, stop: Vec<u8>, reverse: bool| -> Result<Option<Vec<u8>>, StoreError> {
-            let found = if reverse {
-                view.scan_vals_rev(&start, &stop, 2)?
-            } else {
-                view.scan_vals(&start, &stop, 2)?
-            };
-            for (stored_key, _) in found {
-                let (position, source) = position_and_source_of_relation_of_kind_targeting(prefix, &stored_key)?;
-                if source != moving {
-                    return Ok(Some(position));
-                }
-            }
-            Ok(None)
-        };
-    let key_of = |neighbour: u64, position: &[u8]| {
-        let mut stored_key = prefix.to_vec();
-        put_bytes(&mut stored_key, position);
-        put_u64(&mut stored_key, neighbour);
-        stored_key
-    };
-    let read_at = |neighbour: u64| -> Result<Result<Vec<u8>, String>, StoreError> {
-        if neighbour == moving {
-            return Ok(Err("An entry can't be placed next to itself.".into()));
-        }
-        Ok(position_of(neighbour)?.ok_or_else(|| format!("Entry {neighbour} has no relation of this kind to this target.")))
-    };
-    Ok(Ok(match (after, before) {
-        (None, None) => (others(prefix.to_vec(), end, true)?, None),
-        (Some(after_neighbour), None) => {
-            let after_position = match read_at(after_neighbour)? {
-                Ok(position) => position,
-                Err(why) => return Ok(Err(why)),
-            };
-            let mut from = key_of(after_neighbour, &after_position);
-            from.push(0);
-            (Some(after_position), others(from, end, false)?)
-        }
-        (None, Some(before_neighbour)) => {
-            let before_position = match read_at(before_neighbour)? {
-                Ok(position) => position,
-                Err(why) => return Ok(Err(why)),
-            };
-            (
-                others(
-                    prefix.to_vec(),
-                    key_of(before_neighbour, &before_position),
-                    true,
-                )?,
-                Some(before_position),
-            )
-        }
-        (Some(after_neighbour), Some(before_neighbour)) => {
-            let (after_position, before_position) =
-                match (read_at(after_neighbour)?, read_at(before_neighbour)?) {
-                    (Ok(after_position), Ok(before_position)) => (after_position, before_position),
-                    (Err(why), _) | (_, Err(why)) => return Ok(Err(why)),
-                };
-            if key_of(after_neighbour, &after_position) >= key_of(before_neighbour, &before_position) {
-                return Ok(Err(
-                    "The entry to go after comes after the one to go before.".into(),
-                ));
-            }
-            (Some(after_position), Some(before_position))
-        }
-    }))
-}
-
 /// `over`: the entry's relations as left by an earlier edit in the same write, used instead of the stored field.
 /// `before` stays the stored field, so the write's history records the whole change at once.
 pub fn relation_edit(
@@ -1900,28 +1581,6 @@ pub fn relation_edit(
             .map(|item| item.relation.clone())
     };
     let current = pos_of(edit.kind, target);
-    let placed = |placed_target: u64| -> Result<Result<Vec<u8>, String>, StoreError> {
-        let prefix = relations_of_kind_targeting_prefix(book, edit.kind, placed_target);
-        let found = neighbour_positions(
-            view,
-            &prefix,
-            edit.entry,
-            edit.after,
-            edit.before,
-            |neighbour| {
-                Ok(
-                    stored_relation(view, neighbour, edit.kind, placed_target)?
-                        .map(|stored| stored.relation.position),
-                )
-            },
-        )?;
-        Ok(found.map(|(low, high)| {
-            position_between(low.as_deref(), high.as_deref())
-                .or(low.clone())
-                .or(high.clone())
-                .unwrap_or_default()
-        }))
-    };
     let base = edited.clone().unwrap_or_else(|| b"[]".to_vec());
     let same = |item: &Item| item.kind == edit.kind && item.target == target;
     let json = match &edit.change {
@@ -1929,19 +1588,7 @@ pub fn relation_edit(
             if current.is_some() {
                 return Ok(rejection("The entry already has that relation."));
             }
-            let position = match placed(target)? {
-                Ok(position) => position,
-                Err(why) => return Ok(rejection(why)),
-            };
-            let replacement = item_json(
-                edit.kind,
-                target,
-                &Relation {
-                    position,
-                    weak: *weak,
-                    item: Vec::new(),
-                },
-            );
+            let replacement = item_json(edit.kind, target, *weak);
             rewritten(&base, &items, |_| Some(None), &[replacement])
         }
         RelationChange::Remove => {
@@ -1976,13 +1623,8 @@ pub fn relation_edit(
             if new_target_key != target && pos_of(edit.kind, new_target_key).is_some() {
                 return Ok(rejection("The entry already has that relation."));
             }
-            let position = match placed(new_target_key)? {
-                Ok(position) => position,
-                Err(why) => return Ok(rejection(why)),
-            };
             let change = ItemChange {
                 target: Some(new_target_key),
-                position: Some(position),
                 ..ItemChange::default()
             };
             rewritten(
@@ -1993,10 +1635,67 @@ pub fn relation_edit(
             )
         }
     };
-    Ok(Js::Obj(vec![
+    let placed_target = match edit.change {
+        RelationChange::Add { .. } => target,
+        RelationChange::Move { new_target } => new_target,
+        RelationChange::Remove | RelationChange::SetWeak(_) => {
+            return Ok(edit_js(before, json, None));
+        }
+    };
+    let stays_in_list = placed_target == target && current.is_some();
+    let to = match place_beside(view, List::relations(book, edit.kind, placed_target), edit)? {
+        Ok(to) => to,
+        Err(why) => return Ok(rejection(why)),
+    };
+    let place = (to != Where::Last || stays_in_list).then_some((placed_target, to));
+    Ok(edit_js(before, json, place))
+}
+
+/// `place`: where to put the relation in the list of its target once `json` is written; Null leaves it to the write.
+fn edit_js(before: Option<Vec<u8>>, json: Vec<u8>, place: Option<(u64, Where)>) -> Js {
+    let place = place.map_or(Js::Null, |(target, to)| {
+        Js::Obj(vec![
+            ("target", Js::Big(target)),
+            ("after", if let Where::After(source) = to { Js::Big(source) } else { Js::Null }),
+            ("first", Js::Bool(to == Where::First)),
+        ])
+    });
+    Js::Obj(vec![
         ("before", text_js(before)),
         ("json", Js::Text(json)),
-    ]))
+        ("place", place),
+    ])
+}
+
+/// Where the edited relation goes in `list`, by its neighbors there, or why it can't.
+fn place_beside(view: &View, list: List, edit: &RelationEdit) -> Result<Result<Where, String>, StoreError> {
+    for neighbor in [edit.after, edit.before].into_iter().flatten() {
+        if neighbor == edit.entry {
+            return Ok(Err("An entry can't be placed next to itself.".into()));
+        }
+        if !order::contains(view, list, neighbor)? {
+            return Ok(Err(format!("Entry {neighbor} has no relation of this kind to this target.")));
+        }
+    }
+    Ok(Ok(match (edit.after, edit.before) {
+        (None, None) => Where::Last,
+        (Some(after), None) => Where::After(after),
+        (Some(after), Some(before)) => {
+            let (low, high) = (order::rank(view, list, after)?, order::rank(view, list, before)?);
+            // An uncounted node has the rank of the counted one before it.
+            if after == before || low > high || (low == high && order::is_counted(view, list, before)?) {
+                return Ok(Err("The entry to go after comes after the one to go before.".into()));
+            }
+            Where::After(after)
+        }
+        (None, Some(before)) => {
+            let mut previous = order::prev(view, list, before)?;
+            if previous == Some(edit.entry) {
+                previous = order::prev(view, list, edit.entry)?;
+            }
+            previous.map_or(Where::First, Where::After)
+        }
+    }))
 }
 
 pub fn relations_of_new_entry(view: &View, book: u64, kind: u64, target: u64) -> Result<Js, StoreError> {
@@ -2011,50 +1710,22 @@ pub fn relations_of_new_entry(view: &View, book: u64, kind: u64, target: u64) ->
     if entry_key_in(view, book, target)?.is_none() {
         return Ok(rejection("The target isn't an entry of this world."));
     }
-    let prefix = relations_of_kind_targeting_prefix(book, kind, target);
-    let last = view
-        .scan_vals_rev(&prefix, &key::prefix_end(&prefix), 1)?
-        .into_iter()
-        .next()
-        .map(|(stored_key, _)| position_and_source_of_relation_of_kind_targeting(&prefix, &stored_key))
-        .transpose()?
-        .map(|(position, _)| position);
-    let position = position_between(last.as_deref(), None)
-        .or(last)
-        .unwrap_or_default();
-    let mut json = b"[".to_vec();
-    json.extend_from_slice(&item_json(
-        kind,
-        target,
-        &Relation {
-            position,
-            weak: false,
-            item: Vec::new(),
-        },
-    ));
-    json.push(b']');
+    let json = rewritten(b"[]", &[], |_| Some(None), &[item_json(kind, target, false)]);
     Ok(Js::Obj(vec![("json", Js::Text(json))]))
 }
 
-// `replace`: the source's first in-use relation of `kind` (in field order) is retargeted to `target`, keeping its other
-// fields; its other in-use relations of `kind` are removed. Relations kept because their target is being deleted
-// are left as written.
+/// The relations go last in the target's list, in the order of `sources`.
+///
+/// `replace`: the source's first in-use relation of `kind` (in field order) is retargeted to `target`, keeping its other
+/// fields; its other in-use relations of `kind` are removed. Relations kept because their target is being deleted
+/// are left as written.
 pub fn bulk_relation_rewrites(
     view: &View,
-    book: u64,
     kind: u64,
     target: u64,
     sources: &[u64],
     replace: bool,
 ) -> Result<Js, StoreError> {
-    let prefix = relations_of_kind_targeting_prefix(book, kind, target);
-    let mut last = view
-        .scan_vals_rev(&prefix, &key::prefix_end(&prefix), 1)?
-        .into_iter()
-        .next()
-        .map(|(stored_key, _)| position_and_source_of_relation_of_kind_targeting(&prefix, &stored_key))
-        .transpose()?
-        .map(|(position, _)| position);
     let mut rewrites = Vec::new();
     for &source in sources {
         if source == target {
@@ -2076,7 +1747,7 @@ pub fn bulk_relation_rewrites(
         let mut others = Vec::new();
         if replace {
             for item in items.iter().filter(|item| item.kind == kind && item.target != target) {
-                if position_in_use(view, source, kind, item.target)?.is_some() {
+                if is_in_use(view, source, kind, item.target)? {
                     others.push(item.span.start);
                 }
             }
@@ -2084,48 +1755,146 @@ pub fn bulk_relation_rewrites(
         if has && others.is_empty() {
             continue;
         }
-        let json = if has {
-            rewritten(&base, &items, |item| (!others.contains(&item.span.start)).then_some(None), &[])
-        } else {
-            let position = position_between(last.as_deref(), None)
-                .or_else(|| last.clone())
-                .unwrap_or_default();
-            last = Some(position.clone());
-            match others.first().copied() {
-                Some(first) => {
-                    let change = ItemChange {
-                        target: Some(target),
-                        position: Some(position),
-                        ..ItemChange::default()
-                    };
-                    rewritten(
-                        &base,
-                        &items,
-                        |item| match item.span.start {
-                            at if at == first => Some(Some(item_rewritten(&base, item, &change))),
-                            at if others.contains(&at) => None,
-                            _ => Some(None),
-                        },
-                        &[],
-                    )
-                }
-                None => {
-                    let added = item_json(
-                        kind,
-                        target,
-                        &Relation {
-                            position,
-                            weak: false,
-                            item: Vec::new(),
-                        },
-                    );
-                    rewritten(&base, &items, |_| Some(None), &[added])
-                }
-            }
+        let retargeted = others.first().copied().filter(|_| !has);
+        let change = ItemChange {
+            target: Some(target),
+            ..ItemChange::default()
         };
+        let added: Vec<Vec<u8>> =
+            (!has && retargeted.is_none()).then(|| item_json(kind, target, false)).into_iter().collect();
+        let json = rewritten(
+            &base,
+            &items,
+            |item| match item.span.start {
+                at if Some(at) == retargeted => Some(Some(item_rewritten(&base, item, &change))),
+                at if others.contains(&at) => None,
+                _ => Some(None),
+            },
+            &added,
+        );
         rewrites.push(rewrite_js(source, before, json));
     }
     Ok(Js::Arr(rewrites))
+}
+
+/// Puts a relation last in its list, first, or after that of another source. As with every list, no history keeps it.
+pub struct RelationPlace;
+
+impl Deriver for RelationPlace {
+    fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
+        let rejected = |why: String| Err(StoreError::Rejected(why));
+        let (source, target) = (id(rec, 0), id(rec, 2));
+        let Value::UInt(kind) = rec.values[1] else {
+            return Err(corrupt("relationPlace without a kind"));
+        };
+        super::sessions::check_actor(view, opt_id(rec, 5), opt_id(rec, 6))?;
+        let to = match (opt_id(rec, 3), &rec.values[4]) {
+            (Some(_), Value::Bit(true)) => {
+                return rejected("a relation goes first or after another, not both".into());
+            }
+            (Some(after), _) => Where::After(after),
+            (None, Value::Bit(true)) => Where::First,
+            (None, _) => Where::Last,
+        };
+        let Some(place) = places::place(view, source)? else {
+            return rejected(format!("{source} isn't a place in a lorebook"));
+        };
+        let list = List::relations(place.book, kind, target);
+        if !order::contains(view, list, source)? {
+            return rejected(format!("place {source} has no relation of kind {kind} to {target}"));
+        }
+        if let Where::After(after) = to {
+            if after == source {
+                return rejected(format!("a relation of place {source} can't go after itself"));
+            }
+            if !order::contains(view, list, after)? {
+                return rejected(format!("place {after} has no relation of kind {kind} to {target}"));
+            }
+        }
+        let is_there = match to {
+            Where::First => order::prev(view, list, source)?.is_none(),
+            Where::After(after) => order::prev(view, list, source)? == Some(after),
+            Where::Last => order::next(view, list, source)?.is_none(),
+        };
+        if !is_there {
+            let mut w = order::Writes::new(view);
+            let counted = order::is_counted(&w, list, source)?;
+            order::remove(&mut w, list, source)?;
+            order::insert_as(&mut w, list, source, to, counted)?;
+            w.finish(out);
+            places::touch_place(view, out, &place, at)?;
+        }
+        dead(out, at);
+        Ok(())
+    }
+
+    fn is_live(&self, _: &Record, _: u64, _: &View) -> Result<bool, StoreError> {
+        Ok(false)
+    }
+
+    fn repoint(&self, _: &Record, _: u64, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {
+        Ok(())
+    }
+}
+
+/// The lists of `book` with more than one relation in use, whole, up to `limit` relations a call and at least one list.
+/// `after`: the last list of the call before.
+pub fn relation_orders(
+    view: &View,
+    book: u64,
+    after: Option<(u64, u64)>,
+    limit: usize,
+) -> Result<Js, StoreError> {
+    let (lists, last) = lists_after(view, book, after, limit)?;
+    let next = last.map_or(Js::Null, |(kind, target)| {
+        Js::Obj(vec![("kind", Js::Num(kind as f64)), ("target", Js::Big(target))])
+    });
+    Ok(Js::Obj(vec![("lists", Js::Arr(lists)), ("next", next)]))
+}
+
+pub fn all_relation_orders(view: &View, book: u64) -> Result<Js, StoreError> {
+    Ok(Js::Arr(lists_after(view, book, None, usize::MAX)?.0))
+}
+
+/// The list to go on after, if there may be more.
+fn lists_after(
+    view: &View,
+    book: u64,
+    after: Option<(u64, u64)>,
+    limit: usize,
+) -> Result<(Vec<Js>, Option<(u64, u64)>), StoreError> {
+    let prefix = key::id(TARGETS_IN_USE_BY_KIND, book);
+    let end = key::prefix_end(&prefix);
+    let mut start = match after {
+        Some((kind, target)) => key::prefix_end(&target_in_use_key(book, kind, target)),
+        None => prefix.clone(),
+    };
+    let (mut lists, mut read, mut last) = (Vec::new(), 0, None);
+    while read < limit {
+        let Some((stored_key, _)) = view.scan(&start, &end, 1)?.pop() else {
+            last = None;
+            break;
+        };
+        let mut read_at = prefix.len();
+        let bad = || corrupt("bad target of a kind");
+        let kind = get_u64(&stored_key, &mut read_at).ok_or_else(bad)?;
+        let target = get_u64(&stored_key, &mut read_at).ok_or_else(bad)?;
+        start = key::prefix_end(&stored_key);
+        last = Some((kind, target));
+        read += 1;
+        let list = List::relations(book, kind, target);
+        if order::count(view, list)? < 2 {
+            continue;
+        }
+        let sources = order::from_rank(view, list, 1, usize::MAX)?;
+        read += sources.len();
+        lists.push(Js::Obj(vec![
+            ("kind", Js::Num(kind as f64)),
+            ("target", Js::Big(target)),
+            ("sources", Js::Arr(sources.into_iter().map(Js::Big).collect())),
+        ]));
+    }
+    Ok((lists, last))
 }
 
 pub struct UnreachableLoop {

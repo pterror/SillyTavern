@@ -10,7 +10,7 @@ use st_engine::search::query::{Clause, Filter, Limits, Order, Query};
 use st_engine::search::text::tokens;
 use st_engine::store::kinds::test_codes::ITEM_SEPARATOR;
 use st_engine::store::kinds::{key, test_codes};
-use st_engine::store::{Store, StoreConfig};
+use st_engine::store::{Reads, Store, StoreConfig};
 
 struct Card {
     fields: Vec<Vec<String>>,
@@ -1315,9 +1315,10 @@ fn main() {
             .iter()
             .map(|(id, n)| (*id, n.as_bytes().to_vec()))
             .collect();
+        let pairs = s.pairs_mode().unwrap() == st_engine::search::pairs::INDEXED;
         let mut checkers: Vec<Checker> = results
             .iter()
-            .map(|r| Checker::new(&r.2, &tag_names, 50))
+            .map(|r| Checker::new(&r.2, &tag_names, 50, pairs))
             .collect();
         let tag_count = tags.len();
         for pass in 0..2 {
@@ -1749,7 +1750,7 @@ fn writes(s: &Store, cards: usize, tag_count: usize) {
             .filter(|t| co.get(*t) != cn.get(*t))
             .count() as u64;
         let before = s.stats().ks;
-        s.commit_wait(vec![rec(
+        s.commit_wait_current(vec![rec(
             "textEdit",
             vec![
                 Value::Sel(0, doc),

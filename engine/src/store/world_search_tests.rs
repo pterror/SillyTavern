@@ -53,7 +53,7 @@ pub(super) fn entry(
     world: u64,
     title: &str,
     content: &str,
-    relations_line: &[(u64, u64, &str, bool)],
+    relations_line: &[(u64, u64, bool)],
 ) -> Vec<Record> {
     let key = format!("{world}:{}", entity % 100);
     let mut records = [
@@ -86,16 +86,16 @@ pub(super) fn world(store: &Store) {
     book(store, 2, "two");
     let mut records = Vec::new();
     records.extend(entry(101, 1, "Saltmarrow", "a city by the sea", &[]));
-    records.extend(entry(102, 1, "The Docks", "lamp oil and nets", &[(IN, 101, "a", false)]));
-    records.extend(entry(103, 1, "Lamp Street", "the lamps", &[(IN, 101, "b", false)]));
-    records.extend(entry(104, 1, "Old Lamp", "a lamp", &[(IN, 102, "a", false)]));
+    records.extend(entry(102, 1, "The Docks", "lamp oil and nets", &[(IN, 101, false)]));
+    records.extend(entry(103, 1, "Lamp Street", "the lamps", &[(IN, 101, false)]));
+    records.extend(entry(104, 1, "Old Lamp", "a lamp", &[(IN, 102, false)]));
     records.extend(entry(105, 1, "Far Lamp", "a lamp far away", &[]));
-    records.extend(entry(106, 1, "Loop lamp one", "", &[(IN, 107, "a", false)]));
-    records.extend(entry(107, 1, "Loop two", "", &[(IN, 106, "a", false)]));
-    records.extend(entry(108, 1, "Weak lamp", "", &[(IN, 103, "a", true)]));
-    records.extend(entry(109, 1, "Doubly lamp", "", &[(IN, 102, "b", false), (IN, 103, "c", false)]));
-    records.extend(entry(110, 1, "Gone lamp", "", &[(IN, 101, "c", false)]));
-    records.extend(entry(111, 1, "Owed lamp", "", &[(OWES, 101, "a", false)]));
+    records.extend(entry(106, 1, "Loop lamp one", "", &[(IN, 107, false)]));
+    records.extend(entry(107, 1, "Loop two", "", &[(IN, 106, false)]));
+    records.extend(entry(108, 1, "Weak lamp", "", &[(IN, 103, true)]));
+    records.extend(entry(109, 1, "Doubly lamp", "", &[(IN, 102, false), (IN, 103, false)]));
+    records.extend(entry(110, 1, "Gone lamp", "", &[(IN, 101, false)]));
+    records.extend(entry(111, 1, "Owed lamp", "", &[(OWES, 101, false)]));
     records.extend(entry(201, 2, "Lamp elsewhere", "", &[]));
     store.commit_wait(records).unwrap();
     store.commit_wait(vec![soft_delete(110, 1)]).unwrap();

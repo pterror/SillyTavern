@@ -12,10 +12,11 @@ use super::books_tests::{link, unlink};
 use super::library::{self, CHARACTER, ITEM_BASE, LISTS};
 use super::matching::matching;
 use super::place_records::{create, hist_set, next_change, place_value};
+use super::order::{self, List, Where};
 use super::places;
 use super::references;
 use super::relations::{self, relations_field};
-use super::relations_tests::{IN, OWES, rec, strong, text};
+use super::relations_tests::{IN, OWES, rec, relation_place, strong, text};
 use super::*;
 use crate::keyspace::val::get_u64;
 use crate::log::format::{FieldRef, Record, Value};
@@ -45,7 +46,7 @@ struct PlaceNow {
     entry: u64,
     position: u64,
     index: Option<u64>,
-    relations: BTreeMap<(u64, u64), String>,
+    relations: BTreeSet<(u64, u64)>,
     /// Whether `relations` was ever written: a place without relations stores an empty value or none.
     related: bool,
     out: bool,
@@ -57,7 +58,7 @@ impl PlaceNow {
     }
 
     fn relations_value(&self, id: u64) -> Record {
-        let all: Vec<(u64, u64, &str)> = self.relations.iter().map(|((k, t), p)| (*k, *t, p.as_str())).collect();
+        let all: Vec<(u64, u64)> = self.relations.iter().copied().collect();
         hist_set(id, relations_field(), true, &strong(&all))
     }
 
@@ -72,6 +73,8 @@ struct Model {
     books: BTreeMap<u64, bool>,
     entries: BTreeMap<u64, EntryNow>,
     places: BTreeMap<u64, PlaceNow>,
+    /// The sources of the relations of a kind to a target, gone ones too.
+    lists: BTreeMap<(u64, u64), Vec<u64>>,
     next: u64,
 }
 
@@ -158,7 +161,7 @@ impl EntryNow {
 
 impl Model {
     fn new(seed: u64) -> Model {
-        Model { rng: Rng(seed), books: BTreeMap::new(), entries: BTreeMap::new(), places: BTreeMap::new(), next: 10 }
+        Model { rng: Rng(seed), books: BTreeMap::new(), entries: BTreeMap::new(), places: BTreeMap::new(), lists: BTreeMap::new(), next: 10 }
     }
 
     fn id(&mut self) -> u64 {
@@ -207,7 +210,7 @@ impl Model {
             entry,
             position: self.rng.below(8),
             index,
-            relations: BTreeMap::new(),
+            relations: BTreeSet::new(),
             related: false,
             out: false,
         };
@@ -249,7 +252,7 @@ impl Model {
     fn step(&mut self) -> Vec<Record> {
         let open = self.open();
         let books = self.open_books();
-        let what = self.rng.below(24);
+        let what = self.rng.below(26);
         let place = self.pick(&open);
         match what {
             0 if self.books.len() < 5 => {
@@ -299,8 +302,12 @@ impl Model {
                 let kind = if self.rng.below(2) == 0 { IN } else { OWES };
                 let p = self.places.get_mut(&id).unwrap();
                 p.related = true;
-                if p.relations.remove(&(kind, target)).is_none() {
-                    p.relations.insert((kind, target), "m".into());
+                let list = self.lists.entry((kind, target)).or_default();
+                if p.relations.remove(&(kind, target)) {
+                    list.retain(|source| *source != id);
+                } else {
+                    list.push(id);
+                    p.relations.insert((kind, target));
                 }
                 return vec![self.places[&id].relations_value(id)];
             }
@@ -353,6 +360,7 @@ impl Model {
                 let gone: Vec<u64> = self.entries.iter().filter(|(_, x)| x.binned).map(|(e, _)| *e).collect();
                 if let Some(entry) = self.pick(&gone) {
                     self.places.retain(|_, p| p.entry != entry);
+                    self.forget_erased();
                     self.entries.remove(&entry);
                     return vec![emptied(Thing::Entity(entry))];
                 }
@@ -364,15 +372,36 @@ impl Model {
                     return vec![emptied(Thing::Entity(book))];
                 }
             }
+            24 | 25 => {
+                let of: Vec<(u64, u64)> = self.places[&id].relations.iter().copied().collect();
+                let Some((kind, target)) = self.pick(&of) else { return Vec::new() };
+                let list = self.lists.get_mut(&(kind, target)).unwrap();
+                list.retain(|source| *source != id);
+                let at = self.rng.below(list.len() as u64 + 1) as usize;
+                let to = match at {
+                    0 => Where::First,
+                    _ if at == list.len() => Where::Last,
+                    _ => Where::After(list[at - 1]),
+                };
+                list.insert(at, id);
+                return vec![relation_place(id, kind, target, to)];
+            }
             _ => {}
         }
         Vec::new()
+    }
+
+    fn forget_erased(&mut self) {
+        for list in self.lists.values_mut() {
+            list.retain(|source| self.places.contains_key(source));
+        }
     }
 
     fn erase_book(&mut self, book: u64) {
         self.books.remove(&book);
         let of: BTreeSet<u64> = self.places.values().filter(|p| p.book == book).map(|p| p.entry).collect();
         self.places.retain(|_, p| p.book != book);
+        self.forget_erased();
         let kept: BTreeSet<u64> = self.places.values().map(|p| p.entry).collect();
         self.entries.retain(|e, x| !of.contains(e) || kept.contains(e) || x.binned);
     }
@@ -441,6 +470,10 @@ impl Model {
             self.places.iter().filter(move |(_, x)| p(x)).map(|(id, x)| (*id, x)).collect::<Vec<_>>()
         };
         out.push(of(|p| p.related).iter().map(|(id, p)| p.relations_value(*id)).collect());
+        let in_order = |((kind, target), sources): (&(u64, u64), &Vec<u64>)| -> Vec<Record> {
+            sources.iter().map(|source| relation_place(*source, *kind, *target, Where::Last)).collect()
+        };
+        out.push(self.lists.iter().flat_map(in_order).collect());
         out.push(last);
         out.push(self.entries.iter().filter(|(e, x)| x.binned && !placeless(e)).map(|(e, _)| bin_entity(*e)).collect());
         out.push(self.books.iter().filter(|(_, binned)| **binned).map(|(b, _)| bin_entity(*b)).collect());
@@ -482,6 +515,13 @@ impl Model {
                     self.check_matching(row, *id, when);
                 }
             }
+            for ((kind, target), sources) in self.lists.iter().filter(|(_, sources)| !sources.is_empty()) {
+                let list = List::relations(self.places[&sources[0]].book, *kind, *target);
+                assert_eq!(order::all(v, list)?, *sources, "{when}: relations of kind {kind} to {target}");
+                let is_in_use = |id: &u64| self.places.get(id).is_some_and(|p| self.counts(p));
+                let in_use: Vec<u64> = sources.iter().copied().filter(|s| is_in_use(s) && is_in_use(target)).collect();
+                assert_eq!(order::from_rank(v, list, 1, usize::MAX)?, in_use, "{when}: in use of kind {kind} to {target}");
+            }
             let ids: Vec<u64> = self.entries.keys().copied().collect();
             let Js::Arr(holding) = places::entry_places(v, &ids)? else { panic!() };
             for (e, holding) in ids.iter().zip(holding) {
@@ -498,7 +538,7 @@ impl Model {
             for (id, p) in &self.places {
                 let want: BTreeMap<(u64, u64), bool> = p
                     .relations
-                    .keys()
+                    .iter()
                     .map(|r| (*r, self.counts(p) && self.places.get(&r.1).is_some_and(|t| self.counts(t))))
                     .collect();
                 let found = relations::stored_relations_of_entry(v, *id)?;
@@ -585,6 +625,7 @@ fn indexed(s: &Store) -> BTreeMap<Vec<u8>, Vec<u8>> {
             SEARCH.contains(&structure)
                 || (218..=253).contains(&structure)
                 || (places::PLACES..=places::BOOKS_ERASING).contains(&structure)
+                || (order::LIST_LINK..=order::LIST_GROUPS).contains(&structure)
                 || structure == history::DELETED
         })
         .collect()
@@ -705,7 +746,7 @@ fn small(s: &Store) {
         out.extend([place_value(place, entry, place, Some(place as f64)), create(place, PLACE, key)]);
     }
     s.commit_wait(out).unwrap();
-    let relate = |from: u64, to: u64| hist_set(from, relations_field(), true, &strong(&[(IN, to, "m")]));
+    let relate = |from: u64, to: u64| hist_set(from, relations_field(), true, &strong(&[(IN, to)]));
     s.commit_wait(vec![relate(23, 21), relate(21, 23)]).unwrap();
 }
 

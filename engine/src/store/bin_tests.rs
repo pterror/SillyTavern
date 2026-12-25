@@ -149,11 +149,12 @@ pub(super) fn settle(s: &Store) {
         })
         .unwrap()
     };
-    s.inner.kick_prunes();
-    s.inner.kick_depths();
+    s.inner.kick(Queue::Clearing);
+    s.inner.kick(Queue::Depths);
     let started = std::time::Instant::now();
     loop {
         let left = pending();
+        assert_eq!(s.failed_steps(), [], "of {left:?}");
         if left.is_empty() {
             return;
         }
@@ -164,7 +165,8 @@ pub(super) fn settle(s: &Store) {
             };
             let waiting = [hidden_lines::HIDE_STEP, prune::PRUNE, sessions::DEPTH_PENDING].map(entries);
             let next = s.derive_now(|v, o| {
-                let _ = prune::step(v, o)? || hidden_lines::step(v, o)? || sessions::depth_step(v, o)?;
+                let p = &mut Default::default();
+                let _ = prune::step(v, o, p)? || hidden_lines::step(v, o, p)? || sessions::depth_step(v, o, p)?;
                 Ok(())
             });
             panic!("background work never ends: {left:?}; hide steps, prunes and depths {waiting:?}; another step: {next:?}");
@@ -175,13 +177,10 @@ pub(super) fn settle(s: &Store) {
 
 /// Keeps the background work of hiding, deleting and depths from running, or lets it go on. `settle` starts it again.
 pub(super) fn hold_background(s: &Store, hold: bool) {
-    for queue in [&s.inner.pruning, &s.inner.depthing] {
-        if hold {
-            while std::mem::replace(&mut *queue.lock().unwrap(), (true, false)).0 {
-                s.inner.ks.pool().exec.pause(std::time::Duration::from_millis(1));
-            }
-        } else {
-            *queue.lock().unwrap() = (false, false);
+    for queue in [Queue::Clearing, Queue::Depths] {
+        s.inner.background.pause(queue, hold);
+        while hold && s.inner.background.is_running(queue) {
+            s.inner.ks.pool().exec.pause(std::time::Duration::from_millis(1));
         }
     }
 }
@@ -249,10 +248,10 @@ impl Rng {
     }
 }
 
-const TREE: u64 = 50;
+pub(super) const TREE: u64 = 50;
 
 /// Characters 1 to 3, tags 10 and 11, and history 50 with `n` messages.
-fn library() -> Vec<Record> {
+pub(super) fn library() -> Vec<Record> {
     let mut out = actors();
     out.extend([create(10, TAG, "a"), create(11, TAG, "b")]);
     for c in 1..=3 {
@@ -869,7 +868,7 @@ fn lists_changing_while_restoring_are_like_after() {
             settle(&s);
             hold_background(&s, true);
             s.commit_wait(vec![restored(thing)]).unwrap();
-            s.derive_now(|v, o| hidden_lines::step(v, o).map(|_| ())).unwrap();
+            s.derive_now(|v, o| hidden_lines::step(v, o, &mut Default::default()).map(|_| ())).unwrap();
             if !midway {
                 hold_background(&s, false);
                 settle(&s);

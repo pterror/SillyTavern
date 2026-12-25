@@ -179,13 +179,12 @@ fn new_relation_goes_last_of_kind() {
     for (entity, display_index) in [(101, 0.0), (102, 1.0)] {
         records.extend(entry(entity, display_index));
     }
-    records.push(set_json(102, relations::relations_field(), &strong(&[(IN, 101, "m")])));
+    records.push(set_json(102, relations::relations_field(), &strong(&[(IN, 101)])));
     store.commit_wait(records).unwrap();
     let made = read(&store, |view| relations::relations_of_new_entry(view, 1, IN, 101));
     let Js::Text(json) = field(&made, "json") else { panic!() };
     let parsed = relations::parse_relations_field(json);
-    let position = &parsed.get(&(IN, 101)).unwrap().position;
-    assert!(position.as_slice() > b"m".as_slice());
+    assert_eq!(parsed.keys().copied().collect::<Vec<_>>(), [(IN, 101)]);
     let rejected = read(&store, |view| relations::relations_of_new_entry(view, 1, 77, 101));
     assert_eq!(field(&rejected, "rejected"), &Js::Text(b"This world has no such relation kind.".to_vec()));
     let missing = read(&store, |view| relations::relations_of_new_entry(view, 1, IN, 999));
