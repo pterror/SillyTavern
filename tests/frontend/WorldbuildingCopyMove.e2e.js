@@ -60,11 +60,11 @@ test.describe('copying and moving entries between worlds', () => {
         await openWorld(page, SHELF);
     });
 
-    test('copies, moves and duplicates an entry from its card', async ({ page }) => {
+    test('puts an entry in a second world, moves one and duplicates one from its card', async ({ page }) => {
         const before = await counts(page);
         await card(page, 'Book 10').hover();
         await card(page, 'Book 10').locator('.wb-card-more').click();
-        await pane(page).getByRole('menuitem', { name: 'Copy to world…' }).click();
+        await pane(page).getByRole('menuitem', { name: 'Also put in world…' }).click();
         await pane(page).getByRole('menuitem', { name: LIBRARY }).click();
         await expect.poll(async () => (await counts(page))[LIBRARY]).toBe(before[LIBRARY] + 1);
         expect((await counts(page))[SHELF]).toBe(before[SHELF]);
