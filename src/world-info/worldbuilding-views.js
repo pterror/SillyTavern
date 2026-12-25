@@ -158,7 +158,7 @@ export function worldbuildingViewPorts({ libOf }) {
                 ...view.chips.map(chip => chip.target),
                 ...[...view.columns, ...view.rows].flatMap(item => (typeof item.is === 'string' ? [] : [item.is.target])),
             ]))];
-            const ids = uids.length === 0 ? [] : await lib.ids(TYPE.entry, uids.map(uid => `${book}:${uid}`));
+            const ids = uids.length === 0 ? [] : await lib.ids(TYPE.place, uids.map(uid => `${book}:${uid}`));
             const entityOf = new Map(uids.map((uid, at) => [uid, ids[at] === null || ids[at] === undefined ? null : String(ids[at])]));
             return {
                 world: world.map(view => withTargets(view, uid => entityOf.get(uid) ?? null)),
@@ -168,7 +168,7 @@ export function worldbuildingViewPorts({ libOf }) {
         async writeUserViews({ user }, book, userViews) {
             const lib = await libOf(user);
             const id = BigInt(book);
-            const done = await lib.books.inWorld(id, (form, commit) => commit([userViewsRecord(id, userViews)]));
+            const done = await lib.books.inWorld(id, () => lib.store.commit([userViewsRecord(id, userViews)]));
             return done === 'missing' ? 'missing' : 'ok';
         },
         async changeWorldView({ user }, book, viewId, change, userViews) {
@@ -182,7 +182,7 @@ export function worldbuildingViewPorts({ libOf }) {
             const next = 'deleted' in change
                 ? list.filter(item => !(isRecord(item) && item.id === viewId))
                 : list.map((item, index) => (index === at ? { ...item, name: change.name } : item));
-            const done = await lib.books.inWorld(id, (form, commit) => commit([
+            const done = await lib.books.inWorld(id, () => lib.store.commit([
                 next.length === 0
                     ? { kind: 'valueDelete', entity: id, field: WORLD_VIEWS_FIELD }
                     : { kind: 'jsonValue', entity: id, field: WORLD_VIEWS_FIELD, json: JSON.stringify(next) },

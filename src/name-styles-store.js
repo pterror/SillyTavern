@@ -18,7 +18,7 @@ export const MARK_FIELD = 'mark';
 export const USER_SHARED_FIELD = 'shared:';
 const BOOKMARK_THING = 'bookmark-';
 
-const KINDS = new Map([[TYPE.entry, 'entry'], [TYPE.book, 'world'], [TYPE.character, 'character'], [TYPE.persona, 'persona'], [TYPE.tag, 'tag'], [TYPE.group, 'group']]);
+const KINDS = new Map([[TYPE.place, 'entry'], [TYPE.book, 'world'], [TYPE.character, 'character'], [TYPE.persona, 'persona'], [TYPE.tag, 'tag'], [TYPE.group, 'group']]);
 const TYPES_WITH_HISTORY = new Set([TYPE.entry, TYPE.persona]);
 
 /**
@@ -229,7 +229,7 @@ export function nameStylesPorts({ libOf }) {
             const { id } = await nameStyleEntity(lib, USER_NAME_STYLES, []);
             return write(id, records, written => lib.store.commit(written));
         })
-        : lib.books.inWorld(BigInt(world), (form, commit) => write(BigInt(world), [], commit)));
+        : lib.books.inWorld(BigInt(world), () => write(BigInt(world), [], records => lib.store.commit(records))));
 
     /**
      * @param {LibraryEngine} lib
@@ -309,28 +309,24 @@ export function nameStylesPorts({ libOf }) {
         }
         const [entity] = await lib.entities([BigInt(thing)], { fields: [], lists: [] });
         if (!entity) return 'missing';
-        if (entity.type === TYPE.entry) {
-            const book = BigInt(entity.key.slice(0, entity.key.indexOf(':')));
-            /** @type {{ rejected: string } | null} */
-            let rejected = null;
-            const done = await lib.books.editEntryById(book, entity.id, current => {
+        if (entity.type === TYPE.place) {
+            const [at] = await lib.store.worldQuery('places', { ids: [entity.id] });
+            if (!at) return 'missing';
+            const done = await lib.books.editEntryById(at.book, entity.id, current => {
                 const extensions = typeof current.extensions === 'object' && current.extensions !== null && !Array.isArray(current.extensions)
                     ? /** @type {Record<string, unknown>} */ (current.extensions)
                     : {};
                 const next = edit(extensions.nameStyle);
-                if ('rejected' in next) {
-                    rejected = next;
-                    return next;
-                }
+                if ('rejected' in next) return next;
                 const rest = { ...extensions };
                 delete rest.nameStyle;
                 return { ...current, extensions: isEmptyNameStyle(next) ? rest : { ...rest, nameStyle: next } };
             }, actor);
-            if (rejected) return rejected;
-            return done === 'ok' ? 'ok' : typeof done === 'object' ? done : 'missing';
+            if (typeof done === 'string') return 'missing';
+            return 'undo' in done ? 'ok' : done;
         }
         if (!KINDS.has(entity.type)) return 'missing';
-        const write = async (/** @type {(records: object[]) => Promise<unknown>} */ commit) => {
+        const write = async () => {
             const records = [];
             const [stored] = await lib.entities([entity.id], { fields: [NAME_STYLE_FIELD], lists: [] });
             if (!stored) return 'missing';
@@ -339,18 +335,23 @@ export function nameStylesPorts({ libOf }) {
             if ('rejected' in next) return next;
             const writes = TYPES_WITH_HISTORY.has(entity.type) ? historyWrites(await lib.stamper(actor, records)) : null;
             records.push(...basedOn(stored, fieldRecords(entity.id, NAME_STYLE_FIELD, before, isEmptyNameStyle(next) ? undefined : next, writes)));
-            if (records.length > 0) await commit(records);
+            if (records.length > 0) await lib.store.commit(records);
             return /** @type {const} */ ('ok');
         };
-        if (entity.type === TYPE.book) return lib.books.inWorld(entity.id, (form, commit) => write(commit));
-        return lib.serialized(entity.type, entity.key, () => write(records => lib.store.commit(records)));
+        return entity.type === TYPE.book ? lib.books.inWorld(entity.id, write) : lib.serialized(entity.type, entity.key, write);
     }
 
     return {
         async readThings(user, things) {
             const lib = await libOf(user);
             const ids = things.map(t => (t.startsWith(BOOKMARK_THING) ? null : BigInt(t)));
-            const entities = (await lib.entities(ids, { fields: [NAME_STYLE_FIELD], lists: [] })).map(e => (e?.damaged ? null : e));
+            const read = async (/** @type {(bigint | null)[]} */ wanted) => (await lib.entities(wanted, { fields: [NAME_STYLE_FIELD], lists: [] })).map(e => (e?.damaged ? null : e));
+            const entities = await read(ids);
+            const places = entities.flatMap(e => (e?.type === TYPE.place ? [e.id] : []));
+            /** @type {({ place: bigint, book: bigint, entry: bigint } | null)[]} */
+            const at = places.length > 0 ? await lib.store.worldQuery('places', { ids: places }) : [];
+            const entries = await read(at.map(found => found?.entry ?? null));
+            const entryOf = new Map(at.flatMap((found, i) => (found && entries[i] ? [[found.place, { book: found.book, entry: entries[i] }]] : [])));
             // A deleted world keeps its entity, not `defined`, for existing references.
             const books = entities.flatMap(e => (e?.type === TYPE.book ? [e.id] : []));
             const resolved = books.length > 0 ? await lib.store.worldQuery('resolved', { ids: books }) : [];
@@ -373,8 +374,11 @@ export function nameStylesPorts({ libOf }) {
                 const e = entities[i];
                 const kind = e ? KINDS.get(e.type) : undefined;
                 if (!e || kind === undefined || (e.type === TYPE.book && !worlds.has(e.id))) return null;
-                const world = e.type === TYPE.entry ? e.key.slice(0, e.key.indexOf(':')) : e.type === TYPE.book ? thing : null;
-                return { kind: /** @type {import('@st/name-styles/protocol').ThingKind} */ (kind), world, nameStyle: jsonOf(e, NAME_STYLE_FIELD) };
+                if (e.type === TYPE.place) {
+                    const shown = entryOf.get(e.id);
+                    return shown ? { kind: 'entry', world: String(shown.book), nameStyle: jsonOf(shown.entry, NAME_STYLE_FIELD) } : null;
+                }
+                return { kind: /** @type {import('@st/name-styles/protocol').ThingKind} */ (kind), world: e.type === TYPE.book ? thing : null, nameStyle: jsonOf(e, NAME_STYLE_FIELD) };
             });
         },
         async describe(user, thing, kind) {
@@ -387,8 +391,10 @@ export function nameStylesPorts({ libOf }) {
             }
             const [entity] = await lib.entities([BigInt(thing)]);
             if (!entity) return null;
-            if (entity.type === TYPE.entry) {
-                const book = BigInt(entity.key.slice(0, entity.key.indexOf(':')));
+            if (entity.type === TYPE.place) {
+                const [at] = await lib.store.worldQuery('places', { ids: [entity.id] });
+                if (!at) return null;
+                const { book } = at;
                 const [label] = await lib.store.worldQuery('worldbuildingLabels', { book, entities: [entity.id] });
                 if (!label) return null;
                 /** @type {(string | null)[]} */
@@ -498,7 +504,7 @@ export function nameStylesPorts({ libOf }) {
             if (book === null) return 'ok';
             const from = sharedField(world, id);
             const into = sharedField(to, id);
-            return lib.books.inWorld(BigInt(book), (form, commit) => lib.serialized(TYPE.nameStyle, USER_NAME_STYLES, async () => {
+            return lib.books.inWorld(BigInt(book), () => lib.serialized(TYPE.nameStyle, USER_NAME_STYLES, async () => {
                 const records = [];
                 const { id: userNameStyles } = await nameStyleEntity(lib, USER_NAME_STYLES, []);
                 const fromOwner = world === null ? userNameStyles : BigInt(world);
@@ -513,7 +519,7 @@ export function nameStylesPorts({ libOf }) {
                 const nameStyle = storedNameStyle(shared.nameStyle, fonts).nameStyle ?? {};
                 records.push(...basedOn(source, [{ kind: 'valueDelete', entity: fromOwner, field: from }]));
                 records.push(...basedOn(target, [{ kind: 'jsonValue', entity: intoOwner, field: into, json: JSON.stringify({ name: shared.name, nameStyle }) }]));
-                await commit(records);
+                await lib.store.commit(records);
                 return 'ok';
             }));
         },
@@ -522,8 +528,8 @@ export function nameStylesPorts({ libOf }) {
             if (file.size > FONT_BYTES_AT_MOST) return { rejected: `Fonts can be at most ${FONT_BYTES_AT_MOST / 1024 / 1024} MB.` };
             const id = await putFont(who.user.directories.root, await fs.promises.readFile(file.path));
             if (id === null) return { rejected: 'That file isn’t a font. Use a WOFF2, WOFF, TTF or OTF file.' };
-            const done = await lib.books.inWorld(BigInt(world), async (form, commit) => {
-                await commit(fontRecords(BigInt(world), [{ id, name }]));
+            const done = await lib.books.inWorld(BigInt(world), async () => {
+                await lib.store.commit(fontRecords(BigInt(world), [{ id, name }]));
                 return 'ok';
             });
             return done === 'ok' ? { id } : 'missing';

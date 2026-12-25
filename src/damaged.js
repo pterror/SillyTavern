@@ -44,8 +44,8 @@ export const isDamage = error => error instanceof DamagedItem || error instanceo
 
 /** @type {Map<number | null, string>} */
 const KINDS = new Map([
-    [TYPE.character, 'character'], [TYPE.group, 'group'], [TYPE.book, 'lorebook'], [TYPE.ownedBook, 'character\'s lorebook'],
-    [TYPE.entry, 'lorebook entry'], [TYPE.tag, 'tag'], [TYPE.persona, 'persona'],
+    [TYPE.character, 'character'], [TYPE.book, 'lorebook'],
+    [TYPE.entry, 'lorebook entry'], [TYPE.place, 'lorebook entry'], [TYPE.tag, 'tag'], [TYPE.history, 'history'],
 ]);
 
 /**
@@ -73,11 +73,11 @@ async function refusalFor(store, { kind, id }) {
     if (kind === 'session') return new DamagedRefusal('This chat\'s position');
     const { type, key, name } = await readableOf(store, id);
     const noun = KINDS.get(type) ?? 'saved item';
-    if (type === TYPE.entry && key !== null) {
-        const colon = key.indexOf(':');
-        const book = await readableOf(store, BigInt(key.slice(0, colon)));
-        const where = book.name ?? (book.type === TYPE.book ? book.key : null);
-        return new DamagedRefusal(`The ${noun} ${name === null ? key.slice(colon + 1) : `"${name}"`}${where === null ? '' : ` in "${where}"`}`);
+    if (type === TYPE.entry) {
+        /** @type {{ key: string }[][]} */
+        const [holders] = await store.worldQuery('entryPlaces', { entries: [id] });
+        const where = holders.map(({ key: book }) => `"${book}"`).join(', ');
+        return new DamagedRefusal(`The ${noun} ${name === null ? id : `"${name}"`}${where === '' ? '' : ` in ${where}`}`);
     }
     const shown = name ?? (type === TYPE.character || type === TYPE.book ? key : null);
     return new DamagedRefusal(shown === null ? `The ${noun} with id ${id}` : `The ${noun} "${shown}"`);

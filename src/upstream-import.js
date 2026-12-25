@@ -68,14 +68,16 @@ async function importCharLore(store, report) {
             report.notImported.push({ file: CHAR_LORE_SOURCE, why: `not a character's extra books: ${JSON.stringify(entry)}` });
             continue;
         }
-        /** @type {string[]} */
+        /** @type {bigint[]} */
         const known = [];
         for (const book of entry.extraBooks) {
-            if (typeof book === 'string' && book && await store.lib.books.exists(book)) known.push(book);
+            const found = typeof book === 'string' ? await store.lib.books.find(book) : null;
+            if (found?.defined) known.push(found.id);
             else report.notImported.push({ file: CHAR_LORE_SOURCE, why: `${entry.name}: no book named ${JSON.stringify(book)}` });
         }
         if (known.length === 0) continue;
-        if (await store.lib.extraLinks(`${entry.name}.png`, 'add', known) === null) {
+        const [character] = await store.lib.ids(TYPE.character, [`${entry.name}.png`]);
+        if (character === null || await store.lib.extraLinks(character, 'add', known) === null) {
             report.notImported.push({ file: CHAR_LORE_SOURCE, why: `no character with the avatar ${entry.name}.png` });
         }
     }
@@ -287,9 +289,8 @@ async function importWorlds(store, directories, report, actor, paced) {
                 report.notImported.push({ file: where, why: 'not a World Info book (no entries)' });
             } else if (await store.lib.books.exists(name)) {
                 report.present.push({ file: where, why: `a book named "${name}" is in the store already` });
-            } else if (await store.lib.books.write(name, content, actor) === 'card copy') {
-                report.notImported.push({ file: where, why: 'a copy of a character\'s embedded lorebook; the character keeps its own' });
             } else {
+                await store.lib.books.write(name, content, actor);
                 report.imported.worlds++;
             }
         } catch (err) {
