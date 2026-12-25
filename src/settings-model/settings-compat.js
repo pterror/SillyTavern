@@ -11,7 +11,7 @@ import { CONVERTED_SETTINGS, choiceByName, valueFromUpstream } from '../../publi
 import { sameColor } from '../../public/scripts/css-color.js';
 import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
 import { BIAS_SUFFIX, holdsSection, presetDraft, presetOf, presetsIn, sectionFile, switchStatement } from './presets.js';
-import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
+import { contextWithStoryPrompts, unconvertedWarnings, withoutUnchosenStory } from './story-string.js';
 import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defaults.js';
 import { CONNECTION_TYPES, connectionOfPage, connectionPage, hasModes, modeOf, modelPathOf, secretKeyOfType, typeOfPickers } from '../../public/scripts/connection-settings.js';
 import { capabilitiesFromUpstream, capabilitiesToUpstream } from './capabilities.js';
@@ -611,7 +611,7 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
 
     const context = at(settings, 'power_user.context');
     if (context && typeof context === 'object') {
-        const converted = contextWithStoryPrompts(context);
+        const converted = contextWithStoryPrompts(withoutUnchosenStory(context));
         settings.power_user.context = converted.context;
         warnings.push(...unconvertedWarnings('power_user.context', converted.unconverted));
     }

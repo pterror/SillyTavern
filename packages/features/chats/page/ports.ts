@@ -43,6 +43,8 @@ export type PromptShown = {
     readonly total: number;
     readonly most: number;
     readonly parts: readonly { readonly part: string; readonly tokens: number }[];
+    /** What the context template has no place for, and how many of each. */
+    readonly leftOut: readonly { readonly part: string; readonly count: number }[];
 };
 
 /** The versions of a message, or with `message` null those of the greeting at the start. */

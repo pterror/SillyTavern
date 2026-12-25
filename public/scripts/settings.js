@@ -2241,12 +2241,28 @@ export const CONTEXT_PROMPTS = setting('context/prompts', {
     tags: ['formatting', 'context-template'],
     default: [
         {
+            identifier: 'extension_prompts_before',
+            name: 'Extension Prompts (before)',
+            marker: true,
+            prefix: '',
+            suffix: '\n',
+            when: { not: { empty: 'extension_prompts_before' } },
+        },
+        {
             identifier: 'system_prompt',
             name: 'System Prompt',
             marker: true,
             prefix: '',
             suffix: '\n',
             when: { not: { empty: 'system_prompt' } },
+        },
+        {
+            identifier: 'world_info_before',
+            name: 'World Info (before)',
+            marker: true,
+            prefix: '',
+            suffix: '\n',
+            when: { not: { empty: 'world_info_before' } },
         },
         {
             identifier: 'char_description',
@@ -2273,12 +2289,28 @@ export const CONTEXT_PROMPTS = setting('context/prompts', {
             when: { not: { empty: 'scenario' } },
         },
         {
+            identifier: 'world_info_after',
+            name: 'World Info (after)',
+            marker: true,
+            prefix: '',
+            suffix: '\n',
+            when: { not: { empty: 'world_info_after' } },
+        },
+        {
             identifier: 'persona_description',
             name: 'Persona Description',
             marker: true,
             prefix: '',
             suffix: '\n',
             when: { not: { empty: 'persona_description' } },
+        },
+        {
+            identifier: 'extension_prompts_after',
+            name: 'Extension Prompts (after)',
+            marker: true,
+            prefix: '',
+            suffix: '\n',
+            when: { not: { empty: 'extension_prompts_after' } },
         },
     ],
 });
@@ -2287,11 +2319,15 @@ export const CONTEXT_PROMPT_ORDER = setting('context/prompt_order', {
     control: editor('prompt-order'),
     tags: ['formatting', 'context-template'],
     default: [
+        { identifier: 'extension_prompts_before', enabled: true },
         { identifier: 'system_prompt', enabled: true },
+        { identifier: 'world_info_before', enabled: true },
         { identifier: 'char_description', enabled: true },
         { identifier: 'char_personality', enabled: true },
         { identifier: 'scenario', enabled: true },
+        { identifier: 'world_info_after', enabled: true },
         { identifier: 'persona_description', enabled: true },
+        { identifier: 'extension_prompts_after', enabled: true },
     ],
 });
 export const SYSPROMPT_CONTENT = setting('sysprompt/content', {

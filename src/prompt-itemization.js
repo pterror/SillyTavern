@@ -32,6 +32,12 @@ export async function promptSummaryOf(built) {
  * @property {number} examples_count
  * @property {number} total
  * @property {PromptPart[]} parts in order of first appearance; none empty
+ * @property {LeftOutPart[]} [left_out] what would have been sent, but the context template has no place for; absent if
+ *   nothing
+ */
+
+/**
+ * @typedef {{ part: PromptPartName, count: number }} LeftOutPart `count`: how many texts of that part
  */
 
 /**

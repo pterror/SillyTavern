@@ -53,6 +53,7 @@ type Itemization = {
     total: number;
     max_context: number;
     parts: { part: string; tokens: number }[];
+    left_out?: { part: string; count: number }[];
     rawPrompt: unknown;
 };
 
@@ -72,12 +73,20 @@ const promptText = (prompt: unknown): string =>
               .join('\n\n')
         : contentOf(prompt);
 
-const promptShown = ({ preset, total, max_context: most, parts, rawPrompt }: Itemization): PromptShown => ({
+const promptShown = ({
+    preset,
+    total,
+    max_context: most,
+    parts,
+    left_out: leftOut = [],
+    rawPrompt,
+}: Itemization): PromptShown => ({
     text: promptText(rawPrompt),
     preset: preset as Data | null,
     total,
     most,
     parts,
+    leftOut,
 });
 
 const asked = ({ history, at, greeting }: Where) => ({

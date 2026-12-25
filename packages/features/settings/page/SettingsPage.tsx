@@ -7,13 +7,15 @@ import type { Text } from '@st/protocol/text';
 import { useCommands, useTab } from '@st/page/app';
 import { LIVE_VIEW, VIEW, placeOfPage, samplerSelectOf } from '../protocol.ts';
 import type { ConnectionStatus, LiveView, PageTag, SettingsView } from '../protocol.ts';
-import { TAGS } from '../settings-index.js';
+import { SETTINGS, TAGS } from '../settings-index.js';
 import type { SectionTag, ShownSetting } from '../settings-index.js';
 import { isVisible } from '../shown.ts';
 import { useEditors } from './editors.ts';
 import { PageLevels } from './PageLevels.tsx';
 import { SettingControl } from './SettingControl.tsx';
 import { shownSetting } from './setting.ts';
+import { missingStoryPlaces } from '../story-places.ts';
+import type { StoryPlace } from '../story-places.ts';
 
 function statusText(status: ConnectionStatus): Text {
     switch (status.state) {
@@ -96,6 +98,36 @@ function useRecheckWhenShown(): void {
     );
 }
 
+const PLACES: Record<StoryPlace, Text> = {
+    system_prompt: text`System prompt`,
+    world_info_before: text`Lorebook entries before the character`,
+    world_info_after: text`Lorebook entries after the character`,
+    char_description: text`Description`,
+    char_personality: text`Personality`,
+    scenario: text`Scenario`,
+    persona_description: text`Persona description`,
+    extension_prompts_before: text`Notes before the prompt`,
+    extension_prompts_after: text`Notes after the prompt`,
+};
+
+// What the context template in use leaves out of every prompt.
+function LeftOut(): View {
+    const { client } = useTab();
+    const view = client.view<SettingsView>(VIEW);
+    const missing = () => {
+        const current = view();
+        if (current === undefined || current.api.main === 'openai') return [];
+        const valueOf = (name: string) => current.values[name] ?? SETTINGS[name]?.default;
+        return missingStoryPlaces(valueOf('context/prompts'), valueOf('context/prompt_order'));
+    };
+    return (
+        <Show when={missing().length > 0}>
+            <Status tone="warning" text={text`This context template has no place for these, so they are never sent:`} />
+            <For each={missing()}>{(place) => <Note text={PLACES[place]} />}</For>
+        </Show>
+    );
+}
+
 type Group = { section: SectionTag | null; settings: { name: string; data: ShownSetting }[] };
 
 // Settings without a section tag first, then one group per section tag (a setting's second tag), in order of first use.
@@ -140,6 +172,9 @@ export function SettingsPage(props: { tag: PageTag; chat?: Child; presets?: Chil
     };
     const controls = (group: Group) => (
         <Stack>
+            <Show when={group.section === 'context-template'}>
+                <LeftOut />
+            </Show>
             <For each={group.settings}>
                 {(setting) => <SettingControl setting={setting.name} data={setting.data} />}
             </For>
