@@ -13,21 +13,27 @@ export function Question(props: { page: ChatPage; at: string | null }): View {
                     <Status
                         tone="info"
                         text={
-                            asked().others === 1
-                                ? text`This is also part of 1 other line.`
-                                : text`This is also part of ${asked().others} other lines.`
+                            asked().isElsewhere
+                                ? text`That version is part of ${asked().others} other lines.`
+                                : asked().others === 1
+                                  ? text`This is also part of 1 other line.`
+                                  : text`This is also part of ${asked().others} other lines.`
                         }
                     />
                     <Button
                         label={asked().removes ? text`Delete it from all of them` : text`Change it in all of them`}
                         onPress={() => asked().choose({ how: 'inPlace' })}
                     />
-                    <Button
-                        label={
-                            asked().removes ? text`Delete it only from this line` : text`Change it only in this line`
-                        }
-                        onPress={() => asked().choose({ how: 'beside' })}
-                    />
+                    <Show when={!asked().isElsewhere}>
+                        <Button
+                            label={
+                                asked().removes
+                                    ? text`Delete it only from this line`
+                                    : text`Change it only in this line`
+                            }
+                            onPress={() => asked().choose({ how: 'beside' })}
+                        />
+                    </Show>
                     <Button label={text`Cancel`} icon="close" onPress={() => props.page.questions.drop(props.at)} />
                 </Row>
             )}

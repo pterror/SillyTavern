@@ -145,8 +145,8 @@ function OpenedDialog(props: { page: ChatPage; opened: Opened }): View {
                 },
                 remove: async (message) => {
                     const isShown = line.messages().some((shown) => shown.message === message);
-                    const way = isShown ? {} : ({ how: 'inPlace' } as const);
-                    const isGone = await remove(page, message, 'swipe', text`The version was deleted.`, way);
+                    const elsewhere = isShown ? null : { askAt: opened.message.message };
+                    const isGone = await remove(page, message, 'swipe', text`The version was deleted.`, elsewhere);
                     // The question is at the message.
                     if (!isGone) page.close();
                 },

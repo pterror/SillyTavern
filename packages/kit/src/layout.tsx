@@ -7,6 +7,7 @@ import { text } from '@st/protocol/text';
 import { Button } from './button.tsx';
 import { createSettle } from './field.tsx';
 import { focusesBy } from './focus.ts';
+import { Icon } from './icons.tsx';
 import { idOf } from './reference.ts';
 import { TextView } from './text.tsx';
 import { drawChild } from './view.ts';
@@ -175,6 +176,7 @@ export function Section(props: SectionProps): JSX.Element {
             <div {...disclosure.propsOf(root)}>
                 <Dynamic component={tag} data-part="title">
                     <button {...disclosure.propsOf(trigger!)} type="button">
+                        <Icon name={open() ? 'down' : 'next'} />
                         <TextView text={props.title} />
                     </button>
                 </Dynamic>

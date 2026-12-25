@@ -194,6 +194,9 @@
 
     [data-kit='section'][data-collapsible] [data-part='title'] > button {
         all: unset;
+        display: inline-flex;
+        align-items: center;
+        gap: var(--st-space-2);
         cursor: pointer;
     }
 

@@ -509,7 +509,23 @@ test('a message is put before the first one like before any other', async () => 
     assert.deepEqual((await other.line()).messages.map((/** @type {any} */ m) => m.text).reverse(), ['zeroth', 'first', 'elsewhere']);
 });
 
-test('messages are written as anyone, and said to be someone else\'s', async () => {
+test('what is attached is refused for one line alone, not dropped, unless the text changes too', async () => {
+    const t = tab();
+    await t.act('chats.start', only(cat));
+    const { history } = t;
+    const { messages: [first] } = await t.act('messages.add', { history, after: null, messages: [{ text: 'a letter' }, { text: 'here' }] });
+    const other = tab();
+    await other.act('chats.open', { history, at: first });
+    await other.act('messages.add', { history, after: first, messages: [{ text: 'elsewhere' }] });
+    const media = [{ type: 'image', url: '/user/images/letter.png' }];
+    const edit = (/** @type {object} */ changes, /** @type {string} */ how) => t.act('messages.edit', { history, edits: [{ message: first, extra: { media }, ...changes }], how });
+    await assert.rejects(edit({}, 'beside'), /in all of them/);
+    const attached = async (/** @type {any} */ from) => (await from.line()).messages[1].extra.media ?? null;
+    assert.equal((await edit({ text: 'a wet letter' }, 'beside')).done, true);
+    assert.deepEqual([await attached(t), await attached(other)], [media, null]);
+});
+
+test('messages are written as anyone,and said to be someone else\'s', async () => {
     const t = tab();
     await t.act('chats.start', only(cat));
     const { history } = t;

@@ -9,7 +9,6 @@ import { NEW_NOTE } from './Changes.tsx';
 import { done } from './model.ts';
 import type { ChatPage } from './model.ts';
 import type { Deleted } from './ports.ts';
-import type { Way } from './questions.ts';
 import type { Row } from './rows.ts';
 
 /** Where in the chat's tab the keyboard is: the text box, a message's editor, or neither. */
@@ -53,21 +52,24 @@ const isLastReply = (row: Row | null) =>
     row !== null && row.isNewest && row.message !== null && row.message.role === 'assistant';
 const isIdleReply = (row: Row | null) => isLastReply(row) && (row!.reply === null || row!.reply.error !== null);
 
-/** `way`: said already; else the user is asked if other lines go through it, and false comes back. */
+/**
+ * If other lines go through it, the user is asked, and false comes back. `elsewhere`: for a message that isn't on the
+ * line shown, the one of that line to ask at.
+ */
 export function remove(
     page: ChatPage,
     message: string,
     what: Actions['messages.delete']['what'],
     about: Text,
-    way: Way = {},
+    elsewhere: { askAt: string | null } | null = null,
 ) {
     const { client, ports, line } = page;
     const { history } = line;
     const at = line.at();
     return page.questions.change<Deleted>({
-        at: message,
+        at: elsewhere === null ? message : elsewhere.askAt,
         removes: true,
-        way,
+        isElsewhere: elsewhere !== null,
         send: (chosen) => client.send('messages.delete', { history, message, what, ...chosen }),
         made(outcome) {
             page.select(message, false);

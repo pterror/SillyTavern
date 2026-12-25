@@ -2732,6 +2732,8 @@ export class ChatEngine {
             const asStart = from === 0 ? await this.startWriter(tree) : null;
             /** @type {Parameters<ChatEngine['apart']>[2]} */
             const instead = [];
+            /** Whether a change is to something that isn't part of a message's identity, such as what is attached. */
+            let isUntold = false;
             for (let i = from; i < to; i++) {
                 const s = stored.get(path[i]);
                 const edit = asked.get(i);
@@ -2744,9 +2746,18 @@ export class ChatEngine {
                 if (patched === null) return { ok: false, reason: 'no content' };
                 const next = await authoredContent(now, i === 0 && asStart ? asStart(patched) : patched, writer);
                 if (now.mes && !next.mes) return { ok: false, reason: 'refused to blank stored text' };
-                instead.push({ of: s.id, put: (placing, under) => this.addVersion(placing, s, next, under, who) });
+                const isChanged = JSON.stringify(patched) !== JSON.stringify(storedForm(now));
+                instead.push({
+                    of: s.id,
+                    put: async (placing, under) => {
+                        const id = await this.addVersion(placing, s, next, under, who);
+                        if (isChanged && id === s.id) isUntold = true;
+                        return id;
+                    },
+                });
             }
-            return this.apart(tree, { path, from, to }, instead, who);
+            const plan = await this.apart(tree, { path, from, to }, instead, who);
+            return isUntold ? { ok: false, reason: 'the same message' } : plan;
         });
     }
 

@@ -9,6 +9,8 @@ export type Asked = {
     /** How many other lines go through the state. */
     readonly others: number;
     readonly removes: boolean;
+    /** Whether the state is on none but those lines. */
+    readonly isElsewhere: boolean;
     /** Makes the change; rejects with a Text if it can't be made. */
     readonly choose: (way: Way) => Promise<void>;
 };
@@ -19,8 +21,8 @@ type StateChange<T> = {
     at: string | null;
     /** Whether the state goes. */
     removes?: boolean;
-    /** What the user said already. */
-    way?: Way;
+    /** Whether the state isn't on the line shown; `at` is then the one of that line to ask at. */
+    isElsewhere?: boolean;
     send: (way: Way) => Promise<ActionResult>;
     /** Told the outcome once it is made. */
     made?: (outcome: T) => unknown;
@@ -52,20 +54,24 @@ export function stateQuestions(done: (answer: Promise<ActionResult>) => Promise<
         /**
          * Resolves to true once it is made, or to false once the user is asked. Rejects with a Text if it can't be made.
          */
-        async change<T>({ at, removes = false, way = {}, send, made, dropped }: StateChange<T>): Promise<boolean> {
-            const make = async (chosen: Way) => {
+        async change<T>(change: StateChange<T>): Promise<boolean> {
+            const { at, removes = false, isElsewhere = false, send, made, dropped } = change;
+            const make = async (chosen: Way): Promise<boolean> => {
                 const outcome = await done(send(chosen));
                 const { done: isDone = true, others = 0 } = (outcome ?? {}) as Partial<Changed>;
                 if (!isDone) {
+                    // The one line is the state's own, so nothing else changes with it.
+                    if (isElsewhere && others === 1) return await make({ how: 'inPlace' });
                     drop(at);
-                    put(at, { others, removes, choose: async (next) => void (await make(next)), dropped });
+                    const choose = async (next: Way) => void (await make(next));
+                    put(at, { others, removes, isElsewhere, choose, dropped });
                     return false;
                 }
                 put(at, null);
                 await made?.(outcome as T);
                 return true;
             };
-            return await make(way);
+            return await make({});
         },
         drop,
     };

@@ -21,6 +21,7 @@ const SAID = Object.freeze({
     'no content': 'There is nothing to save.',
     'refused to blank stored text': 'A message can’t be emptied. Delete it instead.',
     'an alternative with this text already exists': 'Another swipe already says this.',
+    'the same message': 'Only a message that says something else can be for one line alone. Change it in all of them, or change the text too.',
     'nothing back': 'There is nothing to go back to.',
     'nothing forward': 'There is nothing to go forward to.',
     'moved meanwhile': 'The tab went elsewhere meanwhile.',
