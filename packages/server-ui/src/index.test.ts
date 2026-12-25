@@ -346,6 +346,16 @@ test('a tab opened again is in the chat its session was in', async () => {
     expect(changesOf(window.pushes).at(-1)).toMatchObject({ v: { value: { chat: '9' } } });
 });
 
+test('an open tab follows its session to another chat', async () => {
+    const window = await windowOf();
+    const session = newSession();
+    window.connection.attach(session);
+    await send(session, 'view.open', { key: 'count' });
+    lastChats.set(session, { tree: '9' });
+    await ui.sessionMoved(alice, session);
+    await expect.poll(() => changesOf(window.pushes).at(-1)).toMatchObject({ f: { value: { r: { chat: { s: '9' } } } } });
+});
+
 test('a tab acting for another reads its chat, and follows it', async () => {
     const window = await windowOf();
     const page = newSession();

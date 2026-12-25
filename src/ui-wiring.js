@@ -844,7 +844,19 @@ const personas = personasFeature(personaPorts({
  */
 const pageOf = (spec, feature) => (feature.subject ? { ...spec, subject: feature.subject } : spec);
 
-export const tabs = tabsFeature(tabPorts, [
+export const tabs = tabsFeature({
+    ...tabPorts,
+    async goTo(user, session, ...to) {
+        const rejected = await tabPorts.goTo(user, session, ...to);
+        if (rejected === null) await ui.sessionMoved(user, session);
+        return rejected;
+    },
+    async startChat(user, session, start) {
+        const rejected = await tabPorts.startChat(user, session, start);
+        if (rejected === null) await ui.sessionMoved(user, session);
+        return rejected;
+    },
+}, [
     pageOf(RECENT_HISTORY_PAGE, recentHistory.feature),
     pageOf(BACKGROUNDS_PAGE, backgrounds),
     PRESETS_PAGE,

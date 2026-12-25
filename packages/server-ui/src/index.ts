@@ -190,6 +190,8 @@ export type Ui = {
     router: Router;
     connect(user: User, home: string, device: string | null, page: PageEnd): Connection;
     showChat(user: User, session: string, device: string | null, chat: ChatRef | null): void;
+    // The session's tab, if it is open, follows the session to the chat it is in now (`UiOptions.lastChat`).
+    sessionMoved(user: User, session: string): Promise<void>;
     // Marks views `keys` dirty in every tab of the user, for state outside the store.
     changed(user: User, keys: string[]): void;
     // Marks dirty, in every window of the user, views currently being read and views whose last read depends on
@@ -948,6 +950,14 @@ export function createUi(
         showChat(user, session, device, chat) {
             const tab = tabOf(user, session, device);
             if (tab.chat?.tree === chat?.tree) return;
+            tab.chat = chat;
+            markChatFollowers(tab, null);
+        },
+        async sessionMoved(user, session) {
+            const tab = tabs.get(session);
+            if (lastChat === undefined || !tab || !sameUser(tab.user, user)) return;
+            const chat = await lastChat(user, session);
+            if (tabs.get(session) !== tab || tab.chat?.tree === chat?.tree) return;
             tab.chat = chat;
             markChatFollowers(tab, null);
         },
