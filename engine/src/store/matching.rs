@@ -7,6 +7,7 @@ use super::library::parse_uvarint;
 use super::places::{self, Edge};
 use super::{bin, book_stats, history};
 use crate::keyspace::val::get_u64;
+use crate::log::format::FieldRef;
 
 /// The order of an entry's keys and of its other lists.
 fn items(view: &View, entry: u64) -> Result<Vec<Js>, StoreError> {
@@ -26,9 +27,13 @@ fn items(view: &View, entry: u64) -> Result<Vec<Js>, StoreError> {
     Ok(out)
 }
 
-fn values(view: &View, entry: u64) -> Result<Vec<Js>, StoreError> {
+fn values(
+    view: &View,
+    entry: u64,
+    found: Vec<(FieldRef, bool, Option<Vec<u8>>)>,
+) -> Result<Vec<Js>, StoreError> {
     let mut out = Vec::new();
-    for (f, json, value) in book_stats::values_to_match(view, entry)? {
+    for (f, json, value) in found {
         let value = match value {
             Some(v) => v,
             None if json => history::json_value(view, entry, &f)?.unwrap_or_default(),
@@ -52,7 +57,9 @@ pub fn matching(view: &View, book: u64, after: Option<Edge>, limit: usize) -> Re
     for place in listed {
         let mut o = vec![("place", Js::Big(place.id))];
         o.extend(place.js());
-        o.push(("values", Js::Arr(values(view, place.entry)?)));
+        let found = book_stats::values_to_match(view, place.entry)?;
+        o.push(("decorators", if found.decorators.is_empty() { Js::Null } else { Js::Text(found.decorators) }));
+        o.push(("values", Js::Arr(values(view, place.entry, found.values)?)));
         o.push(("items", Js::Arr(items(view, place.entry)?)));
         rows.push(Js::Obj(o));
     }

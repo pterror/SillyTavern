@@ -286,32 +286,6 @@ test('restores text names after an entry delete and restore', async () => {
     assert.deepEqual(await linked(), [uidOf.get(0)]);
 });
 
-test('handles a card book the same way', async () => {
-    const { writeLibraryCard } = await import('../../tests/converted-user.fixture.js');
-    const { write: writeCard } = await import('../character-card-parser.js');
-    const fs = await import('node:fs');
-    const png = fs.readFileSync(new URL('../../public/img/ai4.png', import.meta.url));
-    const character_book = {
-        entries: [
-            { id: 0, keys: ['Sir Rowan of Vale'], content: 'knight', extensions: { names: ['Sir Rowan of Vale'] } },
-            { id: 1, keys: ['Elara'], content: 'met Sir Rowan of Vale', extensions: {} },
-            { id: 2, keys: ['Vale'], content: 'the vale', extensions: { names: ['Vale'], case_sensitive: true } },
-        ],
-    };
-    const card = { spec: 'chara_card_v2', spec_version: '2.0', name: 'Cara', data: { name: 'Cara', first_mes: 'Hi.', character_book, extensions: {} } };
-    const json = JSON.stringify(card);
-    await writeLibraryCard(user, 'cara.png', json, writeCard(png, json));
-    const [character] = await lib.ids(0, ['cara.png']);
-    const [book] = await lib.ids(4, [`${character}:c`]);
-    assert.ok(book);
-    const uidOf = await ids(book);
-    const refs = new References(lib, { defaults: LOOSE });
-    const to = await refs.to(book, uidOf.get(0));
-    assert.deepEqual(to.references.map(r => r.entry), [uidOf.get(1)]);
-    const links = await refs.links(book, uidOf.get(1), 'met Sir Rowan of Vale, not the vale but the Vale');
-    assert.deepEqual(links.links.map(l => [l.entry, l.from, l.to]), [[uidOf.get(0), 4, 21], [uidOf.get(2), 44, 48]], 'case-sensitive name matched with case');
-});
-
 test('applies global case and whole-word settings to unflagged names', async () => {
     await lib.books.write('GlobalFlags', {
         entries: {

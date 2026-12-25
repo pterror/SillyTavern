@@ -15,7 +15,7 @@ use super::{commit_checks, name_suggestion, references, relations, sorts, world_
 use crate::keyspace::val::Val;
 use crate::log::format::{FieldRef, get_uvarint, put_uvarint};
 
-/// `(entity, field, is it JSON)` → the value's bytes and hash, then the value itself if it `goes_along`.
+/// `(entity, field, is it JSON)` → the value's bytes and hash, then what `along` keeps of it.
 pub const STAT_FIELD: u64 = 219;
 pub const STAT_ENTRY: u64 = 220;
 pub const STAT_BOOK: u64 = 221;
@@ -98,23 +98,40 @@ fn parse_field_stat(b: &[u8]) -> Result<(Stat, &[u8]), StoreError> {
     Ok((stat, &b[at..]))
 }
 
-/// Whether the row of an entry's value has the value too, so that matching reads neither the log nor the entry's text.
-fn goes_along(f: &FieldRef, bytes: i64) -> bool {
-    *f != FieldRef::Code(CONTENT) && bytes <= 1024
+const LONGEST_ALONG: usize = 1024;
+
+/// What the row of an entry's value has of the value, so that matching reads neither the log nor the entry's text: a value
+/// of up to `LONGEST_ALONG` bytes, and of the text the lines at its start that begin with `@@`, which are conditions.
+fn along<'a>(f: &FieldRef, v: &'a [u8]) -> &'a [u8] {
+    if *f != FieldRef::Code(CONTENT) {
+        return if v.len() <= LONGEST_ALONG { v } else { &[] };
+    }
+    let lines = v.split_inclusive(|b| *b == b'\n').take_while(|line| line.starts_with(b"@@"));
+    &v[..lines.map(<[u8]>::len).sum()]
 }
 
-/// The values of an entry but its text: field, whether it is JSON, bytes unless they are only in the log.
-pub fn values_to_match(view: &View, entry: u64) -> Result<Vec<(FieldRef, bool, Option<Vec<u8>>)>, StoreError> {
+pub struct ToMatch {
+    /// The values but the text: field, whether it is JSON, bytes unless they are only in the log.
+    pub values: Vec<(FieldRef, bool, Option<Vec<u8>>)>,
+    /// The lines at the start of the text that begin with `@@`; empty if there are none.
+    pub decorators: Vec<u8>,
+}
+
+pub fn values_to_match(view: &View, entry: u64) -> Result<ToMatch, StoreError> {
     let p = key::id(STAT_FIELD, entry);
-    let mut out = Vec::new();
+    let mut out = ToMatch { values: Vec::new(), decorators: Vec::new() };
     for (k, b) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
         let f = super::library::field_after(&k, STAT_FIELD)?;
+        let (stat, value) = parse_field_stat(&b)?;
+        let json = k.last() == Some(&1);
         if f == FieldRef::Code(CONTENT) {
+            if !json {
+                out.decorators = value.to_vec();
+            }
             continue;
         }
-        let (stat, value) = parse_field_stat(&b)?;
-        let value = goes_along(&f, stat.bytes).then(|| value.to_vec());
-        out.push((f, k.last() == Some(&1), value));
+        let value = (stat.bytes as usize <= LONGEST_ALONG).then(|| value.to_vec());
+        out.values.push((f, json, value));
     }
     Ok(out)
 }
@@ -242,8 +259,8 @@ fn stat_written(
             let mut b = Vec::new();
             put_uvarint(&mut b, now.bytes as u64);
             put_uvarint(&mut b, now.hash as u64);
-            if kind == ENTRY && goes_along(f, now.bytes) {
-                b.extend_from_slice(v);
+            if kind == ENTRY {
+                b.extend_from_slice(along(f, v));
             }
             out.put(k, b);
         } else {
