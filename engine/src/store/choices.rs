@@ -1,4 +1,5 @@
 use super::StoreError;
+use super::bin::is_hidden;
 use super::books::{self, BOOK};
 use super::chat_query::Js;
 use super::derive::{Deriver, Loc, Out, View};
@@ -128,7 +129,14 @@ impl Deriver for BookChoose {
                 found.push(b);
             }
         }
-        refs_record(id(&rec, 0), id(&rec, 1), &found)
+        let (owner, slot) = (id(&rec, 0), id(&rec, 1));
+        // One in the bin has no name to be chosen by, and is chosen again once it is back.
+        for b in books_of(view, owner, slot)? {
+            if is_hidden(view, b)? {
+                found.push(b);
+            }
+        }
+        refs_record(owner, slot, &found)
     }
 
     fn derive(&self, _: &Record, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {
@@ -315,10 +323,7 @@ pub fn choices(view: &View, owners: &[u64]) -> Result<Js, StoreError> {
             let (_, books) = parse_chosen(&v)?;
             let mut named = Vec::with_capacity(books.len());
             for b in books {
-                let k = match entity_info(view, b)? {
-                    Some((BOOK, k, _)) => Js::Text(k),
-                    _ => Js::Null,
-                };
+                let k = books::name_of(view, b)?.map_or(Js::Null, Js::Text);
                 named.push(Js::Obj(vec![("id", Js::Big(b)), ("key", k)]));
             }
             slots.push(Js::Obj(vec![

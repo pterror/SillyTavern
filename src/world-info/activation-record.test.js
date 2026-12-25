@@ -17,9 +17,9 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
 
 {
     const entries = [
-        { uid: '1', world: 'w', book: '7', id: '101', key: ['dragon'], content: 'The dragon guards a cave.', position: 4, depth: 2, role: 0 },
-        { uid: '2', world: 'w', book: '7', id: '102', key: ['cave'], content: 'The cave is dark.' },
-        { uid: '3', world: 'w', book: '7', id: '103', key: [], constant: true, content: 'Always.' },
+        { book: '7', id: '101', key: ['dragon'], content: 'The dragon guards a cave.', position: 4, depth: 2, role: 0 },
+        { book: '7', id: '102', key: ['cave'], content: 'The cave is dark.' },
+        { book: '7', id: '103', key: [], constant: true, content: 'Always.' },
     ];
     const messages = ['I see a dragon', 'hello there'];
     const { trace } = await activateWorldInfoEntries(entries, messages, {
@@ -30,17 +30,17 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
         injects: [],
     });
     assert.ok(record);
-    const byUid = Object.fromEntries(record.entries.map(e => [e.ref.entry, e]));
-    const dragon = byUid['101'];
+    const byEntry = Object.fromEntries(record.entries.map(e => [e.ref.entry, e]));
+    const dragon = byEntry['101'];
     assert.equal(dragon.reason, 'key');
     assert.deepEqual(dragon.ref, { book: '7', entry: '101' });
     assert.deepEqual(dragon.keys, [{ key: 'dragon', in: [{ sent: true, spans: [[8, 14]], of: getStringHash('I see a dragon') }] }]);
     assert.deepEqual([dragon.position, dragon.depth, dragon.role], [4, 2, 0]);
-    const cave = byUid['102'];
+    const cave = byEntry['102'];
     assert.equal(cave.reason, 'key');
     assert.deepEqual(cave.keys, [{ key: 'cave', in: [] }], 'key matched only in another entry: not placed in a message');
     assert.deepEqual(cave.via, [record.entries.indexOf(dragon)], 'entry whose text triggered it');
-    assert.equal(byUid['103'].reason, 'always');
+    assert.equal(byEntry['103'].reason, 'always');
     assert.deepEqual(record.cut, []);
 
     const sent = withSentMessage(record, 'n2');
@@ -49,17 +49,16 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
 
 {
     const entries = [
-        { uid: '3', world: 'w', book: '7', id: '103', key: ['dragon'], content: 'z', useProbability: true, probability: 0 },
-        { uid: '1', world: 'w', book: '7', id: '101', key: ['dragon'], content: 'x'.repeat(400), order: 2 },
-        { uid: '2', world: 'w', book: '7', id: '102', key: ['dragon'], content: 'y'.repeat(400), order: 1 },
+        { book: '7', id: '103', key: ['dragon'], content: 'z', useProbability: true, probability: 0 },
+        { book: '7', id: '101', key: ['dragon'], content: 'x'.repeat(400), order: 2 },
+        { book: '7', id: '102', key: ['dragon'], content: 'y'.repeat(400), order: 1 },
     ];
     const { activatedEntries, trace } = await activateWorldInfoEntries(entries, ['a dragon'], {
         maxContext: 1000, budgetPercent: 15, depth: 1, recursive: false, countTokens, random: () => 0.99,
     });
     const record = buildActivationRecord(trace, { messages: [{ nodeId: 'n', text: 'a dragon' }], injects: [] });
     assert.ok(record);
-    const activated = new Set(activatedEntries.map(e => e.uid));
-    assert.deepEqual(record.entries.map(e => e.ref.entry).sort(), [...activated].map(u => String(100 + Number(u))).sort());
+    assert.deepEqual(record.entries.map(e => e.ref.entry).sort(), activatedEntries.map(e => e.id).sort());
     const cut = Object.fromEntries(record.cut.map(c => [c.ref.entry, c.reason]));
     assert.equal(cut['103'], 'chance');
     assert.ok(Object.values(cut).includes('budget'), 'entry over budget recorded as cut');
@@ -67,8 +66,8 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
 
 {
     const entries = [
-        { uid: '1', world: 'w', book: '7', id: '101', key: ['tavern'], content: 'A', group: 'g' },
-        { uid: '2', world: 'w', book: '7', id: '102', key: ['tavern'], content: 'B', group: 'g' },
+        { book: '7', id: '101', key: ['tavern'], content: 'A', group: 'g' },
+        { book: '7', id: '102', key: ['tavern'], content: 'B', group: 'g' },
     ];
     const { activatedEntries, trace } = await activateWorldInfoEntries(entries, ['the tavern'], {
         maxContext: 4000, budgetPercent: 100, depth: 1, countTokens, random: () => 0,
@@ -80,7 +79,7 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
 }
 
 {
-    const entries = [{ uid: '4', world: 'w', book: '7', id: '104', key: ['inn'], content: 'An inn.' }];
+    const entries = [{ book: '7', id: '104', key: ['inn'], content: 'An inn.' }];
     const { trace } = await activateWorldInfoEntries(entries, ['the inn'], {
         maxContext: 4000, budgetPercent: 100, depth: 1, countTokens,
         globalScanData: {}, additionalScanInjects: ['an inn note'],
@@ -90,7 +89,7 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
 }
 
 {
-    const { trace } = await activateWorldInfoEntries([{ uid: '1', world: 'w', book: '7', id: '101', key: ['nope'], content: 'x' }], ['hello'], {
+    const { trace } = await activateWorldInfoEntries([{ book: '7', id: '101', key: ['nope'], content: 'x' }], ['hello'], {
         maxContext: 4000, budgetPercent: 100, depth: 1, countTokens,
     });
     assert.equal(buildActivationRecord(trace, { messages: [], injects: [] }), null, 'nothing activated: no record');

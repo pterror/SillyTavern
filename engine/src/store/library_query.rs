@@ -908,7 +908,8 @@ pub struct Entity {
     pub create_ms: Option<f64>,
     pub hashes: Vec<(u64, Vec<u8>)>,
     pub tag_order: Option<Option<f64>>,
-    pub link: Option<(u64, Vec<u8>, u64)>,
+    /// A character's main lorebook: its id, its name unless it is in the bin, and its version.
+    pub link: Option<(u64, Option<Vec<u8>>, u64)>,
     /// In the recycle bin.
     pub binned: bool,
 }
@@ -969,9 +970,7 @@ pub fn entity_with(view: &View, e: u64, only: Option<&Only>) -> Result<Option<En
         && let Some(b) = books::first_link(view, e)?
     {
         let r = books::resolve(view, b)?;
-        let k = library::entity_info(view, r)?
-            .map(|(_, k, _)| k)
-            .unwrap_or_default();
+        let k = books::name_of(view, r)?;
         let version = view
             .get(&key::id(key::VERSION, r))?
             .map(|b| super::kinds::parse_pos(&b))
@@ -1186,7 +1185,7 @@ pub fn entities_only(
         }));
     }
     let recs = view.records(&positions)?;
-    let mut books_seen: HashMap<u64, (Vec<u8>, u64)> = HashMap::new();
+    let mut books_seen: HashMap<u64, (Option<Vec<u8>>, u64)> = HashMap::new();
     let mut out = Vec::with_capacity(ids.len());
     for ((n, &e), plan) in ids.iter().enumerate().zip(plans) {
         let Some(plan) = plan else {
@@ -1252,9 +1251,7 @@ pub fn entities_only(
             let (k, version) = match books_seen.entry(r) {
                 std::collections::hash_map::Entry::Occupied(o) => o.get().clone(),
                 std::collections::hash_map::Entry::Vacant(v) => {
-                    let k = library::entity_info(view, r)?
-                        .map(|(_, k, _)| k)
-                        .unwrap_or_default();
+                    let k = books::name_of(view, r)?;
                     let version = view
                         .get(&key::id(key::VERSION, r))?
                         .map(|b| parse_pos(&b))
