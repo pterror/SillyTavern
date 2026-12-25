@@ -1,11 +1,16 @@
 import * as v from 'valibot';
+import { entityId, messageId } from '@st/protocol';
 import type { ActionSchemas } from '@st/protocol';
+import { draftChange } from '@st/protocol/documents';
+import type { Data } from '@st/protocol/text';
 
 export const RUNNING_VIEW = 'replies.running';
 
 // Replies being generated one after another in the tab's chat. `asked`: the generation id the page asked with; no page
 // has it if none asked. `after`: the message the current reply goes under or in place of, null until known or when it
 // starts the chat. `speaker` and `waiting`: ids of who speaks and of those who speak next, in order. `here`: whether this tab's session asked.
+// `text` and `reasoning`: all of the current reply so far, for a continuation with what it is added to; null before the
+// model wrote anything. `error`: it ended without a reply, and why; it stays until dismissed or another is started.
 export type RunningRound = {
     id: string;
     asked: string;
@@ -15,12 +20,46 @@ export type RunningRound = {
     speaker: { id: string; avatar: string; name: string } | null;
     waiting: string[];
     here: boolean;
+    text: Data | null;
+    reasoning: Data;
+    error: Data | null;
 };
 
 // `automatic`: whether replies go on by themselves in the tab's chat.
 export type RunningView = { rounds: RunningRound[]; automatic: boolean };
 
+const round = v.pipe(v.string(), v.uuid());
+const greeting = v.object({ speaker: entityId, id: v.pipe(v.number(), v.integer(), v.minValue(0)) });
+
+const start = v.object({
+    history: entityId,
+    // `normal`: a reply under `at`. `regenerate`: in place of the last ones. `swipe`: beside `at`. `continue`: more of it.
+    type: v.picklist(['normal', 'regenerate', 'swipe', 'continue']),
+    // A message, or null for the start, where `greeting` is the one shown.
+    at: v.nullable(messageId),
+    greeting: v.optional(greeting),
+    // What the user says first. A `sendKey` stored before isn't stored again. `draft`: what of it was typed, which
+    // leaves the draft as the message is stored.
+    message: v.optional(
+        v.object({
+            text: v.string(),
+            sendKey: v.pipe(v.string(), v.uuid()),
+            draft: v.optional(
+                v.object({
+                    owner: v.record(v.string(), v.unknown()),
+                    text: v.string(),
+                    changes: v.array(draftChange),
+                }),
+            ),
+        }),
+    ),
+});
+export type Start = v.InferOutput<typeof start>;
+
 export const actions = {
-    'replies.stop': v.object({ round: v.pipe(v.string(), v.uuid()) }),
+    // Answered once the user's message is stored and the reply is asked for. Outcome: the round's id.
+    'replies.start': start,
+    'replies.stop': v.object({ round }),
+    'replies.dismiss': v.object({ round }),
     'replies.automatic': v.object({ on: v.boolean() }),
 } satisfies ActionSchemas;

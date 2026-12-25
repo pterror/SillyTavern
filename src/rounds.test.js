@@ -12,7 +12,9 @@ const { newSessionKey } = await import('./chat-engine.js');
 const { statementKey } = await import('./held.js');
 const { isAutomatic, startAutomatic, stopAutomatic } = await import('./automatic-replies.js');
 const { generateTurn, router: generationRouter } = await import('./endpoints/generation.js');
-const { isUnwantedReply, roundOf, runningRounds, stopRound } = await import('./rounds.js');
+const { dismissFailure, failedRounds, isUnwantedReply, roundEvents, roundOf, runningRounds, stopRound } = await import('./rounds.js');
+const { startReply } = await import('./reply-start.js');
+const { noteReplyText } = await import('./reply-reasoning.js');
 const { writeAllSettings } = await import('./settings-store.js');
 const { readingPerRequest } = await import('./user-stores.js');
 
@@ -370,6 +372,43 @@ test('a tab that went to another chat isn\'t brought back by a reply', async () 
     (await nextAsked()).answer('Bo speaks.');
     await roundOf(id, 'u')?.done;
     assert.deepEqual(await store.chats.pointer(session), { tree: await treeOf(store, elsewhere), at: there });
+});
+
+test('a reply asked for over the connection: the message is stored first, and what is written can be read as it comes', async () => {
+    const owner = await newChat({ members: ['Ada'] });
+    const session = newSessionKey();
+    const { history } = await at(owner);
+    const context = { user: { handle: 'u', directories: /** @type {any} */ (directories) }, session, actsFor: session, device: null, chat: null };
+    /** @type {any} */
+    let pending;
+    const written = Promise.withResolvers();
+    const round = startReply(context, { history, type: 'normal', at: null, message: { text: 'Hello.', sendKey: randomUUID() } }, async (request, response) => {
+        pending = { round: response.locals.round, finish: { autoParse: true, prefix: '<think>', suffix: '</think>', trimSpaces: true, replyBias: '' } };
+        noteReplyText(pending, '<think>Who is it?</think>Hi');
+        await written.promise;
+        await generateTurn(request, response);
+    });
+    await new Promise(resolve => roundEvents.on('changed', () => round.current.written && resolve(undefined)));
+    const { mes, extra } = /** @type {any} */ (round.current.written)();
+    assert.deepEqual([mes, extra.reasoning], ['Hi', 'Who is it?']);
+    written.resolve(undefined);
+    await round.asking();
+    assert.deepEqual((await sessionPath(store, owner, session)).map(message => message.mes), ['Hello.']);
+    (await nextAsked()).answer('Ada speaks.');
+    await round.done;
+    assert.equal(round.error, null);
+    assert.deepEqual((await sessionPath(store, owner, session)).map(message => message.mes), ['Hello.', 'Ada speaks.']);
+});
+
+test('a reply that fails says why until it is dismissed', async () => {
+    const owner = await newChat({ members: ['Ada'] });
+    const session = newSessionKey();
+    const context = { user: { handle: 'u', directories: /** @type {any} */ (directories) }, session, actsFor: session, device: null, chat: null };
+    const round = startReply(context, { history: (await at(owner)).history, type: 'normal', at: null }, async (_request, response) => void response.status(500).send({ error: { message: 'Out of memory.' } }));
+    await round.asking();
+    assert.deepEqual(failedRounds('u').filter(each => each === round).map(each => each.error), ['Out of memory.']);
+    dismissFailure(round);
+    assert.ok(!failedRounds('u').includes(round));
 });
 
 test('automatic replies go on by themselves until the user stops one', async () => {

@@ -26,6 +26,8 @@ import { requestStore } from './user-stores.js';
  */
 
 const KEPT_MS = 10 * 60 * 1000;
+/** How often at most pages are told that a reply grew. */
+const WRITTEN_EVERY_MS = 50;
 const UNSTORED = new Set(['quiet', 'impersonate']);
 /** What the page asked for that holds for every turn; the rest was for the first. */
 const EVERY_TURN = ['history', 'response_length', 'skip_wian', 'force_name2', 'client_tools', 'stealth_tool_names', 'json_schema'];
@@ -50,6 +52,8 @@ export const roundEvents = new EventEmitter();
  * @property {{ id: string, avatar: string, name: string } | null} speaker null before one is chosen, and where nobody replies
  * @property {string | null} after the message the reply goes under or in place of, once known
  * @property {string} before the text a continuation is added to
+ * @property {(() => { mes: string, extra: { reasoning: string } }) | null} written the reply so far, as it would be
+ *   stored; null before the model wrote anything
  * @property {import('express').Request} request
  * @property {TurnResponse} response
  * @property {import('./generation-stop.js').StopEntry} entry
@@ -97,6 +101,11 @@ export class Round extends EventEmitter {
         this.stopped = false;
         this.over = false;
         this.failed = false;
+        this.began = false;
+        /** Why there is no reply, for the user, until they dismiss it. @type {string | null} */
+        this.error = null;
+        /** @type {ReturnType<typeof setTimeout> | undefined} */
+        this.telling = undefined;
         /** @type {{ swipe: { minimum: number, blocked: string[], threshold: number } | null, continueTo: { tokens: number, chatCompletions: boolean } | null }} */
         this.automatic = { swipe: null, continueTo: null };
         /** Settles when the round is over. @type {Promise<void>} */
@@ -109,7 +118,22 @@ export class Round extends EventEmitter {
     }
 
     #changed() {
+        clearTimeout(this.telling);
+        this.telling = undefined;
         roundEvents.emit('changed', this);
+    }
+
+    #changedSoon() {
+        this.telling ??= setTimeout(() => this.#changed(), WRITTEN_EVERY_MS);
+    }
+
+    /**
+     * Resolves once the user's message is stored and the reply is asked for, or the round ended before that.
+     * @returns {Promise<void>}
+     */
+    async asking() {
+        if (this.began || this.over) return;
+        await Promise.race([new Promise(resolve => this.once('began', resolve)), this.done]);
     }
 
     /**
@@ -123,12 +147,18 @@ export class Round extends EventEmitter {
         const response = new TurnResponse(request);
         const entry = openGenerationStop(request, /** @type {any} */ (response));
         /** @type {Turn} */
-        const turn = { n: this.turns.length, type, speaker: null, after: null, before: '', request, response, entry };
+        const turn = { n: this.turns.length, type, speaker: null, after: null, before: '', written: null, request, response, entry };
         response.locals.round = {
             id: this.mark,
             began: (/** @type {{ after: string | null, before: string }} */ at) => {
                 Object.assign(turn, at);
+                this.began = true;
+                this.emit('began');
                 this.#changed();
+            },
+            wrote: (/** @type {NonNullable<Turn['written']>} */ written) => {
+                turn.written = written;
+                this.#changedSoon();
             },
         };
         // What isn't stored is of no use without the page.
@@ -163,6 +193,7 @@ export class Round extends EventEmitter {
             else response.status(500).send(failure('The reply couldn\'t be generated.'));
         } finally {
             closeGenerationStop(this.current.entry);
+            this.error = this.#errorOf(this.current);
             this.over = true;
             this.emit('turn');
             this.#changed();
@@ -171,6 +202,22 @@ export class Round extends EventEmitter {
                 for (const { entry } of this.turns) rounds.delete(entry.id);
             }, KEPT_MS).unref();
         }
+    }
+
+    /**
+     * @param {Turn} turn the round's last
+     * @returns {string | null} null when it has a reply, or needs none
+     */
+    #errorOf({ type, response, entry }) {
+        if (this.stopped || entry.discarded || UNSTORED.has(type)) return null;
+        if (entry.unsaved) return `The reply couldn't be saved (${entry.unsaved.reason}).`;
+        // A reply that waits for the page's tools isn't stored yet.
+        if (!this.failed) return this.began && !entry.persisted && !this.asked.body.client_tools?.length ? 'The model gave no reply.' : null;
+        try {
+            const { error } = JSON.parse(Buffer.concat(response.chunks).toString());
+            if (typeof error?.message === 'string' && error.message !== '') return error.message;
+        } catch { /* Not every backend's error is JSON. */ }
+        return 'The reply couldn\'t be generated.';
     }
 
     /**
@@ -405,6 +452,18 @@ export function roundOf(id, handle) {
  * @returns {Round[]} in the order they started
  */
 export const runningRounds = handle => [...new Set(rounds.values())].filter(round => round.handle === handle && !round.over);
+
+/**
+ * @param {string} handle
+ * @returns {Round[]} those that ended without a reply, until the user dismisses that
+ */
+export const failedRounds = handle => [...new Set(rounds.values())].filter(round => round.handle === handle && round.over && round.error !== null);
+
+/** @param {Round} round */
+export function dismissFailure(round) {
+    round.error = null;
+    roundEvents.emit('changed', round);
+}
 
 /** @param {Round} round */
 function endAfterTurn(round) {

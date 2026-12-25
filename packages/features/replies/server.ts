@@ -1,11 +1,16 @@
 import { actions, RUNNING_VIEW } from './protocol.ts';
-import type { RunningRound, RunningView } from './protocol.ts';
+import type { RunningRound, RunningView, Start } from './protocol.ts';
 import { defineFeature } from '@st/server-ui';
 import type { ActionContext, User, ViewContext } from '@st/server-ui';
 
 export type Ports = {
-    // In the order they started.
+    // In the order they started, with those that failed.
     running(user: User, tree: string): (Omit<RunningRound, 'here'> & { session: string | null })[];
+    // Resolves to the round's id once the user's message is stored and the reply is asked for; null without such a
+    // history. Failures that show in the chat are dismissed.
+    start(context: ActionContext, payload: Start): Promise<string | null>;
+    // false when no such round failed.
+    dismiss(user: User, round: string): boolean;
     // Keeps what was generated; false when no such round runs.
     stop(user: User, round: string): Promise<boolean>;
     automatic: {
@@ -16,7 +21,8 @@ export type Ports = {
     };
 };
 
-export function repliesFeature(ports: Ports) {
+// `ownViews`: other views that show the message `replies.start` stores.
+export function repliesFeature(ports: Ports, ownViews: string[] = []) {
     const running = async (context: ViewContext): Promise<RunningView> => {
         if (!context.chat) return { rounds: [], automatic: false };
         const { tree } = context.chat;
@@ -33,7 +39,17 @@ export function repliesFeature(ports: Ports) {
         views: { [RUNNING_VIEW]: running },
         followChat: [RUNNING_VIEW],
         sessionClosed: (session) => ports.automatic.stop(session),
+        saves: { 'replies.start': 'steps' },
         actions: {
+            'replies.start': async (context, payload) => {
+                const round = await ports.start(context, payload);
+                if (round === null) return { rejected: 'This chat was deleted.' };
+                return { changed: [RUNNING_VIEW], own: [...ownViews, RUNNING_VIEW], outcome: { round } };
+            },
+            'replies.dismiss': async (context, { round }) =>
+                ports.dismiss(context.user, round)
+                    ? { changed: [RUNNING_VIEW] }
+                    : { rejected: 'This message is gone already.', changed: [RUNNING_VIEW] },
             'replies.stop': async (context, { round }) =>
                 (await ports.stop(context.user, round))
                     ? { changed: [RUNNING_VIEW] }

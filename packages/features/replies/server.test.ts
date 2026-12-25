@@ -1,4 +1,5 @@
 import { expect, test } from 'vite-plus/test';
+import type { Data } from '@st/protocol/text';
 import type { ActionContext, User } from '@st/server-ui';
 import { RUNNING_VIEW } from './protocol.ts';
 import { repliesFeature } from './server.ts';
@@ -22,6 +23,9 @@ const round = (id: string, session: string | null) => ({
     after: null,
     speaker: { id: '3', avatar: 'ada.png', name: 'Ada' },
     waiting: ['4'],
+    text: null,
+    reasoning: '' as Data,
+    error: null,
 });
 
 function feature() {
@@ -29,6 +33,8 @@ function feature() {
     const stopped: string[] = [];
     const ports: Ports = {
         running: (_user, tree) => (tree === '7' ? [round('r1', 'a')] : []),
+        start: async (_context, { history }) => (history === '7' ? 'r2' : null),
+        dismiss: (_user, id) => id === 'r1',
         stop: async (_user, id) => {
             stopped.push(id);
             return id === 'r1';

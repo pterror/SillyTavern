@@ -92,7 +92,8 @@ import { damageMessage } from './damaged.js';
 import { openReading, outsideReadings, reading } from '../engine/reads.js';
 import { actionsOf, duringAction } from './action-memory.js';
 import { isAutomatic, startAutomatic, stopAutomatic } from './automatic-replies.js';
-import { roundEvents, roundOf, runningRounds, stopRound } from './rounds.js';
+import { dismissFailure, failedRounds, roundEvents, roundOf, runningRounds, stopRound } from './rounds.js';
+import { startReply } from './reply-start.js';
 import { chatSourceOf, connectionOf, connectionOfUpstream, limitedConnectionOf } from './connection.js';
 import { reportedContextList } from '@st/settings/model-limits';
 import { connectionStatus, hordeModelsSource, modelsSource, nanoGptProvidersSource, openRouterProvidersSource, openRouterQuantizationsSource, secretsSource, tokenizersSource } from './pick-sources.js';
@@ -450,9 +451,13 @@ const generateTurn = async (request, response) => {
 
 /** @type {import('@st/replies/server').Ports} */
 const repliesPorts = {
-    running: (user, tree) => runningRounds(user.handle).filter(round => String(round.tree) === tree && round.current).map(round => {
+    running: (user, tree) => [...failedRounds(user.handle), ...runningRounds(user.handle)].filter(round => String(round.tree) === tree && round.current).map(round => {
         const { current } = round;
+        const written = current.written?.();
         return {
+            text: /** @type {any} */ (written?.mes ?? null),
+            reasoning: /** @type {any} */ (written?.extra.reasoning ?? ''),
+            error: /** @type {any} */ (round.error),
             id: round.id,
             session: round.session,
             asked: round.turns[0].entry.id,
@@ -463,6 +468,20 @@ const repliesPorts = {
             waiting: round.waiting.map(({ id: next }) => String(next)),
         };
     }),
+    async start(context, payload) {
+        const chat = await tabChat(context, payload.history);
+        if (!chat) return null;
+        for (const round of failedRounds(context.user.handle)) if (round.tree === chat.tree) dismissFailure(round);
+        const round = startReply(context, payload, generateTurn);
+        await round.asking();
+        return round.id;
+    },
+    dismiss(user, id) {
+        const failed = roundOf(id, user.handle);
+        if (!failed || failed.error === null) return false;
+        dismissFailure(failed);
+        return true;
+    },
     async stop(user, id) {
         const running = roundOf(id, user.handle);
         if (!running || running.over) return false;
@@ -865,7 +884,7 @@ async function showTabsChat(context) {
 /** @param {unknown} error e.g. the account was closed */
 const notRemembered = error => console.warn('[actions] an action is not remembered:', error);
 
-export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isToken: isTokenSetting }), chats, swipesFeature(swipesPorts), activationsFeature(activationsPorts), repliesFeature(repliesPorts), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature, characters, binFeature(binPorts)], {
+export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isToken: isTokenSetting }), chats, swipesFeature(swipesPorts), activationsFeature(activationsPorts), repliesFeature(repliesPorts, [LINE_VIEW]), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature, characters, binFeature(binPorts)], {
     sessionStore: {
         read: async (user, session) => readTabStates(await libOf(user), session),
         write: async (user, session, name, value) => writeTabState(await libOf(user), session, name, value),
