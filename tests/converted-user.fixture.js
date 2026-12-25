@@ -321,3 +321,33 @@ export async function replyAsked(user, people, { nodeId, speaker, session }) {
     const point = await pointOfReply(chat, { nodeId });
     return { chat, speaker: character, settingsContext: await settingsContextOf(user.directories, { character, point, tab: chat.tab }) };
 }
+
+/**
+ * @param {import('../src/user-stores.js').UserStore} store
+ * @param {string} avatar
+ * @returns {Promise<string>} the id routes take
+ * @throws {Error} without a character with that picture
+ */
+export async function characterIn(store, avatar) {
+    const { TYPE } = await import('../src/library-codes.js');
+    const [id] = await store.lib.ids(TYPE.character, [avatar]);
+    if (id === null || id === undefined) throw new Error(`no character ${avatar}`);
+    return String(id);
+}
+
+/**
+ * A history without people or messages, for tests of lists.
+ * @param {import('../src/library-engine.js').LibraryEngine} lib
+ * @param {{ name?: string, fav?: boolean, added?: number }} [o] `added`: ms
+ * @returns {Promise<string>} its id
+ */
+export async function writeHistory(lib, { name = '', fav = false, added = Date.now() } = {}) {
+    const { FIELD, TYPE } = await import('../src/library-codes.js');
+    const entity = lib.nextId++;
+    await lib.store.commit([
+        { kind: 'entityCreate', entity, type: TYPE.history, key: `history-${entity}`, added },
+        { kind: 'textValue', entity, field: FIELD.name, text: name },
+        { kind: 'fav', entity, fav },
+    ]);
+    return String(entity);
+}
