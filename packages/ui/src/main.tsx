@@ -77,6 +77,7 @@ export type { PageConnection, Refusal } from '@st/page/connection';
 export { SERVER_OWNED } from '@st/settings/drawer';
 export { TRIGGER_MARK_CLASS, TRIGGER_MARK_EARLIER_CLASS } from '@st/protocol/name-styles';
 import { createWindow } from '@st/page/client';
+import { openDeviceStorage } from '@st/page/device-storage';
 import { createCommands } from '@st/page/commands';
 import type { BindingStorage, Command } from '@st/page/commands';
 import { commandSurfaces } from '@st/page/command-surfaces';
@@ -205,6 +206,8 @@ export type StartOptions = {
     act: PageConnection['act'];
     // Home session; identifies the window, and the empty-tab launcher draws in it.
     home: () => string;
+    // Whose chats the device keeps; null if that isn't known, and then it keeps none.
+    account: string | null;
     // Session old code acts for: the chat tab's, or `home` while there is no chat tab.
     oldSession: () => string;
     t: (text: string | Text, key?: string) => string;
@@ -319,7 +322,8 @@ export function start(options: StartOptions) {
         oldDialogs,
     );
     const nameStyleSheet = documentNameStyleSheet(document);
-    const pageWindow = createWindow({ act: options.act, home: options.home, nameStyleSheet });
+    const device = options.account === null ? undefined : openDeviceStorage(options.account);
+    const pageWindow = createWindow({ act: options.act, home: options.home, nameStyleSheet, device });
     // Client for surfaces drawn in old code's containers; follows `oldSession`.
     const client = pageWindow.follow(options.oldSession, options.currentChat);
     // Loads the trigger-mark CSS rules every chat uses.
