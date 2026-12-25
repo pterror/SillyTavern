@@ -10,12 +10,14 @@ import { NO_HISTORY } from '../chat-refusals.js';
 import { chatContext } from '../chat-request.js';
 import { sentDamaged } from '../damaged.js';
 import { readForeignChats } from '../foreign-chats.js';
+import { TYPE } from '../library-codes.js';
 import { presentAt } from '../present.js';
 import { readReasoningFormat, splitImportedReasoning } from '../reply-reasoning.js';
-import { requireSessionHeader } from '../request-session.js';
-import { settingsContextOf } from '../settings-reads.js';
+import { requireSessionHeader, sessionHeaderOf } from '../request-session.js';
+import { idIn, settingsContextOf } from '../settings-reads.js';
 import { tabs, uiUser } from '../ui-wiring.js';
 import { importUpstreamChat, upstreamChat } from '../upstream-chat.js';
+import { requestStore } from '../user-stores.js';
 
 export const router = express.Router();
 router.use(requireSessionHeader);
@@ -23,19 +25,34 @@ router.use(requireSessionHeader);
 const textOr = (/** @type {unknown} */ given, /** @type {string} */ otherwise) => (typeof given === 'string' && given !== '' ? given : otherwise);
 
 /**
- * Adds the chats of the uploaded file, each as a line from the start of `history`, or from one with who speaks first where
- * nobody present there speaks. `file_type`: `jsonl` for upstream's and Chub's, `json` for other programs'. `user_name`,
- * `character_name`: what messages without a name are called by. Answers `{ ends, failed }`: the last message of each
- * line, and why any others weren't stored. The tab goes to the last line.
+ * @param {any} request
+ * @param {unknown} character id
+ * @returns {Promise<string | null>} the history that starts with them; null without such a character
+ */
+async function historyWith(request, character) {
+    const id = idIn(character);
+    if (id === null) return null;
+    const store = await requestStore(request);
+    const [entity] = await store.lib.entities([id], { fields: [], lists: [] });
+    if (!entity || entity.type !== TYPE.character || entity.binned === true) return null;
+    const actor = { user: request.user.profile.handle, session: /** @type {string} */ (sessionHeaderOf(request)) };
+    return String((await store.chats.start({ people: [{ character: id }], actor })).tree);
+}
+
+/**
+ * Adds the chats of the uploaded file, each as a line from the start of `history`, or of the one with only `character`, or
+ * from one with who speaks first where nobody present there speaks. `file_type`: `jsonl` for upstream's and Chub's, `json`
+ * for other programs'. `user_name`, `character_name`: what messages without a name are called by. Answers
+ * `{ ends, failed }`: the last message of each line, and why any others weren't stored.
  */
 router.post('/import', async function (request, response) {
     if (!request.file) return response.sendStatus(400);
     const upload = path.join(request.file.destination, request.file.filename);
     try {
         const text = await fs.promises.readFile(upload, 'utf8').finally(() => fs.promises.rm(upload, { force: true }));
-        const { history, file_type: type, user_name: user, character_name: character } = request.body ?? {};
-        const chat = await chatContext(request, history);
-        if (!chat) return response.status(404).send({ error: NO_HISTORY });
+        const { history, character: id, file_type: type, user_name: user, character_name: character } = request.body ?? {};
+        const chat = await chatContext(request, id === undefined ? history : await historyWith(request, id));
+        if (!chat) return response.status(404).send({ error: id === undefined ? NO_HISTORY : 'That character is gone.' });
         if (type !== 'json' && type !== 'jsonl') return response.status(400).send({ error: 'Not a chat file.' });
 
         const { store, tree, directories, session } = chat;
@@ -63,8 +80,6 @@ router.post('/import', async function (request, response) {
             const end = imported.node_ids.at(-1);
             if (end !== undefined) ends.push({ history: String(imported.tree), message: end });
         }
-        const last = ends.at(-1);
-        if (last) await store.chats.goTo({ tree: BigInt(last.history), node_id: last.message, actor: session.actor() });
         return response.send({ ends, failed });
     } catch (error) {
         if (error instanceof SyntaxError) return response.status(400).send({ error: 'Not a chat file.' });

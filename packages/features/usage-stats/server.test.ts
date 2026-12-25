@@ -1,7 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 import * as v from 'valibot';
 import { VIEW, actions } from './protocol.ts';
-import type { StatsView } from './protocol.ts';
+import type { Stats } from './protocol.ts';
 import { usageStatsFeature } from './server.ts';
 import type { Ports, Stored } from './server.ts';
 import type { ActionContext, User } from '@st/server-ui';
@@ -43,7 +43,7 @@ function stand() {
         upload: null,
     });
     const act = (type: string, payload: unknown, session = 's') => feature.actions[type]!(context(session), payload);
-    const read = async (session = 's') => (await feature.views[VIEW]!(context(session))) as StatsView;
+    const read = async (session = 's') => (await feature.views[VIEW]!(context(session))) as Stats;
     return { feature, act, read, statsQueries };
 }
 
@@ -80,7 +80,7 @@ test("reads only a character's stats by its id", async () => {
 
 test('keeps the stats each tab shows', async () => {
     const { act, read } = stand();
-    expect(await read()).toEqual({ of: null });
+    expect((await read()).of).toBe('all');
     expect(await act('usageStats.open', { of: 'all' }, 'a')).toEqual({ changed: [VIEW], opensViews: [VIEW] });
     await act('usageStats.open', { of: 'character', character: '8' }, 'b');
     expect((await read('a')).of).toBe('all');

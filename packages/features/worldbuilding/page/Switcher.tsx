@@ -16,9 +16,6 @@ export type CurrentWorld = {
     name: string;
     picture: string | null;
     isGlobal: boolean;
-    // Set for a character's embedded lorebook: it can't be renamed, duplicated or exported as a world, and deleting it
-    // removes it from the character.
-    ownBookOf: string | null;
 };
 
 export function chooseFile(accept: string): Promise<File | null> {
@@ -228,23 +225,21 @@ function WorldsMenu(props: {
                                 {t('Remove picture')}
                             </button>
                         </Show>
-                        <Show when={world.ownBookOf === null}>
-                            <button
-                                class="list-group-item"
-                                type="button"
-                                role="menuitem"
-                                onClick={() =>
-                                    run(() =>
-                                        wb.act('worldbuilding.duplicateWorld', {
-                                            book: world.id,
-                                            overview: overview(),
-                                        }),
-                                    )
-                                }
-                            >
-                                {t('Duplicate')}
-                            </button>
-                        </Show>
+                        <button
+                            class="list-group-item"
+                            type="button"
+                            role="menuitem"
+                            onClick={() =>
+                                run(() =>
+                                    wb.act('worldbuilding.duplicateWorld', {
+                                        book: world.id,
+                                        overview: overview(),
+                                    }),
+                                )
+                            }
+                        >
+                            {t('Duplicate')}
+                        </button>
                         <button
                             class="list-group-item"
                             type="button"
@@ -265,24 +260,20 @@ function WorldsMenu(props: {
                             onClick={() =>
                                 run(async () => {
                                     const sure = await ask(
-                                        world.ownBookOf === null
-                                            ? {
-                                                  kind: 'confirm',
-                                                  message: fill(t('Delete “${0}”?'), world.name),
-                                                  detail: t('Its entries are deleted too.'),
-                                              }
-                                            : {
-                                                  kind: 'confirm',
-                                                  message: fill(t('Remove the lorebook from “${0}”?'), world.ownBookOf),
-                                                  detail: t('Its entries are deleted too.'),
-                                              },
+                                        {
+                                            kind: 'confirm',
+                                            message: fill(t('Delete “${0}”?'), world.name),
+                                            detail: t(
+                                                'Its entries are deleted too, except those that are in other worlds.',
+                                            ),
+                                        },
                                         t,
                                     );
                                     if (sure) await wb.act('worldbuilding.deleteWorld', { book: world.id });
                                 })
                             }
                         >
-                            {world.ownBookOf === null ? t('Delete') : fill(t('Remove from ${0}'), world.ownBookOf)}
+                            {t('Delete')}
                         </button>
                     </>
                 )}

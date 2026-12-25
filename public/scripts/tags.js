@@ -1306,31 +1306,28 @@ async function rereadResidentEntityTagIds(onlyKeys) {
 }
 
 /**
- * This tab's position in the server's character and group tag logs (/api/tags/assignment-changes).
+ * This tab's position in the server's log of tag assignments (/api/tags/assignment-changes).
  * null when unknown; the next request then triggers a full re-read.
- * @type {{ sinceSeq: number, sinceGroupsVersion: number } | null}
+ * @type {number | null}
  */
-let entityTagChangesCursor = null;
+let entityTagChangesSeq = null;
 let entityTagChangesAskQueued = false;
 /** @type {Promise<void>} */
 let entityTagChangesChain = Promise.resolve();
 
 /**
  * Syncs tags of resident characters and groups: pages through /api/tags/assignment-changes from
- * `entityTagChangesCursor` and re-reads the resident entities listed. If the server can't answer, or more log rows
+ * `entityTagChangesSeq` and re-reads the resident entities listed. If the server can't answer, or more log rows
  * remain than there are resident entities, re-reads all resident entities instead. A failed request leaves the cursor
  * unchanged, so the next call retries the same range.
  */
 async function takeInEntityTagChanges() {
     for (;;) {
-        const page = await fetchTags('/api/tags/assignment-changes', entityTagChangesCursor ?? {});
-        if (!page || typeof page.seq !== 'number' || typeof page.groupsVersion !== 'number') return;
+        const page = await fetchTags('/api/tags/assignment-changes', entityTagChangesSeq === null ? {} : { sinceSeq: entityTagChangesSeq });
+        if (!page || typeof page.seq !== 'number') return;
 
-        const rowsLeft = (page.endSeq - page.seq) + (page.endGroupsVersion - page.groupsVersion);
-        if (page.reset || (page.hasMore && rowsLeft > onScreenEntityKeys(uncachedRowsOnScreen()).length)) {
-            if (await rereadResidentEntityTagIds()) {
-                entityTagChangesCursor = { sinceSeq: page.endSeq, sinceGroupsVersion: page.endGroupsVersion };
-            }
+        if (page.reset || (page.hasMore && page.endSeq - page.seq > onScreenEntityKeys(uncachedRowsOnScreen()).length)) {
+            if (await rereadResidentEntityTagIds()) entityTagChangesSeq = page.endSeq;
             refreshViewTagList();
             refreshUsedTagBars();
             return;
@@ -1339,7 +1336,7 @@ async function takeInEntityTagChanges() {
         const uncachedRows = uncachedRowsOnScreen();
         const cached = (Array.isArray(page.ids) ? page.ids : []).filter(key => typeof key === 'string' && (resolveTagIdsArray(key) || uncachedRows.has(key)));
         if (cached.length && !await rereadResidentEntityTagIds(cached)) return;
-        entityTagChangesCursor = { sinceSeq: page.seq, sinceGroupsVersion: page.groupsVersion };
+        entityTagChangesSeq = page.seq;
         if (Array.isArray(page.ids) && page.ids.length) {
             refreshViewTagList();
             refreshUsedTagBars();
@@ -1614,11 +1611,9 @@ async function loadTagDefinitionsFromServer() {
             console.error(`Failed to read tag change cursors: ${manifestResponse.statusText}`);
             return;
         }
-        const { changesSeq, assignmentChanges } = await manifestResponse.json();
+        const { changesSeq, assignmentChangesSeq } = await manifestResponse.json();
         tagChangesSeq = typeof changesSeq === 'number' ? changesSeq : null;
-        if (!entityTagChangesCursor && typeof assignmentChanges?.seq === 'number' && typeof assignmentChanges?.groupsVersion === 'number') {
-            entityTagChangesCursor = { sinceSeq: assignmentChanges.seq, sinceGroupsVersion: assignmentChanges.groupsVersion };
-        }
+        if (typeof assignmentChangesSeq === 'number') entityTagChangesSeq ??= assignmentChangesSeq;
     } catch (error) {
         console.error('Error reading tag change cursors:', error);
     }

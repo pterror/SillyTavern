@@ -7,6 +7,7 @@ import { dismissOn } from './dismiss.ts';
 import { Icon } from './icons.tsx';
 import { TargetPicker } from './Picker.tsx';
 import { WorldChoice } from './WorldChoice.tsx';
+import { putInWorld } from './between-worlds.ts';
 import { fill } from './format.ts';
 
 export type Grouping = { book: string; kind: string; kindName: string };
@@ -14,7 +15,7 @@ export type Grouping = { book: string; kind: string; kindName: string };
 // The card's region: the target of its relation of the grouping kind; null at the top level.
 export type Membership = { entry: string; label: Named } | null;
 
-type MoveMode = 'move' | 'also' | 'copyToWorld' | 'moveToWorld' | null;
+type MoveMode = 'move' | 'also' | 'putInWorld' | 'moveToWorld' | null;
 
 export function CardMenuButton(props: {
     entry: string;
@@ -164,12 +165,12 @@ function CardMenu(props: {
                     {t('Duplicate')}
                 </button>
                 <button
-                    class={['list-group-item', { 'wb-on': moveMode() === 'copyToWorld' }]}
+                    class={['list-group-item', { 'wb-on': moveMode() === 'putInWorld' }]}
                     type="button"
                     role="menuitem"
-                    onClick={() => setMoveMode('copyToWorld')}
+                    onClick={() => setMoveMode('putInWorld')}
                 >
-                    {t('Copy to world…')}
+                    {t('Also put in world…')}
                 </button>
                 <button
                     class={['list-group-item', { 'wb-on': moveMode() === 'moveToWorld' }]}
@@ -180,23 +181,23 @@ function CardMenu(props: {
                     {t('Move to world…')}
                 </button>
             </div>
-            <Show when={moveMode() === 'copyToWorld' || moveMode() === 'moveToWorld' ? moveMode() : null} keyed>
+            <Show when={moveMode() === 'putInWorld' || moveMode() === 'moveToWorld' ? moveMode() : null} keyed>
                 {(how) => (
                     <div class="wb-menu list-group st-floating wb-card-pick" role="menu">
                         <WorldChoice
                             heading={fill(
-                                how === 'moveToWorld' ? t('Move ${0} to') : t('Copy ${0} to'),
+                                how === 'moveToWorld' ? t('Move ${0} to') : t('Also put ${0} in'),
                                 props.label.text,
                             )}
                             from={props.book}
-                            onPick={(toBook) =>
+                            onPick={(book, name) =>
                                 run(() =>
-                                    wb.act(
-                                        how === 'moveToWorld'
-                                            ? 'worldbuilding.moveEntryToWorld'
-                                            : 'worldbuilding.copyEntryToWorld',
-                                        { ...at(), toBook },
-                                    ),
+                                    putInWorld(wb, t, {
+                                        at: at(),
+                                        label: props.label.text,
+                                        to: { book, name },
+                                        isMoved: how === 'moveToWorld',
+                                    }),
                                 )
                             }
                         />

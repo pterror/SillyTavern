@@ -19,10 +19,9 @@ export type Counts = {
     swipes: number;
 };
 
-// `of: null`: the session has no stats selected. `all`: all of the user's chats. `oldStatsFile`: file name, in the
+// `all`: all of the user's messages, which a session shows until told otherwise. `oldStatsFile`: file name, in the
 // user's folder, of the legacy stats file kept from before stats were counted from stored messages.
-export type StatsView =
-    | { of: null }
+export type Stats =
     | { of: 'all'; counts: Counts; oldStatsFile: Data | null }
     | { of: 'character'; character: string; counts: Counts };
 
@@ -41,5 +40,3 @@ export type StatsOf = v.InferOutput<typeof of>;
 export const queries = {
     'usageStats.get': of,
 } satisfies ActionSchemas;
-
-export type Stats = Exclude<StatsView, { of: null }>;

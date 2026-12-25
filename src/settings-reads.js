@@ -147,7 +147,7 @@ export function settingsWriteContextOf(tab, character) {
         character,
         session: tab.actsFor,
         device: tab.device,
-        actor: { user: tab.user.handle, session: tab.session },
+        actor: { user: tab.user.handle, session: tab.actsFor },
     };
 }
 
