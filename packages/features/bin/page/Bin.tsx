@@ -51,8 +51,12 @@ const peopleOf = (item: Item): Text | null =>
         item.people.map((name) => text`${name}`),
         text`, `,
     );
-const titleOf = (item: Item): Text =>
-    item.name === null || item.name === '' ? (peopleOf(item) ?? KIND_LABELS[item.kind]) : text`${item.name}`;
+const titleOf = (item: Item): Text => {
+    if (item.name !== null && item.name !== '') return text`${item.name}`;
+    const people = peopleOf(item);
+    if (people === null) return KIND_LABELS[item.kind];
+    return item.kind === 'line' ? text`Messages with ${people}` : text`Chat with ${people}`;
+};
 const insideOf = (item: Item): Text | null =>
     joined(
         KINDS.flatMap((kind) => {

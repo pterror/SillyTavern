@@ -105,7 +105,7 @@ test('says what each item is and what belongs to it', async () => {
         itemOf(2, { kind: 'line', name: null, people: [data('Bo'), data('Cy')], start: data('Hello there') }),
     ]);
     expect(host.textContent).toContain('Character · with 1 chat history, 2 branches of messages · About 2 KB');
-    expect(host.textContent).toContain('Bo, Cy');
+    expect(host.textContent).toContain('Messages with Bo, Cy');
     expect(host.textContent).toContain('Messages · About 2 KB · Hello there');
 });
 
