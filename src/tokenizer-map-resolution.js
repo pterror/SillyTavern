@@ -143,7 +143,9 @@ export async function selectModelResult(api, model, state, deps = {}) {
     const { lookupModel = lookupModelTokenizer, lookupAliases = lookupModelAliases, registry, fetchOpenRouterModels } = deps;
     const backendState = { ...state, model };
     /** @param {string} name */
-    const byName = name => selectBackendResult(lookupModel(api, name), backendState) ?? lookupApiTokenizer(name, state);
+    const byName = name => selectBackendResult(lookupModel(api, name), backendState)
+        // Open weights can have names like an API model's, e.g. `gpt-4-x-vicuna-13b`.
+        ?? (isSelfHostedBackend(backendState) ? null : lookupApiTokenizer(name, state));
     if (isOpenRouter(state) && model) {
         const listed = await lookupOpenRouterHuggingFaceId(model, fetchOpenRouterModels ? { fetchModels: fetchOpenRouterModels } : {});
         if (!listed.ok) {

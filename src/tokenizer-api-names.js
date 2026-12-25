@@ -82,6 +82,10 @@ export function lookupApiTokenizer(model, state) {
     if (gemini) {
         return { source: gemini };
     }
+    if (name.includes('/')) {
+        // Another maker's model, whose name can start like OpenAI's: `O1-OPEN/OpenO1-LLama-8B-v0.1`.
+        return null;
+    }
     const known = OPENAI_NAMES.includes(name) ? name : OPENAI_PREFIXES.find(([prefix]) => name.startsWith(prefix))?.[1];
     return known ? { tiktoken: known } : null;
 }
