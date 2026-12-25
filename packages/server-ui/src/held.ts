@@ -34,14 +34,19 @@ type Rec = { t: 'rec'; h: string; f: Map<string, Node> };
 type List = { t: 'list'; h: string; ids: string[] };
 export type Node = Leaf | Rec | List;
 
-// Server-side copy of a node: hashes and list ids only, never values.
-type HeldLeaf = { t: 'leaf'; h: string; refs: boolean };
+// Server-side copy of a node: hashes and list ids only, never values. `n`: length of a string worth sending in pieces.
+type HeldLeaf = { t: 'leaf'; h: string; refs: boolean; n?: number };
 type HeldRec = { t: 'rec'; h: string; f: Map<string, HeldNode> };
 type HeldNode = HeldLeaf | HeldRec | List;
 
 // `node` is null when only the hash is known (reported by a reconnecting page); `hash` is also null when even that is
 // unknown (after merging a part into such an entity). `refs`: entity keys its fields reference.
 export type Held = { node: HeldRec | null; hash: string | null; refs: Set<string> };
+
+// UTF-16 code units; a shorter string is sent whole.
+const GROWS_FROM = 64;
+
+const leafHash = (value: unknown): string => hash(`v${JSON.stringify(value)}`);
 
 const recHash = (fields: Map<string, { h: string }>): string => {
     let text = 'r';
@@ -83,7 +88,7 @@ export function build(value: unknown): Built {
         const own = new Set<string>();
         const v = plain(value, own) ?? null;
         for (const key of own) refs.add(key);
-        return { t: 'leaf', h: hash(`v${JSON.stringify(v)}`), v, refs: own.size > 0 };
+        return { t: 'leaf', h: leafHash(v), v, refs: own.size > 0 };
     };
     const nodeOf = (value: unknown, refs: Set<string>): Node => {
         if (Array.isArray(value) && value.every((item) => keyOf(item) !== undefined)) {
@@ -110,7 +115,10 @@ export function build(value: unknown): Built {
 }
 
 const kept = (node: Node): HeldNode => {
-    if (node.t === 'leaf') return { t: 'leaf', h: node.h, refs: node.refs };
+    if (node.t === 'leaf') {
+        const grows = typeof node.v === 'string' && node.v.length >= GROWS_FROM;
+        return { t: 'leaf', h: node.h, refs: node.refs, ...(grows ? { n: (node.v as string).length } : {}) };
+    }
     if (node.t === 'list') return node;
     return { t: 'rec', h: node.h, f: new Map([...node.f].map(([name, field]) => [name, kept(field)])) };
 };
@@ -188,10 +196,21 @@ export function listEdits(from: string[], to: string[]): (number | string[])[] {
     return edits;
 }
 
+// What `next` adds to the string held, or null when it isn't that string with more at its end.
+function addedTo(held: HeldNode | undefined, next: Node): string | null {
+    if (held?.t !== 'leaf' || held.n === undefined || next.t !== 'leaf' || typeof next.v !== 'string') return null;
+    if (next.v.length <= held.n || leafHash(next.v.slice(0, held.n)) !== held.h) return null;
+    const added = next.v.slice(held.n);
+    // Half of a surrogate pair can't be sent.
+    return /^[\uDC00-\uDFFF]/.test(added) ? null : added;
+}
+
 // Returns the change from `held` to `next` and the new held node. `merge`: `next` is a `patch()` part, so record fields
 // it omits are kept.
 function diff(held: HeldNode | undefined, next: Node, merge: boolean): [FieldChange | null, HeldNode] {
     if (held !== undefined && held.h === next.h) return [null, held];
+    const added = addedTo(held, next);
+    if (added !== null) return [{ x: added }, kept(next)];
     if (next.t === 'leaf' || held === undefined || held.t !== next.t) return [whole(next, held), kept(next)];
     if (next.t === 'list') return [{ l: listEdits((held as List).ids, next.ids) }, next];
     const before = held as HeldRec;

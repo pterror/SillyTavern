@@ -12,12 +12,14 @@ export const rootKey = (session: string, view: string): string => `${session} ${
 // `r`: changed fields of a record.
 // `l`: list edits, each a count of ids kept (>= 0), a count dropped (< 0), or an array of inserted ids; ids after the
 // last edit are kept.
+// `x`: text added at the end of a string.
 // `d`: field deleted.
 // `m`: deep-merged into the held value (used by views read in parts).
 export type FieldChange =
     | { s: unknown; a?: 1 }
     | { r: Record<string, FieldChange> }
     | { l: (number | string[])[] }
+    | { x: string }
     | { d: 1 }
     | { m: unknown };
 

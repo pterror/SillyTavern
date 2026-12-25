@@ -170,6 +170,8 @@ export function createWindow({ act, home, nameStyleSheet }: WindowOptions): Page
         } else if ('s' in change) {
             const value = resolve(change.s);
             target[name] = change.a === 1 ? value : kept(target[name], value);
+        } else if ('x' in change) {
+            target[name] = `${target[name] as string}${change.x}`;
         } else if ('r' in change) {
             if (!isRecord(target[name]) || isEntity(target[name])) target[name] = {};
             applyRecord(target[name] as Record<string, unknown>, change.r);

@@ -138,6 +138,25 @@ test('merges the later parts of a view read in parts', async () => {
     expect(view()).toEqual({ pages: { 0: 'zero', 1: 'one', 2: 'two' } });
 });
 
+test('a text that grows is sent as what was added, and whole when it changed in any other way', async () => {
+    const { page, pushes } = await connected();
+    const view = createRoot(() => page.home.view<{ text: string }>('random'));
+    const show = async (text: string) => {
+        stored.random = () => ({ text });
+        pushes.length = 0;
+        ui.changed(alice, ['random']);
+        await settled();
+        expect(view()).toEqual({ text });
+        return JSON.stringify(pushes).length;
+    };
+    const long = 'The rain had not let up since noon. '.repeat(40);
+    const whole = await show(long);
+    expect(await show(`${long}Then it did. `)).toBeLessThan(whole / 3);
+    expect(await show(`${long}Then it did. \u{1f327}`)).toBeLessThan(whole / 3);
+    expect(await show(`It ${long}`)).toBeGreaterThan(whole);
+    await show('');
+});
+
 test('a reconnected window is sent only what changed while it was away', async () => {
     const { page, pushes, connect, connection } = await connected();
     const list = createRoot(() => page.home.view<{ items: Item[]; note: string }>('list'));
