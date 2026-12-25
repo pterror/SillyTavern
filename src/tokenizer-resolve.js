@@ -10,6 +10,7 @@ import { TOKENIZER_NAMES, describeMapEntry, describeTokenizerId, localResolution
 import { findTokenizerSource } from './tokenizer-sources.js';
 import { loadRegistryTokenizer } from './tokenizer-loader.js';
 import { fetchOutgoing } from './outgoing-fetch.js';
+import { findUnpublishedTokenizer } from './tokenizer-api-names.js';
 
 export { tokenizers };
 
@@ -684,6 +685,17 @@ function trimEstimateMessage(resolved) {
 const UNKNOWN_MODEL_MESSAGE = 'No tokenizer known for this model; token counts are estimates. Pick one in Advanced Formatting → Tokenizer.';
 
 /**
+ * @param {TokenizerState} state
+ * @returns {string}
+ */
+function unknownModelMessage(state) {
+    const unpublished = findUnpublishedTokenizer(state.model);
+    return unpublished
+        ? `${unpublished.maker} publishes no exact tokenizer for ${unpublished.family}; token counts are estimates.`
+        : UNKNOWN_MODEL_MESSAGE;
+}
+
+/**
  * @param {ResolvedTokenizer} resolved
  * @returns {string}
  */
@@ -707,7 +719,7 @@ export function describeTokenizer(state, resolved, outcome) {
         messages: {
             dropped: droppedMessages(resolved),
             trimEstimate: trimEstimateMessage(resolved),
-            unknownModel: UNKNOWN_MODEL_MESSAGE,
+            unknownModel: unknownModelMessage(state),
         },
     };
     if (used.model) {
