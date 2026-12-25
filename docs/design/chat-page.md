@@ -119,7 +119,7 @@ message and at the text box are lists of command ids, held in one place, so choo
 | Action | Does |
 |---|---|
 | `character.lastPoint` | goes to the last point with a character, or starts a chat if there is none |
-| `character.newChat` | goes to the start with a character |
+| `states.begin` | goes to the start with one or several characters, and makes it if there is none |
 | `character.delete` | deletes a character, with Undo |
 | `chat.send` | sends the unsent text and asks for a reply; without text, asks for a reply |
 | `chat.stop` | stops the replies in this line |

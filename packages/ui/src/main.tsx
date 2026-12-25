@@ -964,7 +964,7 @@ export function start(options: StartOptions) {
             return () => tabs.open(history, { at: end });
         },
     });
-    const characters = characterActions(opening, (character) => deleteCharacters([character]));
+    const characters = characterActions(opening, deleteCharacters);
     const recentHistoryOld = (from: () => string | null): RecentHistoryOldPage => ({
         animatedThumbnails: backgrounds.animatedThumbnails,
         go: (chat, nodeId, where) =>
@@ -976,7 +976,7 @@ export function start(options: StartOptions) {
         return viewOf(Launcher, {
             old: recentHistoryOld(from),
             lastPoint: (character) => characters.run('character.lastPoint', character, { from: from() }),
-            start: (character) => characters.run('character.newChat', character, { from: from() }),
+            start: (character) => characters.run('states.begin', character, { from: from() }),
             importMessages: (character) => characters.run('character.importMessages', character, { from: from() }),
             openPage: async (page, where) => {
                 const opened = await openFrom(page, where === 'newTab' ? { new: true } : {});
