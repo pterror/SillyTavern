@@ -723,9 +723,13 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
             let (tree, at) = (req_integer(a, "tree")?, opt_integer(a, "at")?);
             Box::new(move |s| s.chat_query(|v| cr::pinned_above(v, tree, at)))
         }
+        // At a message, or at the start of a history.
         "bookmarksAt" => {
-            let m = req_integer(a, "message")?;
-            Box::new(move |s| s.chat_query(|v| cr::bookmarks_at(v, m)))
+            let message = opt_integer(a, "message")?;
+            let tree = if message.is_some() { 0 } else { req_integer(a, "tree")? };
+            Box::new(move |s| {
+                s.chat_query(|v| Ok(cr::Js::Arr(cr::marks_at(v, tree, message)?.into_iter().map(cr::Js::Big).collect())))
+            })
         }
         "state" => {
             let (tree, at) = (req_integer(a, "tree")?, opt_integer(a, "at")?);
@@ -746,6 +750,15 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
         "who" => {
             let (tree, at) = (req_integer(a, "tree")?, opt_integer(a, "at")?);
             Box::new(move |s| s.chat_query(|v| crate::store::who::who_js(v, tree, at)))
+        }
+        // Messages with a name, picture, tags or favorite mark, at `at` and above, nearest first.
+        "describedAbove" => {
+            let (tree, at) = (req_integer(a, "tree")?, req_integer(a, "at")?);
+            Box::new(move |s| {
+                s.chat_query(|v| {
+                    Ok(cr::Js::Arr(crate::store::described::above(v, tree, at)?.into_iter().map(cr::Js::Big).collect()))
+                })
+            })
         }
         // What states `characters` are in and how they hang together with others (`linked`).
         "linkedStates" => {

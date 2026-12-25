@@ -14,6 +14,7 @@ pub mod choices;
 pub mod commit_checks;
 pub mod damage;
 pub mod derive;
+pub mod described;
 pub mod drafts;
 pub mod ends;
 pub mod entry_label;

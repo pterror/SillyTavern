@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::StoreError;
 use super::chat;
+use super::chat_query::marks_at;
 use super::derive::{Out, Steps, View};
 use super::kinds::{get_vals, key, varints};
 use super::library::{self, counter};
@@ -674,6 +675,46 @@ fn row_at(view: &View, scope: Scope, cursor: Cursor) -> Result<Option<Row>, Stor
     row.split = uncode(split);
     row.count = get_vals::<3>(view, &key::ids(END_GROUP, tree, split))?.map_or(0, |[_, _, n]| n);
     Ok(Some(row))
+}
+
+/// Up to `limit` listed or bookmarked ends of `tree` after `after`, each a row of its own, the last written first.
+pub fn each(view: &View, tree: u64, after: Option<Cursor>, limit: usize) -> Result<Vec<Row>, StoreError> {
+    let p = key::id(END_IN, tree);
+    let mut to = match after {
+        Some([.., 0]) => return Ok(Vec::new()),
+        Some([.., code]) => key::ids(END_IN, tree, code - 1),
+        None => key::prefix_end(&p),
+    };
+    let mut out = Vec::new();
+    loop {
+        let batch = view.scan_vals_rev(&p, &to, limit.min(64))?;
+        let Some((last, _)) = batch.last() else { break };
+        to.clone_from(last);
+        for (k, _) in batch {
+            let [m] = numbers(&k, p.len())?;
+            let Some([_, split, time, listed]) = end(view, m)? else { continue };
+            if listed == 0 && marks_at(view, tree, Some(m))?.is_empty() || prune::doomed(view, tree, m)? {
+                continue;
+            }
+            let count = match listed {
+                0 => 1,
+                _ => get_vals::<3>(view, &key::ids(END_GROUP, tree, split))?.map_or(1, |[_, _, n]| n),
+            };
+            out.push(Row {
+                history: tree,
+                at: Some(m),
+                split: uncode(split),
+                count,
+                played: false,
+                cursor: [time, tree, code(Some(m))],
+            });
+            if out.len() == limit {
+                return Ok(out);
+            }
+        }
+    }
+    out.extend(start_rows(view, Scope::History(tree))?);
+    Ok(out)
 }
 
 /// Up to `limit` rows after `after`, latest first.

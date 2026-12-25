@@ -818,6 +818,7 @@ pub(super) fn delete_message(
         }
     }
     super::message_files::message_deleted(view, out, m, owner)?;
+    super::described::message_deleted(out, m, owner);
     let parent = parent_of(view, m, &append)?;
     if let Some(v) = view.get(&key::id(key::MESSAGE_PARENT, m))? {
         dead(out, parse_loc(&v)?);

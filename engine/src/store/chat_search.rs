@@ -395,6 +395,7 @@ pub fn chat_list(
             after,
             limit,
             bookmarks_only,
+            !clauses.is_empty(),
             &mut work,
             &mut reads,
             &mut out,
@@ -438,6 +439,7 @@ pub fn chat_list(
         None,
         usize::MAX,
         bookmarks_only,
+        true,
         &mut swork,
         &mut sreads,
         &mut mapped,
@@ -481,7 +483,8 @@ impl ScanSink for TextSink<'_> {
 type Hit<'a> = dyn FnMut(&Item, &[Vec<u8>], &mut u64, &mut u64, &mut bool) -> Result<bool, StoreError>
     + 'a;
 
-/// `tree`'s list after `after`, each row with the names of its `marks`.
+/// `tree`'s list after `after`, each row with the names of its `marks`. `searched`: every end is a row, as each says
+/// something else; otherwise a group is.
 #[allow(clippy::too_many_arguments)]
 fn walk(
     view: &View,
@@ -490,6 +493,7 @@ fn walk(
     after: Option<ListKey>,
     limit: usize,
     bookmarks_only: bool,
+    searched: bool,
     work: &mut u64,
     reads: &mut u64,
     out: &mut ListPage,
@@ -502,6 +506,8 @@ fn walk(
         let batch: Vec<Listed> = if bookmarks_only {
             let after = last.map(|[pos, b, _]| [pos, b]);
             ends::bookmarks(view, tree, after, BATCH)?.into_iter().map(Listed::Bookmark).collect()
+        } else if searched {
+            ends::each(view, tree, last, BATCH)?.into_iter().map(Listed::End).collect()
         } else {
             ends::rows(view, scope, last, BATCH)?.into_iter().map(Listed::End).collect()
         };
@@ -526,7 +532,7 @@ fn walk(
             }
             let item = Item { listed, marks };
             last = Some(item.key());
-            if bookmarks_only
+            if (bookmarks_only || searched)
                 && let Some(first) = through
                 && !item.at().map_or(Ok(false), |m| super::prune::under(view, tree, first, m))?
             {

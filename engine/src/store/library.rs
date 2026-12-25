@@ -1283,6 +1283,7 @@ impl Deriver for JsonValue {
                     None => super::chat::shape_add(out, m, super::chat::SHAPE_EXTRA),
                 }
                 out.put(k, loc_bytes(at));
+                super::described::value_written(view, out, m, f, Some(bytes(rec, 2)))?;
                 super::openings::message_value_written(view, out, m, f, Some(bytes(rec, 2)))?;
                 if *f == FieldRef::Code(super::chat::SPEAKER) {
                     let speaker = super::chat::parse_speaker(bytes(rec, 2)).ok_or_else(|| {
@@ -1390,6 +1391,7 @@ impl Deriver for ValueDelete {
                 )?;
                 drop_text_of(view, out, h, f)?;
                 super::chat::drop_time(view, out, m, f)?;
+                super::described::value_written(view, out, m, f, None)?;
                 super::openings::message_value_written(view, out, m, f, None)?;
                 if *f == FieldRef::Code(super::chat::SPEAKER) {
                     let (_, append) = super::chat::require_message(view, m)?;

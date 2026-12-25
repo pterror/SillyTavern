@@ -14,6 +14,7 @@ use super::StoreError;
 use super::chat::{self, Speaker, APPEND_FLAGS, APPEND_OWNER, FLAG_EXTRA, FLAG_IS_USER, FLAG_MES};
 use super::chat_query::Js;
 use super::derive::{Deriver, Layer, Loc, Out, View};
+use super::described::DESCRIBED;
 use super::kinds::{self, Owner, bytes, field, id, key, parse_loc, varints};
 use super::{books, state};
 use crate::keyspace::val::{get_u64, put_u64};
@@ -23,8 +24,6 @@ pub const BY_IDENTITY: u64 = 440;
 pub(super) const ENTRY: u64 = 441;
 
 const TOOL_INVOCATIONS: u64 = 83;
-/// `META.described` in src/chat-codec.js
-const DESCRIBED: u64 = 26;
 
 /// Message fields whose JSON values feed the identity.
 const WATCHED: [u64; 7] =
