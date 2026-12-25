@@ -60,6 +60,12 @@ export const tabPorts = {
         const went = at === undefined ? await chats.goBackTo(tree, actor) : await chats.goTo({ tree, node_id: at, actor });
         return went.ok ? null : refusedFor(went.reason).refused;
     },
+    async isAt(user, session, history, at) {
+        const { chats } = await storeOf(user);
+        const tree = (await sessionOf(user, session))?.tree ?? null;
+        if (tree === null || String(tree) !== history) return false;
+        return at === undefined || await chats.landingOf(tree, { user: user.handle, session }) === at;
+    },
     async deleteSession(user, session) {
         const store = await storeOf(user);
         await store.chats.deleteSession(session);

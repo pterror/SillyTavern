@@ -61,17 +61,16 @@ const index = v.pipe(v.number(), v.integer(), v.minValue(0));
 const name = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100));
 
 export const actions = {
-    // Shows the chat in the window's chat tab, creating it in the focused group if missing. If the focused group shows
-    // an empty tab, the chat tab replaces it. `at`: a message, or null for the history's start; omitted, a tab already
-    // in the history stays put, and another goes where it was last in it, else where it was used last. `preview`: true
-    // for a plain open (a new chat tab replaces the group's preview tab); false for an open with a modifier (the chat
-    // tab becomes permanent); omitted, an existing chat tab is unchanged and a new one is permanent. `from`: the
-    // opening content tab, in place of the focused group's active one (a launcher in an unfocused group). A window has
-    // one chat tab until chats render per tab.
+    // Shows a point of a history in a chat tab. A tab already there is activated, the most recently active first.
+    // Otherwise the tab opened from goes there if it is empty or a chat tab in no chat; else it opens beside it. `at`: a
+    // message, or null for the history's start; omitted, anywhere in the history will do, and a new tab goes where the
+    // history was used last. `preview`: a plain open; it goes in the group's preview tab. `new`: always another tab.
+    // `from`: the content tab opened from, in place of the focused group's active one (a launcher in an unfocused group).
     'tabs.open': v.object({
         history: entityId,
         at: v.optional(v.nullable(messageId)),
         preview: v.optional(v.boolean()),
+        new: v.optional(v.boolean()),
         from: v.optional(id),
     }),
     // Activates an existing tab of the page: with `subject`, the one whose subject has that key (`Subject`); else the
