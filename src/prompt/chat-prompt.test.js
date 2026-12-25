@@ -8,7 +8,7 @@ const { positionedEntries } = await import('./injections.js');
 const { PromptOverBudgetError } = await import('./model.js');
 const { buildChatCompletionMessages, buildChatCompletionMessageExamples } = await import('../chat-completion-messages.js');
 const { exampleBlocks } = await import('../example-blocks.js');
-const { resolveAuthorsNote } = await import('../authors-note.js');
+const { notesInPrompt } = await import('../notes.js');
 const { substituteNames } = await import('../name-substitution.js');
 const { filledChat } = await import('../message-scope.js');
 const { promptsWithDefaults, promptOrderWithDefault, withSystemPrompt } = await import('../../public/scripts/prompt-manager-defaults.js');
@@ -47,10 +47,10 @@ function input(c) {
     const promptChat = c.chat ?? chat;
     const chatForMessages = filledChat(promptChat, macroContext, {}, 'Aria');
     const namesBehavior = c.namesBehavior ?? 'default';
-    const chatMetadata = c.note !== undefined ? { note_prompt: 'Note: {{char}} hears a sound.', note_interval: 1, note_position: c.note, note_depth: 1, note_role: 0 } : {};
+    const notes = c.note ? { author: { text: 'Note: {{char}} hears a sound.', position: c.note, depth: 1 } } : {};
     const entries = positionedEntries({
         injections: c.page ?? {},
-        authorsNote: resolveAuthorsNote({ chatMetadata, noteSettings: {}, chat: promptChat, avatar: 'a.png', hasCharacterOrGroup: true }),
+        authorsNote: notesInPrompt(notes, { defaults: {}, chat: promptChat }).authorsNote,
         anBefore: c.lore ? lore.anBefore : [], anAfter: c.lore ? lore.anAfter : [], worldInfoDepth: c.lore ? lore.depth : [],
         characterDepthPrompt: { text: '', depth: 4, role: 0 }, substitute: text => substituteNames(text, macroContext),
     });
@@ -83,7 +83,7 @@ const CASES = {
     'squash': { squash: true },
     'continue with injections': { type: 'continue', chat: chatEndsAssistant, cyclePrompt: 'x', page, continueNudgePrompt: '[Continue]' },
     'continue prefill claude': { type: 'continue', chat: chatEndsAssistant, cyclePrompt: 'x', continuePrefill: true },
-    'note in chat with lore': { note: 1, lore: true },
+    'note in chat with lore': { note: 'chat', lore: true },
     'absolute prompts': {
         prompts: [...defaultPrompts(),
             { identifier: 'abs1', name: 'A1', role: 'system', content: 'Absolute one.', injection_position: 'absolute', injection_depth: 1, injection_order: 100, system_prompt: false },
@@ -379,7 +379,7 @@ test('fills history before example dialogue over the budget', async () => {
 });
 
 test('itemizes each part once in prompt order', async () => {
-    const { itemize } = await buildChatCompletionPrompt(input({ note: 1, lore: true }));
+    const { itemize } = await buildChatCompletionPrompt(input({ note: 'chat', lore: true }));
     const itemized = await /** @type {any} */ (itemize)();
     assert.deepEqual(itemized.parts.map(p => p.part), ['main', 'world_info', 'description', 'personality', 'scenario', 'chat_start', 'examples', 'chat_history', 'injections']);
     assert.equal(itemized.messages_count, 4);

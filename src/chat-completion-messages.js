@@ -45,7 +45,7 @@ export const MEDIA_DISPLAY = {
  * @property {string} [mes]
  * @property {string} [name]
  * @property {string} [force_avatar]
- * @property {string} [original_avatar]
+ * @property {string} [speaker]
  * @property {ChatMessageExtra} [extra]
  */
 
@@ -79,7 +79,7 @@ export function getMediaIndex(mes) {
  * @typedef {object} BuildChatCompletionMessagesContext
  * @property {boolean} [severalPresent]
  * @property {string} name1
- * @property {string} [speaker] avatar of the character replying; only their own reasoning goes back to the model
+ * @property {string} [speaker] id of the character replying; only their own reasoning goes back to the model
  * @property {string} namesBehavior one of character_names_behavior
  * @property {string} [currentApi]
  * @property {string} [currentModel]
@@ -146,7 +146,7 @@ export function buildChatCompletionMessages(chat, {
         const originApi = chat[j]?.extra?.api;
         const originModel = chat[j]?.extra?.model;
         const isSameModel = originApi === currentApi && originModel === currentModel;
-        const isOthers = severalPresent && chat[j].original_avatar !== speaker;
+        const isOthers = severalPresent && chat[j].speaker !== speaker;
         const signature = isSameModel && !isOthers ? chat[j]?.extra?.reasoning_signature : null;
         const reasoning = isSameModel && !isOthers ? (reasoningOf(chat[j]?.extra) ?? '') : '';
 
