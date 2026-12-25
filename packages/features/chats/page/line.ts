@@ -3,8 +3,8 @@ import type { AppClient } from '@st/page/app';
 import { EDITS_VIEW, LINE_VIEW } from '../protocol.ts';
 import type { Draft, EditsView, LineView, Message, Speaker } from '../protocol.ts';
 
-/** The unsent text of the end the tab is at. `includes`: the newest of this tab's own writes it has. */
-export type Unsent = { history: string; owner: Draft['owner']; text: string; includes: string | null };
+/** The unsent text of the end the tab is at. */
+export type Unsent = { history: string; owner: Draft['owner']; text: string };
 
 // How many parts of the line are asked for at once at most. Each answer has all parts so far, and the server answers
 // parts asked for together with one, so asking for twice as many each time sends the line about twice in all.
@@ -72,12 +72,7 @@ export function chatLine(client: AppClient, history: string) {
             const line = now();
             if (line === null || line.draft === null) return null;
             const { owner, text } = line.draft;
-            return {
-                history: line.history,
-                owner: JSON.parse(JSON.stringify(owner)) as Draft['owner'],
-                text,
-                includes: editsHere()?.box ?? null,
-            };
+            return { history: line.history, owner: JSON.parse(JSON.stringify(owner)) as Draft['owner'], text };
         },
         /** The unfinished edit of a message. */
         edit: (message: string): string | undefined => editsHere()?.edits[message],

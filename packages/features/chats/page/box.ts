@@ -29,6 +29,9 @@ export function chatBox(options: {
 }) {
     const { client, unsent, page } = options;
     let place: Unsent | null = null;
+    // The newest edit that `place.text` has or that isn't for it. The server's views come before the answer to the write
+    // they show, so text that comes later has every write answered.
+    let included: string | null = null;
     let editor: DocumentEdits | null = null;
     // While the text is on its way to another end, the box writes nothing and doesn't take the end's text.
     let isMoving = false;
@@ -37,14 +40,21 @@ export function chatBox(options: {
 
     const writer = fieldWriter({
         page,
-        read: () => (place === null ? null : { text: place.text, includes: place.includes ?? undefined }),
+        read: () => (place === null ? null : { text: place.text, includes: included ?? undefined }),
         send: async (payload) => {
             if (place === null || isMoving) {
                 typedMeanwhile = true;
                 return { ok: true, outcome: { blank: true } satisfies WriteOutcome };
             }
-            const saved = await save(place, payload);
-            return saved.ok ? { ok: true, outcome: { stored: (saved.outcome as { text: string }).text } } : saved;
+            const to = place;
+            const saved = await save(to, payload);
+            if (!saved.ok) return saved;
+            const { text } = saved.outcome as { text: string };
+            if (place !== null && isSamePlace(to, place) && !isMoving) {
+                place = { ...place, text };
+                included = payload.change;
+            }
+            return { ok: true, outcome: { stored: text } };
         },
         undo: () => {},
         redo: () => {},
@@ -88,9 +98,10 @@ export function chatBox(options: {
         void Promise.resolve()
             .then(() => {})
             .then(() => setShown(editor?.shown() ?? ''));
-    // The editor takes `next` with what it holds that `next` doesn't include laid over it.
-    const take = (next: Unsent | null) => {
+    // The editor takes `next` with what it holds after the edit `has` laid over it.
+    const take = (next: Unsent | null, has: string | null) => {
         place = next;
+        included = has;
         writer.heard();
         noteShown();
     };
@@ -107,7 +118,7 @@ export function chatBox(options: {
         const { text } = held();
         isMoving = true;
         const change = newestEdit();
-        take({ ...to, text, includes: change });
+        take({ ...to, text: `${to.text}${text}` }, change);
         const kept = await save(to, {
             text: `${to.text}${text}`,
             changes: [{ from: to.text.length, to: to.text.length, insert: text, deleted: '' }],
@@ -124,12 +135,12 @@ export function chatBox(options: {
         const { text, changes } = held();
         if (changes.length > 0) void save(from, { text, changes });
         // What was typed is the old end's, so the new one's text counts as having it.
-        take(to === null ? null : { ...to, includes: newestEdit() });
+        take(to, newestEdit());
     };
     function arrive(now: Unsent | null) {
         if (isMoving) return;
         const from = place;
-        if (from === null || (now !== null && isSamePlace(from, now))) take(now);
+        if (from === null || (now !== null && isSamePlace(from, now))) take(now, included);
         else if (now !== null && now.history === from.history && options.follows(from.owner) && held().text !== '')
             void carry(from, now);
         else leave(from, now);
@@ -147,7 +158,7 @@ export function chatBox(options: {
             if (from === null || isMoving) return { ok: true };
             const taken = held();
             isMoving = true;
-            take({ ...from, text: '', includes: newestEdit() });
+            take({ ...from, text: '' }, newestEdit());
             const answer = await send(taken);
             const now = untrack(unsent);
             // A message that is stored is the end, or above it.
