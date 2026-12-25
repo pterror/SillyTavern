@@ -208,6 +208,22 @@ test("resolves each field's value, level and deciding API", async () => {
     expect(view.api).toEqual({ main: 'openai', source: 'openai', textgen: '', backend: 'openai', mode: 'chat' });
 });
 
+test('says what the context template in use leaves out, for text completion only', async () => {
+    const w = world();
+    w.levels.tab['context/prompts'] = [{ identifier: 'char_description' }, { identifier: 'scenario' }];
+    w.levels.tab['context/prompt_order'] = [
+        { identifier: 'char_description', enabled: true },
+        { identifier: 'scenario', enabled: false },
+    ];
+    Object.assign(w.connection, { api: 'textgenerationwebui' });
+    const { withoutPlace } = await w.view();
+    expect(withoutPlace).toContain('scenario');
+    expect(withoutPlace).toContain('world_info_before');
+    expect(withoutPlace).not.toContain('char_description');
+    Object.assign(w.connection, { api: 'openai' });
+    expect((await w.view()).withoutPlace).toEqual([]);
+});
+
 test('counts levels over the whole chat', async () => {
     const w = world();
     w.levels.character['chat/temperature'] = 0.3;
@@ -751,6 +767,20 @@ test("a pick's options come from its source in the registry, fetched once per ke
     expect((await w.parts())[0]!.picks['connection/model'], 'a pick its backend doesn’t show').toBeDefined();
     Object.assign(w.connection, { api: 'novel', source: '', backend: 'horde', mode: 'text' });
     expect((await w.parts())[0]!.picks['connection/model']).toBeUndefined();
+});
+
+test('the status is that of the connection in use, whatever levels the page shows', async () => {
+    const w = world({
+        status: {
+            tag: 'connection',
+            key: ({ values }) => String(values['connection/url'] ?? ''),
+            run: async ({ values }) =>
+                values['connection/url'] === 'http://up' ? OK_M : { state: 'failed', error: data('No service.') },
+        },
+    });
+    w.levels.user['connection/url'] = 'http://up';
+    await w.act('settings.range', { from: 'default', to: 'default' });
+    expect((await w.parts()).at(-1)!.status?.status).toEqual(OK_M);
 });
 
 test('the status is checked again when the settings it reads change, and a later read of the tab wins', async () => {

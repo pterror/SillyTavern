@@ -68,6 +68,7 @@ function viewOf(over: Partial<SettingsView> = {}): SettingsView {
         ranges: {},
         api: { main: 'openai', source: 'openai', textgen: '', backend: 'openai', mode: 'chat' },
         samplerSelects: {},
+        withoutPlace: [],
         held: {
             connection: {},
             templates: { instruct: {}, context: {}, sysprompt: {}, reasoning: {} },

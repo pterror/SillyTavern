@@ -1,6 +1,8 @@
 import * as v from 'valibot';
-import type { ActionSchemas } from '@st/protocol';
+import type { ActionSchemas, PageSpec } from '@st/protocol';
 import type { Data } from '@st/protocol/text';
+
+export const PAGE: PageSpec = { id: 'bin', actsOnChat: false };
 
 export const KINDS = ['character', 'history', 'line', 'lorebook', 'entry'] as const;
 // `line`: a message with everything after it.

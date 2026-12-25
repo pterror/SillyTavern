@@ -134,6 +134,9 @@ test('imports an upstream file as a preset it then shows, answering what was lef
     });
     expect(w.applied).toEqual(['Lossy shown']);
     w.rangeTo('default');
+    await w.act('presets.upstream.import', { kind: 'openai', name: 'Kept', file: { a: 1 }, on: false });
+    expect(w.all().find((p) => p.name === 'Kept')?.settings).toEqual({ a: 1 });
+    expect(w.applied).toEqual(['Lossy shown']);
     expect(await w.act('presets.upstream.import', { kind: 'instruct', name: 'D', file: { a: 1 } })).toEqual({
         rejected: 'Defaults can’t be changed.',
     });

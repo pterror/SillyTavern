@@ -239,7 +239,7 @@ test('a chat gives a damaged message in its place; changes and prompts that need
         await assert.rejects(resolve(await asked(people, { session, nodeId: ids[3] })), /Message #1 in this chat is damaged/u, api);
         await resolve(await asked(people, { session, nodeId: ids[0] }));
     }
-    const prompt = await post('generation/prompt', { history, speaker: ada, node_id: ids[3], type: 'normal' }, session);
+    const prompt = await post('generation/prompt', { history, node_id: ids[3], type: 'normal' }, session);
     assert.equal(prompt.status, 400);
     assert.equal(prompt.body.error.message, 'Message #1 in this chat is damaged and can\'t be read. The prompt wasn\'t sent.');
 });

@@ -1,7 +1,7 @@
 import { defineFeature } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
 import { actions, VIEW } from './protocol.ts';
-import type { AnyPreset, BuiltIn, PresetsView, UpstreamKind } from './protocol.ts';
+import type { AnyPreset, BuiltIn, ImportKind, PresetsView, UpstreamKind } from './protocol.ts';
 
 // The character whose settings the tab reads (its id) and the tab's range of settings levels, as the settings feature resolves them, so a preset applies at the level
 // the tab's settings are written to.
@@ -24,7 +24,7 @@ export type Ports = {
     // Writes `file`'s values into preset `name`. `warnings`: parts that couldn't be imported.
     importUpstream(
         user: User,
-        kind: UpstreamKind,
+        kind: ImportKind,
         name: string,
         file: Record<string, unknown>,
     ): Promise<{ refused: string } | { warnings: string[] }>;
@@ -86,12 +86,14 @@ export function presetsFeature(ports: Ports) {
                     holdsToken(await named(scope, name)),
                 );
             },
-            'presets.upstream.import': async (context, { kind, name, file }) => {
+            'presets.upstream.import': async (context, { kind, name, file, on = true }) => {
                 const scope = await ports.scopeOf(context);
-                if (scope.range.to === 'default') return atDefaults;
+                if (on && scope.range.to === 'default') return atDefaults;
+                const before = await named(scope, name);
                 const imported = await ports.importUpstream(context.user, kind, name, file);
                 if ('refused' in imported) return { rejected: imported.refused };
-                const done = written(await ports.applyPreset(scope, name, true), holdsToken(await named(scope, name)));
+                const tokens = holdsToken(before) || holdsToken(await named(scope, name));
+                const done = written(on ? await ports.applyPreset(scope, name, true) : null, tokens);
                 return imported.warnings.length > 0 ? { ...done, outcome: { warnings: imported.warnings } } : done;
             },
             'presets.upstream.export': async (context, { kinds }) => ({

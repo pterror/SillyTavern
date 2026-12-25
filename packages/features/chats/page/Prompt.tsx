@@ -81,6 +81,20 @@ export function Prompt(props: {
             <Show when={shown()}>
                 {(prompt) => (
                     <Stack>
+                        <Show when={prompt().leftOut.length > 0}>
+                            <Section title={text`Left out`}>
+                                <Status
+                                    tone="warning"
+                                    text={text`Not sent, because the context template has no place for it.`}
+                                />
+                                <Facts
+                                    facts={prompt().leftOut.map(({ part, count }) => ({
+                                        label: PARTS[part] ?? text`${part as Data}`,
+                                        value: text`${count}`,
+                                    }))}
+                                />
+                            </Section>
+                        </Show>
                         <Section title={text`What it is made of`}>
                             <Facts facts={facts(prompt())} />
                         </Section>

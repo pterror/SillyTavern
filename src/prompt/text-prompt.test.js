@@ -9,6 +9,7 @@ import { write as writeCardIntoPng } from '../character-card-parser.js';
 import { worldInfoGlobalsOf } from '../../public/scripts/world-info-globals.js';
 import { testTmpdir } from '../../tests/util/temp-run-root.js';
 import { contextWithStoryPrompts } from '../settings-model/story-string.js';
+import { schemaOf } from '../../public/scripts/setting-schemas.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const { buildTextCompletionPrompt } = await import('./text-prompt.js');
@@ -225,4 +226,22 @@ test('unset last_output_sequence falls back to output_sequence; empty sends no s
     const empty = await build('');
     assert.ok(notSet.endsWith('### LastIn:User: Any danger?### Response:Aria:'), notSet);
     assert.ok(empty.endsWith('### LastIn:User: Any danger?Aria:'), empty);
+});
+
+test('without a chosen template, everything that applies has a place; one without a place says what it leaves out', async () => {
+    const applies = {
+        notes: notesOfUpstream({ script_injects: injects }).notes, personaDescription: '{{user}} is tall.', personaDescriptionPosition: 0,
+        worldInfoCandidates: [lore(0, 'Before char lore.'), lore(1, 'After char lore.')],
+    };
+    const chosen = { prompts: schemaOf('context/prompts')?.default, promptOrder: schemaOf('context/prompt_order')?.default };
+    const result = await buildTextCompletionPrompt(await input({ ...applies, ...chosen }));
+    const texts = ['Page before.', 'Before char lore.', 'Aria is a ranger.', 'personality: brave', 'Scenario: A misty dawn.', 'After char lore.', 'User is tall.', 'Page after.', 'User: Hi.'];
+    const places = texts.map(text => result.combinedPrompt.indexOf(text));
+    assert.ok(places.every((at, i) => at >= 0 && (i === 0 || at > places[i - 1])), result.combinedPrompt);
+    assert.equal('left_out' in await result.itemize(), false);
+
+    const lacking = await buildTextCompletionPrompt(await input({ ...applies, ...storyList('{{description}}\n{{wiBefore}}\n') }));
+    assert.ok(!lacking.combinedPrompt.includes('After char lore.'));
+    const { left_out: leftOut } = await lacking.itemize();
+    assert.deepEqual(Object.fromEntries(leftOut.map((/** @type {{ part: string, count: number }} */ { part, count }) => [part, count])), { personality: 1, scenario: 1, persona: 1, world_info: 1, extensions: 2 });
 });

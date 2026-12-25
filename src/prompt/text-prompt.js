@@ -20,6 +20,7 @@ import { reasoningOf } from '../../public/scripts/reasoning-block.js';
 import { collectSections, findNode, fitBudget, place, provide, renderText, withoutOutletReferences } from './model.js';
 import { extension_prompt_roles, extension_prompt_types, placeEntry, positionedEntries, roleName } from './injections.js';
 import { storyPromptsInOrder } from '../../public/scripts/story-prompts.js';
+import { missingStoryPlaces } from '@st/settings/story-places';
 import './providers.js';
 
 const GENERATION_TYPE_TRIGGERS = ['normal', 'continue', 'impersonate', 'swipe', 'regenerate'];
@@ -342,7 +343,8 @@ export async function buildTextCompletionPrompt(input) {
     const persona = personaDescriptionPosition == persona_description_positions.IN_PROMPT ? await provide('persona', { description: fields.persona }) : [];
     if (!storyStringAtDepth) sections.push({ ...storyString, order: 0 });
     const fieldSection = (/** @type {string} */ id) => [...card, ...persona].find(field => field.id === id);
-    sections.push(...storyEntries(storyPromptsInOrder(prompts, promptOrder), storyStringId, {
+    /** @type {Record<string, Section | undefined>} */
+    const marked = {
         system_prompt: { id: 'system', text: system, part: 'system_prompt' },
         world_info_before: { id: 'lore-before', join: '\n', part: 'world_info' },
         world_info_after: { id: 'lore-after', join: '\n', part: 'world_info' },
@@ -354,7 +356,9 @@ export async function buildTextCompletionPrompt(input) {
         extension_prompts_after: { id: 'anchor-after', join: '\n', skipEmpty: true, trimEach: true, trim: 'both', part: 'extensions' },
         chat_examples: { id: 'story:examples', text: mesExamples },
         chat_examples_raw: { id: 'story:examples:raw', text: rawExamples },
-    }));
+    };
+    sections.push(...storyEntries(storyPromptsInOrder(prompts, promptOrder), storyStringId, marked));
+    const withoutPlace = missingStoryPlaces(prompts, promptOrder).flatMap(place => marked[place] ?? []);
     lore.worldInfoBeforeEntries.forEach((text, i) => sections.push({ id: `lore:before:${i}`, parent: 'lore-before', order: i, text, part: 'world_info' }));
     lore.worldInfoAfterEntries.forEach((text, i) => sections.push({ id: `lore:after:${i}`, parent: 'lore-after', order: i, text, part: 'world_info' }));
     for (const [name, texts] of Object.entries(lore.outletEntries)) {
@@ -436,7 +440,8 @@ export async function buildTextCompletionPrompt(input) {
         collected = [...collected, { id: 'alignment', parent: 'history', at: { first: true }, text: alignment, part: 'injections' }];
     }
 
-    const { root } = place(collected);
+    const { root, unplaced, byId } = place(collected);
+    const leftOut = leftOutParts([...withoutPlace, ...unplaced.flatMap(({ id }) => byId.get(id) ?? [])]);
     const formatContext = { severalPresent, name1, name2, instructPreset, macroContext };
     const formatMessage = (/** @type {Section} */ section, inner, variant) => {
         const item = {
@@ -495,7 +500,7 @@ export async function buildTextCompletionPrompt(input) {
     const itemize = () => itemizeTextPrompt({
         api: isHorde ? 'koboldhorde' : mainApi, presetNames, generate_data, combinedPrompt, thisMaxContext, tokenPadding,
         pieces: rendered.pieces, sectionTexts: rendered.rendered, jailbreak, promptBias, finish,
-        continuedShifted, storyStringId,
+        continuedShifted, storyStringId, leftOut,
     }, { countTokens, countPromptTokens });
 
     return {
@@ -507,6 +512,21 @@ export async function buildTextCompletionPrompt(input) {
         authorsNote, system, jailbreak, stoppingStrings, bannedTokens, bannedStrings, logitBias,
         excluded,
     };
+}
+
+/**
+ * @param {Section[]} sections those the prompt has no place for
+ * @returns {import('../prompt-itemization.js').LeftOutPart[]} those with text, counted by part
+ */
+function leftOutParts(sections) {
+    /** @type {Map<import('../prompt-itemization.js').PromptPartName, number>} */
+    const counts = new Map();
+    for (const { part, text } of sections) {
+        if (typeof text !== 'string' || text.trim() === '') continue;
+        const name = /** @type {import('../prompt-itemization.js').PromptPartName} */ (part ?? 'other_prompts');
+        counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    return [...counts].map(([part, count]) => ({ part, count }));
 }
 
 /**
@@ -582,5 +602,6 @@ async function itemizeTextPrompt(parts, { countTokens, countPromptTokens }) {
             ['post_history', pieces.some(p => p.section.id === 'after-history') ? postHistoryTokens : 0],
             ['bias', biasInHistory ? bias : 0],
         ])),
+        ...(parts.leftOut.length > 0 ? { left_out: parts.leftOut } : {}),
     };
 }

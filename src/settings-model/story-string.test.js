@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'bun:test';
 
-import { contextWithStoryPrompts, storyStringToPrompts, unconvertedWarnings } from './story-string.js';
+import { contextWithStoryPrompts, storyStringToPrompts, unconvertedWarnings, withoutUnchosenStory } from './story-string.js';
 
 test('if-block becomes a field marker with surrounding text as prefix and suffix', () => {
     const { prompts, unconverted } = storyStringToPrompts('Hi {{user}}.\n{{#if personality}}{{char}}\'s personality: {{personality}}\n{{/if}}{{scenario}}{{trim}}');
@@ -63,4 +63,11 @@ test('replaces story_string with prompts and adds missing anchors', () => {
     assert.equal(context.chat_start, '***');
     const converted = { name: 'New', prompts: [], prompt_order: [] };
     assert.equal(contextWithStoryPrompts(converted).context, converted);
+});
+
+test('a story string nobody chose is left to our default, which has a place for lorebook entries', () => {
+    const upstream = '{{#if system}}{{system}}\n{{/if}}{{#if description}}{{description}}\n{{/if}}{{#if personality}}{{char}}\'s personality: {{personality}}\n{{/if}}{{#if scenario}}Scenario: {{scenario}}\n{{/if}}{{#if persona}}{{persona}}\n{{/if}}';
+    assert.deepEqual(withoutUnchosenStory({ story_string: upstream, chat_start: '***' }), { chat_start: '***' });
+    const chosen = { story_string: `${upstream}Hi` };
+    assert.equal(withoutUnchosenStory(chosen), chosen);
 });

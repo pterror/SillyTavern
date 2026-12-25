@@ -33,6 +33,7 @@ import { nameStylesFeature } from '@st/name-styles/server';
 import { storedImageUrl } from '@st/name-styles/name-style';
 import { usageStatsFeature } from '@st/usage-stats/server';
 import { STATS_BACKUP_FILE } from './old-stats-file.js';
+import { PAGE as BIN_PAGE } from '@st/bin/protocol';
 import { binFeature } from '@st/bin/server';
 import { charactersFeature } from '@st/characters/server';
 import { binPorts, characterPorts } from './library-ports.js';
@@ -906,6 +907,7 @@ export const tabs = tabsFeature({
     pageOf(WORLDBUILDING_PAGE, worldbuilding),
     pageOf(PERSONAS_PAGE, personas.feature),
     pageOf(CHARACTER_EDITOR_PAGE, characterEditor.feature),
+    BIN_PAGE,
     CHARACTERS_PAGE,
 ]);
 

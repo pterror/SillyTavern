@@ -30,6 +30,9 @@ const FIELD_MARKERS = Object.freeze({
     mesExamplesRaw: 'chat_examples_raw',
 });
 
+/** Upstream's story string where no context template was ever chosen. It has no place for lorebook entries. */
+const UNCHOSEN = '{{#if system}}{{system}}\n{{/if}}{{#if description}}{{description}}\n{{/if}}{{#if personality}}{{char}}\'s personality: {{personality}}\n{{/if}}{{#if scenario}}Scenario: {{scenario}}\n{{/if}}{{#if persona}}{{persona}}\n{{/if}}';
+
 const NAMES = Object.freeze(['char', 'user']);
 
 // Not a helper or field; renders ''.
@@ -212,6 +215,18 @@ export function contextWithStoryPrompts(context) {
     const converted = { ...context, prompts, prompt_order: storyPromptOrderOf(prompts) };
     delete converted.story_string;
     return { context: converted, unconverted };
+}
+
+/**
+ * `context` without a story string nobody chose, so that our default applies.
+ * @param {Record<string, any>} context the settings', not a template's
+ * @returns {Record<string, any>}
+ */
+export function withoutUnchosenStory(context) {
+    if (context.story_string !== UNCHOSEN) return context;
+    const left = { ...context };
+    delete left.story_string;
+    return left;
 }
 
 /**

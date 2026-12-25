@@ -69,6 +69,7 @@ function viewOfSettings(over: Partial<SettingsView> = {}): SettingsView {
         ranges: {},
         api: OPENAI,
         samplerSelects: {},
+        withoutPlace: [],
         held: {
             connection: {},
             templates: { instruct: {}, context: {}, sysprompt: {}, reasoning: {} },
@@ -497,4 +498,19 @@ test('LevelSettings draws what a level states, changed and removed there, and ad
             payload: { setting: 'chat/top_p', level: 'preset:p1', value: 0.9 },
         }),
     );
+});
+
+test('says what the context template in use has no place for', () => {
+    const TEXT = {
+        main: 'textgenerationwebui',
+        source: '',
+        textgen: 'llamacpp',
+        backend: 'llamacpp',
+        mode: '',
+    } as const;
+    const shown = (view: SettingsView) => mount('formatting', view).host.textContent;
+    const said = shown(viewOfSettings({ api: TEXT, withoutPlace: ['world_info_before'] }));
+    expect(said).toContain('has no place for these');
+    expect(said).toContain('Lorebook entries before the character');
+    expect(shown(viewOfSettings({ api: TEXT }))).not.toContain('has no place for these');
 });
