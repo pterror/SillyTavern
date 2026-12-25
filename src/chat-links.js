@@ -52,6 +52,12 @@ export async function chatReadsBook(directories, store, tree, actor, book) {
 }
 
 /**
+ * @param {import('./world-info/references.js').Link} link
+ * @returns {[number, number, string]}
+ */
+const linkOf = ({ from, to, entry }) => [from, to, String(entry)];
+
+/**
  * Entry-name matches in `texts` (newest first) for entries of `books`, using each world's matching rules. The texts
  * share a budget of `maxReads`. If the budget runs out mid-text, only the first text is answered, with
  * `complete: false` (found links are correct, later names may be missed); the others are omitted and the page
@@ -83,7 +89,7 @@ export async function linksOfTexts(references, books, texts, maxReads = CHAT_TEX
             }
         }
         if (!complete && i > 0) break;
-        const links = linksAmong(spans).map(/** @returns {[number, number, string]} */ link => [link.from, link.to, String(link.entry)]);
+        const links = linksAmong(spans).map(linkOf);
         links.forEach(([, , thing]) => things.add(thing));
         messages[nodeId] = { of: getStringHash(text), links, complete };
         if (!complete) break;
@@ -123,18 +129,14 @@ export const linkSources = async ({ directories, store }, point) => ({ books: aw
 export async function linksIn(store, { books, defaults }, texts) {
     if (!books.length) return { links: texts.map(() => []), entries: {} };
     const references = new References(store.lib, { defaults });
-    /** @type {[number, number, string][][]} */
-    const links = [];
-    /** @type {Set<string>} */
-    const things = new Set();
-    while (links.length < texts.length) {
-        const first = links.length;
-        const found = await linksOfTexts(references, books, texts.slice(first).map((text, i) => ({ nodeId: String(first + i), text })));
-        // At least the first is answered.
-        for (let next = found.messages[first]; next; next = found.messages[links.length]) links.push(next.links);
-        for (const thing of found.things) things.add(thing);
+    /** @type {import('./world-info/references.js').Link[][]} */
+    const spans = texts.map(() => []);
+    for (const book of books) {
+        const found = await references.spansInEach(book, 0n, texts, { maxReads: CHAT_TEXT_LINK_READS_PER_RESPONSE });
+        found?.forEach((of, i) => spans[i].push(...of.spans));
     }
-    return { links, entries: await linkedEntries(store, [...things]) };
+    const links = spans.map(of => linksAmong(of).map(linkOf));
+    return { links, entries: await linkedEntries(store, [...new Set(links.flat().map(([, , thing]) => thing))]) };
 }
 
 /**

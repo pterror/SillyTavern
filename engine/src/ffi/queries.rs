@@ -1537,12 +1537,12 @@ pub fn world_query(op: &str, a: &Obj) -> Result<TreeQuery> {
                 req_integer(a, "entry")?,
                 req_integer(a, "maxReads")? as usize,
             );
-            let text = a
-                .get::<String>("text")?
-                .ok_or_else(|| invalid(format!("{op}: text is missing")))?;
+            let texts = a
+                .get::<Vec<String>>("texts")?
+                .ok_or_else(|| invalid(format!("{op}: texts are missing")))?;
             Box::new(move |s| {
                 s.chat_query(|v| {
-                    crate::store::references::link_candidates(v, book, entry, &text, max_reads)
+                    crate::store::references::link_candidates(v, book, entry, &texts, max_reads)
                 })
             })
         }
