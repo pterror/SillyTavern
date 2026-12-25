@@ -137,7 +137,7 @@ export async function replySceneOf(directories, {
         notes: point === null ? [] : await notesHeld(lib.store, point),
         timedEffects: point === null ? noTimedEffects() : await timedEffectsAt(lib.store, point),
         textsOf: candidateTexts(lib.store),
-        resolvedNodeId: loaded.resolvedNodeId, chatResolutionAmbiguous: Boolean(loaded.ambiguous),
+        resolvedNodeId: loaded.resolvedNodeId,
         fields: definitions.fields, depthPromptsOfPresent: definitions.depthPrompts,
         worldInfoGlobals, worldInfoCandidates,
         /** @param {string} trigger */

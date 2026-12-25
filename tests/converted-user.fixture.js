@@ -68,7 +68,8 @@ export async function writeCardWithImage({ directories, store }, avatar, cardJso
 
 /**
  * Who is present in a chat, by avatar.
- * @typedef {{ avatar?: string, avatars?: string[] }} People
+ * `tree`: their history, where it isn't the one `treeOf` starts
+ * @typedef {{ avatar?: string, avatars?: string[], tree?: bigint }} People
  */
 
 /**
@@ -94,6 +95,7 @@ const started = new WeakMap();
  * @returns {Promise<bigint>} the one history that began with them, whatever its start holds by now
  */
 export async function treeOf(store, people) {
+    if (people.tree !== undefined) return people.tree;
     let histories = started.get(store);
     if (!histories) started.set(store, histories = new Map());
     const key = JSON.stringify(people.avatars ?? [people.avatar]);

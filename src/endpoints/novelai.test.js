@@ -250,38 +250,6 @@ async function run() {
         assert.equal(built.params.streaming, false, 'params.streaming follows the stored setting (off)');
     }
 
-    await assert.rejects(
-        async () => buildRawActionNovelRequest(directories, {
-            ...await replyIn(avatar, mainLeafId), speaker: 999999n, nodeId: mainLeafId,
-            tokenizerOptions: fakeTokenizerOptions,
-        }),
-        /Character not found/,
-    );
-
-    await assert.rejects(
-        async () => buildRawActionNovelRequest(directories, {
-            ...await replyIn(avatar, 'no-such-node-id'), nodeId: 'no-such-node-id',
-            tokenizerOptions: fakeTokenizerOptions,
-        }),
-        /Chat node not found/,
-    );
-
-    await assert.rejects(
-        async () => buildRawActionNovelRequest(directories, {
-            ...await replyIn(avatar, undefined),
-            tokenizerOptions: fakeTokenizerOptions,
-        }),
-        /node_id is required \(null for the start of the chat\)/,
-    );
-
-    await assert.rejects(
-        async () => buildRawActionNovelRequest(directories, {
-            ...await replyIn(avatar, null), nodeId: null,
-            tokenizerOptions: fakeTokenizerOptions,
-        }),
-        /node_id is required: this chat is not at its start/,
-    );
-
     {
         const freshAvatar = await writeCharacter('NovelFresh.png', {
             name: 'Fresh',

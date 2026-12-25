@@ -9,6 +9,7 @@ import './fetch-patch.js';
 
 const { emptyUser, seedMessages, sessionPath, repliesOf, treeOf } = await import('../tests/converted-user.fixture.js');
 const { newSessionKey } = await import('./chat-engine.js');
+const { statementKey } = await import('./held.js');
 const { isAutomatic, startAutomatic, stopAutomatic } = await import('./automatic-replies.js');
 const { generateTurn, router: generationRouter } = await import('./endpoints/generation.js');
 const { isUnwantedReply, roundOf, runningRounds, stopRound } = await import('./rounds.js');
@@ -20,8 +21,10 @@ globalThis.DATA_ROOT = user.dataRoot;
 const { directories, store } = user;
 
 const people = ['Ada', 'Bo', 'Cy'];
+/** @type {Record<string, bigint>} */
+const ids = {};
 for (const name of people) {
-    await store.lib.writeCard(directories, `${name}.png`, JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name, description: `${name} is described.`, extensions: {} } }));
+    ({ id: ids[name] } = await store.lib.writeCard({ avatar: `${name}.png` }, JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name, description: `${name} is described.`, extensions: {} } })));
 }
 
 /** @typedef {{ prompt: string, answer: (text: string) => void, gone: Promise<void> }} Asked */
@@ -89,15 +92,23 @@ beforeEach(() => {
     asked.length = 0;
 });
 
-const LIST = 1;
-/** @param {Record<string, unknown>} [of] */
-async function newGroup(of = {}) {
-    const id = randomUUID();
-    await store.lib.writeGroup({ id, name: 'Group', members: people.map(name => `${name}.png`), activation_strategy: LIST, ...of });
-    return id;
-}
+const said = (/** @type {string} */ name, /** @type {unknown} */ value) => {
+    const statement = { set: { key: 'name', equals: name }, aspect: 'value', value };
+    return { [statementKey(statement)]: statement };
+};
 
-const wrote = (/** @type {string} */ mes) => ({ user_message: { name: 'Tester', is_user: true, mes, extra: {}, send_date: 1 }, user_message_ref: randomUUID() });
+/** @param {{ members?: string[], muted?: string[], choosing?: string, delay?: number }} [of] */
+async function newChat({ members = people, muted = [], choosing = 'list', delay = 5 } = {}) {
+    const { tree } = await store.chats.start({
+        people: members.map(name => ({ character: ids[name], muted: muted.includes(name) })),
+        set: { ...said('replies/choosing', choosing), ...said('replies/automatic_delay', delay) }, actor: { user: 'u', session: null },
+    });
+    return { tree, avatars: members.map(name => `${name}.png`) };
+}
+/** @param {import('../tests/converted-user.fixture.js').People} chat */
+const at = async chat => ({ history: String(await treeOf(store, chat)) });
+
+const wrote = (/** @type {string} */ text) => ({ message: { text }, message_ref: randomUUID() });
 
 /**
  * @param {Record<string, unknown>} body
@@ -129,35 +140,35 @@ async function answerAll(/** @type {string} */ id) {
 const speakerIn = (/** @type {string} */ prompt) => prompt.trimEnd().split('\n').at(-1)?.replace(':', '');
 
 test('a round goes on, each speaker after the last, when the page that asked is gone', async () => {
-    const group = await newGroup();
+    const chat = await newChat();
     const session = newSessionKey();
     const page = new AbortController();
     const id = randomUUID();
-    const request = generate({ group_id: group, ...wrote('Hello all.') }, { session, id, signal: page.signal }).catch(() => null);
+    const request = generate({ ...await at(chat), ...wrote('Hello all.') }, { session, id, signal: page.signal }).catch(() => null);
     const first = await nextAsked();
     page.abort();
     await request;
-    assert.deepEqual(runningRounds('u').map(round => [round.current.speaker?.name, round.waiting.map(({ avatar }) => avatar)]), [['Ada', ['Bo.png', 'Cy.png']]]);
+    assert.deepEqual(runningRounds('u').map(round => [round.current.speaker?.name, round.waiting.map(({ name }) => name)]), [['Ada', ['Bo', 'Cy']]]);
     first.answer('Ada speaks.');
     const later = await answerAll(id);
 
     assert.deepEqual(later.map(speakerIn), ['Bo', 'Cy']);
     assert.match(later[0], /Ada speaks\./, 'the next speaker reads the one before');
-    const chat = await sessionPath(store, { group }, session);
-    assert.deepEqual(chat.map(message => [message.name, message.mes]), [['Tester', 'Hello all.'], ['Ada', 'Ada speaks.'], ['Bo', 'Bo speaks.'], ['Cy', 'Cy speaks.']]);
-    assert.deepEqual(chat.map(message => message.original_avatar), [undefined, 'Ada.png', 'Bo.png', 'Cy.png'], 'each reply says who spoke');
-    assert.equal(new Set(chat.slice(1).map(message => message.extra.gen_id)).size, 1);
+    const line = await sessionPath(store, chat, session);
+    assert.deepEqual(line.map(message => [message.name, message.mes]), [['Tester', 'Hello all.'], ['Ada', 'Ada speaks.'], ['Bo', 'Bo speaks.'], ['Cy', 'Cy speaks.']]);
+    assert.deepEqual(line.map(message => message.speaker), ['nobody', ...people.map(name => String(ids[name]))], 'each reply says who spoke');
+    assert.equal(new Set(line.slice(1).map(message => message.extra.gen_id)).size, 1);
     assert.deepEqual(runningRounds('u'), []);
 });
 
 test('the page reads each turn as it starts, and is told when there is none', async () => {
-    const group = await newGroup({ members: ['Ada.png', 'Bo.png'] });
+    const chat = await newChat({ members: ['Ada', 'Bo'] });
     const session = newSessionKey();
     const id = randomUUID();
-    const first = generate({ group_id: group, ...wrote('Hi.') }, { session, id });
+    const first = generate({ ...await at(chat), ...wrote('Hi.') }, { session, id });
     (await nextAsked()).answer('One.');
     const said = turnOf(await first);
-    assert.deepEqual({ ...said, round: null }, { round: null, n: 0, type: 'normal', speaker: { avatar: 'Ada.png', name: 'Ada' }, last: false });
+    assert.deepEqual({ ...said, round: null }, { round: null, n: 0, type: 'normal', speaker: { id: String(ids.Ada), avatar: 'Ada.png', name: 'Ada' }, last: false });
     assert.equal((await (await first).json()).reply.mes, 'One.');
 
     const second = fetch(`${url}/round/${said.round}/1`);
@@ -173,10 +184,10 @@ test('the page reads each turn as it starts, and is told when there is none', as
 
 test('stopping ends the round from anywhere, by any of its ids', async () => {
     for (const by of ['first turn', 'current turn', 'round']) {
-        const group = await newGroup();
+        const chat = await newChat();
         const session = newSessionKey();
         const id = randomUUID();
-        const request = generate({ group_id: group, ...wrote('Hello.') }, { session, id });
+        const request = generate({ ...await at(chat), ...wrote('Hello.') }, { session, id });
         (await nextAsked()).answer('Ada speaks.');
         await request;
         const second = await nextAsked();
@@ -186,7 +197,7 @@ test('stopping ends the round from anywhere, by any of its ids', async () => {
         assert.equal(stopped.turn, 1, by);
         await second.gone;
         await round.done;
-        assert.deepEqual((await sessionPath(store, { group }, session)).map(message => message.name), ['Tester', 'Ada'], by);
+        assert.deepEqual((await sessionPath(store, chat, session)).map(message => message.name), ['Tester', 'Ada'], by);
         assert.equal(asked.length, 0, `${by}: nobody else is asked`);
     }
     assert.equal(roundOf(runningRounds('u')[0]?.id ?? '', 'u'), undefined);
@@ -195,26 +206,26 @@ test('stopping ends the round from anywhere, by any of its ids', async () => {
 
 test('one person present: the same way, one turn, and the page is told it is the last', async () => {
     const session = newSessionKey();
-    const request = generate({ character_avatar: 'Ada.png', ...wrote('Hello.') }, { session });
+    const request = generate({ ...await at({ avatar: 'Ada.png' }), ...wrote('Hello.') }, { session });
     (await nextAsked()).answer('Hi.');
     const turn = turnOf(await request);
     assert.deepEqual([turn.speaker.name, turn.last], ['Ada', true]);
-    const chat = await sessionPath(store, { avatar: 'Ada.png' }, session);
-    assert.deepEqual(chat.map(message => [message.mes, message.original_avatar]), [['Hello.', undefined], ['Hi.', undefined]]);
+    const line = await sessionPath(store, { avatar: 'Ada.png' }, session);
+    assert.deepEqual(line.map(message => [message.mes, message.speaker]), [['Hello.', 'nobody'], ['Hi.', String(ids.Ada)]]);
 });
 
 test('regenerating goes back to the first reply of the round and keeps what was there', async () => {
-    const group = await newGroup({ members: ['Ada.png', 'Bo.png'] });
+    const chat = await newChat({ members: ['Ada', 'Bo'] });
     const session = newSessionKey();
     const id = randomUUID();
-    void generate({ group_id: group, ...wrote('Hello.') }, { session, id });
+    void generate({ ...await at(chat), ...wrote('Hello.') }, { session, id });
     (await nextAsked()).answer('Old Ada.');
     (await nextAsked()).answer('Old Bo.');
     await roundOf(id, 'u')?.done;
-    const before = await sessionPath(store, { group }, session);
+    const before = await sessionPath(store, chat, session);
 
     const again = randomUUID();
-    const request = generate({ type: 'regenerate', group_id: group, node_id: before[2].node_id }, { session, id: again });
+    const request = generate({ type: 'regenerate', ...await at(chat), node_id: before[2].node_id }, { session, id: again });
     const one = await nextAsked();
     assert.doesNotMatch(one.prompt, /Old/);
     one.answer('New Ada.');
@@ -224,8 +235,8 @@ test('regenerating goes back to the first reply of the round and keeps what was 
     two.answer('New Bo.');
     await roundOf(again, 'u')?.done;
 
-    assert.deepEqual((await sessionPath(store, { group }, session)).map(message => message.mes), ['Hello.', 'New Ada.', 'New Bo.']);
-    assert.deepEqual((await repliesOf(store, { group }, before[0].node_id)).map(reply => reply.mes), ['Old Ada.', 'New Ada.']);
+    assert.deepEqual((await sessionPath(store, chat, session)).map(message => message.mes), ['Hello.', 'New Ada.', 'New Bo.']);
+    assert.deepEqual((await repliesOf(store, chat, before[0].node_id)).map(reply => reply.mes), ['Old Ada.', 'New Ada.']);
 });
 
 test('regenerating with one person present replaces the last reply, or replies to the user\'s message', async () => {
@@ -233,76 +244,76 @@ test('regenerating with one person present replaces the last reply, or replies t
     const session = newSessionKey();
     const said = (/** @type {string} */ mes, is_user = false) => ({ name: is_user ? 'Tester' : 'Bo', is_user, mes, send_date: 1, extra: {} });
     const ids = await seedMessages(store, owner, null, [said('Hello.', true), said('One.'), said('Two.')], { session });
-    const request = generate({ type: 'regenerate', character_avatar: 'Bo.png', node_id: ids[2] }, { session });
+    const request = generate({ type: 'regenerate', ...await at({ avatar: 'Bo.png' }), node_id: ids[2] }, { session });
     (await nextAsked()).answer('New two.');
     await (await request).json();
     assert.deepEqual((await sessionPath(store, owner, session)).map(message => message.mes), ['Hello.', 'One.', 'New two.']);
 
     const [asking] = await seedMessages(store, owner, ids[1], [said('Well?', true)], { session });
-    const reply = generate({ type: 'regenerate', character_avatar: 'Bo.png', node_id: asking }, { session });
+    const reply = generate({ type: 'regenerate', ...await at({ avatar: 'Bo.png' }), node_id: asking }, { session });
     (await nextAsked()).answer('Well.');
     assert.equal(turnOf(await reply).type, 'normal');
     assert.deepEqual((await sessionPath(store, owner, session)).map(message => message.mes), ['Hello.', 'One.', 'Well?', 'Well.']);
 });
 
 test('swipe and continue are by whoever wrote the message; without that it is refused', async () => {
-    const group = await newGroup();
+    const chat = await newChat();
     const session = newSessionKey();
     const said = (/** @type {Record<string, unknown>} */ more) => ({ name: 'Ada', is_user: false, mes: 'I say', send_date: 1, extra: {}, ...more });
-    const [first] = await seedMessages(store, { group }, null, [said({ original_avatar: 'Cy.png' })], { session });
+    const [first] = await seedMessages(store, chat, null, [said({ speaker: String(ids.Cy) })], { session });
     for (const type of ['swipe', 'continue']) {
-        const request = generate({ type, group_id: group, node_id: first }, { session });
+        const request = generate({ type, ...await at(chat), node_id: first }, { session });
         const one = await nextAsked();
         assert.match(one.prompt, /Cy is described/, type);
         one.answer(' more.');
         assert.equal(turnOf(await request).speaker.name, 'Cy', type);
     }
-    const [unattributed] = await seedMessages(store, { group }, first, [said({ mes: 'By nobody.' })], { session });
-    const refused = await generate({ type: 'swipe', group_id: group, node_id: unattributed }, { session });
+    const [unattributed] = await seedMessages(store, chat, first, [said({ mes: 'By nobody.', speaker: 'unknown' })], { session });
+    const refused = await generate({ type: 'swipe', ...await at(chat), node_id: unattributed }, { session });
     assert.equal(refused.status, 400);
     assert.match((await refused.json()).error.message, /doesn't say which character wrote it/);
-    const [gone] = await seedMessages(store, { group }, first, [said({ mes: 'By the deleted.', original_avatar: 'Zed.png' })], { session });
-    assert.match((await (await generate({ type: 'swipe', group_id: group, node_id: gone }, { session })).json()).error.message, /Zed\.png/);
+    const [gone] = await seedMessages(store, chat, first, [said({ mes: 'By the deleted.', speaker: '999999' })], { session });
+    assert.match((await (await generate({ type: 'swipe', ...await at(chat), node_id: gone }, { session })).json()).error.message, /not found/);
 });
 
 test('nobody replies: the user\'s message is stored and the page is told', async () => {
-    const cases = /** @type {const} */ ([[{ activation_strategy: 2 }, 'nobody_chosen'], [{ disabled_members: people.map(name => `${name}.png`) }, 'nobody_chosen'], [{ members: [] }, 'nobody_present']]);
+    const cases = /** @type {const} */ ([[{ choosing: 'manual' }, 'nobody_chosen'], [{ muted: people }, 'nobody_chosen'], [{ members: [] }, 'nobody_present']]);
     for (const [of, why] of cases) {
-        const group = await newGroup(of);
+        const chat = await newChat(of);
         const session = newSessionKey();
         const sent = wrote('Anyone?');
-        const answer = await (await generate({ group_id: group, ...sent }, { session })).json();
+        const answer = await (await generate({ ...await at(chat), ...sent }, { session })).json();
         assert.equal(answer.no_reply, why);
-        assert.equal(answer.stored[0].ref, sent.user_message_ref);
-        assert.deepEqual((await sessionPath(store, { group }, session)).map(message => message.mes), ['Anyone?']);
-        if ('activation_strategy' in of) continue;
-        const again = await (await generate({ group_id: group, node_id: answer.stored[0].node_id }, { session })).json();
+        assert.equal(answer.stored[0].ref, sent.message_ref);
+        assert.deepEqual((await sessionPath(store, chat, session)).map(message => message.mes), ['Anyone?']);
+        if ('choosing' in of) continue;
+        const again = await (await generate({ ...await at(chat), node_id: answer.stored[0].node_id }, { session })).json();
         assert.deepEqual(again, { no_reply: why });
     }
 });
 
 test('quiet and impersonated replies are one turn, stored nowhere, and end with the page', async () => {
-    const group = await newGroup();
+    const chat = await newChat();
     const session = newSessionKey();
     const page = new AbortController();
-    const quiet = generate({ type: 'quiet', group_id: group, quiet_prompt: 'Sum it up.' }, { session, signal: page.signal }).catch(() => null);
+    const quiet = generate({ type: 'quiet', ...await at(chat), quiet_prompt: 'Sum it up.' }, { session, signal: page.signal }).catch(() => null);
     const one = await nextAsked();
     page.abort();
     await quiet;
     await one.gone;
-    const impersonated = generate({ type: 'impersonate', group_id: group }, { session });
+    const impersonated = generate({ type: 'impersonate', ...await at(chat) }, { session });
     (await nextAsked()).answer('I wave.');
     const response = await impersonated;
     assert.equal(turnOf(response).last, true);
     assert.equal((await response.json()).generated.text.trim(), 'I wave.');
-    assert.deepEqual(await sessionPath(store, { group }, session), []);
+    assert.deepEqual(await sessionPath(store, chat, session), []);
 });
 
 test('auto-swipe asks again until a reply is wanted, and only while a page reads', async () => {
     withSettings({ auto_swipe: true, auto_swipe_minimum_length: 10, auto_swipe_blacklist: [], auto_swipe_blacklist_threshold: 2 });
-    const group = await newGroup({ members: ['Ada.png', 'Bo.png'] });
+    const chat = await newChat({ members: ['Ada', 'Bo'] });
     const session = newSessionKey();
-    const first = generate({ group_id: group, ...wrote('Hello.') }, { session });
+    const first = generate({ ...await at(chat), ...wrote('Hello.') }, { session });
     (await nextAsked()).answer('Short.');
     const { round } = turnOf(await first);
     const second = fetch(`${url}/round/${round}/1`);
@@ -312,7 +323,7 @@ test('auto-swipe asks again until a reply is wanted, and only while a page reads
     assert.equal(speakerIn(third.prompt), 'Bo');
     third.answer('Short.');
     await roundOf(round, 'u')?.done;
-    assert.deepEqual((await sessionPath(store, { group }, session)).map(message => message.mes), ['Hello.', 'Long enough now.', 'Short.']);
+    assert.deepEqual((await sessionPath(store, chat, session)).map(message => message.mes), ['Hello.', 'Long enough now.', 'Short.']);
 });
 
 test('unwanted replies', () => {
@@ -329,7 +340,7 @@ test('auto-continue goes on until the reply is long enough or adds nothing', asy
     withSettings({ auto_continue: { enabled: true, allow_chat_completions: false, target_length: 12 } });
     const session = newSessionKey();
     const owner = { avatar: 'Cy.png' };
-    const first = generate({ character_avatar: 'Cy.png', ...wrote('Tell me.') }, { session });
+    const first = generate({ ...await at({ avatar: 'Cy.png' }), ...wrote('Tell me.') }, { session });
     (await nextAsked()).answer('It was a dark');
     const { round } = turnOf(await first);
     const second = await nextAsked();
@@ -341,28 +352,28 @@ test('auto-continue goes on until the reply is long enough or adds nothing', asy
     const last = (await sessionPath(store, owner, session))[1].node_id;
     withSettings({ auto_continue: { enabled: true, allow_chat_completions: false, target_length: 400 } });
     const again = randomUUID();
-    void generate({ type: 'continue', character_avatar: 'Cy.png', node_id: last }, { session, id: again });
+    void generate({ type: 'continue', ...await at({ avatar: 'Cy.png' }), node_id: last }, { session, id: again });
     (await nextAsked()).answer(' Yes.');
     await roundOf(again, 'u')?.done;
     assert.equal(asked.length, 0);
 });
 
 test('a tab that went to another chat isn\'t brought back by a reply', async () => {
-    const group = await newGroup({ members: ['Ada.png', 'Bo.png'] });
+    const chat = await newChat({ members: ['Ada', 'Bo'] });
     const session = newSessionKey();
     const id = randomUUID();
-    void generate({ group_id: group, ...wrote('Hello.') }, { session, id });
+    void generate({ ...await at(chat), ...wrote('Hello.') }, { session, id });
     const first = await nextAsked();
-    const elsewhere = await newGroup();
-    const [there] = await seedMessages(store, { group: elsewhere }, null, [{ name: 'Tester', is_user: true, mes: 'Here now.', send_date: 1, extra: {} }], { session });
+    const elsewhere = await newChat();
+    const [there] = await seedMessages(store, elsewhere, null, [{ name: 'Tester', is_user: true, mes: 'Here now.', send_date: 1, extra: {} }], { session });
     first.answer('Ada speaks.');
     (await nextAsked()).answer('Bo speaks.');
     await roundOf(id, 'u')?.done;
-    assert.deepEqual(await store.chats.pointer(session), { tree: await treeOf(store, { group: elsewhere }), at: there });
+    assert.deepEqual(await store.chats.pointer(session), { tree: await treeOf(store, elsewhere), at: there });
 });
 
 test('automatic replies go on by themselves until the user stops one', async () => {
-    const owner = { group: await newGroup({ members: ['Ada.png', 'Bo.png'], auto_mode_delay: 0 }) };
+    const owner = await newChat({ members: ['Ada', 'Bo'], delay: 0 });
     const session = newSessionKey();
     await seedMessages(store, owner, null, [{ name: 'Tester', is_user: true, mes: 'Talk.', send_date: 1, extra: {} }], { session });
     const tree = /** @type {bigint} */ (await treeOf(store, owner));
@@ -381,7 +392,7 @@ test('automatic replies go on by themselves until the user stops one', async () 
 });
 
 test('automatic replies end after one fails, and wait while the tab is elsewhere', async () => {
-    const owner = { group: await newGroup({ members: ['Ada.png', 'Bo.png'], auto_mode_delay: 0 }) };
+    const owner = await newChat({ members: ['Ada', 'Bo'], delay: 0 });
     const session = newSessionKey();
     await seedMessages(store, owner, null, [{ name: 'Tester', is_user: true, mes: 'Talk.', send_date: 1, extra: {} }], { session });
     const tree = /** @type {bigint} */ (await treeOf(store, owner));
@@ -394,7 +405,7 @@ test('automatic replies end after one fails, and wait while the tab is elsewhere
     assert.equal(asks, 1);
     assert.equal(isAutomatic(session, tree), false);
 
-    const elsewhere = { group: await newGroup() };
+    const elsewhere = await newChat();
     await seedMessages(store, elsewhere, null, [{ name: 'Tester', is_user: true, mes: 'Here.', send_date: 1, extra: {} }], { session });
     startAutomatic(automatic, async () => void asks++, () => {});
     await new Promise(resolve => setTimeout(resolve, 1500));

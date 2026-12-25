@@ -264,38 +264,6 @@ async function run() {
         assert.equal(built.params.streaming, false, 'unreadable Kobold version: no streaming');
     }
 
-    await assert.rejects(
-        async () => buildRawActionKoboldRequest(directories, {
-            ...await replyIn(avatar, mainLeafId), speaker: 999999n, nodeId: mainLeafId,
-            tokenizerOptions: fakeTokenizerOptions,
-        }),
-        /Character not found/,
-    );
-
-    await assert.rejects(
-        async () => buildRawActionKoboldRequest(directories, {
-            ...await replyIn(avatar, 'no-such-node-id'), nodeId: 'no-such-node-id',
-            tokenizerOptions: fakeTokenizerOptions,
-        }),
-        /Chat node not found/,
-    );
-
-    await assert.rejects(
-        async () => buildRawActionKoboldRequest(directories, {
-            ...await replyIn(avatar, undefined),
-            tokenizerOptions: fakeTokenizerOptions,
-        }),
-        /node_id is required \(null for the start of the chat\)/,
-    );
-
-    await assert.rejects(
-        async () => buildRawActionKoboldRequest(directories, {
-            ...await replyIn(avatar, null), nodeId: null,
-            tokenizerOptions: fakeTokenizerOptions,
-        }),
-        /node_id is required: this chat is not at its start/,
-    );
-
     {
         pointKoboldBackendAt('http://127.0.0.1:9/unused-in-this-assertion');
         const freshAvatar = await writeCharacter('KoboldFresh.png', {

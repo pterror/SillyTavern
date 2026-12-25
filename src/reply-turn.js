@@ -139,15 +139,12 @@ export async function openReplyTurn(request, response) {
 
 /**
  * The message the prompt ends at, which the reply is stored under (or in place of).
- * @param {{ resolvedNodeId?: string | null, chatResolutionAmbiguous?: boolean }} input
+ * @param {{ resolvedNodeId?: string | null }} input
  * @param {{ nodeId?: string | null, isContinue: boolean, isSwipe: boolean, messages: number }} turn `messages`: how many the chat has
  * @returns {string | null}
  */
 export function anchorOf(input, { nodeId, isContinue, isSwipe, messages }) {
     if (nodeId === undefined) throw new Error('node_id is required (null for the start of the chat)');
-    if (nodeId === null && input.chatResolutionAmbiguous) {
-        throw new Error('node_id is required: this chat is not at its start - pass the node_id of the message to generate from (null is only valid at the start)');
-    }
     if (nodeId !== null && input.resolvedNodeId == null) throw new Error(`Chat node not found: ${nodeId}`);
     if ((isContinue || isSwipe) && messages === 0) throw new Error('Cannot continue/swipe an empty chat.');
     return nodeId ?? input.resolvedNodeId ?? null;

@@ -12,7 +12,6 @@ import { bucketActivatedEntries } from './world-info/result-bucketing.js';
 import { positionedEntries } from './prompt/injections.js';
 import { withoutOutletReferences } from './prompt/model.js';
 import { notesInPrompt } from './notes.js';
-import { persona_description_defaults, persona_description_positions } from '../public/scripts/constants.js';
 import { promptOrderWithDefault, promptsWithDefaults, withSystemPrompt } from '../public/scripts/prompt-manager-defaults.js';
 import { chatCompletionSettingsWithDefaults } from '../public/scripts/chat-completion-defaults.js';
 import { countChatCompletionMessages } from './endpoints/tokenizers.js';
@@ -175,7 +174,7 @@ function isTextOnlyMessage(message) {
  * @param {import('./llamacpp-props.js').LlamaCppPropsCheck} [params.llamaCppProps]
  * @param {import('./token-count-store.js').PendingTokenRows} [params.tokenCountRows]
  * @param {boolean} [params.skipWorldInfoAndNote] omit lorebook entries and author's note
- * @returns {Promise<import('./prompt/chat-prompt.js').ChatCompletionPromptInput & { promptChat: TreeChatMessage[], resolvedNodeId: string | null, chatResolutionAmbiguous: boolean, rawChatLength: number, name2: string, worldInfoCandidates: WIEntry[], activations: import('./world-info/activation-record.js').ActivationRecord | null, tokenizerOutcome: import('./tokenizer-resolve.js').TokenizerOutcome, countingTokenizer: () => object|null, tokenCountRows: import('./token-count-store.js').PendingTokenRows }>}
+ * @returns {Promise<import('./prompt/chat-prompt.js').ChatCompletionPromptInput & { promptChat: TreeChatMessage[], resolvedNodeId: string | null, rawChatLength: number, name2: string, worldInfoCandidates: WIEntry[], activations: import('./world-info/activation-record.js').ActivationRecord | null, tokenizerOutcome: import('./tokenizer-resolve.js').TokenizerOutcome, countingTokenizer: () => object|null, tokenCountRows: import('./token-count-store.js').PendingTokenRows }>}
  */
 export async function resolveChatCompletionGenerationInput(directories, {
     speaker = null, chatContext, tab, nodeId,
@@ -193,7 +192,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
         speaker, chatContext, tab, nodeId, isSwipe, isImpersonate, userMessage,
         chatMetadata: chatMetadataOverride, worldInfoCandidates: worldInfoCandidatesOverride, skipWorldInfoAndNote,
     });
-    const { settingsContext, chatMetadata, persona, name1, name2, presentNames, severalPresent, macroContext, fields, worldInfoGlobals, worldInfoCandidates } = scene;
+    const { settingsContext, persona, name1, name2, presentNames, severalPresent, macroContext, fields, worldInfoGlobals, worldInfoCandidates } = scene;
     const {
         oai_settings: savedOaiSettings = /** @type {OaiSettingsShape} */ ({}),
         power_user: powerUser = /** @type {PowerUserSettingsShape} */ ({}),
@@ -309,9 +308,9 @@ export async function resolveChatCompletionGenerationInput(directories, {
     const entries = positionedEntries({
         injections, authorsNote, anBefore, anAfter,
         personaDescription: typeof persona.description === 'string' ? persona.description : '',
-        personaDescriptionPosition: persona.position ?? persona_description_positions.IN_PROMPT,
-        personaDescriptionDepth: persona.depth ?? persona_description_defaults.depth,
-        personaDescriptionRole: persona.role ?? persona_description_defaults.role,
+        personaDescriptionPosition: persona.position,
+        personaDescriptionDepth: persona.depth,
+        personaDescriptionRole: persona.role,
         worldInfoDepth: worldInfoDepthEntries,
         depthPromptsOfPresent: scene.depthPromptsOfPresent,
         characterDepthPrompt: { text: fields.charDepthPrompt, depth: fields.charDepthPromptDepth, role: fields.charDepthPromptRole },
@@ -320,7 +319,6 @@ export async function resolveChatCompletionGenerationInput(directories, {
 
     const resolved = {
         resolvedNodeId: scene.resolvedNodeId,
-        chatResolutionAmbiguous: scene.chatResolutionAmbiguous,
 
         name2,
         charDescription: fields.description,
@@ -329,7 +327,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
         systemPromptOverride: fields.system,
         jailbreakPromptOverride: fields.jailbreak,
         personaDescription: persona.description,
-        personaDescriptionPosition: persona.position ?? 0,
+        personaDescriptionPosition: persona.position,
 
         worldInfoBefore,
         worldInfoAfter,

@@ -53,9 +53,7 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {boolean} [preferCharacterPrompt]
  * @property {boolean} [preferCharacterJailbreak]
  * @property {string} [personaDescription]
- * @property {object} [chatMetadata]
  * @property {string|null} [resolvedNodeId]
- * @property {boolean} [chatResolutionAmbiguous] no message was named and the tab isn't at the chat's start
  * @property {object[]} chat
  * @property {object|null} [sentMessage]
  * @property {Readonly<Record<string, { name?: unknown }>>} [macroPersonas] by id, as `personaNames` gives them; resolves
@@ -209,7 +207,7 @@ export async function buildTextCompletionPrompt(input) {
         generationTrigger = GENERATION_TYPE_TRIGGERS.includes(type) ? type : 'normal',
         name1 = '', name2 = '',
         directories, avatar, speaker, fields, depthPromptsOfPresent = [], entryFilterContext = trigger => ({ trigger }), preferCharacterPrompt = false, preferCharacterJailbreak = false,
-        personaDescription, chatMetadata = {}, chat, sentMessage = null, textareaText = '', userPromptBias = '',
+        personaDescription, chat, sentMessage = null, textareaText = '', userPromptBias = '',
         forceName2Override = false, skipWorldInfoAndNote = false,
         reasoningAddToPrompts = false, reasoningMaxAdditions = 999999, reasoningPrefix = '', reasoningSeparator = '', reasoningSuffix = '',
         tokenPadding = 0, countTokens, countPromptTokens = countTokens, encodeTokens, encodeTokensByType, novelTokenizerType, amountGen = 0, requestTokenProbabilities = false,

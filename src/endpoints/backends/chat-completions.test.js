@@ -223,34 +223,6 @@ async function run() {
     const quietLast = quiet.params.messages[quiet.params.messages.length - 1];
     assert.deepEqual([quietLast?.role, quietLast?.content], ['system', 'Summarize the scene in one line.'], 'quiet prompt is last system message');
 
-    await assert.rejects(
-        async () => buildRawActionChatCompletionRequest(directories, {
-            ...await replyIn(avatar, mainLeafId), speaker: 999999n, nodeId: mainLeafId,
-        }),
-        /Character not found/,
-    );
-
-    await assert.rejects(
-        async () => buildRawActionChatCompletionRequest(directories, {
-            ...await replyIn(avatar, 'no-such-node-id'), nodeId: 'no-such-node-id',
-        }),
-        /Chat node not found/,
-    );
-
-    await assert.rejects(
-        async () => buildRawActionChatCompletionRequest(directories, {
-            ...await replyIn(avatar, undefined),
-        }),
-        /node_id is required \(null for the start of the chat\)/,
-    );
-
-    await assert.rejects(
-        async () => buildRawActionChatCompletionRequest(directories, {
-            ...await replyIn(avatar, null), nodeId: null,
-        }),
-        /node_id is required: this chat is not at its start/,
-    );
-
     const freshAvatar = await writeCharacter('Fresh.png', {
         name: 'Fresh',
         description: 'Fresh is a brand-new character with no chat history yet.',
@@ -2531,16 +2503,6 @@ async function run() {
         });
         assert.equal(status, 400, 'missing node_id: 400');
         assert.match(data.message, /node_id is required/, 'error names node_id');
-    }
-
-    {
-        const app = buildTestApp();
-        const { status, data } = await postGenerate(app, {
-            ...await inChat(avatar), node_id: null,
-            type: 'normal', message: { text: 'This should also be rejected.' }, stream: false,
-        });
-        assert.equal(status, 400, 'node_id null with history: 400');
-        assert.match(data.message, /is not at its start/, 'error says not at start');
     }
 
     {

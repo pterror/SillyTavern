@@ -82,14 +82,6 @@ export async function tabChat({ user, actsFor, device, chat: shown }, history = 
     return chat;
 }
 
-/** @param {ChatContext} chat */
-async function isAtStart({ store: { chats }, tree, session }) {
-    if (!await chats.hasFirstMessages(tree)) return true;
-    const { session: key } = session.reader();
-    const at = key ? await chats.pointer(key) : null;
-    return at !== null && at.tree === tree && at.at === null;
-}
-
 /**
  * The point whose state applies to a reply.
  * @param {ChatContext} chat
@@ -106,7 +98,7 @@ export async function pointOfReply({ store: { chats }, tree }, { nodeId, replace
  * @param {ChatContext | null | undefined} chat
  * @param {{ nodeId?: string | null, replacesLast?: boolean }} at `replacesLast`: the reply takes the place of the last
  *   message, so that one may be damaged, and what it changed doesn't apply
- * @returns {Promise<{ chat: any[], metadata: Record<string, any>, point: import('./held.js').Point | null, resolvedNodeId: string | null, ambiguous?: true }>}
+ * @returns {Promise<{ chat: any[], metadata: Record<string, any>, point: import('./held.js').Point | null, resolvedNodeId: string | null }>}
  *   `metadata`: what the point holds, by key
  */
 export async function loadChatHistory(chat, { nodeId, replacesLast = false }) {
@@ -114,7 +106,6 @@ export async function loadChatHistory(chat, { nodeId, replacesLast = false }) {
     if (!chat) return none;
     const { store: { chats }, tree } = chat;
     if (nodeId == null) {
-        if (!chat.pendingFirstMessage && !await isAtStart(chat)) return { ...none, ambiguous: true };
         const messages = chat.pendingFirstMessage?.messages.map(message => ({ ...message, node_id: null })) ?? [];
         return { chat: messages, metadata: await chats.held(tree, null), point: { tree, at: null }, resolvedNodeId: null };
     }

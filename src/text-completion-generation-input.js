@@ -3,7 +3,6 @@ import { replySceneOf } from './reply-scene.js';
 import { presetNamesOf } from './prompt-itemization.js';
 import { resolveTextGenBackend } from './textgen-backend-resolve.js';
 import { connectionFor, koboldApiOf } from './connection.js';
-import { persona_description_defaults, persona_description_positions } from '../public/scripts/constants.js';
 import { extension_prompt_roles } from './prompt/injections.js';
 
 /** Story string role -> injection role. */
@@ -246,9 +245,8 @@ export async function resolveTextCompletionGenerationInput(directories, {
         directories, avatar, speaker: scene.speaker,
         fields: scene.fields, depthPromptsOfPresent: scene.depthPromptsOfPresent, entryFilterContext: scene.entryFilterContext,
         resolvedNodeId: scene.resolvedNodeId,
-        chatResolutionAmbiguous: scene.chatResolutionAmbiguous,
         personaDescription: persona.description,
-        chatMetadata, chat: scene.chat, sentMessage: scene.sentMessage, textareaText,
+        chat: scene.chat, sentMessage: scene.sentMessage, textareaText,
         userPromptBias: powerUser.user_prompt_bias,
         forceName2Override: forceName2,
         skipWorldInfoAndNote,
@@ -285,9 +283,9 @@ export async function resolveTextCompletionGenerationInput(directories, {
         storyStringRole: STORY_STRING_ROLES[context.story_string_role ?? 'system'],
         sysPromptEnabled: Boolean(sysprompt.enabled),
         sysPromptContent: sysprompt.content,
-        personaDescriptionPosition: persona.position ?? persona_description_positions.IN_PROMPT,
-        personaDescriptionDepth: persona.depth ?? persona_description_defaults.depth,
-        personaDescriptionRole: persona.role ?? persona_description_defaults.role,
+        personaDescriptionPosition: persona.position,
+        personaDescriptionDepth: persona.depth,
+        personaDescriptionRole: persona.role,
         stripExamples: Boolean(powerUser.strip_examples),
         instructUserAlignmentMessage: instruct.user_alignment_message,
         instructWrap: Boolean(instruct.wrap),
