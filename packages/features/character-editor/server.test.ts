@@ -39,99 +39,99 @@ const mergeApart = (base: string, current: string, saved: string) => {
     );
 };
 
-// In-memory store: characters by avatar, with field values and change history.
+// In-memory store: characters by id, with field values and change history.
 function stand() {
     const cards = new Map<
         string,
         { name: string; values: Partial<Record<Part, CardValue>>; greetings: number[]; next: number }
     >();
-    const history: { id: string; avatar: string; field: Part; value: CardValue; session: string | null }[] = [];
+    const history: { id: string; character: string; field: Part; value: CardValue; session: string | null }[] = [];
     let next = 0;
     const shown = new Map<string, number>();
     const images = new Map<string, string | null>();
-    const valueOf = (avatar: string, field: Part) =>
-        cards.get(avatar)?.values[field] ?? (field === 'talkativeness' ? null : '');
+    const valueOf = (character: string, field: Part) =>
+        cards.get(character)?.values[field] ?? (field === 'talkativeness' ? null : '');
     // External write that records no history.
-    const overwrite = (avatar: string, field: Part, value: CardValue) => {
-        cards.get(avatar)!.values[field] = value;
+    const overwrite = (character: string, field: Part, value: CardValue) => {
+        cards.get(character)!.values[field] = value;
     };
     const ports: Ports = {
-        readCard: async (_user, avatar) => {
-            const card = cards.get(avatar);
+        readCard: async (_user, character) => {
+            const card = cards.get(character);
             if (!card) return null;
             const values = Object.fromEntries(
                 ['description', 'personality', 'talkativeness'].map((field) => [
                     field,
-                    valueOf(avatar, field as Field),
+                    valueOf(character, field as Field),
                 ]),
             );
             return {
+                avatar: `${card.name}.png`,
                 name: card.name,
                 values: values as Record<Field, CardValue>,
                 fav: false,
-                world: null,
-                book: false,
+                lorebook: null,
             };
         },
-        edit: async (who, avatar, field, decide) => {
-            if (!cards.has(avatar)) return 'missing';
+        edit: async (who, character, field, decide) => {
+            if (!cards.has(character)) return 'missing';
             const greeting = greetingOfKey(field);
-            const greetings = cards.get(avatar)!.greetings;
+            const greetings = cards.get(character)!.greetings;
             if (greeting !== null && !greetings.includes(greeting)) return 'gone';
-            const current = valueOf(avatar, field);
+            const current = valueOf(character, field);
             const decided = decide(current);
             if ('refused' in decided) return decided;
             if (greeting !== null && decided.value !== current) {
                 if (decided.value === '') return { blank: true };
                 const same = greetings.find(
-                    (each) => each !== greeting && valueOf(avatar, greetingKey(each)) === decided.value,
+                    (each) => each !== greeting && valueOf(character, greetingKey(each)) === decided.value,
                 );
                 if (same !== undefined) return { same };
             }
-            const last = history.findLast((each) => each.avatar === avatar && each.field === field);
+            const last = history.findLast((each) => each.character === character && each.field === field);
             const ends = last === undefined || JSON.stringify(last.value) === JSON.stringify(current);
             const previous = ends ? (last?.id ?? null) : null;
             if (JSON.stringify(decided.value) === JSON.stringify(current))
                 return { change: null, previous, value: current };
             const id = String(next++);
-            history.push({ id, avatar, field, value: decided.value, session: who.session });
-            cards.get(avatar)!.values[field] = decided.value;
+            history.push({ id, character, field, value: decided.value, session: who.session });
+            cards.get(character)!.values[field] = decided.value;
             const written: Written = { change: id, previous, value: decided.value };
             return ends && last !== undefined ? written : { ...written, before: current };
         },
-        around: async (_user, avatar, field, to, from) => {
-            const of = history.filter((each) => each.avatar === avatar && each.field === field);
+        around: async (_user, character, field, to, from) => {
+            const of = history.filter((each) => each.character === character && each.field === field);
             const after = of.find((each) => each.id === to);
             const at = of.findIndex((each) => each.id === from);
             if (!after || at < 0) return null;
             return { after: after.value, before: at === 0 ? '' : of[at - 1]!.value };
         },
-        readGreetings: async (_user, avatar) => {
-            const card = cards.get(avatar);
+        readGreetings: async (_user, character) => {
+            const card = cards.get(character);
             if (!card) return null;
             const list = card.greetings.map((id) => {
-                const text = String(valueOf(avatar, greetingKey(id)));
+                const text = String(valueOf(character, greetingKey(id)));
                 return { id, text, hash: text.length };
             });
             return { list, defaultId: card.greetings[0] ?? null };
         },
-        shownGreeting: async (context, avatar) => shown.get(`${context.session}/${avatar}`) ?? null,
-        showGreeting: async (context, avatar, id, hash) => {
-            if (String(valueOf(avatar, greetingKey(id))).length !== hash) return false;
-            shown.set(`${context.session}/${avatar}`, id);
+        shownGreeting: async (context, character) => shown.get(`${context.session}/${character}`) ?? null,
+        showGreeting: async (context, character, id, hash) => {
+            if (String(valueOf(character, greetingKey(id))).length !== hash) return false;
+            shown.set(`${context.session}/${character}`, id);
             return true;
         },
-        changeGreetings: async (_context, avatar, change) => {
-            const card = cards.get(avatar)!;
+        changeGreetings: async (_context, character, change) => {
+            const card = cards.get(character)!;
             if (change.op === 'add') {
-                const same = card.greetings.find((id) => valueOf(avatar, greetingKey(id)) === change.text);
+                const same = card.greetings.find((id) => valueOf(character, greetingKey(id)) === change.text);
                 if (same !== undefined) return { ok: false, reason: 'Same as another.', same };
                 const id = card.next++;
                 card.greetings.splice(change.position ?? card.greetings.length, 0, id);
                 card.values[greetingKey(id)] = change.text;
                 return { ok: true, id };
             }
-            if (String(valueOf(avatar, greetingKey(change.id))).length !== change.hash)
+            if (String(valueOf(character, greetingKey(change.id))).length !== change.hash)
                 return { ok: false, reason: 'Changed.' };
             const without = card.greetings.filter((id) => id !== change.id);
             if (change.op === 'delete') card.greetings = without;
@@ -207,7 +207,7 @@ const typed = (from: string, to: string, change: string, field: Field = 'descrip
     return { field, text: to, changes, change };
 };
 
-const ROGUE = 'rogue.png';
+const ROGUE = '7';
 const withRogue = () => {
     const s = stand();
     s.cards.set(ROGUE, {
@@ -219,14 +219,14 @@ const withRogue = () => {
     return s;
 };
 
-test('a tab opens a character: its card, its subject keyed by its avatar, gone once it is deleted', async () => {
+test('a tab opens a character: its card, its subject keyed by its id, gone once it is deleted', async () => {
     const { editor, cards, act, card, edits } = withRogue();
     expect(await card('t1')).toEqual({ card: null });
     expect(await editor.feature.subject!(user, 't1')).toBeNull();
-    expect(rejected(await act('t1', 'characterEditor.open', { character: 'nobody.png' }))).not.toBeNull();
+    expect(rejected(await act('t1', 'characterEditor.open', { character: '9' }))).not.toBeNull();
     expect(rejected(await act('t1', 'characterEditor.open', { character: ROGUE }))).toBeNull();
     expect((await card('t1')).card).toMatchObject({
-        avatar: ROGUE,
+        character: ROGUE,
         name: 'Rogue',
         text: { description: 'A rogue.', personality: '' },
         values: { talkativeness: null },
@@ -368,7 +368,7 @@ test('greetings: written as typed with history and undo, held when blank or anot
     await act('t1', 'characterEditor.open', { character: ROGUE });
     expect(await greetings('t1')).toEqual({
         greetings: {
-            avatar: ROGUE,
+            character: ROGUE,
             list: [
                 { id: 0, text: 'Hi.', hash: 3 },
                 { id: 1, text: 'Hello.', hash: 6 },
@@ -521,7 +521,7 @@ test('a new character is the tab’s own: written, undone and redone as a stored
     expect(rejected(await act('t1', 'characterEditor.newParts', { name: 'Nobody' }))).not.toBeNull();
     await act('t1', 'characterEditor.new', {});
     expect((await card('t1')).card).toMatchObject({
-        avatar: '',
+        character: '',
         name: '',
         text: { description: '' },
         values: { talkativeness: null },
@@ -576,7 +576,7 @@ test('a new character’s greetings follow a card’s rules, with the list’s u
         id: 0,
     });
     await act('t1', 'characterEditor.greetingAdd', { text: 'Hello.', change: 'a2' });
-    expect((await greetings('t1')).greetings).toMatchObject({ avatar: '', defaultId: 0 });
+    expect((await greetings('t1')).greetings).toMatchObject({ character: '', defaultId: 0 });
     expect(outcome(await act('t1', 'characterEditor.greetingAdd', { text: 'Hi.', change: 'a3' }))).toEqual({ same: 0 });
     const write = (id: number, from: string, to: string, change: string) => {
         const { field: _, ...payload } = typed(from, to, change);
@@ -612,7 +612,7 @@ test('a new character’s image is kept apart, and goes with it when the tab ope
     await act('t1', 'characterEditor.open', { character: ROGUE });
     expect(images.get('t1')).toBeNull();
     expect(await image('t1')).toEqual({ image: null });
-    expect((await card('t1')).card).toMatchObject({ avatar: ROGUE, new: null });
+    expect((await card('t1')).card).toMatchObject({ character: ROGUE, new: null });
     expect(await editor.feature.subject!(user, 't1')).toMatchObject({ key: `character:${ROGUE}` });
     expect(rejected(await act('t1', 'characterEditor.newImage', { image: null }))).not.toBeNull();
 });

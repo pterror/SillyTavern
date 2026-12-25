@@ -54,7 +54,7 @@ export function roleName(role) {
 /**
  * @typedef {object} PositionedEntriesInput
  * @property {Injections} [injections]
- * @property {ReturnType<typeof import('../authors-note.js').resolveAuthorsNote>} authorsNote
+ * @property {Injection | null} authorsNote null when it isn't due (`notesInPrompt`)
  * @property {string[]} [anBefore]
  * @property {string[]} [anAfter]
  * @property {string} [personaDescription]
@@ -100,9 +100,7 @@ export function positionedEntries({
     }
 
     const personaInNote = Boolean(personaDescription) && (personaDescriptionPosition === persona_description_positions.TOP_AN || personaDescriptionPosition === persona_description_positions.BOTTOM_AN);
-    const noteSent = authorsNote.disabled === false && authorsNote.shouldAddPrompt
-        && Boolean(authorsNote.value || anBefore.length || anAfter.length || personaInNote);
-    if (noteSent) {
+    if (authorsNote && (authorsNote.value || anBefore.length || anAfter.length || personaInNote)) {
         const noteId = `inject:${inject_ids.AUTHORS_NOTE}`;
 
         /** @type {Section[]} */

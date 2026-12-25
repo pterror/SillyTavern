@@ -13,7 +13,8 @@ import { contextWithStoryPrompts } from '../settings-model/story-string.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const { buildTextCompletionPrompt } = await import('./text-prompt.js');
 const { definitionsOf } = await import('../character-card-fields.js');
-const { presentIn } = await import('../present.js');
+const { DEFINITIONS, presentAt } = await import('../present.js');
+const { notesOfUpstream } = await import('../notes.js');
 const { PromptOverBudgetError } = await import('./model.js');
 const stores = await import('../user-stores.js');
 const { loadEngine } = await import('../../engine/load.js');
@@ -43,10 +44,12 @@ function card(fields = {}) {
 const root = fs.mkdtempSync(path.join(testTmpdir(), 'st-text-prompt-test-'));
 const directories = { characters: path.join(root, 'characters'), chats: path.join(root, 'chats'), root, files: path.join(root, 'user', 'files') };
 for (const dir of [directories.characters, directories.chats, directories.files]) fs.mkdirSync(dir, { recursive: true });
-for (const [avatar, cardV2] of [['aria.png', card()], ['outlet.png', card({ description: 'Aria. Outlet: {{outlet::spot}}' })]]) {
+/** @type {Map<string, bigint>} character ids by avatar */
+const characters = new Map();
+for (const [avatar, cardV2] of /** @type {[string, any][]} */ ([['aria.png', card()], ['outlet.png', card({ description: 'Aria. Outlet: {{outlet::spot}}' })]])) {
     const json = JSON.stringify(cardV2);
-    fs.writeFileSync(path.join(directories.characters, /** @type {string} */ (avatar)), writeCardIntoPng(avatarPng, json));
-    await (await stores.userStore(directories)).lib.writeCard(directories, avatar, json);
+    fs.writeFileSync(path.join(directories.characters, avatar), writeCardIntoPng(avatarPng, json));
+    characters.set(avatar, (await (await stores.userStore(directories)).lib.writeCard({ avatar }, json)).id);
 }
 
 const storyList = (/** @type {string} */ storyString) => {
@@ -74,8 +77,8 @@ const alpaca = {
     first_input_sequence: '### FirstIn:', last_input_sequence: '### LastIn:', last_system_sequence: '### Response:', system_sequence: '### System:', system_suffix: '', input_suffix: '', output_suffix: '',
     wrap: false, macro: true, names_behavior: 'always', skip_examples: false, story_string_prefix: '', story_string_suffix: '',
 };
-const lore = (/** @type {number} */ position, /** @type {string} */ content, extra = {}) => ({ uid: content, world: 'w', key: ['x'], constant: true, content, order: 100, position, ...extra });
-const note = (/** @type {number} */ position, depth = 1) => ({ note_prompt: 'Note: {{char}} hears a sound.', note_interval: 1, note_position: position, note_depth: depth, note_role: 0 });
+const lore = (/** @type {number} */ position, /** @type {string} */ content, extra = {}) => ({ id: content, book: '1', key: ['x'], constant: true, content, order: 100, position, ...extra });
+const notes = { author: { text: 'Note: {{char}} hears a sound.', position: 'chat', depth: 1 } };
 const injects = {
     'ext-chat0': { value: 'Page at zero.', position: 1, depth: 0, scan: false, role: 0 },
     'ext-chat2': { value: 'Page at two as assistant.', position: 1, depth: 2, scan: false, role: 2 },
@@ -88,7 +91,7 @@ const injects = {
 async function withDefinitions({ avatar, ...given }) {
     const { lib } = await stores.userStore(directories);
     const { name1, chatMetadata, personaDescription } = given;
-    const { fields } = await definitionsOf(lib, await presentIn(lib, { avatar }), { chatMetadata, personaDescription, macroContext: { name1 } });
+    const { fields } = await definitionsOf(lib, await presentAt(lib, null, { speaker: characters.get(avatar) }), { of: DEFINITIONS.speaker, prefix: '', suffix: '' }, { chatMetadata, personaDescription, macroContext: { name1 } });
     return { ...given, avatar, fields };
 }
 
@@ -112,17 +115,17 @@ function input(overrides = {}) {
 const CASES = {
     'plain': {},
     'chatml sysprompt': { instructPreset: chatml, instructWrap: true, sysPromptEnabled: true, sysPromptContent: 'Sys.', sysPromptPostHistory: 'PHI.' },
-    'continue phi': { type: 'continue', isContinue: true, chat: chatEndsAssistant, sysPromptEnabled: true, sysPromptPostHistory: 'PHI.', chatMetadata: { script_injects: injects } },
+    'continue phi': { type: 'continue', isContinue: true, chat: chatEndsAssistant, sysPromptEnabled: true, sysPromptPostHistory: 'PHI.', notes: notesOfUpstream({ script_injects: injects }).notes },
     'impersonate': { type: 'impersonate', isImpersonate: true },
     'lore all positions + note in chat': {
-        chatMetadata: note(1),
+        notes,
         worldInfoCandidates: [
             lore(0, 'Before char lore.'), lore(1, 'After char lore.'), lore(2, 'Top of note lore.'), lore(3, 'Bottom of note lore.'),
             lore(4, 'Depth one lore.', { depth: 1, role: 0 }), lore(4, 'Depth zero user lore.', { depth: 0, role: 1 }),
             lore(5, '{{user}}: EM top?\n{{char}}: EM top.'), lore(6, 'EM bottom lore.'),
         ],
     },
-    'persona top of note': { chatMetadata: note(1), personaDescription: '{{user}} is tall.', personaDescriptionPosition: 2 },
+    'persona top of note': { notes, personaDescription: '{{user}} is tall.', personaDescriptionPosition: 2 },
     'cfg depth 1': { chatGuidanceScale: 1.5, chatMetadataPrompts: { positivePrompt: 'Be vivid.', negativePrompt: 'Be dull.' }, promptInsertionDepth: 1, sysPromptEnabled: true, sysPromptPostHistory: 'PHI.' },
     'story string at depth': { storyStringPosition: 'in_chat', storyStringDepth: 2, storyStringRole: 0 },
     'outlet in a card field': { avatar: 'outlet.png', ...storyList('{{description}}\n{{trim}}'), worldInfoCandidates: [lore(7, 'Outlet lore.', { outletName: 'spot' })] },

@@ -123,9 +123,9 @@ test('pages a catalog in key order', async () => {
 test('keeps character statements through a card write', async () => {
     const lib = await open('statements');
     const card = name => JSON.stringify({ name, description: '', personality: '', scenario: '', first_mes: 'Hello.', mes_example: '', spec: 'chara_card_v2', spec_version: '2.0', data: { name, description: '', personality: '', scenario: '', first_mes: 'Hello.', mes_example: '', creator_notes: '', system_prompt: '', post_history_instructions: '', alternate_greetings: [], tags: [], creator: '', character_version: '', extensions: {} } });
-    const { id } = await lib.writeCard({}, 'cara.png', card('Cara'));
+    const { id } = await lib.writeCard({ avatar: 'cara.png' }, card('Cara'));
     await lib.store.commit([{ kind: 'jsonValue', entity: id, field: `${STATEMENT_PREFIX}personas`, json: '["7"]' }]);
-    await lib.writeCard({}, 'cara.png', card('Cara Prime'));
+    await lib.writeCard(id, card('Cara Prime'));
     const [stored] = await lib.entities([id]);
     assert.equal(stored.values.find(v => v.field === `${STATEMENT_PREFIX}personas`)?.json, '["7"]');
     const parts = cardParts(stored);

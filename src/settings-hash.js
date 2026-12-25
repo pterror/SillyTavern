@@ -2,18 +2,17 @@ import { FIELDS } from '@st/settings/protocol';
 import { getAtPath, getStringHash, setAtPath } from '../public/scripts/hash-utils.js';
 import { PAGE_SETTINGS } from '../public/scripts/page-setting-names.js';
 import { pagePathsOf } from '../public/scripts/setting-schemas.js';
-import { PERSONA_MAP_PATHS, SERVER_HISTORY_PATH } from './settings-model/settings-compat.js';
+import { SERVER_HISTORY_PATH } from './settings-model/settings-compat.js';
 
 export const SERVER_OWNED_PATHS = ['background', ...FIELDS.map(field => field.path)];
 
-// Written only by server actions, never by a page save: global worlds, personas (owned by the personas feature) and the
-// server history.
+// Written only by server actions, never by a page save: global worlds, whom the user plays and the server history.
 const SERVER_WRITTEN_PATHS = [
-    'world_info_settings.world_info', ...PERSONA_MAP_PATHS, SERVER_HISTORY_PATH, 'persona', 'username', 'personas',
+    'world_info_settings.world_info', SERVER_HISTORY_PATH, 'persona', 'username', 'personas',
 ];
-// Only in the upstream format (backups, snapshots); not sent to the page, which reads personas from their feature and
-// the server history from /api/settings/servers.
-const UPSTREAM_FORMAT_PATHS = [...PERSONA_MAP_PATHS, SERVER_HISTORY_PATH];
+// Only in the upstream format (backups, snapshots); not sent to the page, which reads the server history from
+// /api/settings/servers.
+const UPSTREAM_FORMAT_PATHS = [SERVER_HISTORY_PATH];
 const NOT_THE_PAGES = [...SERVER_OWNED_PATHS, ...SERVER_WRITTEN_PATHS, ...PAGE_SETTINGS.flatMap(name => pagePathsOf(name))];
 
 /**

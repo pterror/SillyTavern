@@ -44,8 +44,7 @@ export const MEDIA_DISPLAY = {
  * @property {boolean} [is_user]
  * @property {string} [mes]
  * @property {string} [name]
- * @property {string} [force_avatar]
- * @property {string} [original_avatar]
+ * @property {string} [speaker]
  * @property {ChatMessageExtra} [extra]
  */
 
@@ -79,12 +78,18 @@ export function getMediaIndex(mes) {
  * @typedef {object} BuildChatCompletionMessagesContext
  * @property {boolean} [severalPresent]
  * @property {string} name1
- * @property {string} [speaker] avatar of the character replying; only their own reasoning goes back to the model
+ * @property {string} [speaker] id of the character replying; only their own reasoning goes back to the model
  * @property {string} namesBehavior one of character_names_behavior
  * @property {string} [currentApi]
  * @property {string} [currentModel]
  * @property {string} [mediaDisplaySetting]
  */
+
+/**
+ * @param {ChatMessage} message
+ * @param {string | undefined} speaker
+ */
+const isByAnother = (message, speaker) => message.speaker !== undefined && message.speaker !== 'unknown' && message.speaker !== speaker;
 
 /**
  * @param {ChatMessage[]} chat
@@ -120,7 +125,7 @@ export function buildChatCompletionMessages(chat, {
             case character_names_behavior.NONE:
                 break;
             case character_names_behavior.DEFAULT:
-                if ((severalPresent && chat[j].name !== name1) || (chat[j].force_avatar && chat[j].name !== name1 && chat[j].extra?.type !== system_message_types.NARRATOR)) {
+                if (chat[j].name !== name1 && (severalPresent || (isByAnother(chat[j], speaker) && chat[j].extra?.type !== system_message_types.NARRATOR))) {
                     content = `${chat[j].name}: ${content}`;
                 }
                 break;
@@ -146,7 +151,7 @@ export function buildChatCompletionMessages(chat, {
         const originApi = chat[j]?.extra?.api;
         const originModel = chat[j]?.extra?.model;
         const isSameModel = originApi === currentApi && originModel === currentModel;
-        const isOthers = severalPresent && chat[j].original_avatar !== speaker;
+        const isOthers = severalPresent && chat[j].speaker !== speaker;
         const signature = isSameModel && !isOthers ? chat[j]?.extra?.reasoning_signature : null;
         const reasoning = isSameModel && !isOthers ? (reasoningOf(chat[j]?.extra) ?? '') : '';
 

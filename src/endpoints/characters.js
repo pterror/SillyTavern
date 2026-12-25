@@ -36,11 +36,10 @@ import { countedFirstMessageState, countSent } from '../message-count-service.js
 import { showGreeting } from '../tab-views.js';
 import { withSearchTiming } from '../search-timing.js';
 import { requestStore, userStore } from '../user-stores.js';
-import { FIELD, HASH, TYPE } from '../library-engine.js';
-import { convertedFileKey } from '../library-codes.js';
+import { FIELD, HASH, listsOf, TYPE } from '../library-engine.js';
+import { deleteCharacters, deletedPictures, isDeletedPicture } from '../bin.js';
 import { avatarFile, avatarImage, avatarPathOf, repairAvatarExtension, inAvatarLane, linkWithAvatar, writeWithAvatar } from '../character-avatars.js';
 import { writeUserImage } from '../image-entities.js';
-import { droppedOf } from '../chat-request.js';
 import { requestSession, requireSessionHeader, sessionHeaderOf } from '../request-session.js';
 import { settingsContextOf } from '../settings-reads.js';
 import { settingsDocumentOf } from '../settings-documents.js';
@@ -214,13 +213,22 @@ export async function readCharacterData(inputFile, inputFormat = 'png', precompu
 }
 
 /**
+ * @param {import('../library-engine.js').LibraryEngine} lib
+ * @param {string} avatar the character's image file
+ * @returns {Promise<bigint | null>}
+ */
+const characterWith = async (lib, avatar) => (await lib.ids(TYPE.character, [avatar]))[0];
+
+/**
  * Card JSON from the library store. For a file not yet imported, use readCharacterData().
  * @param {import('../users.js').UserDirectoryList} directories
  * @param {string} avatar Avatar filename, e.g. `Alice.png`
  * @returns {Promise<string|undefined>} undefined if not found
  */
 export async function readCardContent(directories, avatar) {
-    const [card] = await (await userStore(directories)).lib.cards([avatar]);
+    const { lib } = await userStore(directories);
+    const id = await characterWith(lib, avatar);
+    const [card] = id === null ? [null] : await lib.cards([id]);
     return card === null || card === undefined ? undefined : JSON.stringify(withV2FieldsOnTop(card));
 }
 
@@ -230,7 +238,9 @@ export async function readCardContent(directories, avatar) {
  * @returns {Promise<string[]>}
  */
 export async function readExtraBooks(directories, avatar) {
-    return (await userStore(directories)).lib.extraBookNames(avatar);
+    const { lib } = await userStore(directories);
+    const id = await characterWith(lib, avatar);
+    return id === null ? [] : lib.extraBookNames(id);
 }
 
 /**
@@ -267,18 +277,20 @@ async function writeCharacter(request, avatar, data, { image, crop, contentHash 
     const directories = request.user.directories;
     const { lib } = await userStore(directories);
     const options = { contentHash, ...(fav === undefined ? {} : { fav }), ...(dateAdded === undefined ? {} : { dateAdded }), ...(renamed === undefined ? {} : { renamed }), ...(greetings === undefined ? {} : { greetings }) };
-    const note = (/** @type {{ dropped: string[] }} */ written) => {
+    const known = await characterWith(lib, avatar);
+    const write = async (/** @type {string} */ card, /** @type {object} */ more = {}) => {
+        const written = await lib.writeCard(known ?? { avatar }, card, { ...options, ...more });
         dropped?.push(...written.dropped);
         return written;
     };
     if (image === undefined) {
-        const kept = crop === undefined ? cropOf(await lib.entity(TYPE.character, avatar)) : crop;
-        note(await lib.writeCard(directories, avatar, cardWithCrop(data, kept), options));
+        const kept = crop === undefined ? cropOf(known === null ? null : await lib.character(known)) : crop;
+        await write(cardWithCrop(data, kept));
         return;
     }
     if (image === null) {
         await inAvatarLane(lib, avatar, async () => {
-            note(await lib.writeCard(directories, avatar, cardWithCrop(data, null), { ...options, avatarIdentityHash: null, animatedHash: null }));
+            await write(cardWithCrop(data, null), { avatarIdentityHash: null, animatedHash: null });
             fs.rmSync(avatarFile(directories, avatar), { force: true });
         });
         return;
@@ -295,12 +307,12 @@ async function writeCharacter(request, avatar, data, { image, crop, contentHash 
     }
     if (typeof image === 'string' && original) {
         const { avatarIdentityHash, animatedHash } = stored;
-        await linkWithAvatar(lib, directories, avatar, image, async () => note(await lib.writeCard(directories, avatar, withCrop, { ...options, avatarIdentityHash, animatedHash })), undefined, cardExtension(stored.image));
+        await linkWithAvatar(lib, directories, avatar, image, () => write(withCrop, { avatarIdentityHash, animatedHash }), undefined, cardExtension(stored.image));
         return;
     }
-    await writeWithAvatar(lib, directories, avatar, stored, async () => note(await lib.writeCard(directories, avatar, withCrop, {
-        ...options, avatarIdentityHash: stored.avatarIdentityHash, animatedHash: stored.animatedHash,
-    })));
+    await writeWithAvatar(lib, directories, avatar, stored, () => write(withCrop, {
+        avatarIdentityHash: stored.avatarIdentityHash, animatedHash: stored.animatedHash,
+    }));
 }
 
 /**
@@ -994,7 +1006,8 @@ async function mergeCharacterUpdate(avatar, updateData, request, shouldSkip = nu
     const crop = avatarUpload ? tryParse(request.query.crop) : undefined;
     await writeCharacter(request, avatar, JSON.stringify(character), { image, crop });
     if (favRequested) {
-        await (await requestStore(request)).lib.setFav(TYPE.character, avatar, requestedFav);
+        const { lib } = await requestStore(request);
+        await lib.setFav(/** @type {bigint} */ (await characterWith(lib, avatar)), requestedFav);
     }
 
     let hashes;
@@ -1182,8 +1195,9 @@ async function runGreetingOperation(directories, avatar, op) {
 
     const character = JSON.parse(pngStringData);
     const lib = (await userStore(directories)).lib;
-    const baseRevision = String((await lib.entity(TYPE.character, avatar)).version);
-    const model = await lib.greetingModel(avatar);
+    const stored = /** @type {import('../library-engine.js').StoredEntity} */ (await lib.entity(TYPE.character, avatar));
+    const baseRevision = String(stored.version);
+    const model = await lib.greetingModel(stored.id);
     const result = op(model);
     if (!result.ok) {
         return { ok: false, reason: result.reason, status: 409, ...(Number.isInteger(result.same) ? { same: result.same, sameId: result.sameId } : {}) };
@@ -1265,7 +1279,9 @@ export function changeGreetings(p) {
 export function writeGreeting(p) {
     return inGreetingQueue(p, async () => {
         const { store, avatar, id } = p;
-        const written = await store.lib.writeGreeting(avatar, id, p.edit, p.actor);
+        const card = await characterWith(store.lib, avatar);
+        if (card === null) return 'missing';
+        const written = await store.lib.writeGreeting(card, id, p.edit, p.actor);
         if (typeof written === 'string' || !('change' in written) || written.change === null) return written;
         const text = String(written.value);
         const moves = await store.chats.linkGreetingMatches(written.card, { id, text }, { user: store.handle });
@@ -1280,7 +1296,8 @@ export function writeGreeting(p) {
 /** @param {GreetingChangeRequest} p */
 async function changeGreetingsNow({ directories, store, actor, avatar, change, group }) {
     if (change.op === 'edit') {
-        const result = await store.lib.editGreeting(avatar, change.id, change.hash, change.text);
+        const card = await characterWith(store.lib, avatar);
+        const result = card === null ? { ok: /** @type {const} */ (false), status: 404, reason: 'character not found' } : await store.lib.editGreeting(card, change.id, change.hash, change.text);
         if (!result.ok) return { result, firstMessage: null };
         const moves = result.changed ? await store.chats.linkGreetingMatches(result.card, { id: change.id, text: change.text }, { user: store.handle }) : [];
         const event = { avatar, card: result.card, edit: result.edit, base_revision: result.baseRevision, revision: result.revision, moves };
@@ -1343,7 +1360,8 @@ router.post('/greetings/count', validateAvatarUrlMiddleware, async (request, res
         const { avatar_url: avatar, greeting_id: id, expected_hash: hash } = request.body;
         if (typeof avatar !== 'string' || !Number.isInteger(id) || !Number.isFinite(hash)) return response.sendStatus(400);
         const { lib } = await requestStore(request);
-        const greeting = await lib.readGreeting(avatar, id);
+        const card = await characterWith(lib, avatar);
+        const greeting = card === null ? null : await lib.readGreeting(card, id);
         if (!greeting) return response.sendStatus(404);
         const { text } = greeting;
         if (hashGreetingText(text) !== hash) return response.sendStatus(409);
@@ -1485,8 +1503,13 @@ router.post('/fav', getFileNameValidationFunction('avatar'), async function (req
         const flip = async (/** @type {string} */ key) => {
             const e = await lib.entity(TYPE.character, key);
             if (!e) return null;
-            await lib.setFav(TYPE.character, key, !e.fav);
+            await lib.setFav(e.id, !e.fav);
             return !e.fav;
+        };
+
+        const setFav = async (/** @type {string} */ key, /** @type {boolean} */ value) => {
+            const id = await characterWith(lib, key);
+            return id === null ? null : lib.setFav(id, value);
         };
 
         if (Array.isArray(bulk)) {
@@ -1501,7 +1524,7 @@ router.post('/fav', getFileNameValidationFunction('avatar'), async function (req
                     results.push(next === null ? { avatar: entry.avatar, ok: false } : { avatar: entry.avatar, ok: true, fav: next });
                     continue;
                 }
-                const updated = await lib.setFav(TYPE.character, entry.avatar, normalizeFav(entry.fav));
+                const updated = await setFav(entry.avatar, normalizeFav(entry.fav));
                 results.push({ avatar: entry.avatar, ok: updated !== null });
             }
             return response.send({ results });
@@ -1517,7 +1540,7 @@ router.post('/fav', getFileNameValidationFunction('avatar'), async function (req
             }
             return response.send({ fav: next });
         }
-        const updated = await lib.setFav(TYPE.character, avatar, normalizeFav(fav));
+        const updated = await setFav(avatar, normalizeFav(fav));
         if (updated === null) {
             return response.status(404).send({ error: true, reason: 'not-tracked' });
         }
@@ -1533,11 +1556,15 @@ router.post('/allow-global-styles', async function (request, response) {
     try {
         const { avatar, allowed, bulk } = request.body ?? {};
         const { lib } = await requestStore(request);
+        const allow = async (/** @type {string} */ key, /** @type {boolean} */ value) => {
+            const id = await characterWith(lib, key);
+            return id !== null && await lib.setAllowGlobalStyles(id, value);
+        };
 
         if (Array.isArray(bulk)) {
             for (const entry of bulk) {
                 if (typeof entry.avatar === 'string' && entry.avatar) {
-                    await lib.setAllowGlobalStyles(entry.avatar, entry.allowed === true || entry.allowed === 'true');
+                    await allow(entry.avatar, entry.allowed === true || entry.allowed === 'true');
                 }
             }
             return response.sendStatus(204);
@@ -1546,7 +1573,7 @@ router.post('/allow-global-styles', async function (request, response) {
         if (typeof avatar !== 'string' || !avatar) {
             return response.status(400).send({ error: true, reason: 'avatar-required' });
         }
-        const updated = await lib.setAllowGlobalStyles(avatar, allowed === true || allowed === 'true');
+        const updated = await allow(avatar, allowed === true || allowed === 'true');
         if (!updated) {
             return response.status(404).send({ error: true, reason: 'not-tracked' });
         }
@@ -1560,40 +1587,24 @@ router.post('/allow-global-styles', async function (request, response) {
 
 /**
  * @param {import('express').Request} request
- * @param {string} avatarUrl
- * @param {boolean} deleteChats
- * @returns {Promise<{ok: true, dropped: any}|{ok: false, status: number, message?: string|null}>}
+ * @param {string} avatar
+ * @returns {Promise<{ ok: boolean, status: number, message?: string | null }>}
  */
-async function deleteOneCharacter(request, avatarUrl, deleteChats) {
-    if (avatarUrl !== sanitize(avatarUrl)) {
-        console.error('Malicious filename prevented');
-        return { ok: false, status: 403 };
-    }
+async function deleteOneCharacter(request, avatar) {
     const store = await requestStore(request);
-    const e = await store.lib.entity(TYPE.character, avatarUrl);
-    if (!e) return { ok: false, status: 400 };
-    if (e.damaged) {
-        const message = await damageMessage(request.user.directories, new DamagedItem(e, 'entity'), 'It wasn\'t deleted.');
-        return { ok: false, status: 409, message };
-    }
-
-    /** @type {any} */
-    let dropped = null;
+    const id = await characterWith(store.lib, avatar);
+    if (id === null) return { ok: false, status: 404 };
     try {
-        if (deleteChats) {
-            const session = await requestSession(store.chats, request, e.id);
-            const deleted = await store.chats.deleteTree({ tree: e.id, actor: session.actor() });
-            dropped = droppedOf(deleted);
-            if (dropped) console.warn(`[characters/delete] Deleting ${avatarUrl} with its chats dropped:`, JSON.stringify(dropped));
-        }
-        await store.lib.deleteEntity(TYPE.character, avatarUrl, { keepChats: !deleteChats });
-    } catch (err) {
-        console.error('[characters/delete] Failed to delete the character:', err);
+        const deleted = await deleteCharacters(store, request.user.directories, [id], { actor: { user: store.handle, session: sessionHeaderOf(request) ?? null } });
+        if ('missing' in deleted) return { ok: false, status: 404 };
+        for (const history of deleted.histories) await tabs.treeDeleted(uiUser(request), String(history)).catch(error => console.error('[characters/delete] failed to close chat tabs:', error));
+        return { ok: true, status: 200 };
+    } catch (error) {
+        const message = await damageMessage(request.user.directories, error, 'It wasn\'t deleted.');
+        if (message !== null) return { ok: false, status: 409, message };
+        console.error('[characters/delete] Failed to delete the character:', error);
         return { ok: false, status: 500 };
     }
-    await tabs.treeDeleted(uiUser(request), String(e.id)).catch(error => console.error('[characters/delete] failed to close chat tabs:', error));
-    await inAvatarLane(store.lib, avatarUrl, async () => fs.rmSync(avatarFile(request.user.directories, avatarUrl), { force: true }));
-    return { ok: true, dropped };
 }
 
 router.post('/delete', requireSessionHeader, validateAvatarUrlMiddleware, async function (request, response) {
@@ -1603,15 +1614,14 @@ router.post('/delete', requireSessionHeader, validateAvatarUrlMiddleware, async 
 
     if (Array.isArray(request.body.avatar_urls)) {
         const avatarUrls = request.body.avatar_urls;
-        const deleteChats = request.body.delete_chats == true;
         const results = [];
         for (const avatarUrl of avatarUrls) {
             if (typeof avatarUrl !== 'string' || !avatarUrl || forbiddenRegExp.test(avatarUrl)) {
                 results.push({ avatar_url: avatarUrl, ok: false });
                 continue;
             }
-            const result = await deleteOneCharacter(request, avatarUrl, deleteChats);
-            results.push(result.ok ? { avatar_url: avatarUrl, ok: true, ...(result.dropped ? { dropped: result.dropped } : {}) } : { avatar_url: avatarUrl, ok: false, ...(result.message ? { error: result.message } : {}) });
+            const result = await deleteOneCharacter(request, avatarUrl);
+            results.push(result.ok ? { avatar_url: avatarUrl, ok: true } : { avatar_url: avatarUrl, ok: false, ...(result.message ? { error: result.message } : {}) });
         }
         return response.send({ results });
     }
@@ -1620,13 +1630,13 @@ router.post('/delete', requireSessionHeader, validateAvatarUrlMiddleware, async 
         return response.sendStatus(400);
     }
 
-    const result = await deleteOneCharacter(request, request.body.avatar_url, request.body.delete_chats == true);
+    const result = await deleteOneCharacter(request, request.body.avatar_url);
     if (!result.ok) {
         if (result.message) return response.status(result.status).send({ error: result.message, message: result.message });
         return response.sendStatus(result.status);
     }
 
-    return result.dropped ? response.send({ dropped: result.dropped }) : response.sendStatus(200);
+    return response.sendStatus(200);
 });
 
 const RESCAN_BATCH = 100;
@@ -1659,16 +1669,13 @@ async function importDropped(directories, avatars, repairExtensions = undefined)
         }));
     }
     const fresh = avatars.filter((_, i) => known[i] === null);
-    const converted = fresh.length ? await lib.store.meta(fresh.map(convertedFileKey)) : [];
-    for (const [i, avatar] of fresh.entries()) {
+    const pictures = await deletedPictures(lib);
+    for (const avatar of fresh) {
         const file = path.join(directories.characters, avatar);
         try {
-            if (converted[i] !== null) {
-                const st = await fsPromises.stat(file);
-                if (converted[i] === JSON.stringify([st.size, st.mtimeMs])) {
-                    skipped++;
-                    continue;
-                }
+            if (Object.hasOwn(pictures, avatar) && isDeletedPicture(pictures[avatar], await fsPromises.stat(file))) {
+                skipped++;
+                continue;
             }
             const raw = await readCharacterData(file);
             const data = raw === undefined ? null : buildPngImportData(raw, directories, path.parse(avatar).name);
@@ -1719,7 +1726,7 @@ async function rescanCharacters(directories) {
     if (repairExtensions && !repairExtensions.failed) {
         await lib.store.commit([{ kind: 'metaValue', key: REPAIRED_AVATAR_EXTENSIONS, json: 'true' }]);
     }
-    console.info(`[characters/rescan] imported ${imported}, skipped ${skipped} converted, failed ${failed.length}${failed.length ? `: ${failed.join(', ')}` : ''}`);
+    console.info(`[characters/rescan] imported ${imported}, skipped ${skipped} of deleted characters, failed ${failed.length}${failed.length ? `: ${failed.join(', ')}` : ''}`);
     return total;
 }
 
@@ -2483,7 +2490,7 @@ const formatImportFunctions = {
  * @param {string} format
  * @param {import('../users.js').UserDirectoryList} directories
  * @param {{ userHandle: string, contentHash: string }} options
- * @returns {Promise<{ fileName: string, avatar: string } | { duplicateOf: string } | null>}
+ * @returns {Promise<{ fileName: string, avatar: string } | { duplicateOf: bigint } | null>}
  */
 export async function importCharacterFileHeadless(filePath, format, directories, { userHandle, contentHash }) {
     const importFunction = formatImportFunctions[format];
@@ -2531,7 +2538,7 @@ router.post('/import', requireSessionHeader, async function (request, response) 
             const dropped = /** @type {string[]} */ ([]);
             return { fileName: await importFunction(uploadPath, { request, response, contentHash, dropped }, preservedFileName), dropped };
         });
-        if ('duplicateOf' in imported) return response.send({ duplicate: true, duplicate_of: imported.duplicateOf });
+        if ('duplicateOf' in imported) return response.send({ duplicate: true, duplicate_of: String(imported.duplicateOf) });
         const fileName = imported.fileName;
 
         if (!fileName) {
@@ -2581,7 +2588,8 @@ async function duplicateOneCharacter(request, avatarUrl) {
 
     const MAX_DUPLICATE_ATTEMPTS = 10000;
     let newAvatar = `${baseName}_${suffix}${path.extname(avatar)}`;
-    for (let attempts = 0; (await lib.ids(TYPE.character, [newAvatar]))[0] !== null; attempts++) {
+    // A file no character has may be the picture of one in the recycle bin.
+    for (let attempts = 0; await characterWith(lib, newAvatar) !== null || fs.existsSync(avatarFile(request.user.directories, newAvatar)); attempts++) {
         if (attempts >= MAX_DUPLICATE_ATTEMPTS) {
             console.error(`Too many duplicate suffixes for ${baseName}, giving up after ${MAX_DUPLICATE_ATTEMPTS} attempts`);
             return { ok: false, status: 500, error: 'Too many duplicates with this name' };
@@ -2590,7 +2598,7 @@ async function duplicateOneCharacter(request, avatarUrl) {
         newAvatar = `${baseName}_${suffix}${path.extname(avatar)}`;
     }
 
-    const [card] = await lib.cards([avatar]);
+    const [card] = await lib.cards([source.id]);
     if (!card) return { ok: false, status: 404, error: 'not found' };
     const [tags] = await lib.store.libraryTagIds([source.id]);
     const hashOf = (/** @type {number} */ which) => source.hashes.find(h => h.which === which)?.hash.toString('hex') ?? null;
@@ -2606,7 +2614,7 @@ async function duplicateOneCharacter(request, avatarUrl) {
                 fs.copyFileSync(from, to, fs.constants.COPYFILE_FICLONE);
             }
             try {
-                await lib.writeCard(request.user.directories, newAvatar, JSON.stringify(card), { avatarIdentityHash: hashOf(HASH.avatarIdentity), animatedHash: hashOf(HASH.animated), fav: source.fav, tags });
+                await lib.writeCard({ avatar: newAvatar, lists: listsOf(source) }, JSON.stringify(card), { avatarIdentityHash: hashOf(HASH.avatarIdentity), animatedHash: hashOf(HASH.animated), fav: source.fav, tags });
                 await lib.tags.copyTagState(avatar, newAvatar);
             } catch (err) {
                 if (copied) fs.rmSync(to, { force: true });
@@ -2989,13 +2997,13 @@ async function applyBulkAction(request, action, avatar, options) {
     const tagIds = Array.isArray(options.tagIds) ? options.tagIds.filter(id => typeof id === 'string' && id) : [];
     switch (action) {
         case 'delete': {
-            const result = await deleteOneCharacter(request, avatar, options.deleteChats === true);
+            const result = await deleteOneCharacter(request, avatar);
             return result.ok ? { ok: true } : { ok: false, error: result.message ?? `status ${result.status}` };
         }
         case 'fav': {
             const e = await lib.entity(TYPE.character, avatar);
             if (!e) return { ok: false, error: 'not found' };
-            await lib.setFav(TYPE.character, avatar, !e.fav);
+            await lib.setFav(e.id, !e.fav);
             return { ok: true, extra: { fav: !e.fav } };
         }
         case 'duplicate': {

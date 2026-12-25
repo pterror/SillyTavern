@@ -15,7 +15,8 @@ import { CONTEXT_PROMPT_ORDER, CONTEXT_PROMPTS } from '../../public/scripts/sett
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const { buildTextCompletionPrompt } = await import('./text-prompt.js');
 const { definitionsOf } = await import('../character-card-fields.js');
-const { presentIn } = await import('../present.js');
+const { DEFINITIONS, presentAt } = await import('../present.js');
+const { notesOfUpstream } = await import('../notes.js');
 const stores = await import('../user-stores.js');
 const { loadEngine } = await import('../../engine/load.js');
 const engineBinding = loadEngine().binding;
@@ -39,7 +40,7 @@ const CARD_FIELDS = /** @type {const} */ ({
     mes_example: '<START>\n{{user}}: Hi.\n{{char}}: Welcome.\n<START>\n{{user}}: Who?\n{{char}}: Aria.',
 });
 
-/** @type {Map<string, string>} */
+/** @type {Map<string, bigint>} character ids by avatar */
 const cards = new Map();
 
 /**
@@ -56,8 +57,8 @@ async function cardWith(on) {
         data: { ...shared, system_prompt: '', post_history_instructions: '', character_version: '', creator_notes: '', alternate_greetings: [], extensions: {} },
     });
     fs.writeFileSync(path.join(directories.characters, avatar), writeCardIntoPng(avatarPng, json));
-    await (await stores.userStore(directories)).lib.writeCard(directories, avatar, json);
-    cards.set(avatar, json);
+    const { id } = await (await stores.userStore(directories)).lib.writeCard({ avatar }, json);
+    cards.set(avatar, id);
     return avatar;
 }
 
@@ -77,7 +78,7 @@ const chat = [
     { name: 'Aria', mes: 'They are old and quiet.', is_user: false },
     { name: 'User', mes: 'Any danger?', is_user: true },
 ];
-const lore = (/** @type {number} */ position, /** @type {string} */ content) => ({ uid: content, world: 'w', key: ['x'], constant: true, content, order: 100, position });
+const lore = (/** @type {number} */ position, /** @type {string} */ content) => ({ id: content, book: '1', key: ['x'], constant: true, content, order: 100, position });
 
 /**
  * @param {Record<string, boolean>} on
@@ -94,10 +95,10 @@ async function inputFor(on, context, instruct, position) {
     const avatar = await cardWith(on);
     const personaDescription = on.persona ? '{{user}} is tall.' : '';
     const { lib } = await stores.userStore(directories);
-    const { fields } = await definitionsOf(lib, await presentIn(lib, { avatar }), { personaDescription, macroContext: { name1: 'User' } });
+    const { fields } = await definitionsOf(lib, await presentAt(lib, null, { speaker: cards.get(avatar) }), { of: DEFINITIONS.speaker, prefix: '', suffix: '' }, { personaDescription, macroContext: { name1: 'User' } });
     return {
         type: 'normal', name1: 'User', name2: 'Aria', directories, avatar, fields, chat,
-        chatMetadata: { script_injects: injects },
+        chatMetadata: {}, notes: notesOfUpstream({ script_injects: injects }).notes,
         thisMaxContext: 100000, countTokens: async (/** @type {string} */ text) => text.length,
         encodeTokens: (/** @type {string} */ text) => Array.from(text).map(c => /** @type {number} */ (c.codePointAt(0))),
         amountGen: 80, mainApi: 'textgenerationwebui', worldInfoRandom: () => 0.5, worldInfoGlobals: worldInfoGlobalsOf({}),

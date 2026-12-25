@@ -1,62 +1,61 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { afterAll, test } from 'bun:test';
+import { afterAll, setSystemTime, test } from 'bun:test';
 
-import { fakeOwners } from './chat-test-people.js';
-import { storeCardGreetings, storedGreetingModel, storedGreetingTimes } from './chat-test-cards.js';
+import { chatLibrary, says } from './chat-test-library.js';
 import { cardGreetingListOf } from './first-message-state.js';
 import { FIELD } from './library-codes.js';
-import { testTmpdir } from '../tests/util/temp-run-root.js';
-import { testEngine } from '../tests/util/test-engines.js';
 
-const { ChatEngine } = await import('./chat-engine.js');
-
-const root = fs.mkdtempSync(path.join(testTmpdir(), 'greeting-written-test-'));
-afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
-
-const ivy = { id: 2n, name: 'Ivy', avatar: 'ivy.png' };
-const people = {
-    speakers: async (/** @type {bigint[]} */ ids) => new Map(ids.includes(ivy.id) ? [[ivy.id, ivy]] : []),
-    byAvatar: async (/** @type {string[]} */ avatars) => new Map(avatars.includes(ivy.avatar) ? [[ivy.avatar, ivy]] : []),
-};
-/** @type {any} */ (people).owners = fakeOwners(people);
+const library = await chatLibrary('greeting-written-test-');
+afterAll(async () => {
+    setSystemTime();
+    await library.close();
+});
+const { store, chats } = library;
 const a = { user: 'tester', session: '0190a1b2-0000-7000-8000-0000000000d1' };
 
-const engine = testEngine();
+/** @param {...string} texts by greeting id; empty for none */
+const greetings = (...texts) => texts.flatMap((text, id) => (text ? [{ id, text }] : []));
 
-test('greeting_written tracks text writes across default changes', async () => {
-    const store = await engine.Store.open(path.join(root, 'card'));
-    const written = async () => cardGreetingListOf((await store.libraryEntities([ivy.id]))[0]).written;
-    await storeCardGreetings(store, ivy, { greetings: [{ id: 0, text: 'G0' }, { id: 1, text: 'G1' }], defaultId: 0 }, 1000);
+/** A character whose card is written at `time`, in ms. */
+async function characterAt(/** @type {number} */ time, /** @type {string} */ name, /** @type {string[]} */ ...texts) {
+    setSystemTime(new Date(time));
+    const id = await library.character(name, greetings(...texts), 0);
+    return {
+        id,
+        write: (/** @type {number} */ at, /** @type {number} */ defaultId, /** @type {string[]} */ ...given) => {
+            setSystemTime(new Date(at));
+            return library.setGreetings(id, greetings(...given), defaultId);
+        },
+    };
+}
+
+test('a greeting keeps the time its text was written', async () => {
+    const { id, write } = await characterAt(1000, 'Ivy', 'G0', 'G1');
+    const written = async () => cardGreetingListOf((await store.libraryEntities([id]))[0]).written;
     assert.deepEqual(await written(), [1000, 1000]);
-    await storeCardGreetings(store, ivy, { greetings: [{ id: 0, text: 'G0' }, { id: 1, text: 'G1, edited' }], defaultId: 0 }, 2000);
-    assert.deepEqual(await written(), [1000, 2000], 'only the changed greeting gets a new time');
-    await storeCardGreetings(store, ivy, { greetings: [{ id: 0, text: 'G0' }, { id: 1, text: 'G1, edited' }], defaultId: 1 }, 3000);
-    assert.deepEqual(await written(), [1000, 2000], 'changing defaultId keeps times');
-    await storeCardGreetings(store, ivy, { greetings: [{ id: 1, text: 'G1, edited' }, { id: 2, text: 'G2' }], defaultId: 1 }, 4000);
+    await write(2000, 0, 'G0', 'G1, edited');
+    assert.deepEqual(await written(), [1000, 2000]);
+    await write(3000, 1, 'G0', 'G1, edited');
+    assert.deepEqual(await written(), [1000, 2000], 'another default is no new text');
+    await write(4000, 1, '', 'G1, edited', 'G2');
     assert.deepEqual(await written(), [2000, 4000]);
 
-    await store.commit([{ kind: 'valueDelete', entity: ivy.id, field: FIELD.greeting_written }]);
-    await storeCardGreetings(store, ivy, { greetings: [{ id: 1, text: 'G1, edited' }, { id: 2, text: 'G2, edited' }], defaultId: 1 }, 5000);
-    assert.deepEqual(await written(), [null, 5000], 'no time until the text is rewritten');
-    await store.close();
+    await store.commit([{ kind: 'valueDelete', entity: id, field: FIELD.greeting_written }]);
+    await write(5000, 1, '', 'G1, edited', 'G2, edited');
+    assert.deepEqual(await written(), [null, 5000], 'an unknown time stays unknown until the text changes');
 });
 
-test('firstMessageSwipes dates card greetings by greeting_written', async () => {
-    const store = await engine.Store.open(path.join(root, 'openings'));
-    await storeCardGreetings(store, ivy, { greetings: [{ id: 0, text: 'G0' }, { id: 1, text: 'G1' }], defaultId: 0 }, 1000);
-    const chats = await ChatEngine.open(store, /** @type {any} */ ({ ...people, greetingModel: storedGreetingModel(store), greetingTimes: storedGreetingTimes(store) }));
-    const t = ivy.id;
-    const by = (/** @type {string} */ mes, /** @type {number} */ id) => ({ name: 'Ivy', is_user: false, is_system: false, send_date: 9999, mes, extra: { greeting_id: id } });
-    await chats.addFirstMessages({ tree: t, treeSpeaker: ivy, contents: [by('G1', 1), by('G0, edited', 0)], actor: a });
-    await storeCardGreetings(store, ivy, { greetings: [{ id: 0, text: 'G0' }, { id: 1, text: 'G1' }], defaultId: 1 }, 2000);
-    const dated = async () => (await chats.firstMessageSwipes({ tree: t, actor: a, range: { offset: 0, limit: 10 } })).swipes.map((/** @type {any} */ s) => [s.mes, s.written]);
-    assert.deepEqual(await dated(), [['G0, edited', undefined], ['G0', 1000], ['G1', 1000]], 'unchanged stored greeting takes the card time');
-    await storeCardGreetings(store, ivy, { greetings: [{ id: 0, text: 'G0' }, { id: 1, text: 'G1, new' }], defaultId: 1 }, 3000);
-    assert.deepEqual(await dated(), [['G0, edited', undefined], ['G0', 1000], ['G1', undefined], ['G1, new', 3000]], 'old copy stays a separate opening');
-    const sent = (await chats.firstMessageSwipes({ tree: t, actor: a, range: { offset: 0, limit: 10 } })).swipes.map((/** @type {any} */ s) => [s.mes, s.send_date]);
-    assert.deepEqual(sent.filter((/** @type {any} */ [mes]) => mes !== 'G1, new' && mes !== 'G0'), [['G0, edited', 9999], ['G1', new Date(1000).toISOString()]],
-        'unchanged stored greeting: send_date is the card time');
-    await store.close();
+test('greetings among the first messages have the time their text was written', async () => {
+    const { id, write } = await characterAt(1000, 'Rowan', 'G0', 'G1');
+    const t = await library.history([id]);
+    const by = (/** @type {string} */ mes, /** @type {number} */ greeting) => ({ ...says(id, 'Rowan', mes, { greeting_id: greeting }), send_date: 9999 });
+    await chats.addFirstMessages({ tree: t, contents: [by('G1', 1), by('G0, edited', 0)], actor: a });
+    const swipes = async () => (await chats.firstMessageSwipes({ tree: t, actor: a, range: { offset: 0, limit: 10 } })).swipes;
+    const dated = async () => (await swipes()).map(s => [s.mes, s.written]);
+    await write(2000, 1, 'G0', 'G1');
+    assert.deepEqual(await dated(), [['G0, edited', undefined], ['G0', 1000], ['G1', 1000]]);
+    await write(3000, 1, 'G0', 'G1, new');
+    assert.deepEqual(await dated(), [['G0, edited', undefined], ['G0', 1000], ['G1', undefined], ['G1, new', 3000]]);
+    const sent = (await swipes()).filter(s => s.node_id !== null).map(s => [s.mes, s.send_date]);
+    assert.deepEqual(sent, [['G0, edited', 9999], ['G1', new Date(1000).toISOString()]], 'an unedited one was sent when it was written');
 });

@@ -409,7 +409,7 @@ function SelectBar(props: {
     const [metaKey, setMetaKey] = createSignal('');
     const [metaValue, setMetaValue] = createSignal('');
     const switchable = () =>
-        (view()?.levels ?? []).filter((present) => present.level !== 'default' && present.level !== 'group');
+        (view()?.levels ?? []).filter((present) => present.level !== 'default');
     const send = async (statement: Omit<Statement, 'set'>) => {
         const set = props.set();
         if (set === null) return;

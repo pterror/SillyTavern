@@ -8,12 +8,10 @@ import { CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS, CONNECTION_PROMPT_POST_PR
 import { tokenizerStateFor } from './connection-counts.js';
 import { activateWorldInfoEntries } from './world-info/activation.js';
 import { buildActivationRecord } from './world-info/activation-record.js';
-import { userStore } from './user-stores.js';
 import { bucketActivatedEntries } from './world-info/result-bucketing.js';
 import { positionedEntries } from './prompt/injections.js';
-import { chatInjections } from './chat-injections.js';
 import { withoutOutletReferences } from './prompt/model.js';
-import { resolveAuthorsNote } from './authors-note.js';
+import { notesInPrompt } from './notes.js';
 import { persona_description_defaults, persona_description_positions } from '../public/scripts/constants.js';
 import { promptOrderWithDefault, promptsWithDefaults, withSystemPrompt } from '../public/scripts/prompt-manager-defaults.js';
 import { chatCompletionSettingsWithDefaults } from '../public/scripts/chat-completion-defaults.js';
@@ -152,8 +150,7 @@ function isTextOnlyMessage(message) {
 /**
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {object} [params]
- * @param {string} [params.avatar]
- * @param {string} [params.groupId]
+ * @param {bigint | null} [params.speaker] who replies
  * @param {import('./chat-request.js').ChatContext} [params.chatContext]
  * @param {string|null} [params.nodeId]
  * @param {string} [params.type]
@@ -164,9 +161,8 @@ function isTextOnlyMessage(message) {
  * @param {string} [params.cyclePrompt]
  * @param {string} [params.textareaText]
  * @param {ChatMetadata} [params.chatMetadata]
- * @param {string} [params.userMessageText]
- * @param {SanitizedUserMessageExtra} [params.userMessageExtra]
- * @param {string|null} [params.userMessagePersona]
+ * @param {{ actsFor: string, device: string | null } | null} [params.tab] default the chat's
+ * @param {Record<string, any> | null} [params.userMessage] sent with the request, not stored yet
  * @param {WIEntry[]} [params.worldInfoCandidates]
  * @param {string} [params.model]
  * @param {import('./chat-completion-tool-capabilities.js').ChatCompletionToolCapabilityModel[]} [params.modelList]
@@ -182,9 +178,9 @@ function isTextOnlyMessage(message) {
  * @returns {Promise<import('./prompt/chat-prompt.js').ChatCompletionPromptInput & { promptChat: TreeChatMessage[], resolvedNodeId: string | null, chatResolutionAmbiguous: boolean, rawChatLength: number, name2: string, worldInfoCandidates: WIEntry[], activations: import('./world-info/activation-record.js').ActivationRecord | null, tokenizerOutcome: import('./tokenizer-resolve.js').TokenizerOutcome, countingTokenizer: () => object|null, tokenCountRows: import('./token-count-store.js').PendingTokenRows }>}
  */
 export async function resolveChatCompletionGenerationInput(directories, {
-    avatar, groupId, chatContext, nodeId,
+    speaker = null, chatContext, tab, nodeId,
     type, isImpersonate = false, isContinue = false, isSwipe = false, dryRun,
-    cyclePrompt = '', textareaText = '', chatMetadata: chatMetadataOverride, userMessageText, userMessageExtra, userMessagePersona,
+    cyclePrompt = '', textareaText = '', chatMetadata: chatMetadataOverride, userMessage,
     worldInfoCandidates: worldInfoCandidatesOverride,
     model: modelOverride, modelList,
     countTokenAsyncFn: countTokenAsyncFnOverride, tokenHandler: tokenHandlerOverride,
@@ -194,7 +190,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
     void isContinue;
 
     const scene = await replySceneOf(directories, {
-        avatar, groupId, chatContext, nodeId, isSwipe, isImpersonate, userMessageText, userMessageExtra, userMessagePersona,
+        speaker, chatContext, tab, nodeId, isSwipe, isImpersonate, userMessage,
         chatMetadata: chatMetadataOverride, worldInfoCandidates: worldInfoCandidatesOverride, skipWorldInfoAndNote,
     });
     const { settingsContext, chatMetadata, persona, name1, name2, presentNames, severalPresent, macroContext, fields, worldInfoGlobals, worldInfoCandidates } = scene;
@@ -231,7 +227,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
     })));
 
     const messages = buildChatCompletionMessages(/** @type {import('./chat-completion-messages.js').ChatMessage[]} */ (sentChat), {
-        severalPresent, name1, speaker: scene.present.speaker?.avatar, namesBehavior,
+        severalPresent, name1, speaker: scene.speaker, namesBehavior,
         currentApi: source,
         currentModel: model ?? undefined,
         mediaDisplaySetting: powerUser.media_display,
@@ -279,24 +275,23 @@ export async function resolveChatCompletionGenerationInput(directories, {
     /** @type {(text: string) => Promise<number>} */
     const countTokensForWorldInfo = async (text) => tokenHandler.countTokenAsyncFn([{ content: text }]);
     const noteSettings = extensionSettings.note ?? {};
-    /** @type {ReturnType<typeof resolveAuthorsNote>} */
-    const authorsNote = skipWorldInfoAndNote ? { disabled: true } : resolveAuthorsNote({ chatMetadata, noteSettings, chat: promptChat, avatar, hasCharacterOrGroup: scene.hasCharacterOrGroup });
+    const { authorsNote: dueNote, injections, scanned } = notesInPrompt(scene.notes, { defaults: noteSettings, chat: promptChat, avatar: scene.present.speaker?.avatar });
+    const authorsNote = skipWorldInfoAndNote || !scene.hasCharacterOrGroup ? null : dueNote;
     const scanInjects = [
         ['quiet', quietPrompt],
-        ['note', authorsNote.disabled === false && authorsNote.scan ? authorsNote.value : ''],
+        ...scanned.map(text => ['note', text]),
     ].filter(([, text]) => Boolean(text));
-    const { activatedEntries, trace } = await activateWorldInfoEntries(worldInfoCandidates, chatForWI, {
+    const { activatedEntries, trace, timedEffects } = await activateWorldInfoEntries(worldInfoCandidates, chatForWI, {
         maxContext: oaiSettings.openai_max_context,
         globals: worldInfoGlobals,
         globalScanData, macroContext, countTokens: countTokensForWorldInfo,
-        chatMetadata, isDryRun: Boolean(dryRun),
+        timedEffects: scene.timedEffects, textsOf: scene.textsOf, isDryRun: Boolean(dryRun),
         entryFilterContext: scene.entryFilterContext(generationTrigger),
         additionalScanInjects: scanInjects.map(([, text]) => text),
     });
-    const activations = dryRun === true ? null : await buildActivationRecord(trace, {
+    const activations = dryRun === true ? null : buildActivationRecord(trace, {
         messages: promptChatBeforeFileInline.map(m => ({ nodeId: m === sentMessage ? null : (m.node_id ?? ''), text: m.mes ?? '' })).reverse(),
         injects: scanInjects.map(([label]) => label),
-        books: (await userStore(directories)).lib.books,
     });
     const { worldInfoBefore, worldInfoAfter, worldInfoBeforeEntries, worldInfoAfterEntries, worldInfoExamples, worldInfoDepth: worldInfoDepthEntries, anBefore, anAfter, outletEntries } = bucketActivatedEntries(/** @type {WIActivatedEntry[]} */ (/** @type {unknown} */ (activatedEntries)));
 
@@ -312,7 +307,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
     );
 
     const entries = positionedEntries({
-        injections: chatInjections(chatMetadata), authorsNote, anBefore, anAfter,
+        injections, authorsNote, anBefore, anAfter,
         personaDescription: typeof persona.description === 'string' ? persona.description : '',
         personaDescriptionPosition: persona.position ?? persona_description_positions.IN_PROMPT,
         personaDescriptionDepth: persona.depth ?? persona_description_defaults.depth,
@@ -343,6 +338,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
         outletEntries,
         worldInfoCandidates,
         activations,
+        timedEffects,
         wiFormat: oaiSettings.wi_format,
 
         bias: promptBias,

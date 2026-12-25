@@ -23,6 +23,9 @@ import { nameStylesFeature } from '@st/name-styles/server';
 import { storedImageUrl } from '@st/name-styles/name-style';
 import { usageStatsFeature } from '@st/usage-stats/server';
 import { STATS_BACKUP_FILE } from './old-stats-file.js';
+import { binFeature } from '@st/bin/server';
+import { charactersFeature } from '@st/characters/server';
+import { binPorts, characterPorts } from './library-ports.js';
 import { helpFeature } from '@st/help/server';
 import { recentHistoryFeature } from '@st/recent-history/server';
 import { recentHistoryPorts } from './recent-history-ports.js';
@@ -35,8 +38,8 @@ import { PAGE as CHARACTERS_PAGE } from '@st/characters/protocol';
 import { PAGE as HELP_PAGE } from '@st/help/protocol';
 import { PAGE as TAGS_PAGE } from '@st/tags/protocol';
 import { PAGE as NAME_STYLES_PAGE, RENDERED_VIEW as NAME_STYLES_RENDERED_VIEW } from '@st/name-styles/protocol';
-import { IN_USE_SETTING as PERSONA_IN_USE, OPTION_SETTINGS as PERSONA_OPTION_SETTINGS, PAGE as PERSONAS_PAGE, VIEW as PERSONAS_VIEW } from '@st/personas/protocol';
-import { OPTION_FIELDS as PERSONA_OPTION_FIELDS, personasFeature } from '@st/personas/server';
+import { IN_USE_SETTING as PERSONA_IN_USE, IN_USE_VIEW as PERSONA_IN_USE_VIEW, PAGE as PERSONAS_PAGE } from '@st/personas/protocol';
+import { personasFeature } from '@st/personas/server';
 import { personaPorts } from './persona-ports.js';
 import { PAGE as RECENT_HISTORY_PAGE } from '@st/recent-history/protocol';
 import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
@@ -60,7 +63,9 @@ import { countWithConnection } from './connection-counts.js';
 import { matchDefaultsOf } from './world-info/key-matching.js';
 import { WORLD_INFO_GLOBAL_DEFAULTS, worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
 import { unstoredGreetingNodeId } from '../public/scripts/node-identity.js';
-import { readSettingsFor, settingsContextOf, settingsWriteContextOf } from './settings-reads.js';
+import { idIn, readSettingsFor, settingsContextOf, settingsWriteContextOf } from './settings-reads.js';
+import { pointOfSession } from './settings-places.js';
+import { presentIds } from './present.js';
 
 import { onUserStoreOpened, userStore } from './user-stores.js';
 import { TYPE } from './library-engine.js';
@@ -272,8 +277,7 @@ const backgroundPorts = {
     },
     options: {
         async read(context, range) {
-            const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
-            const { values, valueSources } = await settingsPorts.view(context, owner, range ?? FULL_RANGE);
+            const { values, valueSources } = await settingsPorts.view(context, await settingsPorts.characterOf(context), range ?? FULL_RANGE);
             const stated = OPTION_FIELDS.filter(field => values[OPTION_SETTINGS[field]] !== undefined);
             return {
                 stored: Object.fromEntries(stated.map(field => [field, values[OPTION_SETTINGS[field]]])),
@@ -281,8 +285,7 @@ const backgroundPorts = {
             };
         },
         async write(context, range, change) {
-            const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
-            return settingsPorts.write(context, owner, range, Object.entries(change).map(([field, value]) => [OPTION_SETTINGS[/** @type {keyof typeof OPTION_SETTINGS} */ (field)], value]));
+            return settingsPorts.write(context, await settingsPorts.characterOf(context), range, Object.entries(change).map(([field, value]) => [OPTION_SETTINGS[/** @type {keyof typeof OPTION_SETTINGS} */ (field)], value]));
         },
     },
     range: context => settings.tabRange(context),
@@ -318,11 +321,6 @@ export function markSettingsWrites(request, response, next) {
     });
     next();
 }
-
-/**
- * @param {import('@st/protocol').ChatOwner | null} owner
- */
-const contextOf = owner => ({ avatar: owner && 'avatar' in owner ? owner.avatar : null, groupId: owner && 'group' in owner ? owner.group : null });
 
 /**
  * Middleware: stores the model list from a chat completion status response for `response.locals.chatSource`.
@@ -366,57 +364,58 @@ const SETTING_DEFAULTS = valuesBySetting({ settings: { oai_settings: chatComplet
 
 /** @type {import('@st/settings/server').Ports} */
 const settingsPorts = {
-    async view(context, owner, range) {
+    async view(context, character, range) {
         const document = settingsDocumentOf(context.user.directories);
         if (!document) {
             const settings = readAllSettings(directoriesOf(context.user));
             const { values } = valuesBySetting({ settings, sources: {}, connection: connectionOfPage(settings), connectionSources: {} });
             return { settings, sources: {}, values, valueSources: {}, connection: limitedConnectionOf(connectionOfUpstream(settings)) };
         }
-        return document.view(await settingsContextOf(directoriesOf(context.user), { ...contextOf(owner), tab: context }), range);
+        return document.view(await settingsContextOf(directoriesOf(context.user), { character: idIn(character), tab: context }), range);
     },
-    async levels(context, owner) {
+    async levels(context, character) {
         const document = settingsDocumentOf(context.user.directories);
         if (!document) return ['default', 'user'].map(level => ({ level, name: null }));
-        return /** @type {any} */ (await document.levelsOf(settingsWriteContextOf(context, owner)));
+        return /** @type {any} */ (await document.levelsOf(settingsWriteContextOf(context, idIn(character))));
     },
-    async write(context, owner, range, entries) {
+    async write(context, character, range, entries) {
         const document = settingsDocumentOf(context.user.directories);
         if (!document) throw new Error(`settings not open for ${context.user.handle}`);
-        return document.writeAll(settingsWriteContextOf(context, owner), range, entries);
+        return document.writeAll(settingsWriteContextOf(context, idIn(character)), range, entries);
     },
-    async switchPreset(context, owner, range, key, on) {
+    async switchPreset(context, character, range, key, on) {
         const document = settingsDocumentOf(context.user.directories);
         if (!document) throw new Error(`settings not open for ${context.user.handle}`);
-        return document.switchAt(settingsWriteContextOf(context, owner), range, key, on);
+        return document.switchAt(settingsWriteContextOf(context, idIn(character)), range, key, on);
     },
-    async places(context, owner) {
+    async places(context, character) {
         const document = settingsDocumentOf(context.user.directories);
         if (!document) return { members: Object.fromEntries(Object.keys(PLACES).map(id => [id, []])), touching: {}, cycles: [] };
-        const { members, touching, cycles } = await document.interfaceOf(settingsWriteContextOf(context, owner), PLACES);
+        const { members, touching, cycles } = await document.interfaceOf(settingsWriteContextOf(context, idIn(character)), PLACES);
         return { members, touching, cycles };
     },
-    async covered(context, owner, set) {
+    async covered(context, character, set) {
         const document = settingsDocumentOf(context.user.directories);
         if (!document) return [];
-        const { metaOf } = await document.interfaceOf(settingsWriteContextOf(context, owner), PLACES);
+        const { metaOf } = await document.interfaceOf(settingsWriteContextOf(context, idIn(character)), PLACES);
         return coveredBy(set, settingNames(), metaOf);
     },
-    async statements(context, owner, level) {
+    async statements(context, character, level) {
         const document = settingsDocumentOf(context.user.directories);
-        return document ? document.listAt(settingsWriteContextOf(context, owner), level) : null;
+        return document ? document.listAt(settingsWriteContextOf(context, idIn(character)), level) : null;
     },
-    async editStatements(context, owner, level, change) {
+    async editStatements(context, character, level, change) {
         const document = settingsDocumentOf(context.user.directories);
         if (!document) throw new Error(`settings not open for ${context.user.handle}`);
-        return document.editAt(settingsWriteContextOf(context, owner), level, /** @type {any} */ (change));
+        return document.editAt(settingsWriteContextOf(context, idIn(character)), level, /** @type {any} */ (change));
     },
     held: heldOf,
-    async ownerOf(user, chat) {
-        const store = await userStore(directoriesOf(user), user.handle);
-        const [key] = await store.lib.store.libraryKeys([BigInt(chat.tree)]);
-        if (!key) return null;
-        return key.type === TYPE.group ? { group: key.key } : { avatar: key.key };
+    async characterOf(context) {
+        if (!context.chat) return null;
+        const { lib, chats } = await userStore(directoriesOf(context.user), context.user.handle);
+        const point = await pointOfSession(chats, context.actsFor);
+        const present = point ? await presentIds(lib.store, point) : [];
+        return present.length === 1 ? String(present[0].id) : null;
     },
     models: (user, source) => modelListOf(user.directories, source),
     defaults: () => SETTING_DEFAULTS,
@@ -429,7 +428,7 @@ const settingsPorts = {
         const document = settingsDocumentOf(user.directories);
         if (!document) throw new Error(`settings not open for ${user.handle}`);
         const places = await document.placesOf({ session, device });
-        await document.state(places, name, value, { session, device, avatar: null, groupId: null, line: null, actor: { user: user.handle, session } });
+        await document.state(places, name, value, { session, device, character: null, point: null, actor: { user: user.handle, session } });
     },
 };
 
@@ -852,7 +851,7 @@ const worldbuildingPorts = {
             return settingsDocumentOf(user.directories)?.resolve([], [name])[name]?.value;
         },
         async stateUserSetting(user, name, value) {
-            await settingsDocumentOf(user.directories)?.state([], name, value, { level: 'user', session: null, device: undefined, avatar: null, groupId: null, line: null, actor: { user: user.handle, session: null } });
+            await settingsDocumentOf(user.directories)?.state([], name, value, { level: 'user', session: null, device: undefined, character: null, point: null, actor: { user: user.handle, session: null } });
         },
         async booksChanged(user, change) {
             const document = settingsDocumentOf(user.directories);
@@ -1010,7 +1009,7 @@ function rememberChecked(at, check) {
 }
 
 const settings = settingsFeature(settingsPorts, {
-    followRange: [PRESETS_VIEW, BACKGROUNDS_VIEW, PERSONAS_VIEW],
+    followRange: [PRESETS_VIEW, BACKGROUNDS_VIEW, PERSONA_IN_USE_VIEW],
     sources: {
         models: modelsSource(rememberCheckedModels),
         secrets: secretsSource,
@@ -1026,7 +1025,7 @@ const settings = settingsFeature(settingsPorts, {
 /** @type {import('@st/presets/server').Ports['scopeOf']} */
 const presetScopeOf = async context => ({
     ...context,
-    owner: context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null,
+    character: await settingsPorts.characterOf(context),
     range: await settings.tabRange(context),
 });
 
@@ -1036,30 +1035,15 @@ const help = helpFeature();
 const personas = personasFeature(personaPorts({
     inUse: {
         async read(context, range) {
-            const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
-            const { values, valueSources } = await settingsPorts.view(context, owner, /** @type {import('@st/settings/protocol').LevelRange} */ (range ?? FULL_RANGE));
-            const inUse = values[PERSONA_IN_USE];
-            const avatar = typeof inUse === 'string' && inUse !== '' ? inUse : null;
-            return { avatar, level: avatar === null ? null : valueSources[PERSONA_IN_USE] ?? null };
+            const { values, valueSources } = await settingsPorts.view(context, await settingsPorts.characterOf(context), /** @type {import('@st/settings/protocol').LevelRange} */ (range ?? FULL_RANGE));
+            const inUse = idIn(values[PERSONA_IN_USE]);
+            return inUse === null ? { character: null, level: null } : { character: String(inUse), level: valueSources[PERSONA_IN_USE] ?? null };
         },
-        async write(context, range, avatar) {
-            const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
-            return settingsPorts.write(context, owner, /** @type {import('@st/settings/protocol').LevelRange} */ (range), [[PERSONA_IN_USE, avatar]]);
-        },
-    },
-    options: {
-        async read(context, range) {
-            const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
-            const { values } = await settingsPorts.view(context, owner, /** @type {import('@st/settings/protocol').LevelRange} */ (range));
-            return Object.fromEntries(PERSONA_OPTION_FIELDS.filter(field => values[PERSONA_OPTION_SETTINGS[field]] !== undefined).map(field => [field, values[PERSONA_OPTION_SETTINGS[field]]]));
-        },
-        async write(context, range, change) {
-            const owner = context.chat ? await settingsPorts.ownerOf(context.user, context.chat) : null;
-            return settingsPorts.write(context, owner, /** @type {import('@st/settings/protocol').LevelRange} */ (range), Object.entries(change).map(([field, value]) => [PERSONA_OPTION_SETTINGS[/** @type {keyof typeof PERSONA_OPTION_SETTINGS} */ (field)], value]));
+        async write(context, range, character) {
+            return settingsPorts.write(context, await settingsPorts.characterOf(context), /** @type {import('@st/settings/protocol').LevelRange} */ (range), [[PERSONA_IN_USE, character]]);
         },
     },
     range: context => settings.tabRange(context),
-    nameStylesOf: (context, view, things) => nameStyles.nameStylesOf(context, view, things),
 }));
 
 /**
@@ -1082,14 +1066,19 @@ export const tabs = tabsFeature(tabPorts, [
     pageOf(WORLDBUILDING_PAGE, worldbuilding),
     pageOf(PERSONAS_PAGE, personas.feature),
     pageOf(CHARACTER_EDITOR_PAGE, characterEditor.feature),
-    // No feature: the character list uses the character routes.
     CHARACTERS_PAGE,
 ]);
+
+const characters = charactersFeature(characterPorts({
+    async historiesDeleted(user, histories) {
+        for (const history of histories) await tabs.treeDeleted(user, history);
+    },
+}));
 
 /** @param {unknown} error e.g. the account was closed */
 const notRemembered = error => console.warn('[actions] an action is not remembered:', error);
 
-export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isToken: isTokenSetting }), swipesFeature(swipesPorts), activationsFeature(activationsPorts), repliesFeature(repliesPorts), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature], {
+export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isToken: isTokenSetting }), swipesFeature(swipesPorts), activationsFeature(activationsPorts), repliesFeature(repliesPorts), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature, characters, binFeature(binPorts)], {
     sessionStore: {
         read: async (user, session) => readTabStates(await libOf(user), session),
         write: async (user, session, name, value) => writeTabState(await libOf(user), session, name, value),

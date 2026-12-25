@@ -13,8 +13,8 @@ import { ANY_SETTING, MODEL_LEVEL, PRESET_LEVEL, StaleStatements, changed, cover
 import { getAtPath, setAtPath } from '../public/scripts/hash-utils.js';
 import { SECTION_LABELS, biasPresetNamed, presetDraft, presetOf, presetsFromFiles, presetsIn, switchStatement } from './settings-model/presets.js';
 import { writeDrafts } from './settings-model/model-store.js';
-import { readUserModel, withChosen, writeUserModel } from './settings-model/user-store.js';
-import { CHOICE, readChoices } from './settings-model/book-choices.js';
+import { readUserModel, selectedOf, withSelected, writeUserModel } from './settings-model/user-store.js';
+import { connectPersonas, importPersonas } from './persona-import.js';
 import { saveUpstreamCharLore, importUpstreamWorlds, upstreamImportPending } from './upstream-import.js';
 import { keyOf } from './settings-model/keys.js';
 import { serverDirectory } from './server-directory.js';
@@ -57,8 +57,8 @@ function answerOf(r) {
 }
 
 /**
- * `places` from `placesOf`; without it only the character and group places are read.
- * @typedef {{ avatar?: string | null, groupId?: string | null, places?: import('./settings-cascade.js').Place[] }} SettingsView
+ * `places` from `placesOf`; without it only the user's levels are read.
+ * @typedef {{ places?: import('./settings-cascade.js').Place[] }} SettingsView
  */
 
 const BOOK_CHOICE_PATHS = Object.freeze(['world_info_settings']);
@@ -74,15 +74,8 @@ function serverHistoryIn(model) {
 }
 
 /**
- * Group places (`character` level, id `group:…`) map to `group`; presets to their `preset:<key>` id.
- * @param {import('./settings-cascade.js').Place} place
- */
-const levelOfPlace = place => (place.level === 'character' && place.id?.startsWith('group:') ? 'group' : orderIdOf(place));
-
-/**
  * Slider levels, broadest first: defaults; the model level if `stating` has a model place; presets no place enables
- * (so they can be edited and enabled); then the cascade order reversed, enabled presets in position and a group
- * level below its character's.
+ * (so they can be edited and enabled); then the cascade order reversed, enabled presets in position.
  * @param {import('./settings-cascade.js').Place[]} stating
  * @param {import('./settings-cascade.js').Catalog} catalog
  * @param {string[]} keys all preset keys
@@ -92,7 +85,7 @@ function levelsRead(stating, catalog, keys) {
     const ids = readAlong(stating, ANY_SETTING, catalog).order.order.filter(id => id !== MODEL_LEVEL);
     const off = keys.map(presetId).filter(id => !ids.includes(id));
     const model = stating.some(place => place.level === MODEL_LEVEL) ? [MODEL_LEVEL] : [];
-    return ['default', ...model, ...off, ...ids.flatMap(id => (id === 'character' ? ['character', 'group'] : [id])).reverse()];
+    return ['default', ...model, ...off, ...ids.reverse()];
 }
 
 /**
@@ -104,7 +97,7 @@ function withinRange(levels, { from, to }) {
     const [low, high] = [levels.indexOf(from), levels.indexOf(to)];
     if (low === -1 || high === -1 || low > high) throw new Error(`no level range ${from}..${to}`);
     const inside = new Set(levels.slice(low, high + 1));
-    return place => inside.has(levelOfPlace(place));
+    return place => inside.has(orderIdOf(place));
 }
 
 /**
@@ -116,9 +109,9 @@ function withinRange(levels, { from, to }) {
  */
 
 /**
- * `session` (whose line is its pointer's) and `device` pick the tab's places; `avatar`/`groupId` the chat owner;
- * `actor` the writer. Without session or device only owner, user, preset and default levels exist.
- * @typedef {{ avatar?: string | null, groupId?: string | null, session?: string | null, device?: string | null, actor?: import('./world-info-engine.js').Actor | null }} WriteContext
+ * `session` and `device` pick the tab's places; `point` defaults to where the session is; `character` the one who
+ * speaks; `actor` the writer.
+ * @typedef {{ character?: bigint | null, point?: import('./held.js').Point | null, session?: string | null, device?: string | null, actor?: import('./world-info-engine.js').Actor | null }} WriteContext
  */
 
 /**
@@ -237,7 +230,7 @@ function folderFiles(directories, warnings) {
 function importLinkingBundled(upstream, options) {
     const bundled = withBundledPresets(options.presets, options.newKey);
     const made = importUpstream(upstream, { ...options, presets: bundled.presets });
-    const stated = JSON.stringify([made.user.statements, made.statements.levels ?? {}, made.entities.filter(e => e.type === TYPE.preset)]);
+    const stated = JSON.stringify([made.user.statements, made.entities.filter(e => e.type === TYPE.preset)]);
     made.entities.push(...bundled.drafts.filter(d => stated.includes(JSON.stringify(onAspect(presetId(d.key))))));
     return made;
 }
@@ -262,6 +255,22 @@ export function upstreamModel(upstream, directories, { newKey, newSecret, active
 }
 
 /**
+ * Makes characters of the personas in `made`, which then names them by id.
+ * @param {import('./user-stores.js').UserStore} store
+ * @param {import('./users.js').UserDirectoryList} directories
+ * @param {import('./settings-model/settings-compat.js').UserModel} made
+ * @param {{ later: boolean }} options as for `connectPersonas`
+ * @returns {Promise<{ model: import('./settings-model/settings-compat.js').UserModel, warnings: string[] }>}
+ */
+async function takePersonas(store, directories, { fromUpstream, ...made }, options) {
+    const { ids, warnings } = await importPersonas(store, directories, fromUpstream?.personas ?? []);
+    warnings.push(...await connectPersonas(store, fromUpstream?.connected ?? [], ids, options));
+    const played = ids.get(/** @type {string} */ (singlesOf(made.user).persona));
+    const change = played === undefined ? { delete: ['persona'] } : { set: { persona: String(played) } };
+    return { model: { ...made, user: { ...made.user, statements: changed(made.user.statements, change) } }, warnings };
+}
+
+/**
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {string} handle
  */
@@ -270,11 +279,6 @@ async function open(directories, handle) {
     const { lib } = store;
     const newKey = (/** @type {string} */ hint) => keyOf(handle, hint);
     let model = await readUserModel(lib, handle);
-    if (model?.choicesByName) {
-        const written = await writeUserModel(lib, handle, model);
-        for (const warning of [...model.warnings, ...written.warnings]) console.warn(`[settings] ${handle}: ${warning}`);
-        model = await readUserModel(lib, handle);
-    }
     if (!model) {
         const upstream = fs.existsSync(settingsDirPath(directories)) || fs.existsSync(legacySettingsPath(directories))
             ? readAllSettings(directories)
@@ -285,8 +289,9 @@ async function open(directories, handle) {
         }
         await lib.tags.importSettingsTags(directories);
         const { made, warnings } = upstreamModel(upstream, directories, { newKey, newSecret: (key, value, label) => writeSecret(directories, key, value, label), activeSecret: key => upstreamActiveSecret(directories, key) });
-        const written = await writeUserModel(lib, handle, made);
-        for (const warning of [...warnings, ...written.warnings]) console.warn(`[settings] ${handle}: ${warning}`);
+        const taken = await takePersonas(store, directories, made, { later: true });
+        const written = await writeUserModel(lib, handle, taken.model);
+        for (const warning of [...warnings, ...taken.warnings, ...written.warnings]) console.warn(`[settings] ${handle}: ${warning}`);
         model = await readUserModel(lib, handle);
         if (!model) throw new Error(`no settings model for ${handle} after conversion`);
     }
@@ -397,7 +402,7 @@ async function open(directories, handle) {
 
     /** @param {WriteContext} context */
     const statingOf = async (context) => {
-        const where = { session: context.session ?? null, device: context.device ?? null, avatar: context.avatar ?? null, groupId: context.groupId ?? null };
+        const where = { session: context.session ?? null, device: context.device ?? null, character: context.character ?? null, point: context.point ?? null };
         const places = await document.placesOf(where);
         return { ...(await statingPlaces(store, { ...where, places })), read: places };
     };
@@ -407,7 +412,7 @@ async function open(directories, handle) {
      * @param {WriteContext} context
      */
     const levelsAt = async (context) => {
-        const { places, line, read } = await statingOf(context);
+        const { places, point, read } = await statingOf(context);
         const levels = levelsRead(statingAt(read), catalog(), presetKeys());
         /** @type {({ level: 'default' | 'model' | 'user' } | { level: 'preset', id: string } | import('./settings-places.js').StatingPlace)[]} */
         const at = levels.flatMap(level => {
@@ -415,33 +420,23 @@ async function open(directories, handle) {
             if (level.startsWith(`${PRESET_LEVEL}:`)) return [{ level: PRESET_LEVEL, id: level.slice(PRESET_LEVEL.length + 1) }];
             return places.filter(place => place.level === level);
         });
-        return { levels, at, line, read };
+        return { levels, at, point, read };
     };
 
     /**
-     * `routeOf` for each path, plus the chat line chat-level statements are written at.
+     * `routeOf` for each path, plus the point chat-level statements are written at.
      * @param {WriteContext} context
      * @param {{ from: string, to: string }} range
      * @param {string[]} paths
-     * @returns {Promise<{ routes: Map<string, Route>, line: { tree: bigint, at: string | null } | null, read: import('./settings-cascade.js').Place[] }>}
+     * @returns {Promise<{ routes: Map<string, Route>, point: import('./held.js').Point | null, read: import('./settings-cascade.js').Place[] }>}
      */
     const routesOf = async (context, range, paths) => {
-        const { levels, at, line, read } = await levelsAt(context);
+        const { levels, at, point, read } = await levelsAt(context);
         const [low, high] = [levels.indexOf(range.from), levels.indexOf(range.to)];
         if (low === -1 || high === -1 || low > high) throw new Error(`no level range ${range.from}..${range.to}`);
         const inside = new Set(levels.slice(low, high + 1));
         const inRange = at.filter(level => inside.has(level.level === PRESET_LEVEL ? presetId(/** @type {string} */ (level.id)) : level.level)).reverse();
-        return { routes: new Map(paths.map(path => [path, routeOf(path, inRange)])), line, read };
-    };
-
-    /**
-     * @param {import('./settings-places.js').StatingPlace} place
-     * @param {import('./settings-places.js').PlaceChange} change
-     * @param {{ actor: import('./world-info-engine.js').Actor | null, line: { tree: bigint, at: string | null } | null }} options
-     */
-    const statePlaceOf = async (place, change, options) => {
-        if (place.level === 'character' || place.level === 'group') await document.writeLevel(place.id, change);
-        else await writePlace(store, place, change, options);
+        return { routes: new Map(paths.map(path => [path, routeOf(path, inRange)])), point, read };
     };
 
     /**
@@ -482,7 +477,7 @@ async function open(directories, handle) {
      */
     const writeAll = async (context, range, entries, viewed) => {
         entries = connectionByName(entries, viewed ?? document.view(context, range).settings);
-        const { routes, line } = await routesOf(context, range, entries.map(([path]) => path));
+        const { routes, point } = await routesOf(context, range, entries.map(([path]) => path));
         const routed = entries.map(([path, value]) => ({ path, value, route: /** @type {Route} */ (routes.get(path)) }));
         const refused = routed.find(({ route }) => route.to === 'none');
         if (refused?.route.to === 'none') return refused.route.why;
@@ -511,7 +506,7 @@ async function open(directories, handle) {
             if (route.to === 'place') changes.set(id, /** @type {any} */ (change));
             else presetChanges.set(id, change);
         }
-        for (const { place, ...change } of changes.values()) await statePlaceOf(place, change, { actor: context.actor ?? null, line });
+        for (const { place, ...change } of changes.values()) await writePlace(store, place, change, { actor: context.actor ?? null, point });
         if (presetChanges.size) {
             const put = [...presetChanges].flatMap(([key, change]) => {
                 const preset = current.entities.find(e => e.type === TYPE.preset && e.key === key);
@@ -538,14 +533,8 @@ async function open(directories, handle) {
         return null;
     };
 
-    /**
-     * Non-user places: `context.places`, else the character and group places.
-     * @param {SettingsView} context
-     * @returns {import('./settings-cascade.js').Place[]}
-     */
-    const placesIn = (context) => context.places ?? [context.avatar ? `character:${context.avatar}` : '', context.groupId ? `group:${context.groupId}` : '']
-        .filter(id => id && current.statements.levels?.[id])
-        .map(id => ({ level: 'character', id, statements: current.statements.levels?.[id]?.statements ?? [] }));
+    /** @param {SettingsView} context */
+    const placesIn = context => context.places ?? [];
     const VIEWS_KEPT = 64;
 
     /**
@@ -600,7 +589,7 @@ async function open(directories, handle) {
     const commit = async (nextModel, actor = null) => {
         const written = await writeUserModel(lib, handle, nextModel, { previous: current, actor });
         for (const warning of written.warnings) console.warn(`[settings] ${handle}: ${warning}`);
-        current = withChosen({ ...nextModel, kept: written.kept }, written.chosen);
+        current = withSelected({ ...nextModel, kept: written.kept }, written.selected);
         userSourcesMemo = null;
         contexts.clear();
     };
@@ -647,23 +636,22 @@ async function open(directories, handle) {
                 return stated ? structuredClone(stated) : null;
             }
             const { read } = await statingOf(context);
-            const place = (level === MODEL_LEVEL ? modelPlaces(read) : read).find(p => levelOfPlace(p) === level);
+            const place = (level === MODEL_LEVEL ? modelPlaces(read) : read).find(p => orderIdOf(p) === level);
             return place ? structuredClone(place.statements ?? []) : null;
         },
         async listAt(context, level) {
             if (level !== 'chat') return document.statementsAt(context, level);
-            const { line } = await levelsAt(context);
-            return line ? chatListAt(store.chats, line) : null;
+            const { point } = await levelsAt(context);
+            return point ? chatListAt(store.chats, point) : null;
         },
         async editAt(context, level, change) {
-            const { at, line } = await levelsAt(context);
+            const { at, point } = await levelsAt(context);
             const place = at.find(p => (p.level === PRESET_LEVEL ? presetId(/** @type {string} */ (p.id)) : p.level) === level);
             if (!place || place.level === 'default') return 'Defaults can’t be changed.';
             if (place.level === MODEL_LEVEL) return MODEL_REFUSAL;
             if (place.level === PRESET_LEVEL && !catalog().preset?.(/** @type {string} */ (place.id))) return 'The preset no longer exists.';
             try {
-                if (place.level === 'user' || place.level === PRESET_LEVEL) await document.statePlace(place, change, { actor: context.actor ?? null });
-                else await statePlaceOf(/** @type {import('./settings-places.js').StatingPlace} */ (place), change, { actor: context.actor ?? null, line });
+                await document.statePlace(place, change, { actor: context.actor ?? null, point });
             } catch (error) {
                 if (error instanceof StaleStatements) return error.message;
                 throw error;
@@ -681,7 +669,7 @@ async function open(directories, handle) {
                 const cycles = new Map();
                 for (const [name, order] of orders) {
                     if (!order.cycle) continue;
-                    const statements = order.cycling.map(({ level, id, at, statement }) => ({ level: levelOfPlace({ level, ...(id === undefined ? {} : { id }) }), at, statement }));
+                    const statements = order.cycling.map(({ level, id, at, statement }) => ({ level: orderIdOf({ level, ...(id === undefined ? {} : { id }) }), at, statement }));
                     const key = JSON.stringify(statements);
                     if (!cycles.has(key)) cycles.set(key, { settings: [], statements });
                     cycles.get(key)?.settings.push(name);
@@ -693,7 +681,7 @@ async function open(directories, handle) {
                 for (const level of levels) {
                     if (level === 'user') lists[level] = current.user.statements;
                     else if (level.startsWith(`${PRESET_LEVEL}:`)) lists[level] = catalog().preset?.(level.slice(PRESET_LEVEL.length + 1)) ?? [];
-                    else lists[level] = stating.filter(place => levelOfPlace(place) === level).flatMap(place => place.statements ?? []);
+                    else lists[level] = stating.filter(place => orderIdOf(place) === level).flatMap(place => place.statements ?? []);
                 }
                 interfaceMemo = { model: current, key, members, touching: touchedBy(lists, members, metaOf), metaOf, cycles: [...cycles.values()] };
             }
@@ -709,7 +697,7 @@ async function open(directories, handle) {
             return read.filter(key => giving.has(key)).map(key => names.get(key) ?? key);
         },
         async switchAt(context, range, key, on, { show = false } = {}) {
-            const { levels, at, line } = await levelsAt(context);
+            const { levels, at, point } = await levelsAt(context);
             if (!levels.includes(range.to)) throw new Error(`no level ${range.to}`);
             const level = at.find(place => (place.level === PRESET_LEVEL ? presetId(/** @type {string} */ (place.id)) : place.level) === range.to);
             if (!level || level.level === 'default') return 'Defaults can’t be changed.';
@@ -717,14 +705,8 @@ async function open(directories, handle) {
             // The new switch is put first, so this preset reads before presets the level enabled earlier.
             const itself = level.level === PRESET_LEVEL && level.id === key;
             const change = { put: [switchStatement(key, on)], delete: show && !itself ? Object.keys(singlesOf({ statements: catalog().preset?.(key) ?? [] })) : [] };
-            if (level.level === 'user') {
-                await document.statePlace(level, change, { actor: context.actor ?? null });
-            } else if (level.level === PRESET_LEVEL) {
-                if (!catalog().preset?.(/** @type {string} */ (level.id))) return 'The preset no longer exists.';
-                await document.statePlace(level, change, { actor: context.actor ?? null });
-            } else {
-                await statePlaceOf(/** @type {import('./settings-places.js').StatingPlace} */ (level), change, { actor: context.actor ?? null, line });
-            }
+            if (level.level === PRESET_LEVEL && !catalog().preset?.(/** @type {string} */ (level.id))) return 'The preset no longer exists.';
+            await document.statePlace(level, change, { actor: context.actor ?? null, point });
             return null;
         },
         async levelsOf(context) {
@@ -748,19 +730,6 @@ async function open(directories, handle) {
         writeAll(context, range, entries) {
             return writeAll(context, range, entries);
         },
-        writeLevel(owner, change) {
-            const run = queued(async () => {
-                const levels = structuredClone(current.statements.levels ?? {});
-                if (change.unless?.(levels[owner]?.statements ?? [])) return false;
-                const statements = changed(levels[owner]?.statements, change);
-                if (statements.length) levels[owner] = { statements };
-                else delete levels[owner];
-                await commit({ ...current, statements: { ...current.statements, levels } });
-                return true;
-            });
-            writing = run.catch(() => {});
-            return run;
-        },
         presets() {
             return current.entities.filter(e => e.type === TYPE.preset).map(presetOf);
         },
@@ -772,19 +741,6 @@ async function open(directories, handle) {
                     ...(change.put ?? []).map(p => presetDraft(p.key, p.name, p.statements)),
                 ];
                 await commit({ ...current, entities });
-                if (settled === latest) document.settings = assembleUser();
-            });
-            writing = run.catch(() => {});
-            return run;
-        },
-        writePersonas(change, actor) {
-            const run = queued(async () => {
-                const gone = new Set([...(change.delete ?? []), ...(change.set ?? []).map(({ avatar }) => avatar)]);
-                const entities = [
-                    ...current.entities.filter(e => e.type !== TYPE.persona || !gone.has(e.key)),
-                    ...(change.set ?? []).map(({ avatar, record }) => ({ type: TYPE.persona, key: avatar, values: { ...record } })),
-                ];
-                await commit({ ...current, entities }, actor);
                 if (settled === latest) document.settings = assembleUser();
             });
             writing = run.catch(() => {});
@@ -805,7 +761,7 @@ async function open(directories, handle) {
             return run;
         },
         placesOf(context) {
-            return placesFor(store, current, context);
+            return placesFor(store, context);
         },
         resolve(places, names, set = false) {
             const stating = statingAt(places);
@@ -819,13 +775,13 @@ async function open(directories, handle) {
             }
             return answers;
         },
-        async state(places, name, value, { level, place, actor, line, userAgent, session, device, avatar, groupId }) {
+        async state(places, name, value, { level, place, actor, point, userAgent, session, device, character }) {
             if (level === MODEL_LEVEL) throw new Error(`state: ${name} can't be stated at level ${MODEL_LEVEL}`);
             const closer = [...places];
             const has = (/** @type {string} */ l, /** @type {string | undefined} */ id) => closer.some(p => p.level === l && (id === undefined || p.id === id));
             if (session && session !== 'none' && !has('tab')) closer.push({ level: 'tab', id: session });
-            if (line && !has('chat')) closer.push({ level: 'chat', id: String(line.tree) });
-            for (const id of [avatar ? `character:${avatar}` : null, groupId ? `group:${groupId}` : null]) if (id && !has('character', id)) closer.push({ level: 'character', id });
+            if (point && !has('chat')) closer.push({ level: 'chat', id: String(point.tree) });
+            if (character !== null && !has('character')) closer.push({ level: 'character', id: `character:${character}` });
             if (device && !has('device')) closer.push({ level: 'device', id: device });
             if (level && level !== 'user' && level !== PRESET_LEVEL && place !== undefined && !has(level, place)) closer.push({ level, id: place });
             const stating = statingAt(closer);
@@ -840,16 +796,12 @@ async function open(directories, handle) {
                 change = from !== -1 && read[from].level !== MODEL_LEVEL && singleAt(read[from], name) !== undefined ? { op: 'delete', index: from, field: name } : null;
             }
             if (change) {
-                await document.statePlace(read[change.index], change.op === 'set' ? { set: { [name]: change.value } } : { delete: [name] }, { actor, line, userAgent });
+                await document.statePlace(read[change.index], change.op === 'set' ? { set: { [name]: change.value } } : { delete: [name] }, { actor, point, userAgent });
             }
-            const after = await document.placesOf({ session, device, avatar, groupId, ...(line ? { tree: String(line.tree), nodeId: line.at } : {}) });
+            const after = await document.placesOf({ session, device, character, point });
             return document.resolve(after, [name])[name];
         },
         async statePlace(place, change, options) {
-            if (place.level === 'character') {
-                await document.writeLevel(/** @type {string} */ (place.id), change);
-                return;
-            }
             if (place.level === PRESET_LEVEL) {
                 const preset = current.entities.find(e => e.type === TYPE.preset && e.key === place.id);
                 if (!preset) throw new Error(`no preset ${place.id}`);
@@ -873,11 +825,13 @@ async function open(directories, handle) {
                 const presets = presetsIn(current.entities);
                 // The page only sends single-setting values; keep the user's other statements unless importing upstream
                 // settings.
-                const nextModel = upstream ? importLinkingBundled(nextSettings, { presets, newKey, newSecret: (key, value, label) => writeSecret(directories, key, value, label), activeSecret: key => upstreamActiveSecret(directories, key) }) : modelOf(nextSettings, { presets, newKey, statements: current.user.statements });
-                // Keep preset and logit bias entities; older stores hold bias lists and proxies until their one-off
-                // conversion to presets (convert-logit-bias-and-last-opened.mjs, restore-lost-settings.mjs).
-                nextModel.entities.push(...current.entities.filter(e => (e.type === TYPE.preset || e.type === TYPE.biasList || e.type === TYPE.proxy) && !nextModel.entities.some(d => d.type === e.type && d.key === e.key)));
-                nextModel.statements.levels = current.statements.levels;
+                let nextModel = upstream ? importLinkingBundled(nextSettings, { presets, newKey, newSecret: (key, value, label) => writeSecret(directories, key, value, label), activeSecret: key => upstreamActiveSecret(directories, key) }) : modelOf(nextSettings, { presets, newKey, statements: current.user.statements });
+                nextModel.entities.push(...current.entities.filter(e => e.type === TYPE.preset && !nextModel.entities.some(d => d.type === e.type && d.key === e.key)));
+                if (upstream) {
+                    const taken = await takePersonas(store, directories, nextModel, { later: false });
+                    for (const warning of taken.warnings) console.warn(`[settings] ${handle}: ${warning}`);
+                    nextModel = taken.model;
+                }
                 await commit({ ...nextModel, elsewhere: {} });
                 if (mine === latest) document.settings = assembleUser();
             });
@@ -889,14 +843,9 @@ async function open(directories, handle) {
         booksChanged(change) {
             const run = queued(async () => {
                 const result = await change();
-                const user = result.choosers.filter(c => c.type === TYPE.user && c.key === handle);
-                const personas = result.choosers.filter(c => c.type === TYPE.persona);
-                if (!user.length && !personas.length) return { ...result, settings: {} };
-                const choicesByOwner = await readChoices(lib, [...user, ...personas].map(c => c.owner));
-                /** @type {import('./settings-model/book-choices.js').Chosen} */
-                const chosen = { personas: new Map(personas.map(c => [c.key, choicesByOwner.get(c.owner)?.get(CHOICE.lorebook)?.[0] ?? ''])) };
-                if (user.length) chosen.selected = choicesByOwner.get(user[0].owner)?.get(CHOICE.selected) ?? [];
-                current = withChosen(current, chosen);
+                const user = result.choosers.find(c => c.type === TYPE.user && c.key === handle);
+                if (!user) return { ...result, settings: {} };
+                current = withSelected(current, await selectedOf(lib, user.owner));
                 userSourcesMemo = null;
                 contexts.clear();
                 const before = document.settings;

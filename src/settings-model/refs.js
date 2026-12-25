@@ -5,12 +5,12 @@ export const PART_LISTS = Object.freeze({
     [TYPE.biasList]: Object.freeze({ 0: TYPE.biasEntry }),
 });
 
-// List numbers stored on a user row. Retired numbers (1, 4, 5) may still be stored: never reuse them.
+// List numbers stored on a user row. 1, 4, 5 and 7 are retired and may still be stored: never reuse them.
 export const USER_LISTS = Object.freeze({
-    regexScripts: 0, proxies: 2, dataBank: 3, characters: 6, groups: 7,
+    regexScripts: 0, proxies: 2, dataBank: 3, characters: 6,
 });
 
-export const NO_PLACEHOLDER = Object.freeze(new Set([TYPE.character, TYPE.group]));
+export const NO_PLACEHOLDER = Object.freeze(new Set([TYPE.character]));
 
 export const REF_VALUES = Object.freeze({
     [TYPE.user]: Object.freeze({
@@ -29,6 +29,6 @@ export const REF_LISTS = Object.freeze({
     [TYPE.user]: Object.freeze({
         [USER_LISTS.regexScripts]: TYPE.regexScript, [USER_LISTS.proxies]: TYPE.proxy,
         [USER_LISTS.dataBank]: TYPE.dataBankFile,
-        [USER_LISTS.characters]: TYPE.character, [USER_LISTS.groups]: TYPE.group,
+        [USER_LISTS.characters]: TYPE.character,
     }),
 });

@@ -146,7 +146,7 @@ async function seedContent(contentIndex, contentLogPath, resolveTarget, forceCat
         if (isCharacter) {
             const sourceData = await parse(contentPath, 'png');
             const { avatarIdentityHash, animatedHash } = avatarImage(await fs.promises.readFile(contentPath));
-            const seed = () => linkWithAvatar(lib, directories, basePath, contentPath, () => lib.writeCard(directories, basePath, sourceData, {
+            const seed = () => linkWithAvatar(lib, directories, basePath, contentPath, () => lib.writeCard({ avatar: basePath }, sourceData, {
                 avatarIdentityHash, animatedHash,
             }));
             try {

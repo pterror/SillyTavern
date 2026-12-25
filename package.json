@@ -52,6 +52,7 @@
         "@st/activations": "workspace:*",
         "@st/swipes": "workspace:*",
         "@st/backgrounds": "workspace:*",
+        "@st/bin": "workspace:*",
         "@st/character-editor": "workspace:*",
         "@st/characters": "workspace:*",
         "@st/help": "workspace:*",

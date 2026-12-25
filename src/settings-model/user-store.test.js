@@ -7,11 +7,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { loadEngine } from '../../engine/load.js';
 import { LibraryEngine } from '../library-engine.js';
 import { STATEMENT_PREFIX, TYPE } from '../library-codes.js';
-import { basedOn, historyWrites } from '../entity-values.js';
 import { assemble, importUpstream } from './settings-compat.js';
 import { readUserModel, writeUserModel } from './user-store.js';
 import { presetOf, presetsFromFiles, sectionFile } from './presets.js';
-import { changed, singles, singlesOf } from '../settings-cascade.js';
+import { changed, singlesOf } from '../settings-cascade.js';
 import { testTmpdir } from '../../tests/util/temp-run-root.js';
 
 const root = fs.mkdtempSync(path.join(testTmpdir(), 'user-store-test-'));
@@ -91,7 +90,7 @@ function everything() {
 test('round-trips a user model through the store', async () => {
     const lib = await LibraryEngine.open(loadEngine().binding, path.join(root, 'everything'));
     opened.push(lib);
-    await lib.writeCard({}, 'Bob.png', card('Bob'));
+    const { id: bob } = await lib.writeCard({ avatar: 'Bob.png' }, card('Bob'));
     for (const name of ['Ann lore', 'Shared lore']) await lib.books.write(name, { entries: {} });
     const settings = everything();
     const model = imported(settings);
@@ -102,19 +101,18 @@ test('round-trips a user model through the store', async () => {
     const before = assemble({ ...JSON.parse(JSON.stringify(model)), elsewhere: {} }).settings;
     const after = assemble(/** @type {any} */ (back)).settings;
     assert.ok(isDeepStrictEqual(after, before), JSON.stringify(diff(before, after)).slice(0, 2000));
-    const bob = await lib.entity(TYPE.character, 'Bob.png');
-    const stated = JSON.parse(bob.values.find(v => v.field === `${STATEMENT_PREFIX}settings`).json);
-    assert.equal(singlesOf({ statements: stated }).persona, 'a.png');
+    const [stored] = await lib.entities([bob]);
+    assert.ok(stored?.values.some(v => v.field === `${STATEMENT_PREFIX}dataBank`), 'a character has its data bank files');
 });
 
-test('keeps a statement at a missing character with a warning', async () => {
+test('keeps the data bank files of a missing character with a warning', async () => {
     const lib = await LibraryEngine.open(loadEngine().binding, path.join(root, 'missing'));
     opened.push(lib);
     const model = imported(everything());
     const { warnings } = await writeUserModel(lib, 'default-user', model);
     assert.ok(warnings.some(w => w.includes('Bob.png')));
     const back = await readUserModel(lib, 'default-user');
-    assert.deepEqual(back?.statements.levels?.['character:Bob.png'], { statements: singles({ persona: 'a.png' }) });
+    assert.deepEqual(back?.statements.dataBank?.characters, [{ avatar: 'Bob.png', files: ['/g.txt'] }]);
     const again = await writeUserModel(lib, 'default-user', /** @type {any} */ (back), { previous: back ?? undefined });
     assert.ok(!again.warnings.some(w => w.includes('Bob.png')));
 });
@@ -124,75 +122,26 @@ test('keeps chosen books by id', async () => {
     opened.push(lib);
     await lib.books.write('Shared lore', { entries: {} });
     const model = imported(everything());
-    const { warnings, chosen } = await writeUserModel(lib, 'default-user', model);
+    const { warnings, selected } = await writeUserModel(lib, 'default-user', model);
     assert.deepEqual(warnings.filter(w => w.includes('lore')), [
         'world_info_settings.world_info.globalSelect names "Ann lore", which is no lorebook; left out',
-        'persona "a.png": its lorebook "Ann lore" is no lorebook; left out',
     ]);
-    assert.deepEqual(chosen.selected, ['Shared lore']);
-    assert.deepEqual([...chosen.personas], [['a.png', '']]);
+    assert.deepEqual(selected, ['Shared lore']);
     const [user] = await lib.ids(TYPE.user, ['default-user']);
     const stored = (await lib.entities([user]))[0]?.values.find(v => v.field === 'o:world_info_settings.world_info');
     assert.equal(stored, undefined, 'selection is not a user setting');
-    const [persona] = await lib.ids(TYPE.persona, ['a.png']);
-    assert.ok(!(await lib.entities([persona]))[0]?.values.some(v => v.field === 'lorebook'), 'lorebook is not a persona value');
 
     assert.equal(await lib.books.rename('Shared lore', 'Renamed lore'), 'ok');
     await lib.books.write('Ann lore', { entries: {} });
     const back = /** @type {any} */ (await readUserModel(lib, 'default-user'));
     assert.deepEqual(singlesOf(back.user)['world_info/books'], { globalSelect: ['Renamed lore'] });
-    assert.equal(back.choicesByName, false);
     const next = structuredClone(back);
-    next.entities.find((/** @type {any} */ e) => e.type === TYPE.persona).values.lorebook = 'Ann lore';
     next.user.statements = changed(next.user.statements, { set: { 'world_info/books': { globalSelect: ['Ann lore', 'Renamed lore', 'Ann lore'] } } });
     const again = await writeUserModel(lib, 'default-user', next, { previous: back });
     assert.deepEqual(again.warnings, []);
-    assert.deepEqual(again.chosen.selected, ['Ann lore', 'Renamed lore']);
+    assert.deepEqual(again.selected, ['Ann lore', 'Renamed lore']);
     const userModel = /** @type {any} */ (await readUserModel(lib, 'default-user'));
-    assert.equal(userModel.entities.find((/** @type {any} */ e) => e.type === TYPE.persona).values.lorebook, 'Ann lore');
     assert.deepEqual(singlesOf(userModel.user)['world_info/books'], { globalSelect: ['Ann lore', 'Renamed lore'] });
-});
-
-test('carries over name-based book choices once', async () => {
-    const lib = await LibraryEngine.open(loadEngine().binding, path.join(root, 'carried'));
-    opened.push(lib);
-    await lib.books.write('Kept lore', { entries: {} });
-    const model = imported(everything());
-    await writeUserModel(lib, 'default-user', model);
-    const [user] = await lib.ids(TYPE.user, ['default-user']);
-    const [persona, other] = await lib.ids(TYPE.persona, ['a.png', 'b.png']);
-    assert.equal(other, null);
-    const [kept] = await lib.ids(TYPE.book, ['Kept lore']);
-    const placeholder = lib.nextId++;
-    const otherPersona = lib.nextId++;
-    const settingsField = `${STATEMENT_PREFIX}settings`;
-    const [userEntity] = await lib.entities([user]);
-    const was = userEntity?.values.find(v => v.field === settingsField)?.json;
-    const selection = JSON.stringify(changed(JSON.parse(was ?? '[]'), { set: { 'world_info/books': { globalSelect: ['Kept lore', 'Gone lore'], other: 1 } } }));
-    /** @type {object[]} */
-    const records = [];
-    const writes = historyWrites(await lib.stamper(null, records));
-    await lib.store.commit([
-        ...records,
-        ...basedOn(userEntity, writes.json(user, settingsField, selection, was)),
-        { kind: 'entityCreate', entity: placeholder, type: TYPE.book, key: 'Placeholder lore', added: 0 },
-        { kind: 'textValue', entity: persona, field: 'lorebook', text: String(placeholder) },
-        { kind: 'entityCreate', entity: otherPersona, type: TYPE.persona, key: 'b.png', added: 0 },
-        { kind: 'textValue', entity: otherPersona, field: 'model:defined', text: '' },
-        { kind: 'textValue', entity: otherPersona, field: 'lorebook', text: String(kept) },
-    ]);
-    const old = /** @type {any} */ (await readUserModel(lib, 'default-user'));
-    assert.equal(old.choicesByName, true);
-    assert.deepEqual(old.warnings, [`persona "a.png": its lorebook "${placeholder}" is no lorebook; left out`]);
-    const written = await writeUserModel(lib, 'default-user', old);
-    assert.deepEqual(written.warnings.filter(w => w.includes('lore')), ['world_info_settings.world_info.globalSelect names "Gone lore", which is no lorebook; left out']);
-    const back = /** @type {any} */ (await readUserModel(lib, 'default-user'));
-    assert.equal(back.choicesByName, false);
-    assert.deepEqual(singlesOf(back.user)['world_info/books'], { other: 1, globalSelect: ['Kept lore'] });
-    assert.deepEqual(Object.fromEntries(back.entities.filter((/** @type {any} */ e) => e.type === TYPE.persona).map((/** @type {any} */ e) => [e.key, e.values.lorebook])), { 'a.png': '', 'b.png': 'Kept lore' });
-    const values = (await lib.entities([user, persona, otherPersona])).map(e => e?.values ?? []);
-    assert.deepEqual(singlesOf({ statements: JSON.parse(/** @type {string} */ (values[0].find(v => v.field === settingsField)?.json)) })['world_info/books'], { other: 1 });
-    assert.ok(!values[1].some(v => v.field === 'lorebook') && !values[2].some(v => v.field === 'lorebook'));
 });
 
 /**
