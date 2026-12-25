@@ -134,6 +134,16 @@ export function lineChanges(options: {
         /** What applies under the key from the state on; undefined for nothing. */
         valueAt,
         presentAt,
+        /** What takes somebody with `order` past who is next to them there; null without anybody on that side. */
+        orderPast({ at, key }: Place, order: number, side: 'earlier' | 'later'): number | null {
+            const others = presentAt(at).filter((other) => other.key !== key);
+            // Between its neighbors' numbers; the server gives everyone whole ones.
+            const past =
+                side === 'earlier'
+                    ? others.findLast((other) => other.order < order)
+                    : others.find((other) => other.order > order);
+            return past === undefined ? null : past.order + (side === 'earlier' ? -0.5 : 0.5);
+        },
         about: (key: string): About | undefined => {
             const name = names().get(key);
             return line.about(key) ?? (name === undefined ? undefined : { name, isGone: false });

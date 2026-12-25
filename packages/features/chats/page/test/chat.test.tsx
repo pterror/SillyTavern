@@ -388,6 +388,25 @@ test('a slash command does what it names, or is held back until it is sent as wr
     await vi.waitFor(() => expect(ordinary.started()).toHaveLength(1));
 });
 
+test('slash commands change who is there from the end on, by name', async () => {
+    const present = [
+        { id: '7', avatar: 'mira.png', name: data('Mira'), muted: false },
+        { id: '8', avatar: 'oren.png', name: data('Oren'), muted: false },
+    ];
+    const changes = present.map(({ id }, order) => ({ at: null, key: `present:${id}`, value: { order } }));
+    const at = { history: '1', at: 'c' };
+    for (const [typed, action, payload] of [
+        ['/member-remove oren', 'chats.leave', { ...at, character: '8' }],
+        ['/member-disable Mira', 'chats.join', { ...at, character: '7', muted: true, place: 0 }],
+        ['/member-up Oren', 'chats.join', { ...at, character: '8', muted: false, place: 0 }],
+    ] as const) {
+        const { host, page, did } = mount({ ...LINE, present }, { typed, changes });
+        await vi.waitFor(() => expect(page().box.text()).toBe(typed));
+        use(host, 'Send');
+        await vi.waitFor(() => expect(did).toContainEqual([action, payload]));
+    }
+});
+
 test('a picture of another site is fetched only when asked for, or where the line says so', async () => {
     const media = [{ type: 'image', url: 'https://pictures.test/a.png' }];
     const line = { ...LINE, end: [message('a', 'Look.', { extra: { media } }), ...LINE.end.slice(1)] };

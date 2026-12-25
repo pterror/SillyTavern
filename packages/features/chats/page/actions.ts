@@ -2,11 +2,12 @@ import { chooseFiles } from '@st/kit';
 import type { IconName, Tone } from '@st/kit';
 import { isText, text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
-import { OUTSIDE_MEDIA } from '../protocol.ts';
+import { OUTSIDE_MEDIA, PRESENT } from '../protocol.ts';
 import type { Actions, Message, Reached } from '../protocol.ts';
 import { hasOutside } from './attachments.ts';
 import { commandIn } from './commands.ts';
 import { NEW_NOTE } from './kinds.tsx';
+import type { PresentHeld } from './kinds.tsx';
 import { done } from './model.ts';
 import type { ChatPage } from './model.ts';
 import type { Deleted } from './ports.ts';
@@ -144,12 +145,41 @@ const fromHere = (
     ];
 };
 
-/** Asks somebody present to reply next. */
-const askNamed = (page: ChatPage, name: string) => {
+const named = (page: ChatPage, name: string) => {
     const wanted = name.toLowerCase();
     const found = page.line.present().find((person) => person.name.toLowerCase() === wanted);
     if (found === undefined) throw text`Nobody called ${name as Data} is here.`;
-    return page.send({ speaker: found.id });
+    return found;
+};
+
+/** Asks somebody present to reply next. */
+const askNamed = (page: ChatPage, name: string) => page.send({ speaker: named(page, name).id });
+
+/** Changes how somebody named is there, from the end on; `to` gives what is then held of them. */
+const setNamed =
+    (about: Text, to: (page: ChatPage, held: PresentHeld, place: { at: string | null; key: string }) => unknown) =>
+    (page: ChatPage, name: string) => {
+        const place = { at: page.where().at, key: `${PRESENT}${named(page, name).id}` };
+        const held = page.changes.valueAt(place.at, place.key) as PresentHeld;
+        return page.changes.set(place, to(page, held, place), about);
+    };
+const moveNamed = (side: 'earlier' | 'later') =>
+    setNamed(text`The order was changed.`, (page, held, place) => ({
+        ...held,
+        order: page.changes.orderPast(place, held.order ?? Infinity, side) ?? held.order,
+    }));
+
+/** Something done with one of those here, at the end: chosen in the list of what applies, or named by a command. */
+const withSomebody = (
+    action: Pick<ChatAction, 'id' | 'label' | 'icon' | 'commands' | 'runWith'> & { atLeast?: number },
+): ChatAction => {
+    const { atLeast = 1, ...rest } = action;
+    return {
+        ...rest,
+        about: 'chat',
+        applies: (page) => page.line.present().length >= atLeast,
+        run: (page) => page.open({ is: 'applying', at: page.where().at }),
+    };
 };
 
 export const CHAT_ACTIONS: readonly ChatAction[] = [
@@ -415,6 +445,43 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         icon: 'characters',
         commands: ['member-add', 'addmember', 'memberadd'],
         run: (page, at) => page.open({ is: 'adding', at, what: 'person' }),
+    }),
+    withSomebody({
+        id: 'chat.leave',
+        label: text`Have somebody leave`,
+        icon: 'delete',
+        commands: ['member-remove', 'removemember', 'memberremove'],
+        runWith: setNamed(text`They are no longer here.`, () => undefined),
+    }),
+    withSomebody({
+        id: 'chat.mute',
+        label: text`Mute somebody`,
+        icon: 'characters',
+        commands: ['member-disable', 'disable', 'disablemember', 'memberdisable'],
+        runWith: setNamed(text`They are muted from there on.`, (_page, held) => ({ ...held, muted: true })),
+    }),
+    withSomebody({
+        id: 'chat.unmute',
+        label: text`Unmute somebody`,
+        icon: 'characters',
+        commands: ['member-enable', 'enable', 'enablemember', 'memberenable'],
+        runWith: setNamed(text`They are no longer muted.`, (_page, held) => ({ ...held, muted: false })),
+    }),
+    withSomebody({
+        id: 'chat.earlier',
+        label: text`Move somebody earlier in the order`,
+        icon: 'earlier',
+        atLeast: 2,
+        commands: ['member-up', 'upmember', 'memberup'],
+        runWith: moveNamed('earlier'),
+    }),
+    withSomebody({
+        id: 'chat.later',
+        label: text`Move somebody later in the order`,
+        icon: 'later',
+        atLeast: 2,
+        commands: ['member-down', 'downmember', 'memberdown'],
+        runWith: moveNamed('later'),
     }),
     ...fromHere({
         id: 'lorebook',

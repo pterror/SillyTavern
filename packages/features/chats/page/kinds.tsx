@@ -135,10 +135,8 @@ const presentTitle = ({ value, above, name }: Told): Text => {
 
 function PresentControls(props: ControlProps): View {
     const place = () => props.page.changes.placeOf(props.id);
-    const others = () => props.page.changes.presentAt(place().at).filter(({ key }) => key !== place().key);
-    const order = () => (props.value() as PresentHeld).order ?? Infinity;
-    const before = () => others().filter((other) => other.order < order());
-    const after = () => others().filter((other) => other.order > order());
+    const past = (side: 'earlier' | 'later') =>
+        props.page.changes.orderPast(place(), (props.value() as PresentHeld).order ?? Infinity, side);
     const move = (to: number) =>
         props.set({ ...(props.value() as PresentHeld), order: to }, text`The order was changed.`);
     const character = () => place().key.slice(PRESENT.length);
@@ -156,20 +154,11 @@ function PresentControls(props: ControlProps): View {
                 />
             </Field>
             <Row>
-                <Show when={before().length > 0}>
-                    {/* Between its neighbors' numbers; the server gives everyone whole ones. */}
-                    <Button
-                        label={text`Earlier in the order`}
-                        icon="earlier"
-                        onPress={() => move(before().at(-1)!.order - 0.5)}
-                    />
+                <Show when={past('earlier') !== null}>
+                    <Button label={text`Earlier in the order`} icon="earlier" onPress={() => move(past('earlier')!)} />
                 </Show>
-                <Show when={after().length > 0}>
-                    <Button
-                        label={text`Later in the order`}
-                        icon="later"
-                        onPress={() => move(after()[0]!.order + 0.5)}
-                    />
+                <Show when={past('later') !== null}>
+                    <Button label={text`Later in the order`} icon="later" onPress={() => move(past('later')!)} />
                 </Show>
                 <Button
                     label={text`Edit character`}
