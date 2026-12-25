@@ -55,6 +55,7 @@
         "@st/bin": "workspace:*",
         "@st/character-editor": "workspace:*",
         "@st/characters": "workspace:*",
+        "@st/chats": "workspace:*",
         "@st/help": "workspace:*",
         "@st/name-styles": "workspace:*",
         "@st/personas": "workspace:*",

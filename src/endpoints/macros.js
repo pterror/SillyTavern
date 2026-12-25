@@ -38,7 +38,7 @@ const MAX_MACRO_LENGTH = 100_000;
  * Where a text is: at a point of a chat, or with a character's card.
  * @typedef {object} MacroPlace
  * @property {import('../chat-request.js').ChatContext | null} [chat]
- * @property {string | null} [at] node id in the chat; default: where the tab is
+ * @property {import('../held.js').Point} [point] default: where the tab is
  * @property {bigint | null} [character] who `{{char}}` is where the scope doesn't say
  * @property {{ actsFor: string, device: string | null } | null} [tab] default the chat's
  */
@@ -52,9 +52,9 @@ const nonEmpty = (/** @type {unknown} */ value) => (typeof value === 'string' &&
  * @returns {Promise<ScopeNames>}
  */
 export async function previewNames(request, body = request.body ?? {}) {
+    const chat = nonEmpty(body.history) === null ? null : await chatContext(request, body.history);
     return scopeNamesOf(request.user.directories, {
-        chat: nonEmpty(body.history) === null ? null : await chatContext(request, body.history),
-        at: nonEmpty(body.node_id), character: idIn(body.character),
+        chat, ...(chat && body.node_id !== undefined ? { point: await pointOfReply(chat, { nodeId: nonEmpty(body.node_id) }) } : {}), character: idIn(body.character),
         tab: { actsFor: sessionHeaderOf(request) ?? 'none', device: deviceHeaderOf(request) },
     }, { speaker: typeof body.speaker === 'string' ? body.speaker : null, persona: nonEmpty(body.persona), user: nonEmpty(body.user) });
 }
@@ -75,9 +75,9 @@ function characterAbout(card) {
  * @param {import('../message-scope.js').TextScope} [scope]
  * @returns {Promise<ScopeNames>}
  */
-export async function scopeNamesOf(directories, { chat = null, at = null, character = null, tab = chat?.tab ?? null }, scope = { speaker: null, persona: null, user: null }) {
+export async function scopeNamesOf(directories, { chat = null, point: named, character = null, tab = chat?.tab ?? null }, scope = { speaker: null, persona: null, user: null }) {
     const { lib, people } = await userStore(directories);
-    const point = chat === null ? null : at === null ? await pointOfTab(chat) : await pointOfReply(chat, { nodeId: at });
+    const point = chat === null ? null : named ?? await pointOfTab(chat);
     const present = await presentAt(lib, point, { speaker: character, shown: true });
     const { username, persona } = /** @type {Record<string, any>} */ (readSettingsFor(directories, await settingsContextOf(directories, { character, point, tab }), ['username', 'persona']));
     const played = idIn(scope.persona) ?? (scope.user === null ? idIn(persona) : null);

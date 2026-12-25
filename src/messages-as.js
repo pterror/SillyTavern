@@ -1,6 +1,7 @@
 /**
  * Messages a person writes: as whom they play, as a character, or as nobody.
  */
+import { TYPE } from './library-codes.js';
 import { extractMessageBias } from './prompt-line-formatting.js';
 import { readSettingsFor, idIn, settingsContextOf } from './settings-reads.js';
 import { sanitizeUserMessageExtra } from './user-message-extra.js';
@@ -12,6 +13,16 @@ const COMMENT_NAME = 'Note';
 
 /** The character asked to speak isn't in the library. */
 export class NoSuchSpeaker extends Error {}
+
+/**
+ * @param {import('./library-engine.js').LibraryEngine} lib
+ * @param {string[]} ids
+ * @returns {Promise<boolean>} whether all are characters outside the recycle bin
+ */
+export async function areCharacters(lib, ids) {
+    const found = ids.length ? await lib.entities(ids.map(BigInt), { fields: [], lists: [] }) : [];
+    return found.every((/** @type {any} */ entity) => entity?.type === TYPE.character && !entity.binned);
+}
 
 /**
  * True when `text` is only a `{{bias}}` macro; such messages are left out of prompts.

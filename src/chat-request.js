@@ -3,9 +3,9 @@ import { baseOf } from './draft-merge.js';
 import { TYPE } from './library-codes.js';
 import { messageWriter, pointOfTab } from './message-writer.js';
 import { presentIds } from './present.js';
-import { deviceHeaderOf, requestSession, sessionHeaderOf } from './request-session.js';
+import { RequestSession, deviceHeaderOf, requestSession, sessionHeaderOf } from './request-session.js';
 import { idIn, settingsContextOf } from './settings-reads.js';
-import { requestStore } from './user-stores.js';
+import { requestStore, userStore } from './user-stores.js';
 
 /**
  * A history as one request sees it.
@@ -59,6 +59,26 @@ export async function chatContext(request, history) {
         const owner = await draftOwnerOf(chat, sent);
         chat.draftSent = owner === null || baseOf(sent?.text, sent?.changes) === null ? null : { owner, text: sent.text, changes: sent.changes };
     }
+    return chat;
+}
+
+/**
+ * A history as the tab sees it whose chat a view or action is about.
+ * @param {import('@st/server-ui').ViewContext} context
+ * @param {unknown} [history] default: the one the tab is in
+ * @returns {Promise<ChatContext | null>} null without such a history
+ */
+export async function tabChat({ user, actsFor, device, chat: shown }, history = shown?.tree) {
+    const directories = /** @type {import('./users.js').UserDirectoryList} */ (/** @type {any} */ (user.directories));
+    const store = await userStore(directories, user.handle);
+    const tree = await historyIn(store, history);
+    if (tree === null) return null;
+    /** @type {ChatContext} */
+    const chat = {
+        store, tree, directories, tab: { actsFor, device },
+        session: new RequestSession(actsFor, user.handle, await store.chats.resolveSession({ tree, user: user.handle, header: actsFor })),
+        writer: origin => messageWriter(chat, origin),
+    };
     return chat;
 }
 

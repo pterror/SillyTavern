@@ -1,5 +1,4 @@
 import { storedForm } from './chat-engine.js';
-import { sentMacroValues } from './message-macros.js';
 import { appendUnderStart } from './pending-first-message.js';
 import { isGenerationDiscarded, recordGenerationPersisted, trackGenerationPersist } from './generation-stop.js';
 import { extractReasoningFromData, extractReasoningSignatureFromData, finishReply, finishUnstoredReply } from './reply-reasoning.js';
@@ -184,15 +183,7 @@ async function removeStoredReply(pending, stored) {
 
 /** @typedef {{node_id: string, mes: string, extra: Record<string, any>}} StoredAlternative */
 /**
- * @typedef {object} ShownBelowReply the tab's line below the reply's parent; the page replaces its own from there down.
- *   `below` is null for the whole line (reply is an opening, or its parent is gone).
- * @property {string | null} below
- * @property {Record<string, any>[]} messages
- */
-
-/**
- * @typedef {{node_id: string, mes: string, extra: ReturnType<typeof finishReply>['extra'] & { token_count?: number, text_token_count?: number }, alternatives?: StoredAlternative[], links?: import('./chat-links.js').ChatLinks, macro_values?: import('./message-macros.js').ScopeValues[], shown?: ShownBelowReply}} StoredReply
- *   links, macro_values: for the carried messages and the sent message
+ * @typedef {{node_id: string, mes: string, extra: ReturnType<typeof finishReply>['extra'] & { token_count?: number, text_token_count?: number }, alternatives?: StoredAlternative[]}} StoredReply
  */
 
 /**
@@ -339,79 +330,7 @@ async function persistReply(pending, generatedText) {
     if (!result || 'error' in result) return result;
     const replyMessage = await pending.chat.store.chats.displayedMessage(pending.chat.tree, result.node_id);
     const stored = replyMessage ? { ...result, mes: replyMessage.mes, extra: replyMessage.extra ?? {} } : result;
-    const counted = await withReplyCounts(pending, stored);
-    return withReplyMacros(pending, await withReplyLinks(pending, await withShownLine(pending, counted)));
-}
-
-/**
- * @param {any} pending
- * @param {StoredReply} reply
- * @returns {Promise<StoredReply>}
- */
-async function withShownLine(pending, reply) {
-    try {
-        return { ...reply, shown: await shownBelowReply(pending, reply) };
-    } catch (error) {
-        console.warn('shownBelowReply failed:', error);
-        return reply;
-    }
-}
-
-/**
- * @param {{ chat: import('./chat-request.js').ChatContext }} pending
- * @param {StoredReply} reply
- * @returns {Promise<ShownBelowReply>}
- */
-async function shownBelowReply({ chat }, reply) {
-    const { chats } = chat.store;
-    const s = await chats.messageOf(chat.tree, reply.node_id);
-    const parent = s?.parent == null ? null : (await chats.externalIds([s.parent]))[0];
-    const line = await chats.lineBelow({ tree: chat.tree, below: parent, actor: chat.session.reader() });
-    return { below: line.below, messages: line.messages.map(m => (m.node_id === reply.node_id ? { ...m, mes: reply.mes, extra: reply.extra } : m)) };
-}
-
-/**
- * @param {StoredReply} reply
- * @param {string | null | undefined} sentNodeId
- * @returns {string[]} node ids of the sent message, the shown line and the reply
- */
-function carriedIds(reply, sentNodeId) {
-    const ids = [...(typeof sentNodeId === 'string' ? [sentNodeId] : []), ...(reply.shown?.messages ?? []).map(m => m.node_id), reply.node_id];
-    return [...new Set(ids.filter(id => typeof id === 'string'))];
-}
-
-/**
- * Adds `macro_values` for the carried messages.
- * @param {{ chat: import('./chat-request.js').ChatContext, sentNodeId?: string | null }} pending
- * @param {StoredReply} reply
- * @returns {Promise<StoredReply>}
- */
-async function withReplyMacros({ chat, sentNodeId }, reply) {
-    try {
-        const shown = new Map((reply.shown?.messages ?? []).map(m => [m.node_id, m]));
-        const messages = await Promise.all(carriedIds(reply, sentNodeId).map(id => shown.get(id) ?? chat.store.chats.displayedMessage(chat.tree, id)));
-        const values = await sentMacroValues(chat.directories, { chat, at: reply.node_id }, messages);
-        return values ? { ...reply, macro_values: values } : reply;
-    } catch (error) {
-        console.warn('withReplyMacros failed:', error);
-        return reply;
-    }
-}
-
-/**
- * @param {{ chat: import('./chat-request.js').ChatContext, sentNodeId?: string | null }} pending
- * @param {StoredReply} reply
- * @returns {Promise<StoredReply>}
- */
-async function withReplyLinks({ chat, sentNodeId }, reply) {
-    try {
-        const { storedChatLinks } = await import('./chat-links.js');
-        const links = await storedChatLinks(chat.directories, chat, carriedIds(reply, sentNodeId));
-        return links ? { ...reply, links } : reply;
-    } catch (error) {
-        console.warn('withReplyLinks failed:', error);
-        return reply;
-    }
+    return withReplyCounts(pending, stored);
 }
 
 /**

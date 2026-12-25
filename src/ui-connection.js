@@ -94,7 +94,7 @@ async function openWindow({ user }, { session: home, tab, device }, page) {
     };
     try {
         const store = await userStore(directories, handle);
-        const notices = await startNotices({ store, directories, home, send: page.notice });
+        const notices = await startNotices({ store, send: page.notice });
         undo.push(notices.close);
         const connection = ui.connect(user, home, device, page);
         undo.push(connection.close);
@@ -108,7 +108,7 @@ async function openWindow({ user }, { session: home, tab, device }, page) {
         let syncing = Promise.resolve();
         // Attaches every session the window's tabs show, with the session it acts for.
         const sync = () => syncing = syncing.then(async () => {
-            const { all, chat } = await tabs.sessionsOf(user, home);
+            const { all } = await tabs.sessionsOf(user, home);
             if (closed) return;
             for (const [session, { detach }] of attached) {
                 if (all.some(each => each.session === session)) continue;
@@ -119,7 +119,6 @@ async function openWindow({ user }, { session: home, tab, device }, page) {
                 if (attached.get(session)?.actsFor === actsFor) continue;
                 attached.set(session, { actsFor, detach: connection.attach(session, actsFor) });
             }
-            notices.follow(chat ?? home);
         }).catch(error => console.error('[ui-connection] failed to attach the window\'s sessions:', error));
         undo.push(tabs.watch(user, home, () => void sync()), () => closed = true);
         await sync();
