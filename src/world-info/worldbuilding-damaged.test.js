@@ -26,7 +26,7 @@ await lib.books.create('Coast', { entries: {
 } });
 const { id: bookId } = await lib.books.find('Coast');
 const book = String(bookId);
-const [pier, quay, dune] = (await lib.ids(TYPE.entry, [0, 1, 2].map(uid => `${book}:${uid}`))).map(String);
+const [pier, quay, dune] = (await lib.ids(TYPE.place, [0, 1, 2].map(uid => `${book}:${uid}`))).map(String);
 assert.equal(damageText(user, 'quay'), 1);
 
 const DAMAGED = 'The lorebook entry "Quay" in "Coast" is damaged and can\'t be read. It wasn\'t changed.';
@@ -53,19 +53,20 @@ test('an opened damaged entry is given without its content', async () => {
     const context = /** @type {any} */ (who);
     const request = /** @type {any} */ ({ mentions: { cursor: null, pages: 1 }, mentionChecks: 1, textLinkReads: 1 });
     const read = /** @type {any} */ (await entries.readEntry(context, book, quay, request));
-    assert.deepEqual([read.deleted, read.damaged, read.label.text, read.text], [false, true, 'Quay', undefined]);
+    assert.deepEqual(read, { deleted: false, damaged: true, label: { thing: quay, text: 'Quay', labelKind: 'title' } });
     assert.equal(/** @type {any} */ (await entries.readEntry(context, book, pier, request)).text, 'Old.');
 });
 
-test('a damaged entry can\'t be edited, duplicated, copied, moved or exported', async () => {
-    await refused(entries.editEntry(who, book, quay, { change: 'text', text: 'New.' }, null));
+test('a damaged entry can\'t be edited, duplicated, put in another world or exported', async () => {
+    await refused(entries.editEntry(who, book, quay, { change: 'text', text: 'New.' }, null, 'everywhere'));
+    await refused(entries.editEntry(who, book, quay, { change: 'text', text: 'New.' }, null, 'here'));
     await refused(entries.duplicateEntry(who, book, quay, 1));
     const other = /** @type {{ book: string }} */ (await worlds.createWorld(who, 'Inland'));
-    await refused(entries.copyEntryToWorld(who, book, quay, other.book));
-    await refused(entries.moveEntryToWorld(who, book, quay, other.book));
+    await refused(entries.putEntryInWorld(who, book, quay, other.book, false));
+    await refused(entries.putEntryInWorld(who, book, quay, other.book, true));
     await refused(worlds.exportWorld(uiUser, book));
     await refused(worlds.duplicateWorld(who, book));
     assert.deepEqual((await worlds.readWorlds(uiUser)).map(world => [world.name, world.entries]), [['Coast', 3], ['Inland', 0]]);
     assert.deepEqual((await lib.books.list()).map(one => one.file_id).sort(), ['Coast', 'Inland']);
-    assert.equal(/** @type {any} */ (await entries.editEntry(who, book, dune, { change: 'text', text: 'New.' }, null)), 'ok');
+    assert.ok('undo' in /** @type {any} */ (await entries.editEntry(who, book, dune, { change: 'text', text: 'New.' }, null, 'everywhere')));
 });

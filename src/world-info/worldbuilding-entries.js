@@ -355,18 +355,19 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
         async readCardSettings(user, book, entries, tokens) {
             const lib = await libOf(user);
             const b = BigInt(book);
-            /** @type {bigint[]} */
-            const versions = await lib.store.worldQuery('lastChanges', { entities: entries.map(BigInt) });
             const stored = await Promise.all(entries.map(entry => lib.books.entryIn(b, BigInt(entry), { shown: true })));
+            const own = stored.flatMap(one => (one ? [one.entity.id] : []));
+            const versions = new Map((await lib.books.lastChanges(own)).map((version, i) => [own[i], version]));
             const worlds = stored.map(one => (one ? entryAsWorld(one) : null));
             const counts = tokens ? (await countTokens(user, worlds.flatMap(world => (world ? [String(world.content ?? '')] : []))))?.counts ?? null : null;
             let counted = 0;
             return worlds.map((world, at) => {
-                if (!world) return null;
+                const entity = stored[at]?.entity;
+                if (!world || !entity) return null;
                 const { settings } = entrySettingsOf(world);
                 const chance = settings.useProbability && Number(settings.probability) < 100 ? Number(settings.probability) : null;
                 return {
-                    version: String(versions[at]),
+                    version: String(versions.get(entity.id)),
                     status: settings.disable ? 'never' : settings.constant ? 'always' : settings.vectorized ? 'found' : 'keyword',
                     keysecondary: /** @type {string[]} */ (settings.keysecondary),
                     selectiveLogic: /** @type {import('@st/worldbuilding/protocol').EntrySettings['selectiveLogic']} */ (settings.selectiveLogic),
@@ -384,7 +385,8 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
             const [b, e] = [BigInt(book), BigInt(entry)];
             const entryContent = await lib.store.worldQuery('worldbuildingEntry', { book: b, entry: e });
             if (entryContent === null) return null;
-            if (entryContent.deleted || entryContent.damaged) return entryContent;
+            if (entryContent.deleted) return entryContent;
+            if (entryContent.damaged) return { deleted: false, damaged: true, label: entryContent.label };
             const { deleted, entryKey, label, title, keys, text, relations } = entryContent;
             const stored = await lib.books.entryIn(b, e);
             const asWorld = stored ? entryAsWorld(stored) : {};
@@ -412,13 +414,12 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
         async findCharacters(user, { query, limit }) {
             const lib = await libOf(user);
             const found = await lib.query({ search: query, limit, includeTotal: false, sortField: 'search', tieSortField: 'name', tieSortOrder: 'asc' });
-            const rows = found === 'invalid-cursor' ? [] : /** @type {{ type?: unknown, id?: unknown }[]} */ (found.rows ?? []);
-            const avatars = rows.flatMap(r => (r.type === 'character' && typeof r.id === 'string' && isCharacterFilename(r.id) ? [r.id] : []));
-            const entities = await lib.entities(await lib.ids(TYPE.character, avatars));
+            const rows = found === 'invalid-cursor' ? [] : /** @type {{ id: string }[]} */ (found.rows ?? []);
+            const characters = (await lib.entities(rows.map(row => BigInt(row.id)))).filter(entity => entity !== null && isCharacterFilename(entity.key));
             const tags = await lib.tags.query({ sort: 'alphabetical', pageSize: limit, search: query });
             const tagRows = tags === 'invalid-cursor' ? [] : tags.rows;
             return {
-                characters: avatars.map((avatar, i) => ({ key: avatar.slice(0, -'.png'.length), ...characterLabel(entities[i]) })),
+                characters: characters.map(entity => ({ key: String(entity?.key).slice(0, -'.png'.length), ...characterLabel(entity) })),
                 tags: tagRows.flatMap(t => {
                     const named = tagNamed(t);
                     return named === null ? [] : [{ key: /** @type {string} */ (t.id), named }];

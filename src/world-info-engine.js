@@ -9,6 +9,7 @@ import { filterClauses } from './world-info/worldbuilding-search.js';
 import { entityAsOf, mergeEntry, unmerged } from './world-info/entry-merge.js';
 import { isRelationOrder, relationListsAfter, relationOrderForFile, relationPlaces } from './world-info/relation-order.js';
 import { SPACE } from './actor-ids.js';
+import { DamagedItem } from './damaged.js';
 import { wellFormed } from './well-formed.js';
 
 // The index of a key is its field code, so none can go: `uid` and `displayIndex` belong to an entry's place in a lorebook.
@@ -1593,6 +1594,8 @@ export class WorldInfoEngine {
         return this.transferLane(book, toBook, async () => {
             const from = await this.entryIn(book, place);
             if (!from) return 'no entry';
+            // The commit would read its texts for the other lorebook's indexes and fail without naming it.
+            if (from.entity.damaged) throw new DamagedItem(from.entity, 'entity');
             const numbers = await this.store.worldQuery('numbers', { book: toBook });
             if (numbers.freeKey >= MAX_UID) return { rejected: 'That world has no free entry number left.' };
             if ((await this.holders([from.entity.id]))[0].some(holder => holder.book === toBook)) return { rejected: 'This entry is in that world already.' };
