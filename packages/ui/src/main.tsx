@@ -538,7 +538,7 @@ export function start(options: StartOptions) {
                         icon: iconClass(icon),
                         run: (event) => {
                             row.leave();
-                            void run(row.character, { preview: !heldOpen(event) }).then((error) => {
+                            void run([row.character], { preview: !heldOpen(event) }).then((error) => {
                                 if (error !== null) options.tabs.failed(error);
                             });
                         },
@@ -987,7 +987,7 @@ export function start(options: StartOptions) {
         const shown = await opened.client.send('recentHistory.open', { of: 'all', search: '', character });
         return shown.ok ? null : shown.error;
     };
-    const characters = characterActions(opening, historyOf, (character) => deleteCharacters([character]));
+    const characters = characterActions(opening, historyOf, deleteCharacters);
     const recentHistoryOld = (from: () => string | null): RecentHistoryOldPage => ({
         animatedThumbnails: backgrounds.animatedThumbnails,
         go: (chat, nodeId, where) =>
@@ -999,7 +999,7 @@ export function start(options: StartOptions) {
         return viewOf(Launcher, {
             old: recentHistoryOld(from),
             lastPoint: (character) => characters.run('character.lastPoint', character, { from: from() }),
-            start: (character) => characters.run('character.newChat', character, { from: from() }),
+            start: (character) => characters.run('states.begin', character, { from: from() }),
             importMessages: (character) => characters.run('character.importMessages', character, { from: from() }),
             openPage: async (page, where) => {
                 const opened = await openFrom(page, where === 'newTab' ? { new: true } : {});
