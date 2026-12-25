@@ -7,7 +7,7 @@ use super::chat::{opt_id, require_message};
 use super::derive::{Deriver, Loc, Out, View};
 use super::kinds::{Head, apply_edit, apply_written_edit, bytes, dead, full_text, id, key, loc_bytes, parse_loc};
 use super::{library, prune, sessions};
-use crate::keyspace::val::put_u64;
+use crate::keyspace::val::{get_u64, put_u64};
 use crate::log::format::{Ctx, Record, Value, encode, kind_by_name};
 
 /// Draft head by owner, in text field head format.
@@ -150,7 +150,26 @@ pub fn version(view: &View, o: Owner) -> Result<Option<u64>, StoreError> {
     }
 }
 
-pub fn draft(view: &View, o: Owner) -> Result<Option<Vec<u8>>, StoreError> {
+/// What there are drafts after.
+pub fn owners(view: &View) -> Result<Vec<Owner>, StoreError> {
+    let p = key::of(DRAFT);
+    let found = view.scan(&p, &key::prefix_end(&p), usize::MAX)?;
+    let owner = |k: &[u8]| {
+        let mut at = p.len();
+        let (space, of) = (get_u64(k, &mut at)?, get_u64(k, &mut at)?);
+        if space == 1 {
+            return Some(Owner::Message(of));
+        }
+        Some(match get_u64(k, &mut at)? {
+            0 => Owner::Root(of),
+            group => Owner::Greeting(of, group),
+        })
+    };
+    let bad = || StoreError::Entry("a draft key doesn't decode".into());
+    found.iter().map(|(k, _)| owner(k).ok_or_else(bad)).collect()
+}
+
+pub fn draft(view: &View, o: Owner)-> Result<Option<Vec<u8>>, StoreError> {
     match head(view, o)? {
         Some(h) => materialize(view, o, &h).map(Some),
         None => Ok(None),

@@ -11,6 +11,7 @@ use super::damage::readable;
 use super::derive::{Out, View};
 use super::kinds::{self, Cur, Owner, bytes, key, parse_loc};
 use super::library::{field_of_key, parse_uvarint, uvarint};
+use super::drafts;
 use super::prune;
 use super::relations::json_strings;
 use super::sessions;
@@ -272,7 +273,33 @@ fn text_now(view: &View, k: &[u8]) -> Result<Option<Vec<u8>>, StoreError> {
     }
 }
 
-/// Those of `files` that something names which isn't being deleted for good.
+fn draft_now(view: &View, o: drafts::Owner) -> Result<Option<Vec<u8>>, StoreError> {
+    match o {
+        drafts::Owner::Message(m) if leaving(view, sessions::tree_of(view, m)?, m)? => Ok(None),
+        _ => drafts::draft(view, o),
+    }
+}
+
+/// Moves those of `open` that `text` names to `still`; all of them if it is damaged, since it may name any.
+fn look_into(
+    view: &View,
+    text: impl FnOnce() -> Result<Option<Vec<u8>>, StoreError>,
+    still: &mut Vec<Vec<u8>>,
+    open: &mut Vec<Vec<u8>>,
+) -> Result<(), StoreError> {
+    match readable(view.log, text)? {
+        None => still.append(open),
+        Some(None) => {}
+        Some(Some(text)) => {
+            let decoded = percent_decoded(&text);
+            still.extend(open.extract_if(.., |file| contains(&text, file) || contains(&decoded, file)));
+        }
+    }
+    Ok(())
+}
+
+/// Those of `files` that something names which isn't being deleted for good. Drafts aren't in `MENTIONS`, since there
+/// are few of them.
 pub fn still_named(view: &View, files: &[Vec<u8>]) -> Result<Js, StoreError> {
     let (mut still, mut open) = (Vec::new(), Vec::new());
     for file in files {
@@ -282,17 +309,18 @@ pub fn still_named(view: &View, files: &[Vec<u8>]) -> Result<Js, StoreError> {
             open.push(file.clone());
         }
     }
-    let p = key::of(MENTIONS);
-    let texts = if open.is_empty() { Vec::new() } else { view.scan(&p, &key::prefix_end(&p), usize::MAX)? };
-    for (k, _) in texts {
-        let Some(text) = readable(view.log, || text_now(view, &k))? else {
-            // A damaged text may name any of them.
-            still.append(&mut open);
-            break;
-        };
-        if let Some(text) = text {
-            let decoded = percent_decoded(&text);
-            still.extend(open.extract_if(.., |file| contains(&text, file) || contains(&decoded, file)));
+    if !open.is_empty() {
+        let p = key::of(MENTIONS);
+        for (k, _) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
+            look_into(view, || text_now(view, &k), &mut still, &mut open)?;
+            if open.is_empty() {
+                break;
+            }
+        }
+    }
+    if !open.is_empty() {
+        for o in drafts::owners(view)? {
+            look_into(view, || draft_now(view, o), &mut still, &mut open)?;
         }
     }
     Ok(Js::Arr(files.iter().filter(|f| still.contains(f)).cloned().map(Js::Text).collect()))
