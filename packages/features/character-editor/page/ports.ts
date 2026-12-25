@@ -63,8 +63,8 @@ export type NewCharacterPorts = {
 export type CardActions = {
     favorite(avatar: string, fav: boolean): Promise<void>;
     rename(avatar: string, name: string): Promise<void>;
-    // Confirms first, with an option to delete its chats too.
-    remove(avatar: string): Promise<void>;
+    // `character`: its id. Asks what goes along if it is or was in any states, and offers Undo.
+    remove(character: string): Promise<void>;
     exportCard(avatar: string, format: 'png' | 'webp' | 'jpeg' | 'json'): Promise<void>;
     duplicate(avatar: string): Promise<void>;
     toPersona(avatar: string): Promise<void>;

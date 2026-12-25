@@ -154,7 +154,6 @@ import {
     mergeServerTagDefinitions,
     initTags,
     applyCharacterTagsToMessageDivs,
-    removeEntityTags,
     onTagsChanged,
     onEntityTagsChanged,
     onTagUsesChanged,
@@ -8581,85 +8580,12 @@ export async function clearOpenChat() {
 
 
 /**
- * Deletes a character completely, including associated chats if specified
- *
- * @param {string|string[]} characterKey - The key (avatar) of the character to be deleted
- * @param {{deleteChats?: boolean}} [options] - `deleteChats` (default true): whether to delete associated chats or not
- * @return {Promise<boolean>} - A promise that resolves when the character is successfully deleted
+ * Deletes characters, after asking what goes along if they are or were in any states, and offers Undo. Says why if it fails.
+ * @param {string[]} ids
  */
-export async function deleteCharacter(characterKey, { deleteChats = true } = {}) {
-    if (!Array.isArray(characterKey)) {
-        characterKey = [characterKey];
-    }
-    const open = openChatOwner();
-    if (open && 'avatar_url' in open && characterKey.includes(open.avatar_url) && !mayLeaveChat()) {
-        return false;
-    }
-
-    let deleted = false;
-    /** @type {{avatar: string, entity: object}[]} */
-    const removedCharacters = [];
-
-    let resolved;
-    try {
-        const { characterRepository } = await import('./scripts/character-repository.js');
-        resolved = await characterRepository.getMany(characterKey);
-    } catch (error) {
-        console.error('Could not look up the characters to delete:', error);
-        toastr.error(t`Could not look up the characters to delete. Nothing was deleted.`);
-        await removeCharacterFromUI(removedCharacters);
-        return deleted;
-    }
-
-    /** @type {object[]} */
-    const characters = [];
-    for (const key of characterKey) {
-        const character = resolved.get(key);
-        if (!character) {
-            toastr.warning(t`Character ${key} not found. Skipping deletion.`);
-            continue;
-        }
-        characters.push(character);
-    }
-
-    if (characters.length === 0) {
-        await removeCharacterFromUI(removedCharacters);
-        return deleted;
-    }
-
-    const response = await fetch('/api/characters/delete', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ avatar_urls: characters.map(character => character.avatar), delete_chats: deleteChats }),
-        cache: 'no-cache',
-    });
-
-    if (!response.ok) {
-        toastr.error(`${response.status} ${response.statusText}`, t`Failed to delete characters`);
-        await removeCharacterFromUI(removedCharacters);
-        return deleted;
-    }
-
-    const data = await response.json();
-    const okAvatars = new Set((data.results ?? []).filter(entry => entry.ok).map(entry => entry.avatar_url));
-
-    for (const character of characters) {
-        if (!okAvatars.has(character.avatar)) {
-            toastr.error(t`Failed to delete character ${character.name}`);
-            continue;
-        }
-
-        accountStorage.removeItem(`mediaWarningShown:${character.avatar}`);
-        removeEntityTags(character.avatar);
-        select_rm_info('char_delete', character.name);
-
-        await eventSource.emit(event_types.CHARACTER_DELETED, { character: character });
-        removedCharacters.push({ avatar: character.avatar, entity: character });
-        deleted = true;
-    }
-
-    await removeCharacterFromUI(removedCharacters);
-    return deleted;
+export async function deleteCharacters(ids) {
+    const failure = await newUi().deleteCharacters(ids);
+    if (failure !== null) toastr.error(failure, t`Nothing was deleted`);
 }
 
 /**
@@ -8977,16 +8903,7 @@ jQuery(async function () {
             return;
         }
 
-        let deleteChats = false;
-
-        const confirm = await Popup.show.confirm(t`Delete the character?`, await renderTemplateAsync('deleteConfirm'), {
-            onClose: () => { deleteChats = !!$('#del_char_checkbox').prop('checked'); },
-        });
-        if (!confirm) {
-            return;
-        }
-
-        await deleteCharacter(getCurrentCharacter().avatar, { deleteChats: deleteChats });
+        await deleteCharacters([getCurrentCharacter().id]);
     });
 
     //////// OPTIMIZED ALL CHAR CREATION/EDITING TEXTAREA LISTENERS ///////////////

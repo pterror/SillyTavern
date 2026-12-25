@@ -40,8 +40,8 @@ export const queries = {
     'characters.linked': v.object({ characters }),
 } satisfies ActionSchemas;
 
-// `atLeast`: there may be more than `states`; `moreBytes`: than `bytes`.
-export type Group = { states: number; atLeast: boolean; bytes: number; moreBytes: boolean };
+// `messages`: the states but the starts. `atLeast`: there may be more of both; `moreBytes`: than `bytes`.
+export type Group = { states: number; messages: number; atLeast: boolean; bytes: number; moreBytes: boolean };
 export type Linked = {
     // Nobody else was ever in these.
     alone: Group;

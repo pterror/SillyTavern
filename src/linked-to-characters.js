@@ -64,6 +64,7 @@ async function isUsedElsewhere(lib, book, characters) {
 export function linkedShown({ states: { alone, afterOthers, shared, total, settled }, lorebooks }, characters) {
     const group = (/** @type {Going} */ going) => ({
         states: going.count + going.histories.length,
+        messages: going.count,
         atLeast: going.atLeast,
         bytes: going.size,
         moreBytes: going.states.length > 0,

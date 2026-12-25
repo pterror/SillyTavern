@@ -44,6 +44,13 @@ Easy to change.
   the state that says each.
 - Deleting acts at once and offers Undo (`bin.undoMessages`), which restores from the recycle bin and puts a message
   taken out of the middle of a line back in its place.
+- A change to a state that other lines go through is asked about at that state (`questions.ts`): how many other lines
+  there are, and whether it is for all of them or only for this one. Every change to a state goes through
+  `questions.change`. Until the user says, nothing is stored, and what they chose stays in view. An unfinished edit
+  stays open.
+- Deleting a character asks what goes along: the messages where nobody else ever was (chosen from the outset), those
+  after some with others, and lorebooks. Messages others have a part in stay. If nothing was ever written with the
+  character, it goes without a question. Undo brings all of it back, and the tab to where it was.
 - A message's buttons show while it is pointed at, focused or tapped, and always on the last one. They keep their room
   and their place in the tab order (`Row quiet` in the kit).
 - Only replies on the line shown are drawn, stopped and cleared. `placeOf` in `rows.ts` tells which line a reply is of,
@@ -110,9 +117,10 @@ message and at the text box are lists of command ids, held in one place, so choo
 | Action | Does |
 |---|---|
 | `character.lastPoint` | goes to the last point with a character, or starts a chat if there is none |
-| `character.newChat` | starts a new chat with a character |
+| `character.newChat` | goes to the start with a character |
+| `character.delete` | deletes a character, with Undo |
 | `chat.send` | sends the unsent text and asks for a reply; without text, asks for a reply |
-| `chat.stop` | stops the replies in this chat |
+| `chat.stop` | stops the replies in this line |
 | `chat.regenerate`, `chat.continue` | another reply in place of the last one; more of the last one |
 | `chat.swipeLeft`, `chat.swipeRight` | moves between the versions at that place; past the last one of a reply, asks for another |
 | `message.edit`, `message.acceptEdit` | starts and applies an edit |

@@ -485,6 +485,31 @@
         background: var(--st-accent);
     }
 
+    [role='checkbox'] {
+        display: flex;
+        align-items: center;
+        gap: var(--st-space-2);
+        min-block-size: var(--st-line);
+        cursor: pointer;
+    }
+
+    [role='checkbox']::before {
+        content: '';
+        flex: none;
+        box-sizing: border-box;
+        inline-size: 1.25em;
+        aspect-ratio: 1;
+        border: var(--st-hairline) solid var(--st-border);
+        border-radius: var(--st-radius);
+        background: var(--st-control);
+    }
+
+    [role='checkbox'][data-checked]::before {
+        border: 0.35em solid var(--st-control);
+        outline: var(--st-hairline) solid var(--st-border);
+        background: var(--st-accent);
+    }
+
     [data-part='slider'] {
         position: relative;
         block-size: var(--st-line);

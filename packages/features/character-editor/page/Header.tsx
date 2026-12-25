@@ -87,7 +87,10 @@ export function Actions(props: { editing: Editing; can: (which: 'undo' | 'redo')
                 icon="delete"
                 iconOnly
                 tone="danger"
-                onPress={() => actions.remove(props.editing.avatar)}
+                onPress={() => {
+                    const character = card()?.card?.character;
+                    return character === undefined ? undefined : actions.remove(character);
+                }}
             />
         </Row>
     );

@@ -1,20 +1,13 @@
-import {
-    characterThumbnail,
-    mayLeaveChat,
-    removeCharacterFromUI,
-    getPastCharacterChats,
-} from '../script.js';
-import { getCharacters, removeCharacterListRow } from './character-list.js';
+import { characterThumbnail, deleteCharacters } from '../script.js';
+import { getCharacters } from './character-list.js';
 import { getRequestHeaders } from './request-headers.js';
 import { charactersStore, this_avatar } from './character-store.js';
-import { event_types, eventSource } from './events.js';
 
 import { loader } from './action-loader.js';
 import { convertCharactersToPersonas } from './personas.js';
-import { bulkTagInputUi, compareTagsForSort, readTagsForIds, removeEntityTags, rereadResidentEntityTagIds, tagsStore } from './tags.js';
+import { bulkTagInputUi, compareTagsForSort, readTagsForIds, rereadResidentEntityTagIds, tagsStore } from './tags.js';
 import { t } from './i18n.js';
 import { escapeHtml } from './utils.js';
-import { accountStorage } from './util/AccountStorage.js';
 import { emptySelection, isSelected, setOne, setRange, setAll, isEverything, isEmpty, countSelection, selectionToWire } from './bulk-selection.js';
 
 /**
@@ -51,7 +44,7 @@ async function prepareSelection(wire) {
  * @param {object} selection
  * @returns {AsyncGenerator<string[], void, undefined>}
  */
-async function* preparedAvatars(selection) {
+async function* preparedIds(selection) {
     /** @type {string|undefined} */
     let after;
     for (;;) {
@@ -62,8 +55,8 @@ async function* preparedAvatars(selection) {
         });
         if (!response.ok) throw new Error(`/api/characters/bulk/ids failed with ${response.status}`);
         const page = await response.json();
-        if (page.avatars.length > 0) yield page.avatars;
-        if (!page.more || page.avatars.length === 0 || typeof page.after !== 'string') return;
+        if (page.ids.length > 0) yield page.ids;
+        if (!page.more || page.ids.length === 0 || typeof page.after !== 'string') return;
         after = page.after;
     }
 }
@@ -180,28 +173,6 @@ function reportBulkProblems(title, result, nameOf = avatar => avatar) {
     }
     if (result.stopped) {
         toastr.error(t`It stopped before the end. The characters it hadn't reached yet were not done.`, title, { timeOut: 0, extendedTimeOut: 0 });
-    }
-}
-
-async function clearDeletedCharacterStorage() {
-    const prefixes = ['mediaWarningShown:'];
-    /** @type {Map<string, string[]>} */
-    const keysByAvatar = new Map();
-    for (const key of Object.keys(accountStorage.getState())) {
-        const prefix = prefixes.find(p => key.startsWith(p));
-        if (!prefix) continue;
-        const avatar = key.slice(prefix.length);
-        keysByAvatar.set(avatar, [...(keysByAvatar.get(avatar) ?? []), key]);
-    }
-    const avatars = [...keysByAvatar.keys()];
-    for (let start = 0; start < avatars.length; start += 500) {
-        const chunk = avatars.slice(start, start + 500);
-        const response = await fetch('/api/characters/exists', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ ids: chunk }) });
-        if (!response.ok) return;
-        const exists = await response.json();
-        for (const avatar of chunk) {
-            if (exists[avatar] === false) keysByAvatar.get(avatar).forEach(key => accountStorage.removeItem(key));
-        }
     }
 }
 
@@ -564,7 +535,7 @@ class BulkEditOverlay {
             const progress = progressToast(t`Convert to persona`, prepared.count);
             let result;
             try {
-                result = await convertCharactersToPersonas(preparedAvatars(prepared.selection), done => progress.update(done));
+                result = await convertCharactersToPersonas(preparedIds(prepared.selection), done => progress.update(done));
             } catch (error) {
                 console.error('Bulk persona conversion failed:', error);
                 toastr.error(t`It stopped before the end. The characters it hadn't reached yet were not converted.`, t`Convert to persona`);
@@ -587,55 +558,16 @@ class BulkEditOverlay {
     };
 
     /**
-     * Confirms with the exact count, then deletes every selected character server-side.
+     * Deletes every selected character, all of them or none.
      *
      * @returns {Promise<void>}
      */
     handleContextMenuDelete = async () => {
         await this.#withPrepared(async (prepared) => {
-            const ui = this.#list().ui();
-            if (!ui) return;
-            const deleteChats = await ui.confirmDelete(prepared.count, await selectionSamples(prepared));
-            if (deleteChats === null) return;
-
-            if (prepared.containsCurrent && !mayLeaveChat()) return;
-
-            const cachedByAvatar = new Map(charactersStore.getAll().map(character => [character.avatar, character]));
-            /** @type {Map<string, any[]>} */
-            const pastChats = new Map();
-            if (deleteChats) {
-                for (const avatar of cachedByAvatar.keys()) {
-                    pastChats.set(avatar, await getPastCharacterChats(avatar));
-                }
-            }
-
-            /** @type {{avatar: string, entity: object}[]} */
-            const removedCached = [];
             /** @type {string[]} */
-            const removedRows = [];
-            const result = await runPrepared(prepared, 'delete', { deleteChats }, t`Bulk Delete`, ui, async (line) => {
-                removedRows.push(line.avatar);
-                const character = cachedByAvatar.get(line.avatar);
-                if (!character) return;
-                accountStorage.removeItem(`mediaWarningShown:${character.avatar}`);
-                removeEntityTags(character.avatar);
-                for (const chat of pastChats.get(character.avatar) ?? []) {
-                    await eventSource.emit(event_types.CHAT_DELETED, chat.file_name.replace('.jsonl', ''));
-                }
-                await eventSource.emit(event_types.CHARACTER_DELETED, { character });
-                removedCached.push({ avatar: character.avatar, entity: character });
-            });
-
-            if (prepared.containsCurrent) {
-                await removeCharacterFromUI(removedCached);
-            } else {
-                for (const { avatar, entity } of removedCached) charactersStore.reportRemoved(avatar, entity);
-                await getCharacters({ keepListPosition: true });
-            }
-            for (const avatar of removedRows) removeCharacterListRow(avatar);
-
-            reportBulkProblems(t`Bulk Delete`, result);
-            clearDeletedCharacterStorage().catch(error => console.warn('bulkDelete: clearDeletedCharacterStorage failed:', error));
+            const all = [];
+            for await (const ids of preparedIds(prepared.selection)) all.push(...ids);
+            await deleteCharacters(all);
         });
 
         this.browseState();
@@ -647,7 +579,7 @@ class BulkEditOverlay {
      */
     runOnSelected = async (run) => {
         await this.#withPrepared(async (prepared) => {
-            for await (const avatars of preparedAvatars(prepared.selection)) await run(avatars);
+            for await (const avatars of preparedIds(prepared.selection)) await run(avatars);
         });
         this.browseState();
     };

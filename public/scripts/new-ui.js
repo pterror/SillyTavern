@@ -14,6 +14,7 @@ import { shouldSendOnEnter } from './RossAscends-mods.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { forgetViewSession } from './view-state.js';
 import { charactersPage } from './characters-page.js';
+import { characterDeletionOldPage } from './character-deletion.js';
 import { userTextEditor, userTextReader } from './message-text.js';
 import { messageVoiceOf } from './chat-text/message-drawing.js';
 import { characterEditorPage } from './character-editor-page.js';
@@ -153,6 +154,7 @@ export function startNewUi({ messages, quietPrompt, swipes, activations, replies
             failed: message => toastr.error(message),
         },
         recentHistory: recentHistoryOldPage,
+        characterDeletion: characterDeletionOldPage,
         personas: {
             crop: (image, crop) => adjustCrop(image, crop),
             // An Upload is a File: only the kit's chooseFiles makes one.

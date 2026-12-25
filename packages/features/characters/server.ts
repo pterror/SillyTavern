@@ -22,6 +22,7 @@ export const charactersFeature = (ports: Ports) =>
         views: {},
         querySchemas: queries,
         queries: { 'characters.linked': ({ user }, { characters }) => ports.linked(user, characters) },
+        saves: { 'characters.delete': 'steps' },
         actions: {
             'characters.delete': async ({ user, session }, asked) => {
                 const deleted = await ports.delete(user, session, asked);

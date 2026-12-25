@@ -1,8 +1,8 @@
 import { viewHandle } from './view-state.js';
-import { Popup, adjustCrop } from './popup.js';
+import { adjustCrop } from './popup.js';
 import { newUi } from './new-ui-page.js';
 import {
-    adjustCharacterCrop, characterFieldBaseline, characterThumbnail, createNewCharacter, default_avatar, deleteCharacter,
+    adjustCharacterCrop, characterFieldBaseline, characterThumbnail, createNewCharacter, default_avatar, deleteCharacters,
     duplicateCharacter, openCharacterSource, removeCharacterAvatar, renameCharacter, replaceCharacter,
     saveCharacterField, selectCharacterByAvatar, uploadCharacterAvatar,
 } from '../script.js';
@@ -17,7 +17,6 @@ import { main_api, max_context } from './generation-params.js';
 import { oai_settings } from './chat-completion-settings.js';
 import { getTokenizerState } from './tokenizers.js';
 import { getRequestHeaders } from './request-headers.js';
-import { renderTemplateAsync } from './templates.js';
 import { t } from './i18n.js';
 
 // Legacy-page implementation of StartOptions['characterEditor'] for packages/features/character-editor: per-session
@@ -92,13 +91,7 @@ export const characterEditorPage = {
         async rename(avatar, name) {
             await renameCharacter(name, { avatar });
         },
-        async remove(avatar) {
-            let deleteChats = false;
-            const confirmed = await Popup.show.confirm(t`Delete the character?`, await renderTemplateAsync('deleteConfirm'), {
-                onClose: () => { deleteChats = !!$('#del_char_checkbox').prop('checked'); },
-            });
-            if (confirmed) await deleteCharacter(avatar, { deleteChats });
-        },
+        remove: character => deleteCharacters([character]),
         async exportCard(avatar, format) {
             const response = await fetch('/api/characters/export', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ format, avatar_url: avatar }) });
             if (!response.ok) {

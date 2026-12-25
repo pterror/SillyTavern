@@ -11,7 +11,7 @@ import type {
     TagSuggestion,
 } from '@st/tags/page';
 import { PAGE as TAGS_PAGE } from '@st/tags/protocol';
-import { For, createEffect, createRoot, createSignal, flush, onCleanup } from 'solid-js';
+import { For, createEffect, createRoot, createSignal, flush, onCleanup, untrack } from 'solid-js';
 import { elementSetup } from '@st/page/element';
 import type { PageConnection } from '@st/page/connection';
 import { TextBox, createTextBox } from '@st/page/text-box';
@@ -120,6 +120,8 @@ import type { OpenedList, OldPage } from '@st/swipes/page';
 import { LIST_VIEW as SWIPES_LIST_VIEW } from '@st/swipes/protocol';
 import { Chat } from '@st/chats/page';
 import { characterActions, characterCommands, characterInUse } from './character-actions.ts';
+import { characterDeletion } from './character-deletion.tsx';
+import type { OldDeletion } from './character-deletion.tsx';
 import { chatCommands, chatOpening, chatPages, chatPorts } from './chats.ts';
 import type { OldChats } from './chats.ts';
 import { createSeen } from './swipes-seen.ts';
@@ -229,6 +231,7 @@ export type StartOptions = {
         // Tells the user the Recent history page did not open, and why.
         failed(message: string): void;
     };
+    characterDeletion: OldDeletion;
     tabs: TabsOldPage & {
         // `session` is null when the window has no chat tab.
         chatTabChanged(session: string | null): void;
@@ -561,29 +564,6 @@ export function start(options: StartOptions) {
             // Exposed for redrawing elsewhere (the group members' popout); copies share this list's page state.
             Rows,
             Pagination,
-            async confirmDelete(count: number, samples: BulkTagView['samples']) {
-                const answer = await ask(
-                    {
-                        kind: 'confirm',
-                        message: `${options.t('Delete selected characters?')} (${count})`,
-                        detail: options.t('This permanently deletes the selected characters.'),
-                        body: () => (
-                            <div id="bulk_delete_avatars_block" class="avatars_inline avatars_inline_small">
-                                <For each={samples}>
-                                    {(sample) => (
-                                        <div class="avatar">
-                                            <img src={sample.image} alt={sample.name} title={sample.name} />
-                                        </div>
-                                    )}
-                                </For>
-                            </div>
-                        ),
-                        checkbox: { label: options.t('Also delete the chat files'), checked: false },
-                    },
-                    options.t,
-                );
-                return answer === null ? null : answer.checked;
-            },
             bulkTags(view: BulkTagView, old: BulkTagPorts) {
                 const host = document.createElement('div');
                 document.body.append(host);
@@ -935,7 +915,19 @@ export function start(options: StartOptions) {
     };
 
     const opening = chatOpening({ home: pageWindow.home, old: options.chats, open: tabs.open, shown });
-    const characters = characterActions(opening);
+    const deleteCharacters = characterDeletion({
+        client,
+        old: options.characterDeletion,
+        ask: askKit,
+        place() {
+            const page = untrack(drawnChats.active);
+            if (page === null) return async () => {};
+            const { history, at } = page.line;
+            const end = untrack(at);
+            return () => tabs.open(history, { at: end });
+        },
+    });
+    const characters = characterActions(opening, (character) => deleteCharacters([character]));
     const recentHistoryOld = (from: () => string | null): RecentHistoryOldPage => ({
         animatedThumbnails: backgrounds.animatedThumbnails,
         go: (chat, nodeId, where) =>
@@ -1377,6 +1369,8 @@ export function start(options: StartOptions) {
             // Shows help topic `name` in the help tab. Resolves to an error message, or null.
             open: (name: string) => showInPage(HELP_PAGE.id, 'help.open', { name }),
         },
+        // Resolves to why nothing was deleted; null if they were, or if the user gave it up.
+        deleteCharacters,
         recentHistory: {
             open: () => {
                 openRecentHistory(tabs.openPage);

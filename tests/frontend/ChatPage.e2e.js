@@ -171,7 +171,7 @@ test('a greeting is edited and swiped like any message, and what followed it com
     const { messages, last } = chatOf(page);
     await createCharacter(page, 'Nell', GREETING, 'You are late, says Nell.');
     await newTabButton(page).click();
-    await pick(page, /New chat with/, 'Nell');
+    await pick(page, /Start with/, 'Nell');
     await expect(last).toContainText(GREETING);
     await use(last, 'Edit');
     await expect(last.getByRole('textbox', { name: 'Edit message' })).toBeFocused();
@@ -231,9 +231,9 @@ test('what is erased for good leaves the device', async ({ page }) => {
         const session = newUi().tabs.chatSession();
         // @ts-ignore
         const headers = stTest.context().getRequestHeaders();
-        const answer = await fetch('/api/ui/chats.of', { method: 'POST', headers, body: JSON.stringify({ character, limit: 1 }) });
-        const [{ history }] = (await answer.json()).value.chats;
-        for (const [type, payload] of /** @type {[string, object][]} */ ([['chats.delete', { history }], ['bin.emptyAll', {}]])) {
+        const answer = await fetch('/api/ui/states.of', { method: 'POST', headers, body: JSON.stringify({ character, limit: 1 }) });
+        const [{ history }] = (await answer.json()).value.states;
+        for (const [type, payload] of /** @type {[string, object][]} */ ([['messages.delete', { history, message: null, what: 'swipe', how: 'inPlace' }], ['bin.emptyAll', {}]])) {
             const done = await act(session, type, payload);
             if (!done.ok) throw new Error(done.error);
         }
@@ -284,7 +284,7 @@ test('a second chat with a character begins with the greeting too', async ({ pag
     await send(page, 'One.');
     await expect(last).toContainText('Mock reply 1.');
     await newTabButton(page).click();
-    await pick(page, /New chat with/, 'Mira');
+    await pick(page, /Start with/, 'Mira');
     await expect(messages).toHaveCount(1);
     await send(page, 'Two.');
     await expect(last).toContainText('Mock reply 2.');
@@ -327,6 +327,52 @@ test('a long chat can be scrolled up from its end, and stays there while a reply
     await expect(first).toBeInViewport();
     await expect(stop).toBeHidden({ timeout: 15000 });
     await expect(first).toBeInViewport();
+});
+
+test('a message under two replies asks whether it is edited for both, and is changed as chosen', async ({ page }) => {
+    const { messages, last } = chatOf(page);
+    await send(page, 'One.');
+    await expect(last).toContainText('Mock reply 1.');
+    await use(last, 'Next version');
+    await expect(last).toContainText('Mock reply 2.');
+
+    const asked = messages.nth(1);
+    await use(asked, 'Edit');
+    await asked.getByRole('textbox', { name: 'Edit message' }).click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('Two.');
+    await use(asked, 'Save');
+    await expect(asked).toContainText('This is also part of 1 other line.');
+    await use(asked, 'Change it only in this line');
+    await expect(asked).toContainText('Two.');
+    await expect(asked.getByRole('textbox')).toHaveCount(0);
+    await expect(last).toContainText('Mock reply 2.');
+    await use(asked, 'Previous version');
+    await expect(messages.nth(1)).toContainText('One.');
+    await expect(last).toContainText('Mock reply 1.');
+});
+
+test('deleting a character asks what goes along, and Undo brings all of it back', async ({ page }) => {
+    const { messages, last } = chatOf(page);
+    await send(page, 'One.');
+    await expect(last).toContainText('Mock reply 1.');
+    const remove = async () => {
+        await page.keyboard.press('ControlOrMeta+Shift+P');
+        await page.keyboard.type('Delete this character');
+        await page.getByRole('option', { name: /Delete this character/ }).first().click();
+    };
+    const dialog = page.getByRole('dialog', { name: 'Delete Mira' });
+    await remove();
+    await expect(dialog.getByRole('checkbox', { name: '3 messages where nobody else ever was' })).toBeChecked();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(messages).toHaveCount(3);
+
+    await remove();
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(messages.filter({ hasText: 'One.' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(messages).toHaveCount(3);
+    await expect(last).toContainText('Mock reply 1.');
 });
 
 test('each tab is in its own chat, and the last point with a character is found again', async ({ page }) => {

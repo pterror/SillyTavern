@@ -17,7 +17,10 @@ export type CharacterAction = {
     readonly run: (character: string, how?: OpenedHow) => Promise<string | null>;
 };
 
-export function characterActions(opening: ReturnType<typeof chatOpening>) {
+export function characterActions(
+    opening: ReturnType<typeof chatOpening>,
+    remove: (character: string) => Promise<string | null>,
+) {
     const all = [
         {
             id: 'character.lastPoint',
@@ -27,9 +30,15 @@ export function characterActions(opening: ReturnType<typeof chatOpening>) {
         },
         {
             id: 'character.newChat',
-            label: text`New chat with this character`,
+            label: text`Start with this character`,
             icon: 'add',
             run: (character, how) => opening.start([{ character }], how),
+        },
+        {
+            id: 'character.delete',
+            label: text`Delete this character`,
+            icon: 'delete',
+            run: remove,
         },
     ] as const satisfies readonly CharacterAction[];
     return {

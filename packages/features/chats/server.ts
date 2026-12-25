@@ -158,6 +158,7 @@ export function chatsFeature(ports: Ports) {
             'chats.draft': 'steps',
             'messages.add': 'steps',
             'messages.edit': 'steps',
+            'messages.delete': 'steps',
             'messages.speaker': 'steps',
             'messages.draftEdit': 'steps',
             'messages.finishEdit': 'steps',
