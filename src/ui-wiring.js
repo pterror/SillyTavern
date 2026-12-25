@@ -55,7 +55,7 @@ import { worldbuildingSearchPorts } from './world-info/worldbuilding-search.js';
 import { worldbuildingBulkPorts } from './world-info/worldbuilding-bulk.js';
 import { worldbuildingViewPorts } from './world-info/worldbuilding-views.js';
 import { triggeringKeys } from './world-info/activation-record.js';
-import { resolvedActivations } from './world-info/activation-references.js';
+import { activationRecordOf, resolvedActivations } from './world-info/activation-references.js';
 import { countWithConnection } from './connection-counts.js';
 import { matchDefaultsOf } from './world-info/key-matching.js';
 import { WORLD_INFO_GLOBAL_DEFAULTS, worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
@@ -711,8 +711,9 @@ const activationsPorts = {
     nameStylesOf: (context, view, things) => nameStyles.nameStylesOf(context, view, things),
     async panel(user, message) {
         const store = await userStore(directoriesOf(user), user.handle);
-        const record = await resolvedActivations(store, message);
-        if (!record) return null;
+        const written = await activationRecordOf(store, message);
+        if (!written) return null;
+        const record = await resolvedActivations(store.lib.store, written);
         const refs = [...record.entries, ...record.cut].map(entry => entry.ref);
         const descriptions = new Map();
         for (const ref of refs) {
@@ -875,8 +876,10 @@ const worldbuildingPorts = {
     async triggeredBy(context, reply, entries) {
         if (!context.chat) return entries.map(() => null);
         const store = await userStore(directoriesOf(context.user), context.user.handle);
+        /** @type {({ entry: bigint } | null)[]} */
+        const places = await store.lib.store.worldQuery('places', { ids: entries.map(({ entry }) => BigInt(entry)) });
         const replyMessage = await store.chats.displayedMessage(BigInt(context.chat.tree), reply);
-        return triggeringKeys(replyMessage ? await resolvedActivations(store, reply) : null, entries);
+        return triggeringKeys(replyMessage ? await activationRecordOf(store, reply) : null, places.map(place => (place ? String(place.entry) : null)));
     },
     async entryIn(user, book, entry) {
         return (await (await libOf(user)).books.entryIn(BigInt(book), BigInt(entry))) !== null;
