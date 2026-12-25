@@ -26,9 +26,9 @@ function stand() {
             statsQueries.push('totals');
             return stored();
         },
-        character: async (_user, avatar) => {
-            statsQueries.push(avatar);
-            return avatar === 'rex.png' ? stored({ userMsgs: 1, charMsgs: 1, swipes: 0 }) : stored({ userMsgs: 0 });
+        character: async (_user, character) => {
+            statsQueries.push(character);
+            return character === '7' ? stored({ userMsgs: 1, charMsgs: 1, swipes: 0 }) : stored({ userMsgs: 0 });
         },
         oldStatsFile: async () => data('stats.pre-derived.json'),
     };
@@ -66,23 +66,23 @@ test('counts totals once per reply across swipes', async () => {
     });
 });
 
-test("reads only a character's stats by its avatar", async () => {
+test("reads only a character's stats by its id", async () => {
     const { act, read, statsQueries } = stand();
-    await act('usageStats.open', { of: 'character', avatar: 'rex.png' });
+    await act('usageStats.open', { of: 'character', character: '7' });
     const view = await read();
     expect(view).toMatchObject({
         of: 'character',
-        avatar: 'rex.png',
+        character: '7',
         counts: { userMessages: 1, characterMessages: 1 },
     });
-    expect(statsQueries).toEqual(['rex.png']);
+    expect(statsQueries).toEqual(['7']);
 });
 
 test('keeps the stats each tab shows', async () => {
     const { act, read } = stand();
     expect(await read()).toEqual({ of: null });
     expect(await act('usageStats.open', { of: 'all' }, 'a')).toEqual({ changed: [VIEW], opensViews: [VIEW] });
-    await act('usageStats.open', { of: 'character', avatar: 'cara.png' }, 'b');
+    await act('usageStats.open', { of: 'character', character: '8' }, 'b');
     expect((await read('a')).of).toBe('all');
     expect((await read('b')).of).toBe('character');
 });
@@ -90,8 +90,8 @@ test('keeps the stats each tab shows', async () => {
 test('validates the show target', () => {
     const open = actions['usageStats.open'];
     expect(v.safeParse(open, { of: 'all' }).success).toBe(true);
-    expect(v.safeParse(open, { of: 'character', avatar: 'rex.png' }).success).toBe(true);
-    expect(v.safeParse(open, { of: 'character', avatar: '' }).success).toBe(false);
+    expect(v.safeParse(open, { of: 'character', character: '7' }).success).toBe(true);
+    expect(v.safeParse(open, { of: 'character', character: 'rex.png' }).success).toBe(false);
     expect(v.safeParse(open, { of: 'character' }).success).toBe(false);
     expect(v.safeParse(open, {}).success).toBe(false);
 });
@@ -107,9 +107,9 @@ test('responds to a stats request like a show without a tab', async () => {
         counts: { userMessages: 3, characterMessages: 3 },
         oldStatsFile: 'stats.pre-derived.json',
     });
-    expect(await statsQuery.run({ user }, { of: 'character', avatar: 'rex.png' })).toMatchObject({
+    expect(await statsQuery.run({ user }, { of: 'character', character: '7' })).toMatchObject({
         of: 'character',
-        avatar: 'rex.png',
+        character: '7',
         counts: { userMessages: 1 },
     });
 });
