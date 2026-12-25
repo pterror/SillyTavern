@@ -39,6 +39,7 @@ import type {
 import { SETTINGS } from './settings-index.js';
 import type { Source } from './settings-index.js';
 import { rangeOnStops } from './sources.ts';
+import { missingStoryPlaces } from './story-places.ts';
 import { levelName } from '@st/protocol/levels';
 import { defineFeature } from '@st/server-ui';
 import type { ActionResult, ChatRef, User, ViewContext } from '@st/server-ui';
@@ -428,6 +429,13 @@ export function settingsFeature(
                 mode: (settingsView.connection ?? NO_CONNECTION).mode,
             },
             samplerSelects: samplerSelectsOf(settingsView.values),
+            withoutPlace:
+                (whole.connection ?? NO_CONNECTION).api === 'openai'
+                    ? []
+                    : missingStoryPlaces(
+                          whole.values['context/prompts'] ?? defaults['context/prompts'],
+                          whole.values['context/prompt_order'] ?? defaults['context/prompt_order'],
+                      ),
             held: ports.held(settingsView.settings),
         };
     };

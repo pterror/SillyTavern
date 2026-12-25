@@ -208,6 +208,22 @@ test("resolves each field's value, level and deciding API", async () => {
     expect(view.api).toEqual({ main: 'openai', source: 'openai', textgen: '', backend: 'openai', mode: 'chat' });
 });
 
+test('says what the context template in use leaves out, for text completion only', async () => {
+    const w = world();
+    w.levels.tab['context/prompts'] = [{ identifier: 'char_description' }, { identifier: 'scenario' }];
+    w.levels.tab['context/prompt_order'] = [
+        { identifier: 'char_description', enabled: true },
+        { identifier: 'scenario', enabled: false },
+    ];
+    Object.assign(w.connection, { api: 'textgenerationwebui' });
+    const { withoutPlace } = await w.view();
+    expect(withoutPlace).toContain('scenario');
+    expect(withoutPlace).toContain('world_info_before');
+    expect(withoutPlace).not.toContain('char_description');
+    Object.assign(w.connection, { api: 'openai' });
+    expect((await w.view()).withoutPlace).toEqual([]);
+});
+
 test('counts levels over the whole chat', async () => {
     const w = world();
     w.levels.character['chat/temperature'] = 0.3;

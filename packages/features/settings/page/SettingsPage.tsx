@@ -7,14 +7,13 @@ import type { Text } from '@st/protocol/text';
 import { useCommands, useTab } from '@st/page/app';
 import { LIVE_VIEW, VIEW, placeOfPage, samplerSelectOf } from '../protocol.ts';
 import type { ConnectionStatus, LiveView, PageTag, SettingsView } from '../protocol.ts';
-import { SETTINGS, TAGS } from '../settings-index.js';
+import { TAGS } from '../settings-index.js';
 import type { SectionTag, ShownSetting } from '../settings-index.js';
 import { isVisible } from '../shown.ts';
 import { useEditors } from './editors.ts';
 import { PageLevels } from './PageLevels.tsx';
 import { SettingControl } from './SettingControl.tsx';
 import { shownSetting } from './setting.ts';
-import { missingStoryPlaces } from '../story-places.ts';
 import type { StoryPlace } from '../story-places.ts';
 
 function statusText(status: ConnectionStatus): Text {
@@ -114,12 +113,7 @@ const PLACES: Record<StoryPlace, Text> = {
 function LeftOut(): View {
     const { client } = useTab();
     const view = client.view<SettingsView>(VIEW);
-    const missing = () => {
-        const current = view();
-        if (current === undefined || current.api.main === 'openai') return [];
-        const valueOf = (name: string) => current.values[name] ?? SETTINGS[name]?.default;
-        return missingStoryPlaces(valueOf('context/prompts'), valueOf('context/prompt_order'));
-    };
+    const missing = () => view()?.withoutPlace ?? [];
     return (
         <Show when={missing().length > 0}>
             <Status tone="warning" text={text`This context template has no place for these, so they are never sent:`} />
