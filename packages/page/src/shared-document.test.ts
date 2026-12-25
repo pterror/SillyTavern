@@ -12,6 +12,8 @@ function setup(initial: string) {
     const views = { text: initial, includes: undefined as string | undefined };
     const writes: WritePayload[] = [];
 
+    // Whether the page hears a write's text before it hears that the text includes the write.
+    let textFirst = false;
     let other: ((payload: WritePayload) => void) | null = null;
     // While set, writes wait for it before they reach the server.
     let gate: Promise<void> | null = null;
@@ -51,6 +53,7 @@ function setup(initial: string) {
             other = null;
             if (baseOf(payload) !== views.text) return { ok: true, outcome: { stale: views.text } };
             views.text = payload.text;
+            if (textFirst) await writer.heard();
             views.includes = payload.change;
             return { ok: true, outcome: { stored: payload.text } };
         },
@@ -120,6 +123,9 @@ function setup(initial: string) {
             });
             return open;
         },
+        tellTextFirst() {
+            textFirst = true;
+        },
         // Simulates another tab writing `text` while the next write is in flight.
         meanwhile(text: string) {
             other = () => {
@@ -142,6 +148,18 @@ test('writes what is typed, with its changes from the text heard and its edit na
     ]);
     expect(field.views.text).toBe('Hello world');
     expect(field.shown()).toBe('Hello world');
+});
+
+test('text heard before its write is answered does not get what was typed twice', async () => {
+    const field = setup('Hello');
+    field.tellTextFirst();
+    field.type(5, '!');
+    await field.settled();
+    expect(field.shown()).toBe('Hello!');
+    field.type(6, '?');
+    await field.settled();
+    expect(field.shown()).toBe('Hello!?');
+    expect(field.views.text).toBe('Hello!?');
 });
 
 test('a write refused as stale is laid over the text now and written again, losing neither', async () => {

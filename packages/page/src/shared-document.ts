@@ -35,8 +35,11 @@ export function fieldWriter(options: {
     const [failure, setFailure] = createSignal<Text | null>(null);
     // The editor applies updates in a microtask (interact-text's `textEditor`), so a microtask queued after the
     // notification runs after the update.
+    // While a write is out, the views may have its text before they say that they include it, and the editor would lay
+    // the same edits over it again; by the write's answer they have both.
+    let isSending = false;
     const heard = () => {
-        for (const listener of listeners) listener();
+        if (!isSending) for (const listener of listeners) listener();
         return Promise.resolve().then(() => undefined);
     };
 
@@ -80,7 +83,11 @@ export function fieldWriter(options: {
             const shown = at.shown();
             // Stored text containing `\r` differs from the editor's, so the write replaces it whole.
             const sent = raw === base ? [...changes] : [{ from: 0, to: raw.length, insert: shown, deleted: raw }];
-            const result = await options.send({ text: shown, changes: sent, change: own + latest });
+            isSending = true;
+            const result = await options.send({ text: shown, changes: sent, change: own + latest }).finally(() => {
+                isSending = false;
+            });
+            await heard();
             if (!result.ok) {
                 setFailure(text`Not saved: ${result.error as Data}`);
                 return;
