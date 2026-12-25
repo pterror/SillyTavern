@@ -2,14 +2,11 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { spyOn } from 'bun:test';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 import { mockOutgoing } from '../tests/util/outgoing-mock.js';
+import { OFFICIAL_TOKENIZERS } from '../public/scripts/official-tokenizers.js';
 import { TOKENIZER_CHOICES } from '../public/scripts/tokenizer-choices.js';
-
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const dataRoot = fs.mkdtempSync(path.join(testTmpdir(), 'st-tokenizer-sources-'));
 globalThis.DATA_ROOT = dataRoot;
@@ -314,40 +311,24 @@ await testCase('every registry entry is pinned', () => {
     assert.ok(Object.isFrozen(TOKENIZER_SOURCES));
 });
 
-await testCase('every registry entry has its `tokenizers` value, its key lowercased, on the server, in the browser and in Advanced Formatting', async () => {
+await testCase('the official tokenizers offered are the registry entries, by the same names', async () => {
     const { tokenizers, TOKENIZER_TYPE_KEYS } = await import('./tokenizer-ids.js');
-    const expected = [
-        'QWEN3', 'LLAMA3_1', 'NEMO_TEKKEN', 'KIMI', 'QWEN2_VL', 'QWEN2_5', 'QWEN3_5', 'QWEN3_5_BASE', 'QWEN3_8',
-        'CODEQWEN1_5', 'DEEPSEEK_V2', 'DEEPSEEK_V2_5', 'DEEPSEEK_R1', 'DEEPSEEK_V3_1', 'DEEPSEEK_V3_2', 'DEEPSEEK_V4',
-        'DEEPSEEK_V4_1', 'DEEPSEEK_R1_DISTILL_QWEN', 'DEEPSEEK_R1_DISTILL_LLAMA', 'DEEPSEEK_R1_0528_QWEN3', 'GEMMA_4',
-        'GEMMA_4_ASSISTANT', 'GEMMA_3_IT', 'GEMMA_3_PT', 'GEMMA_3N', 'CODEGEMMA', 'GEMMA_2_JPN', 'LLAMA3_1_BASE',
-        'LLAMA3_3', 'LLAMA4', 'LLAMA_GUARD_3_8B', 'LLAMA_GUARD_3_11B_VISION', 'LLAMA_GUARD_2', 'LLAMA_GUARD_4',
-        'MISTRAL_7B_V0_3', 'MATHSTRAL', 'MISTRAL_LARGE_2411', 'MISTRAL_7B_V0_3_HF', 'CODESTRAL_22B_HF',
-        'CODESTRAL_MAMBA_HF', 'MATHSTRAL_HF', 'MISTRAL_LARGE_2411_HF', 'MINISTRAL_8B_2410_HF',
-        'MINISTRAL_3_INSTRUCT_HF', 'MINISTRAL_3_BASE_HF', 'MISTRAL_SMALL_4_HF', 'SHIELDSTRAL_HF', 'MISTRAL_SMALL_3_HF',
-        'COMMAND_A_VISION', 'COMMAND_A_PLUS', 'AYA_VISION_32B', 'TINY_AYA', 'TINY_AYA_BASE', 'COMMAND_R_08_2024_HF',
-        'AYA_VISION_32B_HF', 'GLM_4_0414', 'GLM_4_5', 'GLM_5', 'GLM_EDGE', 'AUTOGLM_PHONE', 'KIMI_K2_BASE',
-        'KIMI_K2_THINKING', 'KIMI_K2_5', 'KIMI_K3', 'KIMI_VL', 'MOONLIGHT', 'MINIMAX_TEXT_01', 'MINIMAX_M1',
-        'MINIMAX_M2', 'MINIMAX_M3', 'GPT_OSS', 'PHI_1', 'PHI_3_HF', 'PHI_3_SMALL', 'PHI_3_VISION', 'PHI_4',
-        'PHI_4_MINI', 'PHI_4_MULTIMODAL', 'PHI_4_REASONING', 'PHI_4_REASONING_VISION', 'NEMOTRON_4',
-        'LLAMA_3_1_NEMOTRON_51B', 'NEMOTRON_H', 'LLAMA_3_1_NEMOTRON_NANO_VL', 'ACEREASON_NEMOTRON_1_1',
-        'NEMOTRON_NANO_12B_V2_VL', 'NEMOTRON_3',
-    ];
-    const clientEnum = fs.readFileSync(path.join(__dirname, '..', 'public', 'scripts', 'tokenizers.js'), 'utf8');
-    const official = clientEnum.slice(clientEnum.indexOf('const OFFICIAL_FILE_TOKENIZERS = {'), clientEnum.indexOf('};', clientEnum.indexOf('const OFFICIAL_FILE_TOKENIZERS = {')));
-    const choices = new Map(TOKENIZER_CHOICES.map(choice => [choice.value, choice.label]));
-    const registryKeys = new Set();
+    const labels = new Map(OFFICIAL_TOKENIZERS.map(({ id, label }) => [id, label]));
+    assert.deepEqual([...labels.keys()].sort(), TOKENIZER_SOURCES.map(entry => entry.id).sort());
+    assert.equal(new Set(Object.values(tokenizers)).size, Object.keys(tokenizers).length, 'values are unique');
+    assert.equal(tokenizers.DEEPSEEK_V3_1, 'deepseek_v3_1');
     for (const entry of TOKENIZER_SOURCES) {
-        const key = entry.id.toUpperCase().replace(/[^A-Z0-9]/g, '_');
-        registryKeys.add(key);
-        const value = tokenizers[key];
-        assert.equal(value, key.toLowerCase(), `${entry.id}: tokenizers.${key}`);
-        assert.equal(TOKENIZER_TYPE_KEYS[value], entry.id, `${entry.id}: TOKENIZER_TYPE_KEYS`);
-        assert.ok(official.includes(`\n    ${key}: '${value}',\n`), `${entry.id}: browser tokenizers.${key} is an official file`);
-        assert.equal(choices.get(value), getTokenizerDisplayName(entry), `${entry.id}: TOKENIZER_CHOICES`);
+        assert.equal(labels.get(entry.id), getTokenizerDisplayName(entry), entry.id);
     }
-    assert.deepEqual([...registryKeys].sort(), [...expected].sort());
-    assert.deepEqual([...official.matchAll(/^ {4}([A-Z0-9_]+):/gm)].map(m => m[1]).sort(), [...expected].sort(), 'browser official files are the registry entries');
+    for (const { id, value, label } of OFFICIAL_TOKENIZERS) {
+        assert.equal(TOKENIZER_TYPE_KEYS[value], id);
+        assert.deepEqual(TOKENIZER_CHOICES.filter(choice => choice.value === value), [{ value, label }], id);
+    }
+});
+
+await testCase('a model name belongs to one registry entry', () => {
+    const names = TOKENIZER_SOURCES.flatMap(entry => [...entry.names ?? [], ...entry.servedNames ?? []]);
+    assert.deepEqual(names.filter((name, i) => names.indexOf(name) !== i || name !== name.toLowerCase()), []);
 });
 
 await testCase('a repo id names the entries whose file the repo ships, ignoring letter case', () => {

@@ -22,6 +22,6 @@ Fixing something on an old page that step 3 replaces is not a task.
 
 - `engine/examples/measure.rs` no longer compiles; fix it once the engine branches are merged.
 - Six `instruct/*` sequences had Alpaca-style values with a Gemma model on December 21: find out what set them, if the user did not.
-- Tokenizers: cover the missing model families that have a tokenizer file of their own.
+- Tokenizers: tests for finding one by alias or by a maker's name; tokenizer-model-map.test.js and tokenizer-resolve.test.js still expect some older results.
 - Server logging: short and structured, nothing logged on success.
 - Leftovers to delete, each after asking: the moving UI codes, one-off scripts, uncalled routes and unused exports, bundled presets never edited, finished worktrees, old backups.
