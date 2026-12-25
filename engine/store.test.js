@@ -4,6 +4,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { afterAll, test } from 'bun:test';
 
 import { openReading } from './reads.js';
@@ -215,12 +216,14 @@ test('rejects opening a store open in another process', async () => {
     const store = await engine.Store.open(dir);
     await store.commit(samples);
     const files = () => fs.readdirSync(dir, { recursive: true }).sort().map(f => [f, fs.statSync(path.join(dir, f)).isFile() ? fs.readFileSync(path.join(dir, f)) : null]);
-    const before = files();
-    const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    const open = () => spawnSync(process.execPath, ['--input-type=module', '-e', `
         import { loadEngine } from ${JSON.stringify(pathToFileURL(path.join(import.meta.dirname, 'load.js')).href)};
         try { loadEngine().binding.Store.openSync(process.argv[1]); } catch (e) { console.log(e.message); process.exit(0); }
         process.exit(1);
     `, dir], { encoding: 'utf8' });
+    // This process may still write its own files in the background; the refused one would change them every time.
+    let before = files(), child = open();
+    for (let i = 0; i < 5 && !isDeepStrictEqual(files(), before); i++) [before, child] = [files(), open()];
     assert.equal(child.status, 0, child.stderr);
     assert.match(child.stdout, /is already open/);
     assert.ok(child.stdout.includes(dir), child.stdout);
@@ -408,9 +411,10 @@ test('gives a character and its chats back from the bin', async () => {
         { kind: 'messageAppend', id: 1n, owner: 3n, speaker: 30n, time: 1, text: 'Hi', flags: 0, user: 1n },
     ]);
     const chats = () => store.chatQuery('ends', { character: 30n, limit: 50 });
-    while ((await chats()).length === 0) await new Promise(setImmediate);
+    const linked = () => store.chatQuery('linkedStates', { characters: [30n] });
+    while ((await chats()).length === 0 || !(await linked()).settled) await new Promise(setImmediate);
     const before = await chats();
-    const { alone } = await store.chatQuery('linkedStates', { characters: [30n] });
+    const { alone } = await linked();
     assert.deepEqual([alone.histories, alone.states], [[3n], []]);
     await store.commit([
         { kind: 'binned', entity: 30n, time: 9 },
