@@ -3,7 +3,6 @@ import path from 'node:path';
 import { dropStoppedRuns, startDroppedWatch, stopDroppedWatch } from './endpoints/characters.js';
 import { cancelAutoSave } from './endpoints/settings.js';
 import { forgetCacheSizes } from './endpoints/thumbnails.js';
-import { forgetChatLinks } from './chat-links.js';
 import { forgetModelLists } from './model-lists.js';
 import { openSettingsDocument } from './settings-document.js';
 import { setSettingsDocument } from './settings-documents.js';
@@ -48,7 +47,6 @@ export async function closeAccount(handle, directories) {
     await closeUserStore(directories);
     ui.closeUser({ handle, directories: /** @type {any} */ (directories) });
     tabs.closeUser({ handle, directories: /** @type {any} */ (directories) });
-    forgetChatLinks(handle);
     setSettingsDocument(directories, undefined);
     forgetModelLists(directories);
     forgetCacheSizes(directories.root);

@@ -30,20 +30,20 @@ const said = (text: string, nodeId: string): Swipe => ({
     date: null,
 });
 
-/** A swipe for greeting `id` of `avatar`'s card; stored as `nodeId`, or unstored if null. */
-const greetingAlt = (text: string, avatar: string, id: number, nodeId: string | null = null): Swipe => ({
-    ...said(text, nodeId ?? `card:${id}:${avatar}`),
+/** A swipe for greeting `id` of `character`'s card; stored as `nodeId`, or unstored if null. */
+const greetingAlt = (text: string, character: string, id: number, nodeId: string | null = null): Swipe => ({
+    ...said(text, nodeId ?? `card:${id}:${character}`),
     nodeId,
-    greeting: { avatar, id },
+    greeting: { character, id },
 });
 
 const cardOf = (
-    avatar: string,
+    character: string,
     greetings: string[],
     defaultPosition: number | null = 0,
     ids = greetings.map((_, k) => k),
 ) => ({
-    avatar,
+    character,
     ids,
     greetings,
     defaultPosition,
@@ -58,7 +58,7 @@ function world(listed: (target: Target) => Listed | null, stored: Record<string,
         reject: null as string | null,
         same: null as { id: number; position: number } | null,
         hold: null as Promise<void> | null,
-        // Greeting texts by `avatar/id`, and each text written, by history change id.
+        // Greeting texts by `character/id`, and each text written, by history change id.
         texts: {} as Record<string, string>,
         history: [] as string[],
     };
@@ -80,19 +80,19 @@ function world(listed: (target: Target) => Listed | null, stored: Record<string,
                 const at = text.toLowerCase().indexOf(query.toLowerCase());
                 return at < 0 ? null : [at, at + query.length];
             }),
-        greeting: async (_u, avatar, op) => {
+        greeting: async (_u, character, op) => {
             if (state.reject !== null) return { ok: false, reason: state.reject };
             if (state.same !== null) return { ok: false, reason: 'Same.', same: state.same };
-            state.ops.push([avatar, op]);
-            return { ok: true, firstMessage: null, ...(op.op === 'add' ? { id: 7 } : {}) };
+            state.ops.push([character, op]);
+            return { ok: true, ...(op.op === 'add' ? { id: 7 } : {}) };
         },
         move: async (_c, nodeId, insertAt) => {
             if (state.reject !== null) return { ok: false, reason: state.reject };
             state.moves.push([nodeId, insertAt]);
             return { ok: true };
         },
-        editGreeting: async (_c, avatar, id, decide) => {
-            const key = `${avatar}/${id}`;
+        editGreeting: async (_c, character, id, decide) => {
+            const key = `${character}/${id}`;
             const current = state.texts[key];
             if (current === undefined) return 'gone';
             const decided = decide(current);
@@ -220,54 +220,54 @@ test('lists nothing for a missing target but echoes the request', async () => {
 test('gives each card greeting in a greeting list its card position', async () => {
     const w = world(() => ({
         swipes: [
-            greetingAlt('Hello there.', 'cara.png', 4, 'n0'),
+            greetingAlt('Hello there.', '5', 4, 'n0'),
             said('Hello there.\n', 'n1'),
             said('Edited in chat', 'n2'),
-            greetingAlt('Second greeting', 'cara.png', 2),
+            greetingAlt('Second greeting', '5', 2),
         ],
         current: 0,
-        cards: [cardOf('cara.png', ['Hello there.', 'Second greeting'], 0, [4, 2])],
-        addsTo: 'cara.png',
+        cards: [cardOf('5', ['Hello there.', 'Second greeting'], 0, [4, 2])],
+        addsTo: '5',
         firstMessageSwipes: null,
     }));
     await w.act('swipes.open', { target: { firstMessage: true }, tokenizer });
     const view = await w.list();
     expect(view.items.map((i) => [i.id, i.card])).toEqual([
-        ['n0', { avatar: 'cara.png', id: 4, position: 0, hash: hash('Hello there.') }],
+        ['n0', { character: '5', id: 4, position: 0, hash: hash('Hello there.') }],
         ['n1', null],
         ['n2', null],
-        ['card:2:cara.png', { avatar: 'cara.png', id: 2, position: 1, hash: hash('Second greeting') }],
+        ['card:2:5', { character: '5', id: 2, position: 1, hash: hash('Second greeting') }],
     ]);
     expect(view.cards).toEqual([
         {
-            avatar: 'cara.png',
+            character: '5',
             ids: [4, 2],
             greetings: ['Hello there.', 'Second greeting'],
             hashes: [hash('Hello there.'), hash('Second greeting')],
             defaultPosition: 0,
         },
     ]);
-    expect(view.addsTo).toBe('cara.png');
+    expect(view.addsTo).toBe('5');
 });
 
 test("places each group greeting on its member's card", async () => {
     const w = world(() => ({
-        swipes: [greetingAlt('Hi', 'ann.png', 0), greetingAlt('Hi', 'bo.png', 0), greetingAlt('Yo', 'bo.png', 1, 'n0')],
+        swipes: [greetingAlt('Hi', '6', 0), greetingAlt('Hi', '7', 0), greetingAlt('Yo', '7', 1, 'n0')],
         current: 0,
-        cards: [cardOf('ann.png', ['Hi']), cardOf('bo.png', ['Hi', 'Yo'], 1)],
+        cards: [cardOf('6', ['Hi']), cardOf('7', ['Hi', 'Yo'], 1)],
         addsTo: null,
         firstMessageSwipes: null,
     }));
     await w.act('swipes.open', { target: { firstMessage: true }, tokenizer });
     const view = await w.list();
-    expect(view.items.map((i) => [i.id, i.card?.avatar, i.card?.position])).toEqual([
-        ['card:0:ann.png', 'ann.png', 0],
-        ['card:0:bo.png', 'bo.png', 0],
-        ['n0', 'bo.png', 1],
+    expect(view.items.map((i) => [i.id, i.card?.character, i.card?.position])).toEqual([
+        ['card:0:6', '6', 0],
+        ['card:0:7', '7', 0],
+        ['n0', '7', 1],
     ]);
-    expect(view.cards.map((c) => [c.avatar, c.defaultPosition])).toEqual([
-        ['ann.png', 0],
-        ['bo.png', 1],
+    expect(view.cards.map((c) => [c.character, c.defaultPosition])).toEqual([
+        ['6', 0],
+        ['7', 1],
     ]);
     expect(view.addsTo).toBeNull();
 });
@@ -283,30 +283,30 @@ test('keeps later positions after an empty greeting', () => {
         },
         hash,
     );
-    expect(items[0]!.card).toEqual({ avatar: 'a', id: 9, position: 2, hash: hash('B') });
+    expect(items[0]!.card).toEqual({ character: 'a', id: 9, position: 2, hash: hash('B') });
 });
 
 test("lists greetings in card order, each with the open chat's opening that is it", async () => {
-    const card = cardOf('cara.png', ['A', 'B', 'C'], 1, [0, 1, 2]);
+    const card = cardOf('5', ['A', 'B', 'C'], 1, [0, 1, 2]);
     const w = world(() => ({
-        swipes: card.greetings.map((text, k) => greetingAlt(text, 'cara.png', k)),
+        swipes: card.greetings.map((text, k) => greetingAlt(text, '5', k)),
         current: 1,
         cards: [card],
-        addsTo: 'cara.png',
+        addsTo: '5',
         firstMessageSwipes: [
             { nodeId: 'n0', greeting: null },
-            { nodeId: null, greeting: { avatar: 'cara.png', id: 2 } },
-            { nodeId: null, greeting: { avatar: 'other.png', id: 1 } },
-            { nodeId: 'n3', greeting: { avatar: 'cara.png', id: 0 } },
-            { nodeId: null, greeting: { avatar: 'cara.png', id: 1 } },
+            { nodeId: null, greeting: { character: '5', id: 2 } },
+            { nodeId: null, greeting: { character: '8', id: 1 } },
+            { nodeId: 'n3', greeting: { character: '5', id: 0 } },
+            { nodeId: null, greeting: { character: '5', id: 1 } },
         ],
     }));
-    await w.act('swipes.open', { target: { greetings: 'cara.png' }, tokenizer });
+    await w.act('swipes.open', { target: { greetings: '5' }, tokenizer });
     const view = await w.list();
     expect(view.items.map((i) => [i.id, i.card?.position, i.inChat])).toEqual([
-        ['card:0:cara.png', 0, { nodeId: 'n3' }],
-        ['card:1:cara.png', 1, { nodeId: null }],
-        ['card:2:cara.png', 2, { nodeId: null }],
+        ['card:0:5', 0, { nodeId: 'n3' }],
+        ['card:1:5', 1, { nodeId: null }],
+        ['card:2:5', 2, { nodeId: null }],
     ]);
     expect(view.chatOpen).toBe(true);
     expect(view.current).toBe(1);
@@ -314,13 +314,13 @@ test("lists greetings in card order, each with the open chat's opening that is i
 
 test('shows no greeting without an open chat of the character', async () => {
     const w = world(() => ({
-        swipes: [greetingAlt('A', 'cara.png', 0)],
+        swipes: [greetingAlt('A', '5', 0)],
         current: 0,
-        cards: [cardOf('cara.png', ['A'])],
-        addsTo: 'cara.png',
+        cards: [cardOf('5', ['A'])],
+        addsTo: '5',
         firstMessageSwipes: null,
     }));
-    await w.act('swipes.open', { target: { greetings: 'cara.png' }, tokenizer });
+    await w.act('swipes.open', { target: { greetings: '5' }, tokenizer });
     const view = await w.list();
     expect(view.chatOpen).toBe(false);
     expect(view.items[0]!.inChat).toBeNull();
@@ -445,26 +445,25 @@ test('empties the views on close', async () => {
 
 const greetingsWorld = (greetings: string[]) =>
     world(() => ({
-        swipes: greetings.map((text, k) => greetingAlt(text, 'cara.png', k)),
+        swipes: greetings.map((text, k) => greetingAlt(text, '5', k)),
         current: greetings.length > 0 ? 0 : null,
-        cards: [cardOf('cara.png', greetings, greetings.length > 0 ? 0 : null)],
-        addsTo: 'cara.png',
+        cards: [cardOf('5', greetings, greetings.length > 0 ? 0 : null)],
+        addsTo: '5',
         firstMessageSwipes: null,
     }));
 
 test('applies greeting operations to the card they name', async () => {
     const w = greetingsWorld(['A', 'B']);
-    await w.act('swipes.open', { target: { greetings: 'cara.png' }, tokenizer });
+    await w.act('swipes.open', { target: { greetings: '5' }, tokenizer });
     await w.list();
-    expect(await w.act('swipes.greeting', { op: 'default', avatar: 'cara.png', id: 1, hash: hash('B') })).toEqual({
+    expect(await w.act('swipes.greeting', { op: 'default', character: '5', id: 1, hash: hash('B') })).toEqual({
         changed: [],
         own: ['swipes.list', 'swipes.counts', 'swipes.matches'],
-        outcome: { firstMessage: null },
     });
-    await w.act('swipes.greeting', { op: 'delete', avatar: 'cara.png', id: 1, hash: hash('B') });
+    await w.act('swipes.greeting', { op: 'delete', character: '5', id: 1, hash: hash('B') });
     await w.act('swipes.greeting', {
         op: 'move',
-        avatar: 'cara.png',
+        character: '5',
         id: 1,
         hash: hash('B'),
         side: 'before',
@@ -472,55 +471,55 @@ test('applies greeting operations to the card they name', async () => {
         targetHash: hash('A'),
     });
     expect(w.state.ops).toEqual([
-        ['cara.png', { op: 'default', id: 1, hash: hash('B') }],
-        ['cara.png', { op: 'delete', id: 1, hash: hash('B') }],
-        ['cara.png', { op: 'move', id: 1, hash: hash('B'), side: 'before', target: 0, targetHash: hash('A') }],
+        ['5', { op: 'default', id: 1, hash: hash('B') }],
+        ['5', { op: 'delete', id: 1, hash: hash('B') }],
+        ['5', { op: 'move', id: 1, hash: hash('B'), side: 'before', target: 0, targetHash: hash('A') }],
     ]);
 });
 
 test("applies greeting-list operations to the open chat's character card", async () => {
     const w = world(() => ({
-        swipes: [greetingAlt('A', 'cara.png', 0, 'n0')],
+        swipes: [greetingAlt('A', '5', 0, 'n0')],
         current: 0,
-        cards: [cardOf('cara.png', ['A'])],
-        addsTo: 'cara.png',
+        cards: [cardOf('5', ['A'])],
+        addsTo: '5',
         firstMessageSwipes: null,
     }));
     await w.act('swipes.open', { target: { firstMessage: true }, tokenizer });
     await w.list();
-    const added = await w.act('swipes.add', { avatar: 'cara.png', text: 'New', change: 'p/1' });
+    const added = await w.act('swipes.add', { character: '5', text: 'New', change: 'p/1' });
     expect('outcome' in added && added.outcome).toEqual({ stored: 'New', id: 7 });
-    expect(w.state.ops).toEqual([['cara.png', { op: 'add', text: 'New' }]]);
-    expect(await w.edits()).toEqual({ includes: { 'cara.png/7': 'p/1' }, undo: [], redo: [] });
-    const blank = await w.act('swipes.add', { avatar: 'cara.png', text: ' \n', change: 'p/2' });
+    expect(w.state.ops).toEqual([['5', { op: 'add', text: 'New' }]]);
+    expect(await w.edits()).toEqual({ includes: { '5/7': 'p/1' }, undo: [], redo: [] });
+    const blank = await w.act('swipes.add', { character: '5', text: ' \n', change: 'p/2' });
     expect('outcome' in blank && blank.outcome).toEqual({ blank: true });
     w.state.same = { id: 0, position: 0 };
-    const same = await w.act('swipes.add', { avatar: 'cara.png', text: 'A', change: 'p/3' });
+    const same = await w.act('swipes.add', { character: '5', text: 'A', change: 'p/3' });
     expect('outcome' in same && same.outcome).toEqual({ same: 0 });
     expect(w.state.ops).toHaveLength(1);
 });
 
 test("updates each group member's card by its own greetings only", async () => {
     const w = world(() => ({
-        swipes: [greetingAlt('Hi', 'ann.png', 0), greetingAlt('Yo', 'bo.png', 0)],
+        swipes: [greetingAlt('Hi', '6', 0), greetingAlt('Yo', '7', 0)],
         current: 0,
-        cards: [cardOf('ann.png', ['Hi']), cardOf('bo.png', ['Yo'])],
+        cards: [cardOf('6', ['Hi']), cardOf('7', ['Yo'])],
         addsTo: null,
         firstMessageSwipes: null,
     }));
     await w.act('swipes.open', { target: { firstMessage: true }, tokenizer });
     await w.list();
-    await w.act('swipes.greeting', { op: 'delete', avatar: 'bo.png', id: 0, hash: hash('Yo') });
-    await w.act('swipes.greeting', { op: 'default', avatar: 'ann.png', id: 0, hash: hash('Hi') });
-    expect(await w.act('swipes.add', { avatar: 'ann.png', text: 'x', change: 'p/1' })).toMatchObject({
+    await w.act('swipes.greeting', { op: 'delete', character: '7', id: 0, hash: hash('Yo') });
+    await w.act('swipes.greeting', { op: 'default', character: '6', id: 0, hash: hash('Hi') });
+    expect(await w.act('swipes.add', { character: '6', text: 'x', change: 'p/1' })).toMatchObject({
         rejected: expect.any(String),
     });
-    expect(await w.act('swipes.greeting', { op: 'delete', avatar: 'cara.png', id: 0, hash: hash('Hi') })).toMatchObject(
+    expect(await w.act('swipes.greeting', { op: 'delete', character: '5', id: 0, hash: hash('Hi') })).toMatchObject(
         { rejected: expect.any(String) },
     );
     expect(w.state.ops).toEqual([
-        ['bo.png', { op: 'delete', id: 0, hash: hash('Yo') }],
-        ['ann.png', { op: 'default', id: 0, hash: hash('Hi') }],
+        ['7', { op: 'delete', id: 0, hash: hash('Yo') }],
+        ['6', { op: 'default', id: 0, hash: hash('Hi') }],
     ]);
 });
 
@@ -528,7 +527,7 @@ test("rejects greeting operations on a message's swipes", async () => {
     const w = world(() => swipes(['a']));
     await w.act('swipes.open', { target: { message: 'n0' }, tokenizer });
     await w.list();
-    expect(await w.act('swipes.add', { avatar: 'cara.png', text: 'x', change: 'p/1' })).toMatchObject({
+    expect(await w.act('swipes.add', { character: '5', text: 'x', change: 'p/1' })).toMatchObject({
         rejected: expect.any(String),
     });
     expect(w.state.ops).toEqual([]);
@@ -536,10 +535,10 @@ test("rejects greeting operations on a message's swipes", async () => {
 
 test('explains a rejected operation', async () => {
     const w = greetingsWorld(['A']);
-    await w.act('swipes.open', { target: { greetings: 'cara.png' }, tokenizer });
+    await w.act('swipes.open', { target: { greetings: '5' }, tokenizer });
     await w.list();
     w.state.reject = 'expected_hash does not match';
-    expect(await w.act('swipes.greeting', { op: 'delete', avatar: 'cara.png', id: 0, hash: 1 })).toEqual({
+    expect(await w.act('swipes.greeting', { op: 'delete', character: '5', id: 0, hash: 1 })).toEqual({
         rejected: 'expected_hash does not match',
     });
 });
@@ -642,19 +641,19 @@ test('rejects moving greetings', async () => {
 
 test("writes a card greeting's text as a shared document, and undoes the tab's write", async () => {
     const w = greetingsWorld(['Hi']);
-    w.state.texts['cara.png/0'] = 'Hi';
-    await w.act('swipes.open', { target: { greetings: 'cara.png' }, tokenizer });
+    w.state.texts['5/0'] = 'Hi';
+    await w.act('swipes.open', { target: { greetings: '5' }, tokenizer });
     await w.list();
     const write = {
-        avatar: 'cara.png',
+        character: '5',
         id: 0,
         text: 'Hi there',
         changes: [{ from: 2, to: 2, insert: ' there', deleted: '' }],
     };
     const written = await w.act('swipes.write', { ...write, change: 'p/1' });
     expect('outcome' in written && written.outcome).toEqual({ stored: 'Hi there' });
-    expect(w.state.texts['cara.png/0']).toBe('Hi there');
-    expect(await w.edits()).toEqual({ includes: { 'cara.png/0': 'p/1' }, undo: ['cara.png/0'], redo: [] });
+    expect(w.state.texts['5/0']).toBe('Hi there');
+    expect(await w.edits()).toEqual({ includes: { '5/0': 'p/1' }, undo: ['5/0'], redo: [] });
     const blank = await w.act('swipes.write', {
         ...write,
         text: '',
@@ -662,10 +661,10 @@ test("writes a card greeting's text as a shared document, and undoes the tab's w
         change: 'p/2',
     });
     expect('outcome' in blank && blank.outcome).toEqual({ blank: true });
-    await w.act('swipes.undo', { avatar: 'cara.png', id: 0 });
-    expect(w.state.texts['cara.png/0']).toBe('Hi');
-    expect(await w.edits()).toMatchObject({ undo: [], redo: ['cara.png/0'] });
-    expect(await w.act('swipes.write', { ...write, avatar: 'b.png', change: 'p/3' })).toEqual({
+    await w.act('swipes.undo', { character: '5', id: 0 });
+    expect(w.state.texts['5/0']).toBe('Hi');
+    expect(await w.edits()).toMatchObject({ undo: [], redo: ['5/0'] });
+    expect(await w.act('swipes.write', { ...write, character: '9', change: 'p/3' })).toEqual({
         rejected: 'No card to change.',
     });
 });

@@ -14,7 +14,16 @@ import { presetPorts } from './preset-ui-ports.js';
 import { heldOf } from './settings-held.js';
 import { coveredBy } from './settings-model/interface-places.js';
 import { settingNames } from '../public/scripts/setting-schemas.js';
+import { LINE_VIEW } from '@st/chats/protocol';
+import { chatsFeature } from '@st/chats/server';
+import { chatChanges } from './chats-changes.js';
+import { chatReads } from './chats-reads.js';
+import { tabChat } from './chat-request.js';
+import { MESSAGE_COUNTS_EVENT } from './message-count-service.js';
+import { pointOfTab } from './message-writer.js';
+import { changePoint } from './point-changes.js';
 import { swipesFeature } from '@st/swipes/server';
+import { swipesPorts } from './swipes-ports.js';
 import { activationsFeature } from '@st/activations/server';
 import { repliesFeature } from '@st/replies/server';
 import { RUNNING_VIEW } from '@st/replies/protocol';
@@ -47,7 +56,7 @@ import { PAGE as WORLDBUILDING_PAGE } from '@st/worldbuilding/protocol';
 import { tabPorts } from './tab-ports.js';
 import { readTabStates, writeTabState } from './tab-states.js';
 import { nameStylesPorts } from './name-styles-store.js';
-import { chatReadsBook, resolveChatLinkNameStyles } from './chat-links.js';
+import { chatReadsBook } from './chat-links.js';
 import { deviceHeaderOf, sessionHeaderOf } from './request-session.js';
 import { References } from './world-info/references.js';
 import { entrySettingsOf, worldbuildingEntryPorts } from './world-info/worldbuilding-entries.js';
@@ -62,10 +71,9 @@ import { activationRecordOf, resolvedActivations } from './world-info/activation
 import { countWithConnection } from './connection-counts.js';
 import { matchDefaultsOf } from './world-info/key-matching.js';
 import { WORLD_INFO_GLOBAL_DEFAULTS, worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
-import { unstoredGreetingNodeId } from '../public/scripts/node-identity.js';
 import { idIn, readSettingsFor, settingsContextOf, settingsWriteContextOf } from './settings-reads.js';
 import { pointOfSession } from './settings-places.js';
-import { presentIds } from './present.js';
+import { presentAt, presentIds } from './present.js';
 
 import { onUserStoreOpened, userStore } from './user-stores.js';
 import { TYPE } from './library-engine.js';
@@ -77,24 +85,13 @@ import { modelListOf, rememberModelList } from './model-lists.js';
 import { koboldFlavorsVersion } from './backend-status.js';
 import { default_settings as chatCompletionDefaults } from '../public/scripts/chat-completion-defaults.js';
 import { readAllSettings } from './settings-store.js';
-import { readCardGreetings } from './first-message-state.js';
 import { changeGreetings, writeGreeting } from './endpoints/characters.js';
-import { baseOf, mergeApart } from './draft-merge.js';
 import { editorGreeting, showEditorGreeting } from './tab-views.js';
-import { openTokenizer } from './endpoints/tokenizers-current.js';
-import { readTokenizerState } from './connection-state-header.js';
-import { TOKEN_KEY_KINDS, readCount, tokenKeyHash } from './token-count-store.js';
-import { textMatches } from './text-matches.js';
 import { damageMessage } from './damaged.js';
-import { getEngine } from '../engine/load.js';
 import { openReading, outsideReadings, reading } from '../engine/reads.js';
 import { actionsOf, duringAction } from './action-memory.js';
 import { isAutomatic, startAutomatic, stopAutomatic } from './automatic-replies.js';
 import { roundEvents, roundOf, runningRounds, stopRound } from './rounds.js';
-import { hashGreetingText } from './greeting-ops.js';
-import { scopedMacroSources, macroAuthorshipOf } from '../public/scripts/text-authorship.js';
-import { scopeMacroValues } from './message-macros.js';
-import { messageScopeOf } from './message-scope.js';
 import { chatSourceOf, connectionOf, connectionOfUpstream, limitedConnectionOf } from './connection.js';
 import { reportedContextList } from '@st/settings/model-limits';
 import { connectionStatus, hordeModelsSource, modelsSource, nanoGptProvidersSource, openRouterProvidersSource, openRouterQuantizationsSource, secretsSource, tokenizersSource } from './pick-sources.js';
@@ -113,18 +110,6 @@ const LIST_KEY = 'chat_backgrounds';
  * @returns {import('./users.js').UserDirectoryList}
  */
 const directoriesOf = user => /** @type {any} */ (user.directories);
-
-/**
- * @param {ViewContext} context
- */
-async function openChat(context) {
-    if (!context.chat) return null;
-    const store = await userStore(directoriesOf(context.user), context.user.handle);
-    const tree = BigInt(context.chat.tree);
-    const actor = { user: context.user.handle, session: context.actsFor };
-    const at = await store.chats.landingOf(tree, actor);
-    return { store, tree, actor, at };
-}
 
 /**
  * @param {User} user
@@ -225,25 +210,24 @@ const backgroundPorts = {
     },
     chat: {
         async list(context) {
-            const chat = await openChat(context);
+            const chat = await tabChat(context);
             if (!chat) return null;
-            const there = await chat.store.chats.stateAt({ tree: chat.tree, at: chat.at, session: chat.actor.session });
-            const state = there && 'state' in there ? there.state : {};
-            return Array.isArray(state[LIST_KEY]) ? state[LIST_KEY].filter(x => typeof x === 'string') : [];
+            const list = (await chat.store.chats.held(chat.tree, (await pointOfTab(chat)).at))[LIST_KEY];
+            return Array.isArray(list) ? list.filter(x => typeof x === 'string') : [];
         },
         async write(context, list) {
-            const chat = await openChat(context);
+            const chat = await tabChat(context);
             if (!chat) throw new Error('No chat is open');
-            const merged = await chat.store.chats.mergeMetadata({ tree: chat.tree, at: chat.at, set: { [LIST_KEY]: list }, unset: [], actor: chat.actor });
-            if (!merged.ok) throw new Error(`cannot write chat state: ${merged.reason}`);
+            const written = await changePoint(chat, context, undefined, () => ({ set: { [LIST_KEY]: list } }));
+            if ('refused' in written) throw new Error(`cannot write the chat's backgrounds: ${written.refused}`);
+            await showTabsChat(context);
         },
         async saveImage(context, upload) {
-            const chat = await openChat(context);
+            const chat = await tabChat(context);
             if (!chat) throw new Error('No chat is open');
             const directories = directoriesOf(context.user);
-            const speaker = (await chat.store.people.speakers([chat.tree])).get(chat.tree);
-            const [key] = await chat.store.lib.store.libraryKeys([chat.tree]);
-            const folder = sanitize(speaker?.name || key?.key || 'chat');
+            const { people } = await presentAt(chat.store.lib, await pointOfTab(chat));
+            const folder = sanitize(people.length === 1 ? people[0].name : '') || 'chat';
             const extension = path.extname(upload.name).toLowerCase();
             if (!IMAGE_EXTENSIONS.has(extension.slice(1))) throw new Error(`not an image: ${upload.name}`);
             const target = path.join(directories.userImages, folder, sanitize(`${folder}_${humanizedDateTime()}${extension}`));
@@ -433,216 +417,6 @@ const settingsPorts = {
 };
 
 
-const COUNTING_AT_ONCE = 2;
-
-const WHOLE = { offset: 0, limit: Number.MAX_SAFE_INTEGER };
-
-/**
- * @param {ViewContext} context
- */
-async function chatOfTab(context) {
-    if (!context.chat) return null;
-    const store = await userStore(directoriesOf(context.user), context.user.handle);
-    const tree = BigInt(context.chat.tree);
-    const [key] = await store.lib.store.libraryKeys([tree]);
-    const avatar = key && key.type !== TYPE.group ? key.key : null;
-    const groupId = key && key.type === TYPE.group ? key.key : null;
-    return { store, tree, avatar, groupId, actor: { user: context.user.handle, session: context.actsFor } };
-}
-
-/**
- * @param {Record<string, any>} entry chat engine swipe; card greetings (and openings standing in for them) are dated
- *   by `written`, the time the card wrote the greeting text
- * @param {string | null} [avatar] chat character; owner of card greetings for openings without `original_avatar`
- * @returns {import('@st/swipes/server').Swipe}
- */
-const swipeOf = (entry, avatar = null) => ({
-    authorship: authorshipOf(entry),
-    id: entry.node_id ?? unstoredGreetingNodeId(entry, avatar) ?? '',
-    nodeId: entry.node_id ?? null,
-    greeting: greetingOf(entry.greeting),
-    text: typeof entry.mes === 'string' ? entry.mes : '',
-    name: typeof entry.name === 'string' ? entry.name : '',
-    isUser: !!entry.is_user,
-    isSystem: !!entry.is_system,
-    date: 'written' in entry ? entry.written : typeof entry.send_date === 'string' || typeof entry.send_date === 'number' ? entry.send_date : null,
-});
-
-/**
- * @param {Record<string, any>} entry chat engine swipe
- * @returns {import('@st/swipes/protocol').Authorship | null}
- */
-function authorshipOf(entry) {
-    const { persona } = messageScopeOf(entry);
-    const authorship = macroAuthorshipOf(entry);
-    return persona === null && authorship === null ? null : { persona, generated: authorship?.generated ?? [] };
-}
-
-/**
- * @param {unknown} greeting an opening's `greeting` (card greeting reference)
- * @returns {{ avatar: string, id: number } | null}
- */
-function greetingOf(greeting) {
-    const g = /** @type {{ avatar?: unknown, id?: unknown } | null | undefined} */ (greeting);
-    return typeof g?.avatar === 'string' && g.avatar !== '' && Number.isInteger(g.id) ? { avatar: g.avatar, id: /** @type {number} */ (g.id) } : null;
-}
-
-/**
- * @param {string} avatar
- * @param {import('./first-message-state.js').CardGreetingList} card
- * @returns {import('@st/swipes/server').ListedCard}
- */
-const listedCard = (avatar, card) => ({ avatar, ids: card.ids, greetings: card.texts, defaultPosition: card.defaultIndex });
-
-/**
- * @param {import('@st/server-ui').ViewContext} context
- * @param {import('@st/swipes/protocol').TokenizerState} tokenizer
- */
-async function tokenizerOf(context, tokenizer) {
-    const state = readTokenizerState(tokenizer);
-    if (!state) return null;
-    const directories = directoriesOf(context.user);
-    return openTokenizer(state, directories, { settingsContext: await settingsContextOf(directories, { tab: context }) });
-}
-
-/**
- * @param {import('@st/server-ui').ViewContext} context
- * @param {import('@st/swipes/protocol').Target} target
- * @returns {Promise<import('@st/swipes/server').Listed | null>}
- */
-async function listedSwipes(context, target) {
-    if ('message' in target) {
-        const store = await userStore(directoriesOf(context.user), context.user.handle);
-        const found = await store.chats.swipes({ node_id: target.message });
-        if (!found) return null;
-        return { swipes: found.swipes.map(entry => swipeOf(entry)), current: found.selected, cards: [], addsTo: null, firstMessageSwipes: null };
-    }
-    const chat = await chatOfTab(context);
-    if ('firstMessage' in target) {
-        if (!chat) return null;
-        const offered = await chat.store.chats.cardGreetings(chat.tree);
-        const firstMessageSwipes = await chat.store.chats.firstMessageSwipes({ tree: chat.tree, actor: chat.actor, range: WHOLE });
-        const avatars = chat.avatar ? [chat.avatar] : [...new Set(offered.avatars.filter(a => a !== ''))];
-        const cardGreetings = await Promise.all(avatars.map(avatar => readCardGreetings(chat.store, avatar)));
-        return {
-            swipes: firstMessageSwipes.swipes.map(entry => swipeOf(entry, chat.avatar)),
-            current: firstMessageSwipes.total > 0 ? firstMessageSwipes.default_index : null,
-            cards: avatars.flatMap((avatar, i) => (cardGreetings[i] ? [listedCard(avatar, /** @type {import('./first-message-state.js').CardGreetingList} */ (cardGreetings[i]))] : [])),
-            addsTo: chat.avatar && cardGreetings[0] ? chat.avatar : null,
-            firstMessageSwipes: null,
-        };
-    }
-    const store = chat?.store ?? await userStore(directoriesOf(context.user), context.user.handle);
-    const card = await readCardGreetings(store, target.greetings);
-    if (!card) return null;
-    const offered = chat ? await chat.store.chats.cardGreetings(chat.tree) : null;
-    const inChat = chat && (chat.avatar === target.greetings || offered?.avatars.includes(target.greetings))
-        ? await chat.store.chats.firstMessageSwipes({ tree: chat.tree, actor: chat.actor, range: WHOLE })
-        : null;
-    return {
-        swipes: card.texts.map((text, k) => {
-            const greeting = { avatar: target.greetings, id: card.ids[k] };
-            return { id: unstoredGreetingNodeId({ extra: { greeting_id: greeting.id } }, greeting.avatar) ?? '', nodeId: null, greeting, text, name: card.name, isUser: false, isSystem: false, date: card.written[k] ?? null };
-        }),
-        current: card.defaultIndex,
-        cards: [listedCard(target.greetings, card)],
-        addsTo: target.greetings,
-        firstMessageSwipes: inChat ? inChat.swipes.map(entry => ({ nodeId: typeof entry.node_id === 'string' ? entry.node_id : null, greeting: greetingOf(entry.greeting) })) : null,
-    };
-}
-
-/**
- * Adds macro values to each listed swipe. Evaluated outside the chat, so message macros see no messages.
- * @param {import('@st/server-ui').ViewContext} context
- * @param {import('@st/swipes/protocol').Target} target
- * @param {import('@st/swipes/server').Listed | null} listed
- * @returns {Promise<import('@st/swipes/server').Listed | null>}
- */
-async function withMacroValues(context, target, listed) {
-    if (!listed) return listed;
-    const macroRequests = listed.swipes.map(a => ({
-        sources: scopedMacroSources(a.text, a.authorship ?? null),
-        speaker: a.isUser ? null : a.name,
-        persona: a.authorship?.persona ?? null,
-    }));
-    if (!macroRequests.some(each => each.sources.length > 0)) return listed;
-    const chat = await chatOfTab(context);
-    const owner = 'greetings' in target ? { avatar: target.greetings, groupId: null } : { avatar: chat?.avatar ?? null, groupId: chat?.groupId ?? null };
-    const key = (/** @type {{ speaker: string | null, persona?: string | null }} */ each) => JSON.stringify([each.speaker, each.persona ?? null]);
-    const byScope = new Map((await scopeMacroValues(directoriesOf(context.user), owner, macroRequests)).map(each => [key(each), { values: each.values, ...(each.about ? { about: each.about } : {}) }]));
-    return { ...listed, swipes: listed.swipes.map((a, i) => ({ ...a, macros: byScope.get(key(macroRequests[i])) ?? { values: {} } })) };
-}
-
-/** @type {import('@st/swipes/server').Ports} */
-const swipesPorts = {
-    async list(context, target) {
-        return withMacroValues(context, target, await listedSwipes(context, target));
-    },
-    hash: text => hashGreetingText(text),
-    counts: {
-        async stored(context, tokenizer, texts) {
-            const opened = await tokenizerOf(context, tokenizer);
-            const identity = opened ? await opened.identity() : null;
-            if (identity === null) return texts.map(() => null);
-            return Promise.all(texts.map(text => text === ''
-                ? 0
-                : readCount(directoriesOf(context.user), identity, tokenKeyHash(TOKEN_KEY_KINDS.TEXT, text)).catch(() => null)));
-        },
-        async count(context, tokenizer, texts, each) {
-            const opened = await tokenizerOf(context, tokenizer);
-            if (!opened) {
-                texts.forEach((_, i) => each(i, null));
-                return;
-            }
-            const counter = await opened.storedCounter();
-            let next = 0;
-            let stopped = false;
-            const worker = async () => {
-                for (let i = next++; i < texts.length && !stopped; i = next++) {
-                    const text = texts[i];
-                    if (!each(i, text === '' ? 0 : await counter.countText(text).catch(() => null))) stopped = true;
-                    await new Promise(resolve => setImmediate(resolve));
-                }
-            };
-            await Promise.all(Array.from({ length: COUNTING_AT_ONCE }, worker));
-            await opened.writeTokenCounts();
-        },
-    },
-    match: (query, texts) => textMatches(getEngine(), query, texts),
-    async greeting(context, avatar, op) {
-        const directories = directoriesOf(context.user);
-        const store = await userStore(directories, context.user.handle);
-        const actor = { user: context.user.handle, session: context.actsFor };
-        const chat = await chatOfTab(context);
-        const group = chat?.groupId ? { tree: chat.tree, groupId: chat.groupId } : undefined;
-        const { result, firstMessage } = await changeGreetings({ directories, store, actor, avatar, change: op, group });
-        if (result.ok) return { ok: true, firstMessage: firstMessage && group ? { ...firstMessage, group_id: group.groupId } : firstMessage, ...(Number.isInteger(result.id) ? { id: result.id } : {}) };
-        const same = Number.isInteger(result.sameId) ? { id: result.sameId, position: result.same ?? (await store.lib.greetingModel(avatar)).greetings.findIndex(greeting => greeting.id === result.sameId) } : undefined;
-        return { ok: false, reason: result.reason ?? 'The greetings changed elsewhere; reload and try again.', ...(same ? { same } : {}) };
-    },
-    async move(context, nodeId, insertAt) {
-        const chat = await chatOfTab(context);
-        if (!chat) return { ok: false, reason: 'No chat is open.' };
-        return chat.store.chats.placeMessage({ tree: chat.tree, node_id: nodeId, insertAt, actor: chat.actor });
-    },
-    async editGreeting(context, avatar, id, decide) {
-        const directories = directoriesOf(context.user);
-        const store = await userStore(directories, context.user.handle);
-        const actor = { user: context.user.handle, session: context.session };
-        const edit = /** @type {(current: string) => { value: string } | { refused: string }} */ (/** @type {unknown} */ (decide));
-        const written = await writeGreeting({ directories, store, avatar, id, edit, actor });
-        if (typeof written === 'string' || !('change' in written)) return written;
-        const optional = (/** @type {bigint | null} */ change) => (change === null ? null : String(change));
-        const made = { change: optional(written.change), previous: optional(written.previous), value: written.value };
-        return 'before' in written ? { ...made, before: written.before ?? null } : made;
-    },
-    async greetingAround(user, avatar, id, to, from) {
-        return (await libOf(user)).greetingChange(avatar, id, BigInt(to), BigInt(from));
-    },
-    baseOf: (text, changes) => baseOf(text, changes),
-    mergeApart,
-};
-
 const START_LENGTH = 200;
 
 /**
@@ -685,7 +459,7 @@ const repliesPorts = {
             type: current.type,
             after: current.after,
             speaker: current.speaker,
-            waiting: round.waiting.map(({ avatar }) => avatar),
+            waiting: round.waiting.map(({ id: next }) => String(next)),
         };
     }),
     async stop(user, id) {
@@ -771,6 +545,7 @@ onUserStoreOpened(({ lib, events, root, handle }) => {
         ui.storeChanged(user, changes);
         outsideReadings(() => tabs.storeChanged(user, changes)).catch(error => console.error('[tabs] cannot close pages with deleted subjects:', error));
     });
+    events.on(MESSAGE_COUNTS_EVENT, () => ui.changed(user, [LINE_VIEW]));
     // Job steps keep found loops in memory only, so refresh the view.
     events.on('worldbuildingJobStep', () => ui.changed(user, ['worldbuilding.loopsLeftByJobs']));
 });
@@ -825,7 +600,6 @@ export const characterEditor = characterEditorFeature(characterEditorPorts({ lib
         return showEditorGreeting(document, tab, { user: context.user.handle, session: context.session }, avatar, id, order);
     },
 } }));
-resolveChatLinkNameStyles((context, scope, things, o) => nameStyles.nameStylesOf(context, scope, things, o));
 
 /**
  * @param {import('@st/server-ui').User} user
@@ -1075,10 +849,27 @@ const characters = charactersFeature(characterPorts({
     },
 }));
 
+const chats = chatsFeature({
+    ...chatReads({ nameStylesFor: nameStyles.nameStylesFor }),
+    ...chatChanges({
+        shows: (context, tree) => ui.showChat(context.user, context.session, context.device, { tree }),
+        historyDeleted: (user, history) => tabs.treeDeleted(user, history),
+    }),
+});
+
+/**
+ * Follows the tab to the chat its session is in.
+ * @param {ViewContext} context
+ */
+async function showTabsChat(context) {
+    const at = await (await userStore(directoriesOf(context.user), context.user.handle)).chats.pointer(context.actsFor);
+    if (at) ui.showChat(context.user, context.session, context.device, { tree: String(at.tree) });
+}
+
 /** @param {unknown} error e.g. the account was closed */
 const notRemembered = error => console.warn('[actions] an action is not remembered:', error);
 
-export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isToken: isTokenSetting }), swipesFeature(swipesPorts), activationsFeature(activationsPorts), repliesFeature(repliesPorts), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature, characters, binFeature(binPorts)], {
+export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isToken: isTokenSetting }), chats, swipesFeature(swipesPorts), activationsFeature(activationsPorts), repliesFeature(repliesPorts), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature, characters, binFeature(binPorts)], {
     sessionStore: {
         read: async (user, session) => readTabStates(await libOf(user), session),
         write: async (user, session, name, value) => writeTabState(await libOf(user), session, name, value),

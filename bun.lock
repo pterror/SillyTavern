@@ -59,6 +59,7 @@
         "@st/bin": "workspace:*",
         "@st/character-editor": "workspace:*",
         "@st/characters": "workspace:*",
+        "@st/chats": "workspace:*",
         "@st/help": "workspace:*",
         "@st/name-styles": "workspace:*",
         "@st/personas": "workspace:*",
@@ -244,6 +245,17 @@
         "@st/protocol": "workspace:*",
         "@st/server-ui": "workspace:*",
         "solid-js": "2.0.0",
+        "valibot": "1.5.0",
+      },
+      "devDependencies": {
+        "vite-plus": "1.1.0",
+      },
+    },
+    "packages/features/chats": {
+      "name": "@st/chats",
+      "dependencies": {
+        "@st/protocol": "workspace:*",
+        "@st/server-ui": "workspace:*",
         "valibot": "1.5.0",
       },
       "devDependencies": {
@@ -1076,6 +1088,8 @@
     "@st/character-editor": ["@st/character-editor@workspace:packages/features/character-editor"],
 
     "@st/characters": ["@st/characters@workspace:packages/features/characters"],
+
+    "@st/chats": ["@st/chats@workspace:packages/features/chats"],
 
     "@st/help": ["@st/help@workspace:packages/features/help"],
 

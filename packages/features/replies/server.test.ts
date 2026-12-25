@@ -20,8 +20,8 @@ const round = (id: string, session: string | null) => ({
     turn: 0,
     type: 'normal',
     after: null,
-    speaker: { avatar: 'ada.png', name: 'Ada' },
-    waiting: ['bo.png'],
+    speaker: { id: '3', avatar: 'ada.png', name: 'Ada' },
+    waiting: ['4'],
 });
 
 function feature() {

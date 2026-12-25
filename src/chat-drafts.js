@@ -1,4 +1,4 @@
-import { ChatEngine, draftWriteOf, greetingGroup } from './chat-engine.js';
+import { ChatEngine, greetingGroup } from './chat-engine.js';
 import { idIn } from './settings-reads.js';
 
 /** @typedef {import('./chat-engine.js').DraftOwner} DraftOwner */
@@ -66,28 +66,4 @@ export async function endDraft(chat) {
     const owner = await chat.store.chats.endOwner({ tree: chat.tree, actor: chat.session.reader() });
     const wire = await wireOwnerOf(chat.store, owner);
     return wire === null ? undefined : { owner: wire, text: await chat.store.chats.draftOf(owner) };
-}
-
-/**
- * One frame per draft written by `records`, with the source `tab` and `change` so that tab reapplies only later
- * edits.
- * @param {import('./user-stores.js').UserStore} store
- * @param {Record<string, any>[]} records
- * @returns {Promise<{ type: 'draft', history: string, owner: WireDraftOwner, text: string, tab?: string, change?: string }[]>}
- */
-export async function draftFrames(store, records) {
-    const frames = [];
-    for (const r of records) {
-        if (r.kind !== 'draftValue' && r.kind !== 'draftEdit') continue;
-        /** @type {DraftOwner} */
-        const owner = r.message !== undefined
-            ? { message: r.message }
-            : { tree: r.tree, ...(r.group ? { group: r.group } : {}) };
-        const written = draftWriteOf(r) ?? { text: await store.chats.draftOf(owner) };
-        const wire = await wireOwnerOf(store, owner);
-        const tree = 'message' in owner ? (await store.chats.stored([owner.message])).get(owner.message)?.owner : owner.tree;
-        if (wire === null || tree === undefined) continue;
-        frames.push({ type: /** @type {const} */ ('draft'), history: String(tree), owner: wire, ...written });
-    }
-    return frames;
 }

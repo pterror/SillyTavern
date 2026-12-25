@@ -24,7 +24,7 @@ export type Swipe = {
     id: string;
     nodeId: string | null;
     /** Card greeting this is (for a stored opening, the greeting it links to). */
-    greeting: { avatar: string; id: number } | null;
+    greeting: { character: string; id: number } | null;
     text: string;
     name: string;
     isUser: boolean;
@@ -36,7 +36,7 @@ export type Swipe = {
 };
 
 /** `ids[k]` is the id of `greetings[k]`. */
-export type ListedCard = { avatar: string; ids: number[]; greetings: string[]; defaultPosition: number | null };
+export type ListedCard = { character: string; ids: number[]; greetings: string[]; defaultPosition: number | null };
 
 export type Listed = {
     swipes: Swipe[];
@@ -49,7 +49,7 @@ export type Listed = {
      * The open chat's openings when the list is of a card the chat offers, else null. `nodeId` is null for a card
      * greeting no stored opening holds.
      */
-    firstMessageSwipes: { nodeId: string | null; greeting: { avatar: string; id: number } | null }[] | null;
+    firstMessageSwipes: { nodeId: string | null; greeting: { character: string; id: number } | null }[] | null;
 };
 
 export type Ports = {
@@ -68,11 +68,11 @@ export type Ports = {
     match(query: string, texts: string[]): (number[] | null)[];
     greeting(
         context: ActionContext,
-        avatar: string,
+        character: string,
         op: GreetingChange,
     ): Promise<
         // `id`: the added greeting's.
-        | { ok: true; firstMessage: unknown; id?: number }
+        | { ok: true; id?: number }
         | { ok: false; reason: string; same?: { id: number; position: number } }
     >;
     move(
@@ -84,13 +84,13 @@ export type Ports = {
     // queue, the tab as the actor (`writeGreeting` in src/endpoints/characters.js, `LibraryEngine.greetingChange`).
     editGreeting(
         context: ActionContext,
-        avatar: string,
+        character: string,
         id: number,
         decide: Parameters<DocumentPorts['edit']>[1],
     ): ReturnType<DocumentPorts['edit']>;
     greetingAround(
         user: User,
-        avatar: string,
+        character: string,
         id: number,
         to: string,
         from: string,
@@ -118,9 +118,9 @@ const REFUSED: Record<Exclude<ReverseReason, 'nothing'> | 'malformed', string> =
     changed: 'Changed elsewhere since.',
 };
 
-/** A `swipes.greeting` op without `avatar`, or an add (`swipes.add`). */
+/** A `swipes.greeting` op without `character`, or an add (`swipes.add`). */
 export type GreetingChange =
-    | (GreetingOp extends infer Op ? (Op extends unknown ? Omit<Op, 'avatar'> : never) : never)
+    | (GreetingOp extends infer Op ? (Op extends unknown ? Omit<Op, 'character'> : never) : never)
     | { op: 'add'; text: string };
 
 function newOpenList(target: Target, tokenizer: TokenizerState | null): OpenList {
@@ -178,12 +178,15 @@ const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 const sameTarget = (a: Target, b: Target) => JSON.stringify(a) === JSON.stringify(b);
 
-const sameGreeting = (a: { avatar: string; id: number } | null, b: { avatar: string; id: number } | null) =>
-    a !== null && b !== null && a.avatar === b.avatar && a.id === b.id;
+const sameGreeting = (
+    a: { character: string; id: number } | null,
+    b: { character: string; id: number } | null,
+) =>
+    a !== null && b !== null && a.character === b.character && a.id === b.id;
 
 export function cardViewOf(card: ListedCard, hash: (text: string) => number): CardView {
     return {
-        avatar: card.avatar,
+        character: card.character,
         ids: card.ids,
         greetings: card.greetings,
         hashes: card.greetings.map((text) => hash(text)),
@@ -192,12 +195,12 @@ export function cardViewOf(card: ListedCard, hash: (text: string) => number): Ca
 }
 
 export function itemsOf(listed: Listed, hash: (text: string) => number): Item[] {
-    const cards = new Map(listed.cards.map((card) => [card.avatar, card]));
+    const cards = new Map(listed.cards.map((card) => [card.character, card]));
     const cardGreetingRefOf = (greeting: Swipe['greeting']) => {
-        const card = greeting === null ? undefined : cards.get(greeting.avatar);
+        const card = greeting === null ? undefined : cards.get(greeting.character);
         const position = card?.ids.indexOf(greeting!.id) ?? -1;
         if (card === undefined || position < 0) return null;
-        return { avatar: card.avatar, id: greeting!.id, position, hash: hash(card.greetings[position]!) };
+        return { character: card.character, id: greeting!.id, position, hash: hash(card.greetings[position]!) };
     };
     return listed.swipes.map((a, index) => {
         const inChat = listed.firstMessageSwipes?.find((swipe) => sameGreeting(swipe.greeting, a.greeting));
@@ -231,18 +234,22 @@ export function swipesFeature(ports: Ports) {
             state.set(session, change(state.get(session) ?? { undo: [], redo: [], includes: {} })),
     });
     // The greeting's text, for a card the open list may change; null for any other.
-    const greetingOf = (context: ActionContext, avatar: string, id: number): DocumentPorts | null => {
-        if (openListOf(context)?.cards.has(avatar) !== true) return null;
+    const greetingOf = (context: ActionContext, character: string, id: number): DocumentPorts | null => {
+        if (openListOf(context)?.cards.has(character) !== true) return null;
         return {
-            edit: (_part, decide) => ports.editGreeting(context, avatar, id, decide),
-            around: (_part, to, from) => ports.greetingAround(context.user, avatar, id, to, from),
+            edit: (_part, decide) => ports.editGreeting(context, character, id, decide),
+            around: (_part, to, from) => ports.greetingAround(context.user, character, id, to, from),
         };
     };
-    const reverse = (context: ActionContext, { avatar, id }: { avatar: string; id: number }, from: 'undo' | 'redo') =>
+    const reverse = (
+        context: ActionContext,
+        { character, id }: { character: string; id: number },
+        from: 'undo' | 'redo',
+    ) =>
         documents.inLane(context.session, async (): Promise<ActionResult> => {
-            const greeting = greetingOf(context, avatar, id);
+            const greeting = greetingOf(context, character, id);
             if (greeting === null) return { rejected: NO_CARD };
-            const done = await documents.reverse(context.session, greeting, greetingPart(avatar, id), from);
+            const done = await documents.reverse(context.session, greeting, greetingPart(character, id), from);
             if ('done' in done) return { changed: [EDITS_VIEW], own: [...VIEWS, EDITS_VIEW] };
             if (done.rejected === 'nothing')
                 return { rejected: from === 'undo' ? 'Nothing to undo.' : 'Nothing to redo.' };
@@ -287,7 +294,7 @@ export function swipesFeature(ports: Ports) {
         const items = itemsOf(listed, hash).map((item) => entity(`swipes.item:${scope}:${item.id}`, item));
         openList.items = items;
         openList.current = listed.current;
-        openList.cards = new Set(listed.cards.map((card) => card.avatar));
+        openList.cards = new Set(listed.cards.map((card) => card.character));
         openList.addsTo = listed.addsTo;
         return { listed, items, hash };
     };
@@ -310,7 +317,7 @@ export function swipesFeature(ports: Ports) {
             total: items.length,
             complete: true,
             current: listed.current,
-            cards: listed.cards.map((card) => entity(`swipes.card:${card.avatar}`, cardViewOf(card, hash))),
+            cards: listed.cards.map((card) => entity(`swipes.card:${card.character}`, cardViewOf(card, hash))),
             addsTo: listed.addsTo,
             chatOpen: listed.firstMessageSwipes !== null,
         };
@@ -471,42 +478,42 @@ export function swipesFeature(ports: Ports) {
                 openList.query = query;
                 return { changed: [MATCHES_VIEW] };
             },
-            'swipes.greeting': async (context, { avatar, ...op }) => {
+            'swipes.greeting': async (context, { character, ...op }) => {
                 const openList = openListOf(context);
-                if (openList === null || !openList.cards.has(avatar)) return { rejected: NO_CARD };
-                const result = await ports.greeting(context, avatar, op);
+                if (openList === null || !openList.cards.has(character)) return { rejected: NO_CARD };
+                const result = await ports.greeting(context, character, op);
                 if (!result.ok) {
                     return {
                         rejected: result.reason,
                         ...(result.same === undefined ? {} : { outcome: { same: result.same } }),
                     };
                 }
-                return { ...wrote, outcome: { firstMessage: result.firstMessage } };
+                return wrote;
             },
-            'swipes.write': (context, { avatar, id, ...payload }) =>
+            'swipes.write': (context, { character, id, ...payload }) =>
                 documents.inLane(context.session, async (): Promise<ActionResult> => {
-                    const greeting = greetingOf(context, avatar, id);
+                    const greeting = greetingOf(context, character, id);
                     if (greeting === null) return { rejected: NO_CARD };
-                    const written = await documents.write(context.session, greeting, greetingPart(avatar, id), payload);
+                    const written = await documents.write(context.session, greeting, greetingPart(character, id), payload);
                     if ('rejected' in written) return { rejected: REFUSED[written.rejected] };
                     const { outcome } = written;
                     if ('stored' in outcome) return { changed: [EDITS_VIEW], own: [...VIEWS, EDITS_VIEW], outcome };
                     return { changed: [], own: 'stale' in outcome ? [LIST_VIEW] : [], outcome };
                 }),
-            'swipes.add': (context, { avatar, text, change }) =>
+            'swipes.add': (context, { character, text, change }) =>
                 documents.inLane(context.session, async (): Promise<ActionResult> => {
                     const openList = openListOf(context);
-                    if (openList === null || avatar !== openList.addsTo || !openList.cards.has(avatar))
+                    if (openList === null || character !== openList.addsTo || !openList.cards.has(character))
                         return { rejected: 'No card to add to.' };
                     if (text.trim() === '') return { changed: [], outcome: { blank: true } satisfies AddOutcome };
-                    const added = await ports.greeting(context, avatar, { op: 'add', text });
+                    const added = await ports.greeting(context, character, { op: 'add', text });
                     if ('reason' in added) {
                         if (added.same === undefined) return { rejected: added.reason };
                         return { changed: [], outcome: { same: added.same.id } satisfies AddOutcome };
                     }
                     if (!('id' in added)) return { rejected: REFUSED.gone };
                     const now = state.get(context.session) ?? { undo: [], redo: [], includes: {} };
-                    const includes = { ...now.includes, [greetingPart(avatar, added.id)]: change };
+                    const includes = { ...now.includes, [greetingPart(character, added.id)]: change };
                     state.set(context.session, { ...now, includes });
                     const outcome: AddOutcome = { stored: text, id: added.id };
                     return { changed: [EDITS_VIEW], own: [...VIEWS, EDITS_VIEW], outcome };

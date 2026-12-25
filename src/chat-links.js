@@ -3,25 +3,17 @@ import { storedImageUrl } from '@st/name-styles/name-style';
 
 import { getStringHash } from '../public/scripts/hash-utils.js';
 import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
-import { CHAT_LINKS_NAME_STYLES } from '../public/scripts/name-scopes.js';
-import { TYPE } from './library-codes.js';
-import { LOREBOOK, PRESENT, lorebookKey, lorebookValue } from './held.js';
+import { lorebookKey, lorebookValue } from './held.js';
 import { readSettingsFor, settingsContextOf } from './settings-reads.js';
-import { onUserStoreOpened, userStore } from './user-stores.js';
-import { reading } from '../engine/reads.js';
 import { matchDefaultsOf } from './world-info/key-matching.js';
 import { everyLorebook, lorebooksAt } from './world-info/lorebooks-at.js';
 import { References, linksAmong } from './world-info/references.js';
 
-const TRACKED_MESSAGES_MAX = 256;
-const TRACKED_SESSIONS_MAX = 256;
-
 /**
  * @typedef {{ of: number, links: [number, number, string][], complete: boolean }} MessageLinks
  * @typedef {{ world: string, picture: string | null }} LinkedEntry
- * @typedef {{ messages: Record<string, MessageLinks>, entries: Record<string, LinkedEntry>, nameStyles: import('@st/protocol/name-styles').NameStyles }} ChatLinks
+ * @typedef {{ messages: Record<string, MessageLinks>, entries: Record<string, LinkedEntry> }} ChatLinks `entries` by place
  * @typedef {{ nodeId: string, text: string }} LinkedText
- * @typedef {{ directories: import('./users.js').UserDirectoryList, handle: string, tree: bigint, nodeIds: string[] }} TrackedLinks
  */
 
 /**
@@ -108,66 +100,6 @@ function referencesOf(directories, store) {
     return new References(store.lib, { defaults: matchDefaultsOf(globals) });
 }
 
-/** @type {Map<string, TrackedLinks>} */
-const trackedBySession = new Map();
-
-/** @typedef {(context: import('@st/server-ui').ViewContext, scope: string, things: string[], o: { adding: boolean }) => Promise<import('@st/protocol/name-styles').NameStyles>} NameStylesOf */
-
-/** @type {NameStylesOf} */
-let nameStylesOf = async () => ({ styles: {}, things: {} });
-
-/**
- * Sets the name-style resolver; called by the server wiring.
- * @param {NameStylesOf} resolve
- */
-export function resolveChatLinkNameStyles(resolve) {
-    nameStylesOf = resolve;
-}
-
-/**
- * Drops tracked links for all sessions of user `handle` (e.g. account closed).
- * @param {string} handle
- */
-export function forgetChatLinks(handle) {
-    for (const [session, sessionLinks] of [...trackedBySession]) {
-        if (sessionLinks.handle === handle) trackedBySession.delete(session);
-    }
-}
-
-/**
- * @param {string} session
- * @param {TrackedLinks} sessionLinks
- */
-function track(session, sessionLinks) {
-    trackedBySession.delete(session);
-    trackedBySession.set(session, sessionLinks);
-    for (const old of trackedBySession.keys()) {
-        if (trackedBySession.size <= TRACKED_SESSIONS_MAX) break;
-        trackedBySession.delete(old);
-    }
-}
-
-/**
- * @param {import('./users.js').UserDirectoryList} directories
- * @param {import('./user-stores.js').UserStore} store
- * @param {{ session: string, point: import('./held.js').Point }} chat
- * @param {LinkedText[]} texts newest first
- * @param {{ adding: boolean, handle: string }} o
- * @returns {Promise<ChatLinks>}
- */
-async function linksFor(directories, store, chat, texts, { adding, handle }) {
-    const books = await chatLorebooks(directories, store, chat.point);
-    const found = books.length && texts.length
-        ? await linksOfTexts(referencesOf(directories, store), books, texts)
-        : { messages: Object.fromEntries(texts.map(({ nodeId, text }) => [nodeId, { of: getStringHash(text), links: [], complete: true }])), things: [] };
-    const foundIds = Object.keys(found.messages);
-    const before = trackedBySession.get(chat.session);
-    const kept = adding && before?.tree === chat.point.tree ? before.nodeIds.filter(id => !foundIds.includes(id)) : [];
-    track(chat.session, { directories, handle, tree: chat.point.tree, nodeIds: [...foundIds, ...kept].slice(0, TRACKED_MESSAGES_MAX) });
-    const nameStyles = await nameStylesOf({ user: { handle, directories: /** @type {any} */ (directories) }, session: chat.session, actsFor: chat.session, device: null, chat: null }, CHAT_LINKS_NAME_STYLES, found.things, { adding });
-    return { messages: found.messages, entries: await linkedEntries(store, found.things), nameStyles };
-}
-
 /**
  * World, open location and picture of each linked entry; the name style may show the picture beside the name.
  * @param {import('./user-stores.js').UserStore} store
@@ -199,46 +131,21 @@ async function linkedEntries(store, things) {
 const displayedText = message => (message && typeof message.mes === 'string' ? message.mes : null);
 
 /**
- * Links for `messages` (newest last, path order). Tracked per tab session so a name change pushes them again;
- * undefined without a tab session.
- * @param {import('./users.js').UserDirectoryList} directories
+ * Links in the texts of `messages`, to entries of the lorebooks a reply after `point` reads.
  * @param {import('./chat-request.js').ChatContext} chat
- * @param {(Record<string, any> | null | undefined)[]} messages
- * @param {{ adding?: boolean, at?: bigint | null }} [o] adding: add to the tab's tracked messages instead of
- *   replacing them; at: the message whose lorebooks apply, null for the start; without it, where the tab is
- * @returns {Promise<ChatLinks | undefined>}
+ * @param {(Record<string, any> | null | undefined)[]} messages newest first; those that aren't stored are left out
+ * @param {import('./held.js').Point} point
+ * @returns {Promise<ChatLinks>}
  */
-export async function chatLinks(directories, chat, messages, { adding = true, at } = {}) {
-    const session = chat.session.header;
-    if (!session || session === 'none') return undefined;
-    const texts = [...messages].reverse().flatMap(message => {
+export async function chatLinks({ directories, store }, messages, point) {
+    const texts = messages.flatMap(message => {
         const text = displayedText(message);
         return typeof message?.node_id === 'string' && message.node_id !== '' && text !== null ? [{ nodeId: message.node_id, text }] : [];
     });
-    const point = at === undefined ? await landingPoint(chat.store, chat.tree, chat.session.reader()) : { tree: chat.tree, at };
-    return linksFor(directories, chat.store, { session, point }, texts, { adding, handle: chat.session.user });
-}
-
-/**
- * `chatLinks` for stored messages by node id, as displayed.
- * @param {import('./users.js').UserDirectoryList} directories
- * @param {import('./chat-request.js').ChatContext} chat
- * @param {unknown[]} nodeIds newest last
- * @returns {Promise<ChatLinks | undefined>}
- */
-export async function storedChatLinks(directories, chat, nodeIds) {
-    return chatLinks(directories, chat, await displayedMessages(chat.store, chat.tree, nodeIds));
-}
-
-/**
- * @param {import('./user-stores.js').UserStore} store
- * @param {bigint} tree
- * @param {unknown[]} nodeIds
- */
-async function displayedMessages(store, tree, nodeIds) {
-    const ids = [...new Set(nodeIds.filter(id => typeof id === 'string' && id !== ''))].map(String);
-    const storedMessages = await Promise.all(ids.map(id => store.chats.displayedMessage(tree, id)));
-    return storedMessages.flatMap((message, i) => (message ? [{ ...message, node_id: ids[i] }] : []));
+    const books = texts.length ? await chatLorebooks(directories, store, point) : [];
+    if (!books.length) return { messages: Object.fromEntries(texts.map(({ nodeId, text }) => [nodeId, { of: getStringHash(text), links: [], complete: true }])), entries: {} };
+    const found = await linksOfTexts(referencesOf(directories, store), books, texts);
+    return { messages: found.messages, entries: await linkedEntries(store, found.things) };
 }
 
 /**
@@ -252,87 +159,3 @@ async function landingPoint(store, tree, actor) {
     const [at] = nodeId === null ? [null] : await store.chats.messageIds([nodeId]);
     return { tree, at };
 }
-
-export const CHAT_LINKS_EVENT = 'chat-links';
-
-// Record kinds that can change entry names or which books a chat reads.
-const KINDS_OF_ENTITIES = new Set(['textValue', 'jsonValue', 'valueDelete', 'itemPlace', 'itemDelete', 'histSet', 'histDelete', 'histEdit', 'histPlace', 'textEdit']);
-const KINDS_ALWAYS = new Set(['entityDelete', 'histEntityDelete', 'histRestore', 'histRevert', 'nameSuggestionMark', 'bookChoose', 'entryCopy', 'binned', 'binRestored']);
-const NAMED_TYPES = new Set(/** @type {number[]} */ ([TYPE.entry, TYPE.place, TYPE.book, TYPE.character]));
-const STATE_KINDS = new Set(['stateChange', 'stateUnset']);
-const ENTITIES_CHECKED_AT_MOST = 64;
-
-/**
- * @param {import('./user-stores.js').UserStore['lib']} lib
- * @param {any[]} records
- */
-async function touchesNames(lib, records) {
-    if (records.some(r => KINDS_ALWAYS.has(r?.kind)
-        || ((r?.kind === 'entityCreate' || r?.kind === 'entityUpdate') && (r.type === TYPE.place || r.type === TYPE.book))
-        // An unset names the change it hides, not its key.
-        || (STATE_KINDS.has(r?.kind) && (typeof r.key !== 'string' || r.key.startsWith(LOREBOOK) || r.key.startsWith(PRESENT))))) return true;
-    const ids = [...new Set(records.filter(r => KINDS_OF_ENTITIES.has(r?.kind) && typeof r.entity === 'bigint').map(r => r.entity))];
-    if (ids.length > ENTITIES_CHECKED_AT_MOST) return true;
-    if (!ids.length) return false;
-    return (await lib.entities(ids)).some(e => e && NAMED_TYPES.has(e.type));
-}
-
-/**
- * @param {string} session
- * @param {TrackedLinks} sessionLinks
- * @param {import('./user-stores.js').UserStore} store
- */
-async function relink(session, sessionLinks, store) {
-    const messages = await displayedMessages(store, sessionLinks.tree, [...sessionLinks.nodeIds].reverse());
-    const texts = [...messages].reverse().flatMap(m => (typeof m.mes === 'string' ? [{ nodeId: m.node_id, text: m.mes }] : []));
-    const point = await landingPoint(store, sessionLinks.tree, { user: sessionLinks.handle, session });
-    const links = await linksFor(sessionLinks.directories, store, { session, point }, texts, { adding: false, handle: sessionLinks.handle });
-    store.events.emit(CHAT_LINKS_EVENT, { session, links });
-}
-
-/** @type {Set<Promise<void>>} */
-const relinking = new Set();
-
-/**
- * Resolves when no relink push is running or queued.
- * @returns {Promise<void>}
- */
-export async function chatLinksSettled() {
-    while (relinking.size > 0) await Promise.all(relinking);
-}
-
-// One relink at a time per store, each reading after all commits it covers, so pushes go out in commit order and a
-// tab never receives an older push after a newer one.
-onUserStoreOpened(({ events, lib, handle }) => {
-    let pending = /** @type {any[] | null} */ (null);
-    let running = /** @type {Promise<void> | null} */ (null);
-    const drain = async () => {
-        await new Promise(resolve => setImmediate(resolve));
-        while (pending) {
-            const seen = pending;
-            pending = null;
-            await reading(async () => {
-                if (!await touchesNames(lib, seen)) return;
-                for (const [session, sessionLinks] of [...trackedBySession]) {
-                    if (sessionLinks.handle !== handle) continue;
-                    await relink(session, sessionLinks, await userStore(sessionLinks.directories, sessionLinks.handle));
-                }
-            });
-        }
-    };
-    const start = () => {
-        const run = drain().catch(error => console.error('[chat links] not pushed:', error)).finally(() => {
-            relinking.delete(run);
-            running = null;
-            if (pending) start();
-        });
-        running = run;
-        relinking.add(run);
-    };
-    events.on('commit', (/** @type {any[]} */ records) => {
-        if (![...trackedBySession.values()].some(h => h.handle === handle)) return;
-        if (pending) pending.push(...records);
-        else pending = [...records];
-        if (!running) start();
-    });
-});

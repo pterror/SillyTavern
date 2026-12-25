@@ -67,59 +67,104 @@ export async function writeCardWithImage({ directories, store }, avatar, cardJso
 }
 
 /**
- * @param {import('../src/user-stores.js').UserStore} store
- * @param {{ avatar?: string, group?: string }} owner
+ * Who is present in a chat, by avatar.
+ * @typedef {{ avatar?: string, avatars?: string[] }} People
  */
-export async function treeOf(store, owner) {
-    const [tree] = await store.people.trees([owner]);
-    if (tree === null || tree === undefined) throw new Error('no such tree');
+
+/**
+ * @param {import('../src/user-stores.js').UserStore} store
+ * @param {People} people
+ * @returns {Promise<{ character: bigint }[]>}
+ */
+async function peopleOf(store, { avatar, avatars = avatar === undefined ? [] : [avatar] }) {
+    const { TYPE } = await import('../src/library-codes.js');
+    const ids = await store.lib.ids(TYPE.character, avatars);
+    return ids.map((id, i) => {
+        if (id === null) throw new Error(`no character ${avatars[i]}`);
+        return { character: id };
+    });
+}
+
+/** @type {WeakMap<object, Map<string, bigint>>} */
+const started = new WeakMap();
+
+/**
+ * @param {import('../src/user-stores.js').UserStore} store
+ * @param {People} people
+ * @returns {Promise<bigint>} the one history that began with them, whatever its start holds by now
+ */
+export async function treeOf(store, people) {
+    let histories = started.get(store);
+    if (!histories) started.set(store, histories = new Map());
+    const key = JSON.stringify(people.avatars ?? [people.avatar]);
+    const known = histories.get(key);
+    if (known !== undefined) return known;
+    const { tree } = await store.chats.start({ people: await peopleOf(store, people), actor: { user: 'u', session: null } });
+    histories.set(key, tree);
     return tree;
 }
 
 /**
+ * Messages that name no speaker, with one: the character present with their name, nobody for the user's.
  * @param {import('../src/user-stores.js').UserStore} store
- * @param {{ avatar?: string, group?: string }} owner
+ * @param {People} people
+ * @param {Record<string, any>[]} contents
+ * @returns {Promise<Record<string, any>[]>}
+ */
+export async function spoken(store, people, contents) {
+    const speakers = await store.people.speakers((await peopleOf(store, people)).map(({ character }) => character));
+    const byName = new Map([...speakers].map(([id, { name }]) => [name, String(id)]));
+    const [only] = speakers.size === 1 ? speakers.keys() : [];
+    const speakerOf = (/** @type {Record<string, any>} */ { is_user, name }) => (is_user ? 'nobody' : byName.get(name) ?? String(only ?? 'unknown'));
+    return contents.map(content => ({ speaker: speakerOf(content), ...content }));
+}
+
+/**
+ * @param {import('../src/user-stores.js').UserStore} store
+ * @param {People} people
  * @param {string | null} after
  * @param {Record<string, any>[]} contents
  * @param {{ session?: string }} [o]
  * @returns {Promise<string[]>}
  */
-export async function seedMessages(store, owner, after, contents, { session } = {}) {
-    const tree = await treeOf(store, owner);
-    const treeSpeaker = owner.avatar ? (await store.people.byAvatar([owner.avatar])).get(owner.avatar) ?? null : null;
+export async function seedMessages(store, people, after, contents, { session } = {}) {
     const { newSessionKey } = await import('../src/chat-engine.js');
-    const made = await store.chats.appendMessages({ tree, treeSpeaker, after, contents, actor: { user: 'u', session: session ?? newSessionKey() } });
+    const made = await store.chats.appendMessages({
+        tree: await treeOf(store, people), after, contents: await spoken(store, people, contents),
+        actor: { user: 'u', session: session ?? newSessionKey() },
+    });
     if (!made.ok) throw new Error(made.reason);
     return made.node_ids;
 }
 
 /**
- * @param {import('../src/user-stores.js').UserStore} store
- * @param {{ avatar?: string, group?: string }} owner
+ * @param {{ directories: any, store: import('../src/user-stores.js').UserStore }} user
+ * @param {People} people
  * @param {string} session
- * @returns {Promise<import('../src/chat-request.js').ChatContext>}
+ * @returns {Promise<import('../src/chat-request.js').ChatContext>} as a tab with that session sees it
  */
-export async function chatContextOf(store, owner, session) {
-    const { RequestSession } = await import('../src/request-session.js');
-    const tree = await treeOf(store, owner);
-    const treeSpeaker = owner.avatar ? (await store.people.byAvatar([owner.avatar])).get(owner.avatar) ?? null : null;
-    return { store, tree, treeSpeaker, session: new RequestSession(session, 'u', { session, identifier: session }) };
+export async function chatContextOf({ directories, store }, people, session) {
+    const { tabChat } = await import('../src/chat-request.js');
+    const chat = await tabChat({ user: { handle: 'u', directories }, session, actsFor: session, device: null, chat: null }, String(await treeOf(store, people)));
+    if (!chat) throw new Error('no such history');
+    return chat;
 }
 
 /**
  * @param {import('../src/user-stores.js').UserStore} store
- * @param {{ avatar?: string, group?: string }} owner
+ * @param {People} people
  * @param {string} name
  * @param {Record<string, any>[]} messages
- * @param {{ session: string, metadata?: Record<string, unknown> }} o
+ * @param {{ session: string, set?: Record<string, unknown> }} o `set`: what the end holds
  * @returns {Promise<string[]>}
  */
-export async function namedChat(store, owner, name, messages, { session, metadata = {} }) {
-    const chat = await chatContextOf(store, owner, session);
-    const actor = chat.session.actor();
-    const imported = await store.chats.importChat({ tree: chat.tree, treeSpeaker: chat.treeSpeaker, name, messages, metadata, actor });
+export async function namedChat(store, people, name, messages, { session, set = {} }) {
+    const tree = await treeOf(store, people);
+    const actor = { user: 'u', session };
+    const line = (await spoken(store, people, messages)).map(content => ({ contents: [content], selected: 0 }));
+    const imported = await store.chats.importChat({ tree, name, messages: line, set, actor });
     if (!imported.ok) throw new Error(imported.reason);
-    await store.chats.goTo({ tree: chat.tree, node_id: imported.node_ids[imported.node_ids.length - 1] ?? null, actor });
+    await store.chats.goTo({ tree, node_id: imported.node_ids.at(-1) ?? null, actor });
     return imported.node_ids;
 }
 
@@ -127,29 +172,28 @@ export async function namedChat(store, owner, name, messages, { session, metadat
  * Messages from the root to the message bookmark `name` points at; `[]` for a bookmark at no message, undefined if
  * there is no such bookmark.
  * @param {import('../src/user-stores.js').UserStore} store
- * @param {{ avatar?: string, group?: string }} owner
+ * @param {People} people
  * @param {string} name
- * @param {string} session
  * @returns {Promise<Record<string, any>[] | undefined>}
  */
-export async function chatNamed(store, owner, name, session) {
-    const tree = await treeOf(store, owner);
+export async function chatNamed(store, people, name) {
+    const tree = await treeOf(store, people);
     const [b] = await store.chats.store.chatQuery('bookmarksNamed', { tree, name });
     if (b === undefined) return undefined;
     const [mark] = await store.chats.store.chatQuery('bookmarks', { ids: [b] });
     if (!mark) return undefined;
     const [at] = mark.at === null ? [null] : await store.chats.externalIds([mark.at]);
-    return at === null ? [] : (await store.chats.load({ tree, at, session }))?.messages ?? [];
+    return at === null ? [] : (await store.chats.load({ tree, at }))?.messages ?? [];
 }
 
 /**
  * @param {import('../src/user-stores.js').UserStore} store
- * @param {{ avatar?: string, group?: string }} owner
+ * @param {People} people
  * @param {string} session
  * @returns {Promise<Record<string, any>[]>}
  */
-export async function sessionPath(store, owner, session) {
-    const tree = await treeOf(store, owner);
+export async function sessionPath(store, people, session) {
+    const tree = await treeOf(store, people);
     const p = await store.chats.pointer(session);
     if (!p || p.tree !== tree) return [];
     return (await store.chats.load({ tree, at: p.at }))?.messages ?? [];
@@ -157,12 +201,12 @@ export async function sessionPath(store, owner, session) {
 
 /**
  * @param {import('../src/user-stores.js').UserStore} store
- * @param {{ avatar?: string, group?: string }} owner
+ * @param {People} people
  * @param {string} nodeId
  * @returns {Promise<{ node_id: string, mes: unknown }[]>}
  */
-export async function repliesOf(store, owner, nodeId) {
-    const tree = await treeOf(store, owner);
+export async function repliesOf(store, people, nodeId) {
+    const tree = await treeOf(store, people);
     const [id] = await store.chats.messageIds([nodeId]);
     if (id === null) return [];
     const { ids } = await store.chats.store.chatQuery('children', { tree, parent: id, limit: 500 });
@@ -189,18 +233,18 @@ function branchesOf(store) {
 
 /**
  * @param {import('../src/user-stores.js').UserStore} store
- * @param {{ avatar?: string, group?: string }} owner
+ * @param {People} people
  * @param {string} name
  * @param {Record<string, any>[]} chat
  */
-export async function saveBranch(store, owner, name, chat) {
+export async function saveBranch(store, people, name, chat) {
     const [header, ...messages] = chat;
     if (header?.chat_metadata && Object.keys(header.chat_metadata).length > 0) throw new Error('saveBranch: header metadata is not seeded');
     const { newSessionKey } = await import('../src/chat-engine.js');
     const session = newSessionKey();
-    await seedMessages(store, owner, null, messages, { session });
+    await seedMessages(store, people, null, messages, { session });
     const m = branchesOf(store);
-    const key = JSON.stringify([owner, name]);
+    const key = JSON.stringify([people, name]);
     m.delete(key);
     m.set(key, session);
     return session;
@@ -208,13 +252,13 @@ export async function saveBranch(store, owner, name, chat) {
 
 /**
  * @param {import('../src/user-stores.js').UserStore} store
- * @param {{ avatar?: string, group?: string }} owner
+ * @param {People} people
  * @param {string} name
  */
-export async function loadBranch(store, owner, name) {
-    const session = branchesOf(store).get(JSON.stringify([owner, name]));
+export async function loadBranch(store, people, name) {
+    const session = branchesOf(store).get(JSON.stringify([people, name]));
     if (!session) throw new Error(`loadBranch: no branch ${name}`);
-    const messages = await sessionPath(store, owner, session);
+    const messages = await sessionPath(store, people, session);
     return { branch: { leaf_id: messages.length ? messages[messages.length - 1].node_id : null, session }, messages };
 }
 
@@ -226,24 +270,23 @@ export async function loadBranch(store, owner, name) {
 export async function sessionAt(store, nodeId) {
     if (typeof nodeId !== 'string' || !nodeId) return null;
     for (const [key, session] of [...branchesOf(store)].reverse()) {
-        const [owner] = JSON.parse(key);
-        if ((await sessionPath(store, owner, session)).some(m => m.node_id === nodeId)) return session;
+        const [people] = JSON.parse(key);
+        if ((await sessionPath(store, people, session)).some(m => m.node_id === nodeId)) return session;
     }
     return null;
 }
 
 /**
  * @param {import('../src/user-stores.js').UserStore} store
- * @param {{ avatar?: string, group?: string }} owner
+ * @param {People} people
  * @param {string} nodeId
  * @param {Record<string, any>} content
  * @returns {Promise<{ ok: boolean, reason?: string }>}
  */
-export async function editMessage(store, owner, nodeId, content) {
+export async function editMessage(store, people, nodeId, content) {
     const { newSessionKey } = await import('../src/chat-engine.js');
-    const tree = await treeOf(store, owner);
-    const treeSpeaker = owner.avatar ? (await store.people.byAvatar([owner.avatar])).get(owner.avatar) ?? null : null;
+    const tree = await treeOf(store, people);
     const session = (await sessionAt(store, nodeId)) ?? newSessionKey();
-    const { rejected } = await store.chats.editMessages({ tree, treeSpeaker, edits: [{ node_id: nodeId, content }], actor: { user: 'u', session } });
+    const { rejected } = await store.chats.editMessages({ tree, edits: [{ node_id: nodeId, content: (await spoken(store, people, [content]))[0] }], actor: { user: 'u', session } });
     return rejected.length ? { ok: false, reason: rejected[0].reason } : { ok: true };
 }

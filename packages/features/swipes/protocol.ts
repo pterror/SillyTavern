@@ -12,10 +12,13 @@ export const VIEWS = [LIST_VIEW, COUNTS_VIEW, MATCHES_VIEW] as const;
 // `EditsView`: the tab's greeting text writes and their undo and redo, per greeting (`greetingPart`).
 export const EDITS_VIEW = 'swipes.edits';
 
+const characterId = v.pipe(v.string(), v.regex(/^[1-9]\d*$/));
+
+// The swipes of a message, the greetings at the start of the tab's chat, or those of a character.
 const target = v.union([
     v.object({ message: v.pipe(v.string(), v.minLength(1)) }),
     v.object({ firstMessage: v.literal(true) }),
-    v.object({ greetings: v.pipe(v.string(), v.minLength(1)) }),
+    v.object({ greetings: characterId }),
 ]);
 
 export type Target = v.InferOutput<typeof target>;
@@ -80,11 +83,11 @@ export type MacroValues = {
 export type Authorship = { persona: string | null; generated: [number, number][] };
 
 /** Card greeting by character and id. `hash`: text hash the card operations expect. `position`: index on the card. */
-export type CardGreetingRef = { avatar: string; id: number; position: number; hash: number };
+export type CardGreetingRef = { character: string; id: number; position: number; hash: number };
 
 /** A card whose greetings appear as rows. */
 export type CardView = {
-    avatar: string;
+    character: string;
     /** `ids[k]` is the id of `greetings[k]`. */
     ids: number[];
     greetings: string[];
@@ -98,9 +101,9 @@ export type ListView = {
     total: number;
     complete: boolean;
     current: number | null;
-    /** Every card with a greeting row; a character's (or its chat's) list includes its card even with no greetings. */
+    /** Every card with a greeting row; a character's list includes its card even with no greetings. */
     cards: CardView[];
-    /** Card new greetings are added to; null for a group's first message. */
+    /** Character new greetings are added to; null at a start where several are present, or none. */
     addsTo: string | null;
     chatOpen: boolean;
 };
@@ -108,7 +111,7 @@ export type ListView = {
 export type CountsView = { counts: Record<string, number> };
 
 /** The shared-document part of a card's greeting text, in `EditsView`. */
-export const greetingPart = (avatar: string, id: number) => `${avatar}/${id}`;
+export const greetingPart = (character: string, id: number) => `${character}/${id}`;
 
 /**
  * `includes`: per greeting part, the newest page edit id its stored text contains. `undo`, `redo`: greeting parts
@@ -128,35 +131,35 @@ export type MatchesView = {
 
 const id = v.pipe(v.number(), v.integer(), v.minValue(0));
 const hash = v.pipe(v.number(), v.finite());
-const avatar = v.pipe(v.string(), v.minLength(1));
+const character = characterId;
 
 export const actions = {
     'swipes.open': v.object({ target, tokenizer: v.nullable(tokenizer) }),
     'swipes.close': v.object({}),
     'swipes.search': v.object({ query: v.string() }),
     'swipes.greeting': v.variant('op', [
-        v.object({ op: v.literal('delete'), avatar, id, hash }),
+        v.object({ op: v.literal('delete'), character, id, hash }),
         v.object({
             op: v.literal('move'),
-            avatar,
+            character,
             id,
             hash,
             side: v.picklist(['before', 'after']),
             target: id,
             targetHash: hash,
         }),
-        v.object({ op: v.literal('default'), avatar, id, hash }),
-        v.object({ op: v.literal('undefault'), avatar, id, hash }),
+        v.object({ op: v.literal('default'), character, id, hash }),
+        v.object({ op: v.literal('undefault'), character, id, hash }),
     ]),
     // Writes a card greeting's text as a shared document (`documentWrite`; `WriteOutcome`, `same` naming the
     // duplicated greeting's id).
-    'swipes.write': v.object({ avatar, id, ...documentWrite }),
+    'swipes.write': v.object({ character, id, ...documentWrite }),
     // Adds a greeting to the list's `addsTo` card (`AddOutcome`); `change`: the page's id for its first edit, which
     // `EditsView.includes` then reports for the new greeting.
-    'swipes.add': v.object({ avatar, text: v.string(), change: v.pipe(v.string(), v.minLength(1)) }),
+    'swipes.add': v.object({ character, text: v.string(), change: v.pipe(v.string(), v.minLength(1)) }),
     // Undoes or redoes the tab's newest write to the greeting's text, merged over later edits.
-    'swipes.undo': v.object({ avatar, id }),
-    'swipes.redo': v.object({ avatar, id }),
+    'swipes.undo': v.object({ character, id }),
+    'swipes.redo': v.object({ character, id }),
     'swipes.move': v.object({
         nodeId: v.pipe(v.string(), v.minLength(1)),
         side: v.picklist(['before', 'after']),
