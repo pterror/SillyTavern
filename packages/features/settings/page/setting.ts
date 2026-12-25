@@ -49,6 +49,18 @@ export function useSetting(name: string, data: ShownSetting, at?: () => StatedAt
             return at?.() !== undefined || isVisible(data, current.api, samplerSelectOf(current));
         },
         disabled: (): boolean => writeLevel() === 'default',
+        /** What to call to put the setting back as it is now where changes go; null while it can't be changed. */
+        restorer: (): (() => Promise<void>) | null => {
+            const level = writeLevel();
+            if (level === 'default') return null;
+            const stated = at?.();
+            const value = stated === undefined ? view()?.values[name] : stated.value;
+            const own = stated !== undefined || level === 'user' || view()?.sources[name] === level;
+            if (!own || value === undefined) return () => send('settings.unset', { level });
+            // The view's value changes in place.
+            const kept: unknown = JSON.parse(JSON.stringify(value));
+            return () => send('settings.set', { level, value: kept });
+        },
         // The stop the value comes from; `unset` when the range starts above the defaults and states nothing.
         level: (): Level | 'unset' | undefined => {
             if (at?.() !== undefined) return undefined;
