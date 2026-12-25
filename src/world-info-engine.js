@@ -1,8 +1,7 @@
-import { jsonHash } from '../public/scripts/hash-utils.js';
 import { POSITION_GAP, basedOn, historyWrites, pushAll, valueRecords } from './entity-values.js';
 import { NAME_STYLE_FIELD, TYPE } from './library-codes.js';
-import { cardEntryAsWorld, cardEntryToStore, newCardEntry } from './world-info/card-book-entries.js';
 import { bookKey } from './world-info-keys.js';
+import { cardBookOf, convertCharacterBook } from './world-info/card-book-entries.js';
 import { LOOP_CHECK_VISITS_PER_WRITE, RELATION_CHANGES_PER_STEP, WALK_STEPS_PER_REQUEST } from '@st/worldbuilding/protocol';
 import { WorldbuildingJobs } from './world-info/worldbuilding-jobs.js';
 import { SHARED_NAME_STYLE_ID, SHARED_NAME_STYLE_NAME_AT_MOST, storedNameStyle } from '@st/name-styles/name-style';
@@ -12,6 +11,7 @@ import { isRelationOrder, relationListsAfter, relationOrderForFile, relationPlac
 import { SPACE } from './actor-ids.js';
 import { wellFormed } from './well-formed.js';
 
+// The index of a key is its field code, so none can go: `uid` and `displayIndex` belong to an entry's place in a lorebook.
 const ENTRY_KEYS = Object.freeze([
     'uid', 'key', 'keysecondary', 'comment', 'content', 'constant', 'vectorized', 'selective', 'selectiveLogic',
     'addMemo', 'order', 'position', 'disable', 'ignoreBudget', 'excludeRecursion', 'preventRecursion',
@@ -38,10 +38,8 @@ const EXTENSION_MARK = '\u0001';
 const KEY_ESCAPE = '\u0002';
 const EXTENSION_ORDER = 99;
 const WHOLE = 96;
-const NO_UID = 97;
 const ORDER = 98;
 const DEFINED = 41;
-const UID = ENTRY_CODE_BASE;
 
 const ENTRY_CODE = new Map(ENTRY_KEYS.map((k, i) => [k, ENTRY_CODE_BASE + i]));
 const EXTENSIONS = /** @type {number} */ (ENTRY_CODE.get('extensions'));
@@ -50,7 +48,7 @@ const ENTRY_LIST = new Map([['key', 0], ['keysecondary', 1], ['triggers', 2], ['
 const ENTRY_LIST_NAME = new Map([...ENTRY_LIST].map(([k, v]) => [v, k]));
 
 export const MAX_UID = 1_000_000;
-const DISPLAY_INDEX = /** @type {number} */ (ENTRY_CODE.get('displayIndex'));
+
 
 /**
  * @typedef {{ entry: string, kind: string, entries: string[] }} UnreachableLoop
@@ -80,9 +78,9 @@ export const nameSuggestionVisible = nameSuggestion => nameSuggestion.state === 
  */
 
 /**
- * @typedef {{ delete: true } | { set: Record<string, unknown> } | { moveTo: { kind: string, target: string } } | { alsoPutIn: { kind: string, target: string } } | { moveToWorld: string } | { copyToWorld: string } | { fillTitles: true }} BulkAction
+ * @typedef {{ delete: true } | { takeOut: true } | { set: Record<string, unknown>, scope?: EditScope } | { moveTo: { kind: string, target: string } } | { alsoPutIn: { kind: string, target: string } } | { moveToWorld: string } | { putIn: string } | { fillTitles: true, scope?: EditScope }} BulkAction
  * @typedef {{ entries: string[] } | { world: true } | { query: string, chips: { kind: string, target: string, depth: 'directly' | 'anyDepth' }[] }} BulkSelected
- * `set`: the delete's id; its deletions are stored under it for `restoreSet`. Constant across steps.
+ * `set`: the delete's id; what it deletes or takes out is stored under it for `restoreSet`. Constant across steps.
  * @typedef {{ action: BulkAction | { restoreSet: string }, selected: BulkSelected, except: string[], actor: Actor | null, set?: string }} BulkJob
  */
 
@@ -105,25 +103,35 @@ const selectedArgs = (selected, except) => ({
  * @property {string | null} [session]
  */
 
-export const SLOT = Object.freeze({ characterBook: 'c', originalData: 'o' });
+/**
+ * An entry can be in several lorebooks. `everywhere` changes it in all of them; `here` makes this lorebook show a changed
+ * copy, with the entry's history.
+ * @typedef {'everywhere' | 'here'} EditScope
+ */
 
-/** @typedef {'world' | 'card'} BookForm */
+/**
+ * An entry as one lorebook has it. In all that is about one lorebook (its pages, search, relations), "the entry" is `place`;
+ * what names an entry wherever it is names `entity.id`.
+ * @typedef {object} Listed
+ * @property {bigint} place id of its place in the lorebook
+ * @property {string} key upstream's `uid`
+ * @property {number} position
+ * @property {number | null} displayIndex
+ * @property {import('./entity-values.js').StoredEntity} entity the entry
+ * @property {import('./entity-values.js').StoredEntity} own the place; its values are read only as far as its relations
+ */
+
+/**
+ * What undoes an edit: the entry's versions before and after it, or, for one made here, the entry shown before, the copy and
+ * the copy's version.
+ * @typedef {{ before: string, after: string } | { was: string, copy: string, after: string }} EntryUndo
+ */
 
 /**
  * An edit that conflicts with changes since its base version: the current version, and each field changed on both
  * sides (world entry form).
  * @typedef {{ version: bigint, fields: import('./world-info/entry-merge.js').FieldConflict[] }} EntryConflict
  */
-
-/**
- * Returns the owning character's id if `book` is a character's own book, else null.
- * @param {{ type: number, key: string }} book
- * @returns {bigint | null}
- */
-export function characterOfBook(book) {
-    if (book.type !== TYPE.ownedBook || !book.key.endsWith(`:${SLOT.characterBook}`)) return null;
-    return BigInt(book.key.slice(0, -SLOT.characterBook.length - 1));
-}
 
 const isPlainObject = (/** @type {unknown} */ v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -133,15 +141,6 @@ const isPlainObject = (/** @type {unknown} */ v) => typeof v === 'object' && v !
  */
 export function isEntryList(v) {
     return isPlainObject(v) && Array.isArray(/** @type {any} */ (v).entries) && /** @type {any} */ (v).entries.every(isPlainObject);
-}
-
-/**
- * @param {unknown} book
- * @returns {boolean}
- */
-export function isCardBookCopy(book) {
-    const original = isPlainObject(book) ? /** @type {any} */ (book).originalData : undefined;
-    return isPlainObject(original) && Array.isArray(original.entries);
 }
 
 /**
@@ -202,15 +201,12 @@ const RELATION_KIND_FIELD = `${EXTENSION_MARK}relationKind:`;
 const RELATION_KIND_MERGE_FIELD = `${EXTENSION_MARK}relationKindMergingInto:`;
 const NAMES_FIELD = `${EXTENSION_MARK}names`;
 export const NAME_SUGGESTION_FIELD = `${EXTENSION_MARK}nameSuggestion`;
-const CARD_BOOK_BULK_ERROR = 'A character\'s own lorebook is changed one entry at a time.';
-const CARD_ENTRY_STAYS_ERROR = 'Entries can\'t be moved into or out of a character\'s own lorebook.';
+const PLACE_FIELD = `${EXTENSION_MARK}place`;
+const OWN_VALUES = Object.freeze({ fields: [RELATIONS_FIELD], lists: [] });
 const TRANSFER_TARGET_MISSING = 'That world no longer exists.';
+const NO_FREE_NUMBER = 'This world has no free entry number left.';
+const CHANGED_SINCE = 'It was changed since, so this can no longer be undone.';
 
-/**
- * Target world id of a `moveToWorld`/`copyToWorld` bulk action, else null.
- * @param {BulkAction} action
- * @returns {bigint | null}
- */
 const TITLE_FROM_KEYS_AT_MOST = 100;
 
 /**
@@ -224,7 +220,12 @@ const titleFromKeys = entry => {
     return { comment: keys.join(', ').slice(0, TITLE_FROM_KEYS_AT_MOST) };
 };
 
-const transferTargetOf = action => ('moveToWorld' in action ? BigInt(action.moveToWorld) : 'copyToWorld' in action ? BigInt(action.copyToWorld) : null);
+/**
+ * Target world id of a `moveToWorld`/`putIn` bulk action, else null.
+ * @param {BulkAction | { restoreSet: string }} action
+ * @returns {bigint | null}
+ */
+const transferTargetOf = action => ('moveToWorld' in action ? BigInt(action.moveToWorld) : 'putIn' in action ? BigInt(action.putIn) : null);
 // Image id in the user's image store. Not exported in world files.
 export const WORLD_PICTURE_FIELD = `${EXTENSION_MARK}picture`;
 // Per-user view settings. Never exported in world files.
@@ -400,41 +401,31 @@ function targetEntryOf(relation) {
 }
 
 /**
- * @param {unknown} entry
- * @param {Map<string, string>} keyOfEntity
- * @returns {unknown}
+ * An entry's relations as a file has them: targets named by key; one whose target isn't in the lorebook is left out.
+ * @param {unknown[]} relations
+ * @param {Map<string, string>} keyOfPlace
+ * @returns {unknown[]}
  */
-function relationsForFile(entry, keyOfEntity) {
-    const relations = relationsListOf(entry);
-    if (!relations) return entry;
-    return withRelationsList(entry, relations.flatMap(relation => {
+function relationsForFile(relations, keyOfPlace) {
+    return relations.flatMap(relation => {
         const target = targetEntryOf(relation);
         if (target === null) return [relation];
-        const key = keyOfEntity.get(target);
+        const key = keyOfPlace.get(target);
         return key === undefined ? [] : [renamedField(/** @type {Record<string, unknown>} */ (relation), TARGET_ENTRY, 'target', keyForFile(key))];
-    }));
+    });
 }
 
 /**
+ * The relations to store for `entry`. Stored ones to a place that isn't live now stay, since it can come back.
  * @param {unknown} entry
  * @param {RelationTargets} targets
  * @param {unknown[]} storedRelations
- * @returns {unknown}
+ * @returns {unknown[]}
  */
-function relationsForStore(entry, targets, storedRelations) {
-    const keptAsStored = storedRelations.filter(relation => {
-        const target = targetEntryOf(relation);
-        return target !== null && !targets.liveAfter.has(target);
-    });
-    const relations = relationsListOf(entry);
-    if (!relations) {
-        if (keptAsStored.length === 0 || !isPlainObject(entry)) return entry;
-        const entryFields = /** @type {Record<string, any>} */ (entry);
-        return { ...entryFields, extensions: { ...(isPlainObject(entryFields.extensions) ? entryFields.extensions : {}), relations: keptAsStored } };
-    }
+function relationsToStore(entry, targets, storedRelations) {
     /** @type {unknown[]} */
     const written = [];
-    for (const relation of relations) {
+    for (const relation of relationsListOf(entry) ?? []) {
         if (!isPlainObject(relation)) {
             written.push(relation);
             continue;
@@ -444,15 +435,19 @@ function relationsForStore(entry, targets, storedRelations) {
         if (targets.kinds && typeof kind === 'number' && isWholeId(kind) && !targets.kinds.has(kind)) continue;
         if ('target' in fields) {
             const key = fileTargetKey(fields.target);
-            const entity = key === null ? undefined : targets.entityOfKey.get(key);
-            if (entity !== undefined && targets.liveAfter.has(String(entity))) written.push(renamedField(fields, 'target', TARGET_ENTRY, String(entity)));
+            const place = key === null ? undefined : targets.placeOfKey.get(key);
+            if (place !== undefined && targets.liveAfter.has(String(place))) written.push(renamedField(fields, 'target', TARGET_ENTRY, String(place)));
             continue;
         }
         const target = targetEntryOf(fields);
         if (target !== null && !targets.liveAfter.has(target)) continue;
         written.push(relation);
     }
-    return withRelationsList(entry, [...written, ...keptAsStored]);
+    const kept = storedRelations.filter(relation => {
+        const target = targetEntryOf(relation);
+        return target !== null && !targets.liveAfter.has(target);
+    });
+    return [...written, ...kept];
 }
 
 /**
@@ -505,7 +500,7 @@ function storedTargetsOf(stored) {
 }
 
 /**
- * @typedef {{ entityOfKey: Map<string, bigint>, liveAfter: Set<string>, kinds?: Set<number> }} RelationTargets
+ * @typedef {{ placeOfKey: Map<string, bigint>, liveAfter: Set<string>, kinds?: Set<number> }} RelationTargets
  */
 
 /**
@@ -525,26 +520,7 @@ function withBookOwnFields(next, stored) {
     return next;
 }
 
-/**
- * `stored`: the book's lists before the write.
- * @typedef {{ kinds: Set<number>, order: import('./world-info/relation-order.js').RelationListInFile[], stored: import('./world-info/relation-order.js').RelationList[] }} RelationsOfFile
- */
-
-/**
- * @param {Record<string, unknown>} book
- * @param {StoredBook | null} stored
- * @returns {RelationsOfFile}
- */
-function relationsOfFile(book, stored) {
-    const order = book[RELATION_ORDER];
-    return {
-        kinds: new Set((relationKindsOf(book[RELATION_KINDS]) ?? []).map(kind => kind.id)),
-        order: isRelationOrder(order) ? order : [],
-        stored: stored?.relationOrders ?? [],
-    };
-}
-
-const keysOfEntities = (/** @type {Iterable<[string, { entity: import('./entity-values.js').StoredEntity }]>} */ entries) => new Map([...entries].map(([key, x]) => [String(x.entity.id), key]));
+const relationKindIds = (/** @type {Record<string, unknown>} */ book) => new Set((relationKindsOf(book[RELATION_KINDS]) ?? []).map(kind => kind.id));
 
 function bookCanonical(/** @type {string[]} */ keys) {
     return [...keys.filter(k => k !== 'entries').sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)), ...(keys.includes('entries') ? ['entries'] : [])];
@@ -578,14 +554,13 @@ function withNamesOfItsKeys(entry) {
 
 const put = (/** @type {unknown} */ v) => (typeof v === 'string' ? { text: v } : { json: JSON.stringify(v) });
 
+const OF_THE_PLACE = new Set(['uid', 'displayIndex']);
+
 /**
+ * The entry's own values: without what belongs to its place in a lorebook.
  * @param {unknown} entry
- * @param {string} key
- * @param {boolean} owned
- * @param {{ targets: RelationTargets, stored: import('./entity-values.js').StoredEntity | null }} [relationsFrom]
  */
-export function entryValues(entry, key, owned, relationsFrom) {
-    if (relationsFrom) entry = relationsForStore(entry, relationsFrom.targets, storedRelationsOf(relationsFrom.stored));
+export function entryValues(entry) {
     entry = withNamesOfItsKeys(entry);
     /** @type {Map<number | string, { text?: string, json?: string }>} */
     const values = new Map();
@@ -596,13 +571,9 @@ export function entryValues(entry, key, owned, relationsFrom) {
         return { values, lists };
     }
     const o = /** @type {Record<string, unknown>} */ (entry);
-    const keys = Object.keys(o).filter(k => o[k] !== undefined);
+    const keys = Object.keys(o).filter(k => o[k] !== undefined && !OF_THE_PLACE.has(k));
     for (const k of keys) {
         const v = o[k];
-        if (k === 'uid') {
-            if (owned || !(typeof v === 'number' && String(v) === key)) values.set(UID, { json: JSON.stringify(v) });
-            continue;
-        }
         const list = ENTRY_LIST.get(k);
         if (list !== undefined && Array.isArray(v) && v.length > 0 && v.every(x => typeof x === 'string')) {
             lists.set(list, v);
@@ -610,7 +581,7 @@ export function entryValues(entry, key, owned, relationsFrom) {
         }
         if (k === 'extensions' && isPlainObject(v)) {
             const ext = /** @type {Record<string, unknown>} */ (v);
-            const extKeys = Object.keys(ext).filter(x => ext[x] !== undefined);
+            const extKeys = Object.keys(ext).filter(x => ext[x] !== undefined && x !== 'relations');
             values.set(EXTENSIONS, { json: '' });
             for (const x of extKeys) values.set(EXTENSION_CODE.get(x) ?? EXTENSION_MARK + x, put(x === NAME_STYLE_KEY ? nameStyleToStore(ext[x]) : ext[x]));
             const extOrder = orderValue(extKeys, extensionCanonical(extKeys));
@@ -619,68 +590,49 @@ export function entryValues(entry, key, owned, relationsFrom) {
         }
         values.set(ENTRY_CODE.get(k) ?? ownKeyField(k), put(v));
     }
-    if (!owned && !keys.includes('uid')) values.set(NO_UID, { json: '' });
     const order = orderValue(keys, entryCanonical(keys));
     if (order !== null) values.set(ORDER, { text: order });
     return { values, lists };
 }
 
 /**
- * @param {import('./entity-values.js').StoredEntity} e
- * @param {boolean} owned
- * @param {Map<string, string>} [keyOfEntity]
+ * @param {unknown} entry
+ * @returns {number | null}
  */
-export function entryObject(e, owned, keyOfEntity) {
-    const object = storedEntryObject(e, owned);
-    return keyOfEntity ? relationsForFile(object, keyOfEntity) : object;
+function displayIndexOf(entry) {
+    const index = isPlainObject(entry) ? /** @type {any} */ (entry).displayIndex : undefined;
+    return index == null || !Number.isFinite(Number(index)) ? null : Number(index);
 }
 
 /**
- * Reads `e` in world entry form; a character book's entry is converted from its card fields.
- * @param {import('./entity-values.js').StoredEntity} e
- * @param {BookForm} form
+ * The entry as upstream's world files have it, but for its relations' targets, which are place ids unless `keyOfPlace` names
+ * them.
+ * @param {Listed} listed
+ * @param {Map<string, string>} [keyOfPlace]
  * @returns {Record<string, any>}
  */
-export function entryAsWorld(e, form) {
-    if (form === 'world') return /** @type {Record<string, any>} */ (entryObject(e, false));
-    const own = Number(e.key.slice(e.key.indexOf(':') + 1));
-    return cardEntryAsWorld(/** @type {Record<string, any>} */ (entryObject(e, true)), own);
-}
-
-/**
- * Values to store for `e` when it changes from `current` (as read by `entryAsWorld`) to `next`.
- * @param {import('./entity-values.js').StoredEntity} e
- * @param {BookForm} form
- * @param {Record<string, any>} current
- * @param {Record<string, any>} next
- * @returns {Record<string, any> | { rejected: string }}
- */
-function entryToStore(e, form, current, next) {
-    if (form === 'world') return { ...next, uid: current.uid };
-    return cardEntryToStore(/** @type {Record<string, any>} */ (entryObject(e, true)), current, next);
-}
-
-/**
- * @param {Record<string, any>} written
- * @param {BookForm} form
- * @returns {number | undefined}
- */
-function displayIndexOf(written, form) {
-    const index = form === 'card' ? (isPlainObject(written.extensions) ? written.extensions.display_index : undefined) : written.displayIndex;
-    return index != null ? Number(index) : undefined;
+export function entryAsWorld({ entity, own, key, displayIndex }, keyOfPlace) {
+    const entry = entryObject(entity);
+    if (!isPlainObject(entry)) return entry;
+    /** @type {Record<string, unknown>} */
+    const out = { uid: keyForFile(key), ...entry, ...(displayIndex === null ? {} : { displayIndex }) };
+    const relations = own.values.length === 0 ? [] : storedRelationsOf(own);
+    if (relations.length > 0) {
+        const extensions = isPlainObject(entry.extensions) ? /** @type {Record<string, unknown>} */ (entry.extensions) : {};
+        out.extensions = { ...extensions, relations: keyOfPlace ? relationsForFile(relations, keyOfPlace) : relations };
+    }
+    return out;
 }
 
 /**
  * @param {import('./entity-values.js').StoredEntity} e
- * @param {boolean} owned
+ * @returns {Record<string, any>}
  */
-function storedEntryObject(e, owned) {
-    const key = e.key.slice(e.key.indexOf(':') + 1);
+export function entryObject(e) {
     /** @type {Map<string, unknown>} */
     const found = new Map();
     let order;
     let extOrder;
-    let noUid = false;
     /** @type {Map<string, unknown> | null} */
     let ext = null;
     /** @type {Map<string, unknown>} */
@@ -695,10 +647,6 @@ function storedEntryObject(e, owned) {
         if (v.field === WHOLE) return JSON.parse(/** @type {string} */ (v.json));
         if (v.field === ORDER) {
             order = v.text;
-            continue;
-        }
-        if (v.field === NO_UID) {
-            noUid = true;
             continue;
         }
         if (v.field === EXTENSION_ORDER) {
@@ -736,7 +684,6 @@ function storedEntryObject(e, owned) {
         const name = ENTRY_LIST_NAME.get(list);
         if (name !== undefined) found.set(name, texts);
     }
-    if (!owned && !noUid && !found.has('uid')) found.set('uid', Number(key));
     const keys = ordered(entryCanonical([...found.keys()]), order);
     /** @type {Record<string, unknown>} */
     const out = {};
@@ -745,16 +692,15 @@ function storedEntryObject(e, owned) {
 }
 
 /**
+ * Without `originalData`, the card's lorebook that upstream keeps beside the entries it made of it.
  * @param {Record<string, unknown>} book
- * @param {boolean} defined
  */
-function bookValues(book, defined) {
+function bookValues(book) {
     /** @type {Map<number | string, { text?: string, json?: string }>} */
     const values = new Map();
-    const keys = Object.keys(book).filter(k => book[k] !== undefined);
+    const keys = Object.keys(book).filter(k => book[k] !== undefined && k !== 'originalData');
     for (const k of keys) {
         if (k === 'entries') continue;
-        if (k === 'originalData' && defined && isEntryList(book[k])) continue;
         if (k === NAME_STYLE_KEY) {
             values.set(NAME_STYLE_FIELD, put(nameStyleToStore(book[k])));
             continue;
@@ -778,7 +724,7 @@ function bookValues(book, defined) {
     }
     const order = orderValue(keys, bookCanonical(keys));
     if (order !== null) values.set(ORDER, { text: order });
-    if (defined) values.set(DEFINED, { json: '' });
+    values.set(DEFINED, { json: '' });
     return { values, lists: new Map() };
 }
 
@@ -786,10 +732,38 @@ function bookValues(book, defined) {
  * @typedef {object} StoredBook
  * @property {bigint} id
  * @property {import('./entity-values.js').StoredEntity | null} entity
- * @property {Map<string, { entity: import('./entity-values.js').StoredEntity, position: number }>} entries
- * @property {StoredBook | null} original
+ * @property {Listed[]} entries in list order
  * @property {import('./world-info/relation-order.js').RelationList[]} relationOrders of two relations or more
  */
+
+/**
+ * @param {() => import('./entity-values.js').Stamp} stamp
+ */
+function whoAndWhen(stamp) {
+    const { time, session, user } = stamp();
+    return { time, ...(session === undefined ? {} : { session }), ...(user === undefined ? {} : { user }) };
+}
+
+/**
+ * @param {bigint} place
+ * @param {{ entry: bigint, position: number, displayIndex: number | null }} value
+ * @param {import('./entity-values.js').StoredEntity | null} own
+ * @param {import('./entity-values.js').Writes} writes
+ */
+const placeRecords = (place, { entry, position, displayIndex }, own, writes) => basedOn(own, writes.json(
+    place, PLACE_FIELD, JSON.stringify({ entry: String(entry), position, ...(displayIndex === null ? {} : { displayIndex }) }), undefined,
+));
+
+/**
+ * @param {bigint} place
+ * @param {unknown[]} relations
+ * @param {import('./entity-values.js').StoredEntity | null} own
+ * @param {import('./entity-values.js').Writes} writes
+ */
+function relationRecords(place, relations, own, writes) {
+    if (relations.length === 0 && storedRelationsOf(own).length === 0) return [];
+    return valueRecords(place, own, { values: new Map([[RELATIONS_FIELD, { json: JSON.stringify(relations) }]]), lists: new Map() }, writes);
+}
 
 export class WorldInfoEngine {
     /**
@@ -843,37 +817,57 @@ export class WorldInfoEngine {
     }
 
     /**
-     * @param {bigint} book
-     * @returns {Promise<{ entity: import('./entity-values.js').StoredEntity, position: number }[]>}
+     * Those of `rows` whose entry is still there.
+     * @param {{ id: bigint, entry: bigint, key: string, position: number, displayIndex: number | null }[]} rows
+     * @returns {Promise<Listed[]>}
      */
-    async storedEntries(book) {
-        /** @type {{ id: bigint, position: number }[]} */
-        const entriesInOrder = [];
+    async withValues(rows) {
+        const [entities, own] = await Promise.all([this.lib.entities(rows.map(r => r.entry)), this.lib.entities(rows.map(r => r.id), OWN_VALUES)]);
+        return rows.flatMap(({ id, key, position, displayIndex }, i) => {
+            const [entity, place] = [entities[i], own[i]];
+            return entity && place ? [{ place: id, key, position, displayIndex, entity, own: place }] : [];
+        });
+    }
+
+    /**
+     * Everything in `book`, in list order.
+     * @param {bigint} book
+     * @returns {Promise<Listed[]>}
+     */
+    async listed(book) {
+        /** @type {{ id: bigint, entry: bigint, key: string, position: number, displayIndex: number | null }[]} */
+        const rows = [];
         let after;
         for (;;) {
             const page = await this.store.worldQuery('entries', { book, after, limit: 1000 });
-            pushAll(entriesInOrder, page.entries);
+            pushAll(rows, page.entries);
             if (!page.more) break;
-            after = entriesInOrder[entriesInOrder.length - 1].position;
+            const last = rows[rows.length - 1];
+            after = { position: last.position, place: last.id };
         }
-        const entities = await this.lib.entities(entriesInOrder.map(p => p.id));
-        return entriesInOrder.flatMap((p, i) => (entities[i] ? [{ entity: /** @type {import('./entity-values.js').StoredEntity} */ (entities[i]), position: p.position }] : []));
+        return this.withValues(rows);
+    }
+
+    /**
+     * @param {bigint} book
+     * @param {bigint[]} places
+     * @returns {Promise<Map<bigint, Listed>>} without those not in `book` now
+     */
+    async listedAt(book, places) {
+        if (places.length === 0) return new Map();
+        /** @type {({ place: bigint, book: bigint, entry: bigint, key: string, position: number, displayIndex: number | null } | null)[]} */
+        const found = await this.store.worldQuery('places', { ids: places });
+        const rows = found.flatMap(p => (p && p.book === book ? [{ ...p, id: p.place }] : []));
+        return new Map((await this.withValues(rows)).map(x => [x.place, x]));
     }
 
     /**
      * @param {bigint} id
-     * @param {boolean} world
      * @returns {Promise<StoredBook>}
      */
-    async stored(id, world) {
+    async stored(id) {
         const [entity] = await this.lib.entities([id]);
-        const entries = new Map((await this.storedEntries(id)).map(x => [x.entity.key.slice(x.entity.key.indexOf(':') + 1), x]));
-        let original = null;
-        if (world) {
-            const [o] = await this.lib.ids(TYPE.ownedBook, [`${id}:${SLOT.originalData}`]);
-            if (o !== null) original = await this.stored(o, false);
-        }
-        return { id, entity, entries, original, relationOrders: await this.relationOrders(id) };
+        return { id, entity, entries: await this.listed(id), relationOrders: await this.relationOrders(id) };
     }
 
     /**
@@ -894,35 +888,20 @@ export class WorldInfoEngine {
     }
 
     /**
-     * @param {StoredBook} s
-     * @param {boolean} world
-     * @returns {Record<string, unknown>}
-     */
-    assemble(s, world) {
-        return assembleBook(s, world);
-    }
-
-    /**
-     * A character's own book in world file form, with relation targets named by key.
-     * @param {bigint} book
-     * @returns {Promise<{ entries: Record<string, unknown> }>}
-     */
-    async cardBookAsWorld(book) {
-        const stored = await this.storedEntries(book);
-        const keyOf = (/** @type {import('./entity-values.js').StoredEntity} */ e) => e.key.slice(e.key.indexOf(':') + 1);
-        const keyOfEntity = new Map(stored.map(({ entity }) => [String(entity.id), keyOf(entity)]));
-        return {
-            entries: Object.fromEntries(stored.map(({ entity }) => [keyOf(entity), relationsForFile(entryAsWorld(entity, 'card'), keyOfEntity)])),
-        };
-    }
-
-    /**
      * @param {string} name
      */
     async read(name) {
         const found = await this.find(name);
-        if (!found?.defined) return null;
-        return this.assemble(await this.stored(found.id, true), true);
+        return found?.defined ? assembleBook(await this.stored(found.id)) : null;
+    }
+
+    /**
+     * `read` by id.
+     * @param {bigint} book
+     */
+    async readById(book) {
+        const [found] = await this.store.worldQuery('resolved', { ids: [book] });
+        return found?.id === book && found.defined ? assembleBook(await this.stored(book)) : null;
     }
 
     /**
@@ -953,117 +932,189 @@ export class WorldInfoEngine {
     }
 
     /**
+     * For each entry, the lorebooks it is in and its place there. Lorebooks in the bin are left out.
+     * @param {bigint[]} entries
+     * @returns {Promise<{ place: bigint, book: bigint, key: string }[][]>}
+     */
+    async holders(entries) {
+        return entries.length === 0 ? [] : this.store.worldQuery('entryPlaces', { entries });
+    }
+
+    /**
+     * Records of a new entry in `book`.
+     * @param {bigint} book
+     * @param {{ place: bigint, key: string, position: number, displayIndex: number | null, next: unknown, targets: RelationTargets }} made
+     * @param {import('./entity-values.js').Writes} writes
+     */
+    newEntryRecords(book, { place, key, position, displayIndex, next, targets }, writes) {
+        const entry = this.lib.nextId++;
+        return [
+            ...valueRecords(entry, null, entryValues(next), writes),
+            { kind: 'entityCreate', entity: entry, type: TYPE.entry, key: String(entry), added: 0 },
+            ...placeRecords(place, { entry, position, displayIndex }, null, writes),
+            ...relationRecords(place, relationsToStore(next, targets, []), null, writes),
+            { kind: 'entityCreate', entity: place, type: TYPE.place, key: `${book}:${key}`, added: 0 },
+        ];
+    }
+
+    /**
+     * The `count` lowest entry numbers of `book` that no place has, not even one whose entry is in the bin.
+     * @param {bigint} book
+     * @param {number} count
+     * @param {{ has(key: string): boolean }} [reserved] numbers to leave out
+     * @returns {Promise<string[] | null>} null: not enough are left
+     */
+    async freeKeys(book, count, reserved = new Set()) {
+        /** @type {string[]} */
+        const free = [];
+        let { freeKey: next } = await this.store.worldQuery('numbers', { book });
+        while (free.length < count) {
+            const tried = Array.from({ length: Math.min(count + 100, MAX_UID - next) }, (_, i) => String(next + i));
+            if (tried.length === 0) return null;
+            const taken = await this.lib.ids(TYPE.place, tried.map(key => `${book}:${key}`));
+            pushAll(free, tried.filter((key, i) => taken[i] === null && !reserved.has(key)));
+            next += tried.length;
+        }
+        return free.slice(0, count);
+    }
+
+    /**
+     * Records that put an entry in `book` too, last in its order.
+     * @param {bigint} book
+     * @param {bigint} entry
+     * @param {string} key a free one
+     * @param {{ maxIndex: number | null, lastPosition: number | null }} numbers `book`'s
+     * @param {number} nth how many the same commit puts in before
+     * @param {import('./entity-values.js').Writes} writes
+     * @returns {{ place: bigint, records: object[] }}
+     */
+    putInRecords(book, entry, key, numbers, nth, writes) {
+        const place = this.lib.nextId++;
+        const position = (numbers.lastPosition ?? 0) + POSITION_GAP * (nth + 1);
+        const displayIndex = Math.max(-1, numbers.maxIndex ?? -1) + 1 + nth;
+        return {
+            place,
+            records: [
+                ...placeRecords(place, { entry, position, displayIndex }, null, writes),
+                { kind: 'entityCreate', entity: place, type: TYPE.place, key: `${book}:${key}`, added: 0 },
+            ],
+        };
+    }
+
+    /**
+     * Records that make `book` show `next` for each. What belongs to the place (display order, relations) changes there in
+     * either scope.
+     * @param {bigint} book
+     * @param {{ from: Listed, next: Record<string, unknown> }[]} changes
+     * @param {EditScope} scope
+     * @param {() => import('./entity-values.js').Stamp} stamp
+     * @returns {Promise<{ records: object[], copies: Map<bigint, bigint> }>} `copies`: by place, the entry it shows from now on
+     */
+    async changeRecords(book, changes, scope, stamp) {
+        const listed = changes.map(({ from }) => from);
+        const targets = await this.relationTargets(book, changes.map(({ next }) => next), listed, new Map(listed.map(x => [x.key, x.place])));
+        const holders = scope === 'here' ? await this.holders(listed.map(x => x.entity.id)) : [];
+        const writes = historyWrites(stamp);
+        /** @type {object[]} */
+        const records = [];
+        /** @type {Map<bigint, bigint>} */
+        const copies = new Map();
+        for (const [i, { from, next }] of changes.entries()) {
+            const values = entryValues(next);
+            const shared = holders[i]?.some(holder => holder.book !== book) ?? false;
+            if (shared && valueRecords(from.entity.id, from.entity, values).length > 0) {
+                const copy = this.lib.nextId++;
+                copies.set(from.place, copy);
+                const count = BigInt(await this.store.worldQuery('entryChangeCount', { entry: from.entity.id }));
+                const ids = await this.lib.nextIds();
+                pushAll(records, basedOn(from.entity, [{ kind: 'entryCopy', entry: copy, from: from.entity.id, change: ids.change, changes: Number(count) }]));
+                ids.change += count;
+                pushAll(records, valueRecords(copy, from.entity, values, writes).map(record => ({ ...record, basis: null })));
+            } else {
+                pushAll(records, valueRecords(from.entity.id, from.entity, values, writes));
+            }
+            const displayIndex = displayIndexOf(next);
+            if (copies.has(from.place) || displayIndex !== from.displayIndex) {
+                pushAll(records, placeRecords(from.place, { entry: copies.get(from.place) ?? from.entity.id, position: from.position, displayIndex }, from.own, writes));
+            }
+            pushAll(records, relationRecords(from.place, relationsToStore(next, targets, storedRelationsOf(from.own)), from.own, writes));
+        }
+        return { records, copies };
+    }
+
+    /**
+     * Records that take entries out of `book`, or delete them everywhere. One that no other lorebook has goes to the bin
+     * either way.
+     * @param {bigint} book
+     * @param {Listed[]} listed
+     * @param {'takeOut' | 'delete'} how
+     * @param {() => import('./entity-values.js').Stamp} stamp
+     * @param {bigint | null} set what `restoreSet` finds them by
+     * @returns {Promise<object[]>}
+     */
+    async removeRecords(book, listed, how, stamp, set) {
+        const holders = how === 'delete' ? [] : await this.holders(listed.map(x => x.entity.id));
+        return listed.flatMap(({ place, entity }, i) => {
+            const elsewhere = holders[i]?.some(holder => holder.book !== book) ?? false;
+            return [
+                elsewhere ? { kind: 'histEntityDelete', entity: place, ...stamp() } : { kind: 'binned', entity: entity.id, ...whoAndWhen(stamp) },
+                ...(set === null ? [] : [{ kind: 'deletedIn', entry: place, book, set }]),
+            ];
+        });
+    }
+
+    /**
+     * Records that make the lorebook what `data` (a world file) says. Its entries are matched by key; one whose key
+     * belongs to an entry in the bin gets a free one.
      * @param {bigint} id
      * @param {StoredBook | null} s
-     * @param {Record<string, unknown>} book
-     * @param {{ world?: boolean, ownedKey?: string }} where
+     * @param {Record<string, unknown>} data
      * @param {() => import('./entity-values.js').Stamp} stamp
      * @returns {Promise<object[]>}
      */
-    async bookRecords(id, s, book, { world = false, ownedKey } = {}, stamp) {
-        const records = valueRecords(id, s?.entity ?? null, await this.withKindsKeptRelationsNeed(id, withBookOwnFields(bookValues(book, world), s?.entity ?? null), s?.entity ?? null));
-        if (!s?.entity && !world) records.push({ kind: 'entityCreate', entity: id, type: TYPE.ownedBook, key: ownedKey, added: Date.now() });
-        const raw = book.entries;
-        const stored = s?.entries ?? new Map();
-        if (world) {
-            const incoming = typeof raw === 'object' && raw !== null ? /** @type {Record<string, unknown>} */ (raw) : {};
-            pushAll(records, await this.entryRecords(id, stored, Object.keys(incoming).filter(k => incoming[k] !== undefined).map(k => [k, incoming[k]]), false, stamp, relationsOfFile(book, s)));
-        } else {
-            pushAll(records, await this.listEntryRecords(id, stored, /** @type {unknown[]} */ (raw), stamp, relationsOfFile(book, s)));
-        }
-        if (world) {
-            const original = book.originalData;
-            const [o] = s?.original ? [s.original.id] : [null];
-            if (isEntryList(original)) {
-                const oid = o ?? this.lib.nextId++;
-                pushAll(records, (await this.bookRecords(oid, s?.original ?? null, /** @type {Record<string, unknown>} */ (original), { ownedKey: `${id}:${SLOT.originalData}` }, stamp)));
-            } else if (s?.original) {
-                pushAll(records, this.deleteRecords(s.original, stamp));
-            }
-        }
-        return records;
-    }
-
-    /**
-     * @param {bigint} book
-     * @param {Map<string, { entity: import('./entity-values.js').StoredEntity, position: number }>} stored
-     * @param {[string, unknown][]} incoming
-     * @param {boolean} owned
-     * @param {() => import('./entity-values.js').Stamp} stamp
-     * @param {RelationsOfFile} relations
-     */
-    async entryRecords(book, stored, incoming, owned, stamp, { kinds, order, stored: storedLists }) {
-        const records = [];
-        const keys = new Set(incoming.map(([k]) => k));
+    async bookRecords(id, s, data, stamp) {
+        const records = valueRecords(id, s?.entity ?? null, await this.withKindsKeptRelationsNeed(id, withBookOwnFields(bookValues(data), s?.entity ?? null), s?.entity ?? null));
+        const raw = typeof data.entries === 'object' && data.entries !== null ? /** @type {Record<string, unknown>} */ (data.entries) : {};
+        const incoming = Object.entries(raw).filter(([, entry]) => entry !== undefined);
+        const stored = new Map((s?.entries ?? []).map(x => [x.key, x]));
         /** @type {Map<string, bigint>} */
-        const entityOfKey = new Map(incoming.map(([k]) => [k, stored.get(k)?.entity.id ?? this.lib.nextId++]));
-        const targets = { entityOfKey, liveAfter: new Set([...entityOfKey.values()].map(String)), kinds };
-        for (const [k, x] of stored) {
-            if (!keys.has(k)) records.push({ kind: 'histEntityDelete', entity: x.entity.id, ...stamp() });
-        }
-        const positions = placeEntries(incoming.map(([k]) => k), new Map([...stored].map(([k, x]) => [k, x.position])));
+        const placeOfKey = new Map(incoming.map(([key]) => [key, stored.get(key)?.place ?? this.lib.nextId++]));
+        const added = incoming.map(([key]) => key).filter(key => !stored.has(key));
+        const heldBy = s && added.length > 0 ? await this.lib.ids(TYPE.place, added.map(key => `${id}:${key}`)) : [];
+        const unusable = added.filter((_, i) => (heldBy[i] ?? null) !== null);
+        const others = unusable.length > 0 ? await this.freeKeys(id, unusable.length, placeOfKey) : [];
+        if (!others) throw new Error(NO_FREE_NUMBER);
+        const keyInstead = new Map(unusable.map((key, i) => [key, others[i]]));
+        const targets = { placeOfKey, liveAfter: new Set([...placeOfKey.values()].map(String)), kinds: relationKindIds(data) };
+        pushAll(records, await this.removeRecords(id, [...stored.values()].filter(x => !placeOfKey.has(x.key)), 'takeOut', stamp, null));
+        const positions = placeEntries(incoming.map(([key]) => key), new Map([...stored].map(([key, x]) => [key, x.position])));
+        const writes = historyWrites(stamp);
         /** @type {{ id: bigint, before: unknown, after: unknown }[]} */
         const related = [];
-        for (const [k, entry] of incoming) {
-            const had = stored.get(k);
-            const id = /** @type {bigint} */ (entityOfKey.get(k));
-            const before = storedRelationsOf(had?.entity);
-            related.push({ id, before, after: relationsListOf(relationsForStore(entry, targets, before)) });
-            pushAll(records, valueRecords(id, had?.entity ?? null, entryValues(entry, k, owned, { targets, stored: had?.entity ?? null }), historyWrites(stamp)));
-            if (!had) records.push({ kind: 'entityCreate', entity: id, type: TYPE.entry, key: `${book}:${k}`, added: 0 });
-            const position = positions.get(k);
-            if (position !== undefined) records.push({ kind: 'itemPlace', entity: book, list: 0, item: id, position });
-            const index = isPlainObject(entry) && /** @type {any} */ (entry).displayIndex != null ? Number(/** @type {any} */ (entry).displayIndex) : undefined;
-            if (!Object.is(index, had?.entity.entryIndex)) records.push({ kind: 'entryIndex', entry: id, book, ...(index === undefined ? {} : { index }) });
+        for (const [key, next] of incoming) {
+            const place = /** @type {bigint} */ (placeOfKey.get(key));
+            const had = stored.get(key);
+            const before = storedRelationsOf(had?.own ?? null);
+            const relations = relationsToStore(next, targets, before);
+            related.push({ id: place, before, after: relations });
+            const displayIndex = displayIndexOf(next);
+            const position = /** @type {number} */ (positions.get(key) ?? had?.position);
+            if (!had) {
+                pushAll(records, this.newEntryRecords(id, { place, key: keyInstead.get(key) ?? key, position, displayIndex, next, targets }, writes));
+                continue;
+            }
+            pushAll(records, valueRecords(had.entity.id, had.entity, entryValues(next), writes));
+            if (position !== had.position || displayIndex !== had.displayIndex) pushAll(records, placeRecords(place, { entry: had.entity.id, position, displayIndex }, had.own, writes));
+            pushAll(records, relationRecords(place, relations, had.own, writes));
         }
-        const idOf = (/** @type {string | number} */ uid) => entityOfKey.get(String(uid));
-        const lists = order.length === 0 ? [] : relationListsAfter(storedLists, related);
-        for (const { kind, target, entries } of order) {
-            const list = lists.find(one => one.kind === kind && one.target === idOf(target));
-            if (list) pushAll(records, relationPlaces(list, entries.map(idOf).filter(id => id !== undefined)));
-        }
-        return records;
-    }
-
-    /**
-     * @param {bigint} book
-     * @param {Map<string, { entity: import('./entity-values.js').StoredEntity, position: number }>} stored
-     * @param {unknown[]} incoming
-     * @param {() => import('./entity-values.js').Stamp} stamp
-     * @param {RelationsOfFile} relations
-     */
-    listEntryRecords(book, stored, incoming, stamp, relations) {
-        const before = [...stored.entries()].sort((a, b) => a[1].position - b[1].position);
-        const keyOfEntity = keysOfEntities(stored);
-        const same = (/** @type {number} */ i, /** @type {number} */ j) => jsonHash(entryObject(before[i][1].entity, true, keyOfEntity)) === jsonHash(incoming[j]);
-        let head = 0;
-        while (head < before.length && head < incoming.length && same(head, head)) head++;
-        let tail = 0;
-        while (tail < before.length - head && tail < incoming.length - head && same(before.length - 1 - tail, incoming.length - 1 - tail)) tail++;
-        let next = 1 + [...stored.keys()].map(Number).filter(Number.isInteger).reduce((m, n) => Math.max(m, n), -1);
-        /** @type {[string, unknown][]} */
-        const keyed = incoming.map((entry, j) => {
-            if (j < head) return [before[j][0], entry];
-            if (j >= incoming.length - tail) return [before[before.length - (incoming.length - j)][0], entry];
-            if (j < before.length - tail) return [before[j][0], entry];
-            return [String(next++), entry];
-        });
-        return this.entryRecords(book, stored, keyed, true, stamp, relations);
-    }
-
-    /**
-     * @param {StoredBook} s
-     * @param {() => import('./entity-values.js').Stamp} stamp
-     * @returns {object[]}
-     */
-    deleteRecords(s, stamp) {
-        const records = [];
-        for (const x of s.entries.values()) records.push({ kind: 'histEntityDelete', entity: x.entity.id, ...stamp() });
-        if (s.original) pushAll(records, this.deleteRecords(s.original, stamp));
-        if (s.entity?.type === TYPE.book) {
-            for (const v of s.entity.values) records.push({ kind: 'valueDelete', entity: s.id, field: v.field });
-        } else if (s.entity) {
-            records.push({ kind: 'entityDelete', entity: s.id });
+        const order = data[RELATION_ORDER];
+        if (isRelationOrder(order) && order.length > 0) {
+            const placeOf = (/** @type {string | number} */ uid) => placeOfKey.get(String(uid));
+            const lists = relationListsAfter(s?.relationOrders ?? [], related);
+            for (const { kind, target, entries } of order) {
+                const list = lists.find(one => one.kind === kind && one.target === placeOf(target));
+                if (list) pushAll(records, relationPlaces(list, entries.map(placeOf).filter(place => place !== undefined)));
+            }
         }
         return records;
     }
@@ -1072,10 +1123,10 @@ export class WorldInfoEngine {
      * @param {string} name
      * @param {Record<string, unknown>} data
      * @param {Actor | null} [actor]
-     * @returns {Promise<{ book: bigint, records: number, unreachableLoops: UnreachableLoop[] } | 'card copy'>}
+     * @returns {Promise<{ book: bigint, records: number, unreachableLoops: UnreachableLoop[] }>}
      */
     write(name, data, actor = null) {
-        return /** @type {Promise<{ book: bigint, records: number, unreachableLoops: UnreachableLoop[] } | 'card copy'>} */ (this.writeBook(name, data, actor, false));
+        return /** @type {Promise<{ book: bigint, records: number, unreachableLoops: UnreachableLoop[] }>} */ (this.writeBook(name, data, actor, false));
     }
 
     /**
@@ -1093,21 +1144,19 @@ export class WorldInfoEngine {
      * @param {Record<string, unknown>} data
      * @param {Actor | null} actor
      * @param {boolean} onlyNew
-     * @returns {Promise<{ book: bigint, records: number, unreachableLoops: UnreachableLoop[] } | 'card copy' | 'taken'>}
+     * @returns {Promise<{ book: bigint, records: number, unreachableLoops: UnreachableLoop[] } | 'taken'>}
      */
     writeBook(name, data, actor, onlyNew) {
         [name, data] = wellFormed([name, data]);
-        if (isCardBookCopy(data)) return Promise.resolve('card copy');
         const key = bookKey(name);
         return this.lane([key], async () => {
-            if (onlyNew && (await this.exists(name))) return 'taken';
-            const [found] = await this.lib.ids(TYPE.book, [key]);
-            const id = found ?? this.lib.nextId++;
-            const s = found === null ? null : await this.stored(found, true);
+            const found = await this.find(name);
+            if (onlyNew && found?.defined) return 'taken';
+            const id = found?.id ?? this.lib.nextId++;
             /** @type {object[]} */
             const keyed = [];
-            const records = await this.bookRecords(id, s, data, { world: true }, await this.stamper(actor, keyed));
-            if (found === null) records.unshift({ kind: 'entityCreate', entity: id, type: TYPE.book, key, added: Date.now() });
+            const records = await this.bookRecords(id, found ? await this.stored(id) : null, data, await this.stamper(actor, keyed));
+            if (!found) records.unshift({ kind: 'entityCreate', entity: id, type: TYPE.book, key, added: Date.now() });
             if (records.length > 0) await this.store.commit([...keyed, ...records]);
             return { book: id, records: records.length, unreachableLoops: await this.unreachableLoops(id, records) };
         });
@@ -1131,61 +1180,47 @@ export class WorldInfoEngine {
     }
 
     /**
-     * @param {string} name
-     * @returns {Promise<{ characters: bigint[], trees: bigint[], choosers: import('./settings-documents.js').BookChooser[] } | null>}
+     * Puts the lorebook in the bin. What links to it keeps the link, which names nothing until it is back.
+     * @param {bigint} book
+     * @param {Actor | null} [actor]
+     * @returns {Promise<{ choosers: import('./settings-documents.js').BookChooser[] } | 'missing'>}
      */
-    delete(name) {
-        const key = bookKey(name);
-        return this.lane([key], async () => {
-            const found = await this.find(name);
-            if (!found?.defined) return null;
-            /** @type {bigint[]} */
-            const resolving = await this.store.worldQuery('resolving', { book: found.id });
-            const { records, changed } = await this.lib.unlinkRecords([...new Set(await this.linkers(found.id))], new Set(resolving));
-            /** @type {Set<bigint>} */
-            const trees = new Set();
-            for (const book of resolving) {
-                let after;
-                for (;;) {
-                    const page = await this.store.worldQuery('chatLinks', { book, after, limit: 1000 });
-                    for (const c of page.changes) {
-                        records.push({ kind: 'stateUnset', id: c.id, ...(c.message === null ? { tree: c.tree } : { message: c.message }) });
-                        trees.add(c.tree);
-                    }
-                    if (!page.more) break;
-                    after = page.changes[page.changes.length - 1].id;
-                }
-            }
-            const choosers = await this.choosers(found.id);
-            for (const c of choosers) records.push({ kind: 'bookUnchoose', owner: c.owner, slot: c.slot, book: found.id });
-            const s = await this.stored(found.id, true);
-            pushAll(records, await this.eraseRecords(s));
+    delete(book, actor = null) {
+        return this.inWorld(book, async () => {
+            const choosers = await this.choosers(book);
+            /** @type {object[]} */
+            const records = [];
+            records.push({ kind: 'binned', entity: book, ...whoAndWhen(await this.stamper(actor, records)) });
             await this.store.commit(records);
-            return { characters: changed, trees: [...trees], choosers };
+            return { choosers };
         });
     }
 
     /**
-     * @param {StoredBook} s
-     * @returns {Promise<object[]>}
+     * Brings a lorebook back from the bin, under another name if its own was given away.
+     * @param {bigint} book
+     * @returns {Promise<{ name: string, choosers: import('./settings-documents.js').BookChooser[] } | 'missing'>}
      */
-    async eraseRecords(s) {
-        const records = [...s.entries.values()].map(x => ({ kind: 'entityDelete', entity: x.entity.id }));
-        let after;
-        for (;;) {
-            const page = await this.store.worldQuery('deleted', { book: s.id, ...(after === undefined ? {} : { after }), limit: 1000 });
-            for (const d of page.entries) records.push({ kind: 'entityDelete', entity: d.id });
-            if (!page.more) break;
-            after = page.entries[page.entries.length - 1].id;
-        }
-        if (s.original) pushAll(records, await this.eraseRecords(s.original));
-        records.push({ kind: 'entityDelete', entity: s.id });
-        return records;
+    async undelete(book) {
+        const [entity] = await this.lib.entities([book]);
+        if (!entity || entity.type !== TYPE.book) return 'missing';
+        const done = await this.lane([entity.key], async () => {
+            const [now] = await this.lib.entities([book]);
+            if (!now || !now.binned) return 'missing';
+            let name = now.key;
+            for (let n = 1; (await this.lib.ids(TYPE.book, [name]))[0] !== null; n++) name = `${now.key} (${n})`;
+            await this.store.commit([
+                ...(name === now.key ? [] : [{ kind: 'entityUpdate', entity: book, type: TYPE.book, key: name, added: now.added }]),
+                { kind: 'binRestored', entity: book },
+            ]);
+            return { name, choosers: await this.choosers(book) };
+        });
+        if (done !== 'missing') this.jobs.start(book);
+        return done;
     }
 
     /**
-     * References to a world are by id, so a rename only changes its name. Characters' identity hashes include the
-     * name on their card, so they are rewritten too.
+     * References to a world are by id, so a rename only changes its name.
      * @param {string} name
      * @param {string} newName
      * @returns {Promise<'ok' | 'missing' | 'taken'>}
@@ -1198,357 +1233,152 @@ export class WorldInfoEngine {
             if (from === to) return 'ok';
             const there = await this.find(newName);
             if (there?.defined) return 'taken';
-            await this.store.commit(await this.renameRecords(found.id, there, from, to));
+            const [entity] = await this.lib.entities([found.id]);
+            await this.store.commit([
+                // Under the new name there is only what a card links that isn't here: its links go to the renamed one.
+                ...(there ? [{ kind: 'bookForward', from: there.id, into: found.id }, { kind: 'entityDelete', entity: there.id }] : []),
+                { kind: 'entityUpdate', entity: found.id, type: TYPE.book, key: to, added: entity?.added ?? 0 },
+            ]);
             return 'ok';
         });
     }
 
     /**
-     * `there`: a placeholder under the new name (from a card linking a missing world); the renamed world takes over
-     * its links.
-     * @param {bigint} id
-     * @param {{ id: bigint } | null} there
-     * @param {string} from
-     * @param {string} to
-     * @returns {Promise<object[]>}
-     */
-    async renameRecords(id, there, from, to) {
-        const [entity] = await this.lib.entities([id]);
-        const update = { kind: 'entityUpdate', entity: id, type: TYPE.book, key: to, added: entity?.added ?? 0 };
-        const records = there
-            ? [{ kind: 'bookForward', from: there.id, into: id }, { kind: 'entityDelete', entity: there.id }, update]
-            : [update];
-        const linkers = [...(await this.linkers(id)), ...(there ? await this.linkers(there.id) : [])];
-        pushAll(records, await this.lib.identityRecords(linkers, to, [from, to]));
-        return records;
-    }
-
-    /**
-     * @param {{ id: bigint, entity: import('./entity-values.js').StoredEntity | null }[]} books
-     * @returns {Promise<boolean[]>}
-     */
-    async cardCopies(books) {
-        const owned = await this.lib.ids(TYPE.ownedBook, books.map(b => `${b.id}:${SLOT.originalData}`));
-        return books.map((b, i) => {
-            if (owned[i] !== null) return true;
-            const v = b.entity?.values.find(x => x.field === 'originalData');
-            if (!v) return false;
-            return isCardBookCopy({ originalData: v.text !== undefined ? v.text : JSON.parse(/** @type {string} */ (v.json)) });
-        });
-    }
-
-    /**
      * @param {bigint} book
-     * @returns {Promise<bigint[]>}
-     */
-    async linkers(book) {
-        const out = [];
-        for (const b of await this.store.worldQuery('resolving', { book })) {
-            let after;
-            for (;;) {
-                const page = await this.store.worldQuery('linkers', { book: b, after, limit: 1000 });
-                pushAll(out, page.ids);
-                if (!page.more) break;
-                after = page.ids[page.ids.length - 1];
-            }
-        }
-        return out;
-    }
-
-    /**
-     * @param {string} name
-     * @param {{ uid: string | number, base_hash?: number | null, data?: object | null }[]} entryChanges
-     * @param {{ key: string, base_hash?: number | null, value?: unknown }[]} fieldChanges
-     * @param {Actor | null} [actor]
-     * @param {bigint | null} [deleteSet] the delete's own id, which the entries it deletes are kept under
-     * @returns {Promise<null | 'card copy' | { ok: true, entries: Record<string, object>, deleted: string[], fields: Record<string, unknown>, conflicts: object[], unreachableLoops: UnreachableLoop[] }>}
-     */
-    apply(name, entryChanges, fieldChanges, actor = null, deleteSet = null) {
-        const key = bookKey(name);
-        return this.lane([key], async () => {
-            const found = await this.find(name);
-            if (!found?.defined) return null;
-            return this.applyInLane(found.id, entryChanges, fieldChanges, actor, [], deleteSet);
-        });
-    }
-
-    /**
-     * Must run in the book's lane. `also` is committed with the changes even if they are no-ops.
-     * @param {bigint} book
-     * @param {{ uid: string | number, base_hash?: number | null, data?: object | null }[]} entryChanges
-     * @param {{ key: string, base_hash?: number | null, value?: unknown }[]} fieldChanges
-     * @param {Actor | null} actor
-     * @param {object[]} [also]
-     * @returns {Promise<'card copy' | { ok: true, entries: Record<string, object>, deleted: string[], fields: Record<string, unknown>, conflicts: object[], unreachableLoops: UnreachableLoop[] }>}
-     */
-    async applyInLane(book, entryChanges, fieldChanges, actor, also = [], deleteSet = null) {
-        const [bookEntity] = await this.lib.entities([book]);
-        const copying = fieldChanges.some(c => c.key === 'originalData' && isCardBookCopy({ originalData: c.value }));
-        if (copying && !(await this.cardCopies([{ id: book, entity: bookEntity }]))[0]) return 'card copy';
-        const keys = entryChanges.map(c => String(c.uid));
-        const ids = await this.lib.ids(TYPE.entry, keys.map(k => `${book}:${k}`));
-        const entities = await this.lib.entities(ids);
-        /** @type {Map<string, { entity: import('./entity-values.js').StoredEntity, position: number }>} */
-        const touched = new Map();
-        /** @type {Map<string, unknown>} */
-        const writes = new Map();
-        /** @type {object[]} */
-        const records = [];
-        const stamp = await this.stamper(actor, records);
-        /** @type {Record<string, object>} */
-        const stored = {};
-        /** @type {string[]} */
-        const deleted = [];
-        /** @type {Record<string, unknown>} */
-        const storedFields = {};
-        /** @type {object[]} */
-        const conflicts = [];
-        /** @type {Map<string, object>} */
-        const current = new Map();
-        const keyOfEntity = await this.keysOfTargets(book, entities.flatMap(e => (e ? [e] : [])));
-        entities.forEach((e, i) => {
-            if (e && !current.has(keys[i])) current.set(keys[i], entryObject(e, false, keyOfEntity));
-        });
-        const deletedUids = [];
-        const gone = new Set();
-        for (const [i, change] of entryChanges.entries()) {
-            const k = keys[i];
-            const cur = current.get(k);
-            const next = isPlainObject(change.data) ? { ...change.data, uid: /** @type {any} */ (cur)?.uid ?? change.uid } : null;
-            const currentHash = cur === undefined ? null : jsonHash(cur);
-            if (currentHash === (next ? jsonHash(next) : null)) continue;
-            if (currentHash !== (change.base_hash ?? null)) {
-                conflicts.push({ uid: k, current: cur ?? null });
-                continue;
-            }
-            const e = /** @type {import('./entity-values.js').StoredEntity | null} */ (entities[i]);
-            if (e && !gone.has(k)) touched.set(k, { entity: e, position: 0 });
-            const nextJson = next && JSON.parse(JSON.stringify(next));
-            if (nextJson) {
-                current.set(k, nextJson);
-                stored[k] = nextJson;
-                writes.set(k, nextJson);
-            } else {
-                current.delete(k);
-                if (touched.has(k)) {
-                    const id = /** @type {any} */ (touched.get(k)).entity.id;
-                    records.push({ kind: 'histEntityDelete', entity: id, ...stamp() });
-                    if (deleteSet !== null) records.push({ kind: 'deletedIn', entry: id, book, set: deleteSet });
-                }
-                touched.delete(k);
-                gone.add(k);
-                writes.delete(k);
-                deleted.push(k);
-                deletedUids.push(change.uid);
-            }
-        }
-        const deletedEntities = [...gone].flatMap(key => {
-            const index = keys.indexOf(key);
-            const e = index === -1 ? null : entities[index];
-            return e ? [e.id] : [];
-        });
-        const sourcesOfDeleted = deletedEntities.length === 0 ? [] : await this.store.worldQuery('worldbuildingSourcesTargeting', { book, entities: deletedEntities, limit: RELATION_CHANGES_PER_STEP });
-        if (writes.size > 0) {
-            const numbers = await this.store.worldQuery('numbers', { book });
-            let last = numbers.lastPosition ?? 0;
-            /** @type {Map<string, bigint>} */
-            const entityOfWrite = new Map([...writes.keys()].map(k => [k, touched.get(k)?.entity.id ?? this.lib.nextId++]));
-            const targets = await this.relationTargets(book, [...writes.values()], [...touched.values()].map(x => x.entity), entityOfWrite, new Set(deletedEntities.map(String)));
-            for (const [k, entry] of writes) {
-                const had = touched.get(k);
-                const id = /** @type {bigint} */ (entityOfWrite.get(k));
-                pushAll(records, valueRecords(id, had?.entity ?? null, entryValues(entry, k, false, { targets, stored: had?.entity ?? null }), historyWrites(stamp)));
-                if (!had) {
-                    last += POSITION_GAP;
-                    records.push({ kind: 'entityCreate', entity: id, type: TYPE.entry, key: `${book}:${k}`, added: 0 });
-                    records.push({ kind: 'itemPlace', entity: book, list: 0, item: id, position: last });
-                }
-                const index = /** @type {any} */ (entry).displayIndex != null ? Number(/** @type {any} */ (entry).displayIndex) : undefined;
-                if (!Object.is(index, had?.entity.entryIndex)) records.push({ kind: 'entryIndex', entry: id, book, ...(index === undefined ? {} : { index }) });
-            }
-        }
-        const changes = () => also.length > 0 || records.some(r => /** @type {any} */ (r).kind !== 'keyMap');
-        const started = () => {
-            if (deletedEntities.length > 0) this.jobs.start(book);
-        };
-        if (fieldChanges.length === 0 && deletedUids.length === 0) {
-            if (changes()) await this.store.commit([...records, ...also]);
-            started();
-            return { ok: /** @type {const} */ (true), entries: stored, deleted, fields: storedFields, conflicts, unreachableLoops: await this.unreachableLoops(book, records, sourcesOfDeleted) };
-        }
-        const s = { id: book, entity: bookEntity, entries: new Map(), original: null, relationOrders: [] };
-        const [o] = await this.lib.ids(TYPE.ownedBook, [`${book}:${SLOT.originalData}`]);
-        if (o !== null) s.original = await this.stored(o, false);
-        const fields = this.assemble(/** @type {StoredBook} */ (s), true);
-        const nextBook = { ...fields };
-        let fieldsChanged = false;
-        for (const change of fieldChanges) {
-            const cur = fields[change.key];
-            const next = change.value ?? undefined;
-            const currentHash = cur === undefined ? null : jsonHash(cur);
-            if (currentHash === (next === undefined ? null : jsonHash(next))) continue;
-            if (currentHash !== (change.base_hash ?? null)) {
-                conflicts.push({ key: change.key, current: cur ?? null });
-                continue;
-            }
-            if (next === undefined) delete nextBook[change.key]; else setOwn(nextBook, change.key, next);
-            storedFields[change.key] = next ?? null;
-            fieldsChanged = true;
-        }
-        const original = /** @type {any} */ (nextBook.originalData);
-        if (deletedUids.length > 0 && original && Array.isArray(original.entries)) {
-            // eslint-disable-next-line eqeqeq
-            const kept = original.entries.filter((/** @type {any} */ item) => !deletedUids.some(uid => item?.uid == uid));
-            if (kept.length !== original.entries.length) {
-                nextBook.originalData = { ...original, entries: kept };
-                fieldsChanged = true;
-            }
-        }
-        if (fieldsChanged) {
-            pushAll(records, valueRecords(book, bookEntity, await this.withKindsKeptRelationsNeed(book, withBookOwnFields(bookValues(nextBook, true), bookEntity), bookEntity)));
-            const ob = nextBook.originalData;
-            if (isEntryList(ob)) {
-                pushAll(records, (await this.bookRecords(s.original?.id ?? this.lib.nextId++, s.original, /** @type {Record<string, unknown>} */ (ob), { ownedKey: `${book}:${SLOT.originalData}` }, stamp)));
-            } else if (s.original) {
-                pushAll(records, this.deleteRecords(s.original, stamp));
-            }
-        }
-        if (changes()) await this.store.commit([...records, ...also]);
-        started();
-        return { ok: /** @type {const} */ (true), entries: stored, deleted, fields: storedFields, conflicts, unreachableLoops: await this.unreachableLoops(book, records, sourcesOfDeleted) };
-    }
-
-    /**
-     * @param {string} name
-     * @param {number} [uid]
-     * @returns {Promise<{ entry: { uid: number } } | 'missing' | 'full'>}
-     */
-    createEntry(name, uid) {
-        const key = bookKey(name);
-        return this.lane([key], async () => {
-            const found = await this.find(name);
-            if (!found?.defined) return 'missing';
-            const numbers = await this.store.worldQuery('numbers', { book: found.id });
-            const requestedUid = uid === undefined ? null : (await this.lib.ids(TYPE.entry, [`${found.id}:${uid}`]))[0] === null ? uid : null;
-            const at = requestedUid ?? numbers.freeKey;
-            if (at >= MAX_UID) return 'full';
-            const id = this.lib.nextId++;
-            await this.store.commit([
-                { kind: 'entityCreate', entity: id, type: TYPE.entry, key: `${found.id}:${at}`, added: 0 },
-                { kind: 'itemPlace', entity: found.id, list: 0, item: id, position: (numbers.lastPosition ?? 0) + POSITION_GAP },
-            ]);
-            return { entry: { uid: at } };
-        });
-    }
-
-    /**
-     * @param {string} name
-     * @param {string | number} uid
-     * @param {object} data
-     * @param {Actor | null} [actor]
-     * @returns {Promise<{ entry: object, unreachableLoops: UnreachableLoop[] } | 'missing' | 'no entry'>}
-     */
-    editEntry(name, uid, data, actor = null) {
-        const key = bookKey(name);
-        return this.lane([key], async () => {
-            const found = await this.find(name);
-            if (!found?.defined) return 'missing';
-            const k = String(uid);
-            const [id] = await this.lib.ids(TYPE.entry, [`${found.id}:${k}`]);
-            const [e] = id === null ? [null] : await this.lib.entities([id]);
-            if (!e) return 'no entry';
-            const { entry, records } = await this.writeEntry(found.id, e, data, actor);
-            return { entry, unreachableLoops: await this.unreachableLoops(found.id, records) };
-        });
-    }
-
-    /**
-     * @param {bigint} book
-     * @param {import('./entity-values.js').StoredEntity} e
-     * @param {object} fields
-     * @param {Actor | null} actor
-     * @returns {Promise<{ entry: object, records: object[] }>}
-     */
-    async writeEntry(book, e, fields, actor) {
-        const k = e.key.slice(e.key.indexOf(':') + 1);
-        const entry = { ...fields, uid: /** @type {any} */ (entryObject(e, false)).uid };
-        const targets = await this.relationTargets(book, [entry], [e], new Map([[k, e.id]]), new Set());
-        /** @type {object[]} */
-        const keyed = [];
-        const records = valueRecords(e.id, e, entryValues(entry, k, false, { targets, stored: e }), historyWrites(await this.stamper(actor, keyed)));
-        const index = /** @type {any} */ (entry).displayIndex != null ? Number(/** @type {any} */ (entry).displayIndex) : undefined;
-        if (!Object.is(index, e.entryIndex)) records.push({ kind: 'entryIndex', entry: e.id, book, ...(index === undefined ? {} : { index }) });
-        if (records.length > 0) await this.store.commit([...keyed, ...records]);
-        return { entry, records };
-    }
-
-    /**
-     * @param {bigint} book
-     * @param {bigint} entry
+     * @param {bigint} place
      * @param {{ shown?: boolean }} [o] `shown`: null for a damaged entry instead of throwing
-     * @returns {Promise<import('./entity-values.js').StoredEntity | null>}
+     * @returns {Promise<Listed | null>}
      */
-    async entryIn(book, entry, { shown = false } = {}) {
-        const [e] = await this.lib.entities([entry]);
-        if (shown && e?.damaged) return null;
-        return e && e.type === TYPE.entry && e.key.startsWith(`${book}:`) ? e : null;
+    async entryIn(book, place, { shown = false } = {}) {
+        const found = (await this.listedAt(book, [place])).get(place) ?? null;
+        return shown && (found?.entity.damaged || found?.own.damaged) ? null : found;
     }
 
     /**
-     * Applies `edit` to an entry by entity ids. With `baseVersion`, `edit` runs on the entry at that version and is
+     * Applies `edit` to an entry. With `baseVersion` (the entry's), `edit` runs on the entry at that version and is
      * merged with other sessions' changes since; unmergeable fields return a conflict.
      * @param {bigint} book
-     * @param {bigint} entry
+     * @param {bigint} place
      * @param {(current: Record<string, unknown>) => Record<string, unknown> | { rejected: string }} edit
      * @param {Actor | null} [actor]
      * @param {bigint | null} [baseVersion]
-     * @returns {Promise<'ok' | 'missing' | 'no entry' | { rejected: string } | { conflict: EntryConflict }>}
+     * @param {EditScope} [scope]
+     * @returns {Promise<'missing' | 'no entry' | { rejected: string } | { conflict: EntryConflict } | { undo: EntryUndo | null }>} `undo`: for `undoEdit`;
+     *   null if the entry's own values didn't change
      */
-    editEntryById(book, entry, edit, actor = null, baseVersion = null) {
-        return this.inWorld(book, async (form, commit) => {
-            const e = await this.entryIn(book, entry);
-            if (!e) return 'no entry';
-            const current = entryAsWorld(e, form);
-            const over = baseVersion === null ? { next: edit(current) } : await this.editOver(e, form, current, edit, actor, baseVersion);
+    editEntryById(book, place, edit, actor = null, baseVersion = null, scope = 'everywhere') {
+        return this.inWorld(book, async () => {
+            const from = await this.entryIn(book, place);
+            if (!from) return 'no entry';
+            const current = entryAsWorld(from);
+            const over = baseVersion === null ? { next: edit(current) } : await this.editOver(from, current, edit, actor, baseVersion);
             if ('conflict' in over) return over;
             const { next } = over;
             if (typeof next.rejected === 'string') return { rejected: next.rejected };
-            if (form === 'world') {
-                await this.writeEntry(book, e, next, actor);
-                return 'ok';
-            }
-            const written = entryToStore(e, form, current, next);
-            if (typeof written.rejected === 'string') return { rejected: written.rejected };
-            const k = e.key.slice(e.key.indexOf(':') + 1);
-            const targets = await this.relationTargets(book, [written], [e], new Map([[k, e.id]]), new Set());
             /** @type {object[]} */
-            const keyed = [];
-            const records = valueRecords(e.id, e, entryValues(written, k, true, { targets, stored: e }), historyWrites(await this.stamper(actor, keyed)));
-            const index = displayIndexOf(written, form);
-            if (!Object.is(index, e.entryIndex)) records.push({ kind: 'entryIndex', entry: e.id, book, ...(index === undefined ? {} : { index }) });
-            if (records.length > 0) await commit([...keyed, ...records]);
-            return 'ok';
+            const records = [];
+            const { records: changed, copies } = await this.changeRecords(book, [{ from, next: { ...next, uid: current.uid } }], scope, await this.stamper(actor, records));
+            if (changed.length === 0) return { undo: null };
+            const was = from.entity.id;
+            const shown = copies.get(place) ?? was;
+            const [before] = await this.lastChanges([was]);
+            await this.store.commit([...records, ...changed]);
+            const [after] = await this.lastChanges([shown]);
+            if (shown !== was) return { undo: { was: String(was), copy: String(shown), after: String(after) } };
+            return { undo: before === after ? null : { before: String(before), after: String(after) } };
         });
     }
 
     /**
-     * @param {import('./entity-values.js').StoredEntity} e
-     * @param {BookForm} form
+     * @param {bigint[]} entities
+     * @returns {Promise<bigint[]>}
+     */
+    lastChanges(entities) {
+        return this.store.worldQuery('lastChanges', { entities });
+    }
+
+    /**
+     * Undoes an edit of an entry. What others changed in it since stays; a field changed since that the edit changed too is a
+     * conflict. An edit made here is undone by showing the entry there was before, as long as the copy wasn't changed or put
+     * elsewhere.
+     * @param {bigint} book
+     * @param {bigint} place
+     * @param {EntryUndo} undo
+     * @param {Actor | null} [actor]
+     * @returns {Promise<'missing' | 'no entry' | { rejected: string } | { conflict: EntryConflict } | { undo: EntryUndo | null }>}
+     */
+    async undoEdit(book, place, undo, actor = null) {
+        if ('copy' in undo) return this.undoCopy(book, place, undo, actor);
+        /** @type {{ rejected: string } | null} */
+        let gone = null;
+        const asOf = async (/** @type {Listed} */ from, /** @type {string} */ version) => {
+            const entity = entityAsOf(from.entity, await this.store.worldQuery('entryChangesSince', { entity: from.entity.id, since: BigInt(version) }));
+            return entity && entryAsWorld({ ...from, entity });
+        };
+        return this.inWorld(book, async () => {
+            const from = await this.entryIn(book, place);
+            if (!from) return 'no entry';
+            const [mine, base, [version]] = await Promise.all([asOf(from, undo.before), asOf(from, undo.after), this.lastChanges([from.entity.id])]);
+            if (!mine || !base) gone = { rejected: CHANGED_SINCE };
+            if (gone || !mine || !base) return gone ?? { rejected: CHANGED_SINCE };
+            const current = entryAsWorld(from);
+            const merged = mergeEntry(base, mine, current);
+            if ('conflicts' in merged) return { conflict: { version, fields: merged.conflicts } };
+            /** @type {object[]} */
+            const records = [];
+            const { records: changed } = await this.changeRecords(book, [{ from, next: merged.merged }], 'everywhere', await this.stamper(actor, records));
+            if (changed.length === 0) return { undo: null };
+            await this.store.commit([...records, ...changed]);
+            const [after] = await this.lastChanges([from.entity.id]);
+            return { undo: { before: String(version), after: String(after) } };
+        });
+    }
+
+    /**
+     * @param {bigint} book
+     * @param {bigint} place
+     * @param {{ was: string, copy: string, after: string }} undo
+     * @param {Actor | null} actor
+     * @returns {Promise<'missing' | 'no entry' | { rejected: string } | { undo: null }>}
+     */
+    undoCopy(book, place, undo, actor) {
+        return this.inWorld(book, async () => {
+            const from = await this.entryIn(book, place);
+            if (!from) return 'no entry';
+            const [was, copy] = [BigInt(undo.was), BigInt(undo.copy)];
+            const [[version], [ofCopy, ofWas], [entity]] = await Promise.all([this.lastChanges([copy]), this.holders([copy, was]), this.lib.entities([was])]);
+            const untouched = from.entity.id === copy && String(version) === undo.after && ofCopy.length === 1;
+            if (!untouched || !entity || entity.binned || ofWas.some(holder => holder.book === book)) return { rejected: CHANGED_SINCE };
+            /** @type {object[]} */
+            const records = [];
+            const writes = historyWrites(await this.stamper(actor, records));
+            await this.store.commit([
+                ...records,
+                ...placeRecords(place, { entry: was, position: from.position, displayIndex: from.displayIndex }, from.own, writes),
+                { kind: 'entityDelete', entity: copy },
+            ]);
+            return { undo: null };
+        });
+    }
+
+    /**
+     * @param {Listed} from
      * @param {Record<string, unknown>} current the current entry, world entry form
      * @param {(current: Record<string, unknown>) => Record<string, unknown> | { rejected: string }} edit
      * @param {Actor | null} actor
      * @param {bigint} baseVersion
      * @returns {Promise<{ next: Record<string, unknown> | { rejected: string } } | { conflict: EntryConflict }>}
      */
-    async editOver(e, form, current, edit, actor, baseVersion) {
-        const [version] = await this.store.worldQuery('lastChanges', { entities: [e.id] });
+    async editOver(from, current, edit, actor, baseVersion) {
+        const entity = from.entity.id;
+        const [version] = await this.lastChanges([entity]);
         if (version === baseVersion) return { next: edit(current) };
         const [session] = actor?.session ? await this.store.chatQuery('ids', { space: SPACE.session, keys: [actor.session] }) : [null];
         /** @type {import('./world-info/entry-merge.js').SlotSince[]} */
-        const since = await this.store.worldQuery('entryChangesSince', { entity: e.id, since: baseVersion, ...(session === null ? {} : { session }) });
+        const since = await this.store.worldQuery('entryChangesSince', { entity, since: baseVersion, ...(session === null ? {} : { session }) });
         if (since.length === 0) return { next: edit(current) };
-        const was = entityAsOf(e, since);
-        const base = was ? entryAsWorld(was, form) : current;
+        const was = entityAsOf(from.entity, since);
+        const base = was ? entryAsWorld({ ...from, entity: was }) : current;
         const mine = edit(base);
         if (typeof mine.rejected === 'string') return { next: mine };
         const merged = was ? mergeEntry(base, mine, current) : { conflicts: unmerged(mine, current) };
@@ -1557,27 +1387,40 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Moves `entry` to right after `after` (first if null) in one commit, shifting entries that tie with `after` and
+     * Records that give places of `book` other display indexes.
+     * @param {bigint} book
+     * @param {{ entry: bigint, displayIndex: number }[]} moved `entry`: the place, as the engine's queries call it
+     * @param {import('./entity-values.js').Writes} writes
+     */
+    async displayIndexRecords(book, moved, writes) {
+        const listed = await this.listedAt(book, moved.map(m => m.entry));
+        return moved.flatMap(({ entry: place, displayIndex }) => {
+            const x = listed.get(place);
+            return !x || x.displayIndex === displayIndex ? [] : placeRecords(place, { entry: x.entity.id, position: x.position, displayIndex }, x.own, writes);
+        });
+    }
+
+    /**
+     * Moves `place` to right after `after` (first if null) in one commit, shifting entries that tie with `after` and
      * follow it.
      * @param {bigint} book
-     * @param {bigint} entry
+     * @param {bigint} place
      * @param {bigint | null} after
+     * @param {Actor | null} [actor]
      * @returns {Promise<'ok' | 'missing' | 'no entry' | { rejected: string }>}
      */
-    placeInWorldOrder(book, entry, after) {
-        return this.inWorld(book, async (form, commit) => {
-            if (form !== 'world') return { rejected: 'Not available for a character\'s lorebook.' };
-            const e = await this.entryIn(book, entry);
-            if (!e) return 'no entry';
-            if (after === entry) return 'ok';
+    placeInWorldOrder(book, place, after, actor = null) {
+        return this.inWorld(book, async () => {
+            if (!(await this.entryIn(book, place))) return 'no entry';
+            if (after === place) return 'ok';
             /** @type {{ rejected: string } | { displayIndex: number, moved: { entry: bigint, displayIndex: number }[] }} */
             const placed = await this.store.worldQuery('worldbuildingPositionAfter', { book, after, first: after === null });
             if ('rejected' in placed) return { rejected: placed.rejected };
-            const records = [
-                { kind: 'entryIndex', entry: e.id, book, index: placed.displayIndex },
-                ...placed.moved.filter(m => m.entry !== e.id).map(m => ({ kind: 'entryIndex', entry: m.entry, book, index: m.displayIndex })),
-            ];
-            await commit(records);
+            /** @type {object[]} */
+            const records = [];
+            const moved = [{ entry: place, displayIndex: placed.displayIndex }, ...placed.moved.filter(m => m.entry !== place)];
+            const changed = await this.displayIndexRecords(book, moved, historyWrites(await this.stamper(actor, records)));
+            if (changed.length > 0) await this.store.commit([...records, ...changed]);
             return 'ok';
         });
     }
@@ -1589,11 +1432,11 @@ export class WorldInfoEngine {
      * @param {{ by: string, descending: boolean }} sort
      * @param {{ start: number, step: number, ascending: boolean }} numbering
      * @param {Actor | null} [actor]
-     * @returns {Promise<{ changed: number } | 'missing' | { rejected: string }>}
+     * @param {EditScope} [scope]
+     * @returns {Promise<{ changed: number } | 'missing'>}
      */
-    applySortAsOrder(book, sort, { start, step, ascending }, actor = null) {
-        return this.inWorld(book, async (form, commit) => {
-            if (form !== 'world') return { rejected: CARD_BOOK_BULK_ERROR };
+    applySortAsOrder(book, sort, { start, step, ascending }, actor = null, scope = 'everywhere') {
+        return this.inWorld(book, async () => {
             /** @type {bigint[]} */
             const sorted = [];
             for (;;) {
@@ -1605,24 +1448,20 @@ export class WorldInfoEngine {
             let changed = 0;
             for (let at = 0; at < sorted.length; at += RELATION_CHANGES_PER_STEP) {
                 const chunk = sorted.slice(at, at + RELATION_CHANGES_PER_STEP);
-                const entities = (await this.lib.entities(chunk)).filter(e => e !== null && e.type === TYPE.entry && e.key.startsWith(`${book}:`));
-                const rank = new Map(chunk.map((id, i) => [String(id), at + i]));
+                const listed = await this.listedAt(book, chunk);
+                const changes = chunk.flatMap((place, i) => {
+                    const from = listed.get(place);
+                    if (!from) return [];
+                    const order = ascending ? start + (at + i) * step : Math.max(start - (at + i) * step, 0);
+                    const entry = entryAsWorld(from);
+                    return entry.order === order ? [] : [{ from, next: { ...entry, order } }];
+                });
+                if (changes.length === 0) continue;
                 /** @type {object[]} */
                 const records = [];
-                const stamp = await this.stamper(actor, records);
-                const written = entities.flatMap(e => {
-                    const index = /** @type {number} */ (rank.get(String(e.id)));
-                    const order = ascending ? start + index * step : Math.max(start - index * step, 0);
-                    const stored = /** @type {Record<string, unknown>} */ (entryObject(e, false));
-                    return stored.order === order ? [] : [{ e, next: { ...stored, order } }];
-                });
-                if (written.length === 0) continue;
-                const targets = await this.relationTargets(book, written.map(w => w.next), written.map(w => w.e), new Map(written.map(w => [w.e.key.slice(w.e.key.indexOf(':') + 1), w.e.id])), new Set());
-                for (const { e, next } of written) {
-                    pushAll(records, valueRecords(e.id, e, entryValues(next, e.key.slice(e.key.indexOf(':') + 1), false, { targets, stored: e }), historyWrites(stamp)));
-                }
-                await commit(records);
-                changed += written.length;
+                const made = await this.changeRecords(book, changes, scope, await this.stamper(actor, records));
+                await this.store.commit([...records, ...made.records]);
+                changed += changes.length;
             }
             return { changed };
         });
@@ -1635,402 +1474,244 @@ export class WorldInfoEngine {
      * @param {{ after: bigint | null, entry: Record<string, unknown>, relation: { kind: number, target: bigint } | null }} made
      * @param {number} loopCheckLimit
      * @param {Actor | null} [actor]
-     * @returns {Promise<{ entry: bigint, uid: string, unreachableLoops: UnreachableLoop[] } | { rejected: string } | 'missing'>}
+     * @returns {Promise<{ entry: bigint, uid: string, unreachableLoops: UnreachableLoop[] } | { rejected: string } | 'missing'>} `entry`:
+     *   its place
      */
-    createEntryIn(book, { after, entry, relation }, loopCheckLimit, actor = null) {
-        return this.inWorld(book, (form, commit) => this.createInLane(book, form, commit, { after, entry, relation }, loopCheckLimit, actor));
+    createEntryIn(book, made, loopCheckLimit, actor = null) {
+        return this.inWorld(book, () => this.createInLane(book, made, loopCheckLimit, actor));
     }
 
     /**
-     * Duplicates `entry` (fields, keys, relations) right after the original.
+     * Duplicates an entry (fields, keys, relations) right after the original.
      * @param {bigint} book
-     * @param {bigint} entry
+     * @param {bigint} place
      * @param {number} loopCheckLimit
      * @param {Actor | null} [actor]
      * @returns {Promise<{ entry: bigint, uid: string, unreachableLoops: UnreachableLoop[] } | { rejected: string } | 'missing' | 'no entry'>}
      */
-    duplicateIn(book, entry, loopCheckLimit, actor = null) {
-        return this.inWorld(book, async (form, commit) => {
-            const e = await this.entryIn(book, entry);
-            if (!e) return 'no entry';
-            const copied = { ...entryAsWorld(e, form) };
-            delete copied.uid;
-            delete copied.displayIndex;
-            return this.createInLane(book, form, commit, { after: entry, entry: copied, relation: null }, loopCheckLimit, actor);
+    duplicateIn(book, place, loopCheckLimit, actor = null) {
+        return this.inWorld(book, async () => {
+            const from = await this.entryIn(book, place);
+            return from ? this.createInLane(book, { after: place, entry: entryAsWorld(from), relation: null }, loopCheckLimit, actor) : 'no entry';
         });
     }
 
     /**
      * Write step of `createEntryIn`; must run in the book's lane.
      * @param {bigint} book
-     * @param {BookForm} form
-     * @param {(records: object[]) => Promise<unknown>} commit
      * @param {{ after: bigint | null, entry: Record<string, unknown>, relation: { kind: number, target: bigint } | null }} creation
      * @param {number} loopCheckLimit
      * @param {Actor | null} actor
      * @returns {Promise<{ entry: bigint, uid: string, unreachableLoops: UnreachableLoop[] } | { rejected: string }>}
      */
-    async createInLane(book, form, commit, { after, entry, relation }, loopCheckLimit, actor) {
+    async createInLane(book, { after, entry, relation }, loopCheckLimit, actor) {
         const numbers = await this.store.worldQuery('numbers', { book });
-        if (numbers.freeKey >= MAX_UID) return { rejected: 'This world has no free entry number left.' };
+        if (numbers.freeKey >= MAX_UID) return { rejected: NO_FREE_NUMBER };
         /** @type {{ rejected: string } | { displayIndex: number, moved: { entry: bigint, displayIndex: number }[] }} */
         const placed = await this.store.worldQuery('worldbuildingPositionAfter', { book, after });
         if ('rejected' in placed) return { rejected: placed.rejected };
-        /** @type {unknown[]} */
-        let relations = [];
+        let next = entry;
         if (relation) {
             /** @type {{ rejected: string } | { json: string }} */
             const made = await this.store.worldQuery('worldbuildingRelationsOfNewEntry', { book, kind: relation.kind, target: relation.target });
             if ('rejected' in made) return { rejected: made.rejected };
-            relations = JSON.parse(made.json);
+            next = /** @type {Record<string, unknown>} */ (withRelationsList(entry, JSON.parse(made.json)));
         }
-        const k = String(numbers.freeKey);
-        const id = this.lib.nextId++;
-        const extensions = isPlainObject(entry.extensions) ? /** @type {Record<string, unknown>} */ (entry.extensions) : {};
-        const newEntry = {
-            ...entry,
-            uid: numbers.freeKey,
-            displayIndex: placed.displayIndex,
-            ...(relations.length > 0 ? { extensions: { ...extensions, relations } } : {}),
-        };
-        const written = form === 'card' ? newCardEntry(numbers.freeKey, newEntry) : newEntry;
-        if (typeof written.rejected === 'string') return { rejected: written.rejected };
-        const created = await this.relationTargets(book, [written], [], new Map([[k, id]]), new Set());
-        if (relation) created.liveAfter.add(String(relation.target));
+        const key = String(numbers.freeKey);
+        const place = this.lib.nextId++;
+        const targets = await this.relationTargets(book, [next], [], new Map([[key, place]]));
+        /** @type {object[]} */
+        const records = [];
+        const writes = historyWrites(await this.stamper(actor, records));
+        const position = (numbers.lastPosition ?? 0) + POSITION_GAP;
+        pushAll(records, this.newEntryRecords(book, { place, key, position, displayIndex: placed.displayIndex, next, targets }, writes));
+        pushAll(records, await this.displayIndexRecords(book, placed.moved, writes));
+        await this.store.commit(records);
+        return { entry: place, uid: key, unreachableLoops: await this.unreachableLoops(book, records, [], loopCheckLimit) };
+    }
+
+    /**
+     * Takes an entry out of `book`, or deletes it everywhere. Undone with `restoreIn` or `restoreSet`.
+     * @param {bigint} book
+     * @param {bigint} place
+     * @param {'takeOut' | 'delete'} how
+     * @param {Actor | null} [actor]
+     * @param {bigint | null} [set] delete id the entry is stored under for undo
+     * @returns {Promise<{ binned: boolean, unreachableLoops: UnreachableLoop[] } | 'missing' | 'no entry'>} `binned`: it went to the bin
+     */
+    removeEntry(book, place, how, actor = null, set = null) {
+        return this.inWorld(book, async () => {
+            const from = await this.entryIn(book, place);
+            if (!from) return 'no entry';
+            return { binned: how === 'delete' || (await this.holders([from.entity.id]))[0].every(holder => holder.book === book), ...(await this.removeInLane(book, [from], how, actor, set)) };
+        });
+    }
+
+    /**
+     * Must run in the book's lane. `also` is committed with it.
+     * @param {bigint} book
+     * @param {Listed[]} listed
+     * @param {'takeOut' | 'delete'} how
+     * @param {Actor | null} actor
+     * @param {bigint | null} set
+     * @param {object[]} [also]
+     * @returns {Promise<{ unreachableLoops: UnreachableLoop[] }>}
+     */
+    async removeInLane(book, listed, how, actor, set, also = []) {
         /** @type {object[]} */
         const records = [];
         const stamp = await this.stamper(actor, records);
-        records.push(
-            ...valueRecords(id, null, entryValues(written, k, form === 'card', { targets: created, stored: null }), historyWrites(stamp)),
-            { kind: 'entityCreate', entity: id, type: TYPE.entry, key: `${book}:${k}`, added: 0 },
-            { kind: 'itemPlace', entity: book, list: 0, item: id, position: (numbers.lastPosition ?? 0) + POSITION_GAP },
-            { kind: 'entryIndex', entry: id, book, index: placed.displayIndex },
-        );
-        const moving = await this.lib.entities(placed.moved.map(m => m.entry));
-        const stored = moving.flatMap(e => (e ? [e] : []));
-        const nexts = placed.moved.map((m, i) => {
-            const e = moving[i];
-            if (!e) return {};
-            const current = entryAsWorld(e, form);
-            return /** @type {Record<string, unknown>} */ (entryToStore(e, form, current, { ...current, displayIndex: m.displayIndex }));
-        });
-        const targets = await this.relationTargets(book, nexts, stored, new Map(stored.map(e => [e.key.slice(e.key.indexOf(':') + 1), e.id])), new Set());
-        placed.moved.forEach((m, i) => {
-            const e = moving[i];
-            if (!e) return;
-            const movedKey = e.key.slice(e.key.indexOf(':') + 1);
-            pushAll(records, valueRecords(e.id, e, entryValues(nexts[i], movedKey, form === 'card', { targets, stored: e }), historyWrites(stamp)));
-            records.push({ kind: 'entryIndex', entry: e.id, book, index: m.displayIndex });
-        });
-        await commit(records);
-        return { entry: id, uid: k, unreachableLoops: await this.unreachableLoops(book, records, [], loopCheckLimit) };
+        const sources = await this.sourcesOf(book, listed);
+        const removed = await this.removeRecords(book, listed, how, stamp, set);
+        if (removed.length + also.length > 0) await this.store.commit([...records, ...removed, ...also]);
+        if (removed.length > 0) this.jobs.start(book);
+        return { unreachableLoops: await this.unreachableLoops(book, [], sources) };
     }
 
     /**
-     * Deletes an entry by entity ids, at its current version (the delete path of `apply`).
+     * Places with a relation to one of `listed`.
      * @param {bigint} book
-     * @param {bigint} entry
-     * @param {Actor | null} [actor]
-     * @param {bigint | null} [deleteSet] delete id the entry is stored under for undo
-     * @returns {Promise<{ unreachableLoops: UnreachableLoop[] } | { rejected: string } | 'missing' | 'no entry'>}
+     * @param {Listed[]} listed
+     * @returns {Promise<bigint[]>}
      */
-    async deleteEntryById(book, entry, actor = null, deleteSet = null) {
-        const [bookEntity] = await this.lib.entities([book]);
-        if (bookEntity && characterOfBook(bookEntity) !== null) {
-            return this.inWorld(book, async (form, commit) => {
-                const e = await this.entryIn(book, entry);
-                if (!e) return 'no entry';
-                /** @type {object[]} */
-                const records = [];
-                const stamp = await this.stamper(actor, records);
-                records.push({ kind: 'histEntityDelete', entity: e.id, ...stamp() });
-                if (deleteSet !== null) records.push({ kind: 'deletedIn', entry: e.id, book, set: deleteSet });
-                const sources = await this.store.worldQuery('worldbuildingSourcesTargeting', { book, entities: [e.id], limit: RELATION_CHANGES_PER_STEP });
-                await commit(records);
-                this.jobs.start(book);
-                return { unreachableLoops: await this.unreachableLoops(book, records, sources) };
-            });
-        }
-        if (!bookEntity || bookEntity.type !== TYPE.book) return 'missing';
-        for (let tries = 0; tries < 3; tries++) {
-            const e = await this.entryIn(book, entry);
-            if (!e) return 'no entry';
-            const current = entryObject(e, false, await this.keysOfTargets(book, [e]));
-            const uid = e.key.slice(e.key.indexOf(':') + 1);
-            const result = await this.apply(bookEntity.key, [{ uid, base_hash: jsonHash(current), data: null }], [], actor, deleteSet);
-            if (result === null || result === 'card copy') return 'missing';
-            if (result.deleted.length > 0) return { unreachableLoops: result.unreachableLoops };
-        }
-        return { rejected: 'The entry changed while it was being deleted; delete it again.' };
+    async sourcesOf(book, listed) {
+        return listed.length === 0 ? [] : this.store.worldQuery('worldbuildingSourcesTargeting', { book, entities: listed.map(x => x.place), limit: RELATION_CHANGES_PER_STEP });
     }
 
     /**
-     * @param {{ source: string, target: string, uid: string | number, deleteOriginal: boolean }} args
+     * Puts an entry in another lorebook too; with `takeOut`, moves it there. Its relations stay behind, since they are
+     * between places of one lorebook.
+     * @param {bigint} book
+     * @param {bigint} place
+     * @param {bigint} toBook
+     * @param {{ takeOut: boolean, set?: bigint | null }} how `set`: delete id under which taking it out is stored
      * @param {Actor | null} [actor]
-     * @returns {Promise<{ entry: object, id: bigint, unreachableLoops: UnreachableLoop[] } | 'no source' | 'no target' | 'no entry' | 'full'>}
+     * @returns {Promise<{ entry: bigint, unreachableLoops: UnreachableLoop[] } | 'missing' | 'no entry' | { rejected: string }>} `entry`: its
+     *   place in `toBook`
      */
-    transplant({ source, target, uid, deleteOriginal }, actor = null) {
-        return this.lane([bookKey(source), bookKey(target)], async () => {
-            const [from, to] = [await this.find(source), await this.find(target)];
-            if (!from?.defined) return 'no source';
-            if (!to?.defined) return 'no target';
-            const [id] = await this.lib.ids(TYPE.entry, [`${from.id}:${String(uid)}`]);
-            const [e] = id === null ? [null] : await this.lib.entities([id]);
-            if (!e) return 'no entry';
-            const numbers = await this.store.worldQuery('numbers', { book: to.id });
-            if (numbers.freeKey >= MAX_UID) return 'full';
-            const moved = /** @type {Record<string, unknown>} */ (entryObject(e, false));
-            if (isPlainObject(moved.extensions)) {
-                const movedExtensions = /** @type {Record<string, unknown>} */ (moved.extensions);
-                const extensions = { ...movedExtensions };
-                delete extensions.relations;
-                moved.extensions = extensions;
-            }
-            moved.uid = numbers.freeKey;
-            moved.displayIndex = Math.max(-1, numbers.maxIndex ?? -1) + 1;
-            const entry = JSON.parse(JSON.stringify(moved));
-            const nid = this.lib.nextId++;
-            const k = String(numbers.freeKey);
+    putIn(book, place, toBook, { takeOut, set = null }, actor = null) {
+        return this.transferLane(book, toBook, async () => {
+            const from = await this.entryIn(book, place);
+            if (!from) return 'no entry';
+            const numbers = await this.store.worldQuery('numbers', { book: toBook });
+            if (numbers.freeKey >= MAX_UID) return { rejected: 'That world has no free entry number left.' };
+            if ((await this.holders([from.entity.id]))[0].some(holder => holder.book === toBook)) return { rejected: 'This entry is in that world already.' };
             /** @type {object[]} */
             const records = [];
             const stamp = await this.stamper(actor, records);
-            records.push(
-                ...valueRecords(nid, null, entryValues(entry, k, false), historyWrites(stamp)),
-                { kind: 'entityCreate', entity: nid, type: TYPE.entry, key: `${to.id}:${k}`, added: 0 },
-                { kind: 'itemPlace', entity: to.id, list: 0, item: nid, position: (numbers.lastPosition ?? 0) + POSITION_GAP },
-                ...(entry.displayIndex === null ? [] : [{ kind: 'entryIndex', entry: nid, book: to.id, index: entry.displayIndex }]),
-            );
-            const sources = deleteOriginal ? await this.store.worldQuery('worldbuildingSourcesTargeting', { book: from.id, entities: [e.id], limit: RELATION_CHANGES_PER_STEP }) : [];
-            if (deleteOriginal) records.push({ kind: 'histEntityDelete', entity: e.id, ...stamp() });
+            const sources = takeOut ? await this.sourcesOf(book, [from]) : [];
+            const put = this.putInRecords(toBook, from.entity.id, String(numbers.freeKey), numbers, 0, historyWrites(stamp));
+            pushAll(records, put.records);
+            if (takeOut) pushAll(records, movedOutRecords(book, [from], stamp, set));
             await this.store.commit(records);
-            if (deleteOriginal) this.jobs.start(from.id);
-            return { entry, id: nid, unreachableLoops: await this.unreachableLoops(from.id, records, sources) };
+            if (takeOut) this.jobs.start(book);
+            return { entry: put.place, unreachableLoops: await this.unreachableLoops(book, [], sources) };
         });
     }
 
     /**
-     * @param {string} name
-     * @param {string | number} uid
-     * @returns {Promise<{ book: bigint, id: bigint } | 'missing' | 'no entry'>}
+     * Undoes `putIn`: takes the entry out of `toBook` again, and for a move first puts it back where it was.
+     * @param {bigint} toBook
+     * @param {bigint} place in `toBook`
+     * @param {{ book: bigint, set: bigint } | null} from where it was moved from, and the delete id of that
+     * @param {Actor} actor
+     * @returns {Promise<{ unreachableLoops: UnreachableLoop[] } | 'missing' | 'no entry' | { rejected: string }>}
      */
-    async entryOf(name, uid) {
-        const found = await this.find(name);
-        if (!found?.defined) return 'missing';
-        const [id] = await this.lib.ids(TYPE.entry, [`${found.id}:${String(uid)}`]);
-        return id === null ? 'no entry' : { book: found.id, id };
+    async undoPutIn(toBook, place, from, actor) {
+        const back = from ? await this.restoreSet(from.book, from.set, actor) : { unreachableLoops: [] };
+        if (typeof back === 'string' || 'rejected' in back) return back;
+        const out = await this.removeEntry(toBook, place, 'takeOut', actor);
+        return typeof out === 'string' ? out : { unreachableLoops: [...back.unreachableLoops, ...out.unreachableLoops] };
     }
 
     /**
-     * Reads an entry of world `name` in world file form, with relation targets named by key.
-     * @param {string} name
-     * @param {string | number} uid
-     * @returns {Promise<{ book: bigint, id: bigint, entry: Record<string, unknown> } | 'missing' | 'no entry'>}
+     * What the entries of these places are called and have, wherever the places are; null for one that is gone, in the bin, or
+     * can't be read because it or its book is damaged.
+     * @param {bigint[]} entries ids of entries, not of places
+     * @returns {Promise<({ entry: string, comment: unknown, key: unknown, content: unknown, books: { id: string, name: string, place: string }[] } | null)[]>}
      */
-    async entryOfFile(name, uid) {
-        const at = await this.entryOf(name, uid);
-        if (typeof at === 'string') return at;
-        const e = await this.entryIn(at.book, at.id);
-        if (!e) return 'no entry';
-        const object = /** @type {Record<string, unknown>} */ (entryObject(e, false));
-        const targets = (relationsListOf(object) ?? []).map(targetEntryOf).filter(target => target !== null);
-        /** @type {Map<string, string>} */
-        const keyOfEntity = new Map();
-        const stored = targets.length ? await this.lib.entities(targets.map(target => BigInt(target))) : [];
-        for (const t of stored) {
-            if (t && t.type === TYPE.entry && t.key.startsWith(`${at.book}:`)) keyOfEntity.set(String(t.id), t.key.slice(t.key.indexOf(':') + 1));
-        }
-        return { ...at, entry: /** @type {Record<string, unknown>} */ (relationsForFile(object, keyOfEntity)) };
+    async describeEntries(entries) {
+        const [entities, holders] = await Promise.all([this.lib.entities(entries), this.holders(entries)]);
+        return entities.map((e, i) => {
+            if (!e || e.damaged || e.type !== TYPE.entry || holders[i].length === 0) return null;
+            const { comment, key, content } = entryObject(e);
+            return { entry: String(e.id), comment, key, content, books: holders[i].map(({ book, key: name, place }) => ({ id: String(book), name, place: String(place) })) };
+        });
     }
 
     /**
+     * Entries as upstream's extensions name them: by lorebook name and uid.
      * @param {{ world: string, uid: string | number }[]} entries
-     * @returns {Promise<({ book: bigint, entry: bigint } | null)[]>}
+     * @returns {Promise<({ book: bigint, place: bigint, entry: bigint } | null)[]>}
      */
     async entryRefs(entries) {
         /** @type {Map<string, bigint | null>} */
         const books = new Map();
-        for (const { world } of entries) {
-            if (books.has(world)) continue;
+        for (const world of new Set(entries.map(entry => entry.world))) {
             const found = await this.find(world);
             books.set(world, found?.defined ? found.id : null);
         }
-        const keys = entries.map(({ world, uid }) => {
-            const book = books.get(world);
-            return book === null || book === undefined ? null : `${book}:${String(uid)}`;
-        });
-        const entryKeys = keys.filter(k => k !== null);
-        const ids = entryKeys.length ? await this.lib.ids(TYPE.entry, entryKeys) : [];
-        let next = 0;
-        return keys.map((key, i) => {
-            if (key === null) return null;
-            const id = ids[next++];
-            return id === null ? null : { book: /** @type {bigint} */ (books.get(entries[i].world)), entry: id };
-        });
+        const keys = entries.map(({ world, uid }) => (books.get(world) == null ? null : `${books.get(world)}:${uid}`));
+        const named = keys.filter(key => key !== null);
+        const places = named.length ? await this.lib.ids(TYPE.place, named) : [];
+        const placeOf = new Map(named.map((key, i) => [key, places[i]]));
+        const ids = places.filter(place => place !== null);
+        /** @type {({ place: bigint, book: bigint, entry: bigint } | null)[]} */
+        const found = ids.length ? await this.store.worldQuery('places', { ids }) : [];
+        const byPlace = new Map(found.flatMap(p => (p ? [[p.place, { book: p.book, place: p.place, entry: p.entry }]] : [])));
+        return keys.map(key => byPlace.get(/** @type {bigint} */ (key === null ? null : placeOf.get(key))) ?? null);
     }
 
     /**
-     * Null for an entry that is gone, or that can't be read because it or its book is damaged.
-     * @param {bigint[]} ids
-     * @returns {Promise<({ book: string, bookName: string, uid: string, comment: unknown, key: unknown } | null)[]>}
-     */
-    async describeEntries(ids) {
-        const entities = (await this.lib.entities(ids)).map(e => (e?.damaged ? null : e));
-        const bookOf = (/** @type {import('./entity-values.js').StoredEntity} */ e) => BigInt(e.key.slice(0, e.key.indexOf(':')));
-        const bookIds = [...new Set(entities.flatMap(e => (e ? [bookOf(e)] : [])))];
-        const books = new Map((await this.lib.entities(bookIds)).map((b, i) => [bookIds[i], b]));
-        return entities.map(e => {
-            const book = e ? books.get(bookOf(e)) : null;
-            if (!e || !book || book.damaged) return null;
-            const name = book.values.find(v => v.field === 'name')?.text;
-            const entry = /** @type {Record<string, unknown>} */ (entryObject(e, false));
-            return {
-                book: book.key,
-                world: String(bookOf(e)),
-                bookName: typeof name === 'string' && name ? name : book.key,
-                uid: e.key.slice(e.key.indexOf(':') + 1),
-                comment: entry.comment,
-                key: entry.key,
-                content: entry.content,
-            };
-        });
-    }
-
-    /**
-     * @param {bigint} entity
-     * @param {number | string | null} field
-     * @param {{ before?: bigint, limit?: number }} [page]
-     */
-    history(entity, field, { before, limit = 50 } = {}) {
-        return this.store.worldQuery('history', { entity, field, ...(before === undefined ? {} : { before }), limit });
-    }
-
-    /**
-     * @param {bigint} entity
-     * @param {number | string} field
-     * @param {bigint} change
-     * @returns {Promise<{ json: boolean, value: string } | null>}
-     */
-    historyValue(entity, field, change) {
-        return this.store.worldQuery('historyValue', { entity, field, id: change });
-    }
-
-    /**
-     * @param {bigint} entity
-     * @param {{ after?: number | string | null, limit?: number }} [page]
-     */
-    historyFields(entity, { after, limit = 100 } = {}) {
-        return this.store.worldQuery('historyFields', { entity, ...(after === undefined ? {} : { after }), limit });
-    }
-
-    /**
-     * @param {string} name
-     * @param {{ after?: bigint, limit?: number }} [page]
-     * @returns {Promise<'missing' | { entries: { id: bigint, uid: string, position: number | null, index: number | null }[], more: boolean }>}
-     */
-    async deleted(name, { after, limit = 100 } = {}) {
-        const found = await this.find(name);
-        if (!found?.defined) return 'missing';
-        const page = await this.store.worldQuery('deleted', { book: found.id, ...(after === undefined ? {} : { after }), limit });
-        return {
-            entries: page.entries.map((/** @type {any} */ d) => ({ id: d.id, uid: d.key, position: d.position, index: d.index })),
-            more: page.more,
-        };
-    }
-
-    /**
-     * @param {string} name
-     * @param {string | number} uid
-     * @param {number | string} field
-     * @param {bigint} change
-     * @param {Actor | null} [actor]
-     * @returns {Promise<{ entry: object } | 'missing' | 'no entry' | 'relations change by their own actions'>}
-     */
-    revert(name, uid, field, change, actor = null) {
-        return this.lane([bookKey(name)], async () => {
-            if (field === RELATIONS_FIELD) return 'relations change by their own actions';
-            const at = await this.entryOf(name, uid);
-            if (typeof at === 'string') return at;
-            /** @type {object[]} */
-            const records = [];
-            const stamp = await this.stamper(actor, records);
-            records.push({ kind: 'histRevert', entity: at.id, field, target: change, ...stamp() });
-            if (field === DISPLAY_INDEX) {
-                const [now] = await this.lib.entities([at.id]);
-                const was = await this.historyValue(at.id, field, change);
-                const v = was === null ? undefined : was.json ? JSON.parse(was.value) : was.value;
-                const index = v != null ? Number(v) : undefined;
-                if (!Object.is(index, now?.entryIndex)) records.push({ kind: 'entryIndex', entry: at.id, book: at.book, ...(index === undefined ? {} : { index }) });
-            }
-            await this.store.commit(records);
-            const [e] = await this.lib.entities([at.id]);
-            return { entry: entryObject(/** @type {import('./entity-values.js').StoredEntity} */ (e), false) };
-        });
-    }
-
-    /**
-     * @param {string} name
-     * @param {bigint} id
-     * @param {Actor | null} [actor]
-     * @returns {Promise<{ uid: string, entry: object, unreachableLoops: UnreachableLoop[] } | 'missing' | 'no entry' | 'full'>}
-     */
-    async restore(name, id, actor = null) {
-        const found = await this.find(name);
-        return found?.defined ? this.restoreIn(found.id, id, actor) : 'missing';
-    }
-
-    /**
+     * Brings back an entry that was taken out of `book` or deleted; a deleted one comes back in all its lorebooks.
      * @param {bigint} book
-     * @param {bigint} id
+     * @param {bigint} place
      * @param {Actor | null} [actor]
-     * @returns {Promise<{ uid: string, entry: object, unreachableLoops: UnreachableLoop[] } | 'missing' | 'no entry' | 'full'>}
+     * @returns {Promise<{ unreachableLoops: UnreachableLoop[] } | { rejected: string } | 'missing' | 'no entry'>}
      */
-    restoreIn(book, id, actor = null) {
-        return this.inWorld(book, async (form, commit) => {
-            const done = await this.restoreOne(book, id, commit, actor);
-            if (typeof done === 'string') return done;
-            const [e] = await this.lib.entities([id]);
-            return { uid: done.uid, entry: entryAsWorld(/** @type {import('./entity-values.js').StoredEntity} */ (e), form), unreachableLoops: await this.unreachableLoops(book, done.records, [id]) };
+    restoreIn(book, place, actor = null) {
+        return this.inWorld(book, async () => {
+            const done = await this.restoreOne(book, place, actor);
+            return done === 'ok' ? { unreachableLoops: await this.unreachableLoops(book, [], [place]) } : done;
         });
     }
 
     /**
      * Restores one deleted entry, keeping its uid if free. Must run in the book's lane.
      * @param {bigint} book
-     * @param {bigint} id
-     * @param {(records: object[]) => Promise<void>} commit
+     * @param {bigint} place
      * @param {Actor | null} actor
-     * @returns {Promise<{ uid: string, records: object[] } | 'no entry' | 'full'>}
+     * @returns {Promise<'ok' | 'no entry' | { rejected: string }>}
      */
-    async restoreOne(book, id, commit, actor) {
-        const page = await this.store.worldQuery('deleted', { book, after: id - 1n, limit: 1 });
-        const d = page.entries[0];
-        if (!d || d.id !== id) return 'no entry';
-        let uid = /** @type {string} */ (d.key);
-        const numbers = await this.store.worldQuery('numbers', { book });
-        const [taken] = await this.lib.ids(TYPE.entry, [`${book}:${uid}`]);
-        if (taken !== null) {
-            if (numbers.freeKey >= MAX_UID) return 'full';
-            uid = String(numbers.freeKey);
-        }
-        /** @type {number | null} */
-        let position = d.position;
-        if (position !== null) {
-            const there = await this.store.worldQuery('entries', { book, ...(position > 0 ? { after: position - 1 } : {}), limit: 1 });
-            if (there.entries[0]?.position === position) position = null;
-        }
+    async restoreOne(book, place, actor) {
+        const find = async () => {
+            const { entries: [d] } = await this.store.worldQuery('deleted', { book, after: place - 1n, limit: 1 });
+            return d?.id === place ? /** @type {{ entry: bigint, key: string, binned: boolean }} */ (d) : null;
+        };
+        const found = await find();
+        if (!found) return 'no entry';
+        if (found.binned) await this.store.commit([{ kind: 'binRestored', entity: found.entry }]);
+        // An entry that was taken out of here before it was deleted comes back only where it still was.
+        const out = found.binned ? await find() : found;
         /** @type {object[]} */
         const records = [];
         const stamp = await this.stamper(actor, records);
-        const kept = await this.store.worldQuery('worldbuildingRelationsRetained', { book, entity: id });
-        records.push(
-            { kind: 'histRestore', entity: id, type: TYPE.entry, key: `${book}:${uid}`, added: 0, ...stamp() },
-            ...(kept === null ? [] : historyWrites(stamp).json(id, RELATIONS_FIELD, kept.json, undefined)),
-            { kind: 'itemPlace', entity: book, list: 0, item: id, position: position ?? (numbers.lastPosition ?? 0) + POSITION_GAP },
-            ...(d.index === null ? [] : [{ kind: 'entryIndex', entry: id, book, index: d.index }]),
-        );
-        await commit(records);
+        if (out) {
+            if ((await this.holders([out.entry]))[0].some(holder => holder.book === book)) return { rejected: 'This entry is in the world again already.' };
+            let uid = out.key;
+            const [taken] = await this.lib.ids(TYPE.place, [`${book}:${uid}`]);
+            if (taken !== null) {
+                const { freeKey } = await this.store.worldQuery('numbers', { book });
+                if (freeKey >= MAX_UID) return { rejected: NO_FREE_NUMBER };
+                uid = String(freeKey);
+            }
+            records.push({ kind: 'histRestore', entity: place, type: TYPE.place, key: `${book}:${uid}`, added: 0, ...stamp() });
+        }
+        const kept = await this.store.worldQuery('worldbuildingRelationsRetained', { book, entity: place });
+        if (kept !== null) pushAll(records, historyWrites(stamp).json(place, RELATIONS_FIELD, kept.json, undefined));
+        if (out || kept !== null) await this.store.commit(records);
         this.jobs.start(book);
-        return { uid, records };
+        return 'ok';
     }
 
     /**
@@ -2042,7 +1723,7 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Restores the entries deleted under `set`, stopping that delete first if still running. The first chunk runs in
+     * Restores the entries deleted or taken out under `set`, stopping that delete first if still running. The first chunk runs in
      * this request, the rest as a job.
      * @param {bigint} book
      * @param {bigint} set
@@ -2050,12 +1731,12 @@ export class WorldInfoEngine {
      * @returns {Promise<{ restored: number, unreachableLoops: UnreachableLoop[] } | 'missing' | { rejected: string }>}
      */
     restoreSet(book, set, actor) {
-        return this.inWorld(book, async (form, commit) => {
+        return this.inWorld(book, async () => {
             const [bookEntity] = await this.lib.entities([book]);
             const jobs = bulkJobFields(bookEntity?.values ?? []);
             const deleting = jobs.filter(({ state }) => state.set === String(set));
             if (deleting.length > 0) {
-                await commit(deleting.flatMap(({ job }) => [
+                await this.store.commit(deleting.flatMap(({ job }) => [
                     { kind: 'valueDelete', entity: book, field: `${BULK_JOB_FIELD}${job}` },
                     { kind: 'valueDelete', entity: book, field: `${BULK_JOB_CURSOR_FIELD}${job}` },
                 ]));
@@ -2063,7 +1744,7 @@ export class WorldInfoEngine {
             const job = 1 + Math.max(0, ...jobs.map(field => field.job));
             /** @type {BulkJob} */
             const state = { action: { restoreSet: String(set) }, selected: { entries: [] }, except: [], actor };
-            const step = await this.restoreChunk(book, job, state, commit, false);
+            const step = await this.restoreChunk(book, job, state, false);
             if ('rejected' in step) return step;
             if (step.more) this.jobs.start(book);
             return { restored: step.restored, unreachableLoops: step.unreachableLoops };
@@ -2076,74 +1757,33 @@ export class WorldInfoEngine {
      * @param {bigint} book
      * @param {number} job
      * @param {BulkJob} state
-     * @param {(records: object[]) => Promise<void>} commit
      * @param {boolean} stored
      * @returns {Promise<{ restored: number, more: boolean, unreachableLoops: UnreachableLoop[] } | { rejected: string }>}
      */
-    async restoreChunk(book, job, state, commit, stored) {
+    async restoreChunk(book, job, state, stored) {
         const set = BigInt(/** @type {{ restoreSet: string }} */ (state.action).restoreSet);
         /** @type {bigint[]} */
         const ids = await this.store.worldQuery('deletedIn', { book, set, limit: RELATION_CHANGES_PER_STEP });
-        /** @type {object[]} */
-        const records = [];
         const back = [];
         /** @type {{ rejected: string } | null} */
         let rejected = null;
         for (const id of ids) {
-            const done = await this.restoreOne(book, id, commit, state.actor);
-            if (done === 'full') {
-                rejected = { rejected: 'This world has no free entry number left.' };
-                break;
-            }
-            if (typeof done === 'string') continue;
-            pushAll(records, done.records);
-            back.push(id);
+            const done = await this.restoreOne(book, id, state.actor);
+            if (done === 'ok') back.push(id);
+            else if (done !== 'no entry') rejected = done;
         }
-        const more = rejected === null && ids.length === RELATION_CHANGES_PER_STEP && back.length > 0;
+        const more = ids.length === RELATION_CHANGES_PER_STEP && back.length > 0;
         const fields = [`${BULK_JOB_FIELD}${job}`, `${BULK_JOB_CURSOR_FIELD}${job}`];
         if (more) {
-            await commit([
+            await this.store.commit([
                 ...(stored ? [] : [{ kind: 'textValue', entity: book, field: fields[0], text: JSON.stringify(state) }]),
                 { kind: 'textValue', entity: book, field: fields[1], text: JSON.stringify({ cursor: null, done: back.length }) },
             ]);
         } else if (stored) {
-            await commit(fields.map(field => ({ kind: 'valueDelete', entity: book, field })));
+            await this.store.commit(fields.map(field => ({ kind: 'valueDelete', entity: book, field })));
         }
-        if (rejected) return rejected;
-        return { restored: back.length, more, unreachableLoops: await this.unreachableLoops(book, records, back) };
-    }
-
-    /**
-     * @param {string} name
-     * @param {bigint} id
-     * @param {{ field?: number | string | null, change?: bigint, marker?: boolean }} what
-     * @param {Actor | null} [actor]
-     * @returns {Promise<'ok' | 'missing' | 'no entry'>}
-     */
-    forget(name, id, { field = null, change, marker = true }, actor = null) {
-        return this.lane([bookKey(name)], async () => {
-            const found = await this.find(name);
-            if (!found?.defined) return 'missing';
-            const [e] = await this.lib.entities([id]);
-            const live = e !== null && e.type === TYPE.entry && e.key.startsWith(`${found.id}:`);
-            if (!live) {
-                const page = await this.store.worldQuery('deleted', { book: found.id, after: id - 1n, limit: 1 });
-                if (page.entries[0]?.id !== id) return 'no entry';
-            }
-            /** @type {object[]} */
-            const records = [];
-            const { id: own, ...who } = (await this.stamper(actor, records))();
-            records.push({
-                kind: 'histPurge',
-                entity: id,
-                ...(change === undefined ? {} : { target: change, ...(field === null ? {} : { field }) }),
-                marker,
-                ...(marker ? { id: own } : {}),
-                ...who,
-            });
-            await this.store.commit(records);
-            return 'ok';
-        });
+        if (rejected && back.length === 0) return rejected;
+        return { restored: back.length, more, unreachableLoops: await this.unreachableLoops(book, [], back) };
     }
 
     /**
@@ -2179,44 +1819,27 @@ export class WorldInfoEngine {
     /**
      * @param {bigint} book
      * @param {unknown[]} entries
-     * @param {import('./entity-values.js').StoredEntity[]} storedEntries
-     * @param {Map<string, bigint>} written
-     * @param {Set<string>} deletedHere
+     * @param {Listed[]} listed
+     * @param {Map<string, bigint>} written places by key
      * @returns {Promise<RelationTargets>}
      */
-    async relationTargets(book, entries, storedEntries, written, deletedHere) {
-        const entityOfKey = new Map(written);
-        const keys = [...new Set(entries.flatMap(fileTargetKeysOf))].filter(key => !entityOfKey.has(key));
-        const ids = keys.length > 0 ? await this.lib.ids(TYPE.entry, keys.map(key => `${book}:${key}`)) : [];
+    async relationTargets(book, entries, listed, written) {
+        const placeOfKey = new Map(written);
+        const keys = [...new Set(entries.flatMap(fileTargetKeysOf))].filter(key => !placeOfKey.has(key));
+        const ids = keys.length > 0 ? await this.lib.ids(TYPE.place, keys.map(key => `${book}:${key}`)) : [];
         keys.forEach((key, index) => {
             const id = ids[index];
-            if (id !== null && id !== undefined) entityOfKey.set(key, id);
+            if (id !== null && id !== undefined) placeOfKey.set(key, id);
         });
         const liveAfter = new Set([...written.values()].map(String));
-        const named = [...new Set([...entries.flatMap(storeTargetsOf), ...storedEntries.flatMap(storedTargetsOf), ...[...entityOfKey.values()].map(String)])]
-            .filter(entity => !liveAfter.has(entity) && !deletedHere.has(entity) && /^\d+$/.test(entity));
+        const named = [...new Set([...entries.flatMap(storeTargetsOf), ...listed.flatMap(x => storedTargetsOf(x.own)), ...[...placeOfKey.values()].map(String)])]
+            .filter(entity => !liveAfter.has(entity) && /^\d+$/.test(entity));
         if (named.length > 0) {
             /** @type {bigint[]} */
             const live = await this.store.worldQuery('worldbuildingLiveEntriesOf', { book, entities: named.map(BigInt) });
             for (const entity of live) liveAfter.add(String(entity));
         }
-        return { entityOfKey, liveAfter };
-    }
-
-    /**
-     * @param {bigint} book
-     * @param {import('./entity-values.js').StoredEntity[]} entities
-     * @returns {Promise<Map<string, string>>}
-     */
-    async keysOfTargets(book, entities) {
-        const targets = [...new Set(entities.flatMap(storedTargetsOf))].filter(entity => /^\d+$/.test(entity));
-        /** @type {Map<string, string>} */
-        const keyOfEntity = new Map();
-        if (targets.length === 0) return keyOfEntity;
-        for (const stored of await this.lib.entities(targets.map(BigInt))) {
-            if (stored && stored.type === TYPE.entry && stored.key.startsWith(`${book}:`)) keyOfEntity.set(String(stored.id), stored.key.slice(stored.key.indexOf(':') + 1));
-        }
-        return keyOfEntity;
+        return { placeOfKey, liveAfter };
     }
 
     /**
@@ -2229,50 +1852,25 @@ export class WorldInfoEngine {
         const writes = historyWrites(stamp);
         const stored = await this.lib.entities(rewrites.map(rewrite => rewrite.entity), { fields: [EXTENSIONS], lists: [] });
         return rewrites.flatMap((rewrite, i) => basedOn(stored[i], [
-            ...(rewrite.before === null && !stored[i]?.values.some(value => value.field === EXTENSIONS) ? writes.json(rewrite.entity, EXTENSIONS, '', undefined) : []),
+            ...(field === NAMES_FIELD && rewrite.before === null && !stored[i]?.values.some(value => value.field === EXTENSIONS) ? writes.json(rewrite.entity, EXTENSIONS, '', undefined) : []),
             ...writes.json(rewrite.entity, field, rewrite.json, rewrite.before ?? undefined),
         ]));
     }
 
     /**
-     * Runs `write` in the book's lane (the character's lane for a character's own book). `write` must commit via the
-     * given `commit`, not the store's: for a character's own book it adds the card's updated identity hash and data
-     * size to each commit.
+     * Runs `write` in the book's lane. It is 'missing' if the book is gone, in the bin, or only a name that a card links.
      * @param {bigint} book
-     * @param {(form: BookForm, commit: (records: object[]) => Promise<unknown>) => Promise<T>} write
+     * @param {() => Promise<T>} write
      * @returns {Promise<T | 'missing'>}
      * @template T
      */
     async inWorld(book, write) {
         const [bookEntity] = await this.lib.entities([book]);
-        const owner = bookEntity ? characterOfBook(bookEntity) : null;
-        if (owner !== null) {
-            const [character] = await this.lib.entities([owner]);
-            if (!character || character.type !== TYPE.character) return 'missing';
-            return this.lib.serialized(TYPE.character, character.key, async () => {
-                const [still] = await this.lib.entities([book]);
-                if (!still || still.key !== bookEntity?.key || still.type !== TYPE.ownedBook) return 'missing';
-                return write('card', records => this.lib.commitWithCardFigures(owner, records));
-            });
-        }
         if (!bookEntity || bookEntity.type !== TYPE.book) return 'missing';
         return this.lane([bookEntity.key], async () => {
             const found = await this.find(bookEntity.key);
-            return found?.defined && found.id === book ? write('world', records => this.store.commit(records)) : 'missing';
+            return found?.defined && found.id === book ? write() : 'missing';
         });
-    }
-
-    /**
-     * Returns the form of `book` and its owning character, if any.
-     * @param {bigint} book
-     * @returns {Promise<{ form: BookForm, character: bigint | null } | null>}
-     */
-    async bookForm(book) {
-        const [bookEntity] = await this.lib.entities([book]);
-        if (!bookEntity) return null;
-        const character = characterOfBook(bookEntity);
-        if (character !== null) return { form: 'card', character };
-        return bookEntity.type === TYPE.book ? { form: 'world', character: null } : null;
     }
 
     /**
@@ -2290,9 +1888,9 @@ export class WorldInfoEngine {
      * @returns {Promise<number | 'missing'>}
      */
     createRelationKind(book, name) {
-        return this.inWorld(book, async (form, commit) => {
+        return this.inWorld(book, async () => {
             const id = 1 + (await this.relationKinds(book)).reduce((highest, kind) => Math.max(highest, kind.id), 0);
-            await commit([{ kind: 'textValue', entity: book, field: relationKindField(id), text: name }]);
+            await this.store.commit([{ kind: 'textValue', entity: book, field: relationKindField(id), text: name }]);
             return id;
         });
     }
@@ -2304,9 +1902,9 @@ export class WorldInfoEngine {
      * @returns {Promise<'ok' | 'missing' | 'no kind'>}
      */
     renameRelationKind(book, kind, name) {
-        return this.inWorld(book, async (form, commit) => {
+        return this.inWorld(book, async () => {
             if (!(await this.relationKinds(book)).some(existing => existing.id === kind)) return 'no kind';
-            await commit([{ kind: 'textValue', entity: book, field: relationKindField(kind), text: name }]);
+            await this.store.commit([{ kind: 'textValue', entity: book, field: relationKindField(kind), text: name }]);
             return 'ok';
         });
     }
@@ -2317,13 +1915,13 @@ export class WorldInfoEngine {
      * @returns {Promise<'ok' | 'missing' | 'no kind' | 'in use' | 'being merged'>}
      */
     deleteRelationKind(book, kind) {
-        return this.inWorld(book, async (form, commit) => {
+        return this.inWorld(book, async () => {
             const kinds = await this.relationKinds(book);
             const found = kinds.find(existing => existing.id === kind);
             if (!found) return 'no kind';
             if (found.mergingInto !== undefined || kinds.some(other => other.mergingInto === kind)) return 'being merged';
             if (await this.store.worldQuery('worldbuildingRelationKindInUse', { book, kind })) return 'in use';
-            await commit([{ kind: 'valueDelete', entity: book, field: relationKindField(kind) }]);
+            await this.store.commit([{ kind: 'valueDelete', entity: book, field: relationKindField(kind) }]);
             return 'ok';
         });
     }
@@ -2335,14 +1933,14 @@ export class WorldInfoEngine {
      * @returns {Promise<'ok' | 'missing' | 'no kind' | 'same kind' | 'being merged'>}
      */
     mergeRelationKind(book, kind, into) {
-        return this.inWorld(book, async (form, commit) => {
+        return this.inWorld(book, async () => {
             if (kind === into) return 'same kind';
             const kinds = await this.relationKinds(book);
             const merged = kinds.find(existing => existing.id === kind);
             const kept = kinds.find(existing => existing.id === into);
             if (!merged || !kept) return 'no kind';
             if (merged.mergingInto !== undefined || kept.mergingInto !== undefined || kinds.some(other => other.mergingInto === kind)) return 'being merged';
-            await commit([{ kind: 'textValue', entity: book, field: relationKindMergeField(kind), text: String(into) }]);
+            await this.store.commit([{ kind: 'textValue', entity: book, field: relationKindMergeField(kind), text: String(into) }]);
             this.jobs.start(book);
             return 'ok';
         });
@@ -2363,12 +1961,12 @@ export class WorldInfoEngine {
      * @returns {Promise<'ok' | 'missing' | { rejected: string }>}
      */
     changeNameSuggestion(book, rejection, state) {
-        return this.inWorld(book, async (form, commit) => {
+        return this.inWorld(book, async () => {
             const rejected = rejection(await this.nameSuggestion(book));
             if (rejected !== null) return { rejected };
-            await commit([{ kind: 'textValue', entity: book, field: NAME_SUGGESTION_FIELD, text: state }]);
+            await this.store.commit([{ kind: 'textValue', entity: book, field: NAME_SUGGESTION_FIELD, text: state }]);
             if (state === 'declined') return 'ok';
-            if (!(await this.nameSuggestionChunk(book, commit)).ended) this.jobs.start(book);
+            if (!(await this.nameSuggestionChunk(book)).ended) this.jobs.start(book);
             return 'ok';
         });
     }
@@ -2399,8 +1997,8 @@ export class WorldInfoEngine {
      * @returns {Promise<JobStep | 'missing'>}
      */
     nameSuggestionStep(book) {
-        return this.inWorld(book, async (form, commit) => {
-            const { ran } = await this.nameSuggestionChunk(book, commit);
+        return this.inWorld(book, async () => {
+            const { ran } = await this.nameSuggestionChunk(book);
             return { book, changedSources: [], touched: ran ? 'names' : 'relations' };
         });
     }
@@ -2408,21 +2006,20 @@ export class WorldInfoEngine {
     /**
      * Must run in the book's lane.
      * @param {bigint} book
-     * @param {(records: object[]) => Promise<unknown>} commit the lane's commit
      * @returns {Promise<{ ran: boolean, ended: boolean }>}
      */
-    async nameSuggestionChunk(book, commit) {
-        /** @type {{ job: 'marking' | 'undoing' | null, entries: { entity: bigint, before: string | null, names: string[], marked: string[] }[] }} */
+    async nameSuggestionChunk(book) {
+        /** @type {{ job: 'marking' | 'undoing' | null, entries: { entity: bigint, entry: bigint, before: string | null, names: string[], marked: string[] }[] }} */
         const chunk = await this.store.worldQuery('worldbuildingNameSuggestionChunk', { book, limit: RELATION_CHANGES_PER_STEP });
         if (chunk.job === null) return { ran: false, ended: true };
-        const rewrites = chunk.entries.map(entry => ({ entity: entry.entity, before: entry.before, json: JSON.stringify(entry.names) }));
+        const rewrites = chunk.entries.map(entry => ({ entity: entry.entry, before: entry.before, json: JSON.stringify(entry.names) }));
         const written = await this.rewriteRecords(NAMES_FIELD, rewrites.filter(rewrite => rewrite.json !== rewrite.before), await this.stamper(null, []));
         const marks = chunk.entries.map(entry => ({ kind: 'nameSuggestionMark', entry: entry.entity, names: JSON.stringify(entry.marked) }));
         const ended = chunk.entries.length < RELATION_CHANGES_PER_STEP;
         const end = !ended ? [] : [chunk.job === 'marking'
             ? { kind: 'textValue', entity: book, field: NAME_SUGGESTION_FIELD, text: 'done' }
             : { kind: 'valueDelete', entity: book, field: NAME_SUGGESTION_FIELD }];
-        await commit([...written, ...marks, ...end]);
+        await this.store.commit([...written, ...marks, ...end]);
         return { ran: true, ended };
     }
 
@@ -2434,25 +2031,24 @@ export class WorldInfoEngine {
      * @param {number} loopCheckLimit
      * @param {Actor | null} [actor]
      * @param {bigint | null} [deleteSet] delete id the deleted entries are stored under for undo
-     * @returns {Promise<{ unreachableLoops: UnreachableLoop[] } | { rejected: string } | 'missing'>}
+     * @returns {Promise<{ unreachableLoops: UnreachableLoop[] } | { rejected: string } | 'missing' | 'no entry'>}
      */
     startBulk(book, { selected, except }, action, loopCheckLimit, actor = null, deleteSet = null) {
         const world = transferTargetOf(action);
+        const set = deleteSet === null ? {} : { set: String(deleteSet) };
         if (world !== null) {
             return this.transferLane(book, world, async () => {
                 const [bookEntity] = await this.lib.entities([book]);
                 const job = 1 + Math.max(0, ...bulkJobFields(bookEntity?.values ?? []).map(field => field.job));
-                const step = await this.transferChunk(book, world, job, { action, selected, except, actor }, { cursor: null, done: 0 }, false);
+                const step = await this.transferChunk(book, world, job, { action, selected, except, actor, ...set }, { cursor: null, done: 0 }, false);
                 if ('ended' in step) return { rejected: step.ended };
                 if (step.more) this.jobs.start(book);
                 return { unreachableLoops: step.unreachableLoops };
             });
         }
-        return this.inWorld(book, async (form, commit) => {
-            if (form === 'card') return { rejected: CARD_BOOK_BULK_ERROR };
+        return this.inWorld(book, async () => {
             const [bookEntity] = await this.lib.entities([book]);
             const job = 1 + Math.max(0, ...bulkJobFields(bookEntity?.values ?? []).map(field => field.job));
-            const set = deleteSet === null ? {} : { set: String(deleteSet) };
             const step = await this.bulkChunk(book, job, { action, selected, except, actor, ...set }, { cursor: null, done: 0 }, false);
             if ('ended' in step) return { rejected: step.ended };
             if (step.more) this.jobs.start(book);
@@ -2480,13 +2076,13 @@ export class WorldInfoEngine {
                     : { book, changedSources: [], unreachableLoops: step.unreachableLoops, touched: /** @type {const} */ ('entries') };
             });
         }
-        return this.inWorld(book, async (form, commit) => {
+        return this.inWorld(book, async () => {
             const [bookEntity] = await this.lib.entities([book]);
             const found = bulkJobFields(bookEntity?.values ?? []).find(field => field.job === job);
             if (!found) return { book, changedSources: [], touched: 'entries' };
             if ('restoreSet' in found.state.action) {
-                const restoring = await this.restoreChunk(book, job, found.state, commit, true);
-                return { book, changedSources: [], unreachableLoops: restoring.unreachableLoops, touched: 'entries' };
+                const restoring = await this.restoreChunk(book, job, found.state, true);
+                return { book, changedSources: [], ...('rejected' in restoring ? {} : { unreachableLoops: restoring.unreachableLoops }), touched: 'entries' };
             }
             const step = await this.bulkChunk(book, job, found.state, found.at, true);
             return 'ended' in step
@@ -2531,7 +2127,8 @@ export class WorldInfoEngine {
     async bulkChunk(book, job, state, at, stored) {
         const { action } = state;
         const relation = 'moveTo' in action ? action.moveTo : 'alsoPutIn' in action ? action.alsoPutIn : null;
-        const verb = 'delete' in action ? 'delete' : 'set' in action || 'fillTitles' in action ? 'set' : 'moveTo' in action ? 'moveTo' : 'alsoPutIn';
+        const how = 'delete' in action ? 'delete' : 'takeOut' in action ? 'takeOut' : null;
+        const verb = how ? 'delete' : 'set' in action || 'fillTitles' in action ? 'set' : 'moveTo' in action ? 'moveTo' : 'alsoPutIn';
         /** @type {{ ended: string | null, entities: bigint[], rewrites: { entity: bigint, before: string | null, json: string }[], next: string | null }} */
         const chunk = await this.store.worldQuery('worldbuildingBulkChunk', {
             book,
@@ -2555,25 +2152,20 @@ export class WorldInfoEngine {
             ...(stored ? [] : [{ kind: 'textValue', entity: book, field: `${BULK_JOB_FIELD}${job}`, text: JSON.stringify(state) }]),
             { kind: 'textValue', entity: book, field: `${BULK_JOB_CURSOR_FIELD}${job}`, text: JSON.stringify({ cursor: chunk.next, done: at.done + chunk.entities.length }) },
         ];
-        const entities = (await this.lib.entities(chunk.entities)).filter(e => e !== null && e.type === TYPE.entry && e.key.startsWith(`${book}:`));
-        if ('delete' in action) {
-            const keyOfEntity = await this.keysOfTargets(book, entities);
-            const changes = entities.map(e => ({ uid: e.key.slice(e.key.indexOf(':') + 1), base_hash: jsonHash(entryObject(e, false, keyOfEntity)), data: null }));
-            const done = await this.applyInLane(book, changes, [], state.actor, also, state.set === undefined ? null : BigInt(state.set));
-            return { more, changedSources: [], unreachableLoops: typeof done === 'object' ? done.unreachableLoops : [] };
+        if (how) {
+            const listed = [...(await this.listedAt(book, chunk.entities)).values()];
+            const done = await this.removeInLane(book, listed, how, state.actor, state.set === undefined ? null : BigInt(state.set), also);
+            return { more, changedSources: [], unreachableLoops: done.unreachableLoops };
         }
         /** @type {object[]} */
         const records = [];
         const stamp = await this.stamper(state.actor, records);
         if ('set' in action || 'fillTitles' in action) {
-            const nexts = entities.map(e => {
-                const stored = /** @type {Record<string, unknown>} */ (entryObject(e, false));
-                return 'set' in action ? { ...stored, ...action.set } : { ...stored, ...titleFromKeys(stored) };
+            const changes = [...(await this.listedAt(book, chunk.entities)).values()].map(from => {
+                const entry = entryAsWorld(from);
+                return { from, next: { ...entry, ...('set' in action ? action.set : titleFromKeys(entry)) } };
             });
-            const targets = await this.relationTargets(book, nexts, entities, new Map(entities.map(e => [e.key.slice(e.key.indexOf(':') + 1), e.id])), new Set());
-            entities.forEach((e, i) => {
-                pushAll(records, valueRecords(e.id, e, entryValues(nexts[i], e.key.slice(e.key.indexOf(':') + 1), false, { targets, stored: e }), historyWrites(stamp)));
-            });
+            pushAll(records, (await this.changeRecords(book, changes, action.scope ?? 'everywhere', stamp)).records);
             if (also.length > 0 || records.some(r => /** @type {any} */ (r).kind !== 'keyMap')) await this.store.commit([...records, ...also]);
             return { more, changedSources: [] };
         }
@@ -2583,8 +2175,8 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Runs `write` in both worlds' lanes. Both must exist and be worlds (not character books): returns 'missing' for a
-     * bad source, `{ rejected }` for a bad target.
+     * Runs `write` in both worlds' lanes. Both must exist: returns 'missing' for a bad source, `{ rejected }` for a bad
+     * target.
      * @template T
      * @param {bigint} book
      * @param {bigint} toBook
@@ -2593,9 +2185,7 @@ export class WorldInfoEngine {
      */
     async transferLane(book, toBook, write) {
         const [from, to] = await this.lib.entities([book, toBook]);
-        if (from && characterOfBook(from) !== null) return { rejected: CARD_BOOK_BULK_ERROR };
         if (!from || from.type !== TYPE.book) return 'missing';
-        if (to && characterOfBook(to) !== null) return { rejected: CARD_ENTRY_STAYS_ERROR };
         if (!to || to.type !== TYPE.book) return { rejected: TRANSFER_TARGET_MISSING };
         if (book === toBook) return { rejected: 'The entries are already in that world.' };
         return this.lane([from.key, to.key], async () => {
@@ -2607,8 +2197,8 @@ export class WorldInfoEngine {
     }
 
     /**
-     * One chunk of a copy/move job; must run in both worlds' lanes. Each entry is appended to `toBook` without its
-     * relations; a move deletes the original in the same commit.
+     * One chunk of a job that puts entries in another world or moves them there; must run in both worlds' lanes. Each entry is
+     * appended to `toBook` without its relations, unless it is there already; a move takes it out of here in the same commit.
      * @param {bigint} book
      * @param {bigint} toBook
      * @param {number} job
@@ -2636,58 +2226,30 @@ export class WorldInfoEngine {
             if (removed.length > 0) await this.store.commit(removed);
             return { ended: chunk.ended };
         }
-        const entities = (await this.lib.entities(chunk.entities)).filter(e => e !== null && e.type === TYPE.entry && e.key.startsWith(`${book}:`));
+        const listed = [...(await this.listedAt(book, chunk.entities)).values()];
+        const holders = await this.holders(listed.map(x => x.entity.id));
+        const missing = listed.filter((_, i) => !holders[i].some(holder => holder.book === toBook));
         const numbers = await this.store.worldQuery('numbers', { book: toBook });
-        if (numbers.freeKey + entities.length > MAX_UID) {
+        const keys = await this.freeKeys(toBook, missing.length);
+        if (!keys) {
             if (removed.length > 0) await this.store.commit(removed);
             return { ended: 'That world has no free entry number left.' };
         }
         const more = chunk.next !== null;
         const also = !more ? removed : [
             ...(stored ? [] : [{ kind: 'textValue', entity: book, field: `${BULK_JOB_FIELD}${job}`, text: JSON.stringify(state) }]),
-            { kind: 'textValue', entity: book, field: `${BULK_JOB_CURSOR_FIELD}${job}`, text: JSON.stringify({ cursor: chunk.next, done: at.done + entities.length }) },
+            { kind: 'textValue', entity: book, field: `${BULK_JOB_CURSOR_FIELD}${job}`, text: JSON.stringify({ cursor: chunk.next, done: at.done + listed.length }) },
         ];
         /** @type {object[]} */
         const records = [];
         const stamp = await this.stamper(state.actor, records);
-        entities.forEach((e, i) => pushAll(records, this.copyRecords(e, toBook, numbers, i, stamp)));
-        const sources = moving && entities.length > 0
-            ? await this.store.worldQuery('worldbuildingSourcesTargeting', { book, entities: entities.map(e => e.id), limit: RELATION_CHANGES_PER_STEP })
-            : [];
-        if (moving) for (const e of entities) records.push({ kind: 'histEntityDelete', entity: e.id, ...stamp() });
+        const writes = historyWrites(stamp);
+        missing.forEach((x, i) => pushAll(records, this.putInRecords(toBook, x.entity.id, keys[i], numbers, i, writes).records));
+        const sources = moving ? await this.sourcesOf(book, listed) : [];
+        if (moving) pushAll(records, movedOutRecords(book, listed, stamp, state.set === undefined ? null : BigInt(state.set)));
         await this.store.commit([...records, ...also]);
-        if (moving && entities.length > 0) this.jobs.start(book);
-        return { more, unreachableLoops: moving ? await this.unreachableLoops(book, records, sources) : [] };
-    }
-
-    /**
-     * Records creating a copy of `e` in `toBook` without its relations, as the `index`th new entry after `numbers`:
-     * next free key, last in order.
-     * @param {import('./entity-values.js').StoredEntity} e
-     * @param {bigint} toBook
-     * @param {{ freeKey: number, maxIndex: number | null, lastPosition: number | null }} numbers
-     * @param {number} index
-     * @param {() => object} stamp
-     * @returns {object[]}
-     */
-    copyRecords(e, toBook, numbers, index, stamp) {
-        const copied = /** @type {Record<string, unknown>} */ (entryObject(e, false));
-        if (isPlainObject(copied.extensions)) {
-            const extensions = { ...(/** @type {Record<string, unknown>} */ (copied.extensions)) };
-            delete extensions.relations;
-            copied.extensions = extensions;
-        }
-        const key = numbers.freeKey + index;
-        copied.uid = key;
-        copied.displayIndex = Math.max(-1, numbers.maxIndex ?? -1) + 1 + index;
-        const entry = JSON.parse(JSON.stringify(copied));
-        const id = this.lib.nextId++;
-        return [
-            ...valueRecords(id, null, entryValues(entry, String(key), false), historyWrites(stamp)),
-            { kind: 'entityCreate', entity: id, type: TYPE.entry, key: `${toBook}:${key}`, added: 0 },
-            { kind: 'itemPlace', entity: toBook, list: 0, item: id, position: (numbers.lastPosition ?? 0) + POSITION_GAP * (index + 1) },
-            { kind: 'entryIndex', entry: id, book: toBook, index: entry.displayIndex },
-        ];
+        if (moving && listed.length > 0) this.jobs.start(book);
+        return { more, unreachableLoops: await this.unreachableLoops(book, [], sources) };
     }
 
     /**
@@ -2700,24 +2262,24 @@ export class WorldInfoEngine {
         /** @type {{ merges: { book: bigint, kind: number, into: number }[], mergeRecordsDue: { book: bigint, kind: number }[], nameSuggestions: { book: bigint }[], bulkJobs: { book: bigint, job: number }[] }} */
         const pending = await this.store.worldQuery('worldbuildingPendingJobs', {});
         for (const merge of pending.merges) {
-            const done = await this.jobs.attempt(merge.book, `merging relation kind ${merge.kind}`, () => this.inWorld(merge.book, async (form, commit) => {
+            const done = await this.jobs.attempt(merge.book, `merging relation kind ${merge.kind}`, () => this.inWorld(merge.book, async () => {
                 /** @type {RelationRewrites} */
                 const chunk = await this.store.worldQuery('worldbuildingKindMergeRewrites', { book: merge.book, kind: merge.kind, into: merge.into, limit: RELATION_CHANGES_PER_STEP });
                 if (chunk.rewrites.length > 0) {
-                    await commit([
+                    await this.store.commit([
                         ...(await this.rewriteRecords(RELATIONS_FIELD, chunk.rewrites, await this.stamper(null, []))),
                         ...chunk.places.map(({ entity, target }) => ({ kind: 'relationPlace', place: entity, relationKind: merge.into, target, first: false })),
                     ]);
                     return { book: merge.book, changedSources: chunk.rewrites.map(rewrite => rewrite.entity), touched: /** @type {const} */ ('relations') };
                 }
-                await commit([{ kind: 'valueDelete', entity: merge.book, field: relationKindField(merge.kind) }]);
+                await this.store.commit([{ kind: 'valueDelete', entity: merge.book, field: relationKindField(merge.kind) }]);
                 return { book: merge.book, changedSources: [], touched: /** @type {const} */ ('relations') };
             }));
             if (done !== 'missing') return done;
         }
         for (const due of pending.mergeRecordsDue) {
-            const done = await this.jobs.attempt(due.book, `ending the merge of relation kind ${due.kind}`, () => this.inWorld(due.book, async (form, commit) => {
-                await commit([{ kind: 'valueDelete', entity: due.book, field: relationKindMergeField(due.kind) }]);
+            const done = await this.jobs.attempt(due.book, `ending the merge of relation kind ${due.kind}`, () => this.inWorld(due.book, async () => {
+                await this.store.commit([{ kind: 'valueDelete', entity: due.book, field: relationKindMergeField(due.kind) }]);
                 return { book: due.book, changedSources: [], touched: /** @type {const} */ ('relations') };
             }));
             if (done !== 'missing') return done;
@@ -2765,8 +2327,8 @@ export class WorldInfoEngine {
     changeRelations(book, edits, loopCheckLimit, actor = null) {
         const edit = edits[0];
         if (!edit || edits.some(one => one.entry !== edit.entry)) throw new Error('changeRelations: edits must target one entry');
-        return this.inWorld(book, async (form, commit) => {
-            /** @type {{ before: string | null, json: string, place: { target: bigint, after: bigint | null, first: boolean } | null } | null} */
+        return this.inWorld(book, async () => {
+            /** @type {{ before: string | null, json: string } | null} */
             let edited = null;
             /** @type {Map<string, object>} */
             const placed = new Map();
@@ -2787,14 +2349,12 @@ export class WorldInfoEngine {
                 const records = [];
                 const stamp = await this.stamper(actor, records);
                 if (changed) {
-                    const writes = historyWrites(stamp);
-                    const [entryEntity] = await this.lib.entities([edit.entry]);
-                    if (!entryEntity?.values.some(value => value.field === EXTENSIONS)) pushAll(records, basedOn(entryEntity, writes.json(edit.entry, EXTENSIONS, '', undefined)));
-                    pushAll(records, basedOn(entryEntity, writes.json(edit.entry, RELATIONS_FIELD, edited.json, edited.before ?? undefined)));
+                    const [place] = await this.lib.entities([edit.entry], OWN_VALUES);
+                    pushAll(records, basedOn(place, historyWrites(stamp).json(edit.entry, RELATIONS_FIELD, edited.json, edited.before ?? undefined)));
                 }
                 const { user, session } = stamp();
                 for (const record of placed.values()) records.push({ ...record, ...(user === undefined ? {} : { user }), ...(session === undefined ? {} : { session }) });
-                await commit(records);
+                await this.store.commit(records);
             }
             return { unreachableLoops: await this.unreachableLoops(book, [], [edit.entry], loopCheckLimit) };
         });
@@ -2806,8 +2366,8 @@ export class WorldInfoEngine {
      * @returns {Promise<Record<string, unknown> | undefined>} undefined if it is gone
      */
     async cardBook(id) {
-        const s = await this.stored(id, false);
-        return s.entity ? this.assemble(s, false) : undefined;
+        const [found] = await this.store.worldQuery('resolved', { ids: [id] });
+        return found?.defined ? { ...cardBookOf(assembleBook(await this.stored(found.id))), name: found.key } : undefined;
     }
 
     /**
@@ -2819,66 +2379,37 @@ export class WorldInfoEngine {
      * @returns {Promise<{ book: bigint, name: string, unreachableLoops: UnreachableLoop[] }>}
      */
     async addCardBook(book, name, commit, actor = null) {
-        const data = { ...book, entries: (await import('./world-info/candidate-resolution.js')).convertCharacterBook(/** @type {any} */ (book)).entries };
+        const data = convertCharacterBook({ ...book, name: undefined });
         for (let n = 1; ; n++) {
             const free = n === 1 ? name : `${name} ${n}`;
             const key = bookKey(free);
             const made = await this.lane([key], async () => {
-                const [found] = await this.lib.ids(TYPE.book, [key]);
-                if (found !== null && (await this.exists(free))) return null;
-                const id = found ?? this.lib.nextId++;
+                const found = await this.find(free);
+                if (found?.defined) return null;
+                const id = found?.id ?? this.lib.nextId++;
                 /** @type {object[]} */
                 const keyed = [];
-                const records = await this.bookRecords(id, found === null ? null : await this.stored(found, true), { ...data, name: free }, { world: true }, await this.stamper(actor, keyed));
-                if (found === null) records.unshift({ kind: 'entityCreate', entity: id, type: TYPE.book, key, added: Date.now() });
+                const records = await this.bookRecords(id, found ? await this.stored(id) : null, data, await this.stamper(actor, keyed));
+                if (!found) records.unshift({ kind: 'entityCreate', entity: id, type: TYPE.book, key, added: Date.now() });
                 await commit(id, [...keyed, ...records]);
                 return { book: id, name: free, unreachableLoops: await this.unreachableLoops(id, records) };
             });
             if (made) return made;
         }
     }
-
-    /**
-     * @param {bigint} owner
-     * @param {string} slot
-     */
-    async owned(owner, slot) {
-        const [id] = await this.lib.ids(TYPE.ownedBook, [`${owner}:${slot}`]);
-        if (id === null) return undefined;
-        return this.assemble(await this.stored(id, false), false);
-    }
-
-    /**
-     * The owner's entity and its `slot` book as they will be after `records` commit.
-     * @param {bigint} owner
-     * @param {string} slot
-     * @param {object[]} records
-     * @returns {Promise<{ character: import('./entity-values.js').StoredEntity | null, book: Record<string, unknown> | undefined }>}
-     */
-    async ownedAfter(owner, slot, records) {
-        /** @type {{ character: any, book: any, entries: { entity: any, position: number }[], relationOrders: import('./world-info/relation-order.js').RelationList[] }} */
-        const preview = await this.store.cardPreview(records, owner, slot);
-        if (!preview.book) return { character: preview.character, book: undefined };
-        const entries = new Map(preview.entries.map(x => [x.entity.key.slice(x.entity.key.indexOf(':') + 1), x]));
-        return { character: preview.character, book: this.assemble({ id: preview.book.id, entity: preview.book, entries, original: null, relationOrders: preview.relationOrders }, false) };
-    }
-
-    /**
-     * @param {bigint} owner
-     * @param {string} slot
-     * @param {Record<string, unknown> | undefined} book
-     * @param {Actor | null} [actor]
-     */
-    async ownedRecords(owner, slot, book, actor = null) {
-        const [id] = await this.lib.ids(TYPE.ownedBook, [`${owner}:${slot}`]);
-        const s = id === null ? null : await this.stored(id, false);
-        /** @type {object[]} */
-        const records = [];
-        const stamp = await this.stamper(actor, records);
-        if (book === undefined) return s ? [...records, ...this.deleteRecords(s, stamp)] : [];
-        return [...records, ...(await this.bookRecords(id ?? this.lib.nextId++, s, book, { ownedKey: `${owner}:${slot}` }, stamp))];
-    }
 }
+
+/**
+ * Records that take entries out of `book` that another lorebook has by the end of the commit.
+ * @param {bigint} book
+ * @param {Listed[]} listed
+ * @param {() => import('./entity-values.js').Stamp} stamp
+ * @param {bigint | null} set
+ */
+const movedOutRecords = (book, listed, stamp, set) => listed.flatMap(({ place }) => [
+    { kind: 'histEntityDelete', entity: place, ...stamp() },
+    ...(set === null ? [] : [{ kind: 'deletedIn', entry: place, book, set }]),
+]);
 
 /**
  * @param {{ field: unknown, text?: string }[]} values
@@ -2903,10 +2434,9 @@ function bulkJobFields(values) {
 
 /**
  * @param {StoredBook} s
- * @param {boolean} world
  * @returns {Record<string, unknown>}
  */
-function assembleBook(s, world) {
+function assembleBook(s) {
     /** @type {Map<string, unknown>} */
     const found = new Map();
     let order;
@@ -2925,62 +2455,20 @@ function assembleBook(s, world) {
     if (kinds.length > 0) found.set(RELATION_KINDS, kinds);
     const shared = sharedNameStylesOfFields(s.entity?.values ?? []);
     if (shared.length > 0) found.set(SHARED_NAME_STYLES_KEY, shared);
-    const uids = keysOfEntities(s.entries);
-    const relationOrder = relationOrderForFile(s.relationOrders, id => {
-        const uid = uids.get(String(id));
-        return uid === undefined ? undefined : keyForFile(uid);
+    /** @type {Record<string, unknown>} */
+    const entries = {};
+    const keyOfPlace = new Map(s.entries.map(x => [String(x.place), x.key]));
+    const relationOrder = relationOrderForFile(s.relationOrders, place => {
+        const key = keyOfPlace.get(String(place));
+        return key === undefined ? undefined : keyForFile(key);
     });
     if (relationOrder.length > 0) found.set(RELATION_ORDER, relationOrder);
-    if (s.original) found.set('originalData', assembleBook(s.original, false));
-    const list = [...s.entries.values()].sort((a, b) => a.position - b.position);
-    if (world) {
-        /** @type {Record<string, unknown>} */
-        const entries = {};
-        for (const x of list) setOwn(entries, x.entity.key.slice(x.entity.key.indexOf(':') + 1), entryObject(x.entity, false, uids));
-        found.set('entries', entries);
-    } else {
-        found.set('entries', list.map(x => entryObject(x.entity, true, uids)));
-    }
+    for (const x of s.entries) setOwn(entries, x.key, entryAsWorld(x, keyOfPlace));
+    found.set('entries', entries);
     /** @type {Record<string, unknown>} */
     const out = {};
     for (const k of ordered(bookCanonical([...found.keys()]), order)) setOwn(out, k, found.get(k));
     return out;
-}
-
-/**
- * @param {any} bookWithEntries
- * @returns {StoredBook}
- */
-function storedBookFrom(bookWithEntries) {
-    return {
-        id: bookWithEntries.id,
-        entity: bookWithEntries.entity,
-        entries: new Map(bookWithEntries.entries.map((/** @type {any} */ x) => [x.entity.key.slice(x.entity.key.indexOf(':') + 1), x])),
-        original: bookWithEntries.original ? storedBookFrom(bookWithEntries.original) : null,
-        relationOrders: bookWithEntries.relationOrders,
-    };
-}
-
-/**
- * @param {any} store
- * @param {string} name
- * @returns {boolean}
- */
-export function bookExistsHere(store, name) {
-    const key = bookKey(name);
-    return key ? store.worldBookExistsSync(key) : false;
-}
-
-/**
- * @param {any} store
- * @param {string} name
- * @returns {Record<string, unknown> | null}
- */
-export function readBookHere(store, name) {
-    const key = bookKey(name);
-    if (!key) return null;
-    const bookWithEntries = store.worldBookSync(key);
-    return bookWithEntries ? assembleBook(storedBookFrom(bookWithEntries), true) : null;
 }
 
 /**

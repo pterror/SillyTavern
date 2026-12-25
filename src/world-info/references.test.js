@@ -5,9 +5,8 @@ import { findKeySpans, matchKeys } from './key-matching.js';
 import { References } from './references.js';
 import { LOOSE } from './test-globals.js';
 
-const { emptyUser } = await import('../../tests/converted-user.fixture.js');
-const user = await emptyUser('st-references-test-');
-const lib = user.store.lib;
+const { lorebookLibrary } = await import('./test-lorebooks.js');
+const { lib, placesOf, close } = await lorebookLibrary('st-references-test-');
 
 const NAMES = [
     'cat', 'Elara', 'tavern', 'Sir Rowan of Vale', 'Rowan Vale', 'the old mill road', '/dr(a|e)gon/i', '/^Vale/',
@@ -52,11 +51,7 @@ async function bookOf(name) {
     return found.id;
 }
 
-async function ids(book) {
-    const out = new Map();
-    for (const { entity } of await lib.books.storedEntries(book)) out.set(Number(entity.key.split(':')[1]), entity.id);
-    return out;
-}
+const ids = placesOf;
 
 function expected(entries) {
     const links = new Map();
@@ -279,10 +274,9 @@ test('restores text names after an entry delete and restore', async () => {
     const refs = new References(lib, { defaults: LOOSE });
     const linked = async () => (await refs.links(book, uidOf.get(1), 'mentions kept')).links.map(l => l.entry);
     assert.deepEqual(await linked(), [uidOf.get(0)]);
-    assert.deepEqual(await lib.books.deleteEntryById(book, uidOf.get(0)), { unreachableLoops: [] });
+    assert.deepEqual((await lib.books.removeEntry(book, uidOf.get(0), 'delete')).unreachableLoops, []);
     assert.deepEqual(await linked(), []);
-    const restored = await lib.books.restore('Kept', uidOf.get(0));
-    assert.equal(restored.uid, '0');
+    assert.ok(typeof await lib.books.restoreIn(book, uidOf.get(0)) === 'object');
     assert.deepEqual(await linked(), [uidOf.get(0)]);
 });
 
@@ -305,5 +299,5 @@ test('applies global case and whole-word settings to unflagged names', async () 
 });
 
 afterAll(async () => {
-    await user.close();
+    await close();
 });

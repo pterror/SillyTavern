@@ -6,6 +6,7 @@ import { sync as writeFileAtomicSync } from 'write-file-atomic';
 
 import { downloadChubLorebook, isLinkedLorebookFetchAllowed } from './endpoints/content-manager.js';
 import { importWorldInfoFromRaw } from './endpoints/worldinfo.js';
+import { TYPE } from './library-codes.js';
 import { userStore } from './user-stores.js';
 
 /**
@@ -129,17 +130,20 @@ export async function importChubRelatedLorebooks(directories, settingsContext, a
     if (!isLinkedLorebookFetchAllowed(directories, settingsContext)) return [];
     /** @type {string[]} */
     const paths = (card?.data?.extensions?.chub?.related_lorebooks ?? []).map((/** @type {any} */ entry) => entry?.path).filter(Boolean);
-    /** @type {string[]} */
-    const names = [];
+    /** @type {bigint[]} */
+    const books = [];
     for (const lorebookPath of paths) {
         try {
             const result = await downloadChubLorebook(lorebookPath);
-            const name = result ? await importWorldInfoFromRaw(directories, result.fileName, result.buffer.toString('utf8')) : null;
-            if (name !== null) names.push(name);
+            if (result) books.push((await importWorldInfoFromRaw(directories, result.fileName, result.buffer.toString('utf8'))).book);
         } catch (error) {
             console.error(`Failed to import related Chub lorebook "${lorebookPath}"`, error);
         }
     }
-    if (names.length === 0) return [];
-    return (await (await userStore(directories)).lib.extraLinks(avatar, 'add', names)) ?? [];
+    if (books.length === 0) return [];
+    const { lib } = await userStore(directories);
+    const [character] = await lib.ids(TYPE.character, [avatar]);
+    if (character === null) return [];
+    await lib.extraLinks(character, 'add', books);
+    return lib.extraBookNames(character);
 }

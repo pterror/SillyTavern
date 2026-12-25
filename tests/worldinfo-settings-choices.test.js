@@ -69,7 +69,7 @@ function postJson(urlPath, body, headers = {}) {
  */
 async function writeBook(name) {
     const { importWorldInfoFromRaw } = await import('../src/endpoints/worldinfo.js');
-    expect(await importWorldInfoFromRaw(directories, name, JSON.stringify({ entries: { 0: { uid: 0, key: ['k'], content: name } } }))).toBe(name);
+    expect(await importWorldInfoFromRaw(directories, name, JSON.stringify({ entries: { 0: { uid: 0, key: ['k'], content: name } } }))).toMatchObject({ name });
 }
 
 /**

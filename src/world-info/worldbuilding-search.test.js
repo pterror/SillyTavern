@@ -5,10 +5,9 @@ import { filterClauses, findClauses, worldbuildingSearchPorts } from './worldbui
 import { WORLD_FIELD } from '../search-clauses.js';
 import { WALK_STEPS_PER_REQUEST } from '@st/worldbuilding/protocol';
 
-const { emptyUser } = await import('../../tests/converted-user.fixture.js');
-const user = await emptyUser('st-worldbuilding-search-test-');
-const lib = user.store.lib;
-const uiUser = /** @type {import('@st/server-ui').User} */ ({ handle: 'u', directories: user.directories });
+const { lorebookLibrary } = await import('./test-lorebooks.js');
+const { lib, placesOf, close } = await lorebookLibrary('st-worldbuilding-search-test-');
+const uiUser = /** @type {import('@st/server-ui').User} */ ({ handle: 'u', directories: {} });
 const ports = worldbuildingSearchPorts({ libOf: async () => lib });
 
 const IN = 1;
@@ -36,8 +35,8 @@ test('shows results, chips and found entries over the store', async () => {
     };
     await lib.books.write('Search', { relationKinds: [{ id: IN, name: 'in' }], entries });
     const { id: book } = /** @type {{ id: bigint }} */ (await lib.books.find('Search'));
-    const ids = new Map((await lib.books.storedEntries(book)).map(({ entity }) => [entity.key.split(':')[1], String(entity.id)]));
-    const id = (/** @type {number} */ uid) => /** @type {string} */ (ids.get(String(uid)));
+    const ids = await placesOf(book);
+    const id = (/** @type {number} */ uid) => String(ids.get(uid));
     const B = String(book);
 
     assert.deepEqual(await ports.labelEntries(uiUser, B, [id(1), '424242']), [{ thing: id(1), text: 'Saltmarrow', labelKind: 'name' }, null]);
@@ -73,5 +72,5 @@ test('shows results, chips and found entries over the store', async () => {
 });
 
 afterAll(async () => {
-    await user.close();
+    await close();
 });

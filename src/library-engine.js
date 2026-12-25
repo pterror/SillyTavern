@@ -1584,20 +1584,6 @@ export class LibraryEngine {
     }
 
     /**
-     * Records for when the main lorebook of characters `ids` changes what their exported cards say: its name, or what
-     * is in it.
-     * @param {bigint[]} ids
-     * @returns {Promise<object[]>}
-     */
-    async identityRecords(ids) {
-        const records = [];
-        for (let i = 0; i < ids.length; i += 256) {
-            for (const e of await this.entities(ids.slice(i, i + 256), NO_VALUES)) if (e && !e.damaged) pushAll(records, staleIdentity(e));
-        }
-        return records;
-    }
-
-    /**
      * @param {StoredEntity[]} entities
      * @param {{ shown?: boolean }} [o] `shown`: leave out tags with a damaged key instead of throwing
      * @returns {Promise<string[][]>}

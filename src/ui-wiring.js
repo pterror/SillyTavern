@@ -887,8 +887,8 @@ const worldbuildingPorts = {
         const lib = await libOf(user);
         const entryPage = await lib.store.worldQuery('worldbuildingEntry', { book: BigInt(book), entry: BigInt(entry) });
         if (entryPage === null || entryPage.deleted || entryPage.damaged) return null;
-        const [stored, form] = await Promise.all([lib.books.entryIn(BigInt(book), BigInt(entry)), lib.books.bookForm(BigInt(book))]);
-        const { settings } = entrySettingsOf(stored && form ? entryAsWorld(stored, form.form) : {});
+        const stored = await lib.books.entryIn(BigInt(book), BigInt(entry));
+        const { settings } = entrySettingsOf(stored ? entryAsWorld(stored) : {});
         return {
             title: entryPage.title,
             keys: entryPage.keys,

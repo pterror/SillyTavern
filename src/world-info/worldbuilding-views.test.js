@@ -1,33 +1,21 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
 import { TYPE } from '../library-codes.js';
-import { worldbuildingWorldPorts } from './worldbuilding-worlds.js';
 import { worldbuildingViewPorts } from './worldbuilding-views.js';
 
-const { emptyUser } = await import('../../tests/converted-user.fixture.js');
-const user = await emptyUser('st-worldbuilding-views-test-');
-afterAll(() => user.close());
-const lib = user.store.lib;
-const uiUser = /** @type {import('@st/server-ui').User} */ ({ handle: 'u', directories: user.directories });
+const { lorebookLibrary } = await import('./test-lorebooks.js');
+const { lib, placesOf, close } = await lorebookLibrary('st-worldbuilding-views-test-');
+afterAll(close);
+const uiUser = /** @type {import('@st/server-ui').User} */ ({ handle: 'u', directories: {} });
 const who = { user: uiUser, session: 's' };
-const worlds = worldbuildingWorldPorts({ libOf: async () => lib, booksChanged: async (_user, change) => change(), countTokens: async (_user, texts) => ({ counts: texts.map(text => text.length), key: 'test' }) });
 const views = worldbuildingViewPorts({ libOf: async () => lib });
 
 const holder = lib.nextId++;
 await lib.store.commit([{ kind: 'entityCreate', entity: holder, type: TYPE.user, key: 'u', added: 0 }]);
 
-/**
- * @param {string} name
- * @param {unknown} contents
- */
-function upload(name, contents) {
-    const file = path.join(user.dataRoot, `upload-${name}`);
-    fs.writeFileSync(file, JSON.stringify(contents));
-    return { path: file, name, type: 'application/json', size: 0 };
-}
+const imported = async (/** @type {string} */ name) => ({ book: String((await lib.books.write(name, WORLD)).book) });
+const fileOf = async (/** @type {{ book: string }} */ { book }) => /** @type {any} */ (await lib.books.readById(BigInt(book)));
 
 const WORLD = {
     relationKinds: [{ id: 1, name: 'in' }],
@@ -44,8 +32,9 @@ const WORLD = {
 };
 
 test('world file views separate from reader views', async () => {
-    const made = /** @type {{ book: string }} */ (await worlds.importWorld(who, upload('Coast.json', WORLD)));
-    const [town, inn] = await lib.ids(TYPE.entry, [`${made.book}:0`, `${made.book}:1`]);
+    const made = await imported('Coast');
+    const places = await placesOf(BigInt(made.book));
+    const [town, inn] = [places.get(0), places.get(1)];
     const storedViews = await views.readViews(uiUser, made.book);
     assert.deepEqual(storedViews?.world.map(view => view.id), ['places', 'board']);
     assert.deepEqual(storedViews?.world[0].chips, [{ kind: '1', target: String(town), depth: 'anyDepth' }]);
@@ -60,7 +49,7 @@ test('world file views separate from reader views', async () => {
     assert.deepEqual(again?.userViews.own.map(view => view.name), ['Mine']);
     assert.equal(again?.world[0].drawing, 'cards', 'reader change leaves world view unchanged');
 
-    const exported = JSON.parse(/** @type {any} */ (await worlds.exportWorld(uiUser, made.book)).json);
+    const exported = await fileOf(made);
     assert.deepEqual(exported.views.map((/** @type {any} */ view) => view.id), ['places', 'board', 'Bad Id', 'places'], 'file keeps imported views');
     assert.equal(exported.views[0].chips[0].target, 0, 'file view names targets by key');
     assert.ok(!JSON.stringify(exported).includes('Mine'), 'reader views not in file');
@@ -71,7 +60,7 @@ test('world file views separate from reader views', async () => {
 });
 
 test('renames or deletes a world view in one write', async () => {
-    const made = /** @type {{ book: string }} */ (await worlds.importWorld(who, upload('Shore.json', WORLD)));
+    const made = await imported('Shore');
     const storedViews = await views.readViews(uiUser, made.book);
     const copy = { ...storedViews?.world[0], drawing: /** @type {const} */ ('rows') };
     const userViews = { changed: { places: /** @type {any} */ ({ ...copy, name: 'Towns' }) }, own: [] };
@@ -85,7 +74,7 @@ test('renames or deletes a world view in one write', async () => {
     const left = await views.readViews(uiUser, made.book);
     assert.deepEqual(left?.world.map(view => view.id), ['board']);
     assert.deepEqual(left?.userViews, { changed: {}, own: [] });
-    const exported = JSON.parse(/** @type {any} */ (await worlds.exportWorld(uiUser, made.book)).json);
+    const exported = await fileOf(made);
     assert.ok(!exported.views.some((/** @type {any} */ view) => view.id === 'places'), 'deleted view removed from file');
 
     assert.equal(await views.changeWorldView(who, made.book, 'gone', { deleted: true }, { changed: {}, own: [] }), 'no view');

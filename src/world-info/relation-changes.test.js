@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { afterAll, test } from 'bun:test';
 
-const { emptyUser } = await import('../../tests/converted-user.fixture.js');
-const user = await emptyUser('st-relation-changes-test-');
-const { lib } = user.store;
-afterAll(() => user.close());
+const { lorebookLibrary } = await import('./test-lorebooks.js');
+const { lib, placesOf, close } = await lorebookLibrary('st-relation-changes-test-');
+afterAll(close);
 
 const BOOK = 1000n;
 const IN = 1;
@@ -57,4 +56,63 @@ test('relations are placed between others, and a merge puts what it brings last'
     assert.equal(await lib.books.mergeRelationKind(BOOK, OWES, IN), 'ok');
     await lib.books.jobs.settled();
     assert.deepEqual(await orders(), { [IN]: [B, A, D, C] });
+});
+
+const related = (/** @type {number} */ uid, /** @type {number[]} */ targets) => ({ uid, key: [`k${uid}`], content: `c${uid}`, extensions: { relations: targets.map(target => ({ kind: IN, target })) } });
+const FILE = {
+    relationKinds: [{ id: IN, name: 'in' }],
+    relationOrder: [{ kind: IN, target: 0, entries: [3, 1, 2] }],
+    entries: { 0: related(0, []), 1: related(1, [0]), 2: related(2, [0]), 3: related(3, [0]), 4: related(4, []) },
+};
+const orderIn = async (/** @type {bigint} */ book) => /** @type {any} */ (await lib.books.readById(book)).relationOrder;
+const inHub = (/** @type {number[]} */ ...entries) => [{ kind: IN, target: 0, entries }];
+
+test('files and cards carry the order of relations', async () => {
+    const { book } = await lib.books.write('Coast', FILE);
+    assert.deepEqual(await orderIn(book), FILE.relationOrder);
+
+    const copy = await lib.books.create('Coast copy', /** @type {any} */ (await lib.books.readById(book)));
+    assert.ok(typeof copy === 'object');
+    assert.deepEqual(await orderIn(copy.book), FILE.relationOrder);
+
+    const card = /** @type {any} */ (await lib.books.cardBook(book));
+    const fromCard = await lib.books.addCardBook(JSON.parse(JSON.stringify(card)), 'From card', (_book, records) => lib.store.commit(records));
+    assert.deepEqual(await orderIn(fromCard.book), FILE.relationOrder);
+
+    const { 0: hub, 2: two, 3: three } = FILE.entries;
+    await lib.books.write('Coast', { ...FILE, relationOrder: inHub(2, 4, 3), entries: { 0: hub, 2: two, 3: three, 4: related(4, [0]) } });
+    assert.deepEqual(await orderIn(book), inHub(2, 4, 3), 'written over a lorebook that has another order');
+});
+
+test('entries that change, or go and come back, keep their place among relations', async () => {
+    const { book } = await lib.books.write('Kept', FILE);
+    const places = await placesOf(book);
+    const place = /** @type {bigint} */ (places.get(1));
+    await lib.books.editEntryById(book, place, entry => ({ ...entry, content: 'new' }));
+    assert.deepEqual(await orderIn(book), inHub(3, 1, 2));
+    await lib.books.removeEntry(book, place, 'delete');
+    await lib.books.jobs.settled();
+    assert.deepEqual(await orderIn(book), inHub(3, 2));
+    await lib.books.restoreIn(book, place);
+    await lib.books.jobs.settled();
+    assert.deepEqual(await orderIn(book), inHub(3, 1, 2));
+});
+
+test('bulk edits put relations last and leave the others in order', async () => {
+    const { book } = await lib.books.write('Bulk', FILE);
+    const places = await placesOf(book);
+    const picked = (/** @type {number[]} */ ...uids) => ({ selected: { entries: uids.map(uid => String(places.get(uid))) }, except: [] });
+    const to = (/** @type {number} */ uid) => ({ kind: String(IN), target: String(places.get(uid)) });
+    const bulk = async (/** @type {any} */ selection, /** @type {any} */ action) => {
+        assert.deepEqual(await lib.books.startBulk(book, selection, action, 100), { unreachableLoops: [] });
+        await lib.books.jobs.settled();
+    };
+    await bulk(picked(4), { alsoPutIn: to(0) });
+    assert.deepEqual(await orderIn(book), inHub(3, 1, 2, 4));
+    await bulk(picked(3, 1), { set: { order: 7 } });
+    assert.deepEqual(await orderIn(book), inHub(3, 1, 2, 4));
+    await bulk(picked(3), { moveTo: to(4) });
+    assert.deepEqual(await orderIn(book), inHub(1, 2, 4));
+    await bulk(picked(3), { moveTo: to(0) });
+    assert.deepEqual(await orderIn(book), inHub(1, 2, 4, 3));
 });

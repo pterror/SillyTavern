@@ -21,7 +21,7 @@ import { getStringHash } from '../../public/scripts/hash-utils.js';
  * @param {import('./activation.js').WIEntry} entry
  * @returns {EntryRef}
  */
-const refOf = entry => ({ book: String(/** @type {any} */ (entry).book), entry: String(/** @type {any} */ (entry).id) });
+const refOf = entry => ({ book: String(entry.book), entry: entry.id });
 
 /**
  * @param {number | undefined} value

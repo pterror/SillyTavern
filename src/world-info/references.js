@@ -32,7 +32,7 @@ function parseCursor(cursor) {
  * @returns {EntryMatchFields}
  */
 function matchFieldsOf(e) {
-    const { key, caseSensitive, matchWholeWords } = /** @type {Record<string, any>} */ (entryObject(e, false) ?? {});
+    const { key, caseSensitive, matchWholeWords } = /** @type {Record<string, any>} */ (entryObject(e) ?? {});
     return {
         key: Array.isArray(key) ? key.filter(k => typeof k === 'string') : [],
         caseSensitive: typeof caseSensitive === 'boolean' ? caseSensitive : null,

@@ -35,7 +35,7 @@ export async function lorebookLibrary(prefix) {
             const entry = typeof content === 'bigint' ? content : lib.nextId++;
             if (typeof content !== 'bigint') {
                 records.push(
-                    ...valueRecords(entry, null, entryValues({ uid: i, ...content }, String(i), false), historyWrites(stamp)),
+                    ...valueRecords(entry, null, entryValues(content), historyWrites(stamp)),
                     { kind: 'entityCreate', entity: entry, type: TYPE.entry, key: String(entry), added: 0 },
                 );
             }
@@ -51,9 +51,16 @@ export async function lorebookLibrary(prefix) {
         return { book, places, entries };
     }
 
+    /**
+     * @param {bigint} book
+     * @returns {Promise<Map<number, bigint>>} its places by the numbers of its entries
+     */
+    const placesOf = async book => new Map((await lib.books.listed(book)).map(({ key, place }) => [Number(key), place]));
+
     return {
         lib,
         lorebook,
+        placesOf,
         close: async () => {
             await lib.close();
             fs.rmSync(dir, { recursive: true, force: true });
