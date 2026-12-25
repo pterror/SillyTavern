@@ -11,7 +11,7 @@ import { characterBasename } from './character-filename.js';
 import { cacheCharacter, charactersStore, retainCachedCharacters } from './character-store.js';
 import { convertCharacterToPersona } from './personas.js';
 import { openGlobalStylesPreferenceDialog } from './chats.js';
-import { characterTagsOf, newCharacterTagsOf } from './tags.js';
+import { applyTagsOnCharacterSelect, characterTagsOf, newCharacterTagsOf } from './tags.js';
 import { extraBooksOf, openWorld, sendAuxBooksOp, worldNames } from './world-links.js';
 import { getBase64Async, isValidUrl } from './utils.js';
 import { main_api, max_context } from './generation-params.js';
@@ -59,10 +59,16 @@ export const characterEditorPage = {
     openGreetings: (character, name) => newUi().swipes.openGreetings(character, name),
     hold(character, ready) {
         const release = hold(character);
-        void loaded(character).then(ready);
+        void loaded(character).then(() => {
+            applyTagsOnCharacterSelect();
+            ready();
+        });
         return release;
     },
-    tags: characterTagsOf,
+    tags(character, show) {
+        const list = characterTagsOf(character, show);
+        return { ...list, input: { ...list.input, choose: name => held(character, () => list.input.choose(name)) } };
+    },
     newTags: newCharacterTagsOf,
     contextSize: () => (main_api === 'openai' ? oai_settings.openai_max_context : max_context),
     async cardCounts(character) {

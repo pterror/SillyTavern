@@ -444,9 +444,8 @@ function unassignTagLocally(key, tagId) {
  */
 function redrawTagsOfKey(key, tagId) {
     redrawAfterTagChange([tagId], new Set([key]));
-    if (getTagKey() === key) {
-        if (selected_group) applyTagsOnGroupSelect(); else applyTagsOnCharacterSelect();
-    }
+    if (selected_group && getTagKey() === key) applyTagsOnGroupSelect();
+    applyTagsOnCharacterSelect();
     applyCharacterTagsToMessageDivs();
 }
 
@@ -1295,10 +1294,8 @@ async function rereadResidentEntityTagIds(onlyKeys) {
             invalidateGroupsFuseIndex();
             redrawAfterTagChange([...changedTagIds], changedKeys);
             refreshUsedTagBars();
-            const openKey = getTagKey();
-            if (openKey !== null && changedKeys.has(String(openKey))) {
-                if (selected_group) applyTagsOnGroupSelect(); else applyTagsOnCharacterSelect();
-            }
+            if (selected_group && changedKeys.has(String(getTagKey()))) applyTagsOnGroupSelect();
+            applyTagsOnCharacterSelect();
             applyCharacterTagsToMessageDivs();
         }
         if (tagSavesPending === 0) rereadEntitiesLeftWaiting();
@@ -2031,9 +2028,8 @@ function redrawTagsOnScreen() {
     const uncachedRows = uncachedRowsOnScreen();
     updateEntityRowTags([...keys].filter(key => !uncachedRows.has(key)));
     redrawUncachedRows();
-    if (getTagKey() !== null) {
-        if (selected_group) applyTagsOnGroupSelect(); else applyTagsOnCharacterSelect();
-    }
+    if (selected_group) applyTagsOnGroupSelect();
+    applyTagsOnCharacterSelect();
     applyCharacterTagsToMessageDivs();
 }
 
