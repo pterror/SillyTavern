@@ -4,6 +4,7 @@ import path from 'node:path';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 
 import { DEFAULT_AVATAR_PATH } from './constants.js';
+import { deletedPictures, isDeletedPicture } from './deleted-pictures.js';
 import { copyCharacterFile } from './local-import-copy.js';
 import { stillHash, animatedHash } from './image-identity.js';
 import extract from 'png-chunks-extract';
@@ -76,11 +77,17 @@ export function avatarFile(directories, avatar) {
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @param {{ characters: string }} directories
  * @param {string} avatar
- * @returns {Promise<string | null>}
+ * @returns {Promise<string | null>} also of a deleted character that chats still show; null if there is no such character
  */
 export async function avatarPathOf(lib, directories, avatar) {
-    const e = await lib.entity(TYPE.character, avatar);
-    if (!e) return null;
+    const [id] = await lib.ids(TYPE.character, [avatar]);
+    if (id === null) {
+        const picture = (await deletedPictures(lib))[avatar];
+        const file = avatarFile(directories, avatar);
+        const now = await fs.promises.stat(file).catch(() => null);
+        if (now === null || !isDeletedPicture(picture, now)) return null;
+        return picture.keep ? file : DEFAULT_AVATAR_PATH;
+    }
     const file = avatarFile(directories, avatar);
     return fs.existsSync(file) ? file : DEFAULT_AVATAR_PATH;
 }

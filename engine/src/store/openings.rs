@@ -621,8 +621,10 @@ pub fn card_gone(view: &View, out: &mut Out, c: u64) -> Result<(), StoreError> {
             greetings.push(i);
         }
     }
+    // A damaged id counts as none.
+    let default = super::damage::readable(view.log, || default_id(view, c, &Written::default()))?.unwrap_or(0);
     for i in greetings {
-        let was = kind_of(view, c, i, &Written::default())?;
+        let was = kind_of(view, c, i, &Written { default_id: Some(default), ..Written::default() })?;
         let layer = item_order::written(out);
         let lv = view.with_layer(&layer);
         let mut step = Out::default();

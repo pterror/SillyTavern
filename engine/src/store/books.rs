@@ -558,11 +558,15 @@ pub fn linker_shown(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError
 }
 
 pub fn linker_deleted(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError> {
-    for (_, b) in links_of(view, e)? {
-        out.del(key::ids(LINKED, b, e));
+    unlinked(out, e, links_of(view, e)?.into_iter().map(|(_, b)| key::ids(LINKED, b, e)));
+    Ok(())
+}
+
+pub fn unlinked(out: &mut Out, e: u64, linked: impl Iterator<Item = Vec<u8>>) {
+    for k in linked {
+        out.del(k);
     }
     out.del(key::id(MULTI_LINK, e));
-    Ok(())
 }
 
 fn forward_bytes(into: u64, l: Loc) -> Vec<u8> {

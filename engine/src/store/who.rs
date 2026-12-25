@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use super::StoreError;
 use super::chat::{self, Speaker};
 use super::chat_query::Js;
+use super::damage::readable;
 use super::derive::{Deriver, Loc, Out, Steps, View};
 use super::kinds::{dead, get_vals, id, key, loc_bytes, parse_loc, parse_varints, varints};
 use super::library::{self, CHARACTER, counter};
@@ -730,15 +731,13 @@ impl Deriver for CharacterErased {
     }
 }
 
-/// The `characterErased` to log with the deletion of `e`, if messages or starts name it.
-pub fn erased_by_deletion(view: &View, e: u64) -> Result<Option<Record>, StoreError> {
-    let Some((CHARACTER, k, _)) = library::entity_info(view, e)? else {
-        return Ok(None);
-    };
+/// The `characterErased` to log with the deletion of character `e` with key `k`, if messages or starts name it. It has no
+/// name if that can't be read.
+pub fn erased_by_deletion(view: &View, e: u64, k: Vec<u8>) -> Result<Option<Record>, StoreError> {
     if histories_of(view, e)?.is_empty() {
         return Ok(None);
     }
-    let name = super::kinds::text_value(view, e, &FieldRef::Code(library::NAME))?;
+    let name = readable(view.log, || super::kinds::text_value(view, e, &FieldRef::Code(library::NAME)))?.flatten();
     let kind = crate::log::format::kind_by_name("characterErased").expect("characterErased kind");
     let values = vec![Value::Id(e), Value::Text(k), name.map_or(Value::Absent, Value::Text)];
     Record::new(kind, values).map(Some).map_err(|e| StoreError::Rejected(e.to_string()))

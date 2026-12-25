@@ -917,12 +917,8 @@ pub fn entity_changes(view: &View, after: u64, limit: usize) -> Result<Js, Store
         let deleted_entity = if v.is_empty() {
             Js::Null
         } else {
-            let mut i = 0;
-            let kind = crate::log::format::get_uvarint(&v, &mut i).map_err(|_| bad())?;
-            Js::Obj(vec![
-                ("kind", Js::Num(kind as f64)),
-                ("key", Js::Text(v[i..].to_vec())),
-            ])
+            let (kind, k) = super::kinds::deleted_entity(&v)?;
+            Js::Obj(vec![("kind", Js::Num(kind as f64)), ("key", Js::Text(k))])
         };
         entries.push(Js::Obj(vec![
             ("pos", Js::Big(pos)),

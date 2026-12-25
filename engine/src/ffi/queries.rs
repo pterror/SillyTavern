@@ -671,6 +671,15 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
             let (tree, at) = (req_integer(a, "tree")?, opt_integer(a, "at")?);
             Box::new(move |s| s.chat_query(|v| cr::message_count(v, tree, at)))
         }
+        "filesNamed" => {
+            let (histories, messages) = (integers(a, "histories")?, integers(a, "messages")?);
+            Box::new(move |s| s.chat_query(|v| crate::store::message_files::named(v, &histories, &messages)))
+        }
+        "filesStillNamed" => {
+            let files: Vec<Vec<u8>> =
+                a.get::<Vec<&Arg>>("files")?.unwrap_or_default().into_iter().map(|f| string("file", f)).collect::<Result<_>>()?;
+            Box::new(move |s| s.chat_query(|v| crate::store::message_files::still_named(v, &files)))
+        }
         "within" => {
             let (message, at) = (req_integer(a, "message")?, req_integer(a, "at")?);
             Box::new(move |s| s.chat_query(|v| cr::within(v, message, at)))

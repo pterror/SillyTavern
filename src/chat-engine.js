@@ -1872,29 +1872,6 @@ export class ChatEngine {
     }
 
     /**
-     * Merges each line that comes back from the recycle bin into an equal message that is at its place now
-     * (`Placement.merge`).
-     * @param {bigint} tree
-     * @param {bigint[]} lines first messages; what they are below isn't in the bin, or the store refuses the records
-     * @returns {Promise<object[]>} records to commit after those that restore the lines
-     */
-    async mergeRestored(tree, lines) {
-        /** @type {object[]} */
-        const records = [];
-        const placing = new Placement(this, tree, { user: undefined, session: null }, records);
-        const places = new Map((await this.store.chatQuery('messages', { ids: lines, binned: true })).map((/** @type {any} */ m) => [m.id, m.parent]));
-        const keys = await this.identities(lines);
-        for (const [i, line] of lines.entries()) {
-            const parent = places.get(line);
-            const same = await placing.match(parent, keys[i], line);
-            if (same === null) placing.placed.set(line, { parent, key: keys[i] });
-            else await placing.merge(line, same);
-        }
-        await placing.finish();
-        return records;
-    }
-
-    /**
      * Merges `s`, edited to match `same`, into it (`Placement.merge`). If `same` is an unstored card greeting, it is
      * stored first when `s` has children, also in the recycle bin, or bookmarks; otherwise `s` is deleted and the session shows the greeting.
      * Afterward the session shows `same` with the line it showed below `s`.

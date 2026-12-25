@@ -648,6 +648,9 @@ fn changed(
     let (oj, nj) = (json(old), json(new));
     if oj != nj {
         super::book_stats::value_changed(view, out, e, f, true, nj.as_deref())?;
+        if let Some(json) = &nj {
+            super::message_files::text_written(out, super::message_files::Text::Entity(e, f), json);
+        }
         books::field_written(view, out, e, f, nj.is_some())?;
         let w = match &nj {
             Some(j) => super::tags::Written::Json(j),

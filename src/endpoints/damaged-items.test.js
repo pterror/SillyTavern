@@ -17,6 +17,7 @@ const { writeAllSettings } = await import('../settings-store.js');
 const { newSessionKey } = await import('../chat-engine.js');
 const { chatChanges } = await import('../chats-changes.js');
 const { chatReads } = await import('../chats-reads.js');
+const { emptyBin, listBin, restoreFromBin } = await import('../bin.js');
 const { isDamage } = await import('../damaged.js');
 const { statementKey } = await import('../held.js');
 const { characterPorts } = await import('../library-ports.js');
@@ -134,11 +135,25 @@ test('a damaged character can\'t be opened, edited, renamed, exported or duplica
     assert.deepEqual(await post('characters/duplicate', { character: bo }).then(({ status, body }) => ({ status, body })), { status: 409, body: { error: true, message: `${BO} It wasn't duplicated.` } });
 });
 
-test('a damaged character stays where it is', async () => {
-    const fay = await writeCharacter('Fay.png', 'Fay', { description: damageable('fay') });
-    assert.ok(damageText(user, 'fay') > 0);
-    await assert.rejects(characterPorts({ historiesDeleted: async () => {} }).delete({ handle: 'u', directories }, newSessionKey(), [fay], true), isDamage);
-    assert.deepEqual((await store.lib.ids(TYPE.character, ['Fay.png'])).map(String), [fay]);
+test('a damaged character goes to the bin, comes back and is erased', async () => {
+    const [fay, gil] = [await writeCharacter('Fay.png', 'Fay', { description: damageable('fay') }), await writeCharacter('Gil.png', damageable('gil'))];
+    for (const mark of ['fay', 'gil']) assert.ok(damageText(user, mark) > 0);
+    const bin = async () => (await listBin(store, { limit: 10 })).map(({ thing, kind, name }) => [Object.values(thing)[0], kind, name]).sort();
+    const there = async () => (await store.lib.ids(TYPE.character, ['Fay.png', 'Gil.png'])).map(id => id !== null);
+    const remove = () => characterPorts({ historiesDeleted: async () => {} }).delete({ handle: 'u', directories }, newSessionKey(), [fay, gil], true);
+    assert.equal(await remove(), true);
+    assert.deepEqual(await bin(), [[fay, 'character', 'Fay'], [gil, 'character', null]]);
+    assert.deepEqual(await there(), [false, false]);
+    assert.equal(await remove(), false);
+
+    for (const id of [fay, gil]) assert.equal(await restoreFromBin(store, { entity: BigInt(id) }), 'ok');
+    assert.deepEqual(await there(), [true, true]);
+
+    assert.equal(await remove(), true);
+    await emptyBin(store, directories);
+    assert.deepEqual(await bin(), []);
+    assert.deepEqual(await store.lib.entities([BigInt(fay), BigInt(gil)]), [null, null]);
+    for (const file of ['Fay.png', 'Gil.png']) assert.equal(fs.existsSync(path.join(directories.characters, file)), false);
 });
 
 test('a prompt that needs a damaged card is refused and names it', async () => {

@@ -1,5 +1,5 @@
 /** What lists and tabs show of a chat: what its history is called, who is there, and a picture. */
-import { deletedPictures } from './bin.js';
+import { deletedPictures, thumbnailsOfDeleted } from './deleted-pictures.js';
 import { imageThumbnails } from './image-entities.js';
 import { FIELD, HISTORY_PICTURE_FIELD, TYPE } from './library-codes.js';
 import { presentIds } from './present.js';
@@ -39,8 +39,8 @@ export async function historyNamed(lib, history) {
 }
 
 /**
- * Characters by id with what a list shows of them. Those deleted keep their name, and in the recycle bin their picture,
- * unless the user chose otherwise. Without a picture of their own they have the default one.
+ * Characters by id with what a list shows of them. Those deleted keep their name, and their picture unless the user chose
+ * otherwise. Without a picture of their own they have the default one.
  * @param {LibraryEngine} lib
  * @param {bigint[]} ids
  * @returns {Promise<Map<bigint, { name: Data, picture: Thumbnail }>>} without those whose record is damaged
@@ -48,22 +48,21 @@ export async function historyNamed(lib, history) {
 async function peopleShown(lib, ids) {
     const found = ids.length ? await lib.entities(ids, { fields: [FIELD.name, ...CROP_FIELDS], lists: [] }) : [];
     const gone = ids.filter((_, i) => found[i] === null);
-    /** @type {({ name: Data | null } | null)[]} */
+    /** @type {({ key: string, name: Data | null } | null)[]} */
     const erased = gone.length ? await lib.store.chatQuery('erased', { ids: gone }) : [];
-    const deleted = found.some(e => e && !e.damaged && e.binned) ? await deletedPictures(lib) : {};
+    const deleted = gone.length || found.some(e => e && !e.damaged && e.binned) ? await deletedPictures(lib) : {};
     /** @type {Map<bigint, { name: Data, picture: Thumbnail }>} */
     const people = new Map();
-    const none = { url: DEFAULT_PICTURE, still: null };
+    const pictureOf = (/** @type {import('./thumbnail-urls.js').Thumbnails | null} */ thumbnails) => (thumbnails && thumbnail(thumbnails)) ?? { url: DEFAULT_PICTURE, still: null };
     gone.forEach((id, i) => {
-        if (erased[i]) people.set(id, { name: erased[i].name ?? NAMELESS, picture: none });
+        if (erased[i]) people.set(id, { name: erased[i].name ?? NAMELESS, picture: pictureOf(thumbnailsOfDeleted(deleted, erased[i].key, id)) });
     });
     ids.forEach((id, i) => {
         const e = found[i];
         if (!e || e.damaged || e.type !== TYPE.character) return;
-        const hidden = e.binned && deleted[e.key]?.id === String(id) && !deleted[e.key].keep;
         people.set(id, {
             name: /** @type {Data | undefined} */ (e.values.find(v => v.field === FIELD.name)?.text) ?? NAMELESS,
-            picture: (hidden ? null : thumbnail(thumbnailsOf(/** @type {any} */ (e), 'avatar'))) ?? none,
+            picture: pictureOf((e.binned ? thumbnailsOfDeleted(deleted, e.key, id) : null) ?? thumbnailsOf(/** @type {any} */ (e), 'avatar')),
         });
     });
     return people;

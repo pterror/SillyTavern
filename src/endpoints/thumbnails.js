@@ -9,6 +9,7 @@ import writeFileAtomic from 'write-file-atomic';
 import { Jimp } from '../jimp.js';
 import { getConfigValue, isPathUnderParent } from '../util.js';
 import { userStore } from '../user-stores.js';
+import { deletedPictures } from '../deleted-pictures.js';
 import { HASH, TYPE } from '../library-codes.js';
 import { animatedHash, isAnimatedImage, stillHash, stillImage } from '../image-identity.js';
 import { decodeFrames, encodeAnimatedWebp } from '../image-frames.js';
@@ -126,7 +127,9 @@ export async function originalOf(lib, directories, thumbnailRequest) {
         const original = await originalNamed(directories, found, thumbnailRequest);
         if (original) return original;
     }
-    return null;
+    // Chats that stay show those of deleted characters.
+    const [key] = Object.entries(await deletedPictures(lib)).find(([, { still, animated }]) => (thumbnailRequest.which === HASH.animated ? animated : still) === thumbnailRequest.hex) ?? [];
+    return key === undefined ? null : originalNamed(directories, { type: TYPE.character, key }, thumbnailRequest);
 }
 
 /**
