@@ -30,14 +30,9 @@ async function personaImages(request) {
         if (crop) crops[image.key] = crop;
     }
     const refs = Object.fromEntries(images.map(i => [i.key, avatarRefString(TYPE.personaImage, i.key)]));
-    const ids = images.length ? await lib.ids(TYPE.persona, images.map(i => i.key)) : [];
-    /** @type {Record<string, string>} */
-    const things = {};
-    images.forEach((image, i) => {
-        if (ids[i] !== null && ids[i] !== undefined) things[image.key] = String(ids[i]);
-    });
-    const nameStyles = await pageNameStyles(request, PERSONA_NAME_STYLES, Object.values(things));
-    return { avatars: images.map(i => i.key), thumbnails, thumbnails_still: stills, crops, refs, things, nameStyles };
+    // Personas are characters, so an image names no thing of its own.
+    const nameStyles = await pageNameStyles(request, PERSONA_NAME_STYLES, []);
+    return { avatars: images.map(i => i.key), thumbnails, thumbnails_still: stills, crops, refs, things: {}, nameStyles };
 }
 
 router.post('/get', async function (request, response) {
