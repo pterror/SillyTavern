@@ -1,16 +1,12 @@
 import { bookKey } from '../world-info-keys.js';
 import { WORLD_INFO_BOOKS } from './settings.js';
 
-// Slot 2 (unused) was the editor's last-opened book; now `world_info/last_opened`.
-export const CHOICE = Object.freeze({ selected: 0, lorebook: 1 });
+// Slots 1 and 2 are retired and may still be stored: never reuse them.
+export const CHOICE = Object.freeze({ selected: 0 });
 
 export const SELECTION_FIELD = WORLD_INFO_BOOKS.name;
 
 const PAGE = 1000;
-
-/**
- * @typedef {{ selected?: string[], personas: Map<string, string> }} Chosen
- */
 
 /**
  * @param {bigint} owner

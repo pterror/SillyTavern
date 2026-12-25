@@ -17,7 +17,7 @@ import { CONNECTION_TYPES, connectionOfPage, connectionPage, hasModes, modeOf, m
 import { capabilitiesFromUpstream, capabilitiesToUpstream } from './capabilities.js';
 import { connectionTypeOfApi, serverHistoryFromUpstream, serverHistoryToUpstream } from './connection-catalogs.js';
 import { tokenizerOf } from '../tokenizer-ids.js';
-import { personasFromUpstream, personasToUpstream } from './personas.js';
+import { personasFromUpstream } from './personas.js';
 import { regexPresetsFromUpstream, regexScriptsFromUpstream, regexScriptsToUpstream } from './regex.js';
 import { dataBankFromUpstream, dataBankToUpstream } from './user-data.js';
 import { FOLDED_CC_KEYS, foldUpstreamPrompts, foldedPrompts } from './merged-prompts.js';
@@ -153,8 +153,9 @@ const ELSEWHERE = Object.freeze(['tags', 'tag_map']);
  * @property {Record<string, unknown>} elsewhere
  * @property {Record<string, any>} statements
  * @property {string[]} warnings
+ * @property {Pick<import('./personas.js').PersonasFromUpstream, 'personas' | 'connected'>} [fromUpstream] personas of
+ *   upstream settings, which become characters
  * @property {string[]} [kept]
- * @property {boolean} [choicesByName]
  */
 
 /**
@@ -872,11 +873,6 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
         user_avatar: typeof settings.persona === 'string' ? settings.persona : undefined,
         username: settings.username,
     });
-    entities.push(...personas.personas);
-    for (const { owner, persona } of personas.connected) {
-        const level = ((statements.levels ??= {})[`${owner.type}:${owner.id}`] ??= { statements: [] });
-        level.statements = changed(level.statements, { set: { persona } });
-    }
     if (personas.username !== undefined) statements.username = personas.username;
     warnings.push(...personas.warnings);
     for (const path of ['power_user.personas', 'power_user.persona_descriptions', 'power_user.persona_data', 'username']) drop(settings, path);
@@ -931,7 +927,8 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
             delete: Object.keys(had).filter(id => !Object.hasOwn(values, id) && !(schemaOf(id)?.view === true && pagePathsOf(id).length === 0) && !UNCONVERTED_SETTINGS.includes(id)),
         }),
     });
-    return { user, entities, ext: extOut, unknown, elsewhere, statements, warnings };
+    const fromUpstream = { personas: personas.personas, connected: personas.connected };
+    return { user, entities, ext: extOut, unknown, elsewhere, statements, fromUpstream, warnings };
 }
 
 /**
@@ -1032,16 +1029,7 @@ export function assemble(model, { places: closer = [], within = () => true, view
     };
     const servers = ordered(TYPE.serverHistory, statements.order?.serverHistory);
     if (servers.length) put(settings, SERVER_HISTORY_PATH, serverHistoryToUpstream(servers));
-    const connected = Object.entries(statements.levels ?? {}).flatMap(([owner, level]) => {
-        const persona = singlesOf(level).persona;
-        const colon = owner.indexOf(':');
-        return typeof persona === 'string' ? [{ owner: { type: /** @type {'character' | 'group'} */ (owner.slice(0, colon)), id: owner.slice(colon + 1) }, persona }] : [];
-    });
-    const persona = personasToUpstream(byType(TYPE.persona), { inUse: settings.persona, connected, username: statements.username });
-    put(settings, 'power_user.persona_data', persona.persona_data);
-    put(settings, 'power_user.personas', persona.personas);
-    put(settings, 'power_user.persona_descriptions', persona.persona_descriptions);
-    if (persona.username !== undefined) settings.username = persona.username;
+    if (statements.username !== undefined) settings.username = statements.username;
     if (statements.regexScripts) settings.extension_settings.regex = regexScriptsToUpstream(statements.regexScripts.map(key => entities.find(e => e.key === key)));
     if (statements.dataBank) Object.assign(settings.extension_settings, dataBankToUpstream(byType(TYPE.dataBankFile), statements.dataBank));
 
@@ -1078,9 +1066,6 @@ export function valuesBySetting({ settings, sources, connection, connectionSourc
 
 /** Built by `assemble` from server history entities, for upstream's format only. */
 export const SERVER_HISTORY_PATH = 'power_user.servers';
-
-/** Built by `assemble` from persona entities, for upstream's format only. */
-export const PERSONA_MAP_PATHS = Object.freeze(['power_user.personas', 'power_user.persona_descriptions', 'power_user.persona_data']);
 
 const PREFERENCE_CONTAINERS = Object.freeze(['power_user', 'oai_settings', 'textgenerationwebui_settings', 'nai_settings', 'kai_settings', 'horde_settings', 'world_info_settings', 'background', 'personas']);
 
