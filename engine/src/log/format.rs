@@ -827,7 +827,7 @@ pub static KINDS: &[Kind] = &[
         slots: &[
             req("owner", Ty::Id(Space::Entity)),
             req("slot", Ty::UInt),
-            req("keys", Ty::Text),
+            req("books", Ty::Text),
         ],
         internal: false,
     },

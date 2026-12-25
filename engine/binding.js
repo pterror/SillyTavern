@@ -380,18 +380,18 @@ export class Snapshot {
     }
 
     /**
-     * @param {string} key
+     * @param {bigint} book
      */
-    worldBookSync(key) {
-        return this.#port.now(this.#storeNumber, this.#number(), 'worldBook', [key]);
+    worldBookSync(book) {
+        return this.#port.now(this.#storeNumber, this.#number(), 'worldBook', [book]);
     }
 
     /**
-     * @param {string} key
+     * @param {bigint} book
      * @returns {boolean}
      */
-    worldBookExistsSync(key) {
-        return this.#port.now(this.#storeNumber, this.#number(), 'worldBookExists', [key]);
+    worldBookExistsSync(book) {
+        return this.#port.now(this.#storeNumber, this.#number(), 'worldBookExists', [book]);
     }
 
     release() {

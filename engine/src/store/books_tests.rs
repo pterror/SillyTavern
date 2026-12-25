@@ -3,9 +3,11 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use super::books::{self, BOOK, ENTRY, EntryKey, PLACE};
+use super::bin::Thing;
+use super::bin_tests::{binned, named, restored};
+use super::books::{self, ENTRY, EntryKey, PLACE};
 use super::chat_query::Js;
-use super::place_records::{entry_of, place_value, placed};
+use super::place_records::{entry_of, new_book, place_value, placed};
 use super::places;
 use super::library::{self, BY_NAME, CHARACTER, NAME};
 use super::library_query::{Filter, Query, Sort};
@@ -298,8 +300,8 @@ fn entry_indexes_follow_every_change() {
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     s.commit_wait_current(vec![
         defined(1, true),
-        create(1, BOOK, "one"),
-        create(2, BOOK, "two"),
+        new_book(1),
+        new_book(2),
     ])
     .unwrap();
     let mut m = Model::default();
@@ -346,7 +348,7 @@ fn entry_indexes_follow_every_change() {
 fn sequential_entries_rewrite_one_free_entry() {
     let dir = temp_dir("free-churn");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
-    s.commit_wait_current(vec![create(1, BOOK, "b")]).unwrap();
+    s.commit_wait_current(vec![new_book(1)]).unwrap();
     for n in 0..40u64 {
         s.commit_wait_current(placed(10 + n, &format!("1:{n}"), None)).unwrap();
     }
@@ -371,7 +373,7 @@ fn sequential_entries_rewrite_one_free_entry() {
 fn entry_needs_book_and_unique_key() {
     let dir = temp_dir("refusals");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
-    s.commit_wait_current(vec![create(1, BOOK, "b"), create(2, CHARACTER, "c.png")])
+    s.commit_wait_current(vec![new_book(1), create(2, CHARACTER, "c.png")])
         .unwrap();
     let rejected = |r: Vec<Record>| matches!(s.commit_wait_current(r), Err(StoreError::Rejected(_)));
     for (key, why) in [("2:0", "in a character"), ("9:0", "in no book"), ("x", "a key with no book")] {
@@ -400,11 +402,20 @@ fn entry_needs_book_and_unique_key() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-fn world_page(s: &Store, key: &str) -> Vec<u64> {
+/// The first lorebook of that name; 0 if there is none.
+fn book_named(s: &Store, name: &str) -> u64 {
+    let Js::Arr(found) = read(s, |v| books::named_js(v, name.as_bytes())) else { panic!() };
+    found.first().map_or(0, |book| match field(book, "id") {
+        Js::Big(id) => *id,
+        other => panic!("{other:?}"),
+    })
+}
+
+fn world_page(s: &Store, name: &str) -> Vec<u64> {
     let q = Query {
         filter: Filter {
             characters: true,
-            world: Some(key.as_bytes().to_vec()),
+            world: Some(book_named(s, name)),
             ..Filter::default()
         },
         sort: Sort::Key {
@@ -422,11 +433,11 @@ fn world_page(s: &Store, key: &str) -> Vec<u64> {
     ids
 }
 
-fn world_total(s: &Store, key: &str) -> u64 {
+fn world_total(s: &Store, name: &str) -> u64 {
     let q = Query {
         filter: Filter {
             characters: true,
-            world: Some(key.as_bytes().to_vec()),
+            world: Some(book_named(s, name)),
             ..Filter::default()
         },
         sort: Sort::Key {
@@ -498,7 +509,7 @@ fn listed(s: &Store) -> Vec<(u64, String)> {
         panic!()
     };
     list.iter()
-        .map(|b| match (field(b, "id"), field(b, "key")) {
+        .map(|b| match (field(b, "id"), field(b, "name")) {
             (Js::Big(id), Js::Text(k)) => (*id, String::from_utf8(k.clone()).unwrap()),
             _ => panic!(),
         })
@@ -510,7 +521,7 @@ fn resolved(s: &Store, book: u64) -> (u64, String, bool) {
     let Js::Arr(list) = r else { panic!() };
     match (
         field(&list[0], "id"),
-        field(&list[0], "key"),
+        field(&list[0], "name"),
         field(&list[0], "defined"),
     ) {
         (Js::Big(id), Js::Text(k), Js::Bool(d)) => (*id, String::from_utf8(k.clone()).unwrap(), *d),
@@ -524,8 +535,10 @@ fn links_resolve_books_by_id() {
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut r = vec![
         defined(1, true),
-        create(1, BOOK, "lore"),
-        create(2, BOOK, "gone"),
+        new_book(1),
+        named(1, "lore"),
+        named(2, "gone"),
+        new_book(2),
     ];
     r.extend(character(10));
     r.extend(character(11));
@@ -552,7 +565,7 @@ fn links_resolve_books_by_id() {
         rejected(vec![link_place(10, 2, 200), link_text(10, 2, "01")]),
         "a link's text is a book's id in canonical decimal"
     );
-    s.commit_wait_current(vec![forward(2, 1), delete(2), update(1, BOOK, "gone")])
+    s.commit_wait_current(vec![forward(2, 1), delete(2), named(1, "gone")])
         .unwrap();
     assert_eq!(listed(&s), vec![(1, "gone".into())]);
     assert_eq!(resolved(&s, 2), (1, "gone".into(), true));
@@ -576,13 +589,62 @@ fn links_resolve_books_by_id() {
 }
 
 #[test]
+fn several_books_have_one_name() {
+    let dir = temp_dir("one-name");
+    let s = Store::open_in(&dir, SMALL, pool()).unwrap();
+    let there = |s: &Store| {
+        let Js::Arr(found) = read(s, |v| books::named_js(v, b"lore")) else { panic!() };
+        found
+            .iter()
+            .map(|b| match (field(b, "id"), field(b, "defined")) {
+                (Js::Big(id), Js::Bool(defined)) => (*id, *defined),
+                other => panic!("{other:?}"),
+            })
+            .collect::<Vec<_>>()
+    };
+    let book = |id: u64| vec![new_book(id), named(id, "lore"), defined(id, true)];
+    s.commit_wait_current([book(3), book(1), vec![named(2, "lore"), new_book(2)]].concat()).unwrap();
+    s.commit_wait_current(vec![new_book(4), defined(4, true), named(4, "a")]).unwrap();
+    assert_eq!(there(&s), vec![(1, true), (2, false), (3, true)]);
+    assert_eq!(listed(&s), vec![(4, "a".into()), (1, "lore".into()), (3, "lore".into())]);
+    let pages = (0..4).scan(None::<(Vec<u8>, u64)>, |after, _| {
+        let page = read(&s, |v| books::books_page(v, after.as_ref().map(|(n, b)| (&n[..], *b)), 1));
+        let Js::Arr(found) = field(&page, "books") else { panic!() };
+        let (Js::Big(id), Js::Text(name)) = (field(found.first()?, "id"), field(&found[0], "name")) else { panic!() };
+        *after = Some((name.clone(), *id));
+        Some((*id, matches!(field(&page, "more"), Js::Bool(true))))
+    });
+    assert_eq!(pages.collect::<Vec<_>>(), vec![(4, true), (1, true), (3, false)]);
+
+    s.commit_wait_current(vec![binned(Thing::Entity(1), None, 1)]).unwrap();
+    assert_eq!(there(&s), vec![(2, false), (3, true)]);
+    s.commit_wait_current(vec![named(4, "lore")]).unwrap();
+    s.commit_wait_current(vec![restored(Thing::Entity(1))]).unwrap();
+    assert_eq!(there(&s), vec![(1, true), (2, false), (3, true), (4, true)]);
+    s.commit_wait_current(vec![delete(3), named(1, "b"), defined(2, true)]).unwrap();
+    let check = |s: &Store| {
+        assert_eq!(there(s), vec![(2, true), (4, true)]);
+        assert_eq!(listed(s), vec![(1, "b".into()), (2, "lore".into()), (4, "lore".into())]);
+    };
+    check(&s);
+    let rejected = |r: Vec<Record>| matches!(s.commit_wait_current(r), Err(StoreError::Rejected(_)));
+    assert!(rejected(vec![create(9, books::BOOK, "lore")]), "a book's key is its id");
+    s.close();
+    drop(s);
+    let s = Store::open_in(&dir, SMALL, pool()).unwrap();
+    check(&s);
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn character_links_list_per_scope() {
     let dir = temp_dir("link-list");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     let mut r = Vec::new();
     for (b, k) in [(1, "a"), (2, "b"), (3, "c")] {
         r.push(defined(b, true));
-        r.push(create(b, BOOK, k));
+        r.extend([new_book(b), named(b, k)]);
     }
     r.extend(character(10));
     r.extend(character(11));
@@ -649,7 +711,7 @@ fn character_links_list_per_scope() {
     ])
     .unwrap();
     assert_eq!(multi(&s), vec![12]);
-    s.commit_wait_current(vec![create(4, BOOK, "d")]).unwrap();
+    s.commit_wait_current(vec![new_book(4)]).unwrap();
     s.commit_wait_current(link(11, 2, 200, 4)).unwrap();
     s.commit_wait_current(vec![forward(4, 2), delete(4)]).unwrap();
     assert_eq!(world_page(&s, "b"), vec![11]);
@@ -678,7 +740,7 @@ fn entry_change_bumps_book_versions() {
             .version
     };
     let again = vec![place_value(4, entry_of(3), 1, None), create(4, PLACE, "2:0")];
-    let books = vec![create(1, BOOK, "one"), create(2, BOOK, "two"), create(5, BOOK, "other")];
+    let books = vec![new_book(1), new_book(2), new_book(5)];
     s.commit_wait_current([books, placed(3, "1:0", None), again].concat()).unwrap();
     let mut before = (version(1), version(2));
     let other = version(5);
@@ -726,7 +788,7 @@ fn entry_edit_cost_ignores_book_size() {
     for (book, size) in [(1, 10u64), (2, 1000)] {
         s.commit_wait_current(vec![
             defined(book, true),
-            create(book, BOOK, &format!("b{book}")),
+            new_book(book),
         ])
         .unwrap();
         for i in 0..size {
@@ -778,7 +840,7 @@ fn world_book_reads_from_one_view() {
     };
     let n = 2500u64;
     let mut r = vec![
-        create(1, BOOK, "lore"),
+        new_book(1),
         defined(1, true),
         json(1, "name", "\"Lore\""),
     ];
@@ -789,11 +851,11 @@ fn world_book_reads_from_one_view() {
     }
     s.commit_wait_current(r).unwrap();
     s.commit_wait_current(vec![erase_entry(100 + 7)]).unwrap();
-    s.commit_wait_current(vec![create(4, BOOK, "ghost")]).unwrap();
+    s.commit_wait_current(vec![new_book(4)]).unwrap();
     let check = |s: &Store| {
-        let b = s.world_book(b"lore").unwrap().unwrap();
+        let b = s.world_book(1).unwrap().unwrap();
         assert_eq!(b.id, 1);
-        assert_eq!(b.entity.as_ref().unwrap().key, b"lore");
+        assert_eq!(b.entity.as_ref().unwrap().key, b"1");
         let want: Vec<(u64, u64)> = (0..n)
             .rev()
             .filter(|i| *i != 7)
@@ -804,14 +866,11 @@ fn world_book_reads_from_one_view() {
         for e in &b.entries {
             assert_eq!(e.entry.clone().whole().unwrap().id, entry_of(e.place.id));
         }
-        assert!(
-            s.world_book(b"ghost").unwrap().is_none(),
-            "an unresolved name"
-        );
-        assert!(s.world_book(b"none").unwrap().is_none(), "no book");
-        assert!(s.world_book_exists(b"lore").unwrap());
-        assert!(!s.world_book_exists(b"ghost").unwrap());
-        assert!(!s.world_book_exists(b"none").unwrap());
+        assert!(s.world_book(4).unwrap().is_none(), "an unresolved name");
+        assert!(s.world_book(99).unwrap().is_none(), "no book");
+        assert!(s.world_book_exists(1).unwrap());
+        assert!(!s.world_book_exists(4).unwrap());
+        assert!(!s.world_book_exists(99).unwrap());
     };
     check(&s);
     s.close();
@@ -819,17 +878,17 @@ fn world_book_reads_from_one_view() {
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
     check(&s);
     s.commit_wait_current(vec![
-        create(5, BOOK, "other"),
+        new_book(5),
         defined(5, true),
         forward(4, 5),
         defined(1, false),
     ])
     .unwrap();
-    assert!(s.world_book(b"ghost").unwrap().is_none());
-    assert!(s.world_book(b"lore").unwrap().is_none());
-    assert_eq!(s.world_book(b"other").unwrap().unwrap().id, 5);
-    for (k, there) in [(&b"ghost"[..], false), (b"lore", false), (b"other", true)] {
-        assert_eq!(s.world_book_exists(k).unwrap(), there);
+    assert!(s.world_book(4).unwrap().is_none());
+    assert!(s.world_book(1).unwrap().is_none());
+    assert_eq!(s.world_book(5).unwrap().unwrap().id, 5);
+    for (book, there) in [(4, false), (1, false), (5, true)] {
+        assert_eq!(s.world_book_exists(book).unwrap(), there);
     }
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
@@ -898,7 +957,7 @@ fn saved_view_types_lifecycle() {
 fn entries_read_backward_and_by_id() {
     let dir = temp_dir("entries-before");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
-    s.commit_wait_current(vec![create(1, BOOK, "b"), create(2, BOOK, "empty")])
+    s.commit_wait_current(vec![new_book(1), new_book(2)])
         .unwrap();
     let mut recs = Vec::new();
     for (e, p) in [(10, 100), (11, 200), (12, 300), (13, 300), (14, 400)] {
@@ -983,8 +1042,10 @@ fn unlinked_book_is_deleted() {
             ],
         ),
         defined(1, true),
-        create(1, BOOK, "lore"),
-        create(2, BOOK, "ghost"),
+        new_book(1),
+        named(1, "lore"),
+        new_book(2),
+        named(2, "ghost"),
     ];
     r.extend(placed(5, "1:0", None));
     r.extend(character(10));
@@ -1011,7 +1072,7 @@ fn unlinked_book_is_deleted() {
     r.push(chat_link(0, Value::Sel(0, 30), b"\x011"));
     r.push(chat_link(1, Value::Sel(1, 40), b"\x012 \"Ghost\""));
     s.commit_wait_current(r).unwrap();
-    s.commit_wait_current(vec![forward(2, 1), delete(2), update(1, BOOK, "ghost")])
+    s.commit_wait_current(vec![forward(2, 1), delete(2), named(1, "ghost")])
         .unwrap();
     assert_eq!(chat_links(&s, 1), vec![(0, 30, None)]);
     assert_eq!(chat_links(&s, 2), vec![(1, 30, Some(40))]);
@@ -1066,7 +1127,7 @@ fn unlinked_book_is_deleted() {
         "its forward is gone"
     );
     assert!(rejected(vec![unset(0)]), "a cleared change has no value to unset");
-    s.commit_wait_current(vec![defined(7, true), create(7, BOOK, "ghost")])
+    s.commit_wait_current(vec![defined(7, true), new_book(7), named(7, "ghost")])
         .unwrap();
     assert_eq!(world_page(&s, "ghost"), Vec::<u64>::new());
     assert_eq!(chat_links(&s, 7), Vec::new());
@@ -1086,7 +1147,7 @@ fn unlinked_book_is_deleted() {
 fn unlinked_placeholder_is_deleted() {
     let dir = temp_dir("placeholder-delete");
     let s = Store::open_in(&dir, SMALL, pool()).unwrap();
-    let mut r = vec![create(2, BOOK, "ghost")];
+    let mut r = vec![new_book(2)];
     r.extend(character(10));
     r.extend(link(10, 1, 100, 2));
     s.commit_wait_current(r).unwrap();

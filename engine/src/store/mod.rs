@@ -1233,12 +1233,12 @@ pub trait Reads {
         self.derived(|v| library_query::entities(v, ids, only))
     }
 
-    fn world_book(&self, k: &[u8]) -> StoreResult<Option<books::BookWithEntries>> {
-        self.derived(|v| books::world_book(v, k))
+    fn world_book(&self, book: u64) -> StoreResult<Option<books::BookWithEntries>> {
+        self.derived(|v| books::world_book(v, book))
     }
 
-    fn world_book_exists(&self, k: &[u8]) -> StoreResult<bool> {
-        self.derived(|v| books::world_book_exists(v, k))
+    fn world_book_exists(&self, book: u64) -> StoreResult<bool> {
+        self.derived(|v| books::world_book_exists(v, book))
     }
 
     fn library_ids(&self, keys: &[(u64, Vec<u8>)]) -> StoreResult<Vec<Option<u64>>> {

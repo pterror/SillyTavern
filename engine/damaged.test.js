@@ -21,7 +21,7 @@ test('a batch gives its other items beside a damaged one, whose values throw', a
     await store.commit([
         { kind: 'keyMap', user: 1n, key: Buffer.from('user') },
         { kind: 'entityCreate', entity: 20n, type: 1, key: 'chat', added: 0 },
-        { kind: 'entityCreate', entity: 10n, type: 3, key: 'lore', added: 0 },
+        { kind: 'entityCreate', entity: 10n, type: 3, key: '10', added: 0 },
         { kind: 'jsonValue', entity: 10n, field: 41, json: '' },
     ]);
     /** @type {bigint[]} */
@@ -70,7 +70,7 @@ test('a batch gives its other items beside a damaged one, whose values throw', a
     assert.deepEqual([second.owner, second.parent, second.replies], [20n, 1n, 1]);
     assert.deepEqual(await store.chatQuery('path', { tree: 20n, at: 2n }), [1n, 2n]);
 
-    const book = store.worldBookSync('lore');
+    const book = store.worldBookSync(10n);
     assert.deepEqual(book.entries.map((/** @type {any} */ e) => [e.place, e.entry, e.position]), [[21n, 11n, 1], [22n, 12n, 2], [23n, 13n, 3]]);
     assert.equal(book.entries[2].entity.values[0].text, long('entry 3'));
     assert.throws(() => book.entries[1].entity.values, (/** @type {unknown} */ e) => e instanceof DamagedItem && e.kind === 'entity' && e.id === 12n);

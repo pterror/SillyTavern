@@ -11,8 +11,6 @@ use crate::log::format::{Record, Value, get_uvarint, kind_by_name, put_uvarint};
 pub const CHOSEN: u64 = 223;
 pub const CHOOSERS: u64 = 224;
 
-pub const KEY_SEPARATOR: u8 = b'\n';
-
 fn chosen_key(owner: u64, slot: u64) -> Vec<u8> {
     key::ids(CHOSEN, owner, slot)
 }
@@ -119,18 +117,13 @@ impl Deriver for BookChoose {
 
     fn prepare(&self, rec: Record, view: &View) -> Result<Record, StoreError> {
         let mut found: Vec<u64> = Vec::new();
-        for k in bytes(&rec, 2).split(|c| *c == KEY_SEPARATOR) {
-            if k.is_empty() {
-                continue;
-            }
-            if let Some(b) = books::defined_by_key(view, k)?
-                && !found.contains(&b)
-            {
+        for b in parse_books(bytes(&rec, 2))? {
+            if books::world_book_exists(view, b)? {
                 found.push(b);
             }
         }
         let (owner, slot) = (id(&rec, 0), id(&rec, 1));
-        // One in the bin has no name to be chosen by, and is chosen again once it is back.
+        // One in the bin isn't shown to choose from, and is chosen again once it is back.
         for b in books_of(view, owner, slot)? {
             if is_hidden(view, b)? {
                 found.push(b);
@@ -323,8 +316,8 @@ pub fn choices(view: &View, owners: &[u64]) -> Result<Js, StoreError> {
             let (_, books) = parse_chosen(&v)?;
             let mut named = Vec::with_capacity(books.len());
             for b in books {
-                let k = books::name_of(view, b)?.map_or(Js::Null, Js::Text);
-                named.push(Js::Obj(vec![("id", Js::Big(b)), ("key", k)]));
+                let name = books::name_of(view, b)?.map_or(Js::Null, Js::Text);
+                named.push(Js::Obj(vec![("id", Js::Big(b)), ("name", name)]));
             }
             slots.push(Js::Obj(vec![
                 ("slot", Js::Num(slot as f64)),

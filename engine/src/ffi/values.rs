@@ -240,10 +240,10 @@ pub fn entity(e: library_query::Entity) -> Js {
         o.push(("binned", Js::Bool(true)));
     }
     o.extend(e.tag_order.map(|order| ("tagOrder", order.map_or(Js::Null, Js::Num))));
-    if let Some((book, key, version)) = e.link {
+    if let Some((book, name, version)) = e.link {
         o.push((
             "link",
-            Js::Obj(vec![("book", Js::Big(book)), ("key", key.map_or(Js::Null, Js::Text)), ("version", Js::Big(version))]),
+            Js::Obj(vec![("book", Js::Big(book)), ("name", name.map_or(Js::Null, Js::Text)),("version", Js::Big(version))]),
         ));
     }
     Js::Obj(o)

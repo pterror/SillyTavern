@@ -446,9 +446,9 @@ fn step(s: &Store, m: &mut Model, rng: &mut Rng, next: &mut u64) {
 
 fn setup(s: &Store, m: &mut Model) {
     s.commit_wait_current(vec![
-        create(1, BOOK, "one"),
+        create(1, BOOK, "1"),
         set_json(1, books::DEFINED, ""),
-        create(2, BOOK, "two"),
+        create(2, BOOK, "2"),
     ])
     .unwrap();
     let mut own = BTreeMap::new();
@@ -505,7 +505,7 @@ fn deleted_book_leaves_nothing() {
         assert_eq!(read(&s, |v| entry_stat(v, e)), Default::default());
     }
     s.commit_wait_current(vec![
-        create(4, BOOK, "four"),
+        create(4, BOOK, "4"),
         drop_value(1, books::DEFINED),
         rec("bookForward", vec![Value::Id(1), Value::Id(4)]),
         delete(1),

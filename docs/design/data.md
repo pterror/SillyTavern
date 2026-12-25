@@ -86,6 +86,9 @@ takes. Only the user empties it, all of it or one thing.
 - Relations belong to the lorebook, as their kinds do: the same entry can stand in different relations in two of them.
 - A card's own lorebook is a lorebook like any other that its character links to. It goes along when the card is exported.
 - What names an entry (sticky, cooldown, activation records) names its id, never a lorebook's name and a number.
+- Several lorebooks can have the same name. What names one names its id. Where there is only a name from outside
+  (upstream's files, a card's link, a command), it means the character's own lorebook of that name, the main one first; if
+  the character has none, the one made first. A card's link to a lorebook that isn't there waits for one of that name.
 - Matching reads keys and conditions. Texts are read only for entries that come up, or where another entry looks into them.
 
 ## Store

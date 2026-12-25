@@ -3,10 +3,10 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 
-use super::books::{BOOK, ENTRY};
+use super::books::ENTRY;
 use super::chat;
 use super::library::{CHARACTER, HISTORY, TAG, item_field};
-use super::place_records::{entry_of, placed};
+use super::place_records::{entry_of, new_book, placed};
 use super::tags;
 use super::*;
 use crate::keyspace::val::{counter_value, map_pairs};
@@ -411,9 +411,9 @@ fn place(e: u64, list: u64, item: u64, position: u64) -> Record {
 fn books() -> Vec<Record> {
     vec![
         json(WORLD, 41, ""),
-        create(WORLD, BOOK, "lore"),
-        create(SECOND, BOOK, "second"),
-        create(THIRD, BOOK, "third"),
+        new_book(WORLD),
+        new_book(SECOND),
+        new_book(THIRD),
     ]
 }
 

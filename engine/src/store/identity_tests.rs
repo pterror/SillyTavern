@@ -4,7 +4,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::chat_query::Js;
 use super::identity::{self, BY_IDENTITY, ENTRY, Parts, Probe};
+use super::bin_tests::named;
 use super::kinds::key;
+use super::place_records::new_book;
 use super::state::{LINK_MARK, PRODUCED};
 use super::{Reads, Store, StoreConfig, books, chat};
 use crate::log::format::{FieldRef, Record, Value, kind_by_name};
@@ -119,10 +121,7 @@ fn unset(c: u64) -> Record {
 }
 
 fn book(e: u64, name: &str, defined: bool) -> Vec<Record> {
-    let mut out = vec![rec(
-        "entityCreate",
-        vec![Value::Id(e), Value::UInt(books::BOOK), text(name), Value::F64(0.0)],
-    )];
+    let mut out = vec![new_book(e), named(e, name)];
     if defined {
         out.push(rec(
             "jsonValue",
@@ -261,11 +260,7 @@ fn world_links_are_their_book_through_forwards() {
     assert_ne!(stored_key(&s, 103), lore);
     assert_eq!(same(&s, Some(100), &lore), vec![101, 102]);
 
-    s.commit_wait(vec![rec(
-        "entityUpdate",
-        vec![Value::Id(LORE), Value::UInt(books::BOOK), text("renamed"), Value::F64(0.0)],
-    )])
-    .unwrap();
+    s.commit_wait(vec![named(LORE, "renamed")]).unwrap();
     assert_eq!(stored_key(&s, 101), lore, "a rename keeps the book");
     assert_eq!(same(&s, Some(100), &lore), vec![101, 102]);
 

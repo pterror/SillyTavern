@@ -3,9 +3,10 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use super::books::{BOOK, EntryKey, PLACE};
+use super::books::{EntryKey, PLACE};
 use super::chat_query::Js;
-use super::place_records::{KEEPER, also_kept, entry_of, index, keeper, placed};
+use super::bin_tests::named;
+use super::place_records::{KEEPER, also_kept, entry_of, index, keeper, new_book, placed};
 use super::order::{self, List, Where};
 use super::relations::{
     self, DELETION_IN_PROGRESS, RETAINED_RELATIONS_BY_KIND, RETAINED_RELATIONS_BY_TARGET, KIND_MERGE_RECORDS_DUE,
@@ -52,18 +53,6 @@ pub(super) fn rec(kind: &str, values: Vec<Value>) -> Record {
 
 pub(super) fn text(text_literal: &str) -> Value {
     Value::Text(text_literal.as_bytes().to_vec())
-}
-
-pub(super) fn create(entity: u64, kind: u64, key: &str) -> Record {
-    rec(
-        "entityCreate",
-        vec![
-            Value::Id(entity),
-            Value::UInt(kind),
-            text(key),
-            Value::F64(0.0),
-        ],
-    )
 }
 
 pub(super) fn set_json(entity: u64, field: FieldRef, json: &str) -> Record {
@@ -140,13 +129,14 @@ pub(super) fn strong(rels: &[(u64, u64)]) -> String {
     json_of(&with_strength)
 }
 
-pub(super) fn book(store: &Store, id: u64, key: &str) {
+pub(super) fn book(store: &Store, id: u64, name: &str) {
     if store.chat_query(|v| super::library::entity_info(v, KEEPER)).unwrap().is_none() {
         store.commit_wait(vec![keeper()]).unwrap();
     }
     store
         .commit_wait(vec![
-            create(id, BOOK, key),
+            new_book(id),
+            named(id, name),
             set_json(id, FieldRef::Code(books::DEFINED), ""),
             set_text(id, relations::relation_kind_field(IN), "in"),
             set_text(id, relations::relation_kind_field(OWES), "owes"),

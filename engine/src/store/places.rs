@@ -187,7 +187,7 @@ fn is_book(view: &View, book: u64) -> Result<bool, StoreError> {
 }
 
 /// Exists and isn't in the recycle bin.
-fn is_open_book(view: &View, book: u64) -> Result<bool, StoreError> {
+pub fn is_open_book(view: &View, book: u64) -> Result<bool, StoreError> {
     Ok(is_book(view, book)? && !is_hidden(view, book)?)
 }
 
@@ -524,14 +524,14 @@ pub fn places_js(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
 pub fn books_holding(view: &View, entry: u64, but: Option<u64>) -> Result<Vec<Js>, StoreError> {
     let mut out = Vec::new();
     for h in holders(view, entry)? {
-        if h.state != COUNTS || Some(h.place) == but || is_hidden(view, h.book)? {
+        if h.state != COUNTS || Some(h.place) == but {
             continue;
         }
-        if let Some((BOOK, k, _)) = entity_info(view, h.book)? {
+        if let Some(name) = books::name_of(view, h.book)? {
             out.push(Js::Obj(vec![
                 ("place", Js::Big(h.place)),
                 ("book", Js::Big(h.book)),
-                ("key", Js::Text(k)),
+                ("name", Js::Text(name)),
             ]));
         }
     }

@@ -4,14 +4,14 @@ use std::fs;
 use super::basis::{self, Based, Basis};
 use super::bin::{self, Thing};
 use super::bin_tests::{Rng, SMALL, assert_same, binned, check_faults, emptied, entries, pool, restored, settle, temp_dir};
-use super::books::{self, BOOK, ENTRY, PLACE};
+use super::books::{self, ENTRY, PLACE};
 use super::chat_query::Js;
 use super::entry_label::{CONTENT, names_field};
 use super::history;
 use super::books_tests::{link, unlink};
 use super::library::{self, CHARACTER, ITEM_BASE, LISTS};
 use super::matching::matching;
-use super::place_records::{create, hist_set, next_change, place_value};
+use super::place_records::{create, hist_set, new_book, next_change, place_value};
 use super::order::{self, List, Where};
 use super::places;
 use super::references;
@@ -96,7 +96,7 @@ fn put_key(entry: u64, item: usize) -> Record {
 
 fn book_records(book: u64) -> Vec<Record> {
     vec![
-        create(book, BOOK, &format!("book{book}")),
+        new_book(book),
         hist_set(book, relations::relation_kind_field(IN), false, "in"),
         hist_set(book, relations::relation_kind_field(OWES), false, "owes"),
     ]
@@ -811,7 +811,7 @@ fn a_binned_lorebook_holds_its_entries_but_not_for_them() {
     with_small("book", |s| {
         s.commit_wait(vec![bin_entity(1)]).unwrap();
         s.derived(|v| {
-            assert!(books::world_book(v, b"book1")?.is_none());
+            assert!(books::world_book(v, 1)?.is_none());
             assert_eq!(rows(&matching(v, 1, None, 10)?, "entries").len(), 0);
             let Js::Arr(of) = places::entry_places(v, &[10])? else { panic!() };
             let Js::Arr(of) = &of[0] else { panic!() };

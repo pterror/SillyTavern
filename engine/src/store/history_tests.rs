@@ -2,12 +2,12 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 
-use super::books::{self, BOOK, ENTRY, PLACE};
+use super::books::{self, ENTRY, PLACE};
 use super::chat;
 use super::chat_query::Js;
 use super::history::{self, PURGE_SLICE};
 use super::library_query::Stored;
-use super::place_records::{KEEPER, as_change, create, keeper, place_value, placed};
+use super::place_records::{KEEPER, as_change, create, keeper, new_book, place_value, placed};
 use super::*;
 use crate::log::format::{FieldRef, Record, Value, kind_by_name};
 use crate::search::Scope;
@@ -199,15 +199,7 @@ fn open_with(dir: &std::path::Path, pool: Arc<Pool>) -> Store {
                     Value::Absent,
                 ],
             ),
-            rec(
-                "entityCreate",
-                vec![
-                    Value::Id(BOOK_ID),
-                    Value::UInt(BOOK),
-                    text("b"),
-                    Value::F64(0.0),
-                ],
-            ),
+            new_book(BOOK_ID),
             create(ENTRY_ID, ENTRY, "10"),
             as_change(1, place_value(PLACE_ID, ENTRY_ID, 5, None)),
             create(PLACE_ID, PLACE, "1:0"),

@@ -156,9 +156,9 @@ fn things_of(view: &View, item: Thing) -> Result<Vec<Thing>, StoreError> {
 }
 
 /// Takes `e` out of the indexes only its type has. The entity's own values are still readable.
-fn type_hidden(view: &View, out: &mut Out, e: u64, kind: u64, k: &[u8], at: Loc) -> Result<(), StoreError> {
+fn type_hidden(view: &View, out: &mut Out, e: u64, kind: u64, at: Loc) -> Result<(), StoreError> {
     match kind {
-        books::BOOK => books::unlisted(view, out, e, k),
+        books::BOOK => books::unlisted(view, out, e),
         books::ENTRY => places::entry_hidden(view, out, e, at),
         CHARACTER => books::linker_deleted(view, out, e),
         library::HISTORY => hidden_lines::hide_all(view, out, e),
@@ -167,9 +167,9 @@ fn type_hidden(view: &View, out: &mut Out, e: u64, kind: u64, k: &[u8], at: Loc)
 }
 
 /// Puts `e` back into them from its values as they are now.
-fn type_shown(view: &View, out: &mut Out, e: u64, kind: u64, k: &[u8], at: Loc) -> Result<(), StoreError> {
+fn type_shown(view: &View, out: &mut Out, e: u64, kind: u64, at: Loc) -> Result<(), StoreError> {
     match kind {
-        books::BOOK => books::created(view, out, e, k),
+        books::BOOK => books::listed(view, out, e),
         books::ENTRY => places::entry_shown(view, out, e, at),
         CHARACTER => books::linker_shown(view, out, e),
         library::HISTORY => hidden_lines::show_all(view, out, e),
@@ -246,7 +246,7 @@ fn hide_entity(view: &View, out: &mut Out, e: u64, at: Loc) -> Result<u64, Store
             Ok(())
         })?;
     }
-    steps.run(|v, o| type_hidden(v, o, e, kind, &k, at))?;
+    steps.run(|v, o| type_hidden(v, o, e, kind, at))?;
     steps.finish(out);
     Ok(bytes)
 }
@@ -322,7 +322,7 @@ fn show_entity(view: &View, out: &mut Out, e: u64, at: Loc) -> Result<(), StoreE
             }
         })?;
     }
-    steps.run(|v, o| type_shown(v, o, e, kind, &k, at))?;
+    steps.run(|v, o| type_shown(v, o, e, kind, at))?;
     steps.run(|v, o| match library::state(v, e)? {
         Some(st) => library::reposition(v, o, e, None, Some(&st)),
         None => Ok(()),

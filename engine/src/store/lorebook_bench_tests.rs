@@ -128,8 +128,8 @@ fn lorebook_timings() {
     let store = Store::open(&dir, StoreConfig::default()).unwrap();
     store.wait_ready().unwrap();
     let mut changes = Changes(0);
-    let mut first = vec![create(1, BOOK, "Large")];
-    first.extend((0..BOOKS_SHARING).map(|b| create(100 + b, BOOK, &format!("Small {b}"))));
+    let mut first = vec![create(1, BOOK, "1")];
+    first.extend((0..BOOKS_SHARING).map(|b| create(100 + b, BOOK, &(100 + b).to_string())));
     store.commit_wait(first).unwrap();
     let start = Instant::now();
     for chunk in 0..ENTRIES_OF_BOOK / 100 {
