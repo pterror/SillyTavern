@@ -148,6 +148,9 @@ struct Model {
     placed: u64,
 }
 
+/// Added to a history's id: who speaks in it.
+const SPEAKER_OF: u64 = 1000;
+
 fn fork_of(parent: Option<u64>, owner: u64) -> Fork {
     match parent {
         Some(p) => Fork::Message(p),
@@ -808,17 +811,12 @@ impl Model {
                     }
                 }
                 want[stats::SWIPES as usize] = replies.values().map(|n| (n - 1).max(0)).sum();
-                let got = stats::character_stats(v, *o)?;
-                assert_eq!(got.counters, want, "stats of {o}");
-                assert_eq!(
-                    got.last_at,
-                    self.msgs
-                        .values()
-                        .filter(|m| m.owner == *o)
-                        .map(|m| m.time)
-                        .max(),
-                    "last chat of {o}"
-                );
+                let got = stats::character_stats(v, SPEAKER_OF + *o)?;
+                assert_eq!(got.counters, want, "stats of who speaks in {o}");
+                let last = self.msgs.values().filter(|m| m.owner == *o).map(|m| m.time).max();
+                assert_eq!(got.last_at, last, "last message of who speaks in {o}");
+                assert_eq!(stats::chat_size(v, *o)?, want[stats::SIZE as usize], "size of {o}");
+                assert_eq!(stats::last_chat(v, *o)?, last, "last chat of {o}");
                 for i in 0..stats::COUNTERS {
                     total[i] += want[i];
                 }
@@ -894,7 +892,7 @@ fn append(
             Value::Id(id),
             opt(parent),
             Value::Id(owner),
-            Value::Id(owner),
+            Value::Id(SPEAKER_OF + owner),
             Value::Absent,
             Value::Time(time),
             Value::Text(text(t)),

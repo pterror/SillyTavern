@@ -45,6 +45,7 @@ enum Who {
 
 #[derive(Debug, Clone, PartialEq)]
 struct Contrib {
+    history: u64,
     speaker: Option<u64>,
     parent: Option<u64>,
     time: i64,
@@ -239,6 +240,7 @@ fn contrib(view: &View, m: u64) -> Result<Option<Contrib>, StoreError> {
         size += bytes(&view.record(parse_loc(&v)?.pos)?.0, 2).len() as i64;
     }
     Ok(Some(Contrib {
+        history: id(&r, chat::APPEND_OWNER),
         speaker,
         parent,
         time,
@@ -337,7 +339,27 @@ pub fn chat_size(view: &View, owner: u64) -> Result<i64, StoreError> {
     counter(view, &stat_key(owner, SIZE))
 }
 
+/// Statistics of a character are of what they say; of a history, only the size of all its messages and the time of the
+/// last.
 fn apply(
+    view: &View,
+    out: &mut Out,
+    m: u64,
+    before: &Option<Contrib>,
+    after: &Option<Contrib>,
+) -> Result<(), StoreError> {
+    let Some(history) = after.as_ref().or(before.as_ref()).map(|c| c.history) else {
+        return Ok(());
+    };
+    let d = counters(after)[SIZE as usize] - counters(before)[SIZE as usize];
+    if d != 0 {
+        out.add(stat_key(history, SIZE), d);
+    }
+    activity(view, out, history, m, before, after)?;
+    apply_said(view, out, m, before, after)
+}
+
+fn apply_said(
     view: &View,
     out: &mut Out,
     m: u64,
@@ -348,8 +370,8 @@ fn apply(
         return Ok(());
     };
     if before.as_ref().is_some_and(|b| b.speaker != owner) {
-        apply(view, out, m, before, &None)?;
-        return apply(view, out, m, &None, after);
+        apply_said(view, out, m, before, &None)?;
+        return apply_said(view, out, m, &None, after);
     }
     let (b, a) = (counters(before), counters(after));
     for i in 0..COUNTERS {
@@ -398,9 +420,21 @@ fn apply(
             out.put(all_user_at_key(t, m), Vec::new());
         }
     }
-    let Some(owner) = owner else {
-        return Ok(());
-    };
+    match owner {
+        Some(owner) => activity(view, out, owner, m, before, after),
+        None => Ok(()),
+    }
+}
+
+/// `m` among the messages of character or history `owner` by time, and `owner` in the orders by last chat and size.
+fn activity(
+    view: &View,
+    out: &mut Out,
+    owner: u64,
+    m: u64,
+    before: &Option<Contrib>,
+    after: &Option<Contrib>,
+) -> Result<(), StoreError> {
     if view.is_bulk() {
         if let Some(c) = before {
             out.del(owner_time_key(owner, c.time, m));
@@ -410,6 +444,7 @@ fn apply(
         }
         return Ok(());
     }
+    let (b, a) = (counters(before), counters(after));
     let t = |c: &Option<Contrib>| c.as_ref().map(|c| c.time);
     if t(before) != t(after) {
         let p = key::id(OWNER_TIME, owner);
