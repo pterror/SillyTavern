@@ -74,6 +74,14 @@ export function openReading() {
 }
 
 /**
+ * Counts what an earlier reading read as read here too, where its result is used again.
+ * @param {Visited} visited
+ */
+export function visitAgain(visited) {
+    for (let at = current.getStore() ?? null; at; at = at.parent) at.visits?.add(visited);
+}
+
+/**
  * Runs `fn` outside any reading, for background work: readings it opens have no parent, and its writes don't release
  * the caller's snapshots.
  * @template T

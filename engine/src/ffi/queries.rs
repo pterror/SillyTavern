@@ -476,6 +476,10 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
                 })
             })
         }
+        "pathEnd" => {
+            let (at, limit) = (req_integer(a, "at")?, limit(a)?);
+            Box::new(move |s| s.chat_query(|v| cr::path_end(v, at, limit)))
+        }
         "lineStart" => {
             let at = req_integer(a, "at")?;
             Box::new(move |s| s.chat_query(|v| cr::line_start(v, at)))

@@ -235,6 +235,22 @@ pub fn path_to(view: &View, at: Option<u64>) -> Result<Vec<u64>, StoreError> {
     Ok(above)
 }
 
+/// The last `limit` of `path_to(at)`, in time that doesn't depend on the rest. `at` mustn't be among messages being
+/// deleted, which only a walk to the start can tell.
+pub fn path_end(view: &View, at: u64, limit: usize) -> Result<Vec<u64>, StoreError> {
+    let mut end = Vec::new();
+    let mut cur = Some(at);
+    while let Some(m) = cur.filter(|_| end.len() < limit) {
+        let Some((_, parent)) = message_entry(view, m)? else {
+            return Err(StoreError::Rejected(format!("no message {m}")));
+        };
+        end.push(m);
+        cur = parent;
+    }
+    end.reverse();
+    Ok(end)
+}
+
 pub fn message_loc(view: &View, m: u64) -> Result<Option<Loc>, StoreError> {
     Ok(message_entry(view, m)?.map(|(l, _)| l))
 }
