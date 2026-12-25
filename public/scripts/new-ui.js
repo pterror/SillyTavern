@@ -59,6 +59,14 @@ async function post(path, body) {
     }
 }
 
+/** @type {import('./chat-text/message-drawing.js').NameValues} */
+async function nameValues({ history, at, speaker, persona, user }, sources) {
+    const answer = await post('/api/macros/values', { history, node_id: at, speaker, persona, user, macros: sources });
+    if (!answer.ok) return null;
+    const { values, about } = /** @type {any} */ (answer.value);
+    return { values: Object.fromEntries(sources.map((source, i) => [source, values[i]])), about };
+}
+
 /** @type {import('/ui/entry.js').StartOptions['chats']['attach']} */
 async function attach(file) {
     const refusal = await attachmentRefusal(file);
@@ -136,7 +144,7 @@ export function startNewUi({ messages, quietPrompt, swipes, activations, replies
         },
         userTextEditor(host, editing) {
             const message = messageVoiceOf(editing.voice);
-            return message ? messages.editor(host, editing, message) : userTextEditor(host, editing);
+            return message ? messages.editor(host, editing, message, nameValues) : userTextEditor(host, editing);
         },
         activations,
         replies,

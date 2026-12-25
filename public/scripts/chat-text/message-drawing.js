@@ -1,3 +1,5 @@
+import { memberPeople } from '../macro-pill.js';
+import { nameMacroOf, nameMacrosIn } from '../name-macros.js';
 import { authorshipLookup } from '../text-authorship.js';
 import { loadChatEditor, loadedChatEditor } from './editors.js';
 import { macroValuePieces } from './macros.js';
@@ -19,6 +21,14 @@ import { MESSAGE_TEXT, REASONING_TEXT, editPosition, textReader } from './surfac
  * @property {(error: unknown) => void} failed called when the editor couldn't be loaded
  * @property {import('../macro-pill.js').Translate} t
  */
+
+/**
+ * Values of name macros in a text, and who they stand for; null when they couldn't be had.
+ * @typedef {(written: NonNullable<MessageVoice['written']>, sources: string[]) => Promise<NonNullable<MessageVoice['macros']> | null>} NameValues
+ */
+
+/** The macros that `@` suggests, by the names they stand for. */
+const SUGGESTED = ['{{user}}', '{{char}}'];
 
 /**
  * @param {import('@st/protocol/voice').Voice | undefined} voice
@@ -80,17 +90,18 @@ export function messageDrawing({ settings, substituteNames, mediaAllowed, autopl
     /**
      * @param {MessageVoice} voice
      * @param {() => import('@pterror/interact-text/viewer').Overlay[]} [overlays] left out for an editor
+     * @param {ReturnType<typeof valuesOf>} [values]
      * @returns {TextSetup}
      */
-    const setupOf = (voice, overlays) => {
+    const setupOf = (voice, overlays, values = valuesOf(voice)) => {
         const { html, scopeClass } = scopeOf(voice, overlays !== undefined);
         const now = () => {
             const grammar = grammarNow();
             const authorship = authorshipOf(voice);
             return {
                 key: JSON.stringify(grammar), macrosKey: '', grammar, html, scopeClass, authorship, now, overlays: overlays ?? (() => []),
-                macro: macroValuePieces(valuesOf(voice), () => null, t, authorshipLookup(authorship)),
-                macroValue: valuesOf(voice).get,
+                macro: macroValuePieces(values, values.person, t, authorshipLookup(authorship)),
+                macroValue: values.get,
                 styles: voice.part === 'reasoning' ? REASONING_TEXT : MESSAGE_TEXT,
             };
         };
@@ -99,12 +110,33 @@ export function messageDrawing({ settings, substituteNames, mediaAllowed, autopl
 
     /** @param {MessageVoice} voice */
     const valuesOf = ({ macros }) => {
-        const { values = {}, about = {} } = macros ?? {};
+        const values = { ...macros?.values };
+        const about = { .../** @type {import('../macro-values.js').MentionAbout | undefined} */ (macros?.about) };
         const aboutOf = (/** @type {string} */ name) => about[/** @type {'user' | 'char' | 'group'} */ (name.toLowerCase())];
         return {
             get: (/** @type {string} */ source) => values[source],
             about: (/** @type {string} */ name) => { const one = aboutOf(name); return typeof one === 'string' ? one : undefined; },
             people: (/** @type {string} */ name) => { const several = aboutOf(name); return Array.isArray(several) ? several : undefined; },
+            /**
+             * @param {string} macroName
+             * @returns {import('../macro-pill.js').MacroPerson | null}
+             */
+            person(macroName) {
+                const name = Object.entries(values).find(([source]) => nameMacroOf(source) === macroName.toLowerCase())?.[1];
+                if (!name) return null;
+                const avatar = about.avatars?.[/** @type {'user' | 'char'} */ (macroName.toLowerCase())];
+                return avatar === undefined ? { name, avatarUrl: '', about: '' } : memberPeople([{ avatar, name, about: '' }])?.[0] ?? null;
+            },
+            /**
+             * @param {NonNullable<MessageVoice['macros']>} learned
+             * @returns {boolean} whether that changed anything
+             */
+            learn(learned) {
+                const before = JSON.stringify([values, about]);
+                Object.assign(values, learned.values);
+                Object.assign(about, learned.about);
+                return JSON.stringify([values, about]) !== before;
+            },
         };
     };
 
@@ -162,22 +194,32 @@ export function messageDrawing({ settings, substituteNames, mediaAllowed, autopl
          * @param {HTMLElement} host
          * @param {import('@st/kit/host').UserTextEditing} editing
          * @param {MessageVoice} voice
+         * @param {NameValues} nameValues
          * @returns {import('@st/kit/host').UserTextEditorDrawn}
          */
-        editor(host, { document, label, placeholder, find, at }, voice) {
+        editor(host, { document, label, placeholder, find, at }, voice, nameValues) {
             /** @type {import('./editor.js').ChatEditor | null} */
             let made = null;
             let stopped = false;
             const values = valuesOf(voice);
+            const ask = async (/** @type {string[]} */ sources) => {
+                const all = [...new Set([...SUGGESTED, ...sources])];
+                const learned = voice.written && await nameValues(voice.written, all);
+                return learned ? values.learn(learned) : false;
+            };
+            // Who the names stand for can change while the user is elsewhere on the page.
+            host.addEventListener('focusin', async () => {
+                if (await ask(nameMacrosIn(document.read().text)) && !stopped) made?.redraw();
+            });
             void loadChatEditor().then(({ chatEditor }) => {
                 if (stopped) return;
                 made = chatEditor({
                     parent: host,
-                    setup: setupOf(voice),
+                    setup: setupOf(voice, undefined, values),
                     macroValue: values.get,
-                    macroValues: { requestMacros: async () => false, about: values.about, people: values.people },
+                    macroValues: { requestMacros: ask, refresh: ask, about: values.about, people: values.people },
                     speaker: '',
-                    person: () => null,
+                    person: values.person,
                     initial: document.read().text,
                     text: { get: document.read, watch: document.watch },
                     edit: () => document.edited(),

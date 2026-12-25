@@ -310,11 +310,70 @@ export async function cacheGroups(page, ids) {
     if (missing.length > 0) throw new Error(`cacheGroups: no such groups: ${missing.join(', ')}`);
 }
 
+/** The page with the messages, if its tab is in use. @param {import('@playwright/test').Page} page */
+export const messagesTab =page => page.locator('.page-tab[data-page=chat]').filter({ visible: true });
+
+/** The messages of the tab in use. @param {import('@playwright/test').Page} page */
+export const messagesIn = page => messagesTab(page).getByRole('feed', { name: 'Messages' }).getByRole('article');
+
+/** The text box for the next message. @param {import('@playwright/test').Page} page */
+export const chatBox = page => messagesTab(page).getByRole('textbox', { name: 'Message', exact: true });
+
 /**
- * @param {import('@playwright/test').Page} page
+ * What an editor holds; macros and markup are drawn as something else.
+ * @param {import('@playwright/test').Locator} content its `.cm-content`
+ * @returns {Promise<string>}
  */
-export function chatBox(page) {
-    return page.locator('#chat_box .cm-content');
+export function editorSource(content) {
+    return content.evaluate(async (element) => {
+        const { view } = await import('/live-editor-lib.js');
+        return view.EditorView.findFromDOM(element)?.state.doc.toString() ?? '';
+    });
+}
+
+/**
+ * Goes to the start with these characters.
+ * @param {import('@playwright/test').Page} page
+ * @param {string[]} characters ids
+ */
+export async function beginWith(page, characters) {
+    const failure = await page.evaluate(async ids => (await import('/scripts/new-ui-page.js')).newUi().characterActions('states.begin', ids), characters);
+    expect(failure).toBeNull();
+    await expect(chatBox(page)).toBeVisible({ timeout: 10000 });
+}
+
+/**
+ * Goes to a line with these characters that has these messages after the first one's greeting.
+ * @param {import('@playwright/test').Page} page
+ * @param {string[]} characters ids
+ * @param {({ text: string } | { as: 'character', speaker: string, text: string })[]} messages
+ * @returns {Promise<string[]>} the messages' ids
+ */
+export async function goToLine(page, characters, messages) {
+    await beginWith(page, characters);
+    const ids = await page.evaluate(async ({ characters, messages }) => {
+        const { act, tabSession } = await import('/scripts/tab-session.js');
+        const done = async (type, payload) => {
+            const answer = await act(tabSession(), type, payload);
+            if (!answer.ok) throw new Error(`${type}: ${answer.error}`);
+            return answer.outcome;
+        };
+        const { history } = await done('chats.start', { people: characters.map(character => ({ character })), hold: {} });
+        const { messages: ids } = await done('messages.add', { history, after: null, greeting: { speaker: characters[0], id: 0 }, messages });
+        await done('chats.open', { history, at: ids.at(-1) });
+        return ids;
+    }, { characters, messages });
+    await expect(messagesIn(page)).toHaveCount(messages.length + 1);
+    return ids;
+}
+
+/** The character that every new account has. @param {import('@playwright/test').Page} page @returns {Promise<string>} its id */
+export function seraphina(page) {
+    return page.evaluate(async () => {
+        const headers = window['stTest'].context().getRequestHeaders();
+        const response = await fetch('/api/characters/find', { method: 'POST', headers, body: JSON.stringify({ name: 'Seraphina' }) });
+        return (await response.json()).ids[0];
+    });
 }
 
 /**

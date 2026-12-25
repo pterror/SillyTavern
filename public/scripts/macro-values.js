@@ -15,9 +15,9 @@ export { setSettingsCarrier } from './settings-carrier.js';
 
 /**
  * Card descriptions shown in name macro pills. `user` is the persona's; `char` is the character's, or the members'
- * when `{{char}}` refers to a group; `group` is the members'.
+ * when `{{char}}` refers to a group; `group` is the members'. `avatars`: of the characters that `user` and `char` describe.
  * @typedef {{ avatar: string, name: string, about: string }} MemberAbout
- * @typedef {{ user?: string, char?: string | MemberAbout[], group?: MemberAbout[] }} MentionAbout
+ * @typedef {{ user?: string, char?: string | MemberAbout[], group?: MemberAbout[], avatars?: { user?: string, char?: string } }} MentionAbout
  * @typedef {{ values: (string | null)[], about: MentionAbout }} MacroFill
  */
 

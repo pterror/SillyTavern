@@ -375,9 +375,11 @@ export type ChangesView = { history: string; changes: Change[]; about: Record<st
  * `chat`: names the place its chat is drawn, whose messages share their styles. `generated`: the parts `[from, to)` a
  * model wrote, whose macros stay as written; `to` null is the text's end, however long it grows. `present`: avatars of
  * those there, whose preferences say whether media from other sites load. `outside`: it loads whatever they say;
- * otherwise the user can ask for each.
+ * otherwise the user can ask for each. `written`: where the text is and by whom, for the macros an editor is given that
+ * `macros` doesn't have; `at` left out is where the tab is.
  */
 export type MessageVoice = {
+    written?: { history: string; at?: string } & Pick<MacroValues[number], 'speaker' | 'persona' | 'user'>;
     chat: string;
     present: readonly string[];
     outside: boolean;

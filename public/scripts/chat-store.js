@@ -14,6 +14,7 @@ import { tokenCountTextHash } from './token-count-text.js';
 import { arriveChatBox, chatBoxFollowCut } from './chat-box.js';
 import { takeChatLinks } from './chat-links.js';
 import { takeMacroValues } from './macro-values.js';
+import { noteMetadataStored } from './metadata-store.js';
 import { carrySiblingPlace, isDraftSibling, setSiblingPlace, siblingsOf, takeSiblingPlace } from './sibling-places.js';
 
 export { isDraftSibling, siblingsOf, takeSiblingPlace };
@@ -91,17 +92,7 @@ export function setSendStoredListener(listener) {
     _sendStoredListener = listener;
 }
 
-/** @type {(entry: { ref: string, node_id: string, integrity: string|null, notSaved?: true, state?: ChatMetadata }) => void} */
-let _metadataStoredListener = () => {};
-
 const _firstMessageMetadataRefs = new Set();
-
-/**
- * @param {(entry: { ref: string, node_id: string, integrity: string|null, notSaved?: true, state?: ChatMetadata }) => void} listener
- */
-export function setMetadataStoredListener(listener) {
-    _metadataStoredListener = listener;
-}
 
 /**
  * @param {unknown} stored
@@ -117,7 +108,7 @@ export function adoptStored(stored) {
         if (entry.metadata_not_saved === true) {
             _firstMessageMetadataRefs.delete(entry.ref);
             const state = entry.state && typeof entry.state === 'object' ? entry.state : undefined;
-            _metadataStoredListener({ ref: entry.ref, node_id: typeof entry.node_id === 'string' ? entry.node_id : '', integrity: null, notSaved: true, state });
+            noteMetadataStored({ ref: entry.ref, integrity: null, notSaved: true, state });
             continue;
         }
         if ('integrity' in entry) {
@@ -125,7 +116,7 @@ export function adoptStored(stored) {
                 chat_metadata.integrity = typeof entry.integrity === 'string' ? entry.integrity : undefined;
                 continue;
             }
-            _metadataStoredListener({ ref: entry.ref, node_id: typeof entry.node_id === 'string' ? entry.node_id : '', integrity: typeof entry.integrity === 'string' ? entry.integrity : null });
+            noteMetadataStored({ ref: entry.ref, integrity: typeof entry.integrity === 'string' ? entry.integrity : null });
             continue;
         }
         if (!isStoredNodeId(entry.node_id)) continue;
