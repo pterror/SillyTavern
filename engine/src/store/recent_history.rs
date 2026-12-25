@@ -406,7 +406,7 @@ pub fn message_deleted(
     to: Option<u64>,
 ) -> Result<(), StoreError> {
     let to = match to {
-        Some(t) if super::hidden_lines::is_marked(view, t)? && !super::hidden_lines::settling(view, tree)? => None,
+        Some(t) if super::hidden_lines::is_hidden(view, tree, t)? => None,
         to => to,
     };
     let mut steps = Steps::new(view);
@@ -438,6 +438,7 @@ pub fn message_deleted(
         steps.run(|v, o| drop_leaf(v, o, t))?;
         steps.run(|v, o| add_leaf(v, o, tree, t, code(parent), pos))?;
     }
+    steps.run(|v, o| super::hidden_lines::split_gone(v, o, m, code(parent)))?;
     steps.finish(out);
     Ok(())
 }
@@ -492,8 +493,11 @@ pub fn tabs_left(view: &View, out: &mut Out, tree: u64, left: &[(u64, u64)], to:
     }
     for (m, pos) in tips {
         steps.run(|v, o| {
-            let split = parent(v, m)?;
-            add_leaf(v, o, tree, m, code(split), pos)
+            let split = code(parent(v, m)?);
+            if super::hidden_lines::tab_gone(v, o, m, split, pos)? {
+                return Ok(());
+            }
+            add_leaf(v, o, tree, m, split, pos)
         })?;
     }
     steps.finish(out);
@@ -540,10 +544,6 @@ pub fn tip_shown(
     if !tabs_at(view, m)?.is_empty() || view.get(&key::id(LEAF, m))?.is_some() {
         return Ok(());
     }
-    let split = match uncode(split) {
-        Some(s) if chat::message_entry(view, s)?.is_none() => code(parent(view, m)?),
-        _ => split,
-    };
     add_leaf(view, out, tree, m, split, pos)
 }
 

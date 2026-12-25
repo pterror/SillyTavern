@@ -758,6 +758,7 @@ impl Deriver for MessageDelete {
         let owner = id(&append, APPEND_OWNER);
         super::prune::reject_doomed(view, owner, m)?;
         dead(out, at);
+        sessions::restart_walks(view, out, owner)?;
         if let Some(s) = s {
             sessions::activity(view, out, s, owner, at.pos)?;
         }
@@ -826,7 +827,7 @@ pub(super) fn delete_message(
     super::identity::removed(view, out, m)?;
     dead(out, l);
     out.del(key::id(key::MESSAGE, m));
-    out.del(key::id(super::hidden_lines::HIDDEN_MESSAGE, m));
+    super::hidden_lines::message_gone(view, out, m)?;
     out.del(key::id(SHAPE, m));
     super::who::message_gone(view, out, owner, m)
 }
@@ -863,7 +864,6 @@ impl Deriver for MessageParent {
         let hidden = super::hidden_lines::is_line(view, m)?;
         if !hidden {
             super::prune::reject_doomed(view, owner, m)?;
-            super::hidden_lines::reject_restoring(view, owner, m)?;
         }
         if let Some(p) = new {
             super::prune::reject_doomed(view, owner, p)?;
@@ -879,7 +879,7 @@ impl Deriver for MessageParent {
                 )));
             }
         }
-        if !hidden {
+        if !super::hidden_lines::is_marked(view, m)? {
             super::greeting_index::refresh_first_message(view, out, m, None, None, Some(new))?;
         }
         let k = key::id(key::MESSAGE_PARENT, m);
@@ -904,6 +904,7 @@ impl Deriver for MessageParent {
         };
         order::insert(&mut w, to, m, Where::Last)?;
         w.finish(out);
+        super::hidden_lines::restore_apart(view, out, owner, m)?;
         set_group(out, m, 0);
         let was_root = parent_of(view, m, &append)?.is_none();
         super::openings::opening_moved(view, out, owner, m, was_root.then(|| from.group()), new.is_none().then_some(0))?;
@@ -1087,6 +1088,7 @@ impl Deriver for MessagePlace {
             (None, _, Some(g)) => List::roots(owner, g),
             (None, _, None) => from,
         };
+        sessions::restart_walks(view, out, owner)?;
         let mut w = Writes::new(view);
         super::hidden_lines::leaves_list(view, out, from, m)?;
         order::remove(&mut w, from, m)?;

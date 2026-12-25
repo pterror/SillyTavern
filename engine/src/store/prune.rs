@@ -161,20 +161,31 @@ impl Deriver for SubtreeDelete {
         sessions::check_actor(view, s, u)?;
         let (_, append) = require_message(view, r)?;
         let tree = id(&append, APPEND_OWNER);
-        if !super::hidden_lines::is_line(view, r)? && !super::bin::is_hidden(view, tree)? {
-            reject_doomed(view, tree, r)?;
+        if !super::hidden_lines::is_line(view, r)? {
+            if !super::bin::is_hidden(view, tree)? {
+                reject_doomed(view, tree, r)?;
+            }
+            // Of a history in the bin, any message can be deleted but those in lines that are out of it already.
+            for line in super::hidden_lines::lines_in(view, tree)?.into_iter().chain(roots(view, tree)?) {
+                if under(view, tree, line, r)? {
+                    return Err(StoreError::Rejected(format!("message {r} is deleted")));
+                }
+            }
         }
         let pending = |out: &mut Out| {
             out.put(key::id(PRUNE, r), varints(&[tree, r + 1, at.pos, at.len]));
             out.put(key::ids(PRUNE_IN, tree, r), Vec::new());
             out.add(key::id(PRUNE_TREE, tree), 1);
         };
+        sessions::restart_walks(view, out, tree)?;
         if super::hidden_lines::line_gone(view, out, r, tree, at)? {
             pending(out);
             return Ok(());
         }
         let parent = parent_of(view, r, &append)?;
         let to = destination(view, tree, r, parent)?;
+        let listed_at = if super::bin::is_hidden(view, tree)? { None } else { to };
+        super::hidden_lines::tabs_leave_line(view, out, tree, r, listed_at)?;
         tabs_leave(view, out, tree, r, to, chat::time_at(rec, 3))?;
         for (b, m, goes) in bookmarks_below(view, tree, r, parent)? {
             if goes {
@@ -193,7 +204,6 @@ impl Deriver for SubtreeDelete {
         let list = chat::list_of(view, r)?;
         order::remove(&mut w, list, r)?;
         w.finish(out);
-        sessions::restart_walks(view, out, tree)?;
         super::identity::removed(view, out, r)?;
         if parent.is_none() {
             super::openings::opening_moved(view, out, tree, r, Some(list.group()), None)?;
@@ -232,18 +242,36 @@ impl Deriver for SubtreeDelete {
     }
 }
 
+/// The line to delete next. One inside another goes first, since its messages are deleted by the messages above them.
+fn next_root(view: &View) -> Result<Option<(u64, [u64; 4])>, StoreError> {
+    let pp = key::of(PRUNE);
+    let Some((pk, v)) = view.scan(&pp, &key::prefix_end(&pp), 1)?.into_iter().next() else {
+        return Ok(None);
+    };
+    let mut r = get_u64(&pk, &mut pp.len()).ok_or_else(|| bad("pending root key"))?;
+    let mut at = parse_varints::<4>(&v)?;
+    let tree = at[0];
+    // None comes to be inside a line whose deletion has begun.
+    if at[1] == r + 1 {
+        for inner in roots(view, tree)? {
+            if inner != r && under(view, tree, r, inner)? {
+                r = inner;
+            }
+        }
+        let v = view.get(&key::id(PRUNE, r))?.ok_or_else(|| bad("pending root"))?;
+        at = parse_varints::<4>(&v)?;
+    }
+    Ok(Some((r, at)))
+}
+
 fn first_reply(view: &View, m: u64) -> Result<Option<u64>, StoreError> {
     order::first(view, List::children(m))
 }
 
 pub fn step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
-    let pp = key::of(PRUNE);
-    let Some((pk, v)) = view.scan(&pp, &key::prefix_end(&pp), 1)?.into_iter().next() else {
+    let Some((r, [tree, cur, rp, rl])) = next_root(view)? else {
         return Ok(false);
     };
-    let mut at = pp.len();
-    let r = get_u64(&pk, &mut at).ok_or_else(|| bad("pending root key"))?;
-    let [tree, cur, rp, rl] = parse_varints::<4>(&v)?;
     let time = chat::time_at(&view.record(rp)?.0, 3);
     let mut local: BTreeMap<Vec<u8>, Val> = BTreeMap::new();
     let mut c = cur.checked_sub(1).ok_or_else(|| bad("pending delete"))?;

@@ -1238,6 +1238,11 @@ pub fn message_deleted(
     tree: u64,
     time: i64,
 ) -> Result<(), StoreError> {
+    // The message a line being deleted was below may be gone before it.
+    let parent = match parent {
+        Some(p) => message_loc(view, p)?.map(|_| p),
+        None => None,
+    };
     let to = match parent {
         Some(p) => Some(p),
         None => newest_root_but(view, tree, m)?,
@@ -1432,8 +1437,11 @@ pub fn below(view: &View, parent: Option<u64>) -> Result<[u64; 3], StoreError> {
     } else if jd == dp {
         Some(p)
     } else {
-        let jp = unptr(jp).ok_or_else(|| bad("jump pointer"))?;
-        depth_jump(view, jp)?.and_then(|(_, j)| j)
+        // Missing where a walk above hasn't come to yet; it works out this entry again.
+        match unptr(jp) {
+            Some(jp) => depth_jump(view, jp)?.and_then(|(_, j)| j),
+            None => None,
+        }
     };
     Ok([d, ptr(jump), who])
 }
@@ -1490,27 +1498,16 @@ pub fn ancestor_or_self(
 /// Has `depth_step` work out the entries of `root` (None: the whole history) and all below it again.
 pub fn walk_from(view: &View, out: &mut Out, tree: u64, root: Option<u64>) -> Result<(), StoreError> {
     let pk = key::ids(DEPTH_PENDING, tree, ptr(root));
-    let first = match root {
-        Some(m) => m,
-        None => {
-            for h in super::hidden_lines::lines_in(view, tree)? {
-                walk_from(view, out, tree, Some(h))?;
-            }
-            let Some(m) = super::hidden_lines::next_opening(view, tree, None)? else {
-                return Ok(());
-            };
-            m
-        }
-    };
     if view.get(&pk)?.is_none() {
         out.add(key::id(DEPTH_TREE, tree), 1);
     }
-    out.put(pk, varints(&[ptr(Some(first))]));
+    out.put(pk, varints(&[ptr(root)]));
     Ok(())
 }
 
 /// Messages of `tree` are about to change places: walks under way start over, since theirs may be among them.
 pub fn restart_walks(view: &View, out: &mut Out, tree: u64) -> Result<(), StoreError> {
+    super::hidden_lines::restart_steps(view, out, tree)?;
     if !depths_pending(view, tree)? {
         return Ok(());
     }
@@ -1566,6 +1563,10 @@ pub fn depth_step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
         };
     }
     if next.is_none() && root.is_none() {
+        // Those whose parent the walk comes to are found there too, but openings in the bin have none.
+        for h in super::hidden_lines::lines_in(view, tree)? {
+            steps.run(|v, o| walk_from(v, o, tree, Some(h)))?;
+        }
         next = super::hidden_lines::next_opening(view, tree, None)?;
     }
     for _ in 0..DEPTH_SLICE {

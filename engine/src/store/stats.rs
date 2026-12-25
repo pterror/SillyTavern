@@ -495,7 +495,8 @@ impl Deriver for WithStats {
         let Some(m) = message_of(rec) else {
             return self.0.derive(rec, at, view, out);
         };
-        if rec.kind.name == "messageParent" && super::hidden_lines::is_line(view, m)? {
+        // Its statistics are out until it is restored, and then those it has by then come in.
+        if rec.kind.name != "messageAppend" && super::hidden_lines::is_marked(view, m)? {
             return self.0.derive(rec, at, view, out);
         }
         let before = contrib(view, m)?;

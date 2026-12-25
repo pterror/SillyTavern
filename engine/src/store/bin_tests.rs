@@ -131,20 +131,58 @@ pub(super) fn actors() -> Vec<Record> {
     out
 }
 
+/// Waits for the background work, and fails with what is left of it if it doesn't end.
 pub(super) fn settle(s: &Store) {
-    s.inner.kick_prunes();
-    s.inner.kick_depths();
-    while s
-        .derived(|v| {
-            Ok(hidden_lines::any_pending(v)?
-                || prune::any_pending(v)?
-                || sessions::any_pending(v)?
-                || history::any_purge_pending(v)?
-                || places::any_erasing(v)?)
+    const LONGEST: std::time::Duration = std::time::Duration::from_secs(60);
+    let pending = || {
+        s.derived(|v| {
+            Ok([
+                ("hiding and restoring", hidden_lines::any_pending(v)?),
+                ("deleting lines", prune::any_pending(v)?),
+                ("depths", sessions::any_pending(v)?),
+                ("erasing histories of edits", history::any_purge_pending(v)?),
+                ("erasing lorebooks", places::any_erasing(v)?),
+            ]
+            .into_iter()
+            .filter_map(|(what, pending)| pending.then_some(what))
+            .collect::<Vec<_>>())
         })
         .unwrap()
-    {
+    };
+    s.inner.kick_prunes();
+    s.inner.kick_depths();
+    let started = std::time::Instant::now();
+    loop {
+        let left = pending();
+        if left.is_empty() {
+            return;
+        }
+        if started.elapsed() > LONGEST {
+            let entries = |structure: u64| {
+                let p = key::of(structure);
+                s.scan(&p, &key::prefix_end(&p), 20).unwrap()
+            };
+            let waiting = [hidden_lines::HIDE_STEP, prune::PRUNE, sessions::DEPTH_PENDING].map(entries);
+            let next = s.derive_now(|v, o| {
+                let _ = prune::step(v, o)? || hidden_lines::step(v, o)? || sessions::depth_step(v, o)?;
+                Ok(())
+            });
+            panic!("background work never ends: {left:?}; hide steps, prunes and depths {waiting:?}; another step: {next:?}");
+        }
         s.inner.ks.pool().exec.pause(std::time::Duration::from_millis(1));
+    }
+}
+
+/// Keeps the background work of hiding, deleting and depths from running, or lets it go on. `settle` starts it again.
+pub(super) fn hold_background(s: &Store, hold: bool) {
+    for queue in [&s.inner.pruning, &s.inner.depthing] {
+        if hold {
+            while std::mem::replace(&mut *queue.lock().unwrap(), (true, false)).0 {
+                s.inner.ks.pool().exec.pause(std::time::Duration::from_millis(1));
+            }
+        } else {
+            *queue.lock().unwrap() = (false, false);
+        }
     }
 }
 
@@ -751,6 +789,78 @@ fn hiding_again_before_restoring_is_done_is_like_after() {
             fs::remove_dir_all(&dir).unwrap();
         }
         assert_same(&results[0], &results[1], &format!("seed {seed}"));
+    }
+}
+
+/// The message a restoring step was to go on with moves, goes to the bin or is deleted before the step runs.
+#[test]
+fn lists_changing_while_restoring_are_like_after() {
+    let last = hidden_lines::HIDE_SLICE as u64 + 60;
+    let place_last = |m| {
+        let no = Value::Absent;
+        let v = vec![Value::Id(m), no.clone(), Value::Bit(false), no.clone(), no.clone(), no.clone(), no];
+        rec("messagePlace", v)
+    };
+    let under = |m, p| rec("messageParent", vec![Value::Id(m), opt(p), Value::Absent, Value::Absent]);
+    let (chat, line) = (Thing::Entity(TREE), Thing::Line);
+    let deleted = |m| rec("subtreeDelete", vec![Value::Id(m), Value::Absent, Value::Absent, Value::Time(5000)]);
+    let next = hidden_lines::HIDE_SLICE as u64 + 1;
+    let gone = rec("messageDelete", vec![Value::Id(next), Value::Absent, Value::Absent, Value::Time(9)]);
+    // 1 and 2 are openings; 3 and 4 are replies to 1; the rest is one line below 3, and the first slice ends in it.
+    // Or all are replies to 1.
+    let cases: Vec<(&str, Thing, Vec<Record>)> = vec![
+        ("a line binned from the history", chat, vec![binned(line(3), None, 2)]),
+        ("an opening binned", chat, vec![binned(line(1), None, 2)]),
+        ("a line binned and restored", chat, vec![binned(line(3), None, 2), restored(line(3))]),
+        ("a line binned from a line", line(1), vec![binned(line(10), None, 2)]),
+        ("a line deleted", chat, vec![deleted(3)]),
+        ("a line deleted from a line", line(1), vec![deleted(10)]),
+        ("a reply placed last", chat, vec![place_last(3)]),
+        ("a reply placed last in a line", line(1), vec![place_last(3)]),
+        ("an opening placed last", chat, vec![place_last(1)]),
+        ("a line moved", chat, vec![under(3, Some(2))]),
+        ("a line moved out of a line", line(1), vec![under(10, Some(2))]),
+        ("the line of a line moved", line(1), vec![under(1, Some(2))]),
+        ("the next message deleted", chat, vec![gone.clone()]),
+        ("the next message of a line deleted", line(1), vec![gone]),
+    ];
+    for (name, thing, change) in cases {
+        let flat = name.starts_with("the next");
+        let mut results = Vec::new();
+        for midway in [false, true] {
+            let dir = temp_dir("midway");
+            // Records that cleaning moves have other positions in the entries.
+            let uncleaned = StoreConfig { live_fraction: 0.0, ..SMALL };
+            let s = Store::open_in(&dir, uncleaned, pool()).unwrap();
+            s.commit_wait(library()).unwrap();
+            let parent = |m| match m {
+                2.. if flat => Some(1),
+                1 | 2 => None,
+                3 | 4 => Some(1),
+                5 => Some(3),
+                _ => Some(m - 1),
+            };
+            s.commit_wait((1..=last).map(|m| append(m, parent(m), TREE, 1, m % 2 == 0, None)).collect()).unwrap();
+            settle(&s);
+            s.commit_wait(vec![binned(thing, None, 1)]).unwrap();
+            settle(&s);
+            hold_background(&s, true);
+            s.commit_wait(vec![restored(thing)]).unwrap();
+            s.derive_now(|v, o| hidden_lines::step(v, o).map(|_| ())).unwrap();
+            if !midway {
+                hold_background(&s, false);
+                settle(&s);
+            }
+            assert_eq!(s.derived(hidden_lines::any_pending).unwrap(), midway, "{name}");
+            s.commit_wait(change.clone()).unwrap();
+            hold_background(&s, false);
+            settle(&s);
+            check_tips(&s, name);
+            results.push(entries(&s));
+            drop(s);
+            fs::remove_dir_all(&dir).unwrap();
+        }
+        assert_same(&results[0], &results[1], name);
     }
 }
 

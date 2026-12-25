@@ -3,8 +3,8 @@ use std::fs;
 
 use super::bin::{self, Thing};
 use super::bin_tests::{
-    Rng, SMALL, actors, append, binned, bookmark, check_faults, create, emptied, named, opt, pool, rec, restored, settle,
-    temp_dir,
+    Rng, SMALL, actors, append, assert_same, binned, bookmark, check_faults, create, emptied, hold_background, named,
+    opt, pool, rec, restored, settle, temp_dir,
 };
 use super::chat::{self, Speaker};
 use super::kinds::{self, key};
@@ -328,6 +328,8 @@ impl Changes {
         let session = 1 + self.below(3);
         let at = self.message();
         match (self.below(40), at) {
+            // Also when everything is in the bin, or nothing would be accepted anymore
+            (37, _) => vec![restored(Thing::Entity(tree))],
             (0..=11, _) | (_, None) => {
                 let m = self.next_message;
                 self.next_message += 1;
@@ -398,7 +400,6 @@ impl Changes {
                 vec![binned(Thing::Line(m), None, 1)]
             }
             (36, _) if self.below(3) == 0 => vec![binned(Thing::Entity(tree), None, 1)],
-            (37, _) => vec![restored(Thing::Entity(tree))],
             (_, Some((m, _))) => {
                 let pick = self.below(self.binned.len().max(1) as u64) as usize;
                 let m = self.binned.get(pick).copied().unwrap_or(m);
@@ -551,37 +552,96 @@ fn deleting_a_character_takes_the_chats_nobody_else_is_in() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// 60 commits of changes, and the emptying of what is in the bin after them; all are accepted when what came before is
+/// settled.
+fn commits(seed: u64) -> Vec<Vec<Record>> {
+    let dir = temp_dir("whofault-plan");
+    let s = Store::open_in(&dir, SMALL, pool()).unwrap();
+    let mut out = vec![characters_and_histories()];
+    s.commit_wait(out[0].clone()).unwrap();
+    let mut w = Changes::new(seed + 100);
+    while out.len() < 60 {
+        let mut group = Vec::new();
+        for _ in 0..3 {
+            let c = w.change();
+            settle(&s);
+            // Lines of a history in the bin are only deleted with it.
+            if c[0].kind.name == "subtreeDelete"
+                && let Value::Id(m) = c[0].values[0]
+                && s.derived(|v| Ok(chat::message_entry(v, m)?.is_some() && bin::is_hidden(v, chat::owner_of(v, m)?)?)).unwrap()
+            {
+                continue;
+            }
+            if s.commit_wait(c.clone()).is_ok() {
+                group.extend(c);
+            }
+            w.forget_missing(&s);
+        }
+        if !group.is_empty() {
+            out.push(group);
+        }
+    }
+    for t in CHATS {
+        let e = emptied(Thing::Entity(t));
+        if s.derived(|v| bin::is_hidden(v, t)).unwrap() && s.commit_wait(vec![e.clone()]).is_ok() {
+            out.push(vec![e]);
+        }
+    }
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+    out
+}
+
+/// What is stored once `commits` are made and the background work is done: after each of them, or, if not `at_once`,
+/// only a step now and then until the end.
+fn finished(commits: &[Vec<Record>], at_once: bool, seed: u64) -> StoreResult<BTreeMap<Vec<u8>, Vec<u8>>> {
+    let dir = temp_dir("late");
+    let pool = Pool::simulated(16 << 10, 64 << 10, 2, 2, seed);
+    // Records that cleaning moves have other positions in the entries.
+    let s = Store::open_in(&dir, StoreConfig { live_fraction: 0.0, ..SMALL }, pool).unwrap();
+    if !at_once {
+        hold_background(&s, true);
+    }
+    let mut rng = Rng(seed);
+    let mut step = || {
+        let depths = rng.below(2) == 0;
+        s.derive_now(move |v, o| {
+            let _ = if depths { sessions::depth_step(v, o)? } else { prune::step(v, o)? || hidden_lines::step(v, o)? };
+            Ok(())
+        })
+        .unwrap();
+    };
+    for c in commits {
+        s.commit_wait(c.clone())?;
+        if at_once {
+            settle(&s);
+        } else if c.len() % 2 == 0 {
+            step();
+        }
+    }
+    hold_background(&s, false);
+    settle(&s);
+    let mut out = super::bin_tests::entries(&s);
+    for structure in (recent_history::LEAF_AT..=recent_history::LEAF_ALL).chain([who::LISTED, who::LINES]) {
+        let p = key::of(structure);
+        out.extend(s.scan(&p, &key::prefix_end(&p), usize::MAX).unwrap());
+    }
+    check(&s, &format!("seed {seed}, at once: {at_once}"));
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+    Ok(out)
+}
+
+#[test]
+fn background_work_that_is_late_ends_the_same() {
+    for seed in crate::keyspace::exec::sim_seeds(20) {
+        let commits = commits(seed);
+        let wanted = finished(&commits, true, seed).unwrap();
+        assert_same(&wanted, &finished(&commits, false, seed).unwrap(), &format!("seed {seed}"));
+    }
+}
+
 #[test]
 fn the_indexes_survive_faults() {
-    let commits = |seed: u64| {
-        let dir = temp_dir("whofault-plan");
-        let s = Store::open_in(&dir, SMALL, pool()).unwrap();
-        let mut out = vec![characters_and_histories()];
-        s.commit_wait(out[0].clone()).unwrap();
-        let mut w = Changes::new(seed + 100);
-        while out.len() < 60 {
-            let mut group = Vec::new();
-            for _ in 0..3 {
-                let c = w.change();
-                settle(&s);
-                if s.commit_wait(c.clone()).is_ok() {
-                    group.extend(c);
-                }
-                w.forget_missing(&s);
-            }
-            if !group.is_empty() {
-                out.push(group);
-            }
-        }
-        let gone = CHATS.map(|t| emptied(Thing::Entity(t)));
-        for (t, e) in CHATS.zip(gone) {
-            if s.derived(|v| bin::is_hidden(v, t)).unwrap() && s.commit_wait(vec![e.clone()]).is_ok() {
-                out.push(vec![e]);
-            }
-        }
-        drop(s);
-        fs::remove_dir_all(&dir).unwrap();
-        out
-    };
     check_faults("whofault", commits, super::bin_tests::entries, check);
 }

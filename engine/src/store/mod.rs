@@ -1491,6 +1491,10 @@ impl Drop for Snapshot {
 impl Drop for Store {
     fn drop(&mut self) {
         if std::thread::panicking() {
+            // Nothing on a simulated executor runs anymore, so closing would wait forever.
+            if self.inner.ks.pool().exec.is_simulated() {
+                return;
+            }
             let _ = catch_unwind(AssertUnwindSafe(|| self.close()));
         } else {
             self.close();
