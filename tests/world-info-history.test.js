@@ -91,9 +91,17 @@ describe('WorldInfoEngine history', () => {
         expect(await changesOf(id, CONTENT)).toHaveLength(2);
     });
 
-    for (const how of /** @type {const} */ (['takeOut', 'delete'])) {
-        test(`an entry back after ${how} has its number, or the next free one when taken`, async () => {
+    for (const { why, how, elsewhere, made, back } of /** @type {const} */ ([
+        { why: 'an entry in the bin keeps its number', how: 'delete', elsewhere: false, made: '2', back: 1 },
+        { why: 'an entry taken out of its only lorebook keeps its number', how: 'takeOut', elsewhere: false, made: '2', back: 1 },
+        { why: 'an entry still in another lorebook comes back under the next free number', how: 'takeOut', elsewhere: true, made: '1', back: 2 },
+    ])) {
+        test(why, async () => {
             const book = await makeBook();
+            if (elsewhere) {
+                const { book: other } = await books.write('other', { entries: {} }, ALICE);
+                await books.putIn(book, (await listed(book, '1')).place, other, { takeOut: false }, ALICE);
+            }
             const { place } = await listed(book, '1');
             const read = async () => /** @type {any} */ (await books.readById(book)).entries;
             const was = (await read())[1];
@@ -104,10 +112,9 @@ describe('WorldInfoEngine history', () => {
             expect((await read())[1]).toEqual(was);
             expect(Object.keys(await read())).toEqual(['0', '1']);
             await remove();
-            const made = await books.createEntryIn(book, { after: null, entry: {}, relation: null }, 100, ALICE);
-            expect(made).toMatchObject({ uid: '1' });
+            expect(await books.createEntryIn(book, { after: null, entry: {}, relation: null }, 100, ALICE)).toMatchObject({ uid: made });
             await books.restoreIn(book, place, ALICE);
-            expect((await read())[2]).toEqual({ ...was, uid: 2 });
+            expect((await read())[back]).toEqual({ ...was, uid: back });
             expect(await books.restoreIn(book, place, ALICE)).toBe('no entry');
         });
     }

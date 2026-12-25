@@ -106,7 +106,7 @@ test('resolves styles from theme, world and shared styles, then the item', async
     await set({ shared: { id: everywhere, world: null } }, 'rest', [{ property: 'font-weight', value: '300' }]);
     await act('nameStyles.use', { thing: a, shared: everywhere, before: null });
     await set({ thing: a }, 'selected', red);
-    const nameStyle = (await renderedNameStyles([a, b, book]));
+    const nameStyle = await renderedNameStyles([a, b, book]);
     assert.deepEqual(nameStyle[a].layers, {
         rest: [{ property: 'font-style', value: 'italic' }, { property: 'color', value: 'gold' }, { property: 'font-weight', value: '300' }],
         selected: red,

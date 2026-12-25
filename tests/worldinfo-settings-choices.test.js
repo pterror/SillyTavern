@@ -43,7 +43,8 @@ beforeAll(async () => {
         next();
     });
     app.use('/api/worldinfo', (await import('../src/endpoints/worldinfo.js')).router);
-    app.use('/api/settings', (await import('../src/endpoints/settings.js')).router);
+    // Loaded by its own tests only, since it needs most of the server.
+    app.use('/api/settings', async (req, res, next) => (await import('../src/endpoints/settings.js')).router(req, res, next));
     server = app.listen(0, '127.0.0.1');
     await new Promise(resolve => server.once('listening', resolve));
     baseUrl = `http://127.0.0.1:${/** @type {any} */ (server.address()).port}`;
@@ -79,7 +80,8 @@ async function chooseBooks(globalSelect) {
     const settings = settingsStore.readAllSettings(directories);
     await settingsStore.writeAllSettings(directories, {
         ...settings,
-        world_info_settings: { ...settings.world_info_settings, world_info: { globalSelect, charLore: [{ name: 'a', extraBooks: globalSelect }] } },    });
+        world_info_settings: { ...settings.world_info_settings, world_info: { globalSelect, charLore: [{ name: 'a', extraBooks: globalSelect }] } },
+    });
 }
 
 /**
