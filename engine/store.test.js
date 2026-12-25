@@ -408,6 +408,7 @@ test('gives a character and its chats back from the bin', async () => {
         { kind: 'messageAppend', id: 1n, owner: 3n, speaker: 30n, time: 1, text: 'Hi', flags: 0, user: 1n },
     ]);
     const chats = () => store.chatQuery('ends', { character: 30n, limit: 50 });
+    while ((await chats()).length === 0) await new Promise(setImmediate);
     const before = await chats();
     const { alone } = await store.chatQuery('linkedStates', { characters: [30n] });
     assert.deepEqual([alone.histories, alone.states], [[3n], []]);
