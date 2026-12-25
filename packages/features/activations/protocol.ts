@@ -28,7 +28,15 @@ export type Cut = { label: Label; world: Label; start: string; open: Opener; rea
 
 export type PanelView = { message: string | null; entries: PanelEntry[]; cut: Cut[]; nameStyles: NameStyles };
 
+// Entries the messages last selected brought up: those used for them, and those a word in them set off.
+export const BROUGHT_VIEW = 'activations.brought';
+export type BroughtView = { entries: { label: Label; open: Opener }[]; nameStyles: NameStyles };
+
+const messages = v.array(v.pipe(v.string(), v.minLength(1)));
+
 export const actions = {
+    // `replies`: the messages whose entries are looked through.
+    'activations.select': v.object({ messages, replies: messages }),
     'activations.open': v.object({ message: v.pipe(v.string(), v.minLength(1)) }),
     'activations.close': v.object({}),
     'activations.preview': v.object({ message: v.pipe(v.string(), v.minLength(1)) }),
