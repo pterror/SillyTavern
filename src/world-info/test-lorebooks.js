@@ -35,7 +35,7 @@ export async function lorebookLibrary(prefix) {
             const entry = typeof content === 'bigint' ? content : lib.nextId++;
             if (typeof content !== 'bigint') {
                 records.push(
-                    ...valueRecords(entry, null, entryValues({ uid: i, ...content }, String(i), false), historyWrites(stamp)),
+                    ...valueRecords(entry, null, entryValues(content), historyWrites(stamp)),
                     { kind: 'entityCreate', entity: entry, type: TYPE.entry, key: String(entry), added: 0 },
                 );
             }

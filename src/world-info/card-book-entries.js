@@ -4,8 +4,8 @@ import { world_info_position } from './result-bucketing.js';
 const fallback = (/** @type {string} */ field) => newWorldInfoEntryDefinition[field].default;
 
 /**
- * World entry field -> card book entry path and fallback, in upstream's card-book import
- * order. `disable` is `!enabled`.
+ * Where a card's entry has each field of a lorebook's entry, and what it is without it, as upstream imports it. `disable` is
+ * `!enabled`.
  * @type {ReadonlyMap<string, { path: string[], fallback: (card: Record<string, any>) => unknown }>}
  */
 const CARD_FIELDS = new Map(Object.entries({
@@ -20,7 +20,7 @@ const CARD_FIELDS = new Map(Object.entries({
     excludeRecursion: { path: ['extensions', 'exclude_recursion'], fallback: () => false },
     preventRecursion: { path: ['extensions', 'prevent_recursion'], fallback: () => false },
     delayUntilRecursion: { path: ['extensions', 'delay_until_recursion'], fallback: () => false },
-    disable: { path: ['enabled'], fallback: () => false },
+    disable: { path: ['enabled'], fallback: () => true },
     displayIndex: { path: ['extensions', 'display_index'], fallback: () => undefined },
     probability: { path: ['extensions', 'probability'], fallback: () => 100 },
     useProbability: { path: ['extensions', 'useProbability'], fallback: () => true },
@@ -53,20 +53,6 @@ const CARD_FIELDS = new Map(Object.entries({
 const isPlainObject = (/** @type {unknown} */ v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**
- * @param {unknown} one
- * @param {unknown} other
- * @returns {boolean}
- */
-function sameValue(one, other) {
-    if (Array.isArray(one) && Array.isArray(other)) return one.length === other.length && one.every((v, i) => sameValue(v, other[i]));
-    if (isPlainObject(one) && isPlainObject(other)) {
-        const [a, b] = [(one), /** @type {Record<string, unknown>} */ (other)];
-        return [...new Set([...Object.keys(a), ...Object.keys(b)])].every(k => sameValue(a[k], b[k]));
-    }
-    return Object.is(one, other);
-}
-
-/**
  * @param {Record<string, any>} card
  * @param {string[]} path
  */
@@ -74,85 +60,78 @@ function at(card, path) {
     return path.reduce((/** @type {any} */ o, k) => (isPlainObject(o) ? o[k] : undefined), card);
 }
 
+// Entry fields a card's entry has under other names, or gets from others.
+const DERIVED = new Set(['uid', 'addMemo', 'extensions']);
+const CARD_KEYS = new Set(['id', 'position', 'extensions', ...[...CARD_FIELDS.values()].flatMap(({ path }) => (path.length === 1 ? path : []))]);
+
 /**
- * Converts a card book entry to a world entry the way upstream imports a card's book.
+ * A card's entry as an entry of a lorebook. Fields neither side knows are kept under their own names.
  * @param {Record<string, any>} card
- * @param {number} index
+ * @param {number} index in the card's list
+ * @param {number} uid
  * @returns {Record<string, any>}
  */
-export function cardEntryAsWorld(card, index) {
-    const id = card.id !== undefined ? card.id : index;
+function cardEntryAsWorld(card, index, uid) {
     /** @type {Record<string, any>} */
-    const world = { uid: id };
+    const world = { uid };
     for (const [field, { path, fallback: read }] of CARD_FIELDS) {
-        if (field === 'triggers') world.extensions = isPlainObject(card.extensions) ? card.extensions : {};
         const value = at(card, path) ?? read(card);
         world[field] = field === 'disable' ? !value : value;
-        if (field === 'disable') world.addMemo = !!card.comment;
     }
     world.displayIndex ??= index;
-    return world;
+    world.addMemo = !!card.comment;
+    world.extensions = isPlainObject(card.extensions) ? card.extensions : {};
+    return { ...Object.fromEntries(Object.entries(card).filter(([key]) => !CARD_KEYS.has(key))), ...world };
 }
 
 /**
- * @param {string} field
+ * A card's `character_book` as a lorebook. An entry keeps its id as its number unless another has it already or it isn't a
+ * whole number.
+ * @param {Record<string, any>} book
+ * @returns {Record<string, any> & { entries: Record<string, Record<string, any>> }}
  */
-export const NOT_IN_CARD_BOOKS = field => `Entries in a character's own lorebook can't use ${field}.`;
-
-/**
- * The rejection message for the first of `fields` a card book entry can't hold, else null.
- * @param {string[]} fields
- * @returns {string | null}
- */
-export function cardBookError(fields) {
-    const missing = fields.find(field => field !== 'uid' && field !== 'extensions' && !CARD_FIELDS.has(field));
-    return missing === undefined ? null : NOT_IN_CARD_BOOKS(missing);
+export function convertCharacterBook(book) {
+    /** @type {Record<string, any>[]} */
+    const cards = book.entries;
+    const usable = (/** @type {unknown} */ id) => Number.isSafeInteger(id) && Number(id) >= 0;
+    let free = 1 + cards.reduce((top, { id }) => (usable(id) ? Math.max(top, id) : top), -1);
+    /** @type {Record<string, Record<string, any>>} */
+    const entries = {};
+    cards.forEach((card, index) => {
+        const uid = usable(card.id) && !(card.id in entries) ? card.id : free++;
+        entries[uid] = cardEntryAsWorld(card, index, uid);
+    });
+    return { ...book, entries };
 }
 
 /**
- * Applies the diff between `before` and `after` (world-entry views of `card`) to a copy of `card`. Rejects a changed
- * field not in CARD_FIELDS.
- * @param {Record<string, any>} card
- * @param {Record<string, any>} before
- * @param {Record<string, any>} after
- * @returns {Record<string, any> | { rejected: string }}
- */
-export function cardEntryToStore(card, before, after) {
-    const written = structuredClone(card);
-    const extensions = () => {
-        if (!isPlainObject(written.extensions)) written.extensions = {};
-        return written.extensions;
-    };
-    const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(field => !sameValue(before[field], after[field]));
-    for (const field of changed) {
-        if (field === 'uid') continue;
-        if (field === 'extensions') {
-            const [was, now] = [isPlainObject(before.extensions) ? before.extensions : {}, isPlainObject(after.extensions) ? after.extensions : {}];
-            for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) {
-                if (sameValue(was[k], now[k])) continue;
-                if (now[k] === undefined) delete extensions()[k];
-                else extensions()[k] = structuredClone(now[k]);
-            }
-            continue;
-        }
-        const mapped = CARD_FIELDS.get(field);
-        if (!mapped) return { rejected: NOT_IN_CARD_BOOKS(field) };
-        const value = field === 'disable' ? !after[field] : after[field];
-        const holder = mapped.path.length === 2 ? extensions() : written;
-        const name = mapped.path[mapped.path.length - 1];
-        if (value === undefined) delete holder[name];
-        else holder[name] = structuredClone(value);
-    }
-    return written;
-}
-
-/**
- * @param {number} id
  * @param {Record<string, any>} entry
- * @returns {Record<string, any> | { rejected: string }}
+ * @param {string} uid
+ * @returns {Record<string, any>}
  */
-export function newCardEntry(id, entry) {
-    const empty = { id, keys: [], content: '', enabled: true, insertion_order: 100, extensions: {} };
-    const before = cardEntryAsWorld(empty, 0);
-    return cardEntryToStore(empty, before, { ...before, ...entry, uid: id });
+function worldEntryAsCard(entry, uid) {
+    /** @type {Record<string, any>} */
+    const card = {
+        id: Number(uid),
+        use_regex: true,
+        ...Object.fromEntries(Object.entries(entry).filter(([key]) => !DERIVED.has(key) && !CARD_FIELDS.has(key))),
+        position: Number(entry.position ?? world_info_position.before) === world_info_position.before ? 'before_char' : 'after_char',
+        extensions: { ...entry.extensions },
+    };
+    for (const [field, { path }] of CARD_FIELDS) {
+        const value = field === 'disable' ? !entry.disable : entry[field];
+        if (value === undefined) continue;
+        if (path.length === 1) card[path[0]] = value;
+        else card.extensions[path[1]] = value;
+    }
+    return card;
+}
+
+/**
+ * A lorebook as a card's `character_book`.
+ * @param {Record<string, any>} book
+ * @returns {Record<string, any> & { entries: Record<string, any>[] }}
+ */
+export function cardBookOf({ entries, ...own }) {
+    return { ...own, extensions: isPlainObject(own.extensions) ? own.extensions : {}, entries: Object.entries(entries).map(([uid, entry]) => worldEntryAsCard(entry, uid)) };
 }

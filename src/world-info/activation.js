@@ -1,6 +1,6 @@
 import { WorldInfoBuffer, findKeySpans, matchDefaultsOf, matchedKeys, matchesEntryKeys, scan_state } from './key-matching.js';
 import { verifyProbability } from './probability.js';
-import { WorldInfoTimedEffects } from './timed-effects.js';
+import { WorldInfoTimedEffects, noTimedEffects } from './timed-effects.js';
 import { filterByInclusionGroups } from './inclusion-groups.js';
 import { passesEntryFilters } from './entry-filters.js';
 import { getDecoratorActivation } from './decorators.js';
@@ -8,15 +8,15 @@ import { substituteNames } from '../name-substitution.js';
 
 /**
  * @typedef {object} WIEntry
- * @property {string} uid
- * @property {string} world
+ * @property {string} id the entry's own, whichever lorebook it was found in
+ * @property {string} [book]
  * @property {string[]} key
  * @property {string[]} [keysecondary]
  * @property {boolean} [selective]
  * @property {number} [selectiveLogic]
  * @property {boolean} [constant]
  * @property {boolean} [disable]
- * @property {string} content
+ * @property {string} [content] read when the entry comes up, unless it is given
  * @property {string[]} [decorators]
  * @property {boolean} [useProbability]
  * @property {number} [probability]
@@ -27,6 +27,10 @@ import { substituteNames } from '../name-substitution.js';
  * @property {number} [scanDepth]
  * @property {boolean} [caseSensitive]
  * @property {boolean} [matchWholeWords]
+ * @property {number | null} [sticky]
+ * @property {number | null} [cooldown]
+ * @property {number | null} [delay]
+ * @property {string[]} [triggers]
  */
 
 /**
@@ -76,16 +80,18 @@ function viaOf(keys, recurseParts, recurseTexts, entry, defaults) {
  * @param {{name1?: string, name2?: string}} [options.macroContext]
  * @param {(text: string) => Promise<number>} options.countTokens
  * @param {() => number} [options.random]
- * @param {object} [options.chatMetadata]
+ * @param {import('./timed-effects.js').TimedEffects} [options.timedEffects] what the point before holds; not changed
+ * @param {(entries: any[]) => Promise<string[]>} [options.textsOf] texts of entries that come up and have no `content`
  * @param {boolean} [options.isDryRun]
  * @param {{trigger?: string, characterFilename?: string, characterTags?: string[]}} [options.entryFilterContext]
  * @param {string[]} [options.additionalScanInjects]
- * @returns {Promise<{activatedEntries: WIEntry[], content: string, trace: ActivationTrace}>}
+ * @returns {Promise<{activatedEntries: WIEntry[], content: string, trace: ActivationTrace, timedEffects: import('./timed-effects.js').TimedEffects}>} `timedEffects`:
+ *   what holds after this; a dry run leaves them as they were
  */
 export async function activateWorldInfoEntries(entries, chatMessages, options) {
     const {
         maxContext, globals, globalScanData = {}, macroContext = {}, countTokens, random = Math.random,
-        chatMetadata = {}, isDryRun = false, entryFilterContext = {},
+        timedEffects: heldEffects = noTimedEffects(), textsOf = async wanted => wanted.map(() => ''), isDryRun = false, entryFilterContext = {},
         additionalScanInjects = [],
     } = options;
     const recursive = globals.world_info_recursive;
@@ -100,13 +106,13 @@ export async function activateWorldInfoEntries(entries, chatMessages, options) {
     const candidateEntries = entries.filter(e => !e.disable);
     /** @type {ActivationTrace} */
     const trace = { activated: [], cut: [], defaults: matchDefaultsOf(globals) };
-    if (candidateEntries.length === 0) return { activatedEntries: [], content: '', trace };
+    if (candidateEntries.length === 0) return { activatedEntries: [], content: '', trace, timedEffects: heldEffects };
 
     const buffer = new WorldInfoBuffer(chatMessages, globalScanData, globals);
     for (const text of additionalScanInjects) {
         if (text) buffer.addInject(text);
     }
-    const timedEffects = new WorldInfoTimedEffects(chatMessages, candidateEntries, chatMetadata, isDryRun);
+    const timedEffects = new WorldInfoTimedEffects(chatMessages, candidateEntries, heldEffects, isDryRun);
     timedEffects.checkTimedEffects();
 
     const availableRecursionDelayLevels = [...new Set(candidateEntries
@@ -137,7 +143,7 @@ export async function activateWorldInfoEntries(entries, chatMessages, options) {
         const activatedNow = [];
 
         for (const entry of candidateEntries) {
-            if (failedProbability.has(entry) || activated.has(`${entry.world}.${entry.uid}`)) continue;
+            if (failedProbability.has(entry) || activated.has(entry.id)) continue;
             if (!passesEntryFilters(entry, entryFilterContext)) continue;
 
             const isSticky = timedEffects.isEffectActive('sticky', entry);
@@ -184,6 +190,11 @@ export async function activateWorldInfoEntries(entries, chatMessages, options) {
         for (const entry of beforeGroups) {
             if (!activatedNow.includes(entry)) cut.set(entry, 'group');
         }
+        const unread = activatedNow.filter(entry => entry.content === undefined);
+        const texts = unread.length ? await textsOf(unread) : [];
+        unread.forEach((entry, i) => {
+            entry.content = texts[i];
+        });
         for (const entry of activatedNow) {
             if (tokenBudgetOverflowed && !entry.ignoreBudget) {
                 cut.set(entry, 'budget');
@@ -209,12 +220,12 @@ export async function activateWorldInfoEntries(entries, chatMessages, options) {
                 }
             }
 
-            activated.set(`${entry.world}.${entry.uid}`, entry);
+            activated.set(entry.id, entry);
             stepOf.set(entry, step);
             cut.delete(entry);
         }
 
-        const successfulForRecursion = activatedNow.filter(e => activated.has(`${e.world}.${e.uid}`) && !e.preventRecursion);
+        const successfulForRecursion = activatedNow.filter(e => activated.has(e.id) && !e.preventRecursion);
 
         let nextScanState = scan_state.NONE;
 
@@ -261,7 +272,6 @@ export async function activateWorldInfoEntries(entries, chatMessages, options) {
 
     const activatedEntries = [...activated.values()];
     timedEffects.setTimedEffects(activatedEntries);
-    timedEffects.cleanUp();
 
     const content = activatedEntries.map(e => e.content).join('\n');
     for (const entry of activatedEntries) {
@@ -272,7 +282,7 @@ export async function activateWorldInfoEntries(entries, chatMessages, options) {
         });
     }
     for (const [entry, reason] of cut) {
-        if (!activated.has(`${entry.world}.${entry.uid}`)) trace.cut.push({ entry, reason });
+        if (!activated.has(entry.id)) trace.cut.push({ entry, reason });
     }
-    return { activatedEntries, content, trace };
+    return { activatedEntries, content, trace, timedEffects: timedEffects.held };
 }
