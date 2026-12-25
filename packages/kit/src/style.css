@@ -858,6 +858,12 @@
         overflow-anchor: none;
     }
 
+    /* As tall as all the articles, also those not drawn. Without a width a browser doesn't count it as something to
+       scroll to, and the feed could go to its end only a few articles at a time. */
+    [data-kit='feed'] [data-part='sizer'] {
+        min-inline-size: 1px;
+    }
+
     [data-kit='feed'] [role='article'] {
         display: flex;
         flex-direction: column;
