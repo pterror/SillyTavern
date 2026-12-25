@@ -97,7 +97,7 @@ export async function writeBundle(directories, group, name, content, warnings = 
     const preset = presets.find(p => p.name === safe);
     const set = sectionStatements(
         group, file, key => warnings.push(`unknown setting ${JSON.stringify(key)}; skipped`),
-        lost => warnings.push(...storyWarnings(`context template ${JSON.stringify(safe)}`, [lost])),
+        lost => warnings.push(...storyWarnings(`${group === 'preset.openai' ? 'preset' : 'context template'} ${JSON.stringify(safe)}`, [lost])),
     );
     let statements = changed(withoutSection(preset?.statements ?? [], group), { set });
     if (group === 'preset.openai') {

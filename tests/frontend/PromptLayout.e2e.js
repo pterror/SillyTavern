@@ -125,6 +125,7 @@ test('a chat completion preset\'s prompts are imported, sent by text completion 
     };
     await openPage(page, 'Presets');
     await importFile('Rhymes', upstream);
+    await expect(presets.getByText('Description: not in the prompt order, so it is sent last')).toBeVisible();
     const on = presets.getByRole('switch', { name: /^On:/ });
     await on.click();
     await expect(on).toBeChecked();

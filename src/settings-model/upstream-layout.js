@@ -104,8 +104,32 @@ function loreFormatOf(format) {
 }
 
 /**
+ * What upstream sends last, in this order, when its prompt order doesn't list it; listed and switched off, it isn't
+ * sent (`preparePromptsForChatCompletion` and `populateChatCompletion` in upstream's openai.js).
+ */
+const SENT_UNLISTED = Object.freeze(['world_info_before', 'world_info_after', 'char_description', 'char_personality', 'scenario', 'persona_description']);
+
+/** @param {unknown} promptOrder @returns {{ id: string, enabled: boolean }[]} by our ids */
+function listedIn(promptOrder) {
+    let order = Array.isArray(promptOrder) ? promptOrder : [];
+    if (order.some(entry => entry && Object.hasOwn(entry, 'character_id'))) order = order.find(entry => String(entry?.character_id) === String(UPSTREAM_ORDER))?.order ?? [];
+    return order.filter(entry => typeof entry?.identifier === 'string').map(entry => ({ id: ourId(entry.identifier), enabled: entry.enabled !== false }));
+}
+
+/** @param {{ id: string }[]} listed @returns {string[]} */
+const unlistedIn = listed => (listed.length === 0 ? [] : SENT_UNLISTED.filter(id => !listed.some(entry => entry.id === id)));
+
+/**
+ * @param {{ prompt_order?: unknown }} file
+ * @returns {import('./story-string.js').Lost[]} the places `layoutOfMessages` puts last because the file's order doesn't
+ *   list them
+ */
+export const placesPutLast = ({ prompt_order: promptOrder }) => unlistedIn(listedIn(promptOrder))
+    .map(id => ({ part: `${nameOf({ id })}: not in the prompt order, so it is sent last, as in SillyTavern`, renderedNothing: false, changed: true }));
+
+/**
  * The layout of a chat completion preset or of upstream's chat completion settings. Prompts the order doesn't list are
- * kept, switched off. Notes get their places beside the system prompt, where upstream puts them.
+ * kept, switched off, except SENT_UNLISTED. Notes get their places beside the system prompt, where upstream puts them.
  * @param {{ prompts?: unknown, prompt_order?: unknown, wi_format?: unknown }} file
  * @returns {LayoutSection[]}
  */
@@ -113,9 +137,7 @@ export function layoutOfMessages({ prompts, prompt_order: promptOrder, wi_format
     /** @type {Map<string, Record<string, any>>} */
     const byId = new Map();
     for (const prompt of Array.isArray(prompts) ? prompts : []) if (typeof prompt?.identifier === 'string') byId.set(ourId(prompt.identifier), prompt);
-    let order = Array.isArray(promptOrder) ? promptOrder : [];
-    if (order.some(entry => entry && Object.hasOwn(entry, 'character_id'))) order = order.find(entry => String(entry?.character_id) === String(UPSTREAM_ORDER))?.order ?? [];
-    const listed = order.filter(entry => typeof entry?.identifier === 'string').map(entry => ({ id: ourId(entry.identifier), enabled: entry.enabled !== false }));
+    const listed = listedIn(promptOrder);
     const entries = listed.length > 0 ? listed : DEFAULT_LAYOUT.filter(({ id }) => id !== NOTES_BEFORE && id !== NOTES_AFTER).map(({ id, enabled }) => ({ id, enabled: enabled !== false }));
 
     const loreFormat = loreFormatOf(wiFormat);
@@ -126,6 +148,8 @@ export function layoutOfMessages({ prompts, prompt_order: promptOrder, wi_format
         layout.push(sectionOfPrompt(id, enabled, byId.get(id) ?? {}, loreFormat));
     };
     for (const { id, enabled } of entries) add(id, enabled);
+    // Upstream ignores the role and depth of a prompt its order doesn't list.
+    layout.push(...unlistedIn(listed).map(id => sectionOfPrompt(id, true, {}, loreFormat)));
     for (const [id, prompt] of byId) if (!isPlace(id) && String(prompt.content ?? '').trim() !== '') add(id, false);
 
     const main = layout.findIndex(section => section.id === 'system_prompt');
@@ -146,12 +170,14 @@ export function layoutOfMessages({ prompts, prompt_order: promptOrder, wi_format
 const nameOf = section => (isPlace(section.id) ? keyOf(LAYOUT_PLACES[section.id]) : section.name || section.id);
 
 /**
- * Inverse of `layoutOfMessages`, in upstream's encoding.
- * @param {readonly LayoutSection[]} layout
+ * Inverse of `layoutOfMessages`, in upstream's encoding. Places the layout lacks are listed as switched off, since
+ * upstream sends some that aren't listed.
+ * @param {readonly LayoutSection[]} given
  * @returns {{ file: { prompts: Record<string, unknown>[], prompt_order: unknown[], wi_format: string }, lost: string[] }} `lost`:
  *   what upstream's list can't say, for people
  */
-export function messagesOfLayout(layout) {
+export function messagesOfLayout(given) {
+    const layout = withAllPlaces([...given]);
     /** @type {string[]} */
     const lost = [];
     /** @type {{ identifier: string, enabled: boolean }[]} */
