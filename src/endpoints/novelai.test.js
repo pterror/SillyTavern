@@ -37,21 +37,15 @@ const { writeBack } = await import('../token-count-store.js');
 const { resolveTokenizer, tokenizerIdentity } = await import('../tokenizer-resolve.js');
 
 const { SESSION_HEADER } = await import('../request-session.js');
-const { convertedUser, writeLibraryCard, saveBranch, loadBranch, sessionAt, chatContextOf } = await import('../../tests/converted-user.fixture.js');
+const { convertedUser, writeLibraryCard, saveBranch, loadBranch, sessionAt, chatContextOf, replyRequest, replyAsked } = await import('../../tests/converted-user.fixture.js');
 
 const user = await convertedUser('st-novelai-raw-action-test-');
 const { directories } = user;
 globalThis.DATA_ROOT = user.dataRoot;
 
-const { newSessionKey } = await import('../chat-engine.js');
 
-/**
- * @param {string} avatar
- * @param {unknown} nodeId
- */
-async function chatOf(avatar, nodeId) {
-    return chatContextOf(user.store, { avatar }, (await sessionAt(user.store, nodeId)) ?? newSessionKey());
-}
+const inChat = (/** @type {string} */ avatar) => replyRequest(user, { avatar });
+const replyIn = (/** @type {string} */ avatar, /** @type {any} */ nodeId) => replyAsked(user, { avatar }, { nodeId });
 
 
 const baseImage = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'img', 'ai4.png'));
@@ -242,8 +236,8 @@ async function run() {
 
     {
         const built = await buildRawActionNovelRequest(directories, {
-            characterAvatar: avatar, chat: await chatOf(avatar, mainLeafId), nodeId: mainLeafId,
-            type: 'normal', userMessageText: 'What happens next, Rex?',
+            ...await replyIn(avatar, mainLeafId), nodeId: mainLeafId,
+            type: 'normal', userMessage: { name: 'Tester', is_user: true, speaker: 'nobody', mes: 'What happens next, Rex?' },
             tokenizerOptions: fakeTokenizerOptions,
         });
         assert.equal(built.name1, 'Tester');
@@ -258,7 +252,7 @@ async function run() {
 
     await assert.rejects(
         async () => buildRawActionNovelRequest(directories, {
-            characterAvatar: 'NoSuchCharacter.png', chat: await chatOf(avatar, mainLeafId), nodeId: mainLeafId,
+            ...await replyIn(avatar, mainLeafId), speaker: 999999n, nodeId: mainLeafId,
             tokenizerOptions: fakeTokenizerOptions,
         }),
         /Character not found/,
@@ -266,7 +260,7 @@ async function run() {
 
     await assert.rejects(
         async () => buildRawActionNovelRequest(directories, {
-            characterAvatar: avatar, chat: await chatOf(avatar, 'no-such-node-id'), nodeId: 'no-such-node-id',
+            ...await replyIn(avatar, 'no-such-node-id'), nodeId: 'no-such-node-id',
             tokenizerOptions: fakeTokenizerOptions,
         }),
         /Chat node not found/,
@@ -274,15 +268,15 @@ async function run() {
 
     await assert.rejects(
         async () => buildRawActionNovelRequest(directories, {
-            characterAvatar: avatar, chat: await chatOf(avatar, undefined),
+            ...await replyIn(avatar, undefined),
             tokenizerOptions: fakeTokenizerOptions,
         }),
-        /node_id is required \(pass null explicitly for a brand-new, empty conversation\)/,
+        /node_id is required \(null for the start of the chat\)/,
     );
 
     await assert.rejects(
         async () => buildRawActionNovelRequest(directories, {
-            characterAvatar: avatar, chat: await chatOf(avatar, null), nodeId: null,
+            ...await replyIn(avatar, null), nodeId: null,
             tokenizerOptions: fakeTokenizerOptions,
         }),
         /node_id is required: this chat is not at its start/,
@@ -295,8 +289,8 @@ async function run() {
             data: { name: 'Fresh', description: 'Fresh is a brand-new character with no chat history yet.', first_mes: 'Hello, this is Fresh.' },
         });
         const builtFresh = await buildRawActionNovelRequest(directories, {
-            characterAvatar: freshAvatar, chat: await chatOf(freshAvatar, null), nodeId: null,
-            type: 'normal', userMessageText: 'Hi Fresh, this is our first message ever.',
+            ...await replyIn(freshAvatar, null), nodeId: null,
+            type: 'normal', userMessage: { name: 'Tester', is_user: true, speaker: 'nobody', mes: 'Hi Fresh, this is our first message ever.' },
             tokenizerOptions: fakeTokenizerOptions,
         });
         assert.equal(builtFresh.anchorNodeId, null, 'new chat: anchorNodeId is null');
@@ -334,8 +328,8 @@ async function run() {
         writeAllSettings(directories, tokenizerSettings('clio-v1', undefined));
         const { keys, options } = recordingTokenizerOptions();
         const built = await buildRawActionNovelRequest(directories, {
-            characterAvatar: avatar, chat: await chatOf(avatar, mainLeafId), nodeId: mainLeafId,
-            type: 'normal', userMessageText: 'Stop strings, Rex?',
+            ...await replyIn(avatar, mainLeafId), nodeId: mainLeafId,
+            type: 'normal', userMessage: { name: 'Tester', is_user: true, speaker: 'nobody', mes: 'Stop strings, Rex?' },
             tokenizerOptions: options,
         });
         writeAllSettings(directories, buildSettingsFixture());
@@ -354,8 +348,8 @@ async function run() {
         writeAllSettings(directories, tokenizerSettings(modelNovel, tokenizerSetting));
         const { keys, options } = recordingTokenizerOptions();
         const built = await buildRawActionNovelRequest(directories, {
-            characterAvatar: avatar, chat: await chatOf(avatar, mainLeafId), nodeId: mainLeafId,
-            type: 'normal', userMessageText: 'No tokenizer, Rex?',
+            ...await replyIn(avatar, mainLeafId), nodeId: mainLeafId,
+            type: 'normal', userMessage: { name: 'Tester', is_user: true, speaker: 'nobody', mes: 'No tokenizer, Rex?' },
             tokenizerOptions: options,
         });
         writeAllSettings(directories, buildSettingsFixture());
@@ -378,8 +372,8 @@ async function run() {
     {
         writeAllSettings(directories, tokenizerSettings('clio-v1', undefined));
         const built = await buildRawActionNovelRequest(directories, {
-            characterAvatar: avatar, chat: await chatOf(avatar, mainLeafId), nodeId: mainLeafId,
-            type: 'normal', userMessageText: 'Broken tokenizer, Rex?',
+            ...await replyIn(avatar, mainLeafId), nodeId: mainLeafId,
+            type: 'normal', userMessage: { name: 'Tester', is_user: true, speaker: 'nobody', mes: 'Broken tokenizer, Rex?' },
             tokenizerOptions: { encodeLocal: async () => { throw new Error('Failed to load the tokenizer'); } },
         });
         writeAllSettings(directories, buildSettingsFixture());
@@ -410,7 +404,7 @@ async function run() {
         const build = async () => {
             const encoded = [];
             const built = await buildRawActionNovelRequest(directories, {
-                characterAvatar: storeAvatar, chat: await chatOf(storeAvatar, storeLeafId), nodeId: storeLeafId, type: 'normal',
+                ...await replyIn(storeAvatar, storeLeafId), nodeId: storeLeafId, type: 'normal',
                 tokenizerOptions: { encodeLocal: async (key, text) => { encoded.push(text); return fakeTokenizerOptions.encodeLocal(key, text); } },
             });
             return { built, encoded };
@@ -443,8 +437,8 @@ async function run() {
 
         const app = buildTestApp();
         const { status, data } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'One more time, Rex?' }, stream: false,
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+            type: 'normal', message: { text: 'One more time, Rex?' }, stream: false,
         });
         fakeBackend.server.close();
         pointNovelBackendAt(null);
@@ -493,8 +487,8 @@ async function run() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    owner_id: ownerId, character_avatar: avatar, node_id: streamNodeId,
-                    type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Try to stream, Rex.' }, stream: true,
+                    ...await inChat(avatar), node_id: streamNodeId,
+                    type: 'normal', message: { text: 'Try to stream, Rex.' }, stream: true,
                 }),
             });
             status = res.status;
@@ -547,7 +541,7 @@ async function run() {
             on() {},
         };
         await forwardAndPersistCompactStream(fetchResponse, fakeExpressResponse, {
-            directories, chat: await chatContextOf(user.store, { avatar: ownerId }, branchBeforeDirect.branch.session), anchorNodeId, name2: 'Rex', isSwipe: false, isContinue: false, anchorContent: null,
+            directories, chat: await chatContextOf(user, { avatar: ownerId }, branchBeforeDirect.branch.session), anchorNodeId, name2: 'Rex', isSwipe: false, isContinue: false, anchorContent: null,
         }, json => json?.token, json => novelAiTokenLogprobs(json?.logprobs));
         sseBackend.server.close();
 
@@ -575,8 +569,8 @@ async function run() {
         const branchBefore = await loadBranch(user.store, { avatar: ownerId }, branchName);
         const app = buildTestApp();
         const { status, data } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Warn me, Rex.' }, stream: false,
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+            type: 'normal', message: { text: 'Warn me, Rex.' }, stream: false,
         });
         fakeBackend.server.close();
         pointNovelBackendAt(null);
@@ -600,8 +594,8 @@ async function run() {
 
         const app = buildTestApp();
         const { status } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Are you there, Rex?' }, stream: false,
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+            type: 'normal', message: { text: 'Are you there, Rex?' }, stream: false,
         });
         fakeBackend.server.close();
         pointNovelBackendAt(null);
@@ -681,7 +675,7 @@ async function run() {
         assert.ok(identity, 'the bundled NerdStash tokenizer has an identity');
         return {
             backend, urls, identity,
-            body: { owner_id: writeBackAvatar, character_avatar: writeBackAvatar, node_id: leafId, type: 'normal', user_message: { is_user: true, name: 'User', mes: `Any apples, ${name}?` }, stream: false },
+            body: { ...await inChat(writeBackAvatar), node_id: leafId, type: 'normal', message: { text: `Any apples, ${name}?` }, stream: false },
         };
     }
 
@@ -782,8 +776,8 @@ async function run() {
             const branchBefore = await loadBranch(user.store, { avatar: ownerId }, chatName);
             const ref = `ref-${chatName}`;
             const { data } = await postGenerate(buildTestApp(), {
-                owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: `Question for ${chatName}?` }, user_message_ref: ref, stream: false,
+                ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                type: 'normal', message: { text: `Question for ${chatName}?` }, message_ref: ref, stream: false,
             });
             const branchAfter = await loadBranch(user.store, { avatar: ownerId }, chatName);
             const userNode = branchAfter.messages[branchBefore.messages.length];
@@ -816,8 +810,8 @@ async function run() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                    type: 'normal', user_message: { is_user: true, name: 'User', mes: `Question for ${chatName}?` }, user_message_ref: ref, stream: false,
+                    ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                    type: 'normal', message: { text: `Question for ${chatName}?` }, message_ref: ref, stream: false,
                 }),
             });
             const text = await res.text();

@@ -37,21 +37,15 @@ const { CompactStreamDecoder } = await import('../../public/scripts/llamacpp-com
 _setHordePollingConfigForTests({ pollIntervalMs: 30, maxRetries: 50, keepaliveIntervalMs: 25 });
 
 const { SESSION_HEADER } = await import('../request-session.js');
-const { convertedUser, writeLibraryCard, saveBranch, loadBranch, sessionAt, chatContextOf } = await import('../../tests/converted-user.fixture.js');
+const { convertedUser, writeLibraryCard, saveBranch, loadBranch, sessionAt, replyRequest, replyAsked } = await import('../../tests/converted-user.fixture.js');
 
 const user = await convertedUser('st-horde-raw-action-test-');
 const { directories } = user;
 globalThis.DATA_ROOT = user.dataRoot;
 
-const { newSessionKey } = await import('../chat-engine.js');
 
-/**
- * @param {string} avatar
- * @param {unknown} nodeId
- */
-async function chatOf(avatar, nodeId) {
-    return chatContextOf(user.store, { avatar }, (await sessionAt(user.store, nodeId)) ?? newSessionKey());
-}
+const inChat = (/** @type {string} */ avatar) => replyRequest(user, { avatar });
+const replyIn = (/** @type {string} */ avatar, /** @type {any} */ nodeId) => replyAsked(user, { avatar }, { nodeId });
 
 
 const baseImage = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'img', 'ai4.png'));
@@ -228,8 +222,8 @@ async function run() {
             const keys = [];
             try {
                 await buildRawActionKoboldRequest(directories, {
-                    characterAvatar: avatar, chat: await chatOf(avatar, leafId), nodeId: leafId,
-                    type: 'normal', userMessageText: 'Which tokenizer, Rex?',
+                    ...await replyIn(avatar, leafId), nodeId: leafId,
+                    type: 'normal', userMessage: { name: 'Tester', is_user: true, speaker: 'nobody', mes: 'Which tokenizer, Rex?' },
                     macroExtras: { isHorde: true },
                     tokenizerOptions: {
                         encodeLocal: async (key, text) => {
@@ -279,8 +273,8 @@ async function run() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                    type: 'normal', user_message: { is_user: true, name: 'User', mes: 'One more time, Rex?' },
+                    ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                    type: 'normal', message: { text: 'One more time, Rex?' },
                     trusted_workers: true, models: ['some-horde-model'],
                 }),
             });
@@ -342,8 +336,8 @@ async function run() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    owner_id: 'NoSuchCharacter.png', character_avatar: 'NoSuchCharacter.png',
-                    node_id: null, type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Hello?' },
+                    ...await inChat(avatar), speaker: '999999',
+                    node_id: null, type: 'normal', message: { text: 'Hello?' },
                     trusted_workers: false, models: [],
                 }),
             });
@@ -482,8 +476,8 @@ async function run() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                    type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Then I vanish.' },
+                    ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                    type: 'normal', message: { text: 'Then I vanish.' },
                     trusted_workers: false, models: [],
                 }),
                 signal: controller.signal,
@@ -544,8 +538,8 @@ async function run() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                    type: 'normal', user_message: { is_user: true, name: 'User', mes: `Question for ${chatName}?` }, user_message_ref: ref,
+                    ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                    type: 'normal', message: { text: `Question for ${chatName}?` }, message_ref: ref,
                     trusted_workers: true, models: ['some-horde-model'],
                 }),
             });
@@ -589,8 +583,8 @@ async function run() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                    type: 'normal', user_message: { is_user: true, name: 'User', mes: `Question for ${chatName}?` }, user_message_ref: ref,
+                    ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                    type: 'normal', message: { text: `Question for ${chatName}?` }, message_ref: ref,
                     trusted_workers: true, models: ['some-horde-model'],
                 }),
             });

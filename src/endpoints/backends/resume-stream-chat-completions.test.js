@@ -23,7 +23,7 @@ const { writeSecret, SECRET_KEYS } = await import('../secrets.js');
 const { CompactStreamDecoder } = await import('../../../public/scripts/llamacpp-compact-stream.js');
 const { newSessionKey } = await import('../../chat-engine.js');
 const { SESSION_HEADER } = await import('../../request-session.js');
-const { convertedUser, writeLibraryCard, seedMessages, sessionPath } = await import('../../../tests/converted-user.fixture.js');
+const { convertedUser, writeLibraryCard, seedMessages, sessionPath, replyRequest } = await import('../../../tests/converted-user.fixture.js');
 
 const user = await convertedUser('st-resume-stream-chat-completions-test-');
 const { directories } = user;
@@ -216,8 +216,8 @@ async function runResumeCase({ avatar, ownerId, userMessage, expectedText, start
             method: 'POST',
             headers: { 'Content-Type': 'application/json', [SESSION_HEADER]: branchBefore.session },
             body: JSON.stringify({
-                owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.leaf,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: userMessage }, stream: true,
+                ...await replyRequest(user, { avatar: avatar }), node_id: branchBefore.leaf,
+                type: 'normal', message: { text: userMessage }, stream: true,
             }),
             signal: controller.signal,
         });

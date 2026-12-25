@@ -290,3 +290,31 @@ export async function editMessage(store, people, nodeId, content) {
     const { rejected } = await store.chats.editMessages({ tree, edits: [{ node_id: nodeId, content: (await spoken(store, people, [content]))[0] }], actor: { user: 'u', session } });
     return rejected.length ? { ok: false, reason: rejected[0].reason } : { ok: true };
 }
+
+/**
+ * @param {{ store: import('../src/user-stores.js').UserStore }} user
+ * @param {People} people
+ * @param {string} [speaker] the avatar of who replies
+ * @returns {Promise<{ history: string, speaker: string }>} for the body of a generation request
+ */
+export async function replyRequest({ store }, people, speaker = people.avatar ?? people.avatars?.[0]) {
+    const [{ character }] = await peopleOf(store, { avatar: speaker });
+    return { history: String(await treeOf(store, people)), speaker: String(character) };
+}
+
+/**
+ * @param {{ directories: any, store: import('../src/user-stores.js').UserStore }} user
+ * @param {People} people
+ * @param {{ nodeId?: string | null, speaker?: string, session?: string | null }} o `session`: default the branch's `nodeId` is in
+ * @returns {Promise<{ chat: import('../src/chat-request.js').ChatContext, speaker: bigint, settingsContext: import('../src/settings-reads.js').SettingsContext }>}
+ *   for a builder of requests
+ */
+export async function replyAsked(user, people, { nodeId, speaker, session }) {
+    const { newSessionKey } = await import('../src/chat-engine.js');
+    const { pointOfReply } = await import('../src/chat-request.js');
+    const { settingsContextOf } = await import('../src/settings-reads.js');
+    const chat = await chatContextOf(user, people, session ?? (await sessionAt(user.store, nodeId)) ?? newSessionKey());
+    const character = BigInt((await replyRequest(user, people, speaker)).speaker);
+    const point = await pointOfReply(chat, { nodeId });
+    return { chat, speaker: character, settingsContext: await settingsContextOf(user.directories, { character, point, tab: chat.tab }) };
+}

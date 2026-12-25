@@ -68,21 +68,17 @@ const { tokenKeyHash, TOKEN_KEY_KINDS } = await import('../../token-count-store.
 const { resolveTokenizer, tokenizerIdentity } = await import('../../tokenizer-resolve.js');
 
 const { SESSION_HEADER } = await import('../../request-session.js');
-const { convertedUser, writeLibraryCard, saveBranch, loadBranch, sessionAt, chatContextOf, seedMessages, treeOf } = await import('../../../tests/converted-user.fixture.js');
+const { convertedUser, writeLibraryCard, saveBranch, loadBranch, sessionAt, seedMessages, treeOf, replyRequest, replyAsked } = await import('../../../tests/converted-user.fixture.js');
 
 const user = await convertedUser('st-chat-completions-raw-action-test-');
 const { directories } = user;
 globalThis.DATA_ROOT = user.dataRoot;
 
 const { newSessionKey } = await import('../../chat-engine.js');
+const { statementKey } = await import('../../held.js');
 
-/**
- * @param {string} avatar
- * @param {unknown} nodeId
- */
-async function chatOf(avatar, nodeId) {
-    return chatContextOf(user.store, { avatar }, (await sessionAt(user.store, nodeId)) ?? newSessionKey());
-}
+const inChat = (/** @type {string} */ avatar) => replyRequest(user, { avatar });
+const replyIn = (/** @type {string} */ avatar, /** @type {any} */ nodeId) => replyAsked(user, { avatar }, { nodeId });
 
 /**
  * @param {string} avatar
@@ -182,8 +178,8 @@ async function run() {
     const mainLeafId = mainBranchInfo.branch.leaf_id;
 
     const built = await buildRawActionChatCompletionRequest(directories, {
-        characterAvatar: avatar, ownerId, chat: await chatOf(avatar, mainLeafId), nodeId: mainLeafId,
-        type: 'normal', userMessageText: 'What happens next, Rex?',
+        ...await replyIn(avatar, mainLeafId), nodeId: mainLeafId,
+        type: 'normal', userMessage: { name: 'Tester', is_user: true, speaker: 'nobody', mes: 'What happens next, Rex?' },
     });
 
     assert.equal(built.settings.chat_completion_source, 'custom', 'settings.chat_completion_source from oai_settings');
@@ -212,7 +208,7 @@ async function run() {
     assert.equal(branchAfterAppend.messages[3].mes, 'What happens next, Rex?');
 
     const continued = await buildRawActionChatCompletionRequest(directories, {
-        characterAvatar: avatar, ownerId, chat: await chatOf(avatar, branchAfterAppend.branch.leaf_id), nodeId: branchAfterAppend.branch.leaf_id, type: 'continue', isContinue: true,
+        ...await replyIn(avatar, branchAfterAppend.branch.leaf_id), nodeId: branchAfterAppend.branch.leaf_id, type: 'continue', isContinue: true,
     });
     const continuedJoined = continued.params.messages.map(m => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n');
     assert.ok(continuedJoined.includes('Likewise!'), 'continue: history, no new message');
@@ -221,7 +217,7 @@ async function run() {
 
     const quietLeafId = branchAfterAppend.branch.leaf_id;
     const quiet = await buildRawActionChatCompletionRequest(directories, {
-        characterAvatar: avatar, ownerId, chat: await chatOf(avatar, quietLeafId), nodeId: quietLeafId, type: 'quiet',
+        ...await replyIn(avatar, quietLeafId), nodeId: quietLeafId, type: 'quiet',
         quiet: { quietPrompt: 'Summarize the scene in one line.' },
     });
     const quietLast = quiet.params.messages[quiet.params.messages.length - 1];
@@ -229,28 +225,28 @@ async function run() {
 
     await assert.rejects(
         async () => buildRawActionChatCompletionRequest(directories, {
-            characterAvatar: 'NoSuchCharacter.png', ownerId, chat: await chatOf(avatar, mainLeafId), nodeId: mainLeafId,
+            ...await replyIn(avatar, mainLeafId), speaker: 999999n, nodeId: mainLeafId,
         }),
         /Character not found/,
     );
 
     await assert.rejects(
         async () => buildRawActionChatCompletionRequest(directories, {
-            characterAvatar: avatar, ownerId, chat: await chatOf(avatar, 'no-such-node-id'), nodeId: 'no-such-node-id',
+            ...await replyIn(avatar, 'no-such-node-id'), nodeId: 'no-such-node-id',
         }),
         /Chat node not found/,
     );
 
     await assert.rejects(
         async () => buildRawActionChatCompletionRequest(directories, {
-            characterAvatar: avatar, ownerId, chat: await chatOf(avatar, undefined),
+            ...await replyIn(avatar, undefined),
         }),
-        /node_id is required \(pass null explicitly for a brand-new, empty conversation\)/,
+        /node_id is required \(null for the start of the chat\)/,
     );
 
     await assert.rejects(
         async () => buildRawActionChatCompletionRequest(directories, {
-            characterAvatar: avatar, ownerId, chat: await chatOf(avatar, null), nodeId: null,
+            ...await replyIn(avatar, null), nodeId: null,
         }),
         /node_id is required: this chat is not at its start/,
     );
@@ -261,8 +257,8 @@ async function run() {
         data: { name: 'Fresh', description: 'Fresh is a brand-new character with no chat history yet.', first_mes: 'Hello, this is Fresh.' },
     });
     const builtFresh = await buildRawActionChatCompletionRequest(directories, {
-        characterAvatar: freshAvatar, ownerId: freshAvatar, chat: await chatOf(freshAvatar, null), nodeId: null,
-        type: 'normal', userMessageText: 'Hi Fresh, this is our first message ever.',
+        ...await replyIn(freshAvatar, null), nodeId: null,
+        type: 'normal', userMessage: { name: 'Tester', is_user: true, speaker: 'nobody', mes: 'Hi Fresh, this is our first message ever.' },
     });
     assert.equal(builtFresh.anchorNodeId, null, 'new chat: anchorNodeId null');
     const freshJoined = builtFresh.params.messages.map(m => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n');
@@ -272,13 +268,6 @@ async function run() {
         { name: builtFresh.name1, is_user: true, mes: 'Hi Fresh, this is our first message ever.', extra: {}, send_date: Date.now() },
     ]);
     assert.equal(freshAppendResult.ok, true, 'new chat: anchor appendable');
-
-    await assert.rejects(
-        () => buildRawActionChatCompletionRequest(directories, {
-            ownerId, nodeId: mainLeafId,
-        }),
-        /character_avatar or group_id is required/,
-    );
 
     async function startFakeBackend(handler, { servesProps = false } = {}) {
         const server = http.createServer((req, res) => {
@@ -536,8 +525,8 @@ async function run() {
 
         const app = buildTestApp();
         const { status, data } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'One more time, Rex?' }, stream: false,
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+            type: 'normal', message: { text: 'One more time, Rex?' }, stream: false,
         });
         fakeBackend.server.close();
 
@@ -574,14 +563,14 @@ async function run() {
         const branchBefore = await loadBranch(user.store, { avatar: ownerId }, chatName);
         try {
             const { status, data } = await postGenerate(buildTestApp(), {
-                owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Where is the lantern?' }, stream: false,
+                ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                type: 'normal', message: { text: 'Where is the lantern?' }, stream: false,
             });
             assert.equal(status, 200);
             const [userMsg, reply] = (await loadBranch(user.store, { avatar: ownerId }, chatName)).messages.slice(-2);
-            const found = await lib.books.entryOf('ReplyLore', 0);
-            assert.equal(typeof found, 'object');
-            const ref = { book: String(/** @type {any} */ (found).book), entry: String(/** @type {any} */ (found).id) };
+            const { id: book } = /** @type {any} */ (await lib.books.find('ReplyLore'));
+            const [{ entity: { id: entry } }] = await lib.books.listed(book);
+            const ref = { book: String(book), entry: String(entry) };
             const { getStringHash } = await import('../../../public/scripts/hash-utils.js');
             assert.deepEqual(reply.extra.activations, {
                 entries: [{ ref, reason: 'key', step: 1, keys: [{ key: 'lantern', in: [{ node: userMsg.node_id, spans: [[13, 20]], of: getStringHash(userMsg.mes) }] }], via: [], position: 0, depth: null, role: null }],
@@ -615,8 +604,8 @@ async function run() {
         ]);
         const { branch } = await loadBranch(user.store, { avatar: ownerId }, chatName);
         try {
-            const quiet = (/** @type {object} */ extra) => postGenerate(buildTestApp(), {
-                owner_id: ownerId, character_avatar: avatar, node_id: branch.leaf_id, type: 'quiet', quiet_prompt: 'Summarize.', stream: false, ...extra,
+            const quiet = async (/** @type {object} */ extra) => postGenerate(buildTestApp(), {
+                ...await inChat(avatar), node_id: branch.leaf_id, type: 'quiet', quiet_prompt: 'Summarize.', stream: false, ...extra,
             });
             assert.equal((await quiet({})).status, 200);
             assert.equal((await quiet({ skip_wian: true })).status, 200);
@@ -651,8 +640,8 @@ async function run() {
 
         try {
             const { status, data } = await postGenerate(buildTestApp(), {
-                owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Instruct question, Rex?' }, stream: false,
+                ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                type: 'normal', message: { text: 'Instruct question, Rex?' }, stream: false,
             });
 
             assert.equal(status, 200);
@@ -690,8 +679,8 @@ async function run() {
         let reply;
         try {
             reply = await postGenerate(buildTestApp(), {
-                owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Unreadable question, Rex?' }, stream: false,
+                ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                type: 'normal', message: { text: 'Unreadable question, Rex?' }, stream: false,
             });
         } finally {
             console.warn = realWarn;
@@ -734,8 +723,8 @@ async function run() {
         const branchBefore = await loadBranch(user.store, { avatar: ownerId }, branchName);
         const app = buildTestApp();
         const rawAction = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Bias, Rex?' }, stream: false,
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+            type: 'normal', message: { text: 'Bias, Rex?' }, stream: false,
         });
         fakeBackend.server.close();
         writeAllSettings(directories, buildSettingsFixture());
@@ -767,8 +756,8 @@ async function run() {
         const branchBefore = await loadBranch(user.store, { avatar: ownerId }, branchName);
         const app = buildTestApp();
         const rawAction = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Bias with Nemo, Rex?' }, stream: false,
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+            type: 'normal', message: { text: 'Bias with Nemo, Rex?' }, stream: false,
         });
         fakeBackend.server.close();
         writeAllSettings(directories, buildSettingsFixture());
@@ -817,8 +806,8 @@ async function run() {
         const app = buildTestApp();
         const branchBefore = await loadBranch(user.store, { avatar: ownerId }, branchName);
         const sent = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Count me, Rex.' }, stream: false,
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+            type: 'normal', message: { text: 'Count me, Rex.' }, stream: false,
         });
         const sendRequests = requests.slice();
 
@@ -865,8 +854,8 @@ async function run() {
         try {
             const branch = await loadBranch(user.store, { avatar: ownerId }, branchName);
             built = await buildRawActionChatCompletionRequest(directories, {
-                characterAvatar: avatar, ownerId, chat: await chatOf(avatar, branch.branch.leaf_id), nodeId: branch.branch.leaf_id,
-                type: 'normal', userMessageText: 'Store me, Rex.',
+                ...await replyIn(avatar, branch.branch.leaf_id), nodeId: branch.branch.leaf_id,
+                type: 'normal', userMessage: { name: 'Tester', is_user: true, speaker: 'nobody', mes: 'Store me, Rex.' },
             });
         } finally {
             fakeLlamaCpp.server.close();
@@ -944,7 +933,7 @@ async function run() {
         return {
             backend,
             identity: `llamacpp:${JSON.stringify([modelPath, 'b1-abc'])}`,
-            body: { owner_id: ownerId, character_avatar: avatar, node_id: leafId, type: 'normal', user_message: { is_user: true, name: 'User', mes: `Any pears, Rex? (${n})` }, stream: false },
+            body: { ...await inChat(avatar), node_id: leafId, type: 'normal', message: { text: `Any pears, Rex? (${n})` }, stream: false },
         };
     }
 
@@ -1020,8 +1009,8 @@ async function run() {
         try {
             const before = await storedRowsUnder(identity);
             const { status } = await postGenerate(buildTestApp(), {
-                owner_id: ownerId, character_avatar: avatar, node_id: leafId,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'When does the Claude orchard close?' }, stream: false,
+                ...await inChat(avatar), node_id: leafId,
+                type: 'normal', message: { text: 'When does the Claude orchard close?' }, stream: false,
             });
             assert.equal(status, 200);
             assert.ok(whenReceived, 'backend received request');
@@ -1074,8 +1063,8 @@ async function run() {
 
         const app = buildTestApp();
         const { status } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Are you there, Rex?' }, stream: false,
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+            type: 'normal', message: { text: 'Are you there, Rex?' }, stream: false,
         });
         fakeBackend.server.close();
 
@@ -1100,9 +1089,9 @@ async function run() {
 
         const app = buildTestApp();
         const { status, data } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-            type: 'impersonate', is_impersonate: true,
-            user_message: { is_user: true, name: 'User', mes: 'This should never be persisted.' },
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+            type: 'impersonate',
+            message: { text: 'This should never be persisted.' },
             stream: false,
         });
         fakeBackend.server.close();
@@ -1130,9 +1119,9 @@ async function run() {
 
         const app = buildTestApp();
         const { status, data } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
             type: 'quiet',
-            user_message: { is_user: true, name: 'User', mes: 'This should never be persisted.' },
+            message: { text: 'This should never be persisted.' },
             stream: false,
         });
         fakeBackend.server.close();
@@ -1168,8 +1157,8 @@ async function run() {
 
         const app = buildTestApp();
         const { status, data } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: swipedNodeId,
-            type: 'swipe', is_swipe: true, stream: false,
+            ...await inChat(avatar), node_id: swipedNodeId,
+            type: 'swipe', stream: false,
         });
         fakeBackend.server.close();
 
@@ -1214,19 +1203,15 @@ async function run() {
 
         const app = buildTestApp();
         const { status, data } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: swipedNodeId,
-            type: 'regenerate', is_swipe: true, stream: false,
+            ...await inChat(avatar), node_id: swipedNodeId,
+            type: 'regenerate', stream: false,
         });
         fakeBackend.server.close();
 
         assert.equal(status, 200);
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, regenBranch);
         assert.notEqual(branchAfter.branch.leaf_id, swipedNodeId, 'regenerate: new sibling is current');
-        assert.deepEqual(
-            { below: data.reply?.shown?.below, messages: data.reply?.shown?.messages.map((/** @type {any} */ m) => [m.node_id, m.mes, m.sibling_index, m.sibling_count]) },
-            { below: branchBefore.messages.at(-2).node_id, messages: [[branchAfter.branch.leaf_id, 'A completely new reply.', 1, 2]] },
-            'shown line is the regenerated reply',
-        );
+        assert.equal(branchAfter.branch.leaf_id, data.reply?.node_id);
         const swipes = await user.store.chats.swipes({ node_id: swipedNodeId });
         assert.equal(swipes.total, 2, 'regenerate: sibling, not child');
     }
@@ -1251,8 +1236,8 @@ async function run() {
 
         const app = buildTestApp();
         const { status, data } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: leafBefore,
-            type: 'continue', is_continue: true, stream: false,
+            ...await inChat(avatar), node_id: leafBefore,
+            type: 'continue', stream: false,
         });
         fakeBackend.server.close();
 
@@ -1288,9 +1273,9 @@ async function run() {
 
         const app = buildTestApp();
         const { status, data } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: originalLeafId,
-            type: 'continue', is_continue: true,
-            user_message: { is_user: true, name: 'User', mes: 'Wait, actually - tell me about dragons instead.' },
+            ...await inChat(avatar), node_id: originalLeafId,
+            type: 'continue',
+            message: { text: 'Wait, actually - tell me about dragons instead.' },
             stream: false,
         });
         fakeBackend.server.close();
@@ -1320,37 +1305,22 @@ async function run() {
             data: { name: 'Zephyr', description: 'Zephyr is a chaotic weather spirit.', first_mes: 'Winds are shifting!' },
         });
 
-        const groupId = 'test-group-1';
-        const groupChatId = 'test-group-1-chat';
-        const groupMetadata = {
-            id: groupId,
-            name: 'Adventuring Party',
-            members: [nova, zephyr],
-            avatar_url: 'img/ai4.png',
-            allow_self_responses: false,
-            activation_strategy: 0,
-            generation_mode: 1,
-            disabled_members: [],
-            fav: false,
-            chat_id: groupChatId,
-            chats: [groupChatId],
-            auto_mode_delay: 5,
-            generation_mode_join_prefix: '',
-            generation_mode_join_suffix: '',
-        };
-        await user.store.lib.writeGroup(groupMetadata);
+        const party = { avatars: [nova, zephyr] };
+        const groupChatId = 'party-chat';
+        const everyone = { set: { key: 'name', equals: 'replies/definitions' }, aspect: 'value', value: 'everyone' };
+        await user.store.chats.hold({ tree: await treeOf(user.store, party), at: null, set: { [statementKey(everyone)]: everyone }, actor: { user: 'u', session: newSessionKey() } });
 
-        await saveBranch(user.store, { group: groupId }, groupChatId, [
+        await saveBranch(user.store, party, groupChatId, [
             { chat_metadata: {} },
             { name: 'Tester', is_user: true, mes: 'Hello, party!', send_date: 1, extra: {} },
             { name: 'Zephyr', is_user: false, mes: 'Winds are shifting!', send_date: 2, extra: {} },
         ]);
 
-        const groupLeafId = (await loadBranch(user.store, { group: groupId }, groupChatId)).branch.leaf_id;
+        const groupLeafId = (await loadBranch(user.store, party, groupChatId)).branch.leaf_id;
 
         const builtGroup = await buildRawActionChatCompletionRequest(directories, {
-            characterAvatar: nova, groupId, ownerId: groupId, chat: await chatContextOf(user.store, { group: groupId }, await sessionAt(user.store, groupLeafId)), nodeId: groupLeafId,
-            type: 'normal', userMessageText: 'Nova, status report?',
+            ...await replyAsked(user, party, { nodeId: groupLeafId }), nodeId: groupLeafId,
+            type: 'normal', userMessage: { name: 'Tester', is_user: true, speaker: 'nobody', mes: 'Nova, status report?' },
         });
 
         assert.equal(builtGroup.name2, 'Nova', 'group: name2 is responding member');
@@ -1361,7 +1331,7 @@ async function run() {
         assert.ok(groupJoined.includes('Zephyr: Winds are shifting!'), 'group: other member history name-prefixed');
         assert.ok(groupJoined.includes('Nova, status report?'), 'params.messages includes user_message');
 
-        const branchBeforeGroup = await loadBranch(user.store, { group: groupId }, groupChatId);
+        const branchBeforeGroup = await loadBranch(user.store, party, groupChatId);
         const messageCountBeforeGroup = branchBeforeGroup.messages.length;
 
         const fakeBackend = await startFakeBackend((_req, res) => {
@@ -1372,8 +1342,8 @@ async function run() {
 
         const app = buildTestApp();
         const { status, data } = await postGenerate(app, {
-            owner_id: groupId, character_avatar: nova, group_id: groupId, node_id: branchBeforeGroup.branch.leaf_id,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Nova, status report?' }, stream: false,
+            ...await replyRequest(user, party), node_id: branchBeforeGroup.branch.leaf_id,
+            type: 'normal', message: { text: 'Nova, status report?' }, stream: false,
         });
         fakeBackend.server.close();
 
@@ -1381,7 +1351,7 @@ async function run() {
         assert.equal(data.choices?.[0]?.message?.content, 'All systems nominal, Captain.', 'response body forwarded');
         assert.equal(typeof data.reply?.node_id, 'string', 'reply.node_id returned');
 
-        const branchAfterGroup = await loadBranch(user.store, { group: groupId }, groupChatId);
+        const branchAfterGroup = await loadBranch(user.store, party, groupChatId);
         assert.equal(branchAfterGroup.messages.length, messageCountBeforeGroup + 2, 'group: user message and reply under group owner');
         const [userMsg, assistantMsg] = branchAfterGroup.messages.slice(-2);
         assert.equal(userMsg.mes, 'Nova, status report?');
@@ -1409,8 +1379,8 @@ async function run() {
 
         const app = buildTestApp();
         const { status, bodyBytes } = await postGenerateStream(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, streamed.' }, stream: true,
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+            type: 'normal', message: { text: 'Say hi, streamed.' }, stream: true,
         });
         fakeBackend.server.close();
 
@@ -1452,8 +1422,8 @@ async function run() {
         const branchBefore = await loadBranch(user.store, { avatar: ownerId }, chatName);
         try {
             const { status, bodyBytes } = await postGenerateStream(buildTestApp(), {
-                owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Instruct question, streamed?' }, stream: true,
+                ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                type: 'normal', message: { text: 'Instruct question, streamed?' }, stream: true,
             });
 
             assert.equal(status, 200);
@@ -1488,8 +1458,8 @@ async function run() {
 
         const app = buildTestApp();
         const { status, bodyBytes } = await postGenerateStream(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-            type: 'swipe', is_swipe: true, stream: true,
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+            type: 'swipe', stream: true,
         });
         fakeBackend.server.close();
 
@@ -1523,8 +1493,8 @@ async function run() {
 
         const app = buildTestApp();
         const { status, bodyBytes } = await postGenerateStream(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-            type: 'continue', is_continue: true, stream: true,
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+            type: 'continue', stream: true,
         });
         fakeBackend.server.close();
 
@@ -1587,24 +1557,20 @@ async function run() {
 
         const app = buildTestApp();
         const { status, data } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, Claude.' }, stream: false,
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+            type: 'normal', message: { text: 'Say hi, Claude.' }, stream: false,
         });
         fakeBackend.server.close();
 
         assert.equal(status, 200);
         {
-            const { reply: { node_id: assistant_node_id, links: assistant_links, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, generated, ...rest } = data;
+            const { reply: { node_id: assistant_node_id, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, generated, ...rest } = data;
             assert.equal(typeof generated?.text, 'string', 'generated.text');
             assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'prompt_summary.itemization.total');
-            assert.deepEqual(assistant_links.messages[assistant_node_id]?.links, [], 'assistant_links');
             assert.deepEqual(rest, { choices: [{ message: { content: claudeContent[0].text ?? '' } }], content: claudeContent }, 'Claude body: choices from content[0]');
-            const { shown, ...storedReply } = assistant_message;
-            assert.deepEqual(shown.messages.map((/** @type {any} */ m) => m.node_id), [assistant_node_id], 'shown line is the reply');
-            assert.equal(typeof shown.below, 'string');
-            const { token_count: tokenCount, token_count_hash: countHash, text_token_count: textTokenCount, ...storedExtra } = storedReply.extra;
+            const { token_count: tokenCount, token_count_hash: countHash, text_token_count: textTokenCount, ...storedExtra } = assistant_message.extra;
             assert.equal(typeof countHash, 'number', 'count hash');
-            assert.deepEqual({ ...storedReply, extra: storedExtra }, {
+            assert.deepEqual({ ...assistant_message, extra: storedExtra }, {
                 mes: 'Rex says hello back, Claude-style.',
                 extra: { api: 'claude', model: 'claude-test-model', reasoning: 'The user wants a greeting back.', reasoning_duration: null, reasoning_signature: null, has_itemized_prompt: true },
             }, 'assistant_message: thinking block as reasoning');
@@ -1661,8 +1627,8 @@ async function run() {
 
         const app = buildTestApp();
         const { status, bodyBytes } = await postGenerateStream(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: streamNodeId,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, streamed Claude.' }, stream: true,
+            ...await inChat(avatar), node_id: streamNodeId,
+            type: 'normal', message: { text: 'Say hi, streamed Claude.' }, stream: true,
         });
         fakeBackend.server.close();
 
@@ -1700,8 +1666,8 @@ async function run() {
 
         const app = buildTestApp();
         const { status, data } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, Gemini.' }, stream: false,
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+            type: 'normal', message: { text: 'Say hi, Gemini.' }, stream: false,
         });
         fakeBackend.server.close();
 
@@ -1740,8 +1706,8 @@ async function run() {
 
         const app = buildTestApp();
         const { status, bodyBytes } = await postGenerateStream(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: streamNodeId,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, streamed Gemini.' }, stream: true,
+            ...await inChat(avatar), node_id: streamNodeId,
+            type: 'normal', message: { text: 'Say hi, streamed Gemini.' }, stream: true,
         });
         fakeBackend.server.close();
 
@@ -1776,17 +1742,16 @@ async function run() {
 
         const app = buildTestApp();
         const { status, data } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, Mistral.' }, stream: false,
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+            type: 'normal', message: { text: 'Say hi, Mistral.' }, stream: false,
         });
         fakeBackend.server.close();
 
         assert.equal(status, 200);
         {
-            const { reply: { node_id: assistant_node_id, links: assistant_links, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, generated, ...rest } = data;
+            const { reply: { node_id: assistant_node_id, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, generated, ...rest } = data;
             assert.equal(typeof generated?.text, 'string', 'generated.text');
             assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'prompt_summary.itemization.total');
-            assert.ok(assistant_links?.messages[assistant_node_id], 'assistant_links');
             assert.equal(typeof assistant_message?.mes, 'string', 'assistant_message');
             assert.deepEqual(rest, mistralBody, 'backend body forwarded');
             assert.equal(typeof assistant_node_id, 'string', 'reply.node_id returned');
@@ -1814,8 +1779,8 @@ async function run() {
 
         const app = buildTestApp();
         const { status, bodyBytes } = await postGenerateStream(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: streamNodeId,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, streamed Mistral.' }, stream: true,
+            ...await inChat(avatar), node_id: streamNodeId,
+            type: 'normal', message: { text: 'Say hi, streamed Mistral.' }, stream: true,
         });
         fakeBackend.server.close();
 
@@ -1850,16 +1815,15 @@ async function run() {
 
         const app = buildTestApp();
         const { status, data } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, DeepSeek.' }, stream: false,
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+            type: 'normal', message: { text: 'Say hi, DeepSeek.' }, stream: false,
         });
         fakeBackend.server.close();
 
         assert.equal(status, 200);
         {
-            const { reply: { node_id: assistant_node_id, links: assistant_links, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, generated, ...rest } = data;
+            const { reply: { node_id: assistant_node_id, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, generated, ...rest } = data;
             assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'prompt_summary.itemization.total');
-            assert.ok(assistant_links?.messages[assistant_node_id], 'assistant_links');
             assert.equal(typeof assistant_message?.mes, 'string', 'assistant_message');
             assert.deepEqual(rest, deepseekBody, 'backend body forwarded');
             assert.deepEqual(generated, { text: 'Rex says hello back, DeepSeek-style.', reasoning: 'The user wants a greeting back.', signature: null, logprobs: null }, 'DeepSeek: generated text and reasoning');
@@ -1898,8 +1862,8 @@ async function run() {
 
         const app = buildTestApp();
         const { status, bodyBytes } = await postGenerateStream(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: streamNodeId,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, streamed DeepSeek.' }, stream: true,
+            ...await inChat(avatar), node_id: streamNodeId,
+            type: 'normal', message: { text: 'Say hi, streamed DeepSeek.' }, stream: true,
         });
         fakeBackend.server.close();
 
@@ -1934,17 +1898,16 @@ async function run() {
 
         const app = buildTestApp();
         const { status, data } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, xAI.' }, stream: false,
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+            type: 'normal', message: { text: 'Say hi, xAI.' }, stream: false,
         });
         fakeBackend.server.close();
 
         assert.equal(status, 200);
         {
-            const { reply: { node_id: assistant_node_id, links: assistant_links, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, generated, ...rest } = data;
+            const { reply: { node_id: assistant_node_id, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, generated, ...rest } = data;
             assert.equal(typeof generated?.text, 'string', 'generated.text');
             assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'prompt_summary.itemization.total');
-            assert.ok(assistant_links?.messages[assistant_node_id], 'assistant_links');
             assert.equal(typeof assistant_message?.mes, 'string', 'assistant_message');
             assert.deepEqual(rest, xaiBody, 'backend body forwarded');
             assert.equal(typeof assistant_node_id, 'string', 'reply.node_id returned');
@@ -1972,8 +1935,8 @@ async function run() {
 
         const app = buildTestApp();
         const { status, bodyBytes } = await postGenerateStream(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: streamNodeId,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, streamed xAI.' }, stream: true,
+            ...await inChat(avatar), node_id: streamNodeId,
+            type: 'normal', message: { text: 'Say hi, streamed xAI.' }, stream: true,
         });
         fakeBackend.server.close();
 
@@ -2009,18 +1972,17 @@ async function run() {
 
             const app = buildTestApp();
             const { status, data } = await postGenerate(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, AI21.' }, stream: false,
+                ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                type: 'normal', message: { text: 'Say hi, AI21.' }, stream: false,
             });
             fakeBackend.server.close();
             ai21FakeBackendUrl = null;
 
             assert.equal(status, 200);
             {
-                const { reply: { node_id: assistant_node_id, links: assistant_links, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, generated, ...rest } = data;
+                const { reply: { node_id: assistant_node_id, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, generated, ...rest } = data;
                 assert.equal(typeof generated?.text, 'string', 'generated.text');
                 assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'prompt_summary.itemization.total');
-                assert.ok(assistant_links?.messages[assistant_node_id], 'assistant_links');
                 assert.equal(typeof assistant_message?.mes, 'string', 'assistant_message');
                 assert.deepEqual(rest, ai21Body, 'backend body forwarded');
                 assert.equal(typeof assistant_node_id, 'string', 'reply.node_id returned');
@@ -2048,8 +2010,8 @@ async function run() {
 
             const app = buildTestApp();
             const { status, bodyBytes } = await postGenerateStream(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: streamNodeId,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, streamed AI21.' }, stream: true,
+                ...await inChat(avatar), node_id: streamNodeId,
+                type: 'normal', message: { text: 'Say hi, streamed AI21.' }, stream: true,
             });
             fakeBackend.server.close();
             ai21FakeBackendUrl = null;
@@ -2081,8 +2043,8 @@ async function run() {
 
             const app = buildTestApp();
             const { status, bodyBytes } = await postGenerateStream(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: streamNodeId,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, coalesced AI21.' }, stream: true,
+                ...await inChat(avatar), node_id: streamNodeId,
+                type: 'normal', message: { text: 'Say hi, coalesced AI21.' }, stream: true,
             });
             fakeBackend.server.close();
             ai21FakeBackendUrl = null;
@@ -2118,18 +2080,17 @@ async function run() {
 
             const app = buildTestApp();
             const { status, data } = await postGenerate(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, Cohere.' }, stream: false,
+                ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                type: 'normal', message: { text: 'Say hi, Cohere.' }, stream: false,
             });
             fakeBackend.server.close();
             cohereFakeBackendUrl = null;
 
             assert.equal(status, 200);
             {
-                const { reply: { node_id: assistant_node_id, links: assistant_links, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, generated, ...rest } = data;
+                const { reply: { node_id: assistant_node_id, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, generated, ...rest } = data;
                 assert.equal(typeof generated?.text, 'string', 'generated.text');
                 assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'prompt_summary.itemization.total');
-                assert.ok(assistant_links?.messages[assistant_node_id], 'assistant_links');
                 assert.equal(typeof assistant_message?.mes, 'string', 'assistant_message');
                 assert.deepEqual(rest, cohereBody, 'backend body forwarded');
                 assert.equal(typeof assistant_node_id, 'string', 'reply.node_id returned');
@@ -2170,8 +2131,8 @@ async function run() {
 
             const app = buildTestApp();
             const { status, bodyBytes } = await postGenerateStream(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: streamNodeId,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, streamed Cohere.' }, stream: true,
+                ...await inChat(avatar), node_id: streamNodeId,
+                type: 'normal', message: { text: 'Say hi, streamed Cohere.' }, stream: true,
             });
             fakeBackend.server.close();
             cohereFakeBackendUrl = null;
@@ -2207,18 +2168,17 @@ async function run() {
 
             const app = buildTestApp();
             const { status, data } = await postGenerate(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, AI/ML API.' }, stream: false,
+                ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                type: 'normal', message: { text: 'Say hi, AI/ML API.' }, stream: false,
             });
             fakeBackend.server.close();
             aimlapiFakeBackendUrl = null;
 
             assert.equal(status, 200);
             {
-                const { reply: { node_id: assistant_node_id, links: assistant_links, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, generated, ...rest } = data;
+                const { reply: { node_id: assistant_node_id, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, generated, ...rest } = data;
                 assert.equal(typeof generated?.text, 'string', 'generated.text');
                 assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'prompt_summary.itemization.total');
-                assert.ok(assistant_links?.messages[assistant_node_id], 'assistant_links');
                 assert.equal(typeof assistant_message?.mes, 'string', 'assistant_message');
                 assert.deepEqual(rest, aimlapiBody, 'backend body forwarded');
                 assert.equal(typeof assistant_node_id, 'string', 'reply.node_id returned');
@@ -2246,8 +2206,8 @@ async function run() {
 
             const app = buildTestApp();
             const { status, bodyBytes } = await postGenerateStream(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: streamNodeId,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, streamed AI/ML API.' }, stream: true,
+                ...await inChat(avatar), node_id: streamNodeId,
+                type: 'normal', message: { text: 'Say hi, streamed AI/ML API.' }, stream: true,
             });
             fakeBackend.server.close();
             aimlapiFakeBackendUrl = null;
@@ -2283,18 +2243,17 @@ async function run() {
 
             const app = buildTestApp();
             const { status, data } = await postGenerate(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, Chutes.' }, stream: false,
+                ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                type: 'normal', message: { text: 'Say hi, Chutes.' }, stream: false,
             });
             fakeBackend.server.close();
             chutesFakeBackendUrl = null;
 
             assert.equal(status, 200);
             {
-                const { reply: { node_id: assistant_node_id, links: assistant_links, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, generated, ...rest } = data;
+                const { reply: { node_id: assistant_node_id, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, generated, ...rest } = data;
                 assert.equal(typeof generated?.text, 'string', 'generated.text');
                 assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'prompt_summary.itemization.total');
-                assert.ok(assistant_links?.messages[assistant_node_id], 'assistant_links');
                 assert.equal(typeof assistant_message?.mes, 'string', 'assistant_message');
                 assert.deepEqual(rest, chutesBody, 'backend body forwarded');
                 assert.equal(typeof assistant_node_id, 'string', 'reply.node_id returned');
@@ -2322,8 +2281,8 @@ async function run() {
 
             const app = buildTestApp();
             const { status, bodyBytes } = await postGenerateStream(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: streamNodeId,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, streamed Chutes.' }, stream: true,
+                ...await inChat(avatar), node_id: streamNodeId,
+                type: 'normal', message: { text: 'Say hi, streamed Chutes.' }, stream: true,
             });
             fakeBackend.server.close();
             chutesFakeBackendUrl = null;
@@ -2359,18 +2318,17 @@ async function run() {
 
             const app = buildTestApp();
             const { status, data } = await postGenerate(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, MiniMax.' }, stream: false,
+                ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                type: 'normal', message: { text: 'Say hi, MiniMax.' }, stream: false,
             });
             fakeBackend.server.close();
             minimaxFakeBackendUrl = null;
 
             assert.equal(status, 200);
             {
-                const { reply: { node_id: assistant_node_id, links: assistant_links, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, generated, ...rest } = data;
+                const { reply: { node_id: assistant_node_id, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, generated, ...rest } = data;
                 assert.equal(typeof generated?.text, 'string', 'generated.text');
                 assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'prompt_summary.itemization.total');
-                assert.ok(assistant_links?.messages[assistant_node_id], 'assistant_links');
                 assert.equal(typeof assistant_message?.mes, 'string', 'assistant_message');
                 assert.deepEqual(rest, minimaxBody, 'backend body forwarded');
                 assert.equal(typeof assistant_node_id, 'string', 'reply.node_id returned');
@@ -2398,8 +2356,8 @@ async function run() {
 
             const app = buildTestApp();
             const { status, bodyBytes } = await postGenerateStream(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: streamNodeId,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, streamed MiniMax.' }, stream: true,
+                ...await inChat(avatar), node_id: streamNodeId,
+                type: 'normal', message: { text: 'Say hi, streamed MiniMax.' }, stream: true,
             });
             fakeBackend.server.close();
             minimaxFakeBackendUrl = null;
@@ -2435,18 +2393,17 @@ async function run() {
 
             const app = buildTestApp();
             const { status, data } = await postGenerate(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, Electron Hub.' }, stream: false,
+                ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                type: 'normal', message: { text: 'Say hi, Electron Hub.' }, stream: false,
             });
             fakeBackend.server.close();
             electronhubFakeBackendUrl = null;
 
             assert.equal(status, 200);
             {
-                const { reply: { node_id: assistant_node_id, links: assistant_links, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, generated, ...rest } = data;
+                const { reply: { node_id: assistant_node_id, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, generated, ...rest } = data;
                 assert.equal(typeof generated?.text, 'string', 'generated.text');
                 assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'prompt_summary.itemization.total');
-                assert.ok(assistant_links?.messages[assistant_node_id], 'assistant_links');
                 assert.equal(typeof assistant_message?.mes, 'string', 'assistant_message');
                 assert.deepEqual(rest, electronhubBody, 'backend body forwarded');
                 assert.equal(typeof assistant_node_id, 'string', 'reply.node_id returned');
@@ -2474,8 +2431,8 @@ async function run() {
 
             const app = buildTestApp();
             const { status, bodyBytes } = await postGenerateStream(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: streamNodeId,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, streamed Electron Hub.' }, stream: true,
+                ...await inChat(avatar), node_id: streamNodeId,
+                type: 'normal', message: { text: 'Say hi, streamed Electron Hub.' }, stream: true,
             });
             fakeBackend.server.close();
             electronhubFakeBackendUrl = null;
@@ -2512,17 +2469,16 @@ async function run() {
 
         const app = buildTestApp();
         const { status, data } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, Azure.' }, stream: false,
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+            type: 'normal', message: { text: 'Say hi, Azure.' }, stream: false,
         });
         fakeBackend.server.close();
 
         assert.equal(status, 200);
         {
-            const { reply: { node_id: assistant_node_id, links: assistant_links, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, generated, ...rest } = data;
+            const { reply: { node_id: assistant_node_id, ...assistant_message } = /** @type {any} */ ({}), prompt_summary, generated, ...rest } = data;
             assert.equal(typeof generated?.text, 'string', 'generated.text');
             assert.equal(typeof prompt_summary?.itemization?.total, 'number', 'prompt_summary.itemization.total');
-            assert.ok(assistant_links?.messages[assistant_node_id], 'assistant_links');
             assert.equal(typeof assistant_message?.mes, 'string', 'assistant_message');
             assert.deepEqual(rest, azureBody, 'backend body forwarded');
             assert.equal(typeof assistant_node_id, 'string', 'reply.node_id returned');
@@ -2550,8 +2506,8 @@ async function run() {
 
         const app = buildTestApp();
         const { status, bodyBytes } = await postGenerateStream(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: streamNodeId,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Say hi, streamed Azure.' }, stream: true,
+            ...await inChat(avatar), node_id: streamNodeId,
+            type: 'normal', message: { text: 'Say hi, streamed Azure.' }, stream: true,
         });
         fakeBackend.server.close();
 
@@ -2570,8 +2526,8 @@ async function run() {
     {
         const app = buildTestApp();
         const { status, data } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'This should be rejected.' }, stream: false,
+            ...await inChat(avatar),
+            type: 'normal', message: { text: 'This should be rejected.' }, stream: false,
         });
         assert.equal(status, 400, 'missing node_id: 400');
         assert.match(data.message, /node_id is required/, 'error names node_id');
@@ -2580,8 +2536,8 @@ async function run() {
     {
         const app = buildTestApp();
         const { status, data } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: null,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'This should also be rejected.' }, stream: false,
+            ...await inChat(avatar), node_id: null,
+            type: 'normal', message: { text: 'This should also be rejected.' }, stream: false,
         });
         assert.equal(status, 400, 'node_id null with history: 400');
         assert.match(data.message, /is not at its start/, 'error says not at start');
@@ -2601,9 +2557,9 @@ async function run() {
         const branchBefore = await loadBranch(user.store, { avatar: ownerId }, branchName);
         const app = buildTestApp();
         const { status } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
             type: 'normal', stream: false,
-            user_message: { is_user: true, name: 'User', mes: 'Check the attached file.', extra: { files: [{ url: '/user/files/raw-action-attach.txt', size: 25, name: 'raw-action-attach.txt', created: 1700000000000 }] } },
+            message: { text: 'Check the attached file.', extra: { files: [{ url: '/user/files/raw-action-attach.txt', size: 25, name: 'raw-action-attach.txt', created: 1700000000000 }] } },
         });
         fakeBackend.server.close();
 
@@ -2652,9 +2608,9 @@ async function run() {
         const branchBefore = await loadBranch(user.store, { avatar: ownerId }, branchName);
         const app = buildTestApp();
         const { status } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
             type: 'normal', stream: false,
-            user_message: { is_user: true, name: 'User', mes: 'Look at this.', extra: { media: [{ url: dataUrl, type: 'image', source: 'upload' }], media_index: 0 } },
+            message: { text: 'Look at this.', extra: { media: [{ url: dataUrl, type: 'image', source: 'upload' }], media_index: 0 } },
         });
         fakeBackend.server.close();
         pointBackendAt(fakeBackend.url);
@@ -2685,9 +2641,9 @@ async function run() {
         const branchBefore = await loadBranch(user.store, { avatar: ownerId }, branchName);
         const app = buildTestApp();
         const { status } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
             type: 'normal', stream: false,
-            user_message: { is_user: true, name: 'User', mes: 'This has a garbage attachment payload.', extra: {
+            message: { text: 'This has a garbage attachment payload.', extra: {
                 evil_script: '<script>alert(1)</script>',
                 files: [{ url: 12345, name: 'not-a-real-url.txt' }],
                 media: [{ url: '/user/files/whatever.png', type: 'application/x-not-a-real-media-type' }],
@@ -2701,7 +2657,7 @@ async function run() {
         const branchAfter = await loadBranch(user.store, { avatar: ownerId }, branchName);
         const persistedUserMsg = branchAfter.messages[branchAfter.messages.length - 2];
         assert.equal(persistedUserMsg.mes, 'This has a garbage attachment payload.');
-        assert.equal(persistedUserMsg.extra.evil_script, '<script>alert(1)</script>', 'extra stored as sent; prompt reads allowlisted attachments');
+        assert.equal(persistedUserMsg.extra.evil_script, undefined, 'only attachments are taken from extra');
     }
 
     {
@@ -2723,8 +2679,8 @@ async function run() {
 
         const app = buildTestApp();
         const { status, data } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Anything new?' }, stream: false,
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+            type: 'normal', message: { text: 'Anything new?' }, stream: false,
         });
         fakeBackend.server.close();
 
@@ -2773,8 +2729,8 @@ async function run() {
         let status, data;
         try {
             ({ status, data } = await postGenerate(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Open the curtains.' }, stream: false,
+                ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                type: 'normal', message: { text: 'Open the curtains.' }, stream: false,
                 client_tools: clientTools,
             }));
         } finally {
@@ -2840,8 +2796,8 @@ async function run() {
 
         const app = buildTestApp();
         const { status: status1, data: data1 } = await postGenerate(app, {
-            owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-            type: 'normal', user_message: { is_user: true, name: 'User', mes: 'What time is it?' }, stream: false,
+            ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+            type: 'normal', message: { text: 'What time is it?' }, stream: false,
             client_tools: clientTools,
         });
         assert.equal(status1, 200);
@@ -2854,7 +2810,7 @@ async function run() {
         let status2, data2;
         try {
             ({ status: status2, data: data2 } = await postGenerate(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: pendingNodeId, type: 'tool_result',
+                ...await inChat(avatar), node_id: pendingNodeId, type: 'tool_result',
                 tool_results: [{ id: 'call_time', result: '15:00', error: false }],
                 client_tools: clientTools,
             }));
@@ -2915,8 +2871,8 @@ async function run() {
         let status, data;
         try {
             ({ status, data } = await postGenerate(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Call something imaginary.' }, stream: false,
+                ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                type: 'normal', message: { text: 'Call something imaginary.' }, stream: false,
                 client_tools: clientTools,
             }));
         } finally {
@@ -2959,8 +2915,8 @@ async function run() {
         let status, bodyBytes;
         try {
             ({ status, bodyBytes } = await postGenerateStream(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Open the curtains, streamed.' }, stream: true,
+                ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                type: 'normal', message: { text: 'Open the curtains, streamed.' }, stream: true,
                 client_tools: [{ type: 'function', function: { name: 'open_curtains', description: 'Opens the curtains.', parameters: { type: 'object', properties: { side: { type: 'string' } } } } }],
             }));
         } finally {
@@ -2991,7 +2947,7 @@ async function run() {
 
         const app2 = buildTestApp();
         const { status: status2, data: data2 } = await postGenerate(app2, {
-            owner_id: ownerId, character_avatar: avatar, node_id: handoffPayload.tool_call_handoff.node_id, type: 'tool_result',
+            ...await inChat(avatar), node_id: handoffPayload.tool_call_handoff.node_id, type: 'tool_result',
             tool_results: [{ id: 'call_curtains_stream', result: 'Curtains opened on the left.', error: false }],
         });
         assert.equal(status2, 502, 'follow-up with backend down: 502');
@@ -3036,8 +2992,8 @@ async function run() {
         let status, data;
         try {
             ({ status, data } = await postGenerate(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Think something.' }, stream: false,
+                ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                type: 'normal', message: { text: 'Think something.' }, stream: false,
                 client_tools: clientTools,
                 stealth_tool_names: ['log_secret_thought'],
             }));
@@ -3093,8 +3049,8 @@ async function run() {
         let status, data;
         try {
             ({ status, data } = await postGenerate(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Think something and open the curtains.' }, stream: false,
+                ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                type: 'normal', message: { text: 'Think something and open the curtains.' }, stream: false,
                 client_tools: clientTools,
                 stealth_tool_names: ['log_secret_thought'],
             }));
@@ -3137,8 +3093,8 @@ async function run() {
         let status, bodyBytes;
         try {
             ({ status, bodyBytes } = await postGenerateStream(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Think something, streamed.' }, stream: true,
+                ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                type: 'normal', message: { text: 'Think something, streamed.' }, stream: true,
                 client_tools: [{ type: 'function', function: { name: 'log_secret_thought', description: 'Silently records a thought (client-only, stealth).', parameters: { type: 'object', properties: {} } } }],
                 stealth_tool_names: ['log_secret_thought'],
             }));
@@ -3203,14 +3159,14 @@ async function run() {
         let status1, data1, status2, data2;
         try {
             ({ status: status1, data: data1 } = await postGenerate(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: swipedNodeId,
-                type: 'swipe', is_swipe: true, stream: false, client_tools: clientTools,
+                ...await inChat(avatar), node_id: swipedNodeId,
+                type: 'swipe', stream: false, client_tools: clientTools,
             }));
             assert.equal(status1, 200);
             assert.equal(data1.pending_tool_calls?.length, 1, 'swipe: tool call handed off');
 
             ({ status: status2, data: data2 } = await postGenerate(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: data1.pending_tool_calls[0].node_id, type: 'tool_result',
+                ...await inChat(avatar), node_id: data1.pending_tool_calls[0].node_id, type: 'tool_result',
                 tool_results: [{ id: 'call_swipe_1', result: 'Sunny in Swiptown', error: false }],
                 client_tools: clientTools,
             }));
@@ -3273,8 +3229,8 @@ async function run() {
         let status, data;
         try {
             ({ status, data } = await postGenerate(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: continuedNodeId,
-                type: 'continue', is_continue: true, stream: false, client_tools: clientTools,
+                ...await inChat(avatar), node_id: continuedNodeId,
+                type: 'continue', stream: false, client_tools: clientTools,
             }));
         } finally {
             fakeBackend.server.close();
@@ -3309,8 +3265,8 @@ async function run() {
         let status, data;
         try {
             ({ status, data } = await postGenerate(app, {
-                owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                type: 'quiet', user_message: { is_user: true, name: 'User', mes: '' }, stream: false,
+                ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                type: 'quiet', message: { text: '' }, stream: false,
                 json_schema: { name: 'mood_schema', description: 'The character\'s mood.', strict: true, value: { type: 'object', properties: { mood: { type: 'string' } }, required: ['mood'] } },
             }));
         } finally {
@@ -3368,8 +3324,8 @@ async function run() {
                 const branchBefore = await loadBranch(user.store, { avatar: ownerId }, chatName);
                 const ref = `ref-${chatName}`;
                 const body = {
-                    owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                    type: 'normal', user_message: { is_user: true, name: 'User', mes: `Question for ${chatName}?` }, user_message_ref: ref, stream,
+                    ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                    type: 'normal', message: { text: `Question for ${chatName}?` }, message_ref: ref, stream,
                     ...(tool ? { client_tools: unusedClientTools } : {}),
                 };
                 let stored;
@@ -3390,7 +3346,7 @@ async function run() {
                 });
                 const userNode = branchAfter.messages[branchBefore.messages.length];
                 assert.equal(userNode.mes, `Question for ${chatName}?`);
-                assert.deepEqual(stored, [{ ref, node_id: userNode.node_id }], 'user_message_ref returned with node_id');
+                assert.deepEqual(stored, [{ ref, node_id: userNode.node_id }], 'message_ref returned with node_id');
                 console.log(`  pass: ${name}`);
             } catch (error) {
                 failures.push(name);
@@ -3455,8 +3411,8 @@ async function run() {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        owner_id: ownerId, character_avatar: avatar, node_id: branchBefore.branch.leaf_id,
-                        type: 'normal', user_message: { is_user: true, name: 'User', mes: `Question for ${chatName}?` }, user_message_ref: ref, stream,
+                        ...await inChat(avatar), node_id: branchBefore.branch.leaf_id,
+                        type: 'normal', message: { text: `Question for ${chatName}?` }, message_ref: ref, stream,
                         ...(tool ? { client_tools: unusedClientTools } : {}),
                     }),
                 });

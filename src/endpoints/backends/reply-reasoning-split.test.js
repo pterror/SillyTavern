@@ -19,7 +19,7 @@ const { writeAllSettings } = await import('../../settings-store.js');
 const { CompactStreamDecoder } = await import('../../../public/scripts/llamacpp-compact-stream.js');
 const { reasoningOf } = await import('../../../public/scripts/reasoning-block.js');
 const { SESSION_HEADER } = await import('../../request-session.js');
-const { convertedUser, writeLibraryCard, saveBranch, loadBranch, sessionAt } = await import('../../../tests/converted-user.fixture.js');
+const { convertedUser, writeLibraryCard, saveBranch, loadBranch, sessionAt, replyRequest } = await import('../../../tests/converted-user.fixture.js');
 
 const user = await convertedUser('st-reply-reasoning-split-test-');
 const { directories } = user;
@@ -174,8 +174,8 @@ for (const stream of [false, true]) {
             const name = `send-${how}`;
             const before = await branch(name, [{ name: 'Rex', is_user: false, mes: 'Hello.', send_date: 1, extra: {} }]);
             const { status } = await post('/api/backends/text-completions/generate', {
-                owner_id: AVATAR, character_avatar: AVATAR, node_id: before.branch.leaf_id,
-                type: 'normal', user_message: { is_user: true, name: 'Tester', mes: 'How far is it?' }, stream,
+                ...await replyRequest(user, { avatar: AVATAR }), node_id: before.branch.leaf_id,
+                type: 'normal', message: { text: 'How far is it?' }, stream,
             });
             assert.equal(status, 200);
             const after = await storedAfter(name, before.messages.length + 2);
@@ -196,7 +196,7 @@ for (const stream of [false, true]) {
                     { name: 'Rex', is_user: false, mes: 'Far.', send_date: 2, extra: {} },
                 ]);
                 const { status } = await post('/api/backends/text-completions/generate', {
-                    owner_id: AVATAR, character_avatar: AVATAR, node_id: before.branch.leaf_id, type, is_swipe: true, stream,
+                    ...await replyRequest(user, { avatar: AVATAR }), node_id: before.branch.leaf_id, type, stream,
                 });
                 assert.equal(status, 200);
                 const swipes = await user.store.chats.swipes({ node_id: before.branch.leaf_id });
@@ -219,7 +219,7 @@ for (const stream of [false, true]) {
                 { name: 'Rex', is_user: false, mes: '<think>\nWeighing the', send_date: 2, extra: {} },
             ]);
             const { status } = await post('/api/backends/text-completions/generate', {
-                owner_id: AVATAR, character_avatar: AVATAR, node_id: before.branch.leaf_id, type: 'continue', is_continue: true, stream,
+                ...await replyRequest(user, { avatar: AVATAR }), node_id: before.branch.leaf_id, type: 'continue', stream,
             });
             assert.equal(status, 200);
             const after = await storedAfter(name, before.messages.length);
@@ -236,7 +236,7 @@ for (const stream of [false, true]) {
             const name = `impersonate-${how}`;
             const before = await branch(name, [{ name: 'Rex', is_user: false, mes: 'Hello.', send_date: 1, extra: {} }]);
             const { status, json, events } = await post('/api/backends/text-completions/generate', {
-                owner_id: AVATAR, character_avatar: AVATAR, node_id: before.branch.leaf_id, type: 'impersonate', stream,
+                ...await replyRequest(user, { avatar: AVATAR }), node_id: before.branch.leaf_id, type: 'impersonate', stream,
             });
             assert.equal(status, 200);
             const finished = stream ? events.find(e => e.control?.reply)?.control.reply : json.reply;
@@ -255,7 +255,7 @@ test('quiet: split in response, nothing stored', async () => {
     try {
         const before = await branch('quiet', [{ name: 'Rex', is_user: false, mes: 'Hello.', send_date: 1, extra: {} }]);
         const { status, json } = await post('/api/backends/text-completions/generate', {
-            owner_id: AVATAR, character_avatar: AVATAR, node_id: before.branch.leaf_id, type: 'quiet', quiet_prompt: 'Summarize.', stream: false,
+            ...await replyRequest(user, { avatar: AVATAR }), node_id: before.branch.leaf_id, type: 'quiet', quiet_prompt: 'Summarize.', stream: false,
         });
         assert.equal(status, 200);
         assert.deepEqual(json.reply, { mes: 'They talked.', extra: { reasoning: 'Summing up.', reasoning_type: 'parsed' } });
@@ -271,7 +271,7 @@ test('raw: split in response', async () => {
     const backend = await startBackend('<think>Checking.</think>{"ok":true}');
     writeAllSettings(directories, settingsFor(backend.url));
     try {
-        const { status, json } = await post('/api/generation/raw', { character_avatar: AVATAR, prompt: 'Answer in JSON.' });
+        const { status, json } = await post('/api/generation/raw', { ...await replyRequest(user, { avatar: AVATAR }), prompt: 'Answer in JSON.' });
         assert.equal(status, 200);
         assert.deepEqual(json.reply, { mes: '{"ok":true}', extra: { reasoning: 'Checking.', reasoning_type: 'parsed' } });
     } finally {
@@ -285,8 +285,8 @@ test('auto-parse off: reply stored unsplit', async () => {
     try {
         const before = await branch('no-parse', [{ name: 'Rex', is_user: false, mes: 'Hello.', send_date: 1, extra: {} }]);
         const { status } = await post('/api/backends/text-completions/generate', {
-            owner_id: AVATAR, character_avatar: AVATAR, node_id: before.branch.leaf_id,
-            type: 'normal', user_message: { is_user: true, name: 'Tester', mes: 'How far is it?' }, stream: false,
+            ...await replyRequest(user, { avatar: AVATAR }), node_id: before.branch.leaf_id,
+            type: 'normal', message: { text: 'How far is it?' }, stream: false,
         });
         assert.equal(status, 200);
         const after = await storedAfter('no-parse', before.messages.length + 2);
