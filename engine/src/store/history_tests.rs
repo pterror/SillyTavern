@@ -1604,7 +1604,7 @@ fn kept_version_matches_random_changes() {
 fn deleted_in(e: u64, set: u64) -> Record {
     rec(
         "deletedIn",
-        vec![Value::Id(e), Value::Id(BOOK_ID), Value::UInt(set)],
+        vec![Value::Id(e), Value::Id(BOOK_ID), Value::UInt(set), Value::Absent],
     )
 }
 
@@ -1617,7 +1617,10 @@ fn listed(s: &Store, set: u64) -> Vec<u64> {
     };
     rows.iter()
         .map(|r| match r {
-            Js::Big(e) => *e,
+            Js::Obj(row) => match row[0] {
+                ("place", Js::Big(e)) => e,
+                _ => panic!("{r:?}"),
+            },
             _ => panic!("{r:?}"),
         })
         .collect()
