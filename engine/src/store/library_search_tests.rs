@@ -205,7 +205,7 @@ fn expected(ents: &BTreeMap<u64, Ent>, c: &Clause, f: &Filter) -> BTreeSet<u64> 
             if x.kind == CHARACTER {
                 f.characters
             } else {
-                f.groups
+                f.histories
             }
         })
         .filter(|(_, x)| f.fav.is_none_or(|v| v == x.fav))
@@ -278,18 +278,20 @@ fn searched_pages_match_model() {
     let filters = [
         Filter {
             characters: true,
-            groups: true,
+            personas: true,
+            histories: true,
             ..Filter::default()
         },
         Filter {
             characters: true,
-            groups: false,
+            histories: false,
             fav: Some(true),
             ..Filter::default()
         },
         Filter {
             characters: true,
-            groups: true,
+            personas: true,
+            histories: true,
             all_tags: vec![1],
             no_tags: vec![2],
             ..Filter::default()
@@ -419,7 +421,8 @@ fn tag_name_only_matches_tie_in_list_order() {
     let ents = build(&s, 300);
     let all = Filter {
         characters: true,
-        groups: true,
+        personas: true,
+        histories: true,
         ..Filter::default()
     };
     for sort in [
@@ -481,7 +484,8 @@ fn sorted_search_walks_the_order() {
     let ents = build(&s, 400);
     let f = Filter {
         characters: true,
-        groups: true,
+        personas: true,
+        histories: true,
         ..Filter::default()
     };
     let c = clause("the", false);
@@ -536,7 +540,8 @@ fn tag_merge_moves_carrier_matches() {
     let mut ents = build(&s, 500);
     let all = Filter {
         characters: true,
-        groups: true,
+        personas: true,
+        histories: true,
         ..Filter::default()
     };
     let c = clause("dr", false);
@@ -593,7 +598,8 @@ fn tag_filters_lead_during_merges() {
     let mut ents = build(&s, 500);
     let all = Filter {
         characters: true,
-        groups: true,
+        personas: true,
+        histories: true,
         ..Filter::default()
     };
     let filters = [
@@ -734,7 +740,8 @@ fn rare_tag_leads_walk() {
     let q = query(
         Filter {
             characters: true,
-            groups: true,
+            personas: true,
+            histories: true,
             all_tags: vec![1],
             ..Filter::default()
         },
@@ -776,7 +783,8 @@ fn merged_tag_old_name_matches_nothing() {
     let mut ents = build(&s, 500);
     let all = Filter {
         characters: true,
-        groups: true,
+        personas: true,
+        histories: true,
         ..Filter::default()
     };
     for (t, name, first) in [(4u64, "wyvern", 10u64), (5, "griffin", 20)] {
@@ -928,7 +936,8 @@ fn next_page_continues_after_creates() {
     build(&s, 300);
     let all = Filter {
         characters: true,
-        groups: true,
+        personas: true,
+        histories: true,
         ..Filter::default()
     };
     let sort = Sort::Key {
@@ -1024,7 +1033,8 @@ fn next_page_keeps_first_page_idfs() {
     build(&s, 300);
     let all = Filter {
         characters: true,
-        groups: true,
+        personas: true,
+        histories: true,
         ..Filter::default()
     };
     let sort = Sort::Key {

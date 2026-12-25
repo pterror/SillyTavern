@@ -15,6 +15,84 @@ use unicode_normalization::UnicodeNormalization;
 
 pub const CHARACTER: u64 = 0;
 pub const HISTORY: u64 = 1;
+
+/// Field of a character: the lists it is in, a JSON array of strings (`LISTS_FIELD` in src/library-codes.js).
+/// Without it, or without a list known here, it is in Characters.
+pub const LISTS_FIELD: &[u8] = b"\x01lists";
+
+/// What an entity is listed as: its place among the orders, counts and numbers. Each is in one, so that a query of
+/// several has nothing twice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Listed {
+    Character = 0,
+    History = 1,
+    Persona = 2,
+    CharacterAndPersona = 3,
+}
+
+impl Listed {
+    pub const ALL: [Listed; 4] = [Listed::Character, Listed::History, Listed::Persona, Listed::CharacterAndPersona];
+
+    pub fn of_code(code: u64) -> Option<Listed> {
+        Listed::ALL.into_iter().find(|l| *l as u64 == code)
+    }
+
+    /// The type of what is listed so.
+    pub fn kind(self) -> u64 {
+        if self == Listed::History { HISTORY } else { CHARACTER }
+    }
+
+    fn of_lists(json: Option<&[u8]>) -> Listed {
+        let lists = json.and_then(super::relations::json_strings_of_list).unwrap_or_default();
+        let has = |name: &[u8]| lists.iter().any(|l| l == name);
+        match (has(b"characters"), has(b"personas")) {
+            (true, true) => Listed::CharacterAndPersona,
+            (false, true) => Listed::Persona,
+            _ => Listed::Character,
+        }
+    }
+}
+
+/// None for an entity that isn't in a list by its type.
+pub fn listed(view: &View, e: u64, kind: u64) -> Result<Option<Listed>, StoreError> {
+    Ok(match kind {
+        HISTORY => Some(Listed::History),
+        CHARACTER => {
+            let json = super::history::json_value(view, e, &FieldRef::Key(LISTS_FIELD.to_vec()))?;
+            Some(Listed::of_lists(json.as_deref()))
+        }
+        _ => None,
+    })
+}
+
+pub fn listed_of(view: &View, e: u64) -> Result<Option<Listed>, StoreError> {
+    match entity_info(view, e)? {
+        Some((kind, _, _)) => listed(view, e, kind),
+        None => Ok(None),
+    }
+}
+
+pub fn field_written(
+    view: &View,
+    out: &mut Out,
+    e: u64,
+    at: Loc,
+    f: &FieldRef,
+    new: tags::Written,
+) -> Result<(), StoreError> {
+    if matches!(f, FieldRef::Key(k) if k == LISTS_FIELD) {
+        let listed = match &new {
+            tags::Written::Json(json) => Listed::of_lists(Some(json)),
+            _ => Listed::Character,
+        };
+        change(view, out, e, |st| {
+            if st.listed != Listed::History {
+                st.listed = listed;
+            }
+        })?;
+    }
+    tags::field_written(view, out, e, at, f, new)
+}
 pub const TAG: u64 = 2;
 pub const VIEW_LIST: u64 = 7;
 pub const VIEW: u64 = 8;
@@ -104,7 +182,7 @@ impl Scope {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct State {
-    pub kind: u64,
+    pub listed: Listed,
     pub fav: bool,
     pub name: Vec<u8>,
     pub nums: [Option<f64>; 5],
@@ -153,17 +231,17 @@ pub fn fold_name(name: &[u8]) -> Vec<u8> {
         .into_bytes()
 }
 
-pub fn order_prefix(scope: &Scope, sort: u64, kind: u64, fav: bool) -> Vec<u8> {
+pub fn order_prefix(scope: &Scope, sort: u64, listed: Listed, fav: bool) -> Vec<u8> {
     let mut k = key::of(key::ORDER);
     scope.put(&mut k);
     put_u64(&mut k, sort);
-    put_u64(&mut k, kind);
+    put_u64(&mut k, listed as u64);
     put_u64(&mut k, u64::from(fav));
     k
 }
 
 fn order_key(scope: &Scope, sort: u64, st: &State, e: u64) -> Vec<u8> {
-    let mut k = order_prefix(scope, sort, st.kind, st.fav);
+    let mut k = order_prefix(scope, sort, st.listed, st.fav);
     k.extend_from_slice(&st.sort_key(sort));
     put_u64(&mut k, e);
     k
@@ -184,16 +262,16 @@ pub fn split_order_key(rest: &[u8], sort: u64) -> Option<(Vec<u8>, u64)> {
     (at == rest.len()).then_some((sk, e))
 }
 
-pub fn rand_prefix(scope: &Scope, kind: u64, fav: bool) -> Vec<u8> {
+pub fn rand_prefix(scope: &Scope, listed: Listed, fav: bool) -> Vec<u8> {
     let mut k = key::of(key::RAND);
     scope.put(&mut k);
-    put_u64(&mut k, kind);
+    put_u64(&mut k, listed as u64);
     put_u64(&mut k, u64::from(fav));
     k
 }
 
-pub fn rand_key(scope: &Scope, kind: u64, fav: bool, n: u64) -> Vec<u8> {
-    let mut k = rand_prefix(scope, kind, fav);
+pub fn rand_key(scope: &Scope, listed: Listed, fav: bool, n: u64) -> Vec<u8> {
+    let mut k = rand_prefix(scope, listed, fav);
     put_u64(&mut k, n);
     k
 }
@@ -289,10 +367,10 @@ fn set_rank(
     }
 }
 
-pub fn count_key(scope: &Scope, kind: u64, fav: bool) -> Vec<u8> {
+pub fn count_key(scope: &Scope, listed: Listed, fav: bool) -> Vec<u8> {
     let mut k = key::of(key::COUNT);
     scope.put(&mut k);
-    put_u64(&mut k, kind);
+    put_u64(&mut k, listed as u64);
     put_u64(&mut k, u64::from(fav));
     k
 }
@@ -455,7 +533,10 @@ fn state_of(view: &View, e: u64, kind: u64, added: f64) -> Result<Option<State>,
 }
 
 fn place_of(view: &View, e: u64, kind: u64, added: f64) -> Result<Option<State>, StoreError> {
-    if (kind != CHARACTER && kind != HISTORY) || super::bin::is_hidden(view, e)? {
+    let Some(listed) = listed(view, e, kind)? else {
+        return Ok(None);
+    };
+    if super::bin::is_hidden(view, e)? {
         return Ok(None);
     }
     let mut nums = [None; 5];
@@ -463,7 +544,7 @@ fn place_of(view: &View, e: u64, kind: u64, added: f64) -> Result<Option<State>,
         *n = sort_num(view, e, kind, Some(added), sort)?;
     }
     Ok(Some(State {
-        kind,
+        listed,
         fav: fav_of(view, e)?,
         name: folded_name(view, e)?,
         nums,
@@ -528,13 +609,16 @@ pub fn sort_num(
     })
 }
 
-pub type KindSortKey = (u64, Vec<u8>);
+pub type ListedSortKey = (Listed, Vec<u8>);
 
-pub fn kind_sort_key(view: &View, e: u64, sort: u64) -> Result<Option<KindSortKey>, StoreError> {
+pub fn listed_sort_key(view: &View, e: u64, sort: u64) -> Result<Option<ListedSortKey>, StoreError> {
     let Some((kind, _, added)) = entity_info(view, e)? else {
         return Ok(None);
     };
-    if (kind != CHARACTER && kind != HISTORY) || super::bin::is_hidden(view, e)? {
+    let Some(listed) = listed(view, e, kind)? else {
+        return Ok(None);
+    };
+    if super::bin::is_hidden(view, e)? {
         return Ok(None);
     }
     let mut sk = Vec::new();
@@ -543,7 +627,7 @@ pub fn kind_sort_key(view: &View, e: u64, sort: u64) -> Result<Option<KindSortKe
     } else {
         num_key(&mut sk, sort_num(view, e, kind, Some(added), sort)?);
     }
-    Ok(Some((kind, sk)))
+    Ok(Some((listed, sk)))
 }
 
 pub fn reposition(
@@ -556,7 +640,7 @@ pub fn reposition(
     let in_old: BTreeSet<Scope> = old.map(State::scopes).unwrap_or_default().into_iter().collect();
     let in_new: BTreeSet<Scope> = new.map(State::scopes).unwrap_or_default().into_iter().collect();
     let same_position = match (old, new) {
-        (Some(o), Some(n)) => o.kind == n.kind && o.fav == n.fav && (0..SORTS).all(|sort| o.sort_key(sort) == n.sort_key(sort)),
+        (Some(o), Some(n)) => o.listed == n.listed && o.fav == n.fav && (0..SORTS).all(|sort| o.sort_key(sort) == n.sort_key(sort)),
         _ => false,
     };
     let scopes: Vec<&Scope> = if same_position {
@@ -591,22 +675,22 @@ fn reposition_scope(
             out.put(nk, Vec::new());
         }
     }
-    let op = o.map(|st| (st.kind, st.fav));
-    let np = n.map(|st| (st.kind, st.fav));
+    let op = o.map(|st| (st.listed, st.fav));
+    let np = n.map(|st| (st.listed, st.fav));
     if op == np {
         return Ok(());
     }
-    if let Some((kind, fav)) = op {
-        out.add(count_key(s, kind, fav), -1);
+    if let Some((listed, fav)) = op {
+        out.add(count_key(s, listed, fav), -1);
         if !view.is_bulk() {
-            unnumber(view, out, s, kind, fav, e)?;
+            unnumber(view, out, s, listed, fav, e)?;
         }
     }
-    if let Some((kind, fav)) = np {
-        let ck = count_key(s, kind, fav);
+    if let Some((listed, fav)) = np {
+        let ck = count_key(s, listed, fav);
         if !view.is_bulk() {
             let n = counter(view, &ck)?;
-            out.put(rand_key(s, kind, fav, n as u64), uvarint(e));
+            out.put(rand_key(s, listed, fav, n as u64), uvarint(e));
             set_rank(view, out, s, e, Some(n as u64))?;
         }
         out.add(ck, 1);
@@ -618,24 +702,24 @@ fn unnumber(
     view: &View,
     out: &mut Out,
     s: &Scope,
-    kind: u64,
+    listed: Listed,
     fav: bool,
     e: u64,
 ) -> Result<(), StoreError> {
     let n = rank(view, s, e)?.ok_or_else(|| entry_err("ordered entity has no number"))?;
-    let size = counter(view, &count_key(s, kind, fav))?;
+    let size = counter(view, &count_key(s, listed, fav))?;
     let last = u64::try_from(size - 1).map_err(|_| entry_err("numbering is empty"))?;
     if n != last {
-        let lk = rand_key(s, kind, fav, last);
+        let lk = rand_key(s, listed, fav, last);
         let moved = parse_uvarint(
             &view
                 .get(&lk)?
                 .ok_or_else(|| entry_err("numbering has a hole"))?,
         )?;
-        out.put(rand_key(s, kind, fav, n), uvarint(moved));
+        out.put(rand_key(s, listed, fav, n), uvarint(moved));
         set_rank(view, out, s, moved, Some(n))?;
     }
-    out.del(rand_key(s, kind, fav, last));
+    out.del(rand_key(s, listed, fav, last));
     set_rank(view, out, s, e, None)
 }
 
@@ -1171,7 +1255,7 @@ impl Deriver for JsonValue {
         version(view, out, e, at)?;
         books::touched(view, out, e, at)?;
         books::field_written(view, out, e, f, true)?;
-        tags::field_written(view, out, e, at, f, tags::Written::Json(bytes(rec, 2)))
+        field_written(view, out, e, at, f, tags::Written::Json(bytes(rec, 2)))
     }
 
     fn partition(&self, rec: &Record) -> u64 {
@@ -1274,7 +1358,7 @@ impl Deriver for ValueDelete {
         version(view, out, e, at)?;
         books::touched(view, out, e, at)?;
         books::field_written(view, out, e, f, false)?;
-        tags::field_written(view, out, e, at, f, tags::Written::Deleted)
+        field_written(view, out, e, at, f, tags::Written::Deleted)
     }
 
     fn partition(&self, rec: &Record) -> u64 {
@@ -1439,7 +1523,7 @@ impl Deriver for SortValue {
         };
         let sort = self.0;
         change(view, out, e, |st| {
-            if st.kind == CHARACTER {
+            if st.listed != Listed::History {
                 st.nums[(sort - 1) as usize] = v;
             }
         })?;

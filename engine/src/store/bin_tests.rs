@@ -282,7 +282,7 @@ fn a_character_vanishes_and_comes_back_the_same() {
         assert_eq!(library::entity_by_key(v, CHARACTER, b"c1.png")?, None);
         assert_eq!(library::counter(v, &key::id(key::MEMBER_COUNT, 10))?, 1);
         assert_eq!(library::counter(v, &key::id(key::MEMBER_COUNT, 11))?, 0);
-        assert_eq!(library::counter(v, &library::count_key(&library::Scope::All, CHARACTER, false))?, 2);
+        assert_eq!(library::counter(v, &library::count_key(&library::Scope::All, library::Listed::Character, false))?, 2);
         assert!(super::library_query::entity(v, 1)?.unwrap().binned);
         assert_eq!(super::library_query::entity(v, 1)?.unwrap().tags, vec![10, 11]);
         assert!(!super::tags::unused(v, 11)?);

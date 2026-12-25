@@ -642,7 +642,7 @@ fn changed(
             Some(t) => super::tags::Written::Text(t),
             None => super::tags::Written::Deleted,
         };
-        super::tags::field_written(view, out, e, at, f, w)?;
+        library::field_written(view, out, e, at, f, w)?;
     }
     let (oj, nj) = (json(old), json(new));
     if oj != nj {
@@ -652,7 +652,7 @@ fn changed(
             Some(j) => super::tags::Written::Json(j),
             None => super::tags::Written::Deleted,
         };
-        super::tags::field_written(view, out, e, at, f, w)?;
+        library::field_written(view, out, e, at, f, w)?;
     }
     Ok(())
 }

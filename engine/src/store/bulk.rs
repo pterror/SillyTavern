@@ -666,7 +666,7 @@ impl Loader {
     fn build_numbers(&self, staged: &Staged) -> StoreResult<(Vec<Arc<Run>>, u64)> {
         use super::kinds::key;
         use super::library::{
-            BY_NAME, Scope, host_numbered, order_prefix, parse_uvarint, rand_key, rank_host,
+            BY_NAME, Listed, Scope, host_numbered, order_prefix, parse_uvarint, rand_key, rank_host,
             split_order_key, uvarint,
         };
         let bad = || StoreError::Entry("a count key doesn't decode".into());
@@ -679,9 +679,9 @@ impl Loader {
                 let n = crate::keyspace::val::counter_value(&v.into_bytes(&k)).ok_or_else(bad)?;
                 let mut at = counts.len();
                 let scope = Scope::get(&k, &mut at).ok_or_else(bad)?;
-                let kind = crate::keyspace::val::get_u64(&k, &mut at).ok_or_else(bad)?;
+                let listed = crate::keyspace::val::get_u64(&k, &mut at).and_then(Listed::of_code).ok_or_else(bad)?;
                 let fav = crate::keyspace::val::get_u64(&k, &mut at).ok_or_else(bad)? == 1;
-                parts.push((scope, kind, fav, n));
+                parts.push((scope, listed, fav, n));
             }
         }
         let dir = self.dir.join("numbers");
@@ -712,8 +712,8 @@ impl Loader {
             let mut ranks_bytes = 0;
             let mut ranks_next = 0;
             let mut it = staged_merge(staged, &key::of(key::ORDER))?;
-            for (scope, kind, fav, n) in parts {
-                let p = order_prefix(&scope, BY_NAME, kind, fav);
+            for (scope, listed, fav, n) in parts {
+                let p = order_prefix(&scope, BY_NAME, listed, fav);
                 let end = key::prefix_end(&p);
                 it.seek(&p)?;
                 let mut i = 0i64;
@@ -726,7 +726,7 @@ impl Loader {
                             StoreError::Entry("an order key doesn't decode".into())
                         })?;
                         let (rk, hk) =
-                            (rand_key(&scope, kind, fav, i as u64), rank_host(&scope, e));
+                            (rand_key(&scope, listed, fav, i as u64), rank_host(&scope, e));
                         sink_bytes += rk.len() + ENTRY_OVERHEAD;
                         sink.insert(rk, Val::Put(uvarint(e)));
                         ranks_bytes += hk.len() + ENTRY_OVERHEAD;

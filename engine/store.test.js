@@ -410,7 +410,7 @@ test('gives a character and its chats back from the bin', async () => {
     ]);
     const chats = () => store.chatQuery('characterChats', { character: 30n, limit: 50 });
     const before = await chats();
-    const alone = await store.chatQuery('soleChats', { character: 30n });
+    const [alone] = await store.chatQuery('soleChats', { characters: [30n] });
     assert.deepEqual(alone, { histories: [3n], lines: [] });
     await store.commit([
         { kind: 'binned', entity: 30n, time: 9 },
