@@ -164,7 +164,11 @@ test('a chat opens at the message asked for, at its start, or where the tab was 
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     await open(home);
     const { session } = (await list(home)).tabs[0];
-    const at = async () => (await store.chats.pointer(session))?.at;
+    const shown = async () => {
+        const { tabs: all, active } = await list(home);
+        return /** @type {import('@st/tabs/protocol').Tab} */ (all.find(tab => tab.id === active));
+    };
+    const at = async () => (await store.chats.pointer(/** @type {string} */ ((await shown()).session)))?.at;
     const [first] = await send(session, ['one']);
     await store.chats.goTo({ tree, node_id: null, actor: { user: handle, session } });
     const [last] = await send(session, ['two']);
@@ -175,7 +179,7 @@ test('a chat opens at the message asked for, at its start, or where the tab was 
 
     const elsewhere = await store.chats.start({ people: [], actor: { user: handle } });
     await open(home, { history: String(elsewhere.tree) });
-    assert.deepEqual((await list(home)).tabs[0].title, { history: String(elsewhere.tree), name: null, people: [], picture: { images: [], collage: false } });
+    assert.deepEqual((await shown()).title, { history: String(elsewhere.tree), name: null, people: [], picture: { images: [], collage: false } });
     await open(home, { at: last });
     assert.equal(await at(), last);
     await open(home, { at: null });
