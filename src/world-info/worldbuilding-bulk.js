@@ -1,4 +1,24 @@
 import { SELECTION_COUNT_LIMIT } from '@st/worldbuilding/protocol';
+import { worldKey } from './worldbuilding-worlds.js';
+
+/**
+ * The entry or lorebook that a bulk action puts entries in.
+ * @param {import('../library-engine.js').LibraryEngine} lib
+ * @param {bigint} book
+ * @param {import('../world-info-engine.js').BulkAction} action
+ * @returns {Promise<import('@st/worldbuilding/protocol').Named | null>}
+ */
+async function targetOf(lib, book, action) {
+    const world = 'moveToWorld' in action ? action.moveToWorld : 'putIn' in action ? action.putIn : null;
+    if (world !== null) {
+        const name = await worldKey(lib, BigInt(world));
+        return name === null ? null : { thing: world, text: name, labelKind: 'name' };
+    }
+    const entry = 'moveTo' in action ? action.moveTo.target : 'alsoPutIn' in action ? action.alsoPutIn.target : null;
+    if (entry === null) return null;
+    const [label] = await lib.store.worldQuery('worldbuildingLabels', { book, entities: [BigInt(entry)] });
+    return label ?? null;
+}
 
 /**
  * @param {import('@st/worldbuilding/server').SessionSelection} selection
@@ -31,7 +51,8 @@ export function worldbuildingBulkPorts({ libOf }) {
         async startBulk(who, selection, action, loopCheckLimit) {
             const lib = await libOf(who.user);
             const book = BigInt(selection.book);
-            const set = 'delete' in action ? await lib.books.newDeleteSet() : null;
+            const takesOut = 'delete' in action || 'takeOut' in action || 'moveToWorld' in action;
+            const set = takesOut ? await lib.books.newDeleteSet() : null;
             /** @type {(import('@st/worldbuilding/protocol').Named | null)[]} */
             const [one] = set !== null && selection.base === 'none' && selection.except.length === 1
                 ? await lib.store.worldQuery('worldbuildingLabels', { book, entities: [BigInt(selection.except[0])] })
@@ -47,15 +68,12 @@ export function worldbuildingBulkPorts({ libOf }) {
         async readBulkJobs(user, book) {
             const lib = await libOf(user);
             const jobs = await lib.books.bulkJobs(BigInt(book));
-            const targets = jobs.map(({ action }) => ('moveTo' in action ? action.moveTo.target : 'alsoPutIn' in action ? action.alsoPutIn.target : null));
-            const named = targets.filter(target => target !== null);
-            /** @type {(import('@st/worldbuilding/protocol').Named | null)[]} */
-            const labels = named.length === 0 ? [] : await lib.store.worldQuery('worldbuildingLabels', { book: BigInt(book), entities: named.map(BigInt) });
-            const labelOf = new Map(named.map((target, i) => [target, labels[i] ?? null]));
-            return jobs.map(({ job, action, done }, i) => {
-                const target = targets[i];
-                return { job: String(job), action: /** @type {import('@st/worldbuilding/protocol').BulkAction} */ (action), target: target === null ? null : labelOf.get(target) ?? null, done };
-            });
+            return Promise.all(jobs.map(async ({ job, action, done }) => ({
+                job: String(job),
+                action: /** @type {import('@st/worldbuilding/protocol').BulkAction} */ (action),
+                target: await targetOf(lib, BigInt(book), action),
+                done,
+            })));
         },
     };
 }

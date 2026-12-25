@@ -1615,13 +1615,14 @@ export class WorldInfoEngine {
      * @param {bigint} place in `toBook`
      * @param {{ book: bigint, set: bigint } | null} from where it was moved from, and the delete id of that
      * @param {Actor} actor
-     * @returns {Promise<{ unreachableLoops: UnreachableLoop[] } | 'missing' | 'no entry' | { rejected: string }>}
+     * @returns {Promise<{ unreachableLoops: UnreachableLoop[] } | 'missing' | 'no entry' | { rejected: string }>} `unreachableLoops`: in
+     *   the lorebook a moved entry went back to, else in `toBook`
      */
     async undoPutIn(toBook, place, from, actor) {
-        const back = from ? await this.restoreSet(from.book, from.set, actor) : { unreachableLoops: [] };
-        if (typeof back === 'string' || 'rejected' in back) return back;
+        const back = from ? await this.restoreSet(from.book, from.set, actor) : null;
+        if (back !== null && (typeof back === 'string' || 'rejected' in back)) return back;
         const out = await this.removeEntry(toBook, place, 'takeOut', actor);
-        return typeof out === 'string' ? out : { unreachableLoops: [...back.unreachableLoops, ...out.unreachableLoops] };
+        return typeof out === 'string' ? out : { unreachableLoops: (back ?? out).unreachableLoops };
     }
 
     /**

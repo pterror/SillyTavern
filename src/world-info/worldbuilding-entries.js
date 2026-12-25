@@ -1,9 +1,10 @@
 import { isCharacterFilename } from '../../public/scripts/character-filename.js';
 import { FILTER_ITEMS_LIMIT, MENTIONS_PER_PAGE } from '@st/worldbuilding/protocol';
-import { wordRuns } from '../draft-merge.js';
 import { FIELD, TYPE } from '../library-codes.js';
 import { thumbnailsOf } from '../thumbnail-urls.js';
 import { entryAsWorld, keysOfEntry } from '../world-info-engine.js';
+import { entryEdited } from './entry-edited.js';
+import { worldKey } from './worldbuilding-worlds.js';
 import { parseRegexFromString } from './key-matching.js';
 import { storedImageUrl } from '@st/name-styles/name-style';
 import { newWorldInfoEntryDefinition, newWorldInfoEntryTemplate } from '../../public/scripts/world-info-entry-defaults.js';
@@ -154,7 +155,6 @@ function renamedKey(entry, keys, key, to) {
     const extensions = /** @type {Record<string, unknown>} */ (entry.extensions);
     return { ...renamed, extensions: { ...extensions, names: /** @type {string[]} */ (stored).map(name => (name === key ? to : name)) } };
 }
-export const CARD_ENTRY_STAYS = 'Entries can\'t be moved into or out of a character\'s own lorebook.';
 
 /**
  * @param {Record<string, unknown>} current
@@ -186,15 +186,6 @@ export function editedEntry(current, edit) {
         case 'characterFilter':
             return { ...current, characterFilter: changedFilter(filterOf(current), edit.filter) };
     }
-}
-
-/**
- * @param {import('./entry-merge.js').FieldConflict} conflict
- * @returns {import('@st/worldbuilding/protocol').ConflictField}
- */
-function conflictFieldView({ field, mine, theirs, merged }) {
-    const diff = merged === null ? null : wordRuns(String(mine ?? ''), String(theirs ?? '')).map(run => ({ text: run.text, in: run.in === 'from' ? 'mine' : run.in === 'to' ? 'theirs' : 'both' }));
-    return { field, mine: mine ?? null, theirs: theirs ?? null, merged, diff };
 }
 
 /**
@@ -308,18 +299,8 @@ async function picturesOf(lib, book, entries) {
 }
 
 /**
- * @param {import('../library-engine.js').LibraryEngine} lib
- * @param {bigint} book
- * @returns {Promise<string | null>}
- */
-async function worldKey(lib, book) {
-    const [entity] = await lib.entities([book]);
-    return entity && entity.type === TYPE.book ? entity.key : null;
-}
-
-/**
  * @param {EntryPortsWiring} wiring
- * @returns {Pick<import('@st/worldbuilding/server').Ports, 'readEntry' | 'readCardSettings' | 'findCharacters' | 'readKeyEntries' | 'readKeySuggestions' | 'editEntry' | 'createEntry' | 'deleteEntry' | 'restoreEntry' | 'moveEntryToWorld' | 'copyEntryToWorld' | 'duplicateEntry' | 'applySortAsOrder' | 'placeInWorldOrder'>}
+ * @returns {Pick<import('@st/worldbuilding/server').Ports, 'readEntry' | 'readCardSettings' | 'findCharacters' | 'readKeyEntries' | 'readKeySuggestions' | 'editEntry' | 'undoEdit' | 'createEntry' | 'removeEntry' | 'restoreEntry' | 'putEntryInWorld' | 'undoPutIn' |'duplicateEntry' | 'applySortAsOrder' | 'placeInWorldOrder'>}
  */
 export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
     const actorOf = (/** @type {import('@st/worldbuilding/server').Who} */ who) => ({ user: who.user.handle, session: who.session });
@@ -370,36 +351,14 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
         };
     };
 
-    /**
-     * @param {import('@st/worldbuilding/server').Who} who
-     * @param {string} book
-     * @param {string} entry
-     * @param {string} toBook
-     * @param {boolean} keep copy instead of move
-     */
-    const transferEntry = async (who, book, entry, toBook, keep) => {
-        const lib = await libOf(who.user);
-        const [from, to] = [await worldKey(lib, BigInt(book)), await worldKey(lib, BigInt(toBook))];
-        if (from === null) return (await lib.books.bookForm(BigInt(book))) === null ? 'missing' : { rejected: CARD_ENTRY_STAYS };
-        if (to === null) return (await lib.books.bookForm(BigInt(toBook))) === null ? { rejected: 'That world no longer exists.' } : { rejected: CARD_ENTRY_STAYS };
-        const e = await lib.books.entryIn(BigInt(book), BigInt(entry));
-        if (!e) return 'no entry';
-        const moved = await lib.books.transplant({ source: from, target: to, uid: e.key.slice(e.key.indexOf(':') + 1), deleteOriginal: !keep }, actorOf(who));
-        if (moved === 'no source') return 'missing';
-        if (moved === 'no entry') return 'no entry';
-        if (moved === 'no target') return { rejected: 'That world no longer exists.' };
-        if (moved === 'full') return { rejected: 'That world has no free entry number left.' };
-        return { entry: String(moved.id), unreachableLoops: moved.unreachableLoops };
-    };
     return {
         async readCardSettings(user, book, entries, tokens) {
             const lib = await libOf(user);
             const b = BigInt(book);
-            const form = await lib.books.bookForm(b);
             /** @type {bigint[]} */
             const versions = await lib.store.worldQuery('lastChanges', { entities: entries.map(BigInt) });
             const stored = await Promise.all(entries.map(entry => lib.books.entryIn(b, BigInt(entry), { shown: true })));
-            const worlds = stored.map(one => (one && form ? entryAsWorld(one, form.form) : null));
+            const worlds = stored.map(one => (one ? entryAsWorld(one) : null));
             const counts = tokens ? (await countTokens(user, worlds.flatMap(world => (world ? [String(world.content ?? '')] : []))))?.counts ?? null : null;
             let counted = 0;
             return worlds.map((world, at) => {
@@ -426,16 +385,19 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
             const entryContent = await lib.store.worldQuery('worldbuildingEntry', { book: b, entry: e });
             if (entryContent === null) return null;
             if (entryContent.deleted || entryContent.damaged) return entryContent;
-            const [stored, form] = await Promise.all([lib.books.entryIn(b, e), lib.books.bookForm(b)]);
-            const asWorld = stored && form ? entryAsWorld(stored, form.form) : {};
+            const { deleted, entryKey, label, title, keys, text, relations } = entryContent;
+            const stored = await lib.books.entryIn(b, e);
+            const asWorld = stored ? entryAsWorld(stored) : {};
             const { settings, differs } = entrySettingsOf(asWorld);
             const counted = await countTokens(user, [entryContent.text]);
             const found = (await (await referencesOf(context, b)).links(b, e, entryContent.text, { maxReads: textLinkReads })) ?? { links: [], complete: true };
             const linked = [...new Set(found.links.map(link => link.entry))];
             const linkedPictures = new Map((await picturesOf(lib, b, linked)).map((picture, i) => [linked[i], picture]));
             return {
-                ...entryContent,
+                deleted, entryKey, label, title, keys, text, relations,
+                ownId: String(entryContent.entry),
                 version: String(entryContent.version),
+                alsoIn: entryContent.alsoIn.map((/** @type {{ place: bigint, book: bigint, key: string }} */ other) => ({ book: String(other.book), name: other.key, entry: String(other.place) })),
                 picture: entryContent.picture === null ? null : storedImageUrl(entryContent.picture),
                 links: found.links.map(link => ({ ...link, entry: String(link.entry), picture: linkedPictures.get(link.entry) ?? null })),
                 linksComplete: found.complete,
@@ -449,7 +411,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
         },
         async findCharacters(user, { query, limit }) {
             const lib = await libOf(user);
-            const found = await lib.query({ search: query, limit, includeGroups: false, includeTotal: false, sortField: 'search', tieSortField: 'name', tieSortOrder: 'asc' });
+            const found = await lib.query({ search: query, limit, includeTotal: false, sortField: 'search', tieSortField: 'name', tieSortOrder: 'asc' });
             const rows = found === 'invalid-cursor' ? [] : /** @type {{ type?: unknown, id?: unknown }[]} */ (found.rows ?? []);
             const avatars = rows.flatMap(r => (r.type === 'character' && typeof r.id === 'string' && isCharacterFilename(r.id) ? [r.id] : []));
             const entities = await lib.entities(await lib.ids(TYPE.character, avatars));
@@ -471,11 +433,13 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
             const lib = await libOf(user);
             return lib.store.worldQuery('worldbuildingKeyEntries', { book: BigInt(book), entry: BigInt(entry), key, limit });
         },
-        async editEntry(who, book, entry, edit, version) {
+        async editEntry(who, book, entry, edit, version, scope) {
             const lib = await libOf(who.user);
-            const done = await lib.books.editEntryById(BigInt(book), BigInt(entry), current => editedEntry(current, edit), actorOf(who), version === null ? null : BigInt(version));
-            if (typeof done !== 'object' || !('conflict' in done)) return done;
-            return { conflict: { book, entry, version: String(done.conflict.version), fields: done.conflict.fields.map(conflictFieldView) } };
+            return entryEdited(book, entry, await lib.books.editEntryById(BigInt(book), BigInt(entry), current => editedEntry(current, edit), actorOf(who), version === null ? null : BigInt(version), scope));
+        },
+        async undoEdit(who, book, entry, undo) {
+            const lib = await libOf(who.user);
+            return entryEdited(book, entry, await lib.books.undoEdit(BigInt(book), BigInt(entry), undo, actorOf(who)));
         },
         async createEntry(who, book, { after, name, relation }, loopCheckLimit) {
             const lib = await libOf(who.user);
@@ -488,34 +452,41 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
             if (made === 'missing' || 'rejected' in made) return made;
             return { entry: String(made.entry), unreachableLoops: made.unreachableLoops };
         },
-        async deleteEntry(who, book, entry) {
+        async removeEntry(who, book, entry, how) {
             const lib = await libOf(who.user);
             const [b, e] = [BigInt(book), BigInt(entry)];
-            if ((await lib.books.bookForm(b)) === null) return 'missing';
+            if (await worldKey(lib, b) === null) return 'missing';
             /** @type {(import('@st/worldbuilding/protocol').Named | null)[]} */
             const [label] = await lib.store.worldQuery('worldbuildingLabels', { book: b, entities: [e] });
             if (!label) return 'no entry';
             const set = await lib.books.newDeleteSet();
-            const done = await lib.books.deleteEntryById(b, e, actorOf(who), set);
-            if (typeof done === 'string' || 'rejected' in done) return done;
+            const done = await lib.books.removeEntry(b, e, how, actorOf(who), set);
+            if (typeof done === 'string') return done;
             return { label, set: String(set), unreachableLoops: done.unreachableLoops };
         },
         async restoreEntry(who, book, entry) {
             const lib = await libOf(who.user);
-            const done = await lib.books.restoreIn(BigInt(book), BigInt(entry), actorOf(who));
-            if (done === 'full') return { rejected: 'This world has no free entry number left.' };
-            if (typeof done === 'string') return done;
-            return { unreachableLoops: done.unreachableLoops };
+            return lib.books.restoreIn(BigInt(book), BigInt(entry), actorOf(who));
         },
-        moveEntryToWorld: (who, book, entry, toBook) => transferEntry(who, book, entry, toBook, false),
-        copyEntryToWorld: (who, book, entry, toBook) => transferEntry(who, book, entry, toBook, true),
+        async putEntryInWorld(who, book, entry, toBook, takeOut) {
+            const lib = await libOf(who.user);
+            if (await worldKey(lib, BigInt(toBook)) === null) return { rejected: 'That world no longer exists.' };
+            const set = takeOut ? await lib.books.newDeleteSet() : null;
+            const put = await lib.books.putIn(BigInt(book), BigInt(entry), BigInt(toBook), { takeOut, set }, actorOf(who));
+            if (typeof put === 'string' || 'rejected' in put) return put;
+            return { entry: String(put.entry), set: set === null ? null : String(set), unreachableLoops: put.unreachableLoops };
+        },
+        async undoPutIn(who, book, entry, from) {
+            const lib = await libOf(who.user);
+            return lib.books.undoPutIn(BigInt(book), BigInt(entry), from === null ? null : { book: BigInt(from.book), set: BigInt(from.set) }, actorOf(who));
+        },
         async placeInWorldOrder(who, book, entry, after) {
             const lib = await libOf(who.user);
-            return lib.books.placeInWorldOrder(BigInt(book), BigInt(entry), after === null ? null : BigInt(after));
+            return lib.books.placeInWorldOrder(BigInt(book), BigInt(entry), after === null ? null : BigInt(after), actorOf(who));
         },
-        async applySortAsOrder(who, book, sort, numbering) {
+        async applySortAsOrder(who, book, sort, numbering, scope) {
             const lib = await libOf(who.user);
-            return lib.books.applySortAsOrder(BigInt(book), sort, numbering, actorOf(who));
+            return lib.books.applySortAsOrder(BigInt(book), sort, numbering, actorOf(who), scope);
         },
         async duplicateEntry(who, book, entry, loopCheckLimit) {
             const lib = await libOf(who.user);

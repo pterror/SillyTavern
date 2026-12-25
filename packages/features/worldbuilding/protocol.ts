@@ -338,8 +338,14 @@ export const entrySettingsFields = {
 
 export type EntrySettings = v.InferOutput<v.ObjectSchema<typeof entrySettingsFields, undefined>>;
 
+// Another world the entry is in, where it is `entry`.
+export type AlsoIn = { book: string; name: string; entry: string };
+
+// `entry` is the entry in this world; `ownId` is the same in every world it is in.
 export type OpenEntryView = EntryAt & {
     deleted: false;
+    ownId: string;
+    alsoIn: AlsoIn[];
     entryKey: string;
     version: EntryVersion;
     label: Named;
@@ -418,15 +424,13 @@ export type NameSuggestion = {
     marked: number;
 };
 
-// `inCurrentChat`: a reply in the tab's chat reads this world. `cameWith`: the character whose embedded lorebook this is
-// (stored on its card); such a world is not listed in WorldsView and opens via its character.
+// `inCurrentChat`: a reply in the tab's chat reads this world.
 export type OpenWorldView = World & {
     nameSuggestion: NameSuggestion | null;
     description: string;
     descriptionTokens: number | null;
     descriptionTokensKey: string | null;
     inCurrentChat: boolean;
-    cameWith: Named | null;
 };
 
 export type WorldView = OpenWorldView | { id: null };
@@ -616,8 +620,21 @@ export type SelectionView =
 
 export type RelationTo = v.InferOutput<typeof relationTo>;
 
-// `set`: the delete's id, passed to undoDelete. `one`: the entry's label when a single entry was deleted.
+// Entries were deleted or taken out of the world. `set`: passed to undoDelete. `one`: the entry's label when it was one.
 export type Deleted = { deleted: { book: string; set: string; one: Named | null } };
+
+export type EditScope = 'everywhere' | 'here';
+
+export type EntryUndo = v.InferOutput<typeof entryUndo>;
+
+// An entry was edited; passed to undoEdit.
+export type Edited = { undo: EntryUndo };
+
+// Where an entry was before it was moved to another world, and the id it was taken out under; null if it stayed there.
+export type MovedFrom = v.InferOutput<typeof movedFrom>;
+
+// An entry was put in world `book`, where it is `entry`; passed to undoPutIn.
+export type PutIn = { putIn: { book: string; entry: string; from: MovedFrom } };
 
 export type BulkAction = v.InferOutput<typeof bulkAction>;
 
@@ -676,7 +693,15 @@ const relationNamed = { book: entityId, entry: entityId, kind: kindId, target: e
 
 const entryNamed = { book: entityId, entry: entityId };
 const entryVersion = v.pipe(v.string(), v.regex(/^\d{1,20}$/));
-const editedEntry = { ...entryNamed, version: entryVersion };
+// An entry can be in several worlds. `here`: this world gets an entry of its own with the edit; the others keep theirs.
+const inScope = { scope: v.optional(v.picklist(['everywhere', 'here']), 'everywhere') };
+const editedEntry = { ...entryNamed, version: entryVersion, ...inScope };
+// Two versions of the entry, or, for an edit made only here, the entry the world had and the one it got.
+const entryUndo = v.union([
+    v.strictObject({ before: entryVersion, after: entryVersion }),
+    v.strictObject({ was: entityId, copy: entityId, after: entryVersion }),
+]);
+const movedFrom = v.nullable(v.strictObject({ book: entityId, set: entryVersion }));
 const worldName = v.pipe(v.string(), v.trim(), v.minLength(1, 'Enter a world name.'));
 const fitsOneEntry = <T extends { layout: OverviewLayout }>(overviewRequest: T) =>
     requestFitsBudget(1, overviewRequest.layout);
@@ -764,12 +789,13 @@ const filterKey = v.pipe(v.string(), v.minLength(1), v.maxLength(512));
 const filterItem = v.union([v.strictObject({ character: filterKey }), v.strictObject({ tag: filterKey })]);
 const bulkAction = v.union([
     v.strictObject({ delete: v.literal(true) }),
-    v.strictObject({ set: settingsChange }),
+    v.strictObject({ takeOut: v.literal(true) }),
+    v.strictObject({ set: settingsChange, ...inScope }),
     v.strictObject({ moveTo: relationTo }),
     v.strictObject({ alsoPutIn: relationTo }),
     v.strictObject({ moveToWorld: entityId }),
-    v.strictObject({ copyToWorld: entityId }),
-    v.strictObject({ fillTitles: v.literal(true) }),
+    v.strictObject({ putIn: entityId }),
+    v.strictObject({ fillTitles: v.literal(true), ...inScope }),
 ]);
 
 export const actions = {
@@ -808,6 +834,7 @@ export const actions = {
     'worldbuilding.addKeys': v.object({
         ...entryNamed,
         version: v.nullable(entryVersion),
+        ...inScope,
         keys: v.pipe(v.array(keyText), v.minLength(1)),
         as: keyAs,
     }),
@@ -825,6 +852,8 @@ export const actions = {
             v.strictObject({ remove: filterItem }),
         ]),
     }),
+    // `undo`: from the edit's `Edited` answer.
+    'worldbuilding.undoEdit': v.object({ ...entryNamed, undo: entryUndo }),
     'worldbuilding.findCharacters': v.object({ query: v.string() }),
     'worldbuilding.createEntry': v.object({
         book: entityId,
@@ -834,10 +863,16 @@ export const actions = {
         open: v.nullable(v.object({ backlinks: backlinksViewport })),
         loopCheckLimit,
     }),
+    // Deletes the entry in every world it is in.
     'worldbuilding.deleteEntry': v.object(entryNamed),
+    // An entry that is in no other world is deleted by this.
+    'worldbuilding.takeOutEntry': v.object(entryNamed),
     'worldbuilding.restoreEntry': v.object(entryNamed),
     'worldbuilding.moveEntryToWorld': v.object({ ...entryNamed, toBook: entityId }),
-    'worldbuilding.copyEntryToWorld': v.object({ ...entryNamed, toBook: entityId }),
+    // Puts the same entry in another world too.
+    'worldbuilding.putEntryInWorld': v.object({ ...entryNamed, toBook: entityId }),
+    // The fields of a `PutIn` answer.
+    'worldbuilding.undoPutIn': v.object({ ...entryNamed, from: movedFrom }),
     'worldbuilding.duplicateEntry': v.object({ ...entryNamed, loopCheckLimit }),
     // Moves the entry in the world's own order to right after `after`, or first when null.
     'worldbuilding.placeInWorldOrder': v.object({ ...entryNamed, after: v.nullable(entityId) }),
@@ -847,6 +882,7 @@ export const actions = {
         start: v.pipe(wholeNumber, v.minValue(0)),
         step: v.pipe(wholeNumber, v.minValue(1)),
         ascending: v.boolean(),
+        ...inScope,
     }),
     'worldbuilding.openWorlds': v.object({}),
     // `reply`: a stored reply of the tab's chat; its activation fills `triggeredBy`.
@@ -856,12 +892,13 @@ export const actions = {
     }),
     'worldbuilding.setWorldDescription': v.object({ book: entityId, description: v.string() }),
     // The picture is the request's upload. `entry` null: the world's picture.
-    'worldbuilding.setPicture': v.object({ book: entityId, entry: v.nullable(entityId) }),
-    'worldbuilding.removePicture': v.object({ book: entityId, entry: v.nullable(entityId) }),
+    'worldbuilding.setPicture': v.object({ book: entityId, entry: v.nullable(entityId), ...inScope }),
+    'worldbuilding.removePicture': v.object({ book: entityId, entry: v.nullable(entityId), ...inScope }),
     'worldbuilding.createWorld': v.object({ name: worldName, ...opensWorld }),
     'worldbuilding.renameWorld': v.object({ book: entityId, name: worldName }),
     'worldbuilding.duplicateWorld': v.object({ book: entityId, ...opensWorld }),
     'worldbuilding.deleteWorld': v.object({ book: entityId }),
+    'worldbuilding.restoreWorld': v.object({ book: entityId }),
     'worldbuilding.importWorld': v.object(opensWorld),
     'worldbuilding.exportWorld': v.object({ book: entityId }),
     'worldbuilding.setGlobal': v.object({

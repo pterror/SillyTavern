@@ -103,7 +103,12 @@ import type {
     ViewsView,
     ConflictNotice,
     Deleted,
+    Edited,
+    EditScope,
+    EntryUndo,
     EntryVersion,
+    MovedFrom,
+    PutIn,
 } from './protocol.ts';
 import * as v from 'valibot';
 import { contextKey, defineFeature, entity, patch, patchOf, sessionState } from '@st/server-ui';
@@ -194,6 +199,9 @@ export type EntryCreation = {
 
 export type EntryWriteRejection = 'missing' | 'no entry' | { rejected: string };
 
+// `undo` null: the edit changed nothing, or was itself the undo of an edit made only here.
+export type EntryEditResult = { undo: EntryUndo | null } | EntryWriteRejection | ConflictNotice;
+
 export type NewWorld = { book: string } | { rejected: string };
 
 export type ResultsQuery = {
@@ -275,18 +283,19 @@ export type Ports = {
     worldName(user: User, book: string): Promise<string | null>;
     // Whether a reply in the tab's chat reads the world; false without a chat.
     chatReadsWorld(context: ViewContext, book: string): Promise<boolean>;
-    // The character's embedded lorebook, or null.
+    // The character's main lorebook, or null.
     characterBook(user: User, character: string): Promise<string | null>;
     worldNamed(user: User, name: string): Promise<string | null>;
     entryOfUid(user: User, book: string, uid: number): Promise<string | null>;
     setWorldDescription(who: Who, book: string, description: string): Promise<'ok' | 'missing'>;
-    // `entry` null: the world's own picture; `file` null removes it.
+    // `entry` null: the world's own picture, 'ok' when done; `file` null removes it.
     setPicture(
         who: Who,
         book: string,
         entry: string | null,
         file: Upload | null,
-    ): Promise<'ok' | 'missing' | 'no entry' | { rejected: string }>;
+        scope: EditScope,
+    ): Promise<'ok' | EntryEditResult>;
     // Full body and metadata, with at most `relations` relations.
     readCard(
         user: User,
@@ -302,14 +311,14 @@ export type Ports = {
     createWorld(who: Who, name: string): Promise<NewWorld>;
     renameWorld(who: Who, book: string, name: string): Promise<'ok' | 'missing' | { rejected: string }>;
     duplicateWorld(who: Who, book: string): Promise<NewWorld | 'missing'>;
-    deleteWorld(who: Who, book: string): Promise<'ok' | 'missing' | { rejected: string }>;
+    // Puts the world in the bin.
+    deleteWorld(who: Who, book: string): Promise<'ok' | 'missing'>;
+    // Out of the bin, under another name if its own was given away.
+    restoreWorld(who: Who, book: string): Promise<'ok' | 'missing'>;
     importWorld(who: Who, file: Upload): Promise<NewWorld>;
-    exportWorld(user: User, book: string): Promise<ExportedWorld | null | { rejected: string }>;
+    exportWorld(user: User, book: string): Promise<ExportedWorld | null>;
     // Atomic: all of `changes` in one write, or none.
-    setGlobal(
-        who: Who,
-        changes: { book: string; isGlobal: boolean }[],
-    ): Promise<'ok' | 'missing' | { rejected: string }>;
+    setGlobal(who: Who, changes: { book: string; isGlobal: boolean }[]): Promise<'ok' | 'missing'>;
     markTitleKeysAsNames(who: Who, book: string): Promise<NameSuggestionChange>;
     declineNameSuggestion(who: Who, book: string): Promise<NameSuggestionChange>;
     undoMarkTitleKeysAsNames(who: Who, book: string): Promise<NameSuggestionChange>;
@@ -332,7 +341,7 @@ export type Ports = {
     readLoopsLeftByJobs(user: User, book: string): Promise<UnreachableLoop[]>;
     // `walkSteps`: max keys a chips-only count's walk reads.
     readSelection(user: User, selection: SessionSelection, walkSteps: number): Promise<SelectionCount | null>;
-    // A delete returns `deleted`: its id (`set`) and the entry's label when it deleted a single entry.
+    // An action that takes entries out of the world returns `deleted`: its id (`set`) and the entry's label if it was one.
     startBulk(
         who: Who,
         selection: SessionSelection,
@@ -389,35 +398,43 @@ export type Ports = {
         entry: string,
         edit: EntryEdit,
         version: EntryVersion | null,
-    ): Promise<'ok' | EntryWriteRejection | ConflictNotice>;
+        scope: EditScope,
+    ): Promise<EntryEditResult>;
+    undoEdit(who: Who, book: string, entry: string, undo: EntryUndo): Promise<EntryEditResult>;
     createEntry(
         who: Who,
         book: string,
         creation: EntryCreation,
         loopCheckLimit: number,
     ): Promise<{ entry: string; unreachableLoops: UnreachableLoop[] } | 'missing' | { rejected: string }>;
-    deleteEntry(
+    // `delete`: in every world it is in. `takeOut`: only from this one, which deletes an entry that is in no other.
+    removeEntry(
         who: Who,
         book: string,
         entry: string,
+        how: 'takeOut' | 'delete',
     ): Promise<{ label: Named; set: string; unreachableLoops: UnreachableLoop[] } | EntryWriteRejection>;
     restoreEntry(
         who: Who,
         book: string,
         entry: string,
     ): Promise<{ unreachableLoops: UnreachableLoop[] } | EntryWriteRejection>;
-    moveEntryToWorld(
+    // Puts the same entry in `toBook` too, at the end of its order; `takeOut`: and takes it out of `book`. `entry`: the
+    // entry in `toBook`. `set`: the id it was taken out under; null if it stayed.
+    putEntryInWorld(
         who: Who,
         book: string,
         entry: string,
         toBook: string,
-    ): Promise<{ entry: string; unreachableLoops: UnreachableLoop[] } | EntryWriteRejection>;
-    copyEntryToWorld(
+        takeOut: boolean,
+    ): Promise<{ entry: string; set: string | null; unreachableLoops: UnreachableLoop[] } | EntryWriteRejection>;
+    // `book` and `entry` are where it was put. `unreachableLoops`: in the world a moved entry went back to, else in `book`.
+    undoPutIn(
         who: Who,
         book: string,
         entry: string,
-        toBook: string,
-    ): Promise<{ entry: string; unreachableLoops: UnreachableLoop[] } | EntryWriteRejection>;
+        from: MovedFrom,
+    ): Promise<{ unreachableLoops: UnreachableLoop[] } | EntryWriteRejection>;
     duplicateEntry(
         who: Who,
         book: string,
@@ -431,6 +448,7 @@ export type Ports = {
         book: string,
         sort: ViewSort,
         numbering: { start: number; step: number; ascending: boolean },
+        scope: EditScope,
     ): Promise<{ changed: number } | 'missing' | { rejected: string }>;
 };
 
@@ -482,6 +500,7 @@ const VIEWS_OF_A_WORLD = [
     BULK_JOBS_VIEW,
 ];
 
+const ALREADY_THERE = 'The entry is already in that world.';
 const NO_WORLD_OPEN = 'No world open.';
 const WORLD_MISSING = 'World not found.';
 const NO_SUCH_KIND = 'Relation type not found.';
@@ -1002,16 +1021,47 @@ export function worldbuildingFeature(ports: Ports) {
         return { rejected: rejection.rejected };
     };
 
+    const editAnswer = (done: EntryEditResult): ActionResult => {
+        if (typeof done === 'string' || 'rejected' in done) return rejectedWrite(done);
+        if ('conflict' in done) return { rejected: CHANGED_ELSEWHERE, outcome: done };
+        const edited: Edited | null = done.undo === null ? null : { undo: done.undo };
+        return { changed: [], own: [ENTRY_VIEW], ...(edited === null ? {} : { outcome: edited }) };
+    };
+
     const entryEdited = async (
         context: ActionContext,
-        { book, entry, version }: { book: string; entry: string; version: EntryVersion | null },
+        {
+            book,
+            entry,
+            version,
+            scope,
+        }: { book: string; entry: string; version: EntryVersion | null; scope: EditScope },
         edit: EntryEdit,
+    ): Promise<ActionResult> => editAnswer(await ports.editEntry(who(context), book, entry, edit, version, scope));
+
+    const entryRemoved = async (
+        context: ActionContext,
+        { book, entry }: EntryAt,
+        how: 'takeOut' | 'delete',
     ): Promise<ActionResult> => {
-        const done = await ports.editEntry(who(context), book, entry, edit, version);
-        if (done === 'ok') return { changed: [], own: [ENTRY_VIEW] };
-        if (typeof done === 'object' && 'conflict' in done) return { rejected: CHANGED_ELSEWHERE, outcome: done };
-        return rejectedWrite(done);
+        const done = await ports.removeEntry(who(context), book, entry, how);
+        if (typeof done === 'string' || 'rejected' in done) return rejectedWrite(done);
+        const open = entryOf(context.session);
+        const lastChange = { ...NOTHING_CHANGED, loops: { book, found: done.unreachableLoops } };
+        const closes = open?.book === book && open.openEntry.entry === entry;
+        if (closes) rememberEntry(context.session, null, { lastChange });
+        else remember(context.session, { lastChange });
+        const deletion: Deleted = { deleted: { book, set: done.set, one: done.label } };
+        return {
+            changed: [LAST_CHANGE_VIEW, ...(closes ? [ENTRY_VIEW, BACKLINKS_VIEW] : [])],
+            own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW, ...(closes ? [ENTRY_VIEW, BACKLINKS_VIEW] : [])],
+            outcome: deletion,
+        };
     };
+
+    const putInAnswer = (from: string, book: string, { entry, set }: { entry: string; set: string | null }): PutIn => ({
+        putIn: { book, entry, from: set === null ? null : { book: from, set } },
+    });
 
     const readEntryView = async (context: ViewContext): Promise<EntryView> => {
         const open = entryOf(context.session);
@@ -1453,15 +1503,8 @@ export function worldbuildingFeature(ports: Ports) {
         }
     };
 
-    const pictureChanged = (
-        done: 'ok' | 'missing' | 'no entry' | { rejected: string },
-        entry: string | null,
-    ): ActionResult => {
-        if (done === 'missing') return { rejected: WORLD_MISSING };
-        if (done === 'no entry') return rejectedWrite(done);
-        if (done !== 'ok') return { rejected: done.rejected };
-        return entry === null ? { changed: [], own: [WORLD_VIEW] } : { changed: [], own: [ENTRY_VIEW] };
-    };
+    const pictureChanged = (done: 'ok' | EntryEditResult): ActionResult =>
+        done === 'ok' ? { changed: [], own: [WORLD_VIEW] } : editAnswer(done);
 
     const rendered = (
         views: Record<string, (context: ViewContext) => Promise<object> | AsyncIterable<unknown>>,
@@ -1504,13 +1547,16 @@ export function worldbuildingFeature(ports: Ports) {
             'worldbuilding.createEntry': 'steps',
             'worldbuilding.deleteEntry': 'steps',
             'worldbuilding.restoreEntry': 'steps',
+            'worldbuilding.takeOutEntry': 'steps',
             'worldbuilding.moveEntryToWorld': 'steps',
-            'worldbuilding.copyEntryToWorld': 'steps',
+            'worldbuilding.putEntryInWorld': 'steps',
+            'worldbuilding.undoPutIn': 'steps',
             'worldbuilding.duplicateEntry': 'steps',
             'worldbuilding.createWorld': 'steps',
             'worldbuilding.duplicateWorld': 'steps',
             'worldbuilding.importWorld': 'steps',
             'worldbuilding.deleteWorld': 'steps',
+            'worldbuilding.restoreWorld': 'steps',
             'worldbuilding.markTitleKeysAsNames': 'steps',
             'worldbuilding.undoMarkTitleKeysAsNames': 'steps',
             'worldbuilding.saveView': 'steps',
@@ -1806,21 +1852,8 @@ export function worldbuildingFeature(ports: Ports) {
                           own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW],
                       };
             },
-            'worldbuilding.deleteEntry': async (context, { book, entry }) => {
-                const done = await ports.deleteEntry(who(context), book, entry);
-                if (typeof done === 'string' || 'rejected' in done) return rejectedWrite(done);
-                const open = entryOf(context.session);
-                const lastChange = { ...NOTHING_CHANGED, loops: { book, found: done.unreachableLoops } };
-                const closes = open?.book === book && open.openEntry.entry === entry;
-                if (closes) rememberEntry(context.session, null, { lastChange });
-                else remember(context.session, { lastChange });
-                const deletion: Deleted = { deleted: { book, set: done.set, one: done.label } };
-                return {
-                    changed: [LAST_CHANGE_VIEW, ...(closes ? [ENTRY_VIEW, BACKLINKS_VIEW] : [])],
-                    own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW, ...(closes ? [ENTRY_VIEW, BACKLINKS_VIEW] : [])],
-                    outcome: deletion,
-                };
-            },
+            'worldbuilding.deleteEntry': (context, at) => entryRemoved(context, at, 'delete'),
+            'worldbuilding.takeOutEntry': (context, at) => entryRemoved(context, at, 'takeOut'),
             'worldbuilding.restoreEntry': async (context, { book, entry }) => {
                 const done = await ports.restoreEntry(who(context), book, entry);
                 if (typeof done === 'string' || 'rejected' in done) return rejectedWrite(done);
@@ -1835,9 +1868,10 @@ export function worldbuildingFeature(ports: Ports) {
                 };
             },
             'worldbuilding.moveEntryToWorld': async (context, { book, entry, toBook }) => {
-                if (toBook === book) return { rejected: 'The entry is already in that world.' };
-                const moved = await ports.moveEntryToWorld(who(context), book, entry, toBook);
+                if (toBook === book) return { rejected: ALREADY_THERE };
+                const moved = await ports.putEntryInWorld(who(context), book, entry, toBook, true);
                 if (typeof moved === 'string' || 'rejected' in moved) return rejectedWrite(moved);
+                const outcome = putInAnswer(book, toBook, moved);
                 const lastChange = {
                     ...NOTHING_CHANGED,
                     movedEntry: { book, entry, toBook, newEntry: moved.entry },
@@ -1847,7 +1881,7 @@ export function worldbuildingFeature(ports: Ports) {
                 const overview = overviewOf(context.session);
                 if (!overview || open?.book !== book || open.openEntry.entry !== entry) {
                     remember(context.session, { lastChange });
-                    return { changed: [LAST_CHANGE_VIEW], own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW] };
+                    return { changed: [LAST_CHANGE_VIEW], own: [OVERVIEW_VIEW, LAST_CHANGE_VIEW], outcome };
                 }
                 const worldChanges = await showWorld(context, toBook, {
                     layout: overview.layout,
@@ -1863,15 +1897,27 @@ export function worldbuildingFeature(ports: Ports) {
                     ].filter((view) => !worldChanges.opensViews.includes(view)),
                     opensViews: worldChanges.opensViews,
                     own: [WORLD_VIEW, LAST_CHANGE_VIEW],
+                    outcome,
                 };
             },
-            'worldbuilding.copyEntryToWorld': async (context, { book, entry, toBook }) => {
-                if (toBook === book) return { rejected: 'The entry is already in that world.' };
-                const copied = await ports.copyEntryToWorld(who(context), book, entry, toBook);
-                if (typeof copied === 'string' || 'rejected' in copied) return rejectedWrite(copied);
+            'worldbuilding.putEntryInWorld': async (context, { book, entry, toBook }) => {
+                if (toBook === book) return { rejected: ALREADY_THERE };
+                const put = await ports.putEntryInWorld(who(context), book, entry, toBook, false);
+                if (typeof put === 'string' || 'rejected' in put) return rejectedWrite(put);
                 remember(context.session, {
-                    lastChange: { ...NOTHING_CHANGED, createdEntry: { book: toBook, entry: copied.entry } },
+                    lastChange: { ...NOTHING_CHANGED, createdEntry: { book: toBook, entry: put.entry } },
                 });
+                return {
+                    changed: [LAST_CHANGE_VIEW],
+                    own: [WORLDS_VIEW, LAST_CHANGE_VIEW],
+                    outcome: putInAnswer(book, toBook, put),
+                };
+            },
+            'worldbuilding.undoPutIn': async (context, { book, entry, from }) => {
+                const done = await ports.undoPutIn(who(context), book, entry, from);
+                if (typeof done === 'string' || 'rejected' in done) return rejectedWrite(done);
+                const loops = { book: from?.book ?? book, found: done.unreachableLoops };
+                remember(context.session, { lastChange: { ...NOTHING_CHANGED, loops } });
                 return { changed: [LAST_CHANGE_VIEW], own: [WORLDS_VIEW, LAST_CHANGE_VIEW] };
             },
             'worldbuilding.duplicateEntry': async (context, { book, entry, loopCheckLimit }) => {
@@ -1891,16 +1937,13 @@ export function worldbuildingFeature(ports: Ports) {
                 if (done !== 'ok') return rejectedWrite(done);
                 return { changed: [], own: [OVERVIEW_VIEW] };
             },
-            'worldbuilding.applySortAsOrder': async (context, { book, start, step, ascending }) => {
+            'worldbuilding.applySortAsOrder': async (context, { book, start, step, ascending, scope }) => {
                 const overview = overviewOf(context.session);
                 if (overview?.book !== book) return { rejected: WORLD_NOT_OPEN };
                 if (overview.groupBy !== null || overview.sort.by === 'world')
                     return { rejected: 'Choose a field sort with grouping off.' };
-                const done = await ports.applySortAsOrder(who(context), book, overview.sort, {
-                    start,
-                    step,
-                    ascending,
-                });
+                const numbering = { start, step, ascending };
+                const done = await ports.applySortAsOrder(who(context), book, overview.sort, numbering, scope);
                 if (done === 'missing') return { rejected: WORLD_MISSING };
                 if ('rejected' in done) return done;
                 return { changed: [], own: [OVERVIEW_VIEW], outcome: done };
@@ -1915,12 +1958,12 @@ export function worldbuildingFeature(ports: Ports) {
                 if (done === 'missing') return { rejected: WORLD_MISSING };
                 return { changed: [], own: [WORLD_VIEW] };
             },
-            'worldbuilding.setPicture': async (context, { book, entry }) => {
+            'worldbuilding.setPicture': async (context, { book, entry, scope }) => {
                 if (!context.upload) return { rejected: 'Choose a picture.' };
-                return pictureChanged(await ports.setPicture(who(context), book, entry, context.upload), entry);
+                return pictureChanged(await ports.setPicture(who(context), book, entry, context.upload, scope));
             },
-            'worldbuilding.removePicture': async (context, { book, entry }) =>
-                pictureChanged(await ports.setPicture(who(context), book, entry, null), entry),
+            'worldbuilding.removePicture': async (context, { book, entry, scope }) =>
+                pictureChanged(await ports.setPicture(who(context), book, entry, null, scope)),
             'worldbuilding.createWorld': async (context, { name, overview }) =>
                 showNewWorld(context, await ports.createWorld(who(context), name), overview),
             'worldbuilding.renameWorld': async (context, { book, name }) => {
@@ -1934,7 +1977,6 @@ export function worldbuildingFeature(ports: Ports) {
             'worldbuilding.deleteWorld': async (context, { book }) => {
                 const done = await ports.deleteWorld(who(context), book);
                 if (done === 'missing') return { rejected: WORLD_MISSING };
-                if (done !== 'ok') return { rejected: done.rejected };
                 dropWorldState(book);
                 return {
                     changed: [
@@ -1953,6 +1995,11 @@ export function worldbuildingFeature(ports: Ports) {
                     own: [WORLDS_VIEW],
                 };
             },
+            'worldbuilding.restoreWorld': async (context, { book }) => {
+                const done = await ports.restoreWorld(who(context), book);
+                if (done === 'missing') return { rejected: WORLD_MISSING };
+                return { changed: [], own: [WORLDS_VIEW] };
+            },
             'worldbuilding.importWorld': async (context, { overview }) => {
                 if (!context.upload) return { rejected: 'Choose a file to import.' };
                 return showNewWorld(context, await ports.importWorld(who(context), context.upload), overview);
@@ -1960,13 +2007,11 @@ export function worldbuildingFeature(ports: Ports) {
             'worldbuilding.exportWorld': async (context, { book }) => {
                 const exported = await ports.exportWorld(context.user, book);
                 if (!exported) return { rejected: WORLD_MISSING };
-                if ('rejected' in exported) return { rejected: exported.rejected };
                 return { changed: [], outcome: exported };
             },
             'worldbuilding.setGlobal': async (context, { changes }) => {
                 const done = await ports.setGlobal(who(context), changes);
                 if (done === 'missing') return { rejected: WORLD_MISSING };
-                if (done !== 'ok') return { rejected: done.rejected };
                 return { changed: [], own: [WORLDS_VIEW, WORLD_VIEW] };
             },
             'worldbuilding.markTitleKeysAsNames': (context, { book }) =>
@@ -1993,6 +2038,8 @@ export function worldbuildingFeature(ports: Ports) {
             },
             'worldbuilding.changeCharacterFilter': (context, { change, ...at }) =>
                 entryEdited(context, at, { change: 'characterFilter', filter: change }),
+            'worldbuilding.undoEdit': async (context, { book, entry, undo }) =>
+                editAnswer(await ports.undoEdit(who(context), book, entry, undo)),
             'worldbuilding.findCharacters': async (context, { query }) => {
                 remember(context.session, { findingCharacters: query });
                 return { changed: [], opensViews: [CHARACTERS_FOUND_VIEW] };
