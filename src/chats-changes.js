@@ -2,8 +2,10 @@
  * What pages do to chats (`packages/features/chats`).
  */
 import { draftOwnerOf } from './chat-drafts.js';
-import { NO_CHARACTER, NO_CHAT, refusedFor, said } from './chat-refusals.js';
+import { NO_CHARACTER, NO_CHAT, NO_MESSAGE, refusedFor, said } from './chat-refusals.js';
 import { tabChat } from './chat-request.js';
+import { scannedMessageCount, timedEffectChange } from './chat-timed-effects.js';
+import { pointNamed } from './chats-reads.js';
 import { basedOn } from './entity-values.js';
 import { FIELD, HISTORY_PICTURE_FIELD } from './library-codes.js';
 import { NoSuchSpeaker, areCharacters } from './messages-as.js';
@@ -132,6 +134,17 @@ export function chatChanges({ shows, historyDeleted }) {
             return changePoint(chat, context, at, now => ({
                 people: now.map(({ character, muted }) => ({ character, muted: asked.get(String(character))?.muted ?? muted })).sort((a, b) => placeOf(a) - placeOf(b)),
             }));
+        })),
+
+        chatTimedEffect: moving(inChat(async (chat, { at, entry, effect, active }, context) => {
+            const { lib, chats } = chat.store;
+            const point = await pointNamed(chat, at);
+            if (!point) return { refused: NO_MESSAGE };
+            const line = point.at === null ? [] : await lib.store.chatQuery('path', { tree: chat.tree, at: point.at });
+            const start = scannedMessageCount((await chats.sent(chat.tree, line)).messages);
+            const change = await timedEffectChange(lib, { entry: BigInt(entry), effect, active, start });
+            if (!change) return { refused: `That entry has no ${effect}.` };
+            return changePoint(chat, context, at, () => (change.value === undefined ? { unset: [change.key] } : { set: { [change.key]: change.value } }));
         })),
 
         chatDescribe: inChat(describe),

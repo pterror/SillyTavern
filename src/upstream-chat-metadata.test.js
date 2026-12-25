@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
-import { backgroundOfCss, fromUpstreamMetadata } from './upstream-chat-metadata.js';
-import { singles } from './settings-cascade.js';
+import { backgroundOfCss, cssOfBackground } from './upstream-chat-metadata.js';
 
 test('reads background name from a stored CSS url', () => {
     expect(backgroundOfCss('url("backgrounds/a%20b.png")')).toBe('a b.png');
@@ -11,13 +10,6 @@ test('reads background name from a stored CSS url', () => {
     expect(backgroundOfCss('')).toBeNull();
 });
 
-test('imports locked background as chat background statement', () => {
-    expect(fromUpstreamMetadata({ custom_background: 'url("backgrounds/tavern.png")', note_prompt: 'x' })).toEqual({ metadata: { note_prompt: 'x' }, statements: singles({ 'background/name': 'tavern.png' }) });
-    expect(fromUpstreamMetadata({ custom_background: '', note_prompt: 'x' })).toEqual({ metadata: { note_prompt: 'x' }, statements: [] });
-    expect(fromUpstreamMetadata({ note_prompt: 'x' })).toEqual({ metadata: { note_prompt: 'x' }, statements: [] });
-});
-
-test('imports locked persona as chat persona statement', () => {
-    expect(fromUpstreamMetadata({ persona: 'ann.png', note_prompt: 'x' })).toEqual({ metadata: { note_prompt: 'x' }, statements: singles({ persona: 'ann.png' }) });
-    expect(fromUpstreamMetadata({ persona: '', note_prompt: 'x' })).toEqual({ metadata: { note_prompt: 'x' }, statements: [] });
+test('writes the css url it reads', () => {
+    for (const name of ['a b.png', 'user/images/C/x y.png']) expect(backgroundOfCss(cssOfBackground(name))).toBe(name);
 });

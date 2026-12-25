@@ -74,6 +74,13 @@ export const actions = {
     'chats.join': v.object({ ...point, character: id, muted: v.optional(v.boolean(), false) }),
     'chats.leave': v.object({ ...point, character: id }),
     'chats.arrange': v.object({ ...point, people }),
+    // Starts or ends an effect of an entry at the point, by the entry's own id, for as long as its settings say.
+    'chats.timedEffect': v.object({
+        ...point,
+        entry: id,
+        effect: v.picklist(['sticky', 'cooldown']),
+        active: v.boolean(),
+    }),
     // null takes the name or picture away. `picture`: the path of a stored image.
     'chats.describe': v.object({
         history: id,

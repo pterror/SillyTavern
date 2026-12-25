@@ -4,6 +4,7 @@ import path from 'node:path';
 import writeFileAtomic from 'write-file-atomic';
 
 import { parseChatFile } from './chat-header.js';
+import { importUpstreamChat } from './upstream-chat.js';
 import { newSessionKey } from './chat-engine.js';
 import { readReasoningFormat, splitImportedReasoning } from './reply-reasoning.js';
 import { normalizeGroupRecord } from './group-id.js';
@@ -173,7 +174,6 @@ async function runImport(store, directories) {
         }
         const at = await settingsContextOf(directories, 'history' in owner ? { point: { tree, at: null } } : owner);
         const messages = splitImportedReasoning(/** @type {Record<string, any>[]} */ (parsed.messages), readReasoningFormat(directories, at));
-        const { importUpstreamChat } = await import('./upstream-chat.js');
         const imported = await importUpstreamChat(store, { tree, header: { ...header, chat_metadata: metadata }, messages, name, actor });
         if (!imported.ok) {
             report.notImported.push({ file: where, why: `cannot store chat: ${imported.reason}` });

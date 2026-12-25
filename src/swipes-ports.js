@@ -10,10 +10,8 @@ import { readTokenizerState } from './connection-state-header.js';
 import { baseOf, mergeApart } from './draft-merge.js';
 import { changeGreetings, writeGreeting } from './endpoints/characters.js';
 import { openTokenizer } from './endpoints/tokenizers-current.js';
-import { storedValues } from './entity-values.js';
-import { greetingModelOf } from './greeting-items.js';
+import { cardGreetingListOf } from './first-message-state.js';
 import { hashGreetingText } from './greeting-ops.js';
-import { FIELD } from './library-codes.js';
 import { greetingKey } from './message-counts.js';
 import { scopeMacroValues } from './message-macros.js';
 import { messageScopeOf } from './message-scope.js';
@@ -86,12 +84,10 @@ async function swipesOf(context, place, entries) {
 async function greetingsOf({ lib }, character) {
     const entity = await lib.character(BigInt(character));
     if (!entity) return null;
-    const { greetings, defaultId } = greetingModelOf(entity);
-    const position = greetings.findIndex(({ id }) => id === defaultId);
-    const name = storedValues(entity).values.get(FIELD.name)?.text ?? '';
+    const { ids, texts, written, defaultIndex, name } = cardGreetingListOf(entity);
     return {
-        card: { character, ids: greetings.map(({ id }) => id), greetings: greetings.map(({ text }) => text), defaultPosition: position < 0 ? null : position },
-        entries: greetings.map(({ id, text, written }) => ({ name, speaker: character, is_user: false, mes: text, extra: { greeting_id: id }, greeting: { speaker: character, id }, written: written ?? null })),
+        card: { character, ids, greetings: texts, defaultPosition: defaultIndex },
+        entries: texts.map((mes, i) => ({ name, speaker: character, is_user: false, mes, extra: { greeting_id: ids[i] }, greeting: { speaker: character, id: ids[i] }, written: written[i] })),
     };
 }
 

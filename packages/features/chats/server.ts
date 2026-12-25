@@ -96,6 +96,7 @@ export function chatsFeature(ports: Ports) {
             'chats.join': write(ports.chatJoin),
             'chats.leave': write(ports.chatLeave),
             'chats.arrange': write(ports.chatArrange),
+            'chats.timedEffect': write(ports.chatTimedEffect),
             'chats.describe': write(ports.chatDescribe),
             'chats.delete': write(ports.chatDelete),
             'chats.bookmark': write(ports.chatBookmark),

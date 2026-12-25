@@ -43,6 +43,7 @@ import { requireSessionHeader, sessionHeaderOf } from '../request-session.js';
 import { VIEW_LISTS } from '../saved-views.js';
 import { idIn, idsIn, settingsContextOf } from '../settings-reads.js';
 import { pageNameStyles, tabs, uiUser } from '../ui-wiring.js';
+import { importUpstreamChat } from '../upstream-chat.js';
 import { tagNameStyles } from './tags.js';
 import { CANDIDATE_NAME_STYLES, LIST_NAME_STYLES } from '../../public/scripts/name-scopes.js';
 
@@ -544,7 +545,6 @@ async function importFromByaf(uploadPath, context) {
         if (Array.isArray(byafData.scenarios) && byafData.scenarios.length > 0) {
             const store = await requestStore(request);
             const actor = { user: store.handle, session: sessionHeaderOf(request) ?? null };
-            const { importUpstreamChat } = await import('../upstream-chat.js');
             for (const scenario of byafData.scenarios) {
                 const chatName = sanitize(`${scenario.title || card.name} - ${humanizedDateTime()} imported`, { replacement: sanitizeSafeCharacterReplacements });
                 const chatText = ByafParser.getChatFromScenario(scenario, request.body.user_name, card.name, byafData.chatBackgrounds);

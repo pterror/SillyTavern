@@ -65,13 +65,14 @@ test('marks a new store to import upstream data once', async () => {
 
 test('imports groups, books and chats once with every swipe', async () => {
     await writeCharacter('nia.png', 'Nia');
+    await writeCharacter('ola.png', 'Ola');
     write('chats/nia/Nia - 2024-01-01@10h00m00s.jsonl', jsonl([
         { user_name: 'User', character_name: 'Nia', chat_metadata: { note_prompt: 'kept' } },
         { name: 'Nia', is_user: false, mes: 'Hello.', send_date: 'x', extra: {} },
         { name: 'User', is_user: true, mes: 'Hi!', send_date: 'x', extra: {} },
         { name: 'Nia', is_user: false, mes: 'second', send_date: 'x', extra: {}, swipe_id: 1, swipes: ['first', 'second', 'third'], swipe_info: [{ extra: {} }, { extra: {} }, { extra: {} }] },
     ]));
-    write(`groups/${GROUP_ID}.json`, JSON.stringify({ id: GROUP_ID, name: 'Party', members: ['nia.png'], chat_id: 'Party chat', chats: ['Party chat'], fav: false }));
+    write(`groups/${GROUP_ID}.json`, JSON.stringify({ id: GROUP_ID, name: 'Party', members: ['nia.png', 'ola.png'], chat_id: 'Party chat', chats: ['Party chat'], fav: false }));
     write('group chats/Party chat.jsonl', jsonl([
         { chat_metadata: {} },
         { name: 'User', is_user: true, mes: 'Hey all.', send_date: 'x', extra: {} },
@@ -156,7 +157,7 @@ test('imports a 10k-message chat in one import', async () => {
 test('imports old upstream group chat metadata into its chats', async () => {
     const id = '1700000000001';
     write(`groups/${id}.json`, JSON.stringify({
-        id, name: 'Old party', members: ['nia.png'], chat_id: 'Old now', chats: ['Old now', 'Old past', 'Old headed', 'Old gone'],
+        id, name: 'Old party', members: ['ola.png', 'nia.png'], chat_id: 'Old now', chats: ['Old now', 'Old past', 'Old headed', 'Old gone'],
         chat_metadata: { note_prompt: 'now' },
         past_metadata: { 'Old past': { note_prompt: 'past' }, 'Old headed': { note_prompt: 'group' }, 'Old gone': { note_prompt: 'gone' }, 'Old unlisted': { note_prompt: 'x' } },
     }));
@@ -167,14 +168,14 @@ test('imports old upstream group chat metadata into its chats', async () => {
 
     const run = await importUpstreamData(store, directories);
     const tree = await historyOf({ group: id });
-    const metadataOf = async (/** @type {string} */ name) => {
+    const noteAt = async (/** @type {string} */ name) => {
         const [b] = await store.lib.store.chatQuery('bookmarksNamed', { tree, name });
         const row = (await store.chats.bookmarks({ tree, limit: 500 })).rows.find(r => String(r.id) === String(b.id ?? b));
-        return /** @type {any} */ ((await store.chats.stateAt({ tree, at: row.at })).state);
+        return /** @type {any} */ ((await store.chats.stateAt({ tree, at: row.at })).state)['note:author'].text;
     };
-    assert.equal((await metadataOf('Old now')).note_prompt, 'now');
-    assert.equal((await metadataOf('Old past')).note_prompt, 'past');
-    assert.equal((await metadataOf('Old headed')).note_prompt, 'header');
+    assert.equal(await noteAt('Old now'), 'now');
+    assert.equal(await noteAt('Old past'), 'past');
+    assert.equal(await noteAt('Old headed'), 'header');
     const why = run.notImported.filter(n => n.file === `groups/${id}.json`).map(n => n.why).sort();
     assert.deepEqual(why, [
         'metadata of chat "Old gone": no chat file',

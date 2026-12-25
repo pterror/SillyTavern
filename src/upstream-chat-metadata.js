@@ -1,13 +1,3 @@
-import { singles } from './settings-cascade.js';
-import { BACKGROUND_NAME } from '../packages/features/backgrounds/settings.js';
-import { PERSONA } from '../packages/features/personas/settings.js';
-
-/** Upstream's chat metadata key for the chat's locked background, a CSS `url(...)`. */
-export const UPSTREAM_BACKGROUND_KEY = 'custom_background';
-
-/** Upstream's chat metadata key for the chat's locked persona, the persona's avatar file. */
-export const UPSTREAM_PERSONA_KEY = 'persona';
-
 /**
  * @param {string} text
  * @param {(text: string) => string} decode
@@ -21,8 +11,8 @@ function decoded(text, decode) {
 }
 
 /**
- * Converts a CSS `url(...)` to a `background/name` value: the file name for images under `backgrounds/`, else the
- * image path. Only paths contain `/`.
+ * Converts the CSS `url(...)` of a chat's locked background in upstream's metadata to a `background/name` value: the
+ * file name for images under `backgrounds/`, else the image path. Only paths contain `/`.
  * @param {unknown} css
  * @returns {string | null}
  */
@@ -34,23 +24,7 @@ export function backgroundOfCss(css) {
 }
 
 /**
- * Converts upstream chat metadata: `custom_background` becomes a `background/name` statement, `persona` a `persona`
- * statement; other keys stay metadata.
- * @param {Record<string, unknown>} metadata
- * @returns {{ metadata: Record<string, unknown>, statements: import('./settings-cascade.js').Statement[] }}
+ * @param {string} background as `backgroundOfCss` gives it
+ * @returns {string}
  */
-export function fromUpstreamMetadata(metadata) {
-    const {
-        [UPSTREAM_BACKGROUND_KEY]: css,
-        [UPSTREAM_PERSONA_KEY]: persona,
-        ...rest
-    } = metadata;
-    const background = backgroundOfCss(css);
-    return {
-        metadata: rest,
-        statements: singles({
-            [BACKGROUND_NAME.name]: background ?? undefined,
-            [PERSONA.name]: typeof persona === 'string' && persona !== '' ? persona : undefined,
-        }),
-    };
-}
+export const cssOfBackground = background => `url("${background.includes('/') ? encodeURI(background) : `backgrounds/${encodeURIComponent(background)}`}")`;
