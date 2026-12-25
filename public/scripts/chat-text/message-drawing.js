@@ -113,7 +113,8 @@ export function messageDrawing({ settings, substituteNames, mediaAllowed, autopl
     /** @param {MessageVoice} voice */
     const valuesOf = ({ macros }) => {
         const values = { ...macros?.values };
-        const about = { .../** @type {import('../macro-values.js').MentionAbout | undefined} */ (macros?.about) };
+        /** @type {import('../macro-values.js').MentionAbout} */
+        const about = Object.assign({}, macros?.about);
         const aboutOf = (/** @type {string} */ name) => about[/** @type {'user' | 'char' | 'group'} */ (name.toLowerCase())];
         return {
             get: (/** @type {string} */ source) => values[source],
