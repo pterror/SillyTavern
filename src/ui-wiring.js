@@ -868,6 +868,10 @@ const personas = personasFeature(personaPorts({
         },
     },
     range: context => settings.tabRange(context),
+    async sortOrder(context) {
+        const { values } = await settingsPorts.view(context, await settingsPorts.characterOf(context), /** @type {import('@st/settings/protocol').LevelRange} */ (FULL_RANGE));
+        return values['persona/sort_order'] === 'za' ? 'za' : 'az';
+    },
 }));
 
 /**

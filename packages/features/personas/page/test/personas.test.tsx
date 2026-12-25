@@ -6,7 +6,7 @@ import { byRole, nameOf, press, theOne } from '@st/kit/testing';
 import type { Client } from '@st/page/client';
 import { TabProvider } from '@st/page/context';
 import { data } from '@st/protocol/test-data';
-import type { Persona, PersonasView } from '../../protocol.ts';
+import type { InUseView, Persona, PersonasView } from '../../protocol.ts';
 import { Personas } from '../Personas.tsx';
 
 const cleanups: (() => void)[] = [];
@@ -14,37 +14,33 @@ afterEach(() => {
     for (const cleanup of cleanups.splice(0)) cleanup();
 });
 
-const persona = (avatar: string, name: string): Persona => ({
-    avatar,
+const persona = (character: string, name: string): Persona => ({
+    character,
     name: data(name),
-    thing: avatar,
     title: data(''),
     description: data(`${name} is {{user}}.`),
-    position: 0,
+    position: 'prompt',
     depth: 2,
-    role: 0,
+    role: 'system',
     lorebook: data(''),
-    thumbnail: `/thumbnail/${avatar}`,
-    image: `User Avatars/${avatar}`,
-    crop: null,
+    thumbnail: null,
+    elsewhere: false,
 });
 
 function mount() {
-    const [view] = createSignal<PersonasView>({
-        personas: [persona('ann.png', 'Ann'), persona('bo.png', 'Bo'), persona('cy.png', 'Cy')],
-        open: 'bo.png',
-        inUse: { avatar: 'bo.png', missing: false, level: 'user', atTop: true },
-        options: { sortOrder: 'az' },
-        chat: false,
-        nameStyles: { styles: {}, things: {} },
-    });
+    const list: PersonasView = {
+        personas: [persona('1', 'Ann'), persona('2', 'Bo'), persona('3', 'Cy')],
+        sortOrder: 'az',
+    };
+    const inUse: InUseView = { character: '2', name: 'Bo', missing: false, level: 'user', atTop: true };
+    const views: Record<string, unknown> = { personas: list, 'personas.inUse': inUse };
     const sent: { type: string; payload: unknown }[] = [];
     const client: Client = {
         send: async (type, payload) => {
             sent.push({ type, payload });
             return { ok: true };
         },
-        view: <T,>() => view as unknown as () => T | undefined,
+        view: <T,>(name: string) => createSignal(views[name])[0] as unknown as () => T | undefined,
         write: () => {},
         flush: async () => true,
         keptView: () => ({ now: () => undefined, before: () => undefined }),
@@ -52,6 +48,8 @@ function mount() {
         reread: async () => {},
         version: () => 0,
     };
+    const remove = vi.fn(async (_characters: readonly string[]) => {});
+    const nothing = async () => {};
     const host = document.createElement('div');
     document.body.append(host);
     const dispose = render(
@@ -68,13 +66,23 @@ function mount() {
                 {toElement(
                     viewOf(Personas, {
                         old: {
-                            crop: async () => null,
-                            imageFile: async (file) => file,
-                            attributeMessages: async () => {},
+                            post: async () => ({ ok: true, value: null }),
+                            create: async () => ({ character: '4' }),
                             countTokens: async () => 7,
+                        },
+                        characters: {
+                            rename: nothing,
+                            duplicate: nothing,
+                            remove,
+                            changePicture: nothing,
+                            cropPicture: nothing,
+                            linkLorebook: nothing,
+                            listed: async () => null,
+                            edit: () => {},
                         },
                         levels: null,
                         thumbnailSize: null,
+                        sortOrder: null,
                         worlds: () => [data('Atlas')],
                         openWorld: vi.fn(),
                         openUsageStats: async () => null,
@@ -91,33 +99,25 @@ function mount() {
     });
     const grid = () => theOne(host, 'grid', 'Personas');
     const items = () => [...grid().querySelectorAll<HTMLElement>('[data-item]')];
-    return { host, sent, grid, items };
+    const names = () => byRole(host, 'textbox', 'Name').map((field) => (field as HTMLInputElement).value);
+    return { host, sent, remove, grid, items, names };
 }
 
-test('shows the personas with the one in use current; Enter on another uses it and opens it', async () => {
-    const { sent, grid, items } = mount();
+test('opens the one in use; Enter on another uses it and opens it', async () => {
+    const { host, sent, grid, items, names } = mount();
     expect(items().map(nameOf)).toEqual(['Ann', 'Bo', 'Cy']);
     expect(items().map((cell) => cell.getAttribute('aria-current'))).toEqual([null, 'true', null]);
+    expect(names()).toEqual(['Bo']);
+    await vi.waitFor(() => expect(host.textContent).toContain('~7 tokens'));
     grid().focus();
     press(grid(), 'Home');
     press(grid(), 'Enter');
-    await vi.waitFor(() =>
-        expect(sent).toEqual([
-            { type: 'personas.view', payload: { open: 'ann.png' } },
-            { type: 'personas.use', payload: { avatar: 'ann.png' } },
-        ]),
-    );
+    await vi.waitFor(() => expect(sent).toEqual([{ type: 'personas.use', payload: { character: '1' } }]));
+    await vi.waitFor(() => expect(names()).toEqual(['Ann']));
 });
 
-test('opens the persona the view names, its description counted', async () => {
-    const { host } = mount();
-    expect(byRole(host, 'textbox', 'Name').map((field) => (field as HTMLInputElement).value)).toEqual(['Bo']);
-    expect(host.textContent).toContain('Bo is {{user}}.');
-    await vi.waitFor(() => expect(host.textContent).toContain('~7 tokens'));
-});
-
-test('deletes the picked personas together after asking', async () => {
-    const { host, sent, grid, items } = mount();
+test('deletes the picked personas together', async () => {
+    const { host, remove, grid, items } = mount();
     grid().focus();
     press(grid(), 'Home');
     press(grid(), ' ', { code: 'Space' });
@@ -132,10 +132,5 @@ test('deletes the picked personas together after asking', async () => {
         ).toEqual(['Ann', 'Bo']),
     );
     press(theOne(host, 'button', 'Delete…'), 'Enter');
-    const dialog = await vi.waitFor(() => theOne(document.body, 'dialog', 'Delete personas'));
-    expect(dialog.textContent).toContain('Delete 2 personas and their images?');
-    press(theOne(dialog, 'button', 'Delete'), 'Enter');
-    await vi.waitFor(() =>
-        expect(sent).toEqual([{ type: 'personas.delete', payload: { avatars: ['ann.png', 'bo.png'] } }]),
-    );
+    await vi.waitFor(() => expect(remove).toHaveBeenCalledWith(['1', '2']));
 });

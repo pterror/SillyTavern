@@ -4,8 +4,6 @@ import { act, attachNewPage, followChatTab, homeSession, sessionHeaderValue } fr
 import { t, translate } from './i18n.js';
 import { isText, textString } from '../../packages/protocol/src/text.js';
 import { recentHistoryOldPage } from './recent-history.js';
-import { attributeMessagesToPersona } from './personas.js';
-import { adjustCrop } from './popup.js';
 import { knownUserHandle } from './user.js';
 import { copyText, ensureImageFormatSupported } from './utils.js';
 import { countWithConnection } from './tokenizers.js';
@@ -156,10 +154,16 @@ export function startNewUi({ messages, quietPrompt, swipes, activations, replies
         recentHistory: recentHistoryOldPage,
         characterDeletion: characterDeletionOldPage,
         personas: {
-            crop: (image, crop) => adjustCrop(image, crop),
-            // An Upload is a File: only the kit's chooseFiles makes one.
-            imageFile: async file => /** @type {any} */ (await ensureImageFormatSupported(/** @type {any} */ (file))),
-            attributeMessages: attributeMessagesToPersona,
+            async create(name, image) {
+                const form = new FormData();
+                form.set('ch_name', name);
+                form.set('list', 'personas');
+                // An Upload is a File: only the kit's chooseFiles makes one.
+                if (image) form.set('avatar', await ensureImageFormatSupported(/** @type {any} */ (image)));
+                const response = await fetch('/api/characters/create', { method: 'POST', headers: getRequestHeaders({ omitContentType: true }), body: form });
+                if (!response.ok) return { error: t`The persona was not made.` };
+                return { character: (await response.json()).character };
+            },
             countTokens: async text => (await countWithConnection([text])).counts[0] ?? null,
         },
         containers: {

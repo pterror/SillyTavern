@@ -33,84 +33,101 @@ import { levelText } from '@st/protocol/levels';
 import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 import type { Upload } from '@st/protocol/upload';
-import { POSITIONS, ROLES, VIEW } from '../protocol.ts';
-import type { actions, Backup, Crop, Fields, Persona, PersonasView, SORT_ORDERS, SortOrder } from '../protocol.ts';
+import { IN_USE_VIEW, VIEW } from '../protocol.ts';
+import type { actions, Backup, InUseView, Persona, PersonasView, Position, Restored, Role } from '../protocol.ts';
 
 type Actions = typeof actions;
 
 /**
- * Services from the old page. `crop`: the image cropper, null if cancelled. `imageFile`: an image the browser can't
- * draw, converted to one it can. `attributeMessages`: attributes the chat's user messages to the persona in use.
- * `countTokens`: the text's token count with the connection's tokenizer, or null if it can't be counted.
+ * What can be done with any character, as its own page does it: each runs its own dialogs and reports its own failures.
+ * `character` is always an id. `listed`: puts it in these lists and takes it out of the others; resolves to why not, or
+ * null.
+ */
+export type CharacterPorts = {
+    rename(character: string, name: string): Promise<void>;
+    duplicate(character: string): Promise<void>;
+    remove(characters: readonly string[]): Promise<void>;
+    changePicture(character: string): Promise<void>;
+    cropPicture(character: string): Promise<void>;
+    linkLorebook(character: string, name: string | null): Promise<void>;
+    listed(character: string, lists: ('characters' | 'personas')[]): Promise<string | null>;
+    edit(character: string): void;
+};
+
+/**
+ * Services from the rest of the app. `post`: a route. `create`: makes a character in the Personas list. `countTokens`:
+ * the text's token count with the connection's tokenizer, or null if it can't be counted.
  */
 export type OldPage = {
-    crop(image: string, crop: Crop | null): Promise<{ crop: Crop | null } | null>;
-    imageFile(file: Upload): Promise<Upload>;
-    attributeMessages(): Promise<void>;
+    post(path: string, body: unknown): Promise<{ ok: true; value: unknown } | { ok: false; error: string }>;
+    create(name: string, image: Upload | null): Promise<{ character: string } | { error: string }>;
     countTokens(text: string): Promise<number | null>;
 };
 
 /**
- * `levels`: the level range's controls; `thumbnailSize`: the thumbnail size setting's control. `worlds`: the user's
- * world names, for a persona's lorebook; `openWorld` opens one in the Worlds page. `openUsageStats`: opens the usage
- * stats of every chat; resolves to why it didn't, or null. All given by the composition root.
+ * `levels`: the level range's controls; `thumbnailSize`, `sortOrder`: those settings' controls. `worlds`: the user's
+ * lorebook names; `openWorld` opens one in the Worlds page. `openUsageStats`: opens the user's usage stats; resolves to
+ * why it didn't, or null. All given by the composition root.
  */
 export type PersonasProps = {
     old: OldPage;
+    characters: CharacterPorts;
     levels: Child;
     thumbnailSize: Child;
+    sortOrder: Child;
     worlds: () => readonly Data[];
     openWorld: (world: string) => void;
     openUsageStats: () => Promise<Text | null>;
 };
 
-const POSITION_OPTIONS: readonly SelectOption[] = [
-    { value: String(POSITIONS.none), label: text`None (disabled)` },
-    { value: String(POSITIONS.inPrompt), label: text`In Story String / Prompt Manager` },
-    { value: String(POSITIONS.topOfNote), label: text`Top of Author’s Note` },
-    { value: String(POSITIONS.bottomOfNote), label: text`Bottom of Author’s Note` },
-    { value: String(POSITIONS.atDepth), label: text`In-chat @ Depth` },
-];
-const ROLE_OPTIONS: readonly SelectOption[] = [
-    { value: String(ROLES.system), label: text`System` },
-    { value: String(ROLES.user), label: text`User` },
-    { value: String(ROLES.assistant), label: text`Assistant` },
-];
-const SORT_OPTIONS: readonly (SelectOption & { value: SortOrder })[] = [
-    { value: 'az', label: text`A to Z` },
-    { value: 'za', label: text`Z to A` },
-];
-SORT_OPTIONS satisfies readonly { value: (typeof SORT_ORDERS)[number] }[];
+const POSITION_OPTIONS = [
+    { value: 'none', label: text`None (disabled)` },
+    { value: 'prompt', label: text`In Story String / Prompt Manager` },
+    { value: 'before_note', label: text`Top of Author’s Note` },
+    { value: 'after_note', label: text`Bottom of Author’s Note` },
+    { value: 'chat', label: text`Among the messages, at a depth` },
+] as const satisfies readonly (SelectOption & { value: Position })[];
+const ROLE_OPTIONS = [
+    { value: 'system', label: text`System` },
+    { value: 'user', label: text`User` },
+    { value: 'assistant', label: text`Assistant` },
+] as const satisfies readonly (SelectOption & { value: Role })[];
 
-// The lorebook picker's option for none; no world is named ''.
+// The lorebook picker's option for none; no lorebook is named ''.
 const NO_WORLD = '';
 
-// Settles once the action is done; a refusal rejects with why, for the control to show.
-async function done(sent: Promise<ActionResult>): Promise<ActionResult & { ok: true }> {
+// Settles once it is done; a refusal rejects with why, for the control to show.
+async function done<T extends { ok: true } | { ok: false; error: string }>(
+    sent: Promise<T>,
+): Promise<T & { ok: true }> {
     const result = await sent;
     if (!result.ok) throw text`Not saved: ${result.error as Data}`;
-    return result;
+    return result as T & { ok: true };
 }
 
 /** What a dialog asks: drawn until `answer` is called. */
 type Asking = (answer: () => void) => Child;
 
 /**
- * The personas in a picture grid, with one open for editing beside it (the one in use until another is opened).
- * Choosing a persona uses it: it is stated at the top of the tab's level range, and opened. Its other actions are in
- * its menu, and picked ones are deleted together.
+ * The characters of the Personas list in a picture grid, with one open for editing beside it (the one the user plays
+ * until another is opened). Choosing one plays it: it is stated at the top of the tab's level range, and opened. Its
+ * other actions are in its menu, and picked ones are deleted together.
  */
 export function Personas(props: PersonasProps) {
     const { client } = useTab();
     const view = client.view<PersonasView>(VIEW);
+    const inUse = client.view<InUseView>(IN_USE_VIEW);
     const matches = useTextMatch();
     const [search, setSearch] = createSignal('');
     const [notice, setNotice] = createSignal<Text | null>(null);
+    const [openId, setOpenId] = createSignal<string | null>(null);
     // In a narrow container, whether the grid shows instead of the open persona.
     const [listShown, setListShown] = createSignal(true);
     const [asking, setAsking] = createSignal<Asking | null>(null);
-    const send = <T extends keyof Actions>(type: T, payload: Payload<Actions, T>, file?: Upload) =>
-        done(client.send(type, payload, file));
+    const send = <T extends keyof Actions>(
+        type: T,
+        payload: Payload<Actions, T>,
+    ): Promise<ActionResult & { ok: true }> => done(client.send(type, payload));
     // Draws `dialog` until it answers; settles then.
     const ask = (dialog: Asking) =>
         new Promise<void>((resolve) => {
@@ -125,86 +142,43 @@ export function Personas(props: PersonasProps) {
     const answered = () => setAsking(null);
     const shownDialog = createMemo(() => asking()?.(answered) ?? null);
 
-    const byAvatar = createMemo(() => new Map((view()?.personas ?? []).map((each) => [each.avatar, each])));
+    const byId = createMemo(() => new Map((view()?.personas ?? []).map((each) => [each.character, each])));
     const shown = createMemo(() =>
         (view()?.personas ?? []).filter((each) => matches(search(), each.name, each.title, each.description)),
     );
-    const opened = () => byAvatar().get(view()?.open ?? '') ?? null;
-    const inUse = () => byAvatar().get(view()?.inUse.avatar ?? '') ?? null;
-    const itemOf = (avatar: string): PictureItem => {
-        const persona = byAvatar().get(avatar);
+    const opened = () => byId().get(openId() ?? inUse()?.character ?? '') ?? null;
+    const itemOf = (character: string): PictureItem => {
+        const persona = byId().get(character);
         return persona === undefined
-            ? { title: text`${avatar as Data}`, picture: null }
-            : { title: text`${persona.name}`, picture: persona.thumbnail === '' ? null : persona.thumbnail };
+            ? { title: text``, picture: null }
+            : { title: text`${persona.name}`, picture: persona.thumbnail };
     };
 
-    const open = async (avatar: string) => {
-        await send('personas.view', { open: avatar });
+    const open = (character: string) => {
+        setOpenId(character);
         setListShown(false);
     };
-    const use = async (avatar: string) => {
-        await open(avatar);
-        await send('personas.use', { avatar });
+    const use = async (character: string) => {
+        open(character);
+        await send('personas.use', { character });
     };
 
-    const create = () =>
+    const create = (image: Upload | null) =>
         ask((answer) => (
             <NameDialog
-                title={text`New persona`}
-                value={'' as Data}
                 onDone={async (name) => {
-                    if (name !== null) await send('personas.create', { name });
-                    setListShown(false);
+                    if (name !== null) {
+                        const made = await props.old.create(name, image);
+                        if ('error' in made) throw text`${made.error as Data}`;
+                        open(made.character);
+                    }
                     answer();
                 }}
             />
         ));
     const createFromImage = async () => {
         const [chosen] = await chooseFiles({ accept: 'image/*' });
-        if (chosen === undefined) return;
-        const image = await props.old.imageFile(chosen);
-        await ask((answer) => (
-            <NameDialog
-                title={text`New persona`}
-                value={'' as Data}
-                onDone={async (name) => {
-                    if (name !== null) await send('personas.upload', { name }, image);
-                    setListShown(false);
-                    answer();
-                }}
-            />
-        ));
-    };
-    const duplicate = (persona: Persona) =>
-        ask((answer) => (
-            <Confirm
-                title={text`Duplicate persona`}
-                question={text`Make a copy of *${persona.name}*?`}
-                confirm={text`Duplicate`}
-                onDone={async (confirmed) => {
-                    if (confirmed) await send('personas.duplicate', { avatar: persona.avatar });
-                    answer();
-                }}
-            />
-        ));
-    const remove = (avatars: readonly string[]) => {
-        const one = avatars.length === 1 ? byAvatar().get(avatars[0]!) : undefined;
-        return ask((answer) => (
-            <Confirm
-                title={text`Delete personas`}
-                question={
-                    one === undefined
-                        ? text`Delete ${avatars.length} personas and their images? This can’t be undone.`
-                        : text`Delete *${one.name}* and its image? This can’t be undone.`
-                }
-                confirm={text`Delete`}
-                tone="danger"
-                onDone={async (confirmed) => {
-                    if (confirmed) await send('personas.delete', { avatars: [...avatars] });
-                    answer();
-                }}
-            />
-        ));
+        if (chosen !== undefined) await create(chosen);
     };
     const backup = async () => {
         const made = await send('personas.backup', {});
@@ -215,14 +189,13 @@ export function Personas(props: PersonasProps) {
         setNotice(null);
         const [chosen] = await chooseFiles({ accept: '.json,application/json' });
         if (chosen === undefined) return;
-        let backup: unknown;
+        let given: unknown;
         try {
-            backup = JSON.parse(await chosen.text()) as unknown;
+            given = JSON.parse(await chosen.text()) as unknown;
         } catch {
             throw text`That isn’t a backup of personas.`;
         }
-        const restored = await send('personas.restore', { backup });
-        const skipped = (restored.outcome as { skipped: string[] } | undefined)?.skipped ?? [];
+        const { skipped } = (await send('personas.restore', { backup: given })).outcome as Restored;
         if (skipped.length > 0) setNotice(text`Already here, so not restored: ${skipped.join(', ') as Data}`);
     };
     const usageStats = async () => {
@@ -230,25 +203,39 @@ export function Personas(props: PersonasProps) {
         if (why !== null) throw why;
     };
 
-    const itemActions = (avatar: string): MenuAction[] => {
-        const persona = byAvatar().get(avatar);
-        if (persona === undefined) return [];
-        return [
-            { label: text`Edit`, icon: 'edit', onPress: () => open(avatar) },
-            { label: text`Duplicate…`, icon: 'copy', onPress: () => duplicate(persona) },
-            { label: text`Delete…`, icon: 'delete', tone: 'danger', onPress: () => remove([avatar]) },
-        ];
-    };
+    const isElsewhere = (character: string) => byId().get(character)?.elsewhere === true;
+    const itemActions = (character: string): MenuAction[] => [
+        { label: text`Edit`, icon: 'edit', onPress: () => open(character) },
+        { label: text`Open as a character`, icon: 'character', onPress: () => props.characters.edit(character) },
+        { label: text`Duplicate`, icon: 'copy', onPress: () => props.characters.duplicate(character) },
+        ...(isElsewhere(character)
+            ? [
+                  {
+                      label: text`Take out of Personas`,
+                      onPress: async () => {
+                          const why = await props.characters.listed(character, ['characters']);
+                          if (why !== null) setNotice(text`Not taken out: ${why as Data}`);
+                      },
+                  },
+              ]
+            : []),
+        {
+            label: isElsewhere(character) ? text`Delete, from Characters too…` : text`Delete…`,
+            icon: 'delete',
+            tone: 'danger',
+            onPress: () => props.characters.remove([character]),
+        },
+    ];
     const bulkActions = (picked: readonly string[]): MenuAction[] => [
-        { label: text`Delete…`, icon: 'delete', tone: 'danger', onPress: () => remove(picked) },
+        { label: text`Delete…`, icon: 'delete', tone: 'danger', onPress: () => props.characters.remove(picked) },
     ];
 
     const grid = (): Child => (
         <PictureGrid
             label={text`Personas`}
-            items={shown().map((each) => each.avatar)}
+            items={shown().map((each) => each.character)}
             item={itemOf}
-            current={view()?.inUse.avatar}
+            current={inUse()?.character}
             onOpen={use}
             actions={itemActions}
             bulk={bulkActions}
@@ -262,12 +249,7 @@ export function Personas(props: PersonasProps) {
                             setSearch(typed);
                         }}
                     />
-                    <Select
-                        label={text`Sort`}
-                        value={view()?.options.sortOrder ?? 'az'}
-                        options={SORT_OPTIONS}
-                        onChange={(sortOrder) => send('personas.options', { sortOrder: sortOrder as SortOrder })}
-                    />
+                    {props.sortOrder}
                 </Row>
             }
         />
@@ -278,7 +260,7 @@ export function Personas(props: PersonasProps) {
             title={text`Personas`}
             actions={
                 <Row>
-                    <Button label={text`New persona`} icon="add" onPress={create} />
+                    <Button label={text`New persona`} icon="add" onPress={() => create(null)} />
                     <Button label={text`New persona from an image`} icon="image" onPress={createFromImage} />
                     <Button label={text`Usage stats`} icon="stats" onPress={usageStats} />
                     <Button label={text`Back up`} onPress={backup} />
@@ -290,11 +272,9 @@ export function Personas(props: PersonasProps) {
             <Stack>
                 {props.levels}
                 <InUse
-                    view={view()}
                     inUse={inUse()}
-                    onOpen={open}
+                    onOpen={(character) => (byId().has(character) ? open(character) : props.characters.edit(character))}
                     onUnset={() => send('personas.unset', {})}
-                    onAttribute={() => props.old.attributeMessages()}
                 />
                 {props.thumbnailSize}
                 <Split
@@ -304,9 +284,10 @@ export function Personas(props: PersonasProps) {
                             {(persona) => (
                                 <Editor
                                     persona={persona()}
-                                    view={view()}
-                                    send={send}
+                                    isPlayed={inUse()?.character === persona().character && inUse()?.atTop === true}
+                                    onUse={() => send('personas.use', { character: persona().character })}
                                     old={props.old}
+                                    characters={props.characters}
                                     worlds={props.worlds}
                                     openWorld={props.openWorld}
                                 />
@@ -314,7 +295,7 @@ export function Personas(props: PersonasProps) {
                         </Show>
                     }
                     narrow={listShown() || opened() === null ? 'list' : 'detail'}
-                    onBack={() => setListShown(true)}
+                    onBack={() => void setListShown(true)}
                     backLabel={text`All personas`}
                 />
             </Stack>
@@ -323,44 +304,32 @@ export function Personas(props: PersonasProps) {
     );
 }
 
-type Send = <T extends keyof Actions>(
-    type: T,
-    payload: Payload<Actions, T>,
-    file?: Upload,
-) => Promise<ActionResult & { ok: true }>;
-
-// The persona in use within the range and the level stating it, with taking it back there and attributing the chat's
-// messages to it.
+// Whom the user plays within the range and the level stating it, with taking it back there.
 function InUse(props: {
-    view: PersonasView | undefined;
-    inUse: Persona | null;
-    onOpen: (avatar: string) => Promise<void>;
+    inUse: InUseView | undefined;
+    onOpen: (character: string) => void;
     onUnset: () => Promise<unknown>;
-    onAttribute: () => Promise<void>;
 }) {
     const stated = (level: string) => <Badge text={levelText(level) ?? text`Unknown level`} of={level} />;
+    const played = () => {
+        const { character, name, missing } = props.inUse ?? { character: null, name: null, missing: false };
+        return character === null || missing ? null : { character, name: (name ?? '') as Data };
+    };
     return (
         <Stack>
-            <Show when={props.view?.inUse.missing}>
+            <Show when={props.inUse?.missing}>
                 <Status tone="warning" text={text`The persona these levels name is gone.`} />
             </Show>
             <Row>
-                <Show
-                    when={props.view?.inUse.level}
-                    fallback={<Note text={text`No persona is in use at these levels.`} />}
-                >
+                <Show when={props.inUse?.level} fallback={<Note text={text`No persona is in use at these levels.`} />}>
                     {(level) => (
-                        <Show
-                            when={props.inUse}
-                            fallback={<Inline>{text`Stated at ${piece(stated(level()))}.`}</Inline>}
-                        >
+                        <Show when={played()} fallback={<Inline>{text`Stated at ${piece(stated(level()))}.`}</Inline>}>
                             {(persona) => (
                                 <Inline>
                                     {text`${piece(
                                         <Button
                                             label={text`${persona().name}`}
-                                            look={persona().thing}
-                                            onPress={() => props.onOpen(persona().avatar)}
+                                            onPress={() => props.onOpen(persona().character)}
                                         />,
                                     )} is in use, stated at ${piece(stated(level()))}.`}
                                 </Inline>
@@ -368,16 +337,8 @@ function InUse(props: {
                         </Show>
                     )}
                 </Show>
-                <Show when={props.view?.inUse.atTop}>
+                <Show when={props.inUse?.atTop}>
                     <Button label={text`Unset persona`} icon="clear" onPress={props.onUnset} />
-                </Show>
-                <Show when={props.view?.chat === true && props.inUse !== null}>
-                    <Button
-                        label={text`Attribute all of your messages here to the persona in use`}
-                        icon="refresh"
-                        iconOnly
-                        onPress={props.onAttribute}
-                    />
                 </Show>
             </Row>
         </Stack>
@@ -387,15 +348,26 @@ function InUse(props: {
 // The open persona's picture, names and prompt fields, each saved as it is changed.
 function Editor(props: {
     persona: Persona;
-    view: PersonasView | undefined;
-    send: Send;
+    // At the top of the tab's level range.
+    isPlayed: boolean;
+    onUse: () => Promise<unknown>;
     old: OldPage;
+    characters: CharacterPorts;
     worlds: () => readonly Data[];
     openWorld: (world: string) => void;
 }) {
     const persona = () => props.persona;
-    const edit = (fields: Fields) => props.send('personas.edit', { avatar: persona().avatar, fields });
-    const inUseAtTop = () => props.view?.inUse.avatar === persona().avatar && props.view.inUse.atTop;
+    const write = (fields: object) =>
+        done(props.old.post('/api/characters/merge-attributes', { character: persona().character, ...fields }));
+    const state = (name: string, value: unknown) =>
+        done(
+            props.old.post('/api/settings/state', {
+                name: `persona/${name}`,
+                value,
+                level: 'character',
+                character: persona().character,
+            }),
+        );
     const [tokens, setTokens] = createSignal<number | null>(null);
     createEffect(
         () => persona().description,
@@ -409,28 +381,19 @@ function Editor(props: {
             };
         },
     );
-    const changeImage = async () => {
-        const [chosen] = await chooseFiles({ accept: 'image/*' });
-        if (chosen === undefined) return;
-        await props.send('personas.upload', { avatar: persona().avatar }, await props.old.imageFile(chosen));
-    };
-    const crop = async () => {
-        const chosen = await props.old.crop(persona().image, persona().crop);
-        if (chosen !== null) await props.send('personas.crop', { avatar: persona().avatar, crop: chosen.crop });
-    };
     const worldOptions = () => {
         const linked = persona().lorebook;
         const names = props.worlds();
         const named = (name: Data) => ({ id: name, label: text`${name}` });
-        const gone = linked === NO_WORLD || names.includes(linked) ? [] : [named(linked)];
-        return [{ id: NO_WORLD, label: text`None` }, ...gone, ...names.map(named)];
+        const unlisted = linked === NO_WORLD || names.includes(linked) ? [] : [named(linked)];
+        return [{ id: NO_WORLD, label: text`None` }, ...unlisted, ...names.map(named)];
     };
     return (
         <Stack>
             <Row>
                 <Avatar
                     label={text`Image`}
-                    of={{ images: [{ url: persona().thumbnail, still: null }], collage: false }}
+                    of={{ images: [{ url: persona().thumbnail ?? '', still: null }], collage: false }}
                     animated
                 />
                 <Stack>
@@ -441,32 +404,39 @@ function Editor(props: {
                                 const trimmed = name.trim();
                                 return trimmed === '' || trimmed === persona().name
                                     ? undefined
-                                    : edit({ name: trimmed });
+                                    : props.characters.rename(persona().character, trimmed);
                             }}
                         />
                     </Field>
                     <Field label={text`Title`} help={text`Shown beside the name; display only.`}>
                         <TextField
                             value={persona().title}
-                            onChange={(title) => (title === persona().title ? undefined : edit({ title }))}
+                            onChange={(title) =>
+                                title === persona().title ? undefined : write({ data: { extensions: { title } } })
+                            }
                         />
                     </Field>
                     <Row>
                         <Show
-                            when={inUseAtTop()}
+                            when={props.isPlayed}
                             fallback={
-                                <Button
-                                    label={text`Use`}
-                                    icon="check"
-                                    tone="primary"
-                                    onPress={() => props.send('personas.use', { avatar: persona().avatar })}
-                                />
+                                <Button label={text`Use`} icon="check" tone="primary" onPress={() => props.onUse()} />
                             }
                         >
                             <Badge text={text`In use`} />
                         </Show>
-                        <Button label={text`Change the image`} icon="image" iconOnly onPress={changeImage} />
-                        <Button label={text`Crop the image`} icon="crop" iconOnly onPress={crop} />
+                        <Button
+                            label={text`Change the image`}
+                            icon="image"
+                            iconOnly
+                            onPress={() => props.characters.changePicture(persona().character)}
+                        />
+                        <Button
+                            label={text`Crop the image`}
+                            icon="crop"
+                            iconOnly
+                            onPress={() => props.characters.cropPicture(persona().character)}
+                        />
                     </Row>
                 </Stack>
             </Row>
@@ -476,19 +446,21 @@ function Editor(props: {
                     syntax="prompt"
                     placeholder={text`Example: [{{user}} is a 28-year-old Romanian cat girl.]`}
                     onChange={(description) =>
-                        description === persona().description ? undefined : edit({ description })
+                        description === persona().description
+                            ? undefined
+                            : write({ description, data: { description } })
                     }
                 />
             </Field>
             <Show when={tokens()}>{(count) => <Note text={text`~${count()} tokens`} />}</Show>
             <Field label={text`Position`}>
                 <Select
-                    value={String(persona().position)}
+                    value={persona().position}
                     options={POSITION_OPTIONS}
-                    onChange={(position) => edit({ position: Number(position) as Fields['position'] & number })}
+                    onChange={(position) => state('description_position', position)}
                 />
             </Field>
-            <Show when={persona().position === POSITIONS.atDepth}>
+            <Show when={persona().position === 'chat'}>
                 <Row>
                     <Field label={text`Depth`}>
                         <NumberField
@@ -496,14 +468,14 @@ function Editor(props: {
                             min={0}
                             max={9999}
                             step={1}
-                            onChange={(depth) => edit({ depth })}
+                            onChange={(depth) => state('description_depth', depth)}
                         />
                     </Field>
                     <Field label={text`Role`}>
                         <Select
-                            value={String(persona().role)}
+                            value={persona().role}
                             options={ROLE_OPTIONS}
-                            onChange={(role) => edit({ role: Number(role) as Fields['role'] & number })}
+                            onChange={(role) => state('description_role', role)}
                         />
                     </Field>
                 </Row>
@@ -513,7 +485,9 @@ function Editor(props: {
                     <Picker
                         value={persona().lorebook}
                         options={worldOptions()}
-                        onChange={(lorebook) => edit({ lorebook })}
+                        onChange={(name) =>
+                            props.characters.linkLorebook(persona().character, name === NO_WORLD ? null : name)
+                        }
                     />
                 </Field>
                 <Show when={persona().lorebook !== NO_WORLD}>
@@ -529,11 +503,11 @@ function Editor(props: {
     );
 }
 
-function NameDialog(props: { title: Text; value: Data; onDone: (name: string | null) => Promise<void> }) {
-    const [name, setName] = createSignal<string>(props.value);
+function NameDialog(props: { onDone: (name: string | null) => Promise<void> }) {
+    const [name, setName] = createSignal('');
     return (
         <Dialog
-            title={props.title}
+            title={text`New persona`}
             onClose={() => void props.onDone(null)}
             actions={[
                 <Button
@@ -555,32 +529,6 @@ function NameDialog(props: { title: Text; value: Data; onDone: (name: string | n
                     setName(typed);
                 }}
             />
-        </Dialog>
-    );
-}
-
-function Confirm(props: {
-    title: Text;
-    question: Text;
-    confirm: Text;
-    tone?: 'danger' | undefined;
-    onDone: (confirmed: boolean) => Promise<void>;
-}) {
-    return (
-        <Dialog
-            title={props.title}
-            onClose={() => void props.onDone(false)}
-            actions={[
-                <Button
-                    label={props.confirm}
-                    icon={props.tone === 'danger' ? 'delete' : 'copy'}
-                    tone={props.tone ?? 'primary'}
-                    onPress={() => props.onDone(true)}
-                />,
-                <Button label={text`Cancel`} onPress={() => props.onDone(false)} />,
-            ]}
-        >
-            <Note text={props.question} />
         </Dialog>
     );
 }

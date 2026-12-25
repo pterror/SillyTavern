@@ -1,7 +1,7 @@
 import { connectPersonas, importPersonas, personaRecordsOf } from './persona-import.js';
 import { openSettingsDocument } from './settings-document.js';
 import { settingsDocumentOf } from './settings-documents.js';
-import { personasFromUpstream } from './settings-model/personas.js';
+import { personasFromUpstream, placeOf } from './settings-model/personas.js';
 import { idIn } from './settings-reads.js';
 import { userStore } from './user-stores.js';
 
@@ -31,7 +31,7 @@ async function personaIds(lib) {
 }
 
 /**
- * @param {Pick<import('@st/personas/server').Ports, 'inUse' | 'range'>} settings
+ * @param {Pick<import('@st/personas/server').Ports, 'inUse' | 'range' | 'sortOrder'>} settings
  * @returns {import('@st/personas/server').Ports}
  */
 export function personaPorts(settings) {
@@ -42,6 +42,22 @@ export function personaPorts(settings) {
             const id = idIn(character);
             const [card] = id === null || await lib.character(id) === null ? [] : await lib.cards([id]);
             return /** @type {any} */ (card)?.data?.name ?? null;
+        },
+        async list(user) {
+            const { lib } = await storeOf(user);
+            const ids = await personaIds(lib);
+            const [records, rows] = await Promise.all([personaRecordsOf(lib, ids), lib.rows(ids)]);
+            const items = new Map(rows.flatMap(row => (row ? [[row.id, /** @type {any} */ (row.item)]] : [])));
+            return records.map(({ id, record }) => {
+                const item = items.get(String(id));
+                return /** @type {any} */ ({
+                    ...record,
+                    ...placeOf(record),
+                    character: String(id),
+                    thumbnail: item?.thumbnail ?? null,
+                    elsewhere: item?.lists?.includes('characters') ?? false,
+                });
+            });
         },
         async username(user) {
             await openSettingsDocument(directoriesOf(user), user.handle);

@@ -122,7 +122,6 @@ import {
     timestampToMoment,
     download,
     isDataURL,
-    getCharaFilename,
     getBase64Async,
     humanFileSize,
     Stopwatch,
@@ -173,7 +172,6 @@ import { initLocales, t } from './scripts/i18n.js';
 import { countWithConnection, followTokenizerConnection, initTokenizers } from './scripts/tokenizers.js';
 import {
     user_avatar,
-    getUserAvatar,
     initPersonas,
     personaAvatar,
     personaThumbnail,
@@ -513,7 +511,7 @@ function characterFormValue(character, formId) {
 /** @type {Map<string, number>} */
 const _loadedCharacterFieldHashes = new Map();
 /** @type {string|null} */
-let _loadedCharacterFieldHashesAvatar = null;
+let _loadedCharacterFieldHashesId = null;
 
 /**
  * @param {object} character
@@ -530,7 +528,7 @@ function hashCharacterFieldValue(character, v2Path) {
  */
 function snapshotLoadedCharacterFieldHashes(character) {
     _loadedCharacterFieldHashes.clear();
-    _loadedCharacterFieldHashesAvatar = character?.avatar ?? null;
+    _loadedCharacterFieldHashesId = character?.id ?? null;
     for (const mapping of Object.values(FORM_TO_CARD)) {
         _loadedCharacterFieldHashes.set(mapping.v2, hashCharacterFieldValue(character, mapping.v2));
     }
@@ -577,51 +575,51 @@ function characterFieldValueToCardValue(formId, mapping, value) {
     return { ok: true, value };
 }
 
-/** @type {Map<string, {timer: ReturnType<typeof setTimeout>, avatar: string, formId: string, value: string}>} */
+/** @type {Map<string, {timer: ReturnType<typeof setTimeout>, id: string, formId: string, value: string}>} */
 const pendingCharacterFieldSaves = new Map();
 
 /** @type {Map<string, {tail: Promise<boolean>, hash: number|undefined}>} */
 const characterFieldSaveChains = new Map();
 
 /**
- * @param {string} avatar
+ * @param {string} id
  * @param {string} formId
  */
-function characterFieldSaveKey(avatar, formId) {
-    return `${avatar}\n${formId}`;
+function characterFieldSaveKey(id, formId) {
+    return `${id}\n${formId}`;
 }
 
 retainCachedCharacters(() => {
-    const avatars = [...characterFieldSaveChains.keys(), ...pendingCharacterFieldSaves.keys()].map(key => key.split('\n')[0]);
-    if (_loadedCharacterFieldHashesAvatar) avatars.push(_loadedCharacterFieldHashesAvatar);
-    return avatars;
+    const ids = [...characterFieldSaveChains.keys(), ...pendingCharacterFieldSaves.keys()].map(key => key.split('\n')[0]);
+    if (_loadedCharacterFieldHashesId) ids.push(_loadedCharacterFieldHashesId);
+    return ids;
 });
 
 /**
- * @param {string} avatar
+ * @param {string} id the character's
  * @param {string} formId
  * @param {string} value
  * @param {{hash: number|undefined}} [baseline]
  * @returns {Promise<boolean>}
  */
-export function saveCharacterField(avatar, formId, value, baseline = undefined) {
+export function saveCharacterField(id, formId, value, baseline = undefined) {
     const mapping = FORM_TO_CARD[formId];
     if (!mapping) {
         throw new Error(`saveCharacterField: ${formId} is not a character card field`);
     }
-    if (!avatar) {
+    if (!id) {
         throw new Error(`saveCharacterField: no character to save ${formId} to`);
     }
 
-    const key = characterFieldSaveKey(avatar, formId);
+    const key = characterFieldSaveKey(id, formId);
     let chain = characterFieldSaveChains.get(key);
     if (!chain) {
         let hash;
         if (baseline) {
             hash = baseline.hash;
         } else {
-            if (_loadedCharacterFieldHashesAvatar !== avatar) {
-                throw new Error(`saveCharacterField: ${avatar} is not the character loaded in the editor`);
+            if (_loadedCharacterFieldHashesId !== id) {
+                throw new Error(`saveCharacterField: ${id} is not the character loaded in the editor`);
             }
             hash = _loadedCharacterFieldHashes.get(mapping.v2);
         }
@@ -635,7 +633,7 @@ export function saveCharacterField(avatar, formId, value, baseline = undefined) 
             return false;
         }
 
-        const mergeData = { avatar };
+        const mergeData = { character: id };
         if (mapping.v1) setAtPath(mergeData, mapping.v1, converted.value);
         setAtPath(mergeData, mapping.v2, converted.value);
         mergeData._loadedFieldHashes = { [mapping.v2]: chain.hash };
@@ -663,7 +661,7 @@ export function saveCharacterField(avatar, formId, value, baseline = undefined) 
                     .replace(/^data\.extensions\./, '')
                     .replace(/^data\./, '')
                     .replace(/_/g, ' ');
-                const characterName = escapeHtml(String(charactersStore.get(avatar)?.name ?? avatar));
+                const characterName = escapeHtml(String(charactersStore.get(id)?.name ?? id));
 
                 const confirmOverwrite = await callGenericPopup(
                     t`<h3>Character edited in another session</h3>
@@ -698,12 +696,12 @@ export function saveCharacterField(avatar, formId, value, baseline = undefined) 
                 } catch { /* non-JSON body: chain.hash falls back to hashCharacterFieldValue */ }
             }
 
-            await getOneCharacter(avatar);
-            const character = charactersStore.get(avatar);
+            await getOneCharacter(id);
+            const character = charactersStore.get(id);
             takeCardCounts(savedCounts);
 
             chain.hash = Number.isFinite(savedHash) ? savedHash : hashCharacterFieldValue(character, mapping.v2);
-            if (_loadedCharacterFieldHashesAvatar === avatar) {
+            if (_loadedCharacterFieldHashesId === id) {
                 _loadedCharacterFieldHashes.set(mapping.v2, chain.hash);
             }
             if (baseline) {
@@ -713,12 +711,12 @@ export function saveCharacterField(avatar, formId, value, baseline = undefined) 
             await characterSaved(character);
             return true;
         } catch (error) {
-            console.error(`Failed to save ${formId} for ${avatar}`, error);
+            console.error(`Failed to save ${formId} for ${id}`, error);
             const fieldName = mapping.v2.replace(/^data\.extensions\.depth_prompt\./, 'Depth Prompt ')
                 .replace(/^data\.extensions\./, '')
                 .replace(/^data\./, '')
                 .replace(/_/g, ' ');
-            const characterName = String(charactersStore.get(avatar)?.name ?? avatar);
+            const characterName = String(charactersStore.get(id)?.name ?? id);
             toastr.error(t`${fieldName} of ${characterName} was not saved. What you typed is still in the field, and is kept if you reload.`, t`Not saved`, { timeOut: 0, extendedTimeOut: 0 });
             return false;
         }
@@ -735,22 +733,22 @@ export function saveCharacterField(avatar, formId, value, baseline = undefined) 
 }
 
 /**
- * @param {string} avatar
+ * @param {string} id
  * @param {string} formId
  * @param {string} value
  */
-function saveCharacterFieldDebounced(avatar, formId, value) {
-    if (!avatar) return;
-    const key = characterFieldSaveKey(avatar, formId);
+function saveCharacterFieldDebounced(id, formId, value) {
+    if (!id) return;
+    const key = characterFieldSaveKey(id, formId);
     const pending = pendingCharacterFieldSaves.get(key);
     if (pending) {
         clearTimeout(pending.timer);
     }
     const timer = setTimeout(() => {
         pendingCharacterFieldSaves.delete(key);
-        void saveCharacterField(avatar, formId, value);
+        void saveCharacterField(id, formId, value);
     }, DEFAULT_SAVE_EDIT_TIMEOUT);
-    pendingCharacterFieldSaves.set(key, { timer, avatar, formId, value });
+    pendingCharacterFieldSaves.set(key, { timer, id, formId, value });
 }
 
 /**
@@ -761,13 +759,13 @@ async function flushCharacterFieldSaves() {
     pendingCharacterFieldSaves.clear();
     for (const save of pending) {
         clearTimeout(save.timer);
-        saveCharacterField(save.avatar, save.formId, save.value);
+        saveCharacterField(save.id, save.formId, save.value);
     }
     await Promise.all([...characterFieldSaveChains.values()].map(chain => chain.tail));
 }
 
 /** @returns {string} */
-function getEditorCharacterAvatar() {
+function getEditorCharacterId() {
     return String($('#avatar_url_pole').val() ?? '');
 }
 
@@ -782,7 +780,7 @@ async function saveTextField(formId, createSaveKey, value) {
         create_save[createSaveKey] = value;
         return true;
     }
-    return await saveCharacterField(getEditorCharacterAvatar(), formId, value);
+    return await saveCharacterField(getEditorCharacterId(), formId, value);
 }
 
 /**
@@ -1338,11 +1336,11 @@ async function firstLoadInit() {
     await initLocales();
     initChatUtilities();
     initCharacterFieldEditor({
-        macroScope: () => (menu_type === 'create' ? {} : { ...openChatMacroScope(), avatar_url: getEditorCharacterAvatar() }),
-        notesStyleScope: displayedIn => creatorNotesStyleScope(menu_type === 'create' ? '' : getCurrentCharacter()?.avatar, displayedIn),
+        macroScope: () => (menu_type === 'create' ? {} : { ...openChatMacroScope(), avatar_url: getEditorCharacterId() }),
+        notesStyleScope: displayedIn => creatorNotesStyleScope(menu_type === 'create' ? '' : getCurrentCharacter()?.id, displayedIn),
         autoSavesEdits,
         t,
-        macroPerson: macroName => macroPerson(macroName, { avatar: menu_type === 'create' ? '' : getEditorCharacterAvatar(), name: String($('#character_name_pole').val() ?? '') }),
+        macroPerson: macroName => macroPerson(macroName, { avatar: menu_type === 'create' ? '' : getEditorCharacterId(), name: String($('#character_name_pole').val() ?? '') }),
         autoSaveTimeout: DEFAULT_SAVE_EDIT_TIMEOUT,
         saveCreatorNotesField,
         saveDescriptionField,
@@ -1360,7 +1358,7 @@ async function firstLoadInit() {
         },
         onEditStart: id => { if (id === 'greeting_field') beginGreetingPagerEdit(); },
         onEditEnd: id => { if (id === 'greeting_field') endGreetingPagerEdit(); },
-        editorKey: () => (menu_type === 'create' ? '' : getEditorCharacterAvatar()),
+        editorKey: () => (menu_type === 'create' ? '' : getEditorCharacterId()),
     });
     setSettingsCarrier({
         take: takePendingSettingsChanges,
@@ -3877,21 +3875,14 @@ export function getMaxPromptTokens(overrideResponseLength = null) {
 /**
  * Duplicates a character.
  * @param {object} [options={}] - Options
- * @param {string} [options.avatar] - Avatar key of the character to duplicate. Uses current character if not provided.
+ * @param {string} [options.character] - Id of the character to duplicate. Uses current character if not provided.
  * @param {boolean} [options.silent=false] - Whether to skip the confirmation popup
- * @returns {Promise<string>} The avatar key of the duplicated character, or empty string if cancelled/failed
+ * @returns {Promise<string>} The id of the duplicate, or empty string if cancelled/failed
  */
-export async function duplicateCharacter({ avatar = null, silent = false } = {}) {
-    // Determine the character to duplicate
-    let targetAvatar;
-    if (avatar) {
-        targetAvatar = avatar;
-    } else {
-        if (!getCurrentCharacter()) {
-            toastr.warning(t`You must first select a character to duplicate!`);
-            return '';
-        }
-        targetAvatar = getCurrentCharacter().avatar;
+export async function duplicateCharacter({ character = getCurrentCharacter()?.id, silent = false } = {}) {
+    if (!character) {
+        toastr.warning(t`You must first select a character to duplicate!`);
+        return '';
     }
 
     // Show confirmation unless silent
@@ -3905,11 +3896,10 @@ export async function duplicateCharacter({ avatar = null, silent = false } = {})
         }
     }
 
-    const body = { avatar_url: targetAvatar };
     const response = await fetch('/api/characters/duplicate', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify(body),
+        body: JSON.stringify({ character }),
     });
 
     if (!response.ok) {
@@ -3920,10 +3910,10 @@ export async function duplicateCharacter({ avatar = null, silent = false } = {})
     toastr.success(t`Character Duplicated`);
     const data = await response.json();
     await getCharacters({ silent: true, skipPrint: true });
-    charactersStore.reportCreated(data.path);
+    charactersStore.reportCreated(data.character);
     await refreshCharacterListPages();
 
-    return data.path;
+    return data.character;
 }
 
 /**
@@ -4343,11 +4333,11 @@ export async function replaceCharacter(avatar) {
  * @param {object} [options] - Additional options.
  * @param {boolean} [options.silent=false] - If true, suppresses popups and warnings.
  * @param {boolean?} [options.renameChats=null] - false keeps the old name on existing messages.
- * @param {string?} [options.avatar=null] - Defaults to the selected character.
+ * @param {string?} [options.character=null] - Id of a cached character. Defaults to the selected one.
  * @returns {Promise<boolean>} - Returns true if the character was successfully renamed, false otherwise.
  */
 
-export async function renameCharacter(name = null, { silent = false, renameChats = null, avatar: chosen = null } = {}) {
+export async function renameCharacter(name = null, { silent = false, renameChats = null, character: chosen = null } = {}) {
     if (chosen === null && blockWhileFieldEditing()) {
         return false;
     }
@@ -4360,8 +4350,8 @@ export async function renameCharacter(name = null, { silent = false, renameChats
         return false;
     }
 
-    const avatar = chosen ?? getCurrentCharacter().avatar;
-    const oldName = charactersStore.get(avatar)?.name ?? '';
+    const id = chosen ?? getCurrentCharacter().id;
+    const oldName = charactersStore.get(id)?.name ?? '';
     const newValue = name || await callGenericPopup('<h3>' + t`New name:` + '</h3>', POPUP_TYPE.INPUT, oldName);
 
     if (!newValue) {
@@ -4373,8 +4363,7 @@ export async function renameCharacter(name = null, { silent = false, renameChats
     }
 
     const renamePastChats = renameChats ?? true;
-    const displayedMacros = displayedMessageMacros();
-    const body = JSON.stringify({ avatar_url: avatar, new_name: newValue, rename_past_chats: renamePastChats, ...(displayedMacros ? { displayed_macros: displayedMacros } : {}) });
+    const body = JSON.stringify({ character: id, new_name: newValue, rename_past_chats: renamePastChats });
     const response = await fetch('/api/characters/rename', {
         method: 'POST',
         headers: getRequestHeaders(),
@@ -4383,14 +4372,12 @@ export async function renameCharacter(name = null, { silent = false, renameChats
 
     try {
         if (!response.ok) throw new Error('Could not rename the character');
-        const answer = await response.json();
-        if (!await getOneCharacter(avatar)) throw new Error('renameCharacter: getOneCharacter failed');
-        const character = charactersStore.get(avatar);
+        if (!await getOneCharacter(id)) throw new Error('renameCharacter: getOneCharacter failed');
+        const character = charactersStore.get(id);
         if (!character) throw new Error('Newly renamed character was lost?');
-        if (displayedMacros) replaceMacroValues(answer.macro_values);
-        if (getSelectionState().type === 'character' && getCurrentCharacter()?.avatar === avatar) {
+        if (getSelectionState().type === 'character' && getCurrentCharacter()?.id === id) {
             setCharacterName(character.name);
-            drawName($('#rm_button_selected_ch').children('h2'), character.thing, character.name);
+            drawName($('#rm_button_selected_ch').children('h2'), character.id, character.name);
             $('#character_name_pole').val(characterFormValue(character, '#character_name_pole'));
             $('#chat_import_character_name').val(character.name);
             macroScopesChanged();
@@ -4427,7 +4414,7 @@ async function read_avatar_load(input) {
             return;
         }
 
-        const avatarKey = getEditorCharacterAvatar();
+        const avatarKey = getEditorCharacterId();
         if (!await uploadCharacterAvatar(avatarKey, file)) return;
         $('#avatar_remove_button').toggle(Boolean(charactersStore.get(avatarKey)?.thumbnail));
     }
@@ -4435,62 +4422,65 @@ async function read_avatar_load(input) {
 
 /**
  * Saves `file` as the avatar, uncropped, and swaps every `<img>` showing the old thumbnail.
- * @param {string} avatar
+ * @param {string} id of a cached character
  * @param {File} file
  * @returns {Promise<boolean>} whether it was saved
  */
-export async function uploadCharacterAvatar(avatar, file) {
-    const before = characterThumbnail(avatar);
-    if (!await saveCharacterAvatar(avatar, file)) return false;
-    await fetch(`/characters/${avatar}`, { method: 'GET', cache: 'reload' });
-    replaceDisplayedImage(before, characterThumbnail(avatar));
+export async function uploadCharacterAvatar(id, file) {
+    const before = characterThumbnail(id);
+    if (!await saveCharacterAvatar(id, file)) return false;
+    await fetch(characterImage(id), { method: 'GET', cache: 'reload' });
+    replaceDisplayedImage(before, characterThumbnail(id));
     return true;
 }
 
+/** @param {string} id of a cached character */
+const characterImage = id => `/characters/${encodeURIComponent(charactersStore.get(id)?.avatar ?? '')}`;
+
 /**
- * @param {string} [avatar] defaults to the editor's character
+ * @param {string} [id] of a cached character; defaults to the editor's
  */
-export async function removeCharacterAvatar(avatar = getEditorCharacterAvatar()) {
-    if ((avatar === getEditorCharacterAvatar() && menu_type == 'create') || !charactersStore.get(avatar)?.thumbnail) return;
+export async function removeCharacterAvatar(id = getEditorCharacterId()) {
+    if ((id === getEditorCharacterId() && menu_type == 'create') || !charactersStore.get(id)?.thumbnail) return;
     const confirmed = await Popup.show.confirm(t`Remove the character's avatar?`, t`It will show the default image until you upload a new one.`);
     if (!confirmed) return;
-    const before = characterThumbnail(avatar);
+    const before = characterThumbnail(id);
     const response = await fetch('/api/characters/remove-avatar', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({ avatar_url: avatar }),
+        body: JSON.stringify({ character: id }),
     });
     if (!response.ok) {
         toastr.error(t`The avatar was not removed.`);
         return;
     }
-    await getOneCharacter(avatar);
-    await characterSaved(charactersStore.get(avatar));
-    await fetch(`/characters/${avatar}`, { method: 'GET', cache: 'reload' });
-    replaceDisplayedImage(before, characterThumbnail(avatar));
-    if (getEditorCharacterAvatar() === avatar) $('#avatar_remove_button').toggle(Boolean(charactersStore.get(avatar)?.thumbnail));
+    await getOneCharacter(id);
+    await characterSaved(charactersStore.get(id));
+    await fetch(characterImage(id), { method: 'GET', cache: 'reload' });
+    replaceDisplayedImage(before, characterThumbnail(id));
+    if (getEditorCharacterId() === id) $('#avatar_remove_button').toggle(Boolean(charactersStore.get(id)?.thumbnail));
 }
 
 /**
- * @param {string} [avatar] defaults to the editor's character
+ * @param {string} [id] of a cached character; defaults to the editor's
  */
-export async function adjustCharacterCrop(avatar = getEditorCharacterAvatar()) {
-    const character = charactersStore.get(avatar);
-    if ((avatar === getEditorCharacterAvatar() && menu_type == 'create') || !character) return;
-    const chosen = await adjustCrop(`/characters/${encodeURIComponent(avatar)}`, character.data?.extensions?.avatar_crop ?? null);
+export async function adjustCharacterCrop(id = getEditorCharacterId()) {
+    const character = charactersStore.get(id);
+    if ((id === getEditorCharacterId() && menu_type == 'create') || !character) return;
+    const chosen = await adjustCrop(characterImage(id), character.data?.extensions?.avatar_crop ?? null);
     if (!chosen) return;
-    const before = characterThumbnail(avatar);
+    const before = characterThumbnail(id);
     const response = await fetch('/api/characters/crop', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({ avatar_url: avatar, crop: chosen.crop }),
+        body: JSON.stringify({ character: id, crop: chosen.crop }),
     });
     if (!response.ok) {
         toastr.error(t`The crop was not saved.`);
         return;
     }
-    await getOneCharacter(avatar);
-    replaceDisplayedImage(before, characterThumbnail(avatar));
+    await getOneCharacter(id);
+    replaceDisplayedImage(before, characterThumbnail(id));
 }
 
 /**
@@ -4505,18 +4495,17 @@ export function replaceDisplayedImage(before, after) {
 }
 
 /**
- * @param {string | { avatar?: string, thumbnail?: string | null, thumbnail_still?: string | null } | undefined | null} character
+ * @param {string | { id?: string, thumbnail?: string | null, thumbnail_still?: string | null } | undefined | null} character itself or its id
  * @returns {{ thumbnail: string, thumbnail_still: string | undefined }}
  */
 function characterThumbnails(character) {
-    const avatar = typeof character === 'string' ? character : character?.avatar;
-    if (!avatar || avatar === 'none') return { thumbnail: default_avatar, thumbnail_still: undefined };
-    const own = typeof character === 'object' && character?.thumbnail ? character : charactersStore.get(avatar);
+    const id = typeof character === 'string' ? character : character?.id;
+    const own = typeof character === 'object' && character?.thumbnail ? character : id ? charactersStore.get(id) : undefined;
     return { thumbnail: own?.thumbnail ?? default_avatar, thumbnail_still: own?.thumbnail ? own?.thumbnail_still ?? undefined : undefined };
 }
 
 /**
- * @param {string | { avatar?: string, thumbnail?: string | null, thumbnail_still?: string | null } | undefined | null} character
+ * @param {string | { id?: string, thumbnail?: string | null, thumbnail_still?: string | null } | undefined | null} character itself or its id
  * @returns {string}
  */
 export function characterThumbnail(character) {
@@ -4525,13 +4514,13 @@ export function characterThumbnail(character) {
 }
 
 /**
- * @param {string | { avatar?: string, avatar_ref?: string, thumbnail?: string | null, thumbnail_still?: string | null } | undefined | null} character
+ * @param {string | { id?: string, avatar_ref?: string, thumbnail?: string | null, thumbnail_still?: string | null } | undefined | null} character itself or its id
  * @returns {{ force_avatar: string, force_avatar_url: string | undefined, force_avatar_url_still?: string }}
  */
 export function characterAvatar(character) {
-    const avatar = typeof character === 'string' ? character : character?.avatar;
+    const id = typeof character === 'string' ? character : character?.id;
     const own = typeof character === 'object' ? character?.avatar_ref : undefined;
-    const ref = own ?? (avatar && avatar !== 'none' ? charactersStore.get(avatar)?.avatar_ref : undefined);
+    const ref = own ?? (id ? charactersStore.get(id)?.avatar_ref : undefined);
     if (!ref) return { force_avatar: default_avatar, force_avatar_url: undefined };
     const { thumbnail, thumbnail_still } = characterThumbnails(character);
     return { force_avatar: ref, force_avatar_url: thumbnail, ...(thumbnail_still ? { force_avatar_url_still: thumbnail_still } : {}) };
@@ -4578,7 +4567,7 @@ export function buildAvatarList(block, entities, { templateId = 'inline_avatar_t
 
         avatarTemplate.attr('data-type', entity.type);
         if (entity.type === 'character') {
-            avatarTemplate.attr('data-avatar', entity.item.avatar);
+            avatarTemplate.attr('data-avatar', id);
         }
         avatarTemplate.find('img').attr('src', this_avatar).attr('loading', 'lazy').attr('alt', entity.item.name);
         avatarTemplate.attr('title', `${entity.item.name}\nFile: ${entity.item.avatar}`);
@@ -6181,7 +6170,7 @@ export function select_rm_info(type, charId, previousCharId = null) {
         const group = type === 'group_create';
         await revealInCharactersPage(entity => (group
             ? entity?.type === 'group' && String(entity.item?.id) === String(charId)
-            : entity?.type === 'character' && entity.item?.avatar?.startsWith(charId)), { session });
+            : entity?.type === 'character' && String(entity.id) === String(charId)), { session });
     }, 250);
 
     if (previousCharId && charactersStore.has(previousCharId)) {
@@ -6337,7 +6326,7 @@ function select_rm_create({ switchMenu = true, show = true, resetTags = true } =
 
     $('#form_create').attr('actiontype', 'createcharacter');
     _loadedCharacterFieldHashes.clear();
-    _loadedCharacterFieldHashesAvatar = null;
+    _loadedCharacterFieldHashesId = null;
     $('#creators_note_styles_button').hide();
     $('#char-management-dropdown option').not('[value="default"], #set_character_world').prop('disabled', true);
 }
@@ -6796,7 +6785,7 @@ async function openCharacterWorldPopup() {
     const worldCharacter = charactersStore.get(avatar);
 
     // TODO: Maybe make this utility function not use the window context?
-    const fileName = worldCharacter ? getCharaFilename(avatar) : undefined;
+    const fileName = worldCharacter ? characterBasename(worldCharacter.avatar) : undefined;
     const charName = (menu_type == 'create' ? create_save.name : worldCharacter?.data?.name) || 'Nameless';
     const worldId = (menu_type == 'create' ? create_save.world : worldCharacter?.data?.extensions?.world) || '';
     const linksEmbeddedBook = menu_type != 'create' && getCharacterWorldLink(worldCharacter) === character_world_link.EMBEDDED;
@@ -6805,7 +6794,7 @@ async function openCharacterWorldPopup() {
     const linksUnlistedName = worldId !== '' && !linksEmbeddedBook && !names.includes(worldId);
     const unlistedNameValue = 'unlisted';
     const template = $('#character_world_template .character_world').clone();
-    drawName(template.find('.character_name'), menu_type == 'create' ? undefined : worldCharacter?.thing, charName);
+    drawName(template.find('.character_name'), menu_type == 'create' ? undefined : worldCharacter?.id, charName);
 
     // --- Event Handlers ---
     async function handlePrimaryWorldSelect() {
@@ -6824,7 +6813,7 @@ async function openCharacterWorldPopup() {
         const selectedValues = $(el).val();
         const selected = Array.isArray(selectedValues) ? selectedValues : [];
         const nextList = selected.map(i => names[i]).filter(Boolean);
-        charSetAuxWorlds(fileName, nextList);
+        charSetAuxWorlds(worldCharacter, nextList);
     }
 
     // --- Populate Dropdowns ---
@@ -7762,7 +7751,7 @@ async function createCharacterFromCreateSave({ jsonData } = {}) {
             throw new Error('Fetch result is not ok');
         }
 
-        const avatarId = await fetchResult.text();
+        const { character: createdId, avatar: createdAvatar } = await fetchResult.json();
 
         const fields = [
             { id: '#character_name_pole', callback: value => create_save.name = value },
@@ -7793,7 +7782,7 @@ async function createCharacterFromCreateSave({ jsonData } = {}) {
         setGreetingPagerGreetings(null, { greetings: [''], ids: [undefined], defaultIndex: 0, hashes: [] });
 
         if (Array.isArray(create_save.extra_books) && create_save.extra_books.length > 0) {
-            await sendAuxBooksOp(getCharaFilename(avatarId), 'set', create_save.extra_books);
+            await sendAuxBooksOp({ id: createdId, avatar: createdAvatar }, 'set', create_save.extra_books);
         }
         create_save.extra_books = [];
 
@@ -7803,10 +7792,9 @@ async function createCharacterFromCreateSave({ jsonData } = {}) {
             $('#add_avatar_button').val('').clone(true),
         );
 
-        console.log(`new avatar id: ${avatarId}`);
         warnUnassignedCreateTags(fetchResult.headers.get('X-Unassigned-Tag-Ids'));
 
-        await selectCharacterByAvatar(avatarId);
+        await selectCharacterByAvatar(createdId);
     } catch (error) {
         console.error('Error creating character', error);
         toastr.error(t`Failed to create character`);
@@ -7825,7 +7813,7 @@ export async function openNewCharacter(event) {
  * Creates a character from the editor page's `MadeCharacter` (packages/features/character-editor/page/ports.ts) and
  * links its extra books. Toasts on failure and on tags the server couldn't assign.
  * @param {import('@st/character-editor/page').MadeCharacter} made
- * @returns {Promise<string | null>} the new avatar; null on failure
+ * @returns {Promise<string | null>} its id; null on failure
  */
 export async function createNewCharacter(made) {
     if (!settingsReady) {
@@ -7871,10 +7859,10 @@ export async function createNewCharacter(made) {
             cache: 'no-cache',
         });
         if (!response.ok) throw new Error(`/api/characters/create responded ${response.status}`);
-        const avatar = await response.text();
-        if (made.extraBooks.length > 0) await sendAuxBooksOp(getCharaFilename(avatar), 'set', made.extraBooks);
+        const { character, avatar } = await response.json();
+        if (made.extraBooks.length > 0) await sendAuxBooksOp({ id: character, avatar }, 'set', made.extraBooks);
         warnUnassignedCreateTags(response.headers.get('X-Unassigned-Tag-Ids'));
-        return avatar;
+        return character;
     } catch (error) {
         console.error('Error creating character', error);
         toastr.error(t`Failed to create character`);
@@ -7883,15 +7871,15 @@ export async function createNewCharacter(made) {
 }
 
 /**
- * @param {string} avatar
+ * @param {string} id the character's
  * @param {File} file
  * @returns {Promise<boolean>}
  */
-async function saveCharacterAvatar(avatar, file) {
+async function saveCharacterAvatar(id, file) {
     try {
         const avatarFormData = new FormData();
         avatarFormData.append('avatar', await ensureImageFormatSupported(file));
-        avatarFormData.append('avatar_url', avatar);
+        avatarFormData.append('character', id);
 
         const avatarFetchResult = await fetch('/api/characters/edit-avatar', {
             method: 'POST',
@@ -7909,8 +7897,8 @@ async function saveCharacterAvatar(avatar, file) {
             $('#add_avatar_button').val('').clone(true),
         );
 
-        await getOneCharacter(avatar);
-        await characterSaved(charactersStore.get(avatar));
+        await getOneCharacter(id);
+        await characterSaved(charactersStore.get(id));
         return true;
     } catch (error) {
         console.error('Failed to save the avatar image', error);
@@ -8590,18 +8578,18 @@ export async function deleteCharacters(ids) {
 
 /**
  * Removes deleted characters' list rows, and clears the open chat if it belongs to one (the server closes its tab).
- * @param {{avatar: string, entity: object}[]} [removedCharacters] lets charactersStore report specific removals instead of a full reset
+ * @param {{id: string, entity: object}[]} [removedCharacters] lets charactersStore report specific removals instead of a full reset
  */
 export async function removeCharacterFromUI(removedCharacters = []) {
     const open = openChatOwner();
-    if (open && 'avatar_url' in open && removedCharacters.some(({ avatar }) => avatar === open.avatar_url)) await clearOpenChat();
+    if (open && 'avatar_url' in open && removedCharacters.some(({ id }) => id === open.avatar_url)) await clearOpenChat();
     closeRightMenu('rm_ch_create_block');
     $(document.getElementById('rm_button_selected_ch')).children('h2').text('');
     const knownRemovals = removedCharacters.length > 0;
     await getCharacters({ silent: knownRemovals, skipPrint: knownRemovals });
-    for (const { avatar, entity } of removedCharacters) {
-        charactersStore.reportRemoved(avatar, entity);
-        removeCharacterListRow(avatar);
+    for (const { id, entity } of removedCharacters) {
+        charactersStore.reportRemoved(id, entity);
+        removeCharacterListRow(id);
     }
 }
 
@@ -8764,8 +8752,8 @@ jQuery(async function () {
     });
 
     $(document).on('click', '.character_select:not([data-search-result-id])', async function () {
-        const avatar = $(this).attr('data-avatar');
-        await selectCharacterByAvatar(avatar);
+        const failure = await newUi().characterActions('character.lastPoint', $(this).attr('data-avatar'));
+        if (failure !== null) toastr.error(failure);
     });
 
 
@@ -8927,7 +8915,7 @@ jQuery(async function () {
             if (menu_type == 'create') {
                 elementsToUpdate[id]();
             } else {
-                saveCharacterFieldDebounced(getEditorCharacterAvatar(), id, String($(id).val()));
+                saveCharacterFieldDebounced(getEditorCharacterId(), id, String($(id).val()));
             }
         });
     });
@@ -9032,7 +9020,7 @@ jQuery(async function () {
             const response = await fetch('/api/characters/fav', {
                 method: 'POST',
                 headers: getRequestHeaders(),
-                body: JSON.stringify({ avatar: character.avatar, fav: newState }),
+                body: JSON.stringify({ id: character.id, fav: newState }),
             });
             if (!response.ok) throw new Error(String(response.status));
             character.fav = newState;
@@ -9580,7 +9568,7 @@ jQuery(async function () {
         showExportPopup(false);
 
         await flushCharacterFieldSaves();
-        const body = { format, avatar_url: getCurrentCharacter().avatar };
+        const body = { format, character: getCurrentCharacter().id };
 
         const response = await fetch('/api/characters/export', {
             method: 'POST',
@@ -9773,15 +9761,8 @@ jQuery(async function () {
             const zoomedAvatarImgElement = $(`.zoomed_avatar[forChar="${charname}"] img`);
             if (messageElement.attr('is_user') == 'true' || (messageElement.attr('is_system') == 'true' && !isValidCharacter)) {
                 //handle user and system avatars
-                const isValidPersona = isPersona(decodeURIComponent(targetAvatarImg));
-                if (isValidPersona) {
-                    const personaSrc = getUserAvatar(targetAvatarImg);
-                    zoomedAvatarImgElement.attr('src', personaSrc);
-                    zoomedAvatarImgElement.attr('data-izoomify-url', personaSrc);
-                } else {
-                    zoomedAvatarImgElement.attr('src', thumbURL);
-                    zoomedAvatarImgElement.attr('data-izoomify-url', thumbURL);
-                }
+                zoomedAvatarImgElement.attr('src', thumbURL);
+                zoomedAvatarImgElement.attr('data-izoomify-url', thumbURL);
             } else if (messageElement.attr('is_user') == 'false') { //handle char avatars
                 zoomedAvatarImgElement.attr('src', avatarSrc);
                 zoomedAvatarImgElement.attr('data-izoomify-url', avatarSrc);

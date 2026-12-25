@@ -13,9 +13,9 @@ export const characterDeletionOldPage = {
         return (await response.json()).map((/** @type {{ item: any }} */ { item }) => item);
     },
     async gone(characters) {
-        const removed = characters.map(character => ({ avatar: character.avatar, entity: charactersStore.get(character.avatar) ?? character }));
-        for (const { avatar, entity } of removed) {
-            accountStorage.removeItem(`mediaWarningShown:${avatar}`);
+        const removed = characters.map(character => ({ id: character.id, entity: charactersStore.get(character.id) ?? character }));
+        for (const { entity } of removed) {
+            accountStorage.removeItem(`mediaWarningShown:${entity.avatar}`);
             await eventSource.emit(event_types.CHARACTER_DELETED, { character: entity });
         }
         await removeCharacterFromUI(removed);

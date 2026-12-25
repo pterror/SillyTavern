@@ -104,15 +104,22 @@ export function cardOfPersona({ name, title, description }) {
 }
 
 /**
+ * Where the description goes, as the settings say it.
+ * @param {PersonaRecord} record
+ */
+export const placeOf = ({ position, depth, role }) => ({ position: POSITIONS.get(position) ?? 'prompt', depth, role: ROLES[role] ?? 'system' });
+
+/**
  * What the character states where the record differs from the defaults.
  * @param {PersonaRecord} record
  * @returns {import('../settings-cascade.js').Statement[]}
  */
-export function statementsOfPersona({ position, depth, role }) {
+export function statementsOfPersona(record) {
+    const { position, depth, role } = placeOf(record);
     const stated = {
-        [PERSONA_DESCRIPTION_POSITION.name]: POSITIONS.get(position) ?? 'prompt',
+        [PERSONA_DESCRIPTION_POSITION.name]: position,
         [PERSONA_DESCRIPTION_DEPTH.name]: depth,
-        [PERSONA_DESCRIPTION_ROLE.name]: ROLES[role] ?? 'system',
+        [PERSONA_DESCRIPTION_ROLE.name]: role,
     };
     return singles(Object.fromEntries(Object.entries(stated).filter(([name, value]) => value !== schemaOf(name)?.default)));
 }

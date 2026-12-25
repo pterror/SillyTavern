@@ -4,7 +4,8 @@ import { getRequestHeaders } from './request-headers.js';
 import { charactersStore, this_avatar } from './character-store.js';
 
 import { loader } from './action-loader.js';
-import { convertCharactersToPersonas } from './personas.js';
+import { characterRepository } from './character-repository.js';
+import { listAsPersonas } from './personas.js';
 import { bulkTagInputUi, compareTagsForSort, readTagsForIds, rereadResidentEntityTagIds, tagsStore } from './tags.js';
 import { t } from './i18n.js';
 import { escapeHtml } from './utils.js';
@@ -63,23 +64,22 @@ async function* preparedIds(selection) {
 
 async function selectionSamples(prepared) {
     try {
-        const { characterRepository } = await import('./character-repository.js');
         const found = await characterRepository.getMany(prepared.sample);
-        return prepared.sample.map(avatar => found.get(avatar)).filter(Boolean).map(character => ({ name: character.name, image: characterThumbnail(character) }));
+        return prepared.sample.map(id => found.get(id)).filter(Boolean).map(character => ({ name: character.name, image: characterThumbnail(character) }));
     } catch { return []; }
 }
 
 /**
- * Avatars in charactersStore or shown in `ui`; sent as `watch` so the bulk response streams their changes.
+ * Ids in charactersStore or shown in `ui`; sent as `watch` so the bulk response streams their changes.
  * @param {CharacterListUi | null} ui
  * @returns {string[]}
  */
-function watchedAvatars(ui) {
-    const avatars = new Set(charactersStore.getAll().map(character => character.avatar));
+function watchedIds(ui) {
+    const ids = new Set(charactersStore.getAll().map(character => character.id));
     for (const row of ui?.view().rows ?? []) {
-        if (row.type === 'character') avatars.add(row.entity);
+        if (row.type === 'character') ids.add(row.entity);
     }
-    return [...avatars];
+    return [...ids];
 }
 
 /**
@@ -101,12 +101,12 @@ function progressToast(title, total) {
  * @param {object} options
  * @param {string} title
  * @param {CharacterListUi | null} ui list the selection was made in
- * @param {(line: { avatar: string, [key: string]: any }) => Promise<void>|void} [onItem]
- * @returns {Promise<{ done: number, failed: { avatar: string, error: string }[], stopped: boolean }>}
+ * @param {(line: { id: string, [key: string]: any }) => Promise<void>|void} [onItem]
+ * @returns {Promise<{ done: number, failed: { id: string, error: string }[], stopped: boolean }>}
  */
 async function runPrepared(prepared, action, options, title, ui, onItem) {
     const progress = progressToast(title, prepared.count);
-    /** @type {{ avatar: string, error: string }[]} */
+    /** @type {{ id: string, error: string }[]} */
     const failed = [];
     let done = 0;
     let finished = false;
@@ -114,7 +114,7 @@ async function runPrepared(prepared, action, options, title, ui, onItem) {
         const response = await fetch('/api/characters/bulk/run', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({ selection: prepared.selection, action, options, watch: watchedAvatars(ui) }),
+            body: JSON.stringify({ selection: prepared.selection, action, options, watch: watchedIds(ui) }),
         });
         if (!response.ok || !response.body) {
             return { done, failed, stopped: true };
@@ -136,7 +136,7 @@ async function runPrepared(prepared, action, options, title, ui, onItem) {
                         await onItem?.(line);
                         break;
                     case 'failed':
-                        failed.push({ avatar: line.avatar, error: line.error });
+                        failed.push({ id: line.id, error: line.error });
                         break;
                     case 'progress':
                         done = line.done;
@@ -163,12 +163,12 @@ async function runPrepared(prepared, action, options, title, ui, onItem) {
 
 /**
  * @param {string} title
- * @param {{ failed: { avatar: string }[], stopped: boolean }} result
- * @param {(avatar: string) => string} [nameOf]
+ * @param {{ failed: { id: string, error: string }[], stopped: boolean }} result
  */
-function reportBulkProblems(title, result, nameOf = avatar => avatar) {
+async function reportBulkProblems(title, result) {
     if (result.failed.length > 0) {
-        toastr.error(t`These characters were not done:` + `<br />${result.failed.map(entry => escapeHtml(nameOf(entry.avatar))).join('<br />')}`,
+        const names = await characterRepository.getMany(result.failed.map(entry => entry.id)).catch(() => new Map());
+        toastr.error(t`These characters were not done:` + `<br />${result.failed.map(({ id, error }) => escapeHtml(`${names.get(id)?.name ?? id}: ${error}`)).join('<br />')}`,
             title, { escapeHtml: false, timeOut: 0, extendedTimeOut: 0 });
     }
     if (result.stopped) {
@@ -177,11 +177,11 @@ function reportBulkProblems(title, result, nameOf = avatar => avatar) {
 }
 
 /**
- * Static object representing the actions of the
- * character context menu override.
+ * @param {string} id
+ * @param {boolean} fav
  */
-function applyFavorite(avatar, fav) {
-    const character = charactersStore.get(avatar);
+function applyFavorite(id, fav) {
+    const character = charactersStore.get(id);
     if (character) {
         character.fav = fav;
         if (character.data?.extensions) character.data.extensions.fav = fav;
@@ -301,10 +301,10 @@ class BulkTagPopupHandler {
         if (!prepared) return;
         const run = async () => {
             if (this.#prepared !== prepared) return;
-            const editedAvatars = [];
-            const result = await runPrepared(prepared, action, options, t`Bulk tag edit`, this.#ui(), line => void editedAvatars.push(line.avatar));
-            if (editedAvatars.length) await rereadResidentEntityTagIds(editedAvatars);
-            reportBulkProblems(t`Bulk tag edit`, result);
+            const edited = [];
+            const result = await runPrepared(prepared, action, options, t`Bulk tag edit`, this.#ui(), line => void edited.push(line.id));
+            if (edited.length) await rereadResidentEntityTagIds(edited);
+            void reportBulkProblems(t`Bulk tag edit`, result);
             if (this.#prepared === prepared) await this.refresh();
         };
         this.#operations = this.#operations.then(run, run);
@@ -503,8 +503,8 @@ class BulkEditOverlay {
      */
     handleContextMenuFavorite = async () => {
         await this.#withPrepared(async (prepared) => {
-            const result = await runPrepared(prepared, 'fav', {}, t`Favorite`, this.#list().ui(), line => applyFavorite(line.avatar, line.fav));
-            reportBulkProblems(t`Favorite`, result);
+            const result = await runPrepared(prepared, 'fav', {}, t`Favorite`, this.#list().ui(), line => applyFavorite(line.id, line.fav));
+            void reportBulkProblems(t`Favorite`, result);
         });
         await getCharacters({ keepListPosition: true });
         this.browseState();
@@ -518,39 +518,42 @@ class BulkEditOverlay {
     handleContextMenuDuplicate = async () => {
         await this.#withPrepared(async (prepared) => {
             const result = await runPrepared(prepared, 'duplicate', {}, t`Duplicate`, this.#list().ui());
-            reportBulkProblems(t`Duplicate`, result);
+            void reportBulkProblems(t`Duplicate`, result);
         });
         await getCharacters({ keepListPosition: true });
         this.browseState();
     };
 
     /**
-     * Converts every selected character to a persona. Prompts only for a character whose persona already exists or
-     * whose description uses macros.
+     * Puts every selected character in Personas. Asks only about those whose description names {{char}} or {{user}}.
      *
      * @returns {Promise<void>}
      */
     handleContextMenuPersona = async () => {
         await this.#withPrepared(async (prepared) => {
-            const progress = progressToast(t`Convert to persona`, prepared.count);
+            const title = t`Put in Personas`;
+            const progress = progressToast(title, prepared.count);
             let result;
             try {
-                result = await convertCharactersToPersonas(preparedIds(prepared.selection), done => progress.update(done));
+                result = await listAsPersonas(preparedIds(prepared.selection), { onProgress: done => progress.update(done) });
             } catch (error) {
-                console.error('Bulk persona conversion failed:', error);
-                toastr.error(t`It stopped before the end. The characters it hadn't reached yet were not converted.`, t`Convert to persona`);
+                console.error('Putting characters in Personas failed:', error);
+                toastr.error(t`It stopped before the end. The characters it hadn't reached yet are not in Personas.`, title);
                 return;
             } finally {
                 progress.close();
             }
-            if (result.converted > 0) {
-                toastr.success(t`${result.converted} persona(s) created. You can pick them on the Personas page.`, t`Convert to persona`);
+            if (result.listed > 0) {
+                toastr.success(result.listed === 1 ? t`1 is in Personas now.` : t`${result.listed} are in Personas now.`, title);
+            }
+            if (result.already > 0) {
+                toastr.info(result.already === 1 ? t`1 was in Personas already.` : t`${result.already} were in Personas already.`, title);
             }
             if (result.failed.length > 0) {
-                toastr.error(t`These characters were not converted:` + `<br />${result.failed.map(escapeHtml).join('<br />')}`, t`Convert to persona`, { escapeHtml: false, timeOut: 0, extendedTimeOut: 0 });
+                toastr.error(t`These could not be put in Personas:` + `<br />${result.failed.map(escapeHtml).join('<br />')}`, title, { escapeHtml: false, timeOut: 0, extendedTimeOut: 0 });
             }
             if (result.cancelled) {
-                toastr.info(t`Cancelled. The characters after that one were not converted.`, t`Convert to persona`);
+                toastr.info(t`Cancelled. The characters after that one are not in Personas.`, title);
             }
         });
 

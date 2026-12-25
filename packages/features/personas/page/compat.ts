@@ -1,15 +1,14 @@
 import { createEffect, createRoot } from 'solid-js';
-import { IN_USE_VIEW, KNOWN_VIEW } from '../protocol.ts';
-import type { InUseView, KnownView } from '../protocol.ts';
+import { IN_USE_VIEW } from '../protocol.ts';
+import type { InUseView } from '../protocol.ts';
 import type { Client } from '@st/page/client';
 
 /** Asks a route of the server's. */
 type Post = (path: string, body: unknown) => Promise<{ ok: true; value: unknown } | { ok: false; error: string }>;
 
-// Legacy-code access to whom the user plays (as resolved for the tab `client` acts for) and persona actions.
+// Legacy-code access to whom the user plays (as resolved for the tab `client` acts for).
 export function personasCompat(client: Client, post: Post) {
     const view = client.view<InUseView>(IN_USE_VIEW);
-    const known = client.view<KnownView>(KNOWN_VIEW);
     // Copies the fields: the view mutates its object in place, so the effect needs a new value to see a change.
     const inUse = (): InUseView | undefined => {
         const current = view();
@@ -24,9 +23,6 @@ export function personasCompat(client: Client, post: Post) {
                 });
             });
         },
-        isPersona: (avatar: string) => known()?.avatars.includes(avatar) ?? false,
-        fromCharacter: async (character: string, description: string) =>
-            client.send('personas.fromCharacter', { character, description }),
         // Renames whom the user plays, once `inUse` has loaded; for a user who plays nobody, makes a persona to play.
         nameInUse: async (name: string) => {
             const played = await new Promise<InUseView>((resolve) => {

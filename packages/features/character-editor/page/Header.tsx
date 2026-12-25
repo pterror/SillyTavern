@@ -20,6 +20,7 @@ import type { Data } from '@st/protocol/text';
 import { CARD_VIEW } from '../protocol.ts';
 import type { CardView } from '../protocol.ts';
 import type { Editing } from './editing.ts';
+import { worldOf } from './WorldLink.tsx';
 
 const TOKEN_LIMITS = 'https://docs.sillytavern.app/usage/core-concepts/characterdesign/#character-tokens';
 
@@ -54,28 +55,28 @@ export function Actions(props: { editing: Editing; can: (which: 'undo' | 'redo')
     createEffect(
         () => card()?.card,
         () => {
-            void actions.hasSource(props.editing.avatar).then(setHasSource);
+            void actions.hasSource(props.editing.character).then(setHasSource);
         },
     );
     const run = (action: () => Promise<void>) => () => action().finally(props.changed);
     const more = (): MenuAction[] => [
-        { label: text`Export as PNG`, onPress: run(() => actions.exportCard(props.editing.avatar, 'png')) },
-        { label: text`Export as WebP`, onPress: run(() => actions.exportCard(props.editing.avatar, 'webp')) },
-        { label: text`Export as JPEG`, onPress: run(() => actions.exportCard(props.editing.avatar, 'jpeg')) },
-        { label: text`Export as JSON`, onPress: run(() => actions.exportCard(props.editing.avatar, 'json')) },
-        { label: text`Duplicate`, onPress: run(() => actions.duplicate(props.editing.avatar)) },
-        { label: text`Convert to Persona`, onPress: run(() => actions.toPersona(props.editing.avatar)) },
+        { label: text`Export as PNG`, onPress: run(() => actions.exportCard(props.editing.character, 'png')) },
+        { label: text`Export as WebP`, onPress: run(() => actions.exportCard(props.editing.character, 'webp')) },
+        { label: text`Export as JPEG`, onPress: run(() => actions.exportCard(props.editing.character, 'jpeg')) },
+        { label: text`Export as JSON`, onPress: run(() => actions.exportCard(props.editing.character, 'json')) },
+        { label: text`Duplicate`, onPress: run(() => actions.duplicate(props.editing.character)) },
+        { label: text`Put in Personas`, onPress: run(() => actions.toPersona(props.editing.character)) },
         {
             label: text`Link to Source`,
             disabled: !hasSource(),
-            onPress: run(() => actions.openSource(props.editing.avatar)),
+            onPress: run(() => actions.openSource(props.editing.character)),
         },
-        { label: text`Replace / Update`, onPress: run(() => actions.replace(props.editing.avatar)) },
-        { label: text`Allow global styles`, onPress: run(() => actions.globalStyles(props.editing.avatar)) },
+        { label: text`Replace / Update`, onPress: run(() => actions.replace(props.editing.character)) },
+        { label: text`Allow global styles`, onPress: run(() => actions.globalStyles(props.editing.character)) },
         {
             label: text`Remove the image`,
             icon: 'image',
-            onPress: run(() => actions.removeAvatar(props.editing.avatar)),
+            onPress: run(() => actions.removeAvatar(props.editing.character)),
         },
     ];
     return (
@@ -87,10 +88,7 @@ export function Actions(props: { editing: Editing; can: (which: 'undo' | 'redo')
                 icon="delete"
                 iconOnly
                 tone="danger"
-                onPress={() => {
-                    const character = card()?.card?.character;
-                    return character === undefined ? undefined : actions.remove(character);
-                }}
+                onPress={() => actions.remove(props.editing.character)}
             />
         </Row>
     );
@@ -109,13 +107,10 @@ export function Header(props: {
     const actions = props.editing.old.actions;
     const card = props.editing.client.view<CardView>(CARD_VIEW);
     const now = () => card()?.card;
-    const linked = () => {
-        const name = now()?.world ?? null;
-        return name !== null && actions.worldNames().includes(name) ? name : null;
-    };
-    const picture = () => (props.shot, actions.picture(props.editing.avatar));
+    const linked = () => worldOf(now());
+    const picture = () => (props.shot, actions.picture(props.editing.character));
     const stats = async () => {
-        const error = await props.editing.old.openUsageStats(props.editing.avatar);
+        const error = await props.editing.old.openUsageStats(props.editing.character);
         if (error !== null) throw text`Not opened: ${error as Data}`;
     };
     return (
@@ -129,7 +124,7 @@ export function Header(props: {
                             const trimmed = name.trim();
                             return trimmed === '' || trimmed === now()?.name
                                 ? undefined
-                                : actions.rename(props.editing.avatar, trimmed);
+                                : actions.rename(props.editing.character, trimmed);
                         }}
                     />
                 </Field>
@@ -139,25 +134,25 @@ export function Header(props: {
                         icon="favorite"
                         iconOnly
                         value={now()?.fav === true}
-                        onChange={(fav) => actions.favorite(props.editing.avatar, fav)}
+                        onChange={(fav) => actions.favorite(props.editing.character, fav)}
                     />
                     <Button
                         label={text`Change the image`}
                         icon="image"
                         iconOnly
-                        onPress={() => actions.uploadAvatar(props.editing.avatar).finally(props.changed)}
+                        onPress={() => actions.uploadAvatar(props.editing.character).finally(props.changed)}
                     />
                     <Button
                         label={text`Crop the image`}
                         icon="crop"
                         iconOnly
-                        onPress={() => actions.cropAvatar(props.editing.avatar).finally(props.changed)}
+                        onPress={() => actions.cropAvatar(props.editing.character).finally(props.changed)}
                     />
                     <Button
                         label={text`Name style`}
                         icon="look"
                         iconOnly
-                        onPress={() => actions.nameStyle(props.editing.avatar)}
+                        onPress={() => actions.nameStyle(props.editing.character)}
                     />
                     <Button
                         label={text`Open the linked world`}

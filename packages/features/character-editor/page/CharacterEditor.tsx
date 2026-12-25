@@ -41,9 +41,9 @@ import type { OldPage } from './ports.ts';
 
 export type { FieldTab, MadeCharacter, NewCharacterPorts, OldPage } from './ports.ts';
 
-// The root's tag input: a stored character's, by avatar, or a new character's, from tag `ids`, updated via `set`.
+// The root's tag input: a stored character's, by id, or a new character's, from tag `ids`, updated via `set`.
 export type TagsComponents = {
-    of: (props: { avatar: string }) => View;
+    of: (props: { character: string }) => View;
     new: (props: {
         ids: readonly string[];
         set: (ids: string[]) => void;
@@ -141,7 +141,7 @@ const PAGE = Math.random().toString(36).slice(2);
 export function CharacterEditor(props: { old: OldPage; tags: TagsComponents }) {
     const tab = useTab();
     const card = tab.client.view<CardView>(CARD_VIEW);
-    const avatar = () => card()?.card?.avatar;
+    const character = () => card()?.card?.character;
     return (
         <Show
             when={card()?.card}
@@ -151,15 +151,15 @@ export function CharacterEditor(props: { old: OldPage; tags: TagsComponents }) {
                 </Page>
             }
         >
-            <For each={[avatar()!]}>{(each) => <Editor avatar={each} old={props.old} tags={props.tags} />}</For>
+            <For each={[character()!]}>{(each) => <Editor character={each} old={props.old} tags={props.tags} />}</For>
         </Show>
     );
 }
 
-function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
+function Editor(props: { character: string; old: OldPage; tags: TagsComponents }) {
     const tab = useTab();
     const commands = useCommands();
-    const isNew = props.avatar === NEW_CHARACTER;
+    const isNew = props.character === NEW_CHARACTER;
     // Pending sends and writes; `create` waits for all of them, since a new character is built from what they stored.
     const busy = new Set<Promise<unknown>>();
     const track = (run: Promise<unknown>) => {
@@ -212,10 +212,9 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
         fieldTab.set(value);
     };
 
-    if (!isNew) onCleanup(props.old.hold(props.avatar));
     const counts = isNew
         ? NO_COUNTS
-        : cardCounts(props.avatar, props.old.cardCounts, () => [
+        : cardCounts(props.character, props.old.cardCounts, () => [
               card()?.card?.name,
               ...TEXT_FIELDS.map((field) => card()?.card?.text[field]),
               greetings()
@@ -270,7 +269,7 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
     );
 
     const editing: Editing = {
-        avatar: props.avatar,
+        character: props.character,
         client,
         old: props.old,
         page: PAGE,
@@ -318,24 +317,23 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
                 label={each.label}
                 placeholder={each.placeholder}
                 document={writers.get(each.field)!.document}
-                voice={cardVoice(props.avatar, each.kind)}
+                voice={cardVoice(props.character, each.kind)}
                 find={each.find === true}
             />
         </UndoScope>
     );
 
     const image = client.view<ImageView>(IMAGE_VIEW);
-    // Creates the character from the stored state, then opens it in the tab and opens its chat.
+    // Creates the character from the stored state, then opens it in the tab and starts talking with it.
     const create = async () => {
         await settled();
         const now = card()?.card;
         const list = greetings()?.greetings;
         if (!now?.new || !list) return;
         const defaultAt = list.list.findIndex((each) => each.id === list.defaultId);
-        const avatar = await props.old.newCharacter.create({
+        const character = await props.old.newCharacter.create({
             name: now.name,
             fav: now.fav,
-            world: now.world,
             text: now.text,
             values: now.values,
             greetings: list.list.map((each) => each.text),
@@ -343,10 +341,10 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
             image: image()?.image ?? null,
             ...now.new,
         });
-        if (avatar === null) return;
-        const opened = await tab.client.send('characterEditor.open', { character: avatar });
+        if (character === null) return;
+        const opened = await tab.client.send('characterEditor.open', { character });
         if (!opened.ok) throw text`Not opened: ${opened.error as Data}`;
-        await props.old.newCharacter.openChat(avatar);
+        await props.old.newCharacter.talk(character);
     };
     const setTags = (ids: string[]) => {
         void client.send('characterEditor.newParts', { tags: ids }).then((result) => {
@@ -358,9 +356,10 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
             if (!result.ok) failed(text`Tags not saved: ${result.error as Data}`);
         });
     };
-    // Bumped after actions that may change the picture, to draw its new thumbnail.
+    // Bumped once the picture can be read and after actions that may change it, to draw its thumbnail.
     const [shot, setShot] = createSignal(0);
     const changed = () => setShot((n) => n + 1);
+    if (!isNew) onCleanup(props.old.hold(props.character, changed));
     const name = () => card()?.card?.name;
     const [detailsOpen, setDetailsOpen] = createSignal(false);
     const title = () => {
@@ -426,7 +425,7 @@ function Editor(props: { avatar: string; old: OldPage; tags: TagsComponents }) {
                     changed={changed}
                 />
             </Show>
-            <Show when={isNew} fallback={<props.tags.of avatar={props.avatar} />}>
+            <Show when={isNew} fallback={<props.tags.of character={props.character} />}>
                 <props.tags.new
                     ids={card()?.card?.new?.tags ?? []}
                     set={setTags}

@@ -273,11 +273,11 @@ export function Greetings(props: {
                         disabled={!draft() && list().length === 0}
                         onPress={remove}
                     />
-                    <Show when={props.editing.avatar !== NEW_CHARACTER && props.name}>
+                    <Show when={props.editing.character !== NEW_CHARACTER && props.name}>
                         {(named) => (
                             <Button
                                 label={text`Open all greetings`}
-                                onPress={() => props.editing.old.openGreetings(props.editing.avatar, named())}
+                                onPress={() => props.editing.old.openGreetings(props.editing.character, named())}
                             />
                         )}
                     </Show>
@@ -307,7 +307,7 @@ export function Greetings(props: {
                                     label={text`Greeting`}
                                     placeholder={text`What the character says first.`}
                                     document={slot.writer.document}
-                                    voice={cardVoice(props.editing.avatar, 'greeting')}
+                                    voice={cardVoice(props.editing.character, 'greeting')}
                                     find
                                 />
                             </UndoScope>

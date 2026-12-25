@@ -226,7 +226,7 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                                   }),
                               },
                               {
-                                  avatar: props.row.entity,
+                                  character: props.row.entity,
                                   leave: () => {
                                       if (!wasChoosing) props.actions!.old.mode(false);
                                       else if (!wasSelected)
@@ -266,7 +266,9 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                               ? 'avatar'
                               : `avatar avatar_collage collage_${props.row.groupAvatar?.images.length ?? 0}`
                 }
-                title={props.row.type === 'character' ? `${props.row.name}\nFile: ${props.row.entity}` : props.row.name}
+                title={
+                    props.row.type === 'character' ? `${props.row.name}\nFile: ${props.row.filename}` : props.row.name
+                }
             >
                 <Show when={props.row.type === 'character' && !props.row.damaged}>
                     <img src={props.row.image} alt={props.row.name} loading="lazy" />

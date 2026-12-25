@@ -15,11 +15,12 @@ export type OldPage = {
     // The tab's field tab setting.
     fieldTab(): FieldTab;
     // Opens the character's greeting list (the Swipes dialog).
-    openGreetings(avatar: string, name: Data): void;
+    openGreetings(character: string, name: Data): void;
     // Opens the character's usage stats in that page's tab. Resolves to why it didn't, or null.
-    openUsageStats(avatar: string): Promise<string | null>;
-    // Pins the character in the legacy page while its editor is open; call the returned function to release it.
-    hold(avatar: string): () => void;
+    openUsageStats(character: string): Promise<string | null>;
+    // Pins the character in the legacy page while its editor is open; call the returned function to release it. `ready`:
+    // told once that page has read it, which `picture` needs.
+    hold(character: string, ready: () => void): () => void;
     cardCounts: CardCounts;
     // Context size of the legacy page's current API, in tokens.
     contextSize(): number;
@@ -52,44 +53,43 @@ export type NewCharacterPorts = {
     // Image shown for a character without one: a URL.
     defaultImage: string;
     // Creates the character (`/api/characters/create`) and links its extra books, reporting failures and tags that
-    // couldn't be applied. Resolves to its avatar, or null on failure.
+    // couldn't be applied. Resolves to its id, or null on failure.
     create(character: MadeCharacter): Promise<string | null>;
-    // Opens the character's chat, as selecting it in the list does.
-    openChat(avatar: string): Promise<void>;
+    // Starts talking with the character.
+    talk(character: string): Promise<void>;
 };
 
-// Actions on character `avatar` implemented by the rest of the app. Each runs its own dialogs (confirms, file pickers,
+// Actions on the character with id `character`, implemented by the rest of the app. Each runs its own dialogs (confirms, file pickers,
 // popups) and reports its own failures.
 export type CardActions = {
-    favorite(avatar: string, fav: boolean): Promise<void>;
-    rename(avatar: string, name: string): Promise<void>;
-    // `character`: its id. Asks what goes along if it is or was in any states, and offers Undo.
+    favorite(character: string, fav: boolean): Promise<void>;
+    rename(character: string, name: string): Promise<void>;
+    // Asks what goes along if it is or was in any states, and offers Undo.
     remove(character: string): Promise<void>;
-    exportCard(avatar: string, format: 'png' | 'webp' | 'jpeg' | 'json'): Promise<void>;
-    duplicate(avatar: string): Promise<void>;
-    toPersona(avatar: string): Promise<void>;
-    openSource(avatar: string): Promise<void>;
+    exportCard(character: string, format: 'png' | 'webp' | 'jpeg' | 'json'): Promise<void>;
+    duplicate(character: string): Promise<void>;
+    toPersona(character: string): Promise<void>;
+    openSource(character: string): Promise<void>;
     // Whether the card has a source link.
-    hasSource(avatar: string): Promise<boolean>;
+    hasSource(character: string): Promise<boolean>;
     // Prompts for a replacement card from a file or URL.
-    replace(avatar: string): Promise<void>;
-    globalStyles(avatar: string): Promise<void>;
-    nameStyle(avatar: string): Promise<void>;
+    replace(character: string): Promise<void>;
+    globalStyles(character: string): Promise<void>;
+    nameStyle(character: string): Promise<void>;
     // Prompts for an image, sets it as the avatar, and offers to crop it.
-    uploadAvatar(avatar: string): Promise<void>;
-    cropAvatar(avatar: string): Promise<void>;
-    removeAvatar(avatar: string): Promise<void>;
+    uploadAvatar(character: string): Promise<void>;
+    cropAvatar(character: string): Promise<void>;
+    removeAvatar(character: string): Promise<void>;
     // The character's picture as it is now (its thumbnail's URL changes with each new image).
-    picture(avatar: string): Avatar;
+    picture(character: string): Avatar;
     // `worldNames`: all world names. `extraBooks`: books the character links besides its world.
     worldNames(): Data[];
-    extraBooks(avatar: string): Data[];
-    linkWorld(avatar: string, name: string | null): Promise<void>;
-    linkExtraBooks(avatar: string, books: string[]): Promise<void>;
+    extraBooks(character: string): Data[];
+    linkWorld(character: string, name: string | null): Promise<void>;
+    linkExtraBooks(character: string, books: string[]): Promise<void>;
     openWorld(name: string): void;
-    openBook(avatar: string): Promise<void>;
 };
 
 // Server-side token counts for the tab's tokenizer: `COUNTED` fields in order, then each greeting in card order; null
 // on failure.
-export type CardCounts = (avatar: string) => Promise<number[] | null>;
+export type CardCounts = (character: string) => Promise<number[] | null>;

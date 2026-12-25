@@ -25,7 +25,7 @@ export type Counts = {
 
 // Recounts after each `changed`, with at most one request in flight (a change during one queues a single follow-up),
 // so typing doesn't outpace the server.
-export function cardCounts(avatar: string, count: CardCounts, changed: () => unknown): Counts {
+export function cardCounts(character: string, count: CardCounts, changed: () => unknown): Counts {
     const [counts, setCounts] = createSignal<number[] | null>(null);
     let asking = false;
     let again = false;
@@ -36,7 +36,7 @@ export function cardCounts(avatar: string, count: CardCounts, changed: () => unk
         }
         asking = true;
         again = false;
-        void count(avatar)
+        void count(character)
             .then((answer) => {
                 if (answer !== null) setCounts(answer);
             })

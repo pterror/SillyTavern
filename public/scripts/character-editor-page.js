@@ -4,15 +4,16 @@ import { newUi } from './new-ui-page.js';
 import {
     adjustCharacterCrop, characterFieldBaseline, characterThumbnail, createNewCharacter, default_avatar, deleteCharacters,
     duplicateCharacter, openCharacterSource, removeCharacterAvatar, renameCharacter, replaceCharacter,
-    saveCharacterField, selectCharacterByAvatar, uploadCharacterAvatar,
+    saveCharacterField, uploadCharacterAvatar,
 } from '../script.js';
 import { characterSaved, getCharacterSource, getOneCharacter } from './character-list.js';
+import { characterBasename } from './character-filename.js';
 import { cacheCharacter, charactersStore, retainCachedCharacters } from './character-store.js';
 import { convertCharacterToPersona } from './personas.js';
 import { openGlobalStylesPreferenceDialog } from './chats.js';
 import { characterTagsOf, newCharacterTagsOf } from './tags.js';
-import { extraBooksOf, openCharacterBook, openWorld, sendAuxBooksOp, worldNames } from './world-links.js';
-import { getBase64Async, getCharaFilename, isValidUrl } from './utils.js';
+import { extraBooksOf, openWorld, sendAuxBooksOp, worldNames } from './world-links.js';
+import { getBase64Async, isValidUrl } from './utils.js';
 import { main_api, max_context } from './generation-params.js';
 import { oai_settings } from './chat-completion-settings.js';
 import { getTokenizerState } from './tokenizers.js';
@@ -20,7 +21,7 @@ import { getRequestHeaders } from './request-headers.js';
 import { t } from './i18n.js';
 
 // Legacy-page implementation of StartOptions['characterEditor'] for packages/features/character-editor: per-session
-// field tab state and the actions on a character.
+// field tab state and the actions on a character, which the Personas page uses too. Characters are named by id.
 
 /** @typedef {import('/ui/entry.js').StartOptions['characterEditor']} CharacterEditorOldPage */
 
@@ -55,45 +56,41 @@ export const characterEditorPage = {
             refresh: () => view.refresh(),
         };
     },
-    openGreetings: (avatar, name) => newUi().swipes.openGreetings(avatar, name),
-    hold(avatar) {
-        held.set(avatar, (held.get(avatar) ?? 0) + 1);
-        void loaded(avatar);
-        return () => {
-            const count = (held.get(avatar) ?? 1) - 1;
-            if (count > 0) held.set(avatar, count);
-            else held.delete(avatar);
-        };
+    openGreetings: (character, name) => newUi().swipes.openGreetings(character, name),
+    hold(character, ready) {
+        const release = hold(character);
+        void loaded(character).then(ready);
+        return release;
     },
     tags: characterTagsOf,
     newTags: newCharacterTagsOf,
     contextSize: () => (main_api === 'openai' ? oai_settings.openai_max_context : max_context),
-    async cardCounts(avatar) {
-        const body = JSON.stringify({ state: getTokenizerState(), displayed_card: avatar });
+    async cardCounts(character) {
+        const body = JSON.stringify({ state: getTokenizerState(), displayed_card: character });
         const response = await fetch('/api/tokenizers/current/tokenizer', { method: 'POST', headers: getRequestHeaders(), body });
         if (!response.ok) return null;
         const counted = (await response.json()).card_token_counts;
-        return counted?.avatar === avatar && Array.isArray(counted.counts) ? counted.counts : null;
+        return counted?.character === character && Array.isArray(counted.counts) ? counted.counts : null;
     },
     actions: {
-        async favorite(avatar, fav) {
-            const response = await fetch('/api/characters/fav', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar, fav }) });
+        async favorite(id, fav) {
+            const response = await fetch('/api/characters/fav', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ id, fav }) });
             if (!response.ok) {
                 toastr.error(t`The favorite was not saved.`);
                 return;
             }
-            const character = await loaded(avatar);
+            const character = await loaded(id);
             if (!character) return;
             character.fav = fav;
             if (character.data?.extensions) character.data.extensions.fav = fav;
             await characterSaved(character);
         },
-        async rename(avatar, name) {
-            await renameCharacter(name, { avatar });
-        },
+        rename: (id, name) => held(id, async () => {
+            await renameCharacter(name, { character: id });
+        }),
         remove: character => deleteCharacters([character]),
-        async exportCard(avatar, format) {
-            const response = await fetch('/api/characters/export', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ format, avatar_url: avatar }) });
+        async exportCard(id, format) {
+            const response = await fetch('/api/characters/export', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ format, character: id }) });
             if (!response.ok) {
                 toastr.error(t`The character was not exported.`);
                 return;
@@ -101,52 +98,44 @@ export const characterEditorPage = {
             const url = URL.createObjectURL(await response.blob());
             const link = document.createElement('a');
             link.href = url;
-            link.download = `${getCharaFilename(avatar)}.${format}`;
+            link.download = `${(await loaded(id))?.name || t`character`}.${format}`;
             link.click();
             URL.revokeObjectURL(url);
         },
-        async duplicate(avatar) {
-            await duplicateCharacter({ avatar });
+        async duplicate(character) {
+            await duplicateCharacter({ character, silent: true });
         },
-        async toPersona(avatar) {
-            await convertCharacterToPersona(avatar);
-        },
-        openSource: async avatar => openCharacterSource(await loaded(avatar)),
-        async hasSource(avatar) {
-            const source = getCharacterSource(await loaded(avatar));
+        toPersona: convertCharacterToPersona,
+        openSource: async id => openCharacterSource(await loaded(id)),
+        async hasSource(id) {
+            const source = getCharacterSource(await loaded(id));
             return Boolean(source) && isValidUrl(source);
         },
-        replace: avatar => replaceCharacter(avatar),
-        globalStyles: avatar => openGlobalStylesPreferenceDialog(avatar),
-        async nameStyle(avatar) {
-            const thing = (await loaded(avatar))?.thing;
-            if (!thing) return;
-            void newUi().nameStyles.open(thing).then(error => { if (error !== null) toastr.warning(error); });
+        replace: id => held(id, () => replaceCharacter(id)),
+        globalStyles: id => held(id, () => openGlobalStylesPreferenceDialog(id)),
+        async nameStyle(id) {
+            void newUi().nameStyles.open(id).then(error => { if (error !== null) toastr.warning(error); });
         },
-        async uploadAvatar(avatar) {
+        async uploadAvatar(id) {
             const file = await pickImage();
-            if (!file || !await uploadCharacterAvatar(avatar, file)) return;
-            await adjustCharacterCrop(avatar);
+            if (!file) return;
+            await held(id, async () => {
+                if (await uploadCharacterAvatar(id, file)) await adjustCharacterCrop(id);
+            });
         },
-        cropAvatar: avatar => adjustCharacterCrop(avatar),
-        removeAvatar: avatar => removeCharacterAvatar(avatar),
-        picture: avatar => ({ images: [{ url: characterThumbnail(avatar), still: null }], collage: false }),
+        cropAvatar: id => held(id, () => adjustCharacterCrop(id)),
+        removeAvatar: id => held(id, () => removeCharacterAvatar(id)),
+        picture: id => ({ images: [{ url: characterThumbnail(id), still: null }], collage: false }),
         worldNames,
-        extraBooks: avatar => extraBooksOf(getCharaFilename(avatar)),
-        async linkWorld(avatar, name) {
-            if (!await loaded(avatar) || !await getOneCharacter(avatar)) return;
-            const character = charactersStore.get(avatar);
-            if (!character) return;
-            await saveCharacterField(avatar, '#character_world', name ?? '', characterFieldBaseline(character, '#character_world'));
-        },
-        async linkExtraBooks(avatar, books) {
-            await sendAuxBooksOp(getCharaFilename(avatar), 'set', books);
-        },
+        extraBooks: id => extraBooksOf(characterBasename(charactersStore.get(id)?.avatar ?? '')),
+        linkWorld: (id, name) => held(id, async () => {
+            if (!await getOneCharacter(id)) return;
+            await saveCharacterField(id, '#character_world', name ?? '', characterFieldBaseline(charactersStore.get(id), '#character_world'));
+        }),
+        linkExtraBooks: (id, books) => held(id, async (character) => {
+            await sendAuxBooksOp(character, 'set', books);
+        }),
         openWorld,
-        async openBook(avatar) {
-            const thing = (await loaded(avatar))?.thing;
-            if (thing) openCharacterBook(thing);
-        },
     },
     newCharacter: {
         async pickImage() {
@@ -157,32 +146,62 @@ export const characterEditorPage = {
         // Getter because of the circular import with script.js: default_avatar is undefined at module init.
         get defaultImage() { return default_avatar; },
         create: made => createNewCharacter(made),
-        async openChat(avatar) {
-            await selectCharacterByAvatar(avatar);
+        async talk(character) {
+            const failure = await newUi().characterActions('character.newChat', character);
+            if (failure !== null) toastr.error(failure);
         },
     },
 };
 
-// Avatar -> number of open editor pages. Retained in the character cache because page actions use the cached copy.
-/** @type {Map<string, number>} */
-const held = new Map();
-retainCachedCharacters(() => held.keys());
+/** @type {Map<string, number>} Character id -> its open editor pages and running actions, which use the cached copy. */
+const holds = new Map();
+retainCachedCharacters(() => holds.keys());
+
+/**
+ * Keeps a character cached.
+ * @param {string} id
+ * @returns {() => void} lets it go
+ */
+function hold(id) {
+    holds.set(id, (holds.get(id) ?? 0) + 1);
+    return () => {
+        const count = (holds.get(id) ?? 1) - 1;
+        if (count > 0) holds.set(id, count);
+        else holds.delete(id);
+    };
+}
+
+/**
+ * Runs `act` while the character is cached.
+ * @param {string} id
+ * @param {(character: Character) => Promise<void>} act
+ */
+async function held(id, act) {
+    const release = hold(id);
+    try {
+        const character = await loaded(id);
+        if (character) await act(character);
+        else toastr.error(t`That character is gone.`);
+    } finally {
+        release();
+    }
+}
 
 /**
  * Returns the full character from charactersStore, fetching and caching it if absent.
- * @param {string} avatar
+ * @param {string} id
  * @returns {Promise<Character | undefined>}
  */
-async function loaded(avatar) {
-    const cached = charactersStore.get(avatar);
+async function loaded(id) {
+    const cached = charactersStore.get(id);
     if (cached) return cached;
-    const body = JSON.stringify({ avatar_url: avatar });
+    const body = JSON.stringify({ character: id });
     const response = await fetch('/api/characters/get', { method: 'POST', headers: getRequestHeaders(), body });
     if (!response.ok) return undefined;
     const character = await response.json();
     character.chat = character.chat ? String(character.chat) : '';
     character.shallow = false;
-    return charactersStore.get(avatar) ?? cacheCharacter(character);
+    return charactersStore.get(id) ?? cacheCharacter(character);
 }
 /**
  * Opens a file picker for an image.

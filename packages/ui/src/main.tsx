@@ -137,6 +137,7 @@ import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
 import { Characters } from '@st/characters/page';
 import type { OldPage as CharactersOldPage } from '@st/characters/page';
 import { PAGE as CHARACTERS_PAGE } from '@st/characters/protocol';
+import type { List } from '@st/characters/protocol';
 import { CharacterEditor } from '@st/character-editor/page';
 import type { FieldTab, OldPage as CharacterEditorOldPage } from '@st/character-editor/page';
 import { PAGE as CHARACTER_EDITOR_PAGE, subjectKey as characterSubject } from '@st/character-editor/protocol';
@@ -258,7 +259,7 @@ export type StartOptions = {
         ): { input: InputPorts; tags: AssignedPorts; refresh(): void; stop(): void };
     };
     worldbuilding: WorldbuildingOldPage;
-    personas: PersonasOldPage;
+    personas: Omit<PersonasOldPage, 'post'>;
     containers: {
         backgroundLayer: HTMLElement;
         backgroundAnimation: HTMLElement;
@@ -400,19 +401,19 @@ export function start(options: StartOptions) {
         return shown.ok ? null : shown.error;
     };
 
-    // Opens `avatar`'s editor from the active tab: in the tab already editing it, else the group's preview tab, or a
-    // new tab if `permanent`. With `greeting`, switches to the greeting field tab and pages to it. Resolves to an error
-    // message, or null.
+    // Opens the editor of the character with id `character` from the active tab: in the tab already editing it, else the
+    // group's preview tab, or a new tab if `permanent`. With `greeting`, switches to the greeting field tab and pages to
+    // it. Resolves to an error message, or null.
     const openCharacterEditor = async (
-        avatar: string,
+        character: string,
         { permanent = false, greeting }: { permanent?: boolean; greeting?: { id: number; hash: number } } = {},
     ): Promise<string | null> => {
         const opened = await tabs.openPageFromShown(CHARACTER_EDITOR_PAGE.id, {
-            subject: characterSubject(avatar),
+            subject: characterSubject(character),
             preview: !permanent,
         });
         if ('error' in opened) return opened.error;
-        const shown = await opened.client.send('characterEditor.open', { character: avatar });
+        const shown = await opened.client.send('characterEditor.open', { character });
         if (!shown.ok) return shown.error;
         if (!greeting) return null;
         const fieldTab = options.characterEditor.fieldTab(opened.session);
@@ -420,6 +421,11 @@ export function start(options: StartOptions) {
         fieldTab.set('greeting');
         const paged = await opened.client.send('characterEditor.showGreeting', { ...greeting, order: Date.now() });
         return paged.ok ? null : paged.error;
+    };
+    // Puts the character in `lists` and takes it out of the others. Resolves to an error message, or null.
+    const listCharacter = async (character: string, lists: List[]): Promise<string | null> => {
+        const answer = await client.send('characters.listed', { character, lists });
+        return answer.ok ? null : answer.error;
     };
     // Opens a new-character editor from the active tab, in the group's preview tab or a new tab if `permanent`.
     // Resolves to an error message, or null.
@@ -514,7 +520,7 @@ export function start(options: StartOptions) {
                     icon: 'fa-user-pen',
                     run: (event) => {
                         row.leave();
-                        void openCharacterEditor(row.avatar, { permanent: heldOpen(event) }).then((error) => {
+                        void openCharacterEditor(row.character, { permanent: heldOpen(event) }).then((error) => {
                             if (error !== null) options.tabs.failed(error);
                         });
                     },
@@ -813,7 +819,21 @@ export function start(options: StartOptions) {
             const tab = useTab();
             return toElement(
                 viewOf(Personas, {
-                    old: options.personas,
+                    old: { post: options.chats.post, ...options.personas },
+                    characters: {
+                        rename: options.characterEditor.actions.rename,
+                        duplicate: options.characterEditor.actions.duplicate,
+                        changePicture: options.characterEditor.actions.uploadAvatar,
+                        cropPicture: options.characterEditor.actions.cropAvatar,
+                        linkLorebook: options.characterEditor.actions.linkWorld,
+                        async remove(chosen) {
+                            const why = await deleteCharacters(chosen);
+                            if (why !== null) throw text`Not deleted: ${why as Data}`;
+                        },
+                        listed: listCharacter,
+                        edit: (character) => void openCharacterEditor(character),
+                    },
+                    sortOrder: viewOf(NamedSetting, { setting: 'persona/sort_order' }),
                     levels: [viewOf(ChatTarget, { home: pageWindow.home }), viewOf(PageLevels, {})],
                     thumbnailSize: viewOf(NamedSetting, { setting: 'theme/thumbnail_size' }),
                     worlds: () => worldbuilding.worlds()?.map((world) => world.name as Data) ?? [],
@@ -846,9 +866,9 @@ export function start(options: StartOptions) {
         body: () => <Characters old={options.characters} />,
     };
 
-    const CharacterEditorTags = (props: { avatar: string }) => {
+    const CharacterEditorTags = (props: { character: string }) => {
         const list = createAssigned();
-        const ports = options.characterEditor.tags(props.avatar, (view) => list.show(view));
+        const ports = options.characterEditor.tags(props.character, (view) => list.show(view));
         onCleanup(() => ports.stop());
         return viewOf(AssignTags, { list, input: ports.input, tags: ports.tags });
     };
@@ -884,10 +904,10 @@ export function start(options: StartOptions) {
                 ...options.characterEditor,
                 fieldTab: () => options.characterEditor.fieldTab(tab.session()),
                 animated: backgrounds.animatedThumbnails,
-                openUsageStats: async (avatar) => {
+                openUsageStats: async (character) => {
                     const opened = await tab.openPage(USAGE_STATS_PAGE.id);
                     if ('error' in opened) return opened.error;
-                    const shown = await opened.client.send('usageStats.open', { of: 'character', avatar });
+                    const shown = await opened.client.send('usageStats.open', { of: 'character', character });
                     return shown.ok ? null : shown.error;
                 },
             };
@@ -1106,12 +1126,13 @@ export function start(options: StartOptions) {
         backgrounds,
         characterEditor: {
             // `openCharacterEditor`, permanent if `heldOpen(event)`. Resolves to an error message, or null.
-            open: (avatar: string, event?: Event, greeting?: { id: number; hash: number }) =>
-                openCharacterEditor(avatar, { permanent: heldOpen(event), ...(greeting ? { greeting } : {}) }),
+            open: (character: string, event?: Event, greeting?: { id: number; hash: number }) =>
+                openCharacterEditor(character, { permanent: heldOpen(event), ...(greeting ? { greeting } : {}) }),
             // `newCharacter`, permanent if `heldOpen(event)`. Resolves to an error message, or null.
             create: (event?: Event) => newCharacter({ permanent: heldOpen(event) }),
         },
         characterActions: characters.run,
+        listCharacter,
         personas: personasCompat(client, options.chats.post),
         presets,
         characterLists: {

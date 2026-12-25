@@ -8,7 +8,8 @@ import type { OldPage } from './ports.ts';
 // the part focus is in, which the page's undo and redo act on; `touched`: `part` changed, which they act on while
 // focus is in no part. `writing`: a field writer's run, which undo and redo wait for. `failed`: why something done in the background didn't happen, shown in the page's status.
 export type Editing = {
-    readonly avatar: string;
+    // Its id, or `NEW_CHARACTER`.
+    readonly character: string;
     readonly client: AppClient;
     readonly old: OldPage;
     readonly page: string;

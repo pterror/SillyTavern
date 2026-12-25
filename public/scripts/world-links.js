@@ -1,5 +1,6 @@
 import { create_save, getCurrentChatDetails, menu_type, saveCharacterField } from '../script.js';
 import { chat_metadata } from './chat-state.js';
+import { characterBasename } from './character-filename.js';
 import { charactersStore } from './character-store.js';
 import { character_world_link, resolveCharacterWorldLink } from './character-world-link.js';
 import { eventSource, event_types } from './events.js';
@@ -101,17 +102,17 @@ export function takeAuxBooks(fileName, extraBooks) {
 }
 
 /**
- * @param {string} fileName
+ * @param {{ id: string, avatar: string }} character
  * @param {'add'|'set'|'remove'} op
  * @param {string[]} books
  * @returns {Promise<boolean>}
  */
-export async function sendAuxBooksOp(fileName, op, books) {
+export async function sendAuxBooksOp({ id, avatar }, op, books) {
     try {
         const response = await fetch('/api/worldinfo/additional-books', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({ characterAvatar: fileName, op, books }),
+            body: JSON.stringify({ character: id, op, books }),
         });
         if (!response.ok) {
             const data = await response.json().catch(() => ({}));
@@ -119,7 +120,7 @@ export async function sendAuxBooksOp(fileName, op, books) {
             return false;
         }
         const { extraBooks } = await response.json();
-        takeAuxBooks(fileName, extraBooks);
+        takeAuxBooks(characterBasename(avatar), extraBooks);
         return true;
     } catch (error) {
         console.error('Failed to update additional lorebooks', error);
@@ -129,17 +130,17 @@ export async function sendAuxBooksOp(fileName, op, books) {
 }
 
 /**
- * @param {string | undefined} fileName
+ * @param {Character | undefined} character
  * @param {string[]} books
  */
-export async function charSetAuxWorlds(fileName, books) {
+export async function charSetAuxWorlds(character, books) {
     const list = Array.isArray(books) ? books : [];
     if (menu_type === 'create') {
         create_save.extra_books = normalizeArray(list);
         return;
     }
-    if (!fileName) return;
-    await sendAuxBooksOp(fileName, 'set', list);
+    if (!character) return;
+    await sendAuxBooksOp(character, 'set', list);
 }
 
 /**

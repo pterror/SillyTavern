@@ -25,11 +25,11 @@ afterEach(() => {
 });
 
 const CARD: Card = {
+    character: '7',
     avatar: 'rogue.png',
     name: data('Rogue'),
     fav: false,
-    world: null,
-    book: false,
+    lorebook: null,
     text: Object.fromEntries(TEXT_FIELDS.map((field) => [field, ''])) as Card['text'],
     values: { depth_prompt_depth: 4, depth_prompt_role: 'system', talkativeness: 0.5 },
     new: null,
@@ -49,7 +49,7 @@ function mount(
     const [edits, setEdits] = createSignal<EditsView>({ includes: {}, undo: [], redo: [] });
     const [greetings] = createSignal<GreetingsView>({
         greetings: {
-            avatar: 'rogue.png',
+            character: '7',
             list: [
                 { id: 0, text: 'Hello.', hash: 1 },
                 { id: 1, text: 'Hi.', hash: 2 },
@@ -156,7 +156,7 @@ test('the page is titled by the name, and its picture, name and favorite are nam
     expect(theOne(host, 'img', 'Image')).toBeDefined();
     expect((theOne(host, 'textbox', 'Name') as HTMLInputElement).value).toBe('Rogue');
     press(theOne(host, 'button', 'Favorite'), 'Enter');
-    await vi.waitFor(() => expect(actions.favorite).toHaveBeenCalledWith('rogue.png', true));
+    await vi.waitFor(() => expect(actions.favorite).toHaveBeenCalledWith('7', true));
 });
 
 test('the field tabs open on the stored tab, and what is typed in a field is written as typed', async () => {

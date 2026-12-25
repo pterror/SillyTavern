@@ -363,18 +363,18 @@ export function embedMessageFile(messageId) {
 
 class StylesPreference {
     /**
-     * @param {string|null} avatarId - The avatar ID of the character
+     * @param {string|null} id - The character's
      */
-    constructor(avatarId) {
-        this.avatarId = avatarId;
+    constructor(id) {
+        this.id = id;
     }
 
     /**
      * @returns {boolean} True if preference exists, false otherwise
      */
     exists() {
-        if (!this.avatarId) return true;
-        const character = charactersStore.get(this.avatarId);
+        if (!this.id) return true;
+        const character = charactersStore.get(this.id);
         return character?.allow_global_styles != null;
     }
 
@@ -382,8 +382,8 @@ class StylesPreference {
      * @returns {boolean} True if global styles are allowed, false otherwise
      */
     get() {
-        if (!this.avatarId) return false;
-        const character = charactersStore.get(this.avatarId);
+        if (!this.id) return false;
+        const character = charactersStore.get(this.id);
         return !!character?.allow_global_styles;
     }
 
@@ -391,15 +391,15 @@ class StylesPreference {
      * @param {boolean} allowed - Whether global styles are allowed
      */
     set(allowed) {
-        if (!this.avatarId) return;
-        const character = charactersStore.get(this.avatarId);
+        if (!this.id) return;
+        const character = charactersStore.get(this.id);
         if (character) {
             character.allow_global_styles = allowed;
         }
         fetch('/api/characters/allow-global-styles', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({ avatar: this.avatarId, allowed }),
+            body: JSON.stringify({ character: this.id, allowed }),
         }).catch(err => console.error('Failed to save global styles preference:', err));
     }
 }
@@ -434,26 +434,26 @@ async function migrateAllowGlobalStylesToDb() {
 }
 
 /**
- * @param {string} avatarId
+ * @param {string} character its id
  * @param {string} displayedIn selector of the element showing the creator's notes
  * @returns {string} selector prefix for the notes' style rules; '' if the card's global styles are allowed
  */
-export function creatorNotesStyleScope(avatarId, displayedIn) {
-    return new StylesPreference(avatarId).get() ? '' : `${displayedIn} `;
+export function creatorNotesStyleScope(character, displayedIn) {
+    return new StylesPreference(character).get() ? '' : `${displayedIn} `;
 }
 
 /**
  * Dialog to choose whether a card's styles apply globally or only to its creator's notes.
- * @param {string | null} [avatar] defaults to the open chat's character
+ * @param {string | null} [character] id of a cached character; defaults to the open chat's
  */
-export async function openGlobalStylesPreferenceDialog(avatar = null) {
-    if (avatar === null && selected_group) {
+export async function openGlobalStylesPreferenceDialog(character = null) {
+    if (character === null && selected_group) {
         toastr.info(t`To change the global styles preference, please select a character individually.`);
         return;
     }
 
-    const entityId = avatar ?? getCurrentEntityId();
-    const preference = new StylesPreference(entityId);
+    const id = character ?? getCurrentCharacter()?.id ?? null;
+    const preference = new StylesPreference(id);
     const currentValue = preference.get();
 
     const template = $(await renderTemplateAsync('globalStylesPreference'));
@@ -479,7 +479,7 @@ export async function openGlobalStylesPreferenceDialog(avatar = null) {
     await callGenericPopup(template, POPUP_TYPE.TEXT, '', { wide: false, large: false });
 
     const newValue = preference.get();
-    if (newValue !== currentValue && entityId === getCurrentEntityId()) {
+    if (newValue !== currentValue && id === getCurrentCharacter()?.id) {
         $('#rm_button_selected_ch').trigger('click');
         setGlobalStylesButtonClass(newValue);
     }
@@ -491,9 +491,9 @@ async function checkForCreatorNotesStyles() {
     }
 
     const notes = getCurrentCharacter().data?.creator_notes || getCurrentCharacter().creatorcomment;
-    const avatarId = getCurrentCharacter().avatar;
+    const { id } = getCurrentCharacter();
     const styleContents = await getStyleContentsFromMarkdown(notes);
-    if (getCurrentCharacter()?.avatar !== avatarId) {
+    if (getCurrentCharacter()?.id !== id) {
         return;
     }
 
@@ -502,7 +502,7 @@ async function checkForCreatorNotesStyles() {
         return;
     }
 
-    const preference = new StylesPreference(avatarId);
+    const preference = new StylesPreference(id);
     const hasPreference = preference.exists();
     if (!hasPreference) {
         if (alwaysAllowsCardStyles()) {

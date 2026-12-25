@@ -8,6 +8,7 @@ import type { CardView, ImageView, NewParts } from '../protocol.ts';
 import type { Editing } from './editing.ts';
 import { UndoRedo } from './Header.tsx';
 import type { OldPage } from './ports.ts';
+import { worldOf } from './WorldLink.tsx';
 import type { WorldActions } from './WorldLink.tsx';
 
 type Parts = Partial<{ name: string; fav: boolean; world: string | null } & NewParts>;
@@ -24,10 +25,9 @@ export function newWorldActions(client: AppClient, old: OldPage): WorldActions {
     return {
         worldNames: () => old.actions.worldNames(),
         extraBooks: () => card()?.card?.new?.extraBooks ?? [],
-        linkWorld: (_avatar, world) => setParts(client, { world }),
-        linkExtraBooks: (_avatar, extraBooks) => setParts(client, { extraBooks }),
+        linkWorld: (_character, world) => setParts(client, { world }),
+        linkExtraBooks: (_character, extraBooks) => setParts(client, { extraBooks }),
         openWorld: (name) => old.actions.openWorld(name),
-        openBook: async () => {},
     };
 }
 
@@ -66,10 +66,7 @@ export function NewHeader(props: { editing: Editing }) {
         const chosen = await ports.crop(at, now()?.new?.crop ?? null);
         if (chosen) await setParts(props.editing.client, { crop: chosen.crop });
     };
-    const linked = () => {
-        const name = now()?.world ?? null;
-        return name !== null && props.editing.old.actions.worldNames().includes(name) ? name : null;
-    };
+    const linked = () => worldOf(now());
     return (
         <Row>
             <Avatar
