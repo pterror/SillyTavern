@@ -1019,6 +1019,49 @@ impl Rng {
     }
 }
 
+/// Has everything flushed and cleaned, and checks that no finished log file is left that should have been cleaned, by
+/// whether each record is live and not by the store's own count. Returns how many files were removed since the store was
+/// made.
+fn assert_all_cleaned(s: &Store, here: &str) -> usize {
+    // A cleaned file is removed after the next flush.
+    for _ in 0..2 {
+        s.inner.ks.freeze_at(s.durable_end());
+        s.inner.ks.wait_flushed().unwrap();
+        s.wake_cleaner();
+        s.clean().unwrap();
+    }
+    let mut removed = 0;
+    for file in 0..file_of(s.inner.ks.covered()) {
+        let Ok(meta) = fs::metadata(s.log().file_path(file)) else {
+            removed += 1;
+            continue;
+        };
+        let mut dead = 0;
+        let mut next = log::position(file, 0);
+        while file_of(next) == file {
+            let (batch, n) = s.log().iterate_file(next, 256).unwrap();
+            s.derived(|v| {
+                for (p, r, len) in &batch {
+                    // The store doesn't count its `moved` notes, a few bytes for each record that cleaning wrote again.
+                    if r.kind.name != "moved" && !derive::deriver(r.kind).is_live(r, *p, v)? {
+                        dead += *len;
+                    }
+                }
+                Ok(())
+            })
+            .unwrap();
+            next = n;
+        }
+        let live = meta.len() as f64 - dead as f64;
+        assert!(
+            live >= SMALL.live_fraction * meta.len() as f64,
+            "{here}: log file {file} wasn't cleaned: {dead} of its {} bytes are dead",
+            meta.len()
+        );
+    }
+    removed
+}
+
 #[test]
 fn random_history_matches_model() {
     let seeds: Vec<u64> = match std::env::var("ST_MODEL_SEED") {
@@ -1054,7 +1097,6 @@ fn random_history_matches_model() {
         let mut cur: Vec<Option<String>> = vec![None; fields.len()];
         let mut after: Vec<Vec<(u64, Option<String>)>> = vec![Vec::new(); fields.len()];
         let mut next = 1000u64;
-        let mut cleaned = 0;
         for step in 0..steps {
             let here = format!("seed {seed}{} step {step}", if sim { " (simulated)" } else { "" });
             if sim {
@@ -1156,7 +1198,6 @@ fn random_history_matches_model() {
                     s.inner.ks.wait_flushed().unwrap();
                     s.wake_cleaner();
                     s.clean().unwrap();
-                    cleaned += s.stats().cleaned_files;
                     if rng.below(2) == 0 {
                         s.inner.ks.wait_merged();
                     }
@@ -1186,8 +1227,9 @@ fn random_history_matches_model() {
                 }
             }
         }
+        let removed = assert_all_cleaned(&s, &format!("seed {seed}{}", if sim { " (simulated)" } else { "" }));
         assert!(
-            steps < 100 || cleaned > 0,
+            steps < 100 || removed > 0,
             "seed {seed}: nothing was cleaned"
         );
         drop(s);
