@@ -17,6 +17,7 @@ pub mod derive;
 pub mod drafts;
 pub mod entry_label;
 pub mod entry_page;
+mod format;
 pub mod hidden_lines;
 pub mod history;
 pub mod identity;
@@ -451,6 +452,7 @@ impl Store {
         } else {
             lock::DirLock::take(dir)?
         };
+        format::check(dir, read_only)?;
         if read_only {
             bulk::refuse_installing(dir)?;
         } else {
@@ -2556,6 +2558,8 @@ mod bench_tests;
 mod books_tests;
 #[cfg(test)]
 mod broken_tests;
+#[cfg(test)]
+mod format_tests;
 #[cfg(test)]
 mod bulk_entries_tests;
 #[cfg(test)]

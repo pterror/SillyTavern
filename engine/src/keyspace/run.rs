@@ -14,7 +14,12 @@ use super::{KsError, KsResult};
 use crate::disk::{self, DataFile};
 use crate::log::format::{get_uvarint, put_uvarint};
 
-const MAGIC: &[u8; 8] = b"st-run\0\x05";
+/// The format of everything in a store: log records and what they mean, runs, and the entries derived into them. Raise it
+/// with every change of any of them; stores in another one are refused (`store::format`).
+pub const FORMAT: u8 = 6;
+
+/// Every format has had the magic, its number after it, and the checksum of the footer in the same places.
+const MAGIC: [u8; 8] = [b's', b't', b'-', b'r', b'u', b'n', 0, FORMAT];
 const FOOTER: usize = 64;
 const KINDS_BYTES: usize = 36;
 
@@ -227,12 +232,28 @@ struct Footer {
     dels: u64,
 }
 
+fn footer_format(f: &[u8]) -> Option<u8> {
+    let whole = f[..7] == MAGIC[..7] && crc32c::crc32c(&f[..56]).to_le_bytes() == f[56..60];
+    whole.then_some(f[7])
+}
+
+/// The format of the run in the file `path`, if it is one whose footer is whole.
+pub fn format_of(path: &Path) -> Option<u8> {
+    path.extension().filter(|e| *e == "run")?;
+    let (file, len) = DataFile::open_len(path)?;
+    let mut footer = [0; FOOTER];
+    file.read_exact_at(&mut footer, len.checked_sub(FOOTER as u64)?).ok()?;
+    footer_format(&footer)
+}
+
 impl Footer {
     fn parse(f: &[u8], (lo, hi): RunId) -> Result<Footer, String> {
         let u64_at = |i: usize| u64::from_le_bytes(f[i..i + 8].try_into().unwrap());
         let u32_at = |i: usize| u32::from_le_bytes(f[i..i + 4].try_into().unwrap());
-        if &f[..8] != MAGIC || crc32c::crc32c(&f[..56]) != u32_at(56) {
-            return Err("bad footer magic or checksum".into());
+        match footer_format(f) {
+            Some(FORMAT) => {}
+            Some(other) => return Err(format!("it is in format {other}, and this version reads only {FORMAT}")),
+            None => return Err("bad footer magic or checksum".into()),
         }
         if (u64_at(40), u64_at(48)) != (lo, hi) {
             return Err("footer flush range doesn't match file name".into());
@@ -1133,7 +1154,7 @@ pub(super) fn restamp(path: &Path, covered: u64, (lo, hi): RunId) -> io::Result<
     let bytes = fs::metadata(path)?.len();
     let mut f = [0u8; FOOTER];
     DataFile::open(path)?.read_exact_at(&mut f, bytes - FOOTER as u64)?;
-    if &f[..8] != MAGIC {
+    if f[..8] != MAGIC {
         return Err(io::Error::other("not a run file"));
     }
     f[32..40].copy_from_slice(&covered.to_le_bytes());
@@ -1370,7 +1391,7 @@ impl RunWriter {
         let kinds = self.kinds.bytes();
         self.write_block(&kinds)?;
         let mut f = Vec::with_capacity(FOOTER);
-        f.extend_from_slice(MAGIC);
+        f.extend_from_slice(&MAGIC);
         f.extend_from_slice(&top.offset.to_le_bytes());
         f.extend_from_slice(&(top.len as u32).to_le_bytes());
         f.extend_from_slice(&(self.index.len() as u32).to_le_bytes());
