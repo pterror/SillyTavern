@@ -5,8 +5,6 @@ let user;
 /** @type {typeof import('./converted-user.fixture.js')} */
 let fixture;
 let TYPE;
-/** @type {import('../src/users.js').UserDirectoryList} */
-let directories;
 
 beforeAll(async () => {
     fixture = await import('./converted-user.fixture.js');
@@ -15,7 +13,6 @@ beforeAll(async () => {
 
 beforeEach(async () => {
     user = await fixture.emptyUser('st-query-tag-sort-test-');
-    ({ directories } = user);
     globalThis.DATA_ROOT = user.dataRoot;
 });
 

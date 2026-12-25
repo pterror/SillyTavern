@@ -45,7 +45,7 @@ const card = i => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', n
 
 describe('LibraryEngine.beginBatch', () => {
     test('writeCard calls in a batch share commits', async () => {
-        const { lib, directories, commits } = await openLibrary();
+        const { lib, commits } = await openLibrary();
         lib.beginBatch();
         const n = 12;
         await Promise.all(Array.from({ length: n }, (_, i) => lib.writeCard({ avatar: `c${i}.png` }, card(i))));
@@ -58,13 +58,13 @@ describe('LibraryEngine.beginBatch', () => {
     });
 
     test('writeCard commits once per card outside a batch', async () => {
-        const { lib, directories, commits } = await openLibrary();
+        const { lib, commits } = await openLibrary();
         await Promise.all(Array.from({ length: 4 }, (_, i) => lib.writeCard({ avatar: `c${i}.png` }, card(i))));
         expect(commits()).toBe(4);
     });
 
     test('a rejected commit fails alone and the other writes store', async () => {
-        const { lib, directories } = await openLibrary();
+        const { lib } = await openLibrary();
         lib.beginBatch();
         await lib.writeCard({ avatar: 'a.png' }, card(0));
         const [a] = await lib.ids(libMod.TYPE.character, ['a.png']);

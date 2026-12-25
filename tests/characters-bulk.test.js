@@ -7,8 +7,6 @@ let TYPE;
 let server;
 let baseUrl;
 
-/** @type {import('../src/users.js').UserDirectoryList} */
-let directories;
 
 beforeAll(async () => {
 
@@ -32,7 +30,6 @@ afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
     user = await (await import('./converted-user.fixture.js')).emptyUser('st-characters-bulk-test-');
-    ({ directories } = user);
     globalThis.DATA_ROOT = user.dataRoot;
 });
 

@@ -14,7 +14,6 @@ beforeAll(async () => {
     user = await fixture.emptyUser('st-stats-script-');
     globalThis.DATA_ROOT = user.dataRoot;
     const { lib } = user.store;
-    const { directories } = user;
 
     for (let i = 1; i <= CHARACTER_COUNT; i++) {
         const name = `char${i}`;

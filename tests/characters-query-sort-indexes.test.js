@@ -4,8 +4,6 @@ import { describe, test, expect, jest, beforeAll, beforeEach, afterEach } from '
 let user;
 /** @type {typeof import('./converted-user.fixture.js')} */
 let fixture;
-/** @type {import('../src/users.js').UserDirectoryList} */
-let directories;
 
 beforeAll(async () => {
     fixture = await import('./converted-user.fixture.js');
@@ -13,7 +11,6 @@ beforeAll(async () => {
 
 beforeEach(async () => {
     user = await fixture.emptyUser('st-query-sort-indexes-test-');
-    ({ directories } = user);
     globalThis.DATA_ROOT = user.dataRoot;
 });
 

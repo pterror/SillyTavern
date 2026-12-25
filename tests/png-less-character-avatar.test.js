@@ -9,8 +9,6 @@ let server;
 let baseUrl;
 let defaultAvatarBytes;
 
-/** @type {import('../src/users.js').UserDirectoryList} */
-let directories;
 
 const originalCwd = process.cwd();
 
@@ -40,7 +38,6 @@ afterAll(async () => {
 
 beforeEach(async () => {
     user = await (await import('./converted-user.fixture.js')).emptyUser('st-png-less-avatar-test-');
-    ({ directories } = user);
     globalThis.DATA_ROOT = user.dataRoot;
 });
 

@@ -16,8 +16,6 @@ let tagDerivedColumns;
 /** @type {import('node:http').Server} */
 let server;
 let baseUrl;
-/** @type {import('../src/users.js').UserDirectoryList} */
-let directories;
 
 beforeAll(async () => {
     fixture = await import('./converted-user.fixture.js');
@@ -43,7 +41,6 @@ afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
     user = await fixture.emptyUser('st-tags-query-test-');
-    directories = user.directories;
     globalThis.DATA_ROOT = user.dataRoot;
     model = [];
 });

@@ -124,8 +124,6 @@ let list;
 /** @type {import('node:http').Server} */
 let server;
 let baseUrl;
-/** @type {any} */
-let directories;
 let queryRequests;
 let warnings;
 
@@ -159,7 +157,6 @@ afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
     user = await fixture.emptyUser('st-character-list-sort-fallback-test-');
-    directories = user.directories;
     globalThis.DATA_ROOT = user.dataRoot;
     sortView.sort_field = 'name';
     sortView.sort_order = 'asc';

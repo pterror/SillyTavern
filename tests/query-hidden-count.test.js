@@ -44,8 +44,6 @@ let repositoryModule;
 /** @type {import('node:http').Server} */
 let server;
 let baseUrl;
-/** @type {any} */
-let directories;
 
 beforeAll(async () => {
 
@@ -73,7 +71,6 @@ afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
     user = await fixture.emptyUser('st-query-hidden-count-test-');
-    directories = user.directories;
     globalThis.DATA_ROOT = user.dataRoot;
     globalThis.fetch = jest.fn((url, init) => realFetch(String(url).startsWith('/') ? `${baseUrl}${url}` : url, init));
 });

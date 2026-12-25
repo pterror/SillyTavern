@@ -15,8 +15,6 @@ let TYPE;
 let server;
 let baseUrl;
 
-/** @type {import('../src/users.js').UserDirectoryList} */
-let directories;
 
 const MISSING = Symbol('missing');
 
@@ -74,7 +72,6 @@ afterAll(async () => {
 
 beforeEach(async () => {
     user = await fixture.emptyUser('st-fav-normalize-characters-test-');
-    ({ directories } = user);
     globalThis.DATA_ROOT = user.dataRoot;
 });
 
