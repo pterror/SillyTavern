@@ -94,7 +94,7 @@ test('card field write: history made by session, card counts updated', async () 
         lib.editCardField(id, field, decide, actor);
     const written = stored(await edit('description', () => ({ value: 'A sly rogue.' })));
     expect(written).toMatchObject({ previous: null, value: 'A sly rogue.', before: 'A rogue.' });
-    const { changes } = await lib.books.history(id, FIELD.description);
+    const { changes } = await lib.store.worldQuery('history', { entity: id, field: FIELD.description, limit: 10 });
     expect(changes.map(c => c.kind)).toEqual(['set']);
     expect(changes[0].session).not.toBeNull();
     expect(await hashOf()).not.toBe(hash);

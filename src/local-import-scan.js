@@ -278,6 +278,7 @@ async function processFileImpl(state, filename, directories, bulkMtimeHints = nu
                 }
             }
 
+            /** @type {bigint | null} */
             let importedCharacterId = null;
 
             if (pipelineResult.needsWrite) {
@@ -304,9 +305,11 @@ async function processFileImpl(state, filename, directories, bulkMtimeHints = nu
                     console.warn(`[local-import] Failed to import ${sourcePath} (unrecognized content or import error) - will retry next pass.`);
                 } else {
                     const avatar = `${pngName}.${pipelineResult.imageExtension}`;
-                    const writeCard = (/** @type {string | null} */ avatarIdentityHash, /** @type {string | null} */ animatedHash) => lib.writeCard(directories, avatar, data, {
-                        contentHash, avatarIdentityHash, animatedHash, dateAdded: Math.round(stat.mtimeMs),
-                    });
+                    const writeCard = async (/** @type {string | null} */ avatarIdentityHash, /** @type {string | null} */ animatedHash) => {
+                        ({ id: importedCharacterId } = await lib.writeCard({ avatar }, data, {
+                            contentHash, avatarIdentityHash, animatedHash, dateAdded: Math.round(stat.mtimeMs),
+                        }));
+                    };
                     await pipelineResult.finish();
                     let stored = true;
                     if (format !== 'json') {
@@ -322,9 +325,8 @@ async function processFileImpl(state, filename, directories, bulkMtimeHints = nu
                         console.debug(`[local-import] ${sourcePath} changed during import; reimporting on next scan`);
                         return;
                     }
-                    importedCharacterId = avatar;
                     state.scanProgress?.add();
-                    importChubRelatedLorebooks(directories, SCAN_SETTINGS, importedCharacterId, JSON.parse(data)).catch(err => {
+                    importChubRelatedLorebooks(directories, SCAN_SETTINGS, avatar, JSON.parse(data)).catch(err => {
                         console.error(`[local-import] linked lorebook import failed for ${sourcePath}:`, err);
                     });
                     try {
@@ -346,10 +348,10 @@ async function processFileImpl(state, filename, directories, bulkMtimeHints = nu
                     importedCharacterId = result.duplicateOf;
                     console.debug(`[local-import] Skipped ${sourcePath} - duplicate of already-imported character ${result.duplicateOf}.`);
                 } else {
-                    importedCharacterId = result.avatar;
+                    [importedCharacterId] = await lib.ids(TYPE.character, [result.avatar]);
                     state.scanProgress?.add();
                     try {
-                        await lib.updateEntity(TYPE.character, result.avatar, { dateAdded: Math.round(stat.mtimeMs) });
+                        if (importedCharacterId !== null) await lib.updateCharacter(importedCharacterId, { dateAdded: Math.round(stat.mtimeMs) });
                     } catch (err) {
                         console.debug(`[local-import] Failed to set date_added for ${result.avatar} from source mtime ${sourcePath}:`, err.message);
                     }
