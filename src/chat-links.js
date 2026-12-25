@@ -52,7 +52,7 @@ export const lorebookChange = (book, used) => ({ key: lorebookKey(book), value: 
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./user-stores.js').UserStore} store
  * @param {bigint} tree
- * @param {{ user: string, session: string | null }} actor whose chat position is read
+ * @param {import('./chat-engine.js').Actor} actor whose chat position is read
  * @param {bigint} book
  * @returns {Promise<boolean>}
  */
@@ -245,7 +245,7 @@ async function displayedMessages(store, tree, nodeIds) {
 /**
  * @param {import('./user-stores.js').UserStore} store
  * @param {bigint} tree
- * @param {{ user: string, session: string | null }} actor
+ * @param {import('./chat-engine.js').Actor} actor
  * @returns {Promise<import('./held.js').Point>}
  */
 async function landingPoint(store, tree, actor) {
@@ -259,7 +259,7 @@ export const CHAT_LINKS_EVENT = 'chat-links';
 // Record kinds that can change entry names or which books a chat reads.
 const KINDS_OF_ENTITIES = new Set(['textValue', 'jsonValue', 'valueDelete', 'itemPlace', 'itemDelete', 'histSet', 'histDelete', 'histEdit', 'histPlace', 'textEdit']);
 const KINDS_ALWAYS = new Set(['entityDelete', 'histEntityDelete', 'histRestore', 'histRevert', 'nameSuggestionMark', 'bookChoose', 'entryCopy', 'binned', 'binRestored']);
-const NAMED_TYPES = new Set([TYPE.entry, TYPE.place, TYPE.book, TYPE.character]);
+const NAMED_TYPES = new Set(/** @type {number[]} */ ([TYPE.entry, TYPE.place, TYPE.book, TYPE.character]));
 const STATE_KINDS = new Set(['stateChange', 'stateUnset']);
 const ENTITIES_CHECKED_AT_MOST = 64;
 

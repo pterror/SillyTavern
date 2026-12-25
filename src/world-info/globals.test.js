@@ -14,9 +14,9 @@ test('reads stored values like the page', () => {
 
 test('applies global case and whole-word settings to keys without flags', async () => {
     const entries = [
-        { uid: '1', world: 'w', key: ['DRAGON'], content: 'upper' },
-        { uid: '2', world: 'w', key: ['fly'], content: 'inside' },
-        { uid: '3', world: 'w', key: ['DRAGON'], content: 'own flag', caseSensitive: false },
+        { id: 1, key: ['DRAGON'], content: 'upper' },
+        { id: 2, key: ['fly'], content: 'inside' },
+        { id: 3, key: ['DRAGON'], content: 'own flag', caseSensitive: false },
     ];
     const run = async (flags) => (await activateWorldInfoEntries(entries, ['a dragon and a dragonfly'], {
         maxContext: 4000, countTokens: async () => 1,
