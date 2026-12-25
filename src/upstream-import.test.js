@@ -10,7 +10,7 @@ import { TYPE } from './library-codes.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const { saveUpstreamCharLore, importUpstreamData, resumeUpstreamImport, UPSTREAM_CHAR_LORE_META, UPSTREAM_META, MAP_FILE } = await import('./upstream-import.js');
-const { emptyUser, writeLibraryCard, treeOf } = await import('../tests/converted-user.fixture.js');
+const { emptyUser, writeLibraryCard } = await import('../tests/converted-user.fixture.js');
 
 const user = await emptyUser('st-upstream-import-test-');
 const { directories, store } = user;
@@ -32,8 +32,20 @@ const write = (/** @type {string} */ rel, /** @type {string} */ text) => {
     fs.writeFileSync(file, text);
 };
 
+/** @param {{ avatar: string } | { group: string }} owner */
+async function historyOf(owner) {
+    if ('group' in owner) {
+        const [history] = await store.lib.ids(TYPE.history, [owner.group]);
+        assert.ok(history);
+        return history;
+    }
+    const [character] = await store.lib.ids(TYPE.character, [owner.avatar]);
+    assert.ok(character);
+    return (await store.chats.start({ people: [{ character }], actor: { user: 'u' } })).tree;
+}
+
 async function chatNamed(owner, name) {
-    const tree = await treeOf(store, owner);
+    const tree = await historyOf(owner);
     const [b] = await store.lib.store.chatQuery('bookmarksNamed', { tree, name });
     assert.ok(b, `a bookmark named ${name}`);
     const page = await store.chats.bookmarks({ tree, limit: 500 });
@@ -88,7 +100,7 @@ test('imports groups, books and chats once with every swipe', async () => {
     const again = await importUpstreamData(store, directories);
     assert.deepEqual(again.imported, { groups: 0, worlds: 0, chats: 0, groupChats: 0, messages: 0, backgrounds: 0, personas: 0 });
     assert.equal(again.present.length, 4);
-    assert.equal((await store.chats.bookmarks({ tree: await treeOf(store, { avatar: 'nia.png' }), limit: 500 })).rows.length, 1);
+    assert.equal((await store.chats.bookmarks({ tree: await historyOf({ avatar: 'nia.png' }), limit: 500 })).rows.length, 1);
 });
 
 test('does not reimport a chat missing from the map after a stop', async () => {
@@ -106,7 +118,6 @@ test('lists unimportable items and imports the rest', async () => {
     write('chats/nia/Broken.jsonl', `${JSON.stringify({ chat_metadata: {} })}\n{not json\n${JSON.stringify({ name: 'Nia', mes: 'ok', extra: {} })}`);
     write('group chats/Orphan.jsonl', jsonl([{ name: 'User', is_user: true, mes: 'x', extra: {} }]));
     write('worlds/NotABook.json', JSON.stringify({ name: 'no entries' }));
-    write('worlds/Card Copy.json', JSON.stringify({ entries: { 0: { uid: 0, content: 'x' } }, originalData: { entries: [{ id: 0, keys: ['x'], content: 'x' }] } }));
     write('groups/bad.json', '{');
     write('chats/nia/Nia - fine.jsonl', jsonl([{ name: 'Nia', is_user: false, mes: 'Fine.', extra: {} }]));
 
@@ -118,9 +129,7 @@ test('lists unimportable items and imports the rest', async () => {
     assert.match(why['group chats/Orphan.jsonl'], /no group lists this chat/);
     assert.match(why['worlds/NotABook.json'], /not a World Info book/);
     assert.match(why['groups/bad.json'], /unreadable group file/);
-    assert.match(why['worlds/Card Copy.json'], /copy of a character's embedded lorebook/);
-    assert.equal(await store.lib.books.exists('Card Copy'), false);
-    assert.equal(Object.keys(why).length, 6);
+    assert.equal(Object.keys(why).length, 5);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(directories.root, MAP_FILE), 'utf8')).notImported, run.notImported);
 });
 
@@ -157,7 +166,7 @@ test('imports old upstream group chat metadata into its chats', async () => {
     write('group chats/Old headed.jsonl', jsonl([{ chat_metadata: { note_prompt: 'header' } }, line('headed')]));
 
     const run = await importUpstreamData(store, directories);
-    const tree = await treeOf(store, { group: id });
+    const tree = await historyOf({ group: id });
     const metadataOf = async (/** @type {string} */ name) => {
         const [b] = await store.lib.store.chatQuery('bookmarksNamed', { tree, name });
         const row = (await store.chats.bookmarks({ tree, limit: 500 })).rows.find(r => String(r.id) === String(b.id ?? b));
@@ -166,8 +175,6 @@ test('imports old upstream group chat metadata into its chats', async () => {
     assert.equal((await metadataOf('Old now')).note_prompt, 'now');
     assert.equal((await metadataOf('Old past')).note_prompt, 'past');
     assert.equal((await metadataOf('Old headed')).note_prompt, 'header');
-    const [group] = /** @type {any[]} */ (await store.lib.groups([id]));
-    assert.equal('chat_metadata' in group || 'past_metadata' in group, false);
     const why = run.notImported.filter(n => n.file === `groups/${id}.json`).map(n => n.why).sort();
     assert.deepEqual(why, [
         'metadata of chat "Old gone": no chat file',

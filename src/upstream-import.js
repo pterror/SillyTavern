@@ -11,6 +11,7 @@ import { TYPE } from './library-codes.js';
 import { connectImported } from './persona-import.js';
 import { importGroup } from './upstream-groups.js';
 import { importImageFiles } from './image-entities.js';
+import { settingsContextOf } from './settings-reads.js';
 import { getAtPath } from '../public/scripts/hash-utils.js';
 
 export const UPSTREAM_META = 'upstream_import_pending';
@@ -134,6 +135,76 @@ async function runImport(store, directories) {
         if (++done % BATCH === 0) await new Promise(resolve => setTimeout(resolve, PAUSE_MS));
     };
 
+    await importWorlds(store, directories, report, actor, paced);
+    await importCharLore(store, report);
+
+    /**
+     * @param {string} file
+     * @param {'chats' | 'groupChats'} kind
+     * @param {{ character: bigint } | { history: bigint }} owner a character's chats start with it present; a group's go
+     *   into the history it became
+     * @param {{ file: string, metadata: Record<string, unknown> }} [groupMetadata] Chat metadata from a pre-1.19.0
+     *   group file (see `oldGroupChatMetadata`).
+     */
+    const importChatFile = async (file, kind, owner, groupMetadata) => {
+        const where = rel(file);
+        const { name } = path.parse(file);
+        if (map.chats[where]) {
+            report.present.push({ file: where, why: `imported before, as ${map.chats[where]}` });
+            return;
+        }
+        const parsed = parseChatFile(await fs.promises.readFile(file, 'utf8'));
+        if ('error' in parsed) {
+            report.notImported.push({ file: where, why: parsed.error });
+            return;
+        }
+        const tree = 'history' in owner ? owner.history : (await store.chats.start({ people: [owner], actor })).tree;
+        const named = await store.lib.store.chatQuery('bookmarksNamed', { tree, name });
+        if (named.length) {
+            report.present.push({ file: where, why: `owner already has a chat named "${name}"` });
+            return;
+        }
+        const header = /** @type {Record<string, any> | null} */ (parsed.header);
+        let metadata = header?.chat_metadata;
+        if (groupMetadata && hasContent(metadata) && JSON.stringify(metadata) !== JSON.stringify(groupMetadata.metadata)) {
+            report.notImported.push({ file: groupMetadata.file, why: `metadata of chat "${name}": chat file has its own metadata` });
+        } else if (groupMetadata) {
+            metadata = groupMetadata.metadata;
+        }
+        const at = await settingsContextOf(directories, 'history' in owner ? { point: { tree, at: null } } : owner);
+        const messages = splitImportedReasoning(/** @type {Record<string, any>[]} */ (parsed.messages), readReasoningFormat(directories, at));
+        const { importUpstreamChat } = await import('./upstream-chat.js');
+        const imported = await importUpstreamChat(store, { tree, header: { ...header, chat_metadata: metadata }, messages, name, actor });
+        if (!imported.ok) {
+            report.notImported.push({ file: where, why: `cannot store chat: ${imported.reason}` });
+            return;
+        }
+        map.chats[where] = `b${imported.bookmark}`;
+        report.imported[kind]++;
+        report.imported.messages += parsed.messages.length;
+        if (done % BATCH === 0) await writeMap(mapPath, map, report);
+    };
+
+    for (const folder of directoriesIn(directories.chats)) {
+        const files = chatFiles(path.join(directories.chats, folder));
+        if (!files.length) continue;
+        const avatar = `${folder}.png`;
+        const [character] = await store.lib.ids(TYPE.character, [avatar]);
+        if (character === null) {
+            for (const file of files) report.notImported.push({ file: rel(file), why: `no character with the avatar ${avatar}` });
+            continue;
+        }
+        for (const file of files) {
+            try {
+                await importChatFile(file, 'chats', { character });
+            } catch (err) {
+                report.notImported.push({ file: rel(file), why: messageOf(err) });
+            }
+            await paced();
+        }
+    }
+
+    // After the characters' chats: a chat goes into a history that starts the same, which a group of one can be.
     /** @type {Map<string, string[]>} */
     const groupChats = new Map();
     /** @type {Map<string, Map<string, Record<string, unknown>>>} */
@@ -163,76 +234,7 @@ async function runImport(store, directories) {
         await paced();
     }
 
-    await importWorlds(store, directories, report, actor, paced);
-    await importCharLore(store, report);
     for (const owner of await connectImported(store)) report.notImported.push({ file: 'settings: persona connections', why: `${owner} isn't in the library` });
-
-    /**
-     * @param {string} file
-     * @param {bigint} tree
-     * @param {import('./chat-codec.js').Speaker | null} treeSpeaker
-     * @param {string} name
-     * @param {'chats' | 'groupChats'} kind
-     * @param {{avatar?: string, groupId?: string}} owner
-     * @param {{ file: string, metadata: Record<string, unknown> }} [groupMetadata] Chat metadata from a pre-1.19.0
-     *   group file (see `oldGroupChatMetadata`).
-     */
-    const importChatFile = async (file, tree, treeSpeaker, name, kind, owner, groupMetadata) => {
-        const where = rel(file);
-        if (map.chats[where]) {
-            report.present.push({ file: where, why: `imported before, as ${map.chats[where]}` });
-            return;
-        }
-        const named = await store.lib.store.chatQuery('bookmarksNamed', { tree, name });
-        if (named.length) {
-            report.present.push({ file: where, why: `owner already has a chat named "${name}"` });
-            return;
-        }
-        const parsed = parseChatFile(await fs.promises.readFile(file, 'utf8'));
-        if ('error' in parsed) {
-            report.notImported.push({ file: where, why: parsed.error });
-            return;
-        }
-        const header = /** @type {Record<string, any> | null} */ (parsed.header);
-        let metadata = header?.chat_metadata;
-        if (groupMetadata && hasContent(metadata) && JSON.stringify(metadata) !== JSON.stringify(groupMetadata.metadata)) {
-            report.notImported.push({ file: groupMetadata.file, why: `metadata of chat "${name}": chat file has its own metadata` });
-        } else if (groupMetadata) {
-            metadata = groupMetadata.metadata;
-        }
-        const messages = splitImportedReasoning(/** @type {Record<string, any>[]} */ (parsed.messages), await readReasoningFormat(directories, owner));
-        const imported = await store.chats.importChat({
-            tree, treeSpeaker, name, messages, metadata, actor,
-        });
-        if (!imported.ok) {
-            report.notImported.push({ file: where, why: `cannot store chat: ${imported.reason}` });
-            return;
-        }
-        map.chats[where] = `b${imported.bookmark}`;
-        report.imported[kind]++;
-        report.imported.messages += parsed.messages.length;
-        if (done % BATCH === 0) await writeMap(mapPath, map, report);
-    };
-
-    for (const folder of directoriesIn(directories.chats)) {
-        const files = chatFiles(path.join(directories.chats, folder));
-        if (!files.length) continue;
-        const avatar = `${folder}.png`;
-        const [tree] = await store.people.trees([{ avatar }]);
-        if (tree === null || tree === undefined) {
-            for (const file of files) report.notImported.push({ file: rel(file), why: `no character with the avatar ${avatar}` });
-            continue;
-        }
-        const treeSpeaker = (await store.people.byAvatar([avatar])).get(avatar) ?? null;
-        for (const file of files) {
-            try {
-                await importChatFile(file, tree, treeSpeaker, path.parse(file).name, 'chats', { avatar });
-            } catch (err) {
-                report.notImported.push({ file: rel(file), why: messageOf(err) });
-            }
-            await paced();
-        }
-    }
 
     /** @type {Map<string, string>} */
     const chatGroup = new Map();
@@ -241,14 +243,14 @@ async function runImport(store, directories) {
         const id = path.parse(file).name;
         const group = chatGroup.get(id);
         try {
-            const [tree] = group === undefined ? [null] : await store.people.trees([{ group }]);
-            if (tree === null || tree === undefined) {
+            const [history] = group === undefined ? [null] : await store.lib.ids(TYPE.history, [group]);
+            if (group === undefined || history === null) {
                 report.notImported.push({ file: rel(file), why: group === undefined ? 'no group lists this chat' : `group ${group} isn't in the store` });
                 continue;
             }
             const metadata = groupChatMetadata.get(group)?.get(id);
             groupChatMetadata.get(group)?.delete(id);
-            await importChatFile(file, tree, null, id, 'groupChats', { groupId: group }, metadata && { file: /** @type {string} */ (groupFiles.get(group)), metadata });
+            await importChatFile(file, 'groupChats', { history }, metadata && { file: /** @type {string} */ (groupFiles.get(group)), metadata });
         } catch (err) {
             report.notImported.push({ file: rel(file), why: messageOf(err) });
         }
