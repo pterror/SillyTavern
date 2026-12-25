@@ -186,8 +186,8 @@ pub fn value_text(rec: &Record) -> Option<&[u8]> {
     }
 }
 
-pub fn change_loc(view: &View, c: u64)-> Result<Option<Loc>, StoreError> {
-    view.get(&key::id(CHANGE, c))?
+pub fn change_loc(view: &View, c: u64) -> Result<Option<Loc>, StoreError> {
+    view.get_numbered(&key::id(CHANGE, c), c, &key::of(NEXT_CHANGE))?
         .map(|b| parse_loc(&b))
         .transpose()
 }
