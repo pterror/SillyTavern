@@ -11,15 +11,22 @@ import { chatPage } from './model.ts';
 import type { ChatPage } from './model.ts';
 import type { ChatPorts } from './ports.ts';
 
-/** The chat of the tab it is drawn in. `attach`: told the page of each chat drawn, for actions run from outside it. */
-export function Chat(props: { ports: ChatPorts; attach: (page: ChatPage) => () => void }): View {
+/**
+ * The chat of the tab it is drawn in, or `nowhere` while the tab is in none. `attach`: told the page of each chat drawn,
+ * for actions run from outside it.
+ */
+export function Chat(props: { ports: ChatPorts; attach: (page: ChatPage) => () => void; nowhere: () => View }): View {
     const { client } = useTab();
     const history = createMemo(() => shownHistory(client));
     return (
         // Drawn anew for another history, so nothing typed or running here is taken to it.
         <For
             each={history() == null ? [] : [history()!]}
-            fallback={<Note text={history() === undefined ? text`Loading…` : text`This tab is in no chat.`} />}
+            fallback={
+                <Show when={history() === null} fallback={<Note text={text`Loading…`} />}>
+                    {props.nowhere()}
+                </Show>
+            }
         >
             {(shown) => <History history={shown} ports={props.ports} attach={props.attach} />}
         </For>

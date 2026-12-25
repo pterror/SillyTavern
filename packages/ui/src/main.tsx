@@ -926,6 +926,20 @@ export function start(options: StartOptions) {
             tabs.open(chat.history, { at: nodeId, preview: where === 'here', new: where === 'newTab', from: from() }),
     });
 
+    const launcher = (from: () => string | null) => {
+        const openFrom: Tab['openPage'] = (page, how) => openPage(page, from(), how);
+        return viewOf(Launcher, {
+            old: recentHistoryOld(from),
+            lastPoint: (character) => opening.lastPoint(character, from()),
+            start: (character) => opening.start([{ character }], from()),
+            openPage: async (page, where) => {
+                const opened = await openFrom(page, where === 'newTab' ? { new: true } : {});
+                return 'error' in opened ? opened.error : null;
+            },
+            openHistory: () => openRecentHistory(openFrom),
+        });
+    };
+
     const activeTab = () => tabs.active()?.id ?? null;
     const drawnChats = chatPages(activeTab);
     const ChatTab = () => {
@@ -937,7 +951,7 @@ export function start(options: StartOptions) {
             animated: backgrounds.animatedThumbnails,
             openEntryAt: (book, entry) => void worldbuilding.openEntryAt(book, entry),
         });
-        return toElement(viewOf(Chat, { ports, attach: drawnChats.attach(id) }));
+        return toElement(viewOf(Chat, { ports, attach: drawnChats.attach(id), nowhere: () => launcher(() => id) }));
     };
     commands.register(chatCommands({ active: drawnChats.active, activeTab, old: options.chats, t: options.t }), {
         capture: true,
@@ -1012,21 +1026,7 @@ export function start(options: StartOptions) {
                     pages={Object.fromEntries(Object.entries(pages).map(([id, page]) => [id, page.body]))}
                     window={releasing}
                     openPage={openPage}
-                    launcher={(from) => {
-                        const openFrom: Tab['openPage'] = (page, how) => openPage(page, from(), how);
-                        return toElement(
-                            viewOf(Launcher, {
-                                old: recentHistoryOld(from),
-                                lastPoint: (character) => opening.lastPoint(character, from()),
-                                start: (character) => opening.start([{ character }], from()),
-                                openPage: async (page, where) => {
-                                    const opened = await openFrom(page, where === 'newTab' ? { new: true } : {});
-                                    return 'error' in opened ? opened.error : null;
-                                },
-                                openHistory: () => openRecentHistory(openFrom),
-                            }),
-                        );
-                    }}
+                    launcher={(from) => toElement(launcher(from))}
                     chat={ChatTab}
                     inSight={(shown) =>
                         tabDialogs.inSight(
