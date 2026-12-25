@@ -1,124 +1,82 @@
 import assert from 'node:assert/strict';
-import { afterAll, spyOn, test } from 'bun:test';
+import { afterAll, test } from 'bun:test';
 
-const { emptyUser, seedMessages, chatContextOf, treeOf } = await import('../tests/converted-user.fixture.js');
-const { CHOOSING, DEFINITIONS, NotInLibrary, peopleOfTree, presentIn } = await import('./present.js');
-const { replySceneOf } = await import('./reply-scene.js');
-const { newSessionKey } = await import('./chat-engine.js');
-const { writeAllSettings } = await import('./settings-store.js');
+import { presentJson, presentKey, startOf } from './held.js';
+import { TYPE } from './library-codes.js';
+
+const { emptyUser } = await import('../tests/converted-user.fixture.js');
+const { CHOOSING, DEFINITIONS, NotInLibrary, presentAt, presentIds, replyRulesOf } = await import('./present.js');
 
 const user = await emptyUser('st-present-test-');
 afterAll(() => user.close());
-const { directories, store } = user;
-const { lib } = store;
-globalThis.DATA_ROOT = user.dataRoot;
+const { store: { lib } } = user;
+const { store } = lib;
+const USER = 1n;
+await store.commit([{ kind: 'keyMap', user: USER, key: Buffer.from('u') }]);
 
-/** @param {string} name @param {Record<string, any>} [data] */
-async function character(name, data = {}) {
+/** @param {string} name */
+async function character(name) {
     const avatar = `${name}.png`;
-    await lib.writeCard(directories, avatar, JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name, description: `${name} is described.`, first_mes: `Hello from ${name}.`, extensions: {}, ...data } }));
-    return avatar;
+    const { id } = await lib.writeCard({ avatar }, JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name, first_mes: 'Hello.', extensions: {} } }));
+    return id;
 }
-const ada = await character('Ada');
-const bo = await character('Bo');
-const cy = await character('Cy');
-await lib.writeGroup({
-    id: 'trio', name: 'Trio', members: [bo, ada, 'gone.png', cy], disabled_members: [ada],
-    activation_strategy: 3, generation_mode: 2, allow_self_responses: true, auto_mode_delay: 9, generation_mode_join_prefix: '<', generation_mode_join_suffix: '>',
-});
-await lib.writeGroup({ id: 'one', name: 'Just Ada', members: [ada], generation_mode: 1 });
+const [ada, bo, cy] = [await character('Ada'), await character('Bo'), await character('Cy')];
 
-const seen = (/** @type {import('./present.js').Present} */ present) => present.people.map(({ avatar, name, muted }) => ({ avatar, name, muted }));
+let change = 1000n;
+/** @param {{ tree: bigint } | { message: bigint }} at @param {string} key @param {string} [value] */
+const states = (at, key, value) => ({ kind: 'stateChange', id: change++, ...at, time: 1, author: 0, key, user: USER, ...(value === undefined ? {} : { value }) });
+/** @param {{ character: bigint, muted?: boolean }[]} people */
+async function history(people) {
+    const tree = lib.nextId++;
+    await store.commit([{ kind: 'entityCreate', entity: tree, type: TYPE.history, key: String(tree), added: 1 }, ...startOf(people).map(({ key, value }) => states({ tree }, key, value))]);
+    return tree;
+}
+/** @param {bigint} id @param {bigint} tree @param {bigint} [parent] */
+const message = (id, tree, parent) => ({ kind: 'messageAppend', id, owner: tree, time: 1, text: 'Hm.', flags: 1 << 18, user: USER, ...(parent === undefined ? {} : { parent }) });
+const seen = (/** @type {import('./present.js').Present} */ present) => present.people.map(({ name, muted }) => (muted ? `${name} (muted)` : name));
 
-test('a character chat has its character present, who is the speaker', async () => {
-    const present = await presentIn(lib, { avatar: ada });
-    assert.deepEqual(seen(present), [{ avatar: ada, name: 'Ada', muted: false }]);
-    assert.equal(present.several, false);
-    assert.equal(present.title, 'Ada');
-    assert.equal(present.speaker, present.people[0]);
-    assert.deepEqual([present.choosing, present.allowSelf, present.definitions.of, present.automaticDelay], [CHOOSING.natural, false, DEFINITIONS.speaker, 5]);
-});
-
-test('a group has its members present, in order, without deleted characters', async () => {
-    const present = await presentIn(lib, { groupId: 'trio' });
-    assert.deepEqual(seen(present), [
-        { avatar: bo, name: 'Bo', muted: false }, { avatar: ada, name: 'Ada', muted: true }, { avatar: cy, name: 'Cy', muted: false },
-    ]);
+test('those the start holds are present, in order, whoever speaks', async () => {
+    const tree = await history([{ character: bo }, { character: ada, muted: true }]);
+    const present = await presentAt(lib, { tree, at: null }, { speaker: ada });
+    assert.deepEqual(seen(present), ['Bo', 'Ada (muted)']);
     assert.equal(present.several, true);
-    assert.equal(present.title, 'Trio');
-    assert.equal(present.speaker, null);
-    assert.deepEqual([present.choosing, present.allowSelf, present.definitions, present.automaticDelay], [CHOOSING.pooled, true, { of: DEFINITIONS.everyone, prefix: '<', suffix: '>' }, 9]);
+    assert.equal(present.title, 'Bo, Ada');
+    assert.equal(present.speaker?.id, ada);
+    assert.equal((await presentAt(lib, { tree, at: null })).speaker, null);
 });
 
-test('one person present is the same in a group as alone', async () => {
-    const [alone, grouped] = [await presentIn(lib, { avatar: ada }), await presentIn(lib, { avatar: ada, groupId: 'one' })];
-    assert.deepEqual([grouped.people, grouped.several, grouped.title, grouped.speaker], [alone.people, alone.several, alone.title, alone.speaker]);
+test('who joins or leaves does so from that point on, on that branch', async () => {
+    const tree = await history([{ character: ada }]);
+    await store.commit([message(1n, tree), message(2n, tree, 1n), message(3n, tree, 2n), message(4n, tree, 1n)]);
+    await store.commit([states({ message: 2n }, presentKey(cy), presentJson(1)), states({ message: 3n }, presentKey(ada))]);
+    const at = async (/** @type {bigint | null} */ point) => seen(await presentAt(lib, { tree, at: point }));
+    assert.deepEqual([await at(null), await at(1n), await at(2n), await at(3n), await at(4n)], [['Ada'], ['Ada'], ['Ada', 'Cy'], ['Cy'], ['Ada']]);
 });
 
 test('someone asked to speak who isn\'t present doesn\'t become present', async () => {
+    const tree = await history([{ character: ada }]);
+    const present = await presentAt(lib, { tree, at: null }, { speaker: bo });
+    assert.deepEqual([seen(present), present.speaker?.name, present.several], [['Ada'], 'Bo', false]);
+});
+
+test('a character in the recycle bin is no longer there, but the point still says so', async () => {
     const dee = await character('Dee');
-    const present = await presentIn(lib, { avatar: dee, groupId: 'trio' });
-    assert.equal(present.speaker?.name, 'Dee');
-    assert.deepEqual(present.people.map(person => person.avatar), [bo, ada, cy]);
+    const tree = await history([{ character: dee }, { character: ada }]);
+    await store.commit([{ kind: 'binned', entity: dee, time: 1 }]);
+    assert.deepEqual(seen(await presentAt(lib, { tree, at: null })), ['Ada']);
+    assert.deepEqual((await presentIds(store, { tree, at: null })).map(({ id }) => id), [dee, ada]);
+    await assert.rejects(presentAt(lib, { tree, at: null }, { speaker: dee }), NotInLibrary);
+    assert.equal((await presentAt(lib, { tree, at: null }, { speaker: dee, shown: true })).speaker, null);
 });
 
-test('an owner or speaker that isn\'t in the library is refused, except for display', async () => {
-    await assert.rejects(presentIn(lib, { avatar: 'nobody.png' }), NotInLibrary);
-    await assert.rejects(presentIn(lib, { groupId: 'nothing' }), NotInLibrary);
-    await assert.rejects(presentIn(lib, { avatar: 'nobody.png', groupId: 'trio' }), NotInLibrary);
-    assert.deepEqual((await presentIn(lib, { groupId: 'nothing' }, { shown: true })).people, []);
+test('outside a chat nobody is present', async () => {
+    assert.deepEqual(await presentAt(lib, null), { people: [], several: false, title: '', speaker: null });
 });
 
-test('the people of a chat tree are those of its owner', async () => {
-    assert.deepEqual((await peopleOfTree(lib, await treeOf(store, { group: 'trio' })))?.people.map(person => person.avatar), [bo, ada, cy]);
-    assert.deepEqual((await peopleOfTree(lib, await treeOf(store, { avatar: ada })))?.people.map(person => person.avatar), [ada]);
-});
-
-test('a prompt reads the names of the people present once and whole cards of nobody', async () => {
-    const entities = spyOn(lib, 'entities');
-    const cards = spyOn(lib, 'cards');
-    try {
-        await lib.writeGroup({ id: 'swap', name: 'Swap', members: [ada, bo, cy], generation_mode: 0 });
-        entities.mockClear();
-        await replySceneOf(directories, { avatar: ada, groupId: 'swap', chatContext: await chatContextOf(store, { group: 'swap' }, newSessionKey()), nodeId: null });
-        assert.equal(cards.mock.calls.length, 0);
-        const people = new Set(await lib.ids(0, [ada, bo, cy]));
-        const reads = entities.mock.calls.filter(([ids]) => ids.some(id => people.has(id)));
-        assert.ok(reads.every(([, only]) => only !== undefined), 'every read of a character names its fields');
-        assert.equal(reads.filter(([ids]) => ids.length > 1).length, 1, 'the others are read once, for their names');
-    } finally {
-        entities.mockRestore();
-        cards.mockRestore();
-    }
-});
-
-test('a reply is for the persona of the last user message above it, else for the tab\'s', async () => {
-    writeAllSettings(directories, {
-        username: 'Tab', persona: 'tab.png',
-        power_user: {
-            personas: { 'tab.png': 'Tab', 'sam.png': 'Sam' },
-            persona_descriptions: { 'tab.png': { description: '{{user}} is at the tab.' }, 'sam.png': { description: '{{user}} is a sailor.' } },
-        },
-    });
-    const said = (/** @type {string} */ mes, /** @type {Record<string, any>} */ more) => ({ name: 'x', mes, send_date: 1, extra: {}, ...more });
-    const session = newSessionKey();
-    const [asSam, reply, unmarked, deleted] = await seedMessages(store, { avatar: ada }, null, [
-        said('Ahoy.', { is_user: true, name: 'Sam', persona: 'sam.png' }), said('Hello, sailor.', { is_user: false, name: 'Ada' }),
-        said('Who am I?', { is_user: true, name: 'Someone' }), said('And I?', { is_user: true, name: 'Ghost', persona: 'deleted.png' }),
-    ], { session });
-    const chatContext = await chatContextOf(store, { avatar: ada }, session);
-    const forWhom = async (/** @type {Record<string, any>} */ of) => {
-        const scene = await replySceneOf(directories, { avatar: ada, chatContext, ...of });
-        return [scene.name1, scene.fields.persona];
-    };
-    const sam = ['Sam', 'Sam is a sailor.'];
-    const tab = ['Tab', 'Tab is at the tab.'];
-    assert.deepEqual(await forWhom({ nodeId: asSam }), sam);
-    assert.deepEqual(await forWhom({ nodeId: reply }), sam, 'a further reply');
-    assert.deepEqual(await forWhom({ nodeId: reply, isSwipe: true }), sam, 'another reply in its place');
-    assert.deepEqual(await forWhom({ nodeId: unmarked }), tab, 'no persona recorded');
-    assert.deepEqual(await forWhom({ nodeId: deleted }), tab, 'a persona that is gone');
-    assert.deepEqual(await forWhom({ nodeId: null }), tab, 'no user message yet');
-    assert.deepEqual(await forWhom({ nodeId: reply, userMessageText: 'It is me.' }), tab, 'what the tab sends is its own');
-    assert.deepEqual(await forWhom({ nodeId: reply, isImpersonate: true }), tab, 'writing the user\'s next message');
+test('reply rules come from the settings, and from their defaults where a value is none of theirs', () => {
+    assert.deepEqual(replyRulesOf({}), { choosing: CHOOSING.natural, allowSelf: false, definitions: { of: DEFINITIONS.speaker, prefix: '', suffix: '' }, automaticDelay: 5 });
+    assert.deepEqual(replyRulesOf({
+        'replies/choosing': { value: 'pooled' }, 'replies/allow_self': { value: true }, 'replies/definitions': { value: 'constructor' },
+        'replies/definitions_prefix': { value: '<' }, 'replies/automatic_delay': { value: 9 },
+    }), { choosing: CHOOSING.pooled, allowSelf: true, definitions: { of: DEFINITIONS.speaker, prefix: '<', suffix: '' }, automaticDelay: 9 });
 });

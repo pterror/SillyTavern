@@ -91,7 +91,7 @@ const STORY_STRING_ROLES = Object.freeze({ system: extension_prompt_roles.SYSTEM
 
 /**
  * @typedef {object} ExtensionSettingsBundle
- * @property {import('./authors-note.js').AuthorsNoteSettings} [note]
+ * @property {import('./notes.js').DefaultNote} [note]
  * @property {CfgSettingsBundle} [cfg]
  */
 
@@ -244,7 +244,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
         type, isImpersonate, isContinue, isSwipe, severalPresent: scene.severalPresent,
         name1: scene.name1, name2: scene.name2, ownName2: scene.ownName2, macroPersonas: scene.personas,
 
-        directories, avatar, speaker: scene.present.speaker?.avatar,
+        directories, avatar, speaker: scene.speaker,
         fields: scene.fields, depthPromptsOfPresent: scene.depthPromptsOfPresent, entryFilterContext: scene.entryFilterContext,
         resolvedNodeId: scene.resolvedNodeId,
         chatResolutionAmbiguous: scene.chatResolutionAmbiguous,
@@ -276,8 +276,9 @@ export async function resolveTextCompletionGenerationInput(directories, {
 
         worldInfoCandidates: scene.worldInfoCandidates,
         worldInfoGlobals: scene.worldInfoGlobals,
+        timedEffects: scene.timedEffects, textsOf: scene.textsOf,
 
-        noteSettings, hasCharacterOrGroup: scene.hasCharacterOrGroup,
+        notes: scene.notes, noteSettings, hasCharacterOrGroup: scene.hasCharacterOrGroup,
 
         prompts: context.prompts, promptOrder: context.prompt_order,
         storyStringPosition: context.story_string_position,

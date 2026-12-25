@@ -235,11 +235,11 @@ test('buildChatCompletionMessages passes same-model invocations through unchange
 
 test('buildChatCompletionMessages drops reasoning for another group member', () => {
     const chat = [{
-        is_user: false, mes: 'hi', name: 'Bot', original_avatar: 'other.png',
+        is_user: false, mes: 'hi', name: 'Bot', speaker: '2',
         extra: { api: 'openai', model: 'gpt-x', reasoning: 'thinking...', reasoning_signature: 'sig123' },
     }];
     const messages = buildChatCompletionMessages(chat, {
-        severalPresent: true, name1: 'User', speaker: 'bot.png', namesBehavior: character_names_behavior.NONE,
+        severalPresent: true, name1: 'User', speaker: '1', namesBehavior: character_names_behavior.NONE,
         currentApi: 'openai', currentModel: 'gpt-x',
     });
     assert.equal(messages[0].reasoning, '');
@@ -248,11 +248,11 @@ test('buildChatCompletionMessages drops reasoning for another group member', () 
 
 test('buildChatCompletionMessages keeps reasoning for the generating group member', () => {
     const chat = [{
-        is_user: false, mes: 'hi', name: 'Bot', original_avatar: 'bot.png',
+        is_user: false, mes: 'hi', name: 'Bot', speaker: '1',
         extra: { api: 'openai', model: 'gpt-x', reasoning: 'thinking...', reasoning_signature: 'sig123' },
     }];
     const messages = buildChatCompletionMessages(chat, {
-        severalPresent: true, name1: 'User', speaker: 'bot.png', namesBehavior: character_names_behavior.NONE,
+        severalPresent: true, name1: 'User', speaker: '1', namesBehavior: character_names_behavior.NONE,
         currentApi: 'openai', currentModel: 'gpt-x',
     });
     assert.equal(messages[0].reasoning, 'thinking...');

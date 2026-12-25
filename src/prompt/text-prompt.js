@@ -2,13 +2,11 @@ import { getBiasStrings, formatMessageHistoryItem, lastPromptLineParts } from '.
 import { buildCoreChat, finalizeCoreChatMessage } from '../core-chat-build.js';
 import { createReasoningFoldState, foldReasoningIntoMessage, isReasoningLimitReached } from '../reasoning-fold.js';
 import { getGuidanceScale, adjustMaxContextForCfg } from '../cfg-prompt-resolve.js';
-import { parseDecorators } from '../world-info/decorators.js';
 import { activateWorldInfoEntries } from '../world-info/activation.js';
 import { buildActivationRecord } from '../world-info/activation-record.js';
-import { userStore } from '../user-stores.js';
 import { bucketActivatedEntries } from '../world-info/result-bucketing.js';
 import { appendFileAttachments } from '../file-attachment-inline.js';
-import { resolveAuthorsNote } from '../authors-note.js';
+import { notesInPrompt } from '../notes.js';
 import { substituteNames, baseChatReplace } from '../name-substitution.js';
 import { withOriginal } from '../../public/scripts/name-macros.js';
 import { filledChat } from '../message-scope.js';
@@ -21,7 +19,6 @@ import { exampleBlocks } from '../example-blocks.js';
 import { reasoningOf } from '../../public/scripts/reasoning-block.js';
 import { collectSections, findNode, fitBudget, place, provide, renderText, withoutOutletReferences } from './model.js';
 import { extension_prompt_roles, extension_prompt_types, placeEntry, positionedEntries, roleName } from './injections.js';
-import { chatInjections } from '../chat-injections.js';
 import { storyPromptsInOrder } from '../../public/scripts/story-prompts.js';
 import './providers.js';
 
@@ -49,7 +46,7 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {string} [name2]
  * @property {import('../users.js').UserDirectoryList} directories
  * @property {string} [avatar]
- * @property {string} [speaker] avatar of the character replying; with several present, only their own reasoning is added
+ * @property {string} [speaker] id of the character replying; with several present, only their own reasoning is added
  * @property {import('../character-card-fields.js').CharacterCardFields} fields
  * @property {import('../character-card-fields.js').DepthPrompt[]} [depthPromptsOfPresent]
  * @property {(trigger: string) => { trigger: string, characterFilename?: string, characterTags?: string[] }} [entryFilterContext]
@@ -94,7 +91,10 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {import('../world-info/activation.js').WIEntry[]} [worldInfoCandidates]
  * @property {import('../../public/scripts/world-info-globals.js').WorldInfoGlobals} worldInfoGlobals
  * @property {() => number} [worldInfoRandom]
- * @property {import('../authors-note.js').AuthorsNoteSettings} [noteSettings]
+ * @property {import('../world-info/timed-effects.js').TimedEffects} [timedEffects] what the point the prompt is for holds
+ * @property {(entries: any[]) => Promise<string[]>} [textsOf] `candidateTexts`
+ * @property {Record<string, Partial<import('../notes.js').Note>>} [notes] from `notesHeld`
+ * @property {import('../notes.js').DefaultNote} [noteSettings]
  * @property {boolean} [hasCharacterOrGroup]
  * @property {import('../../public/scripts/story-prompts.js').StoryPrompt[]} [prompts] Context template entries.
  * @property {import('../../public/scripts/story-prompts.js').StoryPromptOrderEntry[]} [promptOrder]
@@ -215,8 +215,8 @@ export async function buildTextCompletionPrompt(input) {
         tokenPadding = 0, countTokens, countPromptTokens = countTokens, encodeTokens, encodeTokensByType, novelTokenizerType, amountGen = 0, requestTokenProbabilities = false,
         chatGuidanceScale, groupchatIndividualChars = false, charaCfg, globalCfg, promptCombine = [], promptSeparator, promptInsertionDepth = 1, chatMetadataPrompts = {},
         worldInfoCandidates = [], worldInfoGlobals,
-        worldInfoRandom = Math.random,
-        noteSettings = {}, hasCharacterOrGroup = false,
+        worldInfoRandom = Math.random, timedEffects, textsOf,
+        notes = {}, noteSettings = {}, hasCharacterOrGroup = false,
         prompts = [], promptOrder = [], storyStringPosition = 'in_prompt', storyStringDepth = 1, storyStringRole = 0,
         sysPromptEnabled = false, sysPromptContent = '', personaDescriptionPosition = 0, stripExamples = false,
         personaDescriptionDepth = persona_description_defaults.depth, personaDescriptionRole = persona_description_defaults.role,
@@ -257,7 +257,7 @@ export async function buildTextCompletionPrompt(input) {
     const reasoningConfig = { addToPrompts: reasoningAddToPrompts, maxAdditions: reasoningMaxAdditions, reasoningPrefix, reasoningSeparator, reasoningSuffix, macroContext };
     for (let i = coreChat.length - 1; i >= 0; i--) {
         const isPrefix = isContinue && i === coreChat.length - 1;
-        if (!severalPresent || coreChat[i].original_avatar === speaker) {
+        if (!severalPresent || coreChat[i].speaker === speaker) {
             const reasoning = reasoningOf(coreChat[i].extra);
             const duration = coreChat[i].extra?.reasoning_duration ?? null;
             const { content, state } = foldReasoningIntoMessage(reasoningState, coreChat[i].mes, reasoning, isPrefix, duration, reasoningConfig);
@@ -273,14 +273,10 @@ export async function buildTextCompletionPrompt(input) {
         chatMetadataPrompts, charaCfg, globalCfg, promptCombine, promptSeparator, promptInsertionDepth, macroContext,
     });
 
-    /** @type {ReturnType<typeof resolveAuthorsNote>} */
-    const authorsNote = skipWorldInfoAndNote ? { disabled: true } : resolveAuthorsNote({ chatMetadata, noteSettings, chat, avatar, hasCharacterOrGroup });
+    const { authorsNote: dueNote, injections, scanned } = notesInPrompt(notes, { defaults: noteSettings, chat, avatar });
+    const authorsNote = skipWorldInfoAndNote || !hasCharacterOrGroup ? null : dueNote;
 
     const chatForWI = coreChat.map(x => worldInfoGlobals.world_info_include_names ? `${x.name}: ${x.mes}` : x.mes).reverse();
-    const decoratedCandidates = (skipWorldInfoAndNote ? [] : worldInfoCandidates).map(entry => {
-        const [decorators, content] = parseDecorators(entry.content || '');
-        return { ...entry, decorators, content };
-    });
     const globalScanData = {
         personaDescription: withoutOutletReferences(fields.persona),
         characterDescription: withoutOutletReferences(fields.description),
@@ -292,17 +288,16 @@ export async function buildTextCompletionPrompt(input) {
     };
     const scanInjects = [
         ['quiet', quiet_prompt],
-        ['note', authorsNote.disabled === false && authorsNote.scan ? authorsNote.value : ''],
+        ...scanned.map(text => ['note', text]),
     ].filter(([, text]) => Boolean(text));
-    const { activatedEntries, trace } = await activateWorldInfoEntries(decoratedCandidates, chatForWI, {
+    const { activatedEntries, trace, timedEffects: effectsAfter } = await activateWorldInfoEntries(skipWorldInfoAndNote ? [] : worldInfoCandidates, chatForWI, {
         maxContext: thisMaxContext, globals: worldInfoGlobals,
-        globalScanData, macroContext, countTokens, random: worldInfoRandom, chatMetadata, isDryRun,
+        globalScanData, macroContext, countTokens, random: worldInfoRandom, timedEffects, textsOf, isDryRun,
         entryFilterContext: entryFilterContext(generationTrigger), additionalScanInjects: scanInjects.map(([, text]) => text),
     });
-    const activations = isDryRun || !directories ? null : await buildActivationRecord(trace, {
+    const activations = isDryRun ? null : buildActivationRecord(trace, {
         messages: scannedMessages,
         injects: scanInjects.map(([label]) => label),
-        books: (await userStore(directories)).lib.books,
     });
     const lore = bucketActivatedEntries(activatedEntries);
 
@@ -334,7 +329,7 @@ export async function buildTextCompletionPrompt(input) {
     };
 
     const entries = positionedEntries({
-        injections: chatInjections(chatMetadata), authorsNote, anBefore: lore.anBefore, anAfter: lore.anAfter,
+        injections, authorsNote, anBefore: lore.anBefore, anAfter: lore.anAfter,
         personaDescription, personaDescriptionPosition, personaDescriptionDepth, personaDescriptionRole,
         worldInfoDepth: lore.worldInfoDepth,
         storyStringAtDepth: storyStringAtDepth ? storyString : null, storyStringDepth, storyStringRole,
@@ -506,7 +501,7 @@ export async function buildTextCompletionPrompt(input) {
     }, { countTokens, countPromptTokens });
 
     return {
-        combinedPrompt, generate_data, itemize, droppedEntries, activations,
+        combinedPrompt, generate_data, itemize, droppedEntries, activations, timedEffects: effectsAfter,
         messageBias, promptBias, isUserPromptBias, characterCardFields: fields,
         thisMaxContext, negativePrompt, positivePrompt,
         worldInfoBefore: lore.worldInfoBefore, worldInfoAfter: lore.worldInfoAfter, worldInfoExamples: lore.worldInfoExamples,
