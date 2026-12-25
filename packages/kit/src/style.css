@@ -182,12 +182,13 @@
         gap: var(--st-space-2);
     }
 
-    [data-kit='page'] [data-part='title'] {
+    [data-kit='page'] > [data-part='header'] > [data-part='title'] {
         margin: 0;
         font-size: calc(var(--st-font) * 1.4);
     }
 
-    [data-kit='section'] [data-part='title'] {
+    [data-kit='section'] > [data-part='title'],
+    [data-kit='section'] > div > [data-part='title'] {
         margin: 0;
         font-size: calc(var(--st-font) * 1.15);
     }
@@ -540,6 +541,11 @@
         display: flex;
         align-items: center;
         gap: var(--st-space-2);
+    }
+
+    /* The field has a clear button of its own. */
+    [data-kit='text-field'] input[type='search']::-webkit-search-cancel-button {
+        display: none;
     }
 
     [data-kit='range-field'] > [data-part='slider'] {
@@ -983,22 +989,30 @@
         background: var(--st-accent);
     }
 
-    /* The treegrid scrolls itself and draws only the rows in view, placed absolutely within it, each 64px (ROW_HEIGHT
-       in tree-grid.tsx; a row is cut to it): it is as tall as the rows shown up to 70vh. */
-    [data-kit='tree-grid'] {
-        --st-tree-rows: 0;
+    /* The treegrid scrolls itself and draws only the rows in view, placed absolutely within it, each as tall as
+       `row-size` (measured in tree-grid.tsx; a row is cut to it): it is as tall as the rows shown up to 70vh. */
+    [data-kit='tree-grid'] > [data-part='frame'] {
+        position: relative;
+        container-type: inline-size;
+    }
+
+    [data-kit='tree-grid'] > [data-part='frame'] > [data-part='row-size'] {
+        position: absolute;
+        inline-size: 0;
+        block-size: calc(3lh + 2 * var(--st-space-1) + var(--st-hairline));
+        visibility: hidden;
     }
 
     [data-kit='tree-grid'] [role='treegrid'] {
         position: relative;
-        block-size: min(calc(var(--st-tree-rows) * 64px), 70vh);
+        block-size: min(calc(var(--st-tree-rows) * var(--st-tree-row)), 70vh);
         overflow: auto;
     }
 
     [data-kit='tree-grid'] [role='row'] {
         display: flex;
         align-items: stretch;
-        block-size: 64px;
+        block-size: var(--st-tree-row);
         box-sizing: border-box;
         overflow: hidden;
         border-block-end: var(--st-hairline) solid var(--st-border);
@@ -1080,6 +1094,49 @@
         color: var(--st-muted);
         -webkit-box-orient: vertical;
         -webkit-line-clamp: 2;
+    }
+
+    @container (inline-size < 30rem) {
+        [data-kit='tree-grid'] [data-tree-cell='item'] [data-part='heading'] {
+            flex-direction: column;
+            gap: 0;
+        }
+
+        [data-kit='tree-grid'] [data-tree-cell='item'] [data-part='meta'] {
+            margin-inline-start: 0;
+            font-size: 0.875em;
+        }
+
+        [data-kit='tree-grid'] [data-tree-cell='item'] [data-part='text'] {
+            -webkit-line-clamp: 1;
+        }
+    }
+
+    /* Opens and closes a branch, as Right and Left do. */
+    [data-kit='tree-grid'] [role='gridcell'] > [data-part='toggle'] {
+        display: grid;
+        flex: none;
+        align-self: stretch;
+        inline-size: 2rem;
+        place-items: center;
+        cursor: pointer;
+    }
+
+    [data-kit='tree-grid'] [role='gridcell'] > [data-part='toggle']::before {
+        inline-size: 0.5em;
+        block-size: 0.5em;
+        border-block-end: 2px solid currentcolor;
+        border-inline-end: 2px solid currentcolor;
+        content: '';
+        transform: rotate(-45deg);
+    }
+
+    [data-kit='tree-grid'] [role='gridcell'] > [data-part='toggle'][data-expanded]::before {
+        transform: rotate(45deg);
+    }
+
+    [data-kit='tree-grid'] [role='gridcell'] > [data-part='toggle']:hover {
+        background: var(--st-hover);
     }
 
     [data-kit='tree-grid'] [role='gridcell'][data-part='actions'] {

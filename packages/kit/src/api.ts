@@ -182,7 +182,10 @@ export type CheckboxProps = {
     disabled?: boolean | undefined;
     onChange: OnChange<boolean>;
 };
-/** `onConfirm`: Enter in the field, once what it holds is committed (a search's "go to the first match"). */
+/**
+ * `onConfirm`: Enter in the field, once what it holds is committed (a search's "go to the first match").
+ * `placeholder`: of a `search` it defaults to the label.
+ */
 export type TextFieldProps = {
     label?: Text | undefined;
     kind?: 'text' | 'search' | 'secret' | undefined;

@@ -14,7 +14,7 @@ type Change = { wait: (until: PromiseLike<unknown>) => void };
 
 const ITEM = 'item';
 const MORE = text`More`;
-// A row's height in CSS pixels: a title line and a line of text under it.
+// A row's height in CSS pixels until it is measured.
 const ROW_HEIGHT = 64;
 
 /**
@@ -118,6 +118,16 @@ export function TreeGrid(props: TreeGridProps): JSX.Element {
         });
     };
 
+    // interact places rows by a height in pixels; style.css says it in lines of the text size in use.
+    const [rowHeight, setRowHeight] = createSignal(ROW_HEIGHT);
+    const resized = new ResizeObserver((entries) => {
+        // 0 while the tab is hidden.
+        for (const { target } of entries) setRowHeight((now) => (target as HTMLElement).offsetHeight || now);
+    });
+    onCleanup(() => {
+        resized.disconnect();
+    });
+
     const Cell = (p: { id: string }) => {
         count(p.id, 1);
         onCleanup(() => count(p.id, -1));
@@ -126,58 +136,77 @@ export function TreeGrid(props: TreeGridProps): JSX.Element {
 
     return (
         <Standalone state={control} kit="tree-grid">
-            <div ref={listen} data-part="frame" style={{ '--st-tree-rows': String(shownRows()) }}>
-                <Tree
-                    {...{
-                        get items() {
-                            return top();
-                        },
-                        get itemChildren() {
-                            return children();
-                        },
-                        get itemLabels() {
-                            return labels();
-                        },
-                        get expanded() {
-                            return expanded();
-                        },
-                        columns: [ITEM],
-                        get actions() {
-                            return props.actions === undefined ? null : string(MORE);
-                        },
-                        get submenus() {
-                            return menus.submenus();
-                        },
-                        get menuItemLabels() {
-                            return menus.menuItemLabels();
-                        },
-                        get disabledMenuItems() {
-                            return menus.disabledMenuItems();
-                        },
-                        branchAction: 'activate',
-                        get label() {
-                            return string(props.label);
-                        },
-                        selected: [],
-                        rowHeight: ROW_HEIGHT,
-                        item: (id: string | number) =>
-                            menus.isItem(id) ? <menus.MenuItem id={id} /> : <Cell id={String(id)} />,
-                        // A press selects; the grid holds no selection, and the press is its own (`listen`).
-                        onSelectedChange: (_next: unknown, change: Change) => {
-                            change.wait(Promise.reject(new Error('kept')));
-                        },
-                        onAction: (effect: { item: string | number }) => {
-                            openRow(String(effect.item), 'here');
-                        },
-                        onMenuAction: menus.choose,
-                        onExpandedChange: held(control, (next: readonly (string | number)[]) => {
-                            const now = new Set(next.map(String));
-                            const was = new Set(expanded());
-                            const flipped = [...now].find((id) => !was.has(id)) ?? [...was].find((id) => !now.has(id));
-                            return flipped === undefined ? undefined : props.onExpand?.(flipped, now.has(flipped));
-                        }),
+            <div
+                ref={listen}
+                data-part="frame"
+                style={{ '--st-tree-rows': String(shownRows()), '--st-tree-row': `${rowHeight()}px` }}
+            >
+                <span
+                    data-part="row-size"
+                    aria-hidden="true"
+                    ref={(element: HTMLElement) => {
+                        resized.observe(element);
                     }}
                 />
+                {/* interact takes the height only when it is made. */}
+                <Show when={rowHeight()} keyed>
+                    {(height) => (
+                        <Tree
+                            {...{
+                                get items() {
+                                    return top();
+                                },
+                                get itemChildren() {
+                                    return children();
+                                },
+                                get itemLabels() {
+                                    return labels();
+                                },
+                                get expanded() {
+                                    return expanded();
+                                },
+                                columns: [ITEM],
+                                get actions() {
+                                    return props.actions === undefined ? null : string(MORE);
+                                },
+                                get submenus() {
+                                    return menus.submenus();
+                                },
+                                get menuItemLabels() {
+                                    return menus.menuItemLabels();
+                                },
+                                get disabledMenuItems() {
+                                    return menus.disabledMenuItems();
+                                },
+                                branchAction: 'activate',
+                                get label() {
+                                    return string(props.label);
+                                },
+                                selected: [],
+                                rowHeight: height,
+                                item: (id: string | number) =>
+                                    menus.isItem(id) ? <menus.MenuItem id={id} /> : <Cell id={String(id)} />,
+                                // A press selects; the grid holds no selection, and the press is its own (`listen`).
+                                onSelectedChange: (_next: unknown, change: Change) => {
+                                    change.wait(Promise.reject(new Error('kept')));
+                                },
+                                onAction: (effect: { item: string | number }) => {
+                                    openRow(String(effect.item), 'here');
+                                },
+                                onMenuAction: menus.choose,
+                                onExpandedChange: held(control, (next: readonly (string | number)[]) => {
+                                    const now = new Set(next.map(String));
+                                    const was = new Set(expanded());
+                                    const flipped =
+                                        [...now].find((id) => !was.has(id)) ?? [...was].find((id) => !now.has(id));
+                                    return flipped === undefined
+                                        ? undefined
+                                        : props.onExpand?.(flipped, now.has(flipped));
+                                }),
+                            }}
+                        />
+                    )}
+                </Show>
             </div>
         </Standalone>
     );
