@@ -872,6 +872,13 @@
         grid-template-rows: minmax(0, 1fr);
     }
 
+    [data-kit='feed'][data-follows],
+    [data-kit='stack']:has(> [data-kit='feed'][data-follows]) {
+        flex: 1;
+        block-size: auto;
+        min-block-size: 0;
+    }
+
     [data-kit='feed'] [data-part='heading'] {
         display: flex;
         flex-wrap: wrap;

@@ -15,6 +15,43 @@ const EDGE_STEP = 20;
 
 type Drop = { id: string; side: 'before' | 'after' };
 
+// How far from its end a feed still counts as at it, in CSS pixels.
+const END = 16;
+
+/** Keeps `feed` scrolled to its end while it was there before it grew; returns what stops it. */
+function followEnd(feed: HTMLElement): () => void {
+    let height = feed.scrollHeight;
+    let view = feed.clientHeight;
+    let atEnd = true;
+    const toEnd = () => {
+        feed.scrollTop = feed.scrollHeight;
+    };
+    const resized = () => {
+        if (feed.scrollHeight === height && feed.clientHeight === view) return;
+        height = feed.scrollHeight;
+        view = feed.clientHeight;
+        if (atEnd) toEnd();
+    };
+    // A scroll while the height changes is the feed keeping its place, not the reader leaving the end.
+    const scrolled = () => {
+        const near = feed.scrollHeight - feed.scrollTop - feed.clientHeight <= END;
+        if (near) atEnd = true;
+        else if (feed.scrollHeight === height && feed.clientHeight === view) atEnd = false;
+        else resized();
+    };
+    const grown = new MutationObserver(resized);
+    grown.observe(feed, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] });
+    const sized = new ResizeObserver(resized);
+    sized.observe(feed);
+    feed.addEventListener('scroll', scrolled, { passive: true });
+    toEnd();
+    return () => {
+        grown.disconnect();
+        sized.disconnect();
+        feed.removeEventListener('scroll', scrolled);
+    };
+}
+
 /**
  * Articles in interact's feed (the APG feed pattern), each named by its title and holding its own controls; only
  * those near the view are drawn, and what is in view stays in place as articles above it are measured. `start` is the
@@ -46,6 +83,15 @@ export function Feed(props: FeedProps): JSX.Element {
             else setOpened({ active: reveal.id });
         },
         { defer: true },
+    );
+
+    // Told by each feed drawn: revealing an article draws another.
+    createEffect(
+        () => (opened(), props.follows === true),
+        (follows) => {
+            const feed = feedElement();
+            return follows && feed ? followEnd(feed) : undefined;
+        },
     );
 
     const [drop, setDrop] = createSignal<Drop | null>(null);
@@ -111,7 +157,16 @@ export function Feed(props: FeedProps): JSX.Element {
     });
 
     return (
-        <div data-kit="feed" ref={(element: HTMLElement) => (root = element)}>
+        <div
+            data-kit="feed"
+            data-follows={props.follows === true ? '' : undefined}
+            ref={(element: HTMLElement) => (root = element)}
+            onFocusIn={(event) => props.onFocused?.(idOf(event.target.closest('[role=article]')))}
+            onFocusOut={(event) => {
+                if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)))
+                    props.onFocused?.(null);
+            }}
+        >
             <For each={[opened()]}>
                 {(start) => (
                     <InteractFeed

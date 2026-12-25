@@ -72,9 +72,11 @@ export type IconName =
     | 'reset'
     | 'save'
     | 'search'
+    | 'send'
     | 'settings'
     | 'start'
     | 'stats'
+    | 'stop'
     | 'styles'
     | 'tags'
     | 'undo'
@@ -454,6 +456,13 @@ export type FeedProps = {
     start?: string | null | undefined;
     /** Scrolled into view, without focus, each time a new object is given (so one article can be revealed again). */
     reveal?: { readonly id: string } | null | undefined;
+    /**
+     * Opens at its end and stays there as it grows, until scrolled away from it; it fills the room its stack leaves in
+     * a page tab, whatever else is in the stack keeping its own height.
+     */
+    follows?: boolean | undefined;
+    /** Told the article focus came into, and null as it leaves them. */
+    onFocused?: ((id: string | null) => void) | undefined;
     /**
      * Reordering by a drag on a handle in each title that `can` allows, dropped before or after an article `onto`
      * allows; a pointer's way only, so the app gives keyboard moves among an article's own controls.

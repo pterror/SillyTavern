@@ -84,3 +84,47 @@ test('a feed reveals an article each time one is given', async () => {
     expect(drawn()).toContain('Swipe 150');
     expect(m.host.querySelector('[role=article][tabindex="0"]')?.textContent).toContain('Swipe 150');
 });
+
+test('a feed that follows its end stays there as it grows, until scrolled away', async () => {
+    const [items, setItems] = createSignal(['a']);
+    let height = 1000;
+    const m = mount(() => (
+        <Feed label={text`Chat`} items={items()} title={(id) => text`${id as Data}`} article={() => null} follows />
+    ));
+    cleanups.push(m.dispose);
+    const feed = m.host.querySelector<HTMLElement>('[role=feed]')!;
+    Object.defineProperty(feed, 'scrollHeight', { get: () => height });
+    Object.defineProperty(feed, 'clientHeight', { get: () => 100 });
+    const grow = async (to: number, id: string) => {
+        height = to;
+        setItems((before) => [...before, id]);
+        flush();
+        await new Promise<void>((done) => requestAnimationFrame(() => done()));
+    };
+    await grow(2000, 'b');
+    expect(feed.scrollTop).toBe(2000);
+    feed.scrollTop = 500;
+    feed.dispatchEvent(new Event('scroll'));
+    await grow(3000, 'c');
+    expect(feed.scrollTop).toBe(500);
+});
+
+test('a feed tells which article focus is in', async () => {
+    const heard: (string | null)[] = [];
+    const m = mount(() => (
+        <Feed
+            label={text`Chat`}
+            items={['a', 'b']}
+            title={(id) => text`${id as Data}`}
+            article={(id) => ButtonView({ label: text`Copy ${id as Data}` })}
+            onFocused={(id) => heard.push(id)}
+        />
+    ));
+    cleanups.push(m.dispose);
+    flush();
+    await Promise.resolve();
+    const buttons = m.host.querySelectorAll('button');
+    buttons[1]!.focus();
+    buttons[1]!.blur();
+    expect(heard).toEqual(['b', null]);
+});
