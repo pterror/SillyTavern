@@ -496,6 +496,35 @@ fn a_key_changed_by_every_reply_is_found_by_walking_up() {
 }
 
 #[test]
+fn what_is_stated_comes_nearest_first_across_keys() {
+    let dir = temp_dir("across");
+    let s = Store::open_in(&dir, StoreConfig::default(), pool()).unwrap();
+    s.commit_wait(characters_and_histories()).unwrap();
+    let mut records: Vec<_> = (1..=3).map(|m| say(m, (m > 1).then(|| m - 1), 50, Speaker::Character(1), false, None)).collect();
+    records.extend([
+        change(1, Hang::Message(3), "note:z", Some("1")),
+        change(2, Hang::Message(1), "note:a", Some("1")),
+        change(3, Hang::Message(2), "note:m", Some("1")),
+        change(4, Hang::Message(2), "note:b", Some("1")),
+        change(5, Hang::Tree(50), "note:0", Some("1")),
+        change(6, Hang::Tree(50), "note:z", Some("0")),
+    ]);
+    s.commit_wait(records).unwrap();
+    s.derived(|v| {
+        let wanted = Wanted::Prefix(b"note:".to_vec());
+        let order = |every| -> StoreResult<Vec<u64>> {
+            Ok(state::stated_in_order(v, 50, Some(3), &wanted, every)?.into_iter().map(|s| s.change).collect())
+        };
+        assert_eq!(order(false)?, vec![1, 4, 3, 2, 5]);
+        assert_eq!(order(true)?, vec![1, 4, 3, 2, 6, 5]);
+        Ok(())
+    })
+    .unwrap();
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn deleting_a_character_takes_the_chats_nobody_else_is_in() {
     let dir = temp_dir("sole");
     let s = Store::open_in(&dir, StoreConfig::default(), pool()).unwrap();
