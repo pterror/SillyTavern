@@ -382,7 +382,7 @@ async function sendWriteFailure(response, err) {
  */
 async function characterObjects(request, characters, { shown = false } = {}) {
     const { lib } = await requestStore(request);
-    const entities = (await lib.entities(characters)).map(e => (e && !e.binned && (e.damaged || e.type === TYPE.character) ? e : null));
+    const entities = (await lib.entities(characters)).map(e => (e && (e.damaged || (!e.binned && e.type === TYPE.character)) ? e : null));
     const readable = /** @type {import('../library-engine.js').StoredEntity[]} */ (entities.filter(e => e !== null && !(shown && e.damaged)));
     const tagKeys = new Map((await lib.tagKeys(readable, { shown })).map((k, i) => [readable[i].id, k]));
     const stats = await lib.chatStats(readable.map(e => e.id));
@@ -1812,7 +1812,7 @@ router.post('/exists', async function (request, response) {
         if (ids === null) return response.sendStatus(400);
         const { lib } = await requestStore(request);
         const found = await lib.entities(ids, { fields: [], lists: [] });
-        return response.send(Object.fromEntries(ids.map((id, i) => [String(id), found[i] !== null && !found[i].binned])));
+        return response.send(Object.fromEntries(ids.map((id, i) => [String(id), found[i] !== null && (found[i].damaged || !found[i].binned)])));
     } catch (err) {
         console.error('[characters/exists] Existence check failed:', err);
         return response.status(500).send({ error: true });
@@ -2387,7 +2387,7 @@ async function* selectedCharacters(request, selection, from, { missing = false }
  */
 async function goneOf(lib, ids) {
     const found = ids.length > 0 ? await lib.entities(ids, { fields: [], lists: [] }) : [];
-    return new Set(ids.filter((_, i) => !found[i] || found[i].binned || (!found[i].damaged && found[i].type !== TYPE.character)));
+    return new Set(ids.filter((_, i) => !found[i] || (!found[i].damaged && (found[i].binned || found[i].type !== TYPE.character))));
 }
 
 router.post('/bulk/prepare', async function (request, response) {

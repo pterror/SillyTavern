@@ -50,7 +50,7 @@ async function peopleShown(lib, ids) {
     const gone = ids.filter((_, i) => found[i] === null);
     /** @type {({ name: Data | null } | null)[]} */
     const erased = gone.length ? await lib.store.chatQuery('erased', { ids: gone }) : [];
-    const deleted = found.some(e => e?.binned) ? await deletedPictures(lib) : {};
+    const deleted = found.some(e => e && !e.damaged && e.binned) ? await deletedPictures(lib) : {};
     /** @type {Map<bigint, { name: Data, picture: Thumbnail }>} */
     const people = new Map();
     const none = { url: DEFAULT_PICTURE, still: null };

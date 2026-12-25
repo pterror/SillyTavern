@@ -231,7 +231,7 @@ export function chatReads({ nameStylesFor }) {
             const textOf = (/** @type {any} */ entity, /** @type {number} */ field) => entity.values.find((/** @type {any} */ v) => v.field === field)?.text || null;
             const entries = await Promise.all(ids.map(async (id, i) => {
                 const entity = found[i];
-                if (!entity || entity.type !== TYPE.history || entity.binned) return [];
+                if (!entity || entity.damaged || entity.type !== TYPE.history || entity.binned) return [];
                 /** @type {import('@st/chats/protocol').Info} */
                 const info = {};
                 if (fields.includes('name')) info.name = textOf(entity, FIELD.name);

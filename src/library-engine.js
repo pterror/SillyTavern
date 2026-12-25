@@ -1660,7 +1660,7 @@ export class LibraryEngine {
      * @returns {Promise<(ListRow | null)[]>}
      */
     async rowsOf(entities) {
-        const listed = entities.filter(e => e !== null && !e.binned && (e.damaged || LISTED_TYPES.has(e.type)));
+        const listed = entities.filter(e => e !== null && (e.damaged || (!e.binned && LISTED_TYPES.has(e.type))));
         const whole = /** @type {StoredEntity[]} */ (listed.filter(e => !e?.damaged));
         const ofType = (/** @type {number} */ type) => whole.filter(e => e.type === type);
         /** @type {Map<string, any>} */
@@ -1674,7 +1674,8 @@ export class LibraryEngine {
             if (!e || !item) return null;
             const type = /** @type {ListRow['type']} */ (item.damaged ? item.type : LISTED_TYPES.get(e.type));
             const { id, date_last_chat = 0, chat_size = 0 } = item;
-            return { type, id, fav: e.fav ?? false, date_added: e.added ?? 0, date_last_chat, chat_size, item };
+            const { fav = false, added = 0 } = e.damaged ? {} : e;
+            return { type, id, fav, date_added: added, date_last_chat, chat_size, item };
         });
     }
 

@@ -4,6 +4,7 @@ use super::StoreError;
 use super::book_stats::{Stat, book_stat, placed_stat};
 use super::books::BOOK;
 use super::chat_query::Js;
+use super::damage::BatchItem;
 use super::derive::{Out, View};
 use super::kinds::{key, text_value};
 use super::library::{ITEM_BASE, LISTS, counter, entity_info};
@@ -782,17 +783,24 @@ pub fn mention_candidates(
 }
 
 pub fn entry_texts(view: &View, book: u64, entries: &[u64]) -> Result<Js, StoreError> {
-    let mut out = Vec::with_capacity(entries.len());
-    for &entry in entries {
-        out.push(match place_in(view, book, entry)? {
-            Some(p) => {
-                let content = FieldRef::Code(super::entry_label::CONTENT);
-                Js::Text(text_value(view, p.entry, &content)?.unwrap_or_default())
-            }
-            None => Js::Null,
-        });
-    }
-    Ok(Js::Arr(out))
+    let content = FieldRef::Code(super::entry_label::CONTENT);
+    let texts = super::damage::each(view.log, entries, &|places| {
+        places
+            .iter()
+            .map(|&place| {
+                let Some(p) = place_in(view, book, place)? else { return Ok(Js::Null) };
+                Ok(Js::Text(text_value(view, p.entry, &content)?.unwrap_or_default()))
+            })
+            .collect()
+    })?;
+    let given = texts.into_iter().map(|text| match text {
+        BatchItem::Read(v) | BatchItem::Unverified(v) => Ok(v),
+        BatchItem::Damaged { id, file, offset } => {
+            let entry = place_in(view, book, id)?.map_or(id, |p| p.entry);
+            Ok(super::damage::damaged_js(entry, file, offset))
+        }
+    });
+    Ok(Js::Arr(given.collect::<Result<_, StoreError>>()?))
 }
 
 pub fn stats(view: &View, book: u64, entries: &[u64]) -> Result<Js, StoreError> {

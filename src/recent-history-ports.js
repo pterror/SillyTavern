@@ -99,7 +99,7 @@ export const recentHistoryPorts = {
         /** @type {bigint[]} */
         const trees = [...new Set([...stored.values()].map(m => m.owner))];
         const histories = trees.length ? await lib.entities(trees, { fields: [], lists: [] }) : [];
-        const here = new Set(trees.filter((_, i) => histories[i] && !histories[i].binned));
+        const here = new Set(trees.filter((_, i) => histories[i] && (histories[i].damaged || !histories[i].binned)));
         const places = ids.flatMap(at => {
             const tree = stored.get(at)?.owner;
             return here.has(tree) ? [{ tree, at }] : [];

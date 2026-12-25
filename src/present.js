@@ -96,7 +96,7 @@ async function named(lib, listed, { shown = false } = {}) {
     const entities = listed.length ? await lib.entities(listed.map(person => person.id), { fields: [FIELD.name], lists: [] }) : [];
     return listed.flatMap(({ id, muted }, i) => {
         const e = entities[i];
-        if (!e || e.type !== TYPE.character || e.binned || (shown && e.damaged)) return [];
+        if (!e || (shown && e.damaged) || e.type !== TYPE.character || e.binned) return [];
         return [{ id, avatar: e.key, name: e.values.find(v => v.field === FIELD.name)?.text ?? '', muted }];
     });
 }

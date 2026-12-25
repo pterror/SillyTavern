@@ -54,7 +54,7 @@ export function libraryPeople(lib) {
         async greeters(tree) {
             const ids = (await presentIds(lib.store, { tree, at: null })).map(person => person.id);
             const found = ids.length ? await lib.entities(ids, { fields: [], lists: [] }) : [];
-            return ids.filter((_, i) => found[i] && !found[i].binned);
+            return ids.filter((_, i) => found[i] && (found[i].damaged || !found[i].binned));
         },
         newId: () => lib.nextId++,
     };
