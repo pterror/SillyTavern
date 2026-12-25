@@ -13,7 +13,6 @@ export function installTestContext() {
         const chatState = await import('/scripts/chat-state.js');
         const characterStore = await import('/scripts/character-store.js');
         const characterList = await import('/scripts/character-list.js');
-        const groupChats = await import('/scripts/group-chats.js');
         const appSelection = await import('/scripts/app-selection-state.js');
         const generationParams = await import('/scripts/generation-params.js');
         const requestHeaders = await import('/scripts/request-headers.js');
@@ -21,25 +20,20 @@ export function installTestContext() {
         const chatCompletion = await import('/scripts/chat-completion-settings.js');
         const textgen = await import('/scripts/textgen-settings.js');
         const powerUser = await import('/scripts/power-user.js');
-        const tags = await import('/scripts/tags.js');
         const popup = await import('/scripts/popup.js');
         const chatStore = await import('/scripts/chat-store.js');
-        const metadataStore = await import('/scripts/metadata-store.js');
         const viewState = await import('/scripts/view-state.js');
         const constants = await import('/scripts/constants.js');
         const newUi = await import('/scripts/new-ui.js');
         modules = {
             get chat() { return chatState.chat; },
             get newUi() { return newUi.newUi(); },
-            get chatMetadata() { return chatState.chat_metadata; },
             get characters() { return characterStore.characters; },
             get characterId() {
                 const avatar = script.getCurrentCharacter()?.avatar;
                 const index = avatar === undefined ? -1 : characterStore.characters.findIndex(character => character.avatar === avatar);
                 return index === -1 ? undefined : String(index);
             },
-            get characterAvatar() { return script.getCurrentCharacter()?.avatar; },
-            get groupId() { return groupChats.selected_group; },
             get name1() { return appSelection.name1; },
             get name2() { return script.name2; },
             get onlineStatus() { return script.online_status; },
@@ -50,20 +44,14 @@ export function installTestContext() {
             getCharacterByAvatar: (/** @type {string} */ avatar) => characterStore.charactersStore.get(avatar),
             selectCharacterById: (/** @type {string} */ avatar) => script.selectCharacterByAvatar(avatar),
             openCharacterChat: (/** @type {string} */ avatar) => script.selectCharacterByAvatar(avatar, { switchMenu: false }),
-            openLineEnd: script.openLineEnd,
             eventSource: events.eventSource,
             eventTypes: events.event_types,
             chatCompletionSettings: chatCompletion.oai_settings,
             textCompletionSettings: textgen.textgenerationwebui_settings,
             powerUserSettings: powerUser.power_user,
-            addOneMessage: script.addOneMessage,
             generate: script.Generate,
             generateQuietPrompt: script.generateQuietPrompt,
-            stopGeneration: script.stopGeneration,
             saveSettingsDebounced: script.saveSettingsDebounced,
-            saveMetadata: metadataStore.saveMetadata,
-            updateMessageBlock: script.updateMessageBlock,
-            editMessage: chatStore.chatOpEdit,
             sendMessageAsUser: script.sendMessageAsUser,
             sendAs: chatStore.chatOpSendAs,
             addSwipe: chatStore.chatOpAddSwipe,
@@ -71,7 +59,6 @@ export function installTestContext() {
                 source: constants.SWIPE_SOURCE.SWIPE_PICKER, forceMesId: mesId, forceSibling: { node_id: nodeId },
             }),
             siblingsOf: chatStore.siblingsOf,
-            getTagById: (/** @type {string} */ id) => tags.tagsStore.get(id),
             callGenericPopup: popup.callGenericPopup,
         };
     };
