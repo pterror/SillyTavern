@@ -54,8 +54,6 @@ test('what a message holds applies from there on, over what the start holds', as
     await hold(id.one, { scenario: 'At sea.' }, ['note:author']);
     assert.deepEqual([await stateAt(null), await stateAt(at), await stateAt(id.other)], Array(3).fill({ scenario: 'An inn.', 'note:author': 'n' }));
     assert.deepEqual([await stateAt(id.one), await stateAt(id.two)], Array(2).fill({ scenario: 'At sea.' }));
-    assert.deepEqual(await chats.revertStatements({ tree: t, at: id.one, keys: ['scenario'], actor: tabA }), { ok: true });
-    assert.deepEqual(await stateAt(id.two), { scenario: 'An inn.' }, 'the start\'s applies again, and the note stays unset');
     assert.deepEqual(await hold('no-such-message', { scenario: 'x' }), { ok: false, reason: 'unknown message' });
     assert.equal(await chats.stateAt({ tree: t, at: 'no-such-message' }), null);
     const { hash } = /** @type {any} */ (await chats.stateAt({ tree: t, at }));

@@ -31,7 +31,7 @@ pub const MARKS: u64 = 215;
 pub const PURGE: u64 = 216;
 pub const KEEP: u64 = 217;
 // `DELETED_SET (book, set, entry)`: a book's deleted entries grouped by the delete that removed them;
-// `DELETED_SET_OF entry`: (book, set).
+// `DELETED_SET_OF entry`: (book, set, the place its move made in another lorebook + 1, or 0).
 pub const DELETED_SET: u64 = 254;
 pub const DELETED_SET_OF: u64 = 255;
 
@@ -648,6 +648,9 @@ fn changed(
     let (oj, nj) = (json(old), json(new));
     if oj != nj {
         super::book_stats::value_changed(view, out, e, f, true, nj.as_deref())?;
+        if let Some(json) = &nj {
+            super::message_files::text_written(out, super::message_files::Text::Entity(e, f), json);
+        }
         books::field_written(view, out, e, f, nj.is_some())?;
         let w = match &nj {
             Some(j) => super::tags::Written::Json(j),
@@ -780,16 +783,16 @@ fn deleted_set_key(book: u64, set: u64, e: u64) -> Vec<u8> {
     k
 }
 
-fn file_in_set(out: &mut Out, book: u64, set: u64, e: u64) {
-    out.put(deleted_set_key(book, set, e), Vec::new());
-    out.put(key::id(DELETED_SET_OF, e), varints(&[book, set]));
+fn set_entry(deleted_in: &Record) -> Vec<u8> {
+    let into = super::chat::opt_id(deleted_in, 3).map_or(0, |place| place + 1);
+    varints(&[id(deleted_in, 1), id(deleted_in, 2), into])
 }
 
 // On restore or erase.
 fn unfile_from_set(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError> {
     let k = key::id(DELETED_SET_OF, e);
     if let Some(b) = view.get(&k)? {
-        let [book, set] = parse_varints::<2>(&b)?;
+        let [book, set, _] = parse_varints::<3>(&b)?;
         out.del(deleted_set_key(book, set, e));
         out.del(k);
     }
@@ -2223,14 +2226,17 @@ pub fn changes_since(
     Ok(Js::Arr(out))
 }
 
-// Up to `limit` entries of `book` in delete set `set` that are still deleted.
+// Up to `limit` entries of `book` in delete set `set` that are still deleted. `into`: the place its move made in another
+// lorebook.
 pub fn deleted_in(view: &View, book: u64, set: u64, limit: usize) -> Result<Js, StoreError> {
     let p = key::ids(DELETED_SET, book, set);
     let found = view.scan(&p, &key::prefix_end(&p), limit)?;
     let mut out = Vec::with_capacity(found.len());
     for (k, _) in found {
-        let mut at = p.len();
-        out.push(Js::Big(get_u64(&k, &mut at).ok_or_else(|| corrupt("a deleted set key doesn't decode"))?));
+        let e = get_u64(&k, &mut p.len()).ok_or_else(|| corrupt("a deleted set key doesn't decode"))?;
+        let entry = view.get(&key::id(DELETED_SET_OF, e))?.ok_or_else(|| corrupt("a deleted set entry is missing"))?;
+        let [.., into] = parse_varints::<3>(&entry)?;
+        out.push(Js::Obj(vec![("place", Js::Big(e)), ("into", into.checked_sub(1).map_or(Js::Null, Js::Big))]));
     }
     Ok(Js::Arr(out))
 }
@@ -2245,13 +2251,13 @@ impl Deriver for DeletedIn {
             return Err(rejected(format!("entry {e} isn't a deleted entry of book {book}")));
         }
         unfile_from_set(view, out, e)?;
-        file_in_set(out, book, set, e);
+        out.put(deleted_set_key(book, set, e), Vec::new());
+        out.put(key::id(DELETED_SET_OF, e), set_entry(rec));
         Ok(())
     }
 
     fn is_live(&self, rec: &Record, _: u64, view: &View) -> Result<bool, StoreError> {
-        let (e, book, set) = (id(rec, 0), id(rec, 1), id(rec, 2));
-        Ok(view.get(&key::id(DELETED_SET_OF, e))?.is_some_and(|b| b == varints(&[book, set])))
+        Ok(view.get(&key::id(DELETED_SET_OF, id(rec, 0)))?.is_some_and(|b| b == set_entry(rec)))
     }
 
     fn repoint(&self, _: &Record, _: u64, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {

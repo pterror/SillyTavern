@@ -49,6 +49,7 @@ Step 3 of the [backlog](../backlog.md): the part for a page is read when that pa
 ## Characters
 
 - The character list, tags, and a list and search of chats across characters, by latest message.
+  A character's name should also find the chats they are in. The engine knows who is in a chat without reading it (`WHO_IN`, `chats.of`), but the search ranks a document only by its own text and tags (`engine/src/search/query.rs`), so it needs the names of who is there as another source, the way tags are one.
 - Tag clicks and other writes without loading or resending whole things.
 - Fold in the SillyTavern-CharacterLibrary extension without its custom protocol: first list everything it does, from its code, then build it from its libraries.
 - Favorite tags instead of a yes/no favorite (prior art: e-hentai). Bans of tags, authors etc. per user.

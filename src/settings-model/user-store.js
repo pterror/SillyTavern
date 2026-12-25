@@ -12,7 +12,7 @@ import { VALUE, nameIs, singleOf, singlesOf } from '../settings-cascade.js';
 
 const CATALOG_TYPES = Object.freeze([
     TYPE.connection, TYPE.proxy, TYPE.serverHistory, TYPE.regexScript, TYPE.dataBankFile,
-    TYPE.biasList, TYPE.preset,
+    TYPE.preset,
 ]);
 
 /** Entity types that make up a user's settings; deleted with the user. */

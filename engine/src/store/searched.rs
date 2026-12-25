@@ -1,5 +1,6 @@
 use super::StoreError;
 use super::books::ENTRY;
+use super::damage::readable;
 use super::derive::{Out, View};
 use super::kinds::{bytes, key, parse_loc, text_value};
 use super::library::{self, CHARACTER, HISTORY, ITEM_BASE, LISTS, TAG, entity_info};
@@ -304,6 +305,41 @@ pub fn created(
 
 pub fn entity_deleted(view: &View, out: &mut Out, e: u64, kind: u64, k: &[u8]) -> Result<(), StoreError> {
     indexed_as_itself(view, out, e, kind, k, marked(view, kind, e)?, false)
+}
+
+/// Takes what can be read of `e` out of the index, as it goes to the bin. Returns whether words stay in it.
+pub fn hidden(view: &View, out: &mut Out, e: u64, kind: u64, k: &[u8]) -> Result<bool, StoreError> {
+    changed_if_readable(view, out, e, kind, k, false)
+}
+
+/// Puts what can be read of `e` into the index, as it comes back. What `hidden` left is in it already.
+pub fn shown(view: &View, out: &mut Out, e: u64, kind: u64, k: &[u8]) -> Result<(), StoreError> {
+    changed_if_readable(view, out, e, kind, k, true).map(drop)
+}
+
+/// Returns whether something couldn't be read.
+fn changed_if_readable(view: &View, out: &mut Out, e: u64, kind: u64, k: &[u8], on: bool) -> Result<bool, StoreError> {
+    let Some(defs) = defs_of(kind, marked(view, kind, e)?).filter(|_| kind != ENTRY) else {
+        return Ok(false);
+    };
+    let scope = library_scope(kind);
+    if let Some(texts) = readable(view.log, || all_current(view, e, k, defs))?
+        && (!on || view.get(&key::id(super::unreadable::LEFT, e))?.is_none())
+    {
+        whole(view, out, scope, e, &texts, on)?;
+        return Ok(false);
+    }
+    let mut texts = Vec::new();
+    for d in defs {
+        if let Some(t) = readable(view.log, || current(view, e, k, d))? {
+            texts.push((d.field, t));
+        }
+    }
+    let values: Vec<(u32, Vec<&[u8]>)> = texts.iter().map(|(f, v)| (*f, refs(v))).collect();
+    let changes: Vec<search::index::FieldChange> =
+        values.iter().map(|(f, v)| if on { (*f, &[][..], &v[..]) } else { (*f, &v[..], &[][..]) }).collect();
+    search::index::update_fields(view, out, scope, e, &changes)?;
+    Ok(texts.len() < defs.len())
 }
 
 pub fn rekeyed(

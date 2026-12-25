@@ -21,8 +21,6 @@ pub const HISTORY: u64 = 128;
 pub const HISTORY_N: u64 = 129;
 pub const HISTORY_BY: u64 = 130;
 pub const HISTORY_AT: u64 = 131;
-pub const RECENT: u64 = 132;
-pub const RECENT_AT: u64 = 133;
 pub const TREE_ACTIVITY: u64 = 134;
 pub const TREE_ACTIVITY_AT: u64 = 135;
 pub const FORK_SESSION: u64 = 136;
@@ -457,29 +455,6 @@ pub fn history_len(view: &View, s: u64) -> Result<u64, StoreError> {
     Ok(get_vals::<1>(view, &key::id(HISTORY_N, s))?.map_or(0, |[n]| n))
 }
 
-pub fn recent(
-    view: &View,
-    before: Option<u64>,
-    limit: usize,
-) -> Result<Vec<(u64, u64)>, StoreError> {
-    let p = key::of(RECENT);
-    let end = match before {
-        Some(b) => key::id(RECENT, b),
-        None => key::prefix_end(&p),
-    };
-    view.scan_vals_rev(&p, &end, limit)?
-        .into_iter()
-        .map(|(k, _)| {
-            let mut at = p.len();
-            let pos = get_u64(&k, &mut at).ok_or_else(|| bad("recent key"))?;
-            Ok((
-                pos,
-                get_u64(&k, &mut at).ok_or_else(|| bad("recent key"))?,
-            ))
-        })
-        .collect()
-}
-
 pub fn in_tree(
     view: &View,
     tree: u64,
@@ -794,11 +769,6 @@ pub fn placed(
 fn at_spot(view: &View, out: &mut Out, s: u64, u: u64, tree: u64, spot: Spot, at: Loc) -> Result<(), StoreError> {
     let target = spot.message();
     set_pointer(view, out, s, tree, target)?;
-    if let Some([old]) = get_vals::<1>(view, &key::id(RECENT_AT, s))? {
-        out.del(key::ids(RECENT, old, s));
-    }
-    out.put(key::ids(RECENT, at.pos, s), Vec::new());
-    out.put(key::id(RECENT_AT, s), varints(&[at.pos]));
     set_session_tree(view, out, s, tree, spot)?;
     set_user_tree(view, out, u, tree, s, target)?;
     let mut last = key::ids(USER_TREE_LAST, u, tree);
@@ -1369,10 +1339,6 @@ pub fn session_deleted(view: &View, out: &mut Out, s: u64) -> Result<(), StoreEr
         );
     }
     out.del(key::id(HISTORY_CUR, s));
-    if let Some([pos]) = get_vals::<1>(view, &key::id(RECENT_AT, s))? {
-        out.del(key::ids(RECENT, pos, s));
-        out.del(key::id(RECENT_AT, s));
-    }
     let tp = key::id(SESSION_TREE, s);
     for (k, v) in view.scan(&tp, &key::prefix_end(&tp), usize::MAX)? {
         let mut at = tp.len();

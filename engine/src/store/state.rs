@@ -10,6 +10,7 @@ use super::StoreError;
 use super::chat::{opt_id, require_message};
 use super::derive::{Deriver, Loc, Out, View};
 use super::kinds::{dead, field, id, key, loc_bytes, parse_loc, parse_varints, varints};
+use super::message_files;
 use super::sessions;
 use crate::keyspace::val::{get_bytes, get_u64, put_bytes, put_u64};
 use crate::log::format::{FieldRef, Record, Value};
@@ -177,6 +178,14 @@ pub(super) fn parse_by_key(k: &[u8]) -> Result<(u64, FieldRef, Hang, u64), Store
     read().ok_or_else(|| StoreError::Entry("a state key doesn't decode".into()))
 }
 
+/// The value `rec` sets; None if it sets none.
+pub fn value_text(rec: &Record) -> Option<&[u8]> {
+    match rec.values.get(VALUE) {
+        Some(Value::Text(t)) if rec.kind.name == "stateChange" => Some(t),
+        _ => None,
+    }
+}
+
 pub fn change_loc(view: &View, c: u64)-> Result<Option<Loc>, StoreError> {
     view.get(&key::id(CHANGE, c))?
         .map(|b| parse_loc(&b))
@@ -253,6 +262,9 @@ impl Deriver for StateChange {
                 out.put(chat_book_key(b, c), varints(&[tree, hang.which(), hang.id()]));
             }
             None => out.put(hang.key(c), Vec::new()),
+        }
+        if let Some(value) = value_text(rec) {
+            message_files::text_written(out, message_files::Text::Change(c), value);
         }
         out.max(key::of(NEXT_CHANGE), c + 1);
         Ok(())
@@ -516,6 +528,7 @@ pub fn hang_deleted(view: &View, out: &mut Out, tree: u64, hang: Hang) -> Result
 }
 
 fn change_deleted(view: &View, out: &mut Out, c: u64) -> Result<(), StoreError> {
+    message_files::change_deleted(view, out, c)?;
     if let Some(l) = change_loc(view, c)? {
         dead(out, l);
     }

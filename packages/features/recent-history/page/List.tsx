@@ -23,6 +23,7 @@ export type OldPage = {
 export type Line = {
     readonly chat: Chat;
     readonly message: Message;
+    readonly bookmark: string | null;
     readonly label: Data | null;
     readonly pinned: boolean;
     readonly current: boolean;
@@ -91,6 +92,7 @@ export function History(props: {
                 line: {
                     chat: entry.chat,
                     message: entry.message,
+                    bookmark: entry.bookmark,
                     label: entry.label,
                     pinned: false,
                     current: entry.split === null,
@@ -101,7 +103,15 @@ export function History(props: {
             const leaves = props.history.leaves[entry.id];
             for (const message of leaves?.messages ?? [])
                 rows.set(`leaf:${entry.id}:${message.nodeId}`, {
-                    line: { chat: entry.chat, message, label: null, pinned: false, current: false, leaf: true },
+                    line: {
+                        chat: entry.chat,
+                        message,
+                        bookmark: null,
+                        label: null,
+                        pinned: false,
+                        current: false,
+                        leaf: true,
+                    },
                     entry: null,
                 });
             if (leaves?.more === true) rows.set(`more:${entry.id}`, { more: entry });

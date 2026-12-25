@@ -11,7 +11,7 @@ import { FIELD, HISTORY_PICTURE_FIELD } from './library-codes.js';
 import { NoSuchSpeaker, areCharacters } from './messages-as.js';
 import { draftEdit, dropEdit, finishEdit } from './message-edits.js';
 import { addMessages, addSwipe, deleteMessages, editMessages, setSpeaker, showMessage } from './messages-changes.js';
-import { begin, changePoint, heldAsked } from './point-changes.js';
+import { beginAsked, changePoint, heldAsked } from './point-changes.js';
 import { userStore } from './user-stores.js';
 
 /**
@@ -85,14 +85,7 @@ export function chatChanges({ shows, historyDeleted }) {
     };
 
     return {
-        chatStart: moving(async (context, { people, hold }) => {
-            const { lib } = await storeOf(context);
-            if (!await areCharacters(lib, people.map(person => person.character))) return { refused: NO_CHARACTER };
-            const asked = await heldAsked(lib, hold);
-            if ('refused' in asked) return asked;
-            const chosen = new Map(people.map(({ character, muted }) => [character, { character: BigInt(character), muted }]));
-            return begin(context, { people: [...chosen.values()], set: asked.set });
-        }),
+        chatStart: moving(beginAsked),
 
         chatOpen: moving(inChat(async ({ store: { chats }, tree, session }, { at }) => {
             const actor = session.actor();

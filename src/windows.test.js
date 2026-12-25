@@ -186,6 +186,20 @@ test('a chat opens at the message asked for, at its start, or where the tab was 
     assert.equal((await store.chats.pointer(session))?.tree, tree);
 });
 
+test('a chat is started in the window\'s chat tab, made if there is none', async () => {
+    const { store, tabs, act, list, user, aria } = await newStore();
+    const { home } = await tabs.startWindow(user, { home: null, from: null });
+    const start = (/** @type {object} */ held) => act(home, 'tabs.startChat', { people: [{ character: String(aria), muted: true }], hold: held });
+    assert.equal('rejected' in await start({ scenario: 'At sea.' }), false);
+    const { session, title } = (await list(home)).tabs[0];
+    assert.deepEqual(title?.people.map(person => person.id), [String(aria)]);
+    const at = await store.chats.pointer(session);
+    assert.equal(at?.at, null);
+    assert.equal((await store.chats.held(at.tree, null)).scenario, 'At sea.');
+    assert.deepEqual(await act(home, 'tabs.startChat', { people: [{ character: '999999', muted: false }], hold: {} }), { rejected: 'That character is gone.', changed: [VIEW] });
+    assert.deepEqual(await store.chats.pointer(session), at);
+});
+
 test('a chat tab is titled by who is there and what the chat is called', async () => {
     const { store, user, tabs, list, aria, tree, open } = await newStore();
     const { home } = await tabs.startWindow(user, { home: null, from: null });

@@ -9,6 +9,7 @@ import writeFileAtomic from 'write-file-atomic';
 import { Jimp } from '../jimp.js';
 import { getConfigValue, isPathUnderParent } from '../util.js';
 import { userStore } from '../user-stores.js';
+import { deletedPictures } from '../deleted-pictures.js';
 import { HASH, TYPE } from '../library-codes.js';
 import { animatedHash, isAnimatedImage, stillHash, stillImage } from '../image-identity.js';
 import { decodeFrames, encodeAnimatedWebp } from '../image-frames.js';
@@ -91,7 +92,6 @@ function originalPath(directories, type, key) {
     }
     if (sanitize(key) !== key) return null;
     if (type === TYPE.character) return avatarFile(directories, key);
-    if (type === TYPE.personaImage) return path.join(directories.avatars, key);
     if (type === TYPE.background) return path.join(directories.backgrounds, key);
     if (type === TYPE.accountImage) return path.join(directories.user, key);
     return null;
@@ -126,7 +126,9 @@ export async function originalOf(lib, directories, thumbnailRequest) {
         const original = await originalNamed(directories, found, thumbnailRequest);
         if (original) return original;
     }
-    return null;
+    // Chats that stay show those of deleted characters.
+    const [key] = Object.entries(await deletedPictures(lib)).find(([, { still, animated }]) => (thumbnailRequest.which === HASH.animated ? animated : still) === thumbnailRequest.hex) ?? [];
+    return key === undefined ? null : originalNamed(directories, { type: TYPE.character, key }, thumbnailRequest);
 }
 
 /**

@@ -558,11 +558,15 @@ pub fn linker_shown(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError
 }
 
 pub fn linker_deleted(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError> {
-    for (_, b) in links_of(view, e)? {
-        out.del(key::ids(LINKED, b, e));
+    unlinked(out, e, links_of(view, e)?.into_iter().map(|(_, b)| key::ids(LINKED, b, e)));
+    Ok(())
+}
+
+pub fn unlinked(out: &mut Out, e: u64, linked: impl Iterator<Item = Vec<u8>>) {
+    for k in linked {
+        out.del(k);
     }
     out.del(key::id(MULTI_LINK, e));
-    Ok(())
 }
 
 fn forward_bytes(into: u64, l: Loc) -> Vec<u8> {
@@ -920,13 +924,6 @@ pub fn read_book(view: &View, book: u64) -> Result<BookWithEntries, StoreError> 
         entries,
         relation_orders: super::relations::all_relation_orders(view, book)?,
     })
-}
-
-pub fn world_book_exists(view: &View, k: &[u8]) -> Result<bool, StoreError> {
-    let Some(id) = library::entity_by_key(view, BOOK, k)? else {
-        return Ok(false);
-    };
-    Ok(resolve(view, id)? == id && is_defined(view, id)?)
 }
 
 pub fn world_book(view: &View, k: &[u8]) -> Result<Option<BookWithEntries>, StoreError> {

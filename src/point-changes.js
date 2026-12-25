@@ -2,10 +2,11 @@
  * Changes to who is present at a point and what else it holds.
  */
 import { draftOwnerOf, endDraft } from './chat-drafts.js';
-import { NO_MESSAGE, refusedFor, said } from './chat-refusals.js';
+import { NO_CHARACTER, NO_MESSAGE, said } from './chat-refusals.js';
 import { pointNamed } from './chats-reads.js';
 import { LOREBOOK, PRESENT, lorebookKey, lorebookValue, presentJson, presentKey } from './held.js';
 import { TYPE } from './library-codes.js';
+import { areCharacters } from './messages-as.js';
 import { presentIds } from './present.js';
 import { userStore } from './user-stores.js';
 
@@ -65,8 +66,8 @@ async function moveDraft(from, { owner: wire, text }, tree, actor) {
 }
 
 /**
- * Goes to the start with exactly these people and items.
- * @param {ViewContext} context
+ * Goes to the start with exactly these people and items. The start left is erased if nothing uses it.
+ * @param {Pick<ViewContext, 'user' | 'actsFor'>} context
  * @param {{ people: Person[], set: Record<string, unknown> }} start
  * @param {ChatContext | null} [from] the start left, whose typed text comes along
  * @returns {Promise<Written>} outcome: the history
@@ -75,11 +76,27 @@ export async function begin(context, { people, set }, from = null) {
     const { chats } = await userStore(/** @type {any} */ (context.user.directories), context.user.handle);
     const actor = { user: context.user.handle, session: context.actsFor };
     const typed = from && await endDraft(from);
-    const { tree } = await chats.start({ people, set, actor });
-    const went = await chats.goTo({ tree, node_id: null, actor });
-    if (!went.ok) return refusedFor(went.reason);
-    if (from && typed?.text && tree !== from.tree) await moveDraft(from, typed, tree, actor);
+    const tree = await chats.begin({ people, set, actor });
+    if (from && tree !== from.tree) {
+        if (typed?.text) await moveDraft(from, typed, tree, actor);
+        await chats.eraseUnused(from.tree);
+    }
     return { outcome: { history: String(tree) } };
+}
+
+/**
+ * Goes to the start a page asks for.
+ * @param {Pick<ViewContext, 'user' | 'actsFor'>} context
+ * @param {import('@st/protocol').ChatStart} start
+ * @returns {Promise<Written>} outcome: the history
+ */
+export async function beginAsked(context, { people, hold }) {
+    const { lib } = await userStore(/** @type {any} */ (context.user.directories), context.user.handle);
+    if (!await areCharacters(lib, people.map(person => person.character))) return { refused: NO_CHARACTER };
+    const asked = await heldAsked(lib, hold);
+    if ('refused' in asked) return asked;
+    const chosen = new Map(people.map(({ character, muted }) => [character, { character: BigInt(character), muted }]));
+    return begin(context, { people: [...chosen.values()], set: asked.set });
 }
 
 /**

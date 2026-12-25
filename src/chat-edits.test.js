@@ -103,7 +103,6 @@ test('a message in the recycle bin is not in its chat', async () => {
         assert.equal(await chats.stateAt({ tree: t, at: node_id }), null);
         assert.deepEqual(await Array.fromAsync(chats.lineUp({ tree: t, at: node_id })), []);
         assert.deepEqual(await chats.goTo({ tree: t, node_id, actor: a }), { ok: false, reason: 'unknown node' });
-        assert.deepEqual(await chats.revertStatements({ tree: t, at: node_id, keys: ['scenario'], actor: a }), { ok: false, reason: 'unknown message' });
         assert.deepEqual(await chats.nearSiblings({ tree: t, of: [{ node_id }], actor: a }), [null]);
         assert.deepEqual(await chats.deleteSubtree({ tree: t, node_id, actor: a }), { ok: false, reason: 'unknown node' });
         assert.deepEqual(await chats.appendMessages({ tree: t, after: node_id, contents: [msg('b9')], actor: a }), { ok: false, reason: 'unknown anchor', node_ids: [] });

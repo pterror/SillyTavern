@@ -33,6 +33,7 @@ const entry = (id: string, said: string, others = 0): Entry => ({
     id,
     chat,
     message: message(`n-${id}`, said),
+    bookmark: null,
     label: null,
     split: others === 0 ? null : { number: 3 },
     others,

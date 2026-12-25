@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { entityId, messageId } from '@st/protocol';
+import { chatStart, entityId, messageId } from '@st/protocol';
 import type { ActionSchemas, Chat } from '@st/protocol';
 
 export const VIEW = 'tabs.list';
@@ -69,6 +69,13 @@ export const actions = {
     'tabs.open': v.object({
         history: entityId,
         at: v.optional(v.nullable(messageId)),
+        preview: v.optional(v.boolean()),
+        new: v.optional(v.boolean()),
+        from: v.optional(id),
+    }),
+    // Starts a chat (`chats.start`) in a chat tab, placed and shown as `tabs.open` does.
+    'tabs.startChat': v.object({
+        ...chatStart.entries,
         preview: v.optional(v.boolean()),
         new: v.optional(v.boolean()),
         from: v.optional(id),

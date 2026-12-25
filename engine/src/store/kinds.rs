@@ -193,17 +193,21 @@ pub mod key {
 
     pub fn field(structure: u64, entity: u64, f: &FieldRef) -> Vec<u8> {
         let mut k = id(structure, entity);
+        put_field(&mut k, f);
+        k
+    }
+
+    pub fn put_field(k: &mut Vec<u8>, f: &FieldRef) {
         match f {
             FieldRef::Code(c) => {
                 k.push(1);
-                put_u64(&mut k, *c);
+                put_u64(k, *c);
             }
             FieldRef::Key(b) => {
                 k.push(2);
-                put_bytes(&mut k, b);
+                put_bytes(k, b);
             }
         }
-        k
     }
 
     pub fn edit(entity: u64, f: &FieldRef, n: u64) -> Vec<u8> {
@@ -373,6 +377,13 @@ pub(super) fn version_deleted(
     out.put(key::ids(key::ENTITY_CHANGE, at.pos, entity), deleted_value);
     out.del(vk);
     Ok(())
+}
+
+/// Type and key in the `ENTITY_CHANGE` that `version_deleted` wrote.
+pub(super) fn deleted_entity(v: &[u8]) -> Result<(u64, Vec<u8>), StoreError> {
+    let mut at = 0;
+    let kind = get_uvarint(v, &mut at).map_err(|_| StoreError::Entry("bad entity change".into()))?;
+    Ok((kind, v[at..].to_vec()))
 }
 
 pub fn pos_bytes(pos: u64) -> Vec<u8> {
@@ -766,30 +777,12 @@ pub(super) fn drop_text(
     drop_text_of(view, out, Owner::Entity(entity), f)
 }
 
-pub(super) fn drop_text_unsearched(
-    view: &View,
-    out: &mut Out,
-    entity: u64,
-    f: &FieldRef,
-) -> Result<Option<Vec<u8>>, StoreError> {
-    drop_text_with(view, out, Owner::Entity(entity), f, false)
-}
 
 pub(super) fn drop_text_of(
     view: &View,
     out: &mut Out,
     h: Owner,
     f: &FieldRef,
-) -> Result<Option<Vec<u8>>, StoreError> {
-    drop_text_with(view, out, h, f, true)
-}
-
-fn drop_text_with(
-    view: &View,
-    out: &mut Out,
-    h: Owner,
-    f: &FieldRef,
-    search: bool,
 ) -> Result<Option<Vec<u8>>, StoreError> {
     let Some(head) = Head::get(view, h, f)? else {
         return Ok(None);
@@ -799,14 +792,21 @@ fn drop_text_with(
     match h {
         Owner::Entity(entity) => {
             super::greeting_index::greeting_changed(view, out, entity, f, None)?;
-            if search {
-                super::item_order::value_written(view, out, entity, f, false)?;
-                super::searched::text_written(view, out, entity, f, Some(&old), None)?;
-                super::book_stats::value_changed(view, out, entity, f, false, None)?;
-            }
+            super::item_order::value_written(view, out, entity, f, false)?;
+            super::searched::text_written(view, out, entity, f, Some(&old), None)?;
+            super::book_stats::value_changed(view, out, entity, f, false, None)?;
         }
         Owner::Message(m) => super::chat::text_changed(view, out, m, f, Some(&old), None)?,
     }
+    drop_text_records(view, out, h, f)?;
+    Ok(Some(old))
+}
+
+/// Of a text that no index holds.
+pub(super) fn drop_text_records(view: &View, out: &mut Out, h: Owner, f: &FieldRef) -> Result<(), StoreError> {
+    let Some(head) = Head::get(view, h, f)? else {
+        return Ok(());
+    };
     if owns_full(view, h, &head)? {
         dead(out, head.full);
     }
@@ -815,7 +815,7 @@ fn drop_text_with(
         out.del(k);
     }
     out.del(h.text_key(f));
-    Ok(Some(old))
+    Ok(())
 }
 
 pub(super) fn repoint_text_of(

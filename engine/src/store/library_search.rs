@@ -51,7 +51,7 @@ pub(super) fn filters(view: &View, q: &Query) -> Result<Vec<Filter>, StoreError>
     if !any.is_empty() {
         out.push(Filter::AnyTag(any));
     }
-    if LibraryCheck::needed(f) {
+    if LibraryCheck::needed(view, f)? {
         out.push(Filter::Check(std::sync::Arc::new(LibraryCheck(f.clone()))));
     }
     Ok(out)

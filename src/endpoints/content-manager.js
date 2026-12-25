@@ -16,7 +16,7 @@ import { importWorldInfoFromRaw } from './worldinfo.js';
 import { userStore } from '../user-stores.js';
 import { TYPE } from '../library-codes.js';
 import { avatarImage, linkWithAvatar } from '../character-avatars.js';
-import { writeBackground, writePersonaImage } from '../image-entities.js';
+import { writeBackground } from '../image-entities.js';
 import { readSettingsFor } from '../settings-reads.js';
 import { FILES_ASIDE, legacySettingsPath, settingsDirPath } from '../settings-store.js';
 import { fetchOutgoing } from '../outgoing-fetch.js';
@@ -165,12 +165,9 @@ async function seedContent(contentIndex, contentLogPath, resolveTarget, forceCat
             await importWorldInfoFromRaw(directories, basePath, fs.readFileSync(contentPath, 'utf8'));
         } else {
             fs.cpSync(contentPath, targetPath, { recursive: true, force: false });
-            const imageWrite = !directories ? null
-                : contentItem.type === CONTENT_TYPES.BACKGROUND ? writeBackground
-                    : contentItem.type === CONTENT_TYPES.AVATAR ? writePersonaImage : null;
-            if (imageWrite && fs.statSync(targetPath).isFile()) {
+            if (directories && contentItem.type === CONTENT_TYPES.BACKGROUND && fs.statSync(targetPath).isFile()) {
                 const { lib: images } = await userStore(/** @type {any} */ (directories));
-                await imageWrite(images, basePath, fs.readFileSync(targetPath));
+                await writeBackground(images, basePath, fs.readFileSync(targetPath));
             }
         }
 

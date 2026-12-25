@@ -72,6 +72,11 @@ function stand() {
         },
         isAt: async (_user, session, history, at) =>
             histories.get(session) === history && (at === undefined || points.get(session) === at),
+        startChat: async (_user, session, { people }) => {
+            if (people.some(({ character }) => character === '404')) return 'That character is gone.';
+            histories.set(session, `9${people.map(({ character }) => character).join('')}`);
+            return null;
+        },
         deleteSession: async (_user, session) => {
             deleted.push(session);
             histories.delete(session);
@@ -1124,4 +1129,20 @@ test('one preview tab per group: pinning, moving or splitting a preview tab make
         to: 0,
     });
     expect(await previewOf()).toEqual([]);
+});
+
+test('starting a chat opens it beside the one shown, or in the preview tab', async () => {
+    const { act, list, blank } = stand();
+    const { home } = await blank();
+    await act(home, 'tabs.open', { history: '11' });
+    const start = (character: string, how = {}) =>
+        act(home, 'tabs.startChat', { people: [{ character, muted: false }], hold: {}, ...how });
+    const titles = async () => (await list(home)).tabs.map((tab) => tab.title);
+    expect(rejected(await start('404'))).toBe('That character is gone.');
+    expect(await titles()).toEqual([chatIn('11')]);
+    await start('3', { preview: true });
+    await start('4', { preview: true });
+    expect(await titles()).toEqual([chatIn('11'), chatIn('94')]);
+    await start('5');
+    expect(await titles()).toEqual([chatIn('11'), chatIn('94'), chatIn('95')]);
 });

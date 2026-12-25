@@ -8,6 +8,7 @@ use crate::keyspace::val::{get_u64, put_bytes, put_u64};
 use crate::log::format::{FieldRef, Record, Value};
 use crate::search::{self, Scope};
 
+use super::message_files;
 use super::order::{self, List, Where, Writes};
 use super::sessions::{self, Chosen, Fork};
 
@@ -343,6 +344,9 @@ pub fn text_changed(
     }
     super::greeting_index::refresh_first_message(view, out, m, Some(new), None, None)?;
     super::openings::message_text_written(view, out, m, new)?;
+    if let Some(text) = new {
+        message_files::text_written(out, message_files::Text::Message(m, f), text);
+    }
     if super::hidden_lines::is_marked(view, m)? {
         return Ok(());
     }
@@ -665,6 +669,7 @@ impl Deriver for MessageAppend {
                 Head::new(at, text.len() as u64).bytes(),
             );
             search::index::update(view, out, Scope::chat(owner), m, 0, &[], &items(Some(text)))?;
+            message_files::text_written(out, message_files::Text::Message(m, &FieldRef::Code(MES)), text);
         }
         if let Some(p) = parent {
             for b in bookmarks_at(view, p)? {
@@ -795,6 +800,7 @@ pub(super) fn delete_message(
             out.del(k);
         }
     }
+    super::message_files::message_deleted(view, out, m, owner)?;
     let parent = parent_of(view, m, &append)?;
     if let Some(v) = view.get(&key::id(key::MESSAGE_PARENT, m))? {
         dead(out, parse_loc(&v)?);
