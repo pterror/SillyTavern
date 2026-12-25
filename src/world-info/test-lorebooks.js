@@ -51,9 +51,16 @@ export async function lorebookLibrary(prefix) {
         return { book, places, entries };
     }
 
+    /**
+     * @param {bigint} book
+     * @returns {Promise<Map<number, bigint>>} its places by the numbers of its entries
+     */
+    const placesOf = async book => new Map((await lib.books.listed(book)).map(({ key, place }) => [Number(key), place]));
+
     return {
         lib,
         lorebook,
+        placesOf,
         close: async () => {
             await lib.close();
             fs.rmSync(dir, { recursive: true, force: true });

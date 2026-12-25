@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { afterAll, test } from 'bun:test';
 
-const { emptyUser } = await import('../../tests/converted-user.fixture.js');
+const { lorebookLibrary } = await import('./test-lorebooks.js');
 const { RELATION_CHANGES_PER_STEP } = await import('../world-info-engine.js');
-const user = await emptyUser('st-name-suggestion-test-');
-const lib = user.store.lib;
+const { lib, placesOf, close } = await lorebookLibrary('st-name-suggestion-test-');
 
 const imported = (count, extra = {}) => Object.fromEntries(Array.from({ length: count }, (_, i) => [i, {
     uid: i,
@@ -49,7 +48,7 @@ test('undoes unchanged marks in chunks and restores the suggestion', async () =>
     assert.equal(await lib.books.markTitleKeysAsNames(book), 'ok');
     await lib.books.jobs.settled();
     const entry = (await lib.books.read('Undone')).entries[1];
-    await lib.books.editEntry('Undone', 1, { ...entry, extensions: { ...entry.extensions, names: ['Person 1', 'person-1'] } });
+    await lib.books.editEntryById(book, (await placesOf(book)).get(1), () => ({ ...entry, extensions: { ...entry.extensions, names: ['Person 1', 'person-1'] } }));
     assert.equal(await lib.books.undoMarkTitleKeysAsNames(book), 'ok');
     await lib.books.jobs.settled();
     assert.deepEqual(await namesOf('Undone', 1), ['Person 1', 'person-1'], 'author names kept');
@@ -76,5 +75,5 @@ test('resumes a job found on store open', async () => {
 });
 
 afterAll(async () => {
-    await user.close();
+    await close();
 });

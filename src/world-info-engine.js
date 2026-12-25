@@ -936,15 +936,37 @@ export class WorldInfoEngine {
     }
 
     /**
+     * The `count` lowest entry numbers of `book` that no place has, not even one whose entry is in the bin.
+     * @param {bigint} book
+     * @param {number} count
+     * @param {{ has(key: string): boolean }} [reserved] numbers to leave out
+     * @returns {Promise<string[] | null>} null: not enough are left
+     */
+    async freeKeys(book, count, reserved = new Set()) {
+        /** @type {string[]} */
+        const free = [];
+        let { freeKey: next } = await this.store.worldQuery('numbers', { book });
+        while (free.length < count) {
+            const tried = Array.from({ length: Math.min(count + 100, MAX_UID - next) }, (_, i) => String(next + i));
+            if (tried.length === 0) return null;
+            const taken = await this.lib.ids(TYPE.place, tried.map(key => `${book}:${key}`));
+            pushAll(free, tried.filter((key, i) => taken[i] === null && !reserved.has(key)));
+            next += tried.length;
+        }
+        return free.slice(0, count);
+    }
+
+    /**
      * Records that put an entry in `book` too, last in its order.
      * @param {bigint} book
      * @param {bigint} entry
-     * @param {{ freeKey: number, maxIndex: number | null, lastPosition: number | null }} numbers `book`'s
+     * @param {string} key a free one
+     * @param {{ maxIndex: number | null, lastPosition: number | null }} numbers `book`'s
      * @param {number} nth how many the same commit puts in before
      * @param {import('./entity-values.js').Writes} writes
      * @returns {{ place: bigint, records: object[] }}
      */
-    putInRecords(book, entry, numbers, nth, writes) {
+    putInRecords(book, entry, key, numbers, nth, writes) {
         const place = this.lib.nextId++;
         const position = (numbers.lastPosition ?? 0) + POSITION_GAP * (nth + 1);
         const displayIndex = Math.max(-1, numbers.maxIndex ?? -1) + 1 + nth;
@@ -952,7 +974,7 @@ export class WorldInfoEngine {
             place,
             records: [
                 ...placeRecords(place, { entry, position, displayIndex }, null, writes),
-                { kind: 'entityCreate', entity: place, type: TYPE.place, key: `${book}:${numbers.freeKey + nth}`, added: 0 },
+                { kind: 'entityCreate', entity: place, type: TYPE.place, key: `${book}:${key}`, added: 0 },
             ],
         };
     }
@@ -1020,7 +1042,8 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Records that make the lorebook what `data` (a world file) says. Its entries are matched by key.
+     * Records that make the lorebook what `data` (a world file) says. Its entries are matched by key; one whose key
+     * belongs to an entry in the bin gets a free one.
      * @param {bigint} id
      * @param {StoredBook | null} s
      * @param {Record<string, unknown>} data
@@ -1034,6 +1057,12 @@ export class WorldInfoEngine {
         const stored = new Map((s?.entries ?? []).map(x => [x.key, x]));
         /** @type {Map<string, bigint>} */
         const placeOfKey = new Map(incoming.map(([key]) => [key, stored.get(key)?.place ?? this.lib.nextId++]));
+        const added = incoming.map(([key]) => key).filter(key => !stored.has(key));
+        const heldBy = s && added.length > 0 ? await this.lib.ids(TYPE.place, added.map(key => `${id}:${key}`)) : [];
+        const unusable = added.filter((_, i) => (heldBy[i] ?? null) !== null);
+        const others = unusable.length > 0 ? await this.freeKeys(id, unusable.length, placeOfKey) : [];
+        if (!others) throw new Error(NO_FREE_NUMBER);
+        const keyInstead = new Map(unusable.map((key, i) => [key, others[i]]));
         const targets = { placeOfKey, liveAfter: new Set([...placeOfKey.values()].map(String)), kinds: relationKindIds(data) };
         pushAll(records, await this.removeRecords(id, [...stored.values()].filter(x => !placeOfKey.has(x.key)), 'takeOut', stamp, null));
         const positions = placeEntries(incoming.map(([key]) => key), new Map([...stored].map(([key, x]) => [key, x.position])));
@@ -1044,7 +1073,7 @@ export class WorldInfoEngine {
             const displayIndex = displayIndexOf(next);
             const position = /** @type {number} */ (positions.get(key) ?? had?.position);
             if (!had) {
-                pushAll(records, this.newEntryRecords(id, { place, key, position, displayIndex, next, targets }, writes));
+                pushAll(records, this.newEntryRecords(id, { place, key: keyInstead.get(key) ?? key, position, displayIndex, next, targets }, writes));
                 continue;
             }
             pushAll(records, valueRecords(had.entity.id, had.entity, entryValues(next), writes));
@@ -1535,7 +1564,7 @@ export class WorldInfoEngine {
             const records = [];
             const stamp = await this.stamper(actor, records);
             const sources = takeOut ? await this.sourcesOf(book, [from]) : [];
-            const put = this.putInRecords(toBook, from.entity.id, numbers, 0, historyWrites(stamp));
+            const put = this.putInRecords(toBook, from.entity.id, String(numbers.freeKey), numbers, 0, historyWrites(stamp));
             pushAll(records, put.records);
             if (takeOut) pushAll(records, movedOutRecords(book, [from], stamp, set));
             await this.store.commit(records);
@@ -2165,7 +2194,8 @@ export class WorldInfoEngine {
         const holders = await this.holders(listed.map(x => x.entity.id));
         const missing = listed.filter((_, i) => !holders[i].some(holder => holder.book === toBook));
         const numbers = await this.store.worldQuery('numbers', { book: toBook });
-        if (numbers.freeKey + missing.length > MAX_UID) {
+        const keys = await this.freeKeys(toBook, missing.length);
+        if (!keys) {
             if (removed.length > 0) await this.store.commit(removed);
             return { ended: 'That world has no free entry number left.' };
         }
@@ -2178,7 +2208,7 @@ export class WorldInfoEngine {
         const records = [];
         const stamp = await this.stamper(state.actor, records);
         const writes = historyWrites(stamp);
-        missing.forEach((x, i) => pushAll(records, this.putInRecords(toBook, x.entity.id, numbers, i, writes).records));
+        missing.forEach((x, i) => pushAll(records, this.putInRecords(toBook, x.entity.id, keys[i], numbers, i, writes).records));
         const sources = moving ? await this.sourcesOf(book, listed) : [];
         if (moving) pushAll(records, movedOutRecords(book, listed, stamp, state.set === undefined ? null : BigInt(state.set)));
         await this.store.commit([...records, ...also]);

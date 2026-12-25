@@ -28,9 +28,9 @@ const undoOf = (/** @type {any} */ done) => done.undo;
 describe('an entry in several lorebooks', () => {
     test('says where else it is', async () => {
         const [pier] = await books.describeEntries([coast.entries[0]]);
-        expect(pier?.books.map(({ id, place }) => ({ id, place }))).toEqual([
-            { id: String(coast.book), place: String(coast.places[0]) },
-            { id: String(trade.book), place: String(trade.places[0]) },
+        expect(pier?.books).toEqual([
+            { id: String(coast.book), name: `Coast ${made}`, place: String(coast.places[0]) },
+            { id: String(trade.book), name: `Trade ${made}`, place: String(trade.places[0]) },
         ]);
     });
 
@@ -179,4 +179,13 @@ describe('a card\'s lorebook', () => {
         const again = await books.addCardBook(out, 'Again', (_book, records) => lib.store.commit(records), actor);
         expect((await books.cardBook(again.book))?.entries).toEqual(out.entries);
     });
+});
+
+test('puts many entries where there are gaps between the entry numbers', async () => {
+    const from = await lorebook('Many', [{ content: 'a' }, { content: 'b' }]);
+    const to = await lorebook('Gaps', [{ content: 'c' }, { content: 'd' }]);
+    await books.putIn(to.book, to.places[0], from.book, { takeOut: true });
+    expect(await books.startBulk(from.book, { selected: { world: true }, except: [] }, { putIn: String(to.book) }, 100)).toEqual({ unreachableLoops: [] });
+    await books.jobs.settled();
+    expect((await contentsOf(to.book)).sort()).toEqual(['a', 'b', 'c', 'd']);
 });
