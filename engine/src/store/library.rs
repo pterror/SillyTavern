@@ -119,7 +119,9 @@ pub const WINDOW: u64 = 43;
 pub const TAB_STATE: u64 = 44;
 // Preset: settings applied wherever a setting selects it (src/settings-model/presets.js).
 pub const PRESET: u64 = 45;
-pub const LAST_TYPE: u64 = PRESET;
+// What a reply was requested with, keyed by its hash (src/prompt-settings.js).
+pub const PROMPT_SETTINGS: u64 = 46;
+pub const LAST_TYPE: u64 = PROMPT_SETTINGS;
 
 pub fn has_history(kind: u64) -> bool {
     matches!(kind, books::ENTRY | books::PLACE) || (FIRST_SETTINGS_TYPE..=LAST_SETTINGS_TYPE).contains(&kind) || kind == PRESET

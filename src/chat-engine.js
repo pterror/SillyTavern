@@ -8,6 +8,7 @@ import { META, TOP, appendSpeaker, decodeMessage, encodeMessage, messageRecords,
 import { linkedLorebook, startOf } from './held.js';
 import { TYPE } from './library-codes.js';
 import { ITEMIZED_PROMPT_FLAG } from './prompt-itemization.js';
+import { deleteSettings, withSettings, withSettingsApart } from './prompt-settings.js';
 import { jsonHash } from '../public/scripts/hash-utils.js';
 import { searchClauses } from './search-clauses.js';
 import { SPACE, actorIds, idOf } from './actor-ids.js';
@@ -24,6 +25,12 @@ export { SPACE };
 
 const zstdCompress = promisify(zlib.zstdCompress);
 const zstdDecompress = promisify(zlib.zstdDecompress);
+
+/** The lane of what itemizations share, taken inside a tree's. */
+const ITEMIZATIONS = 'itemizations';
+
+/** @param {Record<string, unknown>} entry */
+const packed = entry => zstdCompress(Buffer.from(JSON.stringify(entry)));
 
 export const SESSION_NAMESPACE = 'b3c3d5a0-6b5e-4f61-9d2e-5a0c1f7e9e21';
 
@@ -2756,16 +2763,15 @@ export class ChatEngine {
         const [id] = await this.messageIds([node_id]);
         const s = id === null ? undefined : (await this.stored([id])).get(id);
         if (!s) return 'no-message';
-        const stored = { ...entry };
-        delete stored.mesId;
-        const data = await zstdCompress(Buffer.from(JSON.stringify(stored)));
-        return this.serialized(s.owner, async () => {
+        return this.serialized(s.owner, () => this.serialized(ITEMIZATIONS, async () => {
+            const { stored: [stored], records } = await withSettingsApart({ store: this.store, newId: () => this.people.newId() }, [entry]);
+            const data = await packed(stored);
             const now = await this.store.chatQuery('itemization', { message: id });
             if (now && Buffer.compare(Buffer.from(now.data), data) === 0) return 'unchanged';
             if (!(await this.stored([s.id])).has(s.id)) return 'no-message';
-            await this.store.commit([{ kind: 'itemization', message: id, raw: Boolean(stored.rawPrompt), data }]);
+            await this.store.commit([...records, { kind: 'itemization', message: id, raw: Boolean(entry.rawPrompt), data }]);
             return 'written';
-        });
+        }));
     }
 
     /**
@@ -2776,12 +2782,12 @@ export class ChatEngine {
      * @returns {Promise<{ stored: number, unchanged: number, unmatched: { entry: number, mesId: unknown, why: string }[] } | null>}
      */
     importItemizations({ tree, at, entries }) {
-        return this.serialized(tree, async () => {
+        return this.serialized(tree, () => this.serialized(ITEMIZATIONS, async () => {
             const ids = await this.pathIds(tree, at);
             if (!ids) return null;
             const stored = await this.stored(ids);
+            const { stored: apart, records } = await withSettingsApart({ store: this.store, newId: () => this.people.newId() }, entries);
             const result = { stored: 0, unchanged: 0, unmatched: /** @type {{ entry: number, mesId: unknown, why: string }[]} */ ([]) };
-            const records = [];
             const seen = new Set();
             for (const [i, entry] of entries.entries()) {
                 const mesId = entry?.mesId;
@@ -2792,21 +2798,19 @@ export class ChatEngine {
                 seen.add(index);
                 const s = index < ids.length ? stored.get(ids[index]) : undefined;
                 if (!s) { leave(`past the chat's end (${ids.length} messages)`); continue; }
-                const kept = { ...entry };
-                delete kept.mesId;
-                const data = await zstdCompress(Buffer.from(JSON.stringify(kept)));
+                const data = await packed(apart[i]);
                 if (s.itemized) {
                     const now = await this.store.chatQuery('itemization', { message: s.id });
                     if (now && Buffer.compare(Buffer.from(now.data), data) === 0) result.unchanged++;
                     else leave('the message has another itemization already');
                     continue;
                 }
-                records.push({ kind: 'itemization', message: s.id, raw: Boolean(kept.rawPrompt), data });
+                records.push({ kind: 'itemization', message: s.id, raw: Boolean(entry.rawPrompt), data });
                 result.stored++;
             }
-            if (records.length) await this.store.commit(records);
+            if (result.stored) await this.store.commit(records);
             return result;
-        });
+        }));
     }
 
     /**
@@ -2824,7 +2828,7 @@ export class ChatEngine {
         const stored = await this.stored(above);
         const previous = above.find(m => stored.has(m) && isItemized(stored.get(m)) && stored.get(m).itemized.raw === true);
         return {
-            entry: JSON.parse((await zstdDecompress(found.data)).toString('utf8')),
+            entry: await withSettings(this.store, JSON.parse((await zstdDecompress(found.data)).toString('utf8'))),
             previous_node_id: previous === undefined ? null : this.externalId(stored.get(previous)),
         };
     }
@@ -2837,12 +2841,15 @@ export class ChatEngine {
         let removed = 0;
         for (;;) {
             const page = await this.store.chatQuery('itemized', { limit: batch });
-            if (!page.ids.length) return removed;
-            await this.store.commit(page.ids.map(message => ({ kind: 'itemization', message, raw: false })));
+            if (page.ids.length) await this.store.commit(page.ids.map(message => ({ kind: 'itemization', message, raw: false })));
             removed += page.ids.length;
-            if (!page.more) return removed;
+            if (!page.more) break;
             await new Promise(resolve => setTimeout(resolve, pause));
         }
+        await this.serialized(ITEMIZATIONS, async () => {
+            if ((await this.store.chatQuery('itemized', { limit: 1 })).ids.length === 0) await deleteSettings(this.store);
+        });
+        return removed;
     }
 
     /**
