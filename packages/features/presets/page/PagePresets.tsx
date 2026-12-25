@@ -52,13 +52,13 @@ export function PagePresets(props: { place: string; recent: RecentKeys }): View 
     return (
         <Show when={offered().length > 0}>
             <Stack>
-                <Show when={onAtTop().length > 0} fallback={<Note text={text`No preset on at ${levelName(top())}`} />}>
+                <Show when={onAtTop().length > 0} fallback={<Note text={text`No preset on: ${levelName(top())}`} />}>
                     <For each={onAtTop()}>
-                        {(preset) => <Note text={text`*${preset.name}* on at ${levelName(top())}`} />}
+                        {(preset) => <Note text={text`*${preset.name}* on: ${levelName(top())}`} />}
                     </For>
                 </Show>
                 <For each={elsewhere()}>
-                    {(entry) => <Note text={text`${entry.preset.name} on at ${levelName(entry.level)}`} />}
+                    {(entry) => <Note text={text`${entry.preset.name} on: ${levelName(entry.level)}`} />}
                 </For>
                 <Show when={top() !== 'default'}>
                     <Picker

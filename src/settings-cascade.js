@@ -1,5 +1,5 @@
 /** Default level order, closest first. */
-export const LEVELS = Object.freeze(['tab', 'chat', 'bookmarks', 'character', 'world', 'device', 'user']);
+export const LEVELS = Object.freeze(['tab', 'here', 'bookmarks', 'character', 'world', 'device', 'user']);
 
 /** Level of a preset place; the place id is the preset key. */
 export const PRESET_LEVEL = 'preset';

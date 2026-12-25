@@ -1,17 +1,18 @@
 /**
- * What pages do to chats (`packages/features/chats`).
+ * What pages do to histories (`packages/features/chats`).
  */
+import { MODE } from './chat-engine.js';
 import { draftOwnerOf } from './chat-drafts.js';
-import { NO_CHARACTER, NO_CHAT, NO_MESSAGE, refusedFor, said } from './chat-refusals.js';
+import { NO_CHARACTER, NO_HISTORY, NO_MESSAGE, refusedFor, said } from './chat-refusals.js';
 import { tabChat } from './chat-request.js';
 import { scannedMessageCount, timedEffectChange } from './chat-timed-effects.js';
 import { pointNamed } from './chats-reads.js';
-import { basedOn } from './entity-values.js';
-import { FIELD, HISTORY_PICTURE_FIELD } from './library-codes.js';
 import { NoSuchSpeaker, areCharacters } from './messages-as.js';
 import { draftEdit, dropEdit, finishEdit } from './message-edits.js';
 import { addMessages, addSwipe, deleteMessages, editMessages, setSpeaker, showMessage } from './messages-changes.js';
-import { beginAsked, changePoint, heldAsked } from './point-changes.js';
+import { beginAsked, changePoint, changedSaid, heldAsked } from './point-changes.js';
+import { changeState } from './state-changes.js';
+import { redescribed } from './state-descriptions.js';
 import { userStore } from './user-stores.js';
 
 /**
@@ -24,34 +25,13 @@ import { userStore } from './user-stores.js';
 /** @param {ViewContext} context */
 const storeOf = ({ user }) => userStore(/** @type {any} */ (user.directories), user.handle);
 
-/**
- * @param {ChatContext} chat
- * @param {import('@st/chats/protocol').Actions['chats.describe']} payload
- * @returns {Promise<Written>}
- */
-async function describe({ store: { lib }, tree }, { name, picture, favorite }) {
-    if (favorite !== undefined) await lib.setFav(tree, favorite);
-    /** @type {[number, string | null | undefined][]} */
-    const asked = [[FIELD.name, name], [HISTORY_PICTURE_FIELD, picture]];
-    const texts = asked.filter(([, text]) => text !== undefined);
-    if (!texts.length) return {};
-    await lib.inLane(tree, async () => {
-        const [stored] = await lib.entities([tree], { fields: texts.map(([field]) => field), lists: [] });
-        const has = new Set(stored?.values.map((/** @type {{ field: unknown }} */ value) => value.field));
-        const records = texts.flatMap(([field, text]) => {
-            if (typeof text === 'string') return [{ kind: 'textValue', entity: tree, field, text }];
-            return has.has(field) ? [{ kind: 'valueDelete', entity: tree, field }] : [];
-        });
-        if (records.length) await lib.store.commit(basedOn(stored, records));
-    });
-    return {};
-}
+const modeOf = (/** @type {boolean} */ follow) => (follow ? MODE.following : MODE.pinned);
 
 /**
  * @param {{
  *   shows: (context: ViewContext, history: string) => void,
  *   historyDeleted: (user: import('@st/server-ui').User, history: string) => Promise<void>,
- * }} o `shows`: told which chat the tab is in after it may have gone to another
+ * }} o `shows`: told which history the tab is in after it may have gone to another
  * @returns {import('@st/chats/server').Changes}
  */
 export function chatChanges({ shows, historyDeleted }) {
@@ -62,7 +42,7 @@ export function chatChanges({ shows, historyDeleted }) {
      */
     const inChat = change => async (context, payload) => {
         const chat = await tabChat(context, payload.history);
-        if (!chat) return { refused: NO_CHAT };
+        if (!chat) return { refused: NO_HISTORY };
         try {
             return await change(chat, payload, context);
         } catch (error) {
@@ -71,7 +51,7 @@ export function chatChanges({ shows, historyDeleted }) {
         }
     };
     /**
-     * For changes that may leave the tab in another chat.
+     * For changes that may leave the tab in another history.
      * @template P
      * @param {(context: ViewContext, payload: P) => Promise<Written>} change
      * @returns {(context: ViewContext, payload: P) => Promise<Written>}
@@ -87,61 +67,112 @@ export function chatChanges({ shows, historyDeleted }) {
     return {
         chatStart: moving(beginAsked),
 
-        chatOpen: moving(inChat(async ({ store: { chats }, tree, session }, { at }) => {
-            const actor = session.actor();
-            return said(at === undefined ? await chats.goBackTo(tree, actor) : await chats.goTo({ tree, node_id: at, actor }));
-        })),
+        chatOpen: moving(
+            inChat(async ({ store: { chats }, tree, session }, { at }) => {
+                const actor = session.actor();
+                return said(
+                    at === undefined
+                        ? await chats.goBackTo(tree, actor)
+                        : await chats.goTo({ tree, node_id: at, actor }),
+                );
+            }),
+        ),
 
-        chatHold: moving(inChat(async (chat, { at, set, unset }, context) => {
-            const asked = await heldAsked(chat.store.lib, set, unset);
-            return 'refused' in asked ? asked : changePoint(chat, context, at, () => asked);
-        })),
+        chatHold: moving(
+            inChat(async (chat, { set, unset, ...where }) => {
+                const asked = await heldAsked(chat.store.lib, set, unset);
+                return 'refused' in asked ? asked : changePoint(chat, where, () => asked);
+            }),
+        ),
 
-        chatJoin: moving(inChat(async (chat, { at, character, muted }, context) => {
-            if (!await areCharacters(chat.store.lib, [character])) return { refused: NO_CHARACTER };
-            const id = BigInt(character);
-            return changePoint(chat, context, at, now => ({ people: [...now.filter(person => person.character !== id), { character: id, muted }] }));
-        })),
+        chatJoin: moving(
+            inChat(async (chat, { character, muted, ...where }) => {
+                if (!(await areCharacters(chat.store.lib, [character]))) return { refused: NO_CHARACTER };
+                const id = BigInt(character);
+                return changePoint(chat, where, (now) => ({
+                    people: [...now.filter((person) => person.character !== id), { character: id, muted }],
+                }));
+            }),
+        ),
 
-        chatLeave: moving(inChat((chat, { at, character }, context) =>
-            changePoint(chat, context, at, now => ({ people: now.filter(person => String(person.character) !== character) })))),
+        chatLeave: moving(
+            inChat((chat, { character, ...where }) =>
+                changePoint(chat, where, (now) => ({
+                    people: now.filter((person) => String(person.character) !== character),
+                })),
+            ),
+        ),
 
-        chatArrange: moving(inChat((chat, { at, people }, context) => {
-            const asked = new Map(people.map(({ character, muted }, place) => [character, { place, muted }]));
-            const placeOf = (/** @type {Person} */ { character }) => asked.get(String(character))?.place ?? asked.size;
-            // Whoever joined meanwhile stays, last; whoever left meanwhile doesn't come back.
-            return changePoint(chat, context, at, now => ({
-                people: now.map(({ character, muted }) => ({ character, muted: asked.get(String(character))?.muted ?? muted })).sort((a, b) => placeOf(a) - placeOf(b)),
-            }));
-        })),
+        chatArrange: moving(
+            inChat((chat, { people, ...where }) => {
+                const asked = new Map(people.map(({ character, muted }, place) => [character, { place, muted }]));
+                const placeOf = (/** @type {Person} */ { character }) =>
+                    asked.get(String(character))?.place ?? asked.size;
+                // Whoever joined meanwhile stays, last; whoever left meanwhile doesn't come back.
+                return changePoint(chat, where, (now) => ({
+                    people: now
+                        .map(({ character, muted }) => ({
+                            character,
+                            muted: asked.get(String(character))?.muted ?? muted,
+                        }))
+                        .sort((a, b) => placeOf(a) - placeOf(b)),
+                }));
+            }),
+        ),
 
-        chatTimedEffect: moving(inChat(async (chat, { at, entry, effect, active }, context) => {
-            const { lib, chats } = chat.store;
-            const point = await pointNamed(chat, at);
-            if (!point) return { refused: NO_MESSAGE };
-            const line = point.at === null ? [] : await lib.store.chatQuery('path', { tree: chat.tree, at: point.at });
-            const start = scannedMessageCount((await chats.sent(chat.tree, line)).messages);
-            const change = await timedEffectChange(lib, { entry: BigInt(entry), effect, active, start });
-            if (!change) return { refused: `That entry has no ${effect}.` };
-            return changePoint(chat, context, at, () => (change.value === undefined ? { unset: [change.key] } : { set: { [change.key]: change.value } }));
-        })),
+        chatTimedEffect: moving(
+            inChat(async (chat, { entry, effect, active, ...where }) => {
+                const { lib, chats } = chat.store;
+                const point = await pointNamed(chat, where.at);
+                if (!point) return { refused: NO_MESSAGE };
+                const line =
+                    point.at === null ? [] : await lib.store.chatQuery('path', { tree: chat.tree, at: point.at });
+                const start = scannedMessageCount((await chats.sent(chat.tree, line)).messages);
+                const change = await timedEffectChange(lib, { entry: BigInt(entry), effect, active, start });
+                if (!change) return { refused: `That entry has no ${effect}.` };
+                return changePoint(chat, where, () =>
+                    change.value === undefined ? { unset: [change.key] } : { set: { [change.key]: change.value } },
+                );
+            }),
+        ),
 
-        chatDescribe: inChat(describe),
+        stateDescribe: moving(
+            inChat(async (chat, { at, how, name, picture, favorite, tags }) => {
+                const point = await pointNamed(chat, at);
+                if (!point) return { refused: NO_MESSAGE };
+                return changedSaid(
+                    await changeState(chat.store, {
+                        ...point,
+                        how,
+                        actor: chat.session.actor(),
+                        describe: (now) => redescribed(now, { name, picture, favorite, tags }),
+                    }),
+                );
+            }),
+        ),
 
-        chatDelete: inChat(async ({ store: { chats }, tree, session }, _, { user }) => {
-            const deleted = await chats.deleteTree({ tree, actor: session.actor() });
-            if (!deleted.ok) return refusedFor(deleted.reason);
-            await historyDeleted(user, String(tree));
-            return { outcome: { binned: deleted.item } };
+        chatBookmark: inChat(async ({ store: { chats }, tree, session }, { message, name = null, follow }) => {
+            const made = await chats.createBookmark({
+                tree,
+                node_id: message,
+                name,
+                mode: modeOf(follow),
+                actor: session.actor(),
+            });
+            return made.ok
+                ? { outcome: { bookmark: String(made.bookmark), name: made.name } }
+                : refusedFor(made.reason);
         }),
 
-        chatBookmark: inChat(async ({ store: { chats }, tree, session }, { message, name = null }) => {
-            const made = await chats.createBookmark({ tree, node_id: message, name, numbered: 'Bookmark', actor: session.actor() });
-            return made.ok ? { outcome: { bookmark: String(made.bookmark), name: made.name } } : refusedFor(made.reason);
-        }),
-
-        chatRenameBookmark: inChat(async ({ store: { chats }, tree }, { bookmark, name }) =>
-            said(await chats.changeBookmark({ tree, bookmark, change: { name } }))),
+        chatChangeBookmark: inChat(async ({ store: { chats }, tree }, { bookmark, name, follow }) =>
+            said(
+                await chats.changeBookmark({
+                    tree,
+                    bookmark,
+                    change: { name, ...(follow === undefined ? {} : { mode: modeOf(follow) }) },
+                }),
+            ),
+        ),
 
         chatDeleteBookmark: inChat(async ({ store: { chats }, tree }, { bookmark }) =>
             said(await chats.changeBookmark({ tree, bookmark, change: { delete: true } }))),
@@ -163,7 +194,9 @@ export function chatChanges({ shows, historyDeleted }) {
         messageFinishEdit: inChat(finishEdit),
         messageDropEdit: inChat(dropEdit),
         messageSpeaker: inChat(setSpeaker),
-        messageDelete: inChat(deleteMessages),
+        messageDelete: inChat((chat, payload, { user }) =>
+            deleteMessages(chat, payload, (history) => historyDeleted(user, history)),
+        ),
         messageShow: moving(inChat(showMessage)),
     };
 }

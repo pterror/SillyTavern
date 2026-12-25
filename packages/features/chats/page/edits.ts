@@ -82,7 +82,7 @@ export function messageEdits(options: {
             const answer =
                 line.edit(message) === undefined
                     ? ({ ok: true } as const)
-                    : await client.send('messages.finishEdit', { history: line.history, message });
+                    : await client.send('messages.finishEdit', { history: line.history, message, how: 'inPlace' });
             if (answer.ok) close(message);
             return answer;
         },

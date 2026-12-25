@@ -2,7 +2,7 @@ import { iconClass, viewOf } from '@st/kit/host';
 import { Brought } from '@st/activations/page';
 import { CHAT_ACTIONS, appliesHere, runByKey, runHere } from '@st/chats/page';
 import type { ChatAction, ChatPage, ChatPorts, Place } from '@st/chats/page';
-import type { ChatOf } from '@st/chats/protocol';
+import type { Listed } from '@st/chats/protocol';
 import type { Client } from '@st/page/client';
 import type { Command } from '@st/page/commands';
 import { text } from '@st/protocol/text';
@@ -39,9 +39,9 @@ export function chatOpening(options: { home: Client; old: OldChats; open: TabsCo
     };
     /** Goes to the last point with a character; without one, starts a chat. */
     const lastPoint = async (character: string, from: string | null): Promise<string | null> => {
-        const found = await old.query('chats.of', { character, limit: 1 });
+        const found = await old.query('states.of', { character, limit: 1 });
         if (!found.ok) return found.error;
-        const [last] = (found.value as { chats: ChatOf[] }).chats;
+        const [last] = (found.value as { states: Listed[] }).states;
         if (last === undefined) return start([{ character }], from);
         return open(last.history, { at: last.at, from });
     };

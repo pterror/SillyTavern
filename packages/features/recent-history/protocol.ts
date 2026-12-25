@@ -3,56 +3,55 @@ import { entityId, messageId } from '@st/protocol';
 import type { ActionSchemas, Chat, PageSpec } from '@st/protocol';
 import type { Data } from '@st/protocol/text';
 
-// Acts on a chat tab's chat (`@st/tabs`), showing its history.
+// Acts on a chat tab (`@st/tabs`).
 export const PAGE: PageSpec = { id: 'recentHistory', actsOnChat: true };
 
 export const VIEW = 'recentHistory.list';
 
-// Characters matching the "new chat with…" picker's query.
+// Characters matching the picker's query.
 export const FOUND_VIEW = 'recentHistory.found';
 
-// `chat`: line ends of the history the tab acted for is in. `all`: those of every history, merged by time.
-export const OF = ['chat', 'all'] as const;
+// `line`: the ends that share with the line of the tab acted for the first thing written after its greeting. `all`:
+// every end.
+export const OF = ['line', 'all'] as const;
 export type Of = (typeof OF)[number];
 
-// `text`: truncated message text (`previewOf` in `server.ts`).
+// What was said last at a state: nothing at a start, whose `nodeId` is null. `text`: truncated (`previewOf` in
+// `server.ts`).
 export type Message = {
-    nodeId: string;
+    nodeId: string | null;
     text: Data;
     name: Data;
     role: 'user' | 'assistant' | 'system';
     date: string | number | null;
 };
 
-// Either a message a tab is at now (`split` null), or a group of line ends that branched off at one message, shown as
-// the latest of them. `chat`: as it is at the message. `split`: that branch message's number in the chat, or
-// `{ start: true }` for the chat's start. `others`: number of other line ends in the group. `bookmark`: id of the
-// first bookmark at the message, if any; `label`: its name.
-export type Entry = {
+export type Bookmark = { id: string; name: Data };
+
+// `chat`: who is there and what it goes under. `bookmarks`: those at it.
+export type State = { chat: Chat; message: Message; bookmarks: Bookmark[] };
+
+// Ends that split off at one state, shown as the latest of them. `current`: the tab acted for is at it. `split`: the
+// number of the last message they share, or `{ start: true }`; null without `others`, the number of other ends.
+export type Entry = State & {
     id: string;
-    chat: Chat;
-    message: Message;
-    bookmark: string | null;
-    label: Data | null;
+    current: boolean;
     split: { number: number } | { start: true } | null;
     others: number;
 };
 
-// A group's line ends other than the shown one, as far as paged in; `more`: more pages exist.
-export type Leaves = { messages: Message[]; more: boolean };
+// A group's ends other than the shown one, as far as paged in; `more`: more pages exist.
+export type Ends = { states: State[]; more: boolean };
 
-// Shown above all entries. `chat`, `bookmark`, `label`: as in `Entry`.
-export type Pinned = { chat: Chat; message: Message; bookmark: string | null; label: Data | null };
-
-// `of`: the tab's choice. Defaults to `chat` if the tab acted for shows a chat, else `all`; always `all` when not acting
-// on a chat tab. `pinned`: only with `all`; the account's pinned messages, most recently pinned first, excluded from
-// `entries`. `leaves`: line ends of each expanded group, by entry id. `bound`: the tab acts for a chat tab (whose
-// history `chat` is). `chatOpen`: the tab acted for shows a chat.
+// `of`: the tab's choice. Defaults to `line` if the tab acted for is somewhere, else `all`; always `all` when not acting
+// on a chat tab. `pinned`: only with `all`; the account's pinned states, most recently pinned first, excluded from
+// `entries`. `ends`: those of each expanded group, by entry id. `bound`: the tab acts for a chat tab. `chatOpen`: that
+// tab is somewhere.
 export type ListView = {
     of: Of;
-    pinned: Pinned[];
+    pinned: State[];
     entries: Entry[];
-    leaves: Record<string, Leaves>;
+    ends: Record<string, Ends>;
     more: boolean;
     bound: boolean;
     chatOpen: boolean;
@@ -63,15 +62,15 @@ export type Character = { id: string; name: Data };
 export type FoundView = { query: string; characters: Character[] } | null;
 
 const entryId = v.pipe(v.string(), v.minLength(1));
-const place = v.object({ history: entityId, at: messageId });
-// A message of a history.
+const place = v.object({ history: entityId, at: v.nullable(messageId) });
+// A message, or null for the start.
 export type Place = v.InferOutput<typeof place>;
 
 export const actions = {
     'recentHistory.open': v.object({ of: v.picklist(OF) }),
     'recentHistory.more': v.object({}),
     'recentHistory.expand': v.object({ id: entryId, open: v.boolean() }),
-    'recentHistory.moreLeaves': v.object({ id: entryId }),
+    'recentHistory.moreEnds': v.object({ id: entryId }),
     'recentHistory.pin': v.object({ ...place.entries, pinned: v.boolean() }),
     // `query` null closes the picker.
     'recentHistory.find': v.object({ query: v.nullable(v.string()) }),

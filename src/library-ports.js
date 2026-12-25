@@ -1,5 +1,9 @@
+import * as v from 'valibot';
+
+import { along } from '@st/characters/protocol';
 import { LISTS } from './library-codes.js';
 import { deleteCharacters, emptyBin, emptyFromBin, insideBin, listBin, restoreFromBin } from './bin.js';
+import { linkedShown, linkedTo } from './linked-to-characters.js';
 import { userStore } from './user-stores.js';
 
 /** @typedef {import('@st/server-ui').User} User */
@@ -20,6 +24,25 @@ const storeOf = user => userStore(directoriesOf(user), user.handle);
  */
 const thingOf = thing => ('entity' in thing ? { entity: BigInt(thing.entity) } : { message: BigInt(thing.message) });
 
+/**
+ * @param {import('@st/characters/protocol').Along} along
+ * @returns {import('./bin.js').Along}
+ */
+const alongOf = ({ states, lorebooks, ...groups }) => ({
+    ...groups,
+    states: states.map(({ history, at }) => ({ history: BigInt(history), at })),
+    lorebooks: lorebooks.map(BigInt),
+});
+
+/**
+ * @param {unknown} given as `along` of the `characters.delete` action
+ * @returns {import('./bin.js').Along | undefined | null} undefined if left out; null if it isn't one
+ */
+export function alongAsked(given) {
+    const { success, output } = v.safeParse(v.optional(along), given);
+    return success ? output && alongOf(output) : null;
+}
+
 /** @type {import('@st/bin/server').Ports} */
 export const binPorts = {
     list: async (user, page) => listBin(await storeOf(user), page),
@@ -28,8 +51,12 @@ export const binPorts = {
     async undoMessages(user, actsFor, { history, binned, moved }) {
         const store = await storeOf(user);
         const restored = binned === null ? 'ok' : await restoreFromBin(store, thingOf(binned));
-        if (restored !== 'ok' || moved === null) return restored;
-        const back = await store.chats.putBack({ tree: BigInt(history), ...moved, actor: { user: user.handle, session: actsFor } });
+        if (restored !== 'ok' || !moved.length) return restored;
+        const back = await store.chats.putBack({
+            tree: BigInt(history),
+            moved,
+            actor: { user: user.handle, session: actsFor },
+        });
         return back.ok ? 'ok' : 'apart';
     },
     empty: async (user, thing) => emptyFromBin(await storeOf(user), directoriesOf(user), thingOf(thing)),
@@ -41,11 +68,21 @@ export const binPorts = {
  * @returns {import('@st/characters/server').Ports}
  */
 export const characterPorts = ({ historiesDeleted }) => ({
-    async delete(user, session, characters, keepPictures) {
-        const done = await deleteCharacters(await storeOf(user), directoriesOf(user), characters.map(BigInt), { keepPictures, actor: { user: user.handle, session } });
-        if ('missing' in done) return false;
+    async delete(user, session, { characters, along, keepPictures }) {
+        const done = await deleteCharacters(await storeOf(user), directoriesOf(user), characters.map(BigInt), {
+            along: along && alongOf(along),
+            keepPictures,
+            actor: { user: user.handle, session },
+        });
+        if ('missing' in done) return done.missing === 'along' ? 'along gone' : 'character gone';
+        const linked = done.linked && linkedShown(done.linked, new Set(characters).size);
+        if (!('histories' in done)) return { done: false, linked };
         await historiesDeleted(user, done.histories.map(String));
-        return true;
+        return { done: true, linked };
+    },
+    async linked(user, characters) {
+        const ids = [...new Set(characters)].map(BigInt);
+        return linkedShown(await linkedTo((await storeOf(user)).lib, ids), ids.length);
     },
     async list(user, character, lists) {
         const { lib } = await storeOf(user);

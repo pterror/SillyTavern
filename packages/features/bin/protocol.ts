@@ -38,11 +38,11 @@ export const actions = {
     // Back as it was, with what went along.
     'bin.restore': v.object({ thing }),
     // Undoes `messages.delete` in a history, given its outcome: `binned`, if anything was, comes back, and `moved`, which
-    // took its place, goes back under the message it was under.
+    // took its place, goes back under the messages it was under.
     'bin.undoMessages': v.object({
         history: id,
         binned: v.nullable(thing),
-        moved: v.nullable(v.object({ message: v.string(), under: v.string() })),
+        moved: v.array(v.object({ message: v.string(), under: v.string() })),
     }),
     // Deleted for good, with what went along.
     'bin.empty': v.object({ thing }),

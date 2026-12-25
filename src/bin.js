@@ -9,6 +9,7 @@ import { TOP } from './chat-codec.js';
 import { avatarFile, inAvatarLane } from './character-avatars.js';
 import { deletedPicture, deletedPictures, isDeletedPicture, picturesRecord } from './deleted-pictures.js';
 import { ENTRY_TITLE_FIELD, FIELD, TYPE } from './library-codes.js';
+import { linkedTo } from './linked-to-characters.js';
 import { presentIds } from './present.js';
 import { CROP_FIELDS } from './thumbnail-urls.js';
 import { filesLeftBy, removeUnusedFiles } from './unused-files.js';
@@ -90,35 +91,99 @@ async function addPictures(lib, directories, characters, { pictures, keep }) {
 }
 
 /**
- * Deletes characters with the chats that only they are in; what the user played there doesn't count.
+ * What goes along with characters. `alone`, `afterOthers`: those groups of `LinkedStates`. `states`: others, each with all
+ * that follows it; `at` is a message's `node_id`, or null for a start.
+ * @typedef {{ alone?: boolean, afterOthers?: boolean, states?: { history: bigint, at: string | null }[], lorebooks?: bigint[] }} Along
+ */
+
+/**
+ * @param {UserStore} store
+ * @param {Along} asked
+ * @param {import('./linked-to-characters.js').Linked} linked
+ * @returns {Promise<{ histories: bigint[], messages: bigint[], lorebooks: bigint[] } | null>} none of them inside another;
+ *   null if one is gone
+ */
+async function goingAlong({ lib, chats }, { alone = false, afterOthers = false, states = [], lorebooks = [] }, linked) {
+    if (!lorebooks.every((id) => linked.lorebooks.some((book) => book.id === id))) return null;
+    const groups = [...(alone ? [linked.states.alone] : []), ...(afterOthers ? [linked.states.afterOthers] : [])];
+    const histories = new Set(groups.flatMap((group) => group.histories));
+    /** @type {{ history: bigint, message: bigint }[]} */
+    const named = [];
+    for (const { history, at } of states) {
+        const [entity] = await lib.entities([history], { fields: [], lists: [] });
+        if (!entity || entity.damaged || entity.binned || entity.type !== TYPE.history) return null;
+        if (at === null) {
+            histories.add(history);
+            continue;
+        }
+        const message = await chats.messageOf(history, at);
+        if (!message) return null;
+        named.push({ history, message: message.id });
+    }
+    const messages = new Set([
+        ...groups.flatMap((group) => group.states),
+        ...named.flatMap(({ history, message }) => (histories.has(history) ? [] : [message])),
+    ]);
+    for (const { history, message } of named) {
+        const path = await lib.store.chatQuery('path', { tree: history, at: message });
+        if (path.slice(0, -1).some((/** @type {bigint} */ above) => messages.has(above))) messages.delete(message);
+    }
+    for (const message of groups.flatMap((group) => group.states)) {
+        for (const other of named) {
+            if (
+                other.message !== message &&
+                messages.has(other.message) &&
+                (await lib.store.chatQuery('within', { message: other.message, at: message }))
+            )
+                messages.delete(message);
+        }
+    }
+    return { histories: [...histories], messages: [...messages], lorebooks: [...new Set(lorebooks)] };
+}
+
+/**
+ * Deletes characters, with what is said to go along; the rest stays, under their names. What goes along makes it one item
+ * in the bin; without any, each character is one.
  * @param {UserStore} store
  * @param {{ characters: string }} directories
  * @param {bigint[]} characters
- * @param {{ keepPictures?: boolean, actor: Actor }} options `keepPictures`: chats that stay go on showing the characters' pictures
- * @returns {Promise<{ histories: bigint[] } | { missing: bigint[] }>} the histories deleted along; `missing`: these aren't in
- *   the library, so nothing was deleted
+ * @param {{ along?: Along, keepPictures?: boolean, actor: Actor }} options `keepPictures`: states that stay go on showing
+ *   the characters' pictures
+ * @returns {Promise<{ histories: bigint[], linked: import('./linked-to-characters.js').Linked | null }
+ *     | { linked: import('./linked-to-characters.js').Linked } | { missing: bigint[] } | { missing: 'along' }>} `histories`:
+ *   those that went along; without them nothing was deleted: `linked` has states and `along` was left out, or what is in a
+ *   group asked for isn't known yet (`settled`), or these characters or something that was to go along are `missing`
  */
-export function deleteCharacters(store, directories, characters, { keepPictures = true, actor }) {
+export function deleteCharacters(store, directories, characters, { along: asked, keepPictures = true, actor }) {
     const { lib, chats } = store;
     const deleted = [...new Set(characters)];
     return inLane(store, async () => {
         const found = await deletable(lib, deleted);
         const missing = deleted.filter((_, i) => found[i] === null);
         if (missing.length > 0) return { missing };
-        /** @type {{ histories: bigint[], lines: bigint[] }[]} */
-        const along = await lib.store.chatQuery('soleChats', { characters: deleted });
+        const linked = await linkedTo(lib, deleted);
+        const { alone, afterOthers, shared, settled } = linked.states;
+        const unasked = asked === undefined && [alone.histories, alone.states, afterOthers.states, shared].some(ids => ids.length > 0);
+        if (unasked || (!settled && (asked?.alone || asked?.afterOthers))) return { linked };
+        const going = await goingAlong(store, asked ?? {}, linked);
+        if (going === null) return { missing: /** @type {const} */ ('along') };
+        /** @type {object[]} */
+        const along = [
+            ...[...going.histories, ...going.lorebooks].map((entity) => ({ entity })),
+            ...going.messages.map((message) => ({ message })),
+        ];
         /** @type {object[]} */
         const records = [];
         const by = await chats.actorIds(actor, records);
         const stamp = { time: chats.now(), user: by.user, ...(by.session === null ? {} : { session: by.session }) };
         const pictures = await deletedPictures(lib);
-        for (const [i, id] of deleted.entries()) {
-            records.push(
-                { kind: 'binned', entity: id, ...stamp },
-                ...along[i].histories.map(entity => ({ kind: 'binned', entity, withEntity: id, ...stamp })),
-                ...along[i].lines.map(message => ({ kind: 'binned', message, withEntity: id, ...stamp })),
-            );
-        }
+        const [first, ...others] = deleted;
+        const withFirst = { withEntity: first, ...stamp };
+        records.push(
+            { kind: 'binned', entity: first, ...stamp },
+            ...others.map((entity) => ({ kind: 'binned', entity, ...(along.length > 0 ? withFirst : stamp) })),
+            ...along.map((thing) => ({ kind: 'binned', ...thing, ...withFirst })),
+        );
         const unknown = await addPictures(lib, directories, deleted, { pictures, keep: keepPictures });
         await lib.store.commit([...records, picturesRecord(pictures)]);
         if (unknown.length > 0) {
@@ -126,7 +191,10 @@ export function deleteCharacters(store, directories, characters, { keepPictures 
             await addPictures(lib, directories, unknown, { pictures, keep: keepPictures });
             await lib.store.commit([picturesRecord(pictures)]);
         }
-        return { histories: along.flatMap(each => each.histories) };
+        return {
+            histories: going.histories,
+            linked: asked === undefined && linked.lorebooks.length > 0 ? linked : null,
+        };
     });
 }
 
@@ -308,11 +376,19 @@ export function restoreFromBin(store, item) {
             }
         }
         if (await insideAnother(store, messages)) return 'inside';
+        const books = (await readableKeys(lib, entities)).flatMap((key, i) =>
+            key?.type === TYPE.book ? [entities[i]] : [],
+        );
         const { records, avatars } = await rekeyed(lib, entities);
         const pictures = await deletedPictures(lib);
         const back = avatars.filter(avatar => entities.some(id => String(id) === pictures[avatar]?.id));
         for (const avatar of back) delete pictures[avatar];
-        await lib.store.commit([...records, { kind: 'binRestored', ...item }, ...(back.length > 0 ? [picturesRecord(pictures)] : [])]);
+        await lib.store.commit([
+            ...records,
+            { kind: 'binRestored', ...item },
+            ...(back.length > 0 ? [picturesRecord(pictures)] : []),
+        ]);
+        for (const book of books) await lib.books.restored(book);
         return 'ok';
     });
 }

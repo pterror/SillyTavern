@@ -1259,6 +1259,20 @@ export class WorldInfoEngine {
     }
 
     /**
+     * Follows up on a lorebook that came back from the bin with what it was deleted with.
+     * @param {bigint} book
+     */
+    async restored(book) {
+        const name = await this.nameOf(book);
+        if (name === null) return;
+        await this.nameLane(name, async () => {
+            const records = await this.placeholderRecords(name, book);
+            if (records.length > 0) await this.store.commit(records);
+        });
+        this.jobs.start(book);
+    }
+
+    /**
      * @param {bigint} book
      * @param {string} name
      * @returns {Promise<'ok' | 'missing'>}

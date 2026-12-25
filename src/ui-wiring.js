@@ -220,7 +220,7 @@ const backgroundPorts = {
         async write(context, list) {
             const chat = await tabChat(context);
             if (!chat) throw new Error('No chat is open');
-            const written = await changePoint(chat, context, undefined, () => ({ set: { [LIST_KEY]: list } }));
+            const written = await changePoint(chat, { how: 'own' }, () => ({ set: { [LIST_KEY]: list } }));
             if ('refused' in written) throw new Error(`cannot write the chat's backgrounds: ${written.refused}`);
             await showTabsChat(context);
         },
@@ -449,29 +449,55 @@ const generateTurn = async (request, response) => {
     return generation.generateTurn(request, response);
 };
 
+/**
+ * Those of `rounds` whose reply is for the line the tab is on: it goes at the line's end or in place of a message on it.
+ * One the tab itself asked for stays while the line grows past it.
+ * @param {ViewContext} context
+ * @param {import('./rounds.js').Round[]} rounds
+ */
+async function roundsAt({ user, actsFor }, rounds) {
+    const { chats } = await userStore(directoriesOf(user), user.handle);
+    const point = await pointOfSession(chats, actsFor);
+    if (point === null) return [];
+    const [end] = point.at === null ? [null] : await chats.externalIds([point.at]);
+    const isFor = await Promise.all(
+        rounds.map(
+            async ({ tree, current, session }) =>
+                tree === point.tree &&
+                !!current &&
+                (current.type !== 'normal' || current.after === end || session === actsFor) &&
+                (await chats.goesThrough(point.at, current.after)),
+        ),
+    );
+    return rounds.filter((_, i) => isFor[i]);
+}
+
 /** @type {import('@st/replies/server').Ports} */
 const repliesPorts = {
-    running: (user, tree) => [...failedRounds(user.handle), ...runningRounds(user.handle)].filter(round => String(round.tree) === tree && round.current).map(round => {
-        const { current } = round;
-        const written = current.written?.();
-        return {
-            text: /** @type {any} */ (written?.mes ?? null),
-            reasoning: /** @type {any} */ (written?.extra.reasoning ?? ''),
-            error: /** @type {any} */ (round.error),
-            id: round.id,
-            session: round.session,
-            asked: round.turns[0].entry.id,
-            turn: current.n,
-            type: current.type,
-            after: current.after,
-            speaker: current.speaker,
-            waiting: round.waiting.map(({ id: next }) => String(next)),
-        };
-    }),
+    running: async (context) =>
+        (await roundsAt(context, [...failedRounds(context.user.handle), ...runningRounds(context.user.handle)])).map(
+            (round) => {
+                const { current } = round;
+                const written = current.written?.();
+                return {
+                    text: /** @type {any} */ (written?.mes ?? null),
+                    reasoning: /** @type {any} */ (written?.extra.reasoning ?? ''),
+                    error: /** @type {any} */ (round.error),
+                    id: round.id,
+                    session: round.session,
+                    asked: round.turns[0].entry.id,
+                    turn: current.n,
+                    type: current.type,
+                    after: current.after,
+                    speaker: current.speaker,
+                    waiting: round.waiting.map(({ id: next }) => String(next)),
+                };
+            },
+        ),
     async start(context, payload) {
         const chat = await tabChat(context, payload.history);
         if (!chat) return null;
-        for (const round of failedRounds(context.user.handle)) if (round.tree === chat.tree) dismissFailure(round);
+        for (const round of await roundsAt(context, failedRounds(context.user.handle))) dismissFailure(round);
         const round = startReply(context, payload, generateTurn);
         await round.asking();
         return round.id;
@@ -489,8 +515,15 @@ const repliesPorts = {
         return true;
     },
     automatic: {
-        in: (session, tree) => isAutomatic(session, BigInt(tree)),
-        start: ({ user, actsFor, device }, tree) => startAutomatic({ user, session: actsFor, device, tree: BigInt(tree) }, generateTurn, () => ui.changed(user, [RUNNING_VIEW])),
+        in: async ({ user, actsFor }) =>
+            isAutomatic((await userStore(directoriesOf(user), user.handle)).chats, actsFor),
+        async start({ user, actsFor, device }) {
+            const point = await pointOfSession((await userStore(directoriesOf(user), user.handle)).chats, actsFor);
+            if (point)
+                startAutomatic({ user, session: actsFor, device, ...point }, generateTurn, () =>
+                    ui.changed(user, [RUNNING_VIEW]),
+                );
+        },
         stop: stopAutomatic,
     },
 };

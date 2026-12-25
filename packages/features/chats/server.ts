@@ -1,13 +1,13 @@
 import { actions, BOX_VIEW, EDITS_VIEW, MESSAGES_VIEW, queries } from './protocol.ts';
 import type {
     Actions,
-    ChatOf,
     BoxView,
     Draft,
     EditsView,
     Held,
     Info,
     Lines,
+    Listed,
     Message,
     Messages,
     Part,
@@ -22,7 +22,7 @@ import type { WriteOutcome } from '@st/protocol/documents';
 
 type Near = Messages & { near: ({ before: Message[] | null; after: Message[] | null } | null)[] };
 
-// A null answer: there is no such chat, or no such point in it.
+// A null answer: there is no such history, or no such point in it.
 export type Reads = {
     // The tab's line, each part with more of it above the one before. `before`: the part the page has now, which none
     // has less than.
@@ -36,21 +36,19 @@ export type Reads = {
     held(context: QueryContext, asked: Queries['chats.held']): Promise<Held[] | null>;
     present(context: QueryContext, asked: Queries['chats.present']): Promise<Present[] | null>;
     who(context: QueryContext, asked: Queries['chats.who']): Promise<Who[] | null>;
-    of(context: QueryContext, asked: Queries['chats.of']): Promise<{ chats: ChatOf[]; next: string | null }>;
-    // Without those that are gone.
-    info(context: QueryContext, asked: Queries['chats.info']): Promise<Record<string, Info>>;
+    of(context: QueryContext, asked: Queries['states.of']): Promise<{ states: Listed[]; next: string | null }>;
+    // null for each that is gone.
+    info(context: QueryContext, asked: Queries['states.info']): Promise<(Info | null)[]>;
     lines(context: QueryContext, asked: Queries['chats.lines']): Promise<Lines | null>;
 };
 
 // `refused`: said to the user. Otherwise what the action answers with, if anything.
 export type Written = { refused: string } | { outcome?: unknown };
 
-type WriteOf<T> = T extends `${string}.${infer Name}` ? Name : never;
+// `chats.hold`: `chatHold`.
+type PortOf<T> = T extends `${infer About}s.${infer Name}` ? `${About}${Capitalize<Name>}` : never;
 export type Changes = {
-    [T in keyof Actions as `${T extends `messages.${string}` ? 'message' : 'chat'}${Capitalize<WriteOf<T>>}`]: (
-        context: ViewContext,
-        payload: Actions[T],
-    ) => Promise<Written>;
+    [T in keyof Actions as PortOf<T>]: (context: ViewContext, payload: Actions[T]) => Promise<Written>;
 };
 
 export type Ports = Reads & Changes;
@@ -141,8 +139,8 @@ export function chatsFeature(ports: Ports) {
             'chats.held': ports.held,
             'chats.present': ports.present,
             'chats.who': ports.who,
-            'chats.of': ports.of,
-            'chats.info': ports.info,
+            'states.of': ports.of,
+            'states.info': ports.info,
             'chats.lines': ports.lines,
         },
         saves: {
@@ -159,10 +157,9 @@ export function chatsFeature(ports: Ports) {
             'chats.leave': write(ports.chatLeave),
             'chats.arrange': write(ports.chatArrange),
             'chats.timedEffect': write(ports.chatTimedEffect),
-            'chats.describe': write(ports.chatDescribe),
-            'chats.delete': write(ports.chatDelete),
+            'states.describe': write(ports.stateDescribe),
             'chats.bookmark': write(ports.chatBookmark),
-            'chats.renameBookmark': write(ports.chatRenameBookmark),
+            'chats.changeBookmark': write(ports.chatChangeBookmark),
             'chats.deleteBookmark': write(ports.chatDeleteBookmark),
             'chats.draft': editsWrite(async (context, payload) => {
                 const written = await ports.chatDraft(context, payload);

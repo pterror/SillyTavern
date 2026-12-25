@@ -48,7 +48,8 @@ async function remove(page: ChatPage, message: Message, what: Actions['messages.
     const { client, ports, line } = page;
     const { history } = line;
     const at = line.at();
-    const outcome = await done(client.send('messages.delete', { history, message: message.message, what }));
+    const how = what === 'range' ? 'beside' : 'inPlace';
+    const outcome = await done(client.send('messages.delete', { history, message: message.message, what, how }));
     page.select(message.message!, false);
     page.offerUndo(about, async () => {
         await done(ports.undoDelete(client, history, outcome as Deleted));
@@ -275,7 +276,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         label: text`New chat with the same people`,
         icon: 'add',
         applies: (page) => page.line.present().length > 0,
-        run: (page) => page.ports.startChat(page.line.present().map(({ id, muted }) => ({ character: id, muted }))),
+        run: (page) => done(page.client.send('chats.open', { history: page.line.history, at: null })),
     },
     {
         id: 'chat.toBottom',
@@ -290,7 +291,8 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
 ];
 
 function setHidden(page: ChatPage, message: string, hidden: boolean) {
-    return done(page.client.send('messages.edit', { history: page.line.history, edits: [{ message, hidden }] }));
+    const { client, line } = page;
+    return done(client.send('messages.edit', { history: line.history, edits: [{ message, hidden }], how: 'inPlace' }));
 }
 
 export const chatAction = (id: string): ChatAction => {
