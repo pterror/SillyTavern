@@ -1,14 +1,12 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Feed as InteractFeed } from '@pterror/interact-solid/2/feed';
+import { feedLayout } from './feed-layout.ts';
 import { Icon } from './icons.tsx';
 import { useTextString } from './text.tsx';
 import { drawChild } from './view.ts';
 import type { FeedProps } from './api.ts';
 
-// How many articles interact reads at least per page; the articles are in memory, so the feed reads them all at
-// once, and windowing still draws only those near the view.
-const PAGE = 10;
 // How near the feed's top or bottom edge a drag scrolls it, and by how much per move, in CSS pixels.
 const EDGE = 40;
 const EDGE_STEP = 20;
@@ -174,9 +172,7 @@ export function Feed(props: FeedProps): JSX.Element {
                             get items() {
                                 return items();
                             },
-                            get pageSize() {
-                                return Math.max(PAGE, items().length);
-                            },
+                            implementations: feedLayout(),
                             get label() {
                                 return string(props.label);
                             },

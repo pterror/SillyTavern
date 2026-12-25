@@ -4783,7 +4783,8 @@ body.big-avatars .missing-avatar {
     transform: translateX(-50%);
 }
 
-p {
+/* The kit's own margins are in a layer, which any rule here would win over. */
+p:not(:where([data-kit])) {
     margin-bottom: 16px;
     margin-top: 0;
 }

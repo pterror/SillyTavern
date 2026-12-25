@@ -886,6 +886,10 @@
         gap: var(--st-space-1);
     }
 
+    [data-kit='feed'] [data-part='heading'] [data-kit='avatar'] {
+        inline-size: calc(var(--st-font) * 2.5);
+    }
+
     [data-kit='feed'] [data-part='drag'] {
         cursor: grab;
         touch-action: none;
