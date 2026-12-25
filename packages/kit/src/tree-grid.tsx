@@ -97,6 +97,12 @@ export function TreeGrid(props: TreeGridProps): JSX.Element {
             more?.();
         },
     );
+    createEffect(
+        () => [...drawn().keys()].flatMap((id) => rowOf(id)?.onSeen ?? []),
+        (seen) => {
+            for (const tell of seen) tell();
+        },
+    );
 
     const cellAt = (target: EventTarget | null) => {
         const cell = target instanceof Element ? target.closest('[data-tree-cell]') : null;

@@ -418,7 +418,8 @@ export type PictureGridProps = {
 /**
  * A row of a `TreeGrid`: `title` names it; `picture` (an `Avatar`) before it, `meta` (a `DateTime`) at its end, and
  * `text` a line under it, clamped. `current`: marked as what is shown now. `children`: given, the row is a branch of
- * those rows (as loaded so far), shown while it is expanded.
+ * those rows (as loaded so far), shown while it is expanded. `onSeen` runs when the row comes into view, and again when
+ * the rows change while it is.
  */
 export type TreeRow = {
     readonly title: Text;
@@ -427,6 +428,7 @@ export type TreeRow = {
     readonly text?: Text | undefined;
     readonly current?: boolean | undefined;
     readonly children?: readonly string[] | undefined;
+    readonly onSeen?: (() => void) | undefined;
 };
 /**
  * Rows in a tree, each a row of cells (interact's treegrid), only those near the view drawn. A press or Enter on a
