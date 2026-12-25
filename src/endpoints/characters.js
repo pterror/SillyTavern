@@ -1,6 +1,5 @@
 import { characterBasename, isCharacterFilename, characterImageExtensions } from '../../public/scripts/character-filename.js';
 import path from 'node:path';
-import { displayedMacroValues } from '../message-macros.js';
 import { cardTokenCounts } from '../card-token-counts.js';
 import fs from 'node:fs';
 import { promises as fsPromises } from 'node:fs';
@@ -839,7 +838,7 @@ router.post('/rename', requireCharacter, async function (request, response) {
             ? { from: oldName, pastChats: request.body.rename_past_chats === true }
             : undefined;
         await writeCharacter(request, character, JSON.stringify(data), { renamed });
-        return response.send(await displayedMacroValues(request, request.body.displayed_macros));
+        return response.sendStatus(204);
     } catch (err) {
         console.error(err);
         return sendWriteFailure(response, err);
@@ -1095,7 +1094,7 @@ router.post('/merge-attributes', async function (request, response) {
             return response.send({ updated, skipped, failed });
         }
 
-        const { displayed_macros: displayedMacros, character: named, ...update } = request.body;
+        const { character: named, ...update } = request.body;
         const character = idIn(named);
         if (character === null) return response.status(400).send({ message: 'character takes an id.' });
 
@@ -1114,7 +1113,7 @@ router.post('/merge-attributes', async function (request, response) {
 
         if (result.ok) {
             const counts = await savedCardCounts(request, character);
-            response.status(200).json({ ...(result.hashes ? { hashes: result.hashes } : {}), ...(counts ? { card_token_counts: counts } : {}), ...await displayedMacroValues(request, displayedMacros) });
+            response.status(200).json({ ...(result.hashes ? { hashes: result.hashes } : {}), ...(counts ? { card_token_counts: counts } : {}) });
         } else if (result.error === 'conflict' && result.conflictingFields) {
             response.status(409).json({ error: 'conflict', conflictingFields: result.conflictingFields });
         } else if (result.error === 'greeting-fields-forbidden') {

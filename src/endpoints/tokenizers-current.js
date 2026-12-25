@@ -12,8 +12,6 @@ import { createStoredCounter, writeBack } from '../token-count-store.js';
 import { countTextsWith, countWithConnection } from '../connection-counts.js';
 import { textCountKey } from '../../public/scripts/text-count-key.js';
 import { chatContext } from '../chat-request.js';
-import { firstMessageState } from '../first-message-state.js';
-import { shownFirstMessages } from '../message-counts.js';
 import { idIn, settingsContextOf } from '../settings-reads.js';
 
 export const router = express.Router();

@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import { displayedMacroValues } from '../message-macros.js';
 import path from 'node:path';
 
 import express from 'express';
@@ -329,11 +328,9 @@ router.post('/save', async function (request, response) {
  * @param {import('express').Request} request
  * @param {unknown} sent new values by settings key or path
  * @param {unknown} expectedHashes prior value hashes, by the same keys
- * @param {unknown} [shown] macros shown in the open chat, re-evaluated under the new settings for `macro_values`:
- *   `{ avatar_url, group_id, at, items: [{ node, speaker, sources }] }`
- * @returns {Promise<{ status: 200, body: { result: 'ok', settingsHash: number, keyHashes: Record<string, number>, text_counts?: object, card_token_counts?: object, macro_values?: object[] } } | { status: 400 | 409, body: Record<string, unknown> }>}
+ * @returns {Promise<{ status: 200, body: { result: 'ok', settingsHash: number, keyHashes: Record<string, number>, text_counts?: object, card_token_counts?: object } } | { status: 400 | 409, body: Record<string, unknown> }>}
  */
-export async function applySettingsChanges(request, sent, expectedHashes, displayedMacros) {
+export async function applySettingsChanges(request, sent, expectedHashes) {
     const directories = request.user.directories;
     if (typeof sent !== 'object' || sent === null || Array.isArray(sent)) {
         return {
@@ -389,7 +386,7 @@ export async function applySettingsChanges(request, sent, expectedHashes, displa
     for (const top of new Set(Object.keys(keys).map(key => key.split('.')[0]))) {
         if (Object.hasOwn(known, top)) seedKeyHashes(keyHashes, known[top], top);
     }
-    return { status: 200, body: { result: 'ok', settingsHash: pageSettingsHash(stored), keyHashes, ...await shownCountsOf(request, at), ...await displayedMacroValues(request, displayedMacros) } };
+    return { status: 200, body: { result: 'ok', settingsHash: pageSettingsHash(stored), keyHashes, ...await shownCountsOf(request, at) } };
 }
 
 
@@ -405,7 +402,7 @@ export function carriedSettings(rejected) {
         if (carried === undefined || carried === null) return next();
         delete request.body.settings_changes;
         try {
-            const applied = await applySettingsChanges(request, carried?.keys, carried?.expectedHashes, carried?.displayedMacros);
+            const applied = await applySettingsChanges(request, carried?.keys, carried?.expectedHashes);
             if (applied.status !== 200) {
                 return response.status(applied.status).send({ ...applied.body, settings_not_saved: true, error: { message: `Settings changed in another tab or device, so ${rejected}. Try again.` } });
             }
@@ -420,8 +417,8 @@ export function carriedSettings(rejected) {
 
 router.post('/save-partial', async function (request, response) {
     try {
-        const { keys: sent, expectedHashes, displayed_macros: displayedMacros } = request.body ?? {};
-        const applied = await applySettingsChanges(request, sent, expectedHashes, displayedMacros);
+        const { keys: sent, expectedHashes } = request.body ?? {};
+        const applied = await applySettingsChanges(request, sent, expectedHashes);
         return response.status(applied.status).send(applied.body);
     } catch (err) {
         console.error(err);
