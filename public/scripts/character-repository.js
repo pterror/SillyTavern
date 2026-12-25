@@ -16,6 +16,7 @@ import { deserializeQueryHashesBinary } from './query-hashes-binary.js';
  * @property {string} [world]
  * @property {string[]} [excludeIds]
  * @property {string[]} [ids]
+ * @property {('characters'|'personas')[]} [lists] default Characters
  * @property {boolean} [includeGroups]
  * @property {boolean} [group]
  * @property {string} [folder] 'none' (characters outside closed folders) or a closed folder's tag id; results then
@@ -252,6 +253,9 @@ async function postHashQuery(body) {
     return deserializeQueryHashesBinary(await response.arrayBuffer());
 }
 
+/** `filter.lists` for characters named by id, whichever list they are in. */
+const EVERY_LIST = ['characters', 'personas'];
+
 const BATCH_FIELDS_CHUNK_SIZE = 500;
 
 const HASH_MODE_BATCH_FIELDS = /** @type {const} */ (['id', 'avatar', 'name', 'thing', 'fav', 'tags', 'tag_ids', 'data', 'thumbnail', 'avatar_ref']);
@@ -346,8 +350,8 @@ export class CharacterRepository {
         const resident = this.peek(id);
         if (resident) return resident;
 
-        const result = await this.query({ ids: [id] }, undefined, 1, 1, ['rows']);
-        return result.rows?.find(row => !row.damaged);
+        const result = await this.query({ ids: [id], lists: EVERY_LIST }, undefined, 1, 1, ['rows']);
+        return result.rows?.map(row => normalizeQueryRow(row).item).find(item => !item.damaged);
     }
 
     /**
@@ -367,9 +371,10 @@ export class CharacterRepository {
 
         for (let start = 0; start < missing.length; start += QUERY_ALL_PAGE_SIZE) {
             const chunk = missing.slice(start, start + QUERY_ALL_PAGE_SIZE);
-            const fetched = await this.query({ ids: chunk }, undefined, 1, chunk.length, ['rows']);
+            const fetched = await this.query({ ids: chunk, lists: EVERY_LIST }, undefined, 1, chunk.length, ['rows']);
             for (const row of fetched.rows ?? []) {
-                if (!row.damaged) result.set(row.avatar, row);
+                const { item } = normalizeQueryRow(row);
+                if (!item.damaged) result.set(item.id, item);
             }
         }
         return result;
@@ -386,7 +391,7 @@ export class CharacterRepository {
         const response = await fetch('/api/characters/get', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({ avatar_url: id }),
+            body: JSON.stringify({ character: id }),
         });
         if (response.status === 404) {
             return undefined;
@@ -432,7 +437,7 @@ export class CharacterRepository {
             const response = await fetch('/api/characters/batch', {
                 method: 'POST',
                 headers: getRequestHeaders(),
-                body: JSON.stringify({ avatars: chunk, full: true }),
+                body: JSON.stringify({ ids: chunk, full: true }),
             });
             if (!response.ok) {
                 throw new CharacterQueryError(`/api/characters/batch failed with ${response.status}`, { status: response.status, reason: undefined, body: undefined });
@@ -441,10 +446,10 @@ export class CharacterRepository {
             const characters = await response.json();
             for (const character of characters) {
                 character.shallow = false;
-                if (!isFetchedTagIdsCurrent(character.avatar, fetchStamp)) {
+                if (!isFetchedTagIdsCurrent(character.id, fetchStamp)) {
                     delete character.tag_ids;
                 }
-                result.set(character.avatar, character);
+                result.set(character.id, character);
             }
         }
         return result;
