@@ -77,7 +77,7 @@ describe('POST /api/worldinfo/additional-books', () => {
         for (const name of ['First', 'X', 'Y']) await writeBook(name, {});
         const { id } = await lib.writeCard({ avatar: 'wi-extra.png' }, card('First'));
         const settingsBefore = readAllSettingsAsJson(directories);
-        const op = async (/** @type {object} */ body) => postJson('/api/worldinfo/additional-books', { characterAvatar: 'wi-extra', ...body });
+        const op = async (/** @type {object} */ body) => postJson('/api/worldinfo/additional-books', { character: String(id), ...body });
 
         expect(await (await op({ op: 'add', books: ['X', 'Y', 'X'] })).json()).toEqual({ result: 'ok', extraBooks: ['X', 'Y'] });
         expect(await (await op({ op: 'remove', books: ['X'] })).json()).toEqual({ result: 'ok', extraBooks: ['Y'] });
@@ -88,7 +88,7 @@ describe('POST /api/worldinfo/additional-books', () => {
         const unknownBook = await op({ op: 'add', books: ['Nope'] });
         expect(unknownBook.status).toBe(404);
         expect((await unknownBook.json()).unknownBooks).toEqual(['Nope']);
-        const unknownCharacter = await postJson('/api/worldinfo/additional-books', { characterAvatar: 'nobody', op: 'add', books: ['Y'] });
+        const unknownCharacter = await postJson('/api/worldinfo/additional-books', { character: '999999', op: 'add', books: ['Y'] });
         expect(unknownCharacter.status).toBe(404);
         expect(await lib.extraBookNames(id)).toEqual(['X']);
         expect(readAllSettingsAsJson(directories)).toBe(settingsBefore);
@@ -96,8 +96,9 @@ describe('POST /api/worldinfo/additional-books', () => {
         await writeBook('X', {});
         await op({ op: 'set', books: ['X'] });
         expect(characterLinks(await lib.character(id)).extras).toEqual([link]);
-        expect((await op({ op: 'set', books: [] })).status).toBe(400);
+        expect((await op({ op: 'add', books: [] })).status).toBe(400);
         expect(await (await op({ op: 'remove', books: [] })).json()).toEqual({ result: 'ok', extraBooks: ['X'] });
+        expect(await (await op({ op: 'set', books: [] })).json()).toEqual({ result: 'ok', extraBooks: [] });
     });
 
 });

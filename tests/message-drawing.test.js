@@ -64,5 +64,7 @@ test('a macro in what a model wrote stays as written', () => {
 test('media from other sites load unless someone present forbids it', () => {
     const image = '<img src="https://elsewhere.example/a.png">';
     expect(drawn(image, { present: ['open.png'] }).querySelector('img')?.getAttribute('src')).toBe('https://elsewhere.example/a.png');
-    expect(drawn(image, { present: ['open.png', 'private.png'] }).querySelector('img')?.hasAttribute('src')).toBe(false);
+    const asking = drawn(image, { present: ['open.png', 'private.png'] });
+    expect(asking.querySelector('[src]')).toBeNull();
+    expect(asking.querySelector('[aria-label="Show what is at elsewhere.example"]')).not.toBeNull();
 });

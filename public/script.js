@@ -1426,7 +1426,7 @@ async function firstLoadInit() {
             notify: worldbuildingNotice,
             text: (overlays, label) => promptTextPorts({ overlays, label, editorClass: '' }),
         },
-        currentCharacter: () => getCurrentCharacter()?.avatar ?? null,
+        currentCharacter: () => getCurrentCharacter()?.id ?? null,
     });
     followConnectionStatus();
     newUi().settings.followHeld(held => {
@@ -9821,7 +9821,7 @@ jQuery(async function () {
                     await openCharacterSource(getCurrentCharacter());
                     break;
                 case 'replace_update':
-                    await replaceCharacter(getCurrentCharacter().avatar);
+                    await replaceCharacter(getCurrentCharacter().id);
                     break;
                 default:
                     await eventSource.emit(event_types.CHARACTER_MANAGEMENT_DROPDOWN, target);

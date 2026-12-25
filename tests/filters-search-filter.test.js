@@ -30,15 +30,15 @@ beforeAll(async () => {
     filters = await import('../public/scripts/filters.js');
 });
 
-const anna = { avatar: 'anna.png', name: 'Anna' };
-const annabel = { avatar: 'annabel.png', name: 'Annabel' };
-const bo = { avatar: 'bo.png', name: 'Bo' };
+const anna = { id: '1', name: 'Anna' };
+const annabel = { id: '2', name: 'Annabel' };
+const bo = { id: '3', name: 'Bo' };
 const annaGroup = { id: 'g-anna', name: 'Anna Group' };
 const boGroup = { id: 'g-bo', name: 'Bo Group' };
 
 const page = [
-    { type: 'character', id: anna.avatar, item: anna },
-    { type: 'character', id: bo.avatar, item: bo },
+    { type: 'character', id: anna.id, item: anna },
+    { type: 'character', id: bo.id, item: bo },
     { type: 'group', id: annaGroup.id, item: annaGroup },
     { type: 'group', id: boGroup.id, item: boGroup },
 ];
@@ -58,7 +58,7 @@ describe('FilterHelper.searchFilter', () => {
 
         const result = helper.searchFilter(page);
 
-        expect(result.map(entity => `${entity.type}.${entity.id}`)).toEqual(['character.anna.png', 'group.g-anna']);
+        expect(result.map(entity => `${entity.type}.${entity.id}`)).toEqual(['character.1', 'group.g-anna']);
         expect(fuzzyCalls).toEqual([['characters', 'anna'], ['groups', 'anna']]);
     });
 
