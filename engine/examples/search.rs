@@ -1470,7 +1470,9 @@ fn load_and_space(
                     tx.send(chunk).unwrap();
                 }
             });
-            l.add(rx.into_iter().flatten()).unwrap();
+            for chunk in rx {
+                l.add(chunk).unwrap();
+            }
             generator.join().unwrap();
         });
         let st = l.finish().unwrap();

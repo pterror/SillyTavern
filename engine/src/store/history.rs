@@ -541,6 +541,67 @@ fn value_record(e: u64, f: &FieldRef, base: &Got, base_bytes: u64, new: &Got, m:
     set_record(e, f, *json, v.clone(), m)
 }
 
+/// Whether a change set the value that the field's edits follow. Versions are read from the changes alone, so an edit of
+/// a value that something else set is logged as the whole value.
+fn set_by_a_change(view: &View, e: u64, f: &FieldRef) -> Result<bool, StoreError> {
+    let at = match Cur::get(view, e, f)? {
+        Some(Cur::Text(h) | Cur::Json(h)) => h.full.pos,
+        Some(Cur::Whole(_)) | None => return Ok(false),
+    };
+    Ok(view.record(at)?.0.kind.name == "histSet")
+}
+
+/// The value of an entity's field as a bulk load has written it so far.
+pub struct Written {
+    by_a_change: bool,
+    json: bool,
+    value: Vec<u8>,
+    edit_bytes: u64,
+}
+
+impl Written {
+    /// `rec` sets the whole value.
+    pub fn whole(rec: &Record) -> Written {
+        let by_a_change = rec.kind.name == "histSet";
+        let json = if by_a_change { bit(rec, 3) } else { rec.kind.name == "jsonValue" };
+        Written { by_a_change, json, value: bytes(rec, 2).to_vec(), edit_bytes: 0 }
+    }
+
+    /// `rec`, a `histEdit` of this value, as a commit would log it; None if it doesn't fit the value.
+    pub fn logged(&self, rec: &Record) -> Option<Record> {
+        if self.json != bit(rec, 5) {
+            return None;
+        }
+        let new = Some((self.json, self.with(rec)?));
+        let base = self.by_a_change.then(|| (self.json, self.value.clone()));
+        Some(value_record(id(rec, 0), field(rec, 1), &base, self.edit_bytes, &new, &Meta::of(rec)))
+    }
+
+    fn with(&self, edit: &Record) -> Option<Vec<u8>> {
+        apply_edit(&self.value, id(edit, 2), id(edit, 3), bytes(edit, 4))
+    }
+
+    /// The `histEdit` was logged in `len` bytes. Whether it fits the value.
+    pub fn edited(&mut self, edit: &Record, len: u64) -> bool {
+        let Some(value) = self.with(edit) else { return false };
+        self.value = value;
+        self.edit_bytes += len;
+        true
+    }
+
+    pub fn len(&self) -> usize {
+        self.value.len()
+    }
+}
+
+/// Id of the change that `rec` makes, if it is one that `history` or `state` keeps.
+pub fn change_made(rec: &Record) -> Option<u64> {
+    if matches!(rec.kind.name, "stateChange" | "stateRevert") {
+        return Some(id(rec, 0));
+    }
+    meta_slots(rec.kind.name).and_then(|_| Meta::of(rec).id)
+}
+
 fn set_head(
     view: &View,
     out: &mut Out,
@@ -1017,7 +1078,8 @@ impl Deriver for ValueChange {
         }
         if rec.kind.name == "histEdit" {
             let bytes = head_edit_bytes(view, e, &f)?;
-            return Ok(value_record(e, &f, &cur, bytes, &new, &m));
+            let base = if set_by_a_change(view, e, &f)? { &cur } else { &None };
+            return Ok(value_record(e, &f, base, bytes, &new, &m));
         }
         Ok(rec)
     }
@@ -2314,6 +2376,10 @@ pub fn entry_change_count(view: &View, e: u64) -> Result<u64, StoreError> {
 }
 
 impl Deriver for EntryCopy {
+    fn prepares(&self) -> bool {
+        true
+    }
+
     fn expand(&self, rec: Record, view: &View) -> Result<Vec<Record>, StoreError> {
         let (e, from, first, room) = (id(&rec, 0), id(&rec, 1), id(&rec, 2), id(&rec, 3));
         let Some((ENTRY, _, added)) = entity_info(view, from)? else {

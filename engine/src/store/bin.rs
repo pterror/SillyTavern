@@ -398,6 +398,10 @@ fn after_told_again(rec: Record, things: &[Thing], view: &View) -> Result<Vec<Re
 }
 
 impl Deriver for Binned {
+    fn prepares(&self) -> bool {
+        true
+    }
+
     fn expand(&self, rec: Record, view: &View) -> Result<Vec<Record>, StoreError> {
         let thing = Thing::of(&rec.values[0]).expect("checked by Record::new");
         after_told_again(rec, &[thing], view)
@@ -491,6 +495,10 @@ fn require_item(view: &View, rec: &Record) -> Result<Thing, StoreError> {
 struct BinRestored;
 
 impl Deriver for BinRestored {
+    fn prepares(&self) -> bool {
+        true
+    }
+
     fn expand(&self, rec: Record, view: &View) -> Result<Vec<Record>, StoreError> {
         let things = things_of(view, require_item(view, &rec)?)?;
         after_told_again(rec, &things, view)

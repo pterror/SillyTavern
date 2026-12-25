@@ -616,7 +616,7 @@ fn found(s: &Store, book: u64, word: &str) -> BTreeSet<u64> {
 
 /// What is indexed for lorebooks. Left out are values that depend on how the state came about: where records are,
 /// and bounds that searching only prunes with.
-fn indexed(s: &Store) -> BTreeMap<Vec<u8>, Vec<u8>> {
+pub(super) fn indexed(s: &Store) -> BTreeMap<Vec<u8>, Vec<u8>> {
     const SEARCH: [u64; 3] = [kinds::key::SEARCH_POSTING, kinds::key::SEARCH_LENGTH, kinds::key::SEARCH_DOCS];
     entries(s)
         .into_iter()
@@ -632,7 +632,7 @@ fn indexed(s: &Store) -> BTreeMap<Vec<u8>, Vec<u8>> {
 }
 
 /// Every value of every entity, by the key of the entry that says where it is.
-fn values(s: &Store) -> BTreeMap<Vec<u8>, Vec<u8>> {
+pub(super) fn values(s: &Store) -> BTreeMap<Vec<u8>, Vec<u8>> {
     let read = |k: &Vec<u8>| {
         let e = get_u64(k, &mut kinds::key::of(kinds::key::HEAD).len()).unwrap();
         s.derived(|v| {

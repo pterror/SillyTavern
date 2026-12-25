@@ -169,7 +169,7 @@ pub fn owners(view: &View) -> Result<Vec<Owner>, StoreError> {
     found.iter().map(|(k, _)| owner(k).ok_or_else(bad)).collect()
 }
 
-pub fn draft(view: &View, o: Owner)-> Result<Option<Vec<u8>>, StoreError> {
+pub fn draft(view: &View, o: Owner) -> Result<Option<Vec<u8>>, StoreError> {
     match head(view, o)? {
         Some(h) => materialize(view, o, &h).map(Some),
         None => Ok(None),

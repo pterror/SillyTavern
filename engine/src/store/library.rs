@@ -862,7 +862,7 @@ impl Deriver for EntityCreate {
         match kind {
             TAG => tags::created(view, out, e, at)?,
             books::BOOK => books::created(view, out, e, k)?,
-            books::ENTRY => super::places::entry_created(view, out, e, k)?,
+            books::ENTRY => super::places::entry_created(out, e, k)?,
             HISTORY => super::who::history_created(out, e),
             _ => {}
         }

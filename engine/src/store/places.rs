@@ -227,6 +227,11 @@ fn parse_shown(json: &[u8]) -> Option<Shown> {
     index.is_none_or(f64::is_finite).then_some(Shown { entry: entry?, position, index })
 }
 
+/// Which entry a place shows with the place value `json`.
+pub fn shown_entry(json: &[u8]) -> Option<u64> {
+    parse_shown(json).map(|s| s.entry)
+}
+
 fn place_with(id: u64, k: &[u8], json: &[u8]) -> Result<Place, StoreError> {
     let (book, key) = parse_entry_key(k)?;
     let Shown { entry, position, index } = parse_shown(json)
@@ -663,10 +668,7 @@ pub fn touched(view: &View, out: &mut Out, kind: u64, e: u64, k: &[u8], at: Loc)
     Ok(())
 }
 
-pub fn entry_created(view: &View, out: &mut Out, id: u64, k: &[u8]) -> Result<(), StoreError> {
-    if view.is_bulk() {
-        return Err(rejected("entries are written by ordinary commits, not a bulk load".into()));
-    }
+pub fn entry_created(out: &mut Out, id: u64, k: &[u8]) -> Result<(), StoreError> {
     if k != id.to_string().as_bytes() {
         return Err(rejected(format!("entry {id}: its key must be its id")));
     }

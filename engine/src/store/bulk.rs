@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::fs::{self, File};
 use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex, Weak};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
-use super::derive::{Layer, Loc, Out, Staged, StagedRecords, View, deriver};
-use super::{Inner, Loading, Store, StoreError, StoreResult};
+use super::derive::{Layer, Loc, Memo, Out, Staged, StagedRecords, View, deriver};
+use super::{Inner, Loading, Store, StoreError, StoreResult, bulk_records};
 use crate::keyspace::cache::Cache;
 use crate::keyspace::run::{Merge, ReadCounts, Run, RunIter, RunWriter, Source};
 use crate::keyspace::val::Val;
@@ -209,7 +209,21 @@ pub struct LoadStats {
     pub total_micros: u64,
 }
 
-type Laid = (Record, Loc, u64);
+/// What one thread derives in one go, reading what it has written of it. Entities of the library share search blocks with
+/// their neighbors, a lorebook has its own.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Part {
+    id: u64,
+    lorebook: bool,
+}
+
+impl Part {
+    fn unit(self) -> u64 {
+        if self.lorebook { self.id } else { self.id >> UNIT_BITS }
+    }
+}
+
+type Laid = (Record, Loc, Part);
 
 struct Worker {
     tx: Option<SyncSender<Vec<Laid>>>,
@@ -243,6 +257,9 @@ pub struct Loader {
     changes: HashMap<u64, u64>,
     /// Characters who speak in the load, with their last chat and chat size before it
     speakers: Vec<(u64, Option<i64>, i64)>,
+    lorebooks: bulk_records::Lorebooks,
+    changed: bulk_records::Changes,
+    values: bulk_records::Values,
     _lock: Arc<super::lock::DirLock>,
     #[cfg(test)]
     fail_at: u8,
@@ -337,6 +354,9 @@ impl Store {
             owners: HashMap::new(),
             changes: HashMap::new(),
             speakers: Vec::new(),
+            lorebooks: Default::default(),
+            changed: Default::default(),
+            values: Default::default(),
             _lock: lock,
             #[cfg(test)]
             fail_at: 0,
@@ -383,20 +403,21 @@ impl Loader {
 
     fn add_inner(&mut self, records: impl IntoIterator<Item = Record>) -> StoreResult<()> {
         let target = self.inner.cfg.log.file_target;
+        let records: Vec<Record> = records.into_iter().collect();
+        self.lorebooks.made(&records)?;
         for rec in records {
-            let d = deriver(rec.kind);
-            if rec.kind.internal || d.prepares() {
+            if bulk_records::is_refused(&rec) {
                 return Err(StoreError::Rejected(format!(
                     "{} records can't be bulk loaded",
                     rec.kind.name
                 )));
             }
-            let partition = match self.message_partition(&rec) {
-                Some(owner) => owner,
-                None => d.partition(&rec),
-            };
+            let part = self.part_of(&rec)?;
+            self.changed.add(&rec)?;
+            let rec = self.values.logged(rec, part.id);
             let (pos, len) = self.layout.record(&rec);
-            self.batch.push((rec, Loc { pos, len }, partition));
+            self.values.wrote(&rec, len);
+            self.batch.push((rec, Loc { pos, len }, part));
             self.stats.records += 1;
             if self.layout.offset() >= target {
                 self.close_file()?;
@@ -408,6 +429,19 @@ impl Loader {
             }
         }
         Ok(())
+    }
+
+    fn part_of(&mut self, rec: &Record) -> StoreResult<Part> {
+        if let Some(id) = self.message_partition(rec) {
+            return Ok(Part { id, lorebook: false });
+        }
+        let mut lorebooks = std::mem::take(&mut self.lorebooks);
+        let lorebook = lorebooks.of(rec, &self.view(None));
+        self.lorebooks = lorebooks;
+        Ok(match lorebook? {
+            Some(id) => Part { id, lorebook: true },
+            None => Part { id: deriver(rec.kind).partition(rec), lorebook: false },
+        })
     }
 
     fn message_partition(&mut self, rec: &Record) -> Option<u64> {
@@ -454,7 +488,7 @@ impl Loader {
         self.stats.log_bytes += log.write_staged(&self.dir, self.layout.file, &self.layout.runs)?;
         let mut per: Vec<Vec<Laid>> = (0..self.workers.len()).map(|_| Vec::new()).collect();
         for laid in self.batch.drain(..) {
-            let w = (laid.2 >> UNIT_BITS) as usize % per.len();
+            let w = laid.2.unit() as usize % per.len();
             per[w].push(laid);
         }
         for (w, recs) in per.into_iter().enumerate() {
@@ -1457,9 +1491,9 @@ impl Loader {
             }
             self.check_partitions()?;
             self.check_speakers()?;
-            if numbered && !self.alone() {
+            if (numbered || !self.lorebooks.is_empty()) && !self.alone() {
                 return Err(StoreError::Rejected(
-                    "the library changed during a bulk load of characters or groups; nothing was loaded".into(),
+                    "the store changed during a bulk load of characters, groups or lorebooks; nothing was loaded".into(),
                 ));
             }
             let before = inner.dir.join(inner.log.file_name(self.first_file - 1));
@@ -1604,9 +1638,12 @@ fn work(
     let mut out = Spilled::default();
     let mut cur: BTreeMap<Vec<u8>, Val> = BTreeMap::new();
     let mut cur_search: HashMap<Vec<u8>, Val> = HashMap::new();
-    let mut cur_partition: Option<u64> = None;
+    let mut cur_bytes = 0usize;
+    let mut cur_part: Option<Part> = None;
     let mut cur_again = false;
-    let mut highest: Option<u64> = None;
+    let mut checks: BTreeSet<Vec<u8>> = BTreeSet::new();
+    let mut memo = Memo::default();
+    let mut highest: [Option<u64>; 2] = [None; 2];
     let mut sink: HashMap<Vec<u8>, Val> = HashMap::new();
     let mut sink_bytes = 0usize;
     let mut sink_next = 0;
@@ -1628,20 +1665,46 @@ fn work(
         staged_from,
         records: records.clone(),
     };
+    // A lorebook is derived whole if it can be: once it is spilled, reads of it go through what was spilled.
+    let cut = share / 2;
     let mut parts = BufWriter::new(File::create(dir.join(format!("parts-{w}")))?);
+    fn view<'a>(
+        inner: &'a Inner,
+        cur: &'a BTreeMap<Vec<u8>, Val>,
+        cur_search: &'a HashMap<Vec<u8>, Val>,
+        staged: &'a Staged,
+        memo: Option<&'a Memo>,
+    ) -> View<'a> {
+        View {
+            layers: vec![Layer::Sorted(cur), Layer::Hashed(cur_search, SEARCH_STRUCTURES)],
+            pending: Vec::new(),
+            staged: Some(staged),
+            bulk: true,
+            ks: &inner.ks,
+            snap: None,
+            log: &inner.log,
+            memo,
+            visited: None,
+        }
+    }
     for batch in rx {
         let (t, spilling) = (Instant::now(), out.spill_micros);
-        for (rec, at, partition) in batch {
-            if cur_partition != Some(partition) {
+        for (rec, at, part) in batch {
+            if cur_part != Some(part) {
+                let read = if cur_again { &staged } else { &records_only };
+                run_checks(&view(inner, &cur, &cur_search, read, None), &mut checks)?;
                 for (k, v) in std::mem::take(&mut cur)
                     .into_iter()
                     .chain(cur_search.drain())
                 {
                     sink_bytes = sink_bytes.saturating_add_signed(sink_add(&mut sink, k, v));
                 }
-                let again = highest.is_some_and(|h| partition <= h);
+                cur_bytes = 0;
+                memo = Memo::default();
+                let highest = &mut highest[usize::from(part.lorebook)];
+                let again = highest.is_some_and(|h| part.id <= h);
                 if again {
-                    budget.revisited(partition);
+                    budget.revisited(part.id);
                 }
                 if budget.grown(sink_bytes, sink.len(), &mut sink_next, share)?
                     || (again && !sink.is_empty())
@@ -1658,45 +1721,47 @@ fn work(
                     sink_bytes = 0;
                     sink_next = 0;
                 }
-                parts.write_all(&partition.to_le_bytes())?;
-                cur_partition = Some(partition);
+                parts.write_all(&part.id.to_le_bytes())?;
+                cur_part = Some(part);
                 cur_again = again;
-                highest = Some(highest.map_or(partition, |h| h.max(partition)));
+                *highest = Some(highest.map_or(part.id, |h| h.max(part.id)));
             }
-            let view = View {
-                layers: vec![
-                    Layer::Sorted(&cur),
-                    Layer::Hashed(&cur_search, SEARCH_STRUCTURES),
-                ],
-                pending: Vec::new(),
-                staged: Some(if cur_again { &staged } else { &records_only }),
-                bulk: true,
-                ks: &inner.ks,
-                snap: None,
-                log: &inner.log,
-                memo: None,
-                visited: None,
-            };
             let mut o = Out::default();
-            super::who::derive(deriver(rec.kind), &rec, at, &view, &mut o)
-                .map_err(|e| {
-                    StoreError::Failed(format!("{} record at {}: {e}", rec.kind.name, at.pos))
-                })?;
-            drop(view);
+            {
+                let read = if cur_again { &staged } else { &records_only };
+                let view = view(inner, &cur, &cur_search, read, part.lorebook.then_some(&memo));
+                let d = deriver(rec.kind);
+                let checked = if d.prepares() { d.prepare(rec.clone(), &view).map(drop) } else { Ok(()) };
+                checked
+                    .and_then(|()| super::who::derive(d, &rec, at, &view, &mut o))
+                    .map_err(|e| StoreError::Failed(format!("{} record at {}: {e}", rec.kind.name, at.pos)))?;
+            }
             records.put(at.pos, &rec, at.len);
             let mut unsummed = Out::default();
-            super::commit_checks::strip(&mut o);
             for (k, v) in o.entries {
-                if summed_entry(&k) {
+                if super::commit_checks::is_check(&k) {
+                    checks.insert(k);
+                } else if summed_entry(&k) {
                     sink_bytes = sink_bytes.saturating_add_signed(sink_add(&mut sink, k, v));
                 } else {
+                    cur_bytes += k.len() + v.payload_len() + ENTRY_OVERHEAD;
                     unsummed.entries.push((k, v));
                 }
             }
             unsummed.apply_split(&mut cur, &mut cur_search, search_entry);
+            if part.lorebook && cur_bytes >= cut {
+                for (k, v) in std::mem::take(&mut cur).into_iter().chain(cur_search.drain()) {
+                    sink_bytes = sink_bytes.saturating_add_signed(sink_add(&mut sink, k, v));
+                }
+                spill(&mut sink, &mut out, dir, seq, &mut staged, budget, sink_bytes)?;
+                (cur_bytes, sink_bytes, sink_next) = (0, 0, 0);
+                cur_again = true;
+            }
         }
         out.derive_micros += t.elapsed().as_micros() as u64 - (out.spill_micros - spilling);
     }
+    let read = if cur_again { &staged } else { &records_only };
+    run_checks(&view(inner, &cur, &cur_search, read, None), &mut checks)?;
     for (k, v) in std::mem::take(&mut cur)
         .into_iter()
         .chain(cur_search.drain())
@@ -1716,6 +1781,11 @@ fn work(
     }
     parts.flush()?;
     Ok(out)
+}
+
+/// Runs what commits check at their end, for all that a load has written of a partition.
+fn run_checks(view: &View, checks: &mut BTreeSet<Vec<u8>>) -> StoreResult<()> {
+    super::commit_checks::run(view, &Vec::from_iter(std::mem::take(checks)))
 }
 
 const SEARCH_STRUCTURES: &[u64] = {

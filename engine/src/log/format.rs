@@ -1127,7 +1127,7 @@ pub fn kind_by_header(h: u64) -> Option<(&'static Kind, u64)> {
     (h < end).then_some((k, h - base))
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum FieldRef {
     Code(u64),
     Key(Vec<u8>),

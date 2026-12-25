@@ -375,10 +375,13 @@ pub fn is_deleted_entry_of(view: &View, book: u64, entity: u64) -> Result<bool, 
 }
 
 /// Whether a relation of `book` may name `target`: an entry of it, now or once. Of one erased for good only its id is
-/// known, which no other entity gets.
+/// known, which no other entity gets; a bulk load refuses it, since it doesn't see whether it makes that entity elsewhere.
 pub fn may_target(view: &View, book: u64, target: u64) -> Result<bool, StoreError> {
     if is_entry_of(view, book, target)? || is_deleted_entry_of(view, book, target)? {
         return Ok(true);
+    }
+    if view.is_bulk() {
+        return Ok(false);
     }
     let next = view.get(&key::of(key::NEXT_ENTITY))?.and_then(|b| max_value(&b)).unwrap_or(0);
     Ok(target < next && super::library::entity_info(view, target)?.is_none())
