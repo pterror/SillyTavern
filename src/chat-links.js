@@ -2,21 +2,16 @@ import { CHAT_TEXT_LINK_READS_PER_RESPONSE } from '@st/worldbuilding/protocol';
 import { storedImageUrl } from '@st/name-styles/name-style';
 
 import { getStringHash } from '../public/scripts/hash-utils.js';
-import { character_world_link } from '../public/scripts/character-world-link.js';
 import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
 import { CHAT_LINKS_NAME_STYLES } from '../public/scripts/name-scopes.js';
 import { TYPE } from './library-codes.js';
-import { peopleOfTree } from './present.js';
+import { LOREBOOK, PRESENT, lorebookKey, lorebookValue } from './held.js';
 import { readSettingsFor, settingsContextOf } from './settings-reads.js';
-import { personaRecordsOf } from './persona-records.js';
 import { onUserStoreOpened, userStore } from './user-stores.js';
 import { reading } from '../engine/reads.js';
-import { getCharacterWorldLink } from './world-info-files.js';
 import { matchDefaultsOf } from './world-info/key-matching.js';
-import { characterOfBook } from './world-info-engine.js';
+import { everyLorebook, lorebooksAt } from './world-info/lorebooks-at.js';
 import { References, linksAmong } from './world-info/references.js';
-
-const WORLD_INFO_METADATA_KEY = 'world_info';
 
 const TRACKED_MESSAGES_MAX = 256;
 const TRACKED_SESSIONS_MAX = 256;
@@ -30,46 +25,30 @@ const TRACKED_SESSIONS_MAX = 256;
  */
 
 /**
- * Books a reply in this chat reads, matching `resolveWorldInfoCandidates`: global selection, each member's main world
- * (unless the embedded card book replaces it) and extra books, the chat book, and the persona book. Embedded card books
- * are excluded: their entries can't be opened on the worldbuilding page.
+ * The lorebooks a reply after `point` reads.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./user-stores.js').UserStore} store
- * @param {bigint} tree
- * @param {Record<string, unknown>} metadata chat metadata at the shown position
+ * @param {import('./held.js').Point} point
  * @returns {Promise<bigint[]>}
  */
-export async function chatWorlds(directories, store, tree, metadata) {
-    const present = await peopleOfTree(store.lib, tree);
-    if (present === null) return [];
-    const members = present.people.map(person => person.avatar);
-    const settings = readSettingsFor(directories, await settingsContextOf(directories, { ...present.owner, chat: { tree } }), ['world_info_settings', 'persona']);
-    const persona = typeof settings.persona === 'string' ? personaRecordsOf(directories)[settings.persona]?.lorebook : undefined;
-    /** @type {Set<string>} */
-    const names = new Set(settings.world_info_settings?.world_info?.globalSelect ?? []);
-    const cards = members.length ? await store.lib.cardWorlds(members) : [];
-    for (const [i, avatar] of members.entries()) {
-        const own = cards[i]?.world;
-        const card = { data: { extensions: { world: own }, ...(cards[i]?.book ? { character_book: {} } : {}) } };
-        if (typeof own === 'string' && own && getCharacterWorldLink(directories, card) !== character_world_link.EMBEDDED) names.add(own);
-        for (const extra of await store.lib.extraBookNames(avatar)) names.add(extra);
-    }
-    const chatWorld = metadata?.[WORLD_INFO_METADATA_KEY];
-    if (typeof chatWorld === 'string' && chatWorld) names.add(chatWorld);
-    if (typeof persona === 'string' && persona) names.add(persona);
-    /** @type {bigint[]} */
-    const books = [];
-    for (const name of names) {
-        if (typeof name !== 'string' || !name) continue;
-        const found = await store.lib.books.find(name);
-        if (found?.defined && !books.includes(found.id)) books.push(found.id);
-    }
-    return books;
+export async function chatLorebooks(directories, store, point) {
+    const [nodeId] = point.at === null ? [null] : await store.chats.externalIds([point.at]);
+    const settings = readSettingsFor(directories, await settingsContextOf(directories, { chat: { tree: point.tree }, nodeId }), ['world_info_settings', 'persona']);
+    const selected = settings.world_info_settings?.world_info?.globalSelect ?? [];
+    const played = /^\d+$/.test(settings.persona) ? BigInt(settings.persona) : null;
+    return everyLorebook(await lorebooksAt(store.lib, point, { selected, played }));
 }
 
 /**
- * Whether a reply in the chat reads `book`: one of `chatWorlds`, or a member's embedded card book when the card's
- * world link isn't FILE (`getCharacterLore`).
+ * What to state at a point so that `book` is in use from there on, or no longer is.
+ * @param {bigint} book
+ * @param {boolean} used
+ * @returns {{ key: string, value: string | null }} `value` null: the key is unset
+ */
+export const lorebookChange = (book, used) => ({ key: lorebookKey(book), value: used ? lorebookValue(book) : null });
+
+/**
+ * Whether a reply in the chat reads `book`.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./user-stores.js').UserStore} store
  * @param {bigint} tree
@@ -78,15 +57,7 @@ export async function chatWorlds(directories, store, tree, metadata) {
  * @returns {Promise<boolean>}
  */
 export async function chatReadsBook(directories, store, tree, actor, book) {
-    const [entity] = await store.lib.entities([book]);
-    const character = entity ? characterOfBook(entity) : null;
-    if (character !== null) {
-        const [owner] = await store.lib.entities([character]);
-        if (!owner || !((await peopleOfTree(store.lib, tree))?.people.some(person => person.id === character) ?? false)) return false;
-        const [card] = await store.lib.cards([owner.key]);
-        return getCharacterWorldLink(directories, card) !== character_world_link.FILE;
-    }
-    return (await chatWorlds(directories, store, tree, await landingMetadata(store, tree, actor))).includes(book);
+    return (await chatLorebooks(directories, store, await landingPoint(store, tree, actor))).includes(book);
 }
 
 /**
@@ -180,47 +151,43 @@ function track(session, sessionLinks) {
 /**
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./user-stores.js').UserStore} store
- * @param {{ session: string, tree: bigint, metadata: Record<string, unknown> }} chat
+ * @param {{ session: string, point: import('./held.js').Point }} chat
  * @param {LinkedText[]} texts newest first
  * @param {{ adding: boolean, handle: string }} o
  * @returns {Promise<ChatLinks>}
  */
 async function linksFor(directories, store, chat, texts, { adding, handle }) {
-    const books = await chatWorlds(directories, store, chat.tree, chat.metadata);
+    const books = await chatLorebooks(directories, store, chat.point);
     const found = books.length && texts.length
         ? await linksOfTexts(referencesOf(directories, store), books, texts)
         : { messages: Object.fromEntries(texts.map(({ nodeId, text }) => [nodeId, { of: getStringHash(text), links: [], complete: true }])), things: [] };
     const foundIds = Object.keys(found.messages);
     const before = trackedBySession.get(chat.session);
-    const kept = adding && before?.tree === chat.tree ? before.nodeIds.filter(id => !foundIds.includes(id)) : [];
-    track(chat.session, { directories, handle, tree: chat.tree, nodeIds: [...foundIds, ...kept].slice(0, TRACKED_MESSAGES_MAX) });
+    const kept = adding && before?.tree === chat.point.tree ? before.nodeIds.filter(id => !foundIds.includes(id)) : [];
+    track(chat.session, { directories, handle, tree: chat.point.tree, nodeIds: [...foundIds, ...kept].slice(0, TRACKED_MESSAGES_MAX) });
     const nameStyles = await nameStylesOf({ user: { handle, directories: /** @type {any} */ (directories) }, session: chat.session, actsFor: chat.session, device: null, chat: null }, CHAT_LINKS_NAME_STYLES, found.things, { adding });
-    return { messages: found.messages, entries: await linkedEntries(store, found.things), nameStyles: nameStyles };
+    return { messages: found.messages, entries: await linkedEntries(store, found.things), nameStyles };
 }
 
 /**
  * World, open location and picture of each linked entry; the name style may show the picture beside the name.
  * @param {import('./user-stores.js').UserStore} store
- * @param {string[]} things
- * @returns {Promise<Record<string, LinkedEntry>>}
+ * @param {string[]} things ids of places in lorebooks
+ * @returns {Promise<Record<string, LinkedEntry>>} by place
  */
 async function linkedEntries(store, things) {
     if (!things.length) return {};
-    const described = await store.lib.books.describeEntries(things.map(BigInt));
-    /** @type {Map<string, string[]>} */
-    const byWorld = new Map();
-    things.forEach((thing, i) => {
-        const world = described[i]?.world;
-        if (world) byWorld.set(world, [...(byWorld.get(world) ?? []), thing]);
-    });
+    /** @type {({ place: bigint, book: bigint } | null)[]} */
+    const places = await store.lib.store.worldQuery('places', { ids: things.map(BigInt) });
+    const byWorld = Map.groupBy(places.filter(at => at !== null), at => at.book);
     /** @type {Record<string, LinkedEntry>} */
     const linked = {};
     for (const [world, inWorld] of byWorld) {
         /** @type {(string | null)[]} */
-        const pictures = await store.lib.store.worldQuery('worldbuildingPictures', { book: BigInt(world), entities: inWorld.map(BigInt) });
-        inWorld.forEach((thing, i) => {
+        const pictures = await store.lib.store.worldQuery('worldbuildingPictures', { book: world, entities: inWorld.map(at => at.place) });
+        inWorld.forEach(({ place }, i) => {
             const picture = pictures[i];
-            linked[thing] = { world, picture: picture ? storedImageUrl(picture) : null };
+            linked[String(place)] = { world: String(world), picture: picture ? storedImageUrl(picture) : null };
         });
     }
     return linked;
@@ -238,19 +205,19 @@ const displayedText = message => (message && typeof message.mes === 'string' ? m
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./chat-request.js').ChatContext} chat
  * @param {(Record<string, any> | null | undefined)[]} messages
- * @param {{ adding?: boolean, metadata?: Record<string, unknown> }} [o] adding: add to the tab's tracked messages
- *   instead of replacing them; metadata: chat metadata at the shown position, if the caller has it
+ * @param {{ adding?: boolean, at?: bigint | null }} [o] adding: add to the tab's tracked messages instead of
+ *   replacing them; at: the message whose lorebooks apply, null for the start; without it, where the tab is
  * @returns {Promise<ChatLinks | undefined>}
  */
-export async function chatLinks(directories, chat, messages, { adding = true, metadata } = {}) {
+export async function chatLinks(directories, chat, messages, { adding = true, at } = {}) {
     const session = chat.session.header;
     if (!session || session === 'none') return undefined;
     const texts = [...messages].reverse().flatMap(message => {
         const text = displayedText(message);
         return typeof message?.node_id === 'string' && message.node_id !== '' && text !== null ? [{ nodeId: message.node_id, text }] : [];
     });
-    const chatMetadata = metadata ?? await landingMetadata(chat.store, chat.tree, chat.session.reader());
-    return linksFor(directories, chat.store, { session, tree: chat.tree, metadata: chatMetadata }, texts, { adding, handle: chat.session.user });
+    const point = at === undefined ? await landingPoint(chat.store, chat.tree, chat.session.reader()) : { tree: chat.tree, at };
+    return linksFor(directories, chat.store, { session, point }, texts, { adding, handle: chat.session.user });
 }
 
 /**
@@ -279,20 +246,21 @@ async function displayedMessages(store, tree, nodeIds) {
  * @param {import('./user-stores.js').UserStore} store
  * @param {bigint} tree
  * @param {{ user: string, session: string | null }} actor
- * @returns {Promise<Record<string, unknown>>}
+ * @returns {Promise<import('./held.js').Point>}
  */
-async function landingMetadata(store, tree, actor) {
-    const at = await store.chats.landingOf(tree, actor);
-    const [atId] = at === null ? [null] : await store.chats.messageIds([at]);
-    return (await store.chats.metadata(tree, atId ?? null, null)) ?? {};
+async function landingPoint(store, tree, actor) {
+    const nodeId = await store.chats.landingOf(tree, actor);
+    const [at] = nodeId === null ? [null] : await store.chats.messageIds([nodeId]);
+    return { tree, at };
 }
 
 export const CHAT_LINKS_EVENT = 'chat-links';
 
 // Record kinds that can change entry names or which books a chat reads.
-const KINDS_OF_ENTITIES = new Set(['textValue', 'jsonValue', 'valueDelete', 'itemPlace', 'itemDelete', 'histSet', 'histDelete', 'histEdit']);
-const KINDS_ALWAYS = new Set(['entityDelete', 'histEntityDelete', 'histRestore', 'histRevert', 'nameSuggestionMark', 'bookChoose', 'stateUnset']);
-const NAMED_TYPES = new Set([TYPE.entry, TYPE.book, TYPE.character]);
+const KINDS_OF_ENTITIES = new Set(['textValue', 'jsonValue', 'valueDelete', 'itemPlace', 'itemDelete', 'histSet', 'histDelete', 'histEdit', 'histPlace', 'textEdit']);
+const KINDS_ALWAYS = new Set(['entityDelete', 'histEntityDelete', 'histRestore', 'histRevert', 'nameSuggestionMark', 'bookChoose', 'entryCopy', 'binned', 'binRestored']);
+const NAMED_TYPES = new Set([TYPE.entry, TYPE.place, TYPE.book, TYPE.character]);
+const STATE_KINDS = new Set(['stateChange', 'stateUnset']);
 const ENTITIES_CHECKED_AT_MOST = 64;
 
 /**
@@ -301,8 +269,9 @@ const ENTITIES_CHECKED_AT_MOST = 64;
  */
 async function touchesNames(lib, records) {
     if (records.some(r => KINDS_ALWAYS.has(r?.kind)
-        || ((r?.kind === 'entityCreate' || r?.kind === 'entityUpdate') && (r.type === TYPE.entry || r.type === TYPE.book))
-        || (r?.kind === 'stateChange' && r.key === WORLD_INFO_METADATA_KEY))) return true;
+        || ((r?.kind === 'entityCreate' || r?.kind === 'entityUpdate') && (r.type === TYPE.place || r.type === TYPE.book))
+        // An unset names the change it hides, not its key.
+        || (STATE_KINDS.has(r?.kind) && (typeof r.key !== 'string' || r.key.startsWith(LOREBOOK) || r.key.startsWith(PRESENT))))) return true;
     const ids = [...new Set(records.filter(r => KINDS_OF_ENTITIES.has(r?.kind) && typeof r.entity === 'bigint').map(r => r.entity))];
     if (ids.length > ENTITIES_CHECKED_AT_MOST) return true;
     if (!ids.length) return false;
@@ -317,8 +286,8 @@ async function touchesNames(lib, records) {
 async function relink(session, sessionLinks, store) {
     const messages = await displayedMessages(store, sessionLinks.tree, [...sessionLinks.nodeIds].reverse());
     const texts = [...messages].reverse().flatMap(m => (typeof m.mes === 'string' ? [{ nodeId: m.node_id, text: m.mes }] : []));
-    const metadata = await landingMetadata(store, sessionLinks.tree, { user: sessionLinks.handle, session });
-    const links = await linksFor(sessionLinks.directories, store, { session, tree: sessionLinks.tree, metadata }, texts, { adding: false, handle: sessionLinks.handle });
+    const point = await landingPoint(store, sessionLinks.tree, { user: sessionLinks.handle, session });
+    const links = await linksFor(sessionLinks.directories, store, { session, point }, texts, { adding: false, handle: sessionLinks.handle });
     store.events.emit(CHAT_LINKS_EVENT, { session, links });
 }
 
