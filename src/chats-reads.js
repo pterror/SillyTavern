@@ -2,13 +2,13 @@
  * What pages read of chats (`packages/features/chats`): parts of lines, what points hold, who is and was there.
  */
 import { endDraft } from './chat-drafts.js';
+import { messageOf, presentOf, tabLine } from './chat-lines.js';
 import { chatLinks } from './chat-links.js';
 import { pointOfReply, tabChat } from './chat-request.js';
 import { heldValue } from './chat-engine.js';
 import { linkedLorebook } from './held.js';
 import { FIELD, HISTORY_PICTURE_FIELD, TYPE } from './library-codes.js';
 import { draftWithMacros, sentMacroValues } from './message-macros.js';
-import { authorshipOfStored } from './message-authorship.js';
 import { countInChat } from './message-count-service.js';
 import { messageEdits } from './message-edits.js';
 import { pointOfTab } from './message-writer.js';
@@ -20,7 +20,6 @@ import { userStore } from './user-stores.js';
  * @typedef {import('@st/server-ui').ViewContext} ViewContext
  * @typedef {import('./chat-request.js').ChatContext} ChatContext
  * @typedef {import('./held.js').Point} Point
- * @typedef {import('@st/chats/protocol').Message} Message
  * @typedef {import('@st/chats/protocol').Messages} Messages
  */
 
@@ -36,42 +35,6 @@ export async function pointNamed(chat, at) {
     const point = await pointOfReply(chat, { nodeId: at });
     return at !== null && point.at === null ? null : point;
 }
-
-/**
- * @param {Record<string, any>} m a message or swipe as `ChatEngine` gives it
- * @returns {Message}
- */
-function messageOf(m) {
-    const extra = { ...m.extra };
-    const { activations, branches = [] } = extra;
-    for (const key of ['activations', 'bookmark_link', 'branches', 'generated']) delete extra[key];
-    const authorship = authorshipOfStored(m);
-    const isNobodys = extra.type === 'narrator' || extra.type === 'comment' || Array.isArray(extra.tool_invocations);
-    return {
-        message: m.node_id ?? null,
-        ...(m.node_id == null && m.greeting ? { greeting: { speaker: m.greeting.speaker, id: m.greeting.id } } : {}),
-        speaker: String(m.speaker ?? 'unknown'),
-        name: /** @type {any} */ (m.name ?? ''),
-        role: m.is_user ? 'user' : isNobodys ? 'system' : 'assistant',
-        hidden: !!m.is_system,
-        text: m.mes ?? '',
-        ...(m.title ? { title: m.title } : {}),
-        date: m.written ?? m.send_date ?? null,
-        index: m.sibling_index ?? 0,
-        count: m.sibling_count ?? 1,
-        bookmarks: branches,
-        activated: activations !== undefined,
-        ...(m.damaged ? { damaged: /** @type {const} */ (true) } : {}),
-        ...(Object.keys(authorship).length ? { authorship: /** @type {any} */ (authorship) } : {}),
-        extra,
-    };
-}
-
-/**
- * @param {import('./present.js').Person[]} people
- * @returns {import('@st/chats/protocol').Present[]}
- */
-const presentOf = people => people.map(({ id, avatar, name, muted }) => ({ id: String(id), avatar, name: /** @type {any} */ (name), muted }));
 
 /**
  * @param {{
@@ -153,6 +116,17 @@ export function chatReads({ nameStylesFor }) {
                 draft: draft ? { owner: draft.owner, text: draft.text, ...(draft.macro_values ? { macros: draft.macro_values } : {}) } : null,
                 ...shown,
             };
+        },
+
+        messages: (context, before) => tabLine(context, before, nameStylesFor),
+
+        async box(context) {
+            const chat = await tabChat(context);
+            const draft = chat && await draftWithMacros(chat, await endDraft(chat));
+            return chat && draft ? {
+                history: String(chat.tree), owner: draft.owner, text: draft.text,
+                ...(draft.macro_values ? { macros: draft.macro_values } : {}),
+            } : null;
         },
 
         async edits(context) {

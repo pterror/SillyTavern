@@ -144,6 +144,27 @@ function countLater(store, counting, items) {
 }
 
 /**
+ * The cached counts of `texts`. The others are null and counted in the background: `MESSAGE_COUNTS_EVENT` tells each.
+ * @param {import('./user-stores.js').UserStore} store
+ * @param {Counting} counting
+ * @param {{ node_id: string, text: string }[]} texts the newest message last
+ * @returns {Promise<(number | null)[]>}
+ */
+export async function countsOf(store, counting, texts) {
+    const counts = await Promise.all(texts.map(({ text }) => counting.known(text).catch(() => null)));
+    const missing = texts.filter((_, i) => counts[i] === null).reverse();
+    if (missing.length) countLater(store, counting, missing.map(({ node_id, text }) => ({ node_id, text, hash: getStringHash(text) })));
+    return counts;
+}
+
+/**
+ * How the tab the chat is shown in counts; null without a tokenizer.
+ * @param {import('./chat-request.js').ChatContext} chat
+ * @returns {Promise<Counting | null>}
+ */
+export const countingOf = async chat => openCounting(chat.directories, await chatSettings(chat));
+
+/**
  * @param {import('./user-stores.js').UserStore} store
  * @param {Counting} counting
  * @param {import('./message-counts.js').CountSources} sources
@@ -196,7 +217,7 @@ export async function countForPage(store, counting, sources, { pushStored = fals
  * @returns {Promise<Record<string, CountRecord>>}
  */
 export async function countInChat(chat, sources, options) {
-    const counting = await openCounting(chat.directories, await chatSettings(chat));
+    const counting = await countingOf(chat);
     return counting ? countForPage(chat.store, counting, sources, options) : {};
 }
 

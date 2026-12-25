@@ -9,6 +9,10 @@ import type { Voice } from '@st/protocol/voice';
 
 // The end of the line the tab is at (`LineView`), with what stands beside it.
 export const LINE_VIEW = 'chats.line';
+// The whole line the tab is at, newest messages first (`MessagesView`).
+export const MESSAGES_VIEW = 'chats.messages';
+// The unsent text at the end of that line (`BoxView`).
+export const BOX_VIEW = 'chats.box';
 // Edits of the history's messages that aren't finished (`EditsView`).
 export const EDITS_VIEW = 'chats.edits';
 
@@ -275,6 +279,39 @@ export type LineView =
           draft: Draft | null;
       } & Messages)
     | null;
+
+// A message as a device keeps it. `name`: only if it isn't what `speakers` calls the speaker now, so that renaming a
+// character changes no message.
+export type KeptMessage = Omit<Message, 'name'> & { name?: Data };
+export type Block = { messages: KeptMessage[] };
+
+// What depends on more than the messages, by their place in the block or end: `tokens`, null while they are counted, and
+// `links` to the lorebook entries named in the text, as `[from, to, entry]`. `entries`: those entries.
+export type Notes = {
+    tokens: (number | null)[];
+    links?: Record<string, [number, number, string][]>;
+    entries?: Record<string, { world: string; picture: string | null }>;
+};
+
+// The tab's line, the first message first: those in `blocks`, then those in `end`. Where a block ends depends only on
+// the message it ends with, so a change to the line changes only blocks it is in, and lines that part share those above.
+// `more`: there are messages above these, which come next. At a start `at` is null and the only message is the greeting
+// shown, if someone there has one.
+export type MessagesView = {
+    history: string;
+    at: string | null;
+    more: boolean;
+    blocks: Block[];
+    end: KeptMessage[];
+    notes: { blocks: Notes[]; end: Notes };
+    present: Present[];
+    speakers: Record<string, Speaker>;
+    macros: MacroValues;
+    nameStyles: NameStyles;
+} | null;
+
+// `includes`: the newest of this tab's own writes that the text has.
+export type BoxView = (Draft & { history: string; includes: string | null }) | null;
 
 // `edits`: the unfinished edits' texts, by message. `includes`: by message, the newest of this tab's own writes that
 // its edit has; `box`: the newest the unsent text (`LineView.draft`) has.

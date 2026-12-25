@@ -1,7 +1,9 @@
-import { actions, EDITS_VIEW, LINE_VIEW, queries } from './protocol.ts';
+import { actions, BOX_VIEW, EDITS_VIEW, LINE_VIEW, MESSAGES_VIEW, queries } from './protocol.ts';
 import type {
     Actions,
     ChatOf,
+    BoxView,
+    Draft,
     EditsView,
     Held,
     Info,
@@ -25,6 +27,11 @@ type Near = Messages & { near: ({ before: Message[] | null; after: Message[] | n
 export type Reads = {
     // The last `limit` messages of the tab's line.
     line(context: ViewContext, limit: number): Promise<LineView>;
+    // The tab's line, each part with more of it above the one before. `before`: the part the page has now, which none
+    // has less than.
+    messages(context: ViewContext, before: unknown): AsyncIterable<unknown>;
+    // The unsent text at the end of the tab's line.
+    box(context: ViewContext): Promise<(Draft & { history: string }) | null>;
     // The unfinished edits of messages in the tab's history, by message.
     edits(context: ViewContext): Promise<Record<string, string>>;
     read(context: QueryContext, asked: Queries['messages.read']): Promise<Part | null>;
@@ -73,7 +80,11 @@ export function chatsFeature(ports: Ports) {
     const answered = (written: Written): ActionResult =>
         'refused' in written
             ? { rejected: written.refused }
-            : { changed: [], own: [LINE_VIEW], ...('outcome' in written ? { outcome: written.outcome } : {}) };
+            : {
+                  changed: [],
+                  own: [LINE_VIEW, MESSAGES_VIEW, BOX_VIEW],
+                  ...('outcome' in written ? { outcome: written.outcome } : {}),
+              };
     const write =
         <P>(run: (context: ViewContext, payload: P) => Promise<Written>) =>
         async (context: ViewContext, payload: P) =>
@@ -84,13 +95,17 @@ export function chatsFeature(ports: Ports) {
         const { includes, box } = shownIn(context.session, history);
         return { history, edits: await ports.edits(context), includes, box };
     };
+    const box = async (context: ViewContext): Promise<BoxView> => {
+        const draft = await ports.box(context);
+        return draft && { ...draft, includes: shownIn(context.session, draft.history).box };
+    };
     const editsWrite =
         <P>(run: (context: ViewContext, payload: P) => Promise<Written>) =>
         async (context: ViewContext, payload: P): Promise<ActionResult> => {
             const result = await write(run)(context, payload);
             return 'rejected' in result
-                ? { ...result, changed: [EDITS_VIEW] }
-                : { ...result, own: [LINE_VIEW, EDITS_VIEW] };
+                ? { ...result, changed: [EDITS_VIEW, BOX_VIEW] }
+                : { ...result, own: [LINE_VIEW, MESSAGES_VIEW, BOX_VIEW, EDITS_VIEW] };
         };
     // Notes a write of the tab's text, so its editor can tell what the view's text has of its own.
     const noteWrite = (context: ViewContext, history: string, of: { message: string } | null, change: string) => {
@@ -105,8 +120,13 @@ export function chatsFeature(ports: Ports) {
 
     return defineFeature({
         schemas: actions,
-        views: { [LINE_VIEW]: (context) => ports.line(context, partsOf(context) * PART), [EDITS_VIEW]: edits },
-        followChat: [LINE_VIEW, EDITS_VIEW],
+        views: {
+            [LINE_VIEW]: (context) => ports.line(context, partsOf(context) * PART),
+            [MESSAGES_VIEW]: (context, before) => ports.messages(context, before),
+            [BOX_VIEW]: box,
+            [EDITS_VIEW]: edits,
+        },
+        followChat: [LINE_VIEW, MESSAGES_VIEW, BOX_VIEW, EDITS_VIEW],
         state,
         querySchemas: queries,
         queries: {

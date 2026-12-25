@@ -95,9 +95,46 @@ export async function linksOfTexts(references, books, texts, maxReads = CHAT_TEX
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./user-stores.js').UserStore} store
  */
-function referencesOf(directories, store) {
-    const globals = worldInfoGlobalsOf(readSettingsFor(directories, {}, ['world_info_settings']).world_info_settings);
-    return new References(store.lib, { defaults: matchDefaultsOf(globals) });
+const referencesOf = (directories, store) => new References(store.lib, { defaults: matchingOf(directories) });
+
+/**
+ * @param {import('./users.js').UserDirectoryList} directories
+ */
+const matchingOf = directories => matchDefaultsOf(worldInfoGlobalsOf(readSettingsFor(directories, {}, ['world_info_settings']).world_info_settings));
+
+/**
+ * What the links in a chat's texts depend on besides the texts and the lorebooks' entries.
+ * @typedef {{ books: bigint[], defaults: ReturnType<typeof matchDefaultsOf> }} LinkSources
+ */
+
+/**
+ * @param {import('./chat-request.js').ChatContext} chat
+ * @param {import('./held.js').Point} point
+ * @returns {Promise<LinkSources>} for a reply after `point`
+ */
+export const linkSources = async ({ directories, store }, point) => ({ books: await chatLorebooks(directories, store, point), defaults: matchingOf(directories) });
+
+/**
+ * @param {import('./user-stores.js').UserStore} store
+ * @param {LinkSources} sources
+ * @param {string[]} texts
+ * @returns {Promise<{ links: [number, number, string][][], entries: Record<string, LinkedEntry> }>} `links` by text
+ */
+export async function linksIn(store, { books, defaults }, texts) {
+    if (!books.length) return { links: texts.map(() => []), entries: {} };
+    const references = new References(store.lib, { defaults });
+    /** @type {[number, number, string][][]} */
+    const links = [];
+    /** @type {Set<string>} */
+    const things = new Set();
+    while (links.length < texts.length) {
+        const first = links.length;
+        const found = await linksOfTexts(references, books, texts.slice(first).map((text, i) => ({ nodeId: String(first + i), text })));
+        // At least the first is answered.
+        for (let next = found.messages[first]; next; next = found.messages[links.length]) links.push(next.links);
+        for (const thing of found.things) things.add(thing);
+    }
+    return { links, entries: await linkedEntries(store, [...things]) };
 }
 
 /**
