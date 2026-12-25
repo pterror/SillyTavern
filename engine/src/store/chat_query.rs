@@ -633,9 +633,9 @@ pub fn state_at(view: &View, tree: u64, at: Option<u64>) -> Result<Js, StoreErro
     ))
 }
 
-/// The changes to the keys `wanted` above `at`, as `state::stated`. `change` names one, to revert or unset it.
+/// The changes to the keys `wanted` above `at`, as `state::stated_in_order`. `change` names one, to revert or unset it.
 pub fn stated(view: &View, tree: u64, at: Option<u64>, wanted: &state::Wanted, every: bool) -> Result<Js, StoreError> {
-    let list = state::stated(view, tree, at, wanted, every)?.into_iter().map(|s| {
+    let list = state::stated_in_order(view, tree, at, wanted, every)?.into_iter().map(|s| {
         Js::Obj(vec![
             ("field", field_js(&s.key)),
             ("json", s.json.map_or(Js::Null, Js::Text)),

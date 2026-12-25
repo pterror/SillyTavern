@@ -3,6 +3,7 @@
 import { collect } from './setting.js';
 import * as packages_features_backgrounds_settings from '../backgrounds/settings.js';
 import * as packages_features_personas_settings from '../personas/settings.js';
+import * as packages_features_replies_settings from '../replies/settings.js';
 import * as packages_features_settings_settings from './settings.js';
 import * as public_scripts_settings from '../../../public/scripts/settings.js';
 import * as public_settings from '../../../public/settings.js';
@@ -16,7 +17,16 @@ export const { SETTINGS, PLACES } = collect([
     packages_features_backgrounds_settings.BACKGROUND_ANIMATED_THUMBNAILS,
     packages_features_backgrounds_settings.BACKGROUND_SORT_ORDER,
     packages_features_personas_settings.PERSONA,
+    packages_features_personas_settings.PERSONA_DESCRIPTION_POSITION,
+    packages_features_personas_settings.PERSONA_DESCRIPTION_DEPTH,
+    packages_features_personas_settings.PERSONA_DESCRIPTION_ROLE,
     packages_features_personas_settings.PERSONA_SORT_ORDER,
+    packages_features_replies_settings.REPLIES_CHOOSING,
+    packages_features_replies_settings.REPLIES_ALLOW_SELF,
+    packages_features_replies_settings.REPLIES_DEFINITIONS,
+    packages_features_replies_settings.REPLIES_DEFINITIONS_PREFIX,
+    packages_features_replies_settings.REPLIES_DEFINITIONS_SUFFIX,
+    packages_features_replies_settings.REPLIES_AUTOMATIC_DELAY,
     packages_features_settings_settings.SETTINGS_PANEL_RANGE,
     packages_features_settings_settings.PANELS,
     packages_features_settings_settings.AI_RESPONSE,
@@ -366,6 +376,7 @@ export { DRAWER_FIELDS, DRAWER_GROUPS } from '../../../public/scripts/drawer-fie
 export const MODULES = Object.freeze([
     'packages/features/backgrounds/settings.js',
     'packages/features/personas/settings.js',
+    'packages/features/replies/settings.js',
     'packages/features/settings/settings.js',
     'public/scripts/settings.js',
     'public/settings.js',

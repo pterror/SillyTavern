@@ -1,8 +1,8 @@
-// Persisted in every library row. Never reuse a code: stores may still hold rows of retired codes 23, 24, 26, 27.
+// Persisted in every library row; the engine's own (engine/src/store/library.rs, books.rs) are among them.
 export const TYPE = Object.freeze({
-    character: 0, group: 1, tag: 2, book: 3, ownedBook: 4, entry: 5, tree: 6, viewList: 7, view: 8, condition: 9, range: 10,
+    character: 0, history: 1, tag: 2, book: 3, entry: 4, place: 5, viewList: 7, view: 8, condition: 9, range: 10,
     user: 11, samplerPreset: 12, template: 13, chatPrompt: 14, chatPromptOrder: 15, biasList: 16, biasEntry: 17,
-    connection: 18, connectionProfile: 19, proxy: 20, persona: 21, theme: 22,
+    connection: 18, connectionProfile: 19, proxy: 20, theme: 22,
     regexScript: 25, dataBankFile: 28, modelTemplateBinding: 29, bookmarkSettings: 30,
     movingUiPreset: 31, serverHistory: 32, movingUiLayout: 33, device: 34, background: 35, personaImage: 36,
     userImage: 37, tabView: 38, nameStyle: 39, tabUse: 40, accountImage: 41, pin: 42, window: 43,
@@ -56,17 +56,9 @@ export const TAG_KEY_PREFIX = 'tag:';
 
 export const STATEMENT_PREFIX = 'stmt:';
 
-// Retired chat state keys; old chats may still hold them, and readers must not treat them as metadata.
-export const CHAT_SETTING = 'setting:';
-export const CHAT_BUNDLE = 'bundle:';
-// Chat-root statements (`Statement[]`, in read order). Per-message statements live at `chatStatementsAt(message)`; the
-// statements in effect at a message are those of each message on its path, nearest first, then the root's.
-export const CHAT_STATEMENTS = `${STATEMENT_PREFIX}settings`;
-
-/**
- * @param {bigint} message stored message id
- */
-export const chatStatementsAt = message => `${CHAT_STATEMENTS}:${message}`;
+// Character field: which of the lists it is in, JSON array of `LISTS` values. Without it, in Characters.
+export const LISTS_FIELD = '\u0001lists';
+export const LISTS = Object.freeze({ characters: 'characters', personas: 'personas' });
 
 /**
  * @param {string} name

@@ -582,7 +582,7 @@ const FEW: usize = 256;
 const NEAR: usize = 1024;
 
 /// The changes above `at` to the keys `wanted`, by key: the one that applies, or with `every` all that aren't reverted,
-/// nearest first.
+/// nearest first. They come in the order of the keys, or by `stated_in_order` with the nearest of any key first.
 pub fn stated(view: &View, tree: u64, at: Option<u64>, wanted: &Wanted, every: bool) -> Result<Vec<Stated>, StoreError> {
     let at = standing(view, tree, at)?;
     let mut out: BTreeMap<Vec<u8>, Vec<Stated>> = BTreeMap::new();
@@ -644,6 +644,24 @@ pub fn stated(view: &View, tree: u64, at: Option<u64>, wanted: &Wanted, every: b
         out.insert(name, list);
     }
     Ok(out.into_values().flatten().collect())
+}
+
+/// `stated`, the nearest first whatever the key, and at one point the last change first.
+pub fn stated_in_order(view: &View, tree: u64, at: Option<u64>, wanted: &Wanted, every: bool) -> Result<Vec<Stated>, StoreError> {
+    let mut list = stated(view, tree, at, wanted, every)?;
+    let points = list.iter().filter_map(|s| match s.hang {
+        Hang::Message(m) => Some(m),
+        Hang::Tree(_) => None,
+    });
+    let above = on_line(view, tree, standing(view, tree, at)?, points)?;
+    list.sort_by_key(|s| {
+        let far = match &s.hang {
+            Hang::Message(m) => above.get(m).copied(),
+            Hang::Tree(_) => None,
+        };
+        (far.unwrap_or(usize::MAX), std::cmp::Reverse(s.change))
+    });
+    Ok(list)
 }
 
 /// `at`, or what is left above it if it is being deleted.
