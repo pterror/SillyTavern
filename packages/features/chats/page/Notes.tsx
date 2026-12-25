@@ -17,10 +17,10 @@ import {
     TextEditor,
 } from '@st/kit';
 import type { View } from '@st/kit';
-import { isText, text } from '@st/protocol/text';
+import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 import type { Held } from '../protocol.ts';
-import { done } from './model.ts';
+import { done, textOf } from './model.ts';
 import type { ChatPage } from './model.ts';
 import type { Reach } from './ports.ts';
 
@@ -83,7 +83,7 @@ export function Notes(props: { page: ChatPage; at: string | null; onClose: () =>
             const now = await notes.read(history, at, PREFIX);
             if (isOpen) setHeld(now);
         } catch (error) {
-            if (isOpen) setFailure(isText(error) ? error : text`${String(error) as Data}`);
+            if (isOpen) setFailure(textOf(error));
         }
     };
     void read();

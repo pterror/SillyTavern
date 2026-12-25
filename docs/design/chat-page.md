@@ -9,9 +9,10 @@ Chat tabs show the new page, `packages/features/chats/page`: `messages.ts` reads
 `model.ts` holds what one tab shows and can do, `actions.ts` the actions and where they have controls, `Chat.tsx` and
 `Message.tsx` draw. All of the server's side is there.
 
-Not built: the actions `character.lastPoint` and `character.newChat` (the launcher does both, without the command
-registry), and a click on a character in the character list, which still asks for a chat the old way and is refused.
-The old chat is hidden but still loaded: old code for replies, groups and extensions works on it.
+Not built: who joins and leaves, lorebooks and settings from a point on, branches and moving between chats, export, and
+the rest of the old menu. The old chat is hidden but still loaded: old code for replies, groups and extensions works
+on it.
+
 ## Settled with the user
 
 - A chat isn't a thing of its own. There are points in a history; a chat is the line from a point back to the start.
@@ -39,6 +40,16 @@ Easy to change.
   isn't built. The page draws a list of rows; messages are one kind of row, so these can be another.
 - Deleting acts at once and offers Undo (`bin.undoMessages`), which restores from the recycle bin and puts a message
   taken out of the middle of a line back in its place.
+- A message's buttons show while it is pointed at, focused or tapped, and always on the last one. They keep their room
+  and their place in the tab order (`Row quiet` in the kit).
+- Only replies on the line shown are drawn, stopped and cleared. `placeOf` in `rows.ts` tells which line a reply is of,
+  and `start` in `repliesPorts` (`src/ui-wiring.js`) which failed ones a new one clears.
+- At a start, what is answered is the greeting shown: the message, once something was written under it, else the card's.
+- Editing a greeting stores it as a message, beside the ones on the card.
+- A note applies from the message it is written at. `NotesPort` can say how many other lines a change reaches and offer
+  to make it on the shown line only; so far it does neither, and every change reaches all that follows.
+- What is attached waits at the text box in this tab only, and is lost on a reload. A picture on another site is a link:
+  drawing it would ask that site.
 - An error shows on the message it concerns.
 - A reply goes on when its tab closes. A tab opened later shows it.
 - Not in this version: auto-swipe and its blacklist, the list and gallery switch, "expand message actions", settings
@@ -72,7 +83,8 @@ what draws.
 - **The newest messages are sent first,** then parts that double in size. After a lost connection the device says what it
   has got, and the parts go on from there.
 - **The device keeps** what it got of a chat, by history and account, up to 64 million characters; the chats used longest
-  ago go first. It shows a chat from there before the server answers.
+  ago go first. It shows a chat from there before the server answers. Once something was erased for good, a device drops
+  all it keeps the next time it connects.
 - **The server keeps** the stretches of the lines it read and what each read, and reads one again only after a change to
   that.
 - **Typing doesn't reread the line.** The unsent text and the edits are views of their own.
@@ -98,6 +110,11 @@ message and at the text box are lists of command ids, held in one place, so choo
 | `message.leaveEdit`, `message.dropEdit` | closes an edit and keeps it unfinished; throws it away |
 | `message.delete` | deletes a message, with Undo |
 | `message.select` | selects or unselects a message |
+| `message.versions` | lists every version of a message, the greetings among those of the first |
+| `message.attach`, `chat.attach` | attaches files to a message; to the next one |
+| `message.notes`, `chat.notes` | the notes that apply at a message; at the end of the line |
+| `message.prompt`, `chat.prompt` | the prompt a reply was written with; the one the next would get |
+| `chat.impersonate` | has the model write the user's next message into the text box |
 
 ## Drawing a message
 

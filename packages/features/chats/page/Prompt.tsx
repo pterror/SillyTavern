@@ -2,8 +2,9 @@
 import { Button, Dialog, Facts, Note, Section, Show, Stack, Status, TextEditor } from '@st/kit';
 import type { View } from '@st/kit';
 import { createSignal, onCleanup, untrack } from 'solid-js';
-import { isText, text } from '@st/protocol/text';
+import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
+import { textOf } from './model.ts';
 import type { ChatPage } from './model.ts';
 import type { PromptShown } from './ports.ts';
 
@@ -50,7 +51,7 @@ export function Prompt(props: {
             if (isOpen) setShown(prompt);
         },
         (error: unknown) => {
-            if (isOpen) setFailure(isText(error) ? error : text`${String(error) as Data}`);
+            if (isOpen) setFailure(textOf(error));
         },
     );
     const facts = (prompt: PromptShown) => [

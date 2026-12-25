@@ -22,7 +22,7 @@ const MOST_REPLIES = 50;
 const FOR_USER = 'impersonate';
 
 const refusal = (error: string): Text => text`${error as Data}`;
-const textOf = (error: unknown): Text => (isText(error) ? error : text`${String(error) as Data}`);
+export const textOf = (error: unknown): Text => (isText(error) ? error : text`${String(error) as Data}`);
 
 /** Resolves once the server did it, with its outcome; rejects with its refusal as a Text. */
 export async function done(answer: Promise<ActionResult>): Promise<unknown> {
@@ -136,6 +136,7 @@ export function chatPage(options: {
     // Sent with the next message.
     const [attached, setAttached] = createSignal<readonly Attached[]>([]);
     const [opened, setOpened] = createSignal<Opened | null>(null);
+    const [forUserFailure, setForUserFailure] = createSignal<Text | null>(null);
     const isWriting = () => replies.running().some((reply) => reply.error === null);
 
     return {
@@ -246,9 +247,18 @@ export function chatPage(options: {
                 }),
             ),
         isWritingForUser: () => replies.running().some(({ type }) => type === FOR_USER),
-        async writeForUser() {
-            const written = await ports.writeForUser(where());
-            if (written !== '') await done(box.add(written));
+        /** Why the user's next message couldn't be written for them. */
+        forUserFailure,
+        /** Returns at once: the menu that runs it takes nothing else until then. */
+        writeForUser() {
+            setForUserFailure(null);
+            void ports
+                .writeForUser(where())
+                .then((written) => (written === '' ? null : done(box.add(written))))
+                .catch((error: unknown) => setForUserFailure(textOf(error)));
+        },
+        dropForUserFailure() {
+            setForUserFailure(null);
         },
         async send() {
             const files = attached();

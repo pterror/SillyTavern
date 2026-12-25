@@ -86,6 +86,15 @@ function History(props: { history: string; ports: ChatPorts; attach: (page: Chat
             <Show when={page.isWritingForUser()}>
                 <Status tone="busy" text={text`Writing your message…`} />
             </Show>
+            <Show when={page.forUserFailure()}>
+                {(why) => (
+                    <Status
+                        tone="error"
+                        text={text`Your message wasn't written: ${why()}`}
+                        action={{ label: text`Dismiss`, onPress: page.dropForUserFailure }}
+                    />
+                )}
+            </Show>
             <Row>
                 <Attachments attached={page.attached()} onRemove={page.unattach} small />
             </Row>
