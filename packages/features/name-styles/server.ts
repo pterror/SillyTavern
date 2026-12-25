@@ -50,8 +50,9 @@ import type {
 
 export type Who = { user: User; session: string };
 
-// `world`: an entry's world, or the world's own id for a world; null if none.
-export type ThingRecord = { kind: ThingKind; world: string | null; nameStyle: unknown };
+// `world`: an entry's world, or the world's own id for a world; null if none. `binned`: it is in the recycle bin, where
+// it still gives its style to its name in what it wrote.
+export type ThingRecord = { kind: ThingKind; world: string | null; nameStyle: unknown; binned?: boolean };
 
 export type SharedRecord = SharedNameStyleRef & { name: string; nameStyle: unknown };
 
@@ -565,7 +566,7 @@ export function nameStylesFeature(ports: Ports, { renderedChanged }: { renderedC
             const thing = await open.stored(user, session);
             if (thing === null) return null;
             const [record] = await ports.readThings(user, [thing]);
-            if (!record) return 'gone';
+            if (!record || record.binned) return 'gone';
             const described = await ports.describe(user, thing, record.kind);
             return { name: described?.named.text ?? '' };
         },

@@ -376,7 +376,7 @@ export function nameStylesPorts({ libOf }) {
                     const shown = entryOf.get(e.id);
                     return shown ? { kind: 'entry', world: String(shown.book), nameStyle: jsonOf(shown.entry, NAME_STYLE_FIELD) } : null;
                 }
-                return { kind: /** @type {import('@st/name-styles/protocol').ThingKind} */ (kind), world: e.type === TYPE.book ? thing : null, nameStyle: jsonOf(e, NAME_STYLE_FIELD) };
+                return { kind: /** @type {import('@st/name-styles/protocol').ThingKind} */ (kind), world: e.type === TYPE.book ? thing : null, nameStyle: jsonOf(e, NAME_STYLE_FIELD), ...(e.binned ? { binned: true } : {}) };
             });
         },
         async describe(user, thing, kind) {
