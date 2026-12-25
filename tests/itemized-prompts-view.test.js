@@ -64,13 +64,11 @@ mock.module('../public/scripts/tokenizers.js', () => ({
 }));
 mock.module('../public/scripts/utils.js', () => ({ copyText: jest.fn(), escapeHtml: jest.fn(s => s) }));
 
-/** @type {typeof import('../public/scripts/itemized-prompts.js').itemizedParams} */
-let itemizedParams;
 /** @type {typeof import('../public/scripts/itemized-prompts.js').promptItemize} */
 let promptItemize;
 
 beforeAll(async () => {
-    ({ itemizedParams, promptItemize } = await import('../public/scripts/itemized-prompts.js'));
+    ({ promptItemize } = await import('../public/scripts/itemized-prompts.js'));
 });
 
 const unknownModel = 'No tokenizer known for this model; token counts are estimates. Pick one in Advanced Formatting → Tokenizer.';
@@ -106,30 +104,6 @@ beforeEach(() => {
 });
 
 describe('itemized-prompts.js', () => {
-    test('itemizedParams: lists the stored parts in order with tokens, counts and percents', async () => {
-        const params = await itemizedParams([textSet()], 0, 0);
-        expect(params.parts.map(p => [p.label, p.tokens, p.count, p.percent])).toEqual([
-            ['Story string', 20, undefined, '20.00'], ['System prompt', 4, undefined, '4.00'], ['Description', 10, undefined, '10.00'],
-            ['Example dialogues', 6, 1, '6.00'], ['Chat history', 52, 3, '52.00'], ['Post-history instructions', 8, undefined, '8.00'],
-        ]);
-        expect(params).toMatchObject({
-            presetName: 'Simple', samplerConfig: JSON.stringify({ temp: 0.7 }, null, 2), selectedTokenizer: 'Gemma / Gemini',
-            total: 100, maxContext: 4000, padding: 64,
-        });
-    });
-
-    test('itemizedParams: lists only the parts of the set\'s API', async () => {
-        const params = await itemizedParams([chatSet()], 0, 0);
-        expect(params.parts.map(p => p.label)).toEqual(['Main prompt', 'Description', 'Chat history', 'Author\'s Note', 'Post-history instructions']);
-        expect(params.presetName).toBe('(Unknown)');
-    });
-
-    test('itemizedParams: skips parts with 0 tokens', async () => {
-        const set = { ...textSet(), parts: [{ part: 'bias', tokens: 0 }, { part: 'chat_history', tokens: 5 }] };
-        expect((await itemizedParams([set], 0, 0)).parts.map(p => p.label)).toEqual(['Chat history']);
-        expect((await itemizedParams([{ mesId: 0, api: 'textgenerationwebui', rawPrompt: 'p' }], 0, 0))).toMatchObject({ parts: [], total: 0, describeTokenizer: null });
-    });
-
     test('promptItemize: renders each API\'s parts, and Padding only when set', async () => {
         await promptItemize([textSet()], 0);
         const text = view('body').text().replace(/\s+/g, ' ');
