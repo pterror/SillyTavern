@@ -5,6 +5,7 @@ import {
     Dialog,
     Facts,
     Field,
+    For,
     Note,
     Page,
     Picker,
@@ -13,6 +14,7 @@ import {
     Show,
     Split,
     Stack,
+    Status,
     Switch,
     TextField,
     chooseFiles,
@@ -25,8 +27,10 @@ import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 import { useTab } from '@st/page/app';
 import type { RecentKeys } from '../listing.ts';
-import { VIEW } from '../protocol.ts';
+import { VIEW, importWarnings } from '../protocol.ts';
 import type { AnyPreset, BuiltInKind, PresetFile, PresetsView } from '../protocol.ts';
+import { upstreamPartsOf } from '../upstream-files.ts';
+import type { UpstreamPart } from '../upstream-files.ts';
 import { GROUPS, listedByGroup } from './grouping.ts';
 import { useLevelName } from './level-name.ts';
 import type { LevelsView, PresetLevel } from './level-name.ts';
@@ -49,6 +53,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 const isFile = (value: unknown): value is PresetFile =>
     isRecord(value) && typeof value['name'] === 'string' && isRecord(value['settings']);
+
+/** A preset in a chosen file: this app's own (`kind` null), or a part of an upstream one. */
+type Found = ({ readonly kind: null } & PresetFile) | UpstreamPart;
 
 // The "Start from" choice meaning an empty preset; no preset key or built-in id is empty.
 const NOTHING = '';
@@ -73,7 +80,9 @@ export function PresetList(props: {
     const [selected, setSelected] = createSignal<string | null>(null);
     const [creating, setCreating] = createSignal(false);
     const [deleting, setDeleting] = createSignal<AnyPreset | null>(null);
-    const [overwriting, setOverwriting] = createSignal<PresetFile | null>(null);
+    const [overwriting, setOverwriting] = createSignal<readonly Found[] | null>(null);
+    // What the last import couldn't take over.
+    const [leftOut, setLeftOut] = createSignal<readonly string[]>([]);
 
     const all = () => view()?.all ?? [];
     const byKey = createMemo(() => new Map(all().map((preset) => [preset.key, preset])));
@@ -100,6 +109,7 @@ export function PresetList(props: {
         const result = await client.send(type, payload);
         // TODO(step 4): the page core's client types the server's refusal as a string; it is Data.
         if (!result.ok) throw text`Not done: ${result.error as Data}`;
+        return result.outcome;
     };
     const taken = (name: string) => all().some((preset) => preset.name === name);
     const switchAtTop = async (preset: AnyPreset, on: boolean) => {
@@ -115,9 +125,28 @@ export function PresetList(props: {
         } catch {
             parsed = undefined;
         }
-        if (!isFile(parsed)) throw text`That file holds no preset.`;
-        if (taken(parsed.name)) setOverwriting(parsed);
-        else await send('presets.all.import', { name: parsed.name, settings: parsed.settings, overwrite: false });
+        const found = isFile(parsed) ? [{ kind: null, ...parsed }] : upstreamPartsOf(parsed, file.name);
+        if (found.length === 0) throw text`That file holds no preset.`;
+        if (found.some(({ name }) => taken(name))) setOverwriting(found);
+        else await store(found);
+    };
+    const store = async (found: readonly Found[]) => {
+        setLeftOut([]);
+        const stored = new Set<string>();
+        for (const each of found) {
+            if (each.kind === null) {
+                const { name, settings: values } = each;
+                // oxlint-disable-next-line no-await-in-loop -- parts of one name go into one preset, in turn
+                await send('presets.all.import', { name, settings: values, overwrite: taken(name) });
+            } else {
+                // oxlint-disable-next-line no-await-in-loop -- as above
+                const outcome = await send('presets.upstream.import', { ...each, on: false });
+                const warnings = importWarnings(outcome);
+                setLeftOut((before) => [...before, ...warnings]);
+            }
+            stored.add(each.name);
+        }
+        if (stored.size === 1) setSelected(all().find((preset) => stored.has(preset.name))?.key ?? null);
     };
 
     const Detail = (detail: { preset: AnyPreset }): View => {
@@ -196,6 +225,11 @@ export function PresetList(props: {
                     <Button label={text`Import preset`} onPress={importFile} />
                 </Row>
             }
+            status={
+                <For each={leftOut()}>
+                    {(part) => <Status tone="warning" text={text`Not imported: ${part as Data}`} />}
+                </For>
+            }
         >
             {props.levels}
             <Split
@@ -270,7 +304,7 @@ export function PresetList(props: {
                 )}
             </Show>
             <Show when={overwriting()}>
-                {(file) => (
+                {(found) => (
                     <Dialog
                         title={text`Replace preset`}
                         onClose={() => setOverwriting(null)}
@@ -279,11 +313,7 @@ export function PresetList(props: {
                                 label={text`Replace`}
                                 tone="danger"
                                 onPress={async () => {
-                                    await send('presets.all.import', {
-                                        name: file().name,
-                                        settings: file().settings,
-                                        overwrite: true,
-                                    });
+                                    await store(found());
                                     setOverwriting(null);
                                 }}
                             />,
@@ -295,7 +325,10 @@ export function PresetList(props: {
                             />,
                         ]}
                     >
-                        <Note text={text`A preset of that name exists. Replace what it sets with the file’s?`} />
+                        <Note text={text`You already have these. Replace what they set with the file’s?`} />
+                        <For each={[...new Set(found().map(({ name }) => name))].filter(taken)}>
+                            {(name) => <Note text={text`${name as Data}`} />}
+                        </For>
                     </Dialog>
                 )}
             </Show>
@@ -307,7 +340,7 @@ export function PresetList(props: {
 function CreatePreset(props: {
     view: PresetsView | undefined;
     taken: (name: string) => boolean;
-    send: (type: string, payload: Record<string, unknown>) => Promise<void>;
+    send: (type: string, payload: Record<string, unknown>) => Promise<unknown>;
     done: (name: string | null) => void;
 }): View {
     const [name, setName] = createSignal('');

@@ -70,9 +70,11 @@ export type PresetsView = {
 // reasoning templates, text completion preset), plus a theme.
 export const UPSTREAM_KINDS = ['instruct', 'context', 'sysprompt', 'reasoning', 'preset', 'theme'] as const;
 export type UpstreamKind = (typeof UPSTREAM_KINDS)[number];
+// The kinds that are only imported: chat completion, NovelAI and KoboldAI presets.
+export const IMPORT_KINDS = [...UPSTREAM_KINDS, 'openai', 'novel', 'kobold'] as const;
+export type ImportKind = (typeof IMPORT_KINDS)[number];
 
 const name = v.pipe(v.string(), v.trim(), v.minLength(1));
-const kind = v.picklist(UPSTREAM_KINDS);
 export const actions = {
     // `from`: a level of the tab's range whose statements the new preset copies; `builtIn`: a `BuiltIn` id whose
     // statements it copies. Neither: the preset starts empty.
@@ -84,10 +86,15 @@ export const actions = {
     // `show`: then the level's statements of the preset's settings are removed, so the preset's values take effect.
     'presets.all.switchOn': v.object({ name, show: v.optional(v.boolean()) }),
     // Writes an upstream file's values into preset `name` (created if missing), then switches it on as `switchOn` with
-    // `show`. The outcome lists what couldn't be imported (`importWarnings`).
-    'presets.upstream.import': v.object({ kind, name, file: v.record(v.string(), v.unknown()) }),
+    // `show`, unless `on` is false. The outcome lists what couldn't be imported (`importWarnings`).
+    'presets.upstream.import': v.object({
+        kind: v.picklist(IMPORT_KINDS),
+        name,
+        file: v.record(v.string(), v.unknown()),
+        on: v.optional(v.boolean()),
+    }),
     // Outcome: one upstream file per kind, with settings as the tab's range resolves them (`exportedFiles`).
-    'presets.upstream.export': v.object({ kinds: v.array(kind) }),
+    'presets.upstream.export': v.object({ kinds: v.array(v.picklist(UPSTREAM_KINDS)) }),
 } satisfies ActionSchemas;
 
 /** Warnings from a `presets.upstream.import` outcome; [] if absent. */

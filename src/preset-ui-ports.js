@@ -26,7 +26,7 @@ function groupMetaOf(name) {
 /** Upstream settings section per preset kind. */
 const SECTION_OF = Object.freeze({
     instruct: 'template.instruct', context: 'template.context', sysprompt: 'template.sysprompt', reasoning: 'template.reasoning',
-    preset: 'preset.textgenerationwebui', theme: 'theme',
+    preset: 'preset.textgenerationwebui', theme: 'theme', openai: 'preset.openai', novel: 'preset.novel', kobold: 'preset.kobold',
 });
 
 /** File name when no preset supplies the values; matches upstream's master export labels. */
