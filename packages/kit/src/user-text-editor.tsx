@@ -1,5 +1,6 @@
 import { Show, createSignal, onCleanup, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
+import { focusesBy } from './focus.ts';
 import { TextView, useKit, useTextString } from './text.tsx';
 import type { UserTextEditorDrawn } from './text.tsx';
 import type { DocumentEdits, TextDocument, UserTextEditorProps } from './api.ts';
@@ -30,8 +31,19 @@ export function UserTextEditor(props: UserTextEditorProps): JSX.Element {
         });
         document.attach(drawn);
     };
+    let root: HTMLElement | undefined;
+    focusesBy(
+        untrack(() => props.focus),
+        () => root?.querySelector<HTMLElement>('textarea, [contenteditable="true"]')?.focus(),
+    );
     return (
-        <div data-kit="user-text-editor" data-grows={untrack(() => props.grows) === true ? '' : undefined}>
+        <div
+            ref={(element) => {
+                root = element;
+            }}
+            data-kit="user-text-editor"
+            data-grows={untrack(() => props.grows) === true ? '' : undefined}
+        >
             {drawer === undefined ? (
                 <Plain document={document} label={string(props.label)} at={untrack(() => props.at)} />
             ) : (

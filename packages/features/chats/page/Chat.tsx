@@ -1,0 +1,94 @@
+/** @jsxImportSource @st/kit */
+import { createMemo, onCleanup, untrack } from 'solid-js';
+import { Button, Feed, For, Note, Push, Row, Show, Stack, Status, UserTextEditor } from '@st/kit';
+import type { View } from '@st/kit';
+import { useTab } from '@st/page/app';
+import { text } from '@st/protocol/text';
+import { ActionButtons, ActionMenu, MessageBody, MessageTitle } from './Message.tsx';
+import { PLACED } from './actions.ts';
+import { shownHistory } from './line.ts';
+import { chatPage } from './model.ts';
+import type { ChatPage } from './model.ts';
+import type { ChatPorts } from './ports.ts';
+
+/** The chat of the tab it is drawn in. `attach`: told the page of each chat drawn, for actions run from outside it. */
+export function Chat(props: { ports: ChatPorts; attach: (page: ChatPage) => () => void }): View {
+    const { client } = useTab();
+    const history = createMemo(() => shownHistory(client));
+    return (
+        // Drawn anew for another history, so nothing typed or running here is taken to it.
+        <For
+            each={history() == null ? [] : [history()!]}
+            fallback={<Note text={history() === undefined ? text`Loading…` : text`This tab is in no chat.`} />}
+        >
+            {(shown) => <History history={shown} ports={props.ports} attach={props.attach} />}
+        </For>
+    );
+}
+
+function History(props: { history: string; ports: ChatPorts; attach: (page: ChatPage) => () => void }): View {
+    const tab = useTab();
+    const page = untrack(() =>
+        chatPage({ client: tab.client, history: props.history, ports: props.ports, tab: tab.id, track: tab.holdClose }),
+    );
+    onCleanup(untrack(() => props.attach(page)));
+    const newest = () => page.rows().at(-1) ?? null;
+    const isAnySelected = () => page.selection().messages.length > 0;
+    return (
+        <Stack>
+            <Feed
+                label={text`Messages`}
+                items={page.rows().map((row) => row.key)}
+                title={(key) => <Show when={page.row(key)}>{(row) => <MessageTitle page={page} row={row()} />}</Show>}
+                article={(key) => <Show when={page.row(key)}>{(row) => <MessageBody page={page} row={row()} />}</Show>}
+                follows
+                reveal={page.revealed()}
+                onFocused={page.setFocused}
+            />
+            <Show when={page.rows().length === 0 && page.line.isWhole()}>
+                <Note text={text`Nothing here yet.`} />
+            </Show>
+            <Show when={isAnySelected()}>
+                <Row>
+                    <Note text={text`${page.selection().messages.length} selected`} />
+                    <Button label={text`Unselect`} icon="clear" onPress={page.clearSelection} />
+                    {page.ports.brought(page.client, page.selection)}
+                </Row>
+            </Show>
+            {/* Keyed, so that the next deletion's Undo doesn't show how the last one's went. */}
+            <For each={page.undo() === null ? [] : [page.undo()!]}>
+                {(undo) => (
+                    <Row>
+                        <Status tone="info" text={undo.about} action={{ label: text`Undo`, onPress: undo.run }} />
+                        <Button label={text`Dismiss`} icon="close" iconOnly onPress={page.dropUndo} />
+                    </Row>
+                )}
+            </For>
+            <Show when={page.failure(null)}>
+                {(why) => (
+                    <Status
+                        tone="error"
+                        text={why()}
+                        action={{ label: text`Dismiss`, onPress: () => page.setFailure(null, null) }}
+                    />
+                )}
+            </Show>
+            <Show when={page.line.isLoaded()}>
+                <UserTextEditor
+                    document={page.box.document}
+                    label={text`Message`}
+                    placeholder={text`Write a message`}
+                    voice={untrack(page.voices.unsent)}
+                    focus={page.boxFocus}
+                    grows
+                />
+            </Show>
+            <Row>
+                <ActionMenu page={page} ids={PLACED.boxMenu} row={newest} />
+                <Push>
+                    <ActionButtons page={page} ids={PLACED.box} row={newest} />
+                </Push>
+            </Row>
+        </Stack>
+    );
+}

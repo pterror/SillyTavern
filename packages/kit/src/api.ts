@@ -646,6 +646,7 @@ export type UserTextEditorProps = {
     voice?: Voice | undefined;
     find?: boolean | undefined;
     grows?: boolean | undefined;
+    focus?: Focusable | undefined;
 };
 /**
  * Which undoable part holds focus, from `undoScopes()`: the part of the innermost `UndoScope` given it as `of` that

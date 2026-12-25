@@ -1,0 +1,246 @@
+/** @jsxImportSource @st/kit */
+import { createMemo, untrack } from 'solid-js';
+import {
+    Avatar,
+    Badge,
+    Button,
+    DateTime,
+    For,
+    MenuButton,
+    Name,
+    Note,
+    Push,
+    Row as Line,
+    Section,
+    Show,
+    Status,
+    UserText,
+    UserTextEditor,
+} from '@st/kit';
+import type { View } from '@st/kit';
+import { text } from '@st/protocol/text';
+import type { Data } from '@st/protocol/text';
+import { PLACED, chatAction } from './actions.ts';
+import type { ChatPage } from './model.ts';
+import type { Row } from './rows.ts';
+import { sameVoice } from './voices.ts';
+
+/** The actions `ids` that apply to `row`, as buttons. */
+export function ActionButtons(props: {
+    page: ChatPage;
+    ids: readonly string[];
+    row: () => Row | null;
+    iconOnly?: boolean;
+}): View {
+    const applying = createMemo(() => props.ids.filter((id) => chatAction(id).applies(props.page, props.row())), {
+        equals: (a, b) => a.join() === b.join(),
+    });
+    return (
+        <For each={applying()}>
+            {(id) => {
+                const { label, icon, tone, run } = chatAction(id);
+                return (
+                    <Button
+                        label={label}
+                        icon={icon}
+                        tone={tone}
+                        iconOnly={props.iconOnly === true}
+                        onPress={() => run(props.page, props.row())}
+                    />
+                );
+            }}
+        </For>
+    );
+}
+
+export function ActionMenu(props: { page: ChatPage; ids: readonly string[]; row: () => Row | null }): View {
+    const items = () =>
+        props.ids
+            .map(chatAction)
+            .filter(({ applies }) => applies(props.page, props.row()))
+            .map(({ label, icon, tone, run }) => ({
+                label,
+                icon,
+                tone,
+                onPress: () => run(props.page, props.row()),
+            }));
+    return (
+        <Show when={items().length > 0}>
+            <MenuButton label={text`More`} icon="more" iconOnly items={items()} />
+        </Show>
+    );
+}
+
+/** Who speaks in a row, when, and its state. */
+export function MessageTitle(props: { page: ChatPage; row: Row }): View {
+    const message = () => props.row.message;
+    // A reply in place of a message is its speaker's, who may be another.
+    const speaker = (): { id: string; avatar: string; name: string } | null => {
+        if (props.row.reply?.speaker && props.row.reply.error === null) return props.row.reply.speaker;
+        const id = message()?.speaker;
+        const known = id === undefined ? undefined : props.page.line.speaker(id);
+        return id === undefined || known === undefined ? null : { id, avatar: known.avatar, name: known.name };
+    };
+    const name = () => (speaker()?.name ?? message()?.name ?? '') as Data;
+    const isRunning = () => props.row.reply !== null && props.row.reply.error === null;
+    const tokens = () => message()?.extra['token_count'];
+    return (
+        <>
+            <Show when={speaker()}>
+                {(known) => (
+                    <Avatar
+                        label={text`${name()}`}
+                        of={props.page.ports.picture(known().avatar)}
+                        animated={props.page.ports.animated()}
+                    />
+                )}
+            </Show>
+            <Show when={name() !== ''} fallback={<Note text={props.row.reply ? text`Reply` : text`You`} />}>
+                <Show when={speaker()} fallback={<Note text={text`${name()}`} />}>
+                    {(known) => <Name name={name()} thing={known().id} />}
+                </Show>
+            </Show>
+            <Show when={!isRunning() && message()?.date}>{(date) => <DateTime at={date()} />}</Show>
+            <Show when={props.row.number}>{(number) => <Badge of="position" text={text`#${number()}`} />}</Show>
+            <Show when={!isRunning() && typeof tokens() === 'number'}>
+                <Badge of="tokens" text={text`${tokens() as number} tokens`} />
+            </Show>
+            <Show when={message()?.hidden}>
+                <Badge of="hidden" text={text`Not in prompts`} />
+            </Show>
+            <For each={message()?.bookmarks ?? []}>
+                {(bookmark) => (
+                    <Badge of="bookmark" text={bookmark === '' ? text`Bookmark` : text`Bookmark: ${bookmark}`} />
+                )}
+            </For>
+            <Show when={message()?.message != null && props.page.isSelected(message()!.message!)}>
+                <Badge of="selected" text={text`Selected`} />
+            </Show>
+        </>
+    );
+}
+
+/** What a row says and what can be done with it. */
+export function MessageBody(props: { page: ChatPage; row: Row }): View {
+    // A row is drawn for one page.
+    const page = untrack(() => props.page);
+    const row = () => props.row;
+    const message = () => row().message;
+    const id = () => message()?.message ?? null;
+    const running = () => (row().reply !== null && row().reply!.error === null ? row().reply : null);
+    const continued = () => (running()?.type === 'continue' ? message() : null);
+    const isEditing = () => id() !== null && running() === null && page.edits.isOpen(id()!);
+    const unfinished = () => (id() === null || isEditing() ? undefined : page.line.edit(id()!));
+
+    const source = (): Data => {
+        const reply = running();
+        if (reply !== null) return reply.text ?? continued()?.text ?? ('' as Data);
+        return row().sending ?? message()?.text ?? ('' as Data);
+    };
+    const reasoning = (): Data => {
+        const reply = running();
+        const stored = message()?.extra['reasoning'];
+        return (reply === null ? (typeof stored === 'string' ? stored : '') : reply.reasoning) as Data;
+    };
+    const voiceOf = (part: 'text' | 'reasoning') =>
+        createMemo(
+            () => {
+                const reply = running();
+                if (reply !== null) return page.voices.reply(reply, continued(), part);
+                const stored = message();
+                return stored === null ? page.voices.unsent() : page.voices.message(stored, part);
+            },
+            { equals: sameVoice },
+        );
+    const voice = voiceOf('text');
+    const reasoningVoice = voiceOf('reasoning');
+
+    const edit = (at: number) => {
+        if (id() !== null && running() === null) page.edits.open(id()!, at);
+    };
+    return (
+        <>
+            <Show when={reasoning() !== ''}>
+                <Section title={text`Reasoning`} collapsible>
+                    <UserText source={reasoning()} voice={reasoningVoice()} />
+                </Section>
+            </Show>
+            <For
+                each={isEditing() ? [id()!] : []}
+                fallback={
+                    <UserText
+                        source={source()}
+                        voice={voice()}
+                        onPress={id() === null || running() !== null ? undefined : edit}
+                    />
+                }
+            >
+                {(editing) => (
+                    <>
+                        <UserTextEditor
+                            document={page.edits.document(editing)}
+                            label={text`Edit message`}
+                            voice={voice()}
+                            at={page.edits.caretOf(editing)}
+                        />
+                        <Line>
+                            <ActionButtons page={page} ids={PLACED.edit} row={row} />
+                        </Line>
+                    </>
+                )}
+            </For>
+            <Show when={running()?.text === null && reasoning() === ''}>
+                <Status tone="busy" text={text`Waiting for the reply…`} />
+            </Show>
+            <Show when={row().sending !== null}>
+                <Status tone="busy" text={text`Sending…`} />
+            </Show>
+            <Show when={message()?.damaged}>
+                <Status tone="warning" text={text`Part of this message can’t be read.`} />
+            </Show>
+            <Show when={unfinished() !== undefined}>
+                <Status
+                    tone="info"
+                    text={text`This message has an unfinished edit.`}
+                    action={{ label: text`Go on editing`, onPress: () => edit(unfinished()!.length) }}
+                />
+            </Show>
+            <Show when={row().reply?.error}>
+                {(error) => (
+                    <Line>
+                        <Status tone="error" text={text`No reply: ${error()}`} />
+                        <Button label={text`Dismiss`} icon="close" onPress={() => page.dismiss(row().reply!.id)} />
+                    </Line>
+                )}
+            </Show>
+            <Show when={page.failure(row().key)}>
+                {(why) => (
+                    <Status
+                        tone="error"
+                        text={why()}
+                        action={{ label: text`Dismiss`, onPress: () => page.setFailure(row().key, null) }}
+                    />
+                )}
+            </Show>
+            <Show when={!isEditing() && row().sending === null}>
+                <Line>
+                    <Show when={running() !== null}>
+                        <ActionButtons page={page} ids={PLACED.running} row={row} />
+                    </Show>
+                    <Show when={running() === null}>
+                        <ActionButtons page={page} ids={PLACED.message} row={row} iconOnly />
+                        <ActionButtons page={page} ids={PLACED.reply} row={row} iconOnly />
+                        <ActionMenu page={page} ids={PLACED.messageMenu} row={row} />
+                        <Push>
+                            <ActionButtons page={page} ids={PLACED.versionBefore} row={row} iconOnly />
+                            <Show when={(message()?.count ?? 0) > 1}>
+                                <Badge of="version" text={text`${message()!.index + 1} of ${message()!.count}`} />
+                            </Show>
+                            <ActionButtons page={page} ids={PLACED.versionAfter} row={row} iconOnly />
+                        </Push>
+                    </Show>
+                </Line>
+            </Show>
+        </>
+    );
+}
