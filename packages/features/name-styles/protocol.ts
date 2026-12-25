@@ -38,7 +38,7 @@ export const NAME_STYLE_FIXED_READS = 3 + 2 * SHARED_NAME_STYLES_PER_RESOLUTION;
 export const FONT_BYTES_AT_MOST = 4 * 1024 * 1024;
 export { IMAGE_BYTES_AT_MOST } from './name-style.ts';
 
-export type ThingKind = 'entry' | 'world' | 'character' | 'persona' | 'bookmark' | 'tag' | 'group';
+export type ThingKind = 'entry' | 'world' | 'character' | 'bookmark' | 'tag' | 'history';
 
 // `world` null: owned by the user, available in every world.
 export type SharedNameStyleRef = { id: string; world: string | null };

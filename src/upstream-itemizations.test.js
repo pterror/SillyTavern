@@ -61,7 +61,7 @@ test('imports upstream chats with the map', async () => {
     ]));
     write('chats/nia/Same name.jsonl', jsonl([{ name: 'Nia', is_user: false, mes: 'a', extra: {} }]));
     write('chats/ori/Same name.jsonl', jsonl([{ name: 'Ori', is_user: false, mes: 'b', extra: {} }]));
-    write(`groups/${GROUP_ID}.json`, JSON.stringify({ id: GROUP_ID, name: 'Party', members: ['nia.png'], chats: ['Party chat'], fav: false }));
+    write(`groups/${GROUP_ID}.json`, JSON.stringify({ id: GROUP_ID, name: 'Party', members: ['nia.png', 'ori.png'], chats: ['Party chat'], fav: false }));
     write('group chats/Party chat.jsonl', jsonl([
         { chat_metadata: {} },
         { name: 'User', is_user: true, mes: 'Hey all.', extra: {} },
@@ -93,7 +93,7 @@ test('attaches entries to messages by position and lists the rest', async () => 
     assert.match(nia.unmatched[2].why, /no message position/);
     assert.deepEqual(await itemizationsOf({ avatar: 'nia.png' }, NIA_CHAT), [[0, 'p0'], [2, 'p2']]);
     assert.equal(party.status, 'stored');
-    assert.deepEqual(await itemizationsOf({ group: GROUP_ID }, 'Party chat'), [[1, 'g1']]);
+    assert.deepEqual(await itemizationsOf({ avatars: ['nia.png', 'ori.png'] }, 'Party chat'), [[1, 'g1']]);
 });
 
 test('stores nothing on a second run', async () => {

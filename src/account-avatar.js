@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import storage from 'node-persist';
-import sanitize from 'sanitize-filename';
 import { imageSize } from 'image-size';
 import writeFileAtomic from 'write-file-atomic';
 
@@ -120,8 +119,7 @@ async function shownImage(handle) {
     await openSettingsDocument(directories, handle);
     const settings = readAllSettings(directories);
     const persona = settings?.persona;
-    if (typeof persona !== 'string' || !persona) return null;
-    const entity = await lib.entity(TYPE.personaImage, sanitize(persona));
+    const entity = typeof persona === 'string' && /^\d+$/.test(persona) ? await lib.character(BigInt(persona)) : null;
     return entity ? { directories, entity, crop: null, custom: false } : null;
 }
 

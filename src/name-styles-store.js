@@ -6,7 +6,8 @@ import { FONT_BYTES_AT_MOST, IMAGE_BYTES_AT_MOST } from '@st/name-styles/protoco
 import { isEmptyNameStyle, storedImageUrl, storedNameStyle } from '@st/name-styles/name-style';
 import { FIELD, NAME_STYLE_FIELD, TYPE } from './library-codes.js';
 import { thumbnailsOf } from './thumbnail-urls.js';
-import { basedOn, historyWrites } from './entity-values.js';
+import { chatsShown } from './chats-shown.js';
+import { basedOn } from './entity-values.js';
 import { BOOKMARK_NAME_STYLE } from './bookmark-name-styles.js';
 import { FONT_FIELD, SHARED_NAME_STYLE_FIELD, WORLD_PICTURE_FIELD } from './world-info-engine.js';
 
@@ -18,8 +19,7 @@ export const MARK_FIELD = 'mark';
 export const USER_SHARED_FIELD = 'shared:';
 const BOOKMARK_THING = 'bookmark-';
 
-const KINDS = new Map([[TYPE.place, 'entry'], [TYPE.book, 'world'], [TYPE.character, 'character'], [TYPE.persona, 'persona'], [TYPE.tag, 'tag'], [TYPE.group, 'group']]);
-const TYPES_WITH_HISTORY = new Set([TYPE.entry, TYPE.persona]);
+const KINDS = new Map([[TYPE.place, 'entry'], [TYPE.book, 'world'], [TYPE.character, 'character'], [TYPE.tag, 'tag'], [TYPE.history, 'history']]);
 
 /**
  * @typedef {import('./library-engine.js').LibraryEngine} LibraryEngine
@@ -198,14 +198,12 @@ function created(lib, id, key, records) {
  * @param {string | number} field
  * @param {unknown} before
  * @param {unknown} value undefined deletes the field
- * @param {ReturnType<typeof historyWrites> | null} writes
  */
-function fieldRecords(entity, field, before, value, writes) {
+function fieldRecords(entity, field, before, value) {
     const was = before === undefined ? undefined : JSON.stringify(before);
     const json = value === undefined ? undefined : JSON.stringify(value);
     if (was === json) return [];
-    if (json === undefined) return writes ? writes.delete(entity, field) : [{ kind: 'valueDelete', entity, field }];
-    return writes ? writes.json(entity, field, json, was) : [{ kind: 'jsonValue', entity, field, json }];
+    return [json === undefined ? { kind: 'valueDelete', entity, field } : { kind: 'jsonValue', entity, field, json }];
 }
 
 /**
@@ -260,7 +258,7 @@ export function nameStylesPorts({ libOf }) {
         const next = edit(before);
         if ('rejected' in next) return /** @type {{ rejected: string }} */ (next);
         const owner = created(lib, id, USER_NAME_STYLES, records);
-        records.push(...basedOn(entity, fieldRecords(owner, field, before, Object.keys(next).length === 0 ? undefined : next, null)));
+        records.push(...basedOn(entity, fieldRecords(owner, field, before, Object.keys(next).length === 0 ? undefined : next)));
         if (records.length > 0) await lib.store.commit(records);
         return 'ok';
     });
@@ -280,7 +278,7 @@ export function nameStylesPorts({ libOf }) {
                 if (!before) return 'missing';
                 const next = edit(before.nameStyle);
                 if ('rejected' in next) return next;
-                records.push(...basedOn(entity, fieldRecords(owner, field, before, { name: before.name, nameStyle: next }, null)));
+                records.push(...basedOn(entity, fieldRecords(owner, field, before, { name: before.name, nameStyle: next })));
                 if (records.length > 0) await commit(records);
                 return 'ok';
             });
@@ -301,7 +299,7 @@ export function nameStylesPorts({ libOf }) {
                 if (isEmptyNameStyle(next)) {
                     if (id !== null) records.push({ kind: 'entityDelete', entity: id });
                 } else {
-                    records.push(...basedOn(entity, fieldRecords(created(lib, id, key, records), NAME_STYLE_FIELD, before, next, null)));
+                    records.push(...basedOn(entity, fieldRecords(created(lib, id, key, records), NAME_STYLE_FIELD, before, next)));
                 }
                 if (records.length > 0) await lib.store.commit(records);
                 return 'ok';
@@ -333,8 +331,7 @@ export function nameStylesPorts({ libOf }) {
             const before = jsonOf(stored, NAME_STYLE_FIELD);
             const next = edit(before);
             if ('rejected' in next) return next;
-            const writes = TYPES_WITH_HISTORY.has(entity.type) ? historyWrites(await lib.stamper(actor, records)) : null;
-            records.push(...basedOn(stored, fieldRecords(entity.id, NAME_STYLE_FIELD, before, isEmptyNameStyle(next) ? undefined : next, writes)));
+            records.push(...basedOn(stored, fieldRecords(entity.id, NAME_STYLE_FIELD, before, isEmptyNameStyle(next) ? undefined : next)));
             if (records.length > 0) await lib.store.commit(records);
             return /** @type {const} */ ('ok');
         };
@@ -416,12 +413,12 @@ export function nameStylesPorts({ libOf }) {
                 const name = jsonOf(entity, FIELD.name);
                 return { named: named(typeof name === 'string' ? name : ''), picture: pictureOf(entity) };
             }
-            if (entity.type === TYPE.persona) {
-                const name = jsonOf(entity, 'name');
-                const [image] = await lib.entities(await lib.ids(TYPE.personaImage, [entity.key]));
-                return { named: named(typeof name === 'string' ? name : ''), picture: pictureOf(image) };
+            if (entity.type === TYPE.history) {
+                const [chat] = await chatsShown(lib, [{ tree: entity.id, at: null }]);
+                const [picture] = chat.picture.collage ? [] : chat.picture.images;
+                return { named: named(chat.name ?? chat.people.map(p => p.name).join(', ')), picture: picture ? picture.still ?? picture.url : null };
             }
-            if (entity.type === TYPE.tag || entity.type === TYPE.group) {
+            if (entity.type === TYPE.tag) {
                 const name = jsonOf(entity, FIELD.name);
                 return { named: named(typeof name === 'string' ? name : ''), picture: null };
             }
@@ -482,7 +479,7 @@ export function nameStylesPorts({ libOf }) {
                 const [entity] = await lib.entities([owner], { fields: [field], lists: [] });
                 const before = /** @type {{ name: string, nameStyle: unknown } | undefined} */ (jsonOf(entity, field));
                 if (!before) return 'missing';
-                records.push(...basedOn(entity, fieldRecords(owner, field, before, { ...before, name }, null)));
+                records.push(...basedOn(entity, fieldRecords(owner, field, before, { ...before, name })));
                 if (records.length > 0) await commit(records);
                 return 'ok';
             });
