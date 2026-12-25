@@ -233,7 +233,13 @@ export type Part = Messages & { next: string | null };
 export type Present = { id: string; avatar: string; name: Data; muted: boolean };
 export type Who = { id: string; avatar: string; name: Data; played: boolean; present: boolean };
 export type Held = { key: string; value: unknown; at: string | null };
-export type ChatOf = { history: string; at: string | null; bookmark: Data | null; played: boolean; last: number | null };
+export type ChatOf = {
+    history: string;
+    at: string | null;
+    bookmark: Data | null;
+    played: boolean;
+    last: number | null;
+};
 export type Info = {
     name?: Data | null;
     picture?: string | null;
@@ -261,13 +267,15 @@ export type Draft = {
 
 // The end of the tab's line, the last message first. At a start `at` is null and the only message is the greeting
 // shown, if someone there has one. `more`: there are messages above these.
-export type LineView = {
-    history: string;
-    at: string | null;
-    more: boolean;
-    present: Present[];
-    draft: Draft | null;
-} & Messages | null;
+export type LineView =
+    | ({
+          history: string;
+          at: string | null;
+          more: boolean;
+          present: Present[];
+          draft: Draft | null;
+      } & Messages)
+    | null;
 
 // `edits`: the unfinished edits' texts, by message. `includes`: by message, the newest of this tab's own writes that
 // its edit has; `box`: the newest the unsent text (`LineView.draft`) has.

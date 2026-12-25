@@ -36,7 +36,9 @@ export function activationsFeature(ports: Ports) {
                 const entries = (await ports.panel(context.user, reply))?.entries ?? [];
                 if (chosen.has(reply)) return entries;
                 return entries.filter((entry) =>
-                    entry.keys.some((key) => key.where.some((where) => 'message' in where && chosen.has(where.message))),
+                    entry.keys.some((key) =>
+                        key.where.some((where) => 'message' in where && chosen.has(where.message)),
+                    ),
                 );
             }),
         );

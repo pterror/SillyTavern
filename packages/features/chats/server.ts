@@ -43,10 +43,12 @@ export type Written = { refused: string } | { outcome?: unknown };
 
 type WriteOf<T> = T extends `${string}.${infer Name}` ? Name : never;
 export type Changes = {
-    [T in Exclude<keyof Actions, 'chats.more'> as `${T extends `messages.${string}` ? 'message' : 'chat'}${Capitalize<WriteOf<T>>}`]: (
-        context: ViewContext,
-        payload: Actions[T],
-    ) => Promise<Written>;
+    [
+        T in Exclude<
+            keyof Actions,
+            'chats.more'
+        > as `${T extends `messages.${string}` ? 'message' : 'chat'}${Capitalize<WriteOf<T>>}`
+    ]: (context: ViewContext, payload: Actions[T]) => Promise<Written>;
 };
 
 export type Ports = Reads & Changes;
