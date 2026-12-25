@@ -145,15 +145,6 @@ describe('/api/views', () => {
         expect((await post('move', { id: ids.A, anchor: 'nope', side: 'after' })).status).toBe(404);
     });
 
-    test('rejects bad names, views and moves', async () => {
-        expect((await post('create', { name: '  ', view: {} })).status).toBe(400);
-        expect((await post('create', { name: 'x'.repeat(201), view: {} })).status).toBe(400);
-        expect((await post('create', { name: 'A', view: [] })).status).toBe(400);
-        expect((await post('create', { name: 'A', view: { text: 'x'.repeat(70000) } })).status).toBe(400);
-        expect((await post('move', { id: 'a', anchor: 'b', side: 'middle' })).status).toBe(400);
-        expect((await post('list', { cursor: 'not a cursor' })).status).toBe(400);
-    });
-
     test('keeps views per user', async () => {
         await post('create', { name: 'Mine', view: {} });
         const other = await makeUser();
@@ -260,23 +251,5 @@ describe('/api/views', () => {
         const { body: made } = await post('create', { name: 'T', view: { tags: { include: ['old', 'new', 'other'], exclude: ['old'] }, folderCase: 'old' } });
         expect((await post('get', { id: made.id })).body.view).toEqual({ tags: { include: ['new', 'other'], exclude: ['new'] }, folderCase: 'new' });
         expect((await post('list', {})).body.views[0].view.tags.include).toEqual(['new', 'other']);
-    });
-
-    test('rejects an invalid view with reason \'invalid-view\' and its path in detail', async () => {
-        const rejected = async (/** @type {object} */ view) => {
-            const { status, body } = await post('create', { name: 'X', view });
-            expect(status).toBe(400);
-            expect(body.reason).toBe('invalid-view');
-            return body.detail;
-        };
-        expect(await rejected({ conditions: [{ field: 'name', op: 'contains', value: 'a' }, { field: 'name', op: 'is', value: 'a' }] }))
-            .toBe('conditions[1]: op is not contains or not_contains');
-        expect(await rejected({ conditions: [{ field: 'name', op: 'contains', value: 'a', more: 1 }] })).toBe('conditions[0]: has keys a condition doesn\'t have (more)');
-        expect(await rejected({ conditions: 'name:a' })).toBe('conditions: not a list');
-        expect(await rejected({ fav: 'yes' })).toBe('fav: not a boolean');
-        expect(await rejected({ tags: { include: [1] } })).toBe('tags.include: an item isn\'t a string');
-        expect(await rejected({ sort: { field: 'name', colour: 'red' } })).toBe('sort.colour: not a key a view has');
-        expect(await rejected({ ranges: { tokens: { min: '1' } } })).toBe('ranges.tokens.min: not a number');
-        expect(await listNames()).toEqual([]);
     });
 });

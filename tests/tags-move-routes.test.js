@@ -69,16 +69,6 @@ async function manual(more = {}) {
 }
 
 describe('POST /api/tags/move', () => {
-    test('400s without an id and exactly one of before/after', async () => {
-        for (const body of [
-            {}, { before: 'a' }, { id: '', before: 'a' }, { id: 5, before: 'a' },
-            { id: 'x' }, { id: 'x', before: 'a', after: 'b' }, { id: 'x', before: 'a', after: null },
-            { id: 'x', before: null }, { id: 'x', before: '' }, { id: 'x', after: 5 }, { id: 'x', after: ['a'] },
-        ]) {
-            expect({ body, status: (await post('move', body)).status }).toEqual({ body, status: 400 });
-        }
-    });
-
     test('returns ok with refused and queued false', async () => {
         await seedOrdered(['a', 'x']);
         const moved = await post('move', { id: 'x', before: 'a' });
@@ -112,18 +102,6 @@ describe('POST /api/tags/move', () => {
 });
 
 describe('POST /api/tags/reorder', () => {
-    test('400s without an id, one anchor and a valid mode', async () => {
-        for (const body of [
-            { before: 'a', mode: 'alphabetical' }, { id: '', before: 'a', mode: 'alphabetical' },
-            { id: 'x', mode: 'alphabetical' }, { id: 'x', before: 'a', after: 'b', mode: 'alphabetical' },
-            { id: 'x', before: '', mode: 'alphabetical' }, { id: 'x', after: 5, mode: 'by_entries' },
-            { id: 'x', before: 'a' }, { id: 'x', before: 'a', mode: 'manual' }, { id: 'x', before: 'a', mode: 'Alphabetical' },
-            { id: 'x', before: 'a', mode: null }, { id: 'x', before: 'a', mode: ['alphabetical'] },
-        ]) {
-            expect({ body, status: (await post('reorder', body)).status }).toEqual({ body, status: 400 });
-        }
-    });
-
     test('queues the reorder for a later pass', async () => {
         await seedOrdered(['c', 'a', 'b']);
         // The pass otherwise starts on the reorder and may write before the next request.

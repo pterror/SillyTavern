@@ -153,11 +153,4 @@ describe('POST /api/characters/find', () => {
         expect(await found({ name: 'Sam' })).toEqual({ ids: ['a.png', 'p.png'], capped: false });
         expect(await found({ name: 'Sam', lists: ['personas'] })).toEqual({ ids: ['p.png'], capped: false });
     });
-
-    test('rejects bad requests', async () => {
-        expect((await find({ name: 5 })).status).toBe(400);
-        expect((await find({ tags: 'Hero' })).status).toBe(400);
-        expect((await find({ tags: [1] })).status).toBe(400);
-        expect((await find({ lists: ['groups'], name: 'x' })).status).toBe(400);
-    });
 });

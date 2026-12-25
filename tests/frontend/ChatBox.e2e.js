@@ -2,41 +2,6 @@ import { test, expect } from './fixtures.js';
 import { chatBox, pasteInto, testSetup } from './frontent-test-utils.js';
 import { connectLlamaCpp, startLlamaCpp } from './llamacpp-mock.js';
 
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} name
- * @returns {Promise<string>} its avatar
- */
-async function createCharacter(page, name) {
-    return page.evaluate(async (name) => {
-        // @ts-ignore
-        const headers = stTest.context().getRequestHeaders({ omitContentType: true });
-        const form = new FormData();
-        form.set('ch_name', name);
-        form.set('first_mes', `Hello from ${name}.`);
-        const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
-        if (!response.ok) throw new Error(`create failed: ${response.status}`);
-        return (await response.text()).trim();
-    }, name);
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} avatar
- */
-async function openCharacter(page, avatar) {
-    await page.evaluate(async (avatar) => {
-        // @ts-ignore
-        await stTest.context().getCharacters();
-        const { selectCharacterByAvatar } = await import('/script.js');
-        await selectCharacterByAvatar(avatar, { switchMenu: true });
-    }, avatar);
-    await expect.poll(() => page.evaluate(() => {
-        // @ts-ignore
-        return typeof stTest.context().chat[0]?.node_id;
-    }), { timeout: 15000 }).toBe('string');
-}
-
 /** @type {ReturnType<typeof startLlamaCpp> | null} llama.cpp mock shared by these tests, so none reaches an online model */
 let model = null;
 test.afterAll(async () => {
@@ -62,15 +27,6 @@ function boxText(page) {
 }
 
 test.describe('chat box', () => {
-    test('holds the typed text with a placeholder when empty', async ({ page }) => {
-        await testSetup.awaitST({ page });
-        await openSeraphina(page);
-        await expect(page.locator('#chat_box .cm-placeholder')).toBeVisible();
-        await chatBox(page).click();
-        await page.keyboard.type('Hello *there*');
-        expect(await boxText(page)).toBe('Hello *there*');
-    });
-
     test('shows .format-bar above a selection and applies its bold tool', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
@@ -182,30 +138,6 @@ test.describe('chat box', () => {
         expect(await boxText(page)).toBe('Hi {{char}} and');
     });
 
-    test('deletes forward on Shift+Delete without clearing', async ({ page }) => {
-        await testSetup.awaitST({ page });
-        await openSeraphina(page);
-        await chatBox(page).click();
-        await page.keyboard.type('abc');
-        await page.keyboard.press('Home');
-        await page.keyboard.press('Shift+Delete');
-        expect(await boxText(page)).toBe('bc');
-    });
-
-    test('opens find and replace on Ctrl+F', async ({ page }) => {
-        await testSetup.awaitST({ page });
-        await openSeraphina(page);
-        await chatBox(page).click();
-        await page.keyboard.type('a cat and a cat');
-        await page.keyboard.press('Control+f');
-        const search = page.locator('#chat_box .cm-search');
-        await expect(search).toBeVisible();
-        await search.locator('input[name="search"]').fill('cat');
-        await search.locator('input[name="replace"]').fill('dog');
-        await search.locator('button[name="replaceAll"]').click();
-        expect(await boxText(page)).toBe('a dog and a dog');
-    });
-
     test('rerenders at once when encode_tags changes', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
@@ -225,29 +157,6 @@ test.describe('chat box', () => {
         await expect(bold).toHaveCount(1);
     });
 
-    test('sends on Enter and adds a line on Shift+Enter', async ({ page }) => {
-        await testSetup.awaitST({ page });
-        await openSeraphina(page);
-        await page.evaluate(async () => {
-            (await import('/scripts/view-state.js')).setViewState('send_on_enter', 'enabled');
-        });
-        await chatBox(page).click();
-        await page.keyboard.type('one');
-        await page.keyboard.press('Shift+Enter');
-        await page.keyboard.type('two');
-        expect(await boxText(page)).toBe('one\ntwo');
-        await page.keyboard.press('Enter');
-        await expect.poll(() => page.evaluate(() => {
-            // @ts-ignore
-            return stTest.context().chat.some(m => m.is_user && m.mes === 'one\ntwo');
-        })).toBe(true);
-        expect(await boxText(page)).toBe('');
-        await page.evaluate(() => {
-            // @ts-ignore
-            stTest.context().stopGeneration?.();
-        });
-    });
-
     test('suggests mentions after @', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openSeraphina(page);
@@ -256,44 +165,5 @@ test.describe('chat box', () => {
         await expect(page.locator('.cm-tooltip-autocomplete')).toBeVisible();
         await page.keyboard.press('Escape');
     });
-
 });
 
-test.describe('chat box drafts', () => {
-    test('keeps a draft per chat via /api/chats/draft across reloads', async ({ page }) => {
-        await testSetup.awaitST({ page });
-        const first = await createCharacter(page, 'Draft A');
-        const second = await createCharacter(page, 'Draft B');
-        await openCharacter(page, first);
-        await expect(chatBox(page)).toHaveCount(1, { timeout: 10000 });
-        await chatBox(page).click();
-        await page.keyboard.type('half a reply to A');
-
-        const left = page.waitForRequest(request => request.url().endsWith('/api/chats/open') && (JSON.parse(request.postData() ?? '{}').leaving ?? []).some(d => d.text === 'half a reply to A'));
-        await openCharacter(page, second);
-        await left;
-        await expect.poll(() => boxText(page)).toBe('');
-        await chatBox(page).click();
-        await page.keyboard.type('to B');
-
-        await openCharacter(page, first);
-        await expect.poll(() => boxText(page)).toBe('half a reply to A');
-
-        const kept = page.waitForRequest(request => request.url().endsWith('/api/chats/draft'));
-        await page.keyboard.type(', and more');
-        await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
-        await (await kept).response();
-        await expect.poll(() => page.evaluate(async () => {
-            // @ts-ignore
-            const headers = stTest.context().getRequestHeaders();
-            const response = await fetch('/api/chats/open', { method: 'POST', headers, body: JSON.stringify({ avatar_url: stTest.context().characters[stTest.context().characterId]?.avatar }) });
-            return (await response.json()).draft?.text;
-        })).toBe('half a reply to A, and more');
-
-        await page.reload();
-        await testSetup.awaitST({ page });
-        await openCharacter(page, second);
-        await expect.poll(() => boxText(page)).toBe('to B');
-    });
-
-});

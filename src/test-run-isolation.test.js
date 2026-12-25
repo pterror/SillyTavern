@@ -15,8 +15,8 @@ test('reads the run config with its data root in the run', () => {
 });
 
 test('rejects the installation config and data root', () => {
-    assert.throws(() => setConfigFilePath(path.join(serverDirectory, 'config.yaml')), /must be under its run root/);
-    assert.throws(() => { globalThis.DATA_ROOT = path.join(serverDirectory, 'data'); }, /must be under its run root/);
+    assert.throws(() => setConfigFilePath(path.join(serverDirectory, 'config.yaml')), /test run config must be under/);
+    assert.throws(() => { globalThis.DATA_ROOT = path.join(serverDirectory, 'data'); }, /data root must be under its run root/);
     assert.equal(getConfigFilePath(), path.join(runRoot, 'config.yaml'));
     assert.equal(globalThis.DATA_ROOT, path.join(runRoot, 'data'));
 });

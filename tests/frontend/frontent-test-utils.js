@@ -119,28 +119,6 @@ export function characterRows(page) {
 }
 
 /**
- * The visible Characters page's search bar; clicks the search button first if the bar is hidden.
- * @param {import('@playwright/test').Page} page
- */
-export async function characterSearchBar(page) {
-    const bar = charactersPage(page).locator('[id$="-character_search_bar"]');
-    if (!(await bar.isVisible())) await charactersButton(page, 'search').click();
-    await expect(bar).toBeVisible();
-    return bar;
-}
-
-/**
- * The `idPrefix` of the visible Characters page's list, for `characterLists().find(list => list.idPrefix === prefix)`
- * in the page.
- * @param {import('@playwright/test').Page} page
- * @returns {Promise<string>}
- */
-export async function characterListPrefix(page) {
-    const id = await charactersPage(page).locator('[id$="-character_search_bar"]').getAttribute('id');
-    return String(id).replace(/-character_search_bar$/, '');
-}
-
-/**
  * Opens the Characters page from the rail unless it is visible, then awaits `showCharactersPage()`.
  * @param {import('@playwright/test').Page} page
  */
@@ -271,18 +249,6 @@ export async function cacheGroups(page, ids) {
         return ids.filter(id => !cachedGroups.has(id));
     }, ids);
     if (missing.length > 0) throw new Error(`cacheGroups: no such groups: ${missing.join(', ')}`);
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} name
- * @returns {Promise<string|undefined>}
- */
-export async function findCharacterAvatarByName(page, name) {
-    return page.evaluate(async (name) => {
-        const { findCharAsync } = await import('/scripts/utils.js');
-        return (await findCharAsync({ name, allowAvatar: false, insensitive: false, preferCurrentChar: false, quiet: true }))?.avatar;
-    }, name);
 }
 
 /**
@@ -471,18 +437,6 @@ export async function createPersona(page, name) {
         const cell = personaGrid(personas).locator('[data-item]').filter({ has: page.locator('[data-part=title]', { hasText: new RegExp(`^${name}$`) }) });
         await expect(cell).toHaveCount(1);
         return /** @type {string} */ (await cell.getAttribute('data-item'));
-    });
-}
-
-/**
- * Puts the persona in use with a press on its cell, at the level the Personas page's level range selects.
- * @param {import('@playwright/test').Page} page
- * @param {string} avatar
- */
-export async function usePersona(page, avatar) {
-    await inPersonasPage(page, async (personas) => {
-        await personaCell(personas, avatar).click();
-        await expect(personaCell(personas, avatar)).toHaveAttribute('aria-current', 'true');
     });
 }
 

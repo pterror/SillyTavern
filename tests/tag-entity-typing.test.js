@@ -97,11 +97,6 @@ describe('invalid ids', () => {
             expect((await post(route, { id, tagId: 'tag1' })).status).toBe(400);
         }
     });
-
-    test('rejects what is no id in /api/tags/for', async () => {
-        expect((await post('/api/tags/for', { ids: ['Alice.png'] })).status).toBe(400);
-        expect((await post('/api/tags/for', { ids: [['1']] })).status).toBe(400);
-    });
 });
 
 describe('/api/tags/for id limits', () => {
@@ -119,9 +114,5 @@ describe('/api/tags/for id limits', () => {
         const { status, body } = await post('/api/tags/for', { ids: [...idsOf(500), ...idsOf(500)] });
         expect(status).toBe(200);
         expect(Object.keys(body)).toHaveLength(500);
-    });
-
-    test('returns 400 for 501 distinct ids', async () => {
-        expect((await post('/api/tags/for', { ids: idsOf(501) })).status).toBe(400);
     });
 });

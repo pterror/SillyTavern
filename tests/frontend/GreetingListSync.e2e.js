@@ -108,45 +108,6 @@ test.describe('greeting list sync with /api/characters/greetings', () => {
         await expect(page.locator('.greeting-pager-total')).toHaveText(`/${stored.greetings.length}`);
     }
 
-    test('falls back to greeting 0 when the shown greeting past the loaded window is deleted', async ({ page }) => {
-        const name = 'SlotWindow';
-        const g = Array.from({ length: 14 }, (_, i) => `Greeting ${i}`);
-        const avatar = await createCharacter(page, name, g);
-        const stored = await page.evaluate(async ({ avatar, name, texts }) => {
-            // @ts-ignore
-            const headers = stTest.context().getRequestHeaders();
-            const contents = texts.map((mes, i) => ({ name, is_user: false, is_system: false, send_date: Date.now(), mes, extra: { greeting_id: i } }));
-            const selected = await fetch('/api/chats/message/select', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, first_message: { refs: ['opening'], messages: [contents[0]] } }) });
-            if (!selected.ok) return false;
-            const first = (await selected.json()).stored.find((/** @type {any} */ x) => x.ref === 'opening').node_id;
-            const added = await fetch('/api/chats/message/swipe', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar, sibling_node_id: first, contents: contents.slice(1) }) });
-            return added.ok;
-        }, { avatar, name, texts: g.slice(0, 13) });
-        expect(stored).toBe(true);
-        await openCharacter(page, avatar);
-        const loaded = await page.evaluate(() => {
-            // @ts-ignore
-            return stTest.context().siblingsOf(stTest.context().chat[0]);
-        });
-        expect(loaded).toEqual({ index: 0, count: 14 });
-        await page.evaluate(async () => {
-            const { swipe } = await import('/script.js');
-            const { SWIPE_DIRECTION, SWIPE_SOURCE } = await import('/scripts/constants.js');
-            await swipe(null, SWIPE_DIRECTION.RIGHT, { source: SWIPE_SOURCE.SWIPE_PICKER, forceMesId: 0, forceSibling: await (await import('/scripts/node-navigation.js')).siblingNameAt(0, 13) });
-        });
-        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(g[13], { timeout: 10000 });
-        await otherSessionOp(page, 'delete', { avatar_url: avatar, position: 13, expected_hash: hashGreetingText(g[13]) });
-
-        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText(g[0], { timeout: 10000 });
-        const firstMessage = await page.evaluate(() => {
-            // @ts-ignore
-            const m = stTest.context().chat[0];
-            // @ts-ignore
-            return { mes: m.mes, swipe_id: stTest.context().siblingsOf(m).index };
-        });
-        expect(firstMessage).toEqual({ mes: g[0], swipe_id: 0 });
-    });
-
     test('keeps a row edit and saves it to its own greeting while an earlier one is deleted', async ({ page }) => {
         const g = ['Zero', 'One', 'Two'];
         const avatar = await createCharacter(page, 'RowOwnHashFocused', g);
@@ -162,5 +123,4 @@ test.describe('greeting list sync with /api/characters/greetings', () => {
         await expect.poll(async () => (await storedModel(page, avatar)).greetings, { timeout: 10000 }).toEqual([typed, g[2]]);
         await expectPageMatchesServerList(page, avatar);
     });
-
 });

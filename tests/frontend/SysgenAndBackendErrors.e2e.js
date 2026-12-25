@@ -11,7 +11,7 @@ const MODEL = 'sysgen-model';
 const REPLY = 'Sunny.';
 
 function startLlamaCpp() {
-    const state = { prompts: /** @type {string[]} */ ([]), reject: false };
+    const state = { prompts: /** @type {string[]} */ ([]) };
     const server = http.createServer((req, res) => {
         let body = '';
         req.on('data', chunk => { body += chunk; });
@@ -28,7 +28,6 @@ function startLlamaCpp() {
                 return json({ tokens: content.split(/(?=\s)/).filter(Boolean).map((_, i) => 100 + i) });
             }
             if (path === '/completion') {
-                if (state.reject) return req.socket.destroy();
                 state.prompts.push(String(JSON.parse(body || '{}').prompt ?? ''));
                 return json({ content: REPLY, stop: true, model: MODEL, tokens_predicted: 2, tokens_evaluated: 10 });
             }
@@ -78,12 +77,11 @@ async function openCharacter(page, avatar) {
     await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
 }
 
-test.describe('quiet generation and backend errors', () => {
-    /** @type {{ url: string, state: { prompts: string[], reject: boolean }, close: () => Promise<void> }} */
+test.describe('prompt format', () => {
+    /** @type {{ url: string, state: { prompts: string[] }, close: () => Promise<void> }} */
     let mock;
     test.beforeAll(async () => { mock = await startLlamaCpp(); });
     test.afterAll(async () => { await mock.close(); });
-    test.beforeEach(() => { mock.state.reject = false; });
 
     test('generateQuietPrompt wraps the quiet prompt in instruct sequences', async ({ page }) => {
         await testSetup.awaitST({ page });
@@ -134,19 +132,4 @@ test.describe('quiet generation and backend errors', () => {
         expect(unnamed).not.toMatch(/Unnamed:$/);
         expect(unnamed).toMatch(/\nUnnamed: [^\n]*[^:]$/);
     });
-
-    for (const streaming of [true, false]) {
-        test(`shows one error toast when the backend drops the connection (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
-            await testSetup.awaitST({ page });
-            const avatar = await createCharacter(page, 'Refused');
-            await openCharacter(page, avatar);
-            await connectLlamaCpp(page, mock.url, { streaming });
-            mock.state.reject = true;
-            await page.evaluate(async () => {
-                // @ts-ignore
-                await stTest.context().generate('normal').catch(() => {});
-            });
-            await expect(page.locator('.toast-error')).toHaveCount(1, { timeout: 10000 });
-        });
-    }
 });

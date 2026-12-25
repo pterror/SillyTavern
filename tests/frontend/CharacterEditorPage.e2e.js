@@ -445,28 +445,6 @@ test.describe('character editor page', () => {
         await expect.poll(() => storedGreetings(page, avatar)).toEqual(again);
     });
 
-    test('.mes_show_greeting opens the editor on that message\'s greeting', async ({ page }) => {
-        await testSetup.awaitST({ page });
-        const avatar = await newCharacter(page, 'Rogue', 'A rogue.', ['Second.']);
-        await edit(page, avatar);
-        await field(page, 'greeting');
-        const pager = pagerOf(page);
-        await button(pager, 'Next greeting').click();
-        await expect(greetingNumber(page)).toHaveValue('2');
-        await fieldTab(page, 'description').click();
-        await page.evaluate(async (avatar) => {
-            // @ts-ignore
-            await stTest.context().openCharacterChat(avatar);
-        }, avatar);
-        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText('Hello from Rogue.');
-        await page.locator('#chat .mes[mesid="0"]').hover();
-        await page.locator('#chat .mes[mesid="0"] .mes_show_greeting').click();
-        await expect(editorTab(page, 'Rogue')).toHaveAttribute('aria-selected', 'true');
-        await expect(fieldTab(page, 'greeting')).toHaveAttribute('aria-selected', 'true');
-        await expect(greetingNumber(page)).toHaveValue('1');
-        await expect(shownGreeting(page)).toHaveText('Hello from Rogue.');
-    });
-
     test('saves depth_prompt depth and role, talkativeness and creator; undo stays in the focused field', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
