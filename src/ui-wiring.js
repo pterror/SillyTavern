@@ -873,12 +873,21 @@ const chats = chatsFeature({
 });
 
 /**
+ * @param {import('@st/server-ui').User} user
+ * @param {string} session
+ */
+async function chatOfSession(user, session) {
+    const at = await (await userStore(directoriesOf(user), user.handle)).chats.pointer(session);
+    return at ? { tree: String(at.tree) } : null;
+}
+
+/**
  * Follows the tab to the chat its session is in.
  * @param {ViewContext} context
  */
 async function showTabsChat(context) {
-    const at = await (await userStore(directoriesOf(context.user), context.user.handle)).chats.pointer(context.actsFor);
-    if (at) ui.showChat(context.user, context.session, context.device, { tree: String(at.tree) });
+    const chat = await chatOfSession(context.user, context.actsFor);
+    if (chat) ui.showChat(context.user, context.session, context.device, chat);
 }
 
 /** @param {unknown} error e.g. the account was closed */
@@ -911,6 +920,7 @@ export const ui = createUi([backgrounds, settings, personas.feature, presetsFeat
         const tree = await historyNamed(await libOf(user), history);
         return tree === null ? null : { tree: String(tree) };
     },
+    lastChat: chatOfSession,
 });
 
 /**

@@ -154,6 +154,8 @@ export type UiOptions = {
     userOf: (request: Request) => User | null;
     // null if there is no history with that id, or it is in the recycle bin.
     chatOf: (user: User, history: string) => Promise<ChatRef | null>;
+    // The chat a session was in when its tab was last open. Without it, a tab is in none until it is told.
+    lastChat?: (user: User, session: string) => Promise<ChatRef | null>;
     reading?: () => Reading;
     // Without it, session states live in memory only while their tabs are open.
     sessionStore?: SessionStore;
@@ -274,7 +276,7 @@ const UNCONFIRMED = 'This was saved, but the server stopped before it could answ
 
 export function createUi(
     features: Feature[],
-    { userOf, chatOf, reading, sessionStore, memory, acting = (act) => act(), refusalOf }: UiOptions,
+    { userOf, chatOf, lastChat, reading, sessionStore, memory, acting = (act) => act(), refusalOf }: UiOptions,
 ): Ui {
     const views = new Map<string, Feature['views'][string]>();
     const actions = new Map<
@@ -383,6 +385,19 @@ export function createUi(
         for (const state of states) keptOf(state).loaded(tab.user, tab.session, read[state.name]);
     };
 
+    const showLastChat = async (tab: Tab) => {
+        if (lastChat === undefined) return;
+        try {
+            const chat = await lastChat(tab.user, tab.session);
+            // The tab may have been told its chat meanwhile.
+            if (chat === null || tab.chat !== null || tabs.get(tab.session) !== tab) return;
+            tab.chat = chat;
+            markChatFollowers(tab, null);
+        } catch (error) {
+            console.error('[ui] failed to read the chat a session is in:', error);
+        }
+    };
+
     const tabOf = (user: User, session: string, device: string | null): Tab => {
         let tab = tabs.get(session);
         if (!tab || !sameUser(tab.user, user)) {
@@ -401,7 +416,7 @@ export function createUi(
                 ready: Promise.resolve(),
             };
             tabs.set(session, tab);
-            tab.ready = load(tab);
+            tab.ready = Promise.all([load(tab), showLastChat(tab)]).then(() => undefined);
         }
         if (device !== null) tab.device = device;
         return tab;
