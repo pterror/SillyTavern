@@ -377,6 +377,9 @@ export function decodeMessage(stored, speakerOf) {
     return `{${[...keys.map(k => `${JSON.stringify(k)}:${top.get(k)}`), `"speaker":"${stored.speaker}"`].join(',')}}`;
 }
 
+/** @param {number} flags */
+export const withoutSpeakerFlags = flags => flags & ~(1 << F.nobody | 1 << F.unknown);
+
 /**
  * The parts of a `messageAppend` that say who speaks.
  * @param {number} flags
@@ -384,7 +387,7 @@ export function decodeMessage(stored, speakerOf) {
  * @returns {{ flags: number, speaker?: bigint }}
  */
 export function appendSpeaker(flags, speaker) {
-    const others = flags & ~(1 << F.nobody | 1 << F.unknown);
+    const others = withoutSpeakerFlags(flags);
     return typeof speaker === 'bigint' ? { flags: others, speaker } : { flags: others | 1 << F[speaker] };
 }
 
