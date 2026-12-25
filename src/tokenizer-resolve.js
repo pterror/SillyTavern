@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 
+import { OFFICIAL_TOKENIZER_IDS } from '../public/scripts/official-tokenizers.js';
 import { TEXTGEN_TYPES } from './constants.js';
 import { tokenizerOf, tokenizers, TOKENIZER_TYPE_KEYS } from './tokenizer-ids.js';
 import { encodeTextByLocalTokenizerType, encodeViaTextgenAPI, getBytePieceChunks, getLocalTokenizerFileIdentity, getTiktokenIdentity, getTiktokenTokenizer, guesstimate } from './endpoints/tokenizers.js';
@@ -10,6 +11,7 @@ import { TOKENIZER_NAMES, describeMapEntry, describeTokenizerId, localResolution
 import { findTokenizerSource } from './tokenizer-sources.js';
 import { loadRegistryTokenizer } from './tokenizer-loader.js';
 import { fetchOutgoing } from './outgoing-fetch.js';
+import { findUnpublishedTokenizer } from './tokenizer-api-names.js';
 
 export { tokenizers };
 
@@ -25,93 +27,7 @@ export const ENCODE_TOKENIZERS = [
     tokenizers.COMMAND_A,
     tokenizers.NEMO,
     tokenizers.DEEPSEEK,
-    tokenizers.QWEN3,
-    tokenizers.LLAMA3_1,
-    tokenizers.NEMO_TEKKEN,
-    tokenizers.KIMI,
-    tokenizers.QWEN2_VL,
-    tokenizers.QWEN2_5,
-    tokenizers.QWEN3_5,
-    tokenizers.QWEN3_5_BASE,
-    tokenizers.QWEN3_8,
-    tokenizers.CODEQWEN1_5,
-    tokenizers.DEEPSEEK_V2,
-    tokenizers.DEEPSEEK_V2_5,
-    tokenizers.DEEPSEEK_R1,
-    tokenizers.DEEPSEEK_V3_1,
-    tokenizers.DEEPSEEK_V3_2,
-    tokenizers.DEEPSEEK_V4,
-    tokenizers.DEEPSEEK_V4_1,
-    tokenizers.DEEPSEEK_R1_DISTILL_QWEN,
-    tokenizers.DEEPSEEK_R1_DISTILL_LLAMA,
-    tokenizers.DEEPSEEK_R1_0528_QWEN3,
-    tokenizers.GEMMA_4,
-    tokenizers.GEMMA_4_ASSISTANT,
-    tokenizers.GEMMA_3_IT,
-    tokenizers.GEMMA_3_PT,
-    tokenizers.GEMMA_3N,
-    tokenizers.CODEGEMMA,
-    tokenizers.GEMMA_2_JPN,
-    tokenizers.LLAMA3_1_BASE,
-    tokenizers.LLAMA3_3,
-    tokenizers.LLAMA4,
-    tokenizers.LLAMA_GUARD_3_8B,
-    tokenizers.LLAMA_GUARD_3_11B_VISION,
-    tokenizers.LLAMA_GUARD_2,
-    tokenizers.LLAMA_GUARD_4,
-    tokenizers.MISTRAL_7B_V0_3,
-    tokenizers.MATHSTRAL,
-    tokenizers.MISTRAL_LARGE_2411,
-    tokenizers.MISTRAL_7B_V0_3_HF,
-    tokenizers.CODESTRAL_22B_HF,
-    tokenizers.CODESTRAL_MAMBA_HF,
-    tokenizers.MATHSTRAL_HF,
-    tokenizers.MISTRAL_LARGE_2411_HF,
-    tokenizers.MINISTRAL_8B_2410_HF,
-    tokenizers.MINISTRAL_3_INSTRUCT_HF,
-    tokenizers.MINISTRAL_3_BASE_HF,
-    tokenizers.MISTRAL_SMALL_4_HF,
-    tokenizers.SHIELDSTRAL_HF,
-    tokenizers.MISTRAL_SMALL_3_HF,
-    tokenizers.COMMAND_A_VISION,
-    tokenizers.COMMAND_A_PLUS,
-    tokenizers.AYA_VISION_32B,
-    tokenizers.TINY_AYA,
-    tokenizers.TINY_AYA_BASE,
-    tokenizers.COMMAND_R_08_2024_HF,
-    tokenizers.AYA_VISION_32B_HF,
-    tokenizers.GLM_4_0414,
-    tokenizers.GLM_4_5,
-    tokenizers.GLM_5,
-    tokenizers.GLM_EDGE,
-    tokenizers.AUTOGLM_PHONE,
-    tokenizers.KIMI_K2_BASE,
-    tokenizers.KIMI_K2_THINKING,
-    tokenizers.KIMI_K2_5,
-    tokenizers.KIMI_K3,
-    tokenizers.KIMI_VL,
-    tokenizers.MOONLIGHT,
-    tokenizers.MINIMAX_TEXT_01,
-    tokenizers.MINIMAX_M1,
-    tokenizers.MINIMAX_M2,
-    tokenizers.MINIMAX_M3,
-    tokenizers.GPT_OSS,
-    tokenizers.PHI_1,
-    tokenizers.PHI_3_HF,
-    tokenizers.PHI_3_SMALL,
-    tokenizers.PHI_3_VISION,
-    tokenizers.PHI_4,
-    tokenizers.PHI_4_MINI,
-    tokenizers.PHI_4_MULTIMODAL,
-    tokenizers.PHI_4_REASONING,
-    tokenizers.PHI_4_REASONING_VISION,
-    tokenizers.NEMOTRON_4,
-    tokenizers.LLAMA_3_1_NEMOTRON_51B,
-    tokenizers.NEMOTRON_H,
-    tokenizers.LLAMA_3_1_NEMOTRON_NANO_VL,
-    tokenizers.ACEREASON_NEMOTRON_1_1,
-    tokenizers.NEMOTRON_NANO_12B_V2_VL,
-    tokenizers.NEMOTRON_3,
+    ...Object.values(OFFICIAL_TOKENIZER_IDS),
 ];
 
 export const TEXTGEN_TOKENIZERS = [
@@ -684,6 +600,17 @@ function trimEstimateMessage(resolved) {
 const UNKNOWN_MODEL_MESSAGE = 'No tokenizer known for this model; token counts are estimates. Pick one in Advanced Formatting → Tokenizer.';
 
 /**
+ * @param {TokenizerState} state
+ * @returns {string}
+ */
+function unknownModelMessage(state) {
+    const unpublished = findUnpublishedTokenizer(state.model);
+    return unpublished
+        ? `${unpublished.maker} publishes no exact tokenizer for ${unpublished.family}; token counts are estimates.`
+        : UNKNOWN_MODEL_MESSAGE;
+}
+
+/**
  * @param {ResolvedTokenizer} resolved
  * @returns {string}
  */
@@ -707,7 +634,7 @@ export function describeTokenizer(state, resolved, outcome) {
         messages: {
             dropped: droppedMessages(resolved),
             trimEstimate: trimEstimateMessage(resolved),
-            unknownModel: UNKNOWN_MODEL_MESSAGE,
+            unknownModel: unknownModelMessage(state),
         },
     };
     if (used.model) {

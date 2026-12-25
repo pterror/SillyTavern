@@ -248,7 +248,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
         const tokenizerState = /** @type {import('./tokenizer-resolve.js').TokenizerState} */ (tokenizerStateFor(directories, settingsContext, 'openai', { model: model ?? null }));
         const resolved = await resolveTokenizer(
             tokenizerState,
-            { directories, customIncludeHeaders: substituteNames(String(read(CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS, connection.values) ?? ''), macroContext), llamaCppProps },
+            { directories, settingsContext, customIncludeHeaders: substituteNames(String(read(CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS, connection.values) ?? ''), macroContext), llamaCppProps },
         );
         countingTokenizer = () => describeTokenizer(tokenizerState, resolved, tokenizerOutcome);
         const tokenizerConnection = { llamaCppProps: llamaCppProps?.props };

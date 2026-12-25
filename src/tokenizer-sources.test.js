@@ -2,14 +2,11 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { spyOn } from 'bun:test';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 import { mockOutgoing } from '../tests/util/outgoing-mock.js';
+import { OFFICIAL_TOKENIZERS } from '../public/scripts/official-tokenizers.js';
 import { TOKENIZER_CHOICES } from '../public/scripts/tokenizer-choices.js';
-
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const dataRoot = fs.mkdtempSync(path.join(testTmpdir(), 'st-tokenizer-sources-'));
 globalThis.DATA_ROOT = dataRoot;
@@ -314,21 +311,24 @@ await testCase('every registry entry is pinned', () => {
     assert.ok(Object.isFrozen(TOKENIZER_SOURCES));
 });
 
-await testCase('every registry entry has its `tokenizers` value, its key lowercased, on the server, in the browser and in Advanced Formatting', async () => {
+await testCase('the official tokenizers offered are the registry entries, by the same names', async () => {
     const { tokenizers, TOKENIZER_TYPE_KEYS } = await import('./tokenizer-ids.js');
-    const clientEnum = fs.readFileSync(path.join(__dirname, '..', 'public', 'scripts', 'tokenizers.js'), 'utf8');
-    const official = clientEnum.slice(clientEnum.indexOf('const OFFICIAL_FILE_TOKENIZERS = {'), clientEnum.indexOf('};', clientEnum.indexOf('const OFFICIAL_FILE_TOKENIZERS = {')));
-    const choices = new Map(TOKENIZER_CHOICES.map(choice => [choice.value, choice.label]));
-    const keyOf = (/** @type {{ id: string }} */ entry) => entry.id.toUpperCase().replace(/[^A-Z0-9]/g, '_');
+    const labels = new Map(OFFICIAL_TOKENIZERS.map(({ id, label }) => [id, label]));
+    assert.deepEqual([...labels.keys()].sort(), TOKENIZER_SOURCES.map(entry => entry.id).sort());
+    assert.equal(new Set(Object.values(tokenizers)).size, Object.keys(tokenizers).length, 'values are unique');
+    assert.equal(tokenizers.DEEPSEEK_V3_1, 'deepseek_v3_1');
     for (const entry of TOKENIZER_SOURCES) {
-        const key = keyOf(entry);
-        const value = tokenizers[key];
-        assert.equal(value, key.toLowerCase(), `${entry.id}: tokenizers.${key}`);
-        assert.equal(TOKENIZER_TYPE_KEYS[value], entry.id, `${entry.id}: TOKENIZER_TYPE_KEYS`);
-        assert.ok(official.includes(`\n    ${key}: '${value}',\n`), `${entry.id}: browser tokenizers.${key} is an official file`);
-        assert.equal(choices.get(value), getTokenizerDisplayName(entry), `${entry.id}: TOKENIZER_CHOICES`);
+        assert.equal(labels.get(entry.id), getTokenizerDisplayName(entry), entry.id);
     }
-    assert.deepEqual([...official.matchAll(/^ {4}([A-Z0-9_]+):/gm)].map(m => m[1]).sort(), TOKENIZER_SOURCES.map(keyOf).sort(), 'browser official files are the registry entries');
+    for (const { id, value, label } of OFFICIAL_TOKENIZERS) {
+        assert.equal(TOKENIZER_TYPE_KEYS[value], id);
+        assert.deepEqual(TOKENIZER_CHOICES.filter(choice => choice.value === value), [{ value, label }], id);
+    }
+});
+
+await testCase('a model name belongs to one registry entry', () => {
+    const names = TOKENIZER_SOURCES.flatMap(entry => [...entry.names ?? [], ...entry.servedNames ?? []]);
+    assert.deepEqual(names.filter((name, i) => names.indexOf(name) !== i || name !== name.toLowerCase()), []);
 });
 
 await testCase('a repo id names the entries whose file the repo ships, ignoring letter case', () => {

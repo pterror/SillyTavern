@@ -2,6 +2,7 @@ import tiktoken from 'tiktoken';
 
 import { CHAT_COMPLETION_SOURCES } from './constants.js';
 import { tokenizers, TOKENIZER_TYPE_KEYS } from './tokenizer-ids.js';
+import { TOKENIZER_SOURCES } from './tokenizer-sources.js';
 
 /** @typedef {string | { tiktoken: string } | { source: string } | { byBackend: { vendorApis?: Record<string, MapResult>, hf?: MapResult, other?: MapResult, rest?: MapResult } }} MapResult */
 
@@ -68,6 +69,30 @@ const followedByAllDigits = rest => rest.length > 0 && ALL_DIGITS.test(rest[0]);
  * @returns {MapResult}
  */
 const onSelfHostedOnly = source => ({ byBackend: { other: { source } } });
+
+/** @type {Array<{ sequence: string[], result: MapResult }>} longest first */
+const NAMED_ENTRIES = TOKENIZER_SOURCES.flatMap(({ id, names = [], servedNames = [] }) => [
+    ...names.map(name => ({ sequence: tokenize(name), result: { source: id } })),
+    ...servedNames.map(name => ({ sequence: tokenize(name), result: onSelfHostedOnly(id) })),
+]).sort((a, b) => b.sequence.length - a.sequence.length);
+
+const SIZE = /^[ae]?\d+[bmt]$/;
+const PACKAGING = /^(?:gguf|mlx|onnx|awq|gptq|exl[23]|b?f16|(?:mx)?fp8|nvfp4|int[48]|\d+bit|i?q\d\w*|instruct|it|chat)$/;
+
+/**
+ * The registry entry whose `names` or `servedNames` has the longest name within the model's name. A version number may
+ * not follow it, and a name without a size, like `inkling`, may only be followed by packaging: anything else could be
+ * another model.
+ * @param {string[]} tokens
+ * @returns {MapResult|null}
+ */
+function namedEntryResult(tokens) {
+    const found = NAMED_ENTRIES.find(({ sequence }) => findSequence(tokens, sequence).some(start => {
+        const next = tokens[start + sequence.length];
+        return next === undefined || PACKAGING.test(next) || (sequence.some(token => SIZE.test(token)) && !ALL_DIGITS.test(next));
+    }));
+    return found?.result ?? null;
+}
 
 /**
  * @param {MapResult} native
@@ -921,8 +946,13 @@ export function lookupModelTokenizer(api, modelName) {
         return null;
     }
     const tokens = tokenize(modelName);
-    const matches = api === 'novel'
-        ? novelMatches(tokens)
-        : generalMatches(tokens, modelName.toLowerCase());
+    if (api === 'novel') {
+        return pickMapResult(novelMatches(tokens));
+    }
+    const named = namedEntryResult(tokens);
+    if (named) {
+        return named;
+    }
+    const matches = generalMatches(tokens, modelName.toLowerCase());
     return matches === null ? null : pickMapResult(matches);
 }

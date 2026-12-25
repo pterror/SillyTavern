@@ -13,104 +13,11 @@ import { getRequestHeaders } from './request-headers.js';
 import { currentChatOwner, takeMessageCounts } from './chat-store.js';
 import { countUnder, shownCard, shownTexts, takeTextCounts } from './text-counts.js';
 import { TOKENIZER_CHOICES } from './tokenizer-choices.js';
+import { OFFICIAL_TOKENIZER_IDS } from './official-tokenizers.js';
 import { PAGE_PATHS } from './upstream-paths.js';
 
 const BYTES_PER_TOKEN = 3.35;
 export const TOKENIZER_SUPPORTED_KEY = 'tokenizationSupported';
-
-/**
- * Tokenizers backed by official tokenizer files. They have no named route: `getTextTokens` and `decodeTextTokens`
- * pass them to `/current/*` as `explicitTokenizer`, which the server honors for every API.
- */
-const OFFICIAL_FILE_TOKENIZERS = {
-    QWEN3: 'qwen3',
-    LLAMA3_1: 'llama3_1',
-    NEMO_TEKKEN: 'nemo_tekken',
-    KIMI: 'kimi',
-    QWEN2_VL: 'qwen2_vl',
-    QWEN2_5: 'qwen2_5',
-    QWEN3_5: 'qwen3_5',
-    QWEN3_5_BASE: 'qwen3_5_base',
-    QWEN3_8: 'qwen3_8',
-    CODEQWEN1_5: 'codeqwen1_5',
-    DEEPSEEK_V2: 'deepseek_v2',
-    DEEPSEEK_V2_5: 'deepseek_v2_5',
-    DEEPSEEK_R1: 'deepseek_r1',
-    DEEPSEEK_V3_1: 'deepseek_v3_1',
-    DEEPSEEK_V3_2: 'deepseek_v3_2',
-    DEEPSEEK_V4: 'deepseek_v4',
-    DEEPSEEK_V4_1: 'deepseek_v4_1',
-    DEEPSEEK_R1_DISTILL_QWEN: 'deepseek_r1_distill_qwen',
-    DEEPSEEK_R1_DISTILL_LLAMA: 'deepseek_r1_distill_llama',
-    DEEPSEEK_R1_0528_QWEN3: 'deepseek_r1_0528_qwen3',
-    GEMMA_4: 'gemma_4',
-    GEMMA_4_ASSISTANT: 'gemma_4_assistant',
-    GEMMA_3_IT: 'gemma_3_it',
-    GEMMA_3_PT: 'gemma_3_pt',
-    GEMMA_3N: 'gemma_3n',
-    CODEGEMMA: 'codegemma',
-    GEMMA_2_JPN: 'gemma_2_jpn',
-    LLAMA3_1_BASE: 'llama3_1_base',
-    LLAMA3_3: 'llama3_3',
-    LLAMA4: 'llama4',
-    LLAMA_GUARD_3_8B: 'llama_guard_3_8b',
-    LLAMA_GUARD_3_11B_VISION: 'llama_guard_3_11b_vision',
-    LLAMA_GUARD_2: 'llama_guard_2',
-    LLAMA_GUARD_4: 'llama_guard_4',
-    MISTRAL_7B_V0_3: 'mistral_7b_v0_3',
-    MATHSTRAL: 'mathstral',
-    MISTRAL_LARGE_2411: 'mistral_large_2411',
-    MISTRAL_7B_V0_3_HF: 'mistral_7b_v0_3_hf',
-    CODESTRAL_22B_HF: 'codestral_22b_hf',
-    CODESTRAL_MAMBA_HF: 'codestral_mamba_hf',
-    MATHSTRAL_HF: 'mathstral_hf',
-    MISTRAL_LARGE_2411_HF: 'mistral_large_2411_hf',
-    MINISTRAL_8B_2410_HF: 'ministral_8b_2410_hf',
-    MINISTRAL_3_INSTRUCT_HF: 'ministral_3_instruct_hf',
-    MINISTRAL_3_BASE_HF: 'ministral_3_base_hf',
-    MISTRAL_SMALL_4_HF: 'mistral_small_4_hf',
-    SHIELDSTRAL_HF: 'shieldstral_hf',
-    MISTRAL_SMALL_3_HF: 'mistral_small_3_hf',
-    COMMAND_A_VISION: 'command_a_vision',
-    COMMAND_A_PLUS: 'command_a_plus',
-    AYA_VISION_32B: 'aya_vision_32b',
-    TINY_AYA: 'tiny_aya',
-    TINY_AYA_BASE: 'tiny_aya_base',
-    COMMAND_R_08_2024_HF: 'command_r_08_2024_hf',
-    AYA_VISION_32B_HF: 'aya_vision_32b_hf',
-    GLM_4_0414: 'glm_4_0414',
-    GLM_4_5: 'glm_4_5',
-    GLM_5: 'glm_5',
-    GLM_EDGE: 'glm_edge',
-    AUTOGLM_PHONE: 'autoglm_phone',
-    KIMI_K2_BASE: 'kimi_k2_base',
-    KIMI_K2_THINKING: 'kimi_k2_thinking',
-    KIMI_K2_5: 'kimi_k2_5',
-    KIMI_K3: 'kimi_k3',
-    KIMI_VL: 'kimi_vl',
-    MOONLIGHT: 'moonlight',
-    MINIMAX_TEXT_01: 'minimax_text_01',
-    MINIMAX_M1: 'minimax_m1',
-    MINIMAX_M2: 'minimax_m2',
-    MINIMAX_M3: 'minimax_m3',
-    GPT_OSS: 'gpt_oss',
-    PHI_1: 'phi_1',
-    PHI_3_HF: 'phi_3_hf',
-    PHI_3_SMALL: 'phi_3_small',
-    PHI_3_VISION: 'phi_3_vision',
-    PHI_4: 'phi_4',
-    PHI_4_MINI: 'phi_4_mini',
-    PHI_4_MULTIMODAL: 'phi_4_multimodal',
-    PHI_4_REASONING: 'phi_4_reasoning',
-    PHI_4_REASONING_VISION: 'phi_4_reasoning_vision',
-    NEMOTRON_4: 'nemotron_4',
-    LLAMA_3_1_NEMOTRON_51B: 'llama_3_1_nemotron_51b',
-    NEMOTRON_H: 'nemotron_h',
-    LLAMA_3_1_NEMOTRON_NANO_VL: 'llama_3_1_nemotron_nano_vl',
-    ACEREASON_NEMOTRON_1_1: 'acereason_nemotron_1_1',
-    NEMOTRON_NANO_12B_V2_VL: 'nemotron_nano_12b_v2_vl',
-    NEMOTRON_3: 'nemotron_3',
-};
 
 const tokenizers = {
     NONE: 'none',
@@ -134,7 +41,7 @@ const tokenizers = {
     DEEPSEEK: 'deepseek',
     COMMAND_A: 'command_a',
     BEST_MATCH: 'best_match',
-    ...OFFICIAL_FILE_TOKENIZERS,
+    ...OFFICIAL_TOKENIZER_IDS,
 };
 
 /**
@@ -639,8 +546,11 @@ function getTextTokensFromCurrent(str) {
     return encodeCurrentTokens(str).ids;
 }
 
-/** @type {string[]} */
-const REGISTRY_TOKENIZERS = Object.values(OFFICIAL_FILE_TOKENIZERS);
+/**
+ * The official tokenizers have no named route: `getTextTokens` and `decodeTextTokens` pass them to `/current/*` as `explicitTokenizer`,
+ * which the server honors for every API.
+ */
+const REGISTRY_TOKENIZERS = Object.values(OFFICIAL_TOKENIZER_IDS);
 
 /**
  * Encodes `str` with `tokenizerType` via `/current/encode` as `explicitTokenizer`. Not remembered, since it isn't

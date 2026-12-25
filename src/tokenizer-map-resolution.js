@@ -1,6 +1,8 @@
 import { CHAT_COMPLETION_SOURCES, TEXTGEN_TYPES } from './constants.js';
 import { tokenizers, TOKENIZER_TYPE_KEYS } from './tokenizer-ids.js';
-import { lookupModelTokenizer } from './tokenizer-model-map.js';
+import { lookupModelTokenizer, mapResultKey } from './tokenizer-model-map.js';
+import { lookupApiTokenizer } from './tokenizer-api-names.js';
+import { lookupModelAliases } from './model-aliases.js';
 import { findEntriesByRepo, findTokenizerSource, getTokenizerDisplayName } from './tokenizer-sources.js';
 import { lookupOpenRouterHuggingFaceId } from './openrouter-models.js';
 import { lookupCustomLlamaCppModel, resolveCustomLlamaCppEndpoint } from './custom-llamacpp.js';
@@ -32,6 +34,9 @@ export const TOKENIZER_NAMES = {
  * @property {typeof lookupModelTokenizer} [lookupModel]
  * @property {readonly import('./tokenizer-sources.js').TokenizerSourceEntry[]} [registry]
  * @property {() => Promise<any[]|null>} [fetchOpenRouterModels]
+ * @property {typeof lookupModelAliases} [lookupAliases]
+ * @property {import('./users.js').UserDirectoryList} [directories]
+ * @property {import('./settings-reads.js').SettingsContext} [settingsContext]
  */
 
 /**
@@ -80,6 +85,7 @@ function isSelfHostedBackend(state) {
  * @returns {import('./tokenizer-model-map.js').MapResult|null}
  */
 export function selectBackendResult(result, state) {
+    // DeepSeek's API may serve another model than the open weights of the same name; see lookupApiTokenizer.
     if (state.api === 'openai' && state.source === CHAT_COMPLETION_SOURCES.DEEPSEEK) {
         return null;
     }
@@ -106,15 +112,40 @@ function isOpenRouter(state) {
 }
 
 /**
+ * The tokenizer of the open weights that `repo` names, whoever serves them.
+ * @param {import('./tokenizer-model-map.js').MapResult|null} result map result for the repo's name
+ * @returns {import('./tokenizer-model-map.js').MapResult|null}
+ */
+function openWeightsResult(result) {
+    return result !== null && typeof result === 'object' && 'byBackend' in result
+        ? result.byBackend.other ?? result.byBackend.rest ?? null
+        : result;
+}
+
+/**
+ * @param {Array<import('./tokenizer-model-map.js').MapResult|null>} results
+ * @returns {import('./tokenizer-model-map.js').MapResult|null} the one that all known results agree on
+ */
+function agreedResult(results) {
+    const known = results.filter(result => result !== null);
+    return new Set(known.map(mapResultKey)).size === 1 ? known[0] : null;
+}
+
+/**
+ * Looks `model` up anew on each call: by the name itself, else by the names the service gives for it now.
  * @param {string} api
  * @param {string} model
- * @param {{ api: string, type?: string, source?: string, model?: string }} state
+ * @param {{ api: string, type?: string, source?: string, model?: string, url?: string, secretId?: string }} state
  * @param {MapDeps} [deps]
  * @returns {Promise<import('./tokenizer-model-map.js').MapResult|null>}
  */
 export async function selectModelResult(api, model, state, deps = {}) {
-    const { lookupModel = lookupModelTokenizer, registry, fetchOpenRouterModels } = deps;
+    const { lookupModel = lookupModelTokenizer, lookupAliases = lookupModelAliases, registry, fetchOpenRouterModels } = deps;
     const backendState = { ...state, model };
+    /** @param {string} name */
+    const byName = name => selectBackendResult(lookupModel(api, name), backendState)
+        // Open weights can have names like an API model's, e.g. `gpt-4-x-vicuna-13b`.
+        ?? (isSelfHostedBackend(backendState) ? null : lookupApiTokenizer(name, state));
     if (isOpenRouter(state) && model) {
         const listed = await lookupOpenRouterHuggingFaceId(model, fetchOpenRouterModels ? { fetchModels: fetchOpenRouterModels } : {});
         if (!listed.ok) {
@@ -129,8 +160,15 @@ export async function selectModelResult(api, model, state, deps = {}) {
             const isPerBackend = repoResult !== null && typeof repoResult === 'object' && 'byBackend' in repoResult;
             return isPerBackend ? selectBackendResult(repoResult, backendState) : null;
         }
+        const repoResult = listed.huggingFaceId ? openWeightsResult(lookupModel(api, listed.huggingFaceId)) : null;
+        return repoResult ?? byName(listed.aliasOf ?? model);
     }
-    return selectBackendResult(lookupModel(api, model), backendState);
+    const result = byName(model);
+    if (result !== null || !model || (state.type === TEXTGEN_TYPES.OLLAMA && OLLAMA_CLOUD_TAG.test(model))) {
+        return result;
+    }
+    const { directories, settingsContext } = deps;
+    return agreedResult((await lookupAliases(model, state, { directories, settingsContext })).map(byName));
 }
 
 /**

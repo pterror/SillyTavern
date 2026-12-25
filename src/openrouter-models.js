@@ -34,6 +34,9 @@ export async function fetchOpenRouterModels() {
 /** @type {Map<string, string>|null} */
 let huggingFaceIds = null;
 
+/** Ids like `~z-ai/glm-latest` -> the id OpenRouter now sends them to. @type {Map<string, string>} */
+let aliasTargets = new Map();
+
 let fetchedAt = 0;
 
 /** @type {Promise<boolean>|null} */
@@ -47,18 +50,24 @@ export function rememberOpenRouterModels(models) {
         return;
     }
     const ids = new Map();
+    const targets = new Map();
     for (const model of models) {
+        if (typeof model?.id === 'string' && typeof model.alias_target?.slug === 'string' && model.alias_target.slug !== '') {
+            targets.set(model.id, model.alias_target.slug);
+        }
         if (typeof model?.id === 'string' && typeof model.hugging_face_id === 'string' && model.hugging_face_id !== '') {
             ids.set(model.id, model.hugging_face_id);
         }
     }
     huggingFaceIds = ids;
+    aliasTargets = targets;
     fetchedAt = performance.now();
     clearDownloadFailure(OPENROUTER_MODELS_URL);
 }
 
 export function clearOpenRouterModels() {
     huggingFaceIds = null;
+    aliasTargets = new Map();
     fetchedAt = 0;
     inFlight = null;
     clearDownloadFailure(OPENROUTER_MODELS_URL);
@@ -85,7 +94,8 @@ async function refresh(fetchModels) {
 /**
  * @param {string} modelId
  * @param {{ fetchModels?: () => Promise<any[]|null> }} [options]
- * @returns {Promise<{ ok: false } | { ok: true, huggingFaceId: string|null }>}
+ * @returns {Promise<{ ok: false } | { ok: true, huggingFaceId: string|null, aliasOf?: string }>} `aliasOf`: id of the
+ *   model that `modelId` now stands for
  */
 export async function lookupOpenRouterHuggingFaceId(modelId, { fetchModels = fetchOpenRouterModels } = {}) {
     const isFresh = huggingFaceIds !== null && performance.now() - fetchedAt < OPENROUTER_MODELS_MAX_AGE_MS;
@@ -101,5 +111,7 @@ export async function lookupOpenRouterHuggingFaceId(modelId, { fetchModels = fet
     const ids = /** @type {Map<string, string>} */ (huggingFaceIds);
     const id = String(modelId ?? '');
     const base = id.includes(':') ? id.slice(0, id.lastIndexOf(':')) : id;
-    return { ok: true, huggingFaceId: ids.get(id) ?? ids.get(base) ?? null };
+    const aliasOf = aliasTargets.get(id) ?? aliasTargets.get(base);
+    const huggingFaceId = ids.get(id) ?? ids.get(base) ?? (aliasOf === undefined ? undefined : ids.get(aliasOf)) ?? null;
+    return { ok: true, huggingFaceId, ...(aliasOf === undefined ? {} : { aliasOf }) };
 }

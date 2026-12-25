@@ -20,6 +20,5 @@ Fixing something on an old page that step 3 replaces is not a task.
 ## Any time
 
 - Six `instruct/*` sequences had Alpaca-style values with a Gemma model on December 21: find out what set them, if the user did not.
-- Tokenizers: find names by alias at request time; cover the missing model families.
 - Server logging: short and structured, nothing logged on success.
 - Leftovers to delete, each after asking: the moving UI codes, one-off scripts, uncalled routes and unused exports, bundled presets never edited, finished worktrees, old backups.

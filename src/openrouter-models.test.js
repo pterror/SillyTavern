@@ -84,6 +84,26 @@ await testCase('unlisted variant suffix: looked up without it', async () => {
     assert.deepEqual(await lookupOpenRouterHuggingFaceId('google/gemma-4-31b-it:free'), { ok: true, huggingFaceId: 'google/gemma-4-31B-it' });
 });
 
+await testCase('alias: gives its target and the target\'s hugging_face_id, and follows it when the list is fetched anew', async () => {
+    const alias = '~deepseek/deepseek-latest';
+    const listWith = slug => listReply([...LISTED, { id: alias, alias_target: { slug } }]);
+    const realNow = Math.floor(performance.now());
+    const clock = spyOn(performance, 'now').mockImplementation(() => realNow);
+    try {
+        respond = listWith('deepseek/deepseek-chat-v3.1');
+        const first = { ok: true, huggingFaceId: 'deepseek-ai/DeepSeek-V3.1', aliasOf: 'deepseek/deepseek-chat-v3.1' };
+        assert.deepEqual(await lookupOpenRouterHuggingFaceId(alias), first);
+        assert.deepEqual(await lookupOpenRouterHuggingFaceId(`${alias}:nitro`), first, 'with a variant suffix');
+
+        respond = listWith('anthropic/claude-sonnet-4');
+        assert.deepEqual(await lookupOpenRouterHuggingFaceId(alias), first, 'the list is still remembered');
+        clock.mockImplementation(() => realNow + OPENROUTER_MODELS_MAX_AGE_MS);
+        assert.deepEqual(await lookupOpenRouterHuggingFaceId(alias), { ok: true, huggingFaceId: null, aliasOf: 'anthropic/claude-sonnet-4' });
+    } finally {
+        clock.mockRestore();
+    }
+});
+
 await testCase('list refetched after an hour', async () => {
     // Integer ms: elapsed times from a fractional base aren't exact.
     const realNow = Math.floor(performance.now());
