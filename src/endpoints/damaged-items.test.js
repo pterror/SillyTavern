@@ -156,6 +156,36 @@ test('a damaged character goes to the bin, comes back and is erased', async () =
     for (const file of ['Fay.png', 'Gil.png']) assert.equal(fs.existsSync(path.join(directories.characters, file)), false);
 });
 
+test('a damaged entry and a damaged lorebook go to the bin, come back and are erased', async () => {
+    const { books } = store.lib;
+    const lore = damageable('lore');
+    await importWorldInfoFromRaw(directories, lore, JSON.stringify({ entries: {
+        0: { uid: 0, key: ['fen'], comment: 'Fen', content: damageable('fen') },
+        1: { uid: 1, key: ['moor'], comment: 'Moor', content: 'Whole.' },
+    } }));
+    const { id: book } = await books.find(lore);
+    const [fen, moor] = await books.listed(book);
+    for (const mark of ['lore', 'fen']) assert.ok(damageText(user, mark) > 0);
+    const bin = async () => (await listBin(store, { limit: 10 })).map(({ thing, kind }) => [String(Object.values(thing)[0]), kind]);
+    const listed = async () => (await books.listed(book)).map(x => x.place);
+
+    assert.equal((await books.removeEntry(book, fen.place, 'delete')).binned, true);
+    assert.deepEqual([await bin(), await listed()], [[[String(fen.entity.id), 'entry']], [moor.place]]);
+    assert.ok('unreachableLoops' in await books.restoreIn(book, fen.place));
+    assert.deepEqual([await bin(), await listed()], [[], [fen.place, moor.place]]);
+
+    assert.deepEqual(await books.delete(book), { choosers: [] });
+    assert.deepEqual(await bin(), [[String(book), 'lorebook']]);
+    assert.deepEqual(await books.undelete(book), { choosers: [] });
+    assert.deepEqual([await bin(), await listed()], [[], [fen.place, moor.place]]);
+
+    await books.removeEntry(book, fen.place, 'delete');
+    await books.delete(book);
+    await emptyBin(store, directories);
+    assert.deepEqual(await bin(), []);
+    assert.deepEqual(await store.lib.entities([book, fen.entity.id]), [null, null]);
+});
+
 test('a prompt that needs a damaged card is refused and names it', async () => {
     const everyones = { set: { key: 'name', equals: 'replies/definitions' }, aspect: 'value', value: 'unmuted' };
     const { tree } = await store.chats.start({

@@ -8,8 +8,9 @@ use super::entry_label;
 use super::kinds::key;
 use super::order::{self, List};
 use super::overview;
-use super::places::{counting, place_in};
+use super::places::{counting, place, place_in};
 use super::relations;
+use super::unreadable;
 use crate::search::Scope;
 use crate::search::query::{self, After, CheckFn, Clause, DocCheck, Filter, Limits, Order, StatsCache, TagNames, Tighten};
 
@@ -152,6 +153,19 @@ impl DocCheck for ChipCheck {
     }
 }
 
+/// Leaves out places that don't count but still have words in the index (`unreadable`).
+struct CountingCheck;
+
+impl DocCheck for CountingCheck {
+    fn begin<'v>(&self, view: &'v View<'v>) -> Result<CheckFn<'v>, StoreError> {
+        Ok(Box::new(move |id| Ok(place(view, id)?.is_some())))
+    }
+}
+
+fn only_counting(view: &View) -> Result<Option<Filter>, StoreError> {
+    Ok(unreadable::any_found(view)?.then(|| Filter::Check(Arc::new(CountingCheck))))
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
@@ -224,7 +238,7 @@ pub(super) fn relevance_page(
     cache: &StatsCache,
     scope: Scope,
     clauses: &[Clause],
-    filters: Vec<Filter>,
+    mut filters: Vec<Filter>,
     cursor: Option<&str>,
     limit: usize,
     tighten: &mut Vec<Tighten>,
@@ -233,6 +247,7 @@ pub(super) fn relevance_page(
         None => None,
         Some(cursor) => Some(parse_relevance_cursor(cursor).ok_or_else(|| rejected("cursor from another search"))?),
     };
+    filters.extend(only_counting(view)?);
     let mut q = query::Query {
         scope,
         clauses: clauses.to_vec(),
@@ -586,11 +601,12 @@ fn matches_page(
             .and_then(unhex_u64)
             .ok_or_else(|| rejected("cursor from another selection"))?,
     };
-    let filters = if chips.is_empty() {
+    let mut filters = if chips.is_empty() {
         Vec::new()
     } else {
         vec![Filter::Check(Arc::new(ChipCheck(chips.to_vec())))]
     };
+    filters.extend(only_counting(view)?);
     let q = query::Query {
         scope: Scope::book(book),
         clauses: clauses.to_vec(),

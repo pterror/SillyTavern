@@ -2571,6 +2571,8 @@ mod chat_tests;
 #[cfg(test)]
 mod damage_tests;
 #[cfg(test)]
+mod damaged_entries_tests;
+#[cfg(test)]
 mod order_tests;
 #[cfg(test)]
 mod item_order_tests;

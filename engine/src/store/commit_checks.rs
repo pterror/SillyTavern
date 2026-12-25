@@ -3,10 +3,9 @@ use std::collections::BTreeMap;
 use super::StoreError;
 
 use super::bin::is_hidden;
-use super::books::ENTRY;
+use super::damage::readable;
 use super::derive::{Out, View};
 use super::kinds::key;
-use super::library::entity_info;
 
 use super::{places, relations};
 use super::world_order_tree::LayeredWrites;
@@ -82,7 +81,7 @@ pub fn run(view: &View, checks: &[Vec<u8>]) -> Result<(), StoreError> {
         match what {
             ENTRY_HELD => {
                 let entry = book;
-                if matches!(entity_info(view, entry)?, Some((ENTRY, _, _)))
+                if view.get(&key::id(key::ENTITY, entry))?.is_some()
                     && !is_hidden(view, entry)?
                     && !places::is_held(view, entry)?
                 {
@@ -105,8 +104,8 @@ pub fn run(view: &View, checks: &[Vec<u8>]) -> Result<(), StoreError> {
                 let kind = get_u64(check, &mut read_at).ok_or_else(corrupt)?;
                 if (relations::relation_kind_in_use(view, book, kind)?
                     || relations::some_kind_is_being_merged_into(view, book, kind)?)
-                    && relations::relation_kind_name(view, book, kind)?.is_none()
-                    && relations::relation_kind_being_merged_into(view, book, kind)?.is_none()
+                    && !relations::has_relation_kind(view, book, kind)?
+                    && readable(view.log, || relations::relation_kind_being_merged_into(view, book, kind))? == Some(None)
                 {
                     return Err(StoreError::Rejected(format!(
                         "book {book}: a relation uses kind {kind} (or a kind merging into it), which the book doesn't define"

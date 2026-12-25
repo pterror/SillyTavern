@@ -10,6 +10,7 @@ use super::background::Picking;
 use super::bin::is_hidden;
 use super::books::{self, BOOK, ENTRY, EntryKey, PLACE, parse_entry_key};
 use super::chat_query::Js;
+use super::damage::readable;
 use super::derive::{Loc, Out, Steps, View};
 use super::kinds::{dead, key, loc_bytes, parse_loc, version};
 use super::library::entity_info;
@@ -65,7 +66,7 @@ fn rejected(why: String) -> StoreError {
     StoreError::Rejected(why)
 }
 
-fn put_shown(out: &mut Vec<u8>, p: &Place) {
+pub(super) fn put_shown(out: &mut Vec<u8>, p: &Place) {
     put_uvarint(out, p.entry);
     match p.index {
         Some(x) => {
@@ -77,7 +78,7 @@ fn put_shown(out: &mut Vec<u8>, p: &Place) {
     out.extend_from_slice(&p.key.text());
 }
 
-fn shown_of(b: &[u8], at: &mut usize) -> Option<(u64, Option<f64>, EntryKey)> {
+pub(super) fn shown_of(b: &[u8], at: &mut usize) -> Option<(u64, Option<f64>, EntryKey)> {
     let entry = get_uvarint(b, at).ok()?;
     let indexed = *b.get(*at)?;
     *at += 1;
@@ -182,8 +183,10 @@ pub fn holder_places(view: &View, entry: u64) -> Result<Vec<u64>, StoreError> {
     Ok(holders(view, entry)?.into_iter().map(|h| h.place).collect())
 }
 
+/// Whether `book`, which a place names, exists. If its type can't be read, that a place names it is enough.
 fn is_book(view: &View, book: u64) -> Result<bool, StoreError> {
-    Ok(matches!(entity_info(view, book)?, Some((BOOK, _, _))))
+    let info = readable(view.log, || entity_info(view, book))?;
+    Ok(info.is_none_or(|info| matches!(info, Some((BOOK, _, _)))))
 }
 
 /// Exists and isn't in the recycle bin.
@@ -307,9 +310,9 @@ pub fn value_written(view: &View, out: &mut Out, was: &Place, new: Option<&[u8]>
         out.del(holder_key(was.entry, was.id));
         put_holder(out, &now, COUNTS);
         commit_checks::require_held(out, was.entry);
-        super::searched::place_left(view, out, was)?;
+        super::searched::place_indexed(view, out, was, false)?;
         let layer = layer_of(out);
-        super::searched::place_came(&view.with_layer(&layer), out, &now)?;
+        super::searched::place_indexed(&view.with_layer(&layer), out, &now, true)?;
         super::book_stats::entry_replaced(view, out, was, &now)?;
     }
     Ok(())
@@ -332,7 +335,8 @@ pub fn place_deleted(view: &View, out: &mut Out, id: u64, k: &[u8], erased: bool
             p
         }
         None => {
-            let p = stored_place(view, id, k)?;
+            let gone = history::gone_place(view, parse_entry_key(k)?.0, id)?;
+            let p = gone.ok_or_else(|| corrupt("place that neither counts nor is gone"))?;
             if !erased {
                 return Err(rejected(format!("place {id}: its entry {} is in the recycle bin", p.entry)));
             }
@@ -345,6 +349,7 @@ pub fn place_deleted(view: &View, out: &mut Out, id: u64, k: &[u8], erased: bool
         books::give_free(view, out, p.book, n)?;
     }
     if erased {
+        super::unreadable::erased(out, id);
         out.del(holder_key(p.entry, id));
     } else {
         put_holder(out, &p, TAKEN_OUT);
@@ -356,9 +361,10 @@ pub fn place_deleted(view: &View, out: &mut Out, id: u64, k: &[u8], erased: bool
 
 /// A place that was taken out is being erased.
 pub fn taken_out_erased(view: &View, out: &mut Out, id: u64, book: u64) -> Result<(), StoreError> {
-    if let Some(entry) = history::gone_entry(view, book, id)? {
-        out.del(holder_key(entry, id));
-        commit_checks::require_held(out, entry);
+    super::unreadable::erased(out, id);
+    if let Some(p) = history::gone_place(view, book, id)? {
+        out.del(holder_key(p.entry, id));
+        commit_checks::require_held(out, p.entry);
     }
     history::forget_gone(view, out, book, id)?;
     relations::deleted_entry_erased(view, out, book, id)
@@ -395,10 +401,7 @@ pub fn entry_shown(view: &View, out: &mut Out, entry: u64, at: Loc) -> Result<()
         if !is_book(view, h.book)? {
             continue;
         }
-        let Some((_, k, _)) = entity_info(view, h.place)? else {
-            return Err(corrupt("holder without its place"));
-        };
-        let p = stored_place(view, h.place, &k)?;
+        let p = history::gone_place(view, h.book, h.place)?.ok_or_else(|| corrupt("holder without its place"))?;
         steps.run(|view, out| history::forget_gone(view, out, p.book, p.id))?;
         steps.run(|view, out| {
             came(view, out, &p)?;
@@ -472,20 +475,17 @@ pub fn erase_step(view: &View, out: &mut Out, picking: &mut Picking) -> Result<b
     let mut steps = Steps::new(view);
     for &id in &found {
         check(id)?;
-        let entry = match place(view, id)? {
-            Some(p) => Some(p.entry),
-            None => history::gone_entry(view, book, id)?,
-        };
-        steps.run(|view, out| history::erase(view, out, id, none))?;
-        if let Some(entry) = entry {
-            steps.run(|view, out| {
-                if holders(view, entry)?.is_empty() && !is_hidden(view, entry)? {
-                    check(entry)?;
-                    history::erase(view, out, entry, none)?;
-                }
-                Ok(())
-            })?;
-        }
+        let found = place(view, id)?.map_or_else(|| history::gone_place(view, book, id), |p| Ok(Some(p)))?;
+        let p = found.ok_or_else(|| corrupt("place that neither counts nor is gone"))?;
+        steps.run(|view, out| history::erase_known(view, out, id, (PLACE, &books::entry_key(book, &p.key)), none))?;
+        let entry = p.entry;
+        steps.run(|view, out| {
+            if holders(view, entry)?.is_empty() && !is_hidden(view, entry)? {
+                check(entry)?;
+                history::erase_known(view, out, entry, (ENTRY, entry.to_string().as_bytes()), none)?;
+            }
+            Ok(())
+        })?;
     }
     steps.finish(out);
     if found.is_empty() {

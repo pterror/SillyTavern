@@ -568,6 +568,11 @@ impl Deriver for BinEmptied {
                         }
                     }
                     entities.extend(told);
+                    if matches!(info, Some((books::ENTRY, _))) {
+                        for place in places::holder_places(view, e)? {
+                            entities.extend(unreadable::told_again(view, place)?);
+                        }
+                    }
                     entities.extend(library::deletions(view, e, info)?);
                 }
             }

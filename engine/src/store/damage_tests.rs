@@ -982,8 +982,20 @@ fn a_bulk_load_has_a_protected_run() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Damages the records at `positions` in the log of `s`, and opens it again.
+pub(super) fn damaged(s: Store, dir: &Path, positions: Vec<u64>) -> Store {
+    s.close();
+    unprotect(&s);
+    for pos in positions {
+        flip(&s.log().file_path(file_of(pos)), offset_of(pos) + 3, 1);
+    }
+    s.log().forget_records();
+    drop(s);
+    open(dir, SMALL)
+}
+
 /// Where the log has the values of `e`.
-fn records_of(s: &Store, e: u64) -> Vec<u64> {
+pub(super) fn records_of(s: &Store, e: u64) -> Vec<u64> {
     let of = |structure: u64| {
         let p = key::id(structure, e);
         s.scan(&p, &key::prefix_end(&p), usize::MAX).unwrap()
@@ -1039,15 +1051,7 @@ fn a_lorebook_whose_name_is_damaged_goes_to_the_bin_comes_back_and_is_renamed() 
     };
     let before = listed(&s);
     let positions = records_of(&s, LORE);
-    s.close();
-    unprotect(&s);
-    for pos in positions {
-        flip(&s.log().file_path(file_of(pos)), offset_of(pos) + 3, 1);
-    }
-    s.log().forget_records();
-    drop(s);
-
-    let s = open(&dir, SMALL);
+    let s = damaged(s, &dir, positions);
     let item = Thing::Entity(LORE);
     s.commit_wait_current(vec![binned(item, None, 7)]).unwrap();
     assert_eq!(listed(&s), vec![]);
@@ -1103,15 +1107,7 @@ fn a_damaged_character_goes_to_the_bin_comes_back_and_is_erased() {
     };
     let before = comparable(&s);
     let positions = records_of(&s, 10);
-    s.close();
-    unprotect(&s);
-    for pos in positions {
-        flip(&s.log().file_path(file_of(pos)), offset_of(pos) + 3, 1);
-    }
-    s.log().forget_records();
-    drop(s);
-
-    let s = open(&dir, SMALL);
+    let s = damaged(s, &dir, positions);
     assert!(matches!(s.library_entities_with(&[10], None).unwrap()[0], BatchItem::Damaged { id: 10, .. }));
     let item = Thing::Entity(10);
     s.commit_wait_current(vec![binned(item, None, 7)]).unwrap();

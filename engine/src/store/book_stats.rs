@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use super::StoreError;
 use super::books::{BOOK, ENTRY, PLACE};
+use super::damage::readable;
 use super::derive::{Out, View};
 use super::entry_label::CONTENT;
 use super::kinds::key;
@@ -110,6 +111,25 @@ fn along<'a>(f: &FieldRef, v: &'a [u8]) -> &'a [u8] {
     &v[..lines.map(<[u8]>::len).sum()]
 }
 
+/// Reads an entity's value of a field, its JSON or else its text.
+pub type ReadValue = fn(&View, u64, &FieldRef, bool) -> Result<Option<Vec<u8>>, StoreError>;
+
+pub fn value(view: &View, e: u64, f: &FieldRef, json: bool) -> Result<Option<Vec<u8>>, StoreError> {
+    if json { super::history::json_value(view, e, f) } else { super::kinds::text_value(view, e, f) }
+}
+
+/// `value` of an entry. If the log can't give it, it is what `along` kept, and none if that wasn't all of it.
+pub fn known_value(view: &View, entry: u64, f: &FieldRef, json: bool) -> Result<Option<Vec<u8>>, StoreError> {
+    if let Some(v) = readable(view.log, || value(view, entry, f, json))? {
+        return Ok(v);
+    }
+    let Some(b) = view.get(&slot_key(entry, f, json))? else {
+        return Ok(None);
+    };
+    let (stat, kept) = parse_field_stat(&b)?;
+    Ok((kept.len() as i64 == stat.bytes).then(|| kept.to_vec()))
+}
+
 pub struct ToMatch {
     /// The values but the text: field, whether it is JSON, bytes unless they are only in the log.
     pub values: Vec<(FieldRef, bool, Option<Vec<u8>>)>,
@@ -197,7 +217,7 @@ fn place_value_changed(
         return places::value_written(view, out, &p, new.filter(|_| json));
     }
     if json && relations::is_relations_field(f) {
-        relations::relations_field_written(view, out, &p, new)?;
+        relations::relations_written(view, out, &p, &new.map(relations::parse_relations_field).unwrap_or_default())?;
     }
     let d = stat_written(view, out, (id, PLACE), f, json, new)?;
     add(out, STAT_ENTRY, id, d);
@@ -344,8 +364,11 @@ pub fn place_came(view: &View, out: &mut Out, p: &Place) -> Result<(), StoreErro
     relations::place_came(view, &mut came, p)?;
     out.entries.extend(came.entries.iter().cloned());
     came.apply(&mut layer);
-    let json = super::history::json_value(view, p.id, &relations::relations_field())?;
-    relations::relations_field_written(&view.with_layer(&layer), out, p, json.as_deref())?;
+    let now = match readable(view.log, || relations::stored_relations_field(view, p.id))? {
+        Some(json) => json.as_deref().map(relations::parse_relations_field).unwrap_or_default(),
+        None => relations::relations_of_entry(view, p.id)?,
+    };
+    relations::relations_written(&view.with_layer(&layer), out, p, &now)?;
     entry_indexed(view, out, p)?;
     out.add(key::ids(STAT_BOOK, p.book, ENTRIES), 1);
     add(out, STAT_BOOK, p.book, placed_stat(view, p)?);

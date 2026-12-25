@@ -1,13 +1,15 @@
 use std::collections::BTreeSet;
 
 use super::StoreError;
+use super::book_stats::{ReadValue, known_value, value};
 use super::chat_query::Js;
+use super::damage::readable;
 use super::derive::{Deriver, Loc, Out, View};
 use super::entry_label::{self, COMMENT};
 use super::kinds::{bytes, dead, id, key, loc_bytes, text_value};
 use super::library::counter;
 use super::places::{Place, counting, place};
-use super::references::{is_key_item, key_items_of, names_written};
+use super::references::{indexed_names, is_key_item, key_items_of, names_written};
 use crate::log::format::{FieldRef, Record, get_uvarint};
 
 // (e) → NAMED | SUGGESTED; no key when neither.
@@ -85,11 +87,11 @@ struct Fields {
     keys: Vec<(u64, Vec<u8>)>,
 }
 
-fn stored_fields(view: &View, entry: u64) -> Result<Fields, StoreError> {
+fn stored_fields(view: &View, entry: u64, read: ReadValue) -> Result<Fields, StoreError> {
     Ok(Fields {
-        title: text_value(view, entry, &FieldRef::Code(COMMENT))?,
-        names: super::history::json_value(view, entry, &entry_label::names_field())?,
-        keys: key_items_of(view, entry)?,
+        title: read(view, entry, &FieldRef::Code(COMMENT), false)?,
+        names: read(view, entry, &entry_label::names_field(), true)?,
+        keys: key_items_of(view, entry, read)?,
     })
 }
 
@@ -222,7 +224,7 @@ pub fn entry_value_written(
     if places.is_empty() {
         return Ok(());
     }
-    let stored = stored_fields(view, entry)?;
+    let stored = stored_fields(view, entry, value)?;
     let now = with_written(stored.clone(), &written);
     let (old_state, new_state) = (state_of(&stored), state_of(&now));
     let (old_names, new_names) = (names_of(&stored), names_of(&now));
@@ -237,16 +239,20 @@ pub fn entry_value_written(
 }
 
 pub fn place_came(view: &View, out: &mut Out, p: &Place) -> Result<(), StoreError> {
-    let fields = stored_fields(view, p.entry)?;
+    let fields = stored_fields(view, p.entry, known_value)?;
     set_state(out, p.book, p.id, 0, state_of(&fields));
     names_written(out, p.book, p.id, &BTreeSet::new(), &names_of(&fields));
     Ok(())
 }
 
 pub fn place_left(view: &View, out: &mut Out, p: &Place) -> Result<(), StoreError> {
-    let fields = stored_fields(view, p.entry)?;
-    set_state(out, p.book, p.id, state_of(&fields), 0);
-    names_written(out, p.book, p.id, &names_of(&fields), &BTreeSet::new());
+    let state = view.get(&state_key(p.id))?.and_then(|b| b.first().copied()).unwrap_or(0);
+    let names = match readable(view.log, || stored_fields(view, p.entry, value))? {
+        Some(fields) => names_of(&fields),
+        None => indexed_names(view, p)?,
+    };
+    set_state(out, p.book, p.id, state, 0);
+    names_written(out, p.book, p.id, &names, &BTreeSet::new());
     drop_mark(view, out, p.book, p.id)
 }
 

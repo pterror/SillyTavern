@@ -1,14 +1,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::StoreError;
-use super::book_stats::{Stat, book_stat, placed_stat};
+use super::book_stats::{ReadValue, Stat, book_stat, known_value, placed_stat, value};
 use super::books::BOOK;
 use super::chat_query::Js;
-use super::damage::BatchItem;
+use super::damage::{BatchItem, readable};
 use super::derive::{Out, View};
 use super::kinds::{key, text_value};
 use super::library::{ITEM_BASE, LISTS, counter, entity_info};
-use super::places::{Place, counting, place_in};
+use super::places::{Place, counting, place, place_in};
+use super::unreadable;
 use crate::keyspace::val::{counter_value, get_bytes, get_u64, put_bytes};
 use crate::log::format::FieldRef;
 use crate::search::query::docs_with_terms;
@@ -83,7 +84,7 @@ fn change_key_items(
     Ok(())
 }
 
-pub fn key_items_of(view: &View, entry: u64) -> Result<Vec<(u64, Vec<u8>)>, StoreError> {
+pub fn key_items_of(view: &View, entry: u64, read: ReadValue) -> Result<Vec<(u64, Vec<u8>)>, StoreError> {
     let prefix = key::id(key::HEAD, entry);
     let mut items = Vec::new();
     for (head_key, _) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
@@ -92,7 +93,7 @@ pub fn key_items_of(view: &View, entry: u64) -> Result<Vec<(u64, Vec<u8>)>, Stor
             continue;
         };
         if is_key_item(code)
-            && let Some(key_text) = text_value(view, entry, &field)?
+            && let Some(key_text) = read(view, entry, &field, false)?
         {
             items.push((code, key_text));
         }
@@ -100,21 +101,17 @@ pub fn key_items_of(view: &View, entry: u64) -> Result<Vec<(u64, Vec<u8>)>, Stor
     Ok(items)
 }
 
-fn key_texts_of(view: &View, entry: u64) -> Result<Vec<Vec<u8>>, StoreError> {
-    Ok(key_items_of(view, entry)?.into_iter().map(|(_, key_text)| key_text).collect())
-}
-
-fn count_changes(texts: Vec<Vec<u8>>, change: i64) -> BTreeMap<Vec<u8>, i64> {
+/// `change` for each of the entry's key items, by text.
+fn key_changes(view: &View, entry: u64, read: ReadValue, change: i64) -> Result<BTreeMap<Vec<u8>, i64>, StoreError> {
     let mut changes = BTreeMap::new();
-    for key_text in texts {
+    for (_, key_text) in key_items_of(view, entry, read)? {
         *changes.entry(key_text).or_insert(0) += change;
     }
-    changes
+    Ok(changes)
 }
 
 pub fn place_came(view: &View, out: &mut Out, p: &Place) -> Result<(), StoreError> {
-    let texts = key_texts_of(view, p.entry)?;
-    change_key_items(view, out, p.book, p.id, count_changes(texts, 1))
+    change_key_items(view, out, p.book, p.id, key_changes(view, p.entry, known_value, 1)?)
 }
 
 /// `places`: every place of `entry` that counts.
@@ -143,8 +140,36 @@ pub fn key_written(
 }
 
 pub fn place_left(view: &View, out: &mut Out, p: &Place) -> Result<(), StoreError> {
-    let texts = key_texts_of(view, p.entry)?;
-    change_key_items(view, out, p.book, p.id, count_changes(texts, -1))
+    let changes = match readable(view.log, || key_changes(view, p.entry, value, -1))? {
+        Some(changes) => changes,
+        None => {
+            let prefix = key::id(KEY_ENTRIES_BY_TEXT, p.book);
+            let text = |stored_key: &[u8]| {
+                let mut at = prefix.len();
+                let text = get_bytes(stored_key, &mut at)?;
+                (get_u64(stored_key, &mut at)? == p.id).then_some(text)
+            };
+            let counts = unreadable::collect(view, &prefix, |k, v| Some((text(k)?, -counter_value(v)?)))?;
+            counts.into_iter().collect()
+        }
+    };
+    change_key_items(view, out, p.book, p.id, changes)
+}
+
+/// The names of a place's entry as they are indexed, for when the entry's values can't be read.
+pub fn indexed_names(view: &View, p: &Place) -> Result<BTreeSet<Vec<u8>>, StoreError> {
+    let by_fold = key::id(NAMES_BY_FOLD, p.book);
+    let folded = unreadable::collect(view, &by_fold, |k, v| {
+        let mut at = by_fold.len();
+        get_bytes(k, &mut at)?;
+        (get_u64(k, &mut at)? == p.id).then(|| {
+            let mut at = 0;
+            std::iter::from_fn(|| get_bytes(v, &mut at)).collect::<Vec<_>>()
+        })
+    })?;
+    let checked = key::ids(NAMES_CHECKED_ONE_BY_ONE, p.book, p.id);
+    let one_by_one = unreadable::collect(view, &checked, |k, _| get_bytes(k, &mut checked.len()))?;
+    Ok(folded.into_iter().flatten().chain(one_by_one).collect())
 }
 
 /// Labels of up to `limit` other entries in the world with a key exactly `key_text`.
@@ -763,7 +788,7 @@ pub fn mention_candidates(
     view: &View,
     book: u64,
     names: &[MentionName],
-    after: Option<u64>,
+    mut after: Option<u64>,
     limit: usize,
 ) -> Result<Js, StoreError> {
     let mut terms = BTreeSet::new();
@@ -779,7 +804,24 @@ pub fn mention_candidates(
     }
     let terms: Vec<(String, bool)> = terms.into_iter().collect();
     let mask = 1u64 << CONTENT_FIELD;
-    Ok(page(docs_with_terms(view, Scope::book(book), &terms, mask, after, limit)?))
+    let check = unreadable::any_found(view)?;
+    loop {
+        let (mut docs, more) = docs_with_terms(view, Scope::book(book), &terms, mask, after, limit)?;
+        after = docs.last().copied();
+        if check {
+            let mut counting = Vec::with_capacity(docs.len());
+            for doc in docs {
+                if place(view, doc)?.is_some() {
+                    counting.push(doc);
+                }
+            }
+            docs = counting;
+        }
+        // The next page starts after the last one given.
+        if !docs.is_empty() || !more {
+            return Ok(page((docs, more)));
+        }
+    }
 }
 
 pub fn entry_texts(view: &View, book: u64, entries: &[u64]) -> Result<Js, StoreError> {
