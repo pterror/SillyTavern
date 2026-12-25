@@ -356,7 +356,10 @@ test('reads chat trees, sessions, state and stats', async () => {
     assert.deepEqual(await store.chatQuery('userInTree', { user: 1n, tree: 3n }), { session: 1n, at: 1n });
     assert.deepEqual(await store.chatQuery('history', { session: 1n, limit: 10 }), [{ n: 1, target: 1n, tree: null, deleted: false }]);
     assert.equal((await store.chatQuery('recent', { limit: 10 }))[0].session, 1n);
-    assert.deepEqual(await store.chatQuery('messageCount', { tree: 3n, at: 1n }), { count: 2, estimate: false });
+    // An estimate until the depths that the commit left for later are worked out.
+    let counted;
+    do counted = await store.chatQuery('messageCount', { tree: 3n, at: 1n }); while (counted.estimate);
+    assert.deepEqual(counted, { count: 2, estimate: false });
     const drafted = await store.commit([
         history(40n),
         { kind: 'draftValue', message: 1n, text: 'after reply one' },
