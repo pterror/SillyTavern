@@ -53,7 +53,10 @@ function setup(initial: string) {
             other = null;
             if (baseOf(payload) !== views.text) return { ok: true, outcome: { stale: views.text } };
             views.text = payload.text;
-            if (textFirst) await writer.heard();
+            if (textFirst) {
+                writer.heard();
+                for (let i = 0; i < 5; i++) await Promise.resolve();
+            }
             views.includes = payload.change;
             return { ok: true, outcome: { stored: payload.text } };
         },

@@ -17,6 +17,7 @@
         "valibot": "1.5.0"
     },
     "devDependencies": {
+        "@pterror/interact-text": "catalog:",
         "vite-plus": "1.1.0"
     }
 }

@@ -37,6 +37,7 @@ export function chatBox(options: {
     let isMoving = false;
     let typedMeanwhile = false;
     const [shown, setShown] = createSignal('');
+    const isStillAt = (at: Unsent) => !isMoving && place !== null && isSamePlace(at, place);
 
     const writer = fieldWriter({
         page,
@@ -50,8 +51,8 @@ export function chatBox(options: {
             const saved = await save(to, payload);
             if (!saved.ok) return saved;
             const { text } = saved.outcome as { text: string };
-            if (place !== null && isSamePlace(to, place) && !isMoving) {
-                place = { ...place, text };
+            if (isStillAt(to)) {
+                place = { ...to, text };
                 included = payload.change;
             }
             return { ok: true, outcome: { stored: text } };

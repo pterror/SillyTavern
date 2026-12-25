@@ -353,7 +353,9 @@ test('an open tab follows its session to another chat', async () => {
     await send(session, 'view.open', { key: 'count' });
     lastChats.set(session, { tree: '9' });
     await ui.sessionMoved(alice, session);
-    await expect.poll(() => changesOf(window.pushes).at(-1)).toMatchObject({ f: { value: { r: { chat: { s: '9' } } } } });
+    await expect
+        .poll(() => changesOf(window.pushes).at(-1))
+        .toMatchObject({ f: { value: { r: { chat: { s: '9' } } } } });
 });
 
 test('a tab acting for another reads its chat, and follows it', async () => {
