@@ -56,6 +56,7 @@ export async function addMessages(chat, { after, before, greeting, draft, messag
     const { store: { chats }, tree, session } = chat;
     const at = after === null ? null : (await chats.messageOf(tree, after))?.id;
     if (at === undefined) return { refused: NO_MESSAGE };
+    if (messages.length === 0 && !(after === null && greeting)) return { refused: 'There is nothing to add.' };
     if (before !== undefined && (after === null || messages.length > 1)) return { refused: 'Only one message can be put between two others.' };
 
     const contents = await Promise.all(messages.map(async message => storedForm(await contentOf(chat, message, at))));
@@ -71,15 +72,17 @@ export async function addMessages(chat, { after, before, greeting, draft, messag
         const put = await chats.graftMessage({ tree, after, before, content: contents[0], sendKey: sendKeys[0], actor, writer });
         return put.ok ? { outcome: { messages: [put.node_id] } } : refusedFor(put.reason);
     }
+    /** @type {string | undefined} */
+    let first;
     if (after === null && greeting) {
         const shown = await greetingShown(chat, greeting);
         if (!shown) return refusedFor('no such greeting');
-        chat.pendingFirstMessage = { messages: [shown], record: () => {} };
+        chat.pendingFirstMessage = { messages: [shown], record: stored => { first = stored.node_id; } };
     }
     const added = after === null
         ? await appendUnderStart(chat, { contents, sendKeys, writer })
         : await chats.appendMessages({ tree, after, contents, sendKeys, actor, draftSent: chat.draftSent ?? null, writer });
-    return added.ok ? { outcome: { messages: added.node_ids } } : refusedFor(added.reason);
+    return added.ok ? { outcome: { messages: added.node_ids, ...(first === undefined ? {} : { greeting: first }) } } : refusedFor(added.reason);
 }
 
 /**
@@ -139,7 +142,7 @@ export async function setSpeaker(chat, { messages, speaker }) {
 /**
  * @param {ChatContext} chat
  * @param {Actions['messages.delete']} payload
- * @returns {Promise<Written>} outcome: what holds them in the recycle bin
+ * @returns {Promise<Written>} outcome: what `bin.undoMessages` takes
  */
 export async function deleteMessages({ store, tree, session }, { message, what, last = message }) {
     const { chats } = store;
@@ -155,7 +158,7 @@ export async function deleteMessages({ store, tree, session }, { message, what, 
         everywhere: () => chats.cutEverywhere(several),
     }[what]();
     return deleted.ok
-        ? { outcome: { binned: await binThing(store, deleted.item), moved: deleted.moved ?? null } }
+        ? { outcome: { binned: await binThing(store, deleted.item), cut: deleted.undo ?? null } }
         : refusedFor(deleted.reason);
 }
 

@@ -471,7 +471,14 @@ const repliesPorts = {
     async start(context, payload) {
         const chat = await tabChat(context, payload.history);
         if (!chat) return null;
-        for (const round of failedRounds(context.user.handle)) if (round.tree === chat.tree) dismissFailure(round);
+        const failed = failedRounds(context.user.handle).filter(({ tree }) => tree === chat.tree);
+        const line = failed.length ? new Set(await chat.store.chats.pathIds(chat.tree, payload.at)) : null;
+        for (const old of failed) {
+            const after = old.current?.after ?? null;
+            // Without a message, it failed at the start or before it was known where.
+            const isHere = after === null ? old.session === context.actsFor : line?.has((await chat.store.chats.messageIds([after]))[0]);
+            if (isHere) dismissFailure(old);
+        }
         const round = startReply(context, payload, generateTurn);
         await round.asking();
         return round.id;

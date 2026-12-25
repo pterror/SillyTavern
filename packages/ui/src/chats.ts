@@ -10,6 +10,7 @@ import type { Data, Text } from '@st/protocol/text';
 import { RUNNING_VIEW } from '@st/replies/protocol';
 import type { RunningView } from '@st/replies/protocol';
 import type { TabsCompat } from '@st/tabs/page';
+import type { OpenedHow } from './character-actions.ts';
 
 // What the chat page gets from the other features and from old code, and its actions as the window's commands.
 
@@ -25,25 +26,28 @@ export type OldChats = {
 
 const said = (error: string): Text => text`${error as Data}`;
 
-/** Opening a chat; each resolves to the failure, or null. `from`: the tab opened from, null for the active one. */
+/**
+ * Opening a chat; each resolves to the failure, or null. `how`: as for `tabs.open`, `from` null or left out for the
+ * active tab.
+ */
 export function chatOpening(options: { home: Client; old: OldChats; open: TabsCompat['open']; shown: () => void }) {
     const { home, old, open, shown } = options;
     const start = async (
         people: readonly { character: string; muted?: boolean }[],
-        from: string | null,
+        { from, ...how }: OpenedHow = {},
     ): Promise<string | null> => {
-        const started = await home.send('tabs.startChat', { people, ...(from === null ? {} : { from }) });
+        const started = await home.send('tabs.startChat', { people, ...how, ...(from == null ? {} : { from }) });
         if (!started.ok) return started.error;
         shown();
         return null;
     };
     /** Goes to the last point with a character; without one, starts a chat. */
-    const lastPoint = async (character: string, from: string | null): Promise<string | null> => {
+    const lastPoint = async (character: string, how: OpenedHow = {}): Promise<string | null> => {
         const found = await old.query('chats.of', { character, limit: 1 });
         if (!found.ok) return found.error;
         const [last] = (found.value as { chats: ChatOf[] }).chats;
-        if (last === undefined) return start([{ character }], from);
-        return open(last.history, { at: last.at, from });
+        if (last === undefined) return start([{ character }], how);
+        return open(last.history, { ...how, at: last.at });
     };
     return { start, lastPoint };
 }
@@ -67,7 +71,7 @@ export function chatPorts(options: {
                 dismiss: (round) => client.send('replies.dismiss', { round }),
             };
         },
-        undoDelete: (client, history, { binned, moved }) => client.send('bin.undoMessages', { history, binned, moved }),
+        undoDelete: (client, history, { binned, cut }) => client.send('bin.undoMessages', { history, binned, cut }),
         brought: (client, of) =>
             viewOf(Brought, {
                 client,
@@ -77,15 +81,10 @@ export function chatPorts(options: {
                 openEntryAt: options.openEntryAt,
             }),
         async startChat(people) {
-            const failure = await options.start(people, options.tab);
+            const failure = await options.start(people, { from: options.tab });
             if (failure !== null) throw said(failure);
         },
         copy: (copied) => old.copy(copied),
-        // TODO: thumbnails, once `chats.line` sends its speakers' (it has only the picture's file).
-        picture: (avatar) => ({
-            images: avatar === '' ? [] : [{ url: `/characters/${encodeURIComponent(avatar)}`, still: null }],
-            collage: false,
-        }),
         animated: options.animated,
         newId: () => crypto.randomUUID(),
     };
@@ -142,7 +141,7 @@ export function chatCommands(options: {
     };
     return CHAT_ACTIONS.map((action) => ({
         id: action.id,
-        label: t(action.label),
+        label: t(action.name ?? action.label),
         category: t(action.about === 'chat' ? text`Chat` : text`Message`),
         icon: iconClass(action.icon),
         ...(action.keys === undefined ? {} : { keys: action.keys, typing: true }),

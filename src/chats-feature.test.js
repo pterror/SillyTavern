@@ -110,6 +110,20 @@ test('a chat starts on the greeting of who is there, which is stored under the f
     assert.ok(line.messages[1].message);
 });
 
+test('a greeting nobody has replied to is stored on its own to be edited, with its other versions', async () => {
+    const gil = await character('Gil', ['Gil here.', 'Gil again.']);
+    const t = tab();
+    await t.act('chats.start', only(gil));
+    const [{ greeting }] = (await t.line()).messages;
+    const { greeting: stored, messages } = await t.act('messages.add', { history: t.history, after: null, greeting, messages: [] });
+    assert.deepEqual(messages, []);
+    await t.act('messages.edit', { history: t.history, edits: [{ message: stored, text: 'Hi there.' }] });
+    const line = await t.line();
+    assert.equal(line.at, stored);
+    // The card's own greetings are still beside it.
+    assert.deepEqual(line.messages.map((/** @type {any} */ m) => [m.message, m.text, m.count]), [[stored, 'Hi there.', 3]]);
+});
+
 test('a new chat with the same people begins in the same history, and one with others in another', async () => {
     const [a, b, c] = [tab(), tab(), tab()];
     await a.act('chats.start', only(cat));
@@ -297,16 +311,23 @@ test('a deletion is undone from its outcome, wherever in the line it was', async
     const { history } = t;
     const texts = ['a', 'b', 'c', 'd'].map(text => `undo ${text}`);
     const { messages: ids } = await t.act('messages.add', { history, after: null, messages: texts.map(text => ({ text })) });
-    const undo = (/** @type {any} */ { binned, moved }) => binPorts.undoMessages(
-        { handle: 'u', directories }, t.session, v.parse(binActions['bin.undoMessages'], { history, binned, moved }));
+    const undo = (/** @type {any} */ { binned, cut }) => binPorts.undoMessages(
+        { handle: 'u', directories }, t.session, v.parse(binActions['bin.undoMessages'], { history, binned, cut }));
 
-    for (const [first, last, left] of /** @type {[number, number, string[]][]} */ ([
-        [1, 2, ['undo a', 'undo d']],
-        [0, 0, texts.slice(1)],
-        [3, 3, texts.slice(0, 3)],
+    for (const [what, first, last, left] of /** @type {[string, number, number, string[] | null][]} */ ([
+        ['range', 1, 2, ['undo a', 'undo d']],
+        ['range', 0, 0, texts.slice(1)],
+        ['range', 3, 3, texts.slice(0, 3)],
+        ['everywhere', 1, 2, ['undo a', 'undo d']],
+        ['swipe', 2, 2, texts.slice(0, 2)],
+        ['swipes', 1, 1, texts.slice(0, 1)],
+        ['below', 1, 1, texts.slice(0, 2)],
+        ['line', 3, 3, null],
     ])) {
-        const deleted = await t.act('messages.delete', { history, message: ids[first], what: 'range', last: ids[last] });
-        assert.deepEqual(await t.texts(), left);
+        const deleted = await t.act('messages.delete', { history, message: ids[first], what, last: ids[last] });
+        const now = await t.texts();
+        if (left) assert.deepEqual(now, left);
+        else assert.ok(!now.includes(texts[0]), 'another line shows, if there is one');
         assert.equal(await undo(deleted), 'ok');
         await t.act('chats.open', { history, at: ids[3] });
         assert.deepEqual(await t.texts(), texts);

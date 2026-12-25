@@ -1,10 +1,12 @@
-import { actions, queries } from './protocol.ts';
-import type { Deletion, Inside, Item, Thing } from './protocol.ts';
+import { actions, ERASED_VIEW, queries } from './protocol.ts';
+import type { Deletion, ErasedView, Inside, Item, Thing } from './protocol.ts';
 import { defineFeature } from '@st/server-ui';
 import type { ActionResult, User } from '@st/server-ui';
 
 export type Ports = {
     list(user: User, page: { after: string | null; limit: number }): Promise<Item[]>;
+    // Differs after each deletion for good.
+    erased(user: User): Promise<string>;
     contents(user: User, thing: Thing, page: { after: Thing | null; limit: number }): Promise<Inside[] | null>;
     // `gone`: `thing` isn't in the bin. `inside`: the chat or line it was in is there too, and has to come back first.
     restore(user: User, thing: Thing): Promise<'ok' | 'gone' | 'inside'>;
@@ -24,7 +26,7 @@ const DONE: ActionResult = { changed: [] };
 export const binFeature = (ports: Ports) =>
     defineFeature({
         schemas: actions,
-        views: {},
+        views: { [ERASED_VIEW]: ({ user }): Promise<ErasedView> => ports.erased(user) },
         querySchemas: queries,
         queries: {
             'bin.list': async ({ user }, page) => ports.list(user, page),

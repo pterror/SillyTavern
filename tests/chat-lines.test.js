@@ -281,8 +281,8 @@ test('a page that lost its connection halfway gets the newest messages first, th
 test('tokens are counted and links to lorebook entries found, and neither changes a message', async () => {
     const { lib } = user.store;
     const { shown, history, ids } = await chatOf(70);
-    await lib.books.write('Places', { entries: { 0: { uid: 0, key: ['Harbor'], keysecondary: [], comment: 'Harbor', content: 'x', extensions: { names: ['Harbor'] } } } });
-    const book = await lib.books.find('Places');
+    const { book: id } = await lib.books.create('Places', { entries: { 0: { uid: 0, key: ['Harbor'], keysecondary: [], comment: 'Harbor', content: 'x', extensions: { names: ['Harbor'] } } } });
+    const book = { id: String(id) };
     await shown.act('chats.hold', { history, set: { [`lorebook:${book.id}`]: true } });
     await shown.act('messages.edit', { history, edits: [{ message: ids[3], text: 'At the Harbor.' }, { message: ids[69], text: 'The Harbor again.' }] });
     const notes = () => {
@@ -310,7 +310,10 @@ const generator = (/** @type {number} */ seed) => () => {
 /** @type {Set<string>} */
 const did = new Set();
 
-test.each([2, 9, 31])('two tabs and a page that keeps coming back show what a reread gives, whatever is done (seed %i)', async (seed) => {
+// ST_TEST_SEEDS: others to try, separated by commas.
+const SEEDS = process.env.ST_TEST_SEEDS?.split(',').map(Number) ?? [2, 9, 31];
+
+test.each(SEEDS)('two tabs and a page that keeps coming back show what a reread gives, whatever is done (seed %i)', async (seed) => {
     const random = generator(seed);
     const { shown: one, history } = await chatOf(90);
     const two = await page();
@@ -362,8 +365,12 @@ test.each([2, 9, 31])('two tabs and a page that keeps coming back show what a re
             for (let tries = 0; ; tries++) {
                 await shown.whole();
                 const now = shown.messages();
-                const again = await reread(history, shown.view(MESSAGES_VIEW).at).catch(error => error);
-                if (isDeepStrictEqual(now, again)) break;
+                const { at } = shown.view(MESSAGES_VIEW);
+                // At the start there is no line to read, only a greeting.
+                const again = at === null
+                    ? [expect.objectContaining({ message: null, greeting: { speaker: mira, id: 0 } })]
+                    : await reread(history, at).catch(error => error);
+                if (at === null ? now.length === 1 && now[0].greeting?.speaker === mira : isDeepStrictEqual(now, again)) break;
                 if (tries === 100) expect({ step, kind, messages: now }).toEqual({ step, kind, messages: again });
                 await new Promise(resolve => setTimeout(resolve, 5));
             }

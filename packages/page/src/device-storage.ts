@@ -14,6 +14,8 @@ export type DeviceStorage = {
     read(group: string): Promise<{ entities: KeptEntity[]; views: Record<string, unknown> } | null>;
     // Writes are done in the order of the calls. One that fails is lost, which only costs getting that again.
     write(group: string, entities: KeptEntity[], views: Record<string, unknown>): void;
+    // Empties it unless `mark` is the one it was last given. Resolves to whether it did.
+    keepSince(mark: string): Promise<boolean>;
 };
 
 type Group = { group: string; size: number; used: number };
@@ -21,8 +23,11 @@ type Group = { group: string; size: number; used: number };
 const ENTITIES = 'entities';
 const VIEWS = 'views';
 const GROUPS = 'groups';
+// The mark `keepSince` was last given, under `MARK`.
+const MARKS = 'marks';
+const MARK = 'since';
 // Raise it when a kept view's value or entities change form: that empties the database.
-const VERSION = 1;
+const VERSION = 2;
 // UTF-16 code units of JSON, of all groups; those used longest ago go first.
 const MOST = 64_000_000;
 // Of a group, what no view's last value names may be this much larger than the rest.
@@ -60,6 +65,7 @@ function openDatabase(name: string): Promise<IDBDatabase> {
         db.createObjectStore(ENTITIES);
         db.createObjectStore(VIEWS);
         db.createObjectStore(GROUPS, { keyPath: 'group' });
+        db.createObjectStore(MARKS);
     };
     const blocked = new Promise<never>((_, reject) => {
         request.onblocked = () => {
@@ -163,6 +169,28 @@ export function openDeviceStorage(account: string, most = MOST): DeviceStorage {
                     transaction.objectStore(VIEWS).put(value, [group, view]);
                 return was.size + entities.reduce((sum, { fields }) => sum + sizeOf(fields), 0);
             });
+        },
+        async keepSince(mark) {
+            const run = writes.then(async () => {
+                const transaction = (await database()).transaction([ENTITIES, VIEWS, GROUPS, MARKS], 'readwrite');
+                const done = finished(transaction);
+                done.catch(() => {});
+                const marks = transaction.objectStore(MARKS);
+                const isSame = (await result(marks.get(MARK))) === mark;
+                if (!isSame) {
+                    for (const store of [ENTITIES, VIEWS, GROUPS]) transaction.objectStore(store).clear();
+                    marks.put(mark, MARK);
+                }
+                await done;
+                return !isSame;
+            });
+            writes = run.then(
+                () => {},
+                (error: unknown) => {
+                    console.warn('[device] could not empty what was kept:', error);
+                },
+            );
+            return run.catch(() => false);
         },
     };
 }

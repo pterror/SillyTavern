@@ -344,6 +344,18 @@ async function withEarlierLines(store, item) {
     return { items: [...first.reverse(), item], histories: [...histories], messages: lines };
 }
 
+/** JSON string that differs after each deletion for good. */
+const ERASED_META = 'last_erased';
+
+/**
+ * @param {import('./library-engine.js').LibraryEngine} lib
+ * @returns {Promise<string>} differs after each deletion for good
+ */
+export async function lastErased(lib) {
+    const [json] = await lib.store.meta([ERASED_META]);
+    return typeof json === 'string' ? JSON.parse(json) : '';
+}
+
 /**
  * Deletes for good, but leaves the files to `removeLeftFiles`.
  * @param {UserStore} store
@@ -357,6 +369,7 @@ async function erase(store, item) {
     await lib.store.commit([
         ...await filesLeftBy(lib, { histories, messages }),
         ...items.map(each => ({ kind: 'binEmptied', ...each, time: chats.now() })),
+        { kind: 'metaValue', key: ERASED_META, json: JSON.stringify(crypto.randomUUID()) },
     ]);
     return true;
 }

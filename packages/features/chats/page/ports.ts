@@ -1,5 +1,4 @@
 import type { View } from '@st/kit';
-import type { Avatar } from '@st/protocol';
 import type { DraftChange } from '@st/protocol/documents';
 import type { Data } from '@st/protocol/text';
 import type { ActionResult, AppClient } from '@st/page/app';
@@ -35,8 +34,8 @@ export type Replies = {
     readonly dismiss: (reply: string) => Promise<ActionResult>;
 };
 
-/** What `messages.delete` answers: what went to the recycle bin, and what took its place. */
-export type Deleted = { readonly binned: unknown; readonly moved: unknown };
+/** What `messages.delete` answers: what went to the recycle bin, and what else a cut did. */
+export type Deleted = { readonly binned: unknown; readonly cut: unknown };
 
 /** What the chat page gets from the composition root: other features, and what app code may not reach. */
 export type ChatPorts = {
@@ -49,8 +48,6 @@ export type ChatPorts = {
     /** Starts a chat with these characters, in the tab the user is in. Rejects with a Text if it can't. */
     readonly startChat: (people: readonly { character: string; muted: boolean }[]) => Promise<void>;
     readonly copy: (text: string) => Promise<void>;
-    /** The picture of a character by its avatar's file name. */
-    readonly picture: (avatar: string) => Avatar;
     readonly animated: () => boolean;
     readonly newId: () => string;
 };

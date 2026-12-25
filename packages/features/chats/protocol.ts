@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 import { chatStart } from '@st/protocol';
-import type { ActionSchemas } from '@st/protocol';
+import type { ActionSchemas, Thumbnail } from '@st/protocol';
 import { documentWrite, draftChange } from '@st/protocol/documents';
 import type { NameStyles } from '@st/protocol/name-styles';
 import type { Data } from '@st/protocol/text';
@@ -111,14 +111,15 @@ export const actions = {
 
     // Adds messages at the end `after`; null: at the start, under `greeting` if one is shown, which is stored then.
     // `before`: puts the one message between `after` and that reply to it. A `sendKey` stored before isn't stored again.
-    // `draft`: what of it was typed, which leaves the draft as the message is stored.
+    // `draft`: what of it was typed, which leaves the draft as the message is stored. Without `messages`, only the greeting
+    // is stored. Outcome: `messages`, the new ones, and `greeting`, the message that stands for it now.
     'messages.add': v.object({
         history: id,
         after: v.nullable(nodeId),
         before: v.optional(nodeId),
         greeting: v.optional(greeting),
         draft: v.optional(draft),
-        messages: v.pipe(v.array(v.object({ ...written.entries, sendKey: v.optional(v.string()) })), v.minLength(1)),
+        messages: v.array(v.object({ ...written.entries, sendKey: v.optional(v.string()) })),
     }),
     // Another in place of the message, which stays beside it.
     'messages.addSwipe': v.object({ history: id, beside: reached, message: written }),
@@ -289,7 +290,8 @@ export type MessagesView = {
     end: KeptMessage[];
     notes: { blocks: Notes[]; end: Notes };
     present: Present[];
-    speakers: Record<string, Speaker>;
+    // Also those present who said nothing yet. `picture`: null if theirs can't be read.
+    speakers: Record<string, Speaker & { picture: Thumbnail | null }>;
     macros: MacroValues;
     nameStyles: NameStyles;
 } | null;

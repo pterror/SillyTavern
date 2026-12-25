@@ -11,7 +11,7 @@ import type {
     TagSuggestion,
 } from '@st/tags/page';
 import { PAGE as TAGS_PAGE } from '@st/tags/protocol';
-import { For, createEffect, createSignal, flush, onCleanup } from 'solid-js';
+import { For, createEffect, createRoot, createSignal, flush, onCleanup } from 'solid-js';
 import { elementSetup } from '@st/page/element';
 import type { PageConnection } from '@st/page/connection';
 import { TextBox, createTextBox } from '@st/page/text-box';
@@ -77,6 +77,8 @@ export type { PageConnection, Refusal } from '@st/page/connection';
 export { SERVER_OWNED } from '@st/settings/drawer';
 export { TRIGGER_MARK_CLASS, TRIGGER_MARK_EARLIER_CLASS } from '@st/protocol/name-styles';
 import { createWindow } from '@st/page/client';
+import { ERASED_VIEW } from '@st/bin/protocol';
+import type { ErasedView } from '@st/bin/protocol';
 import { openDeviceStorage } from '@st/page/device-storage';
 import { createCommands } from '@st/page/commands';
 import type { BindingStorage, Command } from '@st/page/commands';
@@ -117,6 +119,7 @@ import { Swipes, swipesCompat } from '@st/swipes/page';
 import type { OpenedList, OldPage } from '@st/swipes/page';
 import { LIST_VIEW as SWIPES_LIST_VIEW } from '@st/swipes/protocol';
 import { Chat } from '@st/chats/page';
+import { characterActions, characterCommands, characterInUse } from './character-actions.ts';
 import { chatCommands, chatOpening, chatPages, chatPorts } from './chats.ts';
 import type { OldChats } from './chats.ts';
 import { createSeen } from './swipes-seen.ts';
@@ -321,6 +324,14 @@ export function start(options: StartOptions) {
     const nameStyleSheet = documentNameStyleSheet(document);
     const device = options.account === null ? undefined : openDeviceStorage(options.account);
     const pageWindow = createWindow({ act: options.act, home: options.home, nameStyleSheet, device });
+    if (device) {
+        const erased = pageWindow.home.view<ErasedView>(ERASED_VIEW);
+        createRoot(() => {
+            createEffect(erased, (mark) => {
+                if (mark !== undefined) void pageWindow.keepSince(mark);
+            });
+        });
+    }
     // Client for surfaces drawn in old code's containers; follows `oldSession`.
     const client = pageWindow.follow(options.oldSession);
     // Loads the trigger-mark CSS rules every chat uses.
@@ -924,6 +935,7 @@ export function start(options: StartOptions) {
     };
 
     const opening = chatOpening({ home: pageWindow.home, old: options.chats, open: tabs.open, shown });
+    const characters = characterActions(opening);
     const recentHistoryOld = (from: () => string | null): RecentHistoryOldPage => ({
         animatedThumbnails: backgrounds.animatedThumbnails,
         go: (chat, nodeId, where) =>
@@ -934,8 +946,8 @@ export function start(options: StartOptions) {
         const openFrom: Tab['openPage'] = (page, how) => openPage(page, from(), how);
         return viewOf(Launcher, {
             old: recentHistoryOld(from),
-            lastPoint: (character) => opening.lastPoint(character, from()),
-            start: (character) => opening.start([{ character }], from()),
+            lastPoint: (character) => characters.run('character.lastPoint', character, { from: from() }),
+            start: (character) => characters.run('character.newChat', character, { from: from() }),
             openPage: async (page, where) => {
                 const opened = await openFrom(page, where === 'newTab' ? { new: true } : {});
                 return 'error' in opened ? opened.error : null;
@@ -960,6 +972,14 @@ export function start(options: StartOptions) {
     commands.register(chatCommands({ active: drawnChats.active, activeTab, old: options.chats, t: options.t }), {
         capture: true,
     });
+    commands.register(
+        characterCommands({
+            actions: characters,
+            inUse: () => characterInUse(drawnChats.active()),
+            failed: options.recentHistory.failed,
+            t: options.t,
+        }),
+    );
 
     pages[RECENT_HISTORY_PAGE.id] = {
         label: options.t('Recent history'),
@@ -1100,6 +1120,7 @@ export function start(options: StartOptions) {
             // `newCharacter`, permanent if `heldOpen(event)`. Resolves to an error message, or null.
             create: (event?: Event) => newCharacter({ permanent: heldOpen(event) }),
         },
+        characterActions: characters.run,
         personas: personasCompat(client),
         presets,
         characterLists: {

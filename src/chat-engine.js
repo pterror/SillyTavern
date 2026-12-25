@@ -374,9 +374,16 @@ function swipeEntry(nodeId, o, itemized) {
 
 /**
  * `item`: what went to the recycle bin; null when nothing did. `copied`: node ids of messages that had to be copied, to
- * those of their copies. `moved`: the message that took the place of what was cut, and the one it was under.
- * @typedef {{ ok: true, item: BinThing | null, copied?: Record<string, string>, moved?: { message: string, under: string } }
+ * those of their copies. `undo`: what `undoCut` takes, unless a cut only put something in the recycle bin.
+ * @typedef {{ ok: true, item: BinThing | null, copied?: Record<string, string>, undo?: CutUndo }
  *   | { ok: false, reason: string }} EditOutcome
+ */
+
+/**
+ * `moved`: the messages that took the place of what was cut, each with the one it was under and the one it came after
+ * there, null if it was the first. `made`: the first and last of the copies that were not there before; each is under the
+ * one before it.
+ * @typedef {{ moved: { message: string, under: string, after: string | null }[], made: { first: string, last: string } | null }} CutUndo
  */
 
 /**
@@ -2251,22 +2258,41 @@ export class ChatEngine {
     }
 
     /**
-     * @param {{ roots: bigint[], records?: object[], copies?: [bigint, bigint][], moved?: { message: bigint, under: bigint } | null }} plan
-     *   `roots`: first messages of the lines that go to the recycle bin, as one item
+     * @param {{ roots: bigint[], records?: object[], copies?: [bigint, bigint][], made?: bigint[], moved?: { message: bigint, under: bigint, after: bigint | null }[] }} plan
+     *   `roots`: first messages of the lines that go to the recycle bin, as one item; `made`: the copies that are new
      * @param {{ user: bigint, session: bigint | null }} who
      * @param {object[]} keys
      * @returns {Promise<EditOutcome>}
      */
-    async applyEdit({ roots, records: before = [], copies = [], moved = null }, who, keys) {
+    async applyEdit({ roots, records: before = [], copies = [], made = [], moved = [] }, who, keys) {
         const actorPart = { user: who.user, ...(who.session === null ? {} : { session: who.session }) };
         const time = this.now();
         const [first] = roots;
         const item = first === undefined ? null : { message: /** @type {string} */ ((await this.externalIds([first]))[0]) };
         // Read before the commit: one in the recycle bin has no node id.
-        const [message, under] = moved ? /** @type {string[]} */ (await this.externalIds([moved.message, moved.under])) : [];
+        const places = moved.flatMap(({ message, under, after }) => [message, under, ...(after === null ? [] : [after])]);
+        const names = new Map((await this.externalIds(places)).map((name, i) => [places[i], /** @type {string} */ (name)]));
+        const nameOf = (/** @type {bigint} */ id) => /** @type {string} */ (names.get(id));
         const binned = roots.map(message => ({ kind: 'binned', message, ...(message === first ? {} : { withMessage: first }), ...actorPart, time }));
         if (before.length || binned.length) await this.store.commit([...keys, ...before, ...binned]);
-        return { ok: true, item, ...(copies.length ? { copied: await this.copiedIds(copies) } : {}), ...(moved ? { moved: { message, under } } : {}) };
+        const [firstMade, lastMade] = made.length ? /** @type {string[]} */ (await this.externalIds([made[0], made[made.length - 1]])) : [];
+        /** @type {CutUndo} */
+        const undo = {
+            moved: moved.map(({ message, under, after }) => ({ message: nameOf(message), under: nameOf(under), after: after === null ? null : nameOf(after) })),
+            made: made.length ? { first: firstMade, last: lastMade } : null,
+        };
+        return { ok: true, item, ...(copies.length ? { copied: await this.copiedIds(copies) } : {}), ...(moved.length || made.length ? { undo } : {}) };
+    }
+
+    /**
+     * @param {bigint} tree
+     * @param {bigint} id
+     * @param {bigint} parent of `id`
+     * @returns {Promise<bigint | null>} what `id` comes after among the messages under `parent`
+     */
+    async siblingBefore(tree, id, parent) {
+        const siblings = await this.children(tree, parent);
+        return siblings[siblings.indexOf(id) - 1] ?? null;
     }
 
     /**
@@ -2408,7 +2434,7 @@ export class ChatEngine {
                 k = end;
                 while (k - 1 > li && replies(k - 1) === 1) k--;
             }
-            const before = fi > 0 ? path[fi - 1] : null;
+            const above = fi > 0 ? path[fi - 1] : null;
             const moved = k === li + 1 && k <= end;
             /** @type {bigint[]} */
             const roots = [];
@@ -2423,8 +2449,11 @@ export class ChatEngine {
             placing.deleting(roots);
             /** @type {[bigint, bigint][]} */
             const copies = [];
+            /** @type {bigint[]} */
+            const made = [];
+            const before = k <= end ? await this.siblingBefore(p.tree, path[k], path[k - 1]) : null;
             /** @type {bigint | null} */
-            let parent = before;
+            let parent = above;
             /** @type {bigint | null} */
             let first = null;
             for (let i = li + 1; i < k; i++) {
@@ -2434,6 +2463,7 @@ export class ChatEngine {
                     const id = this.next.message++;
                     records.push(...await this.copyRecords(stored.get(path[i]), id, under, user));
                     this.keyNew(records, id);
+                    made.push(id);
                     return id;
                 });
                 copies.push([path[i], id]);
@@ -2442,27 +2472,52 @@ export class ChatEngine {
             }
             if (k <= end) {
                 const at = await placing.move(path[k], parent);
-                if (at === path[k] && parent === before) records.push({ kind: 'messagePlace', message: path[k], after: path[fi], first: false, user, ...(session === null ? {} : { session }) });
+                if (at === path[k] && parent === above) records.push({ kind: 'messagePlace', message: path[k], after: path[fi], first: false, user, ...(session === null ? {} : { session }) });
                 first ??= at;
             }
-            if (first !== null) records.push(this.moveTo(/** @type {bigint} */ (session), user, before, first)[0]);
+            if (first !== null) records.push(this.moveTo(/** @type {bigint} */ (session), user, above, first)[0]);
             const newEnd = k <= end ? placing.survivor(path[end]) : parent;
             if (newEnd !== path[end]) {
                 records.push(newEnd === null ? { kind: 'pointerRoot', session, user, tree: p.tree, time: this.now() } : { kind: 'pointerMove', session, user, target: newEnd });
             }
             await placing.finish();
-            return { roots, records, copies, moved: k <= end && !placing.gone(path[k]) ? { message: path[k], under: path[k - 1] } : null };
+            return { roots, records, copies, made, moved: k <= end && !placing.gone(path[k]) ? [{ message: path[k], under: path[k - 1], after: before }] : [] };
         });
     }
 
     /**
-     * Undoes the move a cut made (`EditOutcome.moved`): `message` goes back under `under`, and the session's line takes it
-     * from there.
-     * @param {EditRequest & { message: string, under: string }} p
+     * Undoes what a cut did besides putting messages in the recycle bin, which have to be back by then: what moved goes
+     * back, and the copies go to the bin unless something follows them now.
+     * @param {EditRequest & CutUndo} p
+     * @returns {Promise<{ ok: true } | { ok: false, reason: string }>}
+     */
+    async undoCut({ tree, actor, moved, made }) {
+        for (const each of moved) {
+            const back = await this.putBack({ tree, actor, ...each });
+            if (!back.ok) return back;
+        }
+        if (made === null) return { ok: true };
+        const dropped = await this.edit({ tree, actor }, async () => {
+            const [first, last] = await Promise.all([this.messageOf(tree, made.first), this.messageOf(tree, made.last)]);
+            if (!first || !last) return { roots: [] };
+            let id = first.id;
+            while (id !== last.id) {
+                const below = await this.children(tree, id);
+                if (below.length !== 1) return { roots: [] };
+                [id] = below;
+            }
+            return { roots: (await this.children(tree, id)).length === 0 ? [first.id] : [] };
+        });
+        return dropped.ok ? { ok: true } : dropped;
+    }
+
+    /**
+     * `message` goes back under `under`, after `after` or as the first, and the session's line takes it from there.
+     * @param {EditRequest & CutUndo['moved'][number]} p
      */
     putBack(p) {
         return this.edit(p, async ({ user, session }) => {
-            const [message, under] = await Promise.all([this.messageOf(p.tree, p.message), this.messageOf(p.tree, p.under)]);
+            const [message, under, after] = await Promise.all([p.message, p.under, p.after].map(node => (node === null ? null : this.messageOf(p.tree, node))));
             if (!message || !under) return { ok: false, reason: 'unknown node' };
             if (message.parent === under.id) return { roots: [] };
             const above = await this.store.chatQuery('path', { tree: p.tree, at: under.id });
@@ -2471,6 +2526,10 @@ export class ChatEngine {
             const records = [];
             const placing = new Placement(this, p.tree, { user, session }, records);
             const at = await placing.move(message.id, under.id);
+            const hasPlace = p.after === null || after?.parent === under.id;
+            if (at === message.id && hasPlace) {
+                records.push({ kind: 'messagePlace', message: at, first: p.after === null, user, ...(after ? { after: after.id } : {}), ...(session === null ? {} : { session }) });
+            }
             if (session !== null) records.push(this.moveTo(session, user, under.id, at)[0]);
             await placing.finish();
             return { roots: [], records };
@@ -2491,10 +2550,17 @@ export class ChatEngine {
             const records = [];
             const placing = new Placement(this, p.tree, { user, session }, records);
             placing.deleting([path[fi]]);
+            /** @type {{ message: bigint, under: bigint, after: bigint | null }[]} */
+            const moved = [];
             let anchor = path[fi];
             for (let i = fi; i <= li; i++) {
+                /** @type {bigint | null} */
+                let after = null;
                 for (const c of await this.children(p.tree, path[i])) {
+                    const previous = after;
+                    after = c;
                     if (i < li && c === path[i + 1]) continue;
+                    moved.push({ message: c, under: path[i], after: previous });
                     if (await placing.move(c, before) !== c || before === null) continue;
                     records.push({ kind: 'messagePlace', message: c, after: anchor, first: false, ...actorPart });
                     anchor = c;
@@ -2502,7 +2568,7 @@ export class ChatEngine {
             }
             if (li < path.length - 1) records.push(this.moveTo(/** @type {bigint} */ (session), user, before, path[li + 1])[0]);
             await placing.finish();
-            return { roots: [path[fi]], records };
+            return { roots: [path[fi]], records, moved: moved.filter(({ message }) => !placing.gone(message)) };
         });
     }
 

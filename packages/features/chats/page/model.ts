@@ -8,7 +8,7 @@ import { chatBox } from './box.ts';
 import { messageEdits } from './edits.ts';
 import { chatLine } from './line.ts';
 import type { ChatPorts, ReplyAsked } from './ports.ts';
-import { rowMaker } from './rows.ts';
+import { placeOf, rowMaker } from './rows.ts';
 import type { Row } from './rows.ts';
 import { chatVoices } from './voices.ts';
 
@@ -37,7 +37,15 @@ export function chatPage(options: {
     const { client, ports, history } = options;
     const page = ports.newId();
     const line = chatLine(client, history);
-    const replies = ports.replies(client);
+    const all = ports.replies(client);
+    const replies = {
+        ...all,
+        /** Those of the line shown. */
+        running: createMemo(() => {
+            const shown = { at: line.at(), messages: line.messages() };
+            return all.running().filter((reply) => placeOf(shown, reply) !== null);
+        }),
+    };
     const voices = chatVoices(line, options.tab);
 
     // `at`: the end it goes under; once the message is stored, the line ends elsewhere.
@@ -104,8 +112,8 @@ export function chatPage(options: {
     };
     const selectedHere = () => line.messages().filter(({ message }) => message !== null && selected().has(message));
 
-    const ask = (asked: Pick<ReplyAsked, 'type' | 'message'> & { at?: string }) => {
-        const at = asked.at ?? line.at();
+    const ask = (asked: Pick<ReplyAsked, 'type' | 'message'>) => {
+        const at = line.at();
         const greeting = at === null ? line.messages()[0]?.greeting : undefined;
         return replies.start({ ...asked, history, at, ...(greeting ? { greeting } : {}) });
     };
@@ -127,6 +135,23 @@ export function chatPage(options: {
         revealed,
         reveal(key: string) {
             setRevealed({ id: key });
+        },
+        /**
+         * Opens an editor on the row's message, its caret at `caret` or the end. A greeting is a card's until something
+         * is stored under it; to be edited here it is stored first, so the card keeps its own.
+         */
+        async edit(row: Row, caret?: number) {
+            const { message } = row;
+            if (message === null) return;
+            const { greeting, text: written } = message;
+            let id = message.message;
+            if (id === null && greeting !== undefined) {
+                const stored = await done(
+                    client.send('messages.add', { history, after: null, greeting, messages: [] }),
+                );
+                id = (stored as { greeting: string }).greeting;
+            }
+            if (id !== null) edits.open(id, caret ?? (line.edit(id) ?? written).length);
         },
         failure: (key: string | null) => failures().get(key) ?? null,
         setFailure,

@@ -165,7 +165,7 @@ test('a cut from one line copies what other lines still have', async () => {
 test('a cut that no other line has goes to the recycle bin without what followed it', async () => {
     const { t, id, send, visible, replies, deleted } = await fresh();
     await send(null, ['g', 'u1', 'b1', 'u2', 'b2']);
-    assert.deepEqual(await chats.cutFromPath({ tree: t, first: id.u1, last: id.b1, actor: a }), { ...deleted('u1'), moved: { message: id.u2, under: id.b1 } });
+    assert.deepEqual(await chats.cutFromPath({ tree: t, first: id.u1, last: id.b1, actor: a }), { ...deleted('u1'), undo: { moved: [{ message: id.u2, under: id.b1, after: null }], made: null } });
     assert.deepEqual(await visible(a), ['g', 'u2', 'b2']);
     assert.deepEqual(await chats.cutFromPath({ tree: t, first: id.b2, last: id.b2, actor: a }), deleted('b2'));
     assert.deepEqual(await visible(a), ['g', 'u2']);
@@ -174,18 +174,32 @@ test('a cut that no other line has goes to the recycle bin without what followed
     assert.deepEqual([await replies('u1'), await replies('b1')], [['b1'], []]);
 });
 
-test('what a cut moved up is put back where it was, but never below itself', async () => {
+test('what a cut did is undone as it was, but nothing goes below itself', async () => {
     const { t, id, send, visible, replies } = await fresh();
     await send(null, ['g', 'u1', 'b1', 'u2', 'b2']);
     await chats.goTo({ tree: t, node_id: id.b1, actor: b });
     await send('b1', ['u2x'], b);
+    const before = await shape(t);
+    const lines = async () => [await visible(a), await visible(b)];
+    const shown = await lines();
+    const undone = async (/** @type {any} */ { item, undo }) => {
+        if (item) await restore(item);
+        if (undo) assert.deepEqual(await chats.undoCut({ tree: t, ...undo, actor: a }), { ok: true });
+        await chats.goTo({ tree: t, node_id: id.b2, actor: a });
+        await chats.goTo({ tree: t, node_id: id.u2x, actor: b });
+        assert.deepEqual([await shape(t), await lines()], [before, shown]);
+    };
     const cut = /** @type {any} */ (await chats.cutFromPath({ tree: t, first: id.b1, last: id.b1, actor: a }));
-    assert.deepEqual([cut.item, cut.moved], [null, { message: id.u2, under: id.b1 }]);
+    assert.equal(cut.item, null);
     assert.deepEqual(await visible(a), ['g', 'u1', 'u2', 'b2']);
-    assert.equal((await chats.putBack({ tree: t, ...cut.moved, actor: a })).ok, true);
-    assert.deepEqual([await visible(a), await visible(b)], [['g', 'u1', 'b1', 'u2', 'b2'], ['g', 'u1', 'b1', 'u2x']]);
-    assert.deepEqual(await replies('u1'), ['b1']);
-    assert.equal((await chats.putBack({ tree: t, message: id.u1, under: id.b2, actor: a })).ok, false);
+    await undone(cut);
+    await undone(await chats.cutEverywhere({ tree: t, first: id.u1, last: id.b1, actor: a }));
+
+    const copying = /** @type {any} */ (await chats.cutFromPath({ tree: t, first: id.u1, last: id.u1, actor: a }));
+    assert.deepEqual(Object.keys(copying.copied), [id.b1]);
+    assert.deepEqual(await replies('g'), ['u1', 'b1']);
+    await undone(copying);
+    assert.equal((await chats.putBack({ tree: t, message: id.u1, under: id.b2, after: null, actor: a })).ok, false);
 });
 
 test('a cut everywhere closes the gap in every line', async () => {
@@ -193,11 +207,16 @@ test('a cut everywhere closes the gap in every line', async () => {
     await send(null, ['g', 'u1', 'b1', 'u2', 'b2']);
     await chats.goTo({ tree: t, node_id: id.b1, actor: b });
     await send('b1', ['u2x'], b);
-    assert.deepEqual(await chats.cutEverywhere({ tree: t, first: id.u1, last: id.b1, actor: a }), deleted('u1'));
+    const { ok, item } = /** @type {any} */ (await chats.cutEverywhere({ tree: t, first: id.u1, last: id.b1, actor: a }));
+    assert.deepEqual({ ok, item }, deleted('u1'));
     assert.deepEqual(await visible(a), ['g', 'u2', 'b2']);
     assert.deepEqual(await visible(b), ['g', 'u2x']);
     assert.deepEqual(await replies('g'), ['u2', 'u2x']);
-    assert.equal((await chats.chatList({ tree: t, limit: 5 })).rows.find(row => row.at === id.b2)?.message_count, 3);
+    const listed = async () => (await chats.chatList({ tree: t, limit: 5 })).rows.find(row => row.at === id.b2);
+    let row = await listed();
+    // The store counts the messages after a cut again in the background.
+    while (row?.count_estimate) row = await listed();
+    assert.equal(row?.message_count, 3);
 });
 
 test('a copied message keeps who speaks, all it says and what it holds', async () => {

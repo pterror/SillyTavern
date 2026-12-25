@@ -29,7 +29,11 @@ test('characters go to the bin and come back, all of those named or none', async
     assert.deepEqual(await bin.actions['bin.restore'](context, { thing: { entity: ann } }), { changed: [] });
     assert.equal(typeof /** @type {any} */ (await bin.actions['bin.restore'](context, { thing: { entity: ann } })).rejected, 'string');
     assert.deepEqual(await bin.queries['bin.contents'].run(context, { thing: { entity: bea }, after: null, limit: 10 }), []);
+    const erased = () => /** @type {any} */ (bin.views['bin.erased'])(context);
+    const before = await erased();
     await bin.actions['bin.emptyAll'](context, {});
+    assert.notEqual(await erased(), before);
+    assert.equal(await erased(), await erased());
     assert.deepEqual(await inBin(), []);
     assert.deepEqual([await lib.character(BigInt(ann)) !== null, await lib.character(BigInt(bea))], [true, null]);
 });
