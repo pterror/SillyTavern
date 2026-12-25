@@ -1271,9 +1271,18 @@ export class ChatEngine {
      * @returns {Promise<string | null>}
      */
     async landingOf(tree, actor) {
-        const { user, session } = await this.knownActorIds(actor);
-        const lands = await this.store.chatQuery('landing', { tree, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
+        const lands = await this.landingId(tree, actor);
         return lands === null ? null : (await this.externalIds([lands]))[0];
+    }
+
+    /**
+     * @param {bigint} tree
+     * @param {Actor} actor
+     * @returns {Promise<bigint | null>}
+     */
+    async landingId(tree, actor) {
+        const { user, session } = await this.knownActorIds(actor);
+        return this.store.chatQuery('landing', { tree, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
     }
 
     /**

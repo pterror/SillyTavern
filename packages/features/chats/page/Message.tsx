@@ -83,7 +83,10 @@ export function MessageTitle(props: { page: ChatPage; row: Row }): View {
     };
     const name = () => (speaker()?.name ?? message()?.name ?? '') as Data;
     const isRunning = () => props.row.reply !== null && props.row.reply.error === null;
-    const tokens = () => message()?.extra['token_count'];
+    const tokens = () => {
+        const stored = message();
+        return stored === null || isRunning() ? null : props.page.line.tokens(stored);
+    };
     return (
         <>
             <Show when={speaker()}>
@@ -102,8 +105,8 @@ export function MessageTitle(props: { page: ChatPage; row: Row }): View {
             </Show>
             <Show when={!isRunning() && message()?.date}>{(date) => <DateTime at={date()} />}</Show>
             <Show when={props.row.number}>{(number) => <Badge of="position" text={text`#${number()}`} />}</Show>
-            <Show when={!isRunning() && typeof tokens() === 'number'}>
-                <Badge of="tokens" text={text`${tokens() as number} tokens`} />
+            <Show when={tokens() !== null}>
+                <Badge of="tokens" text={text`${tokens() ?? 0} tokens`} />
             </Show>
             <Show when={message()?.hidden}>
                 <Badge of="hidden" text={text`Not in prompts`} />

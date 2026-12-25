@@ -380,10 +380,10 @@ export class Snapshot {
     }
 
     /**
-     * @param {string} key
+     * @param {bigint} book
      */
-    worldBookSync(key) {
-        return this.#port.now(this.#storeNumber, this.#number(), 'worldBook', [key]);
+    worldBookSync(book) {
+        return this.#port.now(this.#storeNumber, this.#number(), 'worldBook', [book]);
     }
 
     release() {
@@ -595,6 +595,7 @@ export class Load {
     }
 
     /**
+     * Which records a load takes, and in what order: "Bulk load" in CONTRACT.md. Records have no `basis` here.
      * @param {object[]} records
      * @returns {Promise<void>}
      */

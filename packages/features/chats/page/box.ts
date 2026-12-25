@@ -52,7 +52,10 @@ export function chatBox(options: {
             if (!saved.ok) return saved;
             const { text } = saved.outcome as { text: string };
             if (isStillAt(to)) {
-                place = { ...to, text };
+                // The view may already have what another tab wrote after it.
+                const now = untrack(unsent);
+                const isShown = now !== null && isSamePlace(now, to) && now.includes === payload.change;
+                place = isShown ? now : { ...to, text };
                 included = payload.change;
             }
             return { ok: true, outcome: { stored: text } };

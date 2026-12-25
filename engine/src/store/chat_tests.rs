@@ -3012,6 +3012,9 @@ fn a_missing_speaker_keeps_its_messages_and_statistics() {
         );
         assert!(library::sort_num(v, SPEAKER, CHARACTER, Some(1.0), CHAT_SIZE)?.unwrap_or(0.0) > 0.0);
         assert_eq!(chat::path_to(v, Some(1))?, vec![0, 1]);
+        assert_eq!(chat::path_end(v, 1, 1)?, vec![1]);
+        assert_eq!(chat::path_end(v, 1, 9)?, vec![0, 1]);
+        assert!(chat::path_end(v, 999_999_999, 1).is_err());
         Ok(())
     })
     .unwrap();

@@ -204,7 +204,7 @@ async function bothPages(filter, sortField, sortOrder) {
         return { ids, total, approx };
     };
     const old = await read(p => metadataDb.queryEntities(directories, oldStoreParams(p)));
-    const byId = { ...filter, ...(filter.ids ? { ids: await library.ids(lib.TYPE.character, filter.ids).then(ids => ids.map(id => id ?? 0n)) } : {}), ...(filter.world ? { world: (await library.books.find(filter.world))?.id } : {}) };
+    const byId = { ...filter, ...(filter.ids ? { ids: await library.ids(lib.TYPE.character, filter.ids).then(ids => ids.map(id => id ?? 0n)) } : {}), ...(filter.world ? { world: await library.books.placeholder(filter.world) } : {}) };
     const eng = await read(p => library.query({ ...p, ...byId }));
     eng.ids = await library.avatars(eng.ids.map(BigInt));
     return { old, eng };

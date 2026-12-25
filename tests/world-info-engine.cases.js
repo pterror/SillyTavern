@@ -75,7 +75,7 @@ function makeBook(r, n) {
 const json = (/** @type {any} */ v) => JSON.parse(JSON.stringify(v));
 
 /** @param {string[]} names */
-const madeBooks = async names => Object.fromEntries(await Promise.all(names.map(async name => [name, (await books.write(name, { entries: {} })).book])));
+const madeBooks = async names => Object.fromEntries(await Promise.all(names.map(async name => [name, (await books.create(name, { entries: {} })).book])));
 
 const cardOf = (/** @type {string | undefined} */ world, name = 'A') => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name, extensions: world === undefined ? {} : { world } } });
 const makeCharacter = async (/** @type {string} */ avatar, /** @type {string | undefined} */ world) => (await library.writeCard({ avatar }, cardOf(world))).id;
@@ -90,8 +90,8 @@ export function worldInfoEngineTests() {
             for (let b = 0; b < 8; b++) {
                 const name = `Book ${b}`;
                 const data = makeBook(r, 3 + Math.floor(r() * 25));
-                await books.write(name, data);
-                const got = json(await books.read(name));
+                const { book } = await books.create(name, data);
+                const got = json(await books.read(book));
                 expect(got).toEqual(json(data));
                 expect(Object.keys(got)).toEqual(Object.keys(data));
                 want.push({ file_id: name, name: 'Display', extensions: data.extensions ?? {} });
@@ -101,31 +101,32 @@ export function worldInfoEngineTests() {
 
         test('written again record only what changed', async () => {
             const data = json(makeBook(rng(9), 40));
-            await books.write('B', data);
-            expect((await books.write('B', data)).records).toBe(0);
+            const { book } = await books.create('B', data);
+            expect(await books.replace(book, data)).toMatchObject({ records: 0 });
             const [, second, , fourth] = Object.keys(data.entries);
             data.entries[fourth].content += ' more';
-            expect((await books.write('B', data)).records).toBe(1);
+            expect(await books.replace(book, data)).toMatchObject({ records: 1 });
             data.entries[fourth].order = 777;
             delete data.entries[second];
-            await books.write('B', data);
-            expect(json(await books.read('B'))).toEqual(data);
+            await books.replace(book, data);
+            expect(json(await books.read(book))).toEqual(data);
+            expect(await books.replace(999_999n, data)).toBe('missing');
         }, 120_000);
 
         test('of 12,000 entries change in one entry', async () => {
             const entries = Object.fromEntries(Array.from({ length: 12_000 }, (_, i) => [i, { uid: i, key: [`k${i}`], content: `c${i}`, displayIndex: i }]));
-            const { book } = await books.write('Big', { entries });
+            const { book } = await books.create('Big', { entries });
             const place = (await books.listed(book)).find(({ key }) => key === '6000')?.place;
             const done = await books.editEntryById(book, /** @type {bigint} */ (place), entry => ({ ...entry, content: 'changed' }));
             expect(typeof done === 'object' && 'undo' in done).toBe(true);
             entries[6000].content = 'changed';
-            expect((await books.write('Big', { entries })).records).toBe(0);
+            expect(await books.replace(book, { entries })).toMatchObject({ records: 0 });
         }, 300_000);
 
         test('are found under a name without what file names can\'t have', async () => {
-            await books.write('a/b', { entries: {} });
-            expect(await books.exists('ab')).toBe(true);
-            expect(await books.read('a/b')).toEqual({ entries: {} });
+            const { book } = await books.create('a/b', { entries: {} });
+            expect(await Promise.all(['ab', 'a/b', 'a b', ''].map(name => books.find(name)))).toEqual([{ id: book }, { id: book }, null, null]);
+            expect(await books.nameOf(book)).toBe('ab');
         });
     });
 
@@ -133,9 +134,10 @@ export function worldInfoEngineTests() {
         test('a renamed lorebook keeps its links; a deleted one names nothing until it is back', async () => {
             const { Lore, Other } = await madeBooks(['Lore', 'Other']);
             const a = await makeCharacter('a.png', 'Lore');
-            expect(await books.rename('Lore', 'Other')).toBe('taken');
-            expect(await books.rename('Lore', 'Lore')).toBe('ok');
-            expect(await books.rename('Lore', 'Lore 2')).toBe('ok');
+            expect(await books.rename(Lore, 'Lore')).toBe('ok');
+            expect(await books.rename(Lore, 'Other')).toBe('ok');
+            expect(await worldOf(a)).toBe('Other');
+            expect(await books.rename(Lore, 'Lore 2')).toBe('ok');
             expect(await worldOf(a)).toBe('Lore 2');
             const linked = async () => (await library.query({ world: Lore, includeRows: false, includeHashes: true })).hashRows.map((/** @type {any} */ row) => row.id);
             expect(await linked()).toHaveLength(1);
@@ -144,30 +146,77 @@ export function worldInfoEngineTests() {
             expect(await books.delete(Lore)).toEqual({ choosers: [] });
             expect(await books.delete(Lore)).toBe('missing');
             expect(await worldOf(a)).toBeUndefined();
-            await books.write('Lore 2', { entries: {} });
+            await books.create('Lore 2', { entries: {} });
             expect(await worldOf(a)).toBeUndefined();
             expect(await library.extraBookNames(a)).toEqual(['Other']);
             await books.undelete(Lore);
-            expect(await worldOf(a)).toBe('Lore 2 (1)');
+            expect((await library.cardWorlds([a]))[0]).toMatchObject({ book: Lore, world: 'Lore 2' });
+            expect(await books.rename(999_999n, 'x')).toBe('missing');
+        }, 120_000);
+
+        test('a name from outside is the character\'s own lorebook of that name, else the one made first', async () => {
+            const made = async (/** @type {string} */ name) => (await books.create(name, { entries: {} })).book;
+            const [first, second, third, other] = [await made('Lore'), await made('Lore'), await made('Lore'), await made('Other')];
+            expect(await books.all()).toEqual([first, second, third].map(id => ({ id, name: 'Lore' })).concat({ id: other, name: 'Other' }));
+            expect(await books.find('Lore')).toEqual({ id: first });
+            expect(await books.find('Lore', [other, third, second])).toEqual({ id: third });
+
+            const mainOf = async (/** @type {bigint} */ id) => (await library.cardWorlds([id]))[0]?.book;
+            const stranger = await makeCharacter('s.png', 'Lore');
+            expect(await mainOf(stranger)).toBe(first);
+            const a = await makeCharacter('a.png', undefined);
+            await library.extraLinks(a, 'add', [second]);
+            await library.writeCard(a, cardOf('Lore'));
+            expect(await mainOf(a)).toBe(second);
+            await library.writeCard(a, cardOf('Lore', 'B'));
+            expect(await mainOf(a)).toBe(second);
+            await library.extraLinks(a, 'add', [third]);
+            expect(await library.extraBookNames(a)).toEqual(['Lore']);
+
+            await books.delete(first);
+            expect(await books.find('Lore')).toEqual({ id: second });
+            await books.undelete(first);
+            expect(await mainOf(stranger)).toBe(first);
+        }, 120_000);
+
+        test('a card\'s link to a lorebook that isn\'t there waits for one of that name', async () => {
+            const mainOf = async (/** @type {bigint} */ id) => (await library.cardWorlds([id]))[0]?.book;
+            const isListed = async () => (await books.all()).map(({ name }) => name);
+            const [a, b] = [await makeCharacter('a.png', 'Later'), await makeCharacter('b.png', 'Later')];
+            expect([await books.find('Later'), await isListed()]).toEqual([null, []]);
+            expect((await library.cards([a]))[0]?.data.extensions.world).toBe('Later');
+            const { book } = await books.create('Later', { entries: {} });
+            expect([await mainOf(a), await mainOf(b)]).toEqual([book, book]);
+
+            const c = await makeCharacter('c.png', 'New name');
+            await books.rename(book, 'New name');
+            expect([await mainOf(a), await mainOf(c)]).toEqual([book, book]);
+            await books.delete(book);
+            const d = await makeCharacter('d.png', 'New name');
+            expect(await books.find('New name')).toBeNull();
+            await books.undelete(book);
+            expect([await mainOf(c), await mainOf(d), await isListed()]).toEqual([book, book, ['New name']]);
         }, 120_000);
 
         test('choices in the settings follow a rename and a delete', async () => {
-            const { Lore } = await madeBooks(['Lore', 'Other']);
+            const made = await madeBooks(['Lore', 'Other']);
+            const { Lore } = made;
+            const [lore, other] = [String(Lore), String(made.Other)];
             const character = await makeCharacter('c.png', undefined);
             const user = library.nextId++;
             await library.store.commit([{ kind: 'entityCreate', entity: user, type: TYPE.user, key: 'u', added: 0 }]);
-            await library.store.commit([chooseRecord(user, CHOICE.selected, ['Other', 'Lore']), chooseRecord(character, CHOICE.selected, ['Lore'])]);
+            await library.store.commit([chooseRecord(user, CHOICE.selected, [other, lore]), chooseRecord(character, CHOICE.selected, [lore])]);
             const choices = async () => [...(await readChoices(library, [user, character])).values()].map(slots => slots.get(CHOICE.selected) ?? []);
-            await books.rename('Lore', 'Lore 2');
-            expect(await choices()).toEqual([['Other', 'Lore 2'], ['Lore 2']]);
+            await books.rename(Lore, 'Lore 2');
+            expect(await choices()).toEqual([[other, lore], [lore]]);
             const deleted = await books.delete(Lore);
             expect(new Set(typeof deleted === 'object' ? deleted.choosers.map(c => c.owner) : [])).toEqual(new Set([user, character]));
-            expect(await choices()).toEqual([['Other'], []]);
-            await books.write('Lore 2', { entries: {} });
-            expect(await choices()).toEqual([['Other'], []]);
-            await library.store.commit([chooseRecord(user, CHOICE.selected, ['Other', 'Lore 2'])]);
+            expect(await choices()).toEqual([[other], []]);
+            const again = String((await books.create('Lore 2', { entries: {} })).book);
+            expect(await choices()).toEqual([[other], []]);
+            await library.store.commit([chooseRecord(user, CHOICE.selected, [other, again])]);
             await books.undelete(Lore);
-            expect(await choices()).toEqual([['Other', 'Lore 2', 'Lore 2 (1)'], ['Lore 2 (1)']]);
+            expect(await choices()).toEqual([[other, again, lore], [lore]]);
         }, 120_000);
 
         test('a character\'s other lorebooks are added, removed and put in order beside its main one', async () => {

@@ -22,12 +22,16 @@ const user = await convertedUser('st-text-completion-generation-input-test-');
 const directories = user.directories;
 globalThis.DATA_ROOT = user.dataRoot;
 
+/** @type {string[]} the lorebooks buildSettingsFixture() selects */
+let selectedBooks = [];
+
+/** @returns {Promise<string>} its id */
 async function writeLorebook(name, entries) {
     const entriesObj = {};
     for (const entry of entries) {
         entriesObj[String(entry.uid)] = entry;
     }
-    await importWorldInfoFromRaw(directories, name, JSON.stringify({ entries: entriesObj }));
+    return String((await importWorldInfoFromRaw(directories, name, JSON.stringify({ entries: entriesObj }))).book);
 }
 
 const baseImage = fs.readFileSync(path.join(__dirname, '..', 'public', 'img', 'ai4.png'));
@@ -110,7 +114,7 @@ function buildSettingsFixture(mainApi = 'textgenerationwebui') {
         },
         world_info_settings: {
             world_info: {
-                globalSelect: ['TestLore'],
+                globalSelect: selectedBooks,
                 charLore: [],
             },
             world_info_character_strategy: 'character_first',
@@ -222,10 +226,10 @@ const booksOf = async (/** @type {{ worldInfoCandidates: any[] }} */ { worldInfo
 
 async function run() {
     tester = String(await idOf(await writeCharacter('Tester.png', { data: { name: 'Tester', description: 'A curious {{user}}.' } })));
-    writeAllSettings(directories, buildSettingsFixture());
-    await writeLorebook('TestLore', [
+    selectedBooks = [await writeLorebook('TestLore', [
         { uid: 'wi1', key: ['irrelevant-key'], keysecondary: [], comment: '', content: 'The ancient tower looms over the village.', constant: true, selective: false, order: 10, position: 0, disable: false },
-    ]);
+    ])];
+    writeAllSettings(directories, buildSettingsFixture());
     const avatar = await writeCharacter('Rex.png', {
         name: 'Rex',
         description: 'Rex is a {{char}}.',
@@ -411,8 +415,7 @@ async function run() {
     {
         const entry = (/** @type {string} */ uid, /** @type {string} */ content) => ({ uid, key: ['never-said'], keysecondary: [], comment: '', content, constant: true, selective: false, order: 10, position: 0, disable: false });
         await writeLorebook('PrimaryLore', [entry('p1', 'The primary book speaks.')]);
-        await writeLorebook('ExtraLore', [entry('e1', 'The extra book speaks.')]);
-        const extraLore = /** @type {bigint} */ ((await user.store.lib.ids(TYPE.book, ['ExtraLore']))[0]);
+        const extraLore = BigInt(await writeLorebook('ExtraLore', [entry('e1', 'The extra book speaks.')]));
         const linker = await writeCharacter('Linker.png', {
             name: 'Linker',
             data: { name: 'Linker', extensions: { world: 'PrimaryLore' } },

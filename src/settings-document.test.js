@@ -582,6 +582,7 @@ test('imports upstream books before converting upstream settings', async () => {
     const upstream = structuredClone(SHIPPED);
     const charLore = [{ name: 'nia', extraBooks: ['Lore'] }];
     upstream.world_info_settings.world_info = { globalSelect: ['Lore', 'Missing'], charLore };
+    upstream.power_user.wi_last_editor_book = 'Lore';
     upstream.power_user.persona_data = { 'me.png': { name: 'Me', description: '', lorebook: 'Lore', connections: [] }, 'you.png': { name: 'You', description: '', lorebook: 'Missing', connections: [] } };
     fs.writeFileSync(path.join(directories.root, 'settings.json'), JSON.stringify(upstream));
     fs.writeFileSync(path.join(directories.worlds, 'Lore.json'), JSON.stringify({ entries: { 0: { uid: 0, key: ['x'], content: 'x' } } }));
@@ -597,7 +598,9 @@ test('imports upstream books before converting upstream settings', async () => {
         console.warn = warn;
     }
     const settings = settingsStore.readAllSettings(directories);
-    assert.deepEqual(settings.world_info_settings.world_info, { globalSelect: ['Lore'] });
+    const lore = String((await lib.books.find('Lore'))?.id);
+    assert.deepEqual(settings.world_info_settings.world_info, { globalSelect: [lore] });
+    assert.equal(/** @type {any} */ (documentOf(directories)).resolve([], ['world_info/last_opened'])['world_info/last_opened'].value, lore);
     assert.deepEqual(JSON.parse(/** @type {string} */ ((await lib.store.meta([UPSTREAM_CHAR_LORE_META]))[0])), charLore);
     const { personaRecordsOf } = await import('./persona-import.js');
     const { sentToPage } = await import('./settings-hash.js');
@@ -609,20 +612,20 @@ test('imports upstream books before converting upstream settings', async () => {
         '[settings] upstream-books: world_info_settings.world_info.globalSelect names "Missing", which is no lorebook; left out',
     ]);
     await reopen(directories, 'upstream-books');
-    assert.deepEqual(settingsStore.readAllSettings(directories).world_info_settings.world_info, { globalSelect: ['Lore'] });
+    assert.deepEqual(settingsStore.readAllSettings(directories).world_info_settings.world_info, { globalSelect: [lore] });
 });
 
 test('keeps only real books in a book choice', async () => {
     const directories = seedUser('chooses');
     await openSettingsDocument(directories, 'chooses');
     const { lib } = await userStore(directories, 'chooses');
-    await lib.books.write('Here', { entries: {} });
-    const pending = settingsStore.writeSettingsKeys(directories, { 'world_info_settings.world_info': { globalSelect: ['Nowhere', 'Here'] } });
-    assert.deepEqual(settingsStore.readAllSettings(directories).world_info_settings.world_info.globalSelect, ['Nowhere', 'Here']);
+    const here = String((await lib.books.create('Here', { entries: {} })).book);
+    const pending = settingsStore.writeSettingsKeys(directories, { 'world_info_settings.world_info': { globalSelect: ['999999', 'Here', here] } });
+    assert.deepEqual(settingsStore.readAllSettings(directories).world_info_settings.world_info.globalSelect, ['999999', 'Here', here]);
     await pending;
-    assert.deepEqual(settingsStore.readAllSettings(directories).world_info_settings.world_info, { globalSelect: ['Here'] });
+    assert.deepEqual(settingsStore.readAllSettings(directories).world_info_settings.world_info, { globalSelect: [here] });
     await reopen(directories, 'chooses');
-    assert.deepEqual(settingsStore.readAllSettings(directories).world_info_settings.world_info, { globalSelect: ['Here'] });
+    assert.deepEqual(settingsStore.readAllSettings(directories).world_info_settings.world_info, { globalSelect: [here] });
 });
 
 test('members follow resolved metadata; touching lists places per level', async () => {

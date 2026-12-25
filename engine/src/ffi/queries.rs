@@ -81,10 +81,7 @@ pub fn library_query_from_js(q: &Obj, sorted: bool) -> Result<library_query::Que
         };
         ranges.push((field, r.get::<f64>("min")?, r.get::<f64>("max")?));
     }
-    let world = match q.get::<&Arg>("world")? {
-        Some(v) => Some(string("world", v)?),
-        None => None,
-    };
+    let world = opt_integer(q, "world")?;
     let filter = Filter {
         characters: q.get::<bool>("characters")?.unwrap_or(false),
         personas: q.get::<bool>("personas")?.unwrap_or(false),
@@ -475,6 +472,10 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
                     _ => cr::landing(v, tree, ses, user),
                 })
             })
+        }
+        "pathEnd" => {
+            let (at, limit) = (req_integer(a, "at")?, limit(a)?);
+            Box::new(move |s| s.chat_query(|v| cr::path_end(v, at, limit)))
         }
         "lineStart" => {
             let at = req_integer(a, "at")?;
@@ -944,16 +945,22 @@ pub fn world_query(op: &str, a: &Obj) -> Result<TreeQuery> {
     use crate::store::places as p;
     let query: TreeQuery = match op {
         "books" => {
-            let after = match a.given("after")? {
-                    Some(v) => {
-                    Some(string("after", v)?)
-                }
-                _ => None,
-            };
+            let after = a
+                .given("after")?
+                .map(|v| {
+                    let last = <&Obj>::of("after", v)?;
+                    let name = last.given("name")?.ok_or_else(|| invalid("after has no name".into()))?;
+                    Ok((string("name", name)?, req_integer(last, "id")?))
+                })
+                .transpose()?;
             let limit = req_integer(a, "limit")? as usize;
             Box::new(move |s| {
-                s.chat_query(|v| b::books_page(v, after.as_deref(), limit))
+                s.chat_query(|v| b::books_page(v, after.as_ref().map(|(name, id)| (&name[..], *id)), limit))
             })
+        }
+        "booksNamed" => {
+            let name = string("name", a.given("name")?.ok_or_else(|| invalid("name is missing".into()))?)?;
+            Box::new(move |s| s.chat_query(|v| b::named_js(v, &name)))
         }
         "entries" => {
             let (book, after, before, limit) = (
@@ -1533,12 +1540,12 @@ pub fn world_query(op: &str, a: &Obj) -> Result<TreeQuery> {
                 req_integer(a, "entry")?,
                 req_integer(a, "maxReads")? as usize,
             );
-            let text = a
-                .get::<String>("text")?
-                .ok_or_else(|| invalid(format!("{op}: text is missing")))?;
+            let texts = a
+                .get::<Vec<String>>("texts")?
+                .ok_or_else(|| invalid(format!("{op}: texts are missing")))?;
             Box::new(move |s| {
                 s.chat_query(|v| {
-                    crate::store::references::link_candidates(v, book, entry, &text, max_reads)
+                    crate::store::references::link_candidates(v, book, entry, &texts, max_reads)
                 })
             })
         }

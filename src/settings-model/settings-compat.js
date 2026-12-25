@@ -21,7 +21,6 @@ import { personasFromUpstream } from './personas.js';
 import { regexPresetsFromUpstream, regexScriptsFromUpstream, regexScriptsToUpstream } from './regex.js';
 import { dataBankFromUpstream, dataBankToUpstream } from './user-data.js';
 import { FOLDED_CC_KEYS, foldUpstreamPrompts, foldedPrompts } from './merged-prompts.js';
-import { bookKey } from '../world-info-keys.js';
 import { WORLD_INFO_LAST_OPENED } from '../world-info/settings.js';
 import { CHAT_LOGIT_BIAS } from '../../public/scripts/settings.js';
 import {
@@ -684,10 +683,9 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
     delete settings.user_avatar;
     if (inUse !== undefined && settings.persona === undefined) settings.persona = inUse;
 
-    // `wi_last_editor_book` becomes WORLD_INFO_LAST_OPENED, by book key.
+    // `wi_last_editor_book` becomes WORLD_INFO_LAST_OPENED.
     const lastOpened = at(settings, 'power_user.wi_last_editor_book');
     drop(settings, 'power_user.wi_last_editor_book');
-    const lastOpenedKey = typeof lastOpened === 'string' && lastOpened !== '' ? bookKey(lastOpened) : '';
 
     // Each `bias_presets` list becomes a preset stating CHAT_LOGIT_BIAS; `bias_preset_selected` is switched on.
     const biasLists = at(settings, 'oai_settings.bias_presets');
@@ -715,7 +713,9 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
     delete settings.selected_proxy;
 
     const model = modelOf(settings, { presets: withDrafts(presets, entities), newKey, statements: [...chosen, ...selected].map(key => switchStatement(key)), keepsUnknown: false });
-    const user = lastOpenedKey === '' ? model.user : { ...model.user, statements: changed(model.user.statements, { set: { [WORLD_INFO_LAST_OPENED.name]: lastOpenedKey } }) };
+    const user = typeof lastOpened === 'string' && lastOpened !== ''
+        ? { ...model.user, statements: changed(model.user.statements, { set: { [WORLD_INFO_LAST_OPENED.name]: lastOpened } }) }
+        : model.user;
     return { ...model, user, entities: [...entities, ...model.entities], warnings: [...warnings, ...model.warnings] };
 }
 
@@ -1114,7 +1114,7 @@ export const DOCUMENTED_LOSSES = Object.freeze({
     'extension_settings.connectionManager': 'becomes presets',
     ...Object.fromEntries(UPSTREAM_SELECTIONS.map(([, path]) => [path, 'becomes user-level preset switch'])),
     'background.animation': 'becomes background/animated_thumbnails',
-    'power_user.wi_last_editor_book': 'becomes world_info/last_opened, by book key',
+    'power_user.wi_last_editor_book': 'becomes world_info/last_opened',
     'power_user.single_line': 'becomes context/single_line',
     'power_user.context.story_string': 'becomes context/prompts and context/prompt_order',
     'power_user.always_force_name2': 'becomes instruct/name_reply when instruct mode was off',

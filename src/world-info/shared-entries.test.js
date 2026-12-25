@@ -21,7 +21,7 @@ beforeEach(async () => {
     trade = await lorebook(`Trade ${made}`, [coast.entries[0], { key: ['rope'], comment: 'Rope', content: 'Tarred.', order: 1 }]);
 });
 
-const contentsOf = async (/** @type {bigint} */ book) => Object.values(/** @type {any} */ (await books.readById(book)).entries).map(entry => entry.content);
+const contentsOf = async (/** @type {bigint} */ book) => Object.values(/** @type {any} */ (await books.read(book)).entries).map(entry => entry.content);
 const write = (/** @type {string} */ content) => (/** @type {any} */ entry) => ({ ...entry, content });
 const undoOf = (/** @type {any} */ done) => done.undo;
 
@@ -61,7 +61,7 @@ describe('an entry in several lorebooks', () => {
         const done = await books.editEntryById(coast.book, coast.places[0], write('New.'), actor);
         await books.editEntryById(coast.book, coast.places[0], entry => ({ ...entry, comment: 'The pier' }), actor);
         await books.undoEdit(coast.book, coast.places[0], undoOf(done), actor);
-        const entry = /** @type {any} */ (await books.readById(coast.book)).entries[0];
+        const entry = /** @type {any} */ (await books.read(coast.book)).entries[0];
         expect([entry.content, entry.comment]).toEqual(['Old.', 'The pier']);
     });
 
@@ -112,7 +112,7 @@ describe('many entries at once', () => {
     test('edited only here, the other lorebook keeps its own', async () => {
         await books.startBulk(coast.book, all, { set: { order: 7 }, scope: 'here' }, 100, actor);
         await books.jobs.settled();
-        const orders = async (/** @type {bigint} */ book) => Object.values(/** @type {any} */ (await books.readById(book)).entries).map(entry => entry.order);
+        const orders = async (/** @type {bigint} */ book) => Object.values(/** @type {any} */ (await books.read(book)).entries).map(entry => entry.order);
         expect([await orders(coast.book), await orders(trade.book)]).toEqual([[7, 7], [1, 1]]);
         await books.startBulk(trade.book, all, { set: { order: 9 }, scope: 'everywhere' }, 100, actor);
         await books.jobs.settled();
@@ -147,11 +147,12 @@ describe('many entries at once', () => {
 });
 
 describe('the recycle bin', () => {
-    test('a deleted lorebook comes back with its entries, under another name if its own is taken', async () => {
+    test('a deleted lorebook comes back with its entries, beside one made meanwhile of its name', async () => {
         await books.delete(coast.book, actor);
-        expect([await books.readById(coast.book), await contentsOf(trade.book)]).toEqual([null, ['Old.', 'Tarred.']]);
-        await books.create(`Coast ${made}`, { entries: {} });
-        expect(await books.undelete(coast.book)).toMatchObject({ name: `Coast ${made} (1)` });
+        expect([await books.read(coast.book), await contentsOf(trade.book)]).toEqual([null, ['Old.', 'Tarred.']]);
+        const { book: other } = await books.create(`Coast ${made}`, { entries: {} });
+        expect(await books.undelete(coast.book)).toEqual({ choosers: [] });
+        expect((await books.all()).filter(({ name }) => name === `Coast ${made}`).map(({ id }) => id)).toEqual([coast.book, other]);
         expect(await contentsOf(coast.book)).toEqual(['Old.', 'Long.']);
     });
 });
@@ -177,11 +178,12 @@ describe('a card\'s lorebook', () => {
         expect(Object.entries(convertCharacterBook(card).entries).map(([uid, entry]) => [uid, entry.key])).toEqual([['4', ['lamp']], ['5', ['wick']], ['6', ['glass']]]);
     });
 
-    test('becomes a lorebook with a free name, can be renamed, and goes back into a card as it was', async () => {
-        await books.create('Lamps', { entries: {} });
+    test('becomes a lorebook of its name, can be renamed, and goes back into a card as it was', async () => {
+        const { book: other } = await books.create('Lamps', { entries: {} });
         const added = await books.addCardBook(card, 'Lamps', (_book, records) => lib.store.commit(records), actor);
-        expect(added.name).toBe('Lamps 2');
-        expect(await books.rename('Lamps 2', 'Lanterns')).toBe('ok');
+        expect([added.book === other, await books.nameOf(added.book)]).toEqual([false, 'Lamps']);
+        expect(await books.rename(added.book, 'Lanterns')).toBe('ok');
+        expect(await books.nameOf(other)).toBe('Lamps');
         const out = /** @type {any} */ (await books.cardBook(added.book));
         expect(out).toMatchObject({ name: 'Lanterns', description: 'About lamps', scan_depth: 3, extensions: { of: 'someone' } });
         expect(out.entries).toHaveLength(3);

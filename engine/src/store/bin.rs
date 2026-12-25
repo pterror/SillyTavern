@@ -158,9 +158,8 @@ fn things_of(view: &View, item: Thing) -> Result<Vec<Thing>, StoreError> {
 }
 
 /// Takes `e` out of the indexes only its type has. The entity's own values are still readable.
-fn type_hidden(view: &View, out: &mut Out, e: u64, kind: u64, k: &[u8], at: Loc) -> Result<(), StoreError> {
+fn type_hidden(view: &View, out: &mut Out, e: u64, kind: u64, at: Loc) -> Result<(), StoreError> {
     match kind {
-        books::BOOK => books::unlisted(view, out, e, k),
         books::ENTRY => places::entry_hidden(view, out, e, at),
         library::HISTORY => hidden_lines::hide_all(view, out, e),
         _ => Ok(()),
@@ -168,9 +167,8 @@ fn type_hidden(view: &View, out: &mut Out, e: u64, kind: u64, k: &[u8], at: Loc)
 }
 
 /// Puts `e` back into them from its values as they are now.
-fn type_shown(view: &View, out: &mut Out, e: u64, kind: u64, k: &[u8], at: Loc) -> Result<(), StoreError> {
+fn type_shown(view: &View, out: &mut Out, e: u64, kind: u64, at: Loc) -> Result<(), StoreError> {
     match kind {
-        books::BOOK => books::created(view, out, e, k),
         books::ENTRY => places::entry_shown(view, out, e, at),
         library::HISTORY => hidden_lines::show_all(view, out, e),
         _ => Ok(()),
@@ -257,6 +255,12 @@ fn hide_entity(view: &View, out: &mut Out, e: u64, at: Loc) -> Result<u64, Store
             Ok(())
         })?;
     }
+    if kind == books::BOOK {
+        steps.run(|v, o| {
+            left.entries.extend(books::unlisted(v, o, e)?);
+            Ok(())
+        })?;
+    }
     if kind == CHARACTER {
         steps.run(|v, o| {
             if readable(v.log, || books::linker_deleted(v, o, e))?.is_none() {
@@ -267,7 +271,7 @@ fn hide_entity(view: &View, out: &mut Out, e: u64, at: Loc) -> Result<u64, Store
             Ok(())
         })?;
     }
-    steps.run(|v, o| type_hidden(v, o, e, kind, &k, at))?;
+    steps.run(|v, o| type_hidden(v, o, e, kind, at))?;
     steps.run(|_, o| {
         left.save(o, e);
         Ok(())
@@ -329,6 +333,9 @@ fn show_entity(view: &View, out: &mut Out, e: u64, at: Loc) -> Result<(), StoreE
         if kind == CHARACTER {
             readable(v.log, || books::linker_shown(v, o, e))?;
         }
+        if kind == books::BOOK && readable(v.log, || books::listed(v, o, e))?.is_none() && left.entries.is_empty() {
+            return Err(rejected(format!("lorebook {e} can't come back: it was damaged while it was in the bin")));
+        }
         for (k, v) in &left.entries {
             o.put(k.clone(), v.clone());
         }
@@ -354,7 +361,7 @@ fn show_entity(view: &View, out: &mut Out, e: u64, at: Loc) -> Result<(), StoreE
             }
         })?;
     }
-    steps.run(|v, o| type_shown(v, o, e, kind, &k, at))?;
+    steps.run(|v, o| type_shown(v, o, e, kind, at))?;
     steps.run(|v, o| match unreadable::state_again(v, e, left.place.clone())? {
         Some(st) => library::reposition(v, o, e, None, Some(&st)),
         None => Ok(()),
@@ -391,6 +398,10 @@ fn after_told_again(rec: Record, things: &[Thing], view: &View) -> Result<Vec<Re
 }
 
 impl Deriver for Binned {
+    fn prepares(&self) -> bool {
+        true
+    }
+
     fn expand(&self, rec: Record, view: &View) -> Result<Vec<Record>, StoreError> {
         let thing = Thing::of(&rec.values[0]).expect("checked by Record::new");
         after_told_again(rec, &[thing], view)
@@ -484,6 +495,10 @@ fn require_item(view: &View, rec: &Record) -> Result<Thing, StoreError> {
 struct BinRestored;
 
 impl Deriver for BinRestored {
+    fn prepares(&self) -> bool {
+        true
+    }
+
     fn expand(&self, rec: Record, view: &View) -> Result<Vec<Record>, StoreError> {
         let things = things_of(view, require_item(view, &rec)?)?;
         after_told_again(rec, &things, view)
@@ -553,6 +568,11 @@ impl Deriver for BinEmptied {
                         }
                     }
                     entities.extend(told);
+                    if matches!(info, Some((books::ENTRY, _))) {
+                        for place in places::holder_places(view, e)? {
+                            entities.extend(unreadable::told_again(view, place)?);
+                        }
+                    }
                     entities.extend(library::deletions(view, e, info)?);
                 }
             }

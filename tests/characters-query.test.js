@@ -375,7 +375,7 @@ describe('POST /api/characters/query', () => {
 
     test('narrows to a lorebook with filter.world', async () => {
         const { books } = user.store.lib;
-        for (const name of ['Wonderland', 'Oz']) await books.write(name, { name, entries: {} });
+        for (const name of ['Wonderland', 'Oz']) await books.create(name, { name, entries: {} });
         await seedStoredCharacter('A.png', { extensions: { world: 'Wonderland' } });
         await seedStoredCharacter('B.png', { extensions: { world: 'Oz' } });
 

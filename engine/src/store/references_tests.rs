@@ -257,6 +257,13 @@ fn names_in(text: &str, entry: u64, entries: &BTreeMap<u64, Ent>, list: u64) -> 
     found
 }
 
+fn candidates_in(v: &View, book: u64, entry: u64, text: &str, max_reads: usize) -> Result<Js, StoreError> {
+    let Js::Arr(mut pages) = references::link_candidates(v, book, entry, &[text.to_string()], max_reads)? else {
+        panic!("no such book")
+    };
+    Ok(pages.remove(0))
+}
+
 fn candidates_found(page: &Js) -> BTreeSet<(u64, String)> {
     let Js::Arr(list) = field(page, "candidates") else {
         panic!("no candidates")
@@ -309,11 +316,21 @@ impl Model {
                 Ok(stored)
             });
             assert_eq!(stored, key_entries, "book {book}: entries per key text");
+            let mut contents = Vec::new();
             for (e, ent) in entries {
                 let content = ent.values.get(&(CONTENT, false)).cloned().unwrap_or_default();
-                let page = read(s, |v| references::link_candidates(v, *book, *e, &content, usize::MAX));
+                let page = read(s, |v| candidates_in(v, *book, *e, &content, usize::MAX));
                 assert_eq!(field(&page, "complete"), &Js::Bool(true));
                 assert_eq!(candidates_found(&page), names_in(&content, *e, entries, *list), "book {book} entry {e}: {content}");
+                contents.push(content);
+            }
+            // Enough text that the names are read at once, where most single texts look them up.
+            contents.push("nothing ".repeat(100));
+            let Js::Arr(pages) = read(s, |v| references::link_candidates(v, *book, 0, &contents, usize::MAX)) else {
+                panic!()
+            };
+            for (content, page) in contents.iter().zip(&pages) {
+                assert_eq!(candidates_found(page), names_in(content, 0, entries, *list), "book {book}: {content}");
             }
         }
     }
@@ -446,9 +463,9 @@ fn step(s: &Store, m: &mut Model, rng: &mut Rng, next: &mut u64) {
 
 fn setup(s: &Store, m: &mut Model) {
     s.commit_wait_current(vec![
-        create(1, BOOK, "one"),
+        create(1, BOOK, "1"),
         set_json(1, books::DEFINED, ""),
-        create(2, BOOK, "two"),
+        create(2, BOOK, "2"),
     ])
     .unwrap();
     let mut own = BTreeMap::new();
@@ -505,7 +522,7 @@ fn deleted_book_leaves_nothing() {
         assert_eq!(read(&s, |v| entry_stat(v, e)), Default::default());
     }
     s.commit_wait_current(vec![
-        create(4, BOOK, "four"),
+        create(4, BOOK, "4"),
         drop_value(1, books::DEFINED),
         rec("bookForward", vec![Value::Id(1), Value::Id(4)]),
         delete(1),
@@ -520,7 +537,7 @@ fn deleted_book_leaves_nothing() {
 }
 
 fn linked(s: &Store, book: u64, t: &str) -> Vec<u64> {
-    let page = read(s, |v| references::link_candidates(v, book, 0, t, usize::MAX));
+    let page = read(s, |v| candidates_in(v, book, 0, t, usize::MAX));
     candidates_found(&page).into_iter().map(|(e, _)| e).collect()
 }
 
@@ -719,19 +736,19 @@ fn text_finds_folded_names_within_bound() {
     assert_eq!(entries("ILSE VARRO"), vec![12, 13, 14, 15], "case is left to the matcher");
     assert_eq!(entries("a trigger"), vec![14, 15], "non-name key links nothing");
 
-    let page = read(&s, |v| references::link_candidates(v, 1, 0, "Ilse Varro", usize::MAX));
+    let page = read(&s, |v| candidates_in(v, 1, 0, "Ilse Varro", usize::MAX));
     let Js::Arr(list) = field(&page, "candidates") else { panic!() };
     let ilse = list.iter().find(|c| field(c, "entry") == &Js::Big(12)).unwrap();
     assert_eq!((field(ilse, "caseSensitive"), field(ilse, "matchWholeWords")), (&Js::Bool(true), &Js::Bool(false)));
     let Js::Num(all) = field(&page, "reads") else { panic!() };
-    let bounded = read(&s, |v| references::link_candidates(v, 1, 0, "Ilse Varro", *all as usize - 1));
+    let bounded = read(&s, |v| candidates_in(v, 1, 0, "Ilse Varro", *all as usize - 1));
     assert_eq!(field(&bounded, "complete"), &Js::Bool(false));
     assert!(candidates_found(&bounded).is_subset(&candidates_found(&page)));
     let Js::Num(spent) = field(&bounded, "reads") else { panic!() };
     assert!(*spent < *all);
-    assert_eq!(field(&read(&s, |v| references::link_candidates(v, 1, 12, "Ilse", usize::MAX)), "complete"), &Js::Bool(true));
+    assert_eq!(field(&read(&s, |v| candidates_in(v, 1, 12, "Ilse", usize::MAX)), "complete"), &Js::Bool(true));
     assert!(!linked(&s, 1, "Ilse").is_empty());
-    let own = read(&s, |v| references::link_candidates(v, 1, 12, "Ilse", usize::MAX));
+    let own = read(&s, |v| candidates_in(v, 1, 12, "Ilse", usize::MAX));
     assert!(!candidates_found(&own).iter().any(|(e, _)| *e == 12), "entry's own names excluded");
 
     s.commit_wait_current(vec![set_names(13, &[])]).unwrap();
@@ -749,14 +766,14 @@ fn nameless_world_costs_one_read() {
     let key = set_text(10, key_field(0, 0), "Ilse");
     s.commit_wait_current([placed(10, "1:10", None), vec![key]].concat()).unwrap();
     let text = "Ilse walks to the harbour and back again. ".repeat(20);
-    let page = read(&s, |v| references::link_candidates(v, 1, 0, &text, usize::MAX));
+    let page = read(&s, |v| candidates_in(v, 1, 0, &text,usize::MAX));
     assert_eq!(field(&page, "complete"), &Js::Bool(true));
     assert_eq!(field(&page, "reads"), &Js::Num(1.0), "trigger is not a name; index is empty");
     assert!(candidates_found(&page).is_empty());
-    assert_eq!(field(&read(&s, |v| references::link_candidates(v, 1, 0, &text, 0)), "complete"), &Js::Bool(false));
+    assert_eq!(field(&read(&s, |v| candidates_in(v, 1, 0, &text,0)), "complete"), &Js::Bool(false));
 
     s.commit_wait_current(vec![set_names(10, &["Ilse"])]).unwrap();
-    let named = read(&s, |v| references::link_candidates(v, 1, 0, &text, usize::MAX));
+    let named = read(&s, |v| candidates_in(v, 1, 0, &text,usize::MAX));
     let Js::Num(reads) = field(&named, "reads") else { panic!() };
     assert!(*reads > 20.0, "with a name indexed, every text offset is looked up");
     assert_eq!(linked(&s, 1, &text), vec![10]);

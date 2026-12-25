@@ -127,7 +127,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         tone: 'primary',
         keys: ['Enter', '$mod+Enter'],
         keysIn: (page, place) => place === 'box' && page.box.text() !== '',
-        applies: (page) => page.line.isLoaded(),
+        applies: (page) => page.line.isCurrent(),
         run: (page) => page.send(),
     },
     {
@@ -137,7 +137,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         icon: 'refresh',
         keys: ['$mod+Enter'],
         keysIn: isInEmptyBox,
-        applies: (page, row) => isIdleReply(row) && !page.isWriting(),
+        applies: (page, row) => isIdleReply(row) && page.canAskAgain(),
         run: (page) => done(page.ask({ type: 'regenerate' })),
     },
     {
@@ -147,7 +147,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         icon: 'later',
         keys: ['alt+Enter'],
         keysIn: (_page, place) => place !== 'edit',
-        applies: (page, row) => isIdleReply(row) && !page.isWriting(),
+        applies: (page, row) => isIdleReply(row) && page.canAskAgain(),
         run: (page) => done(page.ask({ type: 'continue' })),
     },
     {
@@ -179,7 +179,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         keysIn: isInEmptyBox,
         applies: (page, row) =>
             row?.message != null &&
-            (row.message.index < row.message.count - 1 || (isIdleReply(row) && !page.isWriting())),
+            (row.message.index < row.message.count - 1 || (isIdleReply(row) && page.canAskAgain())),
         run: (page, row) => {
             const { index, count, message } = row!.message!;
             return index < count - 1

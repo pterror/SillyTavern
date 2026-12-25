@@ -1120,6 +1120,32 @@ fn files_are_known(bulk: bool) {
     assert_eq!(still(), [a, b, c], "in a card, a point's state and a message's text");
     s.commit_wait(vec![named(2, "Two"), text(5, "no image")]).unwrap();
     assert_eq!(still(), [b], "texts changed since");
+
+    let draft = |at: Value, text: &str| rec("draftValue", vec![at, Value::Absent, Value::Text(text.into()), Value::Absent, Value::Absent]);
+    let begun = format!("{}/user/images/c.p", "Unsent. ".repeat(20));
+    let more = vec![
+        Value::Sel(1, 5),
+        Value::Absent,
+        Value::UInt(begun.len() as u64),
+        Value::UInt(0),
+        Value::Text(b"ng".to_vec()),
+        Value::Absent,
+        Value::Absent,
+    ];
+    s.commit_wait(vec![draft(Value::Sel(1, 5), &begun), draft(Value::Sel(0, TREE), "![](user/images/Name%201/a.png)")]).unwrap();
+    assert_eq!(still(), [a, b], "in a draft at the start of a chat");
+    s.commit_wait_current(vec![rec("draftEdit", more)]).unwrap();
+    assert_eq!(still(), [a, b, c], "in an edited draft");
+    s.commit_wait(vec![binned(Thing::Line(5), None, 9)]).unwrap();
+    settle(&s);
+    assert_eq!(still(), [a, b, c]);
+    hold_background(&s, true);
+    s.commit_wait(vec![emptied(Thing::Line(5))]).unwrap();
+    assert_eq!(still(), [a, b], "a draft goes with the message it is after");
+    hold_background(&s, false);
+    settle(&s);
+    s.commit_wait(vec![draft(Value::Sel(0, TREE), "")]).unwrap();
+    assert_eq!(still(), [b]);
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
 }

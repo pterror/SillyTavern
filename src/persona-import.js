@@ -14,7 +14,6 @@ import { serverDirectory } from './server-directory.js';
 import { cardOfPersona, recordOfCharacter, statementsOfPersona } from './settings-model/personas.js';
 import { PLACE_FIELD, writePlace } from './settings-places.js';
 import { uuidv7 } from './util.js';
-import { bookKey } from './world-info-keys.js';
 
 /** @typedef {import('./settings-model/personas.js').PersonaRecord} PersonaRecord */
 
@@ -76,9 +75,9 @@ export async function importPersonas({ lib }, directories, personas) {
             extra: entity => (statements.length ? [{ kind: 'jsonValue', entity, field: PLACE_FIELD, json: JSON.stringify(statements) }] : []),
         }));
         if (record.lorebook !== '') {
-            const [book] = await lib.books.exists(record.lorebook) ? await lib.ids(TYPE.book, [bookKey(record.lorebook)]) : [null];
+            const book = await lib.books.find(record.lorebook);
             if (book === null) warnings.push(`persona ${JSON.stringify(avatar)}: its lorebook ${JSON.stringify(record.lorebook)} is no lorebook; left out`);
-            else await lib.linkBook(id, book);
+            else await lib.linkBook(id, book.id);
         }
         ids.set(avatar, id);
         made.push(avatar);

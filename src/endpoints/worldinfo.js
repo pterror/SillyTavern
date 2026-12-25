@@ -2,12 +2,13 @@ import path from 'node:path';
 
 import express from 'express';
 import sanitize from 'sanitize-filename';
+import { linkedBooks } from '../character-links.js';
 import { TYPE } from '../library-codes.js';
 import { requestStore, storeRoute, userStore } from '../user-stores.js';
 
 /**
- * World info lives in the user's store (`lib.books`, src/world-info-engine.js), keyed by `bookKey()` of the book name
- * (the stem of its former file name). Upstream's format is imported via importWorldInfoFromRaw().
+ * World info lives in the user's store (`lib.books`, src/world-info-engine.js). Upstream's format is imported via
+ * importWorldInfoFromRaw().
  */
 
 export const router = express.Router();
@@ -26,13 +27,14 @@ router.post('/additional-books', storeRoute('changing a character\'s additional 
     }
 
     const { lib } = await requestStore(request);
-    const found = await Promise.all(requested.map(name => lib.books.find(name)));
-    const unknownBooks = requested.filter((_, i) => !found[i]?.defined);
+    const [character] = await lib.ids(TYPE.character, [`${characterAvatar}.png`]);
+    const own = linkedBooks(character === null ? null : await lib.character(character));
+    const found = await Promise.all(requested.map(name => lib.books.find(name, own)));
+    const unknownBooks = requested.filter((_, i) => !found[i]);
     if (unknownBooks.length > 0) {
         return response.status(404).send({ result: 'error', error: 'Unknown World(s)', unknownBooks });
     }
 
-    const [character] = await lib.ids(TYPE.character, [`${characterAvatar}.png`]);
     if (character === null || await lib.extraLinks(character, op, found.flatMap(book => (book ? [book.id] : []))) === null) {
         console.warn(`[additional-books] character not found: ${characterAvatar}.png`);
         return response.status(404).send({ result: 'error', error: 'Unknown character', unknownCharacter: characterAvatar });
@@ -61,6 +63,6 @@ export async function importWorldInfoFromRaw(directories, desiredName, fileConte
         throw new Error('World file must have a name');
     }
 
-    const { book } = await (await userStore(directories)).lib.books.write(worldName, worldContent, actor);
+    const { book } = await (await userStore(directories)).lib.books.create(worldName, worldContent, actor);
     return { book, name: worldName };
 }

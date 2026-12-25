@@ -5,7 +5,7 @@ import { findKeySpans, matchKeys } from './key-matching.js';
 import { References } from './references.js';
 import { LOOSE } from './test-globals.js';
 
-const { lorebookLibrary } = await import('./test-lorebooks.js');
+const { lorebookLibrary, writeBook } = await import('./test-lorebooks.js');
 const { lib, placesOf, close } = await lorebookLibrary('st-references-test-');
 
 const NAMES = [
@@ -47,7 +47,7 @@ function randomEntry(rng, uid) {
 
 async function bookOf(name) {
     const found = await lib.books.find(name);
-    assert.ok(found?.defined);
+    assert.ok(found);
     return found.id;
 }
 
@@ -110,7 +110,7 @@ async function check(name, entries, label) {
 test('matches recursion for names and mentions through edits', async () => {
     const rng = new Rng(0x2545_f491);
     let entries = Array.from({ length: 24 }, (_, i) => randomEntry(rng, i));
-    const write = async () => lib.books.write('World', { entries: Object.fromEntries(entries.map(e => [e.uid, e])) });
+    const write = async () => writeBook(lib.books, 'World', { entries: Object.fromEntries(entries.map(e => [e.uid, e])) });
     await write();
     await check('World', entries, 'first');
     for (let round = 0; round < 6; round++) {
@@ -127,7 +127,7 @@ test('matches recursion for names and mentions through edits', async () => {
 });
 
 test('reports stopping when a text exceeds its bound', async () => {
-    await lib.books.write('Long', {
+    await writeBook(lib.books, 'Long', {
         entries: {
             0: { uid: 0, key: ['Ilse'], content: 'x', extensions: { names: ['Ilse'] } },
             1: { uid: 1, key: ['Varro'], content: 'y', extensions: { names: ['Varro'] } },
@@ -188,7 +188,7 @@ test('walks the world in bounded reads for a non-indexed name', async () => {
     /** @type {Record<number, object>} */
     const entries = { 0: { uid: 0, key: ['Ilse'], content: 'x' } };
     for (let uid = 1; uid <= 25; uid++) entries[uid] = { uid, key: [], content: uid % 10 === 0 ? 'Ilse was here' : 'nothing' };
-    await lib.books.write('Bounded', { entries });
+    await writeBook(lib.books, 'Bounded', { entries });
     const book = await bookOf('Bounded');
     const uidOf = await ids(book);
     const back = new Map([...uidOf].map(([uid, id]) => [id, uid]));
@@ -212,7 +212,7 @@ test('bounds reads for an indexed name', async () => {
     const entries = { 0: { uid: 0, key: ['Lord of Winter'], content: 'x' } };
     for (let uid = 1; uid <= 12; uid++) entries[uid] = { uid, key: [], content: uid === 9 ? 'the Lord of Winter came' : 'a tale of nothing' };
     entries[13] = { uid: 13, key: [], content: 'Winter came' };
-    await lib.books.write('Common', { entries });
+    await writeBook(lib.books, 'Common', { entries });
     const book = await bookOf('Common');
     const uidOf = await ids(book);
     const refs = new References(lib, { defaults: LOOSE });
@@ -228,7 +228,7 @@ test('bounds reads for an indexed name', async () => {
 
 test('looks up a regex key by a required word', async () => {
     const contents = ['The Old King sat', 'the old  king', 'old king', 'bathe old queen', 'they old king', 'THE OLD QUEENS'];
-    await lib.books.write('Regex', {
+    await writeBook(lib.books, 'Regex', {
         entries: {
             0: { uid: 0, key: ['/the old (king|queen)/i'], content: 'x' },
             ...Object.fromEntries(contents.map((content, at) => [at + 1, { uid: at + 1, key: [], content }])),
@@ -246,7 +246,7 @@ test('looks up a regex key by a required word', async () => {
 });
 
 test('reports unlinked mentions and unresolved macro names', async () => {
-    await lib.books.write('Forms', {
+    await writeBook(lib.books, 'Forms', {
         entries: {
             0: { uid: 0, key: ['Elara', '{{char}}'], content: 'x', caseSensitive: true, matchWholeWords: true },
             1: { uid: 1, key: [], content: 'ELARA\'s hall and Elaras' },
@@ -263,7 +263,7 @@ test('reports unlinked mentions and unresolved macro names', async () => {
 });
 
 test('restores text names after an entry delete and restore', async () => {
-    await lib.books.write('Kept', {
+    await writeBook(lib.books, 'Kept', {
         entries: {
             0: { uid: 0, key: ['/kept/i'], content: 'kept text', extensions: { names: ['/kept/i'] } },
             1: { uid: 1, key: ['other'], content: 'mentions kept' },
@@ -281,7 +281,7 @@ test('restores text names after an entry delete and restore', async () => {
 });
 
 test('applies global case and whole-word settings to unflagged names', async () => {
-    await lib.books.write('GlobalFlags', {
+    await writeBook(lib.books, 'GlobalFlags', {
         entries: {
             0: { uid: 0, key: ['Elara'], content: 'x' },
             1: { uid: 1, key: ['mill'], content: 'y' },

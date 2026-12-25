@@ -1,14 +1,16 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound;
 
 use super::StoreError;
-use super::book_stats::{Stat, book_stat, placed_stat};
+use super::book_stats::{ReadValue, Stat, book_stat, known_value, placed_stat, value};
 use super::books::BOOK;
 use super::chat_query::Js;
-use super::damage::BatchItem;
+use super::damage::{BatchItem, readable};
 use super::derive::{Out, View};
 use super::kinds::{key, text_value};
 use super::library::{ITEM_BASE, LISTS, counter, entity_info};
-use super::places::{Place, counting, place_in};
+use super::places::{Place, counting, place, place_in};
+use super::unreadable;
 use crate::keyspace::val::{counter_value, get_bytes, get_u64, put_bytes};
 use crate::log::format::FieldRef;
 use crate::search::query::docs_with_terms;
@@ -83,7 +85,7 @@ fn change_key_items(
     Ok(())
 }
 
-pub fn key_items_of(view: &View, entry: u64) -> Result<Vec<(u64, Vec<u8>)>, StoreError> {
+pub fn key_items_of(view: &View, entry: u64, read: ReadValue) -> Result<Vec<(u64, Vec<u8>)>, StoreError> {
     let prefix = key::id(key::HEAD, entry);
     let mut items = Vec::new();
     for (head_key, _) in view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)? {
@@ -92,7 +94,7 @@ pub fn key_items_of(view: &View, entry: u64) -> Result<Vec<(u64, Vec<u8>)>, Stor
             continue;
         };
         if is_key_item(code)
-            && let Some(key_text) = text_value(view, entry, &field)?
+            && let Some(key_text) = read(view, entry, &field, false)?
         {
             items.push((code, key_text));
         }
@@ -100,21 +102,17 @@ pub fn key_items_of(view: &View, entry: u64) -> Result<Vec<(u64, Vec<u8>)>, Stor
     Ok(items)
 }
 
-fn key_texts_of(view: &View, entry: u64) -> Result<Vec<Vec<u8>>, StoreError> {
-    Ok(key_items_of(view, entry)?.into_iter().map(|(_, key_text)| key_text).collect())
-}
-
-fn count_changes(texts: Vec<Vec<u8>>, change: i64) -> BTreeMap<Vec<u8>, i64> {
+/// `change` for each of the entry's key items, by text.
+fn key_changes(view: &View, entry: u64, read: ReadValue, change: i64) -> Result<BTreeMap<Vec<u8>, i64>, StoreError> {
     let mut changes = BTreeMap::new();
-    for key_text in texts {
+    for (_, key_text) in key_items_of(view, entry, read)? {
         *changes.entry(key_text).or_insert(0) += change;
     }
-    changes
+    Ok(changes)
 }
 
 pub fn place_came(view: &View, out: &mut Out, p: &Place) -> Result<(), StoreError> {
-    let texts = key_texts_of(view, p.entry)?;
-    change_key_items(view, out, p.book, p.id, count_changes(texts, 1))
+    change_key_items(view, out, p.book, p.id, key_changes(view, p.entry, known_value, 1)?)
 }
 
 /// `places`: every place of `entry` that counts.
@@ -143,8 +141,36 @@ pub fn key_written(
 }
 
 pub fn place_left(view: &View, out: &mut Out, p: &Place) -> Result<(), StoreError> {
-    let texts = key_texts_of(view, p.entry)?;
-    change_key_items(view, out, p.book, p.id, count_changes(texts, -1))
+    let changes = match readable(view.log, || key_changes(view, p.entry, value, -1))? {
+        Some(changes) => changes,
+        None => {
+            let prefix = key::id(KEY_ENTRIES_BY_TEXT, p.book);
+            let text = |stored_key: &[u8]| {
+                let mut at = prefix.len();
+                let text = get_bytes(stored_key, &mut at)?;
+                (get_u64(stored_key, &mut at)? == p.id).then_some(text)
+            };
+            let counts = unreadable::collect(view, &prefix, |k, v| Some((text(k)?, -counter_value(v)?)))?;
+            counts.into_iter().collect()
+        }
+    };
+    change_key_items(view, out, p.book, p.id, changes)
+}
+
+/// The names of a place's entry as they are indexed, for when the entry's values can't be read.
+pub fn indexed_names(view: &View, p: &Place) -> Result<BTreeSet<Vec<u8>>, StoreError> {
+    let by_fold = key::id(NAMES_BY_FOLD, p.book);
+    let folded = unreadable::collect(view, &by_fold, |k, v| {
+        let mut at = by_fold.len();
+        get_bytes(k, &mut at)?;
+        (get_u64(k, &mut at)? == p.id).then(|| {
+            let mut at = 0;
+            std::iter::from_fn(|| get_bytes(v, &mut at)).collect::<Vec<_>>()
+        })
+    })?;
+    let checked = key::ids(NAMES_CHECKED_ONE_BY_ONE, p.book, p.id);
+    let one_by_one = unreadable::collect(view, &checked, |k, _| get_bytes(k, &mut checked.len()))?;
+    Ok(folded.into_iter().flatten().chain(one_by_one).collect())
 }
 
 /// Labels of up to `limit` other entries in the world with a key exactly `key_text`.
@@ -327,24 +353,62 @@ fn corrupt_names(what: &str) -> StoreError {
     StoreError::Entry(format!("names index: bad {what}"))
 }
 
-fn flag_of(view: &View, entry: u64, code: u64) -> Result<Js, StoreError> {
+fn flag_of(view: &View, entry: u64, code: u64) -> Result<Option<bool>, StoreError> {
     Ok(match super::history::json_value(view, entry, &FieldRef::Code(code))?.as_deref() {
-        Some(b"true") => Js::Bool(true),
-        Some(b"false") => Js::Bool(false),
-        _ => Js::Null,
+        Some(b"true") => Some(true),
+        Some(b"false") => Some(false),
+        _ => None,
     })
+}
+
+#[derive(Clone, Copy)]
+struct Flags {
+    case_sensitive: Option<bool>,
+    match_whole_words: Option<bool>,
 }
 
 struct Candidate {
     names: BTreeSet<Vec<u8>>,
-    case_sensitive: Js,
-    match_whole_words: Js,
+    flags: Flags,
 }
 
+/// Fold → the entries with names of that fold, and those names.
+type NamesByFold = BTreeMap<Vec<u8>, Vec<(u64, Vec<Vec<u8>>)>>;
+
+fn names_of_row(value: &[u8]) -> Result<Vec<Vec<u8>>, StoreError> {
+    let mut names = Vec::new();
+    let mut at = 0;
+    while at < value.len() {
+        names.push(get_bytes(value, &mut at).ok_or_else(|| corrupt_names("name"))?);
+    }
+    Ok(names)
+}
+
+/// All names of the book in the index; None if they are more than `most` rows.
+fn all_names(view: &View, book: u64, most: usize) -> Result<Option<NamesByFold>, StoreError> {
+    let prefix = key::id(NAMES_BY_FOLD, book);
+    let rows = view.scan(&prefix, &key::prefix_end(&prefix), most + 1)?;
+    if rows.len() > most {
+        return Ok(None);
+    }
+    let mut all = NamesByFold::new();
+    for (stored_key, value) in &rows {
+        let mut at = prefix.len();
+        let fold = get_bytes(stored_key, &mut at).ok_or_else(|| corrupt_names("name fold"))?;
+        let entry = get_u64(stored_key, &mut at).ok_or_else(|| corrupt_names("name entry"))?;
+        all.entry(fold).or_default().push((entry, names_of_row(value)?));
+    }
+    Ok(Some(all))
+}
+
+/// `reads` and `candidates` are of one text, the rest serves several.
 struct LinkLookup<'a, 'b> {
     view: &'a View<'b>,
     book: u64,
     entry: u64,
+    /// None: too many to read at once, so they are looked up in the index.
+    all_names: Option<NamesByFold>,
+    flags: BTreeMap<u64, Flags>,
     reads: usize,
     max_reads: usize,
     candidates: BTreeMap<u64, Candidate>,
@@ -367,13 +431,19 @@ impl LinkLookup<'_, '_> {
             if !self.spend(3) {
                 return Ok(false);
             }
-            let shown = counting(self.view, other)?.entry;
-            let found = Candidate {
-                names: BTreeSet::new(),
-                case_sensitive: flag_of(self.view, shown, CASE_SENSITIVE)?,
-                match_whole_words: flag_of(self.view, shown, MATCH_WHOLE_WORDS)?,
+            let flags = match self.flags.get(&other) {
+                Some(flags) => *flags,
+                None => {
+                    let shown = counting(self.view, other)?.entry;
+                    let flags = Flags {
+                        case_sensitive: flag_of(self.view, shown, CASE_SENSITIVE)?,
+                        match_whole_words: flag_of(self.view, shown, MATCH_WHOLE_WORDS)?,
+                    };
+                    self.flags.insert(other, flags);
+                    flags
+                }
             };
-            self.candidates.insert(other, found);
+            self.candidates.insert(other, Candidate { names: BTreeSet::new(), flags });
         }
         if let Some(found) = self.candidates.get_mut(&other) {
             found.names.extend(names);
@@ -384,12 +454,19 @@ impl LinkLookup<'_, '_> {
     /// Whether the book has any name in the index. Lets a world with none (e.g. an imported book before its offer)
     /// cost one read per text instead of one per character.
     fn has_names_by_fold(&self) -> Result<bool, StoreError> {
+        if let Some(all) = &self.all_names {
+            return Ok(!all.is_empty());
+        }
         let book_prefix = key::id(NAMES_BY_FOLD, self.book);
         Ok(!self.view.scan(&book_prefix, &key::prefix_end(&book_prefix), 1)?.is_empty())
     }
 
     /// Greatest name fold ≤ `q`.
     fn name_at_most(&self, q: &[u8]) -> Result<Option<Vec<u8>>, StoreError> {
+        if let Some(all) = &self.all_names {
+            let below = (Bound::Unbounded, Bound::Included(q));
+            return Ok(all.range::<[u8], _>(below).next_back().map(|(fold, _)| fold.clone()));
+        }
         let book_prefix = key::id(NAMES_BY_FOLD, self.book);
         let mut end = book_prefix.clone();
         put_bytes(&mut end, q);
@@ -404,6 +481,14 @@ impl LinkLookup<'_, '_> {
 
     /// Visits every entry with a name of this fold; false if the read budget ran out.
     fn entries_named(&mut self, fold: &[u8]) -> Result<bool, StoreError> {
+        if let Some(all) = &self.all_names {
+            for (other, names) in all.get(fold).cloned().unwrap_or_default() {
+                if !self.spend(1) || !self.candidate(other, names)? {
+                    return Ok(false);
+                }
+            }
+            return Ok(true);
+        }
         let mut prefix = key::id(NAMES_BY_FOLD, self.book);
         put_bytes(&mut prefix, fold);
         let mut after = prefix.clone();
@@ -414,12 +499,7 @@ impl LinkLookup<'_, '_> {
                     return Ok(false);
                 }
                 let other = get_u64(stored_key, &mut prefix.len()).ok_or_else(|| corrupt_names("name entry"))?;
-                let mut names = Vec::new();
-                let mut at = 0;
-                while at < value.len() {
-                    names.push(get_bytes(value, &mut at).ok_or_else(|| corrupt_names("name"))?);
-                }
-                if !self.candidate(other, names)? {
+                if !self.candidate(other, names_of_row(value)?)? {
                     return Ok(false);
                 }
             }
@@ -479,58 +559,67 @@ impl LinkLookup<'_, '_> {
             after.push(0);
         }
     }
+
+    fn of_text(&mut self, folded: &str) -> Result<Js, StoreError> {
+        self.reads = 0;
+        let mut listed = BTreeSet::new();
+        let mut complete = self.spend(1);
+        if complete && self.has_names_by_fold()? {
+            for (at, c) in folded.char_indices() {
+                if !js_space(c) && !self.names_starting(&folded.as_bytes()[at..], &mut listed)? {
+                    complete = false;
+                    break;
+                }
+            }
+        }
+        complete = complete && self.checked_one_by_one()?;
+        let flag = |set: Option<bool>| set.map_or(Js::Null, Js::Bool);
+        let candidates = std::mem::take(&mut self.candidates)
+            .into_iter()
+            .map(|(other, found)| {
+                Js::Obj(vec![
+                    ("entry", Js::Big(other)),
+                    ("names", Js::Arr(found.names.into_iter().map(Js::Text).collect())),
+                    ("caseSensitive", flag(found.flags.case_sensitive)),
+                    ("matchWholeWords", flag(found.flags.match_whole_words)),
+                ])
+            })
+            .collect();
+        Ok(Js::Obj(vec![
+            ("candidates", Js::Arr(candidates)),
+            ("complete", Js::Bool(complete)),
+            ("reads", Js::Num(self.reads as f64)),
+        ]))
+    }
 }
 
-/// Entries whose names may occur in `text`, with those names and matching flags, for the matcher to confirm: names
-/// found in the text's fold, then the one-by-one names, within `max_reads` reads. `complete` is false if the budget
-/// ran out; candidates found so far are kept.
+/// Per text, the entries whose names may occur in it, with those names and matching flags, for the matcher to confirm:
+/// names found in the text's fold, then the one-by-one names, within `max_reads` reads a text. `complete` is false if
+/// the budget ran out; candidates found so far are kept.
 pub fn link_candidates(
     view: &View,
     book: u64,
     entry: u64,
-    text: &str,
+    texts: &[String],
     max_reads: usize,
 ) -> Result<Js, StoreError> {
     if !is_book(view, book)? {
         return Ok(Js::Null);
     }
+    let folded: Vec<String> = texts.iter().map(|text| names_fold(text)).collect();
+    // Looking them up takes at least one seek per character.
+    let characters = folded.iter().map(String::len).sum();
     let mut lookup = LinkLookup {
         view,
         book,
         entry,
+        all_names: all_names(view, book, characters)?,
+        flags: BTreeMap::new(),
         reads: 0,
         max_reads,
         candidates: BTreeMap::new(),
     };
-    let folded = names_fold(text);
-    let mut listed = BTreeSet::new();
-    let mut complete = lookup.spend(1);
-    if complete && lookup.has_names_by_fold()? {
-        for (at, c) in folded.char_indices() {
-            if !js_space(c) && !lookup.names_starting(&folded.as_bytes()[at..], &mut listed)? {
-                complete = false;
-                break;
-            }
-        }
-    }
-    complete = complete && lookup.checked_one_by_one()?;
-    let candidates = lookup
-        .candidates
-        .into_iter()
-        .map(|(other, found)| {
-            Js::Obj(vec![
-                ("entry", Js::Big(other)),
-                ("names", Js::Arr(found.names.into_iter().map(Js::Text).collect())),
-                ("caseSensitive", found.case_sensitive),
-                ("matchWholeWords", found.match_whole_words),
-            ])
-        })
-        .collect();
-    Ok(Js::Obj(vec![
-        ("candidates", Js::Arr(candidates)),
-        ("complete", Js::Bool(complete)),
-        ("reads", Js::Num(lookup.reads as f64)),
-    ]))
+    Ok(Js::Arr(folded.iter().map(|text| lookup.of_text(text)).collect::<Result<_, _>>()?))
 }
 
 fn sigma_variants(term: String, out: &mut BTreeSet<(String, bool)>, as_prefix: bool) {
@@ -763,7 +852,7 @@ pub fn mention_candidates(
     view: &View,
     book: u64,
     names: &[MentionName],
-    after: Option<u64>,
+    mut after: Option<u64>,
     limit: usize,
 ) -> Result<Js, StoreError> {
     let mut terms = BTreeSet::new();
@@ -779,7 +868,24 @@ pub fn mention_candidates(
     }
     let terms: Vec<(String, bool)> = terms.into_iter().collect();
     let mask = 1u64 << CONTENT_FIELD;
-    Ok(page(docs_with_terms(view, Scope::book(book), &terms, mask, after, limit)?))
+    let check = unreadable::any_found(view)?;
+    loop {
+        let (mut docs, more) = docs_with_terms(view, Scope::book(book), &terms, mask, after, limit)?;
+        after = docs.last().copied();
+        if check {
+            let mut counting = Vec::with_capacity(docs.len());
+            for doc in docs {
+                if place(view, doc)?.is_some() {
+                    counting.push(doc);
+                }
+            }
+            docs = counting;
+        }
+        // The next page starts after the last one given.
+        if !docs.is_empty() || !more {
+            return Ok(page((docs, more)));
+        }
+    }
 }
 
 pub fn entry_texts(view: &View, book: u64, entries: &[u64]) -> Result<Js, StoreError> {

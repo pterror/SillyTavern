@@ -6,6 +6,7 @@ import { isText, textString } from '../../packages/protocol/src/text.js';
 import { recentHistoryOldPage } from './recent-history.js';
 import { attributeMessagesToPersona } from './personas.js';
 import { adjustCrop } from './popup.js';
+import { currentUser } from './user.js';
 import { copyText, ensureImageFormatSupported } from './utils.js';
 import { countWithConnection } from './tokenizers.js';
 import { getRequestHeaders, uncoverSheld } from '../script.js';
@@ -94,6 +95,7 @@ export function startNewUi({ messages, quietPrompt, swipes, activations, replies
         groupLists,
         act,
         home: homeSession,
+        account: currentUser?.handle ?? null,
         oldSession: sessionHeaderValue,
         tabs: tabsOldPage,
         characters: charactersPage,

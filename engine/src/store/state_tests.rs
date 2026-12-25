@@ -5,6 +5,7 @@ use std::sync::atomic::AtomicU64;
 
 use super::bin_tests::with_histories;
 use super::chat_query::Js;
+use super::place_records::new_book as book;
 use super::state::{self, Entry, Hang};
 use super::*;
 use crate::log::format::{Value, kind_by_name};
@@ -579,18 +580,6 @@ fn world_at(s: &Store, tree: u64, at: Option<u64>) -> Option<Vec<u8>> {
         .into_iter()
         .find(|e| e.key == FieldRef::Key(WORLD_INFO.to_vec()))
         .map(|e| e.json)
-}
-
-fn book(e: u64) -> Record {
-    rec(
-        "entityCreate",
-        vec![
-            Value::Id(e),
-            Value::UInt(super::books::BOOK),
-            Value::Text(format!("b{e}").into_bytes()),
-            Value::F64(0.0),
-        ],
-    )
 }
 
 #[test]

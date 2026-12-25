@@ -64,6 +64,7 @@ function mount(
         view: <T,>(name: string) => (name === 'presets' ? () => presets : settings) as unknown as () => T | undefined,
         write: () => {},
         flush: async () => true,
+        keptView: () => ({ now: () => undefined, before: () => undefined }),
         sessionMoved: async () => {},
         reread: async () => {},
         version: () => 0,

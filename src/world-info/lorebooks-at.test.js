@@ -41,19 +41,19 @@ describe('the lorebooks read at a point', () => {
     test('are those held there, selected, of who is present and of the character the user plays', async () => {
         const [plays, here, silent, asked] = [await character([played]), await character([present]), await character([muted]), await character([speaker])];
         const point = await start({ present: [{ character: here }, { character: silent, muted: true }], lorebooks: [held] });
-        expect(await lorebooksAt(lib, point, { selected: ['selected', 'not there'], played: plays, speaker: asked }))
+        expect(await lorebooksAt(lib, point, { selected: [String(selected), '999999', 'selected'], played: plays, speaker: asked }))
             .toEqual({ selected: [selected], held: [held], played: [played], present: [present, muted] });
     });
 
     test('are only the selected and played ones outside a chat', async () => {
         const plays = await character([played, held]);
-        expect(await lorebooksAt(lib, null, { selected: ['selected'], played: plays })).toEqual({ selected: [selected], held: [], played: [played, held], present: [] });
+        expect(await lorebooksAt(lib, null, { selected: [String(selected)], played: plays })).toEqual({ selected: [selected], held: [], played: [played, held], present: [] });
     });
 
     test('are each read once, whatever brings them', async () => {
         const here = await character([held, selected, present]);
         const point = await start({ present: [{ character: here }], lorebooks: [held] });
-        const lorebooks = await lorebooksAt(lib, point, { selected: ['selected'], played: here });
+        const lorebooks = await lorebooksAt(lib, point, { selected: [String(selected)], played: here });
         expect(everyLorebook(lorebooks).sort()).toEqual([held, selected, present].sort());
     });
 

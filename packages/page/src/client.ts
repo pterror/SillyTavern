@@ -1,12 +1,13 @@
-import { createSignal, createStore, flush, reconcile } from 'solid-js';
+import { createSignal, createStore, flush, onCleanup, reconcile, untrack } from 'solid-js';
 import type { Accessor, Signal } from 'solid-js';
 import { REF, rootKey } from '@st/protocol';
 import type { ActionAnswer, FieldChange, ViewPush } from '@st/protocol';
 import type { Upload } from '@st/protocol/upload';
 import { isNameStyles } from './name-styles.ts';
 import type { NameStyleSheet } from './name-styles.ts';
-import type { ActionResult } from './app-api.ts';
+import type { ActionResult, KeptView } from './app-api.ts';
 import type { PageConnection } from './connection.ts';
+import type { DeviceStorage, KeptEntity } from './device-storage.ts';
 
 export type { ActionResult };
 
@@ -20,6 +21,7 @@ export type Client = {
     // Resolves once every key's newest value is answered, resending any the server rejected. True if all were taken.
     flush(): Promise<boolean>;
     view<T>(key: string): Accessor<T | undefined>;
+    keptView: <T>(key: string, group: string, stateOf: (value: T) => 'other' | 'part' | 'whole') => KeptView<T>;
     // Call after `session()` changes: reopens every view in the new session.
     sessionMoved: () => Promise<void>;
     reread: (key: string) => Promise<void>;
@@ -37,6 +39,9 @@ export type PageWindow = {
     // Client whose session is re-read from `session()` on every request.
     follow(session: () => string): Client;
     receive(push: ViewPush): void;
+    // Brings what the device kept of `group` and tells the server of it, so that it sends only the rest. Await it before
+    // an action that shows the group in a tab whose view of it is open already; `keptView` does it for a new one.
+    recall(group: string): Promise<void>;
     // Call when connected to a server that knows nothing about the window. Sends `window.sync` (held hashes and open
     // views) before it returns, and resolves once the server has pushed what is missing.
     reconnected(): Promise<void>;
@@ -47,6 +52,8 @@ export type WindowOptions = {
     // Session identifying the window to the server; may change over time.
     home: () => string;
     nameStyleSheet?: NameStyleSheet | undefined;
+    // Without it, nothing is kept across reloads.
+    device?: DeviceStorage | undefined;
 };
 
 // Non-enumerable key on each entity object, so list edits can map stored items back to entity keys.
@@ -68,7 +75,7 @@ function merged(view: unknown, change: unknown): unknown {
 
 // For a whole-value set without entities: reconciles each record of `value` into the matching record of `before` (by
 // `id`, else by index) and reuses it, so rendered rows keep their identity while readers still see the change.
-function kept(before: unknown, value: unknown): unknown {
+function reused(before: unknown, value: unknown): unknown {
     if (!Array.isArray(before) || !Array.isArray(value)) return value;
     const byId = new Map<unknown, unknown>();
     for (const item of before) if (isRecord(item) && item['id'] !== undefined) byId.set(item['id'], item);
@@ -95,10 +102,20 @@ function edited(from: string[], edits: (number | string[])[]): string[] {
     return out;
 }
 
-export function createWindow({ act, home, nameStyleSheet }: WindowOptions): PageWindow {
+// `value` as the server sends it.
+function wireOf(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(refOf);
+    if (!isRecord(value)) return value;
+    return Object.fromEntries(Object.entries(value).map(([name, field]) => [name, refOf(field)]));
+}
+const refOf = (value: unknown): unknown => (isEntity(value) ? { [REF]: (value as Entity)[KEY] } : wireOf(value));
+
+export function createWindow({ act, home, nameStyleSheet, device }: WindowOptions): PageWindow {
     const [store, setStore] = createStore<Record<string, Entity>>({});
     const raws = new Map<string, Entity>();
     const hashes = new Map<string, string | null>();
+    // The kept ones among them (`EntityChange.w`): for a whole one, the hashes of those it names as it was got.
+    const kept = new Map<string, Record<string, string> | null>();
     const versions = new Map<string, Signal<number>>();
     const versionOf = (root: string): Signal<number> => {
         let found = versions.get(root);
@@ -167,7 +184,7 @@ export function createWindow({ act, home, nameStyleSheet }: WindowOptions): Page
             delete target[name];
         } else if ('s' in change) {
             const value = resolve(change.s);
-            target[name] = change.a === 1 ? value : kept(target[name], value);
+            target[name] = change.a === 1 ? value : reused(target[name], value);
         } else if ('x' in change) {
             target[name] = `${target[name] as string}${change.x}`;
         } else if ('r' in change) {
@@ -204,6 +221,126 @@ export function createWindow({ act, home, nameStyleSheet }: WindowOptions): Page
         });
     };
 
+    const newEntity = (key: string): Entity => {
+        const raw: Entity = {};
+        Object.defineProperty(raw, KEY, { value: key });
+        raws.set(key, raw);
+        return raw;
+    };
+
+    const insideOf = (fields: unknown): Record<string, string> => {
+        const names = new Set<string>();
+        named(fields, names);
+        return Object.fromEntries([...names].flatMap((key) => (kept.has(key) ? [[key, hashes.get(key)!]] : [])));
+    };
+
+    // The hashes that tell the server of the kept entities `keys`: a whole one's tells of those in it too, unless one
+    // changed since.
+    const told = (keys: Iterable<string>): Record<string, string> => {
+        const hashOf: Record<string, string> = {};
+        const covered = new Set<string>();
+        const single: string[] = [];
+        for (const key of keys) {
+            const inside = kept.get(key);
+            if (inside == null) {
+                single.push(key);
+                continue;
+            }
+            const names = Object.entries(inside);
+            if (!names.every(([each, hash]) => hashes.get(each) === hash)) continue;
+            hashOf[key] = hashes.get(key)!;
+            for (const [each] of names) covered.add(each);
+        }
+        for (const key of single) if (!covered.has(key)) hashOf[key] = hashes.get(key)!;
+        return hashOf;
+    };
+
+    // Views whose group the device keeps.
+    type Watch = {
+        root: () => string;
+        view: string;
+        group: string;
+        stateOf: (value: unknown) => 'other' | 'part' | 'whole';
+    };
+    const watches = new Set<Watch>();
+    const recalled = new Map<string, Promise<void>>();
+    // Hashes of what the device has, by group.
+    const stored = new Map<string, Map<string, string>>();
+    const storedIn = (group: string) => {
+        const known = stored.get(group) ?? new Map<string, string>();
+        stored.set(group, known);
+        return known;
+    };
+    const copyKey = (group: string, view: string) => `kept ${group} ${view}`;
+    const setCopy = (draft: Record<string, Entity>, group: string, view: string, value: unknown) => {
+        const resolved = resolve(value);
+        draft[copyKey(group, view)] = { value: resolved };
+        const nameStyles = isRecord(resolved) ? resolved['nameStyles'] : undefined;
+        if (isNameStyles(nameStyles)) nameStyleSheet?.set(copyKey(group, view), nameStyles);
+    };
+
+    const keep = ({ root, view, group, stateOf }: Watch) => {
+        if (!device) return;
+        untrack(() => {
+            const value = (store[root()] as { value?: unknown } | undefined)?.value;
+            const state = value == null ? 'other' : stateOf(value);
+            if (state === 'other') return;
+            const wire = wireOf(value);
+            const names = new Set<string>();
+            named(wire, names);
+            for (const key of [...names]) for (const each of Object.keys(kept.get(key) ?? {})) names.add(each);
+            const known = storedIn(group);
+            const entities: KeptEntity[] = [];
+            for (const key of names) {
+                const inside = kept.get(key);
+                const hash = hashes.get(key);
+                if (inside === undefined || hash == null || known.get(key) === hash) continue;
+                known.set(key, hash);
+                entities.push({ key, hash, fields: wireOf(store[key]) as Record<string, unknown>, inside });
+            }
+            if (state === 'whole') flush(() => setStore((draft) => setCopy(draft, group, view, wire)));
+            if (entities.length > 0 || state === 'whole')
+                device.write(group, entities, state === 'whole' ? { [view]: wire } : {});
+        });
+    };
+
+    const bring = async (from: DeviceStorage, group: string) => {
+        const found = await from.read(group);
+        if (found === null) return;
+        const known = storedIn(group);
+        const offered = new Map(found.entities.map((entity) => [entity.key, entity]));
+        const hashOf = (key: string) => hashes.get(key) ?? offered.get(key)?.hash;
+        const missing = found.entities.filter(
+            ({ key, inside }) =>
+                !raws.has(key) && Object.entries(inside ?? {}).every(([each, hash]) => hashOf(each) === hash),
+        );
+        flush(() =>
+            setStore((draft) => {
+                for (const { key } of missing) draft[key] = newEntity(key);
+                for (const { key, hash, fields, inside } of missing) {
+                    hashes.set(key, hash);
+                    kept.set(key, inside);
+                    const target = draft[key] as Record<string, unknown>;
+                    for (const [name, value] of Object.entries(fields)) target[name] = resolve(value);
+                }
+                for (const [view, value] of Object.entries(found.views)) {
+                    const names = new Set<string>();
+                    named(value, names);
+                    if ([...names].every((key) => raws.has(key)) && draft[copyKey(group, view)] === undefined)
+                        setCopy(draft, group, view, value);
+                }
+            }),
+        );
+        for (const { key, hash } of found.entities) if (!known.has(key)) known.set(key, hash);
+        if (missing.length > 0) void post(home(), 'window.keeps', { kept: told(missing.map(({ key }) => key)) });
+    };
+    const recall = (group: string): Promise<void> => {
+        if (!device) return Promise.resolve();
+        const running = recalled.get(group) ?? bring(device, group);
+        recalled.set(group, running);
+        return running;
+    };
+
     // False if a base hash doesn't match or the push references an entity the window lacks; the caller then resyncs
     // instead of applying.
     const fits = (push: ViewPush): boolean => {
@@ -229,13 +366,7 @@ export function createWindow({ act, home, nameStyleSheet }: WindowOptions): Page
         const drawn: string[] = [];
         flush(() => {
             setStore((draft) => {
-                for (const change of push.entities) {
-                    if (raws.has(change.k)) continue;
-                    const raw: Entity = {};
-                    Object.defineProperty(raw, KEY, { value: change.k });
-                    raws.set(change.k, raw);
-                    draft[change.k] = raw;
-                }
+                for (const change of push.entities) if (!raws.has(change.k)) draft[change.k] = newEntity(change.k);
                 for (const change of push.entities) {
                     const target = draft[change.k] as Record<string, unknown>;
                     hashes.set(change.k, change.h);
@@ -254,10 +385,13 @@ export function createWindow({ act, home, nameStyleSheet }: WindowOptions): Page
                     )
                         drawn.push(change.k);
                 }
+                for (const { k, w } of push.entities)
+                    if (w !== undefined) kept.set(k, w === 1 ? insideOf(wireOf(draft[k])) : null);
                 for (const key of push.drop) {
                     delete draft[key];
                     raws.delete(key);
                     hashes.delete(key);
+                    if (kept.delete(key)) recalled.clear();
                 }
             });
             for (const [root, version] of Object.entries(push.read)) versionOf(root)[1](version);
@@ -274,6 +408,7 @@ export function createWindow({ act, home, nameStyleSheet }: WindowOptions): Page
             }
             for (const key of push.drop) if (nameScopes.delete(key)) nameStyleSheet.drop(key);
         }
+        for (const watch of watches) if (watch.root() in push.read) keep(watch);
         settle();
     };
 
@@ -299,10 +434,10 @@ export function createWindow({ act, home, nameStyleSheet }: WindowOptions): Page
             into.views = [...new Set([...into.views, ...each.keys])];
         }
         const held: Record<string, string> = {};
-        for (const [key, hash] of hashes) if (hash !== null) held[key] = hash;
+        for (const [key, hash] of hashes) if (hash !== null && !kept.has(key)) held[key] = hash;
         syncs++;
         try {
-            await post(home(), 'window.sync', { held, sessions });
+            await post(home(), 'window.sync', { held, kept: told(kept.keys()), sessions });
         } finally {
             syncs--;
             settle();
@@ -377,6 +512,26 @@ export function createWindow({ act, home, nameStyleSheet }: WindowOptions): Page
                 }
                 return () => (store[rootOf(key)] as { value?: T } | undefined)?.value;
             },
+            keptView<T>(key: string, group: string, stateOf: (value: T) => 'other' | 'part' | 'whole') {
+                const watch: Watch = {
+                    root: () => rootKey(session(), key),
+                    view: key,
+                    group,
+                    stateOf: stateOf as Watch['stateOf'],
+                };
+                watches.add(watch);
+                onCleanup(() => watches.delete(watch));
+                void recall(group).then(() => {
+                    if (!watches.has(watch)) return;
+                    if (mine.keys.has(key)) keep(watch);
+                    else {
+                        mine.keys.add(key);
+                        void open(key);
+                    }
+                });
+                const valueOf = (root: string) => (store[root] as { value?: T } | undefined)?.value;
+                return { now: () => valueOf(rootOf(key)), before: () => valueOf(copyKey(group, key)) };
+            },
             async sessionMoved() {
                 mine.moved();
                 await Promise.all([...mine.keys].map(open));
@@ -409,6 +564,7 @@ export function createWindow({ act, home, nameStyleSheet }: WindowOptions): Page
         },
         follow: makeClient,
         receive,
+        recall,
         async reconnected() {
             for (const each of clients) each.moved();
             await sync();

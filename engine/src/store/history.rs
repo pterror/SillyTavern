@@ -4,6 +4,7 @@ use super::StoreError;
 use super::background::Picking;
 use super::books::{self, ENTRY, LINKS, PLACE};
 use super::chat_query::Js;
+use super::damage::readable;
 use super::derive::{Deriver, Loc, Out, View};
 use super::kinds::{
     Cur, Head, Owner, apply_edit, apply_written_edit, bytes, dead, field, id, key, loc_bytes, parse_loc,
@@ -541,6 +542,67 @@ fn value_record(e: u64, f: &FieldRef, base: &Got, base_bytes: u64, new: &Got, m:
     set_record(e, f, *json, v.clone(), m)
 }
 
+/// Whether a change set the value that the field's edits follow. Versions are read from the changes alone, so an edit of
+/// a value that something else set is logged as the whole value.
+fn set_by_a_change(view: &View, e: u64, f: &FieldRef) -> Result<bool, StoreError> {
+    let at = match Cur::get(view, e, f)? {
+        Some(Cur::Text(h) | Cur::Json(h)) => h.full.pos,
+        Some(Cur::Whole(_)) | None => return Ok(false),
+    };
+    Ok(view.record(at)?.0.kind.name == "histSet")
+}
+
+/// The value of an entity's field as a bulk load has written it so far.
+pub struct Written {
+    by_a_change: bool,
+    json: bool,
+    value: Vec<u8>,
+    edit_bytes: u64,
+}
+
+impl Written {
+    /// `rec` sets the whole value.
+    pub fn whole(rec: &Record) -> Written {
+        let by_a_change = rec.kind.name == "histSet";
+        let json = if by_a_change { bit(rec, 3) } else { rec.kind.name == "jsonValue" };
+        Written { by_a_change, json, value: bytes(rec, 2).to_vec(), edit_bytes: 0 }
+    }
+
+    /// `rec`, a `histEdit` of this value, as a commit would log it; None if it doesn't fit the value.
+    pub fn logged(&self, rec: &Record) -> Option<Record> {
+        if self.json != bit(rec, 5) {
+            return None;
+        }
+        let new = Some((self.json, self.with(rec)?));
+        let base = self.by_a_change.then(|| (self.json, self.value.clone()));
+        Some(value_record(id(rec, 0), field(rec, 1), &base, self.edit_bytes, &new, &Meta::of(rec)))
+    }
+
+    fn with(&self, edit: &Record) -> Option<Vec<u8>> {
+        apply_edit(&self.value, id(edit, 2), id(edit, 3), bytes(edit, 4))
+    }
+
+    /// The `histEdit` was logged in `len` bytes. Whether it fits the value.
+    pub fn edited(&mut self, edit: &Record, len: u64) -> bool {
+        let Some(value) = self.with(edit) else { return false };
+        self.value = value;
+        self.edit_bytes += len;
+        true
+    }
+
+    pub fn len(&self) -> usize {
+        self.value.len()
+    }
+}
+
+/// Id of the change that `rec` makes, if it is one that `history` or `state` keeps.
+pub fn change_made(rec: &Record) -> Option<u64> {
+    if matches!(rec.kind.name, "stateChange" | "stateRevert") {
+        return Some(id(rec, 0));
+    }
+    meta_slots(rec.kind.name).and_then(|_| Meta::of(rec).id)
+}
+
 fn set_head(
     view: &View,
     out: &mut Out,
@@ -741,9 +803,33 @@ fn set_position(
     Ok(())
 }
 
-fn deletion(view: &View, e: u64) -> Result<Option<[u64; 3]>, StoreError> {
+/// What `DELETION` has of a deleted entity.
+struct Deletion {
+    /// The record that made it.
+    made: Loc,
+    deleted_at: u64,
+    kind: u64,
+    key: Vec<u8>,
+}
+
+impl Deletion {
+    fn bytes(&self) -> Vec<u8> {
+        let mut b = varints(&[self.made.pos, self.made.len, self.deleted_at, self.kind]);
+        b.extend_from_slice(&self.key);
+        b
+    }
+
+    fn parse(b: &[u8]) -> Option<Deletion> {
+        let at = &mut 0;
+        let mut next = || get_uvarint(b, at).ok();
+        let (made, deleted_at, kind) = (Loc { pos: next()?, len: next()? }, next()?, next()?);
+        Some(Deletion { made, deleted_at, kind, key: b[*at..].to_vec() })
+    }
+}
+
+fn deletion(view: &View, e: u64) -> Result<Option<Deletion>, StoreError> {
     view.get(&key::id(DELETION, e))?
-        .map(|b| parse_varints::<3>(&b))
+        .map(|b| Deletion::parse(&b).ok_or_else(|| corrupt("bad deletion")))
         .transpose()
 }
 
@@ -755,7 +841,7 @@ fn reject_deleted(view: &View, e: u64) -> Result<(), StoreError> {
 }
 
 pub fn is_deleted_at(view: &View, e: u64, pos: u64) -> Result<bool, StoreError> {
-    Ok(deletion(view, e)?.is_some_and(|[p, _, _]| p == pos))
+    Ok(deletion(view, e)?.is_some_and(|d| d.made.pos == pos))
 }
 
 pub fn repoint_deletion(
@@ -765,10 +851,10 @@ pub fn repoint_deletion(
     from: u64,
     to: Loc,
 ) -> Result<(), StoreError> {
-    if let Some([p, _, d]) = deletion(view, e)?
-        && p == from
+    if let Some(d) = deletion(view, e)?
+        && d.made.pos == from
     {
-        out.put(key::id(DELETION, e), varints(&[to.pos, to.len, d]));
+        out.put(key::id(DELETION, e), Deletion { made: to, ..d }.bytes());
     }
     Ok(())
 }
@@ -805,9 +891,18 @@ pub fn is_deleted_entry_of_book(view: &View, book: u64, e: u64) -> Result<bool, 
 
 /// `p` was taken out of its lorebook, or its entry went into the recycle bin (`binned`).
 pub fn put_gone(out: &mut Out, p: &Place, binned: bool) {
-    let flags = u64::from(binned) | (u64::from(p.index.is_some()) << 1);
-    let index = p.index.map_or(0, f64::to_bits);
-    out.put(deleted_key(p.book, p.id), varints(&[flags, p.entry, p.position, index]));
+    let mut row = varints(&[u64::from(binned), p.position]);
+    places::put_shown(&mut row, p);
+    out.put(deleted_key(p.book, p.id), row);
+}
+
+fn parse_gone(book: u64, id: u64, b: &[u8]) -> Result<(Place, bool), StoreError> {
+    let bad = || corrupt("a deleted place doesn't decode");
+    let mut at = 0;
+    let binned = get_uvarint(b, &mut at).map_err(|_| bad())? != 0;
+    let position = get_uvarint(b, &mut at).map_err(|_| bad())?;
+    let (entry, index, key) = places::shown_of(b, &mut at).ok_or_else(bad)?;
+    Ok((Place { id, book, entry, position, index, key }, binned))
 }
 
 pub fn forget_gone(view: &View, out: &mut Out, book: u64, place: u64) -> Result<(), StoreError> {
@@ -815,13 +910,10 @@ pub fn forget_gone(view: &View, out: &mut Out, book: u64, place: u64) -> Result<
     unfile_from_set(view, out, place)
 }
 
-/// The entry that a place no longer counting showed.
-pub fn gone_entry(view: &View, book: u64, place: u64) -> Result<Option<u64>, StoreError> {
-    let Some(b) = view.get(&deleted_key(book, place))? else {
-        return Ok(None);
-    };
-    let [_, entry, _, _] = parse_varints::<4>(&b)?;
-    Ok(Some(entry))
+/// The place as it was when it stopped counting.
+pub fn gone_place(view: &View, book: u64, place: u64) -> Result<Option<Place>, StoreError> {
+    let row = view.get(&deleted_key(book, place))?;
+    row.map(|b| parse_gone(book, place, &b).map(|(p, _)| p)).transpose()
 }
 
 pub fn gone_places(view: &View, book: u64, limit: usize) -> Result<Vec<u64>, StoreError> {
@@ -1017,7 +1109,8 @@ impl Deriver for ValueChange {
         }
         if rec.kind.name == "histEdit" {
             let bytes = head_edit_bytes(view, e, &f)?;
-            return Ok(value_record(e, &f, &cur, bytes, &new, &m));
+            let base = if set_by_a_change(view, e, &f)? { &cur } else { &None };
+            return Ok(value_record(e, &f, base, bytes, &new, &m));
         }
         Ok(rec)
     }
@@ -1194,7 +1287,7 @@ impl Deriver for EntityDelete {
         }
         place_change(view, out, e, None, Family::Entity, m.change())?;
         let made = take_down(view, out, e, kind, &k, at, false)?;
-        out.put(key::id(DELETION, e), varints(&[made.pos, made.len, at.pos]));
+        out.put(key::id(DELETION, e), Deletion { made, deleted_at: at.pos, kind, key: k }.bytes());
         let mut local = BTreeMap::new();
         file(out, &mut local, e, None, Family::Entity, m.change(), at);
         Ok(())
@@ -1236,7 +1329,7 @@ fn take_down(
     super::choices::owner_deleted(view, out, e)?;
     super::drafts::entity_deleted(view, out, e)?;
     if kind == PLACE {
-        books::touched(view, out, e, at)?;
+        books::container_touched(view, out, kind, e, k, at)?;
         places::place_deleted(view, out, e, k, erased)?;
     }
     let p = key::id(key::HEAD, e);
@@ -1266,28 +1359,43 @@ fn take_down(
     Ok(made)
 }
 
+/// Whether a change still points at the record at `l`. A damaged one counts as pointed at: its file is never removed.
 fn made_by_its_change(view: &View, l: Loc) -> Result<bool, StoreError> {
-    let (r, _) = view.record(l.pos)?;
+    let Some((r, _)) = readable(view.log, || view.record(l.pos))? else {
+        return Ok(true);
+    };
     Ok(family(&r) == Some(Family::Entity)
         && change_loc(view, Meta::of(&r).change())?.is_some_and(|c| c.pos == l.pos))
 }
 
 pub fn erase(view: &View, out: &mut Out, e: u64, at: Loc) -> Result<bool, StoreError> {
-    let made = match entity_info(view, e)? {
-        Some((kind, k, _)) if library::has_history(kind) => take_down(view, out, e, kind, &k, at, true)?,
-        Some(_) => return Ok(false),
-        None => {
-            let Some([pos, len, _]) = deletion(view, e)? else {
-                return Ok(false);
-            };
-            let made = Loc { pos, len };
-            let (was, _) = view.record(made.pos)?;
-            if id(&was, 1) == PLACE {
-                let (book, _) = books::parse_entry_key(bytes(&was, 2))?;
-                places::taken_out_erased(view, out, e, book)?;
+    let (kind, k) = match deletion(view, e)? {
+        Some(d) => (d.kind, d.key),
+        None => match entity_info(view, e)? {
+            Some((kind, k, _)) if library::has_history(kind) => (kind, k),
+            _ => return Ok(false),
+        },
+    };
+    erase_known(view, out, e, (kind, &k), at)?;
+    Ok(true)
+}
+
+/// Erases `e` of the type and key given, all of whose records may be damaged.
+pub fn erase_known(
+    view: &View,
+    out: &mut Out,
+    e: u64,
+    (kind, k): (u64, &[u8]),
+    at: Loc,
+) -> Result<(), StoreError> {
+    let made = match deletion(view, e)? {
+        None => take_down(view, out, e, kind, k, at, true)?,
+        Some(d) => {
+            if kind == PLACE {
+                places::taken_out_erased(view, out, e, books::parse_entry_key(k)?.0)?;
             }
             out.del(key::id(DELETION, e));
-            made
+            d.made
         }
     };
     if !made_by_its_change(view, made)? {
@@ -1304,7 +1412,7 @@ pub fn erase(view: &View, out: &mut Out, e: u64, at: Loc) -> Result<bool, StoreE
     let slots = slots(view, e)?;
     if slots.is_empty() {
         dead(out, at);
-        return Ok(true);
+        return Ok(());
     }
     for slot in &slots {
         out.put(keep_key(e, slot.as_ref()), Vec::new());
@@ -1330,7 +1438,7 @@ pub fn erase(view: &View, out: &mut Out, e: u64, at: Loc) -> Result<bool, StoreE
         },
     };
     out.put(key::id(PURGE, e), f.bytes());
-    Ok(true)
+    Ok(())
 }
 
 pub fn erasing_at(view: &View, e: u64, pos: u64) -> Result<bool, StoreError> {
@@ -1360,19 +1468,15 @@ impl Deriver for Restore {
         let (e, kind, k) = (id(rec, 0), id(rec, 1), bytes(rec, 2).to_vec());
         let m = Meta::of(rec);
         check_actor(view, m.session, m.user)?;
-        let Some([gp, _, deleted_at]) = deletion(view, e)? else {
+        let Some(was) = deletion(view, e)? else {
             return Err(rejected(format!("entity {e} isn't deleted")));
         };
-        let (was, _) = view.record(gp)?;
-        if id(&was, 1) != kind || !library::has_history(kind) {
-            return Err(rejected(format!(
-                "entity {e} was of type {}, not {kind}",
-                id(&was, 1)
-            )));
+        if was.kind != kind {
+            return Err(rejected(format!("entity {e} was of type {}, not {kind}", was.kind)));
         }
         let book = if kind == PLACE {
             let (book, _) = books::parse_entry_key(&k)?;
-            let (from, _) = books::parse_entry_key(bytes(&was, 2))?;
+            let (from, _) = books::parse_entry_key(&was.key)?;
             if book != from {
                 return Err(rejected(format!("place {e} is of book {from}, not {book}")));
             }
@@ -1394,7 +1498,7 @@ impl Deriver for Restore {
         if let Some(book) = book {
             forget_gone(view, &mut o, book, e)?;
         }
-        o.del(key::ids(key::ENTITY_CHANGE, deleted_at, e));
+        o.del(key::ids(key::ENTITY_CHANGE, was.deleted_at, e));
         out.entries.extend(o.entries.iter().cloned());
         o.apply(&mut local);
         file(out, &mut local, e, None, Family::Entity, m.change(), at);
@@ -2074,24 +2178,14 @@ pub fn deleted_page(
     for (k, v) in found.into_iter().take(limit) {
         let mut at = p.len();
         let e = get_u64(&k, &mut at).ok_or_else(|| corrupt("a deleted key doesn't decode"))?;
-        let [flags, entry, position, index] = parse_varints::<4>(&v)?;
-        let place_key = match deletion(view, e)? {
-            Some([gp, _, _]) => bytes(&view.record(gp)?.0, 2).to_vec(),
-            None => entity_info(view, e)?.ok_or_else(|| corrupt("a deleted place has no key"))?.1,
-        };
-        let (_, ek) = books::parse_entry_key(&place_key)?;
-        let index = if flags & 2 != 0 {
-            Js::Num(f64::from_bits(index))
-        } else {
-            Js::Null
-        };
+        let (p, binned) = parse_gone(book, e, &v)?;
         rows.push(Js::Obj(vec![
             ("id", Js::Big(e)),
-            ("entry", Js::Big(entry)),
-            ("key", Js::Text(ek.text())),
-            ("position", Js::Num(position as f64)),
-            ("index", index),
-            ("binned", Js::Bool(flags & 1 != 0)),
+            ("entry", Js::Big(p.entry)),
+            ("key", Js::Text(p.key.text())),
+            ("position", Js::Num(p.position as f64)),
+            ("index", p.index.map_or(Js::Null, Js::Num)),
+            ("binned", Js::Bool(binned)),
         ]));
     }
     Ok(Js::Obj(vec![
@@ -2314,6 +2408,10 @@ pub fn entry_change_count(view: &View, e: u64) -> Result<u64, StoreError> {
 }
 
 impl Deriver for EntryCopy {
+    fn prepares(&self) -> bool {
+        true
+    }
+
     fn expand(&self, rec: Record, view: &View) -> Result<Vec<Record>, StoreError> {
         let (e, from, first, room) = (id(&rec, 0), id(&rec, 1), id(&rec, 2), id(&rec, 3));
         let Some((ENTRY, _, added)) = entity_info(view, from)? else {

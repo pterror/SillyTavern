@@ -73,8 +73,12 @@ pub fn placed(place: u64, key: &str, display_index: Option<f64>) -> Vec<Record> 
     ]
 }
 
+pub fn new_book(book: u64) -> Record {
+    create(book, BOOK, &book.to_string())
+}
+
 pub fn keeper() -> Record {
-    create(KEEPER, BOOK, "keeper")
+    new_book(KEEPER)
 }
 
 /// Puts `place`'s entry in `KEEPER` too.

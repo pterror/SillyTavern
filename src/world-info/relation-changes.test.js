@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { afterAll, test } from 'bun:test';
 
-const { lorebookLibrary } = await import('./test-lorebooks.js');
+const { newBookRecords } = await import('../world-info-engine.js');
+const { lorebookLibrary, writeBook } = await import('./test-lorebooks.js');
 const { lib, placesOf, close } = await lorebookLibrary('st-relation-changes-test-');
 afterAll(close);
 
@@ -18,7 +19,7 @@ async function lorebook() {
         ({ kind: 'histSet', entity: id, field, value: JSON.stringify(value), json: true, id: ids.change++, time: 0 });
     /** @type {object[]} */
     const records = [
-        { kind: 'entityCreate', entity: BOOK, type: 3, key: 'lore', added: 0 },
+        ...newBookRecords(BOOK, 'lore'),
         { kind: 'jsonValue', entity: BOOK, field: 41, json: '' },
         { kind: 'textValue', entity: BOOK, field: `\x01relationKind:${IN}`, text: 'in' },
         { kind: 'textValue', entity: BOOK, field: `\x01relationKind:${OWES}`, text: 'owes' },
@@ -64,14 +65,14 @@ const FILE = {
     relationOrder: [{ kind: IN, target: 0, entries: [3, 1, 2] }],
     entries: { 0: related(0, []), 1: related(1, [0]), 2: related(2, [0]), 3: related(3, [0]), 4: related(4, []) },
 };
-const orderIn = async (/** @type {bigint} */ book) => /** @type {any} */ (await lib.books.readById(book)).relationOrder;
+const orderIn = async (/** @type {bigint} */ book) => /** @type {any} */ (await lib.books.read(book)).relationOrder;
 const inHub = (/** @type {number[]} */ ...entries) => [{ kind: IN, target: 0, entries }];
 
 test('files and cards carry the order of relations', async () => {
-    const { book } = await lib.books.write('Coast', FILE);
+    const { book } = await writeBook(lib.books, 'Coast', FILE);
     assert.deepEqual(await orderIn(book), FILE.relationOrder);
 
-    const copy = await lib.books.create('Coast copy', /** @type {any} */ (await lib.books.readById(book)));
+    const copy = await lib.books.create('Coast copy', /** @type {any} */ (await lib.books.read(book)));
     assert.ok(typeof copy === 'object');
     assert.deepEqual(await orderIn(copy.book), FILE.relationOrder);
 
@@ -80,12 +81,12 @@ test('files and cards carry the order of relations', async () => {
     assert.deepEqual(await orderIn(fromCard.book), FILE.relationOrder);
 
     const { 0: hub, 2: two, 3: three } = FILE.entries;
-    await lib.books.write('Coast', { ...FILE, relationOrder: inHub(2, 4, 3), entries: { 0: hub, 2: two, 3: three, 4: related(4, [0]) } });
+    await writeBook(lib.books, 'Coast', { ...FILE, relationOrder: inHub(2, 4, 3), entries: { 0: hub, 2: two, 3: three, 4: related(4, [0]) } });
     assert.deepEqual(await orderIn(book), inHub(2, 4, 3), 'written over a lorebook that has another order');
 });
 
 test('entries that change, or go and come back, keep their place among relations', async () => {
-    const { book } = await lib.books.write('Kept', FILE);
+    const { book } = await writeBook(lib.books, 'Kept', FILE);
     const places = await placesOf(book);
     const place = /** @type {bigint} */ (places.get(1));
     await lib.books.editEntryById(book, place, entry => ({ ...entry, content: 'new' }));
@@ -99,7 +100,7 @@ test('entries that change, or go and come back, keep their place among relations
 });
 
 test('bulk edits put relations last and leave the others in order', async () => {
-    const { book } = await lib.books.write('Bulk', FILE);
+    const { book } = await writeBook(lib.books, 'Bulk', FILE);
     const places = await placesOf(book);
     const picked = (/** @type {number[]} */ ...uids) => ({ selected: { entries: uids.map(uid => String(places.get(uid))) }, except: [] });
     const to = (/** @type {number} */ uid) => ({ kind: String(IN), target: String(places.get(uid)) });

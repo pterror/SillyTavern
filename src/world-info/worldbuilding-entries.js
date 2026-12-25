@@ -4,7 +4,6 @@ import { FIELD, TYPE } from '../library-codes.js';
 import { thumbnailsOf } from '../thumbnail-urls.js';
 import { entryAsWorld, keysOfEntry } from '../world-info-engine.js';
 import { entryEdited } from './entry-edited.js';
-import { worldKey } from './worldbuilding-worlds.js';
 import { parseRegexFromString } from './key-matching.js';
 import { storedImageUrl } from '@st/name-styles/name-style';
 import { newWorldInfoEntryDefinition, newWorldInfoEntryTemplate } from '../../public/scripts/world-info-entry-defaults.js';
@@ -399,7 +398,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
                 deleted, entryKey, label, title, keys, text, relations,
                 ownId: String(entryContent.entry),
                 version: String(entryContent.version),
-                alsoIn: entryContent.alsoIn.map((/** @type {{ place: bigint, book: bigint, key: string }} */ other) => ({ book: String(other.book), name: other.key, entry: String(other.place) })),
+                alsoIn: entryContent.alsoIn.map((/** @type {{ place: bigint, book: bigint, name: string }} */ other) => ({ book: String(other.book), name: other.name, entry: String(other.place) })),
                 picture: entryContent.picture === null ? null : storedImageUrl(entryContent.picture),
                 links: found.links.map(link => ({ ...link, entry: String(link.entry), picture: linkedPictures.get(link.entry) ?? null })),
                 linksComplete: found.complete,
@@ -456,7 +455,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
         async removeEntry(who, book, entry, how) {
             const lib = await libOf(who.user);
             const [b, e] = [BigInt(book), BigInt(entry)];
-            if (await worldKey(lib, b) === null) return 'missing';
+            if (await lib.books.nameOf(b) === null) return 'missing';
             /** @type {(import('@st/worldbuilding/protocol').Named | null)[]} */
             const [label] = await lib.store.worldQuery('worldbuildingLabels', { book: b, entities: [e] });
             if (!label) return 'no entry';
@@ -471,7 +470,7 @@ export function worldbuildingEntryPorts({ libOf, referencesOf, countTokens }) {
         },
         async putEntryInWorld(who, book, entry, toBook, takeOut) {
             const lib = await libOf(who.user);
-            if (await worldKey(lib, BigInt(toBook)) === null) return { rejected: 'That world no longer exists.' };
+            if (await lib.books.nameOf(BigInt(toBook)) === null) return { rejected: 'That world no longer exists.' };
             const set = takeOut ? await lib.books.newDeleteSet() : null;
             const put = await lib.books.putIn(BigInt(book), BigInt(entry), BigInt(toBook), { takeOut, set }, actorOf(who));
             if (typeof put === 'string' || 'rejected' in put) return put;
