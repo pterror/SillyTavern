@@ -1,6 +1,7 @@
 /**
  * What pages read of chats (`packages/features/chats`): parts of lines, what points hold, who is and was there.
  */
+import { CHANGES_SHOWN } from '@st/chats/protocol';
 import { endDraft } from './chat-drafts.js';
 import { messageOf, presentOf, tabLine } from './chat-lines.js';
 import { chatLinks } from './chat-links.js';
@@ -15,6 +16,7 @@ import { pointOfTab } from './message-writer.js';
 import { presentAt } from './present.js';
 import { idIn } from './settings-reads.js';
 import { userStore } from './user-stores.js';
+import { filesWaiting } from './waiting-files.js';
 
 /**
  * @typedef {import('@st/server-ui').ViewContext} ViewContext
@@ -94,7 +96,7 @@ export function chatReads({ nameStylesFor }) {
             const chat = await tabChat(context);
             const draft = chat && await draftWithMacros(chat, await endDraft(chat));
             return chat && draft ? {
-                history: String(chat.tree), owner: draft.owner, text: draft.text,
+                history: String(chat.tree), owner: draft.owner, text: draft.text, files: await filesWaiting(chat, draft.owner),
                 ...(draft.macro_values ? { macros: draft.macro_values } : {}),
             } : null;
         },
@@ -102,6 +104,11 @@ export function chatReads({ nameStylesFor }) {
         async edits(context) {
             const chat = await tabChat(context);
             return chat ? Object.fromEntries(Object.entries(await messageEdits(chat)).map(([message, { text }]) => [message, text])) : {};
+        },
+
+        async changes(context) {
+            const chat = await tabChat(context);
+            return chat && { history: String(chat.tree), changes: await lineChanges(chat) };
         },
 
         async read(context, { history, at, before, limit }) {
@@ -209,6 +216,38 @@ export function chatReads({ nameStylesFor }) {
             };
         },
     };
+}
+
+/**
+ * What the states of the tab's line hold differently from what comes before them, under `CHANGES_SHOWN`.
+ * @param {ChatContext} chat
+ * @returns {Promise<import('@st/chats/protocol').Change[]>} of each key in the line's order
+ */
+async function lineChanges(chat) {
+    const { store: { chats, lib }, tree } = chat;
+    const actor = chat.session.reader();
+    let at = await chats.landingId(tree, actor);
+    if (at === null) {
+        // The greeting shown at a start is a state too, once it is stored.
+        const { swipes: [greeting] } = await chats.firstMessageSwipes({ tree, actor, range: { limit: 1 } });
+        if (greeting?.node_id != null) [at] = await chats.messageIds([greeting.node_id]);
+    }
+    const stated = /** @type {import('./held.js').Stated[]} */ ((await Promise.all(CHANGES_SHOWN.map(prefix =>
+        lib.store.chatQuery('stated', { tree, ...(at === null ? {} : { at }), prefix, every: true })))).flat());
+    const names = new Map();
+    const saying = [...new Set(stated.flatMap(each => each.message ?? []))];
+    for (const [i, name] of (await chats.externalIds(saying)).entries()) names.set(saying[i], name);
+    return [...Map.groupBy(stated, each => each.field)].flatMap(([key, nearestFirst]) => {
+        /** @type {string | null} */
+        let before = null;
+        // Only the last change at a state counts, which comes first here.
+        const last = nearestFirst.filter(({ message }, i) => i === 0 || nearestFirst[i - 1].message !== message);
+        return last.reverse().flatMap(({ json, message }) => {
+            if (json === before) return [];
+            before = json;
+            return [{ at: message === null ? null : names.get(message), key, ...(json === null ? {} : { value: heldValue(json) }) }];
+        });
+    });
 }
 
 /**

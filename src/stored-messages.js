@@ -1,6 +1,7 @@
 import { appendUnderStart } from './pending-first-message.js';
 import { storedForm } from './chat-engine.js';
 import { authorshipRecordOf } from './message-authorship.js';
+import { filesSent } from './waiting-files.js';
 
 /** @typedef {{ ref: string, node_id: string, authorship?: import('./message-authorship.js').StoredAuthorship }} StoredMessage `ref`: the page's for the message it sent, or `greeting` */
 
@@ -77,6 +78,7 @@ export async function storeUserMessage(response, { chat, anchorNodeId, message, 
         response.status(500).send({ error: { message: `Your message couldn't be saved (${reason}), so nothing was generated.` }, user_message_not_saved: true });
         return null;
     }
+    await filesSent(chat, contents);
     if (typeof ref === 'string') recordStored(response, { ref, node_id: nodeId, ...await authorshipRecordOf(chat, nodeId) });
     return nodeId;
 }

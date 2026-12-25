@@ -1,7 +1,7 @@
 /**
  * Changes to who is present at a point and what else it holds.
  */
-import { draftOwnerOf, endDraft } from './chat-drafts.js';
+import { draftOwnerOf, endDraft, wireOwnerOf } from './chat-drafts.js';
 import { NO_CHARACTER, NO_MESSAGE, said } from './chat-refusals.js';
 import { pointNamed } from './chats-reads.js';
 import { LOREBOOK, PRESENT, lorebookKey, lorebookValue, presentJson, presentKey } from './held.js';
@@ -9,6 +9,7 @@ import { TYPE } from './library-codes.js';
 import { areCharacters } from './messages-as.js';
 import { presentIds } from './present.js';
 import { userStore } from './user-stores.js';
+import { changeWaitingFiles, filesWaiting } from './waiting-files.js';
 
 /**
  * @typedef {import('@st/server-ui').ViewContext} ViewContext
@@ -66,10 +67,25 @@ async function moveDraft(from, { owner: wire, text }, tree, actor) {
 }
 
 /**
+ * Moves the files waiting at `owner` to the end the tab is at now.
+ * @param {ChatContext} from
+ * @param {import('./chat-drafts.js').WireDraftOwner} owner
+ * @param {bigint} tree
+ * @param {import('./chat-engine.js').Actor} actor
+ */
+async function moveFiles(from, owner, tree, actor) {
+    const files = await filesWaiting(from, owner);
+    const to = files.length ? await wireOwnerOf(from.store, await from.store.chats.endOwner({ tree, actor })) : null;
+    if (to === null) return;
+    await changeWaitingFiles({ ...from, tree }, to, { add: files });
+    await changeWaitingFiles(from, owner, { remove: files.map(({ entry }) => entry.url) });
+}
+
+/**
  * Goes to the start with exactly these people and items. The start left is erased if nothing uses it.
  * @param {Pick<ViewContext, 'user' | 'actsFor'>} context
  * @param {{ people: Person[], set: Record<string, unknown> }} start
- * @param {ChatContext | null} [from] the start left, whose typed text comes along
+ * @param {ChatContext | null} [from] the start left, whose typed text and waiting files come along
  * @returns {Promise<Written>} outcome: the history
  */
 export async function begin(context, { people, set }, from = null) {
@@ -79,6 +95,7 @@ export async function begin(context, { people, set }, from = null) {
     const tree = await chats.begin({ people, set, actor });
     if (from && tree !== from.tree) {
         if (typed?.text) await moveDraft(from, typed, tree, actor);
+        if (typed) await moveFiles(from, typed.owner, tree, actor);
         await chats.eraseUnused(from.tree);
     }
     return { outcome: { history: String(tree) } };

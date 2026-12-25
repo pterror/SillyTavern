@@ -13,6 +13,7 @@ import { draftEdit, dropEdit, finishEdit } from './message-edits.js';
 import { addMessages, addSwipe, deleteMessages, editMessages, setSpeaker, showMessage } from './messages-changes.js';
 import { beginAsked, changePoint, heldAsked } from './point-changes.js';
 import { userStore } from './user-stores.js';
+import { changeWaitingFiles } from './waiting-files.js';
 
 /**
  * @typedef {import('@st/server-ui').ViewContext} ViewContext
@@ -151,6 +152,12 @@ export function chatChanges({ shows, historyDeleted }) {
             if (!owner) return { refused: 'What this was typed under is gone.' };
             const draft = await chat.store.chats.saveDraft({ tree: chat.tree, owner, save: { text, changes }, actor: chat.session.actor() });
             return draft === null ? { refused: 'The changes don’t fit the text.' } : { outcome: { text: draft } };
+        }),
+
+        chatWaitingFiles: inChat(async (chat, { owner, add, remove }) => {
+            if (!await draftOwnerOf(chat, owner)) return { refused: 'What this was attached under is gone.' };
+            await changeWaitingFiles(chat, owner, { add, remove });
+            return {};
         }),
 
         chatStep: moving(async (context, { back }) =>

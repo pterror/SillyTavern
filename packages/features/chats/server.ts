@@ -1,6 +1,7 @@
-import { actions, BOX_VIEW, EDITS_VIEW, MESSAGES_VIEW, queries } from './protocol.ts';
+import { actions, BOX_VIEW, CHANGES_VIEW, editKey, EDITS_VIEW, MESSAGES_VIEW, queries } from './protocol.ts';
 import type {
     Actions,
+    ChangesView,
     ChatOf,
     BoxView,
     Draft,
@@ -13,6 +14,8 @@ import type {
     Part,
     Present,
     Queries,
+    Reached,
+    WaitingFile,
     Who,
 } from './protocol.ts';
 import * as v from 'valibot';
@@ -27,10 +30,11 @@ export type Reads = {
     // The tab's line, each part with more of it above the one before. `before`: the part the page has now, which none
     // has less than.
     messages(context: ViewContext, before: unknown): AsyncIterable<unknown>;
-    // The unsent text at the end of the tab's line.
-    box(context: ViewContext): Promise<(Draft & { history: string }) | null>;
-    // The unfinished edits of messages in the tab's history, by message.
+    // What is typed and waits to be sent at the end of the tab's line.
+    box(context: ViewContext): Promise<(Draft & { history: string; files: WaitingFile[] }) | null>;
+    // The unfinished edits of messages in the tab's history, by `editKey`.
     edits(context: ViewContext): Promise<Record<string, string>>;
+    changes(context: ViewContext): Promise<ChangesView>;
     read(context: QueryContext, asked: Queries['messages.read']): Promise<Part | null>;
     near(context: QueryContext, asked: Queries['messages.near']): Promise<Near | null>;
     held(context: QueryContext, asked: Queries['chats.held']): Promise<Held[] | null>;
@@ -73,7 +77,7 @@ export function chatsFeature(ports: Ports) {
             ? { rejected: written.refused }
             : {
                   changed: [],
-                  own: [MESSAGES_VIEW, BOX_VIEW],
+                  own: [MESSAGES_VIEW, BOX_VIEW, CHANGES_VIEW],
                   ...('outcome' in written ? { outcome: written.outcome } : {}),
               };
     const write =
@@ -116,12 +120,12 @@ export function chatsFeature(ports: Ports) {
                 : { ...result, own: [MESSAGES_VIEW, BOX_VIEW, EDITS_VIEW] };
         };
     // Notes a write of the tab's text, so its editor can tell what the view's text has of its own.
-    const noteWrite = (context: ViewContext, history: string, of: { message: string } | null, change: string) => {
+    const noteWrite = (context: ViewContext, history: string, of: Reached | null, change: string) => {
         if (context.chat?.tree !== history) return;
         const now = writesIn(context.session, history);
         state.set(context.session, {
             ...now,
-            ...(of === null ? { box: change } : { includes: { ...now.includes, [of.message]: change } }),
+            ...(of === null ? { box: change } : { includes: { ...now.includes, [editKey(of)]: change } }),
         });
     };
 
@@ -131,8 +135,9 @@ export function chatsFeature(ports: Ports) {
             [MESSAGES_VIEW]: (context, before) => ports.messages(context, before),
             [BOX_VIEW]: box,
             [EDITS_VIEW]: edits,
+            [CHANGES_VIEW]: ports.changes,
         },
-        followChat: [MESSAGES_VIEW, BOX_VIEW, EDITS_VIEW],
+        followChat: [MESSAGES_VIEW, BOX_VIEW, EDITS_VIEW, CHANGES_VIEW],
         state,
         querySchemas: queries,
         queries: {
@@ -147,7 +152,12 @@ export function chatsFeature(ports: Ports) {
         },
         saves: {
             'chats.delete': 'steps',
+            'chats.hold': 'steps',
+            'chats.join': 'steps',
+            'chats.leave': 'steps',
+            'chats.arrange': 'steps',
             'chats.draft': 'steps',
+            'messages.add': 'steps',
             'messages.draftEdit': 'steps',
             'messages.finishEdit': 'steps',
             'messages.dropEdit': 'steps',
@@ -171,6 +181,7 @@ export function chatsFeature(ports: Ports) {
                     noteWrite(context, payload.history, null, payload.change);
                 return written;
             }),
+            'chats.waitingFiles': write(ports.chatWaitingFiles),
             'chats.step': write(ports.chatStep),
             'messages.add': write(ports.messageAdd),
             'messages.addSwipe': write(ports.messageAddSwipe),
@@ -178,7 +189,7 @@ export function chatsFeature(ports: Ports) {
             'messages.draftEdit': editsWrite(async (context, payload) => {
                 const written = await ports.messageDraftEdit(context, payload);
                 if ('outcome' in written && 'stored' in (written.outcome as WriteOutcome))
-                    noteWrite(context, payload.history, payload, payload.change);
+                    noteWrite(context, payload.history, payload.of, payload.change);
                 return written;
             }),
             'messages.finishEdit': editsWrite(ports.messageFinishEdit),

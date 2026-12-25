@@ -1,15 +1,17 @@
 /**
- * Edits of messages that aren't finished: kept with the history, so they survive a reload and show in every tab.
+ * Edits of messages that aren't finished.
  */
-import { NO_MESSAGE } from './chat-refusals.js';
+import { editKey } from '@st/chats/protocol';
+import { NO_MESSAGE, refusedFor } from './chat-refusals.js';
 import { baseOf, mergeApart } from './draft-merge.js';
-import { readJson, writeJson } from './json-entities.js';
-import { TYPE } from './library-codes.js';
 import { editMessages } from './messages-changes.js';
+import { appendUnderStart, greetingShown } from './pending-first-message.js';
+import { changeUnfinished, unfinishedIn, without } from './unfinished.js';
 
 /**
  * @typedef {import('./chat-request.js').ChatContext} ChatContext
  * @typedef {import('@st/chats/protocol').Actions} Actions
+ * @typedef {import('@st/chats/protocol').Reached} Reached
  * @typedef {import('@st/chats/server').Written} Written
  */
 
@@ -24,58 +26,67 @@ const NO_EDIT = 'This edit was finished or dropped elsewhere.';
 
 /**
  * @param {ChatContext} chat
- * @returns {Promise<Record<string, Edit>>} by message
+ * @returns {Promise<Record<string, Edit>>} by `editKey`
  */
-export const messageEdits = async ({ store: { lib }, tree }) => await readJson(lib, TYPE.messageEdits, String(tree), EDITS_FIELD) ?? {};
-
-/** @type {Map<string, Promise<unknown>>} the last change of each history's edits, by the account's folder and the history */
-const lanes = new Map();
+export const messageEdits = chat => unfinishedIn(chat, EDITS_FIELD);
 
 /**
- * Runs one at a time per history, as each change reads all of the history's edits and writes them back.
- * @template T
  * @param {ChatContext} chat
- * @param {(edits: Record<string, Edit>, write: (edits: Record<string, Edit>) => Promise<void>) => Promise<T>} change
- * @returns {Promise<T>}
+ * @param {Reached} of
+ * @returns {Promise<{ message: string | null, content: Record<string, any> } | null>} `message` null: a greeting no message
+ *   stands for
  */
-async function changing(chat, change) {
-    const key = JSON.stringify([chat.directories.root, String(chat.tree)]);
-    const before = lanes.get(key);
-    const run = (async () => {
-        await before?.catch(() => {});
-        return change(await messageEdits(chat), edits => writeJson(chat.store.lib, TYPE.messageEdits, String(chat.tree), EDITS_FIELD, edits));
-    })();
-    lanes.set(key, run);
-    try {
-        return await run;
-    } finally {
-        if (lanes.get(key) === run) lanes.delete(key);
+async function shownAs(chat, of) {
+    const { store: { chats }, tree } = chat;
+    if ('greeting' in of) {
+        const { speaker, id } = of.greeting;
+        const { greeting } = await chats.openings(tree, { greeting: { card: BigInt(speaker), id } });
+        if (greeting === null) return null;
+        if (greeting.standin === null) {
+            const content = await greetingShown(chat, of.greeting);
+            return content && { message: null, content };
+        }
+        const [message] = await chats.externalIds([greeting.standin]);
+        return shownAs(chat, { message });
     }
+    const content = await chats.displayedMessage(tree, of.message);
+    return content && { message: of.message, content };
 }
-
-/**
- * @param {Record<string, Edit>} edits
- * @param {string} message
- */
-const without = (edits, message) => Object.fromEntries(Object.entries(edits).filter(([id]) => id !== message));
 
 /**
  * @param {ChatContext} chat
  * @param {Actions['messages.draftEdit']} payload
  * @returns {Promise<Written>} outcome: a `WriteOutcome` (@st/protocol/documents)
  */
-export async function draftEdit(chat, { message, text, changes }) {
+export async function draftEdit(chat, { of, text, changes }) {
     const base = baseOf(text, changes);
     if (base === null) return { refused: 'The changes don’t fit the text.' };
-    const shown = await chat.store.chats.displayedMessage(chat.tree, message);
+    const shown = await shownAs(chat, of);
     if (!shown) return { refused: NO_MESSAGE };
-    return changing(chat, async (edits, write) => {
-        const edit = edits[message] ?? { from: String(shown.mes ?? ''), text: String(shown.mes ?? '') };
+    const key = editKey(of);
+    return changeUnfinished(chat, EDITS_FIELD, async (edits, write) => {
+        const stored = String(shown.content.mes ?? '');
+        const edit = edits[key] ?? { from: stored, text: stored };
         const merged = mergeApart(base, edit.text, text);
         if (merged === null) return { outcome: { stale: edit.text } };
-        await write({ ...edits, [message]: { ...edit, text: merged } });
+        await write(merged === stored ? without(edits, key) : { ...edits, [key]: { ...edit, text: merged } });
         return { outcome: { stored: merged } };
     });
+}
+
+/**
+ * Stores a greeting with another text as this history's own, in the greeting's place.
+ * @param {ChatContext} chat
+ * @param {Record<string, any>} greeting
+ * @param {string} text
+ * @returns {Promise<Written>}
+ */
+async function storeEdited(chat, greeting, text) {
+    if (text === '') return refusedFor('refused to blank stored text');
+    chat.pendingFirstMessage = { messages: [greeting], record: () => {} };
+    const edited = { ...greeting, mes: text, extra: { ...greeting.extra, greeting_edited: true } };
+    const stored = await appendUnderStart(chat, { contents: [], firstMessage: edited, writer: await chat.writer() });
+    return stored.ok ? {} : refusedFor(stored.reason);
 }
 
 /**
@@ -83,15 +94,19 @@ export async function draftEdit(chat, { message, text, changes }) {
  * @param {Actions['messages.finishEdit']} payload
  * @returns {Promise<Written>} as `messages.edit`; where the message changed meanwhile in the same place, the edit's text wins
  */
-export function finishEdit(chat, { message }) {
-    return changing(chat, async (edits, write) => {
-        const edit = edits[message];
+export function finishEdit(chat, { of }) {
+    const key = editKey(of);
+    return changeUnfinished(chat, EDITS_FIELD, async (edits, write) => {
+        const edit = edits[key];
         if (!edit) return { refused: NO_EDIT };
-        const shown = await chat.store.chats.displayedMessage(chat.tree, message);
+        const shown = await shownAs(chat, of);
         if (!shown) return { refused: NO_MESSAGE };
-        const text = mergeApart(edit.from, String(shown.mes ?? ''), edit.text) ?? edit.text;
-        const done = text === shown.mes ? {} : await editMessages(chat, { history: String(chat.tree), edits: [{ message, text }], finished: true });
-        if (!('refused' in done)) await write(without(edits, message));
+        const { message, content } = shown;
+        const text = mergeApart(edit.from, String(content.mes ?? ''), edit.text) ?? edit.text;
+        const done = text === content.mes ? {}
+            : message === null ? await storeEdited(chat, content, text)
+                : await editMessages(chat, { history: String(chat.tree), edits: [{ message, text }], finished: true });
+        if (!('refused' in done)) await write(without(edits, key));
         return done;
     });
 }
@@ -101,9 +116,10 @@ export function finishEdit(chat, { message }) {
  * @param {Actions['messages.dropEdit']} payload
  * @returns {Promise<Written>}
  */
-export function dropEdit(chat, { message }) {
-    return changing(chat, async (edits, write) => {
-        if (edits[message]) await write(without(edits, message));
+export function dropEdit(chat, { of }) {
+    const key = editKey(of);
+    return changeUnfinished(chat, EDITS_FIELD, async (edits, write) => {
+        if (edits[key]) await write(without(edits, key));
         return {};
     });
 }

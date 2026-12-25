@@ -261,7 +261,7 @@ function openingGroup(content) {
 
 /**
  * A first message whose text equals a greeting of its speaker is linked to it (greeting id + text hash); any other keeps
- * its origin greeting, unlinked.
+ * its origin greeting, unlinked. With `extra.greeting_edited` it goes on standing in that greeting's place.
  * @param {Record<string, any>} content
  * @param {TreeGreeting[]} greetings
  * @returns {Record<string, any>}
@@ -273,11 +273,27 @@ export function linkedToCard(content, greetings) {
     if (same) {
         extra.greeting_id = same.id;
         extra.greeting_hash = hashGreetingText(same.text);
+        delete extra.greeting_edited;
     } else {
         delete extra.greeting_hash;
         if (!Number.isInteger(extra.greeting_id)) delete extra.greeting_id;
     }
     return { ...content, extra };
+}
+
+/**
+ * How an edit of a first message is written. One that was a greeting of its card stays in that greeting's place.
+ * @param {Record<string, any>} now
+ * @param {Record<string, any>} edited
+ * @param {TreeGreeting[]} greetings
+ * @returns {Record<string, any>}
+ */
+function editedStart(now, edited, greetings) {
+    const next = linkedToCard(edited, greetings);
+    const card = greeterOf(now);
+    const wasGreeting = greetings.some(g => g.card === card && g.id === now.extra?.greeting_id && g.text === now.mes);
+    if (next.extra.greeting_hash === undefined && wasGreeting && openingGroup(next) === openingGroup(now)) next.extra.greeting_edited = true;
+    return next;
 }
 
 /** Page form of a message that can't be read. */
@@ -1207,7 +1223,8 @@ export class ChatEngine {
             }
             const row = stored.get(e.node);
             const message = messages.get(e.node) ?? {};
-            const entry = { ...swipeEntry(this.externalId(row), message, false), is_system: !!message.is_system, greeting: e.holds ? greetingOf(e.holds) : null, ...(e.holds ? { written: writtenOf(e.holds) } : {}) };
+            const holds = e.holds !== null && message.extra?.greeting_edited !== true ? e.holds : null;
+            const entry = { ...swipeEntry(this.externalId(row), message, false), is_system: !!message.is_system, greeting: holds ? greetingOf(holds) : null, ...(holds ? { written: writtenOf(holds) } : {}) };
             return isItemized(row) ? { ...entry, extra: { ...(entry.extra && typeof entry.extra === 'object' ? entry.extra : {}), [ITEMIZED_PROMPT_FLAG]: true } } : entry;
         });
     }
@@ -1969,7 +1986,8 @@ export class ChatEngine {
                 }
                 const now = /** @type {Record<string, any>} */ (decoded.get(id));
                 const patched = patchedContent(now, edit);
-                const started = patched !== null && s.parent === null ? (asStart ?? await this.startWriter(tree))(patched) : patched;
+                const started = patched === null || s.parent !== null ? patched
+                    : asStart ? asStart(patched) : editedStart(now, patched, ChatEngine.treeGreetings(await this.cardGreetings(tree)));
                 const next = started === null ? null : await authoredContent(now, started, writer);
                 if (next === null) {
                     rejected.push({ node_id: edit.node_id, reason: 'no content' });

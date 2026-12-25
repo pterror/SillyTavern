@@ -4,7 +4,7 @@ import { afterAll, test } from 'bun:test';
 import * as v from 'valibot';
 import { actions as binActions } from '@st/bin/protocol';
 import { chatsFeature } from '@st/chats/server';
-import { BOX_VIEW, EDITS_VIEW, MESSAGES_VIEW, actions, queries } from '@st/chats/protocol';
+import { BOX_VIEW, CHANGES_VIEW, EDITS_VIEW, MESSAGES_VIEW, actions, queries } from '@st/chats/protocol';
 import { emptyUser } from '../tests/converted-user.fixture.js';
 import { chatChanges } from './chats-changes.js';
 import { chatReads } from './chats-reads.js';
@@ -81,6 +81,7 @@ function tab() {
         },
         box: async () => /** @type {any} */ (await /** @type {any} */ (feature.views[BOX_VIEW])(context)),
         edits: async () => /** @type {any} */ (await /** @type {any} */ (feature.views[EDITS_VIEW])(context)),
+        changes: async () => /** @type {any} */ (await /** @type {any} */ (feature.views[CHANGES_VIEW])(context)),
         async texts() {
             const line = await this.line();
             return line.messages.map((/** @type {any} */ m) => m.text).reverse();
@@ -110,18 +111,85 @@ test('a chat starts on the greeting of who is there, which is stored under the f
     assert.ok(line.messages[1].message);
 });
 
-test('a greeting nobody has replied to is stored on its own to be edited, with its other versions', async () => {
+test('an edited greeting takes the place of the card\'s there, whether or not something was written under it', async () => {
     const gil = await character('Gil', ['Gil here.', 'Gil again.']);
-    const t = tab();
+    const [t, other] = [tab(), tab()];
     await t.act('chats.start', only(gil));
+    const { history } = t;
     const [{ greeting }] = (await t.line()).messages;
-    const { greeting: stored, messages } = await t.act('messages.add', { history: t.history, after: null, greeting, messages: [] });
-    assert.deepEqual(messages, []);
-    await t.act('messages.edit', { history: t.history, edits: [{ message: stored, text: 'Hi there.' }] });
-    const line = await t.line();
-    assert.equal(line.at, stored);
-    // The card's own greetings are still beside it.
-    assert.deepEqual(line.messages.map((/** @type {any} */ m) => [m.message, m.text, m.count]), [[stored, 'Hi there.', 3]]);
+    const of = { greeting };
+    const shown = async () => (await t.line()).messages.at(-1);
+    const typed = (/** @type {string} */ from, /** @type {string} */ text) => ({ history, of, text, changes: [{ from: 0, to: from.length, insert: text, deleted: from }], change: 'page/1' });
+
+    await t.act('messages.draftEdit', typed('Gil here.', 'Hi there.'));
+    await other.act('chats.start', only(gil));
+    assert.deepEqual(Object.values((await other.edits()).edits), ['Hi there.']);
+    await t.act('messages.draftEdit', typed('Hi there.', 'Gil here.'));
+    assert.deepEqual([(await t.edits()).edits, (await shown()).message], [{}, null], 'an edit that changes nothing stores nothing');
+
+    await t.act('messages.draftEdit', typed('Gil here.', 'Hi there.'));
+    await t.act('messages.finishEdit', { history, of });
+    const edited = await shown();
+    assert.ok(edited.message);
+    assert.deepEqual([edited.text, edited.count], ['Hi there.', 2]);
+    await t.act('messages.edit', { history, edits: [{ message: edited.message, text: 'Hi again.' }] });
+    assert.deepEqual([(await shown()).text, (await shown()).count], ['Hi again.', 2]);
+    assert.equal((await lib.greetingModel(BigInt(gil))).greetings[0].text, 'Gil here.');
+
+    await t.act('messages.show', { history, to: { message: edited.message }, side: 'after' });
+    const second = await shown();
+    assert.deepEqual([second.text, second.message], ['Gil again.', null]);
+    const { greeting: stored } = await t.act('messages.add', { history, after: null, greeting: second.greeting, messages: [{ text: 'Gil?' }] });
+    await t.act('messages.edit', { history, edits: [{ message: stored, text: 'Gil once more.' }] });
+    assert.deepEqual([(await shown()).text, (await shown()).count], ['Gil once more.', 2]);
+});
+
+test('files wait where they were attached, in every tab, until they are sent or taken off', async () => {
+    const [t, other] = [tab(), tab()];
+    await t.act('chats.start', only(await character('Hal')));
+    const start = t.history;
+    const file = (/** @type {string} */ name) => ({ list: 'media', entry: { url: `user/images/${name}.png`, type: 'image' } });
+    const waiting = async (/** @type {ReturnType<typeof tab>} */ of) => (await of.box()).files.map((/** @type {any} */ { entry }) => entry.url.match(/\w+(?=\.png)/)[0]);
+    await t.act('chats.waitingFiles', { history: start, owner: (await t.box()).owner, add: [file('a')] });
+    await t.act('chats.join', { history: start, character: ann });
+    assert.deepEqual(await waiting(t), ['a'], 'they come along to the start with someone else');
+    const { history } = t;
+    const { owner } = await t.box();
+    await other.act('chats.open', { history, at: null });
+    await other.act('chats.waitingFiles', { history, owner, add: [file('b'), file('c')], remove: [file('a').entry.url] });
+    assert.deepEqual(await waiting(t), ['b', 'c']);
+    const { messages: [sent] } = await t.act('messages.add', {
+        history, after: null, draft: { owner, text: '', changes: [] }, messages: [{ text: 'Look', extra: { media: [file('b').entry] } }],
+    });
+    assert.deepEqual([(await t.line()).at, await waiting(t)], [sent, []]);
+    await t.act('chats.open', { history, at: null });
+    assert.deepEqual(await waiting(t), ['c'], 'what wasn’t sent still waits there');
+});
+
+test('what the states of a line change is told in order, without what changes nothing', async () => {
+    const t = tab();
+    await t.act('chats.start', only(await character('Ida')));
+    const { history } = t;
+    const said = async (/** @type {string | null} */ after, /** @type {string} */ text) =>
+        (await t.act('messages.add', { history, after, messages: [{ text }] })).messages[0];
+    const one = await said(null, 'One');
+    const two = await said(one, 'Two');
+    const three = await said(two, 'Three');
+    const hold = (/** @type {string | null} */ at, /** @type {object} */ change) => t.act('chats.hold', { history, at, ...change });
+    await hold(null, { set: { 'note:a': { text: 'Rain' } } });
+    await hold(two, { set: { 'note:a': { text: 'Snow' } } });
+    await hold(three, { unset: ['note:a'] });
+    // Set and taken back at the same state.
+    await hold(one, { set: { 'note:b': { text: 'Wind' } } });
+    await hold(one, { unset: ['note:b'] });
+    const changes = [
+        { at: null, key: 'note:a', value: { text: 'Rain' } },
+        { at: two, key: 'note:a', value: { text: 'Snow' } },
+        { at: three, key: 'note:a' },
+    ];
+    assert.deepEqual(await t.changes(), { history, changes });
+    await said(one, 'Something else');
+    assert.deepEqual((await t.changes()).changes, changes.slice(0, 1), 'only those of the line shown');
 });
 
 test('a new chat with the same people begins in the same history, and one with others in another', async () => {
@@ -367,27 +435,28 @@ test('an unfinished edit shows in every tab and changes the message once finishe
     const textNow = async () => (await t.line()).messages.find((/** @type {any} */ m) => m.message === message).text;
     const edited = (/** @type {number} */ from, /** @type {string} */ deleted, /** @type {string} */ insert) => [{ from, to: from + deleted.length, insert, deleted }];
 
-    const typed = { history, message, text: 'ONE two three', changes: edited(0, 'one', 'ONE'), change: 'page/1' };
+    const of = { message };
+    const typed = { history, of, text: 'ONE two three', changes: edited(0, 'one', 'ONE'), change: 'page/1' };
     assert.deepEqual(await t.act('messages.draftEdit', typed), { stored: 'ONE two three' });
     assert.equal(await textNow(), 'one two three');
     assert.deepEqual(await t.edits(), { history, edits: { [message]: 'ONE two three' }, includes: { [message]: 'page/1' } });
     assert.deepEqual((await other.edits()).edits, { [message]: 'ONE two three' });
 
-    const apart = { history, message, text: 'one two THREE', changes: edited(8, 'three', 'THREE'), change: 'other/1' };
+    const apart = { history, of, text: 'one two THREE', changes: edited(8, 'three', 'THREE'), change: 'other/1' };
     assert.deepEqual(await other.act('messages.draftEdit', apart), { stored: 'ONE two THREE' });
-    const clashing = { history, message, text: 'uno two three', changes: edited(0, 'one', 'uno'), change: 'other/2' };
+    const clashing = { history, of, text: 'uno two three', changes: edited(0, 'one', 'uno'), change: 'other/2' };
     assert.deepEqual(await other.act('messages.draftEdit', clashing), { stale: 'ONE two THREE' });
 
     await other.act('messages.edit', { history, edits: [{ message, text: 'one 2 three' }] });
-    await t.act('messages.finishEdit', { history, message });
+    await t.act('messages.finishEdit', { history, of });
     assert.equal(await textNow(), 'ONE 2 THREE');
     assert.deepEqual((await other.edits()).edits, {});
-    await assert.rejects(t.act('messages.finishEdit', { history, message }), /finished or dropped/);
+    await assert.rejects(t.act('messages.finishEdit', { history, of }), /finished or dropped/);
 
-    await t.act('messages.draftEdit', { history, message, text: '', changes: edited(0, 'ONE 2 THREE', ''), change: 'page/2' });
-    await assert.rejects(t.act('messages.finishEdit', { history, message }), /can’t be emptied/);
+    await t.act('messages.draftEdit', { history, of, text: '', changes: edited(0, 'ONE 2 THREE', ''), change: 'page/2' });
+    await assert.rejects(t.act('messages.finishEdit', { history, of }), /can’t be emptied/);
     assert.deepEqual((await t.edits()).edits, { [message]: '' });
-    await t.act('messages.dropEdit', { history, message });
+    await t.act('messages.dropEdit', { history, of });
     assert.deepEqual((await t.edits()).edits, {});
     assert.equal(await textNow(), 'ONE 2 THREE');
 });

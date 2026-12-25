@@ -9,6 +9,7 @@ import { baseOf } from './draft-merge.js';
 import { greetingOrNode } from './chats-reads.js';
 import { NoSuchSpeaker, areCharacters, characterMessage, commentMessage, narratorMessage, userMessage } from './messages-as.js';
 import { appendUnderStart, greetingShown } from './pending-first-message.js';
+import { filesSent } from './waiting-files.js';
 
 /**
  * @typedef {import('@st/server-ui').ViewContext} ViewContext
@@ -82,7 +83,9 @@ export async function addMessages(chat, { after, before, greeting, draft, messag
     const added = after === null
         ? await appendUnderStart(chat, { contents, sendKeys, writer })
         : await chats.appendMessages({ tree, after, contents, sendKeys, actor, draftSent: chat.draftSent ?? null, writer });
-    return added.ok ? { outcome: { messages: added.node_ids, ...(first === undefined ? {} : { greeting: first }) } } : refusedFor(added.reason);
+    if (!added.ok) return refusedFor(added.reason);
+    await filesSent(chat, contents);
+    return { outcome: { messages: added.node_ids, ...(first === undefined ? {} : { greeting: first }) } };
 }
 
 /**

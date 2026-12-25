@@ -13,6 +13,13 @@ export const MESSAGES_VIEW = 'chats.messages';
 export const BOX_VIEW = 'chats.box';
 // Edits of the history's messages that aren't finished (`EditsView`).
 export const EDITS_VIEW = 'chats.edits';
+// What the states of that line change (`ChangesView`).
+export const CHANGES_VIEW = 'chats.changes';
+
+// Held while pictures, videos and sounds of other sites load in the messages.
+export const OUTSIDE_MEDIA = 'outsideMedia';
+// Beginnings of the held keys whose changes `ChangesView` has.
+export const CHANGES_SHOWN = ['note:', OUTSIDE_MEDIA] as const;
 
 const id = v.pipe(v.string(), v.regex(/^[1-9]\d*$/));
 const nodeId = v.pipe(v.string(), v.minLength(1));
@@ -32,6 +39,9 @@ export type Greeting = v.InferOutput<typeof greeting>;
 
 const reached = v.union([v.object({ message: nodeId }), v.object({ greeting })]);
 export type Reached = v.InferOutput<typeof reached>;
+// What `EditsView` has its edit under.
+export const editKey = (of: Reached): string =>
+    'message' in of ? of.message : `greeting/${of.greeting.speaker}/${of.greeting.id}`;
 
 // Who speaks in a message: a character's id, `nobody` (a narrator, a comment) or `unknown`.
 const speaker = v.union([id, v.literal('nobody'), v.literal('unknown')]);
@@ -44,6 +54,10 @@ const draft = v.object({
     text: v.string(),
     changes: v.array(draftChange),
 });
+
+// A file that waits to be sent, as the list of the message's `extra` that it goes into has it.
+const waiting = v.object({ list: v.picklist(['media', 'files']), entry: v.looseObject({ url: v.string() }) });
+export type WaitingFile = v.InferOutput<typeof waiting>;
 
 // `as`: `user`, by default whom the tab plays; `character`; `narrator`, shown under `name`; or `comment`, which no prompt has.
 const written = v.object({
@@ -106,6 +120,13 @@ export const actions = {
     // Outcome: the draft as merged with what other tabs typed. `change`: the page's id for the newest edit in it,
     // which `BoxView.includes` then reports.
     'chats.draft': v.object({ history: id, ...draft.entries, change: v.optional(v.pipe(v.string(), v.minLength(1))) }),
+    // Changes the files waiting there to be sent with what is typed (`BoxView.files`). `remove`: by address.
+    'chats.waitingFiles': v.object({
+        history: id,
+        owner: draft.entries.owner,
+        add: v.optional(v.array(waiting), []),
+        remove: v.optional(v.array(v.string()), []),
+    }),
     // One step back or forward through where the tab has been, in this chat or another.
     'chats.step': v.object({ back: v.boolean() }),
 
@@ -132,10 +153,11 @@ export const actions = {
     }),
     // What is typed into an unfinished edit, begun by its first write. Outcome: a `WriteOutcome`
     // (@st/protocol/documents).
-    'messages.draftEdit': v.object({ history: id, message: nodeId, ...documentWrite }),
-    // Changes the message to the edit's text, as `messages.edit`.
-    'messages.finishEdit': v.object({ history: id, message: nodeId }),
-    'messages.dropEdit': v.object({ history: id, message: nodeId }),
+    'messages.draftEdit': v.object({ history: id, of: reached, ...documentWrite }),
+    // Changes the message to the edit's text, as `messages.edit`. A greeting is stored with it as a message that stands in
+    // its place in this history; the card keeps its own.
+    'messages.finishEdit': v.object({ history: id, of: reached }),
+    'messages.dropEdit': v.object({ history: id, of: reached }),
     // Says who speaks in these messages.
     'messages.speaker': v.object({ history: id, messages: v.pipe(v.array(nodeId), v.minLength(1)), speaker }),
     // `range`: takes the messages from `message` to `last` out of the tab's line, `everywhere` out of every line, with
@@ -296,26 +318,33 @@ export type MessagesView = {
     nameStyles: NameStyles;
 } | null;
 
-// `includes`: the newest of this tab's own writes that the text has.
-export type BoxView = (Draft & { history: string; includes: string | null }) | null;
+// `files`: those waiting to be sent with the text. `includes`: the newest of this tab's own writes that the text has.
+export type BoxView = (Draft & { history: string; files: WaitingFile[]; includes: string | null }) | null;
 
-// `edits`: the unfinished edits' texts, by message. `includes`: by message, the newest of this tab's own writes that
-// its edit has.
+// Both by `editKey`. `edits`: the unfinished edits' texts. `includes`: the newest of this tab's own writes that the
+// edit has.
 export type EditsView = {
     history: string;
     edits: Record<string, string>;
     includes: Record<string, string>;
 } | null;
 
+// What a state holds that what comes before it doesn't. `at`: its message; null for the start. Without `value`, it holds
+// nothing under the key any more.
+export type Change = { at: string | null; key: string; value?: unknown };
+export type ChangesView = { history: string; changes: Change[] } | null;
+
 /**
  * How the root's reader and editor draw a message or the unsent text (public/scripts/chat-text/message-drawing.js).
  * `chat`: names the place its chat is drawn, whose messages share their styles. `generated`: the parts `[from, to)` a
  * model wrote, whose macros stay as written; `to` null is the text's end, however long it grows. `present`: avatars of
- * those there, whose preferences say whether media from other sites load.
+ * those there, whose preferences say whether media from other sites load. `outside`: it loads whatever they say;
+ * otherwise the user can ask for each.
  */
 export type MessageVoice = {
     chat: string;
     present: readonly string[];
+    outside: boolean;
     part: 'text' | 'reasoning';
     generated: (readonly [number, number | null])[];
     macros: Pick<MacroValues[number], 'values' | 'about'> | null;
