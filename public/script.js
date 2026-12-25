@@ -957,7 +957,7 @@ function takeNotices() {
                 onTagsChanged();
                 return;
             }
-            if (message?.type === 'groups-changed') {
+            if (message?.type === 'tag-assignments-changed') {
                 onEntityTagsChanged();
                 return;
             }

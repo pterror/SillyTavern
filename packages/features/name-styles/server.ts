@@ -566,7 +566,7 @@ export function nameStylesFeature(ports: Ports, { renderedChanged }: { renderedC
             const thing = await open.stored(user, session);
             if (thing === null) return null;
             const [record] = await ports.readThings(user, [thing]);
-            if (!record || record.binned) return 'gone';
+            if (!record || record.binned === true) return 'gone';
             const described = await ports.describe(user, thing, record.kind);
             return { name: described?.named.text ?? '' };
         },

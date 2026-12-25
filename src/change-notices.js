@@ -16,9 +16,11 @@ export async function startNotices({ store, send }) {
 
     const changed = debounce(() => send({}), 500, 2000);
     const tagsChanged = debounce(() => send({ type: 'tags-changed' }), 500, 2000);
+    const assignmentsChanged = debounce(() => send({ type: 'tag-assignments-changed' }), 500, 2000);
     const viewsChanged = debounce(() => send({ type: 'views-changed' }), 200, 1000);
 
     let entityEnd = await lib.changesEnd();
+    let assignmentEnd = await lib.tags.entityChangesEnd();
     let tagEnd = await lib.tags.changesSeq();
     const onCommit = (/** @type {any[]} */ records) => reading(async () => {
         try {
@@ -26,6 +28,9 @@ export async function startNotices({ store, send }) {
             const nextTag = await lib.tags.changesSeq();
             if (nextEntity !== entityEnd && await lib.feedChanged(entityEnd, nextEntity)) changed();
             if (nextTag !== tagEnd) tagsChanged();
+            const nextAssignment = await lib.tags.entityChangesEnd();
+            if (nextAssignment !== assignmentEnd) assignmentsChanged();
+            assignmentEnd = nextAssignment;
             // A switched use changes no tag feed; the tabs showing that character reread its uses.
             const switched = [...new Set(records.flatMap(r => (r.field === TAG_USES_FIELD ? [r.entity] : [])))];
             if (switched.length > 0) {
@@ -62,7 +67,7 @@ export async function startNotices({ store, send }) {
     return {
         close() {
             for (const [emitter, event, listener] of listeners) emitter.off(event, listener);
-            for (const each of [changed, tagsChanged, viewsChanged]) each.cancel();
+            for (const each of [changed, tagsChanged, assignmentsChanged, viewsChanged]) each.cancel();
         },
     };
 }
