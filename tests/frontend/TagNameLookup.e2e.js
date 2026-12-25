@@ -1,6 +1,6 @@
 import { assignedTag, tagsField } from './tag-manager-utils.js';
 import { test, expect } from './fixtures.js';
-import { testSetup, createCharacterWithInfoOpen } from './frontent-test-utils.js';
+import { characterEditor, testSetup, createAndEdit } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -54,7 +54,7 @@ async function createUncachedTags(page, list) {
  * @returns {Promise<string>}
  */
 async function openNewCharacter(page, name) {
-    const avatar = await createCharacterWithInfoOpen(page, name);
+    const avatar = await createAndEdit(page, name);
     await tagsField(page).waitFor({ state: 'visible', timeout: 10000 });
     return avatar;
 }
@@ -136,7 +136,7 @@ test.describe('server tag name lookup', () => {
         const assigned = page.waitForResponse(response => response.url().endsWith('/api/tags/assign'));
         await (await suggestions(page)).getByText(name, { exact: true }).click();
         await assigned;
-        await expect(assignedTag(page.locator('#tags_div'), name)).toBeVisible();
+        await expect(assignedTag(characterEditor(page), name)).toBeVisible();
 
         expect(await suggestionsFor(page, name)).toEqual([]);
         expect(await serverTagsOf(page, avatar)).toEqual(['exact']);

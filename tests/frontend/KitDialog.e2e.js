@@ -39,8 +39,8 @@ test.describe('Kit dialog', () => {
             backdropFilter: 'blur(7px)',
         };
         await page.locator('#rail [data-command="page.open.personas"]').click();
-        await personasPage(page).getByRole('combobox', { name: 'Sort', exact: true }).click();
-        const list = personasPage(page).getByRole('listbox', { name: 'Sort', exact: true });
+        await personasPage(page).getByRole('combobox', { name: 'Sort order', exact: true }).click();
+        const list = personasPage(page).getByRole('listbox', { name: 'Sort order', exact: true });
         await expect(list).toBeVisible();
         await expect.poll(() => surfaceOf(list)).toEqual(surface);
         await page.keyboard.press('Escape');

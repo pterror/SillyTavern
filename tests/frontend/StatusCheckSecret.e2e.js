@@ -21,9 +21,7 @@ test('connection check: sends the api_key_custom secret selected by oai_settings
         await page.reload();
         await testSetup.awaitST({ page });
         await connectOpenAICompat(page, mock.url);
-        const checks = mock.log.filter(entry => entry.url.includes('/models'));
-        expect(checks.length).toBeGreaterThan(0);
-        expect(checks.at(-1)?.authorization).toBe('Bearer second-key');
+        await expect.poll(() => mock.log.filter(entry => entry.url.includes('/models')).at(-1)?.authorization, { timeout: 15000 }).toBe('Bearer second-key');
         const status = await page.evaluate(async () => {
             // @ts-ignore
             const headers = stTest.context().getRequestHeaders();

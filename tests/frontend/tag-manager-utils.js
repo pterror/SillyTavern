@@ -1,4 +1,5 @@
 import { expect } from './fixtures.js';
+import { characterEditor } from './frontent-test-utils.js';
 
 const SORT_LABELS = { manual: 'Your order', alphabetical: 'By name', by_entries: 'Most used first' };
 
@@ -105,11 +106,11 @@ export function tagDetail(page, name) {
 }
 
 /**
- * A tag picker's field: the character drawer's by default.
+ * A tag picker's field: the character editor's by default.
  * @param {import('@playwright/test').Page} page
  * @param {import('@playwright/test').Locator} [scope]
  */
-export function tagsField(page, scope = page.locator('#tags_div')) {
+export function tagsField(page, scope = characterEditor(page)) {
     return scope.getByRole('combobox', { name: 'Tags', exact: true });
 }
 

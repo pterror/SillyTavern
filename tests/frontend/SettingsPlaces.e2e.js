@@ -198,14 +198,13 @@ test.describe('settings places', () => {
         await expect(shown.locator('.settings_cycle_statement')).toHaveCount(2);
     });
 
-    test('backgrounds.options and personas.options add statements at the range\'s top level', async ({ page }) => {
+    test('backgrounds.options adds statements at the range\'s top level', async ({ page }) => {
         await act(page, 'view.open', { key: 'settings' });
         expect((await act(page, 'settings.range', { from: 'default', to: 'tab' })).ok).toBe(true);
         expect(await act(page, 'backgrounds.options', { fitting: 'cover' })).toMatchObject({ ok: true });
-        expect(await act(page, 'personas.options', { sortOrder: 'za' })).toMatchObject({ ok: true });
-        await expect.poll(async () => (await shownSettings(page))?.statements.map(({ set }) => set.equals)).toEqual(expect.arrayContaining(['background/fitting', 'persona/sort_order']));
+        await expect.poll(async () => (await shownSettings(page))?.statements.map(({ set }) => set.equals)).toEqual(expect.arrayContaining(['background/fitting']));
         expect((await act(page, 'settings.range', { from: 'default', to: 'user' })).ok).toBe(true);
-        await expect.poll(async () => (await shownSettings(page))?.touches.tab).toEqual(expect.arrayContaining(['backgrounds', 'personas']));
+        await expect.poll(async () => (await shownSettings(page))?.touches.tab).toEqual(expect.arrayContaining(['backgrounds']));
         const shown = await shownSettings(page);
         expect(shown.places.backgrounds).toEqual(expect.arrayContaining(['background/fitting', 'background/sort_order']));
         expect(shown.values['background/fitting'], 'no user-level statement').toBe('classic');

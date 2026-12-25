@@ -10,10 +10,8 @@ export function installTestContext() {
     let failure = null;
     const load = async () => {
         const script = await import('/script.js');
-        const chatState = await import('/scripts/chat-state.js');
         const characterStore = await import('/scripts/character-store.js');
         const characterList = await import('/scripts/character-list.js');
-        const appSelection = await import('/scripts/app-selection-state.js');
         const generationParams = await import('/scripts/generation-params.js');
         const requestHeaders = await import('/scripts/request-headers.js');
         const events = await import('/scripts/events.js');
@@ -21,44 +19,22 @@ export function installTestContext() {
         const textgen = await import('/scripts/textgen-settings.js');
         const powerUser = await import('/scripts/power-user.js');
         const popup = await import('/scripts/popup.js');
-        const chatStore = await import('/scripts/chat-store.js');
         const viewState = await import('/scripts/view-state.js');
-        const constants = await import('/scripts/constants.js');
         const newUi = await import('/scripts/new-ui.js');
         modules = {
-            get chat() { return chatState.chat; },
             get newUi() { return newUi.newUi(); },
             get characters() { return characterStore.characters; },
-            get characterId() {
-                const avatar = script.getCurrentCharacter()?.avatar;
-                const index = avatar === undefined ? -1 : characterStore.characters.findIndex(character => character.avatar === avatar);
-                return index === -1 ? undefined : String(index);
-            },
-            get name1() { return appSelection.name1; },
-            get name2() { return script.name2; },
             get onlineStatus() { return script.online_status; },
             get mainApi() { return generationParams.main_api; },
             viewStore: viewState.viewStore,
             getRequestHeaders: requestHeaders.getRequestHeaders,
             getCharacters: characterList.getCharacters,
-            getCharacterByAvatar: (/** @type {string} */ avatar) => characterStore.charactersStore.get(avatar),
-            selectCharacterById: (/** @type {string} */ avatar) => script.selectCharacterByAvatar(avatar),
-            openCharacterChat: (/** @type {string} */ avatar) => script.selectCharacterByAvatar(avatar, { switchMenu: false }),
             eventSource: events.eventSource,
             eventTypes: events.event_types,
             chatCompletionSettings: chatCompletion.oai_settings,
             textCompletionSettings: textgen.textgenerationwebui_settings,
             powerUserSettings: powerUser.power_user,
-            generate: script.Generate,
-            generateQuietPrompt: script.generateQuietPrompt,
             saveSettingsDebounced: script.saveSettingsDebounced,
-            sendMessageAsUser: script.sendMessageAsUser,
-            sendAs: chatStore.chatOpSendAs,
-            addSwipe: chatStore.chatOpAddSwipe,
-            goToSwipe: (/** @type {number} */ mesId, /** @type {string} */ nodeId) => script.swipe(null, constants.SWIPE_DIRECTION.RIGHT, {
-                source: constants.SWIPE_SOURCE.SWIPE_PICKER, forceMesId: mesId, forceSibling: { node_id: nodeId },
-            }),
-            siblingsOf: chatStore.siblingsOf,
             callGenericPopup: popup.callGenericPopup,
         };
     };

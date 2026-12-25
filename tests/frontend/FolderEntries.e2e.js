@@ -38,7 +38,7 @@ async function createCharacter(page, name) {
         form.append('ch_name', name);
         const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
         if (!response.ok) throw new Error(`create -> ${response.status}`);
-        return response.text();
+        return (await response.json()).character;
     }, name);
 }
 

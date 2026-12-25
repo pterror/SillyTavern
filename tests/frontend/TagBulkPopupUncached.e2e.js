@@ -43,7 +43,7 @@ async function createUncachedCharacter(page, name) {
         form.set('ch_name', name);
         const response = await fetch('/api/characters/create', { method: 'POST', headers: getRequestHeaders({ omitContentType: true }), body: form });
         if (!response.ok) throw new Error(`create failed: ${response.status}`);
-        return response.text();
+        return (await response.json()).character;
     }, name);
     const isCached = await page.evaluate(async (avatar) => {
         const { charactersStore } = await import('./scripts/character-store.js');

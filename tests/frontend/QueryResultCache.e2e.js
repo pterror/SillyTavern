@@ -24,7 +24,7 @@ async function createCharacter(page, name) {
         form.append('ch_name', name);
         const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
         if (!response.ok) throw new Error(`create -> ${response.status}`);
-        return response.text();
+        return (await response.json()).character;
     }, name);
 }
 
@@ -95,7 +95,7 @@ test.describe('query-result-cache characters page', () => {
         await page.goto('about:blank');
         const created = await page.context().request.post(`${origin}/api/characters/create`, { headers, multipart: { ch_name: 'Swap Later' } });
         expect(created.ok()).toBe(true);
-        const later = await created.text();
+        const later = (await created.json()).character;
 
         const held = await holdPageQueries(page);
         await testSetup.awaitST({ page });

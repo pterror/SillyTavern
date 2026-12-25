@@ -12,10 +12,10 @@ test('.tag title: shows a truncated tag name in full on hover', async ({ page })
         form.append('ch_name', 'Tooltip');
         const headers = getRequestHeaders();
         delete headers['Content-Type'];
-        const avatar = (await (await fetch('/api/characters/create', { method: 'POST', headers, body: form })).text()).trim();
+        const { character } = await (await fetch('/api/characters/create', { method: 'POST', headers, body: form })).json();
         for (const [id, name] of [[`${short}-id`, short], [`${short}-long`, long]]) {
             await post('/api/tags/create', { tag: { id, name, folder_type: 'NONE', is_hidden_on_character_card: false, create_date: 1 } });
-            await post('/api/tags/assign', { id: avatar, tagId: id });
+            await post('/api/tags/assign', { id: character, tagId: id });
         }
     }, { long, short });
     await openCharactersPage(page);
