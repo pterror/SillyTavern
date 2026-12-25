@@ -599,10 +599,6 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
             let (tree, ses, user) = (req_integer(a, "tree")?, opt_integer(a, "session")?, opt_integer(a, "user")?);
             Box::new(move |s| s.chat_query(|v| cr::root_greeting(v, tree, ses, user)))
         }
-        "recent" => {
-            let (before, limit) = (opt_integer(a, "before")?, limit(a)?);
-            Box::new(move |s| s.chat_query(|v| cr::recent(v, before, limit)))
-        }
         "libraryNamed" => {
             let limit = limit(a)?;
             let on = |list: &str| a.get::<bool>(list).map(|v| v.unwrap_or(false));
@@ -655,16 +651,6 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
             let (after, limit) = (opt_integer(a, "after")?.unwrap_or(0), limit(a)?);
             Box::new(move |s| {
                 s.chat_query(|v| cr::entity_changes(v, after, limit))
-            })
-        }
-        "inTree" => {
-            let (tree, before, limit) = (
-                req_integer(a, "tree")?,
-                opt_integer(a, "before")?,
-                limit(a)?,
-            );
-            Box::new(move |s| {
-                s.chat_query(|v| cr::in_tree(v, tree, before, limit))
             })
         }
         "messageCount" => {

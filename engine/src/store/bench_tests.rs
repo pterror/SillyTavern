@@ -130,12 +130,6 @@ fn reads_on_real_store() {
                 paths.push(timed(cold, || chat_query::path(view, Some(m)).unwrap()));
             }
             report("chat path to a message", paths);
-
-            let mut recent = Vec::new();
-            for _ in 0..50 {
-                recent.push(timed(cold, || chat_query::recent(view, None, 50).unwrap()));
-            }
-            report("recent sessions, 50", recent);
             Ok(())
         })
         .unwrap();

@@ -809,9 +809,6 @@ fn world_book_reads_from_one_view() {
             "an unresolved name"
         );
         assert!(s.world_book(b"none").unwrap().is_none(), "no book");
-        assert!(s.world_book_exists(b"lore").unwrap());
-        assert!(!s.world_book_exists(b"ghost").unwrap());
-        assert!(!s.world_book_exists(b"none").unwrap());
     };
     check(&s);
     s.close();
@@ -828,9 +825,6 @@ fn world_book_reads_from_one_view() {
     assert!(s.world_book(b"ghost").unwrap().is_none());
     assert!(s.world_book(b"lore").unwrap().is_none());
     assert_eq!(s.world_book(b"other").unwrap().unwrap().id, 5);
-    for (k, there) in [(&b"ghost"[..], false), (b"lore", false), (b"other", true)] {
-        assert_eq!(s.world_book_exists(k).unwrap(), there);
-    }
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
 }

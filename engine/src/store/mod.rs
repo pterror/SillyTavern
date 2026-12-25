@@ -1239,10 +1239,6 @@ pub trait Reads {
         self.derived(|v| books::world_book(v, k))
     }
 
-    fn world_book_exists(&self, k: &[u8]) -> StoreResult<bool> {
-        self.derived(|v| books::world_book_exists(v, k))
-    }
-
     fn library_ids(&self, keys: &[(u64, Vec<u8>)]) -> StoreResult<Vec<Option<u64>>> {
         self.derived(|v| {
             keys.iter()

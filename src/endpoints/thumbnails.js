@@ -92,7 +92,6 @@ function originalPath(directories, type, key) {
     }
     if (sanitize(key) !== key) return null;
     if (type === TYPE.character) return avatarFile(directories, key);
-    if (type === TYPE.personaImage) return path.join(directories.avatars, key);
     if (type === TYPE.background) return path.join(directories.backgrounds, key);
     if (type === TYPE.accountImage) return path.join(directories.user, key);
     return null;

@@ -2639,30 +2639,6 @@ export class ChatEngine {
     }
 
     /**
-     * Removes message `at`'s own statements for `keys`, so inherited values apply again.
-     * @param {object} p
-     * @param {bigint} p.tree
-     * @param {string} p.at message node id
-     * @param {string[]} p.keys
-     * @param {Actor} p.actor
-     * @returns {Promise<{ ok: true } | { ok: false, reason: 'unknown message' }>}
-     */
-    revertStatements({ tree, at, keys, actor }) {
-        return this.serialized(tree, async () => {
-            const message = (await this.messageOf(tree, at))?.id;
-            if (message === undefined) return { ok: false, reason: 'unknown message' };
-            const taken = (await this.store.chatQuery('activeChanges', { message })).filter((/** @type {{ key: unknown }} */ c) => typeof c.key === 'string' && keys.includes(c.key));
-            if (taken.length === 0) return { ok: true };
-            const records = [];
-            const { user, session } = await this.actorIds(actor, records);
-            const time = this.now();
-            for (const c of taken) records.push({ kind: 'stateRevert', id: this.next.change++, reverts: c.id, time, author: AUTHOR.user, user, ...(session === null ? {} : { session }) });
-            await this.store.commit(records);
-            return { ok: true };
-        });
-    }
-
-    /**
      * Changes what a point holds from there on. A lorebook link is given as `lorebookValue` makes it.
      * @param {object} p
      * @param {bigint} p.tree

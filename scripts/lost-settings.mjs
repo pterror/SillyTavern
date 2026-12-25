@@ -130,7 +130,7 @@ export function upstreamOf(handle, root) {
 }
 
 /**
- * `name` without a template label repair-converted-settings.mjs merged away ("Gemma 4 (Instruct)" -> "Gemma 4").
+ * `name` without a template label an earlier repair merged away ("Gemma 4 (Instruct)" -> "Gemma 4").
  * @param {string} name
  */
 export function plainName(name) {

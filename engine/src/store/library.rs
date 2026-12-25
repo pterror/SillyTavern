@@ -103,12 +103,11 @@ pub const RANGE: u64 = 10;
 pub const FIRST_SETTINGS_TYPE: u64 = 11;
 pub const LAST_SETTINGS_TYPE: u64 = 34;
 pub const BACKGROUND: u64 = 35;
-pub const PERSONA_IMAGE: u64 = 36;
 pub const USER_IMAGE: u64 = 37;
 pub const TAB_VIEW: u64 = 38;
 // Name styles: a user's theme and shared styles, and a bookmark's style.
 pub const NAME_STYLE: u64 = 39;
-// Session a new tab without one starts from (src/tab-start.js).
+// Session a new tab without one starts from (src/tab-use.js).
 pub const TAB_USE: u64 = 40;
 // Account avatar as uploaded (src/account-avatar.js).
 pub const ACCOUNT_IMAGE: u64 = 41;

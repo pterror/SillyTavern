@@ -25,7 +25,7 @@ const PAUSE_MS = 10;
 
 /**
  * @typedef {object} UpstreamImportReport
- * @property {{ groups: number, worlds: number, chats: number, groupChats: number, messages: number, backgrounds: number, personas: number }} imported
+ * @property {{ groups: number, worlds: number, chats: number, groupChats: number, messages: number, backgrounds: number }} imported
  * @property {{ file: string, why: string }[]} present
  * @property {{ file: string, why: string }[]} notImported
  */
@@ -122,10 +122,9 @@ export function importUpstreamData(store, directories) {
  */
 async function runImport(store, directories) {
     /** @type {UpstreamImportReport} */
-    const report = { imported: { groups: 0, worlds: 0, chats: 0, groupChats: 0, messages: 0, backgrounds: 0, personas: 0 }, present: [], notImported: [] };
+    const report = { imported: { groups: 0, worlds: 0, chats: 0, groupChats: 0, messages: 0, backgrounds: 0 }, present: [], notImported: [] };
     const images = await importImageFiles(store.lib, directories);
     report.imported.backgrounds = images.backgrounds;
-    report.imported.personas = images.personas;
     report.notImported.push(...images.failed.map(f => ({ file: f.file, why: `not a readable image: ${f.why}` })));
     const mapPath = path.join(directories.root, MAP_FILE);
     const map = readMap(mapPath);
@@ -309,7 +308,7 @@ async function importWorlds(store, directories, report, actor, paced) {
  */
 export async function importUpstreamWorlds(store, directories) {
     /** @type {UpstreamImportReport} */
-    const report = { imported: { groups: 0, worlds: 0, chats: 0, groupChats: 0, messages: 0, backgrounds: 0, personas: 0 }, present: [], notImported: [] };
+    const report = { imported: { groups: 0, worlds: 0, chats: 0, groupChats: 0, messages: 0, backgrounds: 0 }, present: [], notImported: [] };
     await importWorlds(store, directories, report, { user: store.handle, session: newSessionKey() }, async () => {});
     if (report.imported.worlds > 0) console.info(`[upstream-import] ${directories.root}: imported ${report.imported.worlds} book(s) before the settings.`);
     if (report.notImported.length) console.warn(`[upstream-import] ${report.notImported.length} book file(s) were NOT imported:\n${report.notImported.map(n => `  ${n.file}: ${n.why}`).join('\n')}`);

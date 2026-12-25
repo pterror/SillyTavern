@@ -135,7 +135,6 @@ struct Model {
     next_msg: u64,
     next_pos: u64,
     sessions: BTreeMap<u64, Session>,
-    recent: BTreeMap<u64, u64>,
     activity: BTreeMap<u64, BTreeMap<u64, u64>>,
     user_tree: BTreeMap<(u64, u64), (u64, Option<u64>)>,
     user_order: BTreeMap<(u64, u64), BTreeMap<u64, u64>>,
@@ -258,7 +257,6 @@ impl Model {
         if target.is_none() {
             self.root_times.insert((s, tree), self.now);
         }
-        self.recent.insert(s, q);
         self.user_tree.insert((u, tree), (s, target));
         self.user_order.entry((u, tree)).or_default().insert(s, q);
         if meaningful || !entering {
@@ -436,7 +434,6 @@ impl Model {
             .retain(|(tier, who, _), _| !(*tier == 0 && *who == s));
         self.sessions.remove(&s);
         self.root_times.retain(|(x, _), _| *x != s);
-        self.recent.remove(&s);
         for a in self.activity.values_mut() {
             a.remove(&s);
         }
@@ -696,17 +693,6 @@ impl Model {
                     assert_eq!(sessions::session_tree_entry(v, s, *t)?, want, "{s} in {t}");
                 }
             }
-            let mut recent: Vec<(u64, u64)> = self.recent.iter().map(|(s, q)| (*q, *s)).collect();
-            recent.sort_by(|a, b| b.cmp(a));
-            let got: Vec<u64> = sessions::recent(v, None, usize::MAX)?
-                .into_iter()
-                .map(|(_, s)| s)
-                .collect();
-            assert_eq!(
-                got,
-                recent.into_iter().map(|(_, s)| s).collect::<Vec<_>>(),
-                "recent sessions"
-            );
             for t in &owners {
                 let mut want: Vec<(u64, u64)> = self
                     .activity

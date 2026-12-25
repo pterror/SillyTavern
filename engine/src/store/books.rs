@@ -926,13 +926,6 @@ pub fn read_book(view: &View, book: u64) -> Result<BookWithEntries, StoreError> 
     })
 }
 
-pub fn world_book_exists(view: &View, k: &[u8]) -> Result<bool, StoreError> {
-    let Some(id) = library::entity_by_key(view, BOOK, k)? else {
-        return Ok(false);
-    };
-    Ok(resolve(view, id)? == id && is_defined(view, id)?)
-}
-
 pub fn world_book(view: &View, k: &[u8]) -> Result<Option<BookWithEntries>, StoreError> {
     let Some(id) = library::entity_by_key(view, BOOK, k)? else {
         return Ok(None);

@@ -446,27 +446,6 @@ pub fn root_greeting(view: &View, tree: u64, s: Option<u64>, u: Option<u64>) -> 
     })
 }
 
-fn order_page(list: Vec<(u64, u64)>) -> Js {
-    Js::Arr(
-        list.into_iter()
-            .map(|(pos, s)| Js::Obj(vec![("position", Js::Big(pos)), ("session", Js::Big(s))]))
-            .collect(),
-    )
-}
-
-pub fn recent(view: &View, before: Option<u64>, limit: usize) -> Result<Js, StoreError> {
-    Ok(order_page(sessions::recent(view, before, limit)?))
-}
-
-pub fn in_tree(
-    view: &View,
-    tree: u64,
-    before: Option<u64>,
-    limit: usize,
-) -> Result<Js, StoreError> {
-    Ok(order_page(sessions::in_tree(view, tree, before, limit)?))
-}
-
 pub fn message_count(view: &View, tree: u64, at: Option<u64>) -> Result<Js, StoreError> {
     let (n, estimate) = sessions::message_count(view, tree, at)?;
     Ok(Js::Obj(vec![

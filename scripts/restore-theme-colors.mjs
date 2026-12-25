@@ -32,7 +32,7 @@ const { originalTheme, sameThemeValue } = await import('./former-choices.mjs');
 
 const PAGE = 500;
 const SWITCH = 'on:preset:';
-/** Writes as the converter's session, as restore-theme-choices.mjs does. */
+/** Writes as the converter's session. */
 const CONVERTER_SESSION = 'convert-settings-statements';
 const q = JSON.stringify;
 
