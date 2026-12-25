@@ -353,11 +353,12 @@ fn sessions_batch(view: &View, ids: &[u64]) -> Result<Vec<Js>, StoreError> {
             out.push(Js::Null);
             continue;
         };
-        let (tree, at) = match sessions::session_pointer(view, s)? {
-            Some((t, a)) => (Js::Big(t), opt_big(a)),
-            None => (Js::Null, Js::Null),
+        let (tree, at, binned) = match sessions::session_pointer(view, s)? {
+            Some((t, a)) => (Js::Big(t), opt_big(a), super::bin::is_hidden(view, t)?),
+            None => (Js::Null, Js::Null, false),
         };
         out.push(Js::Obj(vec![
+            ("binned", Js::Bool(binned)),
             ("id", Js::Big(s)),
             ("key", Js::Text(key)),
             ("name", position_name(view, s)?),

@@ -123,26 +123,21 @@ test('a message shows the bookmarks made at it', async () => {
     assert.deepEqual(await change(checkpoint.id, { name: 'x' }, await library.history([cara])), { ok: false, reason: 'unknown bookmark' });
 });
 
-test('lists tabs by where they were last, with their names', async () => {
-    const { t, actor, g, u2, visible, steps } = await conversation();
-    const inTree = (p = {}) => chats.sessionsInTree({ tree: t, limit: 10, ...p });
-    const [row] = (await inTree()).rows;
-    assert.deepEqual([row.session, row.name, row.at, row.message_count, row.last_mes], [actor.session, null, u2, (await visible()).length, user2.mes]);
-    const name = async () => (await chats.recentSessions({ limit: 1 })).rows.map(r => [r.session, r.name]);
+test('a tab can be named, and is unknown once deleted', async () => {
+    const { t, actor, g, steps } = await conversation();
+    const name = async () => (await store.chatQuery('sessions', { ids: [await library.sessionId(actor)] }))[0].name;
     const before = await steps();
     await chats.nameSession({ session: actor.session, name: 'Evening', actor });
-    assert.deepEqual(await name(), [[actor.session, 'Evening']]);
+    assert.equal(await name(), 'Evening');
     await chats.nameSession({ session: actor.session, name: null, actor });
-    assert.deepEqual(await name(), [[actor.session, null]]);
+    assert.equal(await name(), null);
     assert.equal(await steps(), before, 'a name is no step');
 
     const second = newTab();
     await chats.goTo({ tree: t, node_id: g, actor: second });
-    const page = await inTree({ limit: 1 });
-    assert.deepEqual([page.rows.map(r => r.session), page.more], [[second.session], true]);
-    assert.deepEqual((await inTree({ limit: 1, before: page.rows[0].position })).rows.map(r => r.session), [actor.session]);
+    assert.equal((await chats.pointer(second.session))?.tree, t);
     assert.deepEqual(await chats.deleteSession(second.session), { ok: true });
-    assert.deepEqual((await inTree()).rows.map(r => r.session), [actor.session]);
+    assert.equal(await chats.pointer(second.session), null);
     assert.deepEqual(await chats.deleteSession(second.session), { ok: false, reason: 'unknown session' });
 });
 

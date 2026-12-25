@@ -126,7 +126,6 @@ test('a whole history goes to the recycle bin and comes back with its tabs', asy
     assert.deepEqual(item, { entity: String(t) });
     assert.equal(await chats.pointer(a.session), null);
     assert.equal((await chats.pointer(b.session))?.tree, other.t);
-    assert.deepEqual((await chats.recentSessions({ limit: 10 })).rows.filter(row => row.tree === t), []);
     assert.deepEqual((await chats.recentHistory({ tree: null, limit: 100 })).entries.filter(entry => entry.tree === t), []);
     assert.equal(await chats.load({ tree: t, at: id.b1 }), null);
 

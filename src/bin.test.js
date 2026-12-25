@@ -5,6 +5,8 @@ import { afterAll, test } from 'bun:test';
 
 import { emptyUser, writeLibraryCard } from '../tests/converted-user.fixture.js';
 import { deleteCharacters, deletedPictures, emptyBin, emptyFromBin, insideBin, isDeletedPicture, listBin, restoreFromBin } from './bin.js';
+import { MODE, newSessionKey } from './chat-engine.js';
+import { says } from './chat-test-library.js';
 import { presentJson, presentKey } from './held.js';
 import { FIELD, TYPE } from './library-codes.js';
 
@@ -152,4 +154,97 @@ test('a lorebook comes back under another name when its own was taken', async ()
     assert.deepEqual([item.kind, item.name], ['lorebook', 'Lore']);
     assert.equal(await restoreFromBin(store, { entity: /** @type {bigint} */ (book) }), 'ok');
     assert.deepEqual(await lib.ids(TYPE.book, ['Lore (2)']), [book]);
+});
+
+/**
+ * A new chat with one character, written to as a tab does.
+ * @param {string} name
+ */
+async function talk(name) {
+    const speaker = await make(name);
+    const by = { user: 'u', session: newSessionKey() };
+    const { tree } = await chats.start({ people: [{ character: speaker }], actor: by });
+    const send = async (/** @type {string | null} */ after, /** @type {string[]} */ ...texts) => (await chats.appendMessages({ tree, after, contents: texts.map(text => says(speaker, name, text)), actor: by })).node_ids;
+    /** @returns {Promise<any[]>} each message right below it, as its text and then what is below that */
+    const below = async (/** @type {string | null} */ parent) => {
+        const ids = await chats.children(tree, parent === null ? null : (await chats.messageIds([parent]))[0]);
+        const stored = await chats.stored(ids);
+        const messages = await chats.decoded(ids.map(id => stored.get(id)));
+        const nodes = await chats.externalIds(ids);
+        return Promise.all(messages.map(async (m, i) => [m.mes, ...await below(nodes[i])]));
+    };
+    const remove = async (/** @type {string} */ node_id) => {
+        const { item } = /** @type {any} */ (await chats.deleteSubtree({ tree, node_id, actor: by }));
+        return { message: /** @type {bigint} */ ((await chats.messageIds([item.message]))[0]) };
+    };
+    return { speaker, tree, by, send, below, remove };
+}
+
+test('a restored line merges into the same one sent meanwhile', async () => {
+    const { tree, by, send, below, remove } = await talk('Oda');
+    const [top, a, b] = await send(null, 'top', 'a', 'b');
+    const [c] = await send(a, 'c');
+    const [inner] = await send(b, 'inner');
+    for (const [node_id, name] of [[a, 'At a'], [c, 'At c']]) await chats.createBookmark({ tree, node_id, name, mode: MODE.pinned, actor: by });
+    const earlier = await remove(inner);
+    const line = await remove(a);
+    const [a2, b2] = await send(top, 'a', 'b', 'after');
+    await send(a2, 'd');
+
+    assert.equal(await restoreFromBin(store, earlier), 'inside');
+    assert.equal(await restoreFromBin(store, line), 'ok');
+    assert.deepEqual(await below(top), [['a', ['b', ['after']], ['d'], ['c']]]);
+    const { rows } = await chats.bookmarks({ tree, limit: 10 });
+    assert.deepEqual(rows.map(row => [row.name, row.at]).sort(), [['At a', a2], ['At c', c]]);
+    assert.equal(await restoreFromBin(store, line), 'gone');
+
+    assert.equal(await restoreFromBin(store, earlier), 'ok');
+    assert.deepEqual((await below(b2)).sort(), [['after'], ['inner']]);
+    assert.deepEqual(await listBin(store, { limit: 10 }), []);
+});
+
+test('a restored line stays apart from others at its place', async () => {
+    const { send, below, remove } = await talk('Pia');
+    const [top, a] = await send(null, 'top', 'a', 'b');
+    const line = await remove(a);
+    await send(top, 'another');
+    assert.equal(await restoreFromBin(store, line), 'ok');
+    assert.deepEqual((await below(top)).sort(), [['a', ['b']], ['another']]);
+    assert.deepEqual(await chats.messageIds([a]), [line.message]);
+});
+
+test('restored first messages merge', async () => {
+    const { send, below, remove } = await talk('Quin');
+    const older = await remove((await send(null, 'hello', 'one'))[0]);
+    const newer = await remove((await send(null, 'hello', 'two'))[0]);
+    assert.equal(await restoreFromBin(store, newer), 'ok');
+    assert.equal(await restoreFromBin(store, older), 'ok');
+    assert.deepEqual(await below(null), [['hello', ['two'], ['one']]]);
+});
+
+test('equal lines that went along with a character come back as one', async () => {
+    const { speaker, send, below, remove } = await talk('Rae');
+    const [top, a] = await send(null, 'top', 'a', 'b');
+    const lines = [await remove(a)];
+    lines.push(await remove((await send(top, 'a', 'c'))[0]));
+    await lib.store.commit(lines.map(line => ({ kind: 'binRestored', ...line })));
+    await lib.store.commit([{ kind: 'binned', entity: speaker, time: 1 }, ...lines.map(line => ({ kind: 'binned', ...line, withEntity: speaker, time: 1 }))]);
+    assert.deepEqual(await below(top), []);
+    assert.equal(await restoreFromBin(store, { entity: speaker }), 'ok');
+    assert.deepEqual(await below(top), [['a', ['b'], ['c']]]);
+});
+
+test('a character comes back after the chat that lines of it were deleted from', async () => {
+    const { speaker, tree, send, below, remove } = await talk('Sol');
+    const [top, a] = await send(null, 'top', 'a');
+    const line = await remove(a);
+    await lib.store.commit([{ kind: 'binRestored', ...line }]);
+    await lib.store.commit([{ kind: 'binned', entity: speaker, time: 1 }, { kind: 'binned', ...line, withEntity: speaker, time: 1 }]);
+    await send(top, 'a');
+    await lib.store.commit([{ kind: 'binned', entity: tree, time: 2 }]);
+    assert.equal(await restoreFromBin(store, { entity: speaker }), 'inside');
+    assert.deepEqual(await histories([speaker, tree]), [false, false]);
+    assert.equal(await restoreFromBin(store, { entity: tree }), 'ok');
+    assert.equal(await restoreFromBin(store, { entity: speaker }), 'ok');
+    assert.deepEqual(await below(top), [['a']]);
 });

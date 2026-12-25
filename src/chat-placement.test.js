@@ -234,7 +234,8 @@ test('no sequence of changes leaves equal messages side by side, or a deletion t
             assert.deepEqual(await duplicates(), [], `run ${run} after ${done.join(', ')}`);
         }
         for (const item of items.reverse()) await restore(item);
-        assert.equal((await chats.binnedLines(t)).size, 0);
+        const binned = await library.store.chatQuery('bin', { limit: 100 });
+        assert.deepEqual(binned.filter((/** @type {any} */ item) => item.thing.history === t), []);
         const back = new Set((await all()).map(m => m.id));
         assert.deepEqual(items.filter(item => 'message' in item && !back.has(item.message)), []);
     }

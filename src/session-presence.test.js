@@ -80,6 +80,17 @@ test('a fork from a position its source doesn\'t have is where the source is', a
     }
 });
 
+test('a fork of a tab in a history in the recycle bin is there once that is restored', async () => {
+    const { t, id, send, actor, from } = await fresh();
+    await send(null, ['a']);
+    const position = /** @type {any} */ (await chats.sessionPosition(from));
+    const { item } = /** @type {any} */ (await chats.deleteTree({ tree: t, actor }));
+    const fork = await forked(from, position);
+    assert.equal(await chats.pointer(fork), null);
+    await library.restore(item);
+    assert.deepEqual(await chats.pointer(fork), { tree: t, at: id.a });
+});
+
 test('a fork at the start shows the greeting its source chose', async () => {
     const { t, actor, from } = await fresh();
     const shown = async (/** @type {string} */ session) => {
