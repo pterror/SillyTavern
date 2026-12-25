@@ -38,7 +38,12 @@ fn field_version(view: &View, m: u64, f: &FieldRef) -> Result<Js, StoreError> {
 /// Each message's texts, values and times, each with its `super::basis` version. A damaged one still has its place:
 /// `owner` (null if no message of its line can be read), `parent` and `replies`.
 pub fn messages(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
-    let items = super::damage::each_js(view.log, ids, &|ids| messages_batch(view, ids))?;
+    messages_with(view, ids, false)
+}
+
+/// `binned`: also those in the bin.
+pub fn messages_with(view: &View, ids: &[u64], binned: bool) -> Result<Js, StoreError> {
+    let items = super::damage::each_js(view.log, ids, &|ids| messages_batch(view, ids, binned))?;
     let Js::Arr(mut items) = items else {
         unreachable!("a batch is a list")
     };
@@ -56,7 +61,7 @@ pub fn messages(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
     Ok(Js::Arr(items))
 }
 
-fn messages_batch(view: &View, ids: &[u64]) -> Result<Vec<Js>, StoreError> {
+fn messages_batch(view: &View, ids: &[u64], binned: bool) -> Result<Vec<Js>, StoreError> {
     let entries = chat::message_entries(view, ids)?;
     let found: Vec<usize> = (0..ids.len()).filter(|&i| entries[i].is_some()).collect();
     let fids: Vec<u64> = found.iter().map(|&i| ids[i]).collect();
@@ -100,7 +105,8 @@ fn messages_batch(view: &View, ids: &[u64]) -> Result<Vec<Js>, StoreError> {
                 p
             }
         };
-        if p && prune::doomed(view, owner, m)? {
+        let shown = binned && super::hidden_lines::is_hidden(view, owner, m)?;
+        if p && !shown && prune::doomed(view, owner, m)? {
             continue;
         }
         let shape = shapes[j];

@@ -517,6 +517,29 @@ fn a_history_goes_with_its_character_and_comes_back_with_it() {
 }
 
 #[test]
+fn a_message_in_the_bin_is_read_only_when_asked_for() {
+    let dir = temp_dir("read");
+    let s = Store::open_in(&dir, StoreConfig::default(), pool()).unwrap();
+    s.commit_wait(library()).unwrap();
+    for m in 1..=3 {
+        s.commit_wait(vec![append(m, (m > 1).then(|| m - 1), TREE, 1, false, None)]).unwrap();
+    }
+    s.commit_wait(vec![binned(Thing::Line(2), None, 1)]).unwrap();
+    let there = |binned| {
+        let Js::Arr(got) = s.derived(|v| super::chat_query::messages_with(v, &[1, 2, 3, 4], binned)).unwrap() else {
+            panic!("a list")
+        };
+        got.iter().map(|m| matches!(m, Js::Obj(_))).collect::<Vec<_>>()
+    };
+    assert_eq!(there(false), [true, false, false, false]);
+    assert_eq!(there(true), [true, true, true, false]);
+    s.commit_wait(vec![emptied(Thing::Line(2))]).unwrap();
+    assert_eq!(there(true), [true, false, false, false]);
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn emptying_refuses_to_take_other_items_along() {
     let dir = temp_dir("inside");
     let s = Store::open_in(&dir, StoreConfig::default(), pool()).unwrap();

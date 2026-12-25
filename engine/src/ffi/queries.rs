@@ -435,8 +435,8 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
     let limit = |a: &Obj| -> Result<usize> { Ok(req_integer(a, "limit")? as usize) };
     let query: TreeQuery = match op {
         "messages" => {
-            let ids = integers(a, "ids")?;
-            Box::new(move |s| s.chat_query(|v| cr::messages(v, &ids)))
+            let (ids, binned) = (integers(a, "ids")?, a.get::<bool>("binned")?.unwrap_or(false));
+            Box::new(move |s| s.chat_query(|v| cr::messages_with(v, &ids, binned)))
         }
         "children" => {
             let (parent, tree, group, after, from, limit) = (

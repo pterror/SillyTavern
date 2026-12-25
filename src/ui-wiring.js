@@ -23,6 +23,9 @@ import { nameStylesFeature } from '@st/name-styles/server';
 import { storedImageUrl } from '@st/name-styles/name-style';
 import { usageStatsFeature } from '@st/usage-stats/server';
 import { STATS_BACKUP_FILE } from './old-stats-file.js';
+import { binFeature } from '@st/bin/server';
+import { charactersFeature } from '@st/characters/server';
+import { binPorts, characterPorts } from './library-ports.js';
 import { helpFeature } from '@st/help/server';
 import { recentHistoryFeature } from '@st/recent-history/server';
 import { recentHistoryPorts } from './recent-history-ports.js';
@@ -318,11 +321,6 @@ export function markSettingsWrites(request, response, next) {
     });
     next();
 }
-
-/**
- * @param {import('@st/protocol').ChatOwner | null} owner
- */
-const contextOf = owner => ({ avatar: owner && 'avatar' in owner ? owner.avatar : null, groupId: owner && 'group' in owner ? owner.group : null });
 
 /**
  * Middleware: stores the model list from a chat completion status response for `response.locals.chatSource`.
@@ -1068,14 +1066,19 @@ export const tabs = tabsFeature(tabPorts, [
     pageOf(WORLDBUILDING_PAGE, worldbuilding),
     pageOf(PERSONAS_PAGE, personas.feature),
     pageOf(CHARACTER_EDITOR_PAGE, characterEditor.feature),
-    // No feature: the character list uses the character routes.
     CHARACTERS_PAGE,
 ]);
+
+const characters = charactersFeature(characterPorts({
+    async historiesDeleted(user, histories) {
+        for (const history of histories) await tabs.treeDeleted(user, history);
+    },
+}));
 
 /** @param {unknown} error e.g. the account was closed */
 const notRemembered = error => console.warn('[actions] an action is not remembered:', error);
 
-export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isToken: isTokenSetting }), swipesFeature(swipesPorts), activationsFeature(activationsPorts), repliesFeature(repliesPorts), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature], {
+export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isToken: isTokenSetting }), swipesFeature(swipesPorts), activationsFeature(activationsPorts), repliesFeature(repliesPorts), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature, characters, binFeature(binPorts)], {
     sessionStore: {
         read: async (user, session) => readTabStates(await libOf(user), session),
         write: async (user, session, name, value) => writeTabState(await libOf(user), session, name, value),
