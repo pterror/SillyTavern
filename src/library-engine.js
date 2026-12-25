@@ -334,7 +334,7 @@ export function cardParts(entity) {
         if (name === 'tags') texts.forEach((text, position) => parts.tags.push({ position, name: text }));
         else if (name === 'alternate_greetings' || name === 'group_only_greetings') texts.forEach((text, position) => parts.greetings.push({ list: name, position, text }));
     }
-    if (parts.columns.world === undefined && entity.link) parts.columns.world = entity.link.key;
+    if (parts.columns.world === undefined && entity.link?.key) parts.columns.world = entity.link.key;
     parts.columns.fav = entity.fav;
     return parts;
 }
@@ -1319,7 +1319,7 @@ export class LibraryEngine {
         return entities.map(e => {
             if (!e) return null;
             const named = e.values.find(v => v.field === FIELD.world);
-            const world = named === undefined ? e.link?.key : named.text !== undefined ? named.text : JSON.parse(/** @type {string} */ (named.json));
+            const world = named === undefined ? e.link?.key ?? undefined : named.text !== undefined ? named.text : JSON.parse(/** @type {string} */ (named.json));
             return { world, book: characterLinks(e).main };
         });
     }

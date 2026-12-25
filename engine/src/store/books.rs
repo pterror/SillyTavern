@@ -765,17 +765,25 @@ pub fn resolved(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
     super::damage::each_js(view.log, ids, &|ids| resolved_batch(view, ids))
 }
 
+/// The name of a lorebook that isn't in the bin.
+pub fn name_of(view: &View, book: u64) -> Result<Option<Vec<u8>>, StoreError> {
+    Ok(match entity_info(view, book)? {
+        Some((BOOK, k, _)) if !is_hidden(view, book)? => Some(k),
+        _ => None,
+    })
+}
+
 fn resolved_batch(view: &View, ids: &[u64]) -> Result<Vec<Js>, StoreError> {
     let mut out = Vec::new();
     for b in ids {
         let r = resolve(view, *b)?;
-        out.push(match entity_info(view, r)? {
-            Some((BOOK, k, _)) if !is_hidden(view, r)? => Js::Obj(vec![
+        out.push(match name_of(view, r)? {
+            Some(k) => Js::Obj(vec![
                 ("id", Js::Big(r)),
                 ("key", Js::Text(k)),
                 ("defined", Js::Bool(is_defined(view, r)?)),
             ]),
-            _ => Js::Null,
+            None => Js::Null,
         });
     }
     Ok(out)

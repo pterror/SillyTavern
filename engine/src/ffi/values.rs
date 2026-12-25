@@ -243,7 +243,7 @@ pub fn entity(e: library_query::Entity) -> Js {
     if let Some((book, key, version)) = e.link {
         o.push((
             "link",
-            Js::Obj(vec![("book", Js::Big(book)), ("key", Js::Text(key)), ("version", Js::Big(version))]),
+            Js::Obj(vec![("book", Js::Big(book)), ("key", key.map_or(Js::Null, Js::Text)), ("version", Js::Big(version))]),
         ));
     }
     Js::Obj(o)
