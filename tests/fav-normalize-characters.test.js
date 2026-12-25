@@ -1,7 +1,10 @@
+/* global BigInt */
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
+import { newSessionKey } from '../src/chat-engine.js';
+import { SESSION_HEADER } from '../src/request-session.js';
 import { testTmpdir } from './util/temp-run-root.js';
 
 const originalCwd = process.cwd();
@@ -10,7 +13,6 @@ const originalCwd = process.cwd();
 let user;
 /** @type {typeof import('./converted-user.fixture.js')} */
 let fixture;
-let TYPE;
 /** @type {import('node:http').Server} */
 let server;
 let baseUrl;
@@ -44,7 +46,6 @@ function withFav(target, value) {
 beforeAll(async () => {
 
     fixture = await import('./converted-user.fixture.js');
-    ({ TYPE } = await import('../src/library-codes.js'));
     const { router } = await import('../src/endpoints/characters.js');
 
     process.chdir(path.resolve(originalCwd, '..'));
@@ -90,11 +91,11 @@ async function postJson(urlPath, body) {
  * @returns {Promise<{ fav: number, shallow: any, card: any }>}
  */
 async function readCharacterRow(id) {
-    const fav = (await user.store.lib.entity(TYPE.character, id))?.fav ? 1 : 0;
-    const page = await user.store.lib.query({ ids: [id], includeRows: true, limit: 1 });
-    const shallow = /** @type {any} */ (page.rows?.[0]?.item);
-    const [card] = await user.store.lib.cards([id]);
-    return { fav, shallow, card };
+    const { lib } = user.store;
+    const character = BigInt(id);
+    const [row] = await lib.rows([character]);
+    const [card] = await lib.cards([character]);
+    return { fav: (await lib.character(character))?.fav ? 1 : 0, shallow: row?.item, card };
 }
 
 /** @param {string} id */
@@ -147,107 +148,104 @@ function cardWithFav(value) {
 async function createCharacter(value) {
     const response = await postJson('/api/characters/create', withFav({ ch_name: 'Zorkmid', file_name: 'Zorkmid', description: 'd' }, value));
     expect(response.status).toBe(200);
-    return 'Zorkmid.png';
+    return (await response.json()).character;
+}
+
+/**
+ * @param {unknown} value
+ * @returns {Promise<string>}
+ */
+async function writeBob(value) {
+    return String((await user.store.lib.writeCard({ avatar: 'Bob.png' }, cardWithFav(value))).id);
 }
 
 describe('character fav writers', () => {
     test.each(FAV_CASES)('writeCard, new row: %s', async (_label, value, expected) => {
-        await user.store.lib.writeCard({ avatar: 'Bob.png' }, cardWithFav(value));
-        expect(await storedFav('Bob.png')).toEqual(storedFavFor(expected));
+        const id = await writeBob(value);
+        expect(await storedFav(id)).toEqual(storedFavFor(expected));
     });
 
     test.each([[true, 'false'], [false, 'true']])('writeCard keeps an existing row\'s column (%p) over the card (%p)', async (existing, cardValue) => {
-        await user.store.lib.writeCard({ avatar: 'Bob.png' }, cardWithFav(existing));
-        await user.store.lib.writeCard({ avatar: 'Bob.png' }, cardWithFav(cardValue));
-        expect(await storedFav('Bob.png')).toEqual(storedFavFor(existing));
+        const id = await writeBob(existing);
+        await user.store.lib.writeCard(BigInt(id), cardWithFav(cardValue));
+        expect(await storedFav(id)).toEqual(storedFavFor(existing));
     });
 
     test.each(FAV_CASES)('POST /fav: %s', async (_label, value, expected) => {
-        await user.store.lib.writeCard({ avatar: 'Bob.png' }, cardWithFav(!expected));
-        const response = await postJson('/api/characters/fav', withFav({ avatar: 'Bob.png' }, value));
-        expect(response.status).toBe(204);
-        expect(await storedFav('Bob.png')).toEqual(storedFavFor(expected));
-    });
-
-    test.each(FAV_CASES)('POST /fav bulk: %s', async (_label, value, expected) => {
-        await user.store.lib.writeCard({ avatar: 'Bob.png' }, cardWithFav(!expected));
-        const response = await postJson('/api/characters/fav', { bulk: [withFav({ avatar: 'Bob.png' }, value)] });
+        const id = await writeBob(!expected);
+        const response = await postJson('/api/characters/fav', withFav({ id }, value));
         expect(response.status).toBe(200);
-        expect((await response.json()).results).toEqual([{ avatar: 'Bob.png', ok: true }]);
-        expect(await storedFav('Bob.png')).toEqual(storedFavFor(expected));
+        expect(await storedFav(id)).toEqual(storedFavFor(expected));
     });
 
     test.each(FAV_CASES)('POST /create: %s', async (_label, value, expected) => {
-        const avatar = await createCharacter(value);
-        expect(await storedFav(avatar)).toEqual(storedFavFor(expected));
+        const id = await createCharacter(value);
+        expect(await storedFav(id)).toEqual(storedFavFor(expected));
     });
 
     test.each(PRESENT_FAV_CASES)('POST /merge-attributes: %s', async (_label, value, expected) => {
-        const avatar = await createCharacter(!expected);
-        const response = await postJson('/api/characters/merge-attributes', { avatar, fav: value });
+        const id = await createCharacter(!expected);
+        const response = await postJson('/api/characters/merge-attributes', { character: id, fav: value });
         expect(response.status).toBe(200);
-        expect(await storedFav(avatar)).toEqual(storedFavFor(expected));
+        expect(await storedFav(id)).toEqual(storedFavFor(expected));
     });
 
     test('POST /create stores the row and fav before an open batch import ends', async () => {
         expect((await postJson('/api/characters/metadata/batch-import/begin', {})).status).toBe(204);
+        /** @type {string} */
+        let id;
         try {
-            const avatar = await createCharacter(true);
-            expect(await storedFav(avatar)).toEqual(storedFavFor(true));
+            id = await createCharacter(true);
+            expect(await storedFav(id)).toEqual(storedFavFor(true));
         } finally {
             await postJson('/api/characters/metadata/batch-import/end', {});
         }
-        expect(await storedFav('Zorkmid.png')).toEqual(storedFavFor(true));
+        expect(await storedFav(id)).toEqual(storedFavFor(true));
     });
 });
 
 describe('stored card', () => {
     test.each(FAV_CASES)('omits fav after POST /create: %s', async (_label, value) => {
-        const avatar = await createCharacter(value);
-        expect(await cardJsonFavKeys(avatar)).toEqual({ topLevel: false, extensions: false });
+        const id = await createCharacter(value);
+        expect(await cardJsonFavKeys(id)).toEqual({ topLevel: false, extensions: false });
     });
 
     test.each(PRESENT_FAV_CASES)('omits fav after POST /merge-attributes: %s', async (_label, value) => {
-        const avatar = await createCharacter(false);
-        const response = await postJson('/api/characters/merge-attributes', { avatar, fav: value, data: { extensions: { fav: value } } });
+        const id = await createCharacter(false);
+        const response = await postJson('/api/characters/merge-attributes', { character: id, fav: value, data: { extensions: { fav: value } } });
         expect(response.status).toBe(200);
-        expect(await cardJsonFavKeys(avatar)).toEqual({ topLevel: false, extensions: false });
+        expect(await cardJsonFavKeys(id)).toEqual({ topLevel: false, extensions: false });
     });
 
     test.each(FAV_CASES)('omits fav after POST /fav: %s', async (_label, value) => {
-        const avatar = await createCharacter(false);
-        const response = await postJson('/api/characters/fav', withFav({ avatar }, value));
-        expect(response.status).toBe(204);
-        expect(await cardJsonFavKeys(avatar)).toEqual({ topLevel: false, extensions: false });
+        const id = await createCharacter(false);
+        const response = await postJson('/api/characters/fav', withFav({ id }, value));
+        expect(response.status).toBe(200);
+        expect(await cardJsonFavKeys(id)).toEqual({ topLevel: false, extensions: false });
     });
 });
 
 describe('card-sending routes', () => {
     test.each(FAV_CASES)('send both fav fields as the column boolean for %s', async (_label, value, expected) => {
-        const avatar = await createCharacter(value);
+        const id = await createCharacter(value);
 
         /** @type {[string, any][]} */
         const sent = [];
 
-        const searched = await (await postJson('/api/characters/query', { filter: { search: 'zorkmid' }, page: 1, pageSize: 10 })).json();
-        sent.push(['/query search', searched.rows.find(c => c.avatar === avatar)]);
-
-        sent.push(['/batch', (await (await postJson('/api/characters/batch', { avatars: [avatar] })).json())[0]]);
-        sent.push(['/batch fields', (await (await postJson('/api/characters/batch', { avatars: [avatar], fields: ['fav', 'data'] })).json())[0]]);
-        sent.push(['/get', await (await postJson('/api/characters/get', { avatar_url: avatar })).json()]);
-
-        const query = await (await postJson('/api/characters/query', { page: 1, pageSize: 10 })).json();
-        sent.push(['/query rows', query.rows.find(c => c.avatar === avatar)]);
-
-        const entityQuery = await (await postJson('/api/characters/query', { filter: { includeGroups: true }, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 10 })).json();
-        sent.push(['/query rows with groups', entityQuery.rows.find(r => r.type === 'character').item]);
+        for (const filter of [{}, { search: 'zorkmid' }]) {
+            const { rows } = await (await postJson('/api/characters/query', { filter, page: 1, pageSize: 10 })).json();
+            sent.push([`/query ${JSON.stringify(filter)}`, rows.find(r => r.item.id === id)?.item]);
+        }
+        sent.push(['/batch', (await (await postJson('/api/characters/batch', { ids: [id] })).json())[0].item]);
+        sent.push(['/batch full', (await (await postJson('/api/characters/batch', { ids: [id], full: true })).json())[0]]);
+        sent.push(['/get', await (await postJson('/api/characters/get', { character: id })).json()]);
 
         const formData = new FormData();
         formData.append('avatar', new Blob([JSON.stringify({ name: 'Zorkmid', description: 'reimported' })], { type: 'application/json' }), 'zorkmid.json');
         formData.append('file_type', 'json');
-        formData.append('preserved_name', avatar);
-        const imported = await (await fetch(`${baseUrl}/api/characters/import`, { method: 'POST', body: formData })).json();
-        sent.push(['/import', imported.character]);
+        formData.append('over', id);
+        const imported = await (await fetch(`${baseUrl}/api/characters/import`, { method: 'POST', headers: { [SESSION_HEADER]: newSessionKey() }, body: formData })).json();
+        sent.push(['/import', imported.card]);
 
         expect(sent.map(([route, record]) => [route, record?.fav, record?.data?.extensions?.fav]))
             .toEqual(sent.map(([route]) => [route, expected, expected]));

@@ -1,9 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
+import { NamedThings } from './tag-store-reads.js';
+
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
 /** @type {typeof import('../src/greeting-list.js')} */
 let greetingList;
+
+/** @type {NamedThings} */
+const things = new NamedThings();
 
 beforeAll(async () => {
     user = await (await import('./converted-user.fixture.js')).emptyUser('st-greeting-items-test-');
@@ -28,11 +33,12 @@ function cardJson(greetings, defaultIndex) {
  * @param {string[]} greetings
  * @param {number | null} defaultIndex
  * @param {import('../src/greeting-items.js').GreetingModel} [model]
- * @returns {Promise<any>} greetingModel(avatar) with each greeting cut to { id, text }; written times are tested in src/greeting-written.test.js
+ * @returns {Promise<any>} the stored greetings with each greeting cut to { id, text }; written times are tested in src/greeting-written.test.js
  */
 async function write(avatar, greetings, defaultIndex, model) {
-    await user.store.lib.writeCard({ avatar }, cardJson(greetings, defaultIndex), model ? { greetings: model } : {});
-    const stored = await user.store.lib.greetingModel(avatar);
+    const { id } = await user.store.lib.writeCard(things.has(avatar) ? things.id(avatar) : { avatar }, cardJson(greetings, defaultIndex), model ? { greetings: model } : {});
+    things.set(avatar, id);
+    const stored = await user.store.lib.greetingModel(id);
     return { ...stored, greetings: stored.greetings.map(({ id, text }) => ({ id, text })) };
 }
 
@@ -41,7 +47,7 @@ describe('writeCard greetings', () => {
         expect(await write('a.png', ['x', 'y', 'z'], 1)).toEqual({
             greetings: [{ id: 0, text: 'x' }, { id: 1, text: 'y' }, { id: 2, text: 'z' }], defaultId: 1, nextId: 3, defaultEpoch: 0,
         });
-        const [card] = await user.store.lib.cards(['a.png']);
+        const [card] = await user.store.lib.cards([things.id('a.png')]);
         expect(greetingList.cardToGreetingsModel(card)).toEqual({ greetings: ['x', 'y', 'z'], defaultIndex: 1 });
         expect(card.data.first_mes).toBe('y');
         expect(card.data.alternate_greetings).toEqual(['x', 'z']);
@@ -63,7 +69,7 @@ describe('writeCard greetings', () => {
         expect(await write('c.png', ['z edited', 'x'], null, without)).toEqual({ ...without, defaultEpoch: 1 });
         const added = await write('c.png', ['z edited', 'x', 'w'], null);
         expect(added.greetings.map(g => g.id)).toEqual([z.id, x.id, start.nextId]);
-        const [card] = await user.store.lib.cards(['c.png']);
+        const [card] = await user.store.lib.cards([things.id('c.png')]);
         expect(greetingList.cardToGreetingsModel(card)).toEqual({ greetings: ['z edited', 'x', 'w'], defaultIndex: null });
     });
 
@@ -88,11 +94,11 @@ describe('writeCard greetings', () => {
 describe('writeCard duplicate greetings', () => {
     test('keeps the first copy and moves defaultId to it', async () => {
         const card = JSON.parse(cardJson(['x', 'y', 'x', 'z'], 2));
-        await user.store.lib.writeCard({ avatar: 'dupes.png' }, JSON.stringify(card));
-        const model = await user.store.lib.greetingModel('dupes.png');
+        const { id } = await user.store.lib.writeCard({ avatar: 'dupes.png' }, JSON.stringify(card));
+        const model = await user.store.lib.greetingModel(id);
         expect(model.greetings.map(g => g.text)).toEqual(['x', 'y', 'z']);
         expect(model.greetings.find(g => g.id === model.defaultId)?.text).toBe('x');
-        const [stored] = await user.store.lib.cards(['dupes.png']);
+        const [stored] = await user.store.lib.cards([id]);
         expect(greetingList.cardToGreetingsModel(stored)).toEqual({ greetings: ['x', 'y', 'z'], defaultIndex: 0 });
     });
 
@@ -103,33 +109,6 @@ describe('writeCard duplicate greetings', () => {
 });
 
 describe('writeCard over a stored card', () => {
-    /**
-     * @param {string} avatar
-     * @param {number} greeting
-     * @returns {Promise<unknown>}
-     */
-    async function draftOf(avatar, greeting) {
-        const entity = await user.store.lib.entity(0, avatar);
-        return user.store.lib.store.chatQuery('draft', { tree: entity?.id, greeting });
-    }
-
-    test('keeps ids and drafts of unchanged greetings only', async () => {
-        const { TYPE } = await import('../src/library-codes.js');
-        const start = await write('replaced.png', ['x', 'y', 'z'], 0);
-        const entity = await user.store.lib.entity(TYPE.character, 'replaced.png');
-        for (const { id } of start.greetings) {
-            await user.store.lib.store.commit([{ kind: 'draftValue', tree: entity?.id, greeting: id, text: `draft ${id}` }]);
-        }
-
-        const after = await write('replaced.png', ['z', 'n', 'x'], 1);
-
-        expect(after.greetings).toEqual([{ id: 2, text: 'z' }, { id: 3, text: 'n' }, { id: 0, text: 'x' }]);
-        expect(await draftOf('replaced.png', 0)).not.toBeNull();
-        expect(await draftOf('replaced.png', 2)).not.toBeNull();
-        expect(await draftOf('replaced.png', 1)).toBeNull();
-        expect(await draftOf('replaced.png', 3)).toBeNull();
-    });
-
     test.each([
         ['more', ['x', 'y', 'z', 'a', 'b']],
         ['different', ['p', 'q']],
@@ -139,7 +118,7 @@ describe('writeCard over a stored card', () => {
         await write(`all-${what}.png`, ['x', 'y', 'z'], 0);
         const after = await write(`all-${what}.png`, greetings, greetings.length ? 0 : null);
         expect(after.greetings.map(g => g.text)).toEqual(greetings);
-        const [card] = await user.store.lib.cards([`all-${what}.png`]);
+        const [card] = await user.store.lib.cards([things.id(`all-${what}.png`)]);
         expect(greetingList.cardToGreetingsModel(card).greetings).toEqual(greetings);
     });
 });

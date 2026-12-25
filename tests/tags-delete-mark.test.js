@@ -1,12 +1,12 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from 'bun:test';
-import { A_THING, EMPTY_NAME_STYLES, storedTagDefinitions, storedTagNameStyle } from './tag-store-reads.js';
+import { A_THING, EMPTY_NAME_STYLES, NamedThings, storedTagDefinitions, storedTagNameStyle } from './tag-store-reads.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
 /** @type {typeof import('./converted-user.fixture.js')} */
 let fixture;
-/** @type {typeof import('../public/scripts/hash-utils.js')} */
-let hashUtils;
+/** @type {NamedThings} */
+let things;
 /** @type {import('node:http').Server} */
 let server;
 let baseUrl;
@@ -14,7 +14,6 @@ let baseUrl;
 beforeAll(async () => {
 
     fixture = await import('./converted-user.fixture.js');
-    hashUtils = await import('../public/scripts/hash-utils.js');
     const { router } = await import('../src/endpoints/tags.js');
     const express = (await import('express')).default;
     const app = express();
@@ -32,6 +31,7 @@ beforeAll(async () => {
 afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
+    things = new NamedThings();
     user = await fixture.emptyUser('st-tags-delete-mark-test-');
     globalThis.DATA_ROOT = user.dataRoot;
 });
@@ -58,20 +58,22 @@ function cardJson(name, tags = []) {
     });
 }
 
-async function seedCharacter(avatar, tags = []) {
-    await user.store.lib.writeCard({ avatar }, cardJson(avatar.replace(/\.png$/, ''), tags));
+async function seedCharacter(name, tags = []) {
+    const { id } = await user.store.lib.writeCard({ avatar: `${name}.png` }, cardJson(name, tags));
+    things.set(name, id);
+    return id;
 }
 
-async function seedGroup(id) {
-    await user.store.lib.writeGroup({ id, name: id, members: [], fav: false });
+async function seedHistory(name) {
+    things.set(name, await fixture.writeHistory(user.store.lib, { name }));
 }
 
 async function saveTags(ids) {
     for (const id of ids) await user.store.lib.tags.create({ id, name: `name-${id}` });
 }
 
-async function assign(id, tagId) {
-    expect((await user.store.lib.tags.assign(id, tagId)).result).toBe('ok');
+async function assign(name, tagId) {
+    expect((await user.store.lib.tags.assign(things.id(name), tagId)).result).toBe('ok');
 }
 
 async function deleteTag(id, mergeInto) {
@@ -84,28 +86,30 @@ async function listedTagIds() {
     return (await storedTagDefinitions(user.store.lib)).map(t => t.id).sort();
 }
 
-async function tagsFor(ids) {
-    return (await post('/api/tags/for', { ids })).json();
+async function tagsFor(names) {
+    return things.named(await (await post('/api/tags/for', { ids: names.map(name => String(things.id(name))) })).json());
 }
 
 async function seedLibrary() {
     await saveTags(['x', 'y', 'z', 'd']);
-    for (const c of ['c1', 'c2', 'c3', 'c4', 'c5']) await seedCharacter(`${c}.png`);
-    await seedGroup('g1');
-    await seedGroup('g2');
-    await assign('c1.png', 'x');
-    await assign('c2.png', 'x');
-    await assign('c2.png', 'y');
-    await assign('c3.png', 'y');
-    await assign('c4.png', 'z');
-    await assign('c5.png', 'd');
+    for (const c of ['c1', 'c2', 'c3', 'c4', 'c5']) await seedCharacter(c);
+    await seedHistory('g1');
+    await seedHistory('g2');
+    await assign('c1', 'x');
+    await assign('c2', 'x');
+    await assign('c2', 'y');
+    await assign('c3', 'y');
+    await assign('c4', 'z');
+    await assign('c5', 'd');
     await assign('g1', 'x');
     await assign('g2', 'z');
 }
 
+const everything = { within: { characters: true, histories: true }, sortField: 'name', limit: 100 };
+
 async function queryIds(tags) {
-    const result = await user.store.lib.query({ tags, sortField: 'name', limit: 100, includeRows: true, includeTotal: true });
-    return { ids: result.rows.map(r => (r.type === 'group' ? r.item.id : r.item.avatar)).sort(), total: result.total };
+    const result = await user.store.lib.query({ ...everything, tags, includeRows: true, includeTotal: true });
+    return { ids: result.rows.map(r => r.item.name).sort(), total: result.total };
 }
 
 describe('POST /api/tags/delete', () => {
@@ -125,7 +129,7 @@ describe('POST /api/tags/delete', () => {
         expect(await deleteTag('x', 'd')).toEqual({ result: 'ok', rejected: [{ id: 'd', reason: 'deleted' }], mergedInto: null, target: null });
 
         expect((await (await post('/api/tags/manifest')).json()).changesSeq).toBe(before);
-        expect((await tagsFor(['c1.png', 'c2.png', 'g1']))).toEqual({ 'c1.png': ['x'], 'c2.png': ['x', 'y'], g1: ['x'] });
+        expect((await tagsFor(['c1', 'c2', 'g1']))).toEqual({ c1: ['x'], c2: ['x', 'y'], g1: ['x'] });
     });
 
     test('follows a deleted merge target to its own target', async () => {
@@ -138,14 +142,14 @@ describe('POST /api/tags/delete', () => {
         await seedLibrary();
         await deleteTag('x', 'y');
         await deleteTag('y', 'z');
-        expect((await tagsFor(['c1.png', 'c2.png', 'g1']))).toEqual({ 'c1.png': ['z'], 'c2.png': ['z'], g1: ['z'] });
+        expect((await tagsFor(['c1', 'c2', 'g1']))).toEqual({ c1: ['z'], c2: ['z'], g1: ['z'] });
     });
 
     test('keeps the first merge target on a second delete', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
         expect(await deleteTag('x', 'z')).toEqual({ result: 'ok', rejected: [{ id: 'x', reason: 'deleted' }], mergedInto: null, target: null });
-        expect(await tagsFor(['c1.png'])).toEqual({ 'c1.png': ['y'] });
+        expect(await tagsFor(['c1'])).toEqual({ c1: ['y'] });
     });
 
     test('writes nothing for an unknown id', async () => {
@@ -162,29 +166,24 @@ describe('POST /api/tags/delete', () => {
     });
 });
 
-describe('tag definition reads', () => {
-});
-
 describe('entity tag lists', () => {
     test('resolves x to y once in /for', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
         await deleteTag('d');
-        expect(await tagsFor(['c1.png', 'c2.png', 'c3.png', 'c4.png', 'c5.png', 'g1', 'g2'])).toEqual({
-            'c1.png': ['y'], 'c2.png': ['y'], 'c3.png': ['y'], 'c4.png': ['z'], 'c5.png': [], g1: ['y'], g2: ['z'],
+        expect(await tagsFor(['c1', 'c2', 'c3', 'c4', 'c5', 'g1', 'g2'])).toEqual({
+            'c1': ['y'], c2: ['y'], c3: ['y'], c4: ['z'], c5: [], g1: ['y'], g2: ['z'],
         });
     });
 
-    test('hashes group rows from the resolved tag list', async () => {
+    test('hashes rows from the resolved tag list', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
-        const groupHash = hashUtils.groupDigestTagIdsHash({ tag_ids: ['y'] });
-
-        const entities = await user.store.lib.query({ sortField: 'name', limit: 100, includeRows: false, includeHashes: true });
-        expect(entities.hashRows.find(r => r.id === 'g1').tagIdsHash).toBe(groupHash);
-
-        const random = await user.store.lib.query({ sortField: 'random', seed: 3, limit: 100, includeRows: false, includeHashes: true });
-        expect(random.hashRows.find(r => r.id === 'g1').tagIdsHash).toBe(groupHash);
+        for (const sort of [{}, { sortField: 'random', seed: 3 }]) {
+            const { hashRows } = await user.store.lib.query({ ...everything, ...sort, includeRows: false, includeHashes: true });
+            const [merged, own] = ['c1', 'c3'].map(name => hashRows.find(r => r.id === String(things.id(name))));
+            expect(merged.tagIdsHash).toBe(own.tagIdsHash);
+        }
     });
 
     test('resolves a merged id through merge chains', async () => {
@@ -204,27 +203,27 @@ describe('tag filters with merged tags', () => {
     test('matches rows of x when including y', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
-        expect(await queryIds({ include: ['y'] })).toEqual({ ids: ['c1.png', 'c2.png', 'c3.png', 'g1'], total: 4 });
+        expect(await queryIds({ include: ['y'] })).toEqual({ ids: ['c1', 'c2', 'c3', 'g1'], total: 4 });
     });
 
     test('includes y when including x', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
-        expect(await queryIds({ include: ['x'] })).toEqual({ ids: ['c1.png', 'c2.png', 'c3.png', 'g1'], total: 4 });
+        expect(await queryIds({ include: ['x'] })).toEqual({ ids: ['c1', 'c2', 'c3', 'g1'], total: 4 });
     });
 
     test('counts x and y as one tag in and-mode', async () => {
         await seedLibrary();
-        await assign('c1.png', 'z');
+        await assign('c1', 'z');
         await deleteTag('x', 'y');
-        expect(await queryIds({ include: ['y', 'z'], mode: 'and' })).toEqual({ ids: ['c1.png'], total: 1 });
-        expect(await queryIds({ include: ['x', 'y'], mode: 'and' })).toEqual({ ids: ['c1.png', 'c2.png', 'c3.png', 'g1'], total: 4 });
+        expect(await queryIds({ include: ['y', 'z'], mode: 'and' })).toEqual({ ids: ['c1'], total: 1 });
+        expect(await queryIds({ include: ['x', 'y'], mode: 'and' })).toEqual({ ids: ['c1', 'c2', 'c3', 'g1'], total: 4 });
     });
 
     test('excludes rows of x when excluding y', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
-        expect(await queryIds({ exclude: ['y'] })).toEqual({ ids: ['c4.png', 'c5.png', 'g2'], total: 3 });
+        expect(await queryIds({ exclude: ['y'] })).toEqual({ ids: ['c4', 'c5', 'g2'], total: 3 });
     });
 
     test('ignores a tag deleted without a target', async () => {
@@ -232,17 +231,17 @@ describe('tag filters with merged tags', () => {
         await deleteTag('d');
         expect(await queryIds({ include: ['d'] })).toEqual({ ids: [], total: 0 });
         expect(await queryIds({ include: ['d', 'z'], mode: 'and' })).toEqual({ ids: [], total: 0 });
-        expect(await queryIds({ include: ['d', 'z'], mode: 'or' })).toEqual({ ids: ['c4.png', 'g2'], total: 2 });
-        expect(await queryIds({ exclude: ['d'] })).toEqual({ ids: ['c1.png', 'c2.png', 'c3.png', 'c4.png', 'c5.png', 'g1', 'g2'], total: 7 });
+        expect(await queryIds({ include: ['d', 'z'], mode: 'or' })).toEqual({ ids: ['c4', 'g2'], total: 2 });
+        expect(await queryIds({ exclude: ['d'] })).toEqual({ ids: ['c1', 'c2', 'c3', 'c4', 'c5', 'g1', 'g2'], total: 7 });
     });
 
     test('applies to an id list with a tag filter', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
-        const result = await user.store.lib.query({ ids: ['c1.png', 'c4.png', 'g1'], tags: { include: ['y'] }, sortField: 'name', limit: 100 });
-        expect(result.rows.map(r => (r.type === 'group' ? r.item.id : r.item.avatar)).sort()).toEqual(['c1.png', 'g1']);
-        const andResult = await user.store.lib.query({ ids: ['c1.png', 'c2.png'], tags: { include: ['x', 'y'], mode: 'and' }, sortField: 'name', limit: 100, includeGroups: false });
-        expect(andResult.rows.map(r => r.item.avatar).sort()).toEqual(['c1.png', 'c2.png']);
+        const among = async (/** @type {string[]} */ names, /** @type {object} */ tags) =>
+            (await user.store.lib.query({ ...everything, ids: names.map(name => things.id(name)), tags })).rows.map(r => r.item.name).sort();
+        expect(await among(['c1', 'c4', 'g1'], { include: ['y'] })).toEqual(['c1', 'g1']);
+        expect(await among(['c1', 'c2'], { include: ['x', 'y'], mode: 'and' })).toEqual(['c1', 'c2']);
     });
 });
 
@@ -250,8 +249,8 @@ describe('usage counts', () => {
 
     test('keeps a target used only through x from pruning', async () => {
         await saveTags(['x', 'y', 'u']);
-        await seedCharacter('c1.png');
-        await assign('c1.png', 'x');
+        await seedCharacter('c1');
+        await assign('c1', 'x');
         await deleteTag('x', 'y');
         expect((await (await post('/api/tags/unused-count')).json()).count).toBe(1);
         const pruned = await (await post('/api/tags/prune', { limit: 10 })).json();
@@ -265,27 +264,25 @@ describe('writes naming a deleted tag', () => {
     test('removes nothing when unassigning x', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
-        expect(await user.store.lib.tags.unassign('c2.png', 'x')).toBe('deleted');
-        const routed = await post('/api/tags/unassign', { id: 'c1.png', tagId: 'x' });
+        expect(await user.store.lib.tags.unassign(things.id('c2'), 'x')).toBe('deleted');
+        const routed = await post('/api/tags/unassign', { id: String(things.id('c1')), tagId: 'x' });
         expect(await routed.json()).toEqual({ result: 'ok', rejected: [{ id: 'x', reason: 'deleted' }] });
-        expect(await tagsFor(['c1.png', 'c2.png'])).toEqual({ 'c1.png': ['y'], 'c2.png': ['y'] });
+        expect(await tagsFor(['c1', 'c2'])).toEqual({ c1: ['y'], c2: ['y'] });
     });
 
     test('resolves a card tag named like x to y', async () => {
         await saveTags(['x', 'y']);
         await deleteTag('x', 'y');
-        await seedCharacter('card.png', ['name-x']);
-        const seeded = await user.store.lib.tags.seedCardTags('card.png');
+        const seeded = await user.store.lib.tags.seedCardTags(await seedCharacter('card', ['name-x']));
         expect(seeded.tagIds).toEqual(['y']);
         expect(seeded.tagDefinitions.map(t => t.id)).toEqual(['y']);
-        expect(await tagsFor(['card.png'])).toEqual({ 'card.png': ['y'] });
+        expect(await tagsFor(['card'])).toEqual({ card: ['y'] });
     });
 
     test('does not resolve a card tag to a tag deleted without a target', async () => {
         await saveTags(['d']);
         await deleteTag('d');
-        await seedCharacter('card.png', ['name-d']);
-        const seeded = await user.store.lib.tags.seedCardTags('card.png');
+        const seeded = await user.store.lib.tags.seedCardTags(await seedCharacter('card', ['name-d']));
         expect(seeded.tagIds).toHaveLength(1);
         expect(seeded.tagIds[0]).not.toBe('d');
         expect(seeded.tagDefinitions[0].name).toBe('name-d');

@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeAll, beforeEach, afterEach, jest } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { A_THING, storedTagDefinitions } from './tag-store-reads.js';
+import { A_THING, NamedThings, storedTagDefinitions } from './tag-store-reads.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
@@ -9,12 +9,15 @@ let user;
 let fixture;
 /** @type {import('../src/users.js').UserDirectoryList} */
 let directories;
+/** @type {NamedThings} */
+let things;
 
 beforeAll(async () => {
     fixture = await import('./converted-user.fixture.js');
 });
 
 beforeEach(async () => {
+    things = new NamedThings();
     user = await fixture.emptyUser('st-settings-tags-import-test-');
     directories = user.directories;
     globalThis.DATA_ROOT = user.dataRoot;
@@ -28,10 +31,8 @@ afterEach(async () => {
 
 const migrate = () => user.store.lib.tags.importSettingsTags(directories);
 
-/** @param {string} key */
-async function tagIdsOf(key) {
-    return (await user.store.lib.tags.tagIdsFor([key]))[key] ?? [];
-}
+/** @param {string} name */
+const tagIdsOf = name => user.store.lib.tags.carriedBy(things.id(name));
 
 function cardJson() {
     return JSON.stringify({
@@ -43,8 +44,8 @@ function cardJson() {
 }
 
 async function seedEntities() {
-    await user.store.lib.writeCard({ avatar: 'Bob.png' }, cardJson());
-    await user.store.lib.writeGroup({ id: 'group1', name: 'G', members: [] });
+    things.set('Bob.png', (await user.store.lib.writeCard({ avatar: 'Bob.png' }, cardJson())).id);
+    things.set('Trio', await fixture.writeHistory(user.store.lib, { name: 'Trio' }));
 }
 
 /** @param {string} name */
@@ -87,7 +88,7 @@ describe('tags.importSettingsTags', () => {
             { id: 't2', name: 'alpha' },
             { id: 't3', name: 'Mid', sort_order: 5 },
         ];
-        const tagMap = { 'Bob.png': ['t1', 't2'], group1: ['t3'] };
+        const tagMap = { 'Bob.png': ['t1', 't2'], [`history-${things.id('Trio')}`]: ['t3'] };
         const tagsText = writeKeyFile('tags', tags);
         const tagMapText = writeKeyFile('tag_map', tagMap);
 
@@ -98,7 +99,7 @@ describe('tags.importSettingsTags', () => {
         expect(defs.t2).toEqual({ id: 't2', name: 'alpha', sort_order: 6, thing: A_THING });
         expect(defs.t1).toEqual({ id: 't1', name: 'Zeta', sort_order: 7, thing: A_THING });
         expect([...await tagIdsOf('Bob.png')].sort()).toEqual(['t1', 't2']);
-        expect(await tagIdsOf('group1')).toEqual(['t3']);
+        expect(await tagIdsOf('Trio')).toEqual(['t3']);
 
         expect(fs.existsSync(keyFilePath('tags.json'))).toBe(false);
         expect(fs.existsSync(keyFilePath('tag_map.json'))).toBe(false);
