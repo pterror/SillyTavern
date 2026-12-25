@@ -206,7 +206,7 @@ pub(super) fn check(s: &Store, when: &str) {
                 "{when}: size of what {c} says"
             );
             for sort in [library::LAST_CHAT, library::CHAT_SIZE] {
-                let Some((kind, place)) = library::kind_sort_key(v, c, sort)? else { continue };
+                let Some((kind, place)) = library::listed_sort_key(v, c, sort)? else { continue };
                 let p = library::order_prefix(&library::Scope::All, sort, kind, false);
                 let mut own = Vec::new();
                 for (k, _) in v.scan(&p, &key::prefix_end(&p), usize::MAX)? {
@@ -513,9 +513,11 @@ fn deleting_a_character_takes_the_chats_nobody_else_is_in() {
     ])
     .unwrap();
     s.derived(|v| {
-        assert_eq!(who::sole_chats(v, 1)?, (vec![50], vec![7]), "a line of a chat others are in elsewhere");
-        assert_eq!(who::sole_chats(v, 2)?, (vec![], vec![]));
-        assert_eq!(who::sole_chats(v, 5)?, (vec![], vec![]), "chats of the one the user plays are the others'");
+        assert_eq!(who::sole_chats(v, &[1])?, [(vec![50], vec![7])], "a line of a chat others are in elsewhere");
+        assert_eq!(who::sole_chats(v, &[2])?, [(vec![], vec![])]);
+        assert_eq!(who::sole_chats(v, &[1, 2])?, [(vec![50], vec![7]), (vec![51], vec![])], "the last one of a chat");
+        assert_eq!(who::sole_chats(v, &[2, 1])?, [(vec![], vec![]), (vec![50, 51], vec![])]);
+        assert_eq!(who::sole_chats(v, &[5])?, [(vec![], vec![])], "chats of the one the user plays are the others'");
         Ok(())
     })
     .unwrap();
@@ -528,7 +530,7 @@ fn deleting_a_character_takes_the_chats_nobody_else_is_in() {
     .unwrap();
     settle(&s);
     s.derived(|v| {
-        assert_eq!(who::sole_chats(v, 2)?, (vec![51], vec![]), "the other one there is already deleted");
+        assert_eq!(who::sole_chats(v, &[2])?, [(vec![51], vec![])], "the other one there is already deleted");
         assert!(who::lines(v, 1, None, 10)?.iter().all(|l| l.history == 51 && l.at < Some(7)));
         Ok(())
     })

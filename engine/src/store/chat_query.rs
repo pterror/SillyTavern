@@ -941,12 +941,12 @@ pub fn entity_changes(view: &View, after: u64, limit: usize) -> Result<Js, Store
     ]))
 }
 
-pub fn library_named(view: &View, kind: u64, name: &[u8], limit: usize) -> Result<Js, StoreError> {
+pub fn library_named(view: &View, listed: &[super::library::Listed], name: &[u8], limit: usize) -> Result<Js, StoreError> {
     use super::library::{BY_NAME, Scope, fold_name, order_prefix};
     let folded = fold_name(name);
     let mut out = Vec::new();
-    for fav in [false, true] {
-        let mut p = order_prefix(&Scope::All, BY_NAME, kind, fav);
+    for (listed, fav) in listed.iter().flat_map(|l| [(*l, false), (*l, true)]) {
+        let mut p = order_prefix(&Scope::All, BY_NAME, listed, fav);
         crate::keyspace::val::put_bytes(&mut p, &folded);
         for (k, _) in view.scan(&p, &key::prefix_end(&p), limit.saturating_sub(out.len()))? {
             let mut at = p.len();

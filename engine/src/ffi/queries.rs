@@ -87,7 +87,8 @@ pub fn library_query_from_js(q: &Obj, sorted: bool) -> Result<library_query::Que
     };
     let filter = Filter {
         characters: q.get::<bool>("characters")?.unwrap_or(false),
-        groups: q.get::<bool>("groups")?.unwrap_or(false),
+        personas: q.get::<bool>("personas")?.unwrap_or(false),
+        histories: q.get::<bool>("histories")?.unwrap_or(false),
         fav: q.get::<bool>("fav")?,
         all_tags: tags("allTags")?,
         any_tags: tags("anyTags")?,
@@ -603,14 +604,22 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
             Box::new(move |s| s.chat_query(|v| cr::recent(v, before, limit)))
         }
         "libraryNamed" => {
-            let (kind, limit) = (req_integer(a, "type")?, limit(a)?);
+            let limit = limit(a)?;
+            let on = |list: &str| a.get::<bool>(list).map(|v| v.unwrap_or(false));
+            let listed: Vec<_> = library_query::listings(&library_query::Filter {
+                characters: on("characters")?,
+                personas: on("personas")?,
+                histories: on("histories")?,
+                ..Default::default()
+            })
+            .collect();
             let name = string(
                 "name",
                 a.get::<&Arg>("name")?
                     .ok_or_else(|| invalid("libraryNamed: name is missing".into()))?,
             )?;
             Box::new(move |s| {
-                s.chat_query(|v| cr::library_named(v, kind, &name, limit))
+                s.chat_query(|v| cr::library_named(v, &listed, &name, limit))
             })
         }
         "localImportMtimes" => {
@@ -750,8 +759,8 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
             })
         }
         "soleChats" => {
-            let character = req_integer(a, "character")?;
-            Box::new(move |s| s.chat_query(|v| crate::store::who::sole_chats_js(v, character)))
+            let characters = integers(a, "characters")?;
+            Box::new(move |s| s.chat_query(|v| crate::store::who::sole_chats_js(v, &characters)))
         }
         "erased" => {
             let ids = integers(a, "ids")?;

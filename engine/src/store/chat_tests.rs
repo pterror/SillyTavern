@@ -2174,7 +2174,7 @@ fn stats_count_today_and_place_owner() {
                 Some(size as f64)
             );
             for sort in [library::LAST_CHAT, library::CHAT_SIZE] {
-                let (kind, sk) = library::kind_sort_key(v, e, sort)?.unwrap();
+                let (kind, sk) = library::listed_sort_key(v, e, sort)?.unwrap();
                 let mut k = library::order_prefix(&library::Scope::All, sort, kind, false);
                 k.extend_from_slice(&sk);
                 crate::keyspace::val::put_u64(&mut k, e);

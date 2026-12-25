@@ -463,8 +463,8 @@ fn numbered(s: &Store, book: u64) -> Vec<u64> {
     s.derived(|v| {
         let mut all = Vec::new();
         for fav in [false, true] {
-            let n = library::counter(v, &library::count_key(&scope, CHARACTER, fav))?;
-            let p = library::rand_prefix(&scope, CHARACTER, fav);
+            let n = library::counter(v, &library::count_key(&scope, library::Listed::Character, fav))?;
+            let p = library::rand_prefix(&scope, library::Listed::Character, fav);
             let found = v.scan(&p, &key::prefix_end(&p), usize::MAX)?;
             assert_eq!(found.len() as i64, n);
             for (i, (_, e)) in found.iter().enumerate() {

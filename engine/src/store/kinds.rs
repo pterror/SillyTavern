@@ -867,7 +867,7 @@ impl Deriver for TextValue {
                 super::book_stats::value_changed(view, out, entity, f, true, None)?;
                 library::drop_json(view, out, entity, f)?;
                 library::text_changed(view, out, entity, f, Some(bytes(rec, 2)))?;
-                tags::field_written(view, out, entity, at, f, Written::Text(bytes(rec, 2)))?;
+                library::field_written(view, out, entity, at, f, Written::Text(bytes(rec, 2)))?;
             }
             Owner::Message(m) => {
                 super::chat::edit_activity(
@@ -1009,7 +1009,7 @@ impl Deriver for TextEdit {
                 Owner::Entity(entity) => {
                     super::searched::text_written(view, out, entity, f, Some(&old), Some(&new))?;
                     library::text_changed(view, out, entity, f, Some(&new))?;
-                    tags::field_written(view, out, entity, at, f, Written::Text(&new))?;
+                    library::field_written(view, out, entity, at, f, Written::Text(&new))?;
                 }
                 Owner::Message(m) => {
                     super::chat::text_changed(view, out, m, f, Some(&old), Some(&new))?
