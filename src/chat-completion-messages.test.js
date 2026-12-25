@@ -92,7 +92,7 @@ test('buildChatCompletionMessages leaves a gap for an IGNORE_SYMBOL message', ()
 });
 
 test('buildChatCompletionMessages never prepends names with character_names_behavior.NONE', () => {
-    const chat = [{ is_user: false, mes: 'hey', name: 'Bot', extra: {}, force_avatar: 'x' }];
+    const chat = [{ is_user: false, mes: 'hey', name: 'Bot', extra: {} }];
     const messages = buildChatCompletionMessages(chat, {
         severalPresent: true, name1: 'User', namesBehavior: character_names_behavior.NONE,
     });
@@ -100,7 +100,7 @@ test('buildChatCompletionMessages never prepends names with character_names_beha
 });
 
 test('buildChatCompletionMessages never prepends names with character_names_behavior.COMPLETION', () => {
-    const chat = [{ is_user: false, mes: 'hey', name: 'Bot', extra: {}, force_avatar: 'x' }];
+    const chat = [{ is_user: false, mes: 'hey', name: 'Bot', extra: {} }];
     const messages = buildChatCompletionMessages(chat, {
         severalPresent: true, name1: 'User', namesBehavior: character_names_behavior.COMPLETION,
     });
@@ -135,24 +135,24 @@ test('buildChatCompletionMessages skips the user\'s name in a group by default',
     assert.equal(messages[0].content, 'hey');
 });
 
-test('buildChatCompletionMessages prepends the name for force_avatar outside a group', () => {
-    const chat = [{ is_user: false, mes: 'hey', name: 'Someone', extra: {}, force_avatar: 'avatar.png' }];
+test('buildChatCompletionMessages prepends the name of another speaker than the one replying', () => {
+    const chat = [{ is_user: false, mes: 'hey', name: 'Someone', extra: {}, speaker: '7' }];
     const messages = buildChatCompletionMessages(chat, {
         severalPresent: false, name1: 'User', namesBehavior: character_names_behavior.DEFAULT,
     });
     assert.equal(messages[0].content, 'Someone: hey');
 });
 
-test('buildChatCompletionMessages skips the narrator\'s name despite force_avatar', () => {
-    const chat = [{ is_user: false, mes: 'hey', name: 'Someone', extra: { type: 'narrator' }, force_avatar: 'avatar.png' }];
+test('buildChatCompletionMessages skips the narrator\'s name whoever speaks', () => {
+    const chat = [{ is_user: false, mes: 'hey', name: 'Someone', extra: { type: 'narrator' }, speaker: '7' }];
     const messages = buildChatCompletionMessages(chat, {
         severalPresent: false, name1: 'User', namesBehavior: character_names_behavior.DEFAULT,
     });
     assert.equal(messages[0].content, 'hey');
 });
 
-test('buildChatCompletionMessages skips the user\'s name despite force_avatar', () => {
-    const chat = [{ is_user: false, mes: 'hey', name: 'User', extra: {}, force_avatar: 'avatar.png' }];
+test('buildChatCompletionMessages skips the user\'s name whoever speaks', () => {
+    const chat = [{ is_user: false, mes: 'hey', name: 'User', extra: {}, speaker: '7' }];
     const messages = buildChatCompletionMessages(chat, {
         severalPresent: false, name1: 'User', namesBehavior: character_names_behavior.DEFAULT,
     });
