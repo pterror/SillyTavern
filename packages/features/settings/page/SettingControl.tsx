@@ -19,9 +19,9 @@ import {
 import type { Child, View } from '@st/kit';
 import { text } from '@st/protocol/text';
 import { tokenOf } from '../protocol.ts';
-import type { Control, Editor, ShownSetting } from '../settings-index.js';
+import type { Control, ShownSetting } from '../settings-index.js';
 import { useEditors } from './editors.ts';
-import type { EditorComponent } from './editors.ts';
+import type { EditorComponent, Editors } from './editors.ts';
 import { shownSetting, useSetting } from './setting.ts';
 import { useTokenPreview } from './token-preview.ts';
 import type { SettingState, StatedAt } from './setting.ts';
@@ -46,7 +46,7 @@ function controlOf(
     setting: string,
     control: Control,
     state: SettingState,
-    editorOf: (editor: Editor) => EditorComponent | null,
+    editorOf: (editor: keyof Editors) => EditorComponent | null,
     preview: (value: unknown) => void,
 ): Child {
     switch (control.kind) {
@@ -134,6 +134,8 @@ function controlOf(
         case 'list':
             return <ChipsField value={asList(state.value())} disabled={state.disabled()} onChange={state.set} />;
         case 'pick': {
+            const Own = editorOf(`pick:${control.from}`);
+            if (Own !== null) return <Own setting={setting} value={state.value()} onChange={state.set} />;
             const options = () =>
                 (state.pick()?.options ?? []).map((option) => ({ id: option.value, label: text`${option.label}` }));
             const secret = () => state.pick()?.secret === true;
