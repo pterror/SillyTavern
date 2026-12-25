@@ -753,6 +753,20 @@ test("a pick's options come from its source in the registry, fetched once per ke
     expect((await w.parts())[0]!.picks['connection/model']).toBeUndefined();
 });
 
+test('the status is that of the connection in use, whatever levels the page shows', async () => {
+    const w = world({
+        status: {
+            tag: 'connection',
+            key: ({ values }) => String(values['connection/url'] ?? ''),
+            run: async ({ values }) =>
+                values['connection/url'] === 'http://up' ? OK_M : { state: 'failed', error: data('No service.') },
+        },
+    });
+    w.levels.user['connection/url'] = 'http://up';
+    await w.act('settings.range', { from: 'default', to: 'default' });
+    expect((await w.parts()).at(-1)!.status?.status).toEqual(OK_M);
+});
+
 test('the status is checked again when the settings it reads change, and a later read of the tab wins', async () => {
     const runs: string[] = [];
     const forces: boolean[] = [];

@@ -498,17 +498,19 @@ export function settingsFeature(
         const read = (reads.get(context.session) ?? 0) + 1;
         reads.set(context.session, read);
         const at = await liveAt(context, await tabRange(context));
+        // The connection is checked as the tab uses it, whatever part of its levels the page shows.
+        const inUse = await liveAt(context, FULL_RANGE);
         const kept = resultsOf(context.user);
         const jobs: { key: string; run: () => Promise<Fetched> }[] = [];
         // This read's results, failed ones included.
         const done = new Map<string, unknown>();
         const resultOf = (key: string) => (done.has(key) ? done.get(key) : kept.get(key)?.value);
-        const statusKey = status === undefined ? '' : `status\u0000${status.key(at)}`;
+        const statusKey = status === undefined ? '' : `status\u0000${status.key(inUse)}`;
         if (status !== undefined)
             jobs.push({
                 key: statusKey,
                 run: () =>
-                    status.run(at).then(
+                    status.run(inUse).then(
                         (value) => ({ value, failed: value.state === 'failed' }),
                         (error: unknown) => ({ value: { state: 'failed', error: failure(error) }, failed: true }),
                     ),
@@ -550,6 +552,7 @@ export function settingsFeature(
         await new Promise((resolve) => setTimeout(resolve, settleMs));
         if (reads.get(context.session) !== read) return;
         at.force = forced.delete(context.user.handle);
+        inUse.force = at.force;
         const pending = new Map(
             missing.map(({ key, run }) => [
                 key,
@@ -693,7 +696,9 @@ export function settingsFeature(
                 const selects = samplerSelectsOf(own.values);
                 const now = selects[backend] ?? { manual: false, visible: [] };
                 selects[backend] = { manual: change.manual ?? now.manual, visible: change.visible ?? now.visible };
-                return written([SAMPLER_SELECT])(await ports.write(context, character, range, [[SAMPLER_SELECT, selects]]));
+                return written([SAMPLER_SELECT])(
+                    await ports.write(context, character, range, [[SAMPLER_SELECT, selects]]),
+                );
             },
             'settings.samplers.reset': async (context, { backend }) => {
                 const character = await ports.characterOf(context);
@@ -703,7 +708,9 @@ export function settingsFeature(
                 const of = backend ?? (own.connection ?? NO_CONNECTION).textType;
                 if (of === '') return { rejected: NO_BACKEND };
                 delete selects[of];
-                return written([SAMPLER_SELECT])(await ports.write(context, character, range, [[SAMPLER_SELECT, selects]]));
+                return written([SAMPLER_SELECT])(
+                    await ports.write(context, character, range, [[SAMPLER_SELECT, selects]]),
+                );
             },
             // Migrates selections from the page's local storage into the user level; existing backends are kept.
             'settings.samplers.import': async (context, byBackend) => {
