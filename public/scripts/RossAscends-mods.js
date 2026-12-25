@@ -10,8 +10,6 @@ import { Bowser } from '../lib.js';
 import {
     online_status,
     is_send_press,
-    saveSettingsDebounced,
-    selectCharacterByAvatar,
     menu_type,
     isSwipingAllowed,
     cardToGreetingsModel,
@@ -19,7 +17,7 @@ import {
     editMessage,
     messageIdOf,
 } from '../script.js';
-import { active_character, active_group, setActiveCharacter, setActiveGroup } from './app-selection-state.js';
+import { setActiveCharacter, setActiveGroup } from './app-selection-state.js';
 import { main_api, max_context } from './generation-params.js';
 import { charactersStore } from './character-store.js';
 
@@ -28,15 +26,12 @@ import {
     sendOnEnter,
 } from './power-user.js';
 
-import { openGroupById } from './group-chats.js';
-import { applyTagsOnCharacterSelect } from './tags.js';
 import { debounce } from './utils.js';
 import { oai_settings } from './chat-completion-settings.js';
 import { renderCountBasis } from './tokenizer-notices.js';
 import { debounce_timeout, SWIPE_SOURCE } from './constants.js';
 
 import { Popup } from './popup.js';
-import { hasChatTab } from './tab-session.js';
 
 var SelectedCharacterTab = document.getElementById('rm_button_selected_ch');
 
@@ -265,35 +260,6 @@ async function RA_CountCharTokens() {
     $('#result_info_text').toggleClass('neutral_warning', showWarning);
     $('#chartokenwarning').toggle(showWarning);
 }
-/** Renders the chat tab's chat; no-op if this window has no chat tab. */
-async function RA_autoloadchat() {
-    if (!hasChatTab()) return;
-    if (active_character !== null && active_character !== undefined) {
-        const found = await selectCharacterByAvatar(String(active_character), { toastMissing: false, inTab: true });
-        if (found) {
-            applyTagsOnCharacterSelect();
-        } else {
-            setActiveCharacter(null);
-            saveSettingsDebounced('active_character', 'active_group');
-            console.warn(`Currently active character with ID ${active_character} not found. Resetting to no active character.`);
-        }
-    }
-
-    if (active_group !== null && active_group !== undefined) {
-        if (active_character) {
-            console.warn('Active character and active group are both set. Only active character will be loaded. Resetting active group.');
-            setActiveGroup(null);
-            saveSettingsDebounced('active_character', 'active_group');
-        } else {
-            const result = await openGroupById(String(active_group), { inTab: true });
-            if (!result) {
-                setActiveGroup(null);
-                saveSettingsDebounced('active_character', 'active_group');
-                console.warn(`Currently active group with ID ${active_group} not found. Resetting to no active group.`);
-            }
-        }
-    }
-}
 
 //changes input bar and send button display depending on connection status
 function RA_checkOnlineStatus() {
@@ -366,8 +332,6 @@ const chatBlock = document.getElementById('chat');
 export function initRossMods() {
     checkStatusDebounced();
     eventSource.on(event_types.ONLINE_STATUS_CHANGED, () => checkStatusDebounced());
-
-    RA_autoloadchat();
 
     $(document).on('click', '.character_select', function () {
         const characterId = $(this).attr('data-avatar');
