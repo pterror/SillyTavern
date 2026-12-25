@@ -15,18 +15,9 @@ afterEach(() => {
 const under = (message: string): Draft['owner'] => ({ message });
 const fileAt = (url: string): WaitingFile => ({ list: 'files', entry: { url } });
 const urlOf = ({ entry }: WaitingFile) => entry.url;
-/** Whether `changes`, all against the text before them, can have led to `text`; the server refuses others. */
-const fits = (text: string, changes: readonly DraftChange[]) => {
-    let shift = 0;
-    let end = 0;
-    return changes.every(({ from, to, insert, deleted }) => {
-        const isInOrder = from >= end;
-        const at = from + shift;
-        shift += insert.length - deleted.length;
-        end = to;
-        return isInOrder && text.slice(at, at + insert.length) === insert;
-    });
-};
+/** `text` after `changes`, whose places are all in the text before any of them. */
+const applied = (text: string, changes: readonly DraftChange[]) =>
+    changes.toReversed().reduce((now, { from, to, insert }) => now.slice(0, from) + insert + now.slice(to), text);
 
 // A server that keeps unsent text by its owner and shows a write before it answers it.
 // `afterWrite`: what happens there between the two.
@@ -52,7 +43,8 @@ function setup(
                 files.set(keyOf(owner), [...now.filter((each) => !remove.includes(each)), ...add.map(urlOf)]);
             } else {
                 const { owner, text, changes, change } = payload as Actions['chats.draft'];
-                if (!fits(text, changes)) return { ok: false, error: 'The changes don’t fit the text.' };
+                if (options.afterWrite === undefined && applied(kept.get(keyOf(owner)) ?? '', changes) !== text)
+                    return { ok: false, error: 'The changes don’t fit the text.' };
                 kept.set(keyOf(owner), text);
                 includes = change ?? includes;
                 options.afterWrite?.(kept);
@@ -146,7 +138,9 @@ test('what is typed a key at a time is shown and kept once', async () => {
 test('what was typed just now is taken out, and can be put back', async () => {
     const { box, type, isShown, isKept } = setup({ kept: { a: 'So: ' } });
     await isShown('So: ');
-    type('/trigger bob');
+    type('/');
+    await Promise.resolve();
+    type('trigger bob');
     expect(await box.clear()).toMatchObject({ ok: true });
     await isShown('');
     await isKept('a', '');
