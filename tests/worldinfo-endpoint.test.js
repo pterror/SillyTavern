@@ -1,7 +1,5 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, jest } from 'bun:test';
 
-/** @type {typeof import('../src/library-codes.js').TYPE} */
-let TYPE;
 /** @type {typeof import('../src/endpoints/worldinfo.js')} */
 let worldinfo;
 /** @type {typeof import('../src/user-stores.js')} */
@@ -9,15 +7,14 @@ let stores;
 /** @type {import('node:http').Server} */
 let server;
 let baseUrl = '';
-/** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').convertedUser>>} */
+/** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
 /** @type {any} */
 let directories;
 
 beforeAll(async () => {
-    user = await (await import('./converted-user.fixture.js')).convertedUser('st-worldinfo-test-');
+    user = await (await import('./converted-user.fixture.js')).emptyUser('st-worldinfo-test-');
     directories = user.directories;
-    ({ TYPE } = await import('../src/library-codes.js'));
     stores = await import('../src/user-stores.js');
     worldinfo = await import('../src/endpoints/worldinfo.js');
     const express = (await import('express')).default;
@@ -28,7 +25,8 @@ beforeAll(async () => {
         next();
     });
     app.use('/api/worldinfo', worldinfo.router);
-    app.use('/api/settings', (await import('../src/endpoints/settings.js')).router);
+    // Loaded by its own tests only, since it needs most of the server.
+    app.use('/api/settings', async (req, res, next) => (await import('../src/endpoints/settings.js')).router(req, res, next));
     server = app.listen(0, '127.0.0.1');
     await new Promise(resolve => server.once('listening', resolve));
     baseUrl = `http://127.0.0.1:${/** @type {any} */ (server.address()).port}`;
@@ -76,8 +74,7 @@ describe('POST /api/worldinfo/additional-books', () => {
         const data = { name: 'Extra', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [] };
         const card = (/** @type {string} */ world) => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', ...data, data: { ...data, extensions: { world } } });
         for (const name of ['First', 'X', 'Y']) await writeBook(name, {});
-        await lib.writeCard(directories, 'wi-extra.png', card('First'));
-        const [id] = await lib.ids(TYPE.character, ['wi-extra.png']);
+        const { id } = await lib.writeCard({ avatar: 'wi-extra.png' }, card('First'));
         const settingsBefore = readAllSettingsAsJson(directories);
         const op = async (/** @type {object} */ body) => postJson('/api/worldinfo/additional-books', { characterAvatar: 'wi-extra', ...body });
 
@@ -85,7 +82,7 @@ describe('POST /api/worldinfo/additional-books', () => {
         expect(await (await op({ op: 'remove', books: ['X'] })).json()).toEqual({ result: 'ok', extraBooks: ['Y'] });
         expect(await (await op({ op: 'set', books: ['X', 'First'] })).json()).toEqual({ result: 'ok', extraBooks: ['X'] });
         expect(await lib.extraBookNames(id)).toEqual(['X']);
-        expect(/** @type {any} */ ((await lib.cards(['wi-extra.png']))[0]).data.extensions.world).toBe('First');
+        expect(/** @type {any} */ ((await lib.cards([id]))[0]).data.extensions.world).toBe('First');
 
         const unknownBook = await op({ op: 'add', books: ['Nope'] });
         expect(unknownBook.status).toBe(404);
@@ -107,8 +104,7 @@ describe('/api/settings: world_info_settings.world_info', () => {
         const data = { name: 'Lore', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [] };
         const card = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', ...data, data: { ...data, extensions: { world: 'P' } } });
         for (const name of ['P', 'Q', 'R']) await lib.books.write(name, { entries: {} });
-        await lib.writeCard(directories, 'wi-lore.png', card);
-        const [id] = await lib.ids(TYPE.character, ['wi-lore.png']);
+        const { id } = await lib.writeCard({ avatar: 'wi-lore.png' }, card);
         const extra = await Promise.all(['Q', 'R'].map(name => lib.books.find(name)));
         await lib.extraLinks(id, 'add', extra.map(book => /** @type {any} */ (book).id));
         writeSettingsKeys(directories, { world_info_settings: { world_info: { globalSelect: ['P'] } } });
