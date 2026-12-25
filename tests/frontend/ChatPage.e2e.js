@@ -46,6 +46,8 @@ async function send(page, text) {
 /** @type {Awaited<ReturnType<typeof startLlamaCpp>>} */
 let mock;
 let next = 'Mock reply';
+/** Mira's id. */
+let mira = '';
 
 test.beforeEach(async ({ page }) => {
     next = 'Mock reply';
@@ -54,7 +56,7 @@ test.beforeEach(async ({ page }) => {
         pieceDelayMs: 50,
     });
     await testSetup.awaitST({ page });
-    await createCharacter(page, 'Mira', GREETING);
+    mira = JSON.parse(await createCharacter(page, 'Mira', GREETING)).character;
     await connectLlamaCpp(page, mock.url, { streaming: true });
     await pick(page, /New chat with/, 'Mira');
     await expect(chatOf(page).last).toContainText(GREETING);
@@ -159,6 +161,35 @@ test('a deleted message comes back with Undo, in its place', async ({ page }) =>
     await expect(messages).toHaveCount(3);
     await expect(messages.nth(1)).toContainText('First.');
     await expect(undo).toBeHidden();
+});
+
+test('a long chat can be scrolled up from its end, and stays there while a reply is written', async ({ page }) => {
+    const { messages, last, stop } = chatOf(page);
+    await send(page, 'First.');
+    await expect(last).toContainText('Mock reply 1.');
+    await page.evaluate(async (character) => {
+        const { act } = await import('/scripts/tab-session.js');
+        const { newUi } = await import('/scripts/new-ui-page.js');
+        // @ts-ignore
+        const headers = stTest.context().getRequestHeaders();
+        const answer = await fetch('/api/ui/chats.of', { method: 'POST', headers, body: JSON.stringify({ character, limit: 1 }) });
+        const [{ history, at }] = (await answer.json()).value.chats;
+        const lines = Array.from({ length: 80 }, (_, i) => ({ text: Array(i % 7 + 1).fill(`Line ${i}.`).join('\n\n') }));
+        const added = await act(newUi().tabs.chatSession(), 'messages.add', { history, after: at, messages: lines });
+        if (!added.ok) throw new Error(added.error);
+    }, mira);
+    await expect(last).toContainText('Line 79.');
+    await expect(last).toBeInViewport();
+
+    next = Array(60).fill('More').join(' ');
+    await send(page, 'Go on.');
+    await expect(stop).toBeVisible();
+    await last.hover();
+    await page.mouse.wheel(0, -100000);
+    const first = messages.filter({ hasText: GREETING });
+    await expect(first).toBeInViewport();
+    await expect(stop).toBeHidden({ timeout: 15000 });
+    await expect(first).toBeInViewport();
 });
 
 test('each tab is in its own chat, and the last point with a character is found again', async ({ page }) => {

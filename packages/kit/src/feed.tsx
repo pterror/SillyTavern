@@ -41,12 +41,13 @@ function followEnd(feed: HTMLElement): () => void {
     grown.observe(feed, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] });
     const sized = new ResizeObserver(resized);
     sized.observe(feed);
-    feed.addEventListener('scroll', scrolled, { passive: true });
+    // Before interact's own listener, which draws and measures what came into view and so changes the height.
+    feed.addEventListener('scroll', scrolled, { passive: true, capture: true });
     toEnd();
     return () => {
         grown.disconnect();
         sized.disconnect();
-        feed.removeEventListener('scroll', scrolled);
+        feed.removeEventListener('scroll', scrolled, { capture: true });
     };
 }
 
