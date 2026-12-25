@@ -14,8 +14,9 @@ use super::places::{self, Place, place_in};
 use super::chat::opt_id;
 use super::chat_query::Js;
 use super::commit_checks;
+use super::damage::readable;
 use super::derive::{Deriver, Loc, Out, View};
-use super::kinds::{dead, id, key, text_value};
+use super::kinds::{Head, Owner, dead, id, key, text_value};
 use super::order::{self, List, Where};
 use super::world_order_tree::{self as tree, CountSlot, LayeredWrites, OrderKey, ReadDerived, Tree};
 use crate::keyspace::val::{counter_value, get_u64, max_value, put_u64};
@@ -95,6 +96,11 @@ pub fn relation_kind_name(
     kind: u64,
 ) -> Result<Option<Vec<u8>>, StoreError> {
     text_value(view, book, &relation_kind_field(kind))
+}
+
+/// Whether the book defines `kind`, even if its name can't be read.
+pub fn has_relation_kind(view: &View, book: u64, kind: u64) -> Result<bool, StoreError> {
+    Ok(Head::get(view, Owner::Entity(book), &relation_kind_field(kind))?.is_some())
 }
 
 fn corrupt(why: &str) -> StoreError {
@@ -375,10 +381,13 @@ pub fn is_deleted_entry_of(view: &View, book: u64, entity: u64) -> Result<bool, 
 }
 
 /// Whether a relation of `book` may name `target`: an entry of it, now or once. Of one erased for good only its id is
-/// known, which no other entity gets.
+/// known, which no other entity gets; a bulk load refuses it, since it doesn't see whether it makes that entity elsewhere.
 pub fn may_target(view: &View, book: u64, target: u64) -> Result<bool, StoreError> {
     if is_entry_of(view, book, target)? || is_deleted_entry_of(view, book, target)? {
         return Ok(true);
+    }
+    if view.is_bulk() {
+        return Ok(false);
     }
     let next = view.get(&key::of(key::NEXT_ENTITY))?.and_then(|b| max_value(&b)).unwrap_or(0);
     Ok(target < next && super::library::entity_info(view, target)?.is_none())
@@ -650,18 +659,13 @@ fn update_strong_relation_counts(
     Ok(())
 }
 
-pub fn relations_field_written(
-    view: &View,
-    out: &mut Out,
-    place: &Place,
-    new: Option<&[u8]>,
-) -> Result<(), StoreError> {
+/// The place has the relations `now`.
+pub fn relations_written(view: &View, out: &mut Out, place: &Place, now: &RelationSet) -> Result<(), StoreError> {
     let (book, source) = (place.book, place.id);
-    let now = new.map(parse_relations_field).unwrap_or_default();
     let was = stored_relations_of_entry(view, source)?;
     let mut writes = LayeredWrites::new(view);
     let mut next = StoredRelationSet::new();
-    for ((kind, target), relation) in &now {
+    for ((kind, target), relation) in now {
         let state = match was.get(&(*kind, *target)) {
             Some(before) if before.state != RelationState::RetainedWhileSourceIsDeleted => before.state,
             _ if *target == source || writes.with_view(|view| is_entry_of(view, book, *target))? => {
@@ -742,7 +746,7 @@ fn put_back_in_use(
     Ok((changed, more))
 }
 
-/// The place's own relations are left for `relations_field_written`.
+/// The place's own relations are left for `relations_written`.
 pub fn place_came(view: &View, out: &mut Out, place: &Place) -> Result<(), StoreError> {
     let (book, entity) = (place.book, place.id);
     let mut writes = LayeredWrites::new(view);
@@ -918,11 +922,18 @@ pub fn refresh_kind_merge_state(
 ) -> Result<(), StoreError> {
     let name_present = match name_present {
         Some(present) => present,
-        None => writes.with_view(|view| relation_kind_name(view, book, kind))?.is_some(),
+        None => writes.with_view(|view| has_relation_kind(view, book, kind))?,
     };
     let merged_into = match merged_into {
         Some(into) => into,
-        None => writes.with_view(|view| relation_kind_being_merged_into(view, book, kind))?,
+        None => writes.with_view(|view| {
+            if let Some(into) = readable(view.log, || relation_kind_being_merged_into(view, book, kind))? {
+                return Ok(into);
+            }
+            let stored = view.get(&kind_being_merged_key(book, kind))?;
+            // Without the name, only whether the kind is being merged counts.
+            Ok(stored.and_then(|b| get_u64(&b, &mut 0)).or((!name_present).then_some(kind)))
+        })?,
     };
     let deleted_entries_hold_it = counter_at(writes, &relations_of_deleted_entries_count_key(book, kind))? > 0;
     match (merged_into, name_present) {

@@ -1,11 +1,11 @@
 //! Deleting and restoring what is damaged (`LogError::Damaged`). What the indexes hold of an entity is taken out by its
 //! values; where one can't be read, the indexes themselves are searched for the entity, which takes as long as they are
 //! big. Words can't be taken out of the search index that way: they stay, and searches leave the entity out while it
-//! is in the bin or gone.
+//! is in the bin or gone. For an entry all of this is about its places, which is what the indexes hold.
 
 use super::StoreError;
 use super::bin;
-use super::books::{self, LINKED};
+use super::books::{self, BOOKS, LINKED};
 use super::damage::readable;
 use super::derive::{Out, View};
 use super::kinds::key;
@@ -14,9 +14,9 @@ use crate::keyspace::Entries;
 use crate::keyspace::val::{get_bytes, get_u64, put_bytes, put_u64};
 use crate::log::format::{Record, Value, kind_by_name};
 
-/// Entity in the bin → what couldn't be read when it went there (`Left`)
+/// Entity in the bin, or place that doesn't count → what couldn't be read when it went (`Left`)
 pub const LEFT: u64 = 272;
-/// How many entities in the bin or erased from it still have words in the search index
+/// How many entities and places that are hidden or gone still have words in the search index
 pub const FOUND_BY_WORDS: u64 = 273;
 
 const CHUNK: usize = 4096;
@@ -31,7 +31,7 @@ pub struct Left {
     /// Its search fields still have their words in the index.
     pub words: bool,
     pub place: Option<State>,
-    /// Of `LINKED` and `HASH_INDEX`
+    /// Of `LINKED`, `HASH_INDEX` and `BOOKS`
     pub entries: Entries,
 }
 
@@ -136,15 +136,22 @@ fn search<T>(view: &View, prefix: &[u8], mut f: impl FnMut(&[u8], &[u8]) -> Opti
     }
 }
 
-fn all(view: &View, prefix: &[u8], is: impl Fn(&[u8], &[u8]) -> bool) -> Result<Entries, StoreError> {
+/// What `f` gives for the entries under `prefix`.
+pub fn collect<T>(
+    view: &View,
+    prefix: &[u8],
+    f: impl Fn(&[u8], &[u8]) -> Option<T>,
+) -> Result<Vec<T>, StoreError> {
     let mut out = Vec::new();
     search::<()>(view, prefix, |k, v| {
-        if is(k, v) {
-            out.push((k.to_vec(), v.to_vec()));
-        }
+        out.extend(f(k, v));
         None
     })?;
     Ok(out)
+}
+
+fn all(view: &View, prefix: &[u8], is: impl Fn(&[u8], &[u8]) -> bool) -> Result<Entries, StoreError> {
+    collect(view, prefix, |k, v| is(k, v).then(|| (k.to_vec(), v.to_vec())))
 }
 
 /// The `HASH_INDEX` keys of `e`.
@@ -153,6 +160,15 @@ pub fn hash_entries(view: &View, e: u64) -> Result<Entries, StoreError> {
     all(view, &p, |k, _| {
         let at = &mut p.len();
         get_u64(k, at).is_some() && get_bytes(k, at).is_some() && get_u64(k, at) == Some(e)
+    })
+}
+
+/// The `BOOKS` entry of `e`.
+pub fn book_entries(view: &View, e: u64) -> Result<Entries, StoreError> {
+    let p = key::of(BOOKS);
+    all(view, &p, |k, _| {
+        let at = &mut p.len();
+        get_bytes(k, at).is_some() && get_u64(k, at) == Some(e)
     })
 }
 

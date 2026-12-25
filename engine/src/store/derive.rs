@@ -154,9 +154,45 @@ pub struct Memo {
     vals: Mutex<HashMap<Vec<u8>, Option<Val>>>,
     rev: Mutex<RevPages>,
     records: Mutex<HashMap<u64, (Record, u64)>>,
+    /// Whether anything is published under a prefix of `structure_and_id`; None after one read that found nothing.
+    under: Mutex<HashMap<Vec<u8>, Option<bool>>>,
+}
+
+/// The start of a key that has a structure, an id and more. All of a new entity's values are read before they are
+/// written, so that nothing of it is published is worth knowing once instead of finding out for each.
+fn structure_and_id(key: &[u8]) -> Option<&[u8]> {
+    let mut at = 0;
+    crate::keyspace::val::get_u64(key, &mut at)?;
+    crate::keyspace::val::get_u64(key, &mut at)?;
+    (at < key.len()).then(|| &key[..at])
 }
 
 impl View<'_> {
+    /// Whether what is published is known to have no key that starts like `key`.
+    fn none_published(&self, key: &[u8]) -> Result<bool, StoreError> {
+        let (Some(m), Some(prefix)) = (self.memo, structure_and_id(key)) else {
+            return Ok(false);
+        };
+        match m.under.lock().unwrap().get(prefix) {
+            None => return Ok(false),
+            Some(Some(any)) => return Ok(!any),
+            Some(None) => {}
+        }
+        let end = super::kinds::key::prefix_end(prefix);
+        let any = match self.snap {
+            Some(s) => !s.scan_vals(prefix, &end, 1)?.is_empty(),
+            None => !self.ks.scan_vals(prefix, &end, 1)?.is_empty(),
+        };
+        m.under.lock().unwrap().insert(prefix.to_vec(), Some(any));
+        Ok(!any)
+    }
+
+    fn nothing_found(&self, key: &[u8]) {
+        if let (Some(m), Some(prefix)) = (self.memo, structure_and_id(key)) {
+            m.under.lock().unwrap().entry(prefix.to_vec()).or_insert(None);
+        }
+    }
+
     fn unpublished(&self, key: &[u8]) -> Result<Vec<Val>, StoreError> {
         let mut vals = Vec::new();
         for l in &self.layers {
@@ -206,16 +242,34 @@ impl View<'_> {
         Ok(newer.and_then(|v| v.settled(key)))
     }
 
+    /// `get` of the key numbered `n`. Nothing is published under a number from the counter at `next` on.
+    pub fn get_numbered(&self, key: &[u8], n: u64, next: &[u8]) -> Result<Option<Vec<u8>>, StoreError> {
+        if self.memo.is_some() && self.visited.is_none() {
+            let counter = self.published_val(next)?.map(|v| v.into_bytes(next));
+            if counter.and_then(|b| crate::keyspace::val::max_value(&b)).is_none_or(|first| n >= first) {
+                let new = fold(key, self.unpublished(key)?);
+                return Ok(new.and_then(|v| v.settled(key)).map(|v| v.into_bytes(key)));
+            }
+        }
+        self.get(key)
+    }
+
     fn published_val(&self, key: &[u8]) -> Result<Option<Val>, StoreError> {
         if let Some(m) = self.memo
             && let Some(v) = m.vals.lock().unwrap().get(key)
         {
             return Ok(v.clone());
         }
+        if self.none_published(key)? {
+            return Ok(None);
+        }
         let v = match self.snap {
             Some(s) => s.get_val(key)?,
             None => self.ks.get_val(key)?,
         };
+        if v.is_none() {
+            self.nothing_found(key);
+        }
         if let Some(m) = self.memo {
             m.vals.lock().unwrap().insert(key.to_vec(), v.clone());
         }
@@ -235,12 +289,37 @@ impl View<'_> {
         {
             return Ok(found.iter().take(limit).cloned().collect());
         }
+        if self.none_published_in(start, end)? {
+            return Ok(Vec::new());
+        }
         let found = match self.snap {
             Some(s) => s.scan_vals_rev(start, end, limit)?,
             None => self.ks.scan_vals_rev(start, end, limit)?,
         };
+        if found.is_empty() {
+            self.nothing_found(start);
+        }
         if let Some(m) = self.memo {
             m.rev.lock().unwrap().insert(range, (limit, found.clone()));
+        }
+        Ok(found)
+    }
+
+    fn none_published_in(&self, start: &[u8], end: &[u8]) -> Result<bool, StoreError> {
+        let within = structure_and_id(start).is_some_and(|p| end.starts_with(p) || end <= &super::kinds::key::prefix_end(p)[..]);
+        Ok(within && self.none_published(start)?)
+    }
+
+    fn published_from(&self, start: &[u8], end: &[u8], limit: usize) -> Result<Vec<(Vec<u8>, Val)>, StoreError> {
+        if self.none_published_in(start, end)? {
+            return Ok(Vec::new());
+        }
+        let found = match self.snap {
+            Some(s) => s.scan_vals(start, end, limit)?,
+            None => self.ks.scan_vals(start, end, limit)?,
+        };
+        if found.is_empty() {
+            self.nothing_found(start);
         }
         Ok(found)
     }
@@ -486,10 +565,7 @@ impl View<'_> {
                 let got = if rev {
                     self.published_rev(&from, &to, page)?
                 } else {
-                    match self.snap {
-                        Some(s) => s.scan_vals(&from, &to, page)?,
-                        None => self.ks.scan_vals(&from, &to, page)?,
-                    }
+                    self.published_from(&from, &to, page)?
                 };
                 published_done = got.len() < page;
                 if let Some((k, _)) = got.last() {

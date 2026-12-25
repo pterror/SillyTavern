@@ -110,8 +110,7 @@ async function seedLibrary() {
     await seedCharacter('c.png', true);
     await seedCharacter('d.png');
     await seedCharacter('e.png');
-    await user.store.lib.books.write('lore', { name: 'lore', entries: {} });
-    IDS.set('lore', String((await user.store.lib.books.find('lore')).id));
+    IDS.set('lore', String((await user.store.lib.books.create('lore', { name: 'lore', entries: {} })).book));
     await seedCharacter('w.png', false, 'lore');
     await seedHistory('ga', true);
     await seedHistory('gb');

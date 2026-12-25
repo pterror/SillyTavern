@@ -47,7 +47,7 @@ pub struct Filter {
     pub all_tags: Vec<u64>,
     pub any_tags: Vec<u64>,
     pub no_tags: Vec<u64>,
-    pub world: Option<Vec<u8>>,
+    pub world: Option<u64>,
     pub ranges: Vec<(RangeField, Option<f64>, Option<f64>)>,
     pub ids: Option<Vec<u64>>,
     pub not_ids: Vec<u64>,
@@ -140,14 +140,9 @@ fn resolve(view: &View, f: &Filter) -> Result<Resolved, StoreError> {
         worlds: Vec::new(),
         empty: false,
     };
-    if let Some(w) = &f.world {
-        match library::entity_by_key(view, books::BOOK, w)? {
-            Some(b) => {
-                for x in books::resolving_as(view, b)? {
-                    r.worlds.push(Scope::World(books::scope_bytes(x)));
-                }
-            }
-            None => r.empty = true,
+    if let Some(book) = f.world {
+        for x in books::resolving_as(view, book)? {
+            r.worlds.push(Scope::World(books::scope_bytes(x)));
         }
     }
     for t in &f.all_tags {
@@ -976,7 +971,7 @@ pub fn entity_with(view: &View, e: u64, only: Option<&Only>) -> Result<Option<En
             .map(|b| super::kinds::parse_pos(&b))
             .transpose()?
             .unwrap_or(0);
-        out.link = Some((b, k, version));
+        out.link = Some((r, k, version));
     }
     let hp = key::id(key::HEAD, e);
     for (hk, v) in view.scan(&hp, &key::prefix_end(&hp), usize::MAX)? {
@@ -1260,7 +1255,7 @@ pub fn entities_only(
                     v.insert((k, version)).clone()
                 }
             };
-            ent.link = Some((b, k, version));
+            ent.link = Some((r, k, version));
         }
         let text = |t: Result<usize, ()>, f: &FieldRef| -> Result<Vec<u8>, StoreError> {
             match t {

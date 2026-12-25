@@ -83,7 +83,7 @@ test('a lorebook written from what another gives has its relations in the same o
      * @param {Map<string, unknown[]>} relations by uid, to places
      */
     const lorebook = (book, relations) => [
-        { kind: 'entityCreate', entity: book, type: 3, key: `lore${book}`, added: 0 },
+        { kind: 'entityCreate', entity: book, type: 3, key: String(book), added: 0 },
         { kind: 'jsonValue', entity: book, field: 41, json: '' },
         { kind: 'textValue', entity: book, field: '\x01relationKind:1', text: 'in' },
         ...[...relations].flatMap(([uid, list], i) => {
@@ -102,19 +102,19 @@ test('a lorebook written from what another gives has its relations in the same o
         { kind: 'relationPlace', place: 154n, relationKind: IN, target: 150n, first: true },
         { kind: 'relationPlace', place: 151n, relationKind: IN, target: 150n, first: false, after: 153n },
     ]);
-    const read = (/** @type {string} */ key) => {
-        const book = store.worldBookSync(key);
+    const read = (/** @type {bigint} */ id) => {
+        const book = store.worldBookSync(id);
         const uids = new Map(book.entries.map((/** @type {any} */ e) => [e.place, Number(e.key)]));
         return { book, order: relationOrderForFile(book.relationOrders, id => uids.get(id)) };
     };
-    const { book, order } = read('lore1');
+    const { book, order } = read(1n);
     assert.deepEqual(order, [{ kind: IN, target: 0, entries: [4, 2, 3, 1] }]);
 
     const relations = new Map(book.entries.map((/** @type {any} */ e) => [e.key, e.relations ? to(250n) : []]));
     const written = [...relations].map(([uid, after]) => ({ id: 250n + BigInt(uid), before: [], after }));
     const [list] = relationListsAfter([], written);
     await store.commit([...lorebook(2n, relations), ...relationPlaces(list, order[0].entries.map(uid => 250n + BigInt(uid)))]);
-    assert.deepEqual(read('lore2').order, order);
+    assert.deepEqual(read(2n).order, order);
 
     const { lists, next } = await store.worldQuery('worldbuildingRelationOrders', { book: 2n, limit: 100 });
     assert.deepEqual([lists, next], [[{ kind: IN, target: 250n, sources: [254n, 252n, 253n, 251n] }], null]);

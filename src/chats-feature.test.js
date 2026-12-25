@@ -200,7 +200,7 @@ test('who joins, leaves or is muted at a message does so from there on', async (
 });
 
 test('a point holds values, notes and lorebooks from there on, and says where each was set', async () => {
-    await lib.books.write('Places', { entries: {} });
+    await lib.books.create('Places', { entries: {} });
     const { id: book } = /** @type {any} */ (await lib.books.find('Places'));
     const t = tab();
     await t.act('chats.start', only(bob));
@@ -413,7 +413,7 @@ test('a chat has a name, a picture and tags, is listed with who was there, and c
 });
 
 test('an entry\'s timed effect starts and ends on request', async () => {
-    await lib.books.write('Moods', { entries: { 0: { uid: 0, key: ['rain'], comment: 'Rain', content: 'Wet.', sticky: 3 } } });
+    await lib.books.create('Moods', { entries: { 0: { uid: 0, key: ['rain'], comment: 'Rain', content: 'Wet.', sticky: 3 } } });
     const book = /** @type {any} */ (await lib.books.find('Moods'));
     const [{ entity: { id: entry } }] = await lib.books.listed(book.id);
     const t = tab();

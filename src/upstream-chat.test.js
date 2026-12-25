@@ -45,8 +45,11 @@ test('among several, a message without a picture is of who has the name', async 
 });
 
 test('what the metadata says is held at the end', async () => {
-    await lib.books.write('Lore', { entries: {} });
-    const { id: book } = /** @type {any} */ (await lib.books.find('Lore'));
+    const { book: first } = await lib.books.create('Lore', { entries: {} });
+    const { book } = await lib.books.create('Lore', { entries: {} });
+    await lib.linkBook(ann, book);
+    const { metadata: ofBob } = await imported([bob], [says('Me', 'a', { is_user: true })], { world_info: 'Lore' });
+    assert.ok(`lorebook:${first}` in (ofBob ?? {}), 'the first made, as Bob has none of that name');
     const { metadata, messages, tree } = await imported([ann], [says('Me', 'a', { is_user: true })], {
         note_prompt: 'Rain.', world_info: 'Lore', persona: 'me.png', custom_background: 'url("backgrounds/a%20b.png")', scenario: 'A ship', variables: { x: 1 }, integrity: 'x',
     });

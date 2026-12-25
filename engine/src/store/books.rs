@@ -1,11 +1,13 @@
 use super::StoreError;
-use super::damage::BatchItem;
+use super::damage::{BatchItem, readable};
 use super::derive::{Deriver, Loc, Out, View};
 use super::kinds::{dead, id, key, loc_bytes, parse_loc, text_value, version, whole_json};
 use super::library::{self, entity_info, uvarint};
 use super::library_query;
 use super::bin::is_hidden;
 use super::places::Place;
+use super::unreadable;
+use crate::keyspace::Entries;
 use crate::keyspace::val::{get_u64, put_bytes, put_u64};
 use crate::log::format::{FieldRef, Record, get_uvarint, put_uvarint};
 
@@ -19,6 +21,7 @@ pub const LINKS: u64 = 4;
 
 pub const DEFINED: u64 = 41;
 
+/// `(name, book)` → 1 if it is defined, else 0: every lorebook that isn't in the recycle bin. Several can have a name.
 pub const BOOKS: u64 = 190;
 pub const LINKED: u64 = 194;
 pub const FORWARD: u64 = 195;
@@ -86,16 +89,49 @@ pub fn defined(view: &View, book: u64) -> Result<bool, StoreError> {
     is_defined(view, book)
 }
 
-pub fn defined_by_key(view: &View, k: &[u8]) -> Result<Option<u64>, StoreError> {
-    view.get(&books_key(k))?
-        .map(|b| library::parse_uvarint(&b))
-        .transpose()
+/// The lorebooks named `name` that aren't in the bin, with whether each is defined, by id.
+fn named(view: &View, name: &[u8]) -> Result<Vec<(u64, bool)>, StoreError> {
+    let prefix = named_key(name);
+    let found = view.scan(&prefix, &key::prefix_end(&prefix), usize::MAX)?;
+    found
+        .into_iter()
+        .map(|(k, v)| {
+            let book = get_u64(&k, &mut prefix.len()).ok_or_else(|| err("a name doesn't decode"))?;
+            Ok((book, v == [1]))
+        })
+        .collect()
 }
 
-fn books_key(k: &[u8]) -> Vec<u8> {
+pub fn named_js(view: &View, name: &[u8]) -> Result<Js, StoreError> {
+    let books = named(view, name)?.into_iter().map(|(book, defined)| {
+        Js::Obj(vec![("id", Js::Big(book)), ("defined", Js::Bool(defined))])
+    });
+    Ok(Js::Arr(books.collect()))
+}
+
+fn named_key(name: &[u8]) -> Vec<u8> {
     let mut out = key::of(BOOKS);
-    put_bytes(&mut out, k);
+    put_bytes(&mut out, name);
     out
+}
+
+fn book_name_key(name: &[u8], book: u64) -> Vec<u8> {
+    let mut out = named_key(name);
+    put_u64(&mut out, book);
+    out
+}
+
+fn stored_name(view: &View, book: u64) -> Result<Vec<u8>, StoreError> {
+    Ok(text_value(view, book, &FieldRef::Code(library::NAME))?.unwrap_or_default())
+}
+
+pub fn name_changed(view: &View, out: &mut Out, e: u64, new: Option<&[u8]>) -> Result<(), StoreError> {
+    if !matches!(entity_info(view, e)?, Some((BOOK, _, _))) || is_hidden(view, e)? {
+        return Ok(());
+    }
+    unlisted(view, out, e)?;
+    out.put(book_name_key(new.unwrap_or_default(), e), vec![u8::from(is_defined(view, e)?)]);
+    Ok(())
 }
 
 pub fn field_written(
@@ -108,9 +144,9 @@ pub fn field_written(
     if *f != FieldRef::Code(DEFINED) {
         return Ok(());
     }
-    let Some((BOOK, k, _)) = entity_info(view, e)? else {
+    if !matches!(entity_info(view, e)?, Some((BOOK, _, _))) {
         return Ok(());
-    };
+    }
     if !on && super::choices::is_chosen(view, e)? {
         return Err(StoreError::Rejected(format!(
             "book {e} is chosen in settings; unchoose it first"
@@ -119,41 +155,34 @@ pub fn field_written(
     if is_hidden(view, e)? {
         return Ok(());
     }
-    if on {
-        out.put(books_key(&k), uvarint(e));
-    } else {
-        out.del(books_key(&k));
-    }
+    out.put(book_name_key(&stored_name(view, e)?, e), vec![u8::from(on)]);
     Ok(())
 }
 
-/// The lorebook goes into the recycle bin.
-pub fn unlisted(view: &View, out: &mut Out, e: u64, k: &[u8]) -> Result<(), StoreError> {
-    if is_defined(view, e)? {
-        out.del(books_key(k));
+/// Takes lorebook `e` out of `BOOKS`. Gives its entry there if its name can't be read.
+pub fn unlisted(view: &View, out: &mut Out, e: u64) -> Result<Entries, StoreError> {
+    if let Some(name) = readable(view.log, || stored_name(view, e))? {
+        out.del(book_name_key(&name, e));
+        return Ok(Vec::new());
     }
+    let entries = unreadable::book_entries(view, e)?;
+    for (k, _) in &entries {
+        out.del(k.clone());
+    }
+    Ok(entries)
+}
+
+/// The lorebook comes back from the recycle bin.
+pub fn listed(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError> {
+    out.put(book_name_key(&stored_name(view, e)?, e), vec![u8::from(is_defined(view, e)?)]);
     Ok(())
 }
 
 pub fn created(view: &View, out: &mut Out, e: u64, k: &[u8]) -> Result<(), StoreError> {
-    if is_defined(view, e)? {
-        out.put(books_key(k), uvarint(e));
+    if k != e.to_string().as_bytes() {
+        return Err(StoreError::Rejected(format!("book {e}: its key must be its id")));
     }
-    Ok(())
-}
-
-pub fn rekeyed(
-    view: &View,
-    out: &mut Out,
-    e: u64,
-    old: &[u8],
-    new: &[u8],
-) -> Result<(), StoreError> {
-    if is_defined(view, e)? {
-        out.del(books_key(old));
-        out.put(books_key(new), uvarint(e));
-    }
-    Ok(())
+    listed(view, out, e)
 }
 
 pub fn touched(view: &View, out: &mut Out, e: u64, at: Loc) -> Result<(), StoreError> {
@@ -689,12 +718,12 @@ pub fn reject_referenced(view: &View, e: u64) -> Result<(), StoreError> {
     Ok(())
 }
 
-pub fn book_deleted(view: &View, out: &mut Out, e: u64, k: &[u8]) -> Result<(), StoreError> {
+pub fn book_deleted(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError> {
+    if !is_hidden(view, e)? {
+        unlisted(view, out, e)?;
+    }
     if view.get(&key::id(FORWARD, e))?.is_some() {
         return Ok(());
-    }
-    if !is_hidden(view, e)? {
-        unlisted(view, out, e, k)?;
     }
     for from in resolving_as(view, e)?.into_iter().skip(1) {
         let fk = key::id(FORWARD, from);
@@ -719,27 +748,38 @@ pub fn deriver(kind: &str) -> Option<&'static dyn Deriver> {
 
 use super::chat_query::Js;
 
-pub fn books_page(view: &View, after: Option<&[u8]>, limit: usize) -> Result<Js, StoreError> {
+/// Defined lorebooks by name and id, after the lorebook `after`.
+pub fn books_page(view: &View, after: Option<(&[u8], u64)>, limit: usize) -> Result<Js, StoreError> {
     let prefix = key::of(BOOKS);
-    let start = match after {
-        Some(a) => {
-            let mut k = books_key(a);
-            k.push(0);
-            k
-        }
-        None => prefix.clone(),
+    let end = key::prefix_end(&prefix);
+    let past = |mut k: Vec<u8>| {
+        k.push(0);
+        k
     };
-    let found = view.scan(&start, &key::prefix_end(&prefix), limit + 1)?;
-    let more = found.len() > limit;
+    let mut start = after.map_or_else(|| prefix.clone(), |(name, book)| past(book_name_key(name, book)));
     let mut books = Vec::new();
-    for (k, v) in found.into_iter().take(limit) {
-        let mut at = prefix.len();
-        let name = crate::keyspace::val::get_bytes(&k, &mut at)
-            .ok_or_else(|| err("a book key doesn't decode"))?;
-        books.push(Js::Obj(vec![
-            ("id", Js::Big(library::parse_uvarint(&v)?)),
-            ("key", Js::Text(name)),
-        ]));
+    let mut more = false;
+    'pages: loop {
+        let found = view.scan(&start, &end, limit + 1)?;
+        let last = found.len() <= limit;
+        for (k, v) in found {
+            start = past(k.clone());
+            if v != [1] {
+                continue;
+            }
+            if books.len() == limit {
+                more = true;
+                break 'pages;
+            }
+            let bad = || err("a book key doesn't decode");
+            let mut at = prefix.len();
+            let name = crate::keyspace::val::get_bytes(&k, &mut at).ok_or_else(bad)?;
+            let book = get_u64(&k, &mut at).ok_or_else(bad)?;
+            books.push(Js::Obj(vec![("id", Js::Big(book)), ("name", Js::Text(name))]));
+        }
+        if last {
+            break;
+        }
     }
     Ok(Js::Obj(vec![
         ("books", Js::Arr(books)),
@@ -810,7 +850,7 @@ pub fn resolved(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
 /// The name of a lorebook that isn't in the bin.
 pub fn name_of(view: &View, book: u64) -> Result<Option<Vec<u8>>, StoreError> {
     Ok(match entity_info(view, book)? {
-        Some((BOOK, k, _)) if !is_hidden(view, book)? => Some(k),
+        Some((BOOK, _, _)) if !is_hidden(view, book)? => Some(stored_name(view, book)?),
         _ => None,
     })
 }
@@ -820,9 +860,9 @@ fn resolved_batch(view: &View, ids: &[u64]) -> Result<Vec<Js>, StoreError> {
     for b in ids {
         let r = resolve(view, *b)?;
         out.push(match name_of(view, r)? {
-            Some(k) => Js::Obj(vec![
+            Some(name) => Js::Obj(vec![
                 ("id", Js::Big(r)),
-                ("key", Js::Text(k)),
+                ("name", Js::Text(name)),
                 ("defined", Js::Bool(is_defined(view, r)?)),
             ]),
             None => Js::Null,
@@ -926,12 +966,15 @@ pub fn read_book(view: &View, book: u64) -> Result<BookWithEntries, StoreError> 
     })
 }
 
-pub fn world_book(view: &View, k: &[u8]) -> Result<Option<BookWithEntries>, StoreError> {
-    let Some(id) = library::entity_by_key(view, BOOK, k)? else {
-        return Ok(None);
-    };
-    if resolve(view, id)? != id || !is_defined(view, id)? {
+/// Whether `book` is a defined lorebook that isn't in the bin.
+pub fn world_book_exists(view: &View, book: u64) -> Result<bool, StoreError> {
+    Ok(super::places::is_open_book(view, book)? && is_defined(view, book)?)
+}
+
+/// None unless `world_book_exists`.
+pub fn world_book(view: &View, book: u64) -> Result<Option<BookWithEntries>, StoreError> {
+    if !world_book_exists(view, book)? {
         return Ok(None);
     }
-    read_book(view, id).map(Some)
+    read_book(view, book).map(Some)
 }

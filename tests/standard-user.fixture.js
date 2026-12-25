@@ -28,9 +28,9 @@ export async function buildStandardUser({ directories, store, handle = 'u' }) {
     const { lorebookKey, lorebookValue } = await import('../src/held.js');
     const { FIELD } = await import('../src/library-codes.js');
 
-    await lib.books.write('Lore A', { name: 'Lore A', entries: { 0: entry(0, 'alpha'), 7: entry(7, 'lone \ud800 surrogate') } });
-    await lib.books.write('Lore V2', { name: 'Lore V2', entries: { 3: entry(3, 'from a sidecar') }, extensions: { x: 1 } });
-    await lib.books.write('Lore V1', { name: 'Lore V1', entries: { 1: entry(1, 'from the old sidecar') } });
+    await lib.books.create('Lore A', { name: 'Lore A', entries: { 0: entry(0, 'alpha'), 7: entry(7, 'lone \ud800 surrogate') } });
+    await lib.books.create('Lore V2', { name: 'Lore V2', entries: { 3: entry(3, 'from a sidecar') }, extensions: { x: 1 } });
+    await lib.books.create('Lore V1', { name: 'Lore V1', entries: { 1: entry(1, 'from the old sidecar') } });
 
     /** @type {Map<string, bigint>} */
     const ids = new Map();

@@ -399,9 +399,9 @@ export function nameStylesPorts({ libOf }) {
                 return { named: label, picture: picture ? storedImageUrl(picture) : null };
             }
             if (entity.type === TYPE.book) {
-                const name = entity.values.find(v => v.field === 'name')?.text;
+                const name = jsonOf(entity, FIELD.name);
                 const picture = entity.values.find(v => v.field === WORLD_PICTURE_FIELD)?.text;
-                return { named: named(typeof name === 'string' && name ? name : entity.key), picture: picture ? storedImageUrl(picture) : null };
+                return { named: named(typeof name === 'string' ? name : ''), picture: picture ? storedImageUrl(picture) : null };
             }
             /** @param {StoredEntity | null | undefined} owner */
             const pictureOf = owner => {

@@ -38,7 +38,7 @@ afterEach(async () => {
 
 /** @returns {Promise<bigint>} */
 async function makeBook() {
-    const { book } = await books.write('b', {
+    const { book } = await books.create('b', {
         entries: {
             0: { uid: 0, key: ['dragon'], content: 'A dragon sleeps under the hill.', order: 100, displayIndex: 0 },
             1: { uid: 1, key: ['knight'], content: 'The knight keeps watch.', order: 100, displayIndex: 1 },
@@ -99,11 +99,11 @@ describe('WorldInfoEngine history', () => {
         test(why, async () => {
             const book = await makeBook();
             if (elsewhere) {
-                const { book: other } = await books.write('other', { entries: {} }, ALICE);
+                const { book: other } = await books.create('other', { entries: {} }, ALICE);
                 await books.putIn(book, (await listed(book, '1')).place, other, { takeOut: false }, ALICE);
             }
             const { place } = await listed(book, '1');
-            const read = async () => /** @type {any} */ (await books.readById(book)).entries;
+            const read = async () => /** @type {any} */ (await books.read(book)).entries;
             const was = (await read())[1];
             const remove = async () => expect(typeof await books.removeEntry(book, place, how, ALICE)).toBe('object');
             await remove();

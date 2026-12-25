@@ -785,9 +785,12 @@ pub fn text_changed(
         message_files::text_written(out, message_files::Text::Entity(e, f), v);
     }
     match f {
-        FieldRef::Code(NAME) => change(view, out, e, |st| {
-            st.name = new.map(fold_name).unwrap_or_default();
-        }),
+        FieldRef::Code(NAME) => {
+            books::name_changed(view, out, e, new)?;
+            change(view, out, e, |st| {
+                st.name = new.map(fold_name).unwrap_or_default();
+            })
+        }
         _ => match books::link_item(f) {
             Some(item) => books::link_text_changed(view, out, e, item, new),
             None => Ok(()),
@@ -861,7 +864,7 @@ impl Deriver for EntityCreate {
         match kind {
             TAG => tags::created(view, out, e, at)?,
             books::BOOK => books::created(view, out, e, k)?,
-            books::ENTRY => super::places::entry_created(view, out, e, k)?,
+            books::ENTRY => super::places::entry_created(out, e, k)?,
             HISTORY => super::who::history_created(out, e),
             _ => {}
         }
@@ -932,15 +935,12 @@ impl Deriver for EntityUpdate {
             )));
         }
         if k != old_k.as_slice() {
-            if kind == books::ENTRY || kind == books::PLACE {
+            if matches!(kind, books::BOOK | books::ENTRY | books::PLACE) {
                 return Err(StoreError::Rejected(format!(
                     "entity of type {kind} can't change its key"
                 )));
             }
             if !super::bin::is_hidden(view, e)? {
-                if kind == books::BOOK {
-                    books::rekeyed(view, out, e, &old_k, k)?;
-                }
                 let kk = entity_key_key(kind, k);
                 if view.get(&kk)?.is_some() {
                     return Err(StoreError::Rejected(format!(
@@ -1150,7 +1150,7 @@ fn delete_entity(
     books::touched(view, out, e, at)?;
     match kind {
         CHARACTER => super::unreadable::links_erased(view, out, e)?,
-        books::BOOK => books::book_deleted(view, out, e, k)?,
+        books::BOOK => books::book_deleted(view, out, e)?,
         _ => {}
     }
     if let Some(st) = state(view, e)? {

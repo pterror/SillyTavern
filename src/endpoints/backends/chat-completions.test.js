@@ -516,16 +516,20 @@ async function run() {
         assert.equal(assistantMsg.name, 'Rex', 'reply name is name2');
     }
 
+    /** @type {string} */
+    let replyLore;
     {
         const { lib } = await (await import('../../user-stores.js')).userStore(directories);
-        await lib.books.write('ReplyLore', { entries: { 0: { uid: 0, key: ['lantern'], keysecondary: [], comment: 'The lantern', content: 'The lantern never goes out.', position: 0, order: 10, disable: false } } });
+        await lib.books.create('ReplyLore', { entries: { 0: { uid: 0, key: ['lantern'], content: 'Another of the name.' } } });
+        const { book } = await lib.books.create('ReplyLore', { entries: { 0: { uid: 0, key: ['lantern'], keysecondary: [], comment: 'The lantern', content: 'The lantern never goes out.', position: 0, order: 10, disable: false } } });
+        replyLore = String(book);
         const fakeBackend = await startFakeBackend((_req, res) => {
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'It hangs by the door.' } }] }));
         });
         const settings = buildSettingsFixture();
         settings.oai_settings.custom_url = fakeBackend.url;
-        settings.world_info_settings = { world_info: { globalSelect: ['ReplyLore'] } };
+        settings.world_info_settings = { world_info: { globalSelect: [replyLore] } };
         writeAllSettings(directories, settings);
         const chatName = 'activation-record-chat';
         await saveBranch(user.store, { avatar: ownerId }, chatName, [
@@ -540,7 +544,6 @@ async function run() {
             });
             assert.equal(status, 200);
             const [userMsg, reply] = (await loadBranch(user.store, { avatar: ownerId }, chatName)).messages.slice(-2);
-            const { id: book } = /** @type {any} */ (await lib.books.find('ReplyLore'));
             const [{ entity: { id: entry } }] = await lib.books.listed(book);
             const ref = { book: String(book), entry: String(entry) };
             const { getStringHash } = await import('../../../public/scripts/hash-utils.js');
@@ -565,7 +568,7 @@ async function run() {
         });
         const settings = buildSettingsFixture();
         settings.oai_settings.custom_url = fakeBackend.url;
-        settings.world_info_settings = { world_info: { globalSelect: ['ReplyLore'] } };
+        settings.world_info_settings = { world_info: { globalSelect: [replyLore] } };
         settings.extension_settings = { note: { default: 'NOTE: the lantern flickers.', defaultInterval: 1, defaultPosition: 1, defaultDepth: 0 } };
         writeAllSettings(directories, settings);
         const chatName = 'skip-wian-chat';

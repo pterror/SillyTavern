@@ -58,7 +58,7 @@ test('a page cut off in the middle of a change does it once and is sent only wha
     await showWorlds(page, 3);
     const doing = page.act('worldbuilding.createWorld', { name: 'Cut', overview });
     page.cut();
-    await user.store.lib.books.write('Meanwhile', { entries: {} });
+    await user.store.lib.books.create('Meanwhile', { entries: {} });
     const pushes = page.got.length;
     expect(await page.connect()).toMatchObject({ held: false, resumed: true });
     expect((await doing).ok).toBe(true);
@@ -147,7 +147,7 @@ test('repeated content costs next to nothing with compression, and the connectio
 
 test('a page that stops reading is not sent more and more, and is up to date once it reads again', async () => {
     const { lib } = user.store;
-    for (let i = 0; i < 300; i++) await lib.books.write(`World ${i} ${'x'.repeat(300)}`, { entries: {} });
+    for (let i = 0; i < 300; i++) await lib.books.create(`World ${i} ${'x'.repeat(300)}`, { entries: {} });
     const line = await slowLine(server.port);
     const page = pageAt(line.port, { session: session(11), tab: 'test-tab-11', deflate: false });
     await page.connect();
@@ -155,11 +155,11 @@ test('a page that stops reading is not sent more and more, and is up to date onc
     const once = line.bytes;
     line.stop();
     for (let i = 0; i < 100; i++) {
-        await lib.books.write(`Later ${i} ${'y'.repeat(300)}`, { entries: {} });
+        await lib.books.create(`Later ${i} ${'y'.repeat(300)}`, { entries: {} });
         // Long enough for a push of its own, which has the whole list.
         await new Promise(resolve => setTimeout(resolve, 10));
     }
-    await lib.books.write('Last', { entries: {} });
+    await lib.books.create('Last', { entries: {} });
     line.start();
     expect(await page.gets(() => worldsShown(page, 11).includes('Last'))).toBe(true);
     expect(line.bytes).toBeLessThan(15 * once);

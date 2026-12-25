@@ -163,11 +163,7 @@ fn matches(m: &M, e: u64, f: &Filter) -> bool {
         && (f.any_tags.is_empty() || f.any_tags.iter().any(|t| m.tags.contains(t)))
         && !f.no_tags.iter().any(|t| m.tags.contains(t))
         && (m.kind == HISTORY
-            || f.world.as_ref().is_none_or(|w| {
-                BOOKS
-                    .iter()
-                    .any(|(b, k)| k.as_bytes() == w.as_slice() && m.links(*b))
-            }))
+            || f.world.is_none_or(|book| m.links(book)))
         && f.ids.as_ref().is_none_or(|i| i.contains(&e))
         && !f.not_ids.contains(&e)
         && f.ranges.iter().all(|(field, lo, hi)| {
@@ -209,7 +205,7 @@ fn all_pages(s: &Store, mut q: Query) -> (Vec<u64>, Page) {
 }
 
 const TAGS: [u64; 3] = [900, 901, 902];
-const BOOKS: [(u64, &str); 2] = [(950, "lore"), (951, "lore2")];
+const BOOKS: [u64; 2] = [950, 951];
 
 fn link(e: u64, item: u64, position: u64, book: u64) -> Vec<Record> {
     vec![
@@ -321,7 +317,7 @@ fn filters() -> Vec<Filter> {
             characters: false,
             histories: false,
             fav: Some(false),
-            world: Some(b"lore".to_vec()),
+            world: Some(BOOKS[0]),
             ..both.clone()
         },
         Filter {
@@ -354,16 +350,16 @@ fn filters() -> Vec<Filter> {
             ..both.clone()
         },
         Filter {
-            world: Some(b"lore".to_vec()),
+            world: Some(BOOKS[0]),
             ..both.clone()
         },
         Filter {
-            world: Some(b"lore".to_vec()),
+            world: Some(BOOKS[0]),
             histories: false,
             ..both.clone()
         },
         Filter {
-            world: Some(b"lore2".to_vec()),
+            world: Some(BOOKS[1]),
             ..both.clone()
         },
         Filter {
@@ -558,8 +554,8 @@ fn check(s: &Store, m: &BTreeMap<u64, M>) {
     for scope in [
         library::Scope::All,
         library::Scope::Tag(TAGS[0]),
-        library::Scope::World(books::scope_bytes(BOOKS[0].0)),
-        library::Scope::World(books::scope_bytes(BOOKS[1].0)),
+        library::Scope::World(books::scope_bytes(BOOKS[0])),
+        library::Scope::World(books::scope_bytes(BOOKS[1])),
     ] {
         for listed in Listed::ALL {
             for fav in [false, true] {
@@ -651,7 +647,7 @@ impl Lib {
             }
             m.data = self.rand() % 400;
             recs.push(rec("dataSize", vec![Value::Id(e), Value::UInt(m.data)]));
-            for (i, (b, _)) in BOOKS.iter().enumerate() {
+            for (i, b) in BOOKS.iter().enumerate() {
                 if self.rand().is_multiple_of(3) {
                     let item = i as u64 + 1;
                     recs.extend(link(e, item, item * 10, *b));
@@ -736,7 +732,7 @@ impl Lib {
                 vec![rec("dataSize", vec![Value::Id(e), Value::UInt(d)])]
             }
             5 if kind == CHARACTER => {
-                let b = BOOKS[(self.rand() % 2) as usize].0;
+                let b = BOOKS[(self.rand() % 2) as usize];
                 let m = self.m.get_mut(&e).unwrap();
                 match m.links.iter().position(|(_, x)| *x == b) {
                     Some(i) => {
@@ -776,7 +772,7 @@ fn lists_field() -> FieldRef {
 fn tag_records() -> Vec<Record> {
     TAGS.iter()
         .map(|t| create(*t, TAG, &format!("tag-{t}"), 0))
-        .chain(BOOKS.iter().map(|(b, k)| create(*b, books::BOOK, k, 0)))
+        .chain(BOOKS.iter().map(|b| create(*b, books::BOOK, &b.to_string(), 0)))
         .collect()
 }
 

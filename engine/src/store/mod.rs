@@ -5,6 +5,7 @@ pub mod who;
 pub mod book_stats;
 pub mod books;
 pub mod bulk;
+mod bulk_records;
 pub mod carriers;
 pub mod chat;
 pub mod chat_query;
@@ -16,6 +17,7 @@ pub mod derive;
 pub mod drafts;
 pub mod entry_label;
 pub mod entry_page;
+mod format;
 pub mod hidden_lines;
 pub mod history;
 pub mod identity;
@@ -450,6 +452,7 @@ impl Store {
         } else {
             lock::DirLock::take(dir)?
         };
+        format::check(dir, read_only)?;
         if read_only {
             bulk::refuse_installing(dir)?;
         } else {
@@ -1235,8 +1238,8 @@ pub trait Reads {
         self.derived(|v| library_query::entities(v, ids, only))
     }
 
-    fn world_book(&self, k: &[u8]) -> StoreResult<Option<books::BookWithEntries>> {
-        self.derived(|v| books::world_book(v, k))
+    fn world_book(&self, book: u64) -> StoreResult<Option<books::BookWithEntries>> {
+        self.derived(|v| books::world_book(v, book))
     }
 
     fn library_ids(&self, keys: &[(u64, Vec<u8>)]) -> StoreResult<Vec<Option<u64>>> {
@@ -1912,7 +1915,6 @@ impl Inner {
             for r in recs {
                 l.touched.insert(deriver(r.kind).partition(r));
             }
-            l.derived |= matches!(job, Job::Derive(..));
         }
         let job = match job {
             Job::Derive(f, done) => {
@@ -1932,6 +1934,9 @@ impl Inner {
                 commit_checks::strip(&mut out);
                 match r {
                     Ok(()) => {
+                        if let Some(l) = loading {
+                            l.derived |= !out.entries.is_empty();
+                        }
                         let wake =
                             self.carrier_wake(carriers::wakes(out.entries.iter().map(|(k, _)| k)));
                         out.apply(&mut open.entries);
@@ -2074,8 +2079,12 @@ impl Inner {
                     open.layout = None;
                 }
                 let wake = self.carrier_wake(carriers::wakes(entries.keys()));
-                for (k, v) in entries {
-                    apply(&mut open.entries, k, v);
+                if open.entries.is_empty() {
+                    open.entries = entries;
+                } else {
+                    for (k, v) in entries {
+                        apply(&mut open.entries, k, v);
+                    }
                 }
                 if let Job::Relocate(..) = job {
                     let bytes: u64 = records.values().map(|(_, l)| *l).sum();
@@ -2550,6 +2559,10 @@ mod books_tests;
 #[cfg(test)]
 mod broken_tests;
 #[cfg(test)]
+mod format_tests;
+#[cfg(test)]
+mod bulk_entries_tests;
+#[cfg(test)]
 mod direct_tests;
 #[cfg(test)]
 mod carriers_tests;
@@ -2557,6 +2570,8 @@ mod carriers_tests;
 mod chat_tests;
 #[cfg(test)]
 mod damage_tests;
+#[cfg(test)]
+mod damaged_entries_tests;
 #[cfg(test)]
 mod order_tests;
 #[cfg(test)]

@@ -1,5 +1,5 @@
 import { POSITION_GAP, basedOn, historyWrites, pushAll, valueRecords } from './entity-values.js';
-import { NAME_STYLE_FIELD, TYPE } from './library-codes.js';
+import { FIELD, NAME_STYLE_FIELD, TYPE } from './library-codes.js';
 import { bookKey } from './world-info-keys.js';
 import { cardBookOf, convertCharacterBook } from './world-info/card-book-entries.js';
 import { LOOP_CHECK_VISITS_PER_WRITE, RELATION_CHANGES_PER_STEP, WALK_STEPS_PER_REQUEST } from '@st/worldbuilding/protocol';
@@ -9,7 +9,7 @@ import { filterClauses } from './world-info/worldbuilding-search.js';
 import { entityAsOf, mergeEntry, unmerged } from './world-info/entry-merge.js';
 import { isRelationOrder, relationListsAfter, relationOrderForFile, relationPlaces } from './world-info/relation-order.js';
 import { SPACE } from './actor-ids.js';
-import { DamagedItem } from './damaged.js';
+import { DamagedItem, readableOf } from './damaged.js';
 import { wellFormed } from './well-formed.js';
 
 // The index of a key is its field code, so none can go: `uid` and `displayIndex` belong to an entry's place in a lorebook.
@@ -510,7 +510,7 @@ function storedTargetsOf(stored) {
  */
 function withBookOwnFields(next, stored) {
     for (const value of stored?.values ?? []) {
-        if ((value.field === NAME_SUGGESTION_FIELD || value.field === WORLD_PICTURE_FIELD || value.field === USER_VIEWS_FIELD || isBulkJobField(value.field) || isFontField(value.field)) && value.text !== undefined) {
+        if ((value.field === FIELD.name || value.field === NAME_SUGGESTION_FIELD || value.field === WORLD_PICTURE_FIELD || value.field === USER_VIEWS_FIELD || isBulkJobField(value.field) || isFontField(value.field)) && value.text !== undefined) {
             next.values.set(value.field, { text: value.text });
             continue;
         }
@@ -778,27 +778,72 @@ export class WorldInfoEngine {
 
     /**
      * @template T
-     * @param {string[]} keys
+     * @param {bigint[]} books
      * @param {() => Promise<T>} write
      * @returns {Promise<T>}
      */
-    lane(keys, write) {
-        const sorted = [...new Set(keys)].sort();
-        const run = (/** @type {number} */ i) => (i === sorted.length ? write() : this.lib.serialized(TYPE.book, sorted[i], () => run(i + 1)));
+    lane(books, write) {
+        const sorted = [...new Set(books)].sort((a, b) => (a < b ? -1 : 1));
+        const run = (/** @type {number} */ i) => (i === sorted.length ? write() : this.lib.serialized(TYPE.book, String(sorted[i]), () => run(i + 1)));
         return /** @type {Promise<T>} */ (run(0));
     }
 
     /**
+     * The lane of what makes or fills the placeholder of a name (`placeholder`). It is taken before any `lane`.
+     * @template T
      * @param {string} name
-     * @returns {Promise<{ id: bigint, defined: boolean, key: string } | null>}
+     * @param {() => Promise<T>} write
+     * @returns {Promise<T>}
      */
-    async find(name) {
-        const key = bookKey(name);
-        if (!key) return null;
-        const [id] = await this.lib.ids(TYPE.book, [key]);
-        if (id === null) return null;
-        const [r] = await this.store.worldQuery('resolved', { ids: [id] });
-        return { id, defined: r?.id === id && r.defined, key };
+    nameLane(name, write) {
+        return this.lib.serialized(TYPE.book, `name:${bookKey(name)}`, write);
+    }
+
+    /**
+     * @param {string} name
+     * @returns {Promise<{ id: bigint, defined: boolean }[]>} by id
+     */
+    async named(name) {
+        const stored = bookKey(name);
+        return stored === '' ? [] : this.store.worldQuery('booksNamed', { name: stored });
+    }
+
+    /**
+     * The lorebook meant by a name from outside, where there is no id: in upstream's files, in a card, in a command. Where
+     * several have the name, it is the first of `own` that does, else the one made first.
+     * @param {string} name
+     * @param {bigint[]} [own] the lorebooks of the character it is about, the main one first
+     * @returns {Promise<{ id: bigint } | null>}
+     */
+    async find(name, own = []) {
+        const there = (await this.named(name)).filter(book => book.defined);
+        if (there.length > 1 && own.length > 0) {
+            /** @type {({ id: bigint } | null)[]} */
+            const linked = await this.store.worldQuery('resolved', { ids: own });
+            const mine = linked.find(book => there.some(({ id }) => id === book?.id));
+            if (mine) return { id: mine.id };
+        }
+        return there.length > 0 ? { id: there[0].id } : null;
+    }
+
+    /**
+     * What cards link that name a lorebook which isn't there. A lorebook that gets the name takes its place.
+     * @param {string} name
+     * @returns {Promise<bigint | null>}
+     */
+    async placeholder(name) {
+        return (await this.named(name)).find(book => !book.defined)?.id ?? null;
+    }
+
+    /**
+     * Records that make `book` take the place of the placeholder of `name`, if there is one.
+     * @param {string} name
+     * @param {bigint} book
+     * @returns {Promise<object[]>}
+     */
+    async placeholderRecords(name, book) {
+        const from = await this.placeholder(name);
+        return from === null || from === book ? [] : [{ kind: 'bookForward', from, into: book }, { kind: 'entityDelete', entity: from }];
     }
 
     /**
@@ -808,13 +853,6 @@ export class WorldInfoEngine {
      */
     stamper(actor, records) {
         return this.lib.stamper(actor, records);
-    }
-
-    /**
-     * @param {string} name
-     */
-    async exists(name) {
-        return (await this.find(name))?.defined ?? false;
     }
 
     /**
@@ -889,53 +927,61 @@ export class WorldInfoEngine {
     }
 
     /**
-     * @param {string} name
+     * The name of a lorebook that isn't in the bin or a placeholder.
+     * @param {bigint} book
+     * @returns {Promise<string | null>}
      */
-    async read(name) {
-        const found = await this.find(name);
-        return found?.defined ? assembleBook(await this.stored(found.id)) : null;
+    async nameOf(book) {
+        const [found] = await this.store.worldQuery('resolved', { ids: [book] });
+        return found?.id === book && found.defined ? found.name : null;
     }
 
     /**
-     * `read` by id.
      * @param {bigint} book
      */
-    async readById(book) {
-        const [found] = await this.store.worldQuery('resolved', { ids: [book] });
-        return found?.id === book && found.defined ? assembleBook(await this.stored(book)) : null;
+    async read(book) {
+        return await this.nameOf(book) === null ? null : assembleBook(await this.stored(book));
     }
 
     /**
-     * @returns {Promise<{ file_id: string, name: string, extensions: object }[]>}
+     * By name, those of one name by id.
+     * @returns {Promise<{ id: bigint, name: string }[]>}
      */
-    async list() {
-        /** @type {{ id: bigint, key: string }[]} */
+    async all() {
+        /** @type {{ id: bigint, name: string }[]} */
         const books = [];
         let after;
         for (;;) {
             const page = await this.store.worldQuery('books', { after, limit: 1000 });
             pushAll(books, page.books);
             if (!page.more) break;
-            after = books[books.length - 1].key;
+            after = books[books.length - 1];
         }
+        return books.sort((a, b) => compareBookKeys(a.name, b.name));
+    }
+
+    /**
+     * @returns {Promise<{ file_id: string, name: string, extensions: object }[]>}
+     */
+    async list() {
+        const books = await this.all();
         const entities = await this.lib.entities(books.map(b => b.id));
-        const rows = books.map((b, i) => {
+        return books.map((b, i) => {
             const entity = entities[i]?.damaged ? null : entities[i];
             const values = new Map((entity?.values ?? []).filter(v => typeof v.field === 'string').map(v => [v.field, v.text !== undefined ? v.text : JSON.parse(/** @type {string} */ (v.json))]));
             const extensions = values.get('extensions');
             return {
-                file_id: b.key,
-                name: /** @type {string} */ (values.get('name') || b.key),
+                file_id: b.name,
+                name: /** @type {string} */ (values.get('name') || b.name),
                 extensions: typeof extensions === 'object' && extensions !== null ? extensions : {},
             };
         });
-        return rows.sort((a, b) => compareBookKeys(a.file_id, b.file_id));
     }
 
     /**
      * For each entry, the lorebooks it is in and its place there. Lorebooks in the bin are left out.
      * @param {bigint[]} entries
-     * @returns {Promise<{ place: bigint, book: bigint, key: string }[][]>}
+     * @returns {Promise<{ place: bigint, book: bigint, name: string }[][]>}
      */
     async holders(entries) {
         return entries.length === 0 ? [] : this.store.worldQuery('entryPlaces', { entries });
@@ -1123,45 +1169,41 @@ export class WorldInfoEngine {
     }
 
     /**
+     * Makes a new lorebook, whether or not others have its name. A placeholder of the name becomes it.
      * @param {string} name
      * @param {Record<string, unknown>} data
      * @param {Actor | null} [actor]
-     * @returns {Promise<{ book: bigint, records: number, unreachableLoops: UnreachableLoop[] }>}
+     * @param {(id: bigint, records: object[]) => Promise<unknown>} [commit] has to commit `records`, with what belongs with them
+     * @returns {Promise<{ book: bigint, unreachableLoops: UnreachableLoop[] }>}
      */
-    write(name, data, actor = null) {
-        return /** @type {Promise<{ book: bigint, records: number, unreachableLoops: UnreachableLoop[] }>} */ (this.writeBook(name, data, actor, false));
-    }
-
-    /**
-     * Returns 'taken' if a book with `name` exists (checked inside the write lane).
-     * @param {string} name
-     * @param {Record<string, unknown>} data
-     * @param {Actor | null} [actor]
-     */
-    create(name, data, actor = null) {
-        return this.writeBook(name, data, actor, true);
-    }
-
-    /**
-     * @param {string} name
-     * @param {Record<string, unknown>} data
-     * @param {Actor | null} actor
-     * @param {boolean} onlyNew
-     * @returns {Promise<{ book: bigint, records: number, unreachableLoops: UnreachableLoop[] } | 'taken'>}
-     */
-    writeBook(name, data, actor, onlyNew) {
+    create(name, data, actor = null, commit = (_id, records) => this.store.commit(records)) {
         [name, data] = wellFormed([name, data]);
-        const key = bookKey(name);
-        return this.lane([key], async () => {
-            const found = await this.find(name);
-            if (onlyNew && found?.defined) return 'taken';
-            const id = found?.id ?? this.lib.nextId++;
+        return this.nameLane(name, async () => {
+            const filled = await this.placeholder(name);
+            const id = filled ?? this.lib.nextId++;
             /** @type {object[]} */
             const keyed = [];
-            const records = await this.bookRecords(id, found ? await this.stored(id) : null, data, await this.stamper(actor, keyed));
-            if (!found) records.unshift({ kind: 'entityCreate', entity: id, type: TYPE.book, key, added: Date.now() });
+            const records = await this.bookRecords(id, filled === null ? null : await this.stored(id), data, await this.stamper(actor, keyed));
+            const made = filled === null ? newBookRecords(id, name) : [];
+            await commit(id, [...keyed, ...made, ...records]);
+            return { book: id, unreachableLoops: await this.unreachableLoops(id, records) };
+        });
+    }
+
+    /**
+     * Makes `book` what `data` (a world file) says; its name stays.
+     * @param {bigint} book
+     * @param {Record<string, unknown>} data
+     * @param {Actor | null} [actor]
+     * @returns {Promise<{ records: number, unreachableLoops: UnreachableLoop[] } | 'missing'>}
+     */
+    replace(book, data, actor = null) {
+        return this.inWorld(book, async () => {
+            /** @type {object[]} */
+            const keyed = [];
+            const records = await this.bookRecords(book, await this.stored(book), wellFormed(data), await this.stamper(actor, keyed));
             if (records.length > 0) await this.store.commit([...keyed, ...records]);
-            return { book: id, records: records.length, unreachableLoops: await this.unreachableLoops(id, records) };
+            return { records: records.length, unreachableLoops: await this.unreachableLoops(book, records) };
         });
     }
 
@@ -1200,50 +1242,35 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Brings a lorebook back from the bin, under another name if its own was given away.
+     * Brings a lorebook back from the bin.
      * @param {bigint} book
-     * @returns {Promise<{ name: string, choosers: import('./settings-documents.js').BookChooser[] } | 'missing'>}
+     * @returns {Promise<{ choosers: import('./settings-documents.js').BookChooser[] } | 'missing'>}
      */
     async undelete(book) {
-        const [entity] = await this.lib.entities([book]);
-        if (!entity || entity.type !== TYPE.book) return 'missing';
-        const done = await this.lane([entity.key], async () => {
-            const [now] = await this.lib.entities([book]);
-            if (!now || !now.binned) return 'missing';
-            let name = now.key;
-            for (let n = 1; (await this.lib.ids(TYPE.book, [name]))[0] !== null; n++) name = `${now.key} (${n})`;
-            await this.store.commit([
-                ...(name === now.key ? [] : [{ kind: 'entityUpdate', entity: book, type: TYPE.book, key: name, added: now.added }]),
-                { kind: 'binRestored', entity: book },
-            ]);
-            return { name, choosers: await this.choosers(book) };
+        const { type, name } = await readableOf(this.store, book);
+        if (type !== TYPE.book) return 'missing';
+        const done = await this.nameLane(name ?? '', async () => {
+            if (await this.store.chatQuery('binContents', { entity: book, limit: 1 }) === null) return 'missing';
+            await this.store.commit([{ kind: 'binRestored', entity: book }, ...await this.placeholderRecords(name ?? '', book)]);
+            return { choosers: await this.choosers(book) };
         });
         if (done !== 'missing') this.jobs.start(book);
         return done;
     }
 
     /**
-     * References to a world are by id, so a rename only changes its name.
+     * @param {bigint} book
      * @param {string} name
-     * @param {string} newName
-     * @returns {Promise<'ok' | 'missing' | 'taken'>}
+     * @returns {Promise<'ok' | 'missing'>}
      */
-    rename(name, newName) {
-        const [from, to] = [bookKey(name), bookKey(newName)];
-        return this.lane([from, to], async () => {
-            const found = await this.find(name);
-            if (!found?.defined) return 'missing';
-            if (from === to) return 'ok';
-            const there = await this.find(newName);
-            if (there?.defined) return 'taken';
-            const [entity] = await this.lib.entities([found.id]);
-            await this.store.commit([
-                // Under the new name there is only what a card links that isn't here: its links go to the renamed one.
-                ...(there ? [{ kind: 'bookForward', from: there.id, into: found.id }, { kind: 'entityDelete', entity: there.id }] : []),
-                { kind: 'entityUpdate', entity: found.id, type: TYPE.book, key: to, added: entity?.added ?? 0 },
-            ]);
-            return 'ok';
-        });
+    rename(book, name) {
+        const to = bookKey(name);
+        return this.nameLane(to, () => this.inWorld(book, async () => {
+            if (await this.nameOf(book) !== to) {
+                await this.store.commit([...await this.placeholderRecords(to, book), nameRecord(book, to)]);
+            }
+            return /** @type {const} */ ('ok');
+        }));
     }
 
     /**
@@ -1638,7 +1665,7 @@ export class WorldInfoEngine {
         return entities.map((e, i) => {
             if (!e || e.damaged || e.type !== TYPE.entry || holders[i].length === 0) return null;
             const { comment, key, content } = entryObject(e);
-            return { entry: String(e.id), comment, key, content, books: holders[i].map(({ book, key: name, place }) => ({ id: String(book), name, place: String(place) })) };
+            return { entry: String(e.id), comment, key, content, books: holders[i].map(({ book, name, place }) => ({ id: String(book), name, place: String(place) })) };
         });
     }
 
@@ -1651,8 +1678,7 @@ export class WorldInfoEngine {
         /** @type {Map<string, bigint | null>} */
         const books = new Map();
         for (const world of new Set(entries.map(entry => entry.world))) {
-            const found = await this.find(world);
-            books.set(world, found?.defined ? found.id : null);
+            books.set(world, (await this.find(world))?.id ?? null);
         }
         const keys = entries.map(({ world, uid }) => (books.get(world) == null ? null : `${books.get(world)}:${uid}`));
         const named = keys.filter(key => key !== null);
@@ -1897,13 +1923,8 @@ export class WorldInfoEngine {
      * @returns {Promise<T | 'missing'>}
      * @template T
      */
-    async inWorld(book, write, others = []) {
-        const [bookEntity, ...otherEntities] = await this.lib.entities([book, ...others]);
-        if (!bookEntity || bookEntity.type !== TYPE.book) return 'missing';
-        return this.lane([bookEntity.key, ...otherEntities.flatMap(other => other?.key ?? [])], async () => {
-            const found = await this.find(bookEntity.key);
-            return found?.defined && found.id === book ? write() : 'missing';
-        });
+    inWorld(book, write, others = []) {
+        return this.lane([book, ...others], async () => (await this.nameOf(book) === null ? 'missing' : write()));
     }
 
     /**
@@ -2221,10 +2242,9 @@ export class WorldInfoEngine {
         if (!from || from.type !== TYPE.book) return 'missing';
         if (!to || to.type !== TYPE.book) return { rejected: TRANSFER_TARGET_MISSING };
         if (book === toBook) return { rejected: 'The entries are already in that world.' };
-        return this.lane([from.key, to.key], async () => {
-            const [stillFrom, stillTo] = [await this.find(from.key), await this.find(to.key)];
-            if (!stillFrom?.defined || stillFrom.id !== book) return 'missing';
-            if (!stillTo?.defined || stillTo.id !== toBook) return { rejected: TRANSFER_TARGET_MISSING };
+        return this.lane([book, toBook], async () => {
+            if (await this.nameOf(book) === null) return 'missing';
+            if (await this.nameOf(toBook) === null) return { rejected: TRANSFER_TARGET_MISSING };
             return write();
         });
     }
@@ -2404,37 +2424,35 @@ export class WorldInfoEngine {
      */
     async cardBook(id) {
         const [found] = await this.store.worldQuery('resolved', { ids: [id] });
-        return found?.defined ? { ...cardBookOf(assembleBook(await this.stored(found.id))), name: found.key } : undefined;
+        return found?.defined ? { ...cardBookOf(assembleBook(await this.stored(found.id))), name: found.name } : undefined;
     }
 
     /**
      * Makes a new lorebook of a card's `character_book`.
      * @param {Record<string, unknown>} book
-     * @param {string} name the first free one like it is used
-     * @param {(id: bigint, records: object[]) => Promise<void>} commit has to commit `records`, with what belongs with them
+     * @param {string} name
+     * @param {(id: bigint, records: object[]) => Promise<void>} commit as for `create`
      * @param {Actor | null} [actor]
-     * @returns {Promise<{ book: bigint, name: string, unreachableLoops: UnreachableLoop[] }>}
      */
-    async addCardBook(book, name, commit, actor = null) {
-        const data = convertCharacterBook({ ...book, name: undefined });
-        for (let n = 1; ; n++) {
-            const free = n === 1 ? name : `${name} ${n}`;
-            const key = bookKey(free);
-            const made = await this.lane([key], async () => {
-                const found = await this.find(free);
-                if (found?.defined) return null;
-                const id = found?.id ?? this.lib.nextId++;
-                /** @type {object[]} */
-                const keyed = [];
-                const records = await this.bookRecords(id, found ? await this.stored(id) : null, data, await this.stamper(actor, keyed));
-                if (!found) records.unshift({ kind: 'entityCreate', entity: id, type: TYPE.book, key, added: Date.now() });
-                await commit(id, [...keyed, ...records]);
-                return { book: id, name: free, unreachableLoops: await this.unreachableLoops(id, records) };
-            });
-            if (made) return made;
-        }
+    addCardBook(book, name, commit, actor = null) {
+        return this.create(name, convertCharacterBook({ ...book, name: undefined }), actor, commit);
     }
 }
+
+/**
+ * @param {bigint} book
+ * @param {string} name
+ */
+const nameRecord = (book, name) => ({ kind: 'textValue', entity: book, field: FIELD.name, text: bookKey(name) });
+
+/**
+ * @param {bigint} book
+ * @param {string} name
+ */
+export const newBookRecords = (book, name) => [
+    nameRecord(book, name),
+    { kind: 'entityCreate', entity: book, type: TYPE.book, key: String(book), added: Date.now() },
+];
 
 /**
  * Records that take entries out of `book` that another lorebook has by the end of the commit.

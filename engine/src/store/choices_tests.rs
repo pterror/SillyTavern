@@ -2,9 +2,11 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use super::books::{self, BOOK};
+use super::bin_tests::named;
+use super::books;
 use super::chat_query::Js;
 use super::library::{self, CHARACTER, HISTORY};
+use super::place_records::new_book;
 use super::*;
 use crate::log::format::{FieldRef, Record, Value, kind_by_name};
 
@@ -60,13 +62,6 @@ fn create(e: u64, kind: u64, key: &str) -> Record {
     )
 }
 
-fn update(e: u64, kind: u64, key: &str) -> Record {
-    rec(
-        "entityUpdate",
-        vec![Value::Id(e), Value::UInt(kind), text(key), Value::F64(0.0)],
-    )
-}
-
 fn defined(book: u64, on: bool) -> Record {
     let f = Value::Field(FieldRef::Code(books::DEFINED));
     if on {
@@ -88,8 +83,8 @@ fn defined(book: u64, on: bool) -> Record {
     }
 }
 
-fn book(e: u64, key: &str) -> Vec<Record> {
-    vec![create(e, BOOK, key), defined(e, true)]
+fn book(e: u64, name: &str) -> Vec<Record> {
+    vec![new_book(e), named(e, name), defined(e, true)]
 }
 
 fn delete(e: u64) -> Record {
@@ -109,10 +104,11 @@ fn hist_delete(e: u64, change: u64) -> Record {
     )
 }
 
-fn choose(owner: u64, slot: u64, keys: &[&str]) -> Record {
+fn choose(owner: u64, slot: u64, books: &[u64]) -> Record {
+    let books: Vec<String> = books.iter().map(u64::to_string).collect();
     rec(
         "bookChoose",
-        vec![Value::Id(owner), Value::UInt(slot), text(&keys.join("\n"))],
+        vec![Value::Id(owner), Value::UInt(slot), text(&books.join(" "))],
     )
 }
 
@@ -149,7 +145,7 @@ fn chosen(s: &Store, owner: u64) -> Vec<(u64, Vec<(u64, String)>)> {
             };
             let books = books
                 .iter()
-                .map(|b| match (field(b, "id"), field(b, "key")) {
+                .map(|b| match (field(b, "id"), field(b, "name")) {
                     (Js::Big(id), Js::Text(k)) => (*id, String::from_utf8(k.clone()).unwrap()),
                     other => panic!("{other:?}"),
                 })
@@ -212,7 +208,7 @@ fn seeded(dir: &std::path::Path) -> Store {
     r.extend(book(1, "Lore"));
     r.extend(book(2, "Other"));
     r.extend(book(3, "Third"));
-    r.push(create(4, BOOK, "Ghost"));
+    r.push(new_book(4));
     r.push(create(10, USER_TYPE, "u"));
     r.push(create(11, PERSONA, "p.png"));
     r.push(create(12, CHARACTER, "c.png"));
@@ -226,18 +222,14 @@ fn choice_keeps_defined_books_by_id() {
     let dir = temp_dir("choose");
     let s = seeded(&dir);
     s.commit_wait(vec![
-        choose(
-            10,
-            SELECTED,
-            &["Other", "Ghost", "Missing", "Lore", "Other", ""],
-        ),
-        choose(11, LOREBOOK, &["Third"]),
+        choose(10, SELECTED, &[2, 4, 99, 11, 1]),
+        choose(11, LOREBOOK, &[3]),
     ])
     .unwrap();
     assert_eq!(
         chosen(&s, 10),
         vec![(SELECTED, vec![(2, "Other".into()), (1, "Lore".into())])],
-        "a placeholder, a missing name and a repeat are left out"
+        "a placeholder, a missing one and a character are left out"
     );
     assert_eq!(
         choosers(&s, 1, None, 10).0,
@@ -245,14 +237,14 @@ fn choice_keeps_defined_books_by_id() {
     );
     assert_eq!(choosers(&s, 4, None, 10).0, Vec::new());
 
-    s.commit_wait(vec![update(1, BOOK, "Renamed")]).unwrap();
+    s.commit_wait(vec![named(1, "Renamed")]).unwrap();
     assert_eq!(
         chosen(&s, 10),
         vec![(SELECTED, vec![(2, "Other".into()), (1, "Renamed".into())])],
         "a choice follows its book's rename"
     );
 
-    s.commit_wait(vec![choose(10, SELECTED, &["Third", "Other"])])
+    s.commit_wait(vec![choose(10, SELECTED, &[3, 2])])
         .unwrap();
     assert_eq!(choosers(&s, 1, None, 10).0, Vec::new());
     assert_eq!(choosers(&s, 3, None, 10).0.len(), 2);
@@ -269,7 +261,7 @@ fn choice_keeps_defined_books_by_id() {
     assert_eq!(chosen(&s, 10), Vec::new());
     assert_eq!(choosers(&s, 2, None, 10).0, Vec::new());
     assert!(
-        rejected(&s, vec![choose(99, SELECTED, &["Lore"])]),
+        rejected(&s, vec![choose(99, SELECTED, &[1])]),
         "a choice needs its holder"
     );
     let refs = |t: &str| {
@@ -291,10 +283,10 @@ fn unchoosing_book_keeps_the_rest() {
     let dir = temp_dir("unchoose");
     let s = seeded(&dir);
     s.commit_wait(vec![
-        choose(10, SELECTED, &["Lore", "Other"]),
-        choose(11, LOREBOOK, &["Lore"]),
-        choose(12, SELECTED, &["Lore"]),
-        choose(13, SELECTED, &["Other", "Lore"]),
+        choose(10, SELECTED, &[1, 2]),
+        choose(11, LOREBOOK, &[1]),
+        choose(12, SELECTED, &[1]),
+        choose(13, SELECTED, &[2, 1]),
     ])
     .unwrap();
     assert_eq!(
@@ -368,9 +360,9 @@ fn holder_delete_removes_choices() {
     let dir = temp_dir("owner-gone");
     let s = seeded(&dir);
     s.commit_wait(vec![
-        choose(11, LOREBOOK, &["Lore"]),
-        choose(12, SELECTED, &["Lore", "Other"]),
-        choose(13, SELECTED, &["Other"]),
+        choose(11, LOREBOOK, &[1]),
+        choose(12, SELECTED, &[1, 2]),
+        choose(13, SELECTED, &[2]),
     ])
     .unwrap();
     s.commit_wait(vec![hist_delete(11, 500), delete(12), delete(13)])
@@ -395,7 +387,6 @@ fn holder_delete_removes_choices() {
 fn choices_survive_reopen_and_crash() {
     let dir = temp_dir("cleaning");
     let s = seeded(&dir);
-    let names = ["Lore", "Other", "Third"];
     let mut want: Vec<Vec<u64>> = vec![Vec::new(); 3];
     let mut n: u64 = 0x2545_f491_4f6c_dd1d;
     let mut step = |s: &Store, want: &mut Vec<Vec<u64>>| {
@@ -403,18 +394,10 @@ fn choices_survive_reopen_and_crash() {
         n ^= n >> 7;
         n ^= n << 17;
         let owner = (n % 3) as usize;
-        let pick: Vec<&str> = names
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| (n >> (8 + i)) & 1 == 1)
-            .map(|(_, k)| *k)
-            .collect();
+        let pick: Vec<u64> = (1..=3).filter(|book| (n >> (7 + book)) & 1 == 1).collect();
         s.commit_wait(vec![choose(10 + owner as u64, SELECTED, &pick)])
             .unwrap();
-        want[owner] = pick
-            .iter()
-            .map(|k| names.iter().position(|x| x == k).unwrap() as u64 + 1)
-            .collect();
+        want[owner] = pick;
     };
     let check = |s: &Store, want: &Vec<Vec<u64>>| {
         for (i, books) in want.iter().enumerate() {

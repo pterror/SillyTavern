@@ -33,8 +33,7 @@ test('shows results, chips and found entries over the store', async () => {
         4: { uid: 4, key: ['old lamp'], comment: '', content: 'an old lamp', displayIndex: 3, extensions: { relations: [{ kind: IN, target: 2 }] } },
         5: { uid: 5, key: ['far'], comment: 'Far Lamp', content: 'a lamp far away', displayIndex: 4 },
     };
-    await lib.books.write('Search', { relationKinds: [{ id: IN, name: 'in' }], entries });
-    const { id: book } = /** @type {{ id: bigint }} */ (await lib.books.find('Search'));
+    const { book } = await lib.books.create('Search', { relationKinds: [{ id: IN, name: 'in' }], entries });
     const ids = await placesOf(book);
     const id = (/** @type {number} */ uid) => String(ids.get(uid));
     const B = String(book);

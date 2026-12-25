@@ -5,6 +5,7 @@ use super::derive::{Out, View};
 use super::kinds::{bytes, key, parse_loc, text_value};
 use super::library::{self, CHARACTER, HISTORY, ITEM_BASE, LISTS, TAG, entity_info};
 use super::places::{self, Place};
+use super::unreadable::Left;
 use crate::log::format::FieldRef;
 use crate::search::{self, Scope};
 
@@ -167,17 +168,27 @@ fn all_current(view: &View, e: u64, own_key: &[u8], defs: &[Def]) -> Result<Fiel
     defs.iter().map(|d| Ok((d.field, current(view, e, own_key, d)?))).collect()
 }
 
-fn place_indexed(view: &View, out: &mut Out, p: &Place, on: bool) -> Result<(), StoreError> {
+/// The place's entry goes into the index, or out of it. All of it must be readable.
+pub fn place_indexed(view: &View, out: &mut Out, p: &Place, on: bool) -> Result<(), StoreError> {
     let texts = all_current(view, p.entry, &p.key.text(), ENTRY_DEFS)?;
     whole(view, out, Scope::book(p.book), p.id, &texts, on)
 }
 
+/// Puts what can be read of the place's entry into the index. What `place_left` left is in it already.
 pub fn place_came(view: &View, out: &mut Out, p: &Place) -> Result<(), StoreError> {
-    place_indexed(view, out, p, true)
+    let left = Left::of(view, p.id)?;
+    changed_if_readable(view, out, &Doc::of_place(p), left.words, true)?;
+    if left.words {
+        left.over(out, p.id);
+    }
+    Ok(())
 }
 
+/// Takes what can be read of the place's entry out of the index, and notes whether words stay in it.
 pub fn place_left(view: &View, out: &mut Out, p: &Place) -> Result<(), StoreError> {
-    place_indexed(view, out, p, false)
+    let words = changed_if_readable(view, out, &Doc::of_place(p), false, false)?;
+    Left { words, ..Left::default() }.save(out, p.id);
+    Ok(())
 }
 
 fn refs(v: &[Vec<u8>]) -> Vec<&[u8]> {
@@ -309,36 +320,60 @@ pub fn entity_deleted(view: &View, out: &mut Out, e: u64, kind: u64, k: &[u8]) -
 
 /// Takes what can be read of `e` out of the index, as it goes to the bin. Returns whether words stay in it.
 pub fn hidden(view: &View, out: &mut Out, e: u64, kind: u64, k: &[u8]) -> Result<bool, StoreError> {
-    changed_if_readable(view, out, e, kind, k, false)
+    match Doc::of_itself(view, e, kind, k)? {
+        Some(doc) => changed_if_readable(view, out, &doc, false, false),
+        None => Ok(false),
+    }
 }
 
 /// Puts what can be read of `e` into the index, as it comes back. What `hidden` left is in it already.
 pub fn shown(view: &View, out: &mut Out, e: u64, kind: u64, k: &[u8]) -> Result<(), StoreError> {
-    changed_if_readable(view, out, e, kind, k, true).map(drop)
+    if let Some(doc) = Doc::of_itself(view, e, kind, k)? {
+        changed_if_readable(view, out, &doc, Left::of(view, e)?.words, true)?;
+    }
+    Ok(())
 }
 
-/// Returns whether something couldn't be read.
-fn changed_if_readable(view: &View, out: &mut Out, e: u64, kind: u64, k: &[u8], on: bool) -> Result<bool, StoreError> {
-    let Some(defs) = defs_of(kind, marked(view, kind, e)?).filter(|_| kind != ENTRY) else {
-        return Ok(false);
-    };
-    let scope = library_scope(kind);
-    if let Some(texts) = readable(view.log, || all_current(view, e, k, defs))?
-        && (!on || view.get(&key::id(super::unreadable::LEFT, e))?.is_none())
+/// What the index holds as one document: the texts that `defs` finds of `entity`.
+struct Doc {
+    scope: Scope,
+    id: u64,
+    entity: u64,
+    own_key: Vec<u8>,
+    defs: &'static [Def],
+}
+
+impl Doc {
+    fn of_place(p: &Place) -> Doc {
+        Doc { scope: Scope::book(p.book), id: p.id, entity: p.entry, own_key: p.key.text(), defs: ENTRY_DEFS }
+    }
+
+    /// None for what isn't found as itself.
+    fn of_itself(view: &View, e: u64, kind: u64, k: &[u8]) -> Result<Option<Doc>, StoreError> {
+        let defs = defs_of(kind, marked(view, kind, e)?).filter(|_| kind != ENTRY);
+        Ok(defs.map(|defs| Doc { scope: library_scope(kind), id: e, entity: e, own_key: k.to_vec(), defs }))
+    }
+}
+
+/// `has_words`: the index already has some of the document. Returns whether something couldn't be read.
+fn changed_if_readable(view: &View, out: &mut Out, doc: &Doc, has_words: bool, on: bool) -> Result<bool, StoreError> {
+    let Doc { scope, id, entity, own_key, defs } = doc;
+    if !(on && has_words)
+        && let Some(texts) = readable(view.log, || all_current(view, *entity, own_key, defs))?
     {
-        whole(view, out, scope, e, &texts, on)?;
+        whole(view, out, *scope, *id, &texts, on)?;
         return Ok(false);
     }
     let mut texts = Vec::new();
-    for d in defs {
-        if let Some(t) = readable(view.log, || current(view, e, k, d))? {
+    for d in *defs {
+        if let Some(t) = readable(view.log, || current(view, *entity, own_key, d))? {
             texts.push((d.field, t));
         }
     }
     let values: Vec<(u32, Vec<&[u8]>)> = texts.iter().map(|(f, v)| (*f, refs(v))).collect();
     let changes: Vec<search::index::FieldChange> =
         values.iter().map(|(f, v)| if on { (*f, &[][..], &v[..]) } else { (*f, &v[..], &[][..]) }).collect();
-    search::index::update_fields(view, out, scope, e, &changes)?;
+    search::index::update_fields(view, out, *scope, *id, &changes)?;
     Ok(texts.len() < defs.len())
 }
 

@@ -1809,7 +1809,7 @@ async function run() {
                 mes_example: '<START>\n{{user}}: What do you keep?\n{{char}}: The light, always.',
             },
         });
-        importWorldInfoFromRaw(directories, 'StoreLore', JSON.stringify({
+        const { book } = await importWorldInfoFromRaw(directories, 'StoreLore', JSON.stringify({
             entries: {
                 1: { uid: 1, key: ['lighthouse'], keysecondary: [], comment: '', content: 'The lighthouse stands on a black rock.', constant: false, selective: false, order: 10, position: 0, disable: false },
             },
@@ -1840,7 +1840,7 @@ async function run() {
         settings.power_user.tokenizer = 99;
         settings.power_user.context = contextWithStoryPrompts({ story_string: '{{wiBefore}}\n{{description}}\n{{wiAfter}}' }).context;
         settings.world_info_settings = {
-            world_info: { globalSelect: ['StoreLore'], charLore: [] },
+            world_info: { globalSelect: [String(book)], charLore: [] },
             world_info_depth: 10,
             world_info_budget: 100,
         };

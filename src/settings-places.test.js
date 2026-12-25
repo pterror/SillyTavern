@@ -65,7 +65,7 @@ test('several lorebooks at a point, nearest first', async () => {
     /** @type {object[]} */
     const records = [];
     const { user: by } = await chats.actorIds(actor, records);
-    await lib.store.commit([...records, ...ids.map((entity, i) => ({ kind: 'entityCreate', entity, type: TYPE.book, key: `b${i}`, added: 1 })),
+    await lib.store.commit([...records, ...ids.map(entity => ({ kind: 'entityCreate', entity, type: TYPE.book, key: String(entity), added: 1 })),
         ...ids.map((b, i) => ({ kind: 'stateChange', id: chats.next.change++, message: i ? second : first, time: i, author: 0, key: lorebookKey(b), value: lorebookValue(b), user: by }))]);
     for (const [i, b] of ids.entries()) await writePlace(store, { level: 'world', id: `book:${b}` }, { set: { lore: i } }, { actor });
     assert.deepEqual((await readPlaces(store, { point: at(second) })).filter(p => p.level === 'world').map(p => p.id), [`book:${ids[1]}`, `book:${ids[0]}`]);

@@ -51,11 +51,11 @@ describe('userStore', () => {
         fs.mkdirSync(root);
         const here = stores.engineStoreHere({ root });
         expect(stores.engineStoreHere({ root })).toBe(here);
-        expect(here.worldBookSync('none')).toBeNull();
+        expect(here.worldBookSync(999_999n)).toBeNull();
         const s = await stores.userStore({ root });
         expect(await s.lib.store.meta(['tags_seed_pending'])).toEqual(['true']);
-        await s.lib.books.write('Shared', { entries: { 0: { content: 'one' } } });
-        expect(here.worldBookSync('Shared').entries).toHaveLength(1);
+        const { book } = await s.lib.books.create('Shared', { entries: { 0: { content: 'one' } } });
+        expect(here.worldBookSync(book).entries).toHaveLength(1);
     });
 
     test('serves lib, people and chats queries on the standard-user fixture', async () => {

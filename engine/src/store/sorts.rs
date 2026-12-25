@@ -2,10 +2,11 @@
 // sort reads. Leaf = sort key, tie-breakers (order descending, then uid ascending), entity. Read forward for
 // ascending, backward for descending (which also reverses the tie-breakers).
 use super::StoreError;
+use super::book_stats::known_value;
 use super::books::EntryKey;
 use super::derive::{AddMapKind, Out, View};
 use super::entry_label::COMMENT;
-use super::kinds::{key, text_value};
+use super::kinds::key;
 use super::places::{Place, layer_of};
 use super::relations::sortable_bits;
 use super::world_order_tree::{self as tree, CountScope, LayeredWrites, ReadDerived, Tree, TreeKind};
@@ -134,12 +135,10 @@ impl SortFields {
 fn stored_sort_fields(view: &View, entity: u64) -> Result<SortFields, StoreError> {
     let mut values = Vec::new();
     for code in READ {
-        let f = FieldRef::Code(code);
-        if let Some(t) = text_value(view, entity, &f)? {
-            values.push((code, false, t));
-        }
-        if let Some(j) = super::history::json_value(view, entity, &f)? {
-            values.push((code, true, j));
+        for json in [false, true] {
+            if let Some(v) = known_value(view, entity, &FieldRef::Code(code), json)? {
+                values.push((code, json, v));
+            }
         }
     }
     Ok(SortFields { values })

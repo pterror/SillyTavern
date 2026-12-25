@@ -14,8 +14,8 @@ const views = worldbuildingViewPorts({ libOf: async () => lib });
 const holder = lib.nextId++;
 await lib.store.commit([{ kind: 'entityCreate', entity: holder, type: TYPE.user, key: 'u', added: 0 }]);
 
-const imported = async (/** @type {string} */ name) => ({ book: String((await lib.books.write(name, WORLD)).book) });
-const fileOf = async (/** @type {{ book: string }} */ { book }) => /** @type {any} */ (await lib.books.readById(BigInt(book)));
+const imported = async (/** @type {string} */ name) => ({ book: String((await lib.books.create(name, WORLD)).book) });
+const fileOf = async (/** @type {{ book: string }} */ { book }) => /** @type {any} */ (await lib.books.read(BigInt(book)));
 
 const WORLD = {
     relationKinds: [{ id: 1, name: 'in' }],

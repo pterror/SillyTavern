@@ -197,15 +197,20 @@ test('a history goes with the lines deleted from it before', async () => {
     assert.deepEqual(await listBin(store, { limit: 10 }), []);
 });
 
-test('a lorebook comes back under another name when its own was taken', async () => {
-    await lib.books.write('Lore', { entries: {} });
-    const [book] = await lib.ids(TYPE.book, ['Lore']);
-    await lib.store.commit([{ kind: 'binned', entity: /** @type {bigint} */ (book), time: 1 }]);
-    await lib.books.write('Lore', { entries: {} });
+test('a lorebook comes back beside one that got its name meanwhile, and has the links made to the name', async () => {
+    const { book } = await lib.books.create('Lore', { entries: {} });
+    await lib.store.commit([{ kind: 'binned', entity: book, time: 1 }]);
+    const { id: linking } = await lib.writeCard({ avatar: 'linking.png' }, JSON.stringify({ spec: 'chara_card_v2', data: { name: 'L', extensions: { world: 'Lore' } } }));
     const [item] = await listBin(store, { limit: 1 });
     assert.deepEqual([item.kind, item.name], ['lorebook', 'Lore']);
-    assert.equal(await restoreFromBin(store, { entity: /** @type {bigint} */ (book) }), 'ok');
-    assert.deepEqual(await lib.ids(TYPE.book, ['Lore (2)']), [book]);
+    assert.equal(await restoreFromBin(store, { entity: book }), 'ok');
+    assert.equal((await lib.cardWorlds([linking]))[0]?.book, book);
+
+    await lib.store.commit([{ kind: 'binned', entity: book, time: 2 }]);
+    const { book: other } = await lib.books.create('Lore', { entries: {} });
+    assert.equal(await restoreFromBin(store, { entity: book }), 'ok');
+    assert.deepEqual((await lib.books.all()).filter(({ name }) => name === 'Lore').map(({ id }) => id), [book, other]);
+    assert.equal(await restoreFromBin(store, { entity: book }), 'gone');
 });
 
 /**
