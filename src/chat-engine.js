@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 
 import { textEdit } from './text-edit.js';
-import { parseTimestamp } from './timestamps.js';
+import { sentAt } from './timestamps.js';
 import { baseOf, draftAfterSend, mergeDraft } from './draft-merge.js';
 import { META, TOP, appendSpeaker, decodeMessage, encodeMessage, messageRecords, speakerIdOf, withoutSpeakerFlags } from './chat-codec.js';
 import { linkedLorebook, startOf } from './held.js';
@@ -3146,7 +3146,7 @@ export class ChatEngine {
                     const under = parent;
                     const { id: sid } = await placing.add(under, await this.identityOf(content, produced), async () => {
                         // Lists go by this time, so it is when the message was sent, where that is known.
-                        const time = parseTimestamp(content.send_date) || now + written;
+                        const time = sentAt(content.send_date, now) ?? now + written;
                         written++;
                         const id = await this.newMessageRecords(records, tree, under, content, {
                             time,
