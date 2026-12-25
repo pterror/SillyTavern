@@ -247,37 +247,64 @@ async function* linesOf(store) {
 
 /**
  * @param {UserStore} store
- * @param {bigint} message the first of a line in the bin
- * @returns {Promise<boolean>} whether its history or a line around it is in the bin too
+ * @param {bigint[]} messages first messages of lines in the bin
+ * @returns {Promise<{ message: bigint, history: bigint, damaged: boolean }[] | null>} null if what one of them was in is in the
+ *   bin too: the store refuses to restore it before that
  */
-async function isInside(store, message) {
-    const { lib } = store;
-    const [line] = await lib.store.chatQuery('messages', { ids: [message], binned: true });
-    const [history] = await lib.entities([line?.owner ?? null], { fields: [], lists: [] });
-    if (history?.binned) return true;
-    for await (const other of linesOf(store)) if (other.message !== message && await lib.store.chatQuery('within', { message: other.message, at: message })) return true;
-    return false;
+async function restorable({ lib, chats }, messages) {
+    if (messages.length === 0) return [];
+    /** @type {any[]} */
+    const lines = await lib.store.chatQuery('messages', { ids: messages, binned: true });
+    const histories = await lib.entities(lines.map(line => line.owner), { fields: [], lists: [] });
+    if (histories.some(history => !history || history.binned)) return null;
+    const above = await chats.stored(lines.flatMap(line => (line.parent === null ? [] : [line.parent])));
+    if (lines.some(line => line.parent !== null && !above.has(line.parent))) return null;
+    return lines.map(line => ({ message: line.id, history: line.owner, damaged: Boolean(line.damaged) }));
 }
 
 /**
+ * @template T
+ * @param {UserStore} store
+ * @param {bigint[]} histories
+ * @param {() => Promise<T>} write runs while nothing else writes to them
+ * @returns {Promise<T>}
+ */
+const inHistories = ({ chats }, histories, write) => histories.reduce((/** @type {() => Promise<T>} */ inner, history) => () => chats.serialized(history, inner), write)();
+
+/**
+ * A line that has an equal message at its place now is merged into that one, as an edit that makes two swipes equal does.
  * @param {UserStore} store
  * @param {Thing} item
- * @returns {Promise<'ok' | 'gone' | 'inside'>} `gone`: it isn't in the bin; `inside`: what it was in is there too, and has to come
- *   back first
+ * @returns {Promise<'ok' | 'gone' | 'inside'>} `gone`: it isn't in the bin; `inside`: what it or a line that went along
+ *   was in is there too, and has to come back first
  */
 export function restoreFromBin(store, item) {
-    const { lib } = store;
+    const { lib, chats } = store;
     return inLane(store, async () => {
         if (await lib.store.chatQuery('binContents', { ...item, limit: 1 }) === null) return 'gone';
-        if ('message' in item && await isInside(store, item.message)) return 'inside';
         const entities = 'entity' in item ? [item.entity] : [];
-        for await (const things of along(store, item)) entities.push(...things.flatMap(thing => ('entity' in thing ? [thing.entity] : [])));
-        const { records, avatars } = await rekeyed(lib, entities);
-        const pictures = await deletedPictures(lib);
-        const back = avatars.filter(avatar => entities.some(id => String(id) === pictures[avatar]?.id));
-        for (const avatar of back) delete pictures[avatar];
-        await lib.store.commit([...records, { kind: 'binRestored', ...item }, ...(back.length > 0 ? [picturesRecord(pictures)] : [])]);
-        return 'ok';
+        const messages = 'message' in item ? [item.message] : [];
+        for await (const things of along(store, item)) {
+            for (const thing of things) {
+                if ('entity' in thing) entities.push(thing.entity);
+                else messages.push(thing.message);
+            }
+        }
+        const histories = [...new Set((await restorable(store, messages))?.map(line => line.history))];
+        return inHistories(store, histories, async () => {
+            const lines = await restorable(store, messages);
+            if (lines === null) return 'inside';
+            const { records, avatars } = await rekeyed(lib, entities);
+            const pictures = await deletedPictures(lib);
+            const back = avatars.filter(avatar => entities.some(id => String(id) === pictures[avatar]?.id));
+            for (const avatar of back) delete pictures[avatar];
+            const merges = [];
+            for (const history of histories) {
+                merges.push(...await chats.mergeRestored(history, lines.filter(line => line.history === history && !line.damaged).map(line => line.message)));
+            }
+            await lib.store.commit([...records, { kind: 'binRestored', ...item }, ...merges, ...(back.length > 0 ? [picturesRecord(pictures)] : [])]);
+            return 'ok';
+        });
     });
 }
 
