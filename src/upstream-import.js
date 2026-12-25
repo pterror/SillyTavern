@@ -6,8 +6,11 @@ import writeFileAtomic from 'write-file-atomic';
 import { parseChatFile } from './chat-header.js';
 import { newSessionKey } from './chat-engine.js';
 import { readReasoningFormat, splitImportedReasoning } from './reply-reasoning.js';
-import { normalizeGroupRecord, storedGroup } from './group-id.js';
-import { TYPE } from './library-engine.js';
+import { normalizeGroupRecord } from './group-id.js';
+import { TYPE } from './library-codes.js';
+import { connectImported } from './persona-import.js';
+import { importGroup } from './upstream-groups.js';
+import { bookKey } from './world-info-keys.js';
 import { importImageFiles } from './image-entities.js';
 import { getAtPath } from '../public/scripts/hash-utils.js';
 
@@ -68,14 +71,16 @@ async function importCharLore(store, report) {
             report.notImported.push({ file: CHAR_LORE_SOURCE, why: `not a character's extra books: ${JSON.stringify(entry)}` });
             continue;
         }
-        /** @type {string[]} */
+        /** @type {bigint[]} */
         const known = [];
         for (const book of entry.extraBooks) {
-            if (typeof book === 'string' && book && await store.lib.books.exists(book)) known.push(book);
+            const [id] = typeof book === 'string' && book && await store.lib.books.exists(book) ? await store.lib.ids(TYPE.book, [bookKey(book)]) : [null];
+            if (id !== null) known.push(id);
             else report.notImported.push({ file: CHAR_LORE_SOURCE, why: `${entry.name}: no book named ${JSON.stringify(book)}` });
         }
         if (known.length === 0) continue;
-        if (await store.lib.extraLinks(`${entry.name}.png`, 'add', known) === null) {
+        const [character] = await store.lib.ids(TYPE.character, [`${entry.name}.png`]);
+        if (character === null || await store.lib.extraLinks(character, 'add', known) === null) {
             report.notImported.push({ file: CHAR_LORE_SOURCE, why: `no character with the avatar ${entry.name}.png` });
         }
     }
@@ -149,13 +154,10 @@ async function runImport(store, directories) {
             groupChats.set(id, Array.isArray(group.chats) ? group.chats.map(String) : []);
             groupFiles.set(id, where);
             groupChatMetadata.set(id, oldGroupChatMetadata(group.chat_id, chatMetadata, pastMetadata));
-            const [had] = await store.lib.ids(TYPE.group, [id]);
-            if (had !== null && had !== undefined) {
-                report.present.push({ file: where, why: `group ${id} is in the store already` });
-            } else {
-                await store.lib.writeGroup(storedGroup(group), { dateAdded: Math.round((await fs.promises.stat(file)).birthtimeMs) });
-                report.imported.groups++;
-            }
+            const { made, warnings } = await importGroup(store, directories, group, { dateAdded: Math.round((await fs.promises.stat(file)).birthtimeMs), actor });
+            if (made) report.imported.groups++;
+            else report.present.push({ file: where, why: `group ${id} is in the store already` });
+            report.notImported.push(...warnings.map(why => ({ file: where, why })));
         } catch (err) {
             report.notImported.push({ file: where, why: `unreadable group file: ${messageOf(err)}` });
         }
@@ -164,6 +166,7 @@ async function runImport(store, directories) {
 
     await importWorlds(store, directories, report, actor, paced);
     await importCharLore(store, report);
+    for (const owner of await connectImported(store)) report.notImported.push({ file: 'settings: persona connections', why: `${owner} isn't in the library` });
 
     /**
      * @param {string} file

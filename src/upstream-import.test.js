@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, test } from 'bun:test';
 
 import { write as writeCard } from './character-card-parser.js';
+import { TYPE } from './library-codes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -199,11 +200,12 @@ test('imports upstream extra books after the characters', async () => {
     assert.ok(lore.some(why => /loose: no book named "Missing"/.test(why)));
     assert.ok(lore.some(why => /no character with the avatar ghost\.png/.test(why)));
     assert.ok(lore.some(why => /not a character's extra books/.test(why)));
-    const [loose, anchored] = /** @type {any[]} */ (await store.lib.cards(['loose.png', 'anchored.png']));
+    const ids = /** @type {bigint[]} */ (await store.lib.ids(TYPE.character, ['loose.png', 'anchored.png']));
+    const [loose, anchored] = /** @type {any[]} */ (await store.lib.cards(ids));
     assert.equal(loose.data.extensions.world, '');
-    assert.deepEqual(await store.lib.extraBookNames('loose.png'), ['Extra']);
+    assert.deepEqual(await store.lib.extraBookNames(ids[0]), ['Extra']);
     assert.equal(anchored.data.extensions.world, 'Main');
-    assert.deepEqual(await store.lib.extraBookNames('anchored.png'), ['Extra']);
+    assert.deepEqual(await store.lib.extraBookNames(ids[1]), ['Extra']);
     const charLore = (await store.lib.charLore()).sort((a, b) => a.name.localeCompare(b.name));
     assert.deepEqual(charLore, [{ name: 'anchored', extraBooks: ['Extra'] }, { name: 'loose', extraBooks: ['Extra'] }]);
     assert.equal((await store.lib.store.meta([UPSTREAM_CHAR_LORE_META]))[0] ?? null, null);

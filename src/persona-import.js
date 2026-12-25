@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { isCharacterFilename } from '../public/scripts/character-filename.js';
-import { avatarImage, writeWithAvatar } from './character-avatars.js';
+import { avatarFile, avatarImage, writeWithAvatar } from './character-avatars.js';
 import { PNG_SIGNATURE, cardImage } from './card-image.js';
 import { nativeCardMime } from './character-card-parser.js';
 import { LISTS, TYPE } from './library-codes.js';
@@ -61,7 +61,9 @@ export async function importPersonas({ lib }, directories, personas) {
             continue;
         }
         const [taken] = await lib.ids(TYPE.character, [avatar]);
-        const key = taken === null && isCharacterFilename(avatar) ? avatar : `${uuidv7()}.png`;
+        // The file may be the picture of a character in the recycle bin.
+        const free = taken === null && isCharacterFilename(avatar) && !fs.existsSync(avatarFile(directories, avatar));
+        const key = free ? avatar : `${uuidv7()}.png`;
         const own = path.join(directories.avatars, path.basename(avatar));
         const image = await readImage(fs.existsSync(own) ? own : DEFAULT_IMAGE).catch((error) => {
             warnings.push(`persona ${JSON.stringify(avatar)}: its image can't be read, so it has the default one: ${error.message}`);
