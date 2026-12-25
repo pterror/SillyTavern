@@ -5,10 +5,10 @@
 use super::StoreError;
 use super::chat::{opt_id, require_message};
 use super::derive::{Deriver, Loc, Out, View};
-use super::kinds::{Head, apply_edit, bytes, dead, full_text, id, key, loc_bytes, parse_loc};
+use super::kinds::{Head, apply_edit, apply_written_edit, bytes, dead, full_text, id, key, loc_bytes, parse_loc};
 use super::{library, prune, sessions};
 use crate::keyspace::val::put_u64;
-use crate::log::format::{Ctx, Record, Value, encode, kind_by_name, wtf8_to_utf16};
+use crate::log::format::{Ctx, Record, Value, encode, kind_by_name};
 
 /// Draft head by owner, in text field head format.
 pub const DRAFT: u64 = 306;
@@ -293,19 +293,8 @@ impl Deriver for DraftEdit {
             None => Vec::new(),
         };
         let (offset, removed) = (id(&rec, EDIT_OFFSET), id(&rec, EDIT_REMOVED));
-        let new =
-            apply_edit(&current, offset, removed, bytes(&rec, EDIT_TEXT)).ok_or_else(|| {
-                StoreError::Rejected(format!(
-                    "draftEdit of {o:?}: bytes {offset}..{} are outside its {} bytes",
-                    offset.saturating_add(removed),
-                    current.len()
-                ))
-            })?;
-        if wtf8_to_utf16(&new).is_err() {
-            return Err(StoreError::Rejected(format!(
-                "draftEdit of {o:?}: an offset falls inside a character"
-            )));
-        }
+        let new = apply_written_edit(&current, offset, removed, bytes(&rec, EDIT_TEXT))
+            .map_err(|why| StoreError::Rejected(format!("draftEdit of {o:?}: {why}")))?;
         let mut encoded = Vec::new();
         encode(&rec, &mut Ctx::default(), &mut encoded);
         if new.is_empty()

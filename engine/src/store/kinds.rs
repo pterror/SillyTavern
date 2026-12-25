@@ -651,6 +651,19 @@ pub(super) fn apply_edit(
     Some(out)
 }
 
+/// `apply_edit` for an edit that is being written: its ends must be ends of characters of `text`, since an edit made for
+/// another text can cut two characters and still leave a well-formed one. The error says what is wrong.
+pub(super) fn apply_written_edit(text: &[u8], offset: u64, removed: u64, inserted: &[u8]) -> Result<Vec<u8>, String> {
+    let end = offset.saturating_add(removed);
+    let new = apply_edit(text, offset, removed, inserted)
+        .ok_or_else(|| format!("bytes {offset}..{end} are outside its {} bytes", text.len()))?;
+    let inside = |at: u64| text.get(at as usize).is_some_and(|b| b & 0xc0 == 0x80);
+    if inside(offset) || inside(end) || wtf8_to_utf16(&new).is_err() {
+        return Err("an offset falls inside a character".into());
+    }
+    Ok(new)
+}
+
 pub(super) fn full_text(rec: &Record) -> &[u8] {
     match rec.kind.name {
         "messageAppend" => bytes(rec, super::chat::APPEND_TEXT),
@@ -942,18 +955,8 @@ impl Deriver for TextEdit {
             None => Vec::new(),
         };
         let (offset, removed) = (id(&rec, 2), id(&rec, 3));
-        let new = apply_edit(&current, offset, removed, bytes(&rec, 4)).ok_or_else(|| {
-            StoreError::Rejected(format!(
-                "textEdit of {h:?}: bytes {offset}..{} are outside its {} bytes",
-                offset.saturating_add(removed),
-                current.len()
-            ))
-        })?;
-        if wtf8_to_utf16(&new).is_err() {
-            return Err(StoreError::Rejected(format!(
-                "textEdit of {h:?}: an offset falls inside a character"
-            )));
-        }
+        let new = apply_written_edit(&current, offset, removed, bytes(&rec, 4))
+            .map_err(|why| StoreError::Rejected(format!("textEdit of {h:?}: {why}")))?;
         let mut encoded = Vec::new();
         encode(&rec, &mut Ctx::default(), &mut encoded);
         if head.is_none_or(|hd| hd.edit_bytes + encoded.len() as u64 >= new.len() as u64) {
