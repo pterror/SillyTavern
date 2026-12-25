@@ -62,7 +62,7 @@ export function Launcher(props: {
     };
     createEffect(view, (historyView) => {
         if (historyView !== undefined && historyView.of !== 'all')
-            void client.send('recentHistory.open', { of: 'all' });
+            void client.send('recentHistory.open', { of: 'all', search: '', character: null });
     });
     const [asking, setAsking] = createSignal<Asking | null>(null);
 

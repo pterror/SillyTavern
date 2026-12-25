@@ -121,6 +121,7 @@ import type { OpenedList, OldPage } from '@st/swipes/page';
 import { LIST_VIEW as SWIPES_LIST_VIEW } from '@st/swipes/protocol';
 import { Chat } from '@st/chats/page';
 import { characterActions, characterCommands, characterInUse } from './character-actions.ts';
+import type { OpenedHow } from './character-actions.ts';
 import { characterDeletion } from './character-deletion.tsx';
 import type { OldDeletion } from './character-deletion.tsx';
 import { chatCommands, chatOpening, chatPages, chatPorts } from './chats.ts';
@@ -241,7 +242,7 @@ export type StartOptions = {
         released(session: string): void;
     };
     characters: CharactersOldPage;
-    characterEditor: Omit<CharacterEditorOldPage, 'fieldTab' | 'openUsageStats' | 'animated'> & {
+    characterEditor: Omit<CharacterEditorOldPage, 'fieldTab' | 'openUsageStats' | 'openHistory' | 'animated'> & {
         // The field tab setting of the tab whose session is `session`.
         fieldTab(session: string): FieldTab;
         // Tags of character `avatar` on its editor page. Calls `show` now and after each change.
@@ -527,8 +528,23 @@ export function start(options: StartOptions) {
                         });
                     },
                 };
+                // Deleting is among the bulk actions.
+                const going = characters.all
+                    .filter(({ id }) => id !== 'character.delete')
+                    .map(({ id, label, icon, run }): Command => ({
+                        id,
+                        label: options.t(label),
+                        category: options.t('Characters'),
+                        icon: iconClass(icon),
+                        run: (event) => {
+                            row.leave();
+                            void run(row.character, { preview: !heldOpen(event) }).then((error) => {
+                                if (error !== null) options.tabs.failed(error);
+                            });
+                        },
+                    }));
                 const first = menuCommands[0];
-                surfaces.openMenu(anchor, [edit, ...menuCommands], new Set(first ? [first.id] : []));
+                surfaces.openMenu(anchor, [edit, ...going, ...menuCommands], new Set(first ? [first.id] : []));
             },
         };
         const memberPorts = {
@@ -927,6 +943,7 @@ export function start(options: StartOptions) {
                     const shown = await opened.client.send('usageStats.open', { of: 'character', character });
                     return shown.ok ? null : shown.error;
                 },
+                openHistory: (character) => characters.run('character.history', character, { from: tab.id }),
             };
             return toElement(
                 viewOf(CharacterEditor, { old, tags: { of: CharacterEditorTags, new: NewCharacterTags } }),
@@ -964,7 +981,13 @@ export function start(options: StartOptions) {
             return () => tabs.open(history, { at: end });
         },
     });
-    const characters = characterActions(opening, (character) => deleteCharacters([character]));
+    const historyOf = async (character: string, { from, ...how }: OpenedHow = {}) => {
+        const opened = await openPage(RECENT_HISTORY_PAGE.id, from ?? activeTab(), how);
+        if ('error' in opened) return opened.error;
+        const shown = await opened.client.send('recentHistory.open', { of: 'all', search: '', character });
+        return shown.ok ? null : shown.error;
+    };
+    const characters = characterActions(opening, historyOf, (character) => deleteCharacters([character]));
     const recentHistoryOld = (from: () => string | null): RecentHistoryOldPage => ({
         animatedThumbnails: backgrounds.animatedThumbnails,
         go: (chat, nodeId, where) =>

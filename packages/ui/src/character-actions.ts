@@ -19,6 +19,7 @@ export type CharacterAction = {
 
 export function characterActions(
     opening: ReturnType<typeof chatOpening>,
+    history: (character: string, how?: OpenedHow) => Promise<string | null>,
     remove: (character: string) => Promise<string | null>,
 ) {
     const all = [
@@ -27,6 +28,12 @@ export function characterActions(
             label: text`Go to the last point with this character`,
             icon: 'history',
             run: opening.lastPoint,
+        },
+        {
+            id: 'character.history',
+            label: text`Show everything with this character`,
+            icon: 'search',
+            run: history,
         },
         {
             id: 'character.newChat',

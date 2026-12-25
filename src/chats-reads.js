@@ -170,6 +170,16 @@ export function chatReads({ nameStylesFor }) {
             return { states: rows.map(listed), next };
         },
 
+        async last({ user }, { character }) {
+            const store = await storeOf(user);
+            const id = BigInt(character);
+            const alone = await lastAlone(store, id);
+            const { rows } = alone === null
+                ? await store.chats.ends({ of: { character: id }, limit: 1 })
+                : { rows: await store.chats.rowsAt([alone]) };
+            return rows.length ? listed(rows[0]) : null;
+        },
+
         async info({ user }, { states, fields }) {
             const store = await storeOf(user);
             const { chats, lib } = store;
@@ -293,6 +303,49 @@ const listed = ({ tree, message, bookmarks, split, others, message_count: messag
     last: time,
     played,
 });
+
+/** @typedef {{ point: Point, time: number }} End */
+
+/**
+ * The last used end where only `character` is present.
+ * @param {import('./user-stores.js').UserStore} store
+ * @param {bigint} character
+ * @returns {Promise<Point | null>}
+ */
+async function lastAlone({ chats: { store }, lib }, character) {
+    const PAGE = 64;
+    /** @returns {Promise<End | null>} */
+    const lastIn = async (/** @type {import('./chat-engine.js').EngineRow} */ latest) => {
+        const { tree, split } = latest;
+        const group = { tree, ...(split === null ? {} : { split }), character, limit: PAGE };
+        /** @type {Pick<import('./chat-engine.js').EngineRow, 'message' | 'time' | 'cursor'>[]} */
+        let ends = latest.message === null ? [latest] : await store.chatQuery('endGroup', group);
+        while (ends.length) {
+            for (const { message, time } of ends) {
+                const point = { tree, at: message };
+                const { people } = await presentAt(lib, point, { shown: true });
+                if (people.length === 1 && people[0].id === character) return { point, time: time ?? 0 };
+            }
+            if (latest.message === null) break;
+            ends = await store.chatQuery('endGroup', { ...group, before: ends[ends.length - 1].cursor });
+        }
+        return null;
+    };
+    /** @type {End | null} */
+    let last = null;
+    /** @type {import('./chat-engine.js').EngineRow[]} */
+    let groups = await store.chatQuery('ends', { character, limit: PAGE });
+    while (groups.length) {
+        for (const group of groups) {
+            // Groups come by their latest end, so the rest has none later than this one's.
+            if (last !== null && last.time >= (group.time ?? 0)) return last.point;
+            const found = await lastIn(group);
+            if (found !== null && (last === null || found.time > last.time)) last = found;
+        }
+        groups = await store.chatQuery('ends', { character, limit: PAGE, before: groups[groups.length - 1].cursor });
+    }
+    return last?.point ?? null;
+}
 
 /**
  * A chat as no tab in particular sees it.

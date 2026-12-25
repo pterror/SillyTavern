@@ -1,5 +1,5 @@
 import { NO_HISTORY, NO_MESSAGE } from './chat-refusals.js';
-import { chatsShown, historyNamed } from './chats-shown.js';
+import { chatsShown, historyNamed, peopleShown } from './chats-shown.js';
 import { pin, pins, startPin, startPinned, unpin } from './pins.js';
 import { pointOfSession } from './settings-places.js';
 import { userStore } from './user-stores.js';
@@ -24,8 +24,47 @@ const messageShown = (m, time) => ({
     text: /** @type {any} */ (m?.mes ?? ''),
     name: /** @type {any} */ (m?.name ?? ''),
     role: m?.is_system ? 'system' : m?.is_user ? 'user' : 'assistant',
-    date: typeof m?.send_date === 'string' || typeof m?.send_date === 'number' ? m.send_date : time,
+    // What the list is ordered by.
+    date: time,
 });
+
+/**
+ * A page of what a search finds, which can have rows an earlier page had.
+ * @param {import('./chat-engine.js').ChatEngine} chats
+ * @param {{ tree: bigint, through?: bigint } | null} line null: in every history
+ * @param {{ search: string, character: string | null }} asked
+ * @param {string | null} before previous page's `next`
+ * @param {number} limit
+ * @returns {Promise<{ rows: ListRow[], next: string | null }>}
+ */
+async function found(chats, line, { search, character }, before, limit) {
+    /** @type {Map<string, ListRow>} */
+    const rows = new Map();
+    do {
+        if (line === null) {
+            const page = await chats.searchAll({
+                search,
+                ...(character === null ? {} : { character: BigInt(character) }),
+                ...(before === null ? {} : { after: before }),
+                limit,
+            });
+            for (const row of page.rows) rows.set(row.position, row);
+            before = page.next;
+        } else {
+            // First what the index finds, then text the index can't tell of, back from the latest.
+            const isScan = before?.startsWith('m');
+            const page = await chats.searchEnds({
+                ...line,
+                search,
+                ...(before === null ? {} : isScan ? { scanCursor: before } : { after: before }),
+                limit,
+            });
+            for (const row of page.rows) rows.set(row.position, row);
+            before = (page.more && !isScan ? page.next : page.scanCursor) ?? null;
+        }
+    } while (before !== null && rows.size < limit);
+    return { rows: [...rows.values()], next: before };
+}
 
 /**
  * @param {UserStore} store
@@ -47,35 +86,50 @@ async function statesShown(store, rows) {
 
 /** @type {import('@st/recent-history/server').Ports} */
 export const recentHistoryPorts = {
-    async entries(context, of, before, limit) {
+    async entries(context, asked, before, limit) {
+        const { of, search, character } = asked;
         const store = await storeOf(context.user);
         const { chats } = store;
         const here = context.chat && (await pointOfSession(chats, context.actsFor));
         if (of === 'line' && !here) return null;
-        const line = of !== 'line' || !here ? {} : {
+        const line = of !== 'line' || !here ? null : {
             tree: here.tree,
             ...(here.at === null ? {} : { through: await chats.lineFirst(here.tree, here.at) }),
         };
-        const { rows, next } = await chats.ends({ of: line, before, limit });
+        const isSearch = search !== '';
+        const { rows, next } = isSearch
+            ? await found(chats, line, asked, before, limit)
+            : await chats.ends({ of: line ?? (character === null ? {} : { character: BigInt(character) }), before, limit });
         const [states, [at]] = await Promise.all([
             statesShown(store, rows),
             here?.at == null ? [null] : chats.externalIds([here.at]),
         ]);
         return {
-            entries: rows.map(({ tree, group, split, others }, i) => ({
-                id: group,
+            entries: rows.map(({ tree, group, position, split, others }, i) => ({
+                id: isSearch ? position : group,
                 ...states[i],
                 current: here?.tree === tree && states[i].message.nodeId === at,
-                split: split === null ? null : split.number === null ? { start: true } : { number: split.number },
-                others,
+                ...(isSearch || split === null
+                    ? { split: null, others: 0 }
+                    : { split: split.number === null ? { start: true } : { number: split.number }, others }),
             })),
             next,
         };
     },
-    async ends(context, entry, before, limit) {
+    async ends(context, entry, character, before, limit) {
         const store = await storeOf(context.user);
-        const { rows, next } = await store.chats.endGroup({ group: entry, before, limit });
+        const { rows, next } = await store.chats.endGroup({
+            group: entry,
+            ...(character === null ? {} : { character: BigInt(character) }),
+            before,
+            limit,
+        });
         return { states: await statesShown(store, rows), next };
+    },
+    async character(user, id) {
+        const { lib } = await storeOf(user);
+        const person = (await peopleShown(lib, [BigInt(id)])).get(BigInt(id));
+        return person === undefined ? null : { id, name: person.name };
     },
     async pinned(context) {
         const store = await storeOf(context.user);

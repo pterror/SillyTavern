@@ -41,6 +41,7 @@ export type Reads = {
     present(context: QueryContext, asked: Queries['chats.present']): Promise<Present[] | null>;
     who(context: QueryContext, asked: Queries['chats.who']): Promise<Who[] | null>;
     of(context: QueryContext, asked: Queries['states.of']): Promise<{ states: Listed[]; next: string | null }>;
+    last(context: QueryContext, asked: Queries['states.last']): Promise<Listed | null>;
     // null for each that is gone.
     info(context: QueryContext, asked: Queries['states.info']): Promise<(Info | null)[]>;
     lines(context: QueryContext, asked: Queries['chats.lines']): Promise<Lines | null>;
@@ -145,6 +146,7 @@ export function chatsFeature(ports: Ports) {
             'chats.present': ports.present,
             'chats.who': ports.who,
             'states.of': ports.of,
+            'states.last': ports.last,
             'states.info': ports.info,
             'chats.lines': ports.lines,
         },

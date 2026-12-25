@@ -39,7 +39,8 @@ async function send(/** @type {bigint} */ tree, /** @type {string[]} */ texts, /
     assert.ok(sent.ok);
     return /** @type {string} */ (sent.node_ids.at(-1));
 }
-const entries = async () => (await ports.entries(context(HOME), 'all', null, 50))?.entries ?? [];
+const ALL = /** @type {const} */ ({ of: 'all', search: '', character: null });
+const entries = async (/** @type {Partial<import('@st/recent-history/server').Asked>} */ asked = {}) => (await ports.entries(context(HOME), { ...ALL, ...asked }, null, 50))?.entries ?? [];
 const place = (/** @type {bigint} */ tree, /** @type {string} */ message) => ({ history: String(tree), at: message });
 const describe = (/** @type {bigint} */ tree, /** @type {number} */ field, /** @type {string} */ text) => at.store.lib.store.commit([{ kind: 'textValue', entity: tree, field, text }]);
 
@@ -101,7 +102,7 @@ test('"from here" has the lines that begin as the tab\'s does', async () => {
     await send(tree, ['two, left'], begun);
     await send(tree, ['two, now'], begun);
     const list = async (/** @type {bigint | null} */ of) =>
-        (await ports.entries(context(TAB, of), 'line', null, 50))?.entries.map((e) => [
+        (await ports.entries(context(TAB, of), { ...ALL, of: 'line' }, null, 50))?.entries.map((e) => [
             e.message.text,
             e.others,
             e.current,
@@ -169,4 +170,49 @@ test('finds characters of both lists by name for a new chat', async () => {
     await character('Ben');
     assert.deepEqual(await ports.find(user, 'aria', 5), [{ id: String(aria), name: 'Aria' }]);
     assert.deepEqual(await ports.find(user, '', 2), [{ id: String(aria), name: 'Aria' }, { id: String(arno), name: 'Arno' }]);
+});
+
+test('a character limits the list, its searches and what is behind a row to what they are in', async () => {
+    const [aria, ben] = [await character('Aria'), await character('Ben')];
+    const alone = await send(await start([aria]), ['the ferry sinks']);
+    const shared = await start([aria, ben]);
+    const both = await send(shared, ['a ferry for two']);
+    await send(await start([ben]), ['no ferry for her']);
+    const of = async (/** @type {Partial<import('@st/recent-history/server').Asked>} */ asked) =>
+        (await entries(asked)).map((entry) => entry.message.nodeId);
+    assert.deepEqual(await of({ character: String(aria) }), [both, alone]);
+    assert.deepEqual(await of({ character: String(aria), search: 'ferry' }), [both, alone]);
+    assert.deepEqual(await of({ character: String(aria), search: 'sinks' }), [alone]);
+    assert.deepEqual(await of({ character: String(aria), search: 'her' }), []);
+    assert.equal((await of({ search: 'ferry' })).length, 3);
+});
+
+test('searching in many histories finds each line once, page by page', async () => {
+    const people = [];
+    for (let i = 0; i < 7; i++) people.push(await character(`C${i}`));
+    for (let i = 1; i < 100; i++) await send(await start(people.filter((_, bit) => (i >> bit) & 1)), [i % 10 ? 'calm' : 'storm']);
+    for (const person of [null, String(people[1])]) {
+        const found = [];
+        for (let before = null; ;) {
+            const page = await ports.entries(context(HOME), { of: 'all', search: 'storm', character: person }, before, 3);
+            assert.ok(page);
+            found.push(...page.entries.map((entry) => entry.id));
+            before = page.next;
+            if (before === null) break;
+        }
+        assert.equal(new Set(found).size, found.length);
+        assert.equal(found.length, [10, 20, 30, 40, 50, 60, 70, 80, 90].filter((i) => person === null || i & 2).length);
+    }
+});
+
+test('imported messages are dated and ordered by when they were sent', async () => {
+    const tree = await start([await character('Aria')]);
+    const now = await send(tree, ['now']);
+    const sent = '2024-03-01T10:00:00.000Z';
+    const line = [{ contents: [{ ...userSays('nobody', 'User', 'long ago'), send_date: sent }], selected: 0 }];
+    const imported = await at.store.chats.importLine({ tree: await start([]), name: null, messages: line, actor });
+    assert.ok(imported.ok);
+    const listed = (await entries()).filter((entry) => entry.message.nodeId !== null);
+    assert.deepEqual(listed.map((entry) => entry.message.nodeId), [now, ...imported.node_ids]);
+    assert.equal(listed[1].message.date, Date.parse(sent));
 });
