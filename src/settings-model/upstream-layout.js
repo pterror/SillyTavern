@@ -163,7 +163,10 @@ export function messagesOfLayout(layout) {
     const ids = layout.map(section => section.id);
     const main = ids.indexOf('system_prompt');
     if (ids.indexOf(NOTES_BEFORE) !== main - 1 || ids.indexOf(NOTES_AFTER) !== main + 1) lost.push('where notes go: beside the system prompt');
-    for (const section of layout) {
+    const isRoot = (/** @type {LayoutSection} */ { parent }) => parent === undefined || parent === HISTORY;
+    /** @type {(root: LayoutSection, section?: LayoutSection) => { section: LayoutSection, root: LayoutSection }[]} */
+    const withParts = (root, section = root) => [{ section, root }, ...(section.id === HISTORY ? [] : layout.filter(each => each.parent === section.id).flatMap(each => withParts(root, each)))];
+    for (const { section, root } of layout.filter(isRoot).flatMap(each => withParts(each))) {
         const { id, parent } = section;
         if (id === NOTES_BEFORE || id === NOTES_AFTER) {
             if (section.enabled === false) lost.push(`${nameOf(section)}: can’t be switched off`);
@@ -185,14 +188,13 @@ export function messagesOfLayout(layout) {
         order.push({ identifier, enabled: isOn(layout, section) });
         const builtIn = Object.hasOwn(UPSTREAM_NAMES, id);
         const marker = isPlace(id) && !isOverridable(id);
-        const inChat = parent === HISTORY;
         prompts.push({
             identifier, name: builtIn ? UPSTREAM_NAMES[/** @type {keyof typeof UPSTREAM_NAMES} */ (id)] : section.name ?? id,
             system_prompt: builtIn, marker,
             ...(id === HISTORY || id === EXAMPLES ? {} : {
-                role: section.role ?? 'system',
+                role: root.role ?? 'system',
                 ...(isPlace(id) ? {} : { content: section.text ?? '' }),
-                injection_position: inChat ? 1 : 0, injection_depth: section.at?.fromEnd ?? UPSTREAM_DEPTH, injection_order: section.order ?? DEFAULT_ORDER,
+                injection_position: root.parent === HISTORY ? 1 : 0, injection_depth: root.at?.fromEnd ?? UPSTREAM_DEPTH, injection_order: root.order ?? DEFAULT_ORDER,
                 injection_trigger: section.when && 'types' in section.when ? [...section.when.types] : [],
                 forbid_overrides: section.noOverride === true,
             }),
@@ -373,16 +375,23 @@ export function storyOfLayout(layout) {
         const { id, when } = section;
         if (section.role !== undefined && section.role !== 'system') lost.push(`${nameOf(section)}: its role`);
         if (section.noOverride) lost.push(`${nameOf(section)}: that the character can’t replace it`);
-        const inside = within(id);
-        if (inside.length > 0) lost.push(...inside.map(child => `${nameOf(child)}: a part of ${nameOf(section)}`));
-        const [head, tail] = (section.format ?? PLAIN).split(PLAIN);
+        const children = within(id);
+        lost.push(...children.map(child => `${nameOf(child)}: that it is a part of ${nameOf(section)}`));
+        const inside = children.map(written).join('');
+        const [head, tail = ''] = (section.format ?? PLAIN).split(PLAIN);
         if (isPlace(id)) {
             if (when) lost.push(`${nameOf(section)}: when it is sent`);
             const field = FIELD_OF_PLACE[id];
-            return `{{#if ${field}}}${head}{{${field}}}${tail ?? ''}\n{{/if}}`;
+            if (field === undefined) {
+                lost.push(nameOf(section));
+                return inside;
+            }
+            return `{{#if ${field}}}${head}{{${field}}}${tail}\n{{/if}}${inside}`;
         }
-        const text = `${head}${section.text ?? ''}${tail ?? ''}\n`;
-        if ((section.text ?? '') === '') return '';
+        const own = section.text ?? '';
+        if (own === '' && inside === '') return '';
+        if (own === '' && head + tail !== '') lost.push(`${nameOf(section)}: that the text around it is only sent with what it holds`);
+        const text = inside === '' ? `${head}${own}${tail}\n` : `${head}${own === '' ? '' : `${own}\n`}${inside}${tail === '' ? '' : `${tail}\n`}`;
         if (!when) return text;
         const other = 'empty' in when ? when.empty : 'not' in when && 'empty' in when.not ? when.not.empty : undefined;
         if (other !== undefined && placeOfField(FIELD_OF_PLACE[other] ?? '') !== undefined) return 'empty' in when ? `{{#if ${FIELD_OF_PLACE[other]}}}{{else}}${text}{{/if}}` : `{{#if ${FIELD_OF_PLACE[other]}}}${text}{{/if}}`;

@@ -4,7 +4,7 @@ import sanitize from 'sanitize-filename';
 
 import { settingsDocumentOf } from './settings-documents.js';
 import { deleteBundleFile, listBundleFiles, readBundleFile, writeBundleFile } from './bundle-files.js';
-import { CC_BIAS_KEY, SECTIONS, biasPresetNamed, biasSwitches, holdsSection, inSection, instructFile, isBiasPreset, sectionFile, sectionStatements, withBiasChoice } from './settings-model/presets.js';
+import { CC_BIAS_KEY, SECTIONS, biasPresetNamed, biasSwitches, holdsSection, inSection, instructFile, isBiasPreset, ofOtherSection, sectionFile, sectionStatements, withBiasChoice } from './settings-model/presets.js';
 import { storyWarnings } from './settings-model/story-string.js';
 import { changed, singleOf, singlesOf } from './settings-cascade.js';
 
@@ -52,14 +52,15 @@ function fileOf(section, preset, presets) {
 }
 
 /**
- * `statements` minus single-setting statements in section `group`.
+ * `statements` minus single-setting statements in section `group`, unless they are another section's as well.
  * @param {import('./settings-cascade.js').Statement[]} statements
  * @param {string} group
  */
 function withoutSection(statements, group) {
+    const overrides = singlesOf({ statements });
     return statements.filter((statement) => {
         const field = singleOf(statement);
-        return field === undefined || !inSection(group, field);
+        return field === undefined || !inSection(group, field) || ofOtherSection(group, field, overrides);
     });
 }
 

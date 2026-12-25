@@ -8,11 +8,11 @@ import { schemaOf } from '../../public/scripts/setting-schemas.js';
 import { migrateInstructModeSettings } from '../../public/scripts/formatting-template-fields.js';
 import { storyWarnings } from './story-string.js';
 import { isDefaultLayout, layoutOfContext, layoutOfMessages, messagesOfLayout, storyOfLayout } from './upstream-layout.js';
-import { foldedCcFile, unfoldedCcFile } from './merged-prompts.js';
+import { FOLDED_SETTINGS, foldedCcFile, statesFoldedPrompt, unfoldedCcFile } from './merged-prompts.js';
 import { fileOfTemplate, templateOfFile } from '../instruct-template-format.js';
 import { CHAT_LOGIT_BIAS, KOBOLD_GUI_SETTINGS, PROMPT_LAYOUT } from '../../public/scripts/settings.js';
 import { valueFromUpstream, valueToUpstream } from '../../public/scripts/upstream-values.js';
-import { UPSTREAM_FILES, fileKeyOf } from './upstream-files.js';
+import { UPSTREAM_FILES, fileKeyOf, sectionsOf } from './upstream-files.js';
 
 /**
  * Upstream preset folders. A setting stored in a section's files lists the section in its schema's `sections` and
@@ -248,7 +248,8 @@ export function sectionStatements(section, file, leftOut = () => {}, lose = () =
 export function sectionFile(section, overrides, lose = () => {}) {
     /** @type {Record<string, unknown>} */
     const file = {};
-    const layout = overrides[PROMPT_LAYOUT.name];
+    // Upstream's file has the prompts' texts in its list.
+    const layout = overrides[PROMPT_LAYOUT.name] ?? (section === 'preset.openai' && statesFoldedPrompt(overrides) ? PROMPT_LAYOUT.schema.default : undefined);
     if (Array.isArray(layout) && Object.hasOwn(LAYOUT_KEYS, section)) {
         const written = section === 'preset.openai' ? messagesOfLayout(layout) : storyOfLayout(layout);
         Object.assign(file, written.file);
@@ -274,13 +275,25 @@ export function inSection(section, field) {
 }
 
 /**
+ * Whether `field`, which files of several sections hold, belongs to another section's in a preset: that section has
+ * settings of its own there. FOLDED_SETTINGS don't tell, since chat completion files hold them too.
+ * @param {string} section
+ * @param {string} field
+ * @param {Record<string, unknown>} overrides `singlesOf` the preset
+ */
+export function ofOtherSection(section, field, overrides) {
+    return sectionsOf(field).some(other => other !== section
+        && Object.keys(overrides).some(each => ofSection(other, each) && sectionsOf(each).length === 1 && !FOLDED_SETTINGS.includes(each)));
+}
+
+/**
  * True if `overrides` has a setting stored in the section's files; length settings alone don't count.
  * @param {string} section
  * @param {Record<string, unknown>} overrides `singlesOf` the preset
  * @returns {boolean}
  */
 export function holdsSection(section, overrides) {
-    return Object.keys(overrides).some(field => ofSection(section, field));
+    return Object.keys(overrides).some(field => ofSection(section, field) && !ofOtherSection(section, field, overrides));
 }
 
 

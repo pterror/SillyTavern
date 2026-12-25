@@ -95,6 +95,11 @@ test('a layout without notes\' places in upstream\'s order says so when it is wr
     assert.deepEqual(messagesOfLayout(layout).lost, ['where notes go: beside the system prompt', 'Notes before the system prompt: can’t be switched off']);
 });
 
+test('what is part of a group is written into the story string', () => {
+    const { file } = storyOfLayout([{ id: 'group', name: 'Group', format: '<{{content}}>' }, { id: 'scenario', parent: 'group' }, { id: 'text', name: 'Text', text: 'Text.', parent: 'group' }, { id: 'chat_history' }]);
+    assert.equal(file.story_string, '<{{#if scenario}}{{scenario}}\n{{/if}}Text.\n>\n{{trim}}');
+});
+
 test('a layout is written as a story string and read back', () => {
     const { layout } = story('{{#if system}}{{system}}\n{{/if}}Text.\n{{#if scenario}}S: {{scenario}}\n{{else}}None.\n{{/if}}');
     const { file, lost } = storyOfLayout(layout ?? []);

@@ -21,6 +21,9 @@ const FOLDED_PROMPTS = Object.freeze({
 /** Settings of other kinds of preset that a chat completion file also holds. */
 export const FOLDED_SETTINGS = Object.freeze([...Object.values(FOLDED_CC_KEYS), ...Object.values(FOLDED_PROMPTS)].map(({ setting }) => setting));
 
+/** @param {Record<string, unknown>} overrides */
+export const statesFoldedPrompt = overrides => Object.values(FOLDED_PROMPTS).some(({ setting }) => Object.hasOwn(overrides, setting));
+
 /**
  * The `main` and `jailbreak` prompts' text by setting. `changed`: only those differing from upstream's default.
  * @param {unknown} prompts

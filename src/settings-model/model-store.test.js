@@ -54,12 +54,18 @@ test('round-trips a chat completion preset', async () => {
     delete file.bias_preset_selected;
     // FOLDED_CC_KEYS are stated only where they differ from upstream's default.
     for (const [key, { shipped }] of Object.entries(FOLDED_CC_KEYS)) if (file[key] === shipped) delete file[key];
-    // The default layout isn't stated.
-    for (const key of ['prompts', 'prompt_order', 'wi_format']) delete file[key];
     await writeDrafts(lib, [preset]);
     const read = await readDraft(lib, TYPE.preset, 'p1');
     assert.deepEqual(read, json(preset));
-    assert.deepEqual(sectionFile('preset.openai', singlesOf(presetOf(/** @type {any} */ (read)))), json(file));
+    const written = sectionFile('preset.openai', singlesOf(presetOf(/** @type {any} */ (read))));
+    // The prompt list is written in full, with every field and the places the file lacks.
+    const texts = (/** @type {any} */ { prompts }) => Object.fromEntries(['main', 'nsfw', 'jailbreak'].map(id => [id, prompts.find((/** @type {any} */ prompt) => prompt.identifier === id).content]));
+    assert.deepEqual(texts(written), texts(file));
+    for (const key of ['prompts', 'prompt_order', 'wi_format']) {
+        delete file[key];
+        delete written[key];
+    }
+    assert.deepEqual(written, json(file));
 });
 
 test('keeps text and JSON values apart', async () => {
