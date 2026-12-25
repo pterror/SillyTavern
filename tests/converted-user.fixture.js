@@ -338,14 +338,14 @@ export async function characterIn(store, avatar) {
 /**
  * A history without people or messages, for tests of lists.
  * @param {import('../src/library-engine.js').LibraryEngine} lib
- * @param {{ name?: string, fav?: boolean, added?: number }} [o] `added`: ms
+ * @param {{ name?: string, key?: string, fav?: boolean, added?: number }} [o] `added`: ms
  * @returns {Promise<string>} its id
  */
-export async function writeHistory(lib, { name = '', fav = false, added = Date.now() } = {}) {
+export async function writeHistory(lib, { name = '', key, fav = false, added = Date.now() } = {}) {
     const { FIELD, TYPE } = await import('../src/library-codes.js');
     const entity = lib.nextId++;
     await lib.store.commit([
-        { kind: 'entityCreate', entity, type: TYPE.history, key: `history-${entity}`, added },
+        { kind: 'entityCreate', entity, type: TYPE.history, key: key ?? `history-${entity}`, added },
         { kind: 'textValue', entity, field: FIELD.name, text: name },
         { kind: 'fav', entity, fav },
     ]);
