@@ -53,7 +53,7 @@ describe('LibraryEngine.beginBatch', () => {
         expect(commits()).toBeLessThan(n);
         const ids = await lib.ids(libMod.TYPE.character, Array.from({ length: n }, (_, i) => `c${i}.png`));
         expect(ids.every(id => id !== null)).toBe(true);
-        const cards = await lib.cards(Array.from({ length: n }, (_, i) => `c${i}.png`));
+        const cards = await lib.cards(ids);
         expect(cards.map(c => /** @type {any} */ (c).data.description)).toEqual(Array.from({ length: n }, (_, i) => `card ${i}`));
     });
 
