@@ -1,3 +1,4 @@
+/* global BigInt */
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,21 +9,16 @@ let router;
 let user;
 /** @type {typeof import('./converted-user.fixture.js')} */
 let fixture;
-/** @type {typeof import('../src/library-codes.js').TYPE} */
-let TYPE;
 /** @type {typeof import('../src/character-card-parser.js')} */
 let cardParser;
 /** @type {import('node:http').Server} */
 let server;
 let baseUrl;
-/** @type {import('../src/users.js').UserDirectoryList} */
-let directories;
 
 beforeAll(async () => {
 
     ({ router } = await import('../src/endpoints/characters.js'));
     fixture = await import('./converted-user.fixture.js');
-    ({ TYPE } = await import('../src/library-codes.js'));
     cardParser = await import('../src/character-card-parser.js');
 
     const express = (await import('express')).default;
@@ -42,7 +38,6 @@ afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
     user = await fixture.emptyUser('st-query-count-totals-test-');
-    directories = user.directories;
     globalThis.DATA_ROOT = user.dataRoot;
 });
 
@@ -59,8 +54,22 @@ function cardFor(name, fav) {
     };
 }
 
-async function seedCharacter(id, fav = false) {
-    await user.store.lib.writeCard(directories, id, JSON.stringify(cardFor(id.replace(/\.png$/, ''), fav)));
+/** @type {Map<string, string>} what a test calls a character, history or lorebook: its id */
+const IDS = new Map();
+const namesOf = (/** @type {string[]} */ ids) => ids.map(id => [...IDS].find(([, known]) => known === id)?.[0]);
+
+/** `filter` with ids in place of names. */
+const byId = filter => ({
+    ...filter,
+    ...(filter.ids ? { ids: filter.ids.map(name => IDS.get(name)) } : {}),
+    ...(filter.excludeIds ? { excludeIds: filter.excludeIds.map(name => IDS.get(name) ?? '99999') } : {}),
+    ...(filter.world ? { world: IDS.get(filter.world) } : {}),
+});
+
+async function seedCharacter(id, fav = false, world = '') {
+    const card = cardFor(id.replace(/\.png$/, ''), fav);
+    card.data.extensions.world = world;
+    IDS.set(id, String((await user.store.lib.writeCard({ avatar: id }, JSON.stringify(card), { fav })).id));
 }
 
 async function seedCharacterWithFile(id, name) {
@@ -69,8 +78,8 @@ async function seedCharacterWithFile(id, name) {
     await fixture.writeCardWithImage(user, id, card, cardParser.write(baseImage, card));
 }
 
-async function seedGroup(id, fav = false) {
-    await user.store.lib.writeGroup({ id, name: id, members: [], fav });
+async function seedHistory(name, fav = false) {
+    IDS.set(name, await fixture.writeHistory(user.store.lib, { name, fav }));
 }
 
 /** @param {string[]} ids */
@@ -79,19 +88,19 @@ async function saveTags(ids) {
 }
 
 async function assign(id, tagId) {
-    expect((await user.store.lib.tags.assign(id, tagId)).result).toBe('ok');
+    expect((await user.store.lib.tags.assign(BigInt(IDS.get(id)), tagId)).result).toBe('ok');
 }
 
 const LIBRARY = [
-    { id: 'a.png', group: false, fav: true, tags: ['t1', 't2'] },
-    { id: 'b.png', group: false, fav: false, tags: ['t1'] },
-    { id: 'c.png', group: false, fav: true, tags: [] },
-    { id: 'd.png', group: false, fav: false, tags: ['t2'] },
-    { id: 'e.png', group: false, fav: false, tags: ['t1'] },
-    { id: 'w.png', group: false, fav: false, tags: ['t1'], world: 'lore' },
-    { id: 'ga', group: true, fav: true, tags: ['t1'] },
-    { id: 'gb', group: true, fav: false, tags: ['t2'] },
-    { id: 'gc', group: true, fav: false, tags: [] },
+    { id: 'a.png', history: false, fav: true, tags: ['t1', 't2'] },
+    { id: 'b.png', history: false, fav: false, tags: ['t1'] },
+    { id: 'c.png', history: false, fav: true, tags: [] },
+    { id: 'd.png', history: false, fav: false, tags: ['t2'] },
+    { id: 'e.png', history: false, fav: false, tags: ['t1'] },
+    { id: 'w.png', history: false, fav: false, tags: ['t1'], world: 'lore' },
+    { id: 'ga', history: true, fav: true, tags: ['t1'] },
+    { id: 'gb', history: true, fav: false, tags: ['t2'] },
+    { id: 'gc', history: true, fav: false, tags: [] },
 ];
 
 async function seedLibrary() {
@@ -101,12 +110,12 @@ async function seedLibrary() {
     await seedCharacter('c.png', true);
     await seedCharacter('d.png');
     await seedCharacter('e.png');
-    const lore = cardFor('w', false);
-    lore.data.extensions.world = 'lore';
-    await user.store.lib.writeCard(directories, 'w.png', JSON.stringify(lore));
-    await seedGroup('ga', true);
-    await seedGroup('gb');
-    await seedGroup('gc');
+    await user.store.lib.books.write('lore', { name: 'lore', entries: {} });
+    IDS.set('lore', String((await user.store.lib.books.find('lore')).id));
+    await seedCharacter('w.png', false, 'lore');
+    await seedHistory('ga', true);
+    await seedHistory('gb');
+    await seedHistory('gc');
     for (const id of ['a.png', 'b.png', 'e.png', 'w.png', 'ga']) await assign(id, 't1');
     for (const id of ['a.png', 'd.png', 'gb']) await assign(id, 't2');
 }
@@ -116,13 +125,13 @@ async function postJson(body) {
 }
 
 async function jsonTotal(filter) {
-    const response = await postJson({ filter, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 2, include: ['rows', 'total'] });
+    const response = await postJson({ filter: byId(filter), sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 2, include: ['rows', 'total'] });
     expect(response.status).toBe(200);
     return (await response.json()).total;
 }
 
 async function binaryTotal(filter) {
-    const response = await postJson({ filter, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 2, include: ['hashes', 'total'] });
+    const response = await postJson({ filter: byId(filter), sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 2, include: ['hashes', 'total'] });
     expect(response.status).toBe(200);
     const view = new DataView(await response.arrayBuffer());
     const flags = view.getUint8(0);
@@ -131,16 +140,16 @@ async function binaryTotal(filter) {
 }
 
 /**
- * @param {{ tags?: { include?: string[], exclude?: string[], mode?: string }, fav?: boolean, includeGroups?: boolean, world?: string, excludeIds?: string[] }} filter
+ * @param {{ tags?: { include?: string[], exclude?: string[], mode?: string }, fav?: boolean, lists?: string[], world?: string, excludeIds?: string[] }} filter
  */
 function modelTotal(filter) {
     const include = (filter.tags?.include ?? []).filter(Boolean);
     const exclude = (filter.tags?.exclude ?? []).filter(Boolean);
-    return LIBRARY.filter(e => (filter.includeGroups || !e.group)
+    return LIBRARY.filter(e => (filter.lists?.includes('histories') || !e.history)
         && (filter.fav === undefined || e.fav === filter.fav)
         && (include.length === 0 || (filter.tags?.mode === 'or' ? include.some(t => e.tags.includes(t)) : include.every(t => e.tags.includes(t))))
         && !exclude.some(t => e.tags.includes(t))
-        && (filter.world === undefined || (!e.group && e.world === filter.world))
+        && (filter.world === undefined || (!e.history && e.world === filter.world))
         && !(filter.excludeIds ?? []).includes(e.id)).length;
 }
 
@@ -152,9 +161,9 @@ const COUNT_TAG_SHAPES = [
     ['empty include and exclude lists', { include: [], exclude: [''] }],
 ];
 const FAV_VALUES = [undefined, true, false];
-const COUNT_CASES = COUNT_TAG_SHAPES.flatMap(([label, tags]) => FAV_VALUES.flatMap(fav => [false, true].map(includeGroups => ({
-    label: `${label}, fav ${fav}, includeGroups ${includeGroups}`,
-    filter: { ...(tags ? { tags } : {}), ...(fav === undefined ? {} : { fav }), ...(includeGroups ? { includeGroups } : {}) },
+const COUNT_CASES = COUNT_TAG_SHAPES.flatMap(([label, tags]) => FAV_VALUES.flatMap(fav => [undefined, ['characters', 'histories']].map(lists => ({
+    label: `${label}, fav ${fav}, lists ${lists}`,
+    filter: { ...(tags ? { tags } : {}), ...(fav === undefined ? {} : { fav }), ...(lists ? { lists } : {}) },
 }))));
 
 describe('POST /api/characters/query total', () => {
@@ -167,17 +176,17 @@ describe('POST /api/characters/query total', () => {
         }
     });
 
-    test('matches modelTotal after card, fav, group and tag writes', async () => {
+    test('matches modelTotal after card, fav, history and tag writes', async () => {
         await seedLibrary();
         await seedCharacter('f.png', true);
-        LIBRARY.push({ id: 'f.png', group: false, fav: true, tags: ['t2'] });
+        LIBRARY.push({ id: 'f.png', history: false, fav: true, tags: ['t2'] });
         await assign('f.png', 't2');
-        expect(await user.store.lib.setFav(TYPE.character, 'b.png', true)).toBe(true);
+        await user.store.lib.setFav(BigInt(IDS.get('b.png')), true);
         LIBRARY.find(e => e.id === 'b.png').fav = true;
-        await seedGroup('gd', true);
-        LIBRARY.push({ id: 'gd', group: true, fav: true, tags: ['t1'] });
+        await seedHistory('gd', true);
+        LIBRARY.push({ id: 'gd', history: true, fav: true, tags: ['t1'] });
         await assign('gd', 't1');
-        expect((await user.store.lib.tags.unassign('e.png', 't1'))).toBe('ok');
+        expect((await user.store.lib.tags.unassign(BigInt(IDS.get('e.png')), 't1'))).toBe('ok');
         LIBRARY.find(e => e.id === 'e.png').tags = [];
         try {
             for (const { label, filter } of COUNT_CASES) {
@@ -202,21 +211,21 @@ describe('POST /api/characters/query total', () => {
     ])('is exact for %s', async (_label, filter, charactersTotal, entitiesTotal) => {
         await seedLibrary();
         expect(await jsonTotal(filter)).toBe(charactersTotal);
-        expect(await binaryTotal({ ...filter, includeGroups: true })).toEqual({ total: entitiesTotal, approx: false });
+        expect(await binaryTotal({ ...filter, lists: ['characters', 'histories'] })).toEqual({ total: entitiesTotal, approx: false });
     });
 
     test('sets the approx flag for or-mode tags unless every match is read', async () => {
         await seedLibrary();
         const filter = { tags: { include: ['t1', 't2'], mode: 'or' } };
         expect(await jsonTotal(filter)).toBe(modelTotal(filter));
-        const binary = await binaryTotal({ ...filter, includeGroups: true });
-        expect(binary.approx || binary.total === modelTotal({ ...filter, includeGroups: true })).toBe(true);
+        const binary = await binaryTotal({ ...filter, lists: ['characters', 'histories'] });
+        expect(binary.approx || binary.total === modelTotal({ ...filter, lists: ['characters', 'histories'] })).toBe(true);
     });
 
     test('counts the existing ids of filter.ids', async () => {
         await seedLibrary();
         expect(await jsonTotal({ ids: ['a.png', 'b.png', 'ga'] })).toBe(2);
-        expect(await jsonTotal({ ids: ['a.png', 'b.png', 'ga'], includeGroups: true })).toBe(3);
+        expect(await jsonTotal({ ids: ['a.png', 'b.png', 'ga'], lists: ['characters', 'histories'] })).toBe(3);
     });
 });
 
@@ -236,11 +245,11 @@ describe('POST /api/characters/query search total on a small set', () => {
         for (let i = 0; i < 3; i++) await seedCharacterWithFile(`other${i}.png`, `Other ${i}`);
         const sorts = [{ field: 'search' }, { field: 'name', order: 'asc' }, { field: 'date_added', order: 'desc' }];
         for (const sort of sorts) {
-            for (const includeGroups of [false, true]) {
+            for (const lists of [['characters'], ['characters', 'histories']]) {
                 for (const binary of [false, true]) {
                     for (const page of [1, 2, 3]) {
-                        const total = await searchTotal({ filter: { search: 'zephyr', ...(includeGroups ? { includeGroups } : {}) }, sort, page, pageSize: 5 }, binary);
-                        expect({ sort: sort.field, includeGroups, binary, page, total }).toEqual({ sort: sort.field, includeGroups, binary, page, total: 12 });
+                        const total = await searchTotal({ filter: { search: 'zephyr', lists }, sort, page, pageSize: 5 }, binary);
+                        expect({ sort: sort.field, lists, binary, page, total }).toEqual({ sort: sort.field, lists, binary, page, total: 12 });
                     }
                 }
             }
@@ -249,25 +258,23 @@ describe('POST /api/characters/query search total on a small set', () => {
 });
 
 describe('POST /api/characters/query with filter.ids and tags.exclude', () => {
-    const rowIds = (/** @type {any[]} */ rows) => rows.map(r => r.type === 'group' ? r.item.id : (r.avatar ?? r.item?.avatar));
-
     async function query(filter) {
-        const response = await postJson({ filter, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 50, include: ['rows', 'total'] });
+        const response = await postJson({ filter: byId(filter), sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 50, include: ['rows', 'total'] });
         expect(response.status).toBe(200);
         const body = await response.json();
-        return { total: body.total, rows: rowIds(body.rows) };
+        return { total: body.total, rows: namesOf(body.rows.map(row => row.item.id)) };
     }
 
-    test('filters ids by tags, with includeGroups and after a tag merge', async () => {
+    test('filters ids by tags, with histories and after a tag merge', async () => {
         await seedLibrary();
         const ids = ['a.png', 'b.png', 'c.png', 'd.png', 'ga', 'gb', 'gc'];
         expect(await query({ ids, tags: { exclude: ['t2'] } })).toEqual({ total: 2, rows: ['b.png', 'c.png'] });
         expect(await query({ ids, tags: { exclude: ['t1', 't2'] } })).toEqual({ total: 1, rows: ['c.png'] });
-        expect(await query({ ids, tags: { include: ['t1'], exclude: ['t2'] }, includeGroups: true })).toEqual({ total: 2, rows: ['b.png', 'ga'] });
-        expect(await query({ ids, tags: { exclude: ['t2'] }, includeGroups: true })).toEqual({ total: 4, rows: ['b.png', 'c.png', 'ga', 'gc'] });
+        expect(await query({ ids, tags: { include: ['t1'], exclude: ['t2'] }, lists: ['characters', 'histories'] })).toEqual({ total: 2, rows: ['b.png', 'ga'] });
+        expect(await query({ ids, tags: { exclude: ['t2'] }, lists: ['characters', 'histories'] })).toEqual({ total: 4, rows: ['b.png', 'c.png', 'ga', 'gc'] });
 
         expect(await user.store.lib.tags.delete('t2', 't1')).toMatchObject({ rejected: [] });
-        expect(await query({ ids, tags: { exclude: ['t1'] }, includeGroups: true })).toEqual({ total: 2, rows: ['c.png', 'gc'] });
+        expect(await query({ ids, tags: { exclude: ['t1'] }, lists: ['characters', 'histories'] })).toEqual({ total: 2, rows: ['c.png', 'gc'] });
         expect(await query({ ids, tags: { exclude: ['t2'] } })).toEqual({ total: 1, rows: ['c.png'] });
     });
 });

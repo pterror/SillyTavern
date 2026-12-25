@@ -1,4 +1,5 @@
-import { describe, test, expect, jest, beforeAll, afterAll, beforeEach, afterEach, mock } from 'bun:test';
+/* global BigInt */
+import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, mock } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { installBrowserStorage } from './util/browser-storage.js';
@@ -100,14 +101,15 @@ function card(name) {
     return JSON.stringify({ name, data: { name, tags: [], creator: '', character_version: '', creator_notes: '', extensions: { world: '' } } });
 }
 
-/** @param {string} id */
+/** @param {bigint} id */
 async function readListRow(id) {
-    const page = await user.store.lib.query({ ids: [id], includeRows: true, limit: 1 });
-    return /** @type {any} */ (page.rows)[0].item;
+    return (await user.store.lib.rows([id]))[0].item;
 }
 
+const writeBob = async () => (await user.store.lib.writeCard({ avatar: 'Bob.png' }, card('Bob'))).id;
+
 /**
- * @param {string} id
+ * @param {bigint} id
  * @param {string[]} tagIds
  */
 async function assignTags(id, tagIds) {
@@ -116,47 +118,47 @@ async function assignTags(id, tagIds) {
 
 describe('list row tag_ids', () => {
     test('sorts tags assigned in any order', async () => {
-        await user.store.lib.writeCard(directories, 'Bob.png', card('Bob'));
-        await assignTags('Bob.png', ['tb', 'ta', 'tc']);
-        expect((await readListRow('Bob.png')).tag_ids).toEqual(['ta', 'tb', 'tc']);
+        const bob = await writeBob();
+        await assignTags(bob, ['tb', 'ta', 'tc']);
+        expect((await readListRow(bob)).tag_ids).toEqual(['ta', 'tb', 'tc']);
 
-        const [fields] = await postJson('/api/characters/batch', { avatars: ['Bob.png'], fields: ['tag_ids'] });
-        expect(fields.tag_ids).toEqual(['ta', 'tb', 'tc']);
+        const [sent] = await postJson('/api/characters/batch', { ids: [String(bob)] });
+        expect(sent.item.tag_ids).toEqual(['ta', 'tb', 'tc']);
     });
 
     test('sorts the tags of a batch-imported character', async () => {
         user.store.lib.beginBatch();
+        /** @type {bigint} */
+        let bob;
         try {
-            await user.store.lib.writeCard(directories, 'Bob.png', card('Bob'));
-            await assignTags('Bob.png', ['tb', 'ta']);
+            bob = await writeBob();
+            await assignTags(bob, ['tb', 'ta']);
         } finally {
             user.store.lib.endBatch();
         }
-        expect((await readListRow('Bob.png')).tag_ids).toEqual(['ta', 'tb']);
+        expect((await readListRow(bob)).tag_ids).toEqual(['ta', 'tb']);
     });
 
     test('stores ids in JS order where SQLite orders them differently', async () => {
-        await user.store.lib.writeCard(directories, 'Bob.png', card('Bob'));
-        await assignTags('Bob.png', [HIGH_BMP, ASTRAL]);
-        expect((await readListRow('Bob.png')).tag_ids).toEqual(JS_SORTED);
+        const bob = await writeBob();
+        await assignTags(bob, [HIGH_BMP, ASTRAL]);
+        expect((await readListRow(bob)).tag_ids).toEqual(JS_SORTED);
     });
 });
 
 describe('routes sending tag_ids', () => {
-    test('sorts tag_ids from /batch, /batch fields and /get', async () => {
+    test('sorts tag_ids from /batch and /get', async () => {
         const created = await fetch(`${baseUrl}/api/characters/create`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ ch_name: 'Zorkmid', file_name: 'Zorkmid', description: 'd' }),
         });
-        expect(await created.text()).toBe('Zorkmid.png');
-        await assignTags('Zorkmid.png', [HIGH_BMP, ASTRAL]);
+        const { character } = await created.json();
+        await assignTags(BigInt(character), [HIGH_BMP, ASTRAL]);
 
-        const [full] = await postJson('/api/characters/batch', { avatars: ['Zorkmid.png'] });
+        const [full] = await postJson('/api/characters/batch', { ids: [character], full: true });
         expect(full.tag_ids).toEqual(JS_SORTED);
-        const [fields] = await postJson('/api/characters/batch', { avatars: ['Zorkmid.png'], fields: ['tag_ids'] });
-        expect(fields.tag_ids).toEqual(JS_SORTED);
-        const got = await postJson('/api/characters/get', { avatar_url: 'Zorkmid.png' });
+        const got = await postJson('/api/characters/get', { character });
         expect(got.tag_ids).toEqual(JS_SORTED);
     });
 });

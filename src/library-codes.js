@@ -1,12 +1,12 @@
-// Persisted in every library row. Never reuse a code: stores may still hold rows of retired codes 23, 24, 26, 27.
+// Persisted in every library row; the engine's own (engine/src/store/library.rs, books.rs) are among them.
 export const TYPE = Object.freeze({
-    character: 0, group: 1, tag: 2, book: 3, ownedBook: 4, entry: 5, tree: 6, viewList: 7, view: 8, condition: 9, range: 10,
+    character: 0, history: 1, tag: 2, book: 3, entry: 4, place: 5, viewList: 7, view: 8, condition: 9, range: 10,
     user: 11, samplerPreset: 12, template: 13, chatPrompt: 14, chatPromptOrder: 15, biasList: 16, biasEntry: 17,
-    connection: 18, connectionProfile: 19, proxy: 20, persona: 21, theme: 22,
+    connection: 18, connectionProfile: 19, proxy: 20, theme: 22,
     regexScript: 25, dataBankFile: 28, modelTemplateBinding: 29, bookmarkSettings: 30,
     movingUiPreset: 31, serverHistory: 32, movingUiLayout: 33, device: 34, background: 35, personaImage: 36,
     userImage: 37, tabView: 38, nameStyle: 39, tabUse: 40, accountImage: 41, pin: 42, window: 43,
-    tabState: 44, preset: 45,
+    tabState: 44, preset: 45, promptSettings: 46,
 });
 
 export const HASH = Object.freeze({ identity: 0, content: 1, avatarIdentity: 3, animated: 4 });
@@ -56,22 +56,19 @@ export const TAG_KEY_PREFIX = 'tag:';
 
 export const STATEMENT_PREFIX = 'stmt:';
 
-// Retired chat state keys; old chats may still hold them, and readers must not treat them as metadata.
-export const CHAT_SETTING = 'setting:';
-export const CHAT_BUNDLE = 'bundle:';
-// Chat-root statements (`Statement[]`, in read order). Per-message statements live at `chatStatementsAt(message)`; the
-// statements in effect at a message are those of each message on its path, nearest first, then the root's.
-export const CHAT_STATEMENTS = `${STATEMENT_PREFIX}settings`;
+// Character field: which of the lists it is in, JSON array of `LISTS` values. Without it, in Characters.
+export const LISTS_FIELD = '\u0001lists';
+export const LISTS = Object.freeze({ characters: 'characters', personas: 'personas' });
 
 /**
- * @param {bigint} message stored message id
+ * Whether a character's `field` is the app's own: card writes preserve it and cards never carry it.
+ * @param {number | string} field
  */
-export const chatStatementsAt = message => `${CHAT_STATEMENTS}:${message}`;
+export const isOwnField = field => typeof field === 'string'
+    && (field.startsWith(STATEMENT_PREFIX) || [NAME_STYLE_FIELD, TAG_USES_FIELD, TAG_ORDER_FIELD, LISTS_FIELD].includes(field));
 
-/**
- * @param {string} name
- */
-export const convertedFileKey = name => `converted.characters.${name}`;
+// History field, text: the image the user gave it, as the `TYPE.userImage` key of a file under `user/images`.
+export const HISTORY_PICTURE_FIELD = 50;
 
 export const KEPT_ITEMIZATION_FILES = 'itemized prompts.kept';
 

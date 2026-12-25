@@ -18,17 +18,16 @@ const engine = testEngine();
 test('folder members are the folder\'s first characters in the list\'s sort, read at once', async () => {
     const store = await engine.Store.open(path.join(root, 'store'));
     const lib = new LibraryEngine(store, await store.libraryNextId());
-    // These sort before every member of `late`, as do its groups, so a walk that gave up early would find none.
-    for (let i = 0; i < 30; i++) await lib.writeCard({}, `a${i}.png`, card(`A${String(i).padStart(2, '0')}`));
-    for (const name of ['Zed', 'Yan', 'Xia', 'Wu', 'Vic']) await lib.writeCard({}, `${name}.png`, card(name));
+    /** @type {Map<string, bigint>} */
+    const ids = new Map();
+    const write = async (/** @type {string} */ avatar, /** @type {string} */ json) => ids.set(avatar, (await lib.writeCard({ avatar }, json)).id);
+    // These sort before every member of `late`, so a walk that gave up early would find none.
+    for (let i = 0; i < 30; i++) await write(`a${i}.png`, card(`A${String(i).padStart(2, '0')}`));
+    for (const name of ['Zed', 'Yan', 'Xia', 'Wu', 'Vic']) await write(`${name}.png`, card(name));
     for (const id of ['late', 'early', 'merged', 'empty']) await lib.tags.create({ id, name: id, folder_type: 'CLOSED' });
-    for (const name of ['Zed', 'Yan', 'Xia', 'Wu', 'Vic']) await lib.tags.assign(`${name}.png`, 'late');
-    for (const i of [3, 1, 2]) await lib.tags.assign(`a${i}.png`, 'early');
+    for (const name of ['Zed', 'Yan', 'Xia', 'Wu', 'Vic']) await lib.tags.assign(ids.get(`${name}.png`), 'late');
+    for (const i of [3, 1, 2]) await lib.tags.assign(ids.get(`a${i}.png`), 'early');
     await lib.tags.delete('merged', 'early');
-    for (let i = 0; i < 8; i++) {
-        await lib.writeGroup({ id: `g${i}`, name: `B${i}`, members: [] });
-        await lib.tags.assign(`g${i}`, 'late');
-    }
 
     let reads = 0;
     lib.store = new Proxy(store, {
@@ -41,17 +40,17 @@ test('folder members are the folder\'s first characters in the list\'s sort, rea
     const rows = ['late', 'early', 'merged', 'empty', 'nothing'].map(id => ({ id, name: id }));
     await lib.withFolderMembers(rows, { sortField: 'name', sortOrder: 'asc' });
     assert.equal(reads, 1);
-    assert.deepEqual(rows.map(r => r.members), [
+    assert.deepEqual(rows.map(r => r.members.map(m => m.avatar)), [
         ['Vic.png', 'Wu.png', 'Xia.png', 'Yan.png'],
         ['a1.png', 'a2.png', 'a3.png'],
         ['a1.png', 'a2.png', 'a3.png'],
         [],
         [],
     ]);
-    assert.deepEqual(Object.keys(rows[0].member_thumbnails), rows[0].members);
+    assert.deepEqual(rows[0].members.map(m => m.id), rows[0].members.map(m => String(ids.get(m.avatar))));
 
     const desc = [{ id: 'late', name: 'late' }];
     await lib.withFolderMembers(desc, { sortField: 'name', sortOrder: 'desc' });
-    assert.deepEqual(desc[0].members, ['Zed.png', 'Yan.png', 'Xia.png', 'Wu.png']);
+    assert.deepEqual(desc[0].members.map(m => m.avatar), ['Zed.png', 'Yan.png', 'Xia.png', 'Wu.png']);
     await store.close();
 });

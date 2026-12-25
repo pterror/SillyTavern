@@ -1,11 +1,12 @@
+/* global BigInt */
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { TYPE } from '../src/library-codes.js';
+
 /** @type {import('express').Router} */
 let router;
-/** @type {typeof import('../src/library-codes.js').TYPE} */
-let TYPE;
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
 /** @type {typeof import('./converted-user.fixture.js')} */
@@ -23,7 +24,6 @@ beforeAll(async () => {
 
     ({ router } = await import('../src/endpoints/characters.js'));
     fixture = await import('./converted-user.fixture.js');
-    ({ TYPE } = await import('../src/library-codes.js'));
     cardParser = await import('../src/character-card-parser.js');
 
     const express = (await import('express')).default;
@@ -34,8 +34,6 @@ beforeAll(async () => {
         next();
     });
     app.use('/api/characters', router);
-    app.use('/api/images', (await import('../src/endpoints/images.js')).router);
-    app.use('/api/avatars', (await import('../src/endpoints/avatars.js')).router);
     server = app.listen(0, '127.0.0.1');
     await new Promise(resolve => server.once('listening', resolve));
     baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -63,6 +61,7 @@ async function postJson(urlPath, body) {
 /**
  * @param {string} avatar
  * @param {object} overrides
+ * @returns {Promise<string>} its id
  */
 async function seedCharacter(avatar, overrides = {}) {
     const card = {
@@ -78,8 +77,11 @@ async function seedCharacter(avatar, overrides = {}) {
         },
         ...overrides,
     };
-    await user.store.lib.writeCard(directories, avatar, JSON.stringify(card));
+    const [known] = await user.store.lib.ids(TYPE.character, [avatar]);
+    return String((await user.store.lib.writeCard(known ?? { avatar }, JSON.stringify(card))).id);
 }
+
+const toBin = (/** @type {string} */ id) => user.store.lib.store.commit([{ kind: 'binned', entity: BigInt(id), time: Date.now() }]);
 
 describe('POST /api/characters/changes', () => {
     test('rejects a missing/invalid sinceSeq with 400', async () => {
@@ -95,9 +97,7 @@ describe('POST /api/characters/changes', () => {
     });
 
     test('lists every character as an upsert from sinceSeq 0', async () => {
-        await seedCharacter('Alice.png');
-        await seedCharacter('Bob.png');
-        await seedCharacter('Carol.png');
+        const ids = [await seedCharacter('Alice.png'), await seedCharacter('Bob.png'), await seedCharacter('Carol.png')];
 
         const response = await postJson('/api/characters/changes', { sinceSeq: 0 });
         expect(response.status).toBe(200);
@@ -105,8 +105,7 @@ describe('POST /api/characters/changes', () => {
         const body = await response.json();
         expect(body.truncated).toBe(false);
         expect(body.seq).toBe(await user.store.lib.changesEnd());
-        expect(body.changes.map(c => c.id).sort()).toEqual(['Alice.png', 'Bob.png', 'Carol.png']);
-        expect(body.changes.every(c => c.op === 'upsert')).toBe(true);
+        expect(body.changes).toEqual(ids.map(id => ({ id, type: 'character', op: 'upsert' })));
     });
 
     test('returns no changes for a client at the current seq', async () => {
@@ -123,34 +122,34 @@ describe('POST /api/characters/changes', () => {
         await seedCharacter('Bob.png');
         const afterFirstTwo = await (await postJson('/api/characters/changes', { sinceSeq: 0 })).json();
 
-        await seedCharacter('Carol.png');
+        const carol = await seedCharacter('Carol.png');
 
         const response = await postJson('/api/characters/changes', { sinceSeq: afterFirstTwo.seq });
         const body = await response.json();
-        expect(body.changes).toEqual([{ id: 'Carol.png', op: 'upsert', fields: null }]);
+        expect(body.changes).toEqual([{ id: carol, type: 'character', op: 'upsert' }]);
     });
 
     test('returns a deleted character as a delete entry', async () => {
-        await seedCharacter('Alice.png');
+        const alice = await seedCharacter('Alice.png');
         const afterCreate = await (await postJson('/api/characters/changes', { sinceSeq: 0 })).json();
 
-        await user.store.lib.deleteEntity(TYPE.character, 'Alice.png');
+        await toBin(alice);
 
         const response = await postJson('/api/characters/changes', { sinceSeq: afterCreate.seq });
         const body = await response.json();
-        expect(body.changes).toEqual([{ id: 'Alice.png', op: 'delete' }]);
+        expect(body.changes).toEqual([{ id: alice, type: 'character', op: 'delete' }]);
     });
 
     test('collapses an edit then delete into one delete', async () => {
-        await seedCharacter('Alice.png');
+        const alice = await seedCharacter('Alice.png');
         const afterCreate = await (await postJson('/api/characters/changes', { sinceSeq: 0 })).json();
 
         await seedCharacter('Alice.png', { data: { name: 'Alice', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
-        await user.store.lib.deleteEntity(TYPE.character, 'Alice.png');
+        await toBin(alice);
 
         const response = await postJson('/api/characters/changes', { sinceSeq: afterCreate.seq });
         const body = await response.json();
-        expect(body.changes).toEqual([{ id: 'Alice.png', op: 'delete' }]);
+        expect(body.changes).toEqual([{ id: alice, type: 'character', op: 'delete' }]);
     });
 
     test('logs a change for a card imported by rescan', async () => {
@@ -176,17 +175,16 @@ describe('POST /api/characters/changes', () => {
 
         const response = await postJson('/api/characters/changes', { sinceSeq: 0 });
         const body = await response.json();
-        expect(body.changes).toEqual([{ id: 'Legacy.png', op: 'upsert', fields: null }]);
+        expect(body.changes).toEqual([{ id: await fixture.characterIn(user.store, 'Legacy.png'), type: 'character', op: 'upsert' }]);
     });
 
-    test('reports chat changes as changes of the owner', async () => {
+    test('a history changes with its bookmarks, not with its messages', async () => {
         await seedCharacter('Alice.png');
-        await user.store.lib.writeGroup({ id: '100', name: 'Party', members: ['Alice.png'] });
         const { newSessionKey } = await import('../src/chat-engine.js');
         const actor = { user: 'u', session: newSessionKey() };
-        const owners = [{ avatar: 'Alice.png' }, { group: '100' }];
-        const trees = await Promise.all(owners.map(owner => fixture.treeOf(user.store, owner)));
-        const ownerChanges = [{ id: 'Alice.png', op: 'upsert', fields: null }, { id: '100', op: 'upsert', type: 'group' }];
+        const people = { avatar: 'Alice.png' };
+        const tree = await fixture.treeOf(user.store, people);
+        const changed = [{ id: String(tree), type: 'history', op: 'upsert' }];
         let seq = (await (await postJson('/api/characters/changes', { sinceSeq: 0 })).json()).seq;
         const since = async () => {
             const body = await (await postJson('/api/characters/changes', { sinceSeq: seq })).json();
@@ -194,108 +192,26 @@ describe('POST /api/characters/changes', () => {
             return body.changes;
         };
 
-        await fixture.seedMessages(user.store, owners[0], null, [{ name: 'Alice', is_user: false, mes: 'hi', send_date: 1, extra: {} }], { session: actor.session });
-        await fixture.seedMessages(user.store, owners[1], null, [{ name: 'Alice', is_user: false, mes: 'hi', send_date: 1, extra: {} }], { session: actor.session });
+        await fixture.seedMessages(user.store, people, null, [{ name: 'Alice', is_user: false, mes: 'hi', send_date: 1, extra: {} }], { session: actor.session });
         expect(await since()).toEqual([]);
 
-        const made = [];
-        for (const tree of trees) made.push(await user.store.chats.createBookmark({ tree, node_id: null, name: 'Saved', actor }));
-        expect(made.every(m => m.ok)).toBe(true);
-        expect(await since()).toEqual(ownerChanges);
-
-        for (const [i, tree] of trees.entries()) {
-            expect((await user.store.chats.changeBookmark({ tree, bookmark: String(made[i].bookmark), change: { name: 'Renamed' } })).ok).toBe(true);
+        const made = await user.store.chats.createBookmark({ tree, node_id: null, name: 'Saved', actor });
+        expect(made.ok).toBe(true);
+        expect(await since()).toEqual(changed);
+        for (const change of [{ name: 'Renamed' }, { delete: true }]) {
+            expect((await user.store.chats.changeBookmark({ tree, bookmark: String(made.bookmark), change })).ok).toBe(true);
+            expect(await since()).toEqual(changed);
         }
-        expect(await since()).toEqual(ownerChanges);
-
-        for (const [i, tree] of trees.entries()) {
-            expect((await user.store.chats.changeBookmark({ tree, bookmark: String(made[i].bookmark), change: { delete: true } })).ok).toBe(true);
-        }
-        expect(await since()).toEqual(ownerChanges);
     });
 
-    test('marks group changes as groups', async () => {
-        await seedCharacter('Alice.png');
-        await user.store.lib.writeGroup({ id: '100', name: 'Party', members: ['Alice.png'] });
-        await user.store.lib.writeGroup({ id: '200', name: 'Other', members: [] });
+    test('lists histories, those that went to the bin as deleted', async () => {
+        const [party, other] = [await fixture.writeHistory(user.store.lib, { name: 'Party' }), await fixture.writeHistory(user.store.lib, { name: 'Other' })];
         const afterCreate = await (await postJson('/api/characters/changes', { sinceSeq: 0 })).json();
-        expect(afterCreate.changes).toEqual([
-            { id: 'Alice.png', op: 'upsert', fields: null },
-            { id: '100', op: 'upsert', type: 'group' },
-            { id: '200', op: 'upsert', type: 'group' },
-        ]);
+        expect(afterCreate.changes).toEqual([party, other].map(id => ({ id, type: 'history', op: 'upsert' })));
 
-        await user.store.lib.updateGroup('100', group => { group.name = 'Renamed'; });
-        await user.store.lib.deleteEntity(TYPE.group, '200');
-
+        await user.store.lib.setFav(BigInt(party), true);
+        await toBin(other);
         const body = await (await postJson('/api/characters/changes', { sinceSeq: afterCreate.seq })).json();
-        expect(body.changes).toEqual([{ id: '100', op: 'upsert', type: 'group' }, { id: '200', op: 'delete', type: 'group' }]);
-    });
-});
-
-describe('POST /api/characters/changes for dependent avatars', () => {
-    /** @type {Buffer} */
-    let png;
-
-    beforeAll(async () => {
-        const { Jimp } = await import('../src/jimp.js');
-        png = Buffer.from(await new Jimp({ width: 40, height: 60, color: 0x336699ff }).getBuffer('image/png'));
-    });
-
-    const end = async () => (await (await postJson('/api/characters/changes', { sinceSeq: 0 })).json()).seq;
-    const since = async (/** @type {number} */ seq) => (await (await postJson('/api/characters/changes', { sinceSeq: seq })).json()).changes;
-
-    test('upserts a group after /api/images/crop on its avatar_url', async () => {
-        const saved = await (await postJson('/api/images/upload', { image: png.toString('base64'), format: 'png', ch_name: '100', filename: 'avatar' })).json();
-        await user.store.lib.writeGroup({ id: '100', name: 'Party', members: [], avatar_url: saved.path });
-        await user.store.lib.writeGroup({ id: '200', name: 'Other', members: [] });
-        const seq = await end();
-        expect((await postJson('/api/images/crop', { path: saved.path, crop: { x: 0, y: 0, width: 20, height: 30 } })).status).toBe(200);
-        expect(await since(seq)).toEqual([{ id: '100', op: 'upsert', type: 'group' }]);
-    });
-
-    test('upserts groups whose collage includes a character after /crop', async () => {
-        fs.writeFileSync(path.join(directories.characters, 'Alice.png'), cardParser.write(png, JSON.stringify({ name: 'Alice', data: { name: 'Alice', extensions: {} } })));
-        await seedCharacter('Alice.png');
-        for (const avatar of ['B.png', 'C.png', 'D.png', 'E.png']) await seedCharacter(avatar);
-        await user.store.lib.writeGroup({ id: '100', name: 'Shown', members: ['Alice.png', 'B.png'] });
-        await user.store.lib.writeGroup({ id: '200', name: 'Past the collage', members: ['B.png', 'C.png', 'D.png', 'E.png', 'Alice.png'] });
-        await user.store.lib.writeGroup({ id: '300', name: 'Without', members: ['B.png'] });
-        const seq = await end();
-        expect((await postJson('/api/characters/crop', { avatar_url: 'Alice.png', crop: { x: 0, y: 0, width: 20, height: 30 } })).status).toBe(200);
-        expect((await since(seq)).map(c => [c.id, c.op, c.type])).toEqual([['Alice.png', 'upsert', undefined], ['100', 'upsert', 'group']]);
-    });
-
-    test('upserts groups whose collage includes a character after /remove-avatar', async () => {
-        const { stillHash, animatedHash } = await import('../src/image-identity.js');
-        fs.writeFileSync(path.join(directories.characters, 'Alice.png'), png);
-        await user.store.lib.writeCard(directories, 'Alice.png', JSON.stringify({ name: 'Alice', data: { name: 'Alice', extensions: {} } }), { avatarIdentityHash: stillHash(png), animatedHash: animatedHash(png) });
-        await seedCharacter('B.png');
-        await user.store.lib.writeGroup({ id: '100', name: 'Shown', members: ['Alice.png', 'B.png'] });
-        await user.store.lib.writeGroup({ id: '300', name: 'Without', members: ['B.png'] });
-        const seq = await end();
-        expect((await postJson('/api/characters/remove-avatar', { avatar_url: 'Alice.png' })).status).toBe(200);
-        expect((await since(seq)).map(c => [c.id, c.op, c.type])).toEqual([['Alice.png', 'upsert', undefined], ['100', 'upsert', 'group']]);
-    });
-
-    test('upserts a persona on a field edit or setImageCrop() and deletes it on deleteEntity()', async () => {
-        const { writePersonaImage } = await import('../src/image-entities.js');
-        fs.writeFileSync(path.join(directories.avatars, 'face.png'), png);
-        await writePersonaImage(user.store.lib, 'face.png', png);
-        const id = user.store.lib.nextId++;
-        await user.store.lib.store.commit([{ kind: 'entityCreate', entity: id, type: TYPE.persona, key: 'face.png', added: Date.now() }, { kind: 'textValue', entity: id, field: 'name', text: 'Face' }]);
-        let seq = await end();
-
-        await user.store.lib.store.commit([{ kind: 'textValue', entity: id, field: 'description', text: 'Edited elsewhere' }]);
-        expect(await since(seq)).toEqual([{ id: 'face.png', op: 'upsert', type: 'persona' }]);
-
-        seq = await end();
-        const { setImageCrop } = await import('../src/image-entities.js');
-        expect(await setImageCrop(user.store.lib, TYPE.personaImage, 'face.png', { x: 0, y: 0, width: 20, height: 30 })).toBe(true);
-        expect(await since(seq)).toEqual([{ id: 'face.png', op: 'upsert', type: 'persona' }]);
-
-        seq = await end();
-        await user.store.lib.deleteEntity(TYPE.persona, 'face.png');
-        expect(await since(seq)).toEqual([{ id: 'face.png', op: 'delete', type: 'persona' }]);
+        expect(body.changes).toEqual([{ id: party, type: 'history', op: 'upsert' }, { id: other, type: 'history', op: 'delete' }]);
     });
 });

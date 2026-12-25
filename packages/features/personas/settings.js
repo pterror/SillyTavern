@@ -1,11 +1,41 @@
-import { choice, option, pick, setting, text } from '../settings/setting.js';
+import { choice, number, option, pick, setting, text } from '../settings/setting.js';
 
-// Persona settings, in display order.
+// Whom the user plays and where that character's description goes, in display order.
 
+// Value: the character's id.
 export const PERSONA = setting('persona', {
     label: text`Persona`,
     control: pick('personas'),
     tags: ['personas'],
+});
+// Stated on a character, it holds while the user plays them. Values: `PERSONA_POSITION`.
+export const PERSONA_DESCRIPTION_POSITION = setting('persona/description_position', {
+    label: text`Description position`,
+    control: choice([
+        option('prompt', text`In the prompt`),
+        option('before_note', text`Before the author’s note`),
+        option('after_note', text`After the author’s note`),
+        option('chat', text`In the chat, at a depth`),
+        option('none', text`Not sent`),
+    ]),
+    tags: ['personas'],
+    default: 'prompt',
+});
+export const PERSONA_DESCRIPTION_DEPTH = setting('persona/description_depth', {
+    label: text`Description depth`,
+    control: number(0),
+    tags: ['personas'],
+    default: 2,
+});
+export const PERSONA_DESCRIPTION_ROLE = setting('persona/description_role', {
+    label: text`Description role`,
+    control: choice([
+        option('system', text`System`),
+        option('user', text`User`),
+        option('assistant', text`Assistant`),
+    ]),
+    tags: ['personas'],
+    default: 'system',
 });
 // Personas page options; values follow @st/personas' SORT_ORDERS.
 export const PERSONA_SORT_ORDER = setting('persona/sort_order', {

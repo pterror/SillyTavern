@@ -208,7 +208,7 @@ fn build(dir: &PathBuf, seed: u64, n: u64, pairs: Pairs) -> Lib {
                 fields[ALTERNATE.0 as usize].push(v.into_bytes());
             }
         } else {
-            fields[11].push(key.as_bytes().to_vec());
+            fields[10].push(key.as_bytes().to_vec());
         }
         recs.push(rec("fav", vec![Value::Id(e), Value::Bit(fav)]));
         recs.push(rec(
@@ -270,7 +270,7 @@ fn expected(lib: &Lib, clauses: &[Clause], f: &Filter) -> BTreeMap<u64, f64> {
             (if x.kind == CHARACTER {
                 f.characters
             } else {
-                f.groups
+                f.histories
             }) && f.fav.is_none_or(|v| v == x.fav)
                 && f.all_tags.iter().all(|t| x.tags.contains(t))
                 && (f.any_tags.is_empty() || f.any_tags.iter().any(|t| x.tags.contains(t)))
@@ -408,7 +408,7 @@ fn random_case(r: &mut Rng) -> Case {
     }
     let mut filter = Filter {
         characters: true,
-        groups: !r.chance(4),
+        histories: !r.chance(4),
         ..Filter::default()
     };
     if r.chance(4) {
@@ -543,7 +543,8 @@ fn minimize(lib: &Lib, mut case: Case) -> Case {
         }
         let plain = Filter {
             characters: true,
-            groups: true,
+            personas: true,
+            histories: true,
             ..Filter::default()
         };
         if format!("{:?}", case.filter) != format!("{plain:?}") {
@@ -623,7 +624,8 @@ fn relevance_walk_resumes_past_limit() {
             )],
             filter: Filter {
                 characters: true,
-                groups: true,
+                personas: true,
+                histories: true,
                 ..Filter::default()
             },
             limit: 50,
@@ -639,7 +641,8 @@ fn offset_skips_exact_tied_matches() {
             clauses: vec![clause("knight".into(), None, false, true)],
             filter: Filter {
                 characters: true,
-                groups: true,
+                personas: true,
+                histories: true,
                 no_tags: vec![3],
                 ..Filter::default()
             },

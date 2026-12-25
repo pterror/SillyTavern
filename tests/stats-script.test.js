@@ -14,21 +14,23 @@ beforeAll(async () => {
     user = await fixture.emptyUser('st-stats-script-');
     globalThis.DATA_ROOT = user.dataRoot;
     const { lib } = user.store;
-    const { directories } = user;
 
+    /** @type {bigint[]} */
+    const characters = [];
     for (let i = 1; i <= CHARACTER_COUNT; i++) {
         const name = `char${i}`;
         const card = { name, data: { name, description: 'd'.repeat(i * 100), tags: [], extensions: { fav: false, world: '' } } };
-        await lib.writeCard(directories, `${name}.png`, JSON.stringify(card), { fav: i % 2 === 1, dateAdded: Date.UTC(2026, 0, i) });
+        const { id } = await lib.writeCard({ avatar: `${name}.png` }, JSON.stringify(card), { fav: i % 2 === 1, dateAdded: Date.UTC(2026, 0, i) });
+        characters.push(id);
         await lib.tags.create({ id: `tag${i}`, name: `Tag ${i}` });
     }
     for (let i = 1; i <= CHARACTER_COUNT; i++) {
-        for (let n = 1; n <= i; n++) await lib.tags.assign(`char${n}.png`, `tag${i}`);
+        for (let n = 1; n <= i; n++) await lib.tags.assign(characters[n - 1], `tag${i}`);
     }
     for (let i = 1; i <= CHARACTER_COUNT; i++) {
-        await fixture.saveBranch(user.store, { avatar: `char${i}.png` }, `chat ${i}`, [{}, ...Array.from({ length: i }, (_, m) => ({ name: 'User', is_user: true, mes: `message ${m}`, send_date: 'x', extra: {} }))]);
+        await fixture.saveBranch(user.store, { avatar: `char${i}.png` }, `chat ${i}`, [{}, ...Array.from({ length: i }, (_, m) => ({ name: `char${i}`, is_user: false, mes: `message ${m}`, send_date: 'x', extra: {} }))]);
     }
-    await lib.writeGroup({ id: 'g1', name: 'Group', members: [], fav: true });
+    await fixture.writeHistory(lib, { name: 'Trio', fav: true });
 
     const express = (await import('express')).default;
     const app = express();
@@ -74,9 +76,9 @@ describe('scripts/stats.js', () => {
     test('prints the overview totals', () => {
         expect(output).toEqual(expect.arrayContaining([
             expect.stringMatching(/Total characters:\s+12$/),
-            expect.stringMatching(/Total groups:\s+1$/),
-            expect.stringMatching(/Total favorites:\s+6 characters, 1 groups$/),
-            expect.stringMatching(/Messages counted:\s+78 user, 0 character$/),
+            expect.stringMatching(/Total histories:\s+13$/),
+            expect.stringMatching(/Total favorites:\s+6 characters, 1 histories$/),
+            expect.stringMatching(/Messages counted:\s+0 user, 66 character$/),
         ]));
     });
 

@@ -1,9 +1,8 @@
 import { findKeySpans } from './key-matching.js';
-import { EMBEDDED_WORLD_NAME as CARD_BOOK } from './candidate-resolution.js';
 import { getStringHash } from '../../public/scripts/hash-utils.js';
 
 /**
- * @typedef {{ book: string, entry: string } | { card: string }} EntryRef
+ * @typedef {{ book: string, entry: string }} EntryRef `entry` is the entry's own id, `book` the lorebook it was read from
  * @typedef {{ node: string, spans: [number, number][], of: number } | { sent: true, spans: [number, number][], of: number } | { field: string } | { inject: string }} RecordSource
  * @typedef {{
  *   ref: EntryRef,
@@ -19,24 +18,10 @@ import { getStringHash } from '../../public/scripts/hash-utils.js';
  */
 
 /**
- * @param {import('./activation.js').WIEntry[]} entries
- * @param {{ entryRefs: (entries: { world: string, uid: string | number }[]) => Promise<({ book: bigint, entry: bigint } | null)[]> }} books
- * @returns {Promise<Map<import('./activation.js').WIEntry, EntryRef>>}
+ * @param {import('./activation.js').WIEntry} entry
+ * @returns {EntryRef}
  */
-async function refsOf(entries, books) {
-    /** @type {Map<import('./activation.js').WIEntry, EntryRef>} */
-    const refs = new Map();
-    const stored = entries.filter(e => e.world !== CARD_BOOK);
-    for (const e of entries) {
-        if (e.world === CARD_BOOK) refs.set(e, { card: String(e.uid) });
-    }
-    const found = stored.length ? await books.entryRefs(stored.map(e => ({ world: e.world, uid: e.uid }))) : [];
-    stored.forEach((e, i) => {
-        const ref = found[i];
-        if (ref) refs.set(e, { book: String(ref.book), entry: String(ref.entry) });
-    });
-    return refs;
-}
+const refOf = entry => ({ book: String(entry.book), entry: entry.id });
 
 /**
  * @param {number | undefined} value
@@ -49,17 +34,14 @@ const numberOrNull = value => (typeof value === 'number' && Number.isFinite(valu
  * @param {object} context
  * @param {{ nodeId: string | null, text: string }[]} context.messages newest first (index = depth)
  * @param {string[]} context.injects in insertion order
- * @param {{ entryRefs: (entries: { world: string, uid: string | number }[]) => Promise<({ book: bigint, entry: bigint } | null)[]> }} context.books
- * @returns {Promise<ActivationRecord | null>}
+ * @returns {ActivationRecord | null}
  */
-export async function buildActivationRecord(trace, { messages, injects, books }) {
+export function buildActivationRecord(trace, { messages, injects }) {
     if (!trace.activated.length && !trace.cut.length) return null;
-    const refs = await refsOf([...trace.activated.map(a => a.entry), ...trace.cut.map(c => c.entry)], books);
-    const kept = trace.activated.filter(a => refs.has(a.entry));
-    const index = new Map(kept.map((a, i) => [a.entry, i]));
+    const index = new Map(trace.activated.map((a, i) => [a.entry, i]));
     /** @type {RecordEntry[]} */
-    const entries = kept.map(a => ({
-        ref: /** @type {EntryRef} */ (refs.get(a.entry)),
+    const entries = trace.activated.map(a => ({
+        ref: refOf(a.entry),
         reason: a.reason,
         step: a.step,
         keys: a.keys.map(({ key, sources }) => ({
@@ -85,12 +67,7 @@ export async function buildActivationRecord(trace, { messages, injects, books })
         depth: numberOrNull(/** @type {any} */ (a.entry).depth),
         role: numberOrNull(/** @type {any} */ (a.entry).role),
     }));
-    const cut = trace.cut.flatMap(c => {
-        const ref = refs.get(c.entry);
-        return ref ? [{ ref, reason: c.reason }] : [];
-    });
-    if (!entries.length && !cut.length) return null;
-    return { entries, cut };
+    return { entries, cut: trace.cut.map(c => ({ ref: refOf(c.entry), reason: c.reason })) };
 }
 
 /**
@@ -118,7 +95,7 @@ export function withSentMessage(record, nodeId) {
  */
 export function mergeRecords(before, after) {
     if (!before || !Array.isArray(before.entries)) return after;
-    const key = (/** @type {EntryRef} */ ref) => JSON.stringify(ref);
+    const key = (/** @type {EntryRef} */ ref) => ref.entry;
     const at = new Map(after.entries.map((e, i) => [key(e.ref), i]));
     const kept = before.entries.filter(e => !at.has(key(e.ref)));
     kept.forEach((e, i) => at.set(key(e.ref), after.entries.length + i));
@@ -140,14 +117,14 @@ export function mergeRecords(before, after) {
 
 /**
  * Deduplicated matched keys per entry, in activation order; null for an entry not in `record`.
- * @param {import('./activation-references.js').ResolvedActivationRecord | null | undefined} record
- * @param {{ book: string, entry: string }[]} entries
+ * @param {{ entries: Pick<RecordEntry, 'ref' | 'keys'>[] } | null | undefined} record
+ * @param {(string | null)[]} entries their own ids
  * @returns {(string[] | null)[]}
  */
 export function triggeringKeys(record, entries) {
     const found = record?.entries ?? [];
-    return entries.map(({ book, entry }) => {
-        const came = found.find(e => e.ref?.book === book && e.ref.entry === entry);
+    return entries.map(entry => {
+        const came = found.find(e => e.ref.entry === entry);
         if (!came) return null;
         return [...new Set((Array.isArray(came.keys) ? came.keys : []).map(k => k?.key).filter(k => typeof k === 'string' && k !== ''))];
     });

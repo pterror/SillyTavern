@@ -71,7 +71,7 @@ function depthPromptOf(card, names) {
 
 /**
  * @param {{ name: string, card: Record<string, any> }[]} people whose definitions are joined
- * @param {import('./present.js').Present['definitions']} joined
+ * @param {import('./present.js').ReplyRules['definitions']} joined
  * @param {Record<string, any>} chatMetadata
  * @param {import('./name-substitution.js').NameContext} macroContext
  */
@@ -98,6 +98,7 @@ function joinedCards(people, { prefix, suffix }, chatMetadata, macroContext) {
  * Reads the definitions a reply by `present.speaker` is given, and no other card values.
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @param {import('./present.js').Present} present
+ * @param {import('./present.js').ReplyRules['definitions']} definitions
  * @param {object} [options]
  * @param {boolean} [options.preferCharacterPrompt]
  * @param {boolean} [options.preferCharacterJailbreak]
@@ -106,8 +107,8 @@ function joinedCards(people, { prefix, suffix }, chatMetadata, macroContext) {
  * @param {import('./name-substitution.js').NameContext} [options.macroContext]
  * @returns {Promise<Definitions>}
  */
-export async function definitionsOf(lib, present, { preferCharacterPrompt = false, preferCharacterJailbreak = false, personaDescription, chatMetadata = {}, macroContext = {} } = {}) {
-    const { speaker, definitions } = present;
+export async function definitionsOf(lib, present, definitions, { preferCharacterPrompt = false, preferCharacterJailbreak = false, personaDescription, chatMetadata = {}, macroContext = {} } = {}) {
+    const { speaker } = present;
     const names = { ...macroContext, name2: speaker?.name || undefined };
     const persona = baseChatReplace(personaDescription?.trim(), names);
     const [own] = speaker ? await lib.cardsWith([speaker.id], SPEAKER_KEYS, { lore: true }) : [null];

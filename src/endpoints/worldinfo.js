@@ -2,6 +2,7 @@ import path from 'node:path';
 
 import express from 'express';
 import sanitize from 'sanitize-filename';
+import { TYPE } from '../library-codes.js';
 import { requestStore, storeRoute, userStore } from '../user-stores.js';
 
 /**
@@ -25,20 +26,18 @@ router.post('/additional-books', storeRoute('changing a character\'s additional 
     }
 
     const { lib } = await requestStore(request);
-    const unknownBooks = [];
-    for (const name of requested) {
-        if (!(await lib.books.exists(name))) unknownBooks.push(name);
-    }
+    const found = await Promise.all(requested.map(name => lib.books.find(name)));
+    const unknownBooks = requested.filter((_, i) => !found[i]?.defined);
     if (unknownBooks.length > 0) {
         return response.status(404).send({ result: 'error', error: 'Unknown World(s)', unknownBooks });
     }
 
-    const extraBooks = await lib.extraLinks(`${characterAvatar}.png`, op, requested);
-    if (extraBooks === null) {
+    const [character] = await lib.ids(TYPE.character, [`${characterAvatar}.png`]);
+    if (character === null || await lib.extraLinks(character, op, found.flatMap(book => (book ? [book.id] : []))) === null) {
         console.warn(`[additional-books] character not found: ${characterAvatar}.png`);
         return response.status(404).send({ result: 'error', error: 'Unknown character', unknownCharacter: characterAvatar });
     }
-    return response.send({ result: 'ok', extraBooks });
+    return response.send({ result: 'ok', extraBooks: await lib.extraBookNames(character) });
 }));
 
 /**
@@ -46,20 +45,9 @@ router.post('/additional-books', storeRoute('changing a character\'s additional 
  * @param {string} desiredName
  * @param {string} fileContents
  * @param {import('../world-info-engine.js').Actor | null} [actor]
- * @returns {Promise<string | null>}
+ * @returns {Promise<{ book: bigint, name: string }>}
  */
 export async function importWorldInfoFromRaw(directories, desiredName, fileContents, actor = null) {
-    return (await importWorldInfo(directories, desiredName, fileContents, actor))?.name ?? null;
-}
-
-/**
- * @param {any} directories
- * @param {string} desiredName
- * @param {string} fileContents
- * @param {import('../world-info-engine.js').Actor | null} [actor]
- * @returns {Promise<{ name: string, unreachableLoops: import('../world-info-engine.js').UnreachableLoop[] } | null>}
- */
-async function importWorldInfo(directories, desiredName, fileContents, actor = null) {
     const filename = `${path.parse(sanitize(desiredName)).name}.json`;
 
     const worldContent = JSON.parse(fileContents);
@@ -73,6 +61,6 @@ async function importWorldInfo(directories, desiredName, fileContents, actor = n
         throw new Error('World file must have a name');
     }
 
-    const written = await (await userStore(directories)).lib.books.write(worldName, worldContent, actor);
-    return written === 'card copy' ? null : { name: worldName, unreachableLoops: written.unreachableLoops };
+    const { book } = await (await userStore(directories)).lib.books.write(worldName, worldContent, actor);
+    return { book, name: worldName };
 }

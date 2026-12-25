@@ -1,0 +1,50 @@
+import { LISTS } from './library-codes.js';
+import { deleteCharacters, emptyBin, emptyFromBin, insideBin, listBin, restoreFromBin } from './bin.js';
+import { userStore } from './user-stores.js';
+
+/** @typedef {import('@st/server-ui').User} User */
+/** @typedef {import('@st/bin/protocol').Thing} NamedThing ids as decimal strings */
+
+/**
+ * @param {User} user
+ * @returns {import('./users.js').UserDirectoryList}
+ */
+const directoriesOf = user => /** @type {any} */ (user.directories);
+
+/** @param {User} user */
+const storeOf = user => userStore(directoriesOf(user), user.handle);
+
+/**
+ * @param {NamedThing} thing
+ * @returns {import('./bin.js').Thing}
+ */
+const thingOf = thing => ('entity' in thing ? { entity: BigInt(thing.entity) } : { message: BigInt(thing.message) });
+
+/** @type {import('@st/bin/server').Ports} */
+export const binPorts = {
+    list: async (user, page) => listBin(await storeOf(user), page),
+    contents: async (user, thing, { after, limit }) => insideBin(await storeOf(user), thingOf(thing), { after: after && thingOf(after), limit }),
+    restore: async (user, thing) => restoreFromBin(await storeOf(user), thingOf(thing)),
+    empty: async (user, thing) => emptyFromBin(await storeOf(user), directoriesOf(user), thingOf(thing)),
+    emptyAll: async user => emptyBin(await storeOf(user), directoriesOf(user)),
+};
+
+/**
+ * @param {{ historiesDeleted: (user: User, histories: string[]) => Promise<void> }} o
+ * @returns {import('@st/characters/server').Ports}
+ */
+export const characterPorts = ({ historiesDeleted }) => ({
+    async delete(user, session, characters, keepPictures) {
+        const done = await deleteCharacters(await storeOf(user), directoriesOf(user), characters.map(BigInt), { keepPictures, actor: { user: user.handle, session } });
+        if ('missing' in done) return false;
+        await historiesDeleted(user, done.histories.map(String));
+        return true;
+    },
+    async list(user, character, lists) {
+        const { lib } = await storeOf(user);
+        const id = BigInt(character);
+        if (await lib.character(id, { fields: [], lists: [] }) === null) return false;
+        await lib.setLists(id, lists.map(list => LISTS[list]));
+        return true;
+    },
+});

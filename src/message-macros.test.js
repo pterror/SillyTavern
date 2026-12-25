@@ -1,21 +1,23 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'bun:test';
 
-/** @type {{ owner: any, macros: string[] }[]} */
+/** @typedef {import('./message-scope.js').TextScope} TextScope */
+
+/** @type {{ scope: TextScope, macros: string[] }[]} */
 const scopeRequests = [];
 mock.module('./endpoints/macros.js', () => ({
-    macroValuesIn: async (/** @type {any} */ _directories, /** @type {any} */ owner, /** @type {string[]} */ macros) => {
-        scopeRequests.push({ owner, macros });
+    macroValuesIn: async (/** @type {any} */ _directories, /** @type {any} */ _place, /** @type {TextScope} */ scope, /** @type {string[]} */ macros) => {
+        scopeRequests.push({ scope, macros });
         return {
-            values: macros.map(source => `${source}@${owner.name2 ?? 'card'}`),
-            about: macros.includes('{{user}}') ? { user: `about@${owner.name2 ?? 'card'}` } : {},
+            values: macros.map(source => `${source}@${scope.speaker ?? scope.user}`),
+            about: macros.includes('{{user}}') ? { user: `about@${scope.speaker}` } : {},
         };
     },
 }));
 
 const { sentMacroValues } = await import('./message-macros.js');
 
-const owner = { avatar: 'a.png', groupId: null };
+const place = {};
 
 test('resolves name macros once per speaker', async () => {
     scopeRequests.length = 0;
@@ -24,20 +26,17 @@ test('resolves name macros once per speaker', async () => {
         { name: 'Ann', is_user: false, mes: 'Hello {{user}} {{random::a::b}}', extra: { reasoning: 'Think of {{user}}' } },
         { name: 'Ann', is_user: false, mes: 'And {{ Char }}', extra: {} },
     ];
-    const scopeValues = await sentMacroValues(/** @type {any} */ ({}), owner, { messages });
+    const scopeValues = await sentMacroValues(/** @type {any} */ ({}), place, messages);
     assert.deepEqual(scopeValues, [
-        { speaker: null, values: { '{{char}}': '{{char}}@card' } },
-        { speaker: 'Ann', values: { '{{user}}': '{{user}}@Ann', '{{ Char }}': '{{ Char }}@Ann' }, about: { user: 'about@Ann' } },
+        { speaker: null, persona: null, user: 'You', values: { '{{char}}': '{{char}}@You' } },
+        { speaker: 'Ann', persona: null, user: null, values: { '{{user}}': '{{user}}@Ann', '{{ Char }}': '{{ Char }}@Ann' }, about: { user: 'about@Ann' } },
     ]);
-    assert.deepEqual(scopeRequests.map(each => each.owner.name2), [null, 'Ann']);
+    assert.deepEqual(scopeRequests.map(each => each.scope.speaker), [null, 'Ann']);
     assert.equal(messages.some(message => 'macro_values' in message.extra), false);
 });
 
-test('resolves swipe name macros per swipe speaker', async () => {
-    const swipes = [{ name: 'Cy', is_user: false, mes: 'at {{char}}', extra: {} }, { name: 'Bo', is_user: false, mes: '{{char}}', extra: {} }];
-    const messages = [{ name: 'Ann', is_user: false, mes: 'x', extra: {} }];
-    assert.deepEqual(await sentMacroValues(/** @type {any} */ ({}), owner, { messages, swipes }), [
-        { speaker: 'Cy', values: { '{{char}}': '{{char}}@Cy' } },
-        { speaker: 'Bo', values: { '{{char}}': '{{char}}@Bo' } },
-    ]);
+test('a scope is also who the user played', async () => {
+    const said = { name: 'Bo', is_user: true, mes: '{{user}}', extra: {} };
+    const values = await sentMacroValues(/** @type {any} */ ({}), place, [{ ...said, speaker: '7' }, { ...said, speaker: '8' }, { ...said, speaker: '7' }]);
+    assert.deepEqual(values?.map(each => each.persona), ['7', '8']);
 });

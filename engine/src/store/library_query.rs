@@ -6,7 +6,7 @@ use super::damage::{BatchItem, each};
 use super::derive::View;
 use super::kinds::{Cur, Head, key, text_value};
 use super::library::{
-    self, CHARACTER, CHAT_SIZE, CREATED, DATA, FOLDER_TYPE, HISTORY, LAST_CHAT, Scope, count_key,
+    self, CHAT_SIZE, CREATED, DATA, FOLDER_TYPE, LAST_CHAT, Listed, Scope, count_key,
     counter, num_key, order_prefix, parse_uvarint, rand_key, rand_prefix, split_order_key,
 };
 use crate::keyspace::val::{get_bytes, get_u64, max_value, put_bytes, put_u64};
@@ -41,7 +41,8 @@ pub enum RangeField {
 #[derive(Debug, Clone, Default)]
 pub struct Filter {
     pub characters: bool,
-    pub groups: bool,
+    pub personas: bool,
+    pub histories: bool,
     pub fav: Option<bool>,
     pub all_tags: Vec<u64>,
     pub any_tags: Vec<u64>,
@@ -331,7 +332,7 @@ impl<'a> Checker<'a> {
         Ok(false)
     }
 
-    fn passes(&mut self, e: u64, kind: u64, fav: bool) -> Result<bool, StoreError> {
+    fn passes(&mut self, e: u64, listed: Listed, fav: bool) -> Result<bool, StoreError> {
         let f = self.f.clone();
         if self.r.empty || f.not_ids.contains(&e) {
             return Ok(false);
@@ -341,11 +342,7 @@ impl<'a> Checker<'a> {
         {
             return Ok(false);
         }
-        if !(if kind == CHARACTER {
-            f.characters
-        } else {
-            f.groups
-        }) || f.fav.is_some_and(|v| v != fav)
+        if !lists(&f, listed) || f.fav.is_some_and(|v| v != fav)
         {
             return Ok(false);
         }
@@ -371,7 +368,7 @@ impl<'a> Checker<'a> {
                 return Ok(false);
             }
         }
-        if kind == CHARACTER && f.world.is_some() && !self.links_world(e)? {
+        if listed != Listed::History && f.world.is_some() && !self.links_world(e)? {
             return Ok(false);
         }
         for i in 0..self.r.keys.len() {
@@ -379,7 +376,7 @@ impl<'a> Checker<'a> {
             if self.decided == Some(k.sort) {
                 continue;
             }
-            if !k.contains(library::sort_num(self.view, e, kind, None, k.sort)?) {
+            if !k.contains(library::sort_num(self.view, e, listed.kind(), None, k.sort)?) {
                 return Ok(false);
             }
         }
@@ -406,19 +403,21 @@ impl<'a> Checker<'a> {
         let Some(st) = library::state(self.view, e)? else {
             return Ok(None);
         };
-        Ok(self.passes(e, st.kind, st.fav)?.then_some(st))
+        Ok(self.passes(e, st.listed, st.fav)?.then_some(st))
     }
 }
 
-fn kinds(f: &Filter) -> Vec<u64> {
-    let mut k = Vec::new();
-    if f.characters {
-        k.push(CHARACTER);
+fn lists(f: &Filter, listed: Listed) -> bool {
+    match listed {
+        Listed::Character => f.characters,
+        Listed::Persona => f.personas,
+        Listed::CharacterAndPersona => f.characters || f.personas,
+        Listed::History => f.histories,
     }
-    if f.groups {
-        k.push(HISTORY);
-    }
-    k
+}
+
+pub fn listings(f: &Filter) -> impl Iterator<Item = Listed> {
+    Listed::ALL.into_iter().filter(|l| lists(f, *l))
 }
 
 fn favs(f: &Filter) -> Vec<bool> {
@@ -440,7 +439,7 @@ struct Driver {
 fn scope_size(view: &View, sources: &[Scope], f: &Filter) -> Result<i64, StoreError> {
     let mut n = 0;
     for s in sources {
-        for k in kinds(f) {
+        for k in listings(f) {
             for fav in favs(f) {
                 n += counter(view, &count_key(s, k, fav))?;
             }
@@ -479,7 +478,7 @@ fn driver(view: &View, f: &Filter, r: &Resolved, union: bool) -> Result<Driver, 
         candidates.push((By::AnyOf, scope, sources));
     }
     if let [w, ..] = &r.worlds[..]
-        && !f.groups
+        && !f.histories
         && (r.worlds.len() == 1 || union)
     {
         candidates.push((By::World, w.clone(), r.worlds.clone()));
@@ -510,7 +509,7 @@ fn driver(view: &View, f: &Filter, r: &Resolved, union: bool) -> Result<Driver, 
     })
 }
 
-type Members = Vec<(u64, u64, bool)>;
+type Members = Vec<(u64, Listed, bool)>;
 
 enum Access {
     Walk(Option<KeyRange>),
@@ -527,9 +526,9 @@ fn range_set(
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     for src in &d.sources {
-        for kind in kinds(f) {
+        for listed in listings(f) {
             for fav in favs(f) {
-                let prefix = order_prefix(src, k.sort, kind, fav);
+                let prefix = order_prefix(src, k.sort, listed, fav);
                 let (prefix_len, k_sort) = (prefix.len(), k.sort);
                 let (mut from, end) = k.span(&prefix);
                 loop {
@@ -540,7 +539,7 @@ fn range_set(
                                 StoreError::Entry("bad order key".into())
                             })?;
                         if seen.insert(e) {
-                            out.push((e, kind, fav));
+                            out.push((e, listed, fav));
                             if out.len() as u64 > most {
                                 return Ok(None);
                             }
@@ -588,7 +587,7 @@ struct Stream {
     prefix: Vec<u8>,
     lo: Vec<u8>,
     hi: Vec<u8>,
-    kind: u64,
+    listed: Listed,
     fav: bool,
     group: u8,
     desc: bool,
@@ -630,7 +629,7 @@ impl Stream {
     }
 }
 
-type SortPosition = (u8, Vec<u8>, u64, u64);
+type SortPosition = (u8, Vec<u8>, Listed, u64);
 
 fn sort_position_cmp(a: &SortPosition, b: &SortPosition, desc: bool) -> std::cmp::Ordering {
     a.0.cmp(&b.0).then_with(|| {
@@ -642,7 +641,7 @@ fn sort_position_cmp(a: &SortPosition, b: &SortPosition, desc: bool) -> std::cmp
 fn encode_sort_position(p: &SortPosition, skip: u64, examined_before: u64) -> Vec<u8> {
     let mut b = vec![0u8];
     b.push(p.0);
-    put_u64(&mut b, p.2);
+    put_u64(&mut b, p.2 as u64);
     put_bytes(&mut b, &p.1);
     put_u64(&mut b, p.3);
     put_u64(&mut b, skip);
@@ -656,16 +655,16 @@ fn decode_sort_position(b: &[u8]) -> Option<(SortPosition, u64)> {
     }
     let g = *b.get(1)?;
     let mut at = 2;
-    let kind = get_u64(b, &mut at)?;
+    let listed = Listed::of_code(get_u64(b, &mut at)?)?;
     let sk = get_bytes(b, &mut at)?;
     let tie = get_u64(b, &mut at)?;
     let skip = get_u64(b, &mut at)?;
     get_u64(b, &mut at)?;
-    (at == b.len()).then_some(((g, sk, kind, tie), skip))
+    (at == b.len()).then_some(((g, sk, listed, tie), skip))
 }
 
 fn bound_after(s: &Stream, p: &SortPosition) -> Option<Vec<u8>> {
-    let (g, sk, kind, tie) = p;
+    let (g, sk, listed, tie) = p;
     if s.group != *g {
         return if s.group < *g {
             None
@@ -677,7 +676,7 @@ fn bound_after(s: &Stream, p: &SortPosition) -> Option<Vec<u8>> {
     }
     let mut at_key = s.prefix.clone();
     at_key.extend_from_slice(sk);
-    Some(match (s.kind.cmp(kind), s.desc) {
+    Some(match (s.listed.cmp(listed), s.desc) {
         (std::cmp::Ordering::Equal, false) => {
             put_u64(&mut at_key, *tie);
             at_key.push(0);
@@ -711,13 +710,13 @@ fn sorted_page(
     let at = q.cursor.as_deref().and_then(decode_sort_position);
     let mut streams = Vec::new();
     for src in &d.sources {
-        for kind in kinds(&q.filter) {
+        for listed in listings(&q.filter) {
             for fav in favs(&q.filter) {
                 let group = match fav_sort {
                     Some(fav_first) => u8::from(fav != fav_first),
                     None => 0,
                 };
-                let prefix = order_prefix(src, sort, kind, fav);
+                let prefix = order_prefix(src, sort, listed, fav);
                 let (lo, hi) = match &range {
                     Some(k) => k.span(&prefix),
                     None => (prefix.clone(), key::prefix_end(&prefix)),
@@ -727,7 +726,7 @@ fn sorted_page(
                     prefix,
                     lo,
                     hi,
-                    kind,
+                    listed,
                     fav,
                     group,
                     desc,
@@ -776,8 +775,8 @@ fn sorted_page(
                 Some(b) => {
                     let o = &streams[b];
                     let bh = o.buf.front().unwrap();
-                    let mine = (streams[i].group, &head.0, streams[i].kind, head.1);
-                    let theirs = (o.group, &bh.0, o.kind, bh.1);
+                    let mine = (streams[i].group, &head.0, streams[i].listed, head.1);
+                    let theirs = (o.group, &bh.0, o.listed, bh.1);
                     let c = if mine.0 != theirs.0 {
                         mine.0.cmp(&theirs.0)
                     } else if desc {
@@ -797,15 +796,15 @@ fn sorted_page(
             return Ok(((ids, false, None), total));
         };
         let (sk, e) = streams[b].buf.pop_front().unwrap();
-        let (kind, fav) = (streams[b].kind, streams[b].fav);
-        let position = (streams[b].group, sk, kind, e);
+        let (listed, fav) = (streams[b].listed, streams[b].fav);
+        let position = (streams[b].group, sk, listed, e);
         examined += 1;
         last = Some(position);
         if last_entity == Some(e) {
             continue;
         }
         last_entity = Some(e);
-        if check_all && !chk.passes(e, kind, fav)? {
+        if check_all && !chk.passes(e, listed, fav)? {
             continue;
         }
         passed += 1;
@@ -846,19 +845,19 @@ fn set_page(
     view: &View,
     q: &Query,
     chk: &mut Checker,
-    set: &[(u64, u64, bool)],
+    set: &[(u64, Listed, bool)],
 ) -> Result<(Walked, Option<u64>), StoreError> {
     let (sort, _, fav_first) = page_sort(q);
     let mut rows = Vec::new();
-    for &(e, kind, fav) in set {
-        if !chk.passes(e, kind, fav)? {
+    for &(e, listed, fav) in set {
+        if !chk.passes(e, listed, fav)? {
             continue;
         }
-        let Some((_, sk)) = library::kind_sort_key(view, e, sort)? else {
+        let Some((_, sk)) = library::listed_sort_key(view, e, sort)? else {
             continue;
         };
         let group = fav_first.map_or(0, |f| u8::from(fav != f));
-        rows.push(((group, sk, kind, e), e));
+        rows.push(((group, sk, listed, e), e));
     }
     let total = rows.len() as u64;
     Ok((rows_page(q, rows), Some(total)))
@@ -872,21 +871,18 @@ fn ids_page(q: &Query, chk: &mut Checker) -> Result<Walked, StoreError> {
         if !seen.insert(*e) {
             continue;
         }
-        let Some((kind, _, _)) = library::entity_info(chk.view, *e)? else {
+        let Some(listed) = library::listed_of(chk.view, *e)? else {
             continue;
         };
-        if kind != CHARACTER && kind != HISTORY {
-            continue;
-        }
         let fav = library::fav_of(chk.view, *e)?;
-        if !chk.passes(*e, kind, fav)? {
+        if !chk.passes(*e, listed, fav)? {
             continue;
         }
-        let Some((_, sk)) = library::kind_sort_key(chk.view, *e, sort)? else {
+        let Some((_, sk)) = library::listed_sort_key(chk.view, *e, sort)? else {
             continue;
         };
         let group = fav_first.map_or(0, |f| u8::from(fav != f));
-        rows.push(((group, sk, kind, *e), *e));
+        rows.push(((group, sk, listed, *e), *e));
     }
     Ok(rows_page(q, rows))
 }
@@ -912,7 +908,8 @@ pub struct Entity {
     pub create_ms: Option<f64>,
     pub hashes: Vec<(u64, Vec<u8>)>,
     pub tag_order: Option<Option<f64>>,
-    pub link: Option<(u64, Vec<u8>, u64)>,
+    /// A character's main lorebook: its id, its name unless it is in the bin, and its version.
+    pub link: Option<(u64, Option<Vec<u8>>, u64)>,
     /// In the recycle bin.
     pub binned: bool,
 }
@@ -973,9 +970,7 @@ pub fn entity_with(view: &View, e: u64, only: Option<&Only>) -> Result<Option<En
         && let Some(b) = books::first_link(view, e)?
     {
         let r = books::resolve(view, b)?;
-        let k = library::entity_info(view, r)?
-            .map(|(_, k, _)| k)
-            .unwrap_or_default();
+        let k = books::name_of(view, r)?;
         let version = view
             .get(&key::id(key::VERSION, r))?
             .map(|b| super::kinds::parse_pos(&b))
@@ -1190,7 +1185,7 @@ pub fn entities_only(
         }));
     }
     let recs = view.records(&positions)?;
-    let mut books_seen: HashMap<u64, (Vec<u8>, u64)> = HashMap::new();
+    let mut books_seen: HashMap<u64, (Option<Vec<u8>>, u64)> = HashMap::new();
     let mut out = Vec::with_capacity(ids.len());
     for ((n, &e), plan) in ids.iter().enumerate().zip(plans) {
         let Some(plan) = plan else {
@@ -1256,9 +1251,7 @@ pub fn entities_only(
             let (k, version) = match books_seen.entry(r) {
                 std::collections::hash_map::Entry::Occupied(o) => o.get().clone(),
                 std::collections::hash_map::Entry::Vacant(v) => {
-                    let k = library::entity_info(view, r)?
-                        .map(|(_, k, _)| k)
-                        .unwrap_or_default();
+                    let k = books::name_of(view, r)?;
                     let version = view
                         .get(&key::id(key::VERSION, r))?
                         .map(|b| parse_pos(&b))
@@ -1433,11 +1426,11 @@ fn space_name(s: &Scope) -> Vec<u8> {
     }
 }
 
-type Numbered = (u64, u64, bool);
+type Numbered = (u64, Listed, bool);
 
 struct Numbering {
     scope: Scope,
-    parts: Vec<(u64, bool, u64)>,
+    parts: Vec<(Listed, bool, u64)>,
     n: u64,
 }
 
@@ -1445,7 +1438,7 @@ impl Numbering {
     fn new(view: &View, scope: &Scope, f: &Filter) -> Result<Numbering, StoreError> {
         let mut parts = Vec::new();
         let mut n = 0;
-        for k in kinds(f) {
+        for k in listings(f) {
             for fav in favs(f) {
                 let size = counter(view, &count_key(scope, k, fav))?.max(0) as u64;
                 parts.push((k, fav, size));
@@ -1498,7 +1491,7 @@ impl Numbering {
         view: &View,
         from: u64,
         len: u64,
-    ) -> Result<Vec<(u64, u64, u64, bool)>, StoreError> {
+    ) -> Result<Vec<(u64, u64, Listed, bool)>, StoreError> {
         let mut out = Vec::new();
         let (mut r, mut left, mut off) = (from, len, 0);
         for (k, fav, size) in &self.parts {
@@ -1533,12 +1526,12 @@ impl Numbering {
         &self,
         view: &View,
         e: u64,
-        kind: u64,
+        listed: Listed,
         fav: bool,
     ) -> Result<Option<u64>, StoreError> {
         let mut off = 0;
         for (k, f, size) in &self.parts {
-            if *k == kind && *f == fav {
+            if *k == listed && *f == fav {
                 return Ok(library::rank(view, &self.scope, e)?.map(|n| off + n));
             }
             off += size;
@@ -1596,7 +1589,7 @@ fn random_page(
                 continue;
             }
             if let Some(st) = chk.passes_any(*e)?
-                && let Some(r) = num.rank_of(view, *e, st.kind, st.fav)?
+                && let Some(r) = num.rank_of(view, *e, st.listed, st.fav)?
             {
                 s.push((position_of(r), *e));
             }
@@ -1604,9 +1597,9 @@ fn random_page(
         filtered = Some(s);
     } else if let Access::Set(_, set) = access {
         let mut s = Vec::new();
-        for &(e, kind, fav) in set {
-            if chk.passes(e, kind, fav)?
-                && let Some(r) = num.rank_of(view, e, kind, fav)?
+        for &(e, listed, fav) in set {
+            if chk.passes(e, listed, fav)?
+                && let Some(r) = num.rank_of(view, e, listed, fav)?
             {
                 s.push((position_of(r), e));
             }
@@ -1614,8 +1607,8 @@ fn random_page(
         filtered = Some(s);
     } else if !whole && d.light && n <= q.cap {
         let mut s = Vec::new();
-        for (r, e, kind, fav) in num.range(view, 0, n)? {
-            if chk.passes(e, kind, fav)? {
+        for (r, e, listed, fav) in num.range(view, 0, n)? {
+            if chk.passes(e, listed, fav)? {
                 s.push((position_of(r), e));
             }
         }
@@ -1660,8 +1653,8 @@ fn random_page(
         for at in num.at_many(view, &ranks)? {
             j += 1;
             examined += 1;
-            let Some((e, kind, fav)) = at else { continue };
-            if !chk.passes(e, kind, fav)? {
+            let Some((e, listed, fav)) = at else { continue };
+            if !chk.passes(e, listed, fav)? {
                 continue;
             }
             passed += 1;
@@ -1750,9 +1743,9 @@ fn total(
         && let [src] = &d.sources[..]
     {
         let mut n = 0.0;
-        for kind in kinds(&q.filter) {
+        for listed in listings(&q.filter) {
             for fav in favs(&q.filter) {
-                let (lo, hi) = k.span(&order_prefix(src, k.sort, kind, fav));
+                let (lo, hi) = k.span(&order_prefix(src, k.sort, listed, fav));
                 n += view.estimate(&lo, &hi)?;
             }
         }
@@ -1784,8 +1777,8 @@ fn total(
     }
     let sampled = sample.len() as u64;
     let mut hits = 0u64;
-    for (_, e, kind, fav) in sample {
-        if chk.passes(e, kind, fav)? {
+    for (_, e, listed, fav) in sample {
+        if chk.passes(e, listed, fav)? {
             hits += 1;
         }
     }
@@ -1865,7 +1858,7 @@ pub struct LibraryCheck(pub Filter);
 
 impl LibraryCheck {
     pub fn needed(f: &Filter) -> bool {
-        !(f.characters && f.groups)
+        !(f.characters && f.personas && f.histories)
             || f.fav.is_some()
             || f.world.is_some()
             || !f.ranges.is_empty()
@@ -1882,14 +1875,11 @@ impl DocCheck for LibraryCheck {
         let mut chk = Checker::new(view, &self.0)?;
         let wants_fav = self.0.fav.is_some();
         Ok(Box::new(move |e| {
-            let Some((kind, _, _)) = library::entity_info(view, e)? else {
+            let Some(listed) = library::listed_of(view, e)? else {
                 return Ok(false);
             };
-            if kind != CHARACTER && kind != HISTORY {
-                return Ok(false);
-            }
             let fav = wants_fav && library::fav_of(view, e)?;
-            chk.passes(e, kind, fav)
+            chk.passes(e, listed, fav)
         }))
     }
 }

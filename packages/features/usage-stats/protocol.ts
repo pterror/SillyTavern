@@ -24,11 +24,11 @@ export type Counts = {
 export type StatsView =
     | { of: null }
     | { of: 'all'; counts: Counts; oldStatsFile: Data | null }
-    | { of: 'character'; avatar: string; counts: Counts };
+    | { of: 'character'; character: string; counts: Counts };
 
 const of = v.variant('of', [
     v.object({ of: v.literal('all') }),
-    v.object({ of: v.literal('character'), avatar: v.pipe(v.string(), v.minLength(1)) }),
+    v.object({ of: v.literal('character'), character: v.pipe(v.string(), v.regex(/^\d+$/)) }),
 ]);
 
 export const actions = {

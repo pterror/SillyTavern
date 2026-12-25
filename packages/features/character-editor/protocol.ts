@@ -53,31 +53,38 @@ export type Part = Field | GreetingKey | typeof GREETINGS_PART;
 // Null if the card lacks the value.
 export type CardValue = string | number | boolean | null;
 
-// `character`: avatar; stable across renames.
+// `character`: id.
 export type Subject = { character: string };
-// Placeholder avatar for a new character, which has none until created.
+// Stands for the id of a new character, which has none until created.
 export const NEW_CHARACTER = '';
 // Subject key for `tabs.openPage`'s `subject`.
-export const subjectKey = (avatar: string) => `character:${avatar}`;
+export const subjectKey = (character: string) => `character:${character}`;
 
 // Visible region of the avatar image (`CropRect` in public/scripts/popup.js), in image pixels.
 export type Crop = { x: number; y: number; width: number; height: number };
 
-// Parts of a new character that a created one keeps outside its card: linked books besides `world`, tag ids, the
-// switched uses of those tags (`{ [tag id]: public }`, only where that isn't the tag's default), and the image crop.
-export type NewParts = { extraBooks: string[]; tags: string[]; tagUses: Record<string, boolean>; crop: Crop | null };
+// Parts of a new character that a created one keeps outside its card: its main lorebook (`world`) and the others it
+// links to, by name, tag ids, the switched uses of those tags (`{ [tag id]: public }`, only where that isn't the tag's
+// default), and the image crop.
+export type NewParts = {
+    world: string | null;
+    extraBooks: string[];
+    tags: string[];
+    tagUses: Record<string, boolean>;
+    crop: Crop | null;
+};
 
-// `avatar`: `NEW_CHARACTER` for a new character. `text`: '' for a field the card lacks. `world`: name of the linked
-// world, or null. `book`: whether the card embeds its own lorebook. `new`: null for a created character.
+// `character`: `NEW_CHARACTER` for a new character. `avatar`: name of its image file; null for a new character. `text`: ''
+// for a field the card lacks. `lorebook`: the main one it links to. `new`: null for a created character.
 export type Card = {
-    avatar: string;
+    character: string;
+    avatar: string | null;
     name: Data;
     fav: boolean;
-    world: Data | null;
-    book: boolean;
+    lorebook: { id: string; name: Data } | null;
     text: Record<TextField, string>;
     values: Record<ValueField, CardValue>;
-    new: (Omit<NewParts, 'extraBooks'> & { extraBooks: Data[] }) | null;
+    new: (Omit<NewParts, 'world' | 'extraBooks'> & { world: Data | null; extraBooks: Data[] }) | null;
 };
 
 // How a card's text reads: `greeting` as a message, `notes` with HTML (creator's notes, description), `literal` with
@@ -100,7 +107,7 @@ export type Greeting = { id: number; text: string; hash: number };
 // `list`: in card order. `defaultId`: null for none. `shown`: id of the greeting the tab's pager shows (view setting
 // `char_info/greeting`); null for the first.
 export type GreetingsView = {
-    greetings: { avatar: string; list: Greeting[]; defaultId: number | null } | null;
+    greetings: { character: string; list: Greeting[]; defaultId: number | null } | null;
     shown: number | null;
 };
 

@@ -873,19 +873,20 @@ pub fn step_target(view: &View, s: u64, back: bool) -> Result<Option<(u64, Targe
         return Ok(None);
     };
     if back {
-        nearest_back(view, s, c)
+        nearest_back(view, s, c, None)
     } else {
         nearest_forward(view, s, c)
     }
 }
 
-fn nearest_back(view: &View, s: u64, below: u64) -> Result<Option<(u64, Target)>, StoreError> {
+/// `binned`: a history in the bin whose messages count as there.
+fn nearest_back(view: &View, s: u64, below: u64, binned: Option<u64>) -> Result<Option<(u64, Target)>, StoreError> {
     for (o, lo, hi) in segments(view, s)? {
         let end = hi.map_or(below, |h| (h + 1).min(below));
         if end <= lo + 1 {
             continue;
         }
-        if let Some(found) = live_in(view, o, lo + 1, end, true)? {
+        if let Some(found) = live_in(view, o, lo + 1, end, true, binned)? {
             return Ok(Some(found));
         }
     }
@@ -900,7 +901,7 @@ fn nearest_forward(view: &View, s: u64, above: u64) -> Result<Option<(u64, Targe
             Some(h) => h + 1,
             None => u64::MAX,
         };
-        if let Some(found) = live_in(view, o, from, end, false)? {
+        if let Some(found) = live_in(view, o, from, end, false, None)? {
             return Ok(Some(found));
         }
     }
@@ -913,6 +914,7 @@ fn live_in(
     from: u64,
     end: u64,
     back: bool,
+    binned: Option<u64>,
 ) -> Result<Option<(u64, Target)>, StoreError> {
     const WINDOW: usize = 64;
     let p = key::id(HISTORY, o);
@@ -941,7 +943,7 @@ fn live_in(
             let mut at = p.len();
             let n = get_u64(&k, &mut at).ok_or_else(|| bad("history key"))?;
             let [t, deleted, _, _] = parse_varints::<4>(&v)?;
-            if deleted == 0 && !target_doomed(view, Target::of(t))? {
+            if deleted == 0 && !target_doomed(view, Target::of(t), binned)? {
                 return Ok(Some((n, Target::of(t))));
             }
             if back {
@@ -957,11 +959,31 @@ fn live_in(
     Ok(None)
 }
 
-fn target_doomed(view: &View, t: Target) -> Result<bool, StoreError> {
+fn target_doomed(view: &View, t: Target, binned: Option<u64>) -> Result<bool, StoreError> {
     match t {
-        Target::Message(m) => super::prune::doomed(view, tree_of(view, m)?, m),
+        Target::Message(m) => {
+            let tree = tree_of(view, m)?;
+            if binned == Some(tree) {
+                super::prune::line_doomed(view, tree, m)
+            } else {
+                super::prune::doomed(view, tree, m)
+            }
+        }
+        Target::Root(t) if binned == Some(t) => Ok(false),
         Target::Root(t) => Ok(super::library::entity_info(view, t)?.is_none() || super::bin::is_hidden(view, t)?),
     }
+}
+
+/// The history that entry `n` of `s` is in, if that is in the bin.
+fn binned_history(view: &View, s: u64, n: u64) -> Result<Option<u64>, StoreError> {
+    let Some([t, 0, _, _]) = get_vals::<4>(view, &entry_key(view, s, n)?)? else {
+        return Ok(None);
+    };
+    let tree = match Target::of(t) {
+        Target::Message(m) => tree_of(view, m)?,
+        Target::Root(tree) => tree,
+    };
+    Ok(super::bin::is_hidden(view, tree)?.then_some(tree))
 }
 
 pub fn stepped(
@@ -1024,7 +1046,8 @@ pub fn forked(
     out.put(key::id(FORK_BASE, s), varints(&[from, len, at.pos, at.len]));
     out.put(fork_ref_key(from, len, s), Vec::new());
     out.put(key::id(HISTORY_N, s), varints(&[len]));
-    let Some((n, t)) = nearest_back(view, from, c + 1)? else {
+    // Tabs stay in a history that goes to the bin, so a fork of one is in it too.
+    let Some((n, t)) = nearest_back(view, from, c + 1, binned_history(view, from, c)?)? else {
         out.put(key::id(HISTORY_CUR, s), varints(&[c, 0, 0]));
         return Ok(());
     };

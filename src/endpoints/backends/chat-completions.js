@@ -63,7 +63,7 @@ import { substituteNames } from '../../name-substitution.js';
 import { refreshLlamaCppDetection } from '../../custom-llamacpp.js';
 import { createLlamaCppPropsCheck } from '../../llamacpp-props.js';
 import { writeBack } from '../../token-count-store.js';
-import { connectionOfRequest, readSettingsFor, resolveSettingsFor, settingsContextOf } from '../../settings-reads.js';
+import { connectionOfRequest, readSettingsFor, resolveSettingsFor } from '../../settings-reads.js';
 import { carriedSettings } from '../settings.js';
 import { previewNames } from '../macros.js';
 import { sendReply, statusReply } from '../../status-reply.js';
@@ -2331,7 +2331,7 @@ router.post('/status', carriedSettings('the connection wasn\'t checked'), async 
         const connection = await connectionOfRequest(request);
         const source = chatSourceOf(connection);
         if (source !== undefined) response.locals.chatSource = source;
-        return sendReply(response, await chatCompletionStatus(request.user.directories, connection, async () => (await previewNames(request, request.body, { withChat: false })).names));
+        return sendReply(response, await chatCompletionStatus(request.user.directories, connection, async () => (await previewNames(request, { character: request.body.character })).names));
     } catch (error) {
         console.error(error);
         return response.send({ error: true });
@@ -2423,32 +2423,29 @@ export async function chatCompletionParameters(directories, {
 /**
  * @param {import('../../users.js').UserDirectoryList} directories
  * @param {object} params
- * @param {string} [params.characterAvatar]
- * @param {string} [params.groupId]
+ * @param {bigint | null} [params.speaker] who replies
  * @param {import('../../chat-request.js').ChatContext} params.chat
  * @param {string|null} params.nodeId
  * @param {string} [params.type]
  * @param {boolean} [params.isImpersonate]
  * @param {boolean} [params.isContinue]
  * @param {boolean} [params.isSwipe]
- * @param {string} [params.userMessageText]
- * @param {object} [params.userMessageExtra]
- * @param {string|null} [params.userMessagePersona]
+ * @param {import('../../settings-reads.js').SettingsContext} params.settingsContext
+ * @param {Record<string, any> | null} [params.userMessage] sent with the request, not stored yet
  * @param {any[]} [params.clientToolSchemas]
  * @param {object} [params.jsonSchema]
  * @param {string[]} [params.stealthClientToolNames]
- * @param {import('../../page-writes.js').QuietPrompt} [params.quiet]
+ * @param {import('../../reply-turn.js').QuietPrompt} [params.quiet]
  * @param {number} [params.responseLength]
  * @param {boolean} [params.skipWorldInfoAndNote] Omit lorebook entries and the author's note.
  * @param {boolean} [params.dryRun] Build the prompt without side effects.
  * @returns {Promise<{ params: object, prompt: object[], promptManagerParts?: () => { parts: import('../../prompt/chat-prompt.js').PromptManagerPart[], overridden: string[] }, settings: object, source: string|undefined, anchorNodeId: string|null, anchorContent: object|null, activations: import('../../world-info/activation-record.js').ActivationRecord|null, name1: string, name2: string, enabledClientToolNames: Set<string>, enabledStealthClientToolNames: Set<string>, warnings: Array<{kind: string, key: string, message: string, entries?: string[]}>, tokenCountRows: import('../../token-count-store.js').PendingTokenRows, itemize: () => Promise<import('../../prompt-itemization.js').PromptItemization> }>}
  */
 export async function buildRawActionChatCompletionRequest(directories, {
-    characterAvatar, groupId, chat, nodeId,
-    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra, userMessagePersona,
+    speaker = null, chat, nodeId, settingsContext,
+    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessage,
     clientToolSchemas, stealthClientToolNames, jsonSchema = null, quiet = {}, responseLength, dryRun = false, skipWorldInfoAndNote = false,
 } = {}) {
-    const settingsContext = await settingsContextOf(directories, { avatar: characterAvatar, groupId, chat, nodeId });
     const { oai_settings: savedSettings = {} } = readSettingsFor(directories, settingsContext, ['oai_settings']);
 
     const mediaInliningEnabled = Boolean(savedSettings.media_inlining);
@@ -2456,8 +2453,8 @@ export async function buildRawActionChatCompletionRequest(directories, {
     /** @type {import('../../token-count-store.js').PendingTokenRows} */
     const tokenCountRows = { counts: [], ids: [] };
     const orchestratorInput = await resolveChatCompletionGenerationInput(directories, {
-        avatar: characterAvatar, groupId, chatContext: chat, nodeId,
-        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, userMessagePersona, llamaCppProps, tokenCountRows,
+        speaker, chatContext: chat, nodeId,
+        type, isImpersonate, isContinue, isSwipe, userMessage, llamaCppProps, tokenCountRows,
         quietPrompt: quiet.quietPrompt, quietImage: quiet.quietImage, responseLength, dryRun, skipWorldInfoAndNote,
         macroExtras: {
             imageInlining: mediaInliningEnabled, videoInlining: mediaInliningEnabled, audioInlining: mediaInliningEnabled,
@@ -2514,7 +2511,7 @@ export async function buildRawActionChatCompletionRequest(directories, {
     return {
         params: generate_data, prompt: messages, promptManagerParts, settings, source: chatSourceOf(connection), anchorNodeId, anchorContent, name1: orchestratorInput.macroContext.name1, name2: orchestratorInput.name2, enabledClientToolNames, enabledStealthClientToolNames, warnings, tokenCountRows, itemize,
         countText: (/** @type {string} */ text) => orchestratorInput.tokenHandler.countTokenAsyncFn([{ content: text }]),
-        activations: orchestratorInput.activations,
+        activations: orchestratorInput.activations, timedEffects: orchestratorInput.timedEffects,
     };
 }
 
@@ -2920,7 +2917,7 @@ async function handOffToolCalls({ chat, clientToolNames, stealthToolNames, leafN
     }
 
     const toolTurnContent = {
-        name: 'System', is_system: true, is_user: false,
+        name: 'System', speaker: 'nobody', is_system: true, is_user: false,
         mes: `Tool calls: ${invocations.map(invocation => invocation.name).join(', ')}`,
         extra: { tool_invocations: invocations },
         send_date: Date.now(),
@@ -2936,7 +2933,7 @@ async function handOffToolCalls({ chat, clientToolNames, stealthToolNames, leafN
         after = replaced.parent === null ? null : (await chats.externalIds([replaced.parent]))[0];
     }
     const appendResult = await chats.appendMessages({
-        tree: chat.tree, treeSpeaker: chat.treeSpeaker, after, contents: [toolTurnContent], actor: chat.session.actor(), writer: (await chat.writer?.('model')) ?? null,
+        tree: chat.tree, after, contents: [toolTurnContent], actor: chat.session.actor(), writer: await chat.writer('model'),
     });
     if (!appendResult.ok || !appendResult.node_ids?.length) {
         console.error('Failed to persist tool invocation turn:', appendResult.reason);
@@ -2991,7 +2988,7 @@ async function resolvePendingToolResults(chat, nodeId, toolResults) {
     }
 
     const editResult = await chats.editMessages({
-        tree: chat.tree, treeSpeaker: chat.treeSpeaker, actor: chat.session.actor(),
+        tree: chat.tree, actor: chat.session.actor(),
         edits: [{ node_id: nodeId, content: storedForm({ ...nodeContent, extra: { ...nodeContent.extra, tool_invocations: invocations } }) }],
     });
     if (editResult.rejected.length) {
@@ -3033,7 +3030,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
             const { chat } = turn;
             const { nodeId } = turn.prompt;
 
-            const isToolResult = turn.type === 'tool_result';
+            const isToolResult = turn.prompt.type === 'tool_result';
             if (isToolResult) {
                 if (typeof nodeId !== 'string' || !nodeId) {
                     return response.status(400).send({ error: true, message: 'node_id is required for type: "tool_result" (the pending tool-call node being resolved).' });
@@ -3045,7 +3042,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
                 if (!resolved.ok) {
                     return response.status(resolved.status).send({ error: true, message: resolved.message });
                 }
-                Object.assign(turn.prompt, { type: 'normal', userMessageText: undefined, userMessageExtra: undefined, responseLength: undefined });
+                Object.assign(turn.prompt, { type: 'normal', userMessage: null, responseLength: undefined });
             }
 
             /** @type {Awaited<ReturnType<typeof buildRawActionChatCompletionRequest>>} */

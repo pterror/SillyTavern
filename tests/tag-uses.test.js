@@ -2,6 +2,10 @@ import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } fr
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
+import { writeHistory } from './converted-user.fixture.js';
+import { NamedThings } from './tag-store-reads.js';
+import { newSessionKey } from '../src/chat-engine.js';
+import { SESSION_HEADER } from '../src/request-session.js';
 import { testTmpdir } from './util/temp-run-root.js';
 
 const originalCwd = process.cwd();
@@ -9,6 +13,8 @@ afterAll(() => process.chdir(originalCwd));
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
+/** @type {NamedThings} */
+let things;
 /** @type {import('node:http').Server} */
 let server;
 /** @type {string} */
@@ -40,6 +46,7 @@ beforeAll(async () => {
 afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
+    things = new NamedThings();
     user = await (await import('./converted-user.fixture.js')).emptyUser('st-tag-uses-test-');
     globalThis.DATA_ROOT = user.dataRoot;
 });
@@ -47,6 +54,9 @@ beforeEach(async () => {
 afterEach(() => user.close());
 
 const lib = () => user.store.lib;
+const idOf = (/** @type {string} */ name) => String(things.id(name));
+const publicNames = (/** @type {string} */ name) => lib().tags.publicTagNames(things.id(name));
+const overrides = async (/** @type {string[]} */ ...names) => things.named(await lib().tags.useOverrides(names.map(name => things.id(name))));
 
 /** @param {string} path @param {object} body */
 async function post(path, body) {
@@ -56,7 +66,8 @@ async function post(path, body) {
 /** @param {string} avatar @param {string[]} [tags] @param {object} [data] */
 async function writeCharacter(avatar, tags = [], data = {}) {
     const name = avatar.replace(/\.png$/, '');
-    await lib().writeCard(user.directories, avatar, JSON.stringify({ name, spec: 'chara_card_v2', spec_version: '2.0', data: { name, tags, extensions: {}, ...data } }));
+    const { id } = await lib().writeCard(things.has(avatar) ? things.id(avatar) : { avatar }, JSON.stringify({ name, spec: 'chara_card_v2', spec_version: '2.0', data: { name, tags, extensions: {}, ...data } }));
+    things.set(avatar, id);
 }
 
 /** @param {string[]} ids */
@@ -66,12 +77,12 @@ async function makeTags(ids) {
 
 /** @param {string} avatar @param {string[]} ids */
 async function assign(avatar, ids) {
-    for (const id of ids) expect((await lib().tags.assign(avatar, id)).result).toBe('ok');
+    for (const id of ids) expect((await lib().tags.assign(things.id(avatar), id)).result).toBe('ok');
 }
 
 /** @param {string} avatar */
 async function exportedTags(avatar) {
-    const response = await post('/api/characters/export', { format: 'json', avatar_url: avatar });
+    const response = await post('/api/characters/export', { format: 'json', character: idOf(avatar) });
     expect(response.status).toBe(200);
     const card = await response.json();
     return card.data.tags;
@@ -82,22 +93,22 @@ describe('tag uses', () => {
         await makeTags(['a', 'b']);
         await writeCharacter('c.png');
         await assign('c.png', ['a', 'b']);
-        expect(await lib().tags.publicTagNames('c.png')).toEqual(['Tag a', 'Tag b']);
+        expect(await publicNames('c.png')).toEqual(['Tag a', 'Tag b']);
         await lib().tags.edit('b', { personal: true });
-        expect(await lib().tags.publicTagNames('c.png')).toEqual(['Tag a']);
-        expect(await lib().tags.useOverrides(['c.png'])).toEqual({ 'c.png': {} });
+        expect(await publicNames('c.png')).toEqual(['Tag a']);
+        expect(await overrides('c.png')).toEqual({ 'c.png': {} });
     });
 
     test('an override is kept only where it differs from the default', async () => {
         await makeTags(['a']);
         await writeCharacter('c.png');
         await assign('c.png', ['a']);
-        expect(await lib().tags.setUse('c.png', 'a', false)).toBe('ok');
-        expect(await lib().tags.useOverrides(['c.png'])).toEqual({ 'c.png': { a: false } });
-        expect(await lib().tags.publicTagNames('c.png')).toEqual([]);
-        expect(await lib().tags.setUse('c.png', 'a', true)).toBe('ok');
-        expect(await lib().tags.useOverrides(['c.png'])).toEqual({ 'c.png': {} });
-        expect(await lib().tags.publicTagNames('c.png')).toEqual(['Tag a']);
+        expect(await lib().tags.setUse(things.id('c.png'), 'a', false)).toBe('ok');
+        expect(await overrides('c.png')).toEqual({ 'c.png': { a: false } });
+        expect(await publicNames('c.png')).toEqual([]);
+        expect(await lib().tags.setUse(things.id('c.png'), 'a', true)).toBe('ok');
+        expect(await overrides('c.png')).toEqual({ 'c.png': {} });
+        expect(await publicNames('c.png')).toEqual(['Tag a']);
     });
 
     test('changing a tag default flips the uses that follow it, not the switched ones', async () => {
@@ -106,49 +117,49 @@ describe('tag uses', () => {
             await writeCharacter(c);
             await assign(c, ['a']);
         }
-        await lib().tags.setUse('c3.png', 'a', false);
+        await lib().tags.setUse(things.id('c3.png'), 'a', false);
         await lib().tags.edit('a', { personal: true });
-        expect(await lib().tags.publicTagNames('c1.png')).toEqual([]);
-        expect(await lib().tags.publicTagNames('c2.png')).toEqual([]);
-        expect(await lib().tags.publicTagNames('c3.png')).toEqual([]);
-        await lib().tags.setUse('c2.png', 'a', true);
+        expect(await publicNames('c1.png')).toEqual([]);
+        expect(await publicNames('c2.png')).toEqual([]);
+        expect(await publicNames('c3.png')).toEqual([]);
+        await lib().tags.setUse(things.id('c2.png'), 'a', true);
         await lib().tags.edit('a', { personal: false });
-        expect(await lib().tags.publicTagNames('c1.png')).toEqual(['Tag a']);
-        expect(await lib().tags.publicTagNames('c2.png')).toEqual(['Tag a']);
-        expect(await lib().tags.publicTagNames('c3.png')).toEqual([]);
+        expect(await publicNames('c1.png')).toEqual(['Tag a']);
+        expect(await publicNames('c2.png')).toEqual(['Tag a']);
+        expect(await publicNames('c3.png')).toEqual([]);
     });
 
-    test('refuses a tag the character does not carry, and groups', async () => {
+    test('refuses a tag the character does not carry, and histories', async () => {
         await makeTags(['a']);
         await writeCharacter('c.png');
-        expect(await lib().tags.setUse('c.png', 'a', false)).toBe('not_assigned');
-        expect(await lib().tags.setUse('missing.png', 'a', false)).toBe('not_found');
-        await lib().writeGroup({ id: 'g1', name: 'g1', members: [], fav: false });
-        await assign('g1', ['a']);
-        expect(await lib().tags.setUse('g1', 'a', false)).toBe('not_found');
-        expect((await post('/api/tags/use', { id: 'c.png', tagId: 'a', public: false })).status).toBe(404);
-        expect((await post('/api/tags/use', { id: 'c.png', tagId: 'a' })).status).toBe(400);
+        expect(await lib().tags.setUse(things.id('c.png'), 'a', false)).toBe('not_assigned');
+        expect(await lib().tags.setUse(99999n, 'a', false)).toBe('not_found');
+        things.set('Trio', await writeHistory(lib()));
+        await assign('Trio', ['a']);
+        expect(await lib().tags.setUse(things.id('Trio'), 'a', false)).toBe('not_found');
+        expect((await post('/api/tags/use', { id: idOf('c.png'), tagId: 'a', public: false })).status).toBe(404);
+        expect((await post('/api/tags/use', { id: idOf('c.png'), tagId: 'a' })).status).toBe(400);
     });
 
     test('unassigning drops the override, so a later assign follows the default', async () => {
         await makeTags(['a']);
         await writeCharacter('c.png');
         await assign('c.png', ['a']);
-        await lib().tags.setUse('c.png', 'a', false);
-        await lib().tags.unassign('c.png', 'a');
+        await lib().tags.setUse(things.id('c.png'), 'a', false);
+        await lib().tags.unassign(things.id('c.png'), 'a');
         await assign('c.png', ['a']);
-        expect(await lib().tags.useOverrides(['c.png'])).toEqual({ 'c.png': {} });
-        expect(await lib().tags.publicTagNames('c.png')).toEqual(['Tag a']);
+        expect(await overrides('c.png')).toEqual({ 'c.png': {} });
+        expect(await publicNames('c.png')).toEqual(['Tag a']);
     });
 
     test('card writes keep the overrides and cards never carry them', async () => {
         await makeTags(['a']);
         await writeCharacter('c.png');
         await assign('c.png', ['a']);
-        await lib().tags.setUse('c.png', 'a', false);
+        await lib().tags.setUse(things.id('c.png'), 'a', false);
         await writeCharacter('c.png', [], { description: 'changed' });
-        expect(await lib().tags.useOverrides(['c.png'])).toEqual({ 'c.png': { a: false } });
-        const [card] = /** @type {any[]} */ (await lib().cards(['c.png']));
+        expect(await overrides('c.png')).toEqual({ 'c.png': { a: false } });
+        const [card] = /** @type {any[]} */ (await lib().cards([things.id('c.png')]));
         expect(card.data.description).toBe('changed');
         expect(JSON.stringify(card)).not.toContain(TAG_USES_FIELD);
     });
@@ -157,8 +168,8 @@ describe('tag uses', () => {
         await makeTags(['a', 'b']);
         await writeCharacter('c.png');
         await assign('c.png', ['a', 'b']);
-        expect((await post('/api/tags/use', { id: 'c.png', tagId: 'b', public: false })).status).toBe(200);
-        expect(await (await post('/api/tags/uses', { ids: ['c.png', 'nobody.png'] })).json()).toEqual({ 'c.png': { b: false }, 'nobody.png': {} });
+        expect((await post('/api/tags/use', { id: idOf('c.png'), tagId: 'b', public: false })).status).toBe(200);
+        expect(await (await post('/api/tags/uses', { ids: [idOf('c.png'), '99999'] })).json()).toEqual({ [idOf('c.png')]: { b: false }, 99999: {} });
     });
 });
 
@@ -168,7 +179,7 @@ describe('import and export', () => {
         const formData = new FormData();
         formData.append('avatar', new Blob([JSON.stringify(card)], { type: 'application/json' }), 'card.json');
         formData.append('file_type', 'json');
-        const response = await fetch(`${baseUrl}/api/characters/import`, { method: 'POST', body: formData });
+        const response = await fetch(`${baseUrl}/api/characters/import`, { method: 'POST', headers: { [SESSION_HEADER]: newSessionKey() }, body: formData });
         expect(response.status).toBe(200);
         return response.json();
     }
@@ -177,10 +188,10 @@ describe('import and export', () => {
         await lib().tags.create({ id: 'own', name: 'Own' });
         await lib().tags.create({ id: 'mine', name: 'Mine', personal: true });
         const imported = await importJson({ name: 'Imp', tags: ['own', 'Fresh', 'mine', 'ROOT'] });
-        const avatar = imported.character.avatar;
+        things.set('Imp', imported.character);
         expect(imported.tagDefinitions.map((/** @type {any} */ t) => t.name)).toEqual(['Own', 'Fresh', 'Mine']);
-        expect(await lib().tags.useOverrides([avatar])).toEqual({ [avatar]: { mine: true } });
-        expect(await lib().tags.publicTagNames(avatar)).toEqual(['Own', 'Fresh', 'Mine']);
+        expect(await overrides('Imp')).toEqual({ Imp: { mine: true } });
+        expect(await publicNames('Imp')).toEqual(['Own', 'Fresh', 'Mine']);
     });
 
     test('export writes exactly the public uses as the card tags', async () => {
@@ -188,9 +199,9 @@ describe('import and export', () => {
         await writeCharacter('c.png', ['From card']);
         await assign('c.png', ['a', 'b', 'c']);
         await lib().tags.edit('b', { personal: true });
-        await lib().tags.setUse('c.png', 'c', false);
+        await lib().tags.setUse(things.id('c.png'), 'c', false);
         expect(await exportedTags('c.png')).toEqual(['Tag a']);
-        await lib().tags.setUse('c.png', 'b', true);
+        await lib().tags.setUse(things.id('c.png'), 'b', true);
         expect(await exportedTags('c.png')).toEqual(['Tag a', 'Tag b']);
     });
 
@@ -198,38 +209,19 @@ describe('import and export', () => {
         await lib().tags.create({ id: 'mine', name: 'Mine', personal: true });
         await writeCharacter('c.png', ['Mine']);
         await assign('c.png', ['mine']);
-        expect((await lib().tags.seedCardTags('c.png')).added).toBe(0);
-        expect(await lib().tags.publicTagNames('c.png')).toEqual([]);
+        expect((await lib().tags.seedCardTags(things.id('c.png'))).added).toBe(0);
+        expect(await publicNames('c.png')).toEqual([]);
     });
 
     test('a duplicate keeps the original switched uses', async () => {
         await makeTags(['a']);
         await writeCharacter('c.png');
         await assign('c.png', ['a']);
-        await lib().tags.setUse('c.png', 'a', false);
-        const response = await post('/api/characters/duplicate', { avatar_url: 'c.png' });
+        await lib().tags.setUse(things.id('c.png'), 'a', false);
+        const response = await post('/api/characters/duplicate', { character: idOf('c.png') });
         expect(response.status).toBe(200);
-        const { path: copy } = await response.json();
-        expect(await lib().tags.useOverrides([copy])).toEqual({ [copy]: { a: false } });
-    });
-});
-
-describe('adoptCardTags', () => {
-    test('makes the card tags a character does not carry public uses, once', async () => {
-        await makeTags(['a', 'b']);
-        await writeCharacter('c1.png', ['Tag a', 'Tag b', 'New']);
-        await writeCharacter('c2.png', ['Tag a']);
-        await writeCharacter('c3.png');
-        await assign('c1.png', ['a']);
-        await assign('c2.png', ['a']);
-        expect(await lib().tags.adoptCardTags({ dry: true })).toEqual({ done: false, characters: 1, uses: 2, ordered: 0 });
-        expect((await lib().tags.tagIdsFor(['c1.png']))['c1.png']).toEqual(['a']);
-        expect(await lib().tags.adoptCardTags()).toEqual({ done: false, characters: 1, uses: 2, ordered: 0 });
-        expect((await lib().tags.publicTagNames('c1.png')).sort()).toEqual(['New', 'Tag a', 'Tag b']);
-        expect(await lib().tags.publicTagNames('c2.png')).toEqual(['Tag a']);
-        await lib().tags.unassign('c1.png', 'b');
-        expect(await lib().tags.adoptCardTags()).toEqual({ done: true, characters: 0, uses: 0, ordered: 0 });
-        expect((await lib().tags.publicTagNames('c1.png')).sort()).toEqual(['New', 'Tag a']);
+        things.set('copy', (await response.json()).character);
+        expect(await overrides('copy')).toEqual({ copy: { a: false } });
     });
 });
 
@@ -239,7 +231,7 @@ describe('assignment order', () => {
         await writeCharacter('c.png');
         await assign('c.png', ['b', 'a', 'c']);
         expect(await exportedTags('c.png')).toEqual(['Tag b', 'Tag a', 'Tag c']);
-        await lib().tags.unassign('c.png', 'a');
+        await lib().tags.unassign(things.id('c.png'), 'a');
         await assign('c.png', ['a']);
         expect(await exportedTags('c.png')).toEqual(['Tag b', 'Tag c', 'Tag a']);
     });
@@ -248,18 +240,8 @@ describe('assignment order', () => {
         await makeTags(['a', 'b']);
         await writeCharacter('c.png');
         await assign('c.png', ['b', 'a']);
-        const { path: copy } = await (await post('/api/characters/duplicate', { avatar_url: 'c.png' })).json();
-        expect(await exportedTags(copy)).toEqual(['Tag b', 'Tag a']);
-    });
-
-    test('adoptCardTags gives a character with no stored order its card order', async () => {
-        const { TYPE } = await import('../src/library-codes.js');
-        await makeTags(['a', 'b']);
-        await writeCharacter('c.png', ['Tag b', 'Tag a']);
-        for (const id of ['a', 'b']) await lib().assignTag(TYPE.character, 'c.png', id, true);
-        expect(await lib().tags.adoptCardTags({ dry: true })).toEqual({ done: false, characters: 0, uses: 0, ordered: 1 });
-        expect(await lib().tags.adoptCardTags()).toEqual({ done: false, characters: 0, uses: 0, ordered: 1 });
-        expect(await exportedTags('c.png')).toEqual(['Tag b', 'Tag a']);
+        things.set('copy', (await (await post('/api/characters/duplicate', { character: idOf('c.png') })).json()).character);
+        expect(await exportedTags('copy')).toEqual(['Tag b', 'Tag a']);
     });
 });
 
@@ -271,28 +253,28 @@ describe('merges', () => {
         await writeCharacter('two.png');
         await writeCharacter('three.png');
         await assign('one.png', ['a', 'x']);
-        await lib().tags.setUse('one.png', 'a', true);
+        await lib().tags.setUse(things.id('one.png'), 'a', true);
         await assign('two.png', ['a', 'b']);
-        await lib().tags.setUse('two.png', 'a', true);
-        await lib().tags.setUse('two.png', 'b', false);
+        await lib().tags.setUse(things.id('two.png'), 'a', true);
+        await lib().tags.setUse(things.id('two.png'), 'b', false);
         await assign('three.png', ['a']);
         expect((await lib().tags.delete('a', 'b')).mergedInto).toBe('b');
         await lib().tags.edit('b', { personal: true });
-        expect(await lib().tags.useOverrides(['one.png', 'two.png', 'three.png'])).toEqual({ 'one.png': { b: true }, 'two.png': { b: false }, 'three.png': {} });
+        expect(await overrides('one.png', 'two.png', 'three.png')).toEqual({ 'one.png': { b: true }, 'two.png': { b: false }, 'three.png': {} });
         expect(await exportedTags('one.png')).toEqual(['Tag b', 'Tag x']);
         expect(await exportedTags('two.png')).toEqual([]);
-        await lib().tags.setUse('one.png', 'x', false);
-        expect(await lib().tags.useOverrides(['one.png'])).toEqual({ 'one.png': { b: true, x: false } });
+        await lib().tags.setUse(things.id('one.png'), 'x', false);
+        expect(await overrides('one.png')).toEqual({ 'one.png': { b: true, x: false } });
     });
 
     test('a carried switch equal to the target default is dropped', async () => {
         await makeTags(['a', 'b']);
         await writeCharacter('c.png');
         await assign('c.png', ['a']);
-        await lib().tags.setUse('c.png', 'a', false);
+        await lib().tags.setUse(things.id('c.png'), 'a', false);
         await lib().tags.edit('b', { personal: true });
         await lib().tags.delete('a', 'b');
-        expect(await lib().tags.useOverrides(['c.png'])).toEqual({ 'c.png': {} });
+        expect(await overrides('c.png')).toEqual({ 'c.png': {} });
         expect(await exportedTags('c.png')).toEqual([]);
     });
 });
@@ -302,15 +284,15 @@ describe('backup and restore', () => {
         await makeTags(['a', 'b']);
         await writeCharacter('c.png');
         await assign('c.png', ['b', 'a']);
-        await lib().tags.setUse('c.png', 'a', false);
+        await lib().tags.setUse(things.id('c.png'), 'a', false);
         const backup = await (await post('/api/tags/backup', {})).json();
         expect(backup.tag_map['c.png']).toEqual(['b', 'a']);
         expect(backup.tag_uses).toEqual({ 'c.png': { a: false } });
-        await lib().tags.unassign('c.png', 'a');
-        await lib().tags.unassign('c.png', 'b');
+        await lib().tags.unassign(things.id('c.png'), 'a');
+        await lib().tags.unassign(things.id('c.png'), 'b');
         const restored = await post('/api/tags/restore', { tags: backup.tags, tagMap: backup.tag_map, tagUses: backup.tag_uses, overwrite: false });
         expect(restored.status).toBe(200);
-        expect(await lib().tags.useOverrides(['c.png'])).toEqual({ 'c.png': { a: false } });
+        expect(await overrides('c.png')).toEqual({ 'c.png': { a: false } });
         expect(await exportedTags('c.png')).toEqual(['Tag b']);
         expect((await post('/api/tags/restore', { tags: [], tagMap: {}, tagUses: [], overwrite: false })).status).toBe(400);
     });
@@ -320,11 +302,11 @@ describe('backup and restore', () => {
         await writeCharacter('c.png');
         await assign('c.png', ['a']);
         await lib().tags.edit('a', { personal: true });
-        await lib().tags.setUse('c.png', 'a', true);
+        await lib().tags.setUse(things.id('c.png'), 'a', true);
         await post('/api/tags/restore', { tags: [], tagMap: {}, tagUses: { 'c.png': { a: false } }, overwrite: false });
-        expect(await lib().tags.useOverrides(['c.png'])).toEqual({ 'c.png': { a: true } });
+        expect(await overrides('c.png')).toEqual({ 'c.png': { a: true } });
         await post('/api/tags/restore', { tags: [], tagMap: {}, tagUses: { 'c.png': { a: false } }, overwrite: true });
-        expect(await lib().tags.useOverrides(['c.png'])).toEqual({ 'c.png': {} });
+        expect(await overrides('c.png')).toEqual({ 'c.png': {} });
     });
 });
 
@@ -338,8 +320,8 @@ describe('create', () => {
         form.append('tag_uses', JSON.stringify({ a: false }));
         const response = await fetch(`${baseUrl}/api/characters/create`, { method: 'POST', body: form });
         expect(response.status).toBe(200);
-        const avatar = (await response.text()).trim();
-        expect(await lib().tags.useOverrides([avatar])).toEqual({ [avatar]: { a: false } });
-        expect(await exportedTags(avatar)).toEqual(['Tag b']);
+        things.set('Drafted', (await response.json()).character);
+        expect(await overrides('Drafted')).toEqual({ Drafted: { a: false } });
+        expect(await exportedTags('Drafted')).toEqual(['Tag b']);
     });
 });

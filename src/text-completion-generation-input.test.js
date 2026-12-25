@@ -14,19 +14,20 @@ const { importWorldInfoFromRaw } = await import('./endpoints/worldinfo.js');
 const { writeAllSettings } = await import('./settings-store.js');
 const { buildTextCompletionPrompt } = await import('./prompt/text-prompt.js');
 const { newSessionKey } = await import('./chat-engine.js');
-const { convertedUser, writeLibraryCard, seedMessages, chatContextOf, treeOf } = await import('../tests/converted-user.fixture.js');
+const { convertedUser, writeLibraryCard, seedMessages, replyAsked } = await import('../tests/converted-user.fixture.js');
+const { TYPE } = await import('./library-codes.js');
 const { tokenizers } = await import('./tokenizer-ids.js');
 
 const user = await convertedUser('st-text-completion-generation-input-test-');
 const directories = user.directories;
 globalThis.DATA_ROOT = user.dataRoot;
 
-function writeLorebook(name, entries) {
+async function writeLorebook(name, entries) {
     const entriesObj = {};
     for (const entry of entries) {
         entriesObj[String(entry.uid)] = entry;
     }
-    importWorldInfoFromRaw(directories, name, JSON.stringify({ entries: entriesObj }));
+    await importWorldInfoFromRaw(directories, name, JSON.stringify({ entries: entriesObj }));
 }
 
 const baseImage = fs.readFileSync(path.join(__dirname, '..', 'public', 'img', 'ai4.png'));
@@ -67,7 +68,7 @@ async function writeCharacter(avatar, overrides = {}) {
 function buildSettingsFixture(mainApi = 'textgenerationwebui') {
     return {
         username: 'Tester',
-        persona: 'Tester.png',
+        persona: tester,
         amount_gen: 250,
         max_context: 4096,
         main_api: mainApi,
@@ -75,9 +76,6 @@ function buildSettingsFixture(mainApi = 'textgenerationwebui') {
             token_padding: 8,
             pin_examples: false,
             strip_examples: false,
-            persona_data: {
-                'Tester.png': { description: 'A curious {{user}}.', position: 1 },
-            },
             user_prompt_bias: '',
             custom_stopping_strings: '"CUSTOM_STOP"',
             custom_stopping_strings_macro: false,
@@ -211,9 +209,21 @@ function makeFakeTokenizers() {
     return { countTokens, encodeTokens };
 }
 
+/** @type {string} */
+let tester;
+
+const newChatOf = async (/** @type {string} */ avatar, session = newSessionKey()) => {
+    const { chat: chatContext, speaker } = await replyAsked(user, { avatar }, { session });
+    return { chatContext, speaker };
+};
+const idOf = async (/** @type {string} */ avatar) => /** @type {bigint} */ ((await user.store.lib.ids(TYPE.character, [avatar]))[0]);
+
+const booksOf = async (/** @type {{ worldInfoCandidates: any[] }} */ { worldInfoCandidates }) => [...(await user.store.lib.bookNames(worldInfoCandidates.map(candidate => BigInt(candidate.book)))).values()].sort();
+
 async function run() {
+    tester = String(await idOf(await writeCharacter('Tester.png', { data: { name: 'Tester', description: 'A curious {{user}}.' } })));
     writeAllSettings(directories, buildSettingsFixture());
-    writeLorebook('TestLore', [
+    await writeLorebook('TestLore', [
         { uid: 'wi1', key: ['irrelevant-key'], keysecondary: [], comment: '', content: 'The ancient tower looms over the village.', constant: true, selective: false, order: 10, position: 0, disable: false },
     ]);
     const avatar = await writeCharacter('Rex.png', {
@@ -223,7 +233,7 @@ async function run() {
     });
 
     const branchName = newSessionKey();
-    const chatContext = await chatContextOf(user.store, { avatar }, branchName);
+    const { chatContext, speaker } = await newChatOf(avatar, branchName);
     const seeded = await seedMessages(user.store, { avatar }, null, [
         { name: 'Rex', is_user: false, mes: 'Hello there, traveler.', send_date: 1, extra: {} },
         { name: 'Tester', is_user: true, mes: 'Hi Rex, nice to meet you.', send_date: 2, extra: {} },
@@ -233,7 +243,7 @@ async function run() {
     const { countTokens, encodeTokens } = makeFakeTokenizers();
 
     const input = await resolveTextCompletionGenerationInput(directories, {
-        avatar, chatContext, nodeId: seeded.at(-1),
+        speaker, chatContext, nodeId: seeded.at(-1),
         type: 'normal', isImpersonate: false, isContinue: false, isSwipe: false,
         textareaText: 'What happens next?',
         countTokens, encodeTokens,
@@ -261,39 +271,36 @@ async function run() {
     assert.equal(input.noteSettings.default, 'Author note default text.', 'noteSettings passes extension_settings.note through unchanged (same field names)');
     assert.equal(input.globalCfg.guidance_scale, 1, 'globalCfg resolves from extension_settings.cfg.global');
     assert.equal(input.worldInfoCandidates.length, 1, 'worldInfoCandidates resolved from world_info.globalSelect lorebook');
-    assert.equal(input.worldInfoCandidates[0].content, 'The ancient tower looms over the village.');
-    assert.equal(input.worldInfoCandidates[0].world, 'TestLore');
-    assert.ok(input.worldInfoCandidates[0].hash, 'candidates carry getStringHash() hash');
+    assert.deepEqual(await booksOf(input), ['TestLore']);
 
     const overriddenWI = await resolveTextCompletionGenerationInput(directories, {
-        avatar, chatContext, nodeId: seeded.at(-1), countTokens, encodeTokens, worldInfoCandidates: [],
+        speaker, chatContext, nodeId: seeded.at(-1), countTokens, encodeTokens, worldInfoCandidates: [],
     });
     assert.deepEqual(overriddenWI.worldInfoCandidates, [], 'an explicit worldInfoCandidates override bypasses auto-resolution');
 
     const withUserMessage = await resolveTextCompletionGenerationInput(directories, {
-        avatar, chatContext, nodeId: seeded.at(-1), countTokens, encodeTokens,
-        userMessageText: 'What happens next, Rex?',
+        speaker, chatContext, nodeId: seeded.at(-1), countTokens, encodeTokens,
+        userMessage: { name: 'Tester', is_user: true, mes: 'What happens next, Rex?', extra: {} },
     });
-    assert.equal(withUserMessage.chat.length, 4, 'userMessageText appends one new message onto the real loaded history');
+    assert.equal(withUserMessage.chat.length, 4, 'userMessage appends one new message onto the real loaded history');
     const appended = withUserMessage.chat[3];
     assert.equal(appended.is_user, true);
     assert.equal(appended.name, 'Tester', 'appended message uses the resolved name1');
     assert.equal(appended.mes, 'What happens next, Rex?');
     assert.deepEqual(appended.extra, {});
-    assert.equal(input.chat.length, 3, 'omitting userMessageText leaves chat exactly as loaded, unchanged');
+    assert.equal(input.chat.length, 3, 'omitting userMessage leaves chat exactly as loaded, unchanged');
 
     fs.writeFileSync(path.join(directories.files, 'notes.txt'), 'The tower key is hidden under the loose stone.');
     const withUserMessageExtra = await resolveTextCompletionGenerationInput(directories, {
-        avatar, chatContext, nodeId: seeded.at(-1), countTokens, encodeTokens,
-        userMessageText: 'Check my notes.',
-        userMessageExtra: { files: [{ url: '/user/files/notes.txt', size: 42, name: 'notes.txt', created: 1700000000000 }] },
+        speaker, chatContext, nodeId: seeded.at(-1), countTokens, encodeTokens,
+        userMessage: { name: 'Tester', is_user: true, mes: 'Check my notes.', extra: { files: [{ url: '/user/files/notes.txt', size: 42, name: 'notes.txt', created: 1700000000000 }] } },
     });
     const appendedWithExtra = withUserMessageExtra.chat[withUserMessageExtra.chat.length - 1];
     assert.deepEqual(appendedWithExtra.extra, { files: [{ url: '/user/files/notes.txt', size: 42, name: 'notes.txt', created: 1700000000000 }] });
     const resultWithFile = await buildTextCompletionPrompt(withUserMessageExtra);
     assert.ok(
         resultWithFile.combinedPrompt.includes('The tower key is hidden under the loose stone.'),
-        'file attachment in userMessageExtra inlined into prompt',
+        'file attachment in userMessage inlined into prompt',
     );
 
     assert.equal(input.worldInfoGlobals.world_info_depth, 3, 'world info settings from world_info_settings');
@@ -314,18 +321,18 @@ async function run() {
     assert.ok(input.chat[0].node_id, 'stored node ids present');
 
     const overridden = await resolveTextCompletionGenerationInput(directories, {
-        avatar, chatContext, nodeId: seeded.at(-1), countTokens, encodeTokens,
+        speaker, chatContext, nodeId: seeded.at(-1), countTokens, encodeTokens,
         macroExtras: { quiet_prompt: 'Summarize the scene.', isDryRun: true },
     });
     assert.equal(overridden.quiet_prompt, 'Summarize the scene.', 'macroExtras is shallow-merged over the resolved object');
     assert.equal(overridden.isDryRun, true);
 
     await assert.rejects(
-        () => resolveTextCompletionGenerationInput(directories, { avatar, chatContext, nodeId: seeded.at(-1), encodeTokens }),
+        () => resolveTextCompletionGenerationInput(directories, { speaker, chatContext, nodeId: seeded.at(-1), encodeTokens }),
         /countTokens is required/,
     );
     await assert.rejects(
-        () => resolveTextCompletionGenerationInput(directories, { avatar, chatContext, nodeId: seeded.at(-1), countTokens }),
+        () => resolveTextCompletionGenerationInput(directories, { speaker, chatContext, nodeId: seeded.at(-1), countTokens }),
         /encodeTokens is required/,
     );
 
@@ -340,7 +347,7 @@ async function run() {
     assert.ok(typeof resultWithUserMessage.combinedPrompt === 'string' && resultWithUserMessage.combinedPrompt.length > 0);
     assert.ok(
         resultWithUserMessage.combinedPrompt.includes('What happens next, Rex?'),
-        'userMessageText in prompt',
+        'userMessage in prompt',
     );
     assert.ok(
         resultWithUserMessage.combinedPrompt.includes('The ancient tower looms over the village.'),
@@ -349,7 +356,7 @@ async function run() {
 
     writeAllSettings(directories, buildSettingsFixture('kobold'));
     const koboldInput = await resolveTextCompletionGenerationInput(directories, {
-        avatar, chatContext, nodeId: seeded.at(-1), mainApi: 'kobold', countTokens, encodeTokens,
+        speaker, chatContext, nodeId: seeded.at(-1), mainApi: 'kobold', countTokens, encodeTokens,
     });
     assert.equal(koboldInput.mainApi, 'kobold');
     assert.equal(koboldInput.settings.temp, 0.65, 'settings from kai_settings');
@@ -364,7 +371,7 @@ async function run() {
 
     writeAllSettings(directories, buildSettingsFixture('novel'));
     const novelInput = await resolveTextCompletionGenerationInput(directories, {
-        avatar, chatContext, nodeId: seeded.at(-1), mainApi: 'novel', countTokens, encodeTokens,
+        speaker, chatContext, nodeId: seeded.at(-1), mainApi: 'novel', countTokens, encodeTokens,
         macroExtras: { encodeTokensByType: (_tokenizerType, text) => encodeTokens(text), novelTokenizerType: tokenizers.NERD },
     });
     assert.equal(novelInput.mainApi, 'novel');
@@ -376,7 +383,7 @@ async function run() {
     assert.equal(novelResult.generate_data.max_new_tokens, undefined, 'no textgen-only field in novel payload');
 
     await assert.rejects(
-        () => resolveTextCompletionGenerationInput(directories, { avatar, chatContext, nodeId: seeded.at(-1), mainApi: 'koboldhorde', countTokens, encodeTokens }),
+        () => resolveTextCompletionGenerationInput(directories, { speaker, chatContext, nodeId: seeded.at(-1), mainApi: 'koboldhorde', countTokens, encodeTokens }),
         /unsupported mainApi/,
     );
     writeAllSettings(directories, buildSettingsFixture());
@@ -384,67 +391,53 @@ async function run() {
     {
         const mainLeafId = input.chat[input.chat.length - 1].node_id;
         const viaNodeId = await resolveTextCompletionGenerationInput(directories, {
-            avatar, chatContext, nodeId: mainLeafId, countTokens, encodeTokens,
+            speaker, chatContext, nodeId: mainLeafId, countTokens, encodeTokens,
         });
         assert.deepEqual(viaNodeId.chat, input.chat, 'node_id resolves the chat at it');
         assert.equal(viaNodeId.resolvedNodeId, mainLeafId, 'resolvedNodeId echoes node_id');
-        assert.equal(viaNodeId.chatResolutionAmbiguous, false);
 
-        const ambiguous = await resolveTextCompletionGenerationInput(directories, {
-            avatar, chatContext, countTokens, encodeTokens,
-        });
-        assert.equal(ambiguous.chatResolutionAmbiguous, true, 'no node_id past the start: ambiguous');
-        assert.equal(ambiguous.resolvedNodeId, null);
-        assert.deepEqual(ambiguous.chat, [], 'ambiguous: empty chat');
-
-        const atStart = newSessionKey();
-        await user.store.chats.goTo({ tree: await treeOf(user.store, { avatar }), node_id: null, actor: { user: 'u', session: atStart } });
-        const started = await resolveTextCompletionGenerationInput(directories, {
-            avatar, chatContext: await chatContextOf(user.store, { avatar }, atStart), countTokens, encodeTokens,
-        });
-        assert.equal(started.chatResolutionAmbiguous, false, 'new chat: not ambiguous');
-        assert.equal(started.resolvedNodeId, null);
+        const started = await resolveTextCompletionGenerationInput(directories, { ...await newChatOf(avatar), countTokens, encodeTokens });
+        assert.equal(started.resolvedNodeId, null, 'a new chat, whatever others began there');
         assert.deepEqual(started.chat, []);
 
         const freshAvatar = await writeCharacter('Fresh.png', { name: 'Fresh' });
         const fresh = await resolveTextCompletionGenerationInput(directories, {
-            avatar: freshAvatar, chatContext: await chatContextOf(user.store, { avatar: freshAvatar }, newSessionKey()), countTokens, encodeTokens,
+            ...await newChatOf(freshAvatar), countTokens, encodeTokens,
         });
-        assert.equal(fresh.chatResolutionAmbiguous, false, 'empty tree: not ambiguous');
         assert.equal(fresh.resolvedNodeId, null);
         assert.deepEqual(fresh.chat, [], 'empty tree: empty chat');
     }
 
     {
         const entry = (/** @type {string} */ uid, /** @type {string} */ content) => ({ uid, key: ['never-said'], keysecondary: [], comment: '', content, constant: true, selective: false, order: 10, position: 0, disable: false });
-        writeLorebook('PrimaryLore', [entry('p1', 'The primary book speaks.')]);
-        writeLorebook('ExtraLore', [entry('e1', 'The extra book speaks.')]);
+        await writeLorebook('PrimaryLore', [entry('p1', 'The primary book speaks.')]);
+        await writeLorebook('ExtraLore', [entry('e1', 'The extra book speaks.')]);
+        const extraLore = /** @type {bigint} */ ((await user.store.lib.ids(TYPE.book, ['ExtraLore']))[0]);
         const linker = await writeCharacter('Linker.png', {
             name: 'Linker',
             data: { name: 'Linker', extensions: { world: 'PrimaryLore' } },
         });
-        assert.deepEqual(await user.store.lib.extraLinks(linker, 'add', ['ExtraLore']), ['ExtraLore']);
+        await user.store.lib.extraLinks(await idOf(linker), 'add', [extraLore]);
         const linked = await resolveTextCompletionGenerationInput(directories, {
-            avatar: linker, chatContext: await chatContextOf(user.store, { avatar: linker }, newSessionKey()), countTokens, encodeTokens,
+            ...await newChatOf(linker), countTokens, encodeTokens,
         });
-        const worlds = linked.worldInfoCandidates.map(c => c.world).sort();
-        assert.deepEqual(worlds, ['ExtraLore', 'PrimaryLore', 'TestLore'], 'first link, extra link, global selection');
+        assert.deepEqual(await booksOf(linked), ['ExtraLore', 'PrimaryLore', 'TestLore'], 'first link, extra link, global selection');
 
         const extrasOnly = await writeCharacter('ExtrasOnly.png', {
             name: 'ExtrasOnly',
             data: { name: 'ExtrasOnly', extensions: { world: '' } },
         });
-        assert.deepEqual(await user.store.lib.extraLinks(extrasOnly, 'add', ['ExtraLore']), ['ExtraLore']);
+        await user.store.lib.extraLinks(await idOf(extrasOnly), 'add', [extraLore]);
         const unlinked = await resolveTextCompletionGenerationInput(directories, {
-            avatar: extrasOnly, chatContext: await chatContextOf(user.store, { avatar: extrasOnly }, newSessionKey()), countTokens, encodeTokens,
+            ...await newChatOf(extrasOnly), countTokens, encodeTokens,
         });
-        assert.deepEqual(unlinked.worldInfoCandidates.map(c => c.world).sort(), ['ExtraLore', 'TestLore'], 'extra book without main world');
+        assert.deepEqual(await booksOf(unlinked), ['ExtraLore', 'TestLore'], 'extra book without main world');
     }
 
     {
         const filtered = await writeCharacter('Filtered.png', { name: 'Filtered', data: { name: 'Filtered', tags: ['npc'] } });
-        const { tagIds: [npc] } = await user.store.lib.tags.seedCardTags(filtered);
-        const entry = (/** @type {string} */ uid, /** @type {object} */ characterFilter) => ({ uid, world: 'W', key: ['x'], keysecondary: [], comment: '', content: `entry ${uid}`, constant: true, selective: false, order: 10, position: 0, disable: false, characterFilter });
+        const { tagIds: [npc] } = await user.store.lib.tags.seedCardTags(await idOf(filtered));
+        const entry = (/** @type {string} */ uid, /** @type {object} */ characterFilter) => ({ id: uid, uid, key: ['x'], keysecondary: [], comment: '', content: `entry ${uid}`, constant: true, selective: false, order: 10, position: 0, disable: false, characterFilter });
         const candidates = [
             entry('only-me', { names: ['Filtered'], tags: [], isExclude: false }),
             entry('only-other', { names: ['Other'], tags: [], isExclude: false }),
@@ -454,7 +447,7 @@ async function run() {
         ];
         const { countTokens, encodeTokens } = makeFakeTokenizers();
         const filteredInput = await resolveTextCompletionGenerationInput(directories, {
-            avatar: filtered, chatContext: await chatContextOf(user.store, { avatar: filtered }, newSessionKey()), countTokens, encodeTokens, worldInfoCandidates: candidates,
+            ...await newChatOf(filtered), countTokens, encodeTokens, worldInfoCandidates: candidates,
         });
         const prompt = (await buildTextCompletionPrompt(filteredInput)).combinedPrompt;
         assert.ok(prompt.includes('entry only-me'), 'character filter: speaking character included');

@@ -1,6 +1,9 @@
+/* global BigInt */
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
+
+import { deserializeQueryHashesBinary } from '../public/scripts/query-hashes-binary.js';
 
 /** @type {import('express').Router} */
 let router;
@@ -8,8 +11,6 @@ let router;
 let user;
 /** @type {typeof import('./converted-user.fixture.js')} */
 let fixture;
-/** @type {typeof import('../src/library-codes.js').TYPE} */
-let TYPE;
 /** @type {typeof import('../src/character-card-parser.js')} */
 let cardParser;
 /** @type {import('node:http').Server} */
@@ -23,7 +24,6 @@ beforeAll(async () => {
 
     ({ router } = await import('../src/endpoints/characters.js'));
     fixture = await import('./converted-user.fixture.js');
-    ({ TYPE } = await import('../src/library-codes.js'));
     cardParser = await import('../src/character-card-parser.js');
 
     const express = (await import('express')).default;
@@ -41,7 +41,21 @@ beforeAll(async () => {
 
 afterAll(() => new Promise(resolve => server.close(resolve)));
 
+/** @type {Map<string, bigint>} the current user's characters, by image name, and histories, by what the test calls them */
+let ids = new Map();
+
+/** @param {string} label */
+function idOf(label) {
+    const id = ids.get(label);
+    if (id === undefined) throw new Error(`nothing seeded as ${label}`);
+    return id;
+}
+
+/** @param {{ item: { id: string } }} row */
+const labelOf = row => [...ids].find(([, id]) => String(id) === row.item.id)?.[0];
+
 async function makeUser() {
+    ids = new Map();
     user = await fixture.emptyUser('st-characters-query-test-');
     directories = user.directories;
     globalThis.DATA_ROOT = user.dataRoot;
@@ -72,7 +86,7 @@ async function postJson(urlPath, body) {
  * @param {number} seq
  */
 async function characterChangesSince(seq) {
-    return (await (await postJson('/api/characters/changes', { sinceSeq: seq })).json()).changes.filter(change => change.type !== 'group');
+    return (await (await postJson('/api/characters/changes', { sinceSeq: seq })).json()).changes.filter(change => change.type === 'character');
 }
 
 /**
@@ -93,7 +107,7 @@ async function seedCharacter(avatar, overrides = {}) {
         },
         ...overrides,
     };
-    await user.store.lib.writeCard(directories, avatar, JSON.stringify(card));
+    ids.set(avatar, (await user.store.lib.writeCard({ avatar }, JSON.stringify(card))).id);
 }
 
 /**
@@ -120,7 +134,7 @@ async function seedStoredCharacter(avatar, data = {}) {
         spec_version: '2.0',
         data: cardData,
     };
-    await user.store.lib.writeCard(directories, avatar, JSON.stringify(card));
+    ids.set(avatar, (await user.store.lib.writeCard({ avatar }, JSON.stringify(card))).id);
 }
 
 /**
@@ -145,132 +159,132 @@ async function seedCharacterWithFile(avatar, overrides = {}) {
     };
     const buffer = cardParser.write(baseImage, JSON.stringify(card));
     await fixture.writeCardWithImage(user, avatar, JSON.stringify(card), buffer);
+    ids.set(avatar, BigInt(await fixture.characterIn(user.store, avatar)));
 }
 
 /**
- * @param {string} characterId
+ * @param {string} label
  * @param {string[]} tagIds
  */
-async function assignTags(characterId, tagIds) {
-    for (const tagId of tagIds) expect((await user.store.lib.tags.assign(characterId, tagId)).result).toBe('ok');
+async function assignTags(label, tagIds) {
+    const { tags } = user.store.lib;
+    for (const tagId of tagIds) {
+        await tags.create({ id: tagId, name: tagId });
+        expect((await tags.assign(idOf(label), tagId)).result).toBe('ok');
+    }
 }
 
 /**
- * @param {string} id
- * @param {object} overrides
+ * @param {string} label
+ * @param {{ name?: string, fav?: boolean }} [overrides]
  */
-async function seedGroup(id, overrides = {}) {
-    const own = { ...overrides };
-    delete own.chats;
-    await user.store.lib.writeGroup({ id, name: id, members: [], fav: false, ...own });
+async function seedHistory(label, overrides = {}) {
+    ids.set(label, BigInt(await fixture.writeHistory(user.store.lib, { name: label, ...overrides })));
 }
 
-describe('POST /api/characters/query - filter.includeGroups', () => {
-    test('keeps the characters-only response shape without includeGroups', async () => {
+/** @param {string} label */
+const bin = label => user.store.lib.store.commit([{ kind: 'binned', entity: idOf(label), time: Date.now() }]);
+
+describe('POST /api/characters/query - filter.lists', () => {
+    test('lists only characters without filter.lists', async () => {
         await seedCharacter('Alice.png');
-        await seedGroup('g1');
+        await seedHistory('g1');
 
         const response = await postJson('/api/characters/query', { page: 1, pageSize: 10 });
         const body = await response.json();
         expect(body.total).toBe(1);
-        expect(body.rows).toEqual([expect.objectContaining({ avatar: 'Alice.png' })]);
-        expect(body.rows[0].type).toBeUndefined();
+        expect(body.rows).toEqual([{ type: 'character', item: expect.objectContaining({ id: String(idOf('Alice.png')), avatar: 'Alice.png' }) }]);
     });
 
-    test('merges characters and groups into one {type, item}[] page, sorted by name together', async () => {
+    test('merges characters and histories into one {type, item}[] page, sorted by name together', async () => {
         await seedCharacter('Zebra.png', { name: 'Zebra', data: { name: 'Zebra', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
-        await seedGroup('g1', { name: 'Middle Group' });
+        await seedHistory('g1', { name: 'Middle History' });
         await seedCharacter('Apple.png', { name: 'Apple', data: { name: 'Apple', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
 
-        const response = await postJson('/api/characters/query', { filter: { includeGroups: true }, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 10 });
+        const response = await postJson('/api/characters/query', { filter: { lists: ['characters', 'histories'] }, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 10 });
         expect(response.status).toBe(200);
         const body = await response.json();
         expect(body.total).toBe(3);
         expect(body.rows.map(r => [r.type, r.item.name])).toEqual([
             ['character', 'Apple'],
-            ['group', 'Middle Group'],
+            ['history', 'Middle History'],
             ['character', 'Zebra'],
         ]);
-        expect(body.rows[1].item.id).toBe('g1');
+        expect(labelOf(body.rows[1])).toBe('g1');
         expect(typeof body.rows[1].item.date_added).toBe('number');
     });
 
-    test('orders characters and groups together by seeded random', async () => {
+    test('orders characters and histories together by seeded random', async () => {
         for (let i = 0; i < 4; i++) {
             await seedCharacter(`Char${i}.png`, { name: `Char${i}`, data: { name: `Char${i}`, tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         }
         for (let i = 0; i < 4; i++) {
-            await seedGroup(`Group${i}`, { name: `Group${i}` });
+            await seedHistory(`History${i}`, { name: `History${i}` });
         }
 
-        const first = await (await postJson('/api/characters/query', { filter: { includeGroups: true }, sort: { field: 'random', seed: 99 }, page: 1, pageSize: 8 })).json();
-        const second = await (await postJson('/api/characters/query', { filter: { includeGroups: true }, sort: { field: 'random', seed: 99 }, page: 1, pageSize: 8 })).json();
+        const first = await (await postJson('/api/characters/query', { filter: { lists: ['characters', 'histories'] }, sort: { field: 'random', seed: 99 }, page: 1, pageSize: 8 })).json();
+        const second = await (await postJson('/api/characters/query', { filter: { lists: ['characters', 'histories'] }, sort: { field: 'random', seed: 99 }, page: 1, pageSize: 8 })).json();
 
         expect(first.total).toBe(8);
-        expect(first.rows.map(r => r.item.id ?? r.item.avatar)).toEqual(second.rows.map(r => r.item.id ?? r.item.avatar));
+        expect(first.rows.map(labelOf)).toEqual(second.rows.map(labelOf));
         const typeSequence = first.rows.map(r => r.type);
-        expect(new Set(typeSequence)).toEqual(new Set(['character', 'group']));
+        expect(new Set(typeSequence)).toEqual(new Set(['character', 'history']));
     });
 
-    test('includes matching groups in relevance-ordered search results', async () => {
+    test('includes matching histories in relevance-ordered search results', async () => {
         await seedCharacterWithFile('Vampire.png', { name: 'Vampire Lord', data: { name: 'Vampire Lord', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
-        await seedGroup('VampireGroup', { name: 'Vampire Group' });
+        await seedHistory('vampire-history', { name: 'Vampire History' });
         await seedCharacterWithFile('Unrelated.png', { name: 'Someone Else', data: { name: 'Someone Else', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
-        await seedGroup('OtherGroup', { name: 'Other Group' });
+        await seedHistory('other-history', { name: 'Other History' });
 
-        const response = await postJson('/api/characters/query', { filter: { includeGroups: true, search: 'vampire' }, sort: { field: 'search' }, page: 1, pageSize: 10 });
+        const response = await postJson('/api/characters/query', { filter: { lists: ['characters', 'histories'], search: 'vampire' }, sort: { field: 'search' }, page: 1, pageSize: 10 });
         expect(response.status).toBe(200);
         const body = await response.json();
         expect(body.total).toBe(2);
-        expect(body.rows).toEqual(expect.arrayContaining([
-            { type: 'character', item: expect.objectContaining({ avatar: 'Vampire.png' }) },
-            { type: 'group', item: expect.objectContaining({ id: 'VampireGroup' }) },
-        ]));
-        expect(body.rows).toHaveLength(2);
+        expect(body.rows.map(labelOf).sort()).toEqual(['Vampire.png', 'vampire-history']);
     });
 
-
-    test('places a group by create_date among searched characters', async () => {
-        await seedGroup('VampireGroup', { name: 'Vampire Group' });
-        const groupDate = (await user.store.lib.entity(TYPE.group, 'VampireGroup')).added;
+    test('places a history by create_date among searched characters', async () => {
+        await seedHistory('vampire-history', { name: 'Vampire History' });
+        const historyDate = (await user.store.lib.entities([idOf('vampire-history')]))[0].added;
         const cardFor = (name, createDate) => ({ name, create_date: new Date(createDate).toISOString(), data: { name, description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
-        await seedCharacterWithFile('VampireOlder.png', cardFor('Vampire Older', groupDate - 5000));
-        await seedCharacterWithFile('VampireNewer.png', cardFor('Vampire Newer', groupDate + 5000));
+        await seedCharacterWithFile('VampireOlder.png', cardFor('Vampire Older', historyDate - 5000));
+        await seedCharacterWithFile('VampireNewer.png', cardFor('Vampire Newer', historyDate + 5000));
 
         const idsFor = async (order) => {
-            const response = await postJson('/api/characters/query', { filter: { includeGroups: true, search: 'vampire' }, sort: { field: 'create_date', order }, page: 1, pageSize: 10 });
+            const response = await postJson('/api/characters/query', { filter: { lists: ['characters', 'histories'], search: 'vampire' }, sort: { field: 'create_date', order }, page: 1, pageSize: 10 });
             expect(response.status).toBe(200);
-            return (await response.json()).rows.map(r => r.type === 'group' ? r.item.id : r.item.avatar);
+            return (await response.json()).rows.map(labelOf);
         };
-        expect(await idsFor('asc')).toEqual(['VampireOlder.png', 'VampireGroup', 'VampireNewer.png']);
-        expect(await idsFor('desc')).toEqual(['VampireNewer.png', 'VampireGroup', 'VampireOlder.png']);
+        expect(await idsFor('asc')).toEqual(['VampireOlder.png', 'vampire-history', 'VampireNewer.png']);
+        expect(await idsFor('desc')).toEqual(['VampireNewer.png', 'vampire-history', 'VampireOlder.png']);
     });
 
-    test('orders searched characters and a group 2 ms apart by create_date', async () => {
-        await seedGroup('VampireGroup', { name: 'Vampire Group' });
-        const groupDate = (await user.store.lib.entity(TYPE.group, 'VampireGroup')).added;
+    test('orders searched characters and a history 2 ms apart by create_date', async () => {
+        await seedHistory('vampire-history', { name: 'Vampire History' });
+        const historyDate = (await user.store.lib.entities([idOf('vampire-history')]))[0].added;
         const cardFor = (name, createDate) => ({ name, create_date: new Date(createDate).toISOString(), data: { name, description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
-        await seedCharacterWithFile('VampireOlder.png', cardFor('Vampire Older', groupDate - 2));
-        await seedCharacterWithFile('VampireNewer.png', cardFor('Vampire Newer', groupDate + 2));
+        await seedCharacterWithFile('VampireOlder.png', cardFor('Vampire Older', historyDate - 2));
+        await seedCharacterWithFile('VampireNewer.png', cardFor('Vampire Newer', historyDate + 2));
 
-        const response = await postJson('/api/characters/query', { filter: { includeGroups: true, search: 'vampire' }, sort: { field: 'create_date', order: 'asc' }, page: 1, pageSize: 10 });
+        const response = await postJson('/api/characters/query', { filter: { lists: ['characters', 'histories'], search: 'vampire' }, sort: { field: 'create_date', order: 'asc' }, page: 1, pageSize: 10 });
         expect(response.status).toBe(200);
-        expect((await response.json()).rows.map(r => r.type === 'group' ? r.item.id : r.item.avatar)).toEqual(['VampireOlder.png', 'VampireGroup', 'VampireNewer.png']);
+        expect((await response.json()).rows.map(labelOf)).toEqual(['VampireOlder.png', 'vampire-history', 'VampireNewer.png']);
     });
 
     test.each([
         ['asc', ['Alexanda.png', 'Alexander.png', 'Alexandra.png', 'Alexandre', 'Same.png', 'Same']],
         ['desc', ['Same', 'Same.png', 'Alexandre', 'Alexandra.png', 'Alexander.png', 'Alexanda.png']],
-    ])('sorts searched characters and groups by name %s', async (order, expected) => {
+    ])('sorts searched characters and histories by name %s', async (order, expected) => {
         const cardFor = name => ({ name, data: { name, description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         for (const name of ['Alexandra', 'Alexander', 'Alexanda']) await seedCharacterWithFile(`${name}.png`, cardFor(`Vampire ${name}`));
         await seedCharacterWithFile('Same.png', cardFor('Vampire same'));
-        await seedGroup('Alexandre', { name: 'Vampire Alexandre' });
-        await seedGroup('Same', { name: 'Vampire same' });
+        await seedHistory('Alexandre', { name: 'Vampire Alexandre' });
+        await seedHistory('Same', { name: 'Vampire same' });
 
-        const response = await postJson('/api/characters/query', { filter: { includeGroups: true, search: 'vampire' }, sort: { field: 'name', order }, page: 1, pageSize: 10 });
+        const response = await postJson('/api/characters/query', { filter: { lists: ['characters', 'histories'], search: 'vampire' }, sort: { field: 'name', order }, page: 1, pageSize: 10 });
         expect(response.status).toBe(200);
-        expect((await response.json()).rows.map(r => r.type === 'group' ? r.item.id : r.item.avatar)).toEqual(expected);
+        expect((await response.json()).rows.map(labelOf)).toEqual(expected);
     });
 
 });
@@ -284,37 +298,37 @@ describe('POST /api/characters/query - random sort per user', () => {
             const name = `${prefix} Vampire ${n}`;
             await seedCharacterWithFile(`${prefix}${n}.png`, { name, data: { name, description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         }
-        await seedGroup(`${prefix}Group`, { name: `${prefix} Group` });
+        await seedHistory(`${prefix}History`, { name: `${prefix} History` });
     }
 
     /** @param {any} body */
-    const idsOf = body => body.rows.map(r => r.item.id ?? r.item.avatar).sort();
+    const namesOf = body => body.rows.map(r => r.item.name).sort();
 
     test.each([
         ['without a search', {}],
         ['with a search', { search: 'vampire' }],
-    ])('returns only each user\'s own ids for one seed (%s)', async (_label, extraFilter) => {
-        const request = { filter: { includeGroups: true, ...extraFilter }, sort: { field: 'random', seed: 7 }, page: 1, pageSize: 10 };
-        const expectA = extraFilter.search ? ['Alpha1.png', 'Alpha2.png'] : ['Alpha1.png', 'Alpha2.png', 'AlphaGroup'];
-        const expectB = extraFilter.search ? ['Beta1.png', 'Beta2.png'] : ['Beta1.png', 'Beta2.png', 'BetaGroup'];
+    ])('returns only each user\'s own rows for one seed (%s)', async (_label, extraFilter) => {
+        const request = { filter: { lists: ['characters', 'histories'], ...extraFilter }, sort: { field: 'random', seed: 7 }, page: 1, pageSize: 10 };
+        const expectA = extraFilter.search ? ['Alpha Vampire 1', 'Alpha Vampire 2'] : ['Alpha History', 'Alpha Vampire 1', 'Alpha Vampire 2'];
+        const expectB = extraFilter.search ? ['Beta Vampire 1', 'Beta Vampire 2'] : ['Beta History', 'Beta Vampire 1', 'Beta Vampire 2'];
 
         await seedUser('Alpha');
         const a = await postJson('/api/characters/query', request);
         expect(a.status).toBe(200);
-        expect(idsOf(await a.json())).toEqual(expectA);
+        expect(namesOf(await a.json())).toEqual(expectA);
 
         const userA = user;
         otherUsers.push(await makeUser());
         await seedUser('Beta');
         const b = await postJson('/api/characters/query', request);
         expect(b.status).toBe(200);
-        expect(idsOf(await b.json())).toEqual(expectB);
+        expect(namesOf(await b.json())).toEqual(expectB);
 
         user = userA;
         directories = user.directories;
         const again = await postJson('/api/characters/query', request);
         expect(again.status).toBe(200);
-        expect(idsOf(await again.json())).toEqual(expectA);
+        expect(namesOf(await again.json())).toEqual(expectA);
     });
 });
 
@@ -345,8 +359,8 @@ describe('POST /api/characters/query', () => {
         expect(response.status).toBe(200);
         const body = await response.json();
         expect(body.total).toBe(3);
-        expect(body.rows.map(r => r.name)).toEqual(['Alice', 'Bob', 'carol']);
-        expect(body.rows[0].shallow).toBe(true);
+        expect(body.rows.map(r => r.item.name)).toEqual(['Alice', 'Bob', 'carol']);
+        expect(body.rows[0].item.shallow).toBe(true);
     });
 
     test('narrows to favorites with filter.fav', async () => {
@@ -356,17 +370,19 @@ describe('POST /api/characters/query', () => {
         const response = await postJson('/api/characters/query', { filter: { fav: true }, page: 1, pageSize: 10 });
         const body = await response.json();
         expect(body.total).toBe(1);
-        expect(body.rows[0].name).toBe('Fav');
+        expect(body.rows[0].item.name).toBe('Fav');
     });
 
     test('narrows to a lorebook with filter.world', async () => {
+        const { books } = user.store.lib;
+        for (const name of ['Wonderland', 'Oz']) await books.write(name, { name, entries: {} });
         await seedStoredCharacter('A.png', { extensions: { world: 'Wonderland' } });
         await seedStoredCharacter('B.png', { extensions: { world: 'Oz' } });
 
-        const response = await postJson('/api/characters/query', { filter: { world: 'Wonderland' }, page: 1, pageSize: 10 });
+        const response = await postJson('/api/characters/query', { filter: { world: String((await books.find('Wonderland')).id) }, page: 1, pageSize: 10 });
         const body = await response.json();
         expect(body.total).toBe(1);
-        expect(body.rows[0].name).toBe('A');
+        expect(body.rows[0].item.name).toBe('A');
     });
 
     test('requires every tag in "and" mode', async () => {
@@ -378,7 +394,7 @@ describe('POST /api/characters/query', () => {
         const response = await postJson('/api/characters/query', { filter: { tags: { include: ['tag-a', 'tag-b'], mode: 'and' } }, page: 1, pageSize: 10 });
         const body = await response.json();
         expect(body.total).toBe(1);
-        expect(body.rows[0].name).toBe('Both');
+        expect(body.rows[0].item.name).toBe('Both');
     });
 
     test('requires any tag in "or" mode', async () => {
@@ -391,7 +407,7 @@ describe('POST /api/characters/query', () => {
         const response = await postJson('/api/characters/query', { filter: { tags: { include: ['tag-a', 'tag-b'], mode: 'or' } }, sort: { field: 'name' }, page: 1, pageSize: 10 });
         const body = await response.json();
         expect(body.total).toBe(2);
-        expect(body.rows.map(r => r.name).sort()).toEqual(['HasA', 'HasB']);
+        expect(body.rows.map(r => r.item.name).sort()).toEqual(['HasA', 'HasB']);
     });
 
     test('removes characters with an excluded tag', async () => {
@@ -402,7 +418,7 @@ describe('POST /api/characters/query', () => {
         const response = await postJson('/api/characters/query', { filter: { tags: { exclude: ['tag-x'] } }, page: 1, pageSize: 10 });
         const body = await response.json();
         expect(body.total).toBe(1);
-        expect(body.rows[0].name).toBe('Untagged');
+        expect(body.rows[0].item.name).toBe('Untagged');
     });
 
     test('resolves a batch by filter.ids', async () => {
@@ -410,10 +426,10 @@ describe('POST /api/characters/query', () => {
         await seedCharacter('B.png', { name: 'B', data: { name: 'B', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         await seedCharacter('C.png', { name: 'C', data: { name: 'C', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
 
-        const response = await postJson('/api/characters/query', { filter: { ids: ['A.png', 'C.png'] }, sort: { field: 'name' }, page: 1, pageSize: 10 });
+        const response = await postJson('/api/characters/query', { filter: { ids: [String(idOf('A.png')), String(idOf('C.png'))] }, sort: { field: 'name' }, page: 1, pageSize: 10 });
         const body = await response.json();
         expect(body.total).toBe(2);
-        expect(body.rows.map(r => r.avatar).sort()).toEqual(['A.png', 'C.png']);
+        expect(body.rows.map(labelOf).sort()).toEqual(['A.png', 'C.png']);
     });
 
     test('resolves an empty filter.ids to nothing', async () => {
@@ -428,10 +444,10 @@ describe('POST /api/characters/query', () => {
         await seedCharacter('Member.png');
         await seedCharacter('NonMember.png', { name: 'NonMember', data: { name: 'NonMember', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
 
-        const response = await postJson('/api/characters/query', { filter: { excludeIds: ['Member.png'] }, page: 1, pageSize: 10 });
+        const response = await postJson('/api/characters/query', { filter: { excludeIds: [String(idOf('Member.png'))] }, page: 1, pageSize: 10 });
         const body = await response.json();
         expect(body.total).toBe(1);
-        expect(body.rows[0].name).toBe('NonMember');
+        expect(body.rows[0].item.name).toBe('NonMember');
     });
 
     test('omits rows for include: ["total"]', async () => {
@@ -474,48 +490,15 @@ describe('POST /api/characters/query', () => {
 
     test('keeps date_added and advances seq on a rename', async () => {
         await seedCharacter('Old.png', {});
-        const before = await (await postJson('/api/characters/query', { filter: { ids: ['Old.png'] } })).json();
+        const before = await (await postJson('/api/characters/query', { filter: { ids: [String(idOf('Old.png'))] } })).json();
 
-        await user.store.lib.updateEntity(TYPE.character, 'Old.png', { key: 'New.png' });
+        await user.store.lib.updateCharacter(idOf('Old.png'), { avatar: 'New.png' });
 
-        const after = await (await postJson('/api/characters/query', { filter: { ids: ['New.png'] } })).json();
-        expect(after.rows[0].date_added).toBe(before.rows[0].date_added);
+        const after = await (await postJson('/api/characters/query', { filter: { ids: [String(idOf('Old.png'))] } })).json();
+        expect(after.rows[0].item.date_added).toBe(before.rows[0].item.date_added);
         expect(after.seq).toBeGreaterThan(before.seq);
     });
 });
-
-/**
- * @param {ArrayBuffer} buffer
- * @returns {string | null}
- */
-function hashResponseToken(buffer) {
-    const view = new DataView(buffer);
-    let offset = 1 + 8 + 8;
-    const rowCount = view.getUint16(offset, true); offset += 2;
-    for (let i = 0; i < rowCount; i++) {
-        const isGroup = (view.getUint8(offset) & 0b1) !== 0;
-        offset += 1;
-        offset += 2 + view.getUint16(offset, true);
-        offset += (isGroup ? 4 + 4 + 4 : 8 + 4) + 8 + 8 + 8 + 8 + 8;
-        offset += 2 + view.getUint16(offset, true);
-    }
-    const tokenLen = view.getUint16(offset, true); offset += 2;
-    const token = tokenLen > 0 ? new TextDecoder().decode(new Uint8Array(buffer, offset, tokenLen)) : null;
-    offset += tokenLen;
-    const flags = view.getUint8(0);
-    if (flags & 0b1000) offset += 2 + view.getUint16(offset, true);
-    if (flags & 0b10000) {
-        const count = view.getUint8(offset + 1);
-        offset += 2;
-        for (let i = 0; i < count; i++) {
-            offset += 2 + view.getUint16(offset, true);
-            offset += 2 + view.getUint16(offset, true);
-            offset += 8;
-        }
-    }
-    expect(offset).toBe(buffer.byteLength);
-    return token;
-}
 
 describe('POST /api/characters/query - freshness token', () => {
     /** @param {string} name */
@@ -536,9 +519,8 @@ describe('POST /api/characters/query - freshness token', () => {
         const afterWrite = await (await postJson('/api/characters/query', { ...request, ifToken: first.token })).json();
         expect(afterWrite.unchanged).toBeUndefined();
         expect(afterWrite.token).not.toBe(first.token);
-        expect(afterWrite.rows.map(r => r.avatar).sort()).toEqual(['Alice.png', 'Bob.png']);
+        expect(afterWrite.rows.map(labelOf).sort()).toEqual(['Alice.png', 'Bob.png']);
     });
-
 
 
     /**
@@ -555,41 +537,40 @@ describe('POST /api/characters/query - freshness token', () => {
         }
     }
 
-    const groupRequests = {
-        'the SQL path': { filter: { includeGroups: true }, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 10 },
-        'the search path, tantivy sorted': { filter: { includeGroups: true, search: 'vampire' }, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 10 },
-        'the search path, SQL sorted': { filter: { includeGroups: true, search: 'vampire' }, sort: { field: 'search' }, page: 1, pageSize: 10 },
+    const listRequests = {
+        'the SQL path': { filter: { lists: ['characters', 'histories'] }, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 10 },
+        'the search path, tantivy sorted': { filter: { lists: ['characters', 'histories'], search: 'vampire' }, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 10 },
+        'the search path, SQL sorted': { filter: { lists: ['characters', 'histories'], search: 'vampire' }, sort: { field: 'search' }, page: 1, pageSize: 10 },
     };
-    const typedIds = (body) => body.rows.map(r => `${r.type}:${r.type === 'group' ? r.item.id : r.item.avatar}`).sort();
+    const typedIds = (body) => body.rows.map(r => `${r.type}:${labelOf(r)}`).sort();
 
-    test.each(Object.keys(groupRequests))('detects group-only writes on %s with includeGroups', async (path) => {
-        const request = groupRequests[path];
+    test.each(Object.keys(listRequests))('detects writes to histories alone on %s with histories in filter.lists', async (path) => {
+        const request = listRequests[path];
         await seedCharacterWithFile('Vampire.png', cardFor('Vampire Lord'));
-        await seedGroup('g1', { name: 'Vampire Coven' });
+        await seedHistory('g1', { name: 'Vampire Coven' });
 
         const first = await settledQuery(request);
         expect(typeof first.token).toBe('string');
-        expect(typedIds(first)).toEqual(['character:Vampire.png', 'group:g1']);
+        expect(typedIds(first)).toEqual(['character:Vampire.png', 'history:g1']);
         const again = await (await postJson('/api/characters/query', { ...request, ifToken: first.token })).json();
         expect(again).toEqual({ seq: first.seq, token: first.token, unchanged: true });
 
-        await user.store.lib.tags.assign('g1', 'folder-1');
+        await assignTags('g1', ['folder-1']);
         const afterWrite = await (await postJson('/api/characters/query', { ...request, ifToken: first.token })).json();
         expect(afterWrite.unchanged).toBeUndefined();
         expect(await characterChangesSince(first.seq)).toEqual([]);
         expect(afterWrite.token).not.toBe(first.token);
-        expect(typedIds(afterWrite)).toEqual(['character:Vampire.png', 'group:g1']);
+        expect(typedIds(afterWrite)).toEqual(['character:Vampire.png', 'history:g1']);
     }, 30000);
 
 
-
-    test('carries the token in hash mode with includeGroups', async () => {
+    test('carries the token in hash mode with histories in filter.lists', async () => {
         await seedCharacterWithFile('Vampire.png', cardFor('Vampire Lord'));
-        await seedGroup('g1', { name: 'Vampire Coven' });
-        for (const request of Object.values(groupRequests)) {
+        await seedHistory('g1', { name: 'Vampire Coven' });
+        for (const request of Object.values(listRequests)) {
             const json = await settledQuery(request);
             const response = await postJson('/api/characters/query', { ...request, include: ['hashes', 'total'] });
-            const token = hashResponseToken(await response.arrayBuffer());
+            const token = deserializeQueryHashesBinary(await response.arrayBuffer()).token;
             expect(token).toBe(json.token);
             const again = await postJson('/api/characters/query', { ...request, include: ['hashes', 'total'], ifToken: token });
             expect(await again.json()).toEqual({ seq: json.seq, token, unchanged: true });
@@ -603,7 +584,7 @@ describe('POST /api/characters/query - freshness token', () => {
             const json = await (await postJson('/api/characters/query', { ...request, include: ['rows', 'total'] })).json();
             const response = await postJson('/api/characters/query', request);
             expect(response.headers.get('content-type')).toContain('application/octet-stream');
-            const token = hashResponseToken(await response.arrayBuffer());
+            const token = deserializeQueryHashesBinary(await response.arrayBuffer()).token;
             expect(token).toBe(json.token);
 
             const again = await postJson('/api/characters/query', { ...request, ifToken: token });
@@ -622,7 +603,7 @@ describe('POST /api/characters/query - sort.field "random"', () => {
         const second = await (await postJson('/api/characters/query', { sort: { field: 'random', seed: 42 }, page: 1, pageSize: 8 })).json();
 
         expect(first.total).toBe(8);
-        expect(first.rows.map(r => r.avatar)).toEqual(second.rows.map(r => r.avatar));
+        expect(first.rows.map(labelOf)).toEqual(second.rows.map(labelOf));
     });
 
     test('can order differently for a different seed', async () => {
@@ -633,7 +614,7 @@ describe('POST /api/characters/query - sort.field "random"', () => {
         const seedA = await (await postJson('/api/characters/query', { sort: { field: 'random', seed: 1 }, page: 1, pageSize: 8 })).json();
         const seedB = await (await postJson('/api/characters/query', { sort: { field: 'random', seed: 2 }, page: 1, pageSize: 8 })).json();
 
-        expect(seedA.rows.map(r => r.avatar)).not.toEqual(seedB.rows.map(r => r.avatar));
+        expect(seedA.rows.map(labelOf)).not.toEqual(seedB.rows.map(labelOf));
     });
 
     test('paginates without duplicates or gaps for one seed', async () => {
@@ -645,31 +626,30 @@ describe('POST /api/characters/query - sort.field "random"', () => {
         const page2 = await (await postJson('/api/characters/query', { sort: { field: 'random', seed: 7 }, page: 2, pageSize: 3 })).json();
         const page3 = await (await postJson('/api/characters/query', { sort: { field: 'random', seed: 7 }, page: 3, pageSize: 3 })).json();
 
-        const allAvatars = [...page1.rows, ...page2.rows, ...page3.rows].map(r => r.avatar);
+        const allAvatars = [...page1.rows, ...page2.rows, ...page3.rows].map(labelOf);
         expect(new Set(allAvatars).size).toBe(9);
     });
 
-    test('shows a group change on the next page with includeGroups', async () => {
+    test('shows a changed history on the next page with histories in filter.lists', async () => {
         for (let i = 0; i < 4; i++) {
             await seedCharacter(`Char${i}.png`);
         }
-        await seedGroup('g1');
-        const request = { filter: { includeGroups: true }, sort: { field: 'random', seed: 918273 }, page: 1, pageSize: 20 };
-        const ids = (body) => body.rows.map(r => r.type === 'group' ? r.item.id : r.item.avatar).sort();
+        await seedHistory('g1');
+        const request = { filter: { lists: ['characters', 'histories'] }, sort: { field: 'random', seed: 918273 }, page: 1, pageSize: 20 };
+        const ids = (body) => body.rows.map(labelOf).sort();
 
         const first = await (await postJson('/api/characters/query', request)).json();
         expect(ids(first)).toEqual(['Char0.png', 'Char1.png', 'Char2.png', 'Char3.png', 'g1']);
 
-        await seedGroup('g2');
+        await seedHistory('g2');
         const added = await (await postJson('/api/characters/query', { ...request, ifToken: first.token })).json();
         expect(added.unchanged).toBeUndefined();
         expect(await characterChangesSince(first.seq)).toEqual([]);
         expect(ids(added)).toEqual(['Char0.png', 'Char1.png', 'Char2.png', 'Char3.png', 'g1', 'g2']);
 
-        const { getStringHash } = await import('../public/scripts/hash-utils.js');
-        const gone = getStringHash('g1', request.sort.seed) < getStringHash('g2', request.sort.seed) ? 'g1' : 'g2';
+        const gone = labelOf(added.rows.find(r => r.type === 'history'));
         const kept = gone === 'g1' ? 'g2' : 'g1';
-        await user.store.lib.deleteEntity(TYPE.group, gone);
+        await bin(gone);
         const removed = await (await postJson('/api/characters/query', { ...request, pageSize: 5, ifToken: added.token })).json();
         expect(removed.unchanged).toBeUndefined();
         expect(await characterChangesSince(first.seq)).toEqual([]);
@@ -690,7 +670,7 @@ describe('POST /api/characters/query - filter.search', () => {
         const response = await postJson('/api/characters/query', { filter: { search: 'vampire' }, sort: { field: 'search' }, page: 1, pageSize: 10 });
         expect(response.status).toBe(200);
         const body = await response.json();
-        expect(body.rows.map(r => r.avatar)).toEqual(['Vampire.png']);
+        expect(body.rows.map(labelOf)).toEqual(['Vampire.png']);
         expect(body.total).toBe(1);
     });
 
@@ -700,7 +680,7 @@ describe('POST /api/characters/query - filter.search', () => {
 
         await postJson('/api/characters/query', { filter: { search: 'vampire' }, page: 1, pageSize: 10 });
 
-        const updated = await user.store.lib.setFav(TYPE.character, 'Vampire.png', true);
+        const updated = await user.store.lib.setFav(idOf('Vampire.png'), true);
         expect(updated).toBe(true);
 
         let body;
@@ -712,7 +692,7 @@ describe('POST /api/characters/query - filter.search', () => {
             if (body.rows.length > 0) break;
             await new Promise(resolve => setTimeout(resolve, 50));
         } while (Date.now() < deadline);
-        expect(body.rows.map(r => r.avatar)).toEqual(['Vampire.png']);
+        expect(body.rows.map(labelOf)).toEqual(['Vampire.png']);
         expect(body.total).toBe(1);
     }, 20000);
 
@@ -722,7 +702,7 @@ describe('POST /api/characters/query - filter.search', () => {
 
         const response = await postJson('/api/characters/query', { filter: { search: 'vampire' }, sort: { field: 'name', order: 'desc' }, page: 1, pageSize: 10 });
         const body = await response.json();
-        expect(body.rows.map(r => r.name)).toEqual(['Z Vampire', 'A Vampire']);
+        expect(body.rows.map(r => r.item.name)).toEqual(['Z Vampire', 'A Vampire']);
     });
 
     test('lists random-sorted matches in the seed\'s order', async () => {
@@ -733,9 +713,9 @@ describe('POST /api/characters/query - filter.search', () => {
         for (const order of ['asc', 'desc']) {
             const sort = { field: 'random', seed: 31, order };
             const all = await (await postJson('/api/characters/query', { sort, page: 1, pageSize: 50 })).json();
-            const vampires = all.rows.map(r => r.avatar).filter(avatar => ['Vamp0.png', 'Vamp3.png', 'Vamp6.png', 'Vamp9.png'].includes(avatar));
+            const vampires = all.rows.map(labelOf).filter(avatar => ['Vamp0.png', 'Vamp3.png', 'Vamp6.png', 'Vamp9.png'].includes(avatar));
             const body = await (await postJson('/api/characters/query', { filter: { search: 'vampire' }, sort, page: 1, pageSize: 50, include: ['rows', 'total'] })).json();
-            expect({ order, rows: body.rows.map(r => r.avatar), total: body.total, more: body.more }).toEqual({ order, rows: vampires, total: 4, more: undefined });
+            expect({ order, rows: body.rows.map(labelOf), total: body.total, more: body.more }).toEqual({ order, rows: vampires, total: 4, more: undefined });
         }
     });
 
@@ -761,26 +741,25 @@ describe('POST /api/characters/query - filter.search with a fast-field sort', ()
         await seedCharacterWithFile('e.png', cardFor('Echo vampire'));
         await seedCharacterWithFile('g.png', cardFor('Golf vampire'));
         await seedCharacterWithFile('x.png', cardFor('Xray werewolf'));
-        await seedGroup('grp-b', { name: 'Bravo vampire' });
-        await seedGroup('grp-f', { name: 'Foxtrot vampire' });
-        await seedGroup('grp-z', { name: 'Zulu vampire' });
-        await seedGroup('grp-w', { name: 'Whiskey werewolf' });
+        await seedHistory('history-b', { name: 'Bravo vampire' });
+        await seedHistory('history-f', { name: 'Foxtrot vampire' });
+        await seedHistory('history-z', { name: 'Zulu vampire' });
+        await seedHistory('history-w', { name: 'Whiskey werewolf' });
     }
 
-    const byNameAsc = ['a.png', 'grp-b', 'c.png', 'e.png', 'grp-f', 'g.png', 'grp-z'];
-    const rowId = (r) => r.type === 'group' ? r.item.id : r.item.avatar;
+    const byNameAsc = ['a.png', 'history-b', 'c.png', 'e.png', 'history-f', 'g.png', 'history-z'];
 
-    test('merges characters and groups on every name-sorted search page', async () => {
+    test('merges characters and histories on every name-sorted search page', async () => {
         await seedMixed();
         for (const [order, expected] of [['asc', byNameAsc], ['desc', [...byNameAsc].reverse()]]) {
             for (const pageSize of [1, 2, 3, 10]) {
                 const ids = [];
                 for (let page = 1; page <= Math.ceil(expected.length / pageSize) + 1; page++) {
-                    const response = await postJson('/api/characters/query', { filter: { includeGroups: true, search: 'vampire' }, sort: { field: 'name', order }, page, pageSize });
+                    const response = await postJson('/api/characters/query', { filter: { lists: ['characters', 'histories'], search: 'vampire' }, sort: { field: 'name', order }, page, pageSize });
                     expect(response.status).toBe(200);
                     const body = await response.json();
                     expect(body.total).toBe(expected.length);
-                    ids.push(...body.rows.map(rowId));
+                    ids.push(...body.rows.map(labelOf));
                 }
                 expect(ids).toEqual(expected);
             }
@@ -790,16 +769,16 @@ describe('POST /api/characters/query - filter.search with a fast-field sort', ()
     test('keeps only non-favorites on both sides for fav false', async () => {
         await seedMixed();
         await seedCharacterWithFile('d.png', cardFor('Delta vampire'));
-        await user.store.lib.setFav(TYPE.character, 'd.png', true);
-        await seedGroup('grp-h', { name: 'Hotel vampire', fav: true });
+        await user.store.lib.setFav(idOf('d.png'), true);
+        await seedHistory('history-h', { name: 'Hotel vampire', fav: true });
 
         let body;
         for (let attempt = 0; attempt < 20; attempt++) {
-            body = await (await postJson('/api/characters/query', { filter: { includeGroups: true, search: 'vampire', fav: false }, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 10 })).json();
-            if (!body.rows.some(r => rowId(r) === 'd.png')) break;
+            body = await (await postJson('/api/characters/query', { filter: { lists: ['characters', 'histories'], search: 'vampire', fav: false }, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 10 })).json();
+            if (!body.rows.some(r => labelOf(r) === 'd.png')) break;
             await new Promise(resolve => setTimeout(resolve, 10));
         }
-        expect(body.rows.map(rowId)).toEqual(byNameAsc);
+        expect(body.rows.map(labelOf)).toEqual(byNameAsc);
         expect(body.total).toBe(byNameAsc.length);
     });
 
@@ -807,10 +786,9 @@ describe('POST /api/characters/query - filter.search with a fast-field sort', ()
 
 describe('POST /api/characters/query - filters in search sort', () => {
     const cardFor = (name, description = '') => ({ name, data: { name, description, personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
-    const rowId = (r) => r.type === 'group' ? r.item.id : (r.avatar ?? r.item?.avatar);
 
     const aboveCharacterIds = ['above0.png', 'above1.png', 'above2.png', 'above3.png', 'above4.png', 'above5.png'];
-    const aboveGroupIds = ['grp-above0', 'grp-above1', 'grp-above2', 'grp-above3', 'grp-above4', 'grp-above5'];
+    const aboveHistories = ['history-above0', 'history-above1', 'history-above2', 'history-above3', 'history-above4', 'history-above5'];
 
     async function seedCharacters() {
         for (const id of aboveCharacterIds) {
@@ -819,78 +797,77 @@ describe('POST /api/characters/query - filters in search sort', () => {
         await seedCharacterWithFile('kept.png', cardFor('Plain', 'zephyr'));
     }
 
-    async function seedGroups(aboveOverrides = {}) {
-        for (const id of aboveGroupIds) {
-            await seedGroup(id, { name: 'Zephyr', ...aboveOverrides });
+    async function seedHistories(aboveOverrides = {}) {
+        for (const id of aboveHistories) {
+            await seedHistory(id, { name: 'Zephyr', ...aboveOverrides });
         }
-        await seedGroup('grp-kept', { name: 'Plain', members: ['zephyr.png'] });
+        await seedHistory('history-kept', { name: 'Plain old zephyr of the far north' });
     }
 
     test('fills the page with fav false', async () => {
         await seedCharacters();
         for (const id of aboveCharacterIds) {
-            await user.store.lib.setFav(TYPE.character, id, true);
+            await user.store.lib.setFav(idOf(id), true);
         }
 
         const response = await postJson('/api/characters/query', { filter: { search: 'zephyr', fav: false }, sort: { field: 'search' }, page: 1, pageSize: 1 });
         expect(response.status).toBe(200);
-        expect((await response.json()).rows.map(rowId)).toEqual(['kept.png']);
+        expect((await response.json()).rows.map(labelOf)).toEqual(['kept.png']);
     });
 
-    test('fills the page with fav false and includeGroups', async () => {
-        await seedGroups({ fav: true });
+    test('fills the page with fav false and histories in filter.lists', async () => {
+        await seedHistories({ fav: true });
 
-        const response = await postJson('/api/characters/query', { filter: { includeGroups: true, search: 'zephyr', fav: false }, sort: { field: 'search' }, page: 1, pageSize: 1 });
+        const response = await postJson('/api/characters/query', { filter: { lists: ['characters', 'histories'], search: 'zephyr', fav: false }, sort: { field: 'search' }, page: 1, pageSize: 1 });
         expect(response.status).toBe(200);
-        expect((await response.json()).rows.map(rowId)).toEqual(['grp-kept']);
+        expect((await response.json()).rows.map(labelOf)).toEqual(['history-kept']);
     });
 
-    test('fills the page with included tags and includeGroups', async () => {
-        await seedGroups();
-        await user.store.lib.tags.assign('grp-kept', 'tag-kept');
+    test('fills the page with included tags and histories in filter.lists', async () => {
+        await seedHistories();
+        await assignTags('history-kept', ['tag-kept']);
 
-        const response = await postJson('/api/characters/query', { filter: { includeGroups: true, search: 'zephyr', tags: { include: ['tag-kept'] } }, sort: { field: 'search' }, page: 1, pageSize: 1 });
+        const response = await postJson('/api/characters/query', { filter: { lists: ['characters', 'histories'], search: 'zephyr', tags: { include: ['tag-kept'] } }, sort: { field: 'search' }, page: 1, pageSize: 1 });
         expect(response.status).toBe(200);
-        expect((await response.json()).rows.map(rowId)).toEqual(['grp-kept']);
+        expect((await response.json()).rows.map(labelOf)).toEqual(['history-kept']);
     });
 
     test('fills the page with filter.ids', async () => {
         await seedCharacters();
 
-        const response = await postJson('/api/characters/query', { filter: { search: 'zephyr', ids: ['kept.png'] }, sort: { field: 'search' }, page: 1, pageSize: 1 });
+        const response = await postJson('/api/characters/query', { filter: { search: 'zephyr', ids: [String(idOf('kept.png'))] }, sort: { field: 'search' }, page: 1, pageSize: 1 });
         expect(response.status).toBe(200);
-        expect((await response.json()).rows.map(rowId)).toEqual(['kept.png']);
+        expect((await response.json()).rows.map(labelOf)).toEqual(['kept.png']);
     });
 
     test('fills the page with filter.excludeIds', async () => {
         await seedCharacters();
 
-        const response = await postJson('/api/characters/query', { filter: { search: 'zephyr', excludeIds: aboveCharacterIds }, sort: { field: 'search' }, page: 1, pageSize: 1 });
+        const response = await postJson('/api/characters/query', { filter: { search: 'zephyr', excludeIds: aboveCharacterIds.map(label => String(idOf(label))) }, sort: { field: 'search' }, page: 1, pageSize: 1 });
         expect(response.status).toBe(200);
-        expect((await response.json()).rows.map(rowId)).toEqual(['kept.png']);
+        expect((await response.json()).rows.map(labelOf)).toEqual(['kept.png']);
     });
 });
 
 describe('POST /api/characters/query - exclude-only tag filter', () => {
     const cardFor = (name) => ({ name, data: { name, description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
-    const rowId = (r) => r.type === 'group' ? r.item.id : (r.avatar ?? r.item?.avatar);
 
     async function seedCharacters() {
         await seedCharacterWithFile('a-tagged.png', cardFor('A zephyr'));
         await seedCharacterWithFile('b-kept.png', cardFor('B zephyr'));
         await seedCharacterWithFile('c-tagged.png', cardFor('C zephyr'));
         await seedCharacterWithFile('d-kept.png', cardFor('D zephyr'));
-        await user.store.lib.tags.assign('a-tagged.png', 'tag-x');
-        await user.store.lib.tags.assign('c-tagged.png', 'tag-x');
+        await assignTags('a-tagged.png', ['tag-x']);
+        await assignTags('c-tagged.png', ['tag-x']);
     }
 
-    async function seedGroups() {
-        await seedGroup('grp-a-tagged', { name: 'A zephyr' });
-        await seedGroup('grp-b-kept', { name: 'B zephyr' });
-        await seedGroup('grp-c-tagged', { name: 'C zephyr' });
-        await seedGroup('grp-d-kept', { name: 'D zephyr' });
-        await user.store.lib.tags.assign('grp-a-tagged', 'tag-x');
-        await user.store.lib.tags.assign('grp-c-tagged', 'tag-x');
+    async function seedHistories() {
+        await seedHistory('history-a-tagged', { name: 'A zephyr' });
+        await seedHistory('history-b-kept', { name: 'B zephyr' });
+        await seedHistory('history-c-tagged', { name: 'C zephyr' });
+        await seedHistory('history-d-kept', { name: 'D zephyr' });
+        await assignTags('history-a-tagged', ['tag-x']);
+        await assignTags('history-c-tagged', ['tag-x']);
     }
 
     test('returns characters without the excluded tag in search sort', async () => {
@@ -898,15 +875,15 @@ describe('POST /api/characters/query - exclude-only tag filter', () => {
 
         const response = await postJson('/api/characters/query', { filter: { search: 'zephyr', tags: { exclude: ['tag-x'] } }, sort: { field: 'search' }, page: 1, pageSize: 10 });
         expect(response.status).toBe(200);
-        expect((await response.json()).rows.map(rowId).sort()).toEqual(['b-kept.png', 'd-kept.png']);
+        expect((await response.json()).rows.map(labelOf).sort()).toEqual(['b-kept.png', 'd-kept.png']);
     });
 
-    test('returns groups without the excluded tag in search sort', async () => {
-        await seedGroups();
+    test('returns histories without the excluded tag in search sort', async () => {
+        await seedHistories();
 
-        const response = await postJson('/api/characters/query', { filter: { includeGroups: true, search: 'zephyr', tags: { exclude: ['tag-x'] } }, sort: { field: 'search' }, page: 1, pageSize: 10 });
+        const response = await postJson('/api/characters/query', { filter: { lists: ['characters', 'histories'], search: 'zephyr', tags: { exclude: ['tag-x'] } }, sort: { field: 'search' }, page: 1, pageSize: 10 });
         expect(response.status).toBe(200);
-        expect((await response.json()).rows.map(rowId).sort()).toEqual(['grp-b-kept', 'grp-d-kept']);
+        expect((await response.json()).rows.map(labelOf).sort()).toEqual(['history-b-kept', 'history-d-kept']);
     });
 
     test('returns characters without the excluded tag in name sort', async () => {
@@ -914,15 +891,15 @@ describe('POST /api/characters/query - exclude-only tag filter', () => {
 
         const response = await postJson('/api/characters/query', { filter: { search: 'zephyr', tags: { exclude: ['tag-x'] } }, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 10 });
         expect(response.status).toBe(200);
-        expect((await response.json()).rows.map(rowId)).toEqual(['b-kept.png', 'd-kept.png']);
+        expect((await response.json()).rows.map(labelOf)).toEqual(['b-kept.png', 'd-kept.png']);
     });
 
-    test('returns groups without the excluded tag in name sort', async () => {
-        await seedGroups();
+    test('returns histories without the excluded tag in name sort', async () => {
+        await seedHistories();
 
-        const response = await postJson('/api/characters/query', { filter: { includeGroups: true, search: 'zephyr', tags: { exclude: ['tag-x'] } }, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 10 });
+        const response = await postJson('/api/characters/query', { filter: { lists: ['characters', 'histories'], search: 'zephyr', tags: { exclude: ['tag-x'] } }, sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 10 });
         expect(response.status).toBe(200);
-        expect((await response.json()).rows.map(rowId)).toEqual(['grp-b-kept', 'grp-d-kept']);
+        expect((await response.json()).rows.map(labelOf)).toEqual(['history-b-kept', 'history-d-kept']);
     });
 });
 
@@ -930,17 +907,17 @@ describe('POST /api/characters/exists', () => {
     test('returns true or false for every requested id', async () => {
         await seedCharacter('Real.png');
 
-        const response = await postJson('/api/characters/exists', { ids: ['Real.png', 'Fake.png'] });
+        const response = await postJson('/api/characters/exists', { ids: [String(idOf('Real.png')), '999999'] });
         expect(response.status).toBe(200);
-        expect(await response.json()).toEqual({ 'Real.png': true, 'Fake.png': false });
+        expect(await response.json()).toEqual({ [String(idOf('Real.png'))]: true, 999999: false });
     });
 
-    test('returns false for a deleted character', async () => {
+    test('returns false for a character in the bin', async () => {
         await seedCharacter('Churn.png');
-        await user.store.lib.deleteEntity(TYPE.character, 'Churn.png');
+        await bin('Churn.png');
 
-        const response = await postJson('/api/characters/exists', { ids: ['Churn.png'] });
-        expect(await response.json()).toEqual({ 'Churn.png': false });
+        const response = await postJson('/api/characters/exists', { ids: [String(idOf('Churn.png'))] });
+        expect(await response.json()).toEqual({ [String(idOf('Churn.png'))]: false });
     });
 
     test('rejects a non-array ids field with 400', async () => {
@@ -948,8 +925,8 @@ describe('POST /api/characters/exists', () => {
         expect(response.status).toBe(400);
     });
 
-    test('rejects a non-string entry in ids with 400', async () => {
-        const response = await postJson('/api/characters/exists', { ids: [123] });
+    test('rejects an entry that is no id in ids with 400', async () => {
+        const response = await postJson('/api/characters/exists', { ids: ['Real.png'] });
         expect(response.status).toBe(400);
     });
 
@@ -964,10 +941,9 @@ describe('/query relevance paging', () => {
     test('follows cursors through the ranking with exact totals', async () => {
         const card = name => ({ name, data: { name, description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         for (let i = 0; i < 9; i++) await seedCharacterWithFile(`Zeta${i}.png`, card(i % 3 === 0 ? `Zeta Zeta ${i}` : `Zeta ${i}`));
-        await seedGroup('ZetaGroup', { name: 'Zeta Group' });
-        await seedGroup('OtherGroup', { name: 'Other Group' });
-        const request = { filter: { includeGroups: true, search: 'zeta' }, sort: { field: 'search' }, include: ['rows', 'total'] };
-        const key = row => row.type === 'group' ? `group:${row.item.id}` : `character:${row.item.avatar}`;
+        await seedHistory('zeta-history', { name: 'Zeta History' });
+        await seedHistory('other-history', { name: 'Other History' });
+        const request = { filter: { lists: ['characters', 'histories'], search: 'zeta' }, sort: { field: 'search' }, include: ['rows', 'total'] };
 
         const whole = await (await postJson('/api/characters/query', { ...request, page: 1, pageSize: 20 })).json();
         expect(whole.total).toBe(10);
@@ -978,37 +954,36 @@ describe('/query relevance paging', () => {
         for (let page = 1; page <= 4; page++) {
             const reply = await (await postJson('/api/characters/query', { ...request, page, pageSize: 3, ...(cursor ? { cursor } : {}) })).json();
             expect(reply.total).toBe(10);
-            followed.push(...reply.rows.map(key));
+            followed.push(...reply.rows.map(labelOf));
             cursor = reply.cursor;
         }
-        expect(followed).toEqual(whole.rows.map(key));
+        expect(followed).toEqual(whole.rows.map(labelOf));
 
         const third = await (await postJson('/api/characters/query', { ...request, page: 3, pageSize: 3 })).json();
-        expect(third.rows.map(key)).toEqual(whole.rows.map(key).slice(6, 9));
+        expect(third.rows.map(labelOf)).toEqual(whole.rows.map(labelOf).slice(6, 9));
     });
 
     test('carries page 1\'s idfs in multi-word cursors', async () => {
         const card = name => ({ name, data: { name, description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
         for (let i = 0; i < 9; i++) await seedCharacterWithFile(`Eta${i}.png`, card(i % 3 === 0 ? `Eta Theta Theta ${i}` : `Eta Theta ${i}`));
-        const request = { filter: { includeGroups: true, search: 'eta theta' }, sort: { field: 'search' }, include: ['rows', 'total'] };
-        const key = row => row.item.avatar;
+        const request = { filter: { lists: ['characters', 'histories'], search: 'eta theta' }, sort: { field: 'search' }, include: ['rows', 'total'] };
         const whole = await (await postJson('/api/characters/query', { ...request, page: 1, pageSize: 20 })).json();
         const followed = [];
         let cursor;
         let firstCursor;
         for (let page = 1; page <= 4; page++) {
             const reply = await (await postJson('/api/characters/query', { ...request, page, pageSize: 3, ...(cursor ? { cursor } : {}) })).json();
-            followed.push(...reply.rows.map(key));
+            followed.push(...reply.rows.map(labelOf));
             cursor = reply.cursor;
             firstCursor ??= cursor;
         }
-        expect(followed).toEqual(whole.rows.map(key));
+        expect(followed).toEqual(whole.rows.map(labelOf));
         expect(firstCursor).toMatch(/^s[^:]+:\d+:[^:,]+,[^:,]+$/);
         const [s, doc, weights] = firstCursor.split(':');
         const wrong = await postJson('/api/characters/query', { ...request, page: 2, pageSize: 3, cursor: `${s}:${doc}:${weights.split(',')[0]}` });
         expect(wrong.status).toBe(400);
         expect((await wrong.json()).reason).toBe('invalid-cursor');
-        const oneWord = await postJson('/api/characters/query', { ...request, filter: { includeGroups: true, search: 'theta' }, page: 2, pageSize: 3, cursor: firstCursor });
+        const oneWord = await postJson('/api/characters/query', { ...request, filter: { lists: ['characters', 'histories'], search: 'theta' }, page: 2, pageSize: 3, cursor: firstCursor });
         expect(oneWord.status).toBe(400);
         expect((await oneWord.json()).reason).toBe('invalid-cursor');
     });

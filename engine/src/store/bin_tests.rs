@@ -281,7 +281,7 @@ fn a_character_vanishes_and_comes_back_the_same() {
         assert_eq!(library::entity_by_key(v, CHARACTER, b"c1.png")?, None);
         assert_eq!(library::counter(v, &key::id(key::MEMBER_COUNT, 10))?, 1);
         assert_eq!(library::counter(v, &key::id(key::MEMBER_COUNT, 11))?, 0);
-        assert_eq!(library::counter(v, &library::count_key(&library::Scope::All, CHARACTER, false))?, 2);
+        assert_eq!(library::counter(v, &library::count_key(&library::Scope::All, library::Listed::Character, false))?, 2);
         assert!(super::library_query::entity(v, 1)?.unwrap().binned);
         assert_eq!(super::library_query::entity(v, 1)?.unwrap().tags, vec![10, 11]);
         assert!(!super::tags::unused(v, 11)?);
@@ -511,6 +511,132 @@ fn a_history_goes_with_its_character_and_comes_back_with_it() {
         let p = key::of(structure);
         assert_eq!(left.keys().filter(|k| k.starts_with(&p)).count(), 0, "structure {structure}");
     }
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_message_in_the_bin_is_read_only_when_asked_for() {
+    let dir = temp_dir("read");
+    let s = Store::open_in(&dir, StoreConfig::default(), pool()).unwrap();
+    s.commit_wait(library()).unwrap();
+    for m in 1..=3 {
+        s.commit_wait(vec![append(m, (m > 1).then(|| m - 1), TREE, 1, false, None)]).unwrap();
+    }
+    s.commit_wait(vec![binned(Thing::Line(2), None, 1)]).unwrap();
+    let there = |binned| {
+        let Js::Arr(got) = s.derived(|v| super::chat_query::messages_with(v, &[1, 2, 3, 4], binned)).unwrap() else {
+            panic!("a list")
+        };
+        got.iter().map(|m| matches!(m, Js::Obj(_))).collect::<Vec<_>>()
+    };
+    assert_eq!(there(false), [true, false, false, false]);
+    assert_eq!(there(true), [true, true, true, false]);
+    s.commit_wait(vec![emptied(Thing::Line(2))]).unwrap();
+    assert_eq!(there(true), [true, false, false, false]);
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn lines_in_the_bin_are_found_by_what_they_were_right_below() {
+    let dir = temp_dir("below");
+    let s = Store::open_in(&dir, StoreConfig::default(), pool()).unwrap();
+    s.commit_wait(library()).unwrap();
+    for (m, p) in [(1, None), (2, Some(1)), (3, Some(1)), (4, Some(1)), (5, Some(2)), (6, Some(5))] {
+        s.commit_wait(vec![append(m, p, TREE, 1, false, None)]).unwrap();
+    }
+    let below = |m| s.derived(|v| hidden_lines::below(v, m)).unwrap().into_iter().collect::<BTreeSet<_>>();
+    let (first, second, inner) = (Thing::Line(3), Thing::Line(4), Thing::Line(6));
+    s.commit_wait(vec![binned(first, None, 1), binned(second, Some(first), 1)]).unwrap();
+    s.commit_wait(vec![binned(inner, None, 2)]).unwrap();
+    assert_eq!([below(1), below(2), below(5)], [[3, 4].into(), [].into(), [6].into()]);
+    let under = |m, p| rec("messageParent", vec![Value::Id(m), Value::Id(p), Value::Absent, Value::Absent]);
+    s.commit_wait(vec![under(6, 2)]).unwrap();
+    assert_eq!([below(2), below(5)], [[6].into(), [].into()]);
+    s.commit_wait(vec![restored(first)]).unwrap();
+    assert_eq!(below(1), [].into());
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+fn moved_to(s: u64, m: u64) -> Record {
+    rec("pointerMove", vec![Value::Id(s), Value::Id(1), Value::Id(m)])
+}
+
+/// Where session `s` is, and whether that history is in the bin.
+fn place(store: &Store, s: u64) -> (Option<(u64, Option<u64>)>, bool) {
+    let Js::Arr(got) = store.derived(|v| super::chat_query::sessions(v, &[s])).unwrap() else { panic!("a list") };
+    let Js::Obj(o) = &got[0] else { panic!("a session") };
+    let binned = o.iter().any(|(k, v)| *k == "binned" && matches!(v, Js::Bool(true)));
+    (store.derived(|v| sessions::session_pointer(v, s)).unwrap(), binned)
+}
+
+#[test]
+fn a_fork_of_a_tab_in_a_binned_history_is_there_with_it() {
+    let fork = |len: u64, at: u64| {
+        rec("sessionFork", vec![Value::Id(3), Value::Id(1), Value::Id(1), Value::UInt(len), Value::UInt(at), Value::Time(9)])
+    };
+    let other = TREE + 1;
+    // Settled before the fork or not
+    for settled in [true, false] {
+        // The line of the last message is deleted before the history or not
+        for line in [false, true] {
+            let dir = temp_dir("fork");
+            let s = Store::open_in(&dir, StoreConfig::default(), pool()).unwrap();
+            s.commit_wait(library()).unwrap();
+            s.commit_wait(vec![create(other, HISTORY, "other"), append(10, None, other, 1, false, None)]).unwrap();
+            s.commit_wait((1..=3).map(|m| append(m, (m > 1).then(|| m - 1), TREE, 1, false, None)).collect()).unwrap();
+            for m in [10, 2, 3] {
+                s.commit_wait(vec![moved_to(1, m)]).unwrap();
+            }
+            settle(&s);
+            hold_background(&s, !settled);
+            if line {
+                s.commit_wait(vec![binned(Thing::Line(3), None, 1)]).unwrap();
+            }
+            let chat = Thing::Entity(TREE);
+            s.commit_wait(vec![binned(chat, None, 2)]).unwrap();
+            if settled {
+                settle(&s);
+            }
+            let at = Some((TREE, Some(if line { 2 } else { 3 })));
+            assert_eq!(place(&s, 1), (at, true));
+            s.commit_wait(vec![fork(3, 3)]).unwrap();
+            assert_eq!(place(&s, 3), (at, true), "settled {settled}, line {line}");
+            hold_background(&s, false);
+            settle(&s);
+            check_tips(&s, "in the bin");
+            s.commit_wait(vec![restored(chat)]).unwrap();
+            settle(&s);
+            check_tips(&s, "restored");
+            assert_eq!(place(&s, 3), (at, false));
+            let tabs = |v: &View| Ok(v.get(&key::id(super::recent_history::AT_ENTRY, at.unwrap().1.unwrap()))?.is_some());
+            assert!(s.derived(tabs).unwrap());
+            let step = |s: &Store| s.derived(|v| sessions::step_target(v, 3, true)).unwrap().map(|(n, _)| n);
+            assert_eq!(step(&s), Some(if line { 1 } else { 2 }));
+            drop(s);
+            fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_fork_from_another_history_than_the_binned_one_is_where_that_step_was() {
+    let dir = temp_dir("fork-other");
+    let s = Store::open_in(&dir, StoreConfig::default(), pool()).unwrap();
+    s.commit_wait(library()).unwrap();
+    let other = TREE + 1;
+    s.commit_wait(vec![create(other, HISTORY, "other"), append(10, None, other, 1, false, None), append(1, None, TREE, 1, false, None)]).unwrap();
+    for m in [1, 10] {
+        s.commit_wait(vec![moved_to(1, m)]).unwrap();
+    }
+    s.commit_wait(vec![binned(Thing::Entity(TREE), None, 1)]).unwrap();
+    let fork = |f, at| rec("sessionFork", vec![Value::Id(f), Value::Id(1), Value::Id(1), Value::UInt(2), Value::UInt(at), Value::Time(9)]);
+    s.commit_wait(vec![fork(2, 2), fork(3, 1)]).unwrap();
+    assert_eq!(place(&s, 2), (Some((other, Some(10))), false));
+    assert_eq!(place(&s, 3), (Some((TREE, Some(1))), true));
+    settle(&s);
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
 }

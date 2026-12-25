@@ -76,8 +76,9 @@ async function post(session, route, body) {
  * @param {{ field: string, order: string }} sort
  * @param {number} pageSize
  */
-function query(session, filter, sort, pageSize) {
-    return post(session, '/api/characters/query', { filter, sort, page: 1, pageSize, include: ['rows', 'total'] });
+async function query(session, filter, sort, pageSize) {
+    const page = await post(session, '/api/characters/query', { filter, sort, page: 1, pageSize, include: ['rows', 'total'] });
+    return { ...page, rows: page.rows.map(row => row.item) };
 }
 
 const totalOf = page => `${page.total}${page.approxTotal ? ' (~)' : ''}`;
@@ -96,12 +97,12 @@ async function main() {
     heading('Totals');
     const nameAsc = { field: 'name', order: 'asc' };
     const characters = await query(session, {}, nameAsc, 1);
-    const both = await query(session, { includeGroups: true }, nameAsc, 1);
+    const histories = await query(session, { lists: ['histories'] }, nameAsc, 1);
     const favCharacters = await query(session, { fav: true }, nameAsc, 1);
-    const favBoth = await query(session, { fav: true, includeGroups: true }, nameAsc, 1);
+    const favHistories = await query(session, { fav: true, lists: ['histories'] }, nameAsc, 1);
     console.log(line('Total characters:', totalOf(characters)));
-    console.log(line('Total groups:', both.approxTotal || characters.approxTotal ? `~${both.total - characters.total}` : both.total - characters.total));
-    console.log(line('Total favorites:', `${totalOf(favCharacters)} characters, ${favBoth.total - favCharacters.total} groups`));
+    console.log(line('Total histories:', totalOf(histories)));
+    console.log(line('Total favorites:', `${totalOf(favCharacters)} characters, ${totalOf(favHistories)} histories`));
     const stats = await post(session, '/api/ui/usageStats.get', { of: 'all' });
     console.log(line('Messages counted:', `${stats.value.counts.userMessages} user, ${stats.value.counts.characterMessages} character`));
 

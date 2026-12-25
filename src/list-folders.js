@@ -1,6 +1,6 @@
 /**
  * Leading rows of the unsearched main character list (folder case "none"): its folders, open and closed. They precede
- * all characters and groups and count as rows for paging, totals and cursors. That list leaves out closed folders'
+ * all characters and histories and count as rows for paging, totals and cursors. That list leaves out closed folders'
  * characters; an open folder's are listed there too. A search or a folder case has no leading rows.
  */
 
@@ -21,9 +21,8 @@ const SCAN_BATCH = 200;
 const COUNT_CAP = 20_000;
 
 /**
- * `members` and the thumbnails are a group row's (`LibraryEngine.withFolderMembers`): the folder's first characters in
- * the list's sort, drawn as a group's collage.
- * @typedef {{ id: string, name: string, thing?: string, count: number, countApprox: boolean, open?: true, members?: string[], avatar_thumbnail?: null, member_thumbnails?: Record<string, string | null>, member_thumbnails_still?: Record<string, string> }} FolderRow
+ * `members`: the folder's first characters in the list's sort (`LibraryEngine.withFolderMembers`), for a collage.
+ * @typedef {{ id: string, name: string, thing?: string, count: number, countApprox: boolean, open?: true, members?: { id: string, avatar: string, thumbnail: string | null, thumbnail_still?: string }[] }} FolderRow
  * @typedef {{ id: string, name: string, thing: string }} ShownFolder the folder a folder case lists
  */
 
@@ -96,7 +95,7 @@ export async function shownFolder(lib, id) {
 /**
  * @typedef {object} ListLead
  * @property {FolderRow[]} rows leading rows of the page
- * @property {{ offset: number, limit: number, cursor: string | undefined }} entities offset, room and cursor for the page's characters and groups
+ * @property {{ offset: number, limit: number, cursor: string | undefined }} entities offset, room and cursor for the page's characters and histories
  * @property {string} [cursor] next page cursor, when the page ends inside the folders
  * @property {{ count: number, approx: boolean }} [total] leading row count for the whole list, if `includeTotal`
  */

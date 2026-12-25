@@ -71,7 +71,18 @@ pub fn doomed(view: &View, tree: u64, m: u64) -> Result<bool, StoreError> {
     if super::hidden_lines::is_hidden(view, tree, m)? {
         return Ok(true);
     }
-    for r in roots(view, tree)? {
+    in_any(view, tree, roots(view, tree)?, m)
+}
+
+/// Whether `m` is in a line that is being deleted or is in the bin on its own, wherever the whole history is.
+pub fn line_doomed(view: &View, tree: u64, m: u64) -> Result<bool, StoreError> {
+    let mut lines = super::hidden_lines::lines_in(view, tree)?;
+    lines.extend(roots(view, tree)?);
+    in_any(view, tree, lines, m)
+}
+
+fn in_any(view: &View, tree: u64, lines: Vec<u64>, m: u64) -> Result<bool, StoreError> {
+    for r in lines {
         if under(view, tree, r, m)? {
             return Ok(true);
         }

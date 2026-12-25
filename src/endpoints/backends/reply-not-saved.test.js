@@ -23,7 +23,7 @@ const { writeAllSettings } = await import('../../settings-store.js');
 const { CompactStreamDecoder } = await import('../../../public/scripts/llamacpp-compact-stream.js');
 const { newSessionKey } = await import('../../chat-engine.js');
 const { SESSION_HEADER } = await import('../../request-session.js');
-const { convertedUser, writeLibraryCard, seedMessages, sessionPath, repliesOf } = await import('../../../tests/converted-user.fixture.js');
+const { convertedUser, writeLibraryCard, seedMessages, sessionPath, repliesOf, replyRequest } = await import('../../../tests/converted-user.fixture.js');
 
 const user = await convertedUser('st-reply-not-saved-test-');
 const { directories } = user;
@@ -163,7 +163,7 @@ async function storeCase({ label, router, settings, format, json, stream, avatar
         return fetch(`${base}/generate`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Generation-Id': id, [SESSION_HEADER]: branch.session },
-            body: JSON.stringify({ owner_id: avatar, character_avatar: avatar, node_id: nodeId, type: 'normal', user_message: { is_user: true, name: 'User', mes: 'When do we leave?' }, user_message_ref: ref, stream }),
+            body: JSON.stringify({ ...await replyRequest(user, { avatar: avatar }), node_id: nodeId, type: 'normal', message: { text: 'When do we leave?' }, message_ref: ref, stream }),
         });
     }
 

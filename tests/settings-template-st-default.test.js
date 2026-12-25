@@ -1,3 +1,4 @@
+/* global BigInt */
 import { describe, test, expect, beforeAll, beforeEach, afterEach, jest } from 'bun:test';
 import { storedTagDefinitions, storedTagNameStyle } from './tag-store-reads.js';
 
@@ -40,6 +41,7 @@ describe('checkForNewContent', () => {
         expect(definitions[0]).toMatchObject({ id: ST_DEFAULT_ID, name: 'ST Default' });
         expect(definitions[0]).not.toHaveProperty('color');
         expect(await storedTagNameStyle(user.store.lib, ST_DEFAULT_ID)).toEqual({ rest: [{ property: 'background-color', value: 'rgba(108, 32, 32, 1)' }] });
-        expect((await user.store.lib.tags.tagIdsFor(['default_Seraphina.png']))['default_Seraphina.png']).toEqual([ST_DEFAULT_ID]);
+        const seraphina = await fixture.characterIn(user.store, 'default_Seraphina.png');
+        expect((await user.store.lib.tags.tagIdsFor([BigInt(seraphina)]))[seraphina]).toEqual([ST_DEFAULT_ID]);
     });
 });

@@ -1,235 +1,115 @@
-import assert from 'node:assert/strict';
-import { afterAll, test } from 'bun:test';
+import { afterAll, expect, test } from 'bun:test';
 
-import { HASH, TYPE } from '../library-codes.js';
-import { References } from './references.js';
-import { matchDefaultsOf } from './key-matching.js';
-import { worldInfoGlobalsOf } from '../../public/scripts/world-info-globals.js';
+import { TYPE } from '../library-codes.js';
+import { lorebookLibrary } from './test-lorebooks.js';
+import { worldbuildingBulkPorts } from './worldbuilding-bulk.js';
 import { worldbuildingEntryPorts } from './worldbuilding-entries.js';
-import { CARD_BOOK_ERROR, worldbuildingWorldPorts } from './worldbuilding-worlds.js';
-import { worldbuildingSearchPorts } from './worldbuilding-search.js';
-import { NOT_IN_CARD_BOOKS, cardEntryAsWorld, cardEntryToStore } from './card-book-entries.js';
-import { CARD_ENTRY_STAYS } from './worldbuilding-entries.js';
-import { convertCharacterBook } from './candidate-resolution.js';
+import { worldbuildingWorldPorts } from './worldbuilding-worlds.js';
 
-const { emptyUser } = await import('../../tests/converted-user.fixture.js');
-const user = await emptyUser('st-worldbuilding-card-book-test-');
-afterAll(() => user.close());
-const lib = user.store.lib;
-const uiUser = /** @type {import('@st/server-ui').User} */ ({ handle: 'u', directories: user.directories });
-const tab = { user: uiUser, session: 's', actsFor: 's', device: null, chat: null };
-const who = { user: uiUser, session: 's' };
-/**
- * Applies `change` against the entry's current version.
- * @param {string} book
- * @param {string} entry
- * @param {import('@st/worldbuilding/server').EntryEdit} change
- */
-const edit = async (book, entry, change) => ports.editEntry(who, book, entry, change, (await ports.readCardSettings(uiUser, book, [entry], false))[0]?.version ?? '0');
-/** @type {Map<string, unknown>} the user's statements of settings */
-const settingValues = new Map();
+const { lib, placesOf, close } = await lorebookLibrary('worldbuilding-card-book-');
+afterAll(close);
+
+const user = /** @type {import('@st/server-ui').User} */ (/** @type {unknown} */ ({ handle: 'u', directories: { root: '' } }));
+const who = { user, session: 's' };
+const libOf = async () => lib;
+const countTokens = async (/** @type {unknown} */ _user, /** @type {string[]} */ texts) => ({ counts: texts.map(text => text.length), key: 'test' });
 const ports = {
-    ...worldbuildingWorldPorts({ libOf: async () => lib, userSetting: async (_user, name) => settingValues.get(name), stateUserSetting: async (_user, name, value) => void settingValues.set(name, value), booksChanged: async (_user, change) => change(), countTokens: async (_user, texts) => ({ counts: texts.map(text => text.length), key: 'test' }) }),
-    ...worldbuildingEntryPorts({
-        libOf: async () => lib,
-        referencesOf: async () => new References(lib, { defaults: matchDefaultsOf(worldInfoGlobalsOf(undefined)) }),
-        countTokens: async (_user, texts) => ({ counts: texts.map(text => text.split(' ').length), key: 'test' }),
-    }),
-    ...worldbuildingSearchPorts({ libOf: async () => lib }),
+    ...worldbuildingWorldPorts({ libOf, countTokens, userSetting: async () => undefined, stateUserSetting: async () => {}, booksChanged: async (_user, change) => change() }),
+    ...worldbuildingEntryPorts({ libOf, countTokens, referencesOf: async () => { throw new Error('reads no references'); } }),
+    ...worldbuildingBulkPorts({ libOf }),
 };
+await lib.store.commit([{ kind: 'entityCreate', entity: lib.nextId++, type: TYPE.user, key: 'u', added: 0 }]);
 
-const holder = lib.nextId++;
-await lib.store.commit([{ kind: 'entityCreate', entity: holder, type: TYPE.user, key: 'u', added: 0 }]);
-
-const book = {
+const cardBook = {
     name: 'Nia\'s notes',
+    description: 'What Nia knows.',
+    extensions: {},
     entries: [
         { id: 0, keys: ['inn', 'Lantern Inn'], secondary_keys: [], comment: 'Lantern Inn', content: 'An inn by the river.', enabled: true, insertion_order: 100, constant: false, selective: false, extensions: { position: 1, display_index: 0, probability: 80, custom: 'kept' }, use_regex: true },
-        { id: 1, keys: ['river'], comment: '', content: 'The river.', enabled: false, insertion_order: 50, extensions: { display_index: 1 } },
+        { id: 1, keys: ['river'], secondary_keys: [], comment: '', content: 'The river.', enabled: false, insertion_order: 50, constant: false, selective: false, extensions: { position: 1, display_index: 1 }, use_regex: true },
     ],
 };
-const card = { spec: 'chara_card_v2', spec_version: '2.0', name: 'Nia', data: { name: 'Nia', description: '', extensions: { world: 'Plain' }, character_book: book } };
-await lib.books.write('Plain', { entries: { 0: { uid: 0, key: ['road'], content: 'A road.' } } });
-await lib.writeCard(user.directories, 'nia', JSON.stringify(card));
-const [nia] = await lib.ids(TYPE.character, ['nia']);
-const character = String(nia);
-const plain = String((await lib.books.find('Plain'))?.id);
 
-const stored = async () => /** @type {any} */ ((await lib.cards(['nia']))[0]).data.character_book;
-const entryIds = async (/** @type {string} */ b) => (await lib.books.storedEntries(BigInt(b))).map(({ entity }) => String(entity.id));
-const read = async (/** @type {string} */ b, /** @type {string} */ e) => /** @type {any} */ (await ports.readEntry(tab, b, e, { mentions: { from: null, pages: 1 }, mentionChecks: 100, textLinkReads: 100 }));
+/**
+ * @param {string} name
+ * @param {Record<string, unknown>} [character_book]
+ */
+async function character(name, character_book = { ...cardBook, name: `${name}'s notes` }) {
+    const card = { spec: 'chara_card_v2', spec_version: '2.0', data: { name, description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [], extensions: {}, character_book } };
+    const { id } = await lib.writeCard({ avatar: `${name}.png` }, JSON.stringify(card));
+    const book = /** @type {string} */ (await ports.characterBook(user, String(id)));
+    return { id, book, place: async (/** @type {number} */ uid) => String((await placesOf(BigInt(book))).get(uid)) };
+}
 
-test('reads a card book entry as upstream does', () => {
-    const [inn, river] = book.entries;
-    assert.deepEqual(Object.values(convertCharacterBook(book).entries), book.entries.map((e, i) => cardEntryAsWorld(e, i)));
-    const world = cardEntryAsWorld(river, 1);
-    assert.equal(world.disable, true);
-    assert.equal(world.order, 50);
-    assert.equal(world.position, 1);
-    assert.equal(cardEntryAsWorld({ keys: [] }, 3).uid, 3);
-    const before = cardEntryAsWorld(inn, 0);
-    assert.deepEqual(cardEntryToStore(inn, before, { ...before, disable: true, order: 5, depth: 2, key: ['inn'], extensions: { ...before.extensions, names: ['inn'] } }), {
-        ...inn,
-        keys: ['inn'],
-        enabled: false,
-        insertion_order: 5,
-        extensions: { ...inn.extensions, depth: 2, names: ['inn'] },
-    });
-    assert.deepEqual(cardEntryToStore(inn, before, { ...before, characterFilter: { isExclude: true, names: ['Nia'], tags: [] } }), { rejected: NOT_IN_CARD_BOOKS('characterFilter') });
+const exportedBook = async (/** @type {bigint} */ id) => /** @type {any} */ ((await lib.wholeCards([id]))[0]).data.character_book;
+
+test('a card\'s lorebook is a world like any other', async () => {
+    const { id, book } = await character('Nia');
+    expect(await ports.readWorld(user, book)).toMatchObject({ id: book, name: 'Nia\'s notes', entries: 2, isGlobal: false, description: 'What Nia knows.' });
+    expect((await ports.readWorlds(user)).map(world => world.id)).toEqual([book]);
+    expect(await ports.renameWorld(who, book, 'Notes')).toBe('ok');
+    expect(await ports.setGlobal(who, [{ book, isGlobal: true }])).toBe('ok');
+    expect(await ports.characterBook(user, String(id))).toBe(book);
+    expect((await exportedBook(id)).name).toBe('Notes');
+    expect(await ports.duplicateWorld(who, book)).toHaveProperty('book');
 });
 
-test('opens the character book as an unlisted world', async () => {
-    const id = await ports.characterBook(uiUser, character);
-    assert.ok(id !== null);
-    assert.equal(await ports.characterBook(uiUser, plain), null);
-    assert.deepEqual(await ports.readWorld(uiUser, id), {
-        id, name: 'Nia\'s notes', entries: 2, isGlobal: false, nameSuggestion: { entries: 1, example: (await ports.labelEntries(uiUser, id, [(await entryIds(id))[0]]))[0], running: null, marked: 0 },
-        picture: null, description: '', descriptionTokens: 0, descriptionTokensKey: null, cameWith: { thing: character, text: 'Nia', labelKind: 'name' },
-    });
-    assert.equal((await ports.readWorld(uiUser, plain))?.cameWith, null);
-    assert.equal(await ports.openWorld(who, id), id);
-    assert.equal(await ports.openWorld(who, null), plain, 'opening card book leaves last-opened world unchanged');
-    assert.deepEqual((await ports.readWorlds(uiUser)).map(w => w.name), ['Plain']);
-    for (const rejected of [
-        await ports.renameWorld(who, id, 'Other'),
-        await ports.duplicateWorld(who, id),
-        await ports.setGlobal(who, [{ book: id, isGlobal: true }]),
-    ]) assert.deepEqual(rejected, { rejected: CARD_BOOK_ERROR });
-    const exported = /** @type {{ fileName: string, json: string }} */ (await ports.exportWorld(uiUser, id));
-    assert.equal(exported.fileName, 'Nia\'s notes.json');
-    const file = JSON.parse(exported.json);
-    assert.equal(file.name, 'Nia\'s notes');
-    assert.deepEqual(Object.values(file.entries).map(entry => /** @type {any} */ (entry).content).sort(), ['An inn by the river.', 'The river.'].sort());
-    const [inn] = await entryIds(id);
-    assert.deepEqual(await ports.moveEntryToWorld(who, id, inn, plain), { rejected: CARD_ENTRY_STAYS });
-    assert.deepEqual(await ports.moveEntryToWorld(who, plain, (await entryIds(plain))[0], id), { rejected: CARD_ENTRY_STAYS });
-    assert.deepEqual((await ports.findEntries(uiUser, { book: id, query: 'river', limit: 5 })).entries.map(e => e.label.text), ['The river.']);
+test('a character without a lorebook, or something else, has no world', async () => {
+    const { id } = await lib.writeCard({ avatar: 'Ivo.png' }, JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Ivo', extensions: {} } }));
+    expect(await ports.characterBook(user, String(id))).toBeNull();
+    expect(await ports.characterBook(user, (await ports.readWorlds(user))[0].id)).toBeNull();
 });
 
-test('writes character book edits to the card fields', async () => {
-    const id = /** @type {string} */ (await ports.characterBook(uiUser, character));
-    const [inn, river] = await entryIds(id);
-    const entry = await read(id, river);
-    assert.equal(entry.text, 'The river.');
-    assert.equal(entry.settings.disable, true);
-    assert.equal(entry.settings.order, 50);
-    const [before] = await lib.entities([nia]);
-    const hashBefore = before?.hashes.find(h => h.which === HASH.identity)?.hash.toString('hex');
+test('the exported card has what was changed in its world, in the card\'s own fields', async () => {
+    const { id, book, place } = await character('Oda');
+    const edit = async (/** @type {number} */ uid, /** @type {import('@st/worldbuilding/server').EntryEdit} */ change) => expect(await ports.editEntry(who, book, await place(uid), change, null, 'everywhere')).toHaveProperty('undo');
+    await edit(0, { change: 'text', text: 'An inn by the bridge.' });
+    await edit(0, { change: 'title', title: 'The Lantern' });
+    await edit(0, { change: 'setKeyAs', key: 'Lantern Inn', as: 'name' });
+    await edit(1, { change: 'settings', fields: { disable: false, order: 7, probability: 40 } });
+    await ports.createEntry(who, book, { after: await place(1), name: 'Bridge', relation: null }, 100);
 
-    assert.equal(await edit(id, inn, { change: 'text', text: 'An inn by the bridge.' }), 'ok');
-    assert.equal(await edit(id, inn, { change: 'title', title: 'The Lantern' }), 'ok');
-    assert.equal(await edit(id, inn, { change: 'setKeyAs', key: 'Lantern Inn', as: 'name' }), 'ok');
-    assert.equal(await edit(id, river, { change: 'settings', fields: { disable: false, order: 7, probability: 40 } }), 'ok');
-    assert.deepEqual(await edit(id, river, { change: 'settings', fields: { characterFilter: { isExclude: false, names: ['Nia'], tags: [] } } }), { rejected: NOT_IN_CARD_BOOKS('characterFilter') });
-    const made = await ports.createEntry(who, id, { after: river, name: 'Bridge', relation: null }, 100);
-    assert.ok(typeof made === 'object' && 'entry' in made);
+    const { entries } = await exportedBook(id);
+    expect(entries[0]).toMatchObject({ ...cardBook.entries[0], comment: 'The Lantern', content: 'An inn by the bridge.', extensions: { ...cardBook.entries[0].extensions, names: ['Lantern Inn'] } });
+    expect(entries[1]).toMatchObject({ ...cardBook.entries[1], enabled: true, insertion_order: 7, extensions: { display_index: 1, probability: 40 } });
+    expect(entries[2]).toMatchObject({ id: 2, keys: ['Bridge'], enabled: true, extensions: { display_index: 2, names: ['Bridge'] } });
+    for (const entry of entries) for (const field of ['key', 'uid', 'disable', 'order', 'displayIndex']) expect(entry).not.toHaveProperty(field);
+});
 
-    const exported = await stored();
-    assert.equal(exported.name, 'Nia\'s notes');
-    assert.deepEqual(exported.entries[0], { ...book.entries[0], keys: ['inn', 'Lantern Inn'], comment: 'The Lantern', content: 'An inn by the bridge.', extensions: { ...book.entries[0].extensions, names: ['Lantern Inn'] } });
-    assert.deepEqual(exported.entries[1], { ...book.entries[1], enabled: true, insertion_order: 7, extensions: { display_index: 1, probability: 40 } });
-    const bridge = exported.entries[2];
-    assert.equal(bridge.id, 2);
-    assert.deepEqual(bridge.keys, ['Bridge']);
-    assert.deepEqual(bridge.extensions.names, ['Bridge']);
-    assert.equal(bridge.extensions.display_index, 2);
-    assert.equal(bridge.enabled, true);
-    for (const e of exported.entries) for (const field of ['key', 'uid', 'disable', 'order', 'displayIndex']) assert.ok(!(field in e), `no ${field} in card entry`);
-    assert.equal((await read(id, made.entry)).label.text, 'Bridge');
+test('relations and their order go with the card and come back with it', async () => {
+    const { id, book, place } = await character('Una', {
+        name: 'Una\'s notes', extensions: {}, entries: [0, 1, 2, 3].map(uid => ({ id: uid, keys: [`k${uid}`], content: `c${uid}`, enabled: true, insertion_order: 1, extensions: {} })),
+    });
+    const kind = /** @type {number} */ (await lib.books.createRelationKind(BigInt(book), 'is in'));
+    const target = BigInt(await place(0));
+    for (const uid of [3, 1, 2]) {
+        expect(await lib.books.changeRelation(BigInt(book), { change: 'add', entry: BigInt(await place(uid)), kind, target, after: null, before: null, weak: false }, 100)).toHaveProperty('unreachableLoops');
+    }
+    const exported = await exportedBook(id);
+    expect(exported.relationKinds).toEqual([{ id: kind, name: 'is in' }]);
+    expect(exported.relationOrder).toEqual([{ kind, target: 0, entries: [3, 1, 2] }]);
 
-    const [after] = await lib.entities([nia]);
-    assert.notEqual(after?.hashes.find(h => h.which === HASH.identity)?.hash.toString('hex'), hashBefore, 'card hash covers its book');
+    const again = await character('Una again', JSON.parse(JSON.stringify(exported)));
+    expect((await exportedBook(again.id)).relationOrder).toEqual(exported.relationOrder);
+});
 
-    const gone = await ports.deleteEntry(who, id, river);
-    assert.ok(typeof gone === 'object' && 'label' in gone);
-    assert.deepEqual((await stored()).entries.map((/** @type {any} */ e) => e.id), [0, 2]);
-    assert.deepEqual(await ports.restoreEntry(who, id, river), { unreachableLoops: [] });
+test('many of its entries are changed at once, and put in another world', async () => {
+    const { id, book } = await character('Pia');
+    const other = /** @type {{ book: string }} */ (await ports.createWorld(who, 'Shared'));
+    const all = { book, base: /** @type {const} */ ('matching'), filter: null, except: [] };
+    expect(await ports.startBulk(who, all, { set: { order: 3 }, scope: 'everywhere' }, 100)).toEqual({ unreachableLoops: [] });
+    expect(await ports.startBulk(who, all, { putIn: other.book }, 100)).toEqual({ unreachableLoops: [] });
     await lib.books.jobs.settled();
-    assert.deepEqual((await stored()).entries.map((/** @type {any} */ e) => e.id).sort(), [0, 1, 2]);
+    expect((await exportedBook(id)).entries.map((/** @type {any} */ entry) => entry.insertion_order)).toEqual([3, 3]);
+    expect((await ports.readWorld(user, other.book))?.entries).toBe(2);
 });
 
-test('rejects a bulk change of the character book', async () => {
-    const id = BigInt(/** @type {string} */ (await ports.characterBook(uiUser, character)));
-    const all = { selected: { world: /** @type {const} */ (true) }, except: [] };
-    assert.deepEqual(await lib.books.startBulk(id, all, { set: { disable: true } }, 100), { rejected: 'A character\'s own lorebook is changed one entry at a time.' });
-});
-
-test('exports character book relations with the card', async () => {
-    const id = BigInt(/** @type {string} */ (await ports.characterBook(uiUser, character)));
-    const kind = await lib.books.createRelationKind(id, 'is in');
-    assert.equal(typeof kind, 'number');
-    const [inn, river] = (await entryIds(String(id))).map(BigInt);
-    assert.deepEqual(await lib.books.changeRelation(id, { change: 'add', entry: inn, kind: /** @type {number} */ (kind), target: river, after: null, before: null, weak: false }, 100), { unreachableLoops: [] });
-    const exported = await stored();
-    assert.deepEqual(exported.relationKinds, [{ id: kind, name: 'is in' }]);
-    assert.deepEqual(exported.entries[0].extensions.relations.map((/** @type {any} */ r) => [r.kind, r.target]), [[kind, 1]]);
-    const entry = await read(String(id), String(inn));
-    assert.deepEqual(entry.relations.map((/** @type {any} */ r) => r.kindName), ['is in']);
-});
-
-test('commits the card hash and size with every write', async () => {
-    const card = { spec: 'chara_card_v2', spec_version: '2.0', name: 'Ivo', data: { name: 'Ivo', description: '', character_book: { entries: [{ id: 0, keys: ['harbour'], content: 'The harbour.', enabled: true, insertion_order: 100, extensions: {} }, { id: 1, keys: ['ferry'], content: 'The ferry.', enabled: true, insertion_order: 100, extensions: {} }] } } };
-    await lib.writeCard(user.directories, 'ivo', JSON.stringify(card));
-    const [ivo] = await lib.ids(TYPE.character, ['ivo']);
-    const ivoId = /** @type {bigint} */ (ivo);
-    const id = /** @type {string} */ (await ports.characterBook(uiUser, String(ivo)));
-    const [harbour, ferry] = await entryIds(id);
-    const { computeContentIdentityHash } = await import('../card-identity-hash.js');
-    const { calculateDataSize } = await import('../character-shallow.js');
-    const { getCharaCardV2 } = await import('../character-card-normalize.js');
-    /** @type {string[]} */
-    const apart = [];
-    let commits = 0;
-    const commit = lib.store.commit.bind(lib.store);
-    lib.store.commit = async (/** @type {object[]} */ records) => {
-        const done = await commit(records);
-        commits++;
-        const [e] = await lib.entities([ivoId]);
-        const now = /** @type {any} */ ((await lib.cards(['ivo']))[0]);
-        if (e?.hashes.find(h => h.which === HASH.identity)?.hash.toString('hex') !== computeContentIdentityHash(now)) apart.push(`hash after commit ${commits}`);
-        if (e?.dataSize !== calculateDataSize(getCharaCardV2(now, false).data ?? {})) apart.push(`size after commit ${commits}`);
-        return done;
-    };
-    try {
-        assert.equal(await edit(id, harbour, { change: 'text', text: 'The old harbour.' }), 'ok');
-        assert.equal(await edit(id, harbour, { change: 'title', title: 'Harbour' }), 'ok');
-        assert.equal(await edit(id, harbour, { change: 'addKeys', keys: ['quay'], as: 'trigger' }), 'ok');
-        assert.equal(await edit(id, ferry, { change: 'settings', fields: { order: 3 } }), 'ok');
-        const made = await ports.createEntry(who, id, { after: ferry, name: 'Pier', relation: null }, 100);
-        assert.ok(typeof made === 'object' && 'entry' in made);
-        const kind = await lib.books.createRelationKind(BigInt(id), 'near');
-        assert.deepEqual(await lib.books.changeRelation(BigInt(id), { change: 'add', entry: BigInt(ferry), kind: /** @type {number} */ (kind), target: BigInt(harbour), after: null, before: null, weak: false }, 100), { unreachableLoops: [] });
-        assert.ok(typeof (await ports.deleteEntry(who, id, made.entry)) === 'object');
-        assert.deepEqual(await ports.restoreEntry(who, id, made.entry), { unreachableLoops: [] });
-        await lib.books.jobs.settled();
-    } finally {
-        lib.store.commit = commit;
-    }
-    assert.ok(commits >= 9);
-    assert.deepEqual(apart, []);
-});
-
-test('deletes the character book from the card in one commit', async () => {
-    const card = { spec: 'chara_card_v2', spec_version: '2.0', name: 'Oda', data: { name: 'Oda', description: '', character_book: { entries: [{ id: 0, keys: ['x'], content: 'X.', enabled: true, insertion_order: 100, extensions: {} }] } } };
-    await lib.writeCard(user.directories, 'oda', JSON.stringify(card));
-    const [oda] = await lib.ids(TYPE.character, ['oda']);
-    const id = /** @type {string} */ (await ports.characterBook(uiUser, String(oda)));
-    const commits = [];
-    const commit = lib.store.commit.bind(lib.store);
-    lib.store.commit = async (/** @type {object[]} */ records) => {
-        commits.push(records);
-        return commit(records);
-    };
-    try {
-        assert.equal(await ports.deleteWorld(who, id), 'ok');
-    } finally {
-        lib.store.commit = commit;
-    }
-    assert.equal(commits.length, 1);
-    assert.equal(/** @type {any} */ ((await lib.cards(['oda']))[0]).data.character_book, undefined);
-    assert.equal(await ports.characterBook(uiUser, String(oda)), null);
-    const [after] = await lib.entities([oda]);
-    const { computeContentIdentityHash } = await import('../card-identity-hash.js');
-    assert.equal(after?.hashes.find(h => h.which === HASH.identity)?.hash.toString('hex'), computeContentIdentityHash(/** @type {any} */ ((await lib.cards(['oda']))[0])));
-    assert.equal(await ports.deleteWorld(who, id), 'missing');
+test('a deleted lorebook leaves the card without one until it is restored', async () => {
+    const { id, book } = await character('Rho');
+    expect(await ports.deleteWorld(who, book)).toBe('ok');
+    expect([await ports.characterBook(user, String(id)), await exportedBook(id)]).toEqual([null, undefined]);
+    expect(await ports.deleteWorld(who, book)).toBe('missing');
+    expect(await ports.restoreWorld(who, book)).toBe('ok');
+    expect(await ports.characterBook(user, String(id))).toBe(book);
+    expect((await exportedBook(id)).entries).toHaveLength(2);
 });

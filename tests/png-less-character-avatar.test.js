@@ -9,8 +9,6 @@ let server;
 let baseUrl;
 let defaultAvatarBytes;
 
-/** @type {import('../src/users.js').UserDirectoryList} */
-let directories;
 
 const originalCwd = process.cwd();
 
@@ -40,7 +38,6 @@ afterAll(async () => {
 
 beforeEach(async () => {
     user = await (await import('./converted-user.fixture.js')).emptyUser('st-png-less-avatar-test-');
-    ({ directories } = user);
     globalThis.DATA_ROOT = user.dataRoot;
 });
 
@@ -49,7 +46,7 @@ afterEach(() => user.close());
 async function seedPngLessCharacter(avatar) {
     const name = avatar.replace(/\.png$/, '');
     const card = { name, spec: 'chara_card_v2', spec_version: '2.0', data: { name, extensions: {} } };
-    await user.store.lib.writeCard(directories, avatar, JSON.stringify(card));
+    await user.store.lib.writeCard({ avatar }, JSON.stringify(card));
 }
 
 async function getBytes(urlPath) {

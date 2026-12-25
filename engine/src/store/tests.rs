@@ -574,7 +574,7 @@ fn derived(s: &Store, entities: std::ops::Range<u64>) -> Vec<(Vec<u8>, Vec<u8>)>
         }
     }
     for e in entities {
-        for f in 0..12 {
+        for f in 0..11 {
             let t = s
                 .text(e, &FieldRef::Code(kinds::test_codes::LIBRARY + f))
                 .unwrap();

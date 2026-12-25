@@ -169,14 +169,17 @@ describe('/api/users avatar', () => {
         expect((await get('', String(listed?.avatar))).status).toBe(200);
     });
 
-    test('me: shows the default_persona image uncropped without an account avatar', async () => {
+    test('me: shows whom the user plays, uncropped, without an account avatar', async () => {
         await account('dave');
         const directories = users.getUserDirectories('dave');
-        fs.writeFileSync(path.join(directories.root, 'settings.json'), JSON.stringify({ power_user: { default_persona: 'face.png' } }));
         const image = await png(40, 60);
-        fs.writeFileSync(path.join(directories.avatars, 'face.png'), image);
-        const { writePersonaImage } = await import('../src/image-entities.js');
-        await writePersonaImage((await stores.userStore(directories, 'dave')).lib, 'face.png', image, { x: 0, y: 0, width: 20, height: 30 });
+        const store = await stores.userStore(directories, 'dave');
+        const { characterIn, writeCardWithImage } = await import('./converted-user.fixture.js');
+        await writeCardWithImage({ directories, store }, 'face.png', JSON.stringify({ name: 'Face', data: { name: 'Face' } }), image);
+        const { openSettingsDocument } = await import('../src/settings-document.js');
+        const { settingsDocumentOf } = await import('../src/settings-documents.js');
+        await openSettingsDocument(directories, 'dave');
+        await settingsDocumentOf(directories).statePlace({ level: 'user' }, { set: { persona: await characterIn(store, 'face.png') } }, { actor: null });
 
         const shown = await me('dave');
         expect(shown.avatar).toBe(`/api/users/avatar/dave/s${identity.stillHash(image)}.c120x120.full.webp`);

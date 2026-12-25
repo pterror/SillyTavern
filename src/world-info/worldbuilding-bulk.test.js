@@ -3,10 +3,9 @@ import { afterAll, test } from 'bun:test';
 
 import { SELECTION_WALK_STEPS as WALK } from '@st/worldbuilding/protocol';
 
-const { emptyUser } = await import('../../tests/converted-user.fixture.js');
+const { lorebookLibrary } = await import('./test-lorebooks.js');
 const { RELATION_CHANGES_PER_STEP } = await import('../world-info-engine.js');
-const user = await emptyUser('st-worldbuilding-bulk-test-');
-const lib = user.store.lib;
+const { lib, placesOf, close } = await lorebookLibrary('st-worldbuilding-bulk-test-');
 
 const IN = 1;
 const KINDS = [{ id: IN, name: 'in' }];
@@ -24,8 +23,8 @@ const entry = (uid, content, relations) => ({
 const write = async (name, entries) => {
     await lib.books.write(name, { relationKinds: KINDS, entries: Object.fromEntries(entries.map(e => [e.uid, e])) });
     const { id: book } = await lib.books.find(name);
-    const ids = new Map((await lib.books.storedEntries(book)).map(({ entity }) => [Number(entity.key.split(':')[1]), String(entity.id)]));
-    return { book, id: (/** @type {number} */ uid) => /** @type {string} */ (ids.get(uid)) };
+    const ids = await placesOf(book);
+    return { book, id: (/** @type {number} */ uid) => String(ids.get(uid)) };
 };
 
 const entriesOf = async name => (await lib.books.read(name)).entries;
@@ -143,30 +142,30 @@ test('reports loops from job steps and resumes on store open', async () => {
 });
 
 afterAll(async () => {
-    await user.close();
+    await close();
 });
 
-test('copies selected entries to another world without relations', async () => {
+test('puts selected entries in another world without their relations', async () => {
     const count = RELATION_CHANGES_PER_STEP + 3;
     const from = await write('Shelf', [entry(0, 'the hub'), ...Array.from({ length: count }, (_, i) => entry(i + 1, `book ${i + 1}`, [{ kind: IN, target: 0 }]))]);
     const to = await write('Library', [entry(0, 'already here')]);
     const all = { selected: { world: true }, except: [from.id(0)] };
 
-    assert.deepEqual(await lib.books.startBulk(from.book, all, { copyToWorld: String(to.book) }, LOOPS), { unreachableLoops: [] });
+    assert.deepEqual(await lib.books.startBulk(from.book, all, { putIn: String(to.book) }, LOOPS), { unreachableLoops: [] });
     await lib.books.jobs.settled();
     const copied = await entriesOf('Library');
     assert.equal(Object.keys(copied).length, count + 1);
-    assert.equal(Object.keys(await entriesOf('Shelf')).length, count + 1, 'copy leaves entries in place');
+    assert.equal(Object.keys(await entriesOf('Shelf')).length, count + 1, 'they stay in the first world too');
     const contents = Object.values(copied).map(e => e.content);
     assert.ok(contents.includes('book 1') && contents.includes(`book ${count}`));
-    assert.equal(Object.values(copied).some(e => (e.extensions?.relations ?? []).length > 0), false, 'copy has no relations');
-    assert.equal(new Set(Object.keys(copied)).size, count + 1, 'each copy has its own key');
+    assert.equal(Object.values(copied).some(e => (e.extensions?.relations ?? []).length > 0), false, 'relations stay behind');
+    assert.equal(new Set(Object.keys(copied)).size, count + 1, 'each has its own key there');
 
     const some = { selected: { entries: [from.id(1), from.id(2)] }, except: [] };
     assert.deepEqual(await lib.books.startBulk(from.book, some, { moveToWorld: String(to.book) }, LOOPS), { unreachableLoops: [] });
     const left = await entriesOf('Shelf');
     assert.equal('1' in left || '2' in left, false, 'move removes entries from source world');
-    assert.equal(Object.keys(await entriesOf('Library')).length, count + 3);
+    assert.equal(Object.keys(await entriesOf('Library')).length, count + 1, 'they were there already');
 
     assert.deepEqual(await lib.books.startBulk(from.book, some, { moveToWorld: String(from.book) }, LOOPS), { rejected: 'The entries are already in that world.' });
 });
@@ -209,7 +208,7 @@ test('restores exactly what a delete took on undo', async () => {
     await lib.books.jobs.settled();
     const other = await del({ entries: [shelf.id(count)] }, { user: 'u', session: 'other-tab' });
     const single = await lib.books.newDeleteSet();
-    await lib.books.deleteEntryById(shelf.book, BigInt(shelf.id(count + 1)), tab, single);
+    await lib.books.removeEntry(shelf.book, BigInt(shelf.id(count + 1)), 'delete', tab, single);
     assert.deepEqual(Object.keys(await entriesOf('Undo')), [String(count + 2)]);
 
     const first = await lib.books.restoreSet(shelf.book, many, tab);

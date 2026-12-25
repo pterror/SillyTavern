@@ -1,7 +1,6 @@
 import { characterBasename, isCharacterFilename, characterImageExtensions } from '../../public/scripts/character-filename.js';
 import path from 'node:path';
-import { displayedMacroValues } from '../message-macros.js';
-import { cardTokenCounts, greetingTokenCount } from '../card-token-counts.js';
+import { cardTokenCounts } from '../card-token-counts.js';
 import fs from 'node:fs';
 import { promises as fsPromises } from 'node:fs';
 import { Buffer } from 'node:buffer';
@@ -14,49 +13,46 @@ import yaml from 'yaml';
 import { cardImage, PNG_SIGNATURE } from '../card-image.js';
 import storage from 'node-persist';
 
-import { default as validateAvatarUrlMiddleware, getFileNameValidationFunction, forbiddenRegExp } from '../middleware/validateFileName.js';
 import { deepMerge, humanizedDateTime, isPlainObject, tryParse, getConfigValue, mutateJsonString, clientRelativePath, getUniqueName, sanitizeSafeCharacterReplacements, getArrayBufferSlice, uuidv7, writeBackpressured } from '../util.js';
 import { TavernCardValidator } from '../validator/TavernCardValidator.js';
 import { importFailure, NO_CARD_DATA } from '../character-import-error.js';
 import { cardExtension, nativeCardMime, parse, writeInFormat } from '../character-card-parser.js';
 import { getCharaCardV2, convertToV2, readFromV2, charaFormatData, unsetPrivateFields, omitInstallLocalFields, omitFavField, omitChatField, withV2FieldsOnTop } from '../character-card-normalize.js';
-import { calculateDataSize, toShallow } from '../character-shallow.js';
+import { calculateDataSize } from '../character-shallow.js';
 import { assignThumbnails, cropOf, normalizeCrop, thumbnailsOf } from '../thumbnail-urls.js';
-import { avatarRefString } from '../avatar-refs.js';
 import { importRisuSprites, importChubRelatedLorebooks } from '../card-import-extras.js';
 import { ByafParser } from '../byaf.js';
 import { CharXParser, persistCharXAssets } from '../charx.js';
 import cacheBuster from '../middleware/cacheBuster.js';
 import { getAtPath, getStringHash, normalizeFav, setAtPath } from '../../public/scripts/hash-utils.js';
-import { DamagedItem, damageMessage, idOfDamaged, sentDamaged } from '../damaged.js';
+import { DamagedItem, damageMessage, sentDamaged } from '../damaged.js';
 import { applyGreetingsModelToCard } from '../greeting-list.js';
 import { defaultPositionOf, greetingOperation, hashGreetingText } from '../greeting-ops.js';
-import { cardGreetingListOf, greetingEditOwner, firstMessageState } from '../first-message-state.js';
-import { countedFirstMessageState, countSent } from '../message-count-service.js';
-import { showGreeting } from '../tab-views.js';
+import { cardGreetingListOf } from '../first-message-state.js';
+import { relinkCardFirstMessages } from '../relink-card-first-messages.js';
 import { withSearchTiming } from '../search-timing.js';
 import { requestStore, userStore } from '../user-stores.js';
-import { FIELD, HASH, TYPE } from '../library-engine.js';
-import { convertedFileKey } from '../library-codes.js';
+import { FIELD, HASH, listsOf, TYPE } from '../library-engine.js';
+import { LISTS } from '../library-codes.js';
+import { characterLinks } from '../character-links.js';
+import { PLACE_FIELD } from '../settings-places.js';
+import { deleteCharacters, deletedPictures, isDeletedPicture } from '../bin.js';
 import { avatarFile, avatarImage, avatarPathOf, repairAvatarExtension, inAvatarLane, linkWithAvatar, writeWithAvatar } from '../character-avatars.js';
 import { writeUserImage } from '../image-entities.js';
-import { droppedOf } from '../chat-request.js';
-import { requestSession, requireSessionHeader, sessionHeaderOf } from '../request-session.js';
-import { settingsContextOf } from '../settings-reads.js';
-import { settingsDocumentOf } from '../settings-documents.js';
+import { requireSessionHeader, sessionHeaderOf } from '../request-session.js';
+import { VIEW_LISTS } from '../saved-views.js';
+import { idIn, idsIn, settingsContextOf } from '../settings-reads.js';
 import { pageNameStyles, tabs, uiUser } from '../ui-wiring.js';
+import { readReasoningFormat, splitImportedReasoning } from '../reply-reasoning.js';
+import { importUpstreamChat } from '../upstream-chat.js';
 import { tagNameStyles } from './tags.js';
 import { CANDIDATE_NAME_STYLES, LIST_NAME_STYLES } from '../../public/scripts/name-scopes.js';
 
-import { groupDigests, groupObjects } from './groups.js';
 import { FOLDER_ORDERS, isFolderCursor, listLead, shownFolder } from '../list-folders.js';
-import { readReasoningFormat, splitImportedReasoning } from '../reply-reasoning.js';
 
 const DRAWING_LISTS = new Set([LIST_NAME_STYLES, CANDIDATE_NAME_STYLES]);
 
-// Use shallow character data for the character list
-const useShallowCharacters = !!getConfigValue('performance.lazyLoadCharacters', false, 'boolean');
-export const FULL_BATCH_MAX = 200;
+const FULL_BATCH_MAX = 200;
 const useDiskCache = !!getConfigValue('performance.useDiskCache', true, 'boolean');
 
 class DiskCache {
@@ -216,40 +212,33 @@ export async function readCharacterData(inputFile, inputFormat = 'png', precompu
 /**
  * Card JSON from the library store. For a file not yet imported, use readCharacterData().
  * @param {import('../users.js').UserDirectoryList} directories
- * @param {string} avatar Avatar filename, e.g. `Alice.png`
+ * @param {bigint} character
  * @returns {Promise<string|undefined>} undefined if not found
  */
-export async function readCardContent(directories, avatar) {
-    const [card] = await (await userStore(directories)).lib.cards([avatar]);
-    return card === null || card === undefined ? undefined : JSON.stringify(withV2FieldsOnTop(card));
+async function readCardContent(directories, character) {
+    const { lib } = await userStore(directories);
+    const [card] = await lib.character(character, { fields: [], lists: [] }) === null ? [null] : await lib.cards([character]);
+    return card === null ? undefined : JSON.stringify(withV2FieldsOnTop(card));
 }
 
 /**
  * @param {import('../users.js').UserDirectoryList} directories
- * @param {string} avatar
- * @returns {Promise<string[]>}
- */
-export async function readExtraBooks(directories, avatar) {
-    return (await userStore(directories)).lib.extraBookNames(avatar);
-}
-
-/**
- * @param {import('../users.js').UserDirectoryList} directories
- * @param {string} avatar
+ * @param {bigint} character
  * @param {'png' | 'webp' | 'jpeg'} [format]
  * @returns {Promise<{ buffer: Buffer, cardJson: string }|null>}
  */
-export async function materializeCard(directories, avatar, format = 'png') {
+export async function materializeCard(directories, character, format = 'png') {
     const { lib } = await userStore(directories);
-    const file = await avatarPathOf(lib, directories, avatar);
-    const cardJson = await readCardContent(directories, avatar);
+    const [avatar] = await lib.avatars([character]);
+    const file = avatar === null ? null : await avatarPathOf(lib, directories, avatar);
+    const cardJson = await readCardContent(directories, character);
     if (file === null || cardJson === undefined) return null;
     return { buffer: writeInFormat(await cardImage(await fsPromises.readFile(file), format), cardJson), cardJson };
 }
 
 /**
  * @param {import('express').Request} request
- * @param {string} avatar
+ * @param {bigint | { avatar: string, lists?: readonly string[] }} target the character, or what to make one with
  * @param {string} data
  * @param {object} [o]
  * @param {string|Buffer|null} [o.image] null: no image and no crop; undefined: keep the stored image
@@ -260,28 +249,35 @@ export async function materializeCard(directories, avatar, format = 'png') {
  * @param {{ from: string, pastChats: boolean }} [o.renamed]
  * @param {import('../greeting-items.js').GreetingModel} [o.greetings]
  * @param {string[]} [o.dropped] out: texts of duplicate greetings, which are not stored
- * @returns {Promise<void>}
+ * @returns {Promise<bigint>} the character
  * @throws {ImageReadError}
  */
-async function writeCharacter(request, avatar, data, { image, crop, contentHash = null, fav, dateAdded, renamed, greetings, dropped } = {}) {
+async function writeCharacter(request, target, data, { image, crop, contentHash = null, fav, dateAdded, renamed, greetings, dropped } = {}) {
     const directories = request.user.directories;
     const { lib } = await userStore(directories);
     const options = { contentHash, ...(fav === undefined ? {} : { fav }), ...(dateAdded === undefined ? {} : { dateAdded }), ...(renamed === undefined ? {} : { renamed }), ...(greetings === undefined ? {} : { greetings }) };
-    const note = (/** @type {{ dropped: string[] }} */ written) => {
+    const known = typeof target === 'bigint' ? await lib.character(target) : null;
+    if (typeof target === 'bigint' && known === null) throw new Error(`there is no character ${target}`);
+    const avatar = typeof target === 'bigint' ? /** @type {import('../library-engine.js').StoredEntity} */ (known).key : target.avatar;
+    /** @type {bigint | undefined} */
+    let character;
+    const write = async (/** @type {string} */ card, /** @type {object} */ more = {}) => {
+        const written = await lib.writeCard(target, card, { ...options, ...more });
         dropped?.push(...written.dropped);
+        character = written.id;
         return written;
     };
+    const written = () => /** @type {bigint} */ (character);
     if (image === undefined) {
-        const kept = crop === undefined ? cropOf(await lib.entity(TYPE.character, avatar)) : crop;
-        note(await lib.writeCard(directories, avatar, cardWithCrop(data, kept), options));
-        return;
+        await write(cardWithCrop(data, crop === undefined ? cropOf(known) : crop));
+        return written();
     }
     if (image === null) {
         await inAvatarLane(lib, avatar, async () => {
-            note(await lib.writeCard(directories, avatar, cardWithCrop(data, null), { ...options, avatarIdentityHash: null, animatedHash: null }));
+            await write(cardWithCrop(data, null), { avatarIdentityHash: null, animatedHash: null });
             fs.rmSync(avatarFile(directories, avatar), { force: true });
         });
-        return;
+        return written();
     }
     const withCrop = cardWithCrop(data, crop);
     let stored;
@@ -295,12 +291,13 @@ async function writeCharacter(request, avatar, data, { image, crop, contentHash 
     }
     if (typeof image === 'string' && original) {
         const { avatarIdentityHash, animatedHash } = stored;
-        await linkWithAvatar(lib, directories, avatar, image, async () => note(await lib.writeCard(directories, avatar, withCrop, { ...options, avatarIdentityHash, animatedHash })), undefined, cardExtension(stored.image));
-        return;
+        await linkWithAvatar(lib, directories, avatar, image, () => write(withCrop, { avatarIdentityHash, animatedHash }), undefined, cardExtension(stored.image));
+        return written();
     }
-    await writeWithAvatar(lib, directories, avatar, stored, async () => note(await lib.writeCard(directories, avatar, withCrop, {
-        ...options, avatarIdentityHash: stored.avatarIdentityHash, animatedHash: stored.animatedHash,
-    })));
+    await writeWithAvatar(lib, directories, avatar, stored, () => write(withCrop, {
+        avatarIdentityHash: stored.avatarIdentityHash, animatedHash: stored.animatedHash,
+    }));
+    return written();
 }
 
 /**
@@ -376,17 +373,16 @@ async function sendWriteFailure(response, err) {
 
 
 /**
+ * Whole characters, each with `card_greetings` (readCardGreetings()).
  * @param {import('express').Request} request
- * @param {string[]} avatars
- * @param {{ shallow: boolean, shown?: boolean }} o `shown`: `avatars` may have `damagedId`s, and a damaged character is
- *   given as its `LibraryEngine.damagedItem` instead of throwing
- * @returns {Promise<(Record<string, any> | null)[]>} unless `shallow`, each has `card_greetings` (readCardGreetings())
+ * @param {bigint[]} characters
+ * @param {{ shown?: boolean }} [o] `shown`: a damaged character is given as its `LibraryEngine.damagedItem` instead of
+ *   throwing
+ * @returns {Promise<(Record<string, any> | null)[]>} null for one that is gone or in the bin
  */
-export async function characterObjects(request, avatars, { shallow, shown = false }) {
-    const store = await requestStore(request);
-    const { lib } = store;
-    const stored = await lib.ids(TYPE.character, avatars);
-    const entities = await lib.entities(shown ? avatars.map((avatar, i) => idOfDamaged(avatar) ?? stored[i]) : stored);
+async function characterObjects(request, characters, { shown = false } = {}) {
+    const { lib } = await requestStore(request);
+    const entities = (await lib.entities(characters)).map(e => (e && (e.damaged || (!e.binned && e.type === TYPE.character)) ? e : null));
     const readable = /** @type {import('../library-engine.js').StoredEntity[]} */ (entities.filter(e => e !== null && !(shown && e.damaged)));
     const tagKeys = new Map((await lib.tagKeys(readable, { shown })).map((k, i) => [readable[i].id, k]));
     const stats = await lib.chatStats(readable.map(e => e.id));
@@ -399,11 +395,11 @@ export async function characterObjects(request, avatars, { shallow, shown = fals
         if (card === null) return lib.damagedItem(e.id);
         const json = JSON.stringify(card);
         const character = getCharaCardV2(JSON.parse(json), false);
+        character.id = String(e.id);
+        character.lists = listsOf(e);
         character.avatar = e.key;
         character.card_revision = String(e.version);
-        character.thing = String(e.id);
         assignThumbnails(character, thumbnailsOf(e, 'avatar'));
-        character.avatar_ref = avatarRefString(TYPE.character, e.key);
         character.json_data = json;
         character.date_added = e.added;
         character.chat_size = stats.get(e.id)?.chat_size ?? 0;
@@ -414,7 +410,6 @@ export async function characterObjects(request, avatars, { shallow, shown = fals
         character.tag_ids = tagKeys.get(e.id) ?? [];
         const allow = e.values.find(v => v.field === FIELD.allow_global_styles);
         if (allow?.json !== undefined) character.allow_global_styles = !!JSON.parse(allow.json);
-        if (shallow) return toShallow(character);
         const greetings = cardGreetingListOf(e);
         character.card_greetings = { ids: greetings.ids, texts: greetings.texts, default_index: greetings.defaultIndex, revision: String(e.version) };
         return character;
@@ -422,19 +417,38 @@ export async function characterObjects(request, avatars, { shallow, shown = fals
 }
 
 /**
+ * @typedef {object} ImportContext
+ * @property {import('express').Request} request
+ * @property {string|null} [contentHash] sha256 hex digest of the uploaded file, for bulk-import dedup
+ * @property {string[]} [dropped] out: texts of dropped duplicate greetings
+ * @property {{ id: bigint, avatar: string } | null} [over] the character whose card the imported one replaces
+ * @property {readonly string[]} [lists] `LISTS` values for a new character; default Characters
+ */
+
+/**
+ * @param {ImportContext} context
+ * @param {string} [extension] of a new character's picture
+ * @returns {Promise<{ target: bigint | { avatar: string, lists?: readonly string[] }, avatar: string }>} what the import writes
+ */
+async function importTarget({ request, over, lists }, extension = 'png') {
+    if (over) return { target: over.id, avatar: over.avatar };
+    const avatar = `${await mintCharacterId(request.user.directories)}.${extension}`;
+    return { target: { avatar, ...(lists ? { lists } : {}) }, avatar };
+}
+
+/**
  * Import a character from a YAML file.
  * @param {string} uploadPath Path to the uploaded file
- * @param {{ request: import('express').Request, response?: import('express').Response, contentHash?: string|null, dropped?: string[] }} context `contentHash`: for bulk-import dedup; `dropped`: out, texts of dropped duplicate greetings
- * @param {string|undefined} preservedFileName Preserved file name
- * @returns {Promise<string>} Internal name of the character
+ * @param {ImportContext} context
+ * @returns {Promise<bigint>} the character
  */
-async function importFromYaml(uploadPath, context, preservedFileName) {
+async function importFromYaml(uploadPath, context) {
     const fileText = fs.readFileSync(uploadPath, 'utf8');
     fs.unlinkSync(uploadPath);
     const yamlData = yaml.parse(fileText);
     yamlData.name = sanitize(yamlData.name);
-    const fileName = preservedFileName || `${await mintCharacterId(context.request.user.directories)}.png`;
-    let char = convertToV2({
+    const { target } = await importTarget(context);
+    const char = convertToV2({
         'name': yamlData.name,
         'description': yamlData.context ?? '',
         'first_mes': yamlData.greeting ?? '',
@@ -449,20 +463,17 @@ async function importFromYaml(uploadPath, context, preservedFileName) {
         'tags': '',
     });
     omitInstallLocalFields(char);
-    await writeCharacter(context.request, fileName, JSON.stringify(char), { contentHash: context.contentHash ?? null, dropped: context.dropped });
-    return fileName;
+    return writeCharacter(context.request, target, JSON.stringify(char), { contentHash: context.contentHash ?? null, dropped: context.dropped });
 }
 
 /**
  * Imports a character card from CharX (ZIP) file.
  * @param {string} uploadPath
- * @param {object} params
- * @param {import('express').Request} params.request
- * @param {string|null} [params.contentHash] sha256 hex digest of the uploaded .charx file's raw bytes (bulk-import dedup)
- * @param {string|undefined} preservedFileName Preserved file name
- * @returns {Promise<string>} Internal name of the character
+ * @param {ImportContext} context
+ * @returns {Promise<bigint>} the character
  */
-async function importFromCharX(uploadPath, { request, contentHash, dropped }, preservedFileName) {
+async function importFromCharX(uploadPath, context) {
+    const { request, contentHash, dropped } = context;
     const fileBuffer = fs.readFileSync(uploadPath);
     // Create a properly-sized ArrayBuffer (Node's buffer pool can cause oversized .buffer)
     const data = getArrayBufferSlice(fileBuffer);
@@ -480,7 +491,7 @@ async function importFromCharX(uploadPath, { request, contentHash, dropped }, pr
     omitInstallLocalFields(processedCard);
     processedCard.create_date = new Date().toISOString();
 
-    const fileName = preservedFileName || `${await mintCharacterId(request.user.directories)}.${avatar ? cardExtension(avatar) : 'png'}`;
+    const { target } = await importTarget(context, avatar ? cardExtension(avatar) : undefined);
     // Use the actual character name for asset folders, not the unique filename
     // ST's sprite system looks up by character name, not PNG filename
     const characterFolder = processedCard.name;
@@ -497,19 +508,16 @@ async function importFromCharX(uploadPath, { request, contentHash, dropped }, pr
         }
     }
 
-    await writeCharacter(request, fileName, JSON.stringify(processedCard), { image: avatar ?? undefined, contentHash: contentHash ?? null, dropped });
-    return fileName;
+    return writeCharacter(request, target, JSON.stringify(processedCard), { image: avatar ?? undefined, contentHash: contentHash ?? null, dropped });
 }
 
 /**
  * @param {string} uploadPath
- * @param {object} params
- * @param {import('express').Request} params.request
- * @param {string|null} [params.contentHash]
- * @param {string|undefined} preservedFileName
- * @returns {Promise<string>}
+ * @param {ImportContext} context
+ * @returns {Promise<bigint>} the character
  */
-async function importFromByaf(uploadPath, { request, contentHash, dropped }, preservedFileName) {
+async function importFromByaf(uploadPath, context) {
+    const { request, contentHash, dropped, over } = context;
     const data = getArrayBufferSlice(await fsPromises.readFile(uploadPath));
     await fsPromises.unlink(uploadPath);
 
@@ -517,11 +525,10 @@ async function importFromByaf(uploadPath, { request, contentHash, dropped }, pre
     const card = readFromV2(byafData.card);
     omitInstallLocalFields(card);
     const image = byafData.images[0]?.image;
-    const fileName = preservedFileName || `${await mintCharacterId(request.user.directories)}.${image ? cardExtension(image) : 'png'}`;
+    const { target, avatar: fileName } = await importTarget(context, image ? cardExtension(image) : undefined);
+    const character = await writeCharacter(request, target, JSON.stringify(card), { image, contentHash: contentHash ?? null, dropped });
 
-    await writeCharacter(request, fileName, JSON.stringify(card), { image, contentHash: contentHash ?? null, dropped });
-
-    if (!preservedFileName) {
+    if (!over) {
         // Upload backgrounds
         for (const bg of byafData.chatBackgrounds) {
             const extension = path.extname(bg.paths?.[0]) || '.png';
@@ -538,25 +545,14 @@ async function importFromByaf(uploadPath, { request, contentHash, dropped }, pre
 
         if (Array.isArray(byafData.scenarios) && byafData.scenarios.length > 0) {
             const store = await requestStore(request);
-            const avatar = fileName;
-            const [tree] = await store.people.trees([{ avatar }]);
-            const treeSpeaker = (await store.people.byAvatar([avatar])).get(avatar) ?? null;
-            const actor = (await requestSession(store.chats, request, /** @type {bigint} */ (tree))).actor();
-            /** @type {string | null | undefined} */
-            let firstChatEnd;
+            const actor = { user: store.handle, session: sessionHeaderOf(request) ?? null };
+            const reasoning = readReasoningFormat(request.user.directories, await settingsContextOf(request.user.directories, { character }));
             for (const scenario of byafData.scenarios) {
                 const chatName = sanitize(`${scenario.title || card.name} - ${humanizedDateTime()} imported`, { replacement: sanitizeSafeCharacterReplacements });
                 const chatText = ByafParser.getChatFromScenario(scenario, request.body.user_name, card.name, byafData.chatBackgrounds);
-                const [header, ...lines] = chatText.split('\n').map(line => tryParse(line)).filter(x => x);
-                const messages = splitImportedReasoning(lines, await readReasoningFormat(request.user.directories, { avatar }));
-                const saved = await store.chats.importChat({
-                    tree: /** @type {bigint} */ (tree), treeSpeaker, name: chatName, messages, metadata: header?.chat_metadata, actor,
-                });
+                const [header, ...messages] = chatText.split('\n').map(line => tryParse(line)).filter(x => x);
+                const saved = await importUpstreamChat(store, { people: [{ character }], header, messages: splitImportedReasoning(messages, reasoning), name: chatName, actor });
                 if (!saved.ok) throw new Error(`Couldn't import chat "${chatName}" from the BYAF file.`);
-                if (firstChatEnd === undefined) firstChatEnd = saved.node_ids.length ? saved.node_ids[saved.node_ids.length - 1] : null;
-            }
-            if (firstChatEnd !== undefined) {
-                await store.chats.rememberUserPosition({ tree: /** @type {bigint} */ (tree), at: firstChatEnd, user: actor.user });
             }
         }
 
@@ -575,26 +571,23 @@ async function importFromByaf(uploadPath, { request, contentHash, dropped }, pre
         }
     }
 
-    return fileName;
+    return character;
 }
 
 /**
  * Import a character from a JSON file.
  * @param {string} uploadPath Path to the uploaded file
- * @param {{ request: import('express').Request, response?: import('express').Response, contentHash?: string|null, dropped?: string[] }} context `contentHash`: for bulk-import dedup; `dropped`: out, texts of dropped duplicate greetings
- * @param {string|undefined} preservedFileName Preserved file name
- * @returns {Promise<string>} Internal name of the character
+ * @param {ImportContext} context
+ * @returns {Promise<bigint | null>} the character; null if the file is no card
  */
-async function importFromJson(uploadPath, { request, contentHash, dropped }, preservedFileName) {
+async function importFromJson(uploadPath, context) {
+    const { request, contentHash, dropped } = context;
     const rawText = fs.readFileSync(uploadPath, 'utf8');
     fs.unlinkSync(uploadPath);
 
-    const pngName = preservedFileName || `${await mintCharacterId(request.user.directories)}.png`;
-    const data = buildJsonImportData(rawText, request.user.directories, characterBasename(pngName));
-    if (data === null) return '';
-
-    await writeCharacter(request, pngName, data, { contentHash: contentHash ?? null, dropped });
-    return pngName;
+    const { target, avatar } = await importTarget(context);
+    const data = buildJsonImportData(rawText, request.user.directories, characterBasename(avatar));
+    return data === null ? null : writeCharacter(request, target, data, { contentHash: contentHash ?? null, dropped });
 }
 
 /**
@@ -682,25 +675,24 @@ async function imageFileExtension(file, name) {
 /**
  * Import a character from an image with embedded card data.
  * @param {string} uploadPath Path to the uploaded file
- * @param {{ request: import('express').Request, response?: import('express').Response, contentHash?: string|null, dropped?: string[] }} context `contentHash`: for bulk-import dedup; `dropped`: out, texts of dropped duplicate greetings
- * @param {string|undefined} preservedFileName Preserved file name
- * @returns {Promise<string>} Internal name of the character
+ * @param {ImportContext} context
+ * @returns {Promise<bigint | null>} the character; null if the image has no card
  */
-async function importFromImage(uploadPath, { request, contentHash, dropped }, preservedFileName) {
+async function importFromImage(uploadPath, context) {
+    const { request, contentHash, dropped } = context;
     const imgData = await readCharacterData(uploadPath);
     if (imgData === undefined) throw new Error('Failed to read character data');
 
     const extension = await imageFileExtension(uploadPath, request.file?.originalname ?? uploadPath);
-    const pngName = preservedFileName || `${await mintCharacterId(request.user.directories)}.${extension}`;
-    const data = buildPngImportData(imgData, request.user.directories, characterBasename(pngName));
-    if (data === null) return '';
+    const { target, avatar } = await importTarget(context, extension);
+    const data = buildPngImportData(imgData, request.user.directories, characterBasename(avatar));
+    if (data === null) return null;
 
     try {
-        await writeCharacter(request, pngName, data, { image: uploadPath, contentHash: contentHash ?? null, dropped });
+        return await writeCharacter(request, target, data, { image: uploadPath, contentHash: contentHash ?? null, dropped });
     } finally {
         fs.unlinkSync(uploadPath);
     }
-    return pngName;
 }
 
 /**
@@ -753,9 +745,32 @@ export function buildPngImportData(rawText, directories, avatarFileName = null) 
 
 export const router = express.Router();
 
-router.post('/create', getFileNameValidationFunction('file_name'), async function (request, response) {
+/**
+ * Refuses a request whose body doesn't name a `character` by id.
+ * @type {import('express').RequestHandler}
+ */
+function requireCharacter(request, response, next) {
+    if (idIn(request.body?.character) === null) response.status(400).send({ error: true, reason: 'character-required' });
+    else next();
+}
+
+/** @param {import('express').Request} request one that `requireCharacter` let through */
+const characterOf = request => /** @type {bigint} */ (idIn(request.body.character));
+
+/**
+ * @param {unknown} value a `LISTS` value or absent
+ * @returns {{ lists?: string[] } | null} null if there is no such list
+ */
+function listIn(value) {
+    if (value === undefined || value === '') return {};
+    return Object.values(LISTS).includes(/** @type {any} */ (value)) ? { lists: [String(value)] } : null;
+}
+
+/** Makes a character from the form's fields, in the list `list` (default Characters). Answers `{ character, avatar }`. */
+router.post('/create', async function (request, response) {
     try {
-        if (!request.body) return response.sendStatus(400);
+        const inList = listIn(request.body?.list);
+        if (!request.body || !inList) return response.sendStatus(400);
 
         request.body.ch_name = sanitize(request.body.ch_name);
 
@@ -764,17 +779,18 @@ router.post('/create', getFileNameValidationFunction('file_name'), async functio
         charaData.create_date = new Date().toISOString();
         omitFavField(charaData);
         const char = JSON.stringify(charaData);
-        const internalName = request.body.file_name || await mintCharacterId(request.user.directories);
         const extension = request.file ? await imageFileExtension(path.join(request.file.destination, request.file.filename), request.file.originalname) : 'png';
-        const avatarName = `${internalName}.${extension}`;
+        const target = { avatar: `${await mintCharacterId(request.user.directories)}.${extension}`, ...inList };
 
+        /** @type {bigint} */
+        let character;
         if (!request.file) {
-            await writeCharacter(request, avatarName, char, { fav: initialFav });
+            character = await writeCharacter(request, target, char, { fav: initialFav });
         } else {
             const crop = tryParse(request.query.crop);
             const uploadPath = path.join(request.file.destination, request.file.filename);
             try {
-                await writeCharacter(request, avatarName, char, { image: uploadPath, crop, fav: initialFav });
+                character = await writeCharacter(request, target, char, { image: uploadPath, crop, fav: initialFav });
             } finally {
                 fs.unlinkSync(uploadPath);
             }
@@ -786,34 +802,35 @@ router.post('/create', getFileNameValidationFunction('file_name'), async functio
             const { lib } = await requestStore(request);
             const unassigned = [];
             for (const tagId of tagIds) {
-                const result = await lib.tags.assign(avatarName, tagId).catch((error) => {
-                    console.error(`[characters/create] Assigning tag ${tagId} to ${avatarName} failed:`, error);
+                const result = await lib.tags.assign(character, tagId).catch((error) => {
+                    console.error(`[characters/create] Assigning tag ${tagId} to ${character} failed:`, error);
                     return null;
                 });
                 if (result?.result !== 'ok') unassigned.push(tagId);
                 const isPublic = tagUses && typeof tagUses === 'object' ? tagUses[tagId] : undefined;
-                if (typeof result?.assigned === 'string' && typeof isPublic === 'boolean') await lib.tags.setUse(avatarName, result.assigned, isPublic);
+                if (typeof result?.assigned === 'string' && typeof isPublic === 'boolean') await lib.tags.setUse(character, result.assigned, isPublic);
             }
             if (unassigned.length > 0) response.setHeader('X-Unassigned-Tag-Ids', JSON.stringify(unassigned));
         }
-        return response.send(avatarName);
+        return response.send({ character: String(character), avatar: target.avatar });
     } catch (err) {
         console.error(err);
         sendWriteFailure(response, err);
     }
 });
 
-router.post('/rename', validateAvatarUrlMiddleware, async function (request, response) {
-    if (!request.body.avatar_url || !request.body.new_name) {
+/** `rename_past_chats`: chats show the new name on what the character said before, too. */
+router.post('/rename', requireCharacter, async function (request, response) {
+    if (!request.body.new_name) {
         return response.sendStatus(400);
     }
 
-    const avatarName = request.body.avatar_url;
+    const character = characterOf(request);
     const newName = sanitize(request.body.new_name);
 
     try {
-        const rawData = await readCardContent(request.user.directories, avatarName);
-        if (rawData === undefined) throw new Error('Failed to read character file');
+        const rawData = await readCardContent(request.user.directories, character);
+        if (rawData === undefined) return response.sendStatus(404);
 
         const data = getCharaCardV2(JSON.parse(rawData));
         const oldName = data.data?.name ?? data.name;
@@ -822,42 +839,34 @@ router.post('/rename', validateAvatarUrlMiddleware, async function (request, res
         const renamed = typeof oldName === 'string' && oldName !== newName
             ? { from: oldName, pastChats: request.body.rename_past_chats === true }
             : undefined;
-        await writeCharacter(request, avatarName, JSON.stringify(data), { renamed });
-
-        const macroValues = await displayedMacroValues(request, request.body.displayed_macros);
-        if (request.body.rename_past_chats === true) {
-            return response.send({ avatar: avatarName, past_chats_renamed: 0, ...macroValues });
-        }
-        return response.send({ avatar: avatarName, ...macroValues });
+        await writeCharacter(request, character, JSON.stringify(data), { renamed });
+        return response.sendStatus(204);
     } catch (err) {
         console.error(err);
         return sendWriteFailure(response, err);
     }
 });
 
-router.post('/edit-avatar', validateAvatarUrlMiddleware, async function (request, response) {
+router.post('/edit-avatar', requireCharacter, async function (request, response) {
     try {
         if (!request.file) {
             return response.status(400).send('Error: no file uploaded');
-        }
-
-        if (!request.body || !request.body.avatar_url) {
-            return response.status(400).send('Error: no avatar_url in request body');
         }
 
         const uploadPath = path.join(request.file.destination, request.file.filename);
         if (!fs.existsSync(uploadPath)) {
             return response.status(400).send('Error: uploaded file does not exist');
         }
-        const data = await readCardContent(request.user.directories, request.body.avatar_url);
+        const character = characterOf(request);
+        const data = await readCardContent(request.user.directories, character);
         if (data === undefined) {
             fs.unlinkSync(uploadPath);
-            return response.status(400).send('Error: character does not exist');
+            return response.status(404).send('Error: character does not exist');
         }
 
         const crop = tryParse(request.query.crop);
         try {
-            await writeCharacter(request, request.body.avatar_url, data, { image: uploadPath, crop });
+            await writeCharacter(request, character, data, { image: uploadPath, crop });
         } finally {
             fs.unlinkSync(uploadPath);
         }
@@ -872,17 +881,14 @@ router.post('/edit-avatar', validateAvatarUrlMiddleware, async function (request
     }
 });
 
-router.post('/crop', validateAvatarUrlMiddleware, async function (request, response) {
+router.post('/crop', requireCharacter, async function (request, response) {
     try {
-        const avatar = request.body?.avatar_url;
-        if (typeof avatar !== 'string' || !avatar) {
-            return response.status(400).send('Error: no avatar_url in request body');
-        }
-        const data = await readCardContent(request.user.directories, avatar);
+        const character = characterOf(request);
+        const data = await readCardContent(request.user.directories, character);
         if (data === undefined) {
             return response.status(404).send('Error: character does not exist');
         }
-        await writeCharacter(request, avatar, data, { crop: normalizeCrop(request.body.crop) });
+        await writeCharacter(request, character, data, { crop: normalizeCrop(request.body.crop) });
         return response.sendStatus(200);
     } catch (err) {
         console.error('An error occurred while cropping an avatar', err);
@@ -890,17 +896,14 @@ router.post('/crop', validateAvatarUrlMiddleware, async function (request, respo
     }
 });
 
-router.post('/remove-avatar', validateAvatarUrlMiddleware, async function (request, response) {
+router.post('/remove-avatar', requireCharacter, async function (request, response) {
     try {
-        const avatar = request.body?.avatar_url;
-        if (typeof avatar !== 'string' || !avatar) {
-            return response.status(400).send('Error: no avatar_url in request body');
-        }
-        const data = await readCardContent(request.user.directories, avatar);
+        const character = characterOf(request);
+        const data = await readCardContent(request.user.directories, character);
         if (data === undefined) {
             return response.status(404).send('Error: character does not exist');
         }
-        await writeCharacter(request, avatar, data, { image: null });
+        await writeCharacter(request, character, data, { image: null });
         cacheBuster.bust(request, response);
         return response.sendStatus(200);
     } catch (err) {
@@ -930,16 +933,15 @@ function processUnsetSentinels(target, source) {
 }
 
 /**
- * @param {string} avatar     Avatar filename (e.g. "char.png")
+ * @param {bigint} id
  * @param {object} updateData The merge payload to apply
  * @param {import("express").Request} request Express request object
  * @param {((data: any) => boolean) | null} [shouldSkip] Used for bulk merge filtering.
  * @param {{ destination: string, filename: string } | null} [avatarUpload] uploaded replacement image
- * @param {import("express").Response | null} [response] gets the tab's session when `chat` moves it
  * @returns {Promise<{ok: boolean, error?: string, skipped?: boolean, hashes?: Object<string, number>}>}
  */
-async function mergeCharacterUpdate(avatar, updateData, request, shouldSkip = null, avatarUpload = null, response = null) {
-    const pngStringData = await readCardContent(request.user.directories, avatar);
+async function mergeCharacterUpdate(id, updateData, request, shouldSkip = null, avatarUpload = null) {
+    const pngStringData = await readCardContent(request.user.directories, id);
     if (!pngStringData) {
         return { ok: false, error: 'Invalid character file' };
     }
@@ -952,7 +954,6 @@ async function mergeCharacterUpdate(avatar, updateData, request, shouldSkip = nu
 
     const update = structuredClone(updateData);
     delete update.json_data;
-    delete update.thing;
     delete character.json_data;
 
     const forbiddenGreetingPaths = ['data.alternate_greetings', 'data.first_mes', 'alternate_greetings', 'first_mes'];
@@ -992,10 +993,8 @@ async function mergeCharacterUpdate(avatar, updateData, request, shouldSkip = nu
 
     const image = avatarUpload ? path.join(avatarUpload.destination, avatarUpload.filename) : undefined;
     const crop = avatarUpload ? tryParse(request.query.crop) : undefined;
-    await writeCharacter(request, avatar, JSON.stringify(character), { image, crop });
-    if (favRequested) {
-        await (await requestStore(request)).lib.setFav(TYPE.character, avatar, requestedFav);
-    }
+    await writeCharacter(request, id, JSON.stringify(character), { image, crop });
+    if (favRequested) await (await requestStore(request)).lib.setFav(id, requestedFav);
 
     let hashes;
     if (loadedFieldHashes && typeof loadedFieldHashes === 'object') {
@@ -1010,27 +1009,25 @@ async function mergeCharacterUpdate(avatar, updateData, request, shouldSkip = nu
 }
 
 /**
- * Single mode (`avatar` string) merges one character; bulk mode (`avatars` array) merges many in parallel, optionally filtered.
- * @param {import("express").Request} request - The HTTP request object
- * @param {import("express").Response} response - The HTTP response object
- * @returns {void}
- */
-/**
  * Token counts of the saved card's fields, as the character editor shows them.
  * @param {import('express').Request} request
- * @param {string} avatar
+ * @param {bigint} character
  */
-async function savedCardCounts(request, avatar) {
+async function savedCardCounts(request, character) {
     try {
-        const card = await wholeCharacter(request, avatar);
-        return card ? await cardTokenCounts(request, { avatar, card }) : null;
+        const card = await wholeCharacter(request, character);
+        return card ? await cardTokenCounts(request, { character, card }) : null;
     } catch (error) {
         console.error('Could not count the saved card:', error);
         return null;
     }
 }
 
-router.post('/merge-attributes', getFileNameValidationFunction('avatar'), async function (request, response) {
+/**
+ * Merges card data into one character, `character`, or into many: those in `characters`, all if that is empty, of which
+ * `filter` can leave some out.
+ */
+router.post('/merge-attributes', async function (request, response) {
     try {
         if (request.file && typeof request.body.payload === 'string') {
             let parsedBody;
@@ -1039,37 +1036,26 @@ router.post('/merge-attributes', getFileNameValidationFunction('avatar'), async 
             } catch {
                 return response.status(400).send({ message: 'Invalid payload JSON' });
             }
-            if (typeof parsedBody.avatar !== 'string' || forbiddenRegExp.test(parsedBody.avatar)) {
-                return response.status(400).send({ message: 'Invalid avatar filename' });
-            }
             request.body = parsedBody;
         }
 
-        // ── Bulk mode: avatars array is present ──────────────────
-        if (Array.isArray(request.body.avatars)) {
-            const { avatars, data, filter } = request.body;
+        if (Array.isArray(request.body.characters)) {
+            const { data, filter } = request.body;
+            const named = idsIn(request.body.characters);
+            if (named === null) return response.status(400).send({ message: 'characters takes ids.' });
 
             if (!isPlainObject(data)) {
                 return response.status(400).send({ message: 'No valid update data provided.' });
             }
 
-            let targetAvatars;
-            if (avatars.length > 0) {
-                for (const avatar of avatars) {
-                    if (typeof avatar !== 'string' || forbiddenRegExp.test(avatar) || !isCharacterFilename(avatar)) {
-                        return response.status(400).send({ message: `Invalid avatar filename: ${avatar}` });
-                    }
-                }
-                targetAvatars = avatars;
-            } else {
-                targetAvatars = everyCharacter(request);
-            }
-
+            /** @type {string[]} */
             const updated = [];
+            /** @type {string[]} */
             const skipped = [];
+            /** @type {string[]} */
             const failed = [];
 
-            const processOne = async (avatar) => {
+            const processOne = async (/** @type {bigint} */ id) => {
                 try {
                     /** @type {(character: object) => boolean} */
                     let shouldSkip = () => false;
@@ -1083,24 +1069,24 @@ router.post('/merge-attributes', getFileNameValidationFunction('avatar'), async 
                         };
                     }
 
-                    const result = await mergeCharacterUpdate(avatar, data, request, shouldSkip);
+                    const result = await mergeCharacterUpdate(id, data, request, shouldSkip);
                     if (result.ok) {
-                        updated.push(avatar);
+                        updated.push(String(id));
                     } else if (result.skipped) {
-                        skipped.push(avatar);
+                        skipped.push(String(id));
                     } else {
-                        console.warn(`Bulk merge failed for ${avatar}:`, result.error);
-                        failed.push(avatar);
+                        console.warn(`Bulk merge failed for ${id}:`, result.error);
+                        failed.push(String(id));
                     }
                 } catch (error) {
-                    console.error(`Bulk merge failed for ${avatar}:`, error);
-                    failed.push(avatar);
+                    console.error(`Bulk merge failed for ${id}:`, error);
+                    failed.push(String(id));
                 }
             };
 
             let batch = [];
-            for await (const avatar of targetAvatars) {
-                batch.push(avatar);
+            for await (const id of named.length > 0 ? named : everyCharacter(request)) {
+                batch.push(id);
                 if (batch.length < BULK_MERGE_CONCURRENCY) continue;
                 await Promise.allSettled(batch.map(processOne));
                 batch = [];
@@ -1110,36 +1096,37 @@ router.post('/merge-attributes', getFileNameValidationFunction('avatar'), async 
             return response.send({ updated, skipped, failed });
         }
 
-        // ── Single mode (default behavior) ───────────────────────
-        const { displayed_macros: displayedMacros, ...update } = request.body;
+        const { character: named, ...update } = request.body;
+        const character = idIn(named);
+        if (character === null) return response.status(400).send({ message: 'character takes an id.' });
 
         let result;
         if (request.file) {
             const uploadPath = path.join(request.file.destination, request.file.filename);
             try {
-                result = await mergeCharacterUpdate(update.avatar, update, request, null, request.file, response);
+                result = await mergeCharacterUpdate(character, update, request, null, request.file);
                 if (result.ok) cacheBuster.bust(request, response);
             } finally {
                 if (fs.existsSync(uploadPath)) fs.unlinkSync(uploadPath);
             }
         } else {
-            result = await mergeCharacterUpdate(update.avatar, update, request, null, null, response);
+            result = await mergeCharacterUpdate(character, update, request);
         }
 
         if (result.ok) {
-            const counts = await savedCardCounts(request, update.avatar);
-            response.status(200).json({ ...(result.hashes ? { hashes: result.hashes } : {}), ...(counts ? { card_token_counts: counts } : {}), ...await displayedMacroValues(request, displayedMacros) });
+            const counts = await savedCardCounts(request, character);
+            response.status(200).json({ ...(result.hashes ? { hashes: result.hashes } : {}), ...(counts ? { card_token_counts: counts } : {}) });
         } else if (result.error === 'conflict' && result.conflictingFields) {
             response.status(409).json({ error: 'conflict', conflictingFields: result.conflictingFields });
         } else if (result.error === 'greeting-fields-forbidden') {
             response.status(400).json({
                 error: 'greeting-fields-forbidden',
                 touchedGreetingPaths: result.touchedGreetingPaths,
-                message: 'first_mes and alternate_greetings can no longer be written through /merge-attributes - use the /greetings/* operations instead.',
+                message: 'first_mes and alternate_greetings cannot be written through /merge-attributes; greetings have operations of their own.',
             });
         } else {
             console.warn(result.error);
-            response.status(400).send({ message: `Validation failed for ${update.avatar}`, error: result.error });
+            response.status(400).send({ message: `Validation failed for ${character}`, error: result.error });
         }
     } catch (exception) {
         if (await sentDamaged(response, exception)) return;
@@ -1148,110 +1135,88 @@ router.post('/merge-attributes', getFileNameValidationFunction('avatar'), async 
 });
 
 
+/** @typedef {import('../greeting-items.js').GreetingModel} GreetingModel */
+
 /**
+ * @param {import('../user-stores.js').UserStore} store
  * @param {import('../users.js').UserDirectoryList} directories
- * @param {string} avatar
- * @param {(model: import('../greeting-items.js').GreetingModel) => {ok: boolean, reason?: string, same?: number, sameId?: number, model?: import('../greeting-items.js').GreetingModel, position?: number, id?: number, sourcePosition?: number, targetPosition?: number}} op
+ * @param {bigint} id
+ * @param {(model: GreetingModel) => {ok: boolean, reason?: string, same?: number, sameId?: number, model?: GreetingModel, position?: number, id?: number, sourcePosition?: number, targetPosition?: number}} op
  * @returns {Promise<{ok: boolean, reason?: string, status?: number, same?: number, sameId?: number, greetings?: string[], ids?: number[], hashes?: number[], defaultPosition?: number|null, position?: number, id?: number, sourcePosition?: number, targetPosition?: number, baseRevision?: string, revision?: string}>}
  */
-export function applyGreetingOperation(directories, avatar, op) {
-    const key = `${directories.root}\u0000${avatar}`;
-    const run = (greetingOperationQueues.get(key) ?? Promise.resolve()).then(() => runGreetingOperation(directories, avatar, op));
-    const tail = run.then(() => {}, () => {});
-    greetingOperationQueues.set(key, tail);
-    void tail.then(() => {
-        if (greetingOperationQueues.get(key) === tail) greetingOperationQueues.delete(key);
-    });
-    return run;
-}
+async function runGreetingOperation(store, directories, id, op) {
+    const { lib } = store;
+    const [json, stored] = await Promise.all([readCardContent(directories, id), lib.character(id)]);
+    if (json === undefined || stored === null) return { ok: false, reason: 'character not found', status: 404 };
 
-/** @type {Map<string, Promise<void>>} */
-const greetingOperationQueues = new Map();
-
-/**
- * @param {import('../users.js').UserDirectoryList} directories
- * @param {string} avatar
- * @param {Parameters<typeof applyGreetingOperation>[2]} op
- * @returns {ReturnType<typeof applyGreetingOperation>}
- */
-async function runGreetingOperation(directories, avatar, op) {
-    const pngStringData = await readCardContent(directories, avatar);
-    if (!pngStringData) {
-        return { ok: false, reason: 'character not found', status: 404 };
-    }
-
-    const character = JSON.parse(pngStringData);
-    const lib = (await userStore(directories)).lib;
-    const baseRevision = String((await lib.entity(TYPE.character, avatar)).version);
-    const model = await lib.greetingModel(avatar);
+    const model = await lib.greetingModel(id);
     const result = op(model);
-    if (!result.ok) {
+    if (!result.ok || !result.model) {
         return { ok: false, reason: result.reason, status: 409, ...(Number.isInteger(result.same) ? { same: result.same, sameId: result.sameId } : {}) };
     }
-    const editedGreetings = {
+    const baseRevision = String(stored.version);
+    const { greetings } = result.model;
+    const edited = {
         ok: true,
         baseRevision,
         revision: baseRevision,
-        greetings: result.model.greetings.map(g => g.text),
-        ids: result.model.greetings.map(g => g.id),
-        hashes: result.model.greetings.map(g => hashGreetingText(g.text)),
+        greetings: greetings.map(g => g.text),
+        ids: greetings.map(g => g.id),
+        hashes: greetings.map(g => hashGreetingText(g.text)),
         defaultPosition: defaultPositionOf(result.model),
         position: result.position,
         id: result.id,
         sourcePosition: result.sourcePosition,
         targetPosition: result.targetPosition,
     };
-    if (result.model === model) return editedGreetings;
+    if (result.model === model) return edited;
 
-    applyGreetingsModelToCard(character, { greetings: editedGreetings.greetings, defaultIndex: editedGreetings.defaultPosition });
-
+    const character = JSON.parse(json);
+    applyGreetingsModelToCard(character, { greetings: edited.greetings, defaultIndex: edited.defaultPosition });
     const validator = new TavernCardValidator(character);
     if (!validator.validate()) {
         return { ok: false, reason: validator.lastValidationError ?? 'validation failed', status: 500 };
     }
 
-    await writeCharacter(/** @type {any} */ ({ user: { directories } }), avatar, JSON.stringify(character), { greetings: result.model });
-    const store = await userStore(directories);
-    const [card] = await store.people.trees([{ avatar }]);
-    if (card !== null && card !== undefined) {
-        const { relinkCardFirstMessages } = await import('../relink-card-first-messages.js');
-        await relinkCardFirstMessages(store, card, editedGreetings.greetings.map((text, i) => ({ id: editedGreetings.ids[i], text })));
-    }
-    editedGreetings.revision = String((await lib.entity(TYPE.character, avatar)).version);
-    return editedGreetings;
+    await writeCharacter(/** @type {any} */ ({ user: { directories } }), id, JSON.stringify(character), { greetings: result.model });
+    await relinkCardFirstMessages(store, id, greetings);
+    const written = await lib.character(id, { fields: [], lists: [] });
+    return { ...edited, revision: written ? String(written.version) : baseRevision };
 }
 
-/**
- * @typedef {object} GreetingChangeRequest
- * @property {import('../users.js').UserDirectoryList} directories
- * @property {import('../user-stores.js').UserStore} store
- * @property {import('../chat-engine.js').Actor | null} actor
- * @property {string} avatar
- * @property {import('../greeting-ops.js').GreetingChange} change
- * @property {{ tree: bigint, groupId: string }} [group] group chat (with the character as member) whose openings the
- *   answer carries; absent: the character's own chat
- */
-const greetingChangeQueues = new Map();
+/** @type {Map<string, Promise<void>>} */
+const greetingQueues = new Map();
 
 /**
  * Serializes greeting changes per character: `run` starts after earlier queued changes settle.
  * @template T
- * @param {{ directories: import('../users.js').UserDirectoryList, avatar: string }} p
+ * @param {{ directories: import('../users.js').UserDirectoryList, character: bigint }} p
  * @param {() => Promise<T>} run
  * @returns {Promise<T>}
  */
-function inGreetingQueue({ directories, avatar }, run) {
-    const key = directories.root + '\0' + avatar;
-    const task = (greetingChangeQueues.get(key) ?? Promise.resolve()).then(run);
+function inGreetingQueue({ directories, character }, run) {
+    const key = `${directories.root}\0${character}`;
+    const task = (greetingQueues.get(key) ?? Promise.resolve()).then(run);
     const tail = task.then(() => {}, () => {});
-    greetingChangeQueues.set(key, tail);
-    void tail.then(() => { if (greetingChangeQueues.get(key) === tail) greetingChangeQueues.delete(key); });
+    greetingQueues.set(key, tail);
+    void tail.then(() => { if (greetingQueues.get(key) === tail) greetingQueues.delete(key); });
     return task;
 }
 
-/** @param {GreetingChangeRequest} p */
+/**
+ * Changes a character's greetings. Openings of histories that had a changed text follow it; an edit emits
+ * `greeting-edited`.
+ * @param {{ directories: import('../users.js').UserDirectoryList, store: import('../user-stores.js').UserStore,
+ *   character: bigint, change: import('../greeting-ops.js').GreetingChange }} p
+ */
 export function changeGreetings(p) {
-    return inGreetingQueue(p, () => changeGreetingsNow(p));
+    return inGreetingQueue(p, async () => {
+        const { directories, store, character, change } = p;
+        if (change.op !== 'edit') return runGreetingOperation(store, directories, character, greetingOperation(change));
+        const result = await store.lib.editGreeting(character, change.id, change.hash, change.text);
+        if (result.ok && result.changed) await greetingEdited(store, result.card, { id: change.id, text: change.text }, { base_revision: result.baseRevision, revision: result.revision });
+        return result;
+    });
 }
 
 /**
@@ -1259,269 +1224,60 @@ export function changeGreetings(p) {
  * relinks openings that matched the old text, and emits `greeting-edited`.
  * @template R
  * @param {{ directories: import('../users.js').UserDirectoryList, store: import('../user-stores.js').UserStore,
- *   avatar: string, id: number, edit: (current: string) => { value: string } | { refused: R },
+ *   character: bigint, id: number, edit: (current: string) => { value: string } | { refused: R },
  *   actor: import('../world-info-engine.js').Actor | null }} p
  */
 export function writeGreeting(p) {
     return inGreetingQueue(p, async () => {
-        const { store, avatar, id } = p;
-        const written = await store.lib.writeGreeting(avatar, id, p.edit, p.actor);
+        const { store, character, id } = p;
+        const written = await store.lib.writeGreeting(character, id, p.edit, p.actor);
         if (typeof written === 'string' || !('change' in written) || written.change === null) return written;
-        const text = String(written.value);
-        const moves = await store.chats.linkGreetingMatches(written.card, { id, text }, { user: store.handle });
-        store.events.emit('greeting-edited', {
-            avatar, card: written.card, edit: { id, text, hash: hashGreetingText(text) },
-            base_revision: written.baseRevision, revision: written.revision, moves,
-        });
+        await greetingEdited(store, written.card, { id, text: String(written.value) }, { base_revision: written.baseRevision, revision: written.revision });
         return written;
     });
 }
 
-/** @param {GreetingChangeRequest} p */
-async function changeGreetingsNow({ directories, store, actor, avatar, change, group }) {
-    if (change.op === 'edit') {
-        const result = await store.lib.editGreeting(avatar, change.id, change.hash, change.text);
-        if (!result.ok) return { result, firstMessage: null };
-        const moves = result.changed ? await store.chats.linkGreetingMatches(result.card, { id: change.id, text: change.text }, { user: store.handle }) : [];
-        const event = { avatar, card: result.card, edit: result.edit, base_revision: result.baseRevision, revision: result.revision, moves };
-        if (result.changed) store.events.emit('greeting-edited', event);
-        const tree = group?.tree ?? result.card;
-        const firstMessage = actor === null ? null : { greeting_edit: { owner: await greetingEditOwner(store, tree), revision: result.revision } };
-        return { result, firstMessage };
-    }
-    const result = await applyGreetingOperation(directories, avatar, greetingOperation(change));
-    const [tree] = actor === null ? [null] : group ? [group.tree] : await store.people.trees([{ avatar }]);
-    if (!result.ok || tree === null || tree === undefined || actor === null) return { result, firstMessage: null };
-    const owner = group ? { groupId: group.groupId } : { avatar };
-    return { result, firstMessage: await countedFirstMessageState(directories, { store, tree, actor, owner }) };
-}
-
 /**
- * @param {import('express').Request} request
- * @param {import('express').Response} response
- * @param {import('../greeting-ops.js').GreetingChange} change
- */
-async function sendGreetingChange(request, response, change) {
-    const avatar = String(request.body.avatar_url || '');
-    const store = await requestStore(request);
-    const actor = await sessionActorOf(request, store, avatar);
-    const { result, firstMessage } = await changeGreetings({ directories: request.user.directories, store, actor, avatar, change });
-    if (!result.ok) {
-        return response.status(result.status ?? 409).send({ ok: false, reason: result.reason, ...(Number.isInteger(result.sameId) ? { same_id: result.sameId, ...(Number.isInteger(result.same) ? { same_position: result.same } : {}), ...('revision' in result ? { revision: result.revision } : {}) } : {}) });
-    }
-    if ('edit' in result) {
-        return response.send({ ok: true, edit: result.edit, base_revision: result.baseRevision, revision: result.revision, ...(firstMessage ?? {}) });
-    }
-    const counts = await savedCardCounts(request, avatar);
-    /** @type {Record<string, unknown>} */
-    const body = { ok: true, delta: { ...change, ...(result.id !== undefined ? { id: result.id } : {}),
-        ...(change.op === 'add' ? { position: result.position, hash: hashGreetingText(change.text) } : {}),
-        default_position: result.defaultPosition }, base_revision: result.baseRevision, revision: result.revision,
-    ...(counts ? { card_token_counts: counts } : {}), ...(firstMessage ?? {}) };
-    if (result.position !== undefined) body.position = result.position;
-    if (result.id !== undefined) body.id = result.id;
-    if (result.sourcePosition !== undefined) body.source_position = result.sourcePosition;
-    if (result.targetPosition !== undefined) body.target_position = result.targetPosition;
-    return response.status(200).send(body);
-}
-
-/**
- * @param {import('express').Request} request
  * @param {import('../user-stores.js').UserStore} store
- * @param {string} avatar
- * @returns {Promise<import('../chat-engine.js').Actor | null>}
+ * @param {bigint} card
+ * @param {{ id: number, text: string }} edit
+ * @param {{ base_revision: string, revision: string }} revisions
  */
-async function sessionActorOf(request, store, avatar) {
-    if (sessionHeaderOf(request) === undefined) return null;
-    const [tree] = await store.people.trees([{ avatar }]);
-    if (tree === null || tree === undefined) return null;
-    return (await requestSession(store.chats, request, tree)).reader();
+async function greetingEdited(store, card, { id, text }, revisions) {
+    const moves = await store.chats.linkGreetingMatches(card, { id, text }, { user: store.handle });
+    store.events.emit('greeting-edited', { card, edit: { id, text, hash: hashGreetingText(text) }, ...revisions, moves });
 }
 
-router.post('/greetings/count', validateAvatarUrlMiddleware, async (request, response) => {
-    try {
-        const { avatar_url: avatar, greeting_id: id, expected_hash: hash } = request.body;
-        if (typeof avatar !== 'string' || !Number.isInteger(id) || !Number.isFinite(hash)) return response.sendStatus(400);
-        const { lib } = await requestStore(request);
-        const greeting = await lib.readGreeting(avatar, id);
-        if (!greeting) return response.sendStatus(404);
-        const { text } = greeting;
-        if (hashGreetingText(text) !== hash) return response.sendStatus(409);
-        const owner = request.body.first_message_owner;
-        const message_counts = await countSent(request, { avatar: owner?.group_id ? null : avatar, groupId: owner?.group_id ?? null }, {
-            swipes: [{ mes: text, is_user: false, original_avatar: avatar, extra: { greeting_id: id } }],
-        });
-        return response.send({ ...await greetingTokenCount(request, avatar, text), message_counts });
-    } catch (error) {
-        console.error('Could not count the edited greeting:', error);
-        return response.sendStatus(500);
-    }
-});
-
-router.post('/greetings/get', validateAvatarUrlMiddleware, async (request, response) => {
-    try {
-        const store = await requestStore(request);
-        const avatar = String(request.body.avatar_url || '');
-        const e = await store.lib.entity(TYPE.character, avatar);
-        if (!e) return response.sendStatus(404);
-        const model = cardGreetingListOf(e);
-        let firstMessage;
-        const owner = request.body.first_message_owner;
-        if (owner && sessionHeaderOf(request) !== undefined) {
-            const [tree] = await store.people.trees([owner.group_id ? { group: owner.group_id } : { avatar: owner.avatar_url }]);
-            if (tree !== null && tree !== undefined) {
-                const actor = (await requestSession(store.chats, request, tree)).reader();
-                firstMessage = await firstMessageState({ store, tree, actor });
-            }
-        }
-        return response.send({ greetings: model.texts, ids: model.ids, hashes: model.texts.map(hashGreetingText), default_position: model.defaultIndex, revision: String(e.version), ...(firstMessage ? { first_message_state: firstMessage } : {}) });
-    } catch (error) {
-        console.error('Could not refresh greetings:', error);
-        return response.sendStatus(500);
-    }
-});
-
-router.post('/greetings/add', validateAvatarUrlMiddleware, async function (request, response) {
-    try {
-        const avatar = String(request.body.avatar_url || '');
-        const text = request.body.text;
-        if (!avatar) return response.status(400).send({ ok: false, reason: 'avatar_url is required' });
-        if (typeof text !== 'string') return response.status(400).send({ ok: false, reason: 'text is required' });
-        if (text === '') return response.status(400).send({ ok: false, reason: 'refused to add empty greeting text' });
-        if (request.body.append === true) {
-            if (request.body.position !== undefined || request.body.expected_length !== undefined) {
-                return response.status(400).send({ ok: false, reason: 'append takes no position or expected_length' });
-            }
-            return await sendGreetingChange(request, response, { op: 'add', text });
-        }
-        const position = Number(request.body.position);
-        const expectedLength = Number(request.body.expected_length);
-        if (!Number.isInteger(position)) return response.status(400).send({ ok: false, reason: 'position must be an integer' });
-        if (!Number.isInteger(expectedLength)) return response.status(400).send({ ok: false, reason: 'expected_length is required' });
-        return await sendGreetingChange(request, response, { op: 'add', text, position, expectedLength });
-    } catch (error) {
-        if (await sentDamaged(response, error)) return;
-        console.error('Error adding greeting:', error);
-        return response.status(500).send({ ok: false, reason: 'internal error' });
-    }
-});
-
-router.post('/greetings/edit', validateAvatarUrlMiddleware, async function (request, response) {
-    try {
-        const avatar = String(request.body.avatar_url || '');
-        const { greeting_id: id, expected_hash: expectedHash, text } = request.body;
-        if (!avatar) return response.status(400).send({ ok: false, reason: 'avatar_url is required' });
-        if (typeof text !== 'string') return response.status(400).send({ ok: false, reason: 'text is required' });
-        if (text === '') return response.status(400).send({ ok: false, reason: 'refused to blank stored greeting text' });
-        if (!Number.isInteger(id)) return response.status(400).send({ ok: false, reason: 'greeting_id must be an integer' });
-        if (!Number.isFinite(expectedHash)) return response.status(400).send({ ok: false, reason: 'expected_hash is required' });
-        return await sendGreetingChange(request, response, { op: 'edit', id, hash: expectedHash, text });
-    } catch (error) {
-        if (await sentDamaged(response, error)) return;
-        console.error('Error editing greeting:', error);
-        return response.status(500).send({ ok: false, reason: 'internal error' });
-    }
-});
-
-router.post('/greetings/delete', validateAvatarUrlMiddleware, async function (request, response) {
-    try {
-        const avatar = String(request.body.avatar_url || '');
-        const { greeting_id: id, expected_hash: expectedHash } = request.body;
-        if (!avatar) return response.status(400).send({ ok: false, reason: 'avatar_url is required' });
-        if (!Number.isInteger(id)) return response.status(400).send({ ok: false, reason: 'greeting_id must be an integer' });
-        if (!Number.isFinite(expectedHash)) return response.status(400).send({ ok: false, reason: 'expected_hash is required' });
-        return await sendGreetingChange(request, response, { op: 'delete', id, hash: expectedHash });
-    } catch (error) {
-        if (await sentDamaged(response, error)) return;
-        console.error('Error deleting greeting:', error);
-        return response.status(500).send({ ok: false, reason: 'internal error' });
-    }
-});
-
-router.post('/greetings/select', validateAvatarUrlMiddleware, async function (request, response) {
-    try {
-        const avatar = String(request.body.avatar_url || '');
-        const { greeting_id: id, expected_hash: expectedHash, order } = request.body;
-        if (!avatar || !Number.isInteger(id) || !Number.isFinite(expectedHash) || !Number.isSafeInteger(order)) return response.status(400).send({ ok: false, reason: 'avatar_url, greeting_id, expected_hash and order are required' });
-        const tab = sessionHeaderOf(request);
-        if (tab === undefined || tab === 'none') return response.status(400).send({ ok: false, reason: 'the tab has no session' });
-        const store = await requestStore(request);
-        const greeting = await store.lib.readGreeting(avatar, id);
-        if (!greeting || hashGreetingText(greeting.text) !== expectedHash) return response.status(409).send({ ok: false, reason: 'the greeting changed or is gone' });
-        const document = settingsDocumentOf(request.user.directories);
-        if (!document) throw new Error('settings not open');
-        await showGreeting(document, { user: request.user.profile.handle, session: tab }, avatar, id, order);
-        return response.send({ ok: true, greeting_selected: { id } });
-    } catch (error) {
-        console.error('Error saving the selected greeting:', error);
-        return response.status(500).send({ ok: false, reason: 'internal error' });
-    }
-});
-
 /**
- * Yields every character avatar in name order, paged.
+ * Yields the characters of every list in name order, paged.
  * @param {import('express').Request} request
- * @returns {AsyncGenerator<string, void, undefined>}
+ * @returns {AsyncGenerator<bigint, void, undefined>}
  */
 async function* everyCharacter(request) {
     const { lib } = await requestStore(request);
     /** @type {string | undefined} */
     let cursor;
     for (;;) {
-        const page = await lib.query({ sortField: 'name', limit: EVERY_PAGE, cursor, includeRows: false, includeTotal: false, includeHashes: true, includeGroups: false });
-        const rows = /** @type {{ id: string }[]} */ (page.hashRows);
-        for (const row of rows) yield row.id;
-        if (typeof page.cursor !== 'string' || rows.length === 0) return;
+        const page = await lib.query({ within: { characters: true, personas: true }, sortField: 'name', limit: EVERY_PAGE, cursor, includeRows: false, includeTotal: false, includeHashes: true });
+        if (page === 'invalid-cursor') throw new Error('everyCharacter(): cursor refused');
+        for (const row of page.hashRows ?? []) yield BigInt(row.id);
+        if (typeof page.cursor !== 'string' || !page.hashRows?.length) return;
         cursor = page.cursor;
     }
 }
 
 const EVERY_PAGE = 500;
 
-router.post('/fav', getFileNameValidationFunction('avatar'), async function (request, response) {
+/** Marks a character or history, `id`, as a favorite, or not: `fav`, or with `toggle` the other way around. */
+router.post('/fav', async function (request, response) {
     try {
-        const { avatar, fav, bulk, toggle } = request.body ?? {};
+        const { fav, toggle } = request.body ?? {};
+        const id = idIn(request.body?.id);
+        if (id === null) return response.status(400).send({ error: true, reason: 'id-required' });
         const { lib } = await requestStore(request);
-        const flip = async (/** @type {string} */ key) => {
-            const e = await lib.entity(TYPE.character, key);
-            if (!e) return null;
-            await lib.setFav(TYPE.character, key, !e.fav);
-            return !e.fav;
-        };
-
-        if (Array.isArray(bulk)) {
-            const results = [];
-            for (const entry of bulk) {
-                if (typeof entry?.avatar !== 'string' || !entry.avatar) {
-                    results.push({ avatar: entry?.avatar, ok: false });
-                    continue;
-                }
-                if (entry.toggle === true) {
-                    const next = await flip(entry.avatar);
-                    results.push(next === null ? { avatar: entry.avatar, ok: false } : { avatar: entry.avatar, ok: true, fav: next });
-                    continue;
-                }
-                const updated = await lib.setFav(TYPE.character, entry.avatar, normalizeFav(entry.fav));
-                results.push({ avatar: entry.avatar, ok: updated !== null });
-            }
-            return response.send({ results });
-        }
-
-        if (typeof avatar !== 'string' || !avatar) {
-            return response.status(400).send({ error: true, reason: 'avatar-required' });
-        }
-        if (toggle === true) {
-            const next = await flip(avatar);
-            if (next === null) {
-                return response.status(404).send({ error: true, reason: 'not-tracked' });
-            }
-            return response.send({ fav: next });
-        }
-        const updated = await lib.setFav(TYPE.character, avatar, normalizeFav(fav));
-        if (updated === null) {
-            return response.status(404).send({ error: true, reason: 'not-tracked' });
-        }
-        return response.sendStatus(204);
+        const now = toggle === true ? !(await lib.entities([id], { fields: [], lists: [] }))[0]?.fav : normalizeFav(fav);
+        if (await lib.setFav(id, now) === null) return response.sendStatus(404);
+        return response.send({ fav: now });
     } catch (err) {
         if (await sentDamaged(response, err)) return;
         console.error('[characters/fav] Failed to update favorite status:', err);
@@ -1529,28 +1285,12 @@ router.post('/fav', getFileNameValidationFunction('avatar'), async function (req
     }
 });
 
-router.post('/allow-global-styles', async function (request, response) {
+router.post('/allow-global-styles', requireCharacter, async function (request, response) {
     try {
-        const { avatar, allowed, bulk } = request.body ?? {};
+        const { allowed } = request.body;
         const { lib } = await requestStore(request);
-
-        if (Array.isArray(bulk)) {
-            for (const entry of bulk) {
-                if (typeof entry.avatar === 'string' && entry.avatar) {
-                    await lib.setAllowGlobalStyles(entry.avatar, entry.allowed === true || entry.allowed === 'true');
-                }
-            }
-            return response.sendStatus(204);
-        }
-
-        if (typeof avatar !== 'string' || !avatar) {
-            return response.status(400).send({ error: true, reason: 'avatar-required' });
-        }
-        const updated = await lib.setAllowGlobalStyles(avatar, allowed === true || allowed === 'true');
-        if (!updated) {
-            return response.status(404).send({ error: true, reason: 'not-tracked' });
-        }
-        return response.sendStatus(204);
+        const updated = await lib.setAllowGlobalStyles(characterOf(request), allowed === true || allowed === 'true');
+        return response.sendStatus(updated ? 204 : 404);
     } catch (err) {
         if (await sentDamaged(response, err)) return;
         console.error('[characters/allow-global-styles] Failed to update:', err);
@@ -1559,75 +1299,30 @@ router.post('/allow-global-styles', async function (request, response) {
 });
 
 /**
+ * Puts characters in the bin together, with the histories that only they share. Tabs showing those are closed.
  * @param {import('express').Request} request
- * @param {string} avatarUrl
- * @param {boolean} deleteChats
- * @returns {Promise<{ok: true, dropped: any}|{ok: false, status: number, message?: string|null}>}
+ * @param {bigint[]} characters
+ * @param {{ keepPictures?: boolean }} options
+ * @returns {Promise<bigint[]>} those that were there no more; the others are deleted all the same
  */
-async function deleteOneCharacter(request, avatarUrl, deleteChats) {
-    if (avatarUrl !== sanitize(avatarUrl)) {
-        console.error('Malicious filename prevented');
-        return { ok: false, status: 403 };
-    }
+async function deleteTogether(request, characters, { keepPictures }) {
     const store = await requestStore(request);
-    const e = await store.lib.entity(TYPE.character, avatarUrl);
-    if (!e) return { ok: false, status: 400 };
-    if (e.damaged) {
-        const message = await damageMessage(request.user.directories, new DamagedItem(e, 'entity'), 'It wasn\'t deleted.');
-        return { ok: false, status: 409, message };
-    }
-
-    /** @type {any} */
-    let dropped = null;
-    try {
-        if (deleteChats) {
-            const session = await requestSession(store.chats, request, e.id);
-            const deleted = await store.chats.deleteTree({ tree: e.id, actor: session.actor() });
-            dropped = droppedOf(deleted);
-            if (dropped) console.warn(`[characters/delete] Deleting ${avatarUrl} with its chats dropped:`, JSON.stringify(dropped));
+    const actor = { user: store.handle, session: sessionHeaderOf(request) ?? null };
+    /** @type {bigint[]} */
+    const gone = [];
+    for (let left = characters; left.length > 0;) {
+        const deleted = await deleteCharacters(store, request.user.directories, left, { keepPictures, actor });
+        if ('missing' in deleted) {
+            const missing = new Set(deleted.missing);
+            gone.push(...missing);
+            left = left.filter(id => !missing.has(id));
+            continue;
         }
-        await store.lib.deleteEntity(TYPE.character, avatarUrl, { keepChats: !deleteChats });
-    } catch (err) {
-        console.error('[characters/delete] Failed to delete the character:', err);
-        return { ok: false, status: 500 };
+        await tabs.historiesDeleted(uiUser(request), deleted.histories.map(String)).catch(error => console.error('[characters/delete] failed to close chat tabs:', error));
+        break;
     }
-    await tabs.treeDeleted(uiUser(request), String(e.id)).catch(error => console.error('[characters/delete] failed to close chat tabs:', error));
-    await inAvatarLane(store.lib, avatarUrl, async () => fs.rmSync(avatarFile(request.user.directories, avatarUrl), { force: true }));
-    return { ok: true, dropped };
+    return gone;
 }
-
-router.post('/delete', requireSessionHeader, validateAvatarUrlMiddleware, async function (request, response) {
-    if (!request.body) {
-        return response.sendStatus(400);
-    }
-
-    if (Array.isArray(request.body.avatar_urls)) {
-        const avatarUrls = request.body.avatar_urls;
-        const deleteChats = request.body.delete_chats == true;
-        const results = [];
-        for (const avatarUrl of avatarUrls) {
-            if (typeof avatarUrl !== 'string' || !avatarUrl || forbiddenRegExp.test(avatarUrl)) {
-                results.push({ avatar_url: avatarUrl, ok: false });
-                continue;
-            }
-            const result = await deleteOneCharacter(request, avatarUrl, deleteChats);
-            results.push(result.ok ? { avatar_url: avatarUrl, ok: true, ...(result.dropped ? { dropped: result.dropped } : {}) } : { avatar_url: avatarUrl, ok: false, ...(result.message ? { error: result.message } : {}) });
-        }
-        return response.send({ results });
-    }
-
-    if (!request.body.avatar_url) {
-        return response.sendStatus(400);
-    }
-
-    const result = await deleteOneCharacter(request, request.body.avatar_url, request.body.delete_chats == true);
-    if (!result.ok) {
-        if (result.message) return response.status(result.status).send({ error: result.message, message: result.message });
-        return response.sendStatus(result.status);
-    }
-
-    return result.dropped ? response.send({ dropped: result.dropped }) : response.sendStatus(200);
-});
 
 const RESCAN_BATCH = 100;
 const REPAIRED_AVATAR_EXTENSIONS = 'characters.repairedAvatarExtensions.v1';
@@ -1659,16 +1354,13 @@ async function importDropped(directories, avatars, repairExtensions = undefined)
         }));
     }
     const fresh = avatars.filter((_, i) => known[i] === null);
-    const converted = fresh.length ? await lib.store.meta(fresh.map(convertedFileKey)) : [];
-    for (const [i, avatar] of fresh.entries()) {
+    const pictures = await deletedPictures(lib);
+    for (const avatar of fresh) {
         const file = path.join(directories.characters, avatar);
         try {
-            if (converted[i] !== null) {
-                const st = await fsPromises.stat(file);
-                if (converted[i] === JSON.stringify([st.size, st.mtimeMs])) {
-                    skipped++;
-                    continue;
-                }
+            if (Object.hasOwn(pictures, avatar) && isDeletedPicture(pictures[avatar], await fsPromises.stat(file))) {
+                skipped++;
+                continue;
             }
             const raw = await readCharacterData(file);
             const data = raw === undefined ? null : buildPngImportData(raw, directories, path.parse(avatar).name);
@@ -1677,7 +1369,7 @@ async function importDropped(directories, avatars, repairExtensions = undefined)
                 continue;
             }
             const contentHash = await hashFileContents(file);
-            await writeCharacter(request, avatar, data, { image: file, contentHash });
+            await writeCharacter(request, { avatar }, data, { image: file, contentHash });
             imported++;
         } catch (err) {
             console.warn(`[characters/rescan] failed to import ${avatar}:`, err);
@@ -1719,7 +1411,7 @@ async function rescanCharacters(directories) {
     if (repairExtensions && !repairExtensions.failed) {
         await lib.store.commit([{ kind: 'metaValue', key: REPAIRED_AVATAR_EXTENSIONS, json: 'true' }]);
     }
-    console.info(`[characters/rescan] imported ${imported}, skipped ${skipped} converted, failed ${failed.length}${failed.length ? `: ${failed.join(', ')}` : ''}`);
+    console.info(`[characters/rescan] imported ${imported}, skipped ${skipped} of deleted characters, failed ${failed.length}${failed.length ? `: ${failed.join(', ')}` : ''}`);
     return total;
 }
 
@@ -1869,7 +1561,7 @@ export function parseQueryRanges(raw) {
 }
 
 /**
- * Leaves out the characters and groups in closed folders, for the unsearched main list.
+ * Leaves out what is in closed folders, for an unsearched list.
  * @param {import('../library-engine.js').LibraryEngine} lib
  * @param {{ ranges?: QueryRanges }} filter
  */
@@ -1919,19 +1611,26 @@ async function queryVersion(lib) {
 }
 
 /**
+ * What a list shows of the library: `filter.lists` names what to look through, of `characters` (the default),
+ * `personas` and `histories`; `filter.folder` leads it with folders. Characters, histories and lorebooks are named by id.
  * @param {import('express').Request} request
  * @param {object} body
- * @param {{ compat?: boolean }} [o]
  * @returns {Promise<QueryReply>}
  */
-async function runQuery(request, body, { compat = true } = {}) {
+async function runQuery(request, body) {
     const filter = { ...(body.filter ?? {}) };
     const sort = body.sort ?? {};
     const include = Array.isArray(body.include) ? body.include : ['rows', 'total'];
-    const includeGroups = filter.includeGroups === true;
-    const group = typeof filter.group === 'boolean' ? filter.group : undefined;
-    if (group === true && !includeGroups) {
-        return queryReply(400, { error: true, reason: 'group-requires-include-groups', message: 'filter.group true requires filter.includeGroups.' });
+    const lists = filter.lists ?? ['characters'];
+    if (!Array.isArray(lists) || lists.length === 0 || lists.some(list => !VIEW_LISTS.includes(list))) {
+        return queryReply(400, { error: true, reason: 'invalid-lists', message: `filter.lists takes some of: ${VIEW_LISTS.join(', ')}.` });
+    }
+    const within = Object.fromEntries(lists.map(list => [list, true]));
+    const only = filter.ids === undefined ? undefined : idsIn(filter.ids);
+    const excluded = filter.excludeIds === undefined ? undefined : idsIn(filter.excludeIds);
+    const world = filter.world === undefined ? undefined : idIn(filter.world);
+    if (only === null || excluded === null || world === null) {
+        return queryReply(400, { error: true, reason: 'invalid-id', message: 'filter.ids, filter.excludeIds and filter.world take ids.' });
     }
     const searchTerm = typeof filter.search === 'string' ? filter.search.trim() : '';
     if (sort.field === 'search' && !searchTerm) {
@@ -1977,9 +1676,6 @@ async function runQuery(request, body, { compat = true } = {}) {
         if (typeof folderCase !== 'string' || folderCase === '') {
             return queryReply(400, { error: true, reason: 'invalid-folder', message: 'filter.folder takes "none" or a folder\'s tag id.' });
         }
-        if (!includeGroups) {
-            return queryReply(400, { error: true, reason: 'folder-requires-include-groups', message: 'filter.folder requires filter.includeGroups: its list leads with folder rows.' });
-        }
     }
     const folderOrder = filter.folderOrder ?? 'manual';
     delete filter.folderOrder;
@@ -1989,8 +1685,8 @@ async function runQuery(request, body, { compat = true } = {}) {
 
     const store = await requestStore(request);
     const { lib } = store;
-    // Only the unsearched main list has folder rows and hides closed folders' members; a search matches characters and
-    // groups by their fields alone, and a folder case is only a tag filter.
+    // Only an unsearched list has folder rows and hides closed folders' members; a search matches by fields alone, and a
+    // folder case is only a tag filter.
     const listsFolders = folderCase === 'none' && searchTerm === '';
     delete filter.folder;
     if (listsFolders) await hideClosedFolderMembers(lib, filter);
@@ -2023,15 +1719,17 @@ async function runQuery(request, body, { compat = true } = {}) {
         sortField: relevance ? tie?.field : sort.field,
         sortOrder: relevance ? tie?.order : sort.order,
         seed: relevance ? tieSeed : seed,
+        personas: !lists.includes('characters') && lists.includes('personas'),
     });
 
     const result = leadEndsPage && !includeTotal && !includeHidden ? { rows: [], hashRows: [] } : await lib.query({
+        within,
         tags: filter.tags,
         fav: typeof filter.fav === 'boolean' ? filter.fav : undefined,
-        world: filter.world,
+        world,
         ranges: filter.ranges,
-        excludeIds: filter.excludeIds,
-        ids: filter.ids,
+        excludeIds: excluded,
+        ids: only,
         sortField: sort.field,
         sortOrder: sort.order,
         seed,
@@ -2043,18 +1741,13 @@ async function runQuery(request, body, { compat = true } = {}) {
         includeTotal,
         includeHashes: includeHashes && !leadEndsPage,
         includeHidden,
-        groupsOnly: includeGroups && group === true,
-        includeGroups: includeGroups && group !== false,
-        hiddenKinds: { characters: true, groups: includeGroups },
         ...(searchTerm ? { search: searchTerm } : {}),
     });
     if (result === 'invalid-cursor') {
         return queryReply(400, { error: true, reason: 'invalid-cursor', message: 'Cursor is for a different sort; retry without it.' });
     }
 
-    const listed = /** @type {{ id: string, isGroup?: boolean, type?: string }[]} */ ((includeHashes ? result.hashRows : result.rows) ?? []);
-    const keys = listed.map(r => ({ key: r.id, group: includeHashes ? !!r.isGroup : r.type === 'group' }));
-    const ids = compat ? await Promise.all(keys.map(async k => (await lib.ids(k.group ? TYPE.group : TYPE.character, [k.key]))[0])) : keys.map(() => null);
+    const listed = /** @type {{ id: string }[]} */ ((includeHashes ? result.hashRows : result.rows) ?? []);
     const extra = leadEndsPage
         ? (lead.cursor === undefined ? {} : { cursor: lead.cursor })
         : {
@@ -2067,25 +1760,19 @@ async function runQuery(request, body, { compat = true } = {}) {
         ? { count: Number(result.total) + (lead.total?.count ?? 0), approx: !!result.approxTotal || !!lead.total?.approx }
         : undefined;
 
-    const groupKeys = keys.filter(k => k.group).map(k => k.key);
-    const groups = new Map((compat && groupKeys.length ? await groupObjects(request, groupKeys, { shown: true }) : []).filter(g => g !== null && !g.damaged).map(g => [(g).id, g]));
-    const nameStyles = draws ? await listNameStyles(request, draws, lib, [...ids, ...leadThings], [...groups.values()], body.drawsMore === true) : undefined;
+    const nameStyles = draws ? await pageNameStyles(request, draws, [...listed.map(row => row.id), ...leadThings], { adding: body.drawsMore === true }) : undefined;
 
     if (includeHashes) {
-        const hashRows = /** @type {any[]} */ (result.hashRows ?? []).map((r, i) => {
-            const group = r.isGroup ? groups.get(r.id) : undefined;
-            return { ...r, ...(group ? groupDigests(group) : {}) };
-        });
         /** @type {object[] | undefined} */
         let favHashRows;
         if (body.favs && typeof body.favs === 'object' && !Array.isArray(body.favs)) {
-            const favs = await runQuery(request, { filter: body.favs.filter, sort: body.favs.sort, page: 1, pageSize: body.favs.pageSize, include: ['hashes'] }, { compat });
+            const favs = await runQuery(request, { filter: body.favs.filter, sort: body.favs.sort, page: 1, pageSize: body.favs.pageSize, include: ['hashes'] });
             if (!('hashes' in favs)) return favs;
             favHashRows = favs.hashes.hashRows;
         }
         return {
             hashes: {
-                seq, token, total: total?.count, approxTotal: !!total?.approx, hashRows,
+                seq, token, total: total?.count, approxTotal: !!total?.approx, hashRows: result.hashRows ?? [],
                 ...(leadRows.length > 0 ? { leadRows } : {}),
                 ...(folder ? { folder } : {}),
                 ...extra,
@@ -2098,31 +1785,11 @@ async function runQuery(request, body, { compat = true } = {}) {
     /** @type {Record<string, unknown>} */
     const payload = { seq, token, ...extra, ...(folder ? { folder } : {}), ...(nameStyles ? { nameStyles } : {}) };
     if (includeRows) {
-        const rows = /** @type {any[]} */ (result.rows ?? []).map((r, i) => {
-            const thing = ids[i] === null ? {} : { thing: String(ids[i]) };
-            const item = { ...r.item, ...thing };
-            return { type: r.type, item };
-        });
-        payload.rows = includeGroups ? [...leadRows.map(item => ({ type: 'folder', item })), ...rows] : rows.map(r => r.item);
+        payload.rows = [...leadRows.map(item => ({ type: 'folder', item })), ...(result.rows ?? []).map(({ type, item }) => ({ type, item }))];
     }
     if (total && include.includes('total')) payload.total = total.approx ? `~${total.count}` : total.count;
     if (includeHidden) payload.hidden = result.approxHidden ? `~${result.hidden}` : result.hidden;
     return queryReply(200, payload);
-}
-
-/**
- * Name styles for a list page's folders, characters, groups and group members.
- * @param {import('express').Request} request
- * @param {string} scope
- * @param {import('../library-engine.js').LibraryEngine} lib
- * @param {(bigint | string | null)[]} ids folder, character and group ids on the page
- * @param {any[]} groups
- * @param {boolean} more continues a page already partly sent
- */
-async function listNameStyles(request, scope, lib, ids, groups, more) {
-    const members = [...new Set(groups.flatMap(g => (Array.isArray(g?.members) ? g.members.filter(m => typeof m === 'string') : [])))];
-    const memberIds = members.length ? await lib.ids(TYPE.character, members) : [];
-    return pageNameStyles(request, scope, [...ids, ...memberIds], { adding: more });
 }
 
 async function handleQuery(request, response) {
@@ -2138,43 +1805,39 @@ async function handleQuery(request, response) {
 
 router.post('/query', (request, response) => withSearchTiming(response, () => handleQuery(request, response)));
 
+/** Which of the characters and histories `ids` are in the library: `{ [id]: boolean }`. */
 router.post('/exists', async function (request, response) {
     try {
-        const ids = Array.isArray(request.body?.ids) ? request.body.ids : null;
-        if (!ids || ids.some(id => typeof id !== 'string')) {
-            return response.sendStatus(400);
-        }
+        const ids = idsIn(request.body?.ids);
+        if (ids === null) return response.sendStatus(400);
         const { lib } = await requestStore(request);
-        const found = await lib.ids(TYPE.character, ids);
-        /** @type {Record<string, boolean>} */
-        const result = {};
-        ids.forEach((id, i) => { result[id] = found[i] !== null; });
-        return response.send(result);
+        const found = await lib.entities(ids, { fields: [], lists: [] });
+        return response.send(Object.fromEntries(ids.map((id, i) => [String(id), found[i] !== null && (found[i].damaged || !found[i].binned)])));
     } catch (err) {
         console.error('[characters/exists] Existence check failed:', err);
         return response.status(500).send({ error: true });
     }
 });
 
+/** Characters by name, or by the name of their image: `{ ids, capped }`, at most two ids. `lists`: default all. */
 router.post('/find', async function (request, response) {
     try {
         const body = request.body ?? {};
         const name = body.name ?? null;
         if (name !== null && typeof name !== 'string') return response.sendStatus(400);
         const { lib } = await requestStore(request);
-        if (body.type === 'group') {
-            if (!name) return response.sendStatus(400);
-            return response.send({ ids: await lib.findGroups(name) });
-        }
-        if (body.type !== undefined && body.type !== 'character') return response.sendStatus(400);
+        const lists = body.lists;
+        if (lists !== undefined && (!Array.isArray(lists) || lists.some(list => listIn(list) === null))) return response.sendStatus(400);
         const tags = body.tags ?? null;
         if (tags !== null && (!Array.isArray(tags) || tags.some(tag => typeof tag !== 'string'))) return response.sendStatus(400);
-        return response.send(await lib.findCharacters({
+        const { ids, capped } = await lib.findCharacters({
             name,
+            lists,
             allowAvatar: body.allowAvatar !== false,
             insensitive: body.insensitive !== false,
             tags,
-        }));
+        });
+        return response.send({ ids: ids.map(String), capped });
     } catch (err) {
         console.error('[characters/find] Lookup failed:', err);
         return response.status(500).send({ error: true });
@@ -2202,8 +1865,7 @@ router.post('/changes', async function (request, response) {
  */
 function hashRowSize(row) {
     const idBytes = Buffer.byteLength(row.id, 'utf8');
-    const chatBytes = row.chat ? Buffer.byteLength(row.chat, 'utf8') : 0;
-    return 1 + 2 + idBytes + (row.isGroup ? 4 + 4 + 4 : 8 + 4) + 8 + 8 + 8 + 8 + 8 + 2 + chatBytes;
+    return 1 + 2 + idBytes + 8 + 4 + 8 + 8 + 8 + 8 + 8;
 }
 
 /**
@@ -2214,33 +1876,21 @@ function hashRowSize(row) {
  */
 function writeHashRow(buf, offset, row) {
     const hasCreateDate = row.create_date !== null && row.create_date !== undefined;
-    const flags = (row.isGroup ? 0b01 : 0) | (hasCreateDate ? 0b10 : 0);
+    const flags = (row.type === 'history' ? 0b01 : 0) | (hasCreateDate ? 0b10 : 0);
     buf.writeUInt8(flags, offset); offset += 1;
 
     const idBytes = Buffer.byteLength(row.id, 'utf8');
     buf.writeUInt16LE(idBytes, offset); offset += 2;
     buf.write(row.id, offset, idBytes, 'utf8'); offset += idBytes;
 
-    if (row.isGroup) {
-        buf.writeUInt32LE(row.favHash >>> 0, offset); offset += 4;
-        buf.writeUInt32LE(row.tagIdsHash >>> 0, offset); offset += 4;
-        buf.writeUInt32LE(row.contentHash >>> 0, offset); offset += 4;
-    } else {
-        buf.writeDoubleLE(row.version, offset); offset += 8;
-        buf.writeUInt32LE(row.tagIdsHash >>> 0, offset); offset += 4;
-    }
+    buf.writeDoubleLE(row.version, offset); offset += 8;
+    buf.writeUInt32LE(row.tagIdsHash >>> 0, offset); offset += 4;
 
     buf.writeDoubleLE(row.date_added ?? 0, offset); offset += 8;
     buf.writeDoubleLE(hasCreateDate ? row.create_date : 0, offset); offset += 8;
     buf.writeDoubleLE(row.date_last_chat ?? 0, offset); offset += 8;
     buf.writeDoubleLE(row.chat_size ?? 0, offset); offset += 8;
     buf.writeDoubleLE(row.data_size ?? 0, offset); offset += 8;
-
-    const chatBytes = row.chat ? Buffer.byteLength(row.chat, 'utf8') : 0;
-    buf.writeUInt16LE(chatBytes, offset); offset += 2;
-    if (chatBytes > 0) {
-        buf.write(row.chat, offset, chatBytes, 'utf8'); offset += chatBytes;
-    }
     return offset;
 }
 
@@ -2325,36 +1975,19 @@ function sendHashQueryResponse(response, params) {
     return response.send(serializeQueryHashesBinary(params));
 }
 
+/**
+ * What lists show of the characters and histories `ids`: `{ type, item }` each, without those that are gone. With `full`,
+ * whole characters instead.
+ */
 router.post('/batch', async function (request, response) {
     try {
-        const avatars = Array.isArray(request.body?.avatars) ? request.body.avatars : [];
-        const fields = Array.isArray(request.body?.fields) ? request.body.fields : null;
-
-        for (const avatar of avatars) {
-            if (typeof avatar !== 'string' || forbiddenRegExp.test(avatar)) {
-                return response.sendStatus(400);
-            }
-        }
-
-        if (fields) {
-            const rows = (await characterObjects(request, avatars, { shallow: true, shown: true })).filter(Boolean);
-            return response.send(rows.map(row => {
-                if (/** @type {any} */ (row).damaged) return row;
-                /** @type {Record<string, any>} */
-                const filtered = { avatar: /** @type {any} */ (row).avatar };
-                for (const field of fields) {
-                    if (field in /** @type {any} */ (row)) filtered[field] = /** @type {any} */ (row)[field];
-                }
-                return filtered;
-            }));
-        }
-
+        const ids = idsIn(request.body?.ids);
         const full = request.body?.full === true;
-        if (full && avatars.length > FULL_BATCH_MAX) {
-            return response.status(400).send({ error: `at most ${FULL_BATCH_MAX} avatars with full` });
-        }
-        const data = /** @type {Record<string, any>[]} */ ((await characterObjects(request, avatars, { shallow: full ? false : useShallowCharacters, shown: true })).filter(Boolean));
-        return response.send(data);
+        if (ids === null) return response.sendStatus(400);
+        if (full && ids.length > FULL_BATCH_MAX) return response.status(400).send({ error: `at most ${FULL_BATCH_MAX} ids with full` });
+        if (full) return response.send((await characterObjects(request, ids, { shown: true })).filter(Boolean));
+        const rows = await (await requestStore(request)).lib.rows(ids);
+        return response.send(rows.flatMap(row => (row ? [{ type: row.type, item: row.item }] : [])));
     } catch (err) {
         console.error(err);
         response.status(500).send({ error: true });
@@ -2363,57 +1996,22 @@ router.post('/batch', async function (request, response) {
 
 /**
  * @param {import('express').Request} request
- * @param {string} avatar
+ * @param {bigint} character
  * @returns {Promise<Record<string, any> | null>}
  */
-export async function wholeCharacter(request, avatar) {
-    const [data] = await characterObjects(request, [avatar], { shallow: false });
-    if (!data) return null;
-    return data;
+export async function wholeCharacter(request, character) {
+    return (await characterObjects(request, [character]))[0];
 }
 
-router.post('/get', validateAvatarUrlMiddleware, async function (request, response) {
+router.post('/get', requireCharacter, async function (request, response) {
     try {
-        if (!request.body) return response.sendStatus(400);
-        const data = await wholeCharacter(request, request.body.avatar_url);
+        const data = await wholeCharacter(request, characterOf(request));
         if (!data) return response.sendStatus(404);
         return response.send(data);
     } catch (err) {
         if (await sentDamaged(response, err, '')) return;
         console.error(err);
         response.sendStatus(500);
-    }
-});
-
-const CHATS_PAGE = 500;
-
-router.post('/chats', requireSessionHeader, validateAvatarUrlMiddleware, async function (request, response) {
-    try {
-        if (!request.body) return response.sendStatus(400);
-        const store = await requestStore(request);
-        const [tree] = await store.people.trees([{ avatar: request.body.avatar_url }]);
-        if (tree === null || tree === undefined) return response.send([]);
-        const rows = [];
-        /** @type {string | undefined} */
-        let after;
-        for (;;) {
-            const page = await store.chats.chatList({ tree, after, limit: CHATS_PAGE, withMetadata: request.body.metadata === true });
-            rows.push(...page.rows);
-            if (!page.more || page.next === undefined) break;
-            after = page.next;
-        }
-        return response.send(rows.map(r => ({
-            node_id: r.at,
-            label: r.name,
-            bookmark: r.bookmark,
-            chat_items: r.message_count,
-            mes: r.last_mes || '[No messages]',
-            last_mes: r.last_activity,
-            chat_metadata: request.body.metadata ? r.chat_metadata : undefined,
-        })));
-    } catch (error) {
-        console.error(error);
-        return response.send({ error: true });
     }
 });
 
@@ -2428,16 +2026,6 @@ export async function mintCharacterId(directories) {
         if ((await lib.ids(TYPE.character, characterImageExtensions.map(ext => `${id}.${ext}`))).every(value => value === null)) return id;
     }
     throw new Error('Failed to mint a unique character id after 5 attempts');
-}
-
-/**
- * @param {import("express").Request} request
- * @returns {string | undefined}
- */
-function getPreservedName(request) {
-    return typeof request.body.preserved_name === 'string' && request.body.preserved_name.length > 0
-        ? (isCharacterFilename(request.body.preserved_name) ? path.basename(request.body.preserved_name) : `${path.parse(request.body.preserved_name).name}.png`)
-        : undefined;
 }
 
 /**
@@ -2483,7 +2071,7 @@ const formatImportFunctions = {
  * @param {string} format
  * @param {import('../users.js').UserDirectoryList} directories
  * @param {{ userHandle: string, contentHash: string }} options
- * @returns {Promise<{ fileName: string, avatar: string } | { duplicateOf: string } | null>}
+ * @returns {Promise<{ character: bigint } | { duplicateOf: bigint } | null>}
  */
 export async function importCharacterFileHeadless(filePath, format, directories, { userHandle, contentHash }) {
     const importFunction = formatImportFunctions[format];
@@ -2498,16 +2086,22 @@ export async function importCharacterFileHeadless(filePath, format, directories,
         body: {},
     });
 
-    const fileName = await importFunction(filePath, { request: fakeRequest, contentHash }, undefined);
-    return fileName ? { fileName: characterBasename(fileName), avatar: fileName } : null;
+    const character = await importFunction(filePath, { request: fakeRequest, contentHash });
+    return character === null ? null : { character };
 }
 
+/**
+ * Imports the uploaded card as a character in the list `list` (default Characters), or over the character `over`, whose
+ * former lorebooks stay in the library. Answers `{ character, card, tagDefinitions, tag_name_styles, extra_books?,
+ * dropped_greetings? }`, or `{ duplicate: true, duplicate_of }` for a file that was imported before.
+ */
 router.post('/import', requireSessionHeader, async function (request, response) {
-    if (!request.body || !request.file) return response.sendStatus(400);
+    const inList = listIn(request.body?.list);
+    const overId = request.body?.over === undefined ? null : idIn(request.body.over);
+    if (!request.body || !request.file || !inList || (request.body.over !== undefined && overId === null)) return response.sendStatus(400);
 
     const uploadPath = path.join(request.file.destination, request.file.filename);
     const format = request.body.file_type;
-    const preservedFileName = getPreservedName(request);
     const sourceUrl = typeof request.body.source_url === 'string' && request.body.source_url ? request.body.source_url : null;
     const importName = sourceUrl ? `${sourceUrl} (${request.file.originalname})` : request.file.originalname;
 
@@ -2520,8 +2114,14 @@ router.post('/import', requireSessionHeader, async function (request, response) 
 
         const contentHash = await hashFileContents(uploadPath);
         const { lib } = await requestStore(request);
+        const replaced = overId === null ? null : await lib.character(overId, { fields: [], lists: [] });
+        if (overId !== null && replaced === null) {
+            await fsPromises.unlink(uploadPath).catch(() => {});
+            return response.sendStatus(404);
+        }
+        const over = replaced && { id: replaced.id, avatar: replaced.key };
         const imported = await lib.importLane(contentHash, async () => {
-            if (!preservedFileName) {
+            if (!over) {
                 const duplicateOf = await lib.findByHash(HASH.content, contentHash);
                 if (duplicateOf) {
                     await fsPromises.unlink(uploadPath).catch(() => {});
@@ -2529,12 +2129,12 @@ router.post('/import', requireSessionHeader, async function (request, response) 
                 }
             }
             const dropped = /** @type {string[]} */ ([]);
-            return { fileName: await importFunction(uploadPath, { request, response, contentHash, dropped }, preservedFileName), dropped };
+            return { character: await importFunction(uploadPath, { request, contentHash, dropped, over, ...inList }), dropped };
         });
-        if ('duplicateOf' in imported) return response.send({ duplicate: true, duplicate_of: imported.duplicateOf });
-        const fileName = imported.fileName;
+        if ('duplicateOf' in imported) return response.send({ duplicate: true, duplicate_of: String(imported.duplicateOf) });
+        const { character } = imported;
 
-        if (!fileName) {
+        if (character === null) {
             const error = importFailure(importName, 'not a recognized character card format');
             console.warn(error.message);
             return response.status(400).send({ error: error.message });
@@ -2543,15 +2143,15 @@ router.post('/import', requireSessionHeader, async function (request, response) 
         /** @type {object[]} */
         let tagDefinitions = [];
         try {
-            ({ tagDefinitions } = await (await requestStore(request)).lib.tags.seedCardTags(fileName));
+            ({ tagDefinitions } = await lib.tags.seedCardTags(character));
         } catch (err) {
-            console.error(`Failed to seed card tags for ${fileName}:`, err);
+            console.error(`Failed to seed card tags for ${character}:`, err);
         }
 
-        const [character] = await characterObjects(request, [fileName], { shallow: false });
-        const extraBooks = await importChubRelatedLorebooks(request.user.directories, await settingsContextOf(request.user.directories, { request }), fileName, character);
+        const card = await wholeCharacter(request, character);
+        const extraBooks = await importChubRelatedLorebooks(request.user.directories, await settingsContextOf(request.user.directories, { request }), character, card);
 
-        response.send({ file_name: characterBasename(fileName), avatar: fileName, character, tagDefinitions, tag_name_styles: await tagNameStyles(request, tagDefinitions), ...(extraBooks.length ? { extra_books: extraBooks } : {}), ...(imported.dropped.length ? { dropped_greetings: imported.dropped.map(greetingExcerpt) } : {}) });
+        response.send({ character: String(character), card, tagDefinitions, tag_name_styles: await tagNameStyles(request, tagDefinitions), ...(extraBooks.length ? { extra_books: extraBooks } : {}), ...(imported.dropped.length ? { dropped_greetings: imported.dropped.map(greetingExcerpt) } : {}) });
     } catch (err) {
         const error = importFailure(importName, err);
         console.error(error);
@@ -2561,17 +2161,14 @@ router.post('/import', requireSessionHeader, async function (request, response) 
 
 /**
  * @param {import('express').Request} request
- * @param {string} avatarUrl
- * @returns {Promise<{ok: true, newAvatar: string}|{ok: false, status: number, error: string}>}
+ * @param {bigint} id
+ * @returns {Promise<{ok: true, character: bigint}|{ok: false, status: number, error: string}>}
  */
-async function duplicateOneCharacter(request, avatarUrl) {
-    const avatar = sanitize(avatarUrl);
+async function duplicateOneCharacter(request, id) {
     const { lib } = await requestStore(request);
-    const source = await lib.entity(TYPE.character, avatar);
-    if (!source) {
-        console.error('character for dupe not found', avatar);
-        return { ok: false, status: 404, error: 'not found' };
-    }
+    const source = await lib.character(id);
+    if (!source) return { ok: false, status: 404, error: 'not found' };
+    const avatar = source.key;
 
     const nameParts = path.basename(avatar, path.extname(avatar)).split('_');
     const lastPart = nameParts[nameParts.length - 1];
@@ -2581,7 +2178,8 @@ async function duplicateOneCharacter(request, avatarUrl) {
 
     const MAX_DUPLICATE_ATTEMPTS = 10000;
     let newAvatar = `${baseName}_${suffix}${path.extname(avatar)}`;
-    for (let attempts = 0; (await lib.ids(TYPE.character, [newAvatar]))[0] !== null; attempts++) {
+    // A file no character has may be the picture of one in the recycle bin.
+    for (let attempts = 0; (await lib.ids(TYPE.character, [newAvatar]))[0] !== null || fs.existsSync(avatarFile(request.user.directories, newAvatar)); attempts++) {
         if (attempts >= MAX_DUPLICATE_ATTEMPTS) {
             console.error(`Too many duplicate suffixes for ${baseName}, giving up after ${MAX_DUPLICATE_ATTEMPTS} attempts`);
             return { ok: false, status: 500, error: 'Too many duplicates with this name' };
@@ -2590,12 +2188,13 @@ async function duplicateOneCharacter(request, avatarUrl) {
         newAvatar = `${baseName}_${suffix}${path.extname(avatar)}`;
     }
 
-    const [card] = await lib.cards([avatar]);
+    const [card] = await lib.cards([source.id]);
     if (!card) return { ok: false, status: 404, error: 'not found' };
     const [tags] = await lib.store.libraryTagIds([source.id]);
+    const stated = source.values.find(v => v.field === PLACE_FIELD)?.json;
     const hashOf = (/** @type {number} */ which) => source.hashes.find(h => h.which === which)?.hash.toString('hex') ?? null;
     try {
-        await inAvatarLane(lib, newAvatar, async () => {
+        const character = await inAvatarLane(lib, newAvatar, async () => {
             const from = avatarFile(request.user.directories, avatar);
             const to = fs.existsSync(from) && path.dirname(from) !== request.user.directories.characters
                 ? path.join(request.user.directories.characters, '.avatars', newAvatar, path.basename(from))
@@ -2606,18 +2205,23 @@ async function duplicateOneCharacter(request, avatarUrl) {
                 fs.copyFileSync(from, to, fs.constants.COPYFILE_FICLONE);
             }
             try {
-                await lib.writeCard(request.user.directories, newAvatar, JSON.stringify(card), { avatarIdentityHash: hashOf(HASH.avatarIdentity), animatedHash: hashOf(HASH.animated), fav: source.fav, tags });
-                await lib.tags.copyTagState(avatar, newAvatar);
+                const { id: copy } = await lib.writeCard({ avatar: newAvatar, lists: listsOf(source) }, JSON.stringify(card), {
+                    avatarIdentityHash: hashOf(HASH.avatarIdentity), animatedHash: hashOf(HASH.animated), fav: source.fav, tags,
+                    extra: entity => (stated === undefined ? [] : [{ kind: 'jsonValue', entity, field: PLACE_FIELD, json: stated }]),
+                });
+                await lib.extraLinks(copy, 'set', characterLinks(source).extras);
+                await lib.tags.copyTagState(source.id, copy);
+                return copy;
             } catch (err) {
                 if (copied) fs.rmSync(to, { force: true });
                 throw err;
             }
         });
+        return { ok: true, character };
     } catch (err) {
         console.error(`failed to save duplicate of "${avatar}":`, err);
-        return { ok: false, status: 500, error: `Couldn't save the duplicate of "${avatar}".` };
+        return { ok: false, status: 500, error: 'Couldn\'t save the duplicate.' };
     }
-    return { ok: true, newAvatar };
 }
 
 /** @param {import('express').Request} request */
@@ -2627,40 +2231,15 @@ const refusedDuplicate = request => async (/** @type {unknown} */ error) => {
     return /** @type {const} */ ({ ok: false, status: 409, error: message });
 };
 
-router.post('/duplicate', validateAvatarUrlMiddleware, async function (request, response) {
+/** Copies the character, with its lists, tags, lorebooks and settings. Answers `{ character }`, the copy. */
+router.post('/duplicate', requireCharacter, async function (request, response) {
     try {
-        if (Array.isArray(request.body.avatar_urls)) {
-            const avatarUrls = request.body.avatar_urls;
-            const results = [];
-            for (const avatarUrl of avatarUrls) {
-                if (typeof avatarUrl !== 'string' || !avatarUrl || forbiddenRegExp.test(avatarUrl)) {
-                    results.push({ avatar_url: avatarUrl, ok: false, error: 'invalid avatar_url' });
-                    continue;
-                }
-                const result = await duplicateOneCharacter(request, avatarUrl).catch(refusedDuplicate(request));
-                if (result.ok) {
-                    results.push({ avatar_url: avatarUrl, ok: true, path: result.newAvatar });
-                } else {
-                    results.push({ avatar_url: avatarUrl, ok: false, error: result.error });
-                }
-            }
-            return response.send({ results });
-        }
-
-        if (!request.body.avatar_url) {
-            console.warn('avatar URL not found in request body');
-            return response.sendStatus(400);
-        }
-
-        const result = await duplicateOneCharacter(request, request.body.avatar_url).catch(refusedDuplicate(request));
-        if (!result.ok) {
-            return response.status(result.status).send({ error: true, message: result.error });
-        }
-
-        response.send({ path: result.newAvatar });
+        const result = await duplicateOneCharacter(request, characterOf(request)).catch(refusedDuplicate(request));
+        if (!result.ok) return response.status(result.status).send({ error: true, message: result.error });
+        return response.send({ character: String(result.character) });
     } catch (error) {
         console.error(error);
-        return response.send({ error: true });
+        return response.status(500).send({ error: true });
     }
 });
 
@@ -2680,8 +2259,8 @@ const bulkPause = () => new Promise(resolve => setImmediate(resolve));
  * @property {boolean} all
  * @property {[number, number][]} ranges
  * @property {[number, number][]} excludeRanges
- * @property {string[]} include
- * @property {Set<string>} exclude
+ * @property {bigint[]} include
+ * @property {Set<bigint>} exclude
  */
 
 /**
@@ -2712,13 +2291,11 @@ function parseBulkRanges(value) {
 
 /**
  * @param {unknown} value
- * @returns {string[] | null}
+ * @returns {bigint[] | null}
  */
-function parseBulkAvatars(value) {
+function parseBulkIds(value) {
     if (value === undefined) return [];
-    if (!Array.isArray(value) || value.length > BULK_MAX_NAMED) return null;
-    if (!value.every(avatar => typeof avatar === 'string' && avatar && !forbiddenRegExp.test(avatar))) return null;
-    return /** @type {string[]} */ (value);
+    return Array.isArray(value) && value.length <= BULK_MAX_NAMED ? idsIn(value) : null;
 }
 
 /**
@@ -2731,8 +2308,8 @@ function parseBulkSelection(raw) {
     const query = r.query && typeof r.query === 'object' ? { filter: r.query.filter ?? {}, sort: r.query.sort } : null;
     const ranges = parseBulkRanges(r.ranges);
     const excludeRanges = parseBulkRanges(r.excludeRanges);
-    const include = parseBulkAvatars(r.include);
-    const exclude = parseBulkAvatars(r.exclude);
+    const include = parseBulkIds(r.include);
+    const exclude = parseBulkIds(r.exclude);
     if (ranges === null || excludeRanges === null || include === null || exclude === null) return 'invalid-selection';
     const all = r.all === true;
     if ((all || ranges.length > 0 || excludeRanges.length > 0) && !query) return 'query-required';
@@ -2743,25 +2320,24 @@ function parseBulkSelection(raw) {
  * @param {import('express').Request} request
  * @param {{ filter: object, sort?: object }} query
  * @param {number} start
- * @returns {AsyncGenerator<{ position: number, avatar: string | null }, void, undefined>}
+ * @returns {AsyncGenerator<{ position: number, id: bigint | null }, void, undefined>} `id`: null for a folder or history
  */
 async function* listRows(request, query, start) {
     const filter = /** @type {Record<string, any>} */ (query.filter ?? {});
-    if (filter.group === true) return;
     let page = Math.floor(start / BULK_QUERY_PAGE_SIZE) + 1;
     let position = (page - 1) * BULK_QUERY_PAGE_SIZE;
     /** @type {string | undefined} */
     let cursor;
     for (;;) {
-        const reply = await runQuery(request, { filter, sort: query.sort, page, pageSize: BULK_QUERY_PAGE_SIZE, include: ['hashes'], cursor }, { compat: false });
+        const reply = await runQuery(request, { filter, sort: query.sort, page, pageSize: BULK_QUERY_PAGE_SIZE, include: ['hashes'], cursor });
         if (!('hashes' in reply)) throw new Error(`cannot read list: status ${reply.status}`);
         const { hashRows, leadRows = [] } = reply.hashes;
         for (let i = 0; i < leadRows.length; i++) {
-            if (position >= start) yield { position, avatar: null };
+            if (position >= start) yield { position, id: null };
             position++;
         }
-        for (const row of hashRows) {
-            if (position >= start) yield { position, avatar: row.isGroup ? null : row.id };
+        for (const row of /** @type {{ id: string, type: string }[]} */ (hashRows)) {
+            if (position >= start) yield { position, id: row.type === 'history' ? null : BigInt(row.id) };
             position++;
         }
         if (typeof reply.hashes.cursor !== 'string' || leadRows.length + hashRows.length === 0) return;
@@ -2775,10 +2351,10 @@ async function* listRows(request, query, start) {
  * @param {import('express').Request} request
  * @param {BulkSelection} selection
  * @param {string} [from]
- * @param {{ missing?: boolean }} [o]
- * @returns {AsyncGenerator<{ avatar: string, next: string, missing?: true }, void, undefined>}
+ * @param {{ missing?: boolean }} [o] `missing`: also those named that are gone
+ * @returns {AsyncGenerator<{ id: bigint, next: string }, void, undefined>}
  */
-async function* selectedAvatars(request, selection, from, { missing = false } = {}) {
+async function* selectedCharacters(request, selection, from, { missing = false } = {}) {
     const at = typeof from === 'string' ? /^([pi])(\d+)$/.exec(from) : null;
     if (at === null || at[1] === 'p') {
         const start = at === null ? 0 : Number(at[2]);
@@ -2788,8 +2364,8 @@ async function* selectedAvatars(request, selection, from, { missing = false } = 
             if (b < start || !selection.query) continue;
             for await (const row of listRows(request, selection.query, Math.max(a, start))) {
                 if (row.position > b) break;
-                if (row.avatar === null || excluded(row.position) || selection.exclude.has(row.avatar)) continue;
-                yield { avatar: row.avatar, next: `p${row.position + 1}` };
+                if (row.id === null || excluded(row.position) || selection.exclude.has(row.id)) continue;
+                yield { id: row.id, next: `p${row.position + 1}` };
             }
         }
     }
@@ -2797,13 +2373,21 @@ async function* selectedAvatars(request, selection, from, { missing = false } = 
     const { lib } = await requestStore(request);
     for (let i = first; i < selection.include.length; i += BULK_IDS_PAGE) {
         const slice = selection.include.slice(i, i + BULK_IDS_PAGE);
-        const found = await lib.ids(TYPE.character, slice);
-        for (const [j, avatar] of slice.entries()) {
-            if (selection.exclude.has(avatar)) continue;
-            if (found[j] !== null) yield { avatar, next: `i${i + j + 1}` };
-            else if (missing) yield { avatar, next: `i${i + j + 1}`, missing: true };
+        const gone = await goneOf(lib, slice);
+        for (const [j, id] of slice.entries()) {
+            if (!selection.exclude.has(id) && (missing || !gone.has(id))) yield { id, next: `i${i + j + 1}` };
         }
     }
+}
+
+/**
+ * @param {import('../library-engine.js').LibraryEngine} lib
+ * @param {bigint[]} ids
+ * @returns {Promise<Set<bigint>>} those that are no character in the library
+ */
+async function goneOf(lib, ids) {
+    const found = ids.length > 0 ? await lib.entities(ids, { fields: [], lists: [] }) : [];
+    return new Set(ids.filter((_, i) => !found[i] || (!found[i].damaged && (found[i].binned || found[i].type !== TYPE.character))));
 }
 
 router.post('/bulk/prepare', async function (request, response) {
@@ -2811,19 +2395,19 @@ router.post('/bulk/prepare', async function (request, response) {
     const selection = parseBulkSelection(body.selection);
     if (typeof selection === 'string') return response.status(400).send({ error: true, reason: selection });
     try {
-        const current = typeof body.current === 'string' ? body.current : undefined;
+        const current = idIn(body.current);
         let count = 0;
         let containsCurrent = false;
+        /** @type {string[]} */
         const sample = [];
-        for await (const { avatar } of selectedAvatars(request, selection)) {
+        for await (const { id } of selectedCharacters(request, selection)) {
             count++;
-            if (avatar === current) containsCurrent = true;
-            if (sample.length < BULK_SAMPLE_SIZE) sample.push(avatar);
+            if (id === current) containsCurrent = true;
+            if (sample.length < BULK_SAMPLE_SIZE) sample.push(String(id));
         }
         const { lib } = await requestStore(request);
-        const found = selection.include.length > 0 ? await lib.ids(TYPE.character, selection.include) : [];
-        const missing = selection.include.filter((_, i) => found[i] === null);
-        return response.send({ count, containsCurrent, sample, missing });
+        const missing = await goneOf(lib, selection.include);
+        return response.send({ count, containsCurrent, sample, missing: [...missing].map(String) });
     } catch (err) {
         console.error('[characters/bulk/prepare] cannot read selection:', err);
         return response.status(500).send({ error: true, reason: 'selection-failed' });
@@ -2835,18 +2419,19 @@ router.post('/bulk/ids', async function (request, response) {
     const selection = parseBulkSelection(body.selection);
     if (typeof selection === 'string') return response.status(400).send({ error: true, reason: selection });
     try {
-        const avatars = [];
+        /** @type {string[]} */
+        const ids = [];
         let after;
         let more = false;
-        for await (const { avatar, next } of selectedAvatars(request, selection, typeof body.after === 'string' ? body.after : undefined)) {
-            if (avatars.length === BULK_IDS_PAGE) {
+        for await (const { id, next } of selectedCharacters(request, selection, typeof body.after === 'string' ? body.after : undefined)) {
+            if (ids.length === BULK_IDS_PAGE) {
                 more = true;
                 break;
             }
-            avatars.push(avatar);
+            ids.push(String(id));
             after = next;
         }
-        return response.send({ avatars, more, ...(more ? { after } : {}) });
+        return response.send({ ids, more, ...(more ? { after } : {}) });
     } catch (err) {
         console.error('[characters/bulk/ids] cannot read selection:', err);
         return response.status(500).send({ error: true, reason: 'selection-failed' });
@@ -2888,13 +2473,11 @@ async function writeRunList(request, selection, action) {
     let chunk = [];
     const flush = async () => {
         if (chunk.length === 0) return;
-        const ids = await lib.ids(TYPE.character, chunk);
-        const entries = chunk.map((avatar, i) => [ids[i] === null ? null : String(ids[i]), avatar]);
-        await lib.store.commit([{ kind: 'metaValue', key: chunkKey(run, chunks++), json: JSON.stringify(entries) }]);
+        await lib.store.commit([{ kind: 'metaValue', key: chunkKey(run, chunks++), json: JSON.stringify(chunk) }]);
         chunk = [];
     };
-    for await (const { avatar } of selectedAvatars(request, selection, undefined, { missing: true })) {
-        chunk.push(avatar);
+    for await (const { id } of selectedCharacters(request, selection, undefined, { missing: true })) {
+        chunk.push(String(id));
         total++;
         if (chunk.length >= RUN_LIST_CHUNK) await flush();
     }
@@ -2907,19 +2490,14 @@ async function writeRunList(request, selection, action) {
  * @param {import('../library-engine.js').LibraryEngine} lib
  * @param {string} run
  * @param {number} n
- * @returns {Promise<{ avatar: string, gone: boolean }[]>}
+ * @returns {Promise<{ id: bigint, gone: boolean }[]>}
  */
 async function runListChunk(lib, run, n) {
     const [json] = await lib.store.meta([chunkKey(run, n)]);
-    /** @type {[string | null, string][]} */
-    const entries = json ? JSON.parse(json) : [];
-    const ids = entries.flatMap(([id]) => (id === null ? [] : [BigInt(id)]));
-    const keys = ids.length > 0 ? await lib.store.libraryKeys(ids) : [];
-    let k = 0;
-    return entries.map(([id, avatar]) => {
-        const key = id === null ? null : keys[k++];
-        return key && key.type === TYPE.character ? { avatar: key.key, gone: false } : { avatar, gone: true };
-    });
+    /** @type {bigint[]} */
+    const ids = json ? JSON.parse(json).map(BigInt) : [];
+    const gone = await goneOf(lib, ids);
+    return ids.map(id => ({ id, gone: gone.has(id) }));
 }
 
 /**
@@ -2961,10 +2539,10 @@ router.post('/bulk/mutual-tags', async function (request, response) {
         /** @type {Set<string> | null} */
         let mutual = null;
         for (let n = 0; n < list.chunks && (mutual === null || mutual.size > 0); n++) {
-            const avatars = (await runListChunk(lib, list.run, n)).filter(e => !e.gone).map(e => e.avatar);
-            const carried = await lib.tags.tagIdsFor(avatars);
-            for (const avatar of avatars) {
-                const tags = new Set(carried[avatar] ?? []);
+            const ids = (await runListChunk(lib, list.run, n)).filter(e => !e.gone).map(e => e.id);
+            const carried = await lib.tags.tagIdsFor(ids);
+            for (const id of ids) {
+                const tags = new Set(carried[String(id)] ?? []);
                 mutual = mutual === null ? tags : new Set([...mutual].filter(t => tags.has(t)));
             }
         }
@@ -2979,49 +2557,50 @@ router.post('/bulk/mutual-tags', async function (request, response) {
 
 /**
  * @param {import('express').Request} request
- * @param {string} action
- * @param {string} avatar
+ * @param {string} action other than 'delete', which takes all characters at once
+ * @param {bigint} id
  * @param {Record<string, any>} options
  * @returns {Promise<{ ok: boolean, error?: string, extra?: object }>}
  */
-async function applyBulkAction(request, action, avatar, options) {
+async function applyBulkAction(request, action, id, options) {
     const { lib } = await requestStore(request);
     const tagIds = Array.isArray(options.tagIds) ? options.tagIds.filter(id => typeof id === 'string' && id) : [];
     switch (action) {
-        case 'delete': {
-            const result = await deleteOneCharacter(request, avatar, options.deleteChats === true);
-            return result.ok ? { ok: true } : { ok: false, error: result.message ?? `status ${result.status}` };
-        }
         case 'fav': {
-            const e = await lib.entity(TYPE.character, avatar);
+            const e = await lib.character(id, { fields: [], lists: [] });
             if (!e) return { ok: false, error: 'not found' };
-            await lib.setFav(TYPE.character, avatar, !e.fav);
+            await lib.setFav(id, !e.fav);
             return { ok: true, extra: { fav: !e.fav } };
         }
         case 'duplicate': {
-            const result = await duplicateOneCharacter(request, avatar);
-            return result.ok ? { ok: true, extra: { path: result.newAvatar } } : { ok: false, error: result.error };
+            const result = await duplicateOneCharacter(request, id);
+            return result.ok ? { ok: true, extra: { character: String(result.character) } } : { ok: false, error: result.error };
         }
         case 'tag-add': {
             for (const tagId of tagIds) {
-                const result = await lib.tags.assign(avatar, tagId);
+                const result = await lib.tags.assign(id, tagId);
                 if (result.result !== 'ok') return { ok: false, error: 'not found' };
             }
             return { ok: true };
         }
         case 'tag-remove': {
-            for (const tagId of tagIds) await lib.tags.unassign(avatar, tagId);
+            for (const tagId of tagIds) await lib.tags.unassign(id, tagId);
             return { ok: true };
         }
         case 'tag-reset': {
-            const carried = await lib.tags.tagIdsFor([avatar]);
-            for (const tagId of carried[avatar] ?? []) await lib.tags.unassign(avatar, tagId);
+            const carried = await lib.tags.tagIdsFor([id]);
+            for (const tagId of carried[String(id)] ?? []) await lib.tags.unassign(id, tagId);
             return { ok: true };
         }
     }
     return { ok: false, error: 'unknown action' };
 }
 
+/**
+ * Applies `action` to the selected characters, answering a line of JSON at a time: `{ type: 'item', id, … }` for those in
+ * `watch`, `{ type: 'failed', id, error }`, `{ type: 'progress' | 'done' | 'error', done, failed }`. 'delete' takes them all
+ * together, so chats that only they share go along; its option `keepPictures` (default true) keeps them in the chats that stay.
+ */
 router.post('/bulk/run', requireSessionHeader, async function (request, response) {
     const { action, options, watch } = request.body ?? {};
     if (typeof action !== 'string' || !BULK_ACTIONS.has(action)) {
@@ -3029,7 +2608,7 @@ router.post('/bulk/run', requireSessionHeader, async function (request, response
     }
     const selection = parseBulkSelection(request.body?.selection);
     if (typeof selection === 'string') return response.status(400).send({ error: true, reason: selection });
-    const watched = new Set(Array.isArray(watch) ? watch.filter(avatar => typeof avatar === 'string').slice(0, BULK_MAX_NAMED) : []);
+    const watched = new Set(Array.isArray(watch) ? watch.filter(id => typeof id === 'string').slice(0, BULK_MAX_NAMED) : []);
     const actionOptions = options && typeof options === 'object' ? options : {};
     const { lib } = await requestStore(request);
 
@@ -3046,22 +2625,31 @@ router.post('/bulk/run', requireSessionHeader, async function (request, response
     let list;
     try {
         list = await writeRunList(request, selection, action);
+        /** @type {Set<bigint>} */
+        const deleted = new Set();
+        if (action === 'delete') {
+            for (let n = 0; n < list.chunks; n++) {
+                for (const { id, gone } of await runListChunk(lib, list.run, n)) if (!gone) deleted.add(id);
+            }
+            for (const id of await deleteTogether(request, [...deleted], { keepPictures: actionOptions.keepPictures !== false })) deleted.delete(id);
+        }
         for (let n = 0; n < list.chunks; n++) {
-            for (const { avatar, gone } of await runListChunk(lib, list.run, n)) {
+            for (const { id, gone } of await runListChunk(lib, list.run, n)) {
                 /** @type {{ ok: boolean, error?: string, extra?: object }} */
                 let outcome;
                 try {
-                    outcome = gone ? { ok: false, error: 'not found' } : await applyBulkAction(request, action, avatar, actionOptions);
+                    if (deleted.has(id)) outcome = { ok: true };
+                    else outcome = gone ? { ok: false, error: 'not found' } : await applyBulkAction(request, action, id, actionOptions);
                 } catch (err) {
-                    console.error(`[characters/bulk/run] ${action} failed for ${avatar}:`, err);
+                    console.error(`[characters/bulk/run] ${action} failed for ${id}:`, err);
                     outcome = { ok: false, error: await damageMessage(request.user.directories, err) ?? (err instanceof Error ? err.message : String(err)) };
                 }
                 if (outcome.ok) {
                     done++;
-                    if (watched.has(avatar)) await send({ type: 'item', avatar, ...(outcome.extra ?? {}) });
+                    if (watched.has(String(id))) await send({ type: 'item', id: String(id), ...(outcome.extra ?? {}) });
                 } else {
                     failed++;
-                    await send({ type: 'failed', avatar, error: outcome.error ?? 'failed' });
+                    await send({ type: 'failed', id: String(id), error: outcome.error ?? 'failed' });
                 }
             }
             await lib.store.commit([{ kind: 'metaValue', key: runKey(list.run), json: JSON.stringify({ action, total: list.total, done: done + failed, chunks: list.chunks }) }]);
@@ -3082,13 +2670,14 @@ router.post('/bulk/run', requireSessionHeader, async function (request, response
     }
 });
 
-router.post('/export', validateAvatarUrlMiddleware, async function (request, response) {
+router.post('/export', requireCharacter, async function (request, response) {
     try {
-        if (!request.body.format || !request.body.avatar_url) {
-            return response.sendStatus(400);
-        }
-        const avatar = sanitize(request.body.avatar_url);
-        const tags = await (await userStore(request.user.directories)).lib.tags.publicTagNames(avatar);
+        if (!request.body.format) return response.sendStatus(400);
+        const character = characterOf(request);
+        const { lib } = await requestStore(request);
+        const [avatar] = await lib.avatars([character]);
+        if (avatar === null) return response.sendStatus(404);
+        const tags = await lib.tags.publicTagNames(character);
         const exported = (/** @type {any} */ card) => {
             unsetPrivateFields(card);
             setAtPath(card, 'data.tags', tags);
@@ -3099,7 +2688,7 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
             case 'png':
             case 'webp':
             case 'jpeg': {
-                const materialized = await materializeCard(request.user.directories, avatar, request.body.format);
+                const materialized = await materializeCard(request.user.directories, character, request.body.format);
                 if (!materialized) return response.sendStatus(404);
                 const mutatedData = mutateJsonString(materialized.cardJson, exported);
                 const mutatedBuffer = writeInFormat(materialized.buffer, mutatedData);
@@ -3108,7 +2697,7 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
                 return response.send(mutatedBuffer);
             }
             case 'json': {
-                const json = await readCardContent(request.user.directories, avatar);
+                const json = await readCardContent(request.user.directories, character);
                 if (json === undefined) return response.sendStatus(404);
                 try {
                     const jsonObject = getCharaCardV2(JSON.parse(json));

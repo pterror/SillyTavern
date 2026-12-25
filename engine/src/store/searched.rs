@@ -35,7 +35,6 @@ const MES_EXAMPLE: u64 = 14;
 const CREATOR_NOTES: u64 = 15;
 const ALTERNATE_GREETINGS: u64 = 0;
 const CARD_TAGS: u64 = 2;
-const MEMBERS: u64 = 3;
 const ENTRY_COMMENT: u64 = 103;
 const ENTRY_CONTENT: u64 = 104;
 const ENTRY_GROUP: u64 = 127;
@@ -56,10 +55,9 @@ static CHARACTER_DEFS: &[Def] = &[
     def(9, Source::List(ALTERNATE_GREETINGS)),
 ];
 
-static GROUP_DEFS: &[Def] = &[
+static HISTORY_DEFS: &[Def] = &[
     def(0, Source::Text(NAME)),
-    def(10, Source::List(MEMBERS)),
-    def(11, Source::Key),
+    def(10, Source::Key),
 ];
 
 static TAG_DEFS: &[Def] = &[def(0, Source::Text(NAME))];
@@ -77,7 +75,7 @@ static ENTRY_DEFS: &[Def] = &[
 fn defs_of(kind: u64, marked: bool) -> Option<&'static [Def]> {
     match kind {
         CHARACTER => Some(CHARACTER_DEFS),
-        HISTORY => Some(GROUP_DEFS),
+        HISTORY => Some(HISTORY_DEFS),
         TAG if marked => Some(TAG_DEFS),
         ENTRY => Some(ENTRY_DEFS),
         _ => None,

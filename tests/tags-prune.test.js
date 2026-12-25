@@ -8,8 +8,6 @@ let fixture;
 /** @type {import('node:http').Server} */
 let server;
 let baseUrl;
-/** @type {import('../src/users.js').UserDirectoryList} */
-let directories;
 
 beforeAll(async () => {
 
@@ -32,7 +30,6 @@ afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
     user = await fixture.emptyUser('st-tags-prune-test-');
-    directories = user.directories;
     globalThis.DATA_ROOT = user.dataRoot;
 });
 
@@ -54,7 +51,7 @@ function cardJson(name) {
 }
 
 async function seedCharacter(avatar) {
-    await user.store.lib.writeCard(directories, avatar, cardJson(avatar.replace(/\.png$/, '')));
+    return String((await user.store.lib.writeCard({ avatar }, cardJson(avatar.replace(/\.png$/, '')))).id);
 }
 
 async function saveTags(ids) {
@@ -70,14 +67,14 @@ async function unusedCount() {
 }
 
 describe('POST /api/tags/unused-count and /api/tags/prune', () => {
-    test('prunes only tags no character or group uses', async () => {
-        await seedCharacter('Alice.png');
-        await user.store.lib.writeGroup({ id: 'group1', name: 'group1', members: [] });
-        await saveTags(['onChar', 'onGroup', 'wasUsed', 'neverUsed']);
-        await post('/api/tags/assign', { id: 'Alice.png', tagId: 'onChar' });
-        await post('/api/tags/assign', { id: 'group1', tagId: 'onGroup' });
-        await post('/api/tags/assign', { id: 'Alice.png', tagId: 'wasUsed' });
-        await post('/api/tags/unassign', { id: 'Alice.png', tagId: 'wasUsed' });
+    test('prunes only tags no character or history uses', async () => {
+        const alice = await seedCharacter('Alice.png');
+        const history = await fixture.writeHistory(user.store.lib);
+        await saveTags(['onChar', 'onHistory', 'wasUsed', 'neverUsed']);
+        await post('/api/tags/assign', { id: alice, tagId: 'onChar' });
+        await post('/api/tags/assign', { id: history, tagId: 'onHistory' });
+        await post('/api/tags/assign', { id: alice, tagId: 'wasUsed' });
+        await post('/api/tags/unassign', { id: alice, tagId: 'wasUsed' });
 
         expect(await unusedCount()).toBe(2);
 
@@ -87,16 +84,16 @@ describe('POST /api/tags/unused-count and /api/tags/prune', () => {
         expect(body.deleted.sort()).toEqual(['neverUsed', 'wasUsed']);
         expect(body.more).toBe(false);
 
-        expect(await tagIds()).toEqual(['onChar', 'onGroup']);
+        expect(await tagIds()).toEqual(['onChar', 'onHistory']);
         expect(await unusedCount()).toBe(0);
     });
 
     test('removes each pruned tag and keeps the others', async () => {
-        await seedCharacter('Alice.png');
+        const alice = await seedCharacter('Alice.png');
         await saveTags(['onChar', 'wasUsed']);
-        await post('/api/tags/assign', { id: 'Alice.png', tagId: 'onChar' });
-        await post('/api/tags/assign', { id: 'Alice.png', tagId: 'wasUsed' });
-        await post('/api/tags/unassign', { id: 'Alice.png', tagId: 'wasUsed' });
+        await post('/api/tags/assign', { id: alice, tagId: 'onChar' });
+        await post('/api/tags/assign', { id: alice, tagId: 'wasUsed' });
+        await post('/api/tags/unassign', { id: alice, tagId: 'wasUsed' });
 
         const usage = () => storedTagUsageRows(user.store.lib);
         expect(await usage()).toEqual({ onChar: 1, wasUsed: 0 });
@@ -110,8 +107,8 @@ describe('POST /api/tags/unused-count and /api/tags/prune', () => {
         await saveTags(['pendingTag']);
         user.store.lib.beginBatch();
         try {
-            await user.store.lib.writeCard(directories, 'Bob.png', cardJson('Bob'));
-            expect((await user.store.lib.tags.assign('Bob.png', 'pendingTag')).result).toBe('ok');
+            const { id } = await user.store.lib.writeCard({ avatar: 'Bob.png' }, cardJson('Bob'));
+            expect((await user.store.lib.tags.assign(id, 'pendingTag')).result).toBe('ok');
 
             expect(await unusedCount()).toBe(0);
             expect((await (await post('/api/tags/prune', { limit: 500 })).json()).deleted).toEqual([]);

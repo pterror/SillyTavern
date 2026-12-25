@@ -1,7 +1,7 @@
 import type { StatsOf } from './protocol.ts';
 
 export type OldPage = {
-    // Avatar of the character open in the character panel.
+    // Id of the character open in the character panel.
     currentCharacter(): string | null;
     failed(message: string): void;
 };
@@ -23,9 +23,9 @@ export function listenToButtons(
     t: (text: string) => string,
 ): () => void {
     const showCharacter = () => {
-        const avatar = old.currentCharacter();
-        if (avatar === null) return;
-        void show({ of: 'character', avatar }).then((rejected) => {
+        const character = old.currentCharacter();
+        if (character === null) return;
+        void show({ of: 'character', character }).then((rejected) => {
             if (rejected !== null) old.failed(t('Couldn’t load stats. Reload the page.'));
         });
     };

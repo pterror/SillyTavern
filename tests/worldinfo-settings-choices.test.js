@@ -43,7 +43,8 @@ beforeAll(async () => {
         next();
     });
     app.use('/api/worldinfo', (await import('../src/endpoints/worldinfo.js')).router);
-    app.use('/api/settings', (await import('../src/endpoints/settings.js')).router);
+    // Loaded by its own tests only, since it needs most of the server.
+    app.use('/api/settings', async (req, res, next) => (await import('../src/endpoints/settings.js')).router(req, res, next));
     server = app.listen(0, '127.0.0.1');
     await new Promise(resolve => server.once('listening', resolve));
     baseUrl = `http://127.0.0.1:${/** @type {any} */ (server.address()).port}`;
@@ -69,19 +70,17 @@ function postJson(urlPath, body, headers = {}) {
  */
 async function writeBook(name) {
     const { importWorldInfoFromRaw } = await import('../src/endpoints/worldinfo.js');
-    expect(await importWorldInfoFromRaw(directories, name, JSON.stringify({ entries: { 0: { uid: 0, key: ['k'], content: name } } }))).toBe(name);
+    expect(await importWorldInfoFromRaw(directories, name, JSON.stringify({ entries: { 0: { uid: 0, key: ['k'], content: name } } }))).toMatchObject({ name });
 }
 
 /**
  * @param {string[]} globalSelect
- * @param {Record<string, string>} lorebooks
  */
-async function chooseBooks(globalSelect, lorebooks) {
+async function chooseBooks(globalSelect) {
     const settings = settingsStore.readAllSettings(directories);
     await settingsStore.writeAllSettings(directories, {
         ...settings,
         world_info_settings: { ...settings.world_info_settings, world_info: { globalSelect, charLore: [{ name: 'a', extraBooks: globalSelect }] } },
-        power_user: { ...settings.power_user, persona_data: Object.fromEntries(Object.entries(lorebooks).map(([avatar, lorebook]) => [avatar, { name: avatar, description: '', lorebook, connections: [] }])) },
     });
 }
 
@@ -94,63 +93,63 @@ async function bookId(name) {
 }
 
 function chosen() {
-    const savedSettings = settingsStore.readSettingsAtPaths(directories, ['world_info_settings.world_info', 'power_user.persona_data']);
-    return {
-        globalSelect: savedSettings['world_info_settings.world_info'].globalSelect,
-        lorebooks: Object.fromEntries(Object.entries(/** @type {Record<string, any>} */ (savedSettings['power_user.persona_data'])).map(([avatar, p]) => [avatar, p.lorebook])),
-    };
+    return settingsStore.readSettingsAtPaths(directories, ['world_info_settings.world_info'])['world_info_settings.world_info'].globalSelect;
 }
 
-async function settingsVersions() {
+async function settingsVersion() {
     const { TYPE } = await import('../src/library-codes.js');
     const { lib } = user.store;
-    const ids = [...await lib.ids(TYPE.user, ['u']), ...await lib.ids(TYPE.persona, ['p.png', 'q.png'])];
-    return (await lib.entities(/** @type {bigint[]} */ (ids))).map(e => e?.version);
+    const [stored] = await lib.entities(await lib.ids(TYPE.user, ['u']));
+    return stored?.version;
 }
 
 describe('worldbuildingWorldPorts: settings lorebook choices', () => {
 
-    test('renameWorld renames globalSelect and persona lorebook choices', async () => {
+    test('renameWorld renames globalSelect choices', async () => {
         await writeBook('Old');
         await writeBook('Other');
-        await chooseBooks(['Old', 'Other'], { 'p.png': 'Old', 'q.png': 'Other' });
-        const versions = await settingsVersions();
+        await chooseBooks(['Old', 'Other']);
+        const version = await settingsVersion();
 
         expect(await worlds.renameWorld(who, await bookId('Old'), 'New')).toBe('ok');
-        expect(chosen()).toEqual({ globalSelect: ['New', 'Other'], lorebooks: { 'p.png': 'New', 'q.png': 'Other' } });
-        expect(await settingsVersions()).toEqual(versions);
+        expect(chosen()).toEqual(['New', 'Other']);
+        expect(await settingsVersion()).toBe(version);
         const { settingsDocumentOf } = await import('../src/settings-documents.js');
         expect(settingsDocumentOf(directories)?.settingsFor({ avatar: 'nobody.png', groupId: 'nogroup' }).world_info_settings.world_info.globalSelect).toEqual(['New', 'Other']);
 
     });
 
-    test('deleteWorld drops the book from globalSelect and persona lorebooks', async () => {
+    test('deleteWorld drops the book from globalSelect until it is restored', async () => {
         await writeBook('Gone');
         await writeBook('Stays');
-        await chooseBooks(['Gone', 'Stays'], { 'p.png': 'Gone', 'q.png': 'Stays' });
-        expect(await worlds.deleteWorld(who, await bookId('Gone'))).toMatchObject({ next: expect.any(String) });
-        expect(chosen()).toEqual({ globalSelect: ['Stays'], lorebooks: { 'p.png': '', 'q.png': 'Stays' } });
+        await chooseBooks(['Gone', 'Stays']);
+        const gone = await bookId('Gone');
+        expect(await worlds.deleteWorld(who, gone)).toBe('ok');
+        expect(chosen()).toEqual(['Stays']);
+        expect(await worlds.restoreWorld(who, gone)).toBe('ok');
+        expect(chosen()).toEqual(['Gone', 'Stays']);
+        expect(await worlds.deleteWorld(who, gone)).toBe('ok');
         const page = settingsStore.readAllSettings(directories);
         const hash = settingsHash.pageSettingsHash(page);
         const save = await postJson('/api/settings/save', { ...page, swipes: !page.swipes }, { 'X-Settings-Hash': String(hash) });
         expect(save.status).toBe(200);
 
         await writeBook('Gone');
-        expect(chosen().globalSelect).toEqual(['Stays']);
+        expect(chosen()).toEqual(['Stays']);
         const { setSettingsDocument } = await import('../src/settings-documents.js');
         const { openSettingsDocument } = await import('../src/settings-document.js');
         setSettingsDocument(directories, undefined);
         await openSettingsDocument(directories, 'u');
-        expect(chosen()).toEqual({ globalSelect: ['Stays'], lorebooks: { 'p.png': '', 'q.png': 'Stays' } });
+        expect(chosen()).toEqual(['Stays']);
     });
 
     test('/api/settings/save without world_info_settings keeps globalSelect', async () => {
         await writeBook('Everywhere');
-        await chooseBooks(['Everywhere'], { 'p.png': 'Everywhere' });
+        await chooseBooks(['Everywhere']);
         const page = settingsStore.readAllSettings(directories);
         const { world_info_settings: _held, ...sent } = page;
         const save = await postJson('/api/settings/save', { ...sent, swipes: !page.swipes }, { 'X-Settings-Hash': String(settingsHash.pageSettingsHash(page)) });
         expect(save.status).toBe(200);
-        expect(chosen().globalSelect).toEqual(['Everywhere']);
+        expect(chosen()).toEqual(['Everywhere']);
     });
 });

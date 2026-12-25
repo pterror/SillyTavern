@@ -26,7 +26,7 @@ const { writeSecret, SECRET_KEYS } = await import('../secrets.js');
 const { CompactStreamDecoder } = await import('../../../public/scripts/llamacpp-compact-stream.js');
 const { newSessionKey } = await import('../../chat-engine.js');
 const { SESSION_HEADER } = await import('../../request-session.js');
-const { convertedUser, writeLibraryCard, seedMessages, sessionPath } = await import('../../../tests/converted-user.fixture.js');
+const { convertedUser, writeLibraryCard, seedMessages, sessionPath, replyRequest } = await import('../../../tests/converted-user.fixture.js');
 
 const user = await convertedUser('st-generation-stop-test-');
 const { directories } = user;
@@ -184,7 +184,7 @@ async function stopMidStreamCase({ label, router, settings, format, avatar }) {
         const res = await fetch(`${base}/generate`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Generation-Id': id, [SESSION_HEADER]: branch.session },
-            body: JSON.stringify({ owner_id: avatar, character_avatar: avatar, node_id: branch.leaf, type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Go on.' }, stream: true }),
+            body: JSON.stringify({ ...await replyRequest(user, { avatar: avatar }), node_id: branch.leaf, type: 'normal', message: { text: 'Go on.' }, stream: true }),
         });
         assert.equal(res.status, 200, `${label}: stream started`);
         assert.equal(res.headers.get('X-Generation-Id'), id, `${label}: X-Generation-Id is the page's id`);
@@ -259,7 +259,7 @@ async function run() {
             const pending = fetch(`${base}/generate`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-Generation-Id': id, [SESSION_HEADER]: branch.session },
-                body: JSON.stringify({ owner_id: avatar, character_avatar: avatar, node_id: branch.leaf, type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Quick.' }, stream: false }),
+                body: JSON.stringify({ ...await replyRequest(user, { avatar: avatar }), node_id: branch.leaf, type: 'normal', message: { text: 'Quick.' }, stream: false }),
                 signal: controller.signal,
             }).catch(() => null);
             await waitFor(() => backend.state.started);
@@ -289,7 +289,7 @@ async function run() {
             const res = await fetch(`${base}/generate`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', [SESSION_HEADER]: branch.session },
-                body: JSON.stringify({ owner_id: avatar, character_avatar: avatar, node_id: branch.leaf, type: 'normal', user_message: { is_user: true, name: 'User', mes: 'Keep going.' }, stream: true }),
+                body: JSON.stringify({ ...await replyRequest(user, { avatar: avatar }), node_id: branch.leaf, type: 'normal', message: { text: 'Keep going.' }, stream: true }),
                 signal: controller.signal,
             });
             const reader = res.body.getReader();

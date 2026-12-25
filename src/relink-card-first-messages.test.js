@@ -1,42 +1,45 @@
 import assert from 'node:assert/strict';
-import { test } from 'bun:test';
+import { afterAll, test } from 'bun:test';
+
+import { emptyUser } from '../tests/converted-user.fixture.js';
+import { newSessionKey } from './chat-engine.js';
+import { says, userSays } from './chat-test-library.js';
 import { hashGreetingText } from './greeting-ops.js';
 
+const user = await emptyUser('relink-card-first-messages-');
+const { directories, store } = user;
+const { lib, chats } = store;
+const { changeGreetings } = await import('./endpoints/characters.js');
+afterAll(() => user.close());
 
-test('card matching a greeting: counter collapsed, continuation kept', async () => {
-    const { emptyUser } = await import('../tests/converted-user.fixture.js');
-    const user = await emptyUser('relink-card-first-messages-');
-    const previousRoot = globalThis.DATA_ROOT;
-    globalThis.DATA_ROOT = user.dataRoot;
-    try {
-        const data = { name: 'Cara', description: '', personality: '', scenario: '', first_mes: 'Hello', mes_example: '', creator_notes: '', system_prompt: '', post_history_instructions: '', alternate_greetings: [], tags: [], creator: '', character_version: '', extensions: {} };
-        await user.store.lib.writeCard(user.directories, 'Cara.png', JSON.stringify({ name: 'Cara', spec: 'chara_card_v2', spec_version: '2.0', data }));
-        const [tree] = await user.store.people.trees([{ avatar: 'Cara.png' }]);
-        assert.ok(tree !== null);
-        const model = await user.store.lib.greetingModel('Cara.png');
-        const speaker = (await user.store.people.speakers([tree])).get(tree) ?? null;
-        const actor = { user: 'u', session: '0190a1b2-0000-7000-8000-0000000000b1' };
-        const chats = user.store.chats;
-        const sent = await chats.appendMessages({ tree, treeSpeaker: speaker, after: null, actor, contents: [
-            { name: 'Cara', mes: 'Hello', is_user: false, extra: {} },
-            { name: 'You', mes: 'Reply', is_user: true, extra: {} },
-        ] });
-        await chats.editMessages({ tree, treeSpeaker: speaker, actor, edits: [{ node_id: sent.node_ids[0], patch: { mes: 'Edited hello' }, finished: true }] });
-        assert.equal((await chats.firstMessageSwipes({ tree, actor })).total, 2);
-        const { changeGreetings } = await import('./endpoints/characters.js');
-        const changed = await changeGreetings({ directories: user.directories, store: user.store, actor: null, avatar: 'Cara.png', change: {
-            op: 'edit', id: model.greetings[0].id, hash: hashGreetingText('Hello'), text: 'Edited hello',
-        } });
-        assert.equal(changed.result.ok, true);
-        const firstMessageSwipes = await chats.firstMessageSwipes({ tree, actor });
-        assert.equal(firstMessageSwipes.total, 1);
-        assert.equal(firstMessageSwipes.default_index, 0);
-        assert.equal(/** @type {any} */ (firstMessageSwipes.swipes[0]).node_id, sent.node_ids[0]);
-        const loaded = await chats.load({ tree, at: sent.node_ids[1] });
-        assert.ok(loaded);
-        assert.deepEqual(loaded.messages.map(m => m.mes), ['Edited hello', 'Reply']);
-    } finally {
-        globalThis.DATA_ROOT = previousRoot;
-        await user.close();
+const actor = { user: 'u', session: newSessionKey() };
+const card = (/** @type {string} */ name, /** @type {string} */ first) => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name, first_mes: first, extensions: {} } });
+const make = async (/** @type {string} */ name, /** @type {string} */ first) => (await lib.writeCard({ avatar: `${name}.png` }, card(name, first))).id;
+
+test('a greeting given the text of an edited opening becomes that opening', async () => {
+    const cara = await make('Cara', 'Hello');
+    const { tree } = await chats.start({ people: [{ character: cara }], actor });
+    const sent = await chats.appendMessages({ tree, after: null, actor, contents: [says(cara, 'Cara', 'Hello', { greeting_id: 0 }), userSays('nobody', 'You', 'Reply')] });
+    const [opening, reply] = sent.node_ids;
+    await chats.editMessages({ tree, actor, edits: [{ node_id: opening, patch: { mes: 'Edited hello' }, finished: true }] });
+    assert.equal((await chats.firstMessageSwipes({ tree, actor })).total, 2);
+
+    const changed = await changeGreetings({ directories, store, character: cara, change: { op: 'edit', id: 0, hash: hashGreetingText('Hello'), text: 'Edited hello' } });
+    assert.equal(changed.ok, true);
+    const { total, swipes } = await chats.firstMessageSwipes({ tree, actor });
+    assert.deepEqual([total, swipes[0].node_id], [1, opening]);
+    assert.deepEqual((await chats.load({ tree, at: reply }))?.messages.map((/** @type {any} */ m) => m.mes), ['Edited hello', 'Reply']);
+});
+
+test('an opening another character spoke isn\'t taken', async () => {
+    const [ivy, rowan] = [await make('Ivy', 'Hi'), await make('Rowan', 'Different')];
+    const { tree } = await chats.start({ people: [{ character: ivy }, { character: rowan }], actor });
+    /** @type {string[]} */
+    const openings = [];
+    for (const [id, name] of /** @type {const} */ ([[ivy, 'Ivy'], [rowan, 'Rowan']])) {
+        openings.push((await chats.appendMessages({ tree, after: null, actor, contents: [says(id, name, 'Wanted')] })).node_ids[0]);
     }
+    await changeGreetings({ directories, store, character: ivy, change: { op: 'edit', id: 0, hash: hashGreetingText('Hi'), text: 'Wanted' } });
+    const greetingOf = async (/** @type {string} */ at) => (await chats.load({ tree, at }))?.messages[0].extra.greeting_id;
+    assert.deepEqual([await greetingOf(openings[0]), await greetingOf(openings[1])], [0, undefined]);
 });

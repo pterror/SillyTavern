@@ -13,8 +13,7 @@ const { openGenerationStop, closeGenerationStop, stopGenerationById } = await im
 const { encodeReplyFrame } = await import('./backends/llamacpp-compact-stream.js');
 const { newSessionKey } = await import('../chat-engine.js');
 const ITEMIZED_PROMPT_FLAG = 'has_itemized_prompt';
-const { RequestSession } = await import('../request-session.js');
-const { convertedUser, treeOf, seedMessages } = await import('../../tests/converted-user.fixture.js');
+const { convertedUser, treeOf, seedMessages, chatContextOf } = await import('../../tests/converted-user.fixture.js');
 
 /** @type {Awaited<ReturnType<typeof convertedUser>>} */
 let user;
@@ -62,11 +61,7 @@ async function makeChat(label) {
     return { ids, session };
 }
 
-async function chatOf(session = newSessionKey()) {
-    const tree = await treeOf(user.store, alice);
-    const treeSpeaker = (await user.store.people.byAvatar([alice.avatar])).get(alice.avatar) ?? null;
-    return { store: user.store, tree, treeSpeaker, session: new RequestSession(session, 'u', { session, identifier: session }) };
-}
+const chatOf = () => chatContextOf(user, alice, newSessionKey());
 
 const record = (nodeId, entry) => user.store.chats.recordItemization({ node_id: nodeId, entry });
 

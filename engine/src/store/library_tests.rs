@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::library::{
-    self, ADDED, BY_NAME, CHARACTER, CHAT_SIZE, CREATED, DATA, HISTORY, LAST_CHAT, NAME, TAG,
+    self, ADDED, BY_NAME, Listed, CHARACTER, CHAT_SIZE, CREATED, DATA, HISTORY, LAST_CHAT, NAME, TAG,
 };
 use super::library_query::{Filter, Page, Query, RangeField, Sort, permute, unpermute};
 use super::*;
@@ -83,6 +83,7 @@ fn assign(e: u64, t: u64, on: bool) -> Record {
 #[derive(Debug, Clone)]
 struct M {
     kind: u64,
+    listed: Listed,
     key: String,
     fav: bool,
     name: String,
@@ -130,7 +131,7 @@ fn model_order(m: &BTreeMap<u64, M>, ids: &mut [u64], sort: &Sort) {
         } else {
             cmp_num(a.num(s), b.num(s))
         };
-        k.then(a.kind.cmp(&b.kind)).then(x.cmp(&y))
+        k.then(a.listed.cmp(&b.listed)).then(x.cmp(&y))
     };
     ids.sort_by(|&x, &y| {
         let (a, b) = (&m[&x], &m[&y]);
@@ -152,10 +153,11 @@ fn model_order(m: &BTreeMap<u64, M>, ids: &mut [u64], sort: &Sort) {
 }
 
 fn matches(m: &M, e: u64, f: &Filter) -> bool {
-    (if m.kind == CHARACTER {
-        f.characters
-    } else {
-        f.groups
+    (match m.listed {
+        Listed::Character => f.characters,
+        Listed::Persona => f.personas,
+        Listed::CharacterAndPersona => f.characters || f.personas,
+        Listed::History => f.histories,
     }) && f.fav.is_none_or(|v| v == m.fav)
         && f.all_tags.iter().all(|t| m.tags.contains(t))
         && (f.any_tags.is_empty() || f.any_tags.iter().any(|t| m.tags.contains(t)))
@@ -294,13 +296,36 @@ const SORTS: [Sort; 15] = [
 fn filters() -> Vec<Filter> {
     let both = Filter {
         characters: true,
-        groups: true,
+        personas: true,
+        histories: true,
         ..Filter::default()
     };
     vec![
         both.clone(),
         Filter {
-            groups: false,
+            personas: false,
+            ..both.clone()
+        },
+        Filter {
+            personas: false,
+            histories: false,
+            all_tags: vec![TAGS[0]],
+            ..both.clone()
+        },
+        Filter {
+            characters: false,
+            histories: false,
+            ..both.clone()
+        },
+        Filter {
+            characters: false,
+            histories: false,
+            fav: Some(false),
+            world: Some(b"lore".to_vec()),
+            ..both.clone()
+        },
+        Filter {
+            histories: false,
             ..both.clone()
         },
         Filter {
@@ -334,7 +359,7 @@ fn filters() -> Vec<Filter> {
         },
         Filter {
             world: Some(b"lore".to_vec()),
-            groups: false,
+            histories: false,
             ..both.clone()
         },
         Filter {
@@ -536,13 +561,13 @@ fn check(s: &Store, m: &BTreeMap<u64, M>) {
         library::Scope::World(books::scope_bytes(BOOKS[0].0)),
         library::Scope::World(books::scope_bytes(BOOKS[1].0)),
     ] {
-        for kind in [CHARACTER, HISTORY] {
+        for listed in Listed::ALL {
             for fav in [false, true] {
                 s.derived(|v| {
-                    let n = library::counter(v, &library::count_key(&scope, kind, fav))?;
+                    let n = library::counter(v, &library::count_key(&scope, listed, fav))?;
                     let want = m
                         .values()
-                        .filter(|x| x.kind == kind && x.fav == fav)
+                        .filter(|x| x.listed == listed && x.fav == fav)
                         .filter(|x| match &scope {
                             library::Scope::Tag(t) => x.tags.contains(t),
                             library::Scope::World(w) => {
@@ -552,7 +577,7 @@ fn check(s: &Store, m: &BTreeMap<u64, M>) {
                         })
                         .count();
                     assert_eq!(n as usize, want);
-                    let p = library::rand_prefix(&scope, kind, fav);
+                    let p = library::rand_prefix(&scope, listed, fav);
                     let all = v.scan(&p, &key::prefix_end(&p), usize::MAX)?;
                     assert_eq!(all.len(), want);
                     for (i, (k, e)) in all.iter().enumerate() {
@@ -605,6 +630,7 @@ impl Lib {
         let mut recs = vec![create(e, kind, &key, added), set(e, NAME, &name)];
         let mut m = M {
             kind,
+            listed: if kind == HISTORY { Listed::History } else { Listed::Character },
             key,
             fav: false,
             name,
@@ -615,6 +641,9 @@ impl Lib {
             links: Vec::new(),
         };
         if kind == CHARACTER {
+            if self.rand().is_multiple_of(2) {
+                recs.push(self.lists(e, &mut m));
+            }
             if !self.rand().is_multiple_of(4) {
                 let c = (self.rand() % 100) as f64 * 100.0 - 1000.0;
                 recs.push(rec("createDate", vec![Value::Id(e), Value::F64(c)]));
@@ -644,11 +673,21 @@ impl Lib {
         recs
     }
 
+    fn lists(&mut self, e: u64, m: &mut M) -> Record {
+        let (listed, json) = [
+            (Listed::Character, r#"["characters"]"#),
+            (Listed::Persona, r#"["personas"]"#),
+            (Listed::CharacterAndPersona, r#"["characters","personas"]"#),
+        ][(self.rand() % 3) as usize];
+        m.listed = listed;
+        rec("jsonValue", vec![Value::Sel(0, e), Value::Field(lists_field()), text(json), Value::Absent, Value::Absent])
+    }
+
     fn change(&mut self) -> Vec<Record> {
         let ids: Vec<u64> = self.m.keys().copied().collect();
         let e = ids[(self.rand() % ids.len() as u64) as usize];
         let kind = self.m[&e].kind;
-        match self.rand() % 7 {
+        match self.rand() % 9 {
             0 => {
                 let fav = !self.m[&e].fav;
                 self.m.get_mut(&e).unwrap().fav = fav;
@@ -711,6 +750,16 @@ impl Lib {
                     }
                 }
             }
+            7 if kind == CHARACTER => {
+                let mut m = self.m[&e].clone();
+                let r = self.lists(e, &mut m);
+                self.m.insert(e, m);
+                vec![r]
+            }
+            8 if kind == CHARACTER => {
+                self.m.get_mut(&e).unwrap().listed = Listed::Character;
+                vec![rec("valueDelete", vec![Value::Sel(0, e), Value::Field(lists_field()), Value::Absent, Value::Absent])]
+            }
             6 if ids.len() > 30 => {
                 self.m.remove(&e);
                 vec![rec("entityDelete", vec![Value::Id(e)])]
@@ -718,6 +767,10 @@ impl Lib {
             _ => Vec::new(),
         }
     }
+}
+
+fn lists_field() -> FieldRef {
+    FieldRef::Key(library::LISTS_FIELD.to_vec())
 }
 
 fn tag_records() -> Vec<Record> {
@@ -791,7 +844,8 @@ fn merged_tag_carriers_read_as_target() {
         .collect();
     let f = Filter {
         characters: true,
-        groups: true,
+        personas: true,
+        histories: true,
         all_tags: vec![b],
         ..Filter::default()
     };

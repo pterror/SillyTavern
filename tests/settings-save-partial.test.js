@@ -75,11 +75,11 @@ describe('POST /api/settings/save-partial', () => {
         };
         writeSettingsFile({ ...connection });
         const defaults = Object.keys(await countsAfterSave({ power_user: { tokenizer: 'gpt2', sysprompt: { content: '' } } }));
-        writeSettingsFile({ ...connection, persona: 'me.png', power_user: { tokenizer: 'gpt2', persona_data: { 'me.png': { description: 'A tall traveller from the north.' } }, sysprompt: { content: 'Be brief.' } } });
+        writeSettingsFile({ ...connection, power_user: { tokenizer: 'gpt2', sysprompt: { content: 'Be brief.' } } });
 
         const counts = await countsAfterSave({ power_user: { tokenizer: 'gpt2', sysprompt: { content: 'Be very brief.' } } });
 
-        expect(Object.keys(counts).sort()).toEqual([...defaults, textCountKey('A tall traveller from the north.'), textCountKey('Be very brief.')].sort());
+        expect(Object.keys(counts).sort()).toEqual([...defaults, textCountKey('Be very brief.')].sort());
         expect(Object.values(counts).every(count => Number.isInteger(count) && count > 0)).toBe(true);
     });
 

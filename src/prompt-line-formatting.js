@@ -90,7 +90,7 @@ export function getBiasStrings({ textareaText, type, chat = [], userPromptBias =
  */
 
 /**
- * @typedef {{name?: string, mes?: string, is_user?: boolean, force_avatar?: string, extra?: {type?: string, [IGNORE_SYMBOL]?: boolean}}} HistoryItem
+ * @typedef {{name?: string, mes?: string, is_user?: boolean, byAnother?: boolean, extra?: {type?: string, [IGNORE_SYMBOL]?: boolean}}} HistoryItem
  */
 
 /**
@@ -103,7 +103,7 @@ export function formatMessageHistoryItem(chatItem, forceOutputSequence, { severa
     if (chatItem.extra?.[IGNORE_SYMBOL]) return '';
     const isNarratorType = chatItem?.extra?.type === system_message_types.NARRATOR;
     const itemName = chatItem.is_user ? chatItem.name : (chatItem?.name || name2);
-    return formatInstructModeChat(itemName, chatItem.mes, chatItem.is_user, isNarratorType, severalPresent, chatItem.force_avatar, name1, name2, forceOutputSequence, instructPreset, macroContext);
+    return formatInstructModeChat(itemName, chatItem.mes, chatItem.is_user, isNarratorType, severalPresent, Boolean(chatItem.byAnother), name1, name2, forceOutputSequence, instructPreset, macroContext);
 }
 
 /**
@@ -159,7 +159,7 @@ export function lastPromptLineParts({
     /** @type {{ text: string, breakBefore?: boolean, trimNewline?: boolean }[]} */
     const parts = [];
     if (quiet_prompt && quiet_prompt.length) {
-        parts.push({ text: formatInstructModeChat(name1, quiet_prompt, false, true, severalPresent, '', name1, name2, false, instructPreset, macroContext) });
+        parts.push({ text: formatInstructModeChat(name1, quiet_prompt, false, true, severalPresent, false, name1, name2, false, instructPreset, macroContext) });
     }
 
     if (!isContinue) {

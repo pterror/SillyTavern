@@ -1,64 +1,6 @@
-import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from 'bun:test';
+import { describe, test, expect } from 'bun:test';
 
 import { character_world_link, resolveCharacterWorldLink } from '../public/scripts/character-world-link.js';
-
-
-/** @type {typeof import('../src/world-info-files.js')} */
-let worldInfoFiles;
-/** @type {typeof import('../src/world-info/candidate-resolution.js')} */
-let candidates;
-/** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').convertedUser>>} */
-let user;
-/** @type {any} */
-let directories;
-
-beforeAll(async () => {
-    user = await (await import('./converted-user.fixture.js')).convertedUser('st-character-world-link-');
-    directories = user.directories;
-    worldInfoFiles = await import('../src/world-info-files.js');
-    candidates = await import('../src/world-info/candidate-resolution.js');
-});
-
-afterAll(async () => {
-    await user.close();
-});
-
-beforeEach(async () => {
-    const { lib } = user.store;
-    for (const book of await lib.books.list()) await lib.books.delete(book.file_id);
-});
-
-afterEach(() => {
-    jest.restoreAllMocks();
-});
-
-/**
- * @param {string} name
- * @param {object} entries
- */
-async function writeWorld(name, entries) {
-    await user.store.lib.books.write(name, { entries });
-}
-
-function countReads(name) {
-    const spy = jest.spyOn(user.store.lib.books, 'read');
-    return () => spy.mock.calls.filter(([n]) => n === name).length;
-}
-
-function captureErrors() {
-    return jest.spyOn(console, 'error').mockImplementation(() => {});
-}
-
-function printsFor(errorSpy, name) {
-    return errorSpy.mock.calls.filter(([message]) => String(message).includes(`${name}.json`)).length;
-}
-
-function embeddedBook(bookName, content = 'Embedded content') {
-    return {
-        name: bookName,
-        entries: [{ id: 0, keys: ['lighthouse'], content, insertion_order: 1, enabled: true }],
-    };
-}
 
 function card(link, book) {
     const data = { extensions: { world: link } };
@@ -66,6 +8,13 @@ function card(link, book) {
         data.character_book = book;
     }
     return { data };
+}
+
+function embeddedBook(bookName, content = 'Embedded content') {
+    return {
+        name: bookName,
+        entries: [{ id: 0, keys: ['lighthouse'], content, insertion_order: 1, enabled: true }],
+    };
 }
 
 describe('resolveCharacterWorldLink', () => {
@@ -102,56 +51,3 @@ describe('resolveCharacterWorldLink', () => {
         expect(lookedUpNames).toEqual(['Book']);
     });
 });
-
-describe('getCharacterWorldLink (server)', () => {
-    test('answers from stored books without logging', async () => {
-        await writeWorld('Stored', {});
-        const errors = captureErrors();
-
-        expect(await worldInfoFiles.getCharacterWorldLink(directories, card('Stored', embeddedBook('Stored')))).toBe(character_world_link.FILE);
-        expect(await worldInfoFiles.getCharacterWorldLink(directories, card('Link Embedded', embeddedBook('Link Embedded')))).toBe(character_world_link.EMBEDDED);
-        expect(await worldInfoFiles.getCharacterWorldLink(directories, card('Link Missing'))).toBe(character_world_link.MISSING);
-        expect(await worldInfoFiles.getCharacterWorldLink(directories, card(''))).toBe(character_world_link.NONE);
-        expect(errors).not.toHaveBeenCalled();
-    });
-});
-
-describe('resolveWorldInfoCandidates with an embedded book link', () => {
-    test('uses the embedded book without logging or reading the name', async () => {
-        const character = card('Harbor Lore', embeddedBook('Harbor Lore', 'The lighthouse keeper is named Ida.'));
-        const errors = captureErrors();
-        const reads = countReads('Harbor Lore');
-
-        for (let i = 0; i < 3; i++) {
-            const entries = await candidates.resolveWorldInfoCandidates({ directories, character });
-            expect(entries).toHaveLength(1);
-            expect(entries[0].world).toBe(candidates.EMBEDDED_WORLD_NAME);
-            expect(entries[0].content).toBe('The lighthouse keeper is named Ida.');
-        }
-
-        expect(printsFor(errors, 'Harbor Lore')).toBe(0);
-        expect(reads()).toBe(0);
-    });
-
-    test('does not read the same name as an additional lorebook', async () => {
-        const character = card('Pier Lore', embeddedBook('Pier Lore'));
-        const errors = captureErrors();
-
-        const entries = await candidates.resolveWorldInfoCandidates({ directories, character, characterExtraBooks: ['Pier Lore'] });
-
-        expect(entries.map(e => e.world)).toEqual([candidates.EMBEDDED_WORLD_NAME]);
-        expect(printsFor(errors, 'Pier Lore')).toBe(0);
-    });
-
-    test('reads the name and logs once without any book', async () => {
-        const character = card('Nowhere Lore');
-        const errors = captureErrors();
-
-        for (let i = 0; i < 3; i++) {
-            expect(await candidates.resolveWorldInfoCandidates({ directories, character })).toEqual([]);
-        }
-
-        expect(printsFor(errors, 'Nowhere Lore')).toBe(1);
-    });
-});
-

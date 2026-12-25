@@ -87,7 +87,8 @@ pub fn library_query_from_js(q: &Obj, sorted: bool) -> Result<library_query::Que
     };
     let filter = Filter {
         characters: q.get::<bool>("characters")?.unwrap_or(false),
-        groups: q.get::<bool>("groups")?.unwrap_or(false),
+        personas: q.get::<bool>("personas")?.unwrap_or(false),
+        histories: q.get::<bool>("histories")?.unwrap_or(false),
         fav: q.get::<bool>("fav")?,
         all_tags: tags("allTags")?,
         any_tags: tags("anyTags")?,
@@ -434,8 +435,8 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
     let limit = |a: &Obj| -> Result<usize> { Ok(req_integer(a, "limit")? as usize) };
     let query: TreeQuery = match op {
         "messages" => {
-            let ids = integers(a, "ids")?;
-            Box::new(move |s| s.chat_query(|v| cr::messages(v, &ids)))
+            let (ids, binned) = (integers(a, "ids")?, a.get::<bool>("binned")?.unwrap_or(false));
+            Box::new(move |s| s.chat_query(|v| cr::messages_with(v, &ids, binned)))
         }
         "children" => {
             let (parent, tree, group, after, from, limit) = (
@@ -603,14 +604,22 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
             Box::new(move |s| s.chat_query(|v| cr::recent(v, before, limit)))
         }
         "libraryNamed" => {
-            let (kind, limit) = (req_integer(a, "type")?, limit(a)?);
+            let limit = limit(a)?;
+            let on = |list: &str| a.get::<bool>(list).map(|v| v.unwrap_or(false));
+            let listed: Vec<_> = library_query::listings(&library_query::Filter {
+                characters: on("characters")?,
+                personas: on("personas")?,
+                histories: on("histories")?,
+                ..Default::default()
+            })
+            .collect();
             let name = string(
                 "name",
                 a.get::<&Arg>("name")?
                     .ok_or_else(|| invalid("libraryNamed: name is missing".into()))?,
             )?;
             Box::new(move |s| {
-                s.chat_query(|v| cr::library_named(v, kind, &name, limit))
+                s.chat_query(|v| cr::library_named(v, &listed, &name, limit))
             })
         }
         "localImportMtimes" => {
@@ -750,8 +759,8 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
             })
         }
         "soleChats" => {
-            let character = req_integer(a, "character")?;
-            Box::new(move |s| s.chat_query(|v| crate::store::who::sole_chats_js(v, character)))
+            let characters = integers(a, "characters")?;
+            Box::new(move |s| s.chat_query(|v| crate::store::who::sole_chats_js(v, &characters)))
         }
         "erased" => {
             let ids = integers(a, "ids")?;
@@ -783,6 +792,15 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
                 .ok_or_else(|| invalid("binContents: entity or message is missing".into()))?;
             let (after, limit) = (thing("afterEntity", "afterMessage")?, limit(a)?);
             Box::new(move |s| s.chat_query(|v| crate::store::bin::contents(v, item, after, limit)))
+        }
+        "binnedBelow" => {
+            let m = req_integer(a, "message")?;
+            Box::new(move |s| {
+                s.chat_query(|v| {
+                    let lines = crate::store::hidden_lines::below(v, m)?;
+                    Ok(cr::Js::Arr(lines.into_iter().map(cr::Js::Big).collect()))
+                })
+            })
         }
         "stats" => {
             let characters = integers(a, "characters")?;
@@ -966,6 +984,18 @@ pub fn world_query(op: &str, a: &Obj) -> Result<TreeQuery> {
             let entry = req_integer(a, "entry")?;
             Box::new(move |s| {
                 s.chat_query(|v| Ok(Js::Num(h::entry_change_count(v, entry)? as f64)))
+            })
+        }
+        "items" => {
+            let (entity, list, after, before, limit) = (
+                req_integer(a, "entity")?,
+                req_integer(a, "list")?,
+                opt_integer(a, "after")?,
+                opt_integer(a, "before")?,
+                req_integer(a, "limit")? as usize,
+            );
+            Box::new(move |s| {
+                s.chat_query(|v| b::items_page(v, entity, list, after, before, limit))
             })
         }
         "itemPositions" => {

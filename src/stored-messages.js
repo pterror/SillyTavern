@@ -1,22 +1,8 @@
 import { appendUnderStart } from './pending-first-message.js';
 import { storedForm } from './chat-engine.js';
-import { sanitizeUserMessageExtra } from './user-message-extra.js';
 import { authorshipRecordOf } from './message-authorship.js';
 
-/** @typedef {{ ref: string, node_id: string, authorship?: import('./message-authorship.js').StoredAuthorship, integrity?: string | null, metadata_not_saved?: true, state?: Record<string, unknown> }} StoredMessage */
-
-
-/**
- * @param {any} body
- * @returns {{ text: string, extra: object, content: Record<string, any> } | null}
- */
-export function sentUserMessageOf(body) {
-    const message = body?.user_message;
-    if (!message || typeof message !== 'object' || Array.isArray(message) || typeof message.mes !== 'string') return null;
-    const content = { ...message };
-    delete content.node_id;
-    return { text: message.mes, extra: sanitizeUserMessageExtra(message.extra), content };
-}
+/** @typedef {{ ref: string, node_id: string, authorship?: import('./message-authorship.js').StoredAuthorship }} StoredMessage `ref`: the page's for the message it sent, or `greeting` */
 
 /**
  * @param {import('express').Response} response
@@ -30,13 +16,11 @@ export function recordStored(response, stored) {
     if (isStoredMessage(stored)) countStoredSoon(response);
 }
 
-const NOT_MESSAGE_KEYS = ['integrity', 'first_message_state', 'metadata_not_saved'];
-
 /**
  * @param {Record<string, unknown>} stored
  */
 export function isStoredMessage(stored) {
-    return typeof stored.node_id === 'string' && stored.node_id !== '' && !NOT_MESSAGE_KEYS.some(key => key in stored);
+    return typeof stored.node_id === 'string' && stored.node_id !== '';
 }
 
 /**
@@ -47,8 +31,8 @@ function countStoredSoon(response) {
     const request = response.req;
     if (!request || typeof response.once !== 'function') return;
     if (!response.locals.countStored) {
-        const body = request.body ?? {};
-        const owner = { avatar: body.character_avatar || body.avatar_url, group: body.group_id };
+        // Not later: the backends put their own in place of the body.
+        const { history } = request.body ?? {};
         /** @type {Set<string>} */
         const counted = new Set();
         let soon = false;
@@ -61,7 +45,7 @@ function countStoredSoon(response) {
                 nodeIds.forEach(id => counted.add(id));
                 if (!nodeIds.length) return;
                 import('./message-count-service.js')
-                    .then(service => service.pushStoredCounts(request, owner, nodeIds))
+                    .then(service => service.pushStoredCounts(request, history, nodeIds))
                     .catch(error => console.error('cannot count stored messages:', error));
             });
         };
@@ -79,13 +63,13 @@ function countStoredSoon(response) {
  * @returns {Promise<string|null>}
  */
 export async function storeUserMessage(response, { chat, anchorNodeId, message, ref }) {
-    const { store, tree, treeSpeaker, session } = chat;
+    const { store, tree, session } = chat;
     const contents = [storedForm(/** @type {Record<string, any>} */ (message))];
     const sendKeys = [typeof ref === 'string' ? ref : null];
-    const writer = (await chat.writer?.()) ?? null;
+    const writer = await chat.writer();
     const appendResult = anchorNodeId === null
         ? await appendUnderStart(chat, { contents, sendKeys, writer })
-        : await store.chats.appendMessages({ tree, treeSpeaker, after: anchorNodeId, contents, sendKeys, actor: session.actor(), draftSent: chat.draftSent ?? null, writer });
+        : await store.chats.appendMessages({ tree, after: anchorNodeId, contents, sendKeys, actor: session.actor(), draftSent: chat.draftSent ?? null, writer });
     const nodeId = appendResult.ok ? appendResult.node_ids?.[appendResult.node_ids.length - 1] ?? null : null;
     if (!nodeId) {
         const reason = appendResult.reason ?? 'no node was stored';

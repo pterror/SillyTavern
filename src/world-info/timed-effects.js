@@ -1,164 +1,97 @@
 /**
- * @typedef {'sticky'|'cooldown'|'delay'} TimedEffectType
- * @typedef {{hash: number, start: number, end: number, protected: boolean}} TimedEffect
+ * @typedef {'sticky' | 'cooldown'} HeldEffect effects a point holds; `delay` follows from the length of the chat
+ * @typedef {HeldEffect | 'delay'} TimedEffectType
+ * @typedef {{ start: number, end: number, protected: boolean }} TimedEffect `start` and `end` count scanned messages;
+ *   one that isn't protected ends when the chat is cut back to `start` or before
+ * @typedef {Record<HeldEffect, Map<string, TimedEffect>>} TimedEffects by entry id
+ * @typedef {{ id: string, sticky?: number | null, cooldown?: number | null, delay?: number | null }} TimedEntry
  */
+
+/** @type {readonly HeldEffect[]} */
+export const HELD_EFFECTS = Object.freeze(['sticky', 'cooldown']);
+
+/** @returns {TimedEffects} */
+export const noTimedEffects = () => ({ sticky: new Map(), cooldown: new Map() });
+
+/**
+ * @param {number} start messages scanned now
+ * @param {number} duration in messages
+ * @param {boolean} [isProtected]
+ * @returns {TimedEffect}
+ */
+export const timedEffect = (start, duration, isProtected = false) => ({ start, end: start + Number(duration), protected: isProtected });
+
 export class WorldInfoTimedEffects {
-    #chat;
+    #length;
     #entries;
-    #chatMetadata;
     #isDryRun;
-    #buffer = { sticky: [], cooldown: [], delay: [] };
+    /** @type {Record<TimedEffectType, Set<string>>} */
+    #active = { sticky: new Set(), cooldown: new Set(), delay: new Set() };
 
     /**
      * @param {string[]} chat
-     * @param {object[]} entries
-     * @param {object} chatMetadata
+     * @param {TimedEntry[]} entries
+     * @param {TimedEffects} [held] not changed; `held` of the instance has what applies afterwards
      * @param {boolean} [isDryRun]
      */
-    constructor(chat, entries, chatMetadata, isDryRun = false) {
-        this.#chat = chat;
-        this.#entries = entries;
-        this.#chatMetadata = chatMetadata;
+    constructor(chat, entries, held = noTimedEffects(), isDryRun = false) {
+        this.#length = chat.length;
+        this.#entries = new Map(entries.map(entry => [entry.id, entry]));
         this.#isDryRun = isDryRun;
-        this.#ensureChatMetadata();
+        /** @type {TimedEffects} */
+        this.held = { sticky: new Map(held.sticky), cooldown: new Map(held.cooldown) };
     }
 
-    #ensureChatMetadata() {
-        if (!this.#chatMetadata.timedWorldInfo) {
-            this.#chatMetadata.timedWorldInfo = {};
+    /**
+     * @param {HeldEffect} type
+     * @param {(entry: TimedEntry) => void} [onEnded]
+     */
+    #check(type, onEnded) {
+        const effects = this.held[type];
+        for (const [id, effect] of [...effects]) {
+            const entry = this.#entries.get(id);
+            const ended = this.#length >= effect.end;
+            if (this.#length <= effect.start && !effect.protected) effects.delete(id);
+            else if (entry && !entry[type]) effects.delete(id);
+            else if (ended) {
+                effects.delete(id);
+                if (entry) onEnded?.(entry);
+            } else if (entry) this.#active[type].add(id);
         }
-        for (const type of ['sticky', 'cooldown']) {
-            if (!this.#chatMetadata.timedWorldInfo[type] || typeof this.#chatMetadata.timedWorldInfo[type] !== 'object') {
-                this.#chatMetadata.timedWorldInfo[type] = {};
-            }
-            for (const [key, value] of Object.entries(this.#chatMetadata.timedWorldInfo[type])) {
-                if (!value || typeof value !== 'object') {
-                    delete this.#chatMetadata.timedWorldInfo[type][key];
-                }
-            }
-        }
-    }
-
-    #getEntryHash(entry) {
-        return entry.hash;
-    }
-
-    #getEntryKey(entry) {
-        return `${entry.world}.${entry.uid}`;
-    }
-
-    /** @returns {TimedEffect} */
-    #getEntryTimedEffect(type, entry, isProtected) {
-        return {
-            hash: this.#getEntryHash(entry),
-            start: this.#chat.length,
-            end: this.#chat.length + Number(entry[type]),
-            protected: !!isProtected,
-        };
-    }
-
-    #checkTimedEffectOfType(type, buffer, onEnded) {
-        const effects = Object.entries(this.#chatMetadata.timedWorldInfo[type]);
-        for (const [key, value] of effects) {
-            const entry = this.#entries.find(x => String(this.#getEntryHash(x)) === String(value.hash));
-
-            if (this.#chat.length <= Number(value.start) && !value.protected) {
-                delete this.#chatMetadata.timedWorldInfo[type][key];
-                continue;
-            }
-
-            if (!entry) {
-                if (this.#chat.length >= Number(value.end)) {
-                    delete this.#chatMetadata.timedWorldInfo[type][key];
-                }
-                continue;
-            }
-
-            if (!entry[type]) {
-                delete this.#chatMetadata.timedWorldInfo[type][key];
-                continue;
-            }
-
-            if (this.#chat.length >= Number(value.end)) {
-                delete this.#chatMetadata.timedWorldInfo[type][key];
-                if (typeof onEnded === 'function') onEnded(entry);
-                continue;
-            }
-
-            buffer.push(entry);
-        }
-    }
-
-    #checkDelayEffect(buffer) {
-        for (const entry of this.#entries) {
-            if (!entry.delay) continue;
-            if (this.#chat.length < entry.delay) buffer.push(entry);
-        }
-    }
-
-    #onStickyEnded(entry) {
-        if (!entry.cooldown) return;
-        const key = this.#getEntryKey(entry);
-        const effect = this.#getEntryTimedEffect('cooldown', entry, true);
-        this.#chatMetadata.timedWorldInfo.cooldown[key] = effect;
-        this.#buffer.cooldown.push(entry);
     }
 
     checkTimedEffects() {
         if (!this.#isDryRun) {
-            this.#checkTimedEffectOfType('sticky', this.#buffer.sticky, (entry) => this.#onStickyEnded(entry));
-            this.#checkTimedEffectOfType('cooldown', this.#buffer.cooldown, null);
+            this.#check('sticky', entry => {
+                if (!entry.cooldown) return;
+                this.held.cooldown.set(entry.id, timedEffect(this.#length, entry.cooldown, true));
+            });
+            this.#check('cooldown');
         }
-        this.#checkDelayEffect(this.#buffer.delay);
-    }
-
-    /** @returns {TimedEffect|null} */
-    getEffectMetadata(type, entry) {
-        if (!this.isValidEffectType(type)) return null;
-        const key = this.#getEntryKey(entry);
-        return this.#chatMetadata.timedWorldInfo[type][key];
-    }
-
-    #setTimedEffectOfType(type, entry) {
-        if (!entry[type]) return;
-        const key = this.#getEntryKey(entry);
-        if (!this.#chatMetadata.timedWorldInfo[type][key]) {
-            this.#chatMetadata.timedWorldInfo[type][key] = this.#getEntryTimedEffect(type, entry, false);
+        for (const entry of this.#entries.values()) {
+            if (entry.delay && this.#length < entry.delay) this.#active.delay.add(entry.id);
         }
     }
 
-    setTimedEffects(activatedEntries) {
+    /**
+     * Starts the effects of entries that came up and don't have them yet.
+     * @param {TimedEntry[]} activated
+     */
+    setTimedEffects(activated) {
         if (this.#isDryRun) return;
-        for (const entry of activatedEntries) {
-            this.#setTimedEffectOfType('sticky', entry);
-            this.#setTimedEffectOfType('cooldown', entry);
+        for (const entry of activated) {
+            for (const type of HELD_EFFECTS) {
+                const duration = entry[type];
+                if (duration && !this.held[type].has(entry.id)) this.held[type].set(entry.id, timedEffect(this.#length, duration));
+            }
         }
     }
 
-    setTimedEffect(type, entry, newState) {
-        if (!this.isValidEffectType(type)) return;
-        if (this.#isDryRun && type !== 'delay') return;
-
-        const key = this.#getEntryKey(entry);
-        delete this.#chatMetadata.timedWorldInfo[type][key];
-
-        if (newState) {
-            this.#chatMetadata.timedWorldInfo[type][key] = this.#getEntryTimedEffect(type, entry, false);
-        }
-    }
-
-    isValidEffectType(type) {
-        return typeof type === 'string' && ['sticky', 'cooldown', 'delay'].includes(type.trim().toLowerCase());
-    }
-
+    /**
+     * @param {TimedEffectType} type
+     * @param {{ id: string }} entry
+     */
     isEffectActive(type, entry) {
-        if (!this.isValidEffectType(type)) return false;
-        return this.#buffer[type]?.some(x => this.#getEntryHash(x) === this.#getEntryHash(entry)) ?? false;
-    }
-
-    cleanUp() {
-        for (const buffer of Object.values(this.#buffer)) {
-            buffer.splice(0, buffer.length);
-        }
+        return this.#active[type].has(entry.id);
     }
 }

@@ -3,6 +3,7 @@ import type { JSX } from '@solidjs/web';
 import { Avatar, Button, Tabs } from '@st/kit';
 import type { MenuAction, Placement, TabItem, View } from '@st/kit';
 import { slotOf, toElement, viewOf } from '@st/kit/host';
+import { chatName } from '@st/protocol';
 import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 import type { ListView, Tab } from '../protocol.ts';
@@ -38,10 +39,11 @@ export function TabStrip(props: {
             avatar = runWithOwner(owner, () =>
                 viewOf(Avatar, {
                     get label() {
-                        return worded(title()?.name ?? '');
+                        const chat = title();
+                        return worded((chat && chatName(chat)) ?? '');
                     },
                     get of() {
-                        return title()?.avatar ?? { images: [], collage: false };
+                        return title()?.picture ?? { images: [], collage: false };
                     },
                     get animated() {
                         return props.animated();

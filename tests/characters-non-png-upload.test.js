@@ -1,3 +1,4 @@
+/* global BigInt */
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,6 +18,8 @@ let baseUrl;
 /** @type {import('../src/users.js').UserDirectoryList} */
 let directories;
 let uploadsDir;
+/** @type {{ character: string, avatar: string }} */
+let alice;
 
 const originalCwd = process.cwd();
 
@@ -63,8 +66,8 @@ afterEach(async () => {
 });
 
 async function storedAlice() {
-    const image = fs.readFileSync(/** @type {string} */ (await avatars.avatarPathOf(user.store.lib, directories, 'Alice.png')));
-    const [card] = await user.store.lib.cards(['Alice.png']);
+    const image = fs.readFileSync(/** @type {string} */ (await avatars.avatarPathOf(user.store.lib, directories, alice.avatar)));
+    const [card] = await user.store.lib.cards([BigInt(alice.character)]);
     return { image, card };
 }
 
@@ -94,7 +97,7 @@ function sampleImage(mime) {
 async function editWithUpload(bytes, type, name) {
     const formData = new FormData();
     formData.append('avatar', new Blob([bytes], { type }), name);
-    formData.append('avatar_url', 'Alice.png');
+    formData.append('character', alice.character);
     return await fetch(`${baseUrl}/api/characters/edit-avatar`, { method: 'POST', body: formData });
 }
 
@@ -104,8 +107,9 @@ function fastPathFailureLogged(warnSpy) {
 
 describe('avatar uploads through /edit-avatar', () => {
     beforeEach(async () => {
-        const res = await post('create', { ch_name: 'Alice', description: 'before', file_name: 'Alice' });
+        const res = await post('create', { ch_name: 'Alice', description: 'before' });
         if (res.status !== 200) throw new Error(`create failed: ${res.status}`);
+        alice = await res.json();
     });
 
     for (const [label, mime, name] of [['jpg', 'image/jpeg', 'new.jpg'], ['webp', 'image/webp', 'new.webp']]) {

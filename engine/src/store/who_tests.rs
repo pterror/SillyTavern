@@ -206,7 +206,7 @@ pub(super) fn check(s: &Store, when: &str) {
                 "{when}: size of what {c} says"
             );
             for sort in [library::LAST_CHAT, library::CHAT_SIZE] {
-                let Some((kind, place)) = library::kind_sort_key(v, c, sort)? else { continue };
+                let Some((kind, place)) = library::listed_sort_key(v, c, sort)? else { continue };
                 let p = library::order_prefix(&library::Scope::All, sort, kind, false);
                 let mut own = Vec::new();
                 for (k, _) in v.scan(&p, &key::prefix_end(&p), usize::MAX)? {
@@ -496,6 +496,35 @@ fn a_key_changed_by_every_reply_is_found_by_walking_up() {
 }
 
 #[test]
+fn what_is_stated_comes_nearest_first_across_keys() {
+    let dir = temp_dir("across");
+    let s = Store::open_in(&dir, StoreConfig::default(), pool()).unwrap();
+    s.commit_wait(characters_and_histories()).unwrap();
+    let mut records: Vec<_> = (1..=3).map(|m| say(m, (m > 1).then(|| m - 1), 50, Speaker::Character(1), false, None)).collect();
+    records.extend([
+        change(1, Hang::Message(3), "note:z", Some("1")),
+        change(2, Hang::Message(1), "note:a", Some("1")),
+        change(3, Hang::Message(2), "note:m", Some("1")),
+        change(4, Hang::Message(2), "note:b", Some("1")),
+        change(5, Hang::Tree(50), "note:0", Some("1")),
+        change(6, Hang::Tree(50), "note:z", Some("0")),
+    ]);
+    s.commit_wait(records).unwrap();
+    s.derived(|v| {
+        let wanted = Wanted::Prefix(b"note:".to_vec());
+        let order = |every| -> StoreResult<Vec<u64>> {
+            Ok(state::stated_in_order(v, 50, Some(3), &wanted, every)?.into_iter().map(|s| s.change).collect())
+        };
+        assert_eq!(order(false)?, vec![1, 4, 3, 2, 5]);
+        assert_eq!(order(true)?, vec![1, 4, 3, 2, 6, 5]);
+        Ok(())
+    })
+    .unwrap();
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn deleting_a_character_takes_the_chats_nobody_else_is_in() {
     let dir = temp_dir("sole");
     let s = Store::open_in(&dir, StoreConfig::default(), pool()).unwrap();
@@ -513,9 +542,11 @@ fn deleting_a_character_takes_the_chats_nobody_else_is_in() {
     ])
     .unwrap();
     s.derived(|v| {
-        assert_eq!(who::sole_chats(v, 1)?, (vec![50], vec![7]), "a line of a chat others are in elsewhere");
-        assert_eq!(who::sole_chats(v, 2)?, (vec![], vec![]));
-        assert_eq!(who::sole_chats(v, 5)?, (vec![], vec![]), "chats of the one the user plays are the others'");
+        assert_eq!(who::sole_chats(v, &[1])?, [(vec![50], vec![7])], "a line of a chat others are in elsewhere");
+        assert_eq!(who::sole_chats(v, &[2])?, [(vec![], vec![])]);
+        assert_eq!(who::sole_chats(v, &[1, 2])?, [(vec![50], vec![7]), (vec![51], vec![])], "the last one of a chat");
+        assert_eq!(who::sole_chats(v, &[2, 1])?, [(vec![], vec![]), (vec![50, 51], vec![])]);
+        assert_eq!(who::sole_chats(v, &[5])?, [(vec![], vec![])], "chats of the one the user plays are the others'");
         Ok(())
     })
     .unwrap();
@@ -528,7 +559,7 @@ fn deleting_a_character_takes_the_chats_nobody_else_is_in() {
     .unwrap();
     settle(&s);
     s.derived(|v| {
-        assert_eq!(who::sole_chats(v, 2)?, (vec![51], vec![]), "the other one there is already deleted");
+        assert_eq!(who::sole_chats(v, &[2])?, [(vec![51], vec![])], "the other one there is already deleted");
         assert!(who::lines(v, 1, None, 10)?.iter().all(|l| l.history == 51 && l.at < Some(7)));
         Ok(())
     })

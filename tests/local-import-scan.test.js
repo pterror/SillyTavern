@@ -1,3 +1,4 @@
+/* global BigInt */
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from 'bun:test';
 import fs from 'node:fs';
 import { nativeCard } from './native-card.fixture.js';
@@ -64,7 +65,7 @@ function writeJsonCharacterFile(dir, filename, overrides = {}) {
  */
 async function charactersOf(directories) {
     const { lib } = await stores.userStore(directories);
-    const page = await lib.query({ includeRows: true, includeTotal: false, includeGroups: false, limit: 1000, sortField: 'name' });
+    const page = await lib.query({ includeRows: true, includeTotal: false, limit: 1000, sortField: 'name' });
     return /** @type {any[]} */ (page.rows).map(r => r.item.avatar).sort();
 }
 
@@ -74,9 +75,10 @@ async function charactersOf(directories) {
  */
 async function rowOf(directories, avatar) {
     const { lib } = await stores.userStore(directories);
-    const e = await lib.entity(TYPE.character, avatar);
-    if (!e) return undefined;
-    const [card] = await lib.cards([avatar]);
+    const [id] = await lib.ids(TYPE.character, [avatar]);
+    if (id === null) return undefined;
+    const e = await lib.character(id);
+    const [card] = await lib.cards([id]);
     return { name: card.name, content_hash: e.hashes.find(h => h.which === HASH.content)?.hash.toString('hex'), date_added: e.added };
 }
 
@@ -124,7 +126,7 @@ describe('scanDirectory', () => {
         expect(row).toBeDefined();
         expect(row.name).toBe('Ghost');
         expect(row.content_hash).toEqual(expect.any(String));
-        const e = await user.store.lib.entity(TYPE.character, files[0]);
+        const e = await user.store.lib.character(BigInt(await fixture.characterIn(user.store, files[0])));
         expect(e.hashes.filter(h => h.which === HASH.avatarIdentity || h.which === HASH.animated)).toEqual([]);
         expect(fs.existsSync(path.join(directories.characters, files[0]))).toBe(false);
     });
@@ -189,9 +191,8 @@ describe('scanDirectory', () => {
         const existingJson = JSON.stringify({ name: 'Ghost', description: 'A local-import test character' });
         fs.writeFileSync(path.join(sourceDir, 'ghost.json'), existingJson);
         await localImportScan.scanDirectory(buildState(), directories);
-        const [characterId] = await characters();
-        const knownDateAdded = 1_000_000_000_000;
-        await user.store.lib.updateEntity(TYPE.character, characterId, { dateAdded: knownDateAdded });
+        const [avatar] = await characters();
+        const { date_added: added } = await rowOf(directories, avatar);
 
         const duplicatePath = path.join(sourceDir, 'ghost-again.json');
         fs.writeFileSync(duplicatePath, existingJson);
@@ -199,9 +200,8 @@ describe('scanDirectory', () => {
         fs.utimesSync(duplicatePath, sourceMtime, sourceMtime);
         await localImportScan.scanDirectory(buildState(), directories);
 
-        expect(await characters()).toEqual([characterId]);
-        const row = await rowOf(directories, characterId);
-        expect(row.date_added).toBe(knownDateAdded);
+        expect(await characters()).toEqual([avatar]);
+        expect((await rowOf(directories, avatar)).date_added).toBe(added);
     });
 
     test('reprocesses a changed file on the next pass', async () => {
@@ -284,11 +284,12 @@ describe('scanDirectory', () => {
         expect(sentChunks.filter(c => c.name === 'IDAT')).toEqual(extract(new Uint8Array(BLANK_PNG)).filter(c => c.name === 'IDAT'));
 
         const { materializeCard } = await import('../src/endpoints/characters.js');
-        const stored = structuredClone((await user.store.lib.cards([avatar]))[0]);
+        const character = BigInt(await fixture.characterIn(user.store, avatar));
+        const stored = structuredClone((await user.store.lib.cards([character]))[0]);
         stored.data.name = 'Ghost Renamed';
         stored.name = 'Ghost Renamed';
-        await user.store.lib.writeCard(directories, avatar, JSON.stringify(stored));
-        const exported = await materializeCard(directories, avatar);
+        await user.store.lib.writeCard(character, JSON.stringify(stored));
+        const exported = await materializeCard(directories, character);
         expect(JSON.parse(cardParser.read(exported.buffer)).data.name).toBe('Ghost Renamed');
         expect(JSON.parse(cardParser.read(fs.readFileSync(file))).data.name).toBe('Ghost');
     });
@@ -329,7 +330,7 @@ describe('scanDirectory', () => {
          */
         async function seedPoisonedRow(data) {
             const { getCharaCardV2 } = await import('../src/character-card-normalize.js');
-            await user.store.lib.writeCard(directories, 'Poisoned.png', JSON.stringify(getCharaCardV2(structuredClone(data), false)));
+            await user.store.lib.writeCard({ avatar: 'Poisoned.png' }, JSON.stringify(getCharaCardV2(structuredClone(data), false)));
             expect(await characters()).toEqual(['Poisoned.png']);
         }
 
@@ -352,8 +353,7 @@ describe('scanDirectory', () => {
 
             const data = poisonedCardData();
             await seedPoisonedRow(data);
-            const knownDateAdded = 1_000_000_000_000;
-            await user.store.lib.updateEntity(TYPE.character, 'Poisoned.png', { dateAdded: knownDateAdded });
+            const { date_added: added } = await rowOf(directories, 'Poisoned.png');
 
             const discoveredPath = path.join(sourceDir, 'discovered.png');
             fs.writeFileSync(discoveredPath, cardParser.write(BLANK_PNG, JSON.stringify(data)));
@@ -363,7 +363,7 @@ describe('scanDirectory', () => {
 
             expect(await characters()).toEqual(['Poisoned.png']);
             const row = await rowOf(directories, 'Poisoned.png');
-            expect(row.date_added).toBe(knownDateAdded);
+            expect(row.date_added).toBe(added);
         });
 
         test('imports the same file as a new character when disabled', async () => {

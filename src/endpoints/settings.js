@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import { displayedMacroValues } from '../message-macros.js';
 import path from 'node:path';
 
 import express from 'express';
@@ -24,10 +23,9 @@ import { requestStore, storeRoute, userStore } from '../user-stores.js';
 import { settingsDocumentOf } from '../settings-documents.js';
 import { openSettingsDocument } from '../settings-document.js';
 import { cardTokenCounts } from '../card-token-counts.js';
-import { settingsTexts, shownTextCounts, textCounts } from '../text-token-counts.js';
-import { readSettingsFor, settingsContextOf, stateSettingFor } from '../settings-reads.js';
-import { personaRecordsOf } from '../persona-records.js';
-import { deviceHeaderOf, deviceIdOf } from '../request-session.js';
+import { shownTextCounts } from '../text-token-counts.js';
+import { idIn, settingsContextOf, stateSettingFor } from '../settings-reads.js';
+import { deviceHeaderOf, deviceIdOf, sessionHeaderOf } from '../request-session.js';
 import { LEVELS } from '../settings-cascade.js';
 import { changeDevice, deviceSeen, listDevices, registerDevice } from '../settings-places.js';
 import { VIEW_SETTINGS } from '../../public/scripts/setting-schemas.js';
@@ -223,10 +221,13 @@ export const router = express.Router();
  * the save is unconditional (backward compatibility).
  */
 /**
+ * Where the request's page reads and writes settings: at the request's tab, device and line, with the character that
+ * the `X-Settings-Context` header names as the one who speaks.
+ * @typedef {{ document: import('../settings-documents.js').OpenSettingsDocument, context: import('../settings-document.js').WriteContext & import('../settings-reads.js').SettingsContext, range: { from: string, to: string } }} SavedIn
  * @param {import('express').Request} request
- * @returns {{ document: import('../settings-documents.js').OpenSettingsDocument, context: { avatar: string | null, groupId: string | null }, range: { from: string, to: string } } | null}
+ * @returns {Promise<SavedIn | null>}
  */
-function savedIn(request) {
+async function savedIn(request) {
     const header = request.get('X-Settings-Context');
     const document = settingsDocumentOf(request.user.directories);
     if (!header || !document) return null;
@@ -236,20 +237,30 @@ function savedIn(request) {
     } catch {
         return null;
     }
-    return { document, context: contextOf(body), range: rangeOf(body) };
+    const session = sessionHeaderOf(request) ?? null;
+    const context = {
+        ...await settingsContextOf(request.user.directories, { character: idIn(body?.character), request }),
+        session,
+        device: deviceHeaderOf(request),
+        actor: { user: request.user.profile.handle, session: session === 'none' ? null : session },
+    };
+    return { document, context, range: rangeOf(body) };
+}
+
+/**
+ * @param {SavedIn | null} at
+ * @param {import('../users.js').UserDirectoryList} directories
+ * @returns {Record<string, any>}
+ */
+function settingsSavedOver(at, directories) {
+    return at ? at.document.view(at.context, at.range).settings : readAllSettings(directories);
 }
 
 /**
  * @param {import('express').Request} request
- * @param {import('../users.js').UserDirectoryList} directories
- * @returns {Record<string, any>}
+ * @param {SavedIn | null} at
  */
-function settingsSavedOver(request, directories) {
-    const at = savedIn(request);
-    return at ? at.document.view(at.context, at.range).settings : readAllSettings(directories);
-}
-
-function checkSettingsConflict(request, directories) {
+function checkSettingsConflict(request, at) {
     const expectedHashHeader = request.get('X-Settings-Hash');
     if (expectedHashHeader === undefined) {
         return { ok: true };
@@ -260,22 +271,23 @@ function checkSettingsConflict(request, directories) {
         return { ok: true };
     }
 
-    const currentHash = pageSettingsHash(settingsSavedOver(request, directories));
+    const currentHash = pageSettingsHash(settingsSavedOver(at, request.user.directories));
     return { ok: currentHash === expectedHash };
 }
 
 /**
- * Token counts, under the saved settings, of the page's text boxes and the open card.
+ * Token counts, under the saved settings, of the page's text boxes and the card of the context's character.
  * @param {import('express').Request} request
+ * @param {SavedIn | null} at
  * @returns {Promise<{ text_counts?: import('../text-token-counts.js').TextCounts, card_token_counts?: object }>}
  */
-async function shownCountsOf(request) {
+async function shownCountsOf(request, at) {
     try {
-        const context = savedIn(request)?.context ?? {};
+        const context = at?.context ?? {};
         const counts = await shownTextCounts(request.user.directories, context);
-        const { active_character: avatar } = readSettingsFor(request.user.directories, context, ['active_character']);
-        const card = typeof avatar === 'string' && avatar ? await wholeCharacter(request, avatar) : null;
-        const cardCounts = card ? await cardTokenCounts(request, { avatar, card }) : null;
+        const character = context.character ?? null;
+        const card = character === null ? null : await wholeCharacter(request, character);
+        const cardCounts = character !== null && card ? await cardTokenCounts(request, { character, card }) : null;
         return { ...(counts ? { text_counts: counts } : {}), ...(cardCounts ? { card_token_counts: cardCounts } : {}) };
     } catch (error) {
         console.error('Could not count the shown texts:', error);
@@ -287,7 +299,8 @@ router.post('/save', async function (request, response) {
     try {
         const directories = request.user.directories;
 
-        const conflictCheck = checkSettingsConflict(request, directories);
+        const at = await savedIn(request);
+        const conflictCheck = checkSettingsConflict(request, at);
         if (!conflictCheck.ok) {
             return response.status(409).send({
                 result: 'conflict',
@@ -295,16 +308,15 @@ router.post('/save', async function (request, response) {
             });
         }
 
-        const at = savedIn(request);
-        const body = withServerOwned(request.body, settingsSavedOver(request, directories));
+        const body = withServerOwned(request.body, settingsSavedOver(at, directories));
         if (at) await at.document.saveIn(at.context, at.range, /** @type {any} */ (settingsWithoutCharLore('', body).value));
         else await writeNamedSettings(directories, body);
         void reportIgnoredCharLore(request, settingsWithoutCharLore('', request.body).charLore);
         triggerAutoSave(request.user.profile.handle, request.user.directories);
-        const stored = settingsSavedOver(request, directories);
+        const stored = settingsSavedOver(at, directories);
         const keyHashes = {};
         seedKeyHashes(keyHashes, pageSettings(stored));
-        response.send({ result: 'ok', settingsHash: pageSettingsHash(stored), keyHashes, ...await shownCountsOf(request) });
+        response.send({ result: 'ok', settingsHash: pageSettingsHash(stored), keyHashes, ...await shownCountsOf(request, at) });
     } catch (err) {
         console.error(err);
         response.send(err);
@@ -316,11 +328,9 @@ router.post('/save', async function (request, response) {
  * @param {import('express').Request} request
  * @param {unknown} sent new values by settings key or path
  * @param {unknown} expectedHashes prior value hashes, by the same keys
- * @param {unknown} [shown] macros shown in the open chat, re-evaluated under the new settings for `macro_values`:
- *   `{ avatar_url, group_id, at, items: [{ node, speaker, sources }] }`
- * @returns {Promise<{ status: 200, body: { result: 'ok', settingsHash: number, keyHashes: Record<string, number>, text_counts?: object, card_token_counts?: object, macro_values?: object[] } } | { status: 400 | 409, body: Record<string, unknown> }>}
+ * @returns {Promise<{ status: 200, body: { result: 'ok', settingsHash: number, keyHashes: Record<string, number>, text_counts?: object, card_token_counts?: object } } | { status: 400 | 409, body: Record<string, unknown> }>}
  */
-export async function applySettingsChanges(request, sent, expectedHashes, displayedMacros) {
+export async function applySettingsChanges(request, sent, expectedHashes) {
     const directories = request.user.directories;
     if (typeof sent !== 'object' || sent === null || Array.isArray(sent)) {
         return {
@@ -328,7 +338,8 @@ export async function applySettingsChanges(request, sent, expectedHashes, displa
             body: { result: 'error', error: 'Partial update body must include a "keys" object of top-level settings keys to merge.' },
         };
     }
-    const over = settingsSavedOver(request, directories);
+    const at = await savedIn(request);
+    const over = settingsSavedOver(at, directories);
     const keys = Object.fromEntries(Object.entries(sent).flatMap(([key, value]) => {
         const write = pageWrite(key, value, over);
         return write ? [[key, write.value]] : [];
@@ -351,7 +362,6 @@ export async function applySettingsChanges(request, sent, expectedHashes, displa
     }
 
     try {
-        const at = savedIn(request);
         if (at) {
             const saved = structuredClone(at.document.view(at.context, at.range).settings);
             for (const [key, given] of Object.entries(keys)) {
@@ -370,13 +380,13 @@ export async function applySettingsChanges(request, sent, expectedHashes, displa
     void reportIgnoredCharLore(request, carried);
 
     triggerAutoSave(request.user.profile.handle, request.user.directories);
-    const stored = settingsSavedOver(request, directories);
+    const stored = settingsSavedOver(at, directories);
     const keyHashes = {};
     const known = pageSettings(stored);
     for (const top of new Set(Object.keys(keys).map(key => key.split('.')[0]))) {
         if (Object.hasOwn(known, top)) seedKeyHashes(keyHashes, known[top], top);
     }
-    return { status: 200, body: { result: 'ok', settingsHash: pageSettingsHash(stored), keyHashes, ...await shownCountsOf(request), ...await displayedMacroValues(request, displayedMacros) } };
+    return { status: 200, body: { result: 'ok', settingsHash: pageSettingsHash(stored), keyHashes, ...await shownCountsOf(request, at) } };
 }
 
 
@@ -392,7 +402,7 @@ export function carriedSettings(rejected) {
         if (carried === undefined || carried === null) return next();
         delete request.body.settings_changes;
         try {
-            const applied = await applySettingsChanges(request, carried?.keys, carried?.expectedHashes, carried?.displayedMacros);
+            const applied = await applySettingsChanges(request, carried?.keys, carried?.expectedHashes);
             if (applied.status !== 200) {
                 return response.status(applied.status).send({ ...applied.body, settings_not_saved: true, error: { message: `Settings changed in another tab or device, so ${rejected}. Try again.` } });
             }
@@ -407,24 +417,14 @@ export function carriedSettings(rejected) {
 
 router.post('/save-partial', async function (request, response) {
     try {
-        const { keys: sent, expectedHashes, displayed_macros: displayedMacros } = request.body ?? {};
-        const applied = await applySettingsChanges(request, sent, expectedHashes, displayedMacros);
+        const { keys: sent, expectedHashes } = request.body ?? {};
+        const applied = await applySettingsChanges(request, sent, expectedHashes);
         return response.status(applied.status).send(applied.body);
     } catch (err) {
         console.error(err);
         response.send(err);
     }
 });
-
-/**
- * @param {any} body
- */
-function contextOf(body) {
-    return {
-        avatar: typeof body?.avatar === 'string' && body.avatar ? body.avatar : null,
-        groupId: typeof body?.group_id === 'string' && body.group_id ? body.group_id : null,
-    };
-}
 
 /**
  * @param {any} body
@@ -452,7 +452,7 @@ router.post('/get', storeRoute('reading settings', async (request, response) => 
     const filled = JSON.stringify(await withCharLore(lib, sentToPage(JSON.parse(settings))), null, 4);
     const document = settingsDocumentOf(directories);
     const view = document ? document.resolve((await settingsContextOf(directories, { request })).places ?? [], [...PAGE_SETTINGS], VIEW_SETTINGS) : {};
-    const counts = await textCounts(directories, {}, settingsTexts(JSON.parse(settings), personaRecordsOf(directories))).catch((error) => {
+    const counts = await shownTextCounts(directories, {}).catch((error) => {
         console.error('Could not count the shown texts:', error);
         return null;
     });
@@ -475,17 +475,6 @@ router.post('/get', storeRoute('reading settings', async (request, response) => 
     });
 }));
 
-/**
- * @param {import('express').Request} request
- */
-function ownerOfBody(request) {
-    const body = request.body ?? {};
-    return {
-        avatar: typeof body.avatar_url === 'string' && body.avatar_url ? body.avatar_url : null,
-        groupId: typeof body.group_id === 'string' && body.group_id ? body.group_id : null,
-    };
-}
-
 const isNames = (/** @type {unknown} */ v) => Array.isArray(v) && v.every(x => typeof x === 'string' && x !== '');
 
 /**
@@ -499,7 +488,7 @@ router.post('/resolve', storeRoute('resolving settings', async (request, respons
     const { directories } = request.user;
     const document = settingsDocumentOf(directories);
     if (!document) return response.status(503).send({ error: 'settings not open' });
-    const context = await settingsContextOf(directories, { ...ownerOfBody(request), request });
+    const context = await settingsContextOf(directories, { character: idIn(request.body?.character), request });
     response.send({ values: document.resolve(context.places ?? [], names, set) });
 }));
 
@@ -514,7 +503,7 @@ router.post('/state', storeRoute('stating a setting', async (request, response) 
     if (place !== undefined && typeof place !== 'string') return response.status(400).send({ error: 'place must be a string' });
     if (!settingsDocumentOf(request.user.directories)) return response.status(503).send({ error: 'settings not open' });
     try {
-        response.send({ value: await stateSettingFor(request, name, value, { level, place, ...ownerOfBody(request) }) });
+        response.send({ value: await stateSettingFor(request, name, value, { level, place, character: idIn(request.body.character) }) });
     } catch (error) {
         if (/^no .* place|needs the/.test(String(error?.message))) return response.status(400).send({ error: error.message });
         throw error;

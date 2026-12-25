@@ -1,8 +1,8 @@
 import { readSettingsAtPaths, valuesAtPaths, writeSettingsKeys } from './settings-store.js';
 import { settingsDocumentOf } from './settings-documents.js';
 import { deviceHeaderOf, sessionHeaderOf } from './request-session.js';
-import { requestStore, userStore } from './user-stores.js';
-import { placesFor } from './settings-places.js';
+import { userStore } from './user-stores.js';
+import { placesFor, pointOfSession } from './settings-places.js';
 import { resolveField, singles } from './settings-cascade.js';
 import { catalogOf } from './settings-model/settings-compat.js';
 import { FULL_RANGE } from '@st/settings/protocol';
@@ -12,10 +12,8 @@ import { cleanStatusUrl, fetchKoboldStatus, koboldCppAt } from './backend-status
 
 /**
  * @typedef {object} SettingsContext
- * @property {string | null} [avatar]
- * @property {string | null} [groupId]
- * @property {string | null} [tree]
- * @property {string | null} [nodeId]
+ * @property {bigint | null} [character] the one who speaks
+ * @property {import('./held.js').Point | null} [point]
  * @property {import('./settings-cascade.js').Place[]} [places] all non-user places
  */
 
@@ -57,6 +55,21 @@ export function resolveSettingsFor(directories, context, names) {
 }
 
 /**
+ * @param {unknown} value
+ * @returns {bigint | null} the entity id it writes in decimal
+ */
+export const idIn = value => (typeof value === 'string' && /^[1-9]\d*$/.test(value) ? BigInt(value) : null);
+
+/**
+ * @param {unknown} value
+ * @returns {bigint[] | null} the entity ids it lists; null unless it is a list of ids
+ */
+export function idsIn(value) {
+    const ids = Array.isArray(value) ? value.map(idIn) : [null];
+    return ids.includes(null) ? null : /** @type {bigint[]} */ (ids);
+}
+
+/**
  * Resolved `connection/secret` for the context, or null.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {SettingsContext} context
@@ -67,14 +80,13 @@ export function chosenSecretFor(directories, context) {
 }
 
 /**
- * Connection resolved for the request's tab and the character or group in `avatar_url`/`group_id`.
+ * Connection resolved for the request's tab and the character whose id is `character`.
  * @param {import('express').Request} request
  * @returns {Promise<import('./connection.js').Connection>}
  */
 export async function connectionOfRequest(request) {
     const { directories } = request.user;
-    const text = (/** @type {unknown} */ value) => (typeof value === 'string' && value !== '' ? value : null);
-    const context = await settingsContextOf(directories, { avatar: text(request.body?.avatar_url), groupId: text(request.body?.group_id), request });
+    const context = await settingsContextOf(directories, { character: idIn(request.body?.character), request });
     return reachedConnectionFor(directories, context);
 }
 
@@ -106,40 +118,33 @@ export function presetsGivingFor(directories, context, paths, except = []) {
 }
 
 /**
- * Builds a `SettingsContext`, reading the tab, device and line places.
+ * Builds a `SettingsContext`, reading its places.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {object} names
- * @param {string | null} [names.avatar]
- * @param {string | null} [names.groupId]
- * @param {{ tree: bigint, session?: { reader(): { session: string | null } }, device?: string | null } | null} [names.chat]
- * @param {string | null} [names.nodeId]
- * @param {bigint | null} [names.world] subject's world (an entry or world) when not the line's
- * @param {{ actsFor: string, device: string | null } | null} [names.tab] `ViewContext` tab, used when `chat` is absent
- * @param {{ get(name: string): string | undefined } | null} [names.request] supplies tab and device when `chat` and `tab` are absent
+ * @param {bigint | null} [names.character] the one who speaks
+ * @param {import('./held.js').Point | null} [names.point] default: where the tab is
+ * @param {bigint | null} [names.world] subject's world (an entry or world) when not the point's
+ * @param {{ actsFor: string, device: string | null } | null} [names.tab] `ViewContext` tab
+ * @param {{ get(name: string): string | undefined } | null} [names.request] supplies tab and device when `tab` is absent
  * @returns {Promise<SettingsContext>}
  */
-export async function settingsContextOf(directories, { avatar = null, groupId = null, chat = null, nodeId = null, world = null, tab = null, request = null }) {
-    /** @type {SettingsContext} */
-    const context = { avatar: avatar || null, groupId: groupId || null, tree: chat ? String(chat.tree) : null, nodeId: nodeId ?? null };
-    const document = settingsDocumentOf(directories);
-    const session = chat?.session?.reader().session ?? tab?.actsFor ?? (request ? sessionHeaderOf(request) ?? null : null);
-    const device = chat?.device ?? tab?.device ?? (request ? deviceHeaderOf(request) : null);
-    const where = { ...context, session, device, world };
-    // Before conversion there are no character levels; other places come from the library.
-    const places = document ? await document.placesOf(where) : await placesFor(await userStore(directories), { statements: {} }, where);
-    return { ...context, places };
+export async function settingsContextOf(directories, { character = null, point = null, world = null, tab = null, request = null }) {
+    const session = tab?.actsFor ?? (request ? sessionHeaderOf(request) ?? null : null);
+    const device = tab?.device ?? (request ? deviceHeaderOf(request) : null);
+    const store = await userStore(directories);
+    const at = point ?? await pointOfSession(store.chats, session);
+    return { character, point: at, places: await placesFor(store, { character, point: at, session, device, world }) };
 }
 
 /**
- * `WriteContext` for writes from `tab`: its `actsFor` session (line and places), device, chat owner and actor.
+ * `WriteContext` for writes from `tab`: its `actsFor` session, device and actor, and the character who speaks there.
  * @param {{ user: { handle: string }, session: string, actsFor: string, device: string | null }} tab
- * @param {import('@st/protocol').ChatOwner | null} owner
+ * @param {bigint | null} character
  * @returns {import('./settings-document.js').WriteContext}
  */
-export function settingsWriteContextOf(tab, owner) {
+export function settingsWriteContextOf(tab, character) {
     return {
-        avatar: owner && 'avatar' in owner ? owner.avatar : null,
-        groupId: owner && 'group' in owner ? owner.group : null,
+        character,
         session: tab.actsFor,
         device: tab.device,
         actor: { user: tab.user.handle, session: tab.session },
@@ -147,15 +152,15 @@ export function settingsWriteContextOf(tab, owner) {
 }
 
 /**
- * `OpenSettingsDocument.state` for the request's tab, device and line; undefined deletes the statement. Returns the
+ * `OpenSettingsDocument.state` for the request's tab, device and point; undefined deletes the statement. Returns the
  * new resolution. Before conversion only the user level exists.
  * @param {import('express').Request} request
  * @param {string} name
  * @param {unknown} value
- * @param {{ level?: string, place?: string, avatar?: string | null, groupId?: string | null }} [where]
+ * @param {{ level?: string, place?: string, character?: bigint | null }} [where]
  * @returns {Promise<import('./settings-documents.js').Answer>}
  */
-export async function stateSettingFor(request, name, value, { level, place, avatar = null, groupId = null } = {}) {
+export async function stateSettingFor(request, name, value, { level, place, character = null } = {}) {
     const { directories } = request.user;
     const document = settingsDocumentOf(directories);
     if (!document) {
@@ -165,13 +170,11 @@ export async function stateSettingFor(request, name, value, { level, place, avat
     }
     const session = sessionHeaderOf(request) ?? null;
     const device = deviceHeaderOf(request);
-    const { chats } = await requestStore(request);
-    const line = session && session !== 'none' ? await chats.pointer(session) : null;
-    const context = await settingsContextOf(directories, { avatar, groupId, request });
+    const context = await settingsContextOf(directories, { character, request });
     return document.state(context.places ?? [], name, value, {
-        level, place, session, device, avatar, groupId,
+        level, place, session, device, character,
         actor: { user: request.user.profile.handle, session: session === 'none' ? null : session },
-        line,
+        point: context.point ?? null,
         userAgent: request.get('User-Agent') ?? '',
     });
 }

@@ -117,7 +117,7 @@ export function unmerged(mine, theirs) {
 }
 
 /**
- * @typedef {{ field: number | string, value?: { json: boolean, value: string } | null, list?: number, item?: number, place?: number | null, unknown: boolean }} SlotSince
+ * @typedef {{ field: number | string, value?: { json: boolean, value: string } | null, list?: number, item?: number, position?: number | null, unknown: boolean }} SlotSince
  */
 
 /**

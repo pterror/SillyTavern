@@ -9,8 +9,6 @@ let fixture;
 /** @type {import('node:http').Server} */
 let server;
 let baseUrl;
-/** @type {import('../src/users.js').UserDirectoryList} */
-let directories;
 
 beforeAll(async () => {
 
@@ -33,7 +31,6 @@ afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
     user = await fixture.emptyUser('st-tags-endpoints-test-');
-    directories = user.directories;
     globalThis.DATA_ROOT = user.dataRoot;
 });
 
@@ -57,7 +54,7 @@ async function seedCharacter(avatar) {
         name: avatar.replace(/\.png$/, ''),
         data: { name: avatar.replace(/\.png$/, ''), tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } },
     });
-    await user.store.lib.writeCard(directories, avatar, cardJson);
+    return String((await user.store.lib.writeCard({ avatar }, cardJson)).id);
 }
 
 describe('POST /api/tags/for', () => {
@@ -68,20 +65,19 @@ describe('POST /api/tags/for', () => {
     });
 
     test('returns the assigned tag ids, or [] for an untagged id', async () => {
-        await seedCharacter('Alice.png');
-        await seedCharacter('Bob.png');
-        await postJson('/api/tags/assign', { id: 'Alice.png', tagId: 'tag1' });
+        const [alice, bob, ghost] = [await seedCharacter('Alice.png'), await seedCharacter('Bob.png'), '99999'];
+        await postJson('/api/tags/assign', { id: alice, tagId: 'tag1' });
 
-        const response = await postJson('/api/tags/for', { ids: ['Alice.png', 'Bob.png', 'Ghost.png'] });
+        const response = await postJson('/api/tags/for', { ids: [alice, bob, ghost] });
         expect(response.status).toBe(200);
         const body = await response.json();
-        expect(body).toEqual({ 'Alice.png': ['tag1'], 'Bob.png': [], 'Ghost.png': [] });
+        expect(body).toEqual({ [alice]: ['tag1'], [bob]: [], [ghost]: [] });
     });
 
-    test('400s when ids is missing or not an array of strings', async () => {
+    test('400s when ids is missing or not an array of ids', async () => {
         expect((await postJson('/api/tags/for', {})).status).toBe(400);
         expect((await postJson('/api/tags/for', { ids: 'nope' })).status).toBe(400);
-        expect((await postJson('/api/tags/for', { ids: [123] })).status).toBe(400);
+        expect((await postJson('/api/tags/for', { ids: ['Alice.png'] })).status).toBe(400);
     });
 
 });
@@ -138,40 +134,31 @@ describe('POST /api/tags/by-ids', () => {
 
 describe('POST /api/tags/assign and /api/tags/unassign', () => {
     test('round-trips assign and unassign through /for', async () => {
-        await seedCharacter('Alice.png');
+        const alice = await seedCharacter('Alice.png');
 
-        const assignResponse = await postJson('/api/tags/assign', { id: 'Alice.png', tagId: 'tag1' });
+        const assignResponse = await postJson('/api/tags/assign', { id: alice, tagId: 'tag1' });
         expect(assignResponse.status).toBe(200);
         expect(await assignResponse.json()).toEqual({ result: 'ok', assigned: 'tag1', reason: null, defined: false });
 
-        let forResponse = await postJson('/api/tags/for', { ids: ['Alice.png'] });
-        expect((await forResponse.json())['Alice.png']).toEqual(['tag1']);
+        let forResponse = await postJson('/api/tags/for', { ids: [alice] });
+        expect((await forResponse.json())[alice]).toEqual(['tag1']);
 
-        const unassignResponse = await postJson('/api/tags/unassign', { id: 'Alice.png', tagId: 'tag1' });
+        const unassignResponse = await postJson('/api/tags/unassign', { id: alice, tagId: 'tag1' });
         expect(unassignResponse.status).toBe(200);
 
-        forResponse = await postJson('/api/tags/for', { ids: ['Alice.png'] });
-        expect((await forResponse.json())['Alice.png']).toEqual([]);
+        forResponse = await postJson('/api/tags/for', { ids: [alice] });
+        expect((await forResponse.json())[alice]).toEqual([]);
     });
 
     test('ignores unassign for an unknown character', async () => {
-        const response = await postJson('/api/tags/unassign', { id: 'NoSuchCharacter.png', tagId: 'tag1' });
+        const response = await postJson('/api/tags/unassign', { id: '99999', tagId: 'tag1' });
         expect(response.status).toBe(200);
     });
 
     test('400s on a missing/empty id or tagId', async () => {
         expect((await postJson('/api/tags/assign', { id: '', tagId: 'tag1' })).status).toBe(400);
-        expect((await postJson('/api/tags/assign', { id: 'Alice.png' })).status).toBe(400);
+        expect((await postJson('/api/tags/assign', { id: '1' })).status).toBe(400);
         expect((await postJson('/api/tags/unassign', { tagId: 'tag1' })).status).toBe(400);
     });
 });
 
-describe('tag usage counts', () => {
-
-});
-
-describe('POST /api/tags/get, /digest, /bucket', () => {
-});
-
-describe('POST /api/tags/manifest', () => {
-});

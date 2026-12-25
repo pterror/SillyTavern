@@ -1,3 +1,4 @@
+/* global BigInt */
 import { describe, test, expect, beforeAll, afterAll, afterEach, jest } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -53,6 +54,11 @@ async function cardPng(name) {
 }
 
 /** @param {string[]} avatars */
+const toBin = async avatar => {
+    const id = BigInt(await (await import('./converted-user.fixture.js')).characterIn(user.store, avatar));
+    await (await import('../src/bin.js')).deleteCharacters(user.store, user.directories, [id], { actor: { user: 'u', session: null } });
+};
+
 const present = async avatars => (await user.store.lib.ids(codes.TYPE.character, avatars)).map(id => id !== null);
 
 const watch = (quietMs = 50) => {
@@ -72,8 +78,7 @@ async function until(done) {
 
 describe('PNGs dropped into characters/', () => {
     test('imports existing files on the first pass and skips converted ones', async () => {
-        const lib = user.store.lib;
-        await lib.deleteEntity(codes.TYPE.character, 'Bob.png');
+        await toBin('Bob.png');
         fs.writeFileSync(path.join(user.directories.characters, 'Early.png'), await cardPng('Early'));
         const w = watch();
         await w.first;
@@ -91,8 +96,7 @@ describe('PNGs dropped into characters/', () => {
     });
 
     test('skips a converted file touched without a change', async () => {
-        const lib = user.store.lib;
-        await lib.deleteEntity(codes.TYPE.character, 'Cara.png');
+        await toBin('Cara.png');
         const w = watch();
         await w.first;
         const file = path.join(user.directories.characters, 'Cara.png');

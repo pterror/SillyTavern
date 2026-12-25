@@ -32,7 +32,7 @@ const { writeSecret, SECRET_KEYS } = await import('../secrets.js');
 const { CompactStreamDecoder } = await import('../../../public/scripts/llamacpp-compact-stream.js');
 const { reasoningOf } = await import('../../../public/scripts/reasoning-block.js');
 const { SESSION_HEADER } = await import('../../request-session.js');
-const { convertedUser, writeLibraryCard, saveBranch, loadBranch, sessionAt } = await import('../../../tests/converted-user.fixture.js');
+const { convertedUser, writeLibraryCard, saveBranch, loadBranch, sessionAt, replyRequest } = await import('../../../tests/converted-user.fixture.js');
 
 const user = await convertedUser('st-reply-choices-test-');
 const { directories } = user;
@@ -230,8 +230,8 @@ for (const backend of BACKENDS) {
                 await saveBranch(user.store, OWNER, name, [{ chat_metadata: {} }, { name: 'Rex', is_user: false, mes: `Hello (${name}).`, send_date: 1, extra: {} }]);
                 const before = await loadBranch(user.store, OWNER, name);
                 const { status, json } = await post(`/api/backends/${backend.route}/generate`, {
-                    owner_id: AVATAR, character_avatar: AVATAR, node_id: before.branch.leaf_id,
-                    type: 'normal', user_message: { is_user: true, name: 'Tester', mes: 'How far is it?' }, stream, ...backend.body,
+                    ...await replyRequest(user, { avatar: AVATAR }), node_id: before.branch.leaf_id,
+                    type: 'normal', message: { text: 'How far is it?' }, stream, ...backend.body,
                 });
                 assert.equal(status, 200, JSON.stringify(json));
                 const afterSend = await loadBranch(user.store, OWNER, name);

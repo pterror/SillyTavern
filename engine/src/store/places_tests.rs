@@ -1039,6 +1039,40 @@ fn matching_reads_values_of_any_length() {
 }
 
 #[test]
+fn matching_has_the_decorators_of_a_text_but_not_the_text() {
+    with_small("decorators", |s| {
+        let decorators = |text: &str| {
+            s.commit_wait(vec![hist_set(10, code(CONTENT), false, text)]).unwrap();
+            let page = s.derived(|v| matching(v, 1, None, 1)).unwrap();
+            get(&rows(&page, "entries")[0], "decorators").clone()
+        };
+        assert_eq!(decorators("@@activate\n@@other 3\nThe tower\n@@late"), Js::Text(b"@@activate\n@@other 3\n".to_vec()));
+        assert_eq!(decorators("@@only"), Js::Text(b"@@only".to_vec()));
+        assert_eq!(decorators("The tower @@activate"), Js::Null);
+    });
+}
+
+#[test]
+fn an_edit_must_begin_and_end_at_characters_of_the_text() {
+    with_small("edits", |s| {
+        s.commit_wait(vec![hist_set(10, code(CONTENT), false, "éé tower")]).unwrap();
+        let edit = |offset: u64, removed: u64, inserted: &str| {
+            let of = Based::Entity(10);
+            let version = s.derived(|v| basis::version(v, &of)).unwrap();
+            let values = vec![
+                Value::Id(10), Value::Field(code(CONTENT)), Value::UInt(offset), Value::UInt(removed), text(inserted), Value::Bit(false),
+                Value::Id(next_change()), Value::Time(0), Value::Absent, Value::Absent,
+            ];
+            s.commit_wait_from(vec![rec("histEdit", values)], vec![Basis { of, version }])
+        };
+        // Taking the middle two bytes of "éé" leaves a well-formed "é".
+        assert!(matches!(edit(1, 2, ""), Err(StoreError::Rejected(_))));
+        assert!(matches!(edit(0, 99, ""), Err(StoreError::Rejected(_))));
+        edit(2, 2, "").unwrap();
+    });
+}
+
+#[test]
 fn only_what_the_bin_holds_is_hidden() {
     with_small("hidden", |s| {
         assert!(rejected(s, vec![bin_entity(21)]), "a place");

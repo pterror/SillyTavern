@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from 'bun:test';
-import { EMPTY_NAME_STYLES } from './tag-store-reads.js';
+import { EMPTY_NAME_STYLES, NamedThings } from './tag-store-reads.js';
 
 jest.setTimeout(60000);
 
@@ -7,8 +7,8 @@ jest.setTimeout(60000);
 let user;
 /** @type {typeof import('./converted-user.fixture.js')} */
 let fixture;
-/** @type {typeof import('../src/library-codes.js').TYPE} */
-let TYPE;
+/** @type {NamedThings} */
+let things;
 /** @type {(name: string) => string} */
 let tagNameKey;
 /** @type {typeof import('../src/tag-order.js').tagDerivedColumns} */
@@ -16,12 +16,9 @@ let tagDerivedColumns;
 /** @type {import('node:http').Server} */
 let server;
 let baseUrl;
-/** @type {import('../src/users.js').UserDirectoryList} */
-let directories;
 
 beforeAll(async () => {
     fixture = await import('./converted-user.fixture.js');
-    ({ TYPE } = await import('../src/library-codes.js'));
     ({ tagNameKey } = await import('../public/scripts/hash-utils.js'));
     ({ tagDerivedColumns } = await import('../src/tag-order.js'));
 
@@ -42,8 +39,8 @@ beforeAll(async () => {
 afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
+    things = new NamedThings();
     user = await fixture.emptyUser('st-tags-query-test-');
-    directories = user.directories;
     globalThis.DATA_ROOT = user.dataRoot;
     model = [];
 });
@@ -110,6 +107,19 @@ function mixedTags() {
     return tags;
 }
 
+/** @param {string} name */
+async function seedCharacter(name) {
+    things.set(name, (await user.store.lib.writeCard({ avatar: `${name}.png` }, JSON.stringify({ name, data: { name, tags: [], extensions: {} } }))).id);
+}
+
+/**
+ * @param {string} name
+ * @param {string} tagId
+ */
+async function assign(name, tagId) {
+    expect((await user.store.lib.tags.assign(things.id(name), tagId)).result).toBe('ok');
+}
+
 /**
  * @param {object[]} tags
  */
@@ -117,15 +127,12 @@ async function seed(tags) {
     for (let i = 0; i < tags.length; i += 200) {
         await Promise.all(tags.slice(i, i + 200).map(tag => user.store.lib.writeTag(/** @type {any} */ (tag))));
     }
-    for (const name of ['c0.png', 'c1.png', 'c2.png', 'gone.png']) {
-        await user.store.lib.writeCard(directories, name, JSON.stringify({ name, data: { name, tags: [], extensions: {} } }));
-    }
-    const lib = user.store.lib;
+    for (const name of ['c0', 'c1', 'c2', 'gone']) await seedCharacter(name);
     for (const [i, tag] of tags.entries()) {
-        for (let n = 0; n < i % 4; n++) await lib.assignTag(TYPE.character, `c${n}.png`, /** @type {any} */ (tag).id, true);
+        for (let n = 0; n < i % 4; n++) await assign(`c${n}`, /** @type {any} */ (tag).id);
         if (i % 9 === 0) {
-            await lib.assignTag(TYPE.character, 'gone.png', /** @type {any} */ (tag).id, true);
-            await lib.assignTag(TYPE.character, 'gone.png', /** @type {any} */ (tag).id, false);
+            await assign('gone', /** @type {any} */ (tag).id);
+            await user.store.lib.tags.unassign(things.id('gone'), /** @type {any} */ (tag).id);
         }
     }
     model = tags.map((tag, i) => ({ tag, count: i % 4 }));
@@ -289,11 +296,8 @@ describe('POST /api/tags/query', () => {
 
         test('counts merged carriers toward the target as approximate', async () => {
             for (const tag of [{ id: 'source', name: 'Source' }, { id: 'target', name: 'Target' }, { id: 'other', name: 'Other' }]) await user.store.lib.writeTag(tag);
-            for (const name of ['a.png', 'b.png']) await user.store.lib.writeCard(directories, name, JSON.stringify({ name, data: { name, tags: [], extensions: {} } }));
-            await user.store.lib.assignTag(TYPE.character, 'a.png', 'source', true);
-            await user.store.lib.assignTag(TYPE.character, 'b.png', 'source', true);
-            await user.store.lib.assignTag(TYPE.character, 'a.png', 'target', true);
-            await user.store.lib.assignTag(TYPE.character, 'a.png', 'other', true);
+            for (const name of ['a', 'b']) await seedCharacter(name);
+            for (const [name, tag] of [['a', 'source'], ['b', 'source'], ['a', 'target'], ['a', 'other']]) await assign(name, tag);
             await user.store.lib.tags.delete('source', 'target');
 
             let body;
@@ -309,18 +313,16 @@ describe('POST /api/tags/query', () => {
 
         test('counts a batch-imported character once', async () => {
             for (const tag of [{ id: 'buffered', name: 'Buffered' }, { id: 'both', name: 'Both' }, { id: 'unused', name: 'Unused' }]) await user.store.lib.writeTag(tag);
-            const card = name => JSON.stringify({ name, data: { name, tags: [], extensions: {} } });
-            const lib = user.store.lib;
-            await lib.writeCard(directories, 'Stored.png', card('Stored'));
-            expect((await lib.tags.assign('Stored.png', 'both')).result).toBe('ok');
+            const { lib } = user.store;
+            await seedCharacter('Stored');
+            await assign('Stored', 'both');
 
             lib.beginBatch();
             try {
-                await lib.writeCard(directories, 'Bob.png', card('Bob'));
-                expect((await lib.tags.assign('Bob.png', 'buffered')).result).toBe('ok');
-                expect((await lib.tags.assign('Bob.png', 'both')).result).toBe('ok');
-                await lib.writeCard(directories, 'Stored.png', card('Stored'));
-                expect((await lib.tags.assign('Stored.png', 'both')).result).toBe('ok');
+                await seedCharacter('Bob');
+                await assign('Bob', 'buffered');
+                await assign('Bob', 'both');
+                await assign('Stored', 'both');
 
                 const { body } = await query({ sort: { field: 'alphabetical' }, counts: true });
                 expect(body.counts).toEqual({ both: 2, buffered: 1, unused: 0 });

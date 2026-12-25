@@ -1,8 +1,8 @@
-import { TYPE } from './library-engine.js';
 import { importedChatBookmarks } from './upstream-import.js';
 import { promptParts } from './prompt-itemization.js';
 
 const NAMED_CAP = 20;
+const CHATS_PAGE = 500;
 
 /**
  * @typedef {object} UpstreamItemizationResult
@@ -89,6 +89,25 @@ async function chatOf(store, mapped, chatId) {
 
 /**
  * @param {import('./user-stores.js').UserStore} store
+ * @param {bigint[]} characters
+ * @returns {Promise<Set<bigint>>} the histories they are or were in
+ */
+async function historiesOf(store, characters) {
+    const histories = new Set();
+    for (const character of characters) {
+        let before;
+        for (;;) {
+            const rows = await store.lib.store.chatQuery('characterChats', { character, limit: CHATS_PAGE, ...(before === undefined ? {} : { before }) });
+            for (const { history } of rows) histories.add(history);
+            if (rows.length < CHATS_PAGE) break;
+            before = rows.at(-1).cursor;
+        }
+    }
+    return histories;
+}
+
+/**
+ * @param {import('./user-stores.js').UserStore} store
  * @param {string} chatId
  * @returns {Promise<{ tree: bigint, bookmark: bigint }[]>}
  */
@@ -98,12 +117,10 @@ async function labelled(store, chatId) {
     /** @type {Map<bigint, bigint[]>} */
     const found = new Map();
     for (const name of names) {
-        const rows = await store.lib.store.chatQuery('libraryNamed', { type: TYPE.character, name, limit: NAMED_CAP });
+        const rows = await store.lib.store.chatQuery('libraryNamed', { characters: true, name, limit: NAMED_CAP });
         if (!rows.length) continue;
-        const keys = (await store.lib.store.libraryKeys(rows.map((/** @type {any} */ r) => r.id))).filter(Boolean);
-        const trees = await store.people.trees(keys.map((/** @type {any} */ k) => ({ avatar: k.key })));
-        for (const tree of trees) {
-            if (tree === null || tree === undefined || found.has(tree)) continue;
+        for (const tree of await historiesOf(store, rows.map((/** @type {{ id: bigint }} */ { id }) => id))) {
+            if (found.has(tree)) continue;
             found.set(tree, await store.lib.store.chatQuery('bookmarksNamed', { tree, name: chatId }));
         }
     }

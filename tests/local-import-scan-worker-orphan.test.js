@@ -85,7 +85,7 @@ describe('scanDirectory with one worker after a malformed card', () => {
         await localImportScan.scanDirectory(state, directories);
 
         expect(await characterCount()).toBe(1);
-        const page = await user.store.lib.query({ includeRows: true, includeGroups: false, limit: 5 });
+        const page = await user.store.lib.query({ includeRows: true, limit: 5 });
         expect(/** @type {any} */ (page.rows)[0].item.name).toBe('Ghost');
     });
 });

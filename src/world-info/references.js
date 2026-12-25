@@ -1,9 +1,7 @@
 import { MENTION_CHECKS_PER_REQUEST, TEXT_LINK_READS_PER_REQUEST } from '@st/worldbuilding/protocol';
 
-import { TYPE } from '../library-codes.js';
 import { entryObject } from '../world-info-engine.js';
 import { substituteNames } from '../name-substitution.js';
-import { convertCharacterBook } from './candidate-resolution.js';
 import { findKeySpans, matchKeys, parseRegexFromString } from './key-matching.js';
 
 const PAGE = 500;
@@ -12,47 +10,33 @@ const LOOSE = { caseSensitive: false, matchWholeWords: false };
 /**
  * @typedef {import('./key-matching.js').MatchDefaults} Defaults
  * @typedef {{ name1?: string, name2?: string }} MacroContext
- * @typedef {{ id: bigint, key: string[], names: string[], content: string, constant: boolean, caseSensitive: boolean | null, matchWholeWords: boolean | null, broken: string | null }} EntryMatchFields
- * @typedef {{ entry: bigint, name: string, spans: [number, number][] }} Reference
+ * @typedef {{ key: string[], caseSensitive: boolean | null, matchWholeWords: boolean | null }} EntryMatchFields
+ * @typedef {{ entry: bigint, name: string, spans: [number, number][] }} Reference `entry` here and in `Link` is the id of its place in the lorebook
  * @typedef {{ entry: bigint, from: number, to: number }} Link
  */
 
 /**
- * Cursor format: `i<entity id>` or `p<position in world order>`, then optional `n<entries already checked>`.
+ * Cursor format: `i<place id>` or `p<position in list order>.<place id>`, then optional `n<entries already checked>`.
  * @param {string | undefined} cursor
- * @returns {{ id?: bigint, position?: number, looked: number }}
+ * @returns {{ id?: bigint, edge?: { position: number, place: bigint }, looked: number }}
  */
 function parseCursor(cursor) {
-    const m = typeof cursor === 'string' ? /^([ip])(\d+)(?:n(\d+))?$/.exec(cursor) : null;
+    const m = typeof cursor === 'string' ? /^(?:i(\d+)|p(\d+)\.(\d+))(?:n(\d+))?$/.exec(cursor) : null;
     if (!m) return { looked: 0 };
-    const looked = m[3] === undefined ? 0 : Number(m[3]);
-    return m[1] === 'i' ? { id: BigInt(m[2]), looked } : { position: Number(m[2]), looked };
+    const looked = Number(m[4] ?? 0);
+    return m[1] === undefined ? { edge: { position: Number(m[2]), place: BigInt(m[3]) }, looked } : { id: BigInt(m[1]), looked };
 }
 
 /**
  * @param {import('../entity-values.js').StoredEntity} e
- * @param {boolean} owned
  * @returns {EntryMatchFields}
  */
-export function matchFieldsOf(e, owned) {
-    const o = entryObject(e, owned);
-    if (typeof o !== 'object' || o === null || Array.isArray(o)) {
-        return { id: e.id, key: [], names: [], content: '', constant: false, caseSensitive: null, matchWholeWords: null, broken: 'not an entry object' };
-    }
-    const entry = owned ? convertCharacterBook({ entries: [o] }).entries[/** @type {any} */ (o).id ?? 0] : o;
-    const x = /** @type {Record<string, any>} */ (entry);
-    /** @type {string[]} */
-    const key = Array.isArray(x.key) ? x.key.filter(k => typeof k === 'string') : [];
-    const names = x.extensions?.names;
+function matchFieldsOf(e) {
+    const { key, caseSensitive, matchWholeWords } = /** @type {Record<string, any>} */ (entryObject(e) ?? {});
     return {
-        id: e.id,
-        key,
-        names: Array.isArray(names) ? key.filter(k => names.includes(k)) : [],
-        content: typeof x.content === 'string' ? x.content : '',
-        constant: Boolean(x.constant),
-        caseSensitive: typeof x.caseSensitive === 'boolean' ? x.caseSensitive : null,
-        matchWholeWords: typeof x.matchWholeWords === 'boolean' ? x.matchWholeWords : null,
-        broken: typeof x.content === 'string' || x.content === undefined ? null : 'its content is not text',
+        key: Array.isArray(key) ? key.filter(k => typeof k === 'string') : [],
+        caseSensitive: typeof caseSensitive === 'boolean' ? caseSensitive : null,
+        matchWholeWords: typeof matchWholeWords === 'boolean' ? matchWholeWords : null,
     };
 }
 
@@ -116,27 +100,6 @@ export class References {
     }
 
     /**
-     * @param {bigint} book
-     */
-    async owned(book) {
-        const [b] = await this.lib.entities([book]);
-        if (!b) return null;
-        if (b.type === TYPE.ownedBook) return true;
-        if (b.type === TYPE.book) return false;
-        return null;
-    }
-
-    /**
-     * @param {bigint[]} ids
-     * @param {boolean} owned
-     * @returns {Promise<EntryMatchFields[]>}
-     */
-    async matchFields(ids, owned) {
-        const entities = await this.lib.entities(ids);
-        return entities.flatMap(e => (e ? [matchFieldsOf(e, owned)] : []));
-    }
-
-    /**
      * All spans (overlaps included) in `text` naming an entry of `book` other than `entry`. Candidates come from
      * `textLinkCandidates`, capped at `maxReads` reads; `complete` is false when the cap was hit, so names may be missing.
      * @param {bigint} book
@@ -185,11 +148,13 @@ export class References {
      * @returns {Promise<{ references: (Reference & { text?: string })[], unlinked: { entry: bigint, name: string }[], scanned: boolean, unresolved: string[], next: string | null, checked: number, lookedThrough: number, stoppedForBound: boolean } | null>}
      */
     async to(book, entry, { cursor, limit = 100, withText = false, checksAtMost = MENTION_CHECKS_PER_REQUEST } = {}) {
-        const { id: after, position: from, looked } = parseCursor(cursor);
-        const owned = await this.owned(book);
-        if (owned === null) return null;
-        const [target] = await this.matchFields([entry], owned);
-        if (!target) return null;
+        const { id: after, edge: from, looked } = parseCursor(cursor);
+        /** @type {({ place: bigint, book: bigint, entry: bigint } | null)[]} */
+        const [place] = await this.store.worldQuery('places', { ids: [entry] });
+        if (place?.book !== book) return null;
+        const [stored] = await this.lib.entities([place.entry]);
+        if (!stored) return null;
+        const target = matchFieldsOf(stored);
         /** @type {string[]} */
         const names = [];
         /** @type {string[]} */
@@ -284,18 +249,19 @@ export class References {
             if (stop !== undefined) return resultOf(stop, false);
             afterId = ids[ids.length - 1];
         }
-        let position = from;
+        let edge = from;
         for (;;) {
             /** @type {{ entries: { id: bigint, position: number }[], more: boolean }} */
             const page = await this.store.worldQuery('entries', {
                 book,
                 limit: Math.max(1, Math.min(PAGE, checksAtMost - checked)),
-                ...(position === undefined ? {} : { after: position }),
+                ...(edge === undefined ? {} : { after: edge }),
             });
             const entriesInOrder = page.entries;
-            const stop = await checkEach(entriesInOrder.map(p => p.id), at => `p${entriesInOrder[at].position}`, page.more);
+            const stop = await checkEach(entriesInOrder.map(p => p.id), at => `p${entriesInOrder[at].position}.${entriesInOrder[at].id}`, page.more);
             if (stop !== undefined) return resultOf(stop, true);
-            position = entriesInOrder[entriesInOrder.length - 1].position;
+            const last = entriesInOrder[entriesInOrder.length - 1];
+            edge = { position: last.position, place: last.id };
         }
     }
 }

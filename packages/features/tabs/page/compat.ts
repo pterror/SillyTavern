@@ -1,8 +1,7 @@
 import type { Client, PageWindow } from '@st/page/client';
 import type { OpenHow } from '@st/page/context';
-import type { ChatOwner } from '@st/protocol';
 import { VIEW } from '../protocol.ts';
-import type { Go, ListView, OpenedPage, Tab } from '../protocol.ts';
+import type { ListView, OpenedPage, Tab } from '../protocol.ts';
 
 // `tabs.openPage` from tab `from` (or null). Resolves to the page tab's session and its client, or the error.
 export type PageOpener = (
@@ -37,12 +36,12 @@ export function tabsCompat(window: PageWindow, openPage: PageOpener, shown: () =
         active,
         // `tabs.open`; `from` null or omitted: from the focused group's active tab. Resolves to the error, or null.
         open: async (
-            chat: ChatOwner,
-            { go, preview, from }: { go?: Go; preview?: boolean; from?: string | null } = {},
+            history: string,
+            { at, preview, from }: { at?: string | null; preview?: boolean; from?: string | null } = {},
         ): Promise<string | null> => {
             const opened = await window.home.send('tabs.open', {
-                chat,
-                ...(go === undefined ? {} : { go }),
+                history,
+                ...(at === undefined ? {} : { at }),
                 ...(preview === undefined ? {} : { preview }),
                 ...(from === undefined || from === null ? {} : { from }),
             });

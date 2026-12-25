@@ -2,12 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { storedImageUrl } from '@st/name-styles/name-style';
-import { FIELD, TYPE } from '../library-codes.js';
-import { SLOT, WORLD_PICTURE_FIELD, characterOfBook, compareBookKeys, nameSuggestionVisible } from '../world-info-engine.js';
+import { TYPE } from '../library-codes.js';
+import { WORLD_PICTURE_FIELD, compareBookKeys, nameSuggestionVisible } from '../world-info-engine.js';
 import { bookKey } from '../world-info-keys.js';
 import { CHOICE, chooseRecord } from '../settings-model/book-choices.js';
 import { WORLD_INFO_LAST_OPENED } from './settings.js';
-import { EMBEDDED_WORLD_NAME } from './candidate-resolution.js';
+import { entryEdited } from './entry-edited.js';
 import { worldFromFile } from './world-files.js';
 import { fontRecords, fontsOfBook, putFontsOfFile, storeImage, worldFontsForFile } from '../name-styles-store.js';
 
@@ -16,9 +16,6 @@ const PAGE = 1000;
 export const NAME_ERROR = 'A world\'s name can\'t have / \\ ? < > : * | " or control characters in it, or be a name Windows keeps for itself (like CON).';
 export const LENGTH_ERROR = 'A world\'s name can be at most 250 bytes long.';
 const MAX_NAME_BYTES = 250;
-export const EMBEDDED_NAME_ERROR = `"${EMBEDDED_WORLD_NAME}" is kept for the lorebooks embedded in characters.`;
-const CARD_COPY_ERROR = 'This is a copy of a character\'s embedded lorebook; the character keeps its own.';
-export const CARD_BOOK_ERROR = 'A character\'s own lorebook can\'t be renamed, copied, exported or used in every chat.';
 // Book field; world files and card books carry it as `description`.
 const DESCRIPTION_FIELD = 'description';
 
@@ -27,7 +24,6 @@ const DESCRIPTION_FIELD = 'description';
  * @returns {string | null}
  */
 export function worldNameError(name) {
-    if (name === EMBEDDED_WORLD_NAME) return EMBEDDED_NAME_ERROR;
     if (Buffer.byteLength(name) > MAX_NAME_BYTES) return LENGTH_ERROR;
     return bookKey(name) === name ? null : NAME_ERROR;
 }
@@ -70,25 +66,9 @@ async function worldsOf(lib) {
  * @param {bigint} book
  * @returns {Promise<string | null>}
  */
-async function worldKey(lib, book) {
+export async function worldKey(lib, book) {
     const [found] = await lib.store.worldQuery('resolved', { ids: [book] });
     return found && found.id === book && found.defined && typeof found.key === 'string' ? found.key : null;
-}
-
-/**
- * The character owning card book `entity`, else null.
- * @param {import('../library-engine.js').LibraryEngine} lib
- * @param {import('../entity-values.js').StoredEntity | null} entity the book
- * @returns {Promise<{ character: bigint, characterName: string, bookName: string } | null>}
- */
-async function cardBookOf(lib, entity) {
-    const character = entity ? characterOfBook(entity) : null;
-    if (!entity || character === null) return null;
-    const [owner] = await lib.entities([character]);
-    if (!owner || owner.type !== TYPE.character) return null;
-    const characterName = owner.values.find(v => v.field === FIELD.name)?.text ?? owner.key;
-    const bookName = entity.values.find(v => v.field === 'name')?.text ?? '';
-    return { character, characterName, bookName };
 }
 
 /**
@@ -177,7 +157,7 @@ async function ownerOf(lib, handle) {
 
 /**
  * @param {import('../library-engine.js').LibraryEngine} lib
- * @param {string} wanted
+ * @param {string} requestedName
  * @returns {Promise<string>}
  */
 export async function freeWorldName(lib, requestedName) {
@@ -195,19 +175,19 @@ export async function freeWorldName(lib, requestedName) {
  * @param {{ id: string, name: string }[]} fonts
  */
 async function withFonts(lib, book, fonts) {
-    if (fonts.length > 0) await lib.books.inWorld(book, (form, commit) => commit(fontRecords(book, fonts)));
+    if (fonts.length > 0) await lib.books.inWorld(book, () => lib.store.commit(fontRecords(book, fonts)));
 }
 
 /**
  * @param {WorldPortsWiring} wiring
- * @returns {Pick<import('@st/worldbuilding/server').Ports, 'readWorlds' | 'readWorld' | 'worldName' | 'characterBook' | 'worldNamed' | 'entryOfUid' | 'setWorldDescription' | 'setPicture' | 'openWorld' | 'createWorld' | 'renameWorld' | 'duplicateWorld' | 'deleteWorld' | 'importWorld' | 'exportWorld' | 'setGlobal' | 'markTitleKeysAsNames' | 'declineNameSuggestion' | 'undoMarkTitleKeysAsNames'>}
+ * @returns {Pick<import('@st/worldbuilding/server').Ports, 'readWorlds' | 'readWorld' | 'worldName' | 'characterBook' | 'worldNamed' | 'entryOfUid' | 'setWorldDescription' | 'setPicture' | 'openWorld' | 'createWorld' | 'renameWorld' | 'duplicateWorld' | 'deleteWorld' | 'restoreWorld' | 'importWorld' | 'exportWorld' | 'setGlobal' | 'markTitleKeysAsNames' | 'declineNameSuggestion' | 'undoMarkTitleKeysAsNames'>}
  */
 export function worldbuildingWorldPorts({ libOf, booksChanged, countTokens, userSetting, stateUserSetting }) {
     const actorOf = (/** @type {import('@st/worldbuilding/server').Who} */ who) => ({ user: who.user.handle, session: who.session });
 
     /**
      * @param {import('@st/worldbuilding/server').Who} who
-     * @param {string} wanted
+     * @param {string} requestedName
      * @param {Record<string, unknown>} data
      * @returns {Promise<import('@st/worldbuilding/server').NewWorld>}
      */
@@ -218,7 +198,6 @@ export function worldbuildingWorldPorts({ libOf, booksChanged, countTokens, user
             const rejection = worldNameError(name);
             if (rejection) return { rejected: rejection };
             const written = await lib.books.create(name, data, actorOf(who));
-            if (written === 'card copy') return { rejected: CARD_COPY_ERROR };
             if (written !== 'taken') return { book: String(written.book) };
         }
     };
@@ -243,34 +222,26 @@ export function worldbuildingWorldPorts({ libOf, booksChanged, countTokens, user
         async readWorld(user, book) {
             const lib = await libOf(user);
             const id = BigInt(book);
+            const key = await worldKey(lib, id);
+            if (key === null) return null;
             const [entity] = await lib.entities([id]);
-            const card = await cardBookOf(lib, entity);
             const description = descriptionOf(entity);
             const counted = description === '' ? null : await countTokens(user, [description]);
-            const details = {
+            return {
+                id: book, name: key, entries: await entryCount(lib, id), isGlobal: await isGlobalWorld(user, id),
+                nameSuggestion: nameSuggestionOf(await lib.books.nameSuggestion(id)),
                 picture: pictureOf(entity), description,
                 descriptionTokens: description === '' ? 0 : counted?.counts[0] ?? null, descriptionTokensKey: counted?.key ?? null,
             };
-            if (card !== null) {
-                const cameWith = { thing: String(card.character), text: card.characterName, labelKind: /** @type {const} */ ('name') };
-                return { id: book, name: card.bookName || card.characterName, entries: await entryCount(lib, id), isGlobal: false, nameSuggestion: nameSuggestionOf(await lib.books.nameSuggestion(id)), ...details, cameWith };
-            }
-            const key = await worldKey(lib, id);
-            if (key === null) return null;
-            return { id: book, name: key, entries: await entryCount(lib, id), isGlobal: await isGlobalWorld(user, id), nameSuggestion: nameSuggestionOf(await lib.books.nameSuggestion(id)), ...details, cameWith: null };
         },
         async characterBook(user, character) {
             const lib = await libOf(user);
-            const [book] = await lib.ids(TYPE.ownedBook, [`${character}:${SLOT.characterBook}`]);
-            if (book === null) return null;
-            const [entity] = await lib.entities([book]);
-            return (await cardBookOf(lib, entity)) !== null ? String(book) : null;
+            const [linked] = await lib.cardWorlds([BigInt(character)]);
+            const book = linked?.book ?? null;
+            return book !== null && await worldKey(lib, book) !== null ? String(book) : null;
         },
         async worldName(user, book) {
-            const lib = await libOf(user);
-            const id = BigInt(book);
-            const card = await cardBookOf(lib, (await lib.entities([id]))[0]);
-            return card === null ? worldKey(lib, id) : card.bookName || card.characterName;
+            return worldKey(await libOf(user), BigInt(book));
         },
         async worldNamed(user, name) {
             const found = await (await libOf(user)).books.find(name);
@@ -278,18 +249,18 @@ export function worldbuildingWorldPorts({ libOf, booksChanged, countTokens, user
         },
         async entryOfUid(user, book, uid) {
             const lib = await libOf(user);
-            const [id] = await lib.ids(TYPE.entry, [`${book}:${uid}`]);
+            const [id] = await lib.ids(TYPE.place, [`${book}:${uid}`]);
             return id === null || !(await lib.books.entryIn(BigInt(book), id)) ? null : String(id);
         },
         async setWorldDescription({ user }, book, description) {
             const lib = await libOf(user);
             const id = BigInt(book);
-            const done = await lib.books.inWorld(id, (form, commit) => commit([description === ''
+            const done = await lib.books.inWorld(id, () => lib.store.commit([description === ''
                 ? { kind: 'valueDelete', entity: id, field: DESCRIPTION_FIELD }
                 : { kind: 'textValue', entity: id, field: DESCRIPTION_FIELD, text: description }]));
             return done === 'missing' ? 'missing' : 'ok';
         },
-        async setPicture(who, book, entry, file) {
+        async setPicture(who, book, entry, file, scope) {
             const lib = await libOf(who.user);
             const id = BigInt(book);
             /** @type {string | null} */
@@ -300,21 +271,20 @@ export function worldbuildingWorldPorts({ libOf, booksChanged, countTokens, user
                 picture = stored.id;
             }
             if (entry === null) {
-                const done = await lib.books.inWorld(id, (form, commit) => commit([picture === null
+                const done = await lib.books.inWorld(id, () => lib.store.commit([picture === null
                     ? { kind: 'valueDelete', entity: id, field: WORLD_PICTURE_FIELD }
                     : { kind: 'textValue', entity: id, field: WORLD_PICTURE_FIELD, text: picture }]));
                 return done === 'missing' ? 'missing' : 'ok';
             }
-            return lib.books.editEntryById(id, BigInt(entry), current => {
+            return entryEdited(book, entry, await lib.books.editEntryById(id, BigInt(entry), current => {
                 const extensions = { ...(typeof current.extensions === 'object' && current.extensions !== null ? /** @type {Record<string, unknown>} */ (current.extensions) : {}) };
                 if (picture === null) delete extensions.picture;
                 else extensions.picture = picture;
                 return { ...current, extensions };
-            }, actorOf(who));
+            }, actorOf(who), null, scope));
         },
         async openWorld({ user }, book) {
             const lib = await libOf(user);
-            if (book !== null && (await lib.books.bookForm(BigInt(book)))?.form === 'card') return book;
             const lastKey = await userSetting(user, WORLD_INFO_LAST_OPENED.name);
             const found = typeof lastKey === 'string' && lastKey !== '' ? await lib.books.find(lastKey) : null;
             const last = found?.defined ? { id: found.id, key: found.key } : null;
@@ -335,7 +305,6 @@ export function worldbuildingWorldPorts({ libOf, booksChanged, countTokens, user
             if (rejection) return { rejected: rejection };
             const written = await (await libOf(who.user)).books.create(name, { entries: {} }, actorOf(who));
             if (written === 'taken') return { rejected: takenError(name) };
-            if (written === 'card copy') return { rejected: CARD_COPY_ERROR };
             return { book: String(written.book) };
         },
         async renameWorld(who, book, name) {
@@ -343,7 +312,6 @@ export function worldbuildingWorldPorts({ libOf, booksChanged, countTokens, user
             if (rejection) return { rejected: rejection };
             const lib = await libOf(who.user);
             const id = BigInt(book);
-            if ((await lib.books.bookForm(id))?.form === 'card') return { rejected: CARD_BOOK_ERROR };
             const key = await worldKey(lib, id);
             if (key === null) return 'missing';
             const { renamed } = await booksChanged(who.user, async () => {
@@ -356,7 +324,6 @@ export function worldbuildingWorldPorts({ libOf, booksChanged, countTokens, user
         },
         async duplicateWorld(who, book) {
             const lib = await libOf(who.user);
-            if ((await lib.books.bookForm(BigInt(book)))?.form === 'card') return { rejected: CARD_BOOK_ERROR };
             const key = await worldKey(lib, BigInt(book));
             const data = key === null ? null : await lib.books.read(key);
             if (key === null || data === null) return 'missing';
@@ -366,22 +333,25 @@ export function worldbuildingWorldPorts({ libOf, booksChanged, countTokens, user
                 const copy = BigInt(made.book);
                 await withFonts(lib, copy, fontsOfBook(original));
                 const picture = original?.values.find(v => v.field === WORLD_PICTURE_FIELD)?.text;
-                if (picture) await lib.books.inWorld(copy, (form, commit) => commit([{ kind: 'textValue', entity: copy, field: WORLD_PICTURE_FIELD, text: picture }]));
+                if (picture) await lib.books.inWorld(copy, () => lib.store.commit([{ kind: 'textValue', entity: copy, field: WORLD_PICTURE_FIELD, text: picture }]));
             }
             return made;
         },
-        async deleteWorld({ user }, book) {
-            const lib = await libOf(user);
-            const [entity] = await lib.entities([BigInt(book)]);
-            const owner = entity ? characterOfBook(entity) : null;
-            if (owner !== null) return (await lib.removeCharacterBook(owner)) === 'ok' ? 'ok' : 'missing';
-            const key = await worldKey(lib, BigInt(book));
-            if (key === null) return 'missing';
-            const { deleted } = await booksChanged(user, async () => {
-                const gone = await lib.books.delete(key);
-                return { deleted: gone !== null, choosers: gone?.choosers ?? [] };
+        async deleteWorld(who, book) {
+            const lib = await libOf(who.user);
+            const { deleted } = await booksChanged(who.user, async () => {
+                const gone = await lib.books.delete(BigInt(book), actorOf(who));
+                return gone === 'missing' ? { deleted: false, choosers: [] } : { deleted: true, choosers: gone.choosers };
             });
             return deleted ? 'ok' : 'missing';
+        },
+        async restoreWorld(who, book) {
+            const lib = await libOf(who.user);
+            const { restored } = await booksChanged(who.user, async () => {
+                const back = await lib.books.undelete(BigInt(book));
+                return back === 'missing' ? { restored: false, choosers: [] } : { restored: true, choosers: back.choosers };
+            });
+            return restored ? 'ok' : 'missing';
         },
         async importWorld(who, file) {
             const imported = worldFromFile(await fs.promises.readFile(file.path));
@@ -396,12 +366,6 @@ export function worldbuildingWorldPorts({ libOf, booksChanged, countTokens, user
         },
         async exportWorld(user, book) {
             const lib = await libOf(user);
-            const [entity] = await lib.entities([BigInt(book)]);
-            const card = entity ? await cardBookOf(lib, entity) : null;
-            if (card !== null) {
-                const name = card.bookName || card.characterName;
-                return { fileName: `${name}.json`, json: JSON.stringify(withoutPictures({ name, ...(await lib.books.cardBookAsWorld(BigInt(book))) })) };
-            }
             const key = await worldKey(lib, BigInt(book));
             const worldFile = key === null ? null : await lib.books.read(key);
             if (key === null || worldFile === null) return null;
@@ -424,7 +388,6 @@ export function worldbuildingWorldPorts({ libOf, booksChanged, countTokens, user
             const usesByBook = new Map();
             for (const { book, isGlobal } of changes) {
                 const id = BigInt(book);
-                if ((await lib.books.bookForm(id))?.form === 'card') return { rejected: CARD_BOOK_ERROR };
                 const key = await worldKey(lib, id);
                 if (key === null) return 'missing';
                 usesByBook.set(id, { key, isGlobal });

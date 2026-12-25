@@ -13,6 +13,8 @@ let baseUrl;
 /** @type {import('../src/users.js').UserDirectoryList} */
 let directories;
 let uploadsDir;
+/** @type {string} */
+let alice;
 
 const originalCwd = process.cwd();
 
@@ -51,8 +53,9 @@ beforeEach(async () => {
     globalThis.DATA_ROOT = user.dataRoot;
     jest.spyOn(console, 'error').mockImplementation(() => {});
     jest.spyOn(console, 'warn').mockImplementation(() => {});
-    const res = await post('create', { ch_name: 'Alice', description: 'stored', file_name: 'Alice' });
+    const res = await post('create', { ch_name: 'Alice', description: 'stored' });
     if (res.status !== 200) throw new Error(`create failed: ${res.status}`);
+    alice = (await res.json()).character;
 });
 
 afterEach(async () => {
@@ -85,36 +88,29 @@ function imageFiles() {
 
 async function storedCard() {
     repairCharacterWrites();
-    const res = await post('get', { avatar_url: 'Alice.png' });
+    const res = await post('get', { character: alice });
     return await res.json();
 }
 
 describe('/api/characters with store.commit failing', () => {
     test('fails /merge-attributes', async () => {
         breakCharacterWrites();
-        const res = await post('merge-attributes', { avatar: 'Alice.png', description: 'edited', data: { description: 'edited' } });
+        const res = await post('merge-attributes', { character: alice, description: 'edited', data: { description: 'edited' } });
         expect(res.ok).toBe(false);
         expect((await storedCard()).description).toBe('stored');
     });
 
     test('fails /rename', async () => {
         breakCharacterWrites();
-        const res = await post('rename', { avatar_url: 'Alice.png', new_name: 'Bob' });
+        const res = await post('rename', { character: alice, new_name: 'Bob' });
         expect(res.ok).toBe(false);
         expect((await storedCard()).name).toBe('Alice');
-    });
-
-    test('fails /greetings/add', async () => {
-        breakCharacterWrites();
-        const res = await post('greetings/add', { avatar_url: 'Alice.png', text: 'a new greeting', append: true });
-        expect(res.ok).toBe(false);
-        expect((await storedCard()).data.alternate_greetings ?? []).toEqual([]);
     });
 
     test('fails /create without leaving an image', async () => {
         const before = imageFiles();
         breakCharacterWrites();
-        const res = await post('create', { ch_name: 'Carol', description: 'new', file_name: 'Carol' });
+        const res = await post('create', { ch_name: 'Carol', description: 'new' });
         expect(res.ok).toBe(false);
         expect(imageFiles()).toEqual(before);
     });
@@ -122,9 +118,8 @@ describe('/api/characters with store.commit failing', () => {
     test('fails /duplicate without leaving a copy', async () => {
         const before = imageFiles();
         breakCharacterWrites();
-        const res = await post('duplicate', { avatar_url: 'Alice.png' });
+        const res = await post('duplicate', { character: alice });
         expect(res.ok).toBe(false);
         expect(imageFiles()).toEqual(before);
     });
-
 });

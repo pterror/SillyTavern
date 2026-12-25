@@ -11,7 +11,7 @@ export type Opener = { book: string; entry: string } | null;
 
 export type Where = { message: string; spans: [number, number][] } | { field: string } | { inject: string };
 
-// `thing: null` for labels with no record to style by (a removed entry, a card's embedded book).
+// `thing: null` for labels with no record to style by (an entry or world that is gone).
 export type Label = (Omit<Named, 'text'> & { text: Data }) | { thing: null; text: Data };
 
 export type PanelEntry = {

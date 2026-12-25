@@ -115,7 +115,6 @@ pub const REF_CREATOR: f64 = 1.40;
 pub const REF_CARD_TAGS: f64 = 15.25;
 pub const REF_ALTERNATE_GREETINGS: f64 = 1041.44;
 pub const REF_TAG_NAME: f64 = 2.09;
-pub const REF_MEMBERS: f64 = 6.60;
 pub const REF_ID: f64 = 1.00;
 pub const REF_CHAT_TEXT: f64 = 127.20;
 pub const REF_SESSION_NAME: f64 = 6.0;
@@ -138,13 +137,12 @@ pub static LIBRARY_FIELDS: &[FieldDef] = &[
     short("creator", 1.0, true, REF_CREATOR),
     short("tags", 1.0, true, REF_CARD_TAGS),
     field("alternate_greetings", 1.0, false, REF_ALTERNATE_GREETINGS),
-    field("members", 15.0, false, REF_MEMBERS),
     field("id", 1.0, false, REF_ID),
 ];
 
 pub const TAG_WEIGHT: f64 = 10.0;
 
-pub const TAG_FIELD: u32 = 12;
+pub const TAG_FIELD: u32 = 11;
 
 pub fn tag_field(scope: Scope) -> Option<u32> {
     (scope == Scope::LIBRARY).then_some(TAG_FIELD)

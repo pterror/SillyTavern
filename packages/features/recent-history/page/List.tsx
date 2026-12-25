@@ -3,14 +3,16 @@ import { createMemo } from 'solid-js';
 import { Avatar, DateTime, TreeGrid } from '@st/kit';
 import type { MenuAction, TreeRow, Where } from '@st/kit';
 import { useTab } from '@st/page/app';
+import { chatName } from '@st/protocol';
+import type { Chat } from '@st/protocol';
 import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
-import type { Chat, Entry, ListView, Message, Named } from '../protocol.ts';
+import type { Entry, ListView, Message } from '../protocol.ts';
 
 export type OldPage = {
-    // Shows the chat at `nodeId` (null: its opening) in the chat tab; `where` `newTab`: kept there, not as a preview tab
-    // (a window holds one chat tab). Returns a failure reason, or null.
-    go(chat: Named, nodeId: string | null, where: Where): Promise<string | null>;
+    // Shows the chat at `nodeId` in the chat tab; `where` `newTab`: kept there, not as a preview tab (a window holds one
+    // chat tab). Returns a failure reason, or null.
+    go(chat: Chat, nodeId: string, where: Where): Promise<string | null>;
     // Called after a line of `chat` is deleted from recent history; the chat tab redraws it if shown.
     lineDeleted(chat: Chat): void;
     // Resolved animated-thumbnails setting.
@@ -35,6 +37,11 @@ const joined = (parts: readonly (Text | null)[]): Text | null =>
         (all, part) => (part === null ? all : all === null ? part : text`${all} · ${part}`),
         null,
     );
+
+const nameOf = (chat: Chat): Text => {
+    const name = chatName(chat);
+    return name === null ? text`Unnamed chat` : text`${name}`;
+};
 
 const splitText = (entry: Entry): Text | null => {
     const split = entry.split;
@@ -119,15 +126,15 @@ export function History(props: {
         const title =
             joined([
                 line.pinned ? text`Pinned` : null,
-                props.showChat || line.leaf ? text`${chat.name}` : null,
+                props.showChat || line.leaf ? nameOf(chat) : null,
                 line.label === null ? null : text`${line.label}`,
                 line.current ? text`Now` : null,
                 entry === null ? null : splitText(entry),
-            ]) ?? text`${chat.name}`;
+            ]) ?? nameOf(chat);
         return {
             title,
             picture: line.leaf ? undefined : (
-                <Avatar label={text`${chat.name}`} of={chat.avatar} animated={props.old.animatedThumbnails()} />
+                <Avatar label={nameOf(chat)} of={chat.picture} animated={props.old.animatedThumbnails()} />
             ),
             meta: message.date === null ? undefined : <DateTime at={message.date} />,
             text: message.name === '' ? text`${message.text}` : text`${message.name}: ${message.text}`,

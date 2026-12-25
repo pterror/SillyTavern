@@ -16,11 +16,14 @@ export const SAVED_VIEW_JSON_MAX = 64 * 1024;
 export const SAVED_VIEWS_PAGE_MAX = 200;
 const NAME_SCAN_PAGE = 200;
 
+/** What a list of the library can look through. */
+export const VIEW_LISTS = Object.freeze(['characters', 'personas', 'histories']);
+
 const F = Object.freeze({
     text: 42,
     tagMode: 43,
     fav: 44,
-    group: 45,
+    lists: 45,
     folderCase: 46,
     sortField: 47,
     sortOrder: 48,
@@ -130,8 +133,13 @@ export function canonicalView(view) {
                 if (got !== undefined) out[key] = got;
                 break;
             }
-            case 'fav':
-            case 'group': {
+            case 'lists': {
+                if (isEmpty(x)) break;
+                if (Array.isArray(x) && x.every(list => VIEW_LISTS.includes(list))) out.lists = [...x];
+                else problems.push(`lists: not some of ${VIEW_LISTS.join(', ')}`);
+                break;
+            }
+            case 'fav': {
                 const got = leaf(x, 'boolean', key);
                 if (got !== undefined) out[key] = got;
                 break;
@@ -243,7 +251,7 @@ function conditionProblem(c) {
 /**
  * @param {Record<string, unknown>} view
  */
-const otherKeys = view => Object.keys(view).filter(k => !['text', 'folderCase', 'fav', 'group', 'tags', 'sort', 'ranges', 'conditions'].includes(k));
+const otherKeys = view => Object.keys(view).filter(k => !['text', 'folderCase', 'fav', 'lists', 'tags', 'sort', 'ranges', 'conditions'].includes(k));
 
 const put = (/** @type {unknown} */ v) => (typeof v === 'string' ? { text: v } : { json: JSON.stringify(v) });
 
@@ -259,7 +267,7 @@ function ownValues(name, view) {
     if (name !== '') values.set(FIELD.name, { text: name });
     if (view.text !== undefined) values.set(F.text, put(view.text));
     if (view.fav !== undefined) values.set(F.fav, put(view.fav));
-    if (view.group !== undefined) values.set(F.group, put(view.group));
+    if (view.lists !== undefined) values.set(F.lists, put(view.lists));
     if (view.folderCase !== undefined) values.set(F.folderCase, put(view.folderCase));
     const tags = /** @type {Record<string, unknown> | undefined} */ (view.tags);
     if (tags?.mode !== undefined) values.set(F.tagMode, put(tags.mode));
@@ -394,7 +402,7 @@ export function assembleView(s) {
     if (values.has(F.tagMode)) tags.mode = values.get(F.tagMode);
     if (!isEmpty(tags)) view.tags = tags;
     if (values.has(F.fav)) view.fav = values.get(F.fav);
-    if (values.has(F.group)) view.group = values.get(F.group);
+    if (values.has(F.lists)) view.lists = values.get(F.lists);
     if (s.ranges.size > 0) {
         /** @type {Record<string, unknown>} */
         const ranges = {};
@@ -574,10 +582,10 @@ export function createRecords(lib, { owner, key, name, view, position }) {
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @param {bigint} owner
  * @param {{ after?: number | null, before?: number, limit: number }} at
- * @returns {Promise<{ entries: { id: bigint, position: number }[], more: boolean }>}
+ * @returns {Promise<{ items: { id: bigint, position: number }[], more: boolean }>}
  */
 export function viewPositions(lib, owner, { after = null, before, limit }) {
-    return lib.store.worldQuery('entries', { book: owner, ...(after === null ? {} : { after }), ...(before === undefined ? {} : { before }), limit });
+    return lib.store.worldQuery('items', { entity: owner, list: VIEWS, ...(after === null ? {} : { after }), ...(before === undefined ? {} : { before }), limit });
 }
 
 /** @param {{ root: string }} directories */
@@ -604,14 +612,14 @@ export async function listSavedViews(directories, { contains = '', after = null,
     let more = false;
     if (!needle) {
         const page = await viewPositions(lib, owner, { after, limit: take });
-        kept = page.entries;
+        kept = page.items;
         more = page.more;
     } else {
         let from = after;
         for (;;) {
             const page = await viewPositions(lib, owner, { after: from, limit: NAME_SCAN_PAGE });
-            const names = await lib.entities(page.entries.map(e => e.id), { fields: [FIELD.name], lists: [] });
-            for (const [i, e] of page.entries.entries()) {
+            const names = await lib.entities(page.items.map(e => e.id), { fields: [FIELD.name], lists: [] });
+            for (const [i, e] of page.items.entries()) {
                 const name = names[i]?.values.find(v => v.field === FIELD.name)?.text ?? '';
                 if (!foldName(name).includes(needle)) continue;
                 if (kept.length === take) {
@@ -620,8 +628,8 @@ export async function listSavedViews(directories, { contains = '', after = null,
                 }
                 kept.push(e);
             }
-            if (more || !page.more || page.entries.length === 0) break;
-            from = page.entries[page.entries.length - 1].position;
+            if (more || !page.more) break;
+            from = page.items[page.items.length - 1].position;
         }
     }
     const stored = (await storedViews(lib, kept.map(e => e.id))).filter(s => s !== null);
@@ -659,8 +667,8 @@ export async function createSavedView(directories, { name, view }) {
     const canonical = /** @type {Record<string, unknown>} */ (view);
     await lane(lib, async () => {
         const owner = await viewOwner(lib);
-        const last = owner === null ? null : (await lib.store.worldQuery('numbers', { book: owner })).lastPosition;
-        const { records } = createRecords(lib, { owner, key, name, view: canonical, position: (last ?? 0) + POSITION_GAP });
+        const [last] = owner === null ? [] : (await viewPositions(lib, owner, { before: Number.MAX_SAFE_INTEGER, limit: 1 })).items;
+        const { records } = createRecords(lib, { owner, key, name, view: canonical, position: (last?.position ?? 0) + POSITION_GAP });
         await lib.store.commit(records);
     });
     savedViewsEvents.emit('changed', (await userStore(directories)).handle);
@@ -735,7 +743,7 @@ export async function moveSavedView(directories, id, { anchor, side }) {
         if (vid === aid) return 'unchanged';
         const [at, from] = await lib.store.worldQuery('itemPositions', { entity: owner, list: VIEWS, items: [aid, vid] });
         if (at === null || from === null) return 'missing';
-        const near = (await viewPositions(lib, owner, side === 'after' ? { after: at, limit: 2 } : { before: at, limit: 2 })).entries;
+        const near = (await viewPositions(lib, owner, side === 'after' ? { after: at, limit: 2 } : { before: at, limit: 2 })).items;
         if (near[0]?.id === vid) return 'unchanged';
         const neighbour = near.find(e => e.id !== vid);
         let position;
@@ -756,9 +764,9 @@ export async function moveSavedView(directories, id, { anchor, side }) {
         let after = null;
         for (;;) {
             const page = await viewPositions(lib, owner, { after, limit: 1000 });
-            pushAll(all, page.entries);
-            if (!page.more || page.entries.length === 0) break;
-            after = page.entries[page.entries.length - 1].position;
+            pushAll(all, page.items);
+            if (!page.more) break;
+            after = page.items[page.items.length - 1].position;
         }
         const order = all.filter(e => e.id !== vid).map(e => e.id);
         const ai = order.indexOf(aid);

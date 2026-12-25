@@ -1,8 +1,10 @@
+/* global BigInt */
 import { describe, test, expect, beforeAll, beforeEach, afterEach } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 
 import { oldStoreOracle } from './util/old-store-oracle.js';
+import { writeHistory } from './converted-user.fixture.js';
 import { LIST_CREATOR_NOTES_CHARS } from '../public/scripts/hash-utils.js';
 import { testTmpdir } from './util/temp-run-root.js';
 import { wellFormed } from '../src/well-formed.js';
@@ -15,8 +17,6 @@ let oracle;
 let lib;
 /** @type {typeof import('../src/character-card-storage.js')} */
 let storage;
-/** @type {typeof import('../public/scripts/hash-utils.js')} */
-let hashUtils;
 /** @type {typeof import('../src/character-card-normalize.js')} */
 let storageNormalize;
 /** @type {any} */
@@ -31,7 +31,6 @@ beforeAll(async () => {
     metadataDb = oracle.store;
     lib = await import('../src/library-engine.js');
     storage = await import('../src/character-card-storage.js');
-    hashUtils = await import('../public/scripts/hash-utils.js');
     storageNormalize = await import('../src/character-card-normalize.js');
     engine = (await import('../engine/load.js')).loadEngine().binding;
 });
@@ -109,75 +108,33 @@ function makeCard(r, i) {
     };
 }
 
+const idOf = async (/** @type {string} */ avatar) => (await library.ids(lib.TYPE.character, [avatar]))[0];
+
+/**
+ * @param {string} avatar a new character's, or the one to write again
+ * @param {string} json
+ * @param {object} [options]
+ */
+const write = async (avatar, json, options) => library.writeCard(await idOf(avatar) ?? { avatar }, json, options);
+
 async function writeBoth(entries) {
     for (const { avatar, card, fav, tags, added } of entries) {
         const json = JSON.stringify(card);
         await metadataDb.upsertCharacterFromWrite(directories, avatar, json);
         await metadataDb.setCharacterDateAdded(directories, avatar, added);
         await metadataDb.setCharacterFav(directories, avatar, fav);
-        await library.writeCard(directories, avatar, json, { dateAdded: added });
-        await library.setFav(lib.TYPE.character, avatar, fav);
+        const { id } = await write(avatar, json, { dateAdded: added, fav });
         for (const t of tags) {
             await metadataDb.assignEntityTag(directories, avatar, t);
-            await library.assignTag(lib.TYPE.character, avatar, t, true);
+            await library.tags.assign(id, t);
         }
     }
-}
-
-/**
- * @param {number} n
- * @param {number} seed
- */
-async function writeGroupsBoth(n, seed) {
-    const r = rng(seed);
-    const groups = [];
-    for (let i = 0; i < n; i++) {
-        const id = String(1_700_000_000_000 + seed * 1000 + i);
-        const group = {
-            id,
-            name: NAMES[Math.floor(r() * NAMES.length)],
-            members: Array.from({ length: Math.floor(r() * 4) }, (_, k) => `m${k}-${i}.png`),
-            avatar_url: r() < 0.5 ? '' : `g${i}.png`,
-            allow_self_responses: r() < 0.5,
-            activation_strategy: Math.floor(r() * 3),
-            generation_mode: 0,
-            disabled_members: r() < 0.3 ? ['x.png'] : [],
-            fav: r() < 0.4,
-            chat_id: id,
-            chats: [id],
-            auto_mode_delay: 5,
-            generation_mode_join_prefix: '',
-            generation_mode_join_suffix: r() < 0.3 ? '\n' : '',
-            ...(r() < 0.3 ? { hideMutedSprites: true } : {}),
-            ...(r() < 0.3 ? { someone_elses: { a: [1, 'x'] } } : {}),
-        };
-        fs.writeFileSync(path.join(directories.groups, `${id}.json`), JSON.stringify(group));
-        await metadataDb.upsertGroupRow(directories, id, group.name, { fav: group.fav, group });
-        const row = /** @type {any} */ (await metadataDb.queryEntities(directories, { ids: [id], groupsOnly: true })).rows[0];
-        await library.writeGroup(group, { dateAdded: row.date_added });
-        for (const t of TAG_IDS.filter(() => r() < 0.35)) {
-            await metadataDb.assignEntityTag(directories, id, t);
-            await library.assignTag(lib.TYPE.group, id, t, true);
-        }
-        groups.push(group);
-    }
-    return groups;
-}
-
-/**
- * @param {Record<string, any>} group
- */
-function withoutChats(group) {
-    const copy = { ...group };
-    delete copy.chat_id;
-    delete copy.chats;
-    return copy;
 }
 
 async function setUpTags() {
     for (const id of TAG_IDS) {
         await metadataDb.createTagDefinition(directories, { id, name: id });
-        await library.writeTag({ id, name: id });
+        await library.tags.create({ id, name: id });
     }
 }
 
@@ -247,7 +204,9 @@ async function bothPages(filter, sortField, sortOrder) {
         return { ids, total, approx };
     };
     const old = await read(p => metadataDb.queryEntities(directories, oldStoreParams(p)));
-    const eng = await read(p => library.query(p));
+    const byId = { ...filter, ...(filter.ids ? { ids: await library.ids(lib.TYPE.character, filter.ids).then(ids => ids.map(id => id ?? 0n)) } : {}), ...(filter.world ? { world: (await library.books.find(filter.world))?.id } : {}) };
+    const eng = await read(p => library.query({ ...p, ...byId }));
+    eng.ids = await library.avatars(eng.ids.map(BigInt));
     return { old, eng };
 }
 
@@ -257,12 +216,12 @@ describe('LibraryEngine', () => {
         await setUpTags();
         const entries = library50();
         await writeBoth(entries);
-        const cards = await library.cards(entries.map(e => e.avatar));
+        const cards = await library.cards(await library.ids(lib.TYPE.character, entries.map(e => e.avatar)));
         for (const [i, { avatar, card, fav }] of entries.entries()) {
             const old = JSON.parse(/** @type {string} */ (await metadataDb.getCharacterCardJson(directories, avatar)));
             expect(storage.canonicalCardHash(cards[i])).toBe(storage.canonicalCardHash(old));
             expect(storage.canonicalCardHash(cards[i])).toBe(storage.canonicalCardHash(storage.cardWithStoredFav(card, fav)));
-            const again = await library.writeCard(directories, avatar, JSON.stringify(card));
+            const again = await write(avatar, JSON.stringify(card));
             expect(again.records).toBe(0);
         }
     });
@@ -275,16 +234,15 @@ describe('LibraryEngine', () => {
         const avatars = entries.map(e => e.avatar);
         const old = await metadataDb.getShallowByIds(directories, avatars);
         const ents = await library.entities(await library.ids(lib.TYPE.character, avatars));
-        const rows = await library.listRows(/** @type {any[]} */ (ents));
+        const rows = await library.characterRows(/** @type {any[]} */ (ents));
         for (const [i, avatar] of avatars.entries()) {
-            const { thumbnail, avatar_ref: ref, ...row } = rows[i];
-            expect(thumbnail).toBeNull();
-            expect(ref).toBe(`/thumbnail?type=avatar&file=${encodeURIComponent(avatar)}`);
+            const { id, lists, thumbnail, ...row } = rows[i];
+            expect([id, lists, thumbnail]).toEqual([String(await idOf(avatar)), ['characters'], null]);
             expect(withoutNotesPrefix(row, entries[i].card)).toEqual(old[avatar]);
         }
         const narrow = await library.entities(ents.map(e => e?.id ?? null), lib.listRowValues());
         expect(narrow.map(e => e?.hashes)).toEqual(ents.map(e => e?.hashes));
-        expect(await library.listRows(/** @type {any[]} */ (narrow))).toEqual(await library.listRows(/** @type {any[]} */ (ents)));
+        expect(await library.characterRows(/** @type {any[]} */ (narrow))).toEqual(await library.characterRows(/** @type {any[]} */ (ents)));
     });
 
     test('query pages and totals through cursors match the old store', async () => {
@@ -321,9 +279,9 @@ describe('LibraryEngine', () => {
             e.card = card;
             const json = JSON.stringify(card);
             await metadataDb.upsertCharacterFromWrite(directories, e.avatar, json);
-            await library.writeCard(directories, e.avatar, json);
+            await write(e.avatar, json);
         }
-        const cards = await library.cards(entries.map(e => e.avatar));
+        const cards = await library.cards(await library.ids(lib.TYPE.character, entries.map(e => e.avatar)));
         for (const [i, { avatar }] of entries.entries()) {
             const old = JSON.parse(/** @type {string} */ (await metadataDb.getCharacterCardJson(directories, avatar)));
             expect(storage.canonicalCardHash(cards[i])).toBe(storage.canonicalCardHash(old));
@@ -335,47 +293,11 @@ describe('LibraryEngine', () => {
     test('writeCard repairs lone surrogates and counts an edit beside one as one', async () => {
         oracle.begin('LibraryEngine writeCard repairs lone surrogates and counts an edit beside one as one');
         const card = { spec: 'chara_card_v2', spec_version: '2.0', name: 'a\ud800b', data: { name: 'a\ud800b', description: 'x\udc00y😀z', alternate_greetings: ['\ud83d'] } };
-        await library.writeCard(directories, 'lone.png', JSON.stringify(card));
+        await write('lone.png', JSON.stringify(card));
         card.data.description = 'x\udc00Y😀z';
-        expect((await library.writeCard(directories, 'lone.png', JSON.stringify(card))).records).toBe(2);
-        const [stored] = await library.cards(['lone.png']);
+        expect((await write('lone.png', JSON.stringify(card))).records).toBe(2);
+        const [stored] = await library.cards([await idOf('lone.png')]);
         expect(storage.canonicalJson(stored)).toBe(storage.canonicalJson(wellFormed(card)));
-    });
-
-    test('query and groups() match the old store for groups', async () => {
-        oracle.begin('LibraryEngine query and groups() match the old store for groups');
-        await setUpTags();
-        await writeBoth(library50(5));
-        const groups = await writeGroupsBoth(12, 6);
-        for (const filter of [...QUERIES, { groupsOnly: true }, { groupsOnly: true, fav: true, tags: { include: ['t-red'] } }]) {
-            for (const [field, order] of SORTS) {
-                const { old, eng } = await bothPages(filter, field, order);
-                expect({ filter, field, order, ids: eng.ids }).toEqual({ filter, field, order, ids: old.ids });
-                const exact = !old.approx && !eng.approx;
-                expect(exact ? eng.total : null).toBe(exact ? old.total : null);
-            }
-        }
-        const params = { groupsOnly: true, sortField: 'name', limit: 100 };
-        const oldRows = /** @type {any} */ (await metadataDb.queryEntities(directories, oldStoreParams(params))).rows;
-        const engRows = (await library.query(params)).rows;
-        expect(engRows.map(r => r.id)).toEqual(oldRows.map(r => r.id));
-        const files = Object.fromEntries(groups.map(g => [g.id, JSON.parse(fs.readFileSync(path.join(directories.groups, `${g.id}.json`), 'utf8'))]));
-        const oldTags = /** @type {Record<string, string[]>} */ (await metadataDb.getEntityTagIdsForMany(directories, groups.map(g => g.id), { type: 'group' }));
-        for (const [i, row] of engRows.entries()) {
-            const o = oldRows[i];
-            const hydrated = { ...withoutChats(files[o.id]), fav: o.fav, date_added: o.date_added, date_last_chat: o.date_last_chat, chat_size: o.chat_size, tag_ids: [...oldTags[o.id]].sort() };
-            const { member_thumbnails: memberThumbnails, avatar_thumbnail: avatarThumbnail, ...item } = /** @type {Record<string, any>} */ (row.item);
-            expect(avatarThumbnail).toBeNull();
-            expect(item).toEqual(hydrated);
-            expect(Object.keys(memberThumbnails)).toEqual((hydrated.members ?? []).slice(0, 4));
-        }
-        const oldHashes = /** @type {any} */ (await metadataDb.queryEntities(directories, { ...oldStoreParams(params), wantRows: false, wantHashes: true })).hashRows;
-        const engHashes = /** @type {any[]} */ ((await library.query({ ...params, includeRows: false, includeHashes: true })).hashRows);
-        const batch = await library.groups(engHashes.map(h => h.id));
-        for (const [i, h] of engHashes.entries()) {
-            expect([h.favHash, h.tagIdsHash]).toEqual([oldHashes[i].favHash, oldHashes[i].tagIdsHash]);
-            expect(h.contentHash).toBe(hashUtils.groupDigestContentHash(batch[i]) >>> 0);
-        }
     });
 
     test('writeTag takes new tags\' ids in call order when their lookups finish out of order', async () => {
@@ -396,83 +318,34 @@ describe('LibraryEngine', () => {
         expect(new Set(written).size).toBe(5);
     });
 
-    test('groupObject decodes retired field 57 as retiredHideMutedSprites', () => {
-        oracle.begin('LibraryEngine groupObject decodes retired field 57 as retiredHideMutedSprites');
-        const stored = { key: 'g', values: [{ field: lib.GROUP_FIELD.name, text: 'G' }, { field: 57, json: 'true' }], items: [] };
-        expect(lib.groupObject(/** @type {any} */ (stored))).toEqual({ id: 'g', name: 'G', retiredHideMutedSprites: true });
-    });
-
-    test('writeCard and writeGroup take over the id and messages of a tree entity with their key', async () => {
-        oracle.begin('LibraryEngine writeCard and writeGroup take over the id and messages of a tree entity with their key');
-        const [stem, gid] = [101n, 102n];
-        library.nextId = 200n;
-        await library.store.commit([
-            { kind: 'entityCreate', entity: stem, type: lib.TYPE.tree, key: 'Old Friend', added: 1 },
-            { kind: 'entityCreate', entity: gid, type: lib.TYPE.tree, key: '1700000000009', added: 1 },
-            { kind: 'keyMap', user: 1n, key: Buffer.from('u') },
-            { kind: 'messageAppend', id: 1n, owner: stem, time: 5, text: 'kept', flags: 0, user: 1n },
-        ]);
-        const { id } = await library.writeCard(directories, 'Old Friend.png', JSON.stringify({ name: 'Old Friend', data: { name: 'Old Friend' } }));
-        expect(id).toBe(stem);
-        const { id: g } = await library.writeGroup({ id: '1700000000009', name: 'G', members: [] });
-        expect(g).toBe(gid);
-        expect(await library.ids(lib.TYPE.tree, ['Old Friend', '1700000000009'])).toEqual([null, null]);
-        const [entity] = await library.entities([stem]);
-        expect([entity?.type, entity?.key]).toEqual([lib.TYPE.character, 'Old Friend.png']);
-        expect((await library.query({ sortField: 'name', limit: 10 })).rows.map(r => r.id).sort()).toEqual(['1700000000009', 'Old Friend.png']);
-        expect((await library.writeCard(directories, 'New.png', JSON.stringify({ name: 'New' }))).id).toBe(200n);
-    });
-
-    test('writeGroup stores each change to members and disabled_members', async () => {
-        oracle.begin('LibraryEngine writeGroup stores each change to members and disabled_members');
-        const group = { id: '1700000000001', name: 'G', members: ['a.png', 'b.png', 'c.png'], disabled_members: [], avatar_url: '', allow_self_responses: false, chat_id: '1', chats: ['1'], unknown_key: { x: 1 } };
-        await library.writeGroup(group);
-        const steps = [
-            { ...group, members: ['a.png', 'b.png', 'c.png'] },
-            { ...group, members: ['d.png', 'a.png', 'b.png', 'c.png'] },
-            { ...group, members: ['d.png', 'a.png', 'c.png'] },
-            { ...group, members: ['d.png', 'a.png', 'c.png'], disabled_members: ['a.png'] },
-            { ...group, members: ['d.png', 'a.png', 'c.png'], disabled_members: ['a.png'], name: 'G2' },
-            { ...group, members: [], disabled_members: ['a.png'], name: 'G2', fav: true },
-        ];
-        for (const next of steps) {
-            await library.writeGroup(/** @type {any} */ (next));
-            const [stored] = await library.groups([group.id]);
-            const want = withoutChats(/** @type {any} */ (next));
-            const thumbnails = Object.fromEntries(want.members.slice(0, 4).map((/** @type {string} */ m) => [m, null]));
-            expect(stored).toEqual({ ...want, thing: expect.stringMatching(/^\d+$/), fav: !!want.fav, tag_ids: [], member_thumbnails: thumbnails, avatar_thumbnail: null });
-        }
-    });
-
-    test('setAllowGlobalStyles and updateEntity dateAdded and key match the old store', async () => {
+    test('setAllowGlobalStyles and updateCharacter match the old store', async () => {
         oracle.begin('LibraryEngine setAllowGlobalStyles and updateEntity dateAdded and key match the old store');
         await setUpTags();
         const entries = library50(6);
         await writeBoth(entries);
         const [a, b, c] = entries;
         await metadataDb.setCharacterAllowGlobalStyles(directories, a.avatar, true);
-        expect(await library.setAllowGlobalStyles(a.avatar, true)).toBe(true);
+        expect(await library.setAllowGlobalStyles(await idOf(a.avatar), true)).toBe(true);
         await metadataDb.setCharacterAllowGlobalStyles(directories, b.avatar, false);
-        await library.setAllowGlobalStyles(b.avatar, false);
+        await library.setAllowGlobalStyles(await idOf(b.avatar), false);
         const before = library.store.stats().logBytes;
-        await library.setAllowGlobalStyles(b.avatar, false);
+        await library.setAllowGlobalStyles(await idOf(b.avatar), false);
         expect(library.store.stats().logBytes).toBe(before);
         await metadataDb.setCharacterDateAdded(directories, c.avatar, 5);
-        expect(await library.updateEntity(lib.TYPE.character, c.avatar, { dateAdded: 5 })).toBe(true);
+        expect(await library.updateCharacter(await idOf(c.avatar), { dateAdded: 5 })).toBe(true);
         const renamed = 'char-000-renamed.png';
         await metadataDb.upsertCharacterFromWrite(directories, renamed, JSON.stringify(a.card));
         await metadataDb.setCharacterAllowGlobalStyles(directories, renamed, true);
         await metadataDb.setCharacterFav(directories, renamed, a.fav);
         await metadataDb.renameCharacterRow(directories, a.avatar, renamed);
-        expect(await library.updateEntity(lib.TYPE.character, a.avatar, { key: renamed })).toBe(true);
-        expect(await library.updateEntity(lib.TYPE.character, b.avatar, { key: renamed })).toBe(false);
+        expect(await library.updateCharacter(await idOf(a.avatar), { avatar: renamed })).toBe(true);
+        expect(await library.updateCharacter(await idOf(b.avatar), { avatar: renamed })).toBe(false);
         const avatars = [renamed, ...entries.slice(1).map(e => e.avatar)];
         const old = await metadataDb.getShallowByIds(directories, avatars);
-        const rows = await library.listRows(/** @type {any[]} */ (await library.entities(await library.ids(lib.TYPE.character, avatars))));
+        const rows = await library.characterRows(/** @type {any[]} */ (await library.entities(await library.ids(lib.TYPE.character, avatars))));
         for (const [i, avatar] of avatars.entries()) {
-            const { thumbnail, avatar_ref: ref, ...row } = rows[i];
-            expect(thumbnail).toBeNull();
-            expect(ref).toBe(`/thumbnail?type=avatar&file=${encodeURIComponent(avatar)}`);
+            const { id, lists, thumbnail, ...row } = rows[i];
+            expect([id, lists, thumbnail]).toEqual([String(await idOf(avatar)), ['characters'], null]);
             expect(withoutNotesPrefix(row, entries[i].card)).toEqual(old[avatar]);
         }
         expect(await library.ids(lib.TYPE.character, [a.avatar])).toEqual([null]);
@@ -491,7 +364,7 @@ describe('LibraryEngine', () => {
         const cards = [['x1.png', 'one', hex(1), hex(11)], ['x2.png', 'two', hex(2), hex(12)], ['x3.png', 'one', hex(3), hex(13)]];
         for (const [avatar, name, content, avatarIdentity] of cards) {
             await metadataDb.upsertCharacterFromWrite(directories, avatar, card(name), content, avatarIdentity);
-            await library.writeCard(directories, avatar, card(name), { contentHash: content, avatarIdentityHash: avatarIdentity });
+            await write(avatar, card(name), { contentHash: content, avatarIdentityHash: avatarIdentity });
         }
         const identity = (/** @type {string} */ name) => storageNormalize.computeContentIdentityHash(JSON.parse(card(name)));
         const lookups = [
@@ -500,21 +373,23 @@ describe('LibraryEngine', () => {
             [metadataDb.findCharacterIdByAvatarIdentityHash, (/** @type {string} */ h) => library.findByHash(lib.HASH.avatarIdentity, h), [hex(13), hex(9), null]],
         ];
         for (const [oldFind, engFind, hashes] of lookups) {
-            for (const h of /** @type {any[]} */ (hashes)) expect(await /** @type {any} */ (engFind)(h)).toBe(await /** @type {any} */ (oldFind)(directories, h));
+            for (const h of /** @type {any[]} */ (hashes)) {
+                const found = await /** @type {any} */ (engFind)(h);
+                expect(found === null ? null : (await library.avatars([found]))[0]).toBe(await /** @type {any} */ (oldFind)(directories, h));
+            }
         }
     });
 
     test('query includeHidden counts entities of the listed kinds less the page rows', async () => {
-        oracle.begin('LibraryEngine query includeHidden counts entities of the listed kinds less the page rows');
-        await setUpTags();
-        await writeBoth(library50(7));
-        await writeGroupsBoth(5, 7);
-        for (const params of [{ includeGroups: true }, { includeGroups: false }, { groupsOnly: true }]) {
-            const r = await library.query({ ...params, tags: { include: ['t-red'] }, limit: 7, includeHidden: true });
-            const all = params.includeGroups === false
-                ? await metadataDb.queryCharacters(directories, { wantRows: false, wantTotal: true })
-                : await metadataDb.queryEntities(directories, { wantRows: false, wantTotal: true, groupsOnly: params.groupsOnly === true });
-            expect({ hidden: r.hidden, approx: r.approxHidden }).toEqual({ hidden: Number(all?.total) - r.rows.length, approx: false });
+        await library.tags.create({ id: 't-red', name: 'Red' });
+        for (let i = 0; i < 12; i++) {
+            const { id } = await write(`c${i}.png`, JSON.stringify({ name: `C${i}`, data: { name: `C${i}` } }));
+            if (i % 2) await library.tags.assign(id, 't-red');
+        }
+        for (let i = 0; i < 5; i++) await library.tags.assign(BigInt(await writeHistory(library, { name: `H${i}` })), 't-red');
+        for (const [within, all] of [[{ characters: true, histories: true }, 17], [{ characters: true }, 12], [{ histories: true }, 5]]) {
+            const r = await library.query({ within, tags: { include: ['t-red'] }, limit: 3, includeHidden: true });
+            expect({ hidden: r.hidden, approx: r.approxHidden }).toEqual({ hidden: all - 3, approx: false });
         }
     });
 
@@ -522,12 +397,12 @@ describe('LibraryEngine', () => {
         oracle.begin('LibraryEngine writeCard respaces alternate_greetings when an insert has no room');
         const avatar = 'crowded.png';
         const card = { spec: 'chara_card_v2', spec_version: '2.0', name: 'c', data: { name: 'c', alternate_greetings: ['a', 'b'] } };
-        await library.writeCard(directories, avatar, JSON.stringify(card));
+        await write(avatar, JSON.stringify(card));
         for (let k = 0; k < 25; k++) {
             card.data.alternate_greetings.splice(1, 0, `m${k}`);
-            await library.writeCard(directories, avatar, JSON.stringify(card));
+            await write(avatar, JSON.stringify(card));
         }
-        const [stored] = await library.cards([avatar]);
+        const [stored] = await library.cards([await idOf(avatar)]);
         expect(/** @type {any} */ (stored).data.alternate_greetings).toEqual(card.data.alternate_greetings);
     });
 });

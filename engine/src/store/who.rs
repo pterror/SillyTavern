@@ -571,13 +571,32 @@ pub fn lines(view: &View, c: u64, before: Option<&[u8]>, limit: usize) -> Result
     Ok(out)
 }
 
-/// What goes when character `c` is deleted: the histories, and the lines of others by their first message, that no
-/// character is in but `c` and those only the user played. Characters already deleted don't keep a chat.
-pub fn sole_chats(view: &View, c: u64) -> Result<(Vec<u64>, Vec<u64>), StoreError> {
+/// The histories, and the lines of others by their first message.
+pub type SoleChats = (Vec<u64>, Vec<u64>);
+
+/// What goes with each of `characters` when they are deleted in this order: what no character is in but it, those only
+/// the user played, and those deleted already or before it.
+pub fn sole_chats(view: &View, characters: &[u64]) -> Result<Vec<SoleChats>, StoreError> {
+    let mut gone = BTreeSet::new();
+    let mut taken = BTreeSet::new();
+    let mut out = Vec::new();
+    for c in characters {
+        let goes = match gone.contains(c) {
+            true => SoleChats::default(),
+            false => sole_chats_after(view, *c, &gone, &taken)?,
+        };
+        gone.insert(*c);
+        taken.extend(goes.0.iter().copied());
+        out.push(goes);
+    }
+    Ok(out)
+}
+
+fn sole_chats_after(view: &View, c: u64, gone: &BTreeSet<u64>, taken: &BTreeSet<u64>) -> Result<SoleChats, StoreError> {
     let (mut histories, mut firsts) = (Vec::new(), Vec::new());
-    let mut others: HashMap<u64, bool> = HashMap::new();
+    let mut others: HashMap<u64, bool> = gone.iter().map(|o| (*o, false)).collect();
     for tree in histories_of(view, c)? {
-        if bin::is_hidden(view, tree)? {
+        if taken.contains(&tree) || bin::is_hidden(view, tree)? {
             continue;
         }
         let (mut goes, mut stays) = (BTreeSet::new(), BTreeSet::new());
@@ -770,8 +789,10 @@ pub fn lines_js(view: &View, c: u64, before: Option<&[u8]>, limit: usize) -> Res
     ))
 }
 
-pub fn sole_chats_js(view: &View, c: u64) -> Result<Js, StoreError> {
-    let (histories, lines) = sole_chats(view, c)?;
+pub fn sole_chats_js(view: &View, characters: &[u64]) -> Result<Js, StoreError> {
     let list = |v: Vec<u64>| Js::Arr(v.into_iter().map(Js::Big).collect());
-    Ok(Js::Obj(vec![("histories", list(histories)), ("lines", list(lines))]))
+    let chats = sole_chats(view, characters)?.into_iter();
+    Ok(Js::Arr(
+        chats.map(|(histories, lines)| Js::Obj(vec![("histories", list(histories)), ("lines", list(lines))])).collect(),
+    ))
 }

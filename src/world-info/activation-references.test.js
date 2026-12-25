@@ -1,62 +1,29 @@
 import assert from 'node:assert/strict';
 import { afterAll, test } from 'bun:test';
-import { emptyUser, seedMessages } from '../../tests/converted-user.fixture.js';
-import { TYPE } from '../library-codes.js';
-import { SLOT } from '../world-info-engine.js';
-import { triggeringKeys } from './activation-record.js';
-import { resolveActivationReferences, resolvedActivations } from './activation-references.js';
 
-const user = await emptyUser('st-activation-references-');
-afterAll(() => user.close());
-const lib = user.store.lib;
+import { resolvedActivations } from './activation-references.js';
+import { lorebookLibrary } from './test-lorebooks.js';
 
-test('resolves regular and embedded references to exact targets', async () => {
-    await lib.books.write('References', { entries: { 4: { uid: 4, key: ['lamp'], content: 'Regular.' } } });
-    const [regular] = await lib.books.entryRefs([{ world: 'References', uid: 4 }]);
-    const target = { book: String(regular.book), entry: String(regular.entry) };
-    const card = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: {
-        name: 'Keeper', extensions: {}, character_book: { entries: [
-            { id: 73, keys: ['lamp'], content: 'Embedded.', enabled: true, extensions: {} },
-            { keys: ['door'], content: 'Without a card ID.', enabled: true, extensions: {} },
-        ] },
-    } });
-    await lib.writeCard(user.directories, 'Keeper.png', card);
-    const [character] = await lib.ids(TYPE.character, ['Keeper.png']);
-    const [book] = await lib.ids(TYPE.ownedBook, [`${character}:${SLOT.characterBook}`]);
-    const stored = await lib.books.storedEntries(book);
-    const embedded = { book: String(book), entry: String(stored[0].entity.id) };
-    const withoutId = { book: String(book), entry: String(stored[1].entity.id) };
-    const refs = [target, { card: '73' }, { card: '1' }, { card: 'missing' },
-        { book: target.book, entry: embedded.entry }, { book: 'bad', entry: 'bad' },
-        { book: target.book, entry: '999999999' }];
-    assert.deepEqual(await resolveActivationReferences(lib, refs, 'Keeper.png'),
-        [target, embedded, withoutId, null, null, null, null]);
-    assert.deepEqual(await resolveActivationReferences(lib, [{ card: '73' }, target], null), [null, target]);
-    assert.deepEqual(await resolveActivationReferences(lib, [{ card: '73' }], 'Missing.png'), [null]);
+const { lib, lorebook, close } = await lorebookLibrary('st-activation-references-');
+afterAll(close);
 
-    const record = { entries: [
-        { ref: { card: 'missing' }, keys: [], via: [] },
-        { ref: { card: '73' }, keys: [{ key: 'lamp' }], via: [0] },
-    ], cut: [{ ref: target, reason: 'budget' }] };
-    await lib.writeGroup({ id: 'references-group', name: 'References', members: ['Keeper.png'] });
-    const [groupReply] = await seedMessages(user.store, { group: 'references-group' }, null,
-        [{ mes: 'Reply', is_user: false, original_avatar: 'Keeper.png', extra: { activations: record } }]);
-    const resolvedGroup = await resolvedActivations(user.store, groupReply);
-    assert.deepEqual(resolvedGroup.entries.map(entry => entry.ref), [null, embedded], 'group replies use the original speaker');
-    assert.deepEqual(resolvedGroup.entries[1].via, [0], 'unavailable rows keep their index');
-    assert.deepEqual(resolvedGroup.cut[0].ref, target, 'cut entries use the same resolver');
-    const [characterReply] = await seedMessages(user.store, { avatar: 'Keeper.png' }, null,
-        [{ mes: 'Reply', is_user: false, extra: { activations: record } }]);
-    assert.deepEqual((await resolvedActivations(user.store, characterReply)).entries[1].ref, embedded,
-        'single-character replies resolve through the chat owner without original_avatar');
-    assert.equal(await resolvedActivations(user.store, 'missing'), null);
+test('a recorded entry opens where it was read from, else in another lorebook that has it, else nowhere', async () => {
+    const first = await lorebook('First', [{ key: ['lamp'], content: 'A lamp.' }, { key: ['door'], content: 'A door.' }]);
+    const second = await lorebook('Second', [first.entries[0]]);
+    const [lamp, door] = first.entries.map(entry => ({ book: String(first.book), entry: String(entry) }));
+    const record = /** @type {any} */ ({
+        entries: [{ ref: door, keys: [], via: [] }, { ref: lamp, keys: [{ key: 'lamp', in: [] }], via: [0] }],
+        cut: [{ ref: { ...lamp, book: String(second.book) }, reason: 'budget' }],
+    });
+    const at = (/** @type {{ book: bigint, places: bigint[] }} */ { book, places }, /** @type {number} */ i) => ({ book: String(book), entry: String(places[i]) });
 
-    const resolved = await resolveActivationReferences(lib, [target, { card: '73' }, { card: 'missing' }], 'Keeper.png');
-    assert.deepEqual(triggeringKeys({ entries: resolved.map((ref, index) => ({ ref, keys: [{ key: `key${index}` }] })) },
-        [target, embedded, withoutId]), [['key0'], ['key1'], null], 'preview provenance uses resolved targets too');
+    const before = await resolvedActivations(lib.store, record);
+    assert.deepEqual([...before.entries, ...before.cut].map(e => e.ref), [at(first, 1), at(first, 0), at(second, 0)]);
 
-    await lib.books.write('References', { entries: {} });
-    assert.deepEqual(await resolveActivationReferences(lib, [target], 'Keeper.png'), [null]);
-    await lib.writeCard(user.directories, 'Keeper.png', JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Keeper', extensions: {} } }));
-    assert.deepEqual(await resolveActivationReferences(lib, [{ card: '73' }], 'Keeper.png'), [null]);
+    const stamp = await lib.stamper(null, []);
+    await lib.store.commit([{ kind: 'histEntityDelete', entity: first.places[0], ...stamp() }]);
+    await lib.store.commit([{ kind: 'binned', entity: first.entries[1], time: 1 }]);
+    const after = await resolvedActivations(lib.store, record);
+    assert.deepEqual(after.entries.map(e => e.ref), [null, at(second, 0)]);
+    assert.deepEqual(after.entries[1].via, [0]);
 });

@@ -4,7 +4,7 @@ import { promptFailure } from '../damaged.js';
 import { generationEntryOf, recordGenerationPersisted, trackGenerationPersist } from '../generation-stop.js';
 import { retryPersistReply, storedReplyRemover, unstoredReply } from '../assistant-reply-persist.js';
 import { readReasoningFormat } from '../reply-reasoning.js';
-import { reachedConnectionFor, readSettingsFor, settingsContextOf } from '../settings-reads.js';
+import { idIn, reachedConnectionFor, readSettingsFor, settingsContextOf } from '../settings-reads.js';
 import { apiOf, connectionFor } from '../connection.js';
 import { buildRawActionChatCompletionRequest, chatCompletionParameters, generateChatCompletion } from './backends/chat-completions.js';
 import { buildRawActionTextCompletionRequest, generateTextCompletion, textgenRawRequest } from './backends/text-completions.js';
@@ -14,7 +14,8 @@ import { buildRawActionNovelRequest, generateNovel, novelRawRequest } from './no
 import { generateHorde, hordeJobOf } from './horde.js';
 import { previewNames } from './macros.js';
 import { rawPrompt } from '../raw-prompt.js';
-import { chatContext } from '../chat-request.js';
+import { chatContext, chatSettings, pointOfReply } from '../chat-request.js';
+import { promptAsked } from '../reply-turn.js';
 import { handleGenerationDiscard, handleGenerationStop, roundOf, startRound } from '../rounds.js';
 import { writeBack } from '../token-count-store.js';
 import { carriedSettings } from './settings.js';
@@ -73,28 +74,33 @@ export async function retryGenerationStore(id, handle) {
 export const router = express.Router();
 
 /**
- * Resolves the chat owner and `main_api` for a generation request.
+ * What a generation uses, by the settings that apply to it.
  * @param {import('express').Request} request
  * @param {import('express').Response} response
- * @param {{ needsOwner?: boolean }} [options] false for a reply to given text, where the character only supplies names
- * @returns {Promise<{ avatar: string|null, groupId: string|null, api: keyof typeof GENERATORS }|null>} null after an error response was sent
+ * @param {{ needsChat?: boolean }} [options] false for a reply to given text, where the chat and the speaker only supply
+ *   names and settings
+ * @returns {Promise<{ chat: import('../chat-request.js').ChatContext | null, context: import('../settings-reads.js').SettingsContext, api: keyof typeof GENERATORS }|null>}
+ *   null after an error response was sent
  */
-async function generationTarget(request, response, { needsOwner = true } = {}) {
-    const body = request.body;
-    const avatar = typeof body?.character_avatar === 'string' && body.character_avatar !== '' ? body.character_avatar : null;
-    const groupId = typeof body?.group_id === 'string' && body.group_id !== '' ? body.group_id : null;
-    if (needsOwner && avatar === null && groupId === null) {
-        response.status(400).send({ error: { message: 'A generation needs a character or a group.' } });
+async function generationTarget(request, response, { needsChat = true } = {}) {
+    const { history, node_id: nodeId } = request.body;
+    const speaker = idIn(request.body.speaker);
+    const chat = await chatContext(request, history);
+    if (!chat && (needsChat || history !== undefined)) {
+        response.status(404).send({ error: { message: 'Chat not found.' } });
         return null;
     }
-    const context = await settingsContextOf(request.user.directories, { avatar, groupId, request });
+    const point = chat ? await pointOfReply(chat, { nodeId }) : undefined;
+    const context = chat && speaker === null
+        ? await chatSettings(chat, point)
+        : await settingsContextOf(request.user.directories, { character: speaker, point, request });
     const api = apiOf(await reachedConnectionFor(request.user.directories, context));
     if (api === undefined || !Object.hasOwn(GENERATORS, api)) {
         response.status(400).send({ error: { message: 'No API selected. Choose one in API Connections.' } });
         return null;
     }
     response.setHeader('X-ST-Connection', api);
-    return { avatar, groupId, api };
+    return { chat, context, api };
 }
 
 const applyCarriedSettings = carriedSettings('nothing was generated');
@@ -103,7 +109,6 @@ const applyCarriedSettings = carriedSettings('nothing was generated');
 export async function generateTurn(request, response) {
     const target = await generationTarget(request, response);
     if (!target) return;
-    request.body.owner_id = target.groupId ?? target.avatar;
     await GENERATORS[target.api](request, response);
 }
 
@@ -125,19 +130,11 @@ router.get('/round/:id/:n', async function (request, response) {
 router.post('/prompt', requireSessionHeader, applyCarriedSettings, async function (request, response) {
     const target = await generationTarget(request, response);
     if (!target) return;
-    const { avatar, groupId, api } = target;
-    const body = request.body;
+    const { api } = target;
+    const chat = /** @type {import('../chat-request.js').ChatContext} */ (target.chat);
     const directories = request.user.directories;
     try {
-        const chat = await chatContext(request, { avatar, group: groupId });
-        if (!chat) return response.status(404).send({ error: { message: groupId ? `Group not found: ${groupId}` : `Character not found: ${avatar}` } });
-        const type = typeof body.type === 'string' ? body.type : 'normal';
-        const built = await PROMPT_BUILDERS[api](directories, {
-            request, characterAvatar: avatar ?? undefined, groupId: groupId ?? undefined, chat,
-            nodeId: typeof body.node_id === 'string' && body.node_id !== '' ? body.node_id : null,
-            type, isImpersonate: type === 'impersonate', isContinue: type === 'continue', isSwipe: type === 'swipe' || type === 'regenerate',
-            dryRun: true,
-        });
+        const built = await PROMPT_BUILDERS[api](directories, { ...await promptAsked(request, chat), dryRun: true });
         const itemization = await built.itemize();
         writeBack(directories, built.tokenCountRows).catch(error => console.error('Failed to store token counts:', error));
         return response.send({
@@ -186,14 +183,13 @@ const RAW_REQUESTS = Object.freeze({
 });
 
 router.post('/raw', applyCarriedSettings, async function (request, response) {
-    const target = await generationTarget(request, response, { needsOwner: false });
+    const target = await generationTarget(request, response, { needsChat: false });
     if (!target) return;
-    const { avatar, groupId, api } = target;
+    const { context: settingsContext, api } = target;
     const body = request.body;
     const directories = request.user.directories;
     try {
-        const settingsContext = await settingsContextOf(directories, { avatar, groupId, request });
-        const { names: macroContext } = await previewNames(request, { avatar_url: avatar ?? undefined, group_id: groupId ?? undefined }, { withChat: false });
+        const { names: macroContext } = await previewNames(request, { history: body.history, node_id: body.node_id, character: body.speaker });
         const { power_user: powerUser = {} } = readSettingsFor(directories, settingsContext, ['power_user']);
         const prompt = rawPrompt(api, {
             prompt: typeof body.prompt === 'string' || Array.isArray(body.prompt) ? body.prompt : '',
@@ -206,7 +202,7 @@ router.post('/raw', applyCarriedSettings, async function (request, response) {
         const made = await RAW_REQUESTS[api](directories, { request, settingsContext, prompt, macroContext, responseLength, jsonSchema: body.json_schema ?? null });
         writeBack(directories, made.tokenCountRows).catch(error => console.error('Failed to store token counts:', error));
         request.body = made.body;
-        response.locals.unstoredReply = unstoredReply(await readReasoningFormat(directories, { avatar, groupId }));
+        response.locals.unstoredReply = unstoredReply(readReasoningFormat(directories, settingsContext));
         return GENERATORS[api](request, response);
     } catch (error) {
         console.error('Could not make the raw generation:', error);

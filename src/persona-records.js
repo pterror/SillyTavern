@@ -1,24 +1,28 @@
-import { TYPE } from './library-codes.js';
-import { settingsDocumentOf } from './settings-documents.js';
-import { readSettingsAtPaths } from './settings-store.js';
-import { PERSONA_MAP_PATHS } from './settings-model/settings-compat.js';
+import { FIELD } from './library-codes.js';
+import { idIn, resolveSettingsFor } from './settings-reads.js';
+import { userStore } from './user-stores.js';
 
-/** @typedef {Partial<import('./settings-model/personas.js').PersonaRecord>} PersonaRecord */
+/** @typedef {{ id: bigint, name: string, avatar: string, description: string }} Persona */
 
 /**
- * Persona records by avatar. When the settings document isn't open, falls back to the stored upstream maps
- * (`PERSONA_MAP_PATHS`), like `readSettingsFor`: name from the names map, other fields from descriptions/data.
- * @param {import('./users.js').UserDirectoryList} directories
- * @returns {Readonly<Record<string, PersonaRecord>>}
+ * The character as whom the user plays.
+ * @param {import('./library-engine.js').LibraryEngine} lib
+ * @param {bigint} character
+ * @returns {Promise<Persona | null>} null if it is gone or in the recycle bin
  */
-export function personaRecordsOf(directories) {
-    const document = settingsDocumentOf(directories);
-    if (document) return Object.fromEntries(document.model().entities.filter(e => e.type === TYPE.persona).map(e => [e.key, /** @type {PersonaRecord} */ (e.values)]));
-    const stored = readSettingsAtPaths(directories, [...PERSONA_MAP_PATHS]);
-    const [names, descriptions, data] = PERSONA_MAP_PATHS.map(path => /** @type {Record<string, any>} */ (stored[path] && typeof stored[path] === 'object' ? stored[path] : {}));
-    const avatars = new Set([...Object.keys(names), ...Object.keys(descriptions), ...Object.keys(data)]);
-    return Object.fromEntries([...avatars].map(avatar => {
-        const record = { ...descriptions[avatar], ...data[avatar] };
-        return [avatar, typeof names[avatar] === 'string' ? { ...record, name: names[avatar] } : record];
-    }));
+export async function personaOf(lib, character) {
+    const e = await lib.character(character, { fields: [FIELD.name, FIELD.description], lists: [] });
+    if (!e) return null;
+    const text = (/** @type {number} */ field) => e.values.find(v => v.field === field)?.text ?? '';
+    return { id: e.id, name: text(FIELD.name), avatar: e.key, description: text(FIELD.description) };
+}
+
+/**
+ * @param {import('./users.js').UserDirectoryList} directories
+ * @param {import('./settings-reads.js').SettingsContext} context
+ * @returns {Promise<Persona | null>} whom the user plays there
+ */
+export async function personaIn(directories, context) {
+    const id = idIn(resolveSettingsFor(directories, context, ['persona']).persona.value);
+    return id === null ? null : personaOf((await userStore(directories)).lib, id);
 }

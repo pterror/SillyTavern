@@ -56,8 +56,10 @@
         "@reflink/reflink": "^0.1.19",
         "@st/activations": "workspace:*",
         "@st/backgrounds": "workspace:*",
+        "@st/bin": "workspace:*",
         "@st/character-editor": "workspace:*",
         "@st/characters": "workspace:*",
+        "@st/chats": "workspace:*",
         "@st/help": "workspace:*",
         "@st/name-styles": "workspace:*",
         "@st/personas": "workspace:*",
@@ -196,6 +198,17 @@
         "vite-plus": "1.1.0",
       },
     },
+    "packages/features/bin": {
+      "name": "@st/bin",
+      "dependencies": {
+        "@st/protocol": "workspace:*",
+        "@st/server-ui": "workspace:*",
+        "valibot": "1.5.0",
+      },
+      "devDependencies": {
+        "vite-plus": "1.1.0",
+      },
+    },
     "packages/features/character-browser": {
       "name": "@st/character-browser",
       "dependencies": {
@@ -230,7 +243,20 @@
         "@solidjs/web": "2.0.0",
         "@st/page": "workspace:*",
         "@st/protocol": "workspace:*",
+        "@st/server-ui": "workspace:*",
         "solid-js": "2.0.0",
+        "valibot": "1.5.0",
+      },
+      "devDependencies": {
+        "vite-plus": "1.1.0",
+      },
+    },
+    "packages/features/chats": {
+      "name": "@st/chats",
+      "dependencies": {
+        "@st/protocol": "workspace:*",
+        "@st/server-ui": "workspace:*",
+        "valibot": "1.5.0",
       },
       "devDependencies": {
         "vite-plus": "1.1.0",
@@ -1055,11 +1081,15 @@
 
     "@st/backgrounds": ["@st/backgrounds@workspace:packages/features/backgrounds"],
 
+    "@st/bin": ["@st/bin@workspace:packages/features/bin"],
+
     "@st/character-browser": ["@st/character-browser@workspace:packages/features/character-browser"],
 
     "@st/character-editor": ["@st/character-editor@workspace:packages/features/character-editor"],
 
     "@st/characters": ["@st/characters@workspace:packages/features/characters"],
+
+    "@st/chats": ["@st/chats@workspace:packages/features/chats"],
 
     "@st/help": ["@st/help@workspace:packages/features/help"],
 

@@ -5,9 +5,10 @@ import { toElement, viewOf } from '@st/kit/host';
 import { byRole, nameOf, press, theOne } from '@st/kit/testing';
 import type { Client } from '@st/page/client';
 import { TabProvider } from '@st/page/context';
+import type { Chat } from '@st/protocol';
 import { data } from '@st/protocol/test-data';
 import { VIEW } from '../../protocol.ts';
-import type { Chat, Entry, ListView, Message } from '../../protocol.ts';
+import type { Entry, ListView, Message } from '../../protocol.ts';
 import { RecentHistory } from '../RecentHistory.tsx';
 
 const cleanups: (() => void)[] = [];
@@ -16,9 +17,10 @@ afterEach(() => {
 });
 
 const chat: Chat = {
-    owner: { avatar: 'ivy.png' },
-    name: data('Ivy'),
-    avatar: { images: [{ url: '/thumbnail/ivy', still: null }], collage: false },
+    history: '7',
+    name: null,
+    people: [{ id: '1', name: data('Ivy') }],
+    picture: { images: [{ url: '/thumbnail/ivy', still: null }], collage: false },
 };
 const message = (nodeId: string, said: string): Message => ({
     nodeId,
@@ -54,7 +56,7 @@ function mount(first: ListView) {
         reread: async () => {},
         version: () => 0,
     };
-    const went: [string, string | null][] = [];
+    const went: [string, string][] = [];
     const host = document.createElement('div');
     document.body.append(host);
     const dispose = render(
@@ -72,7 +74,7 @@ function mount(first: ListView) {
                     viewOf(RecentHistory, {
                         old: {
                             go: async (to, nodeId) => {
-                                went.push([String(to.name), nodeId]);
+                                went.push([to.history, nodeId]);
                                 return null;
                             },
                             lineDeleted: () => {},
@@ -121,7 +123,7 @@ test('opens a line by Enter, and expands an entry into its other endings by Righ
     grid.focus();
     press(grid, 'ArrowDown');
     press(grid, 'Enter');
-    await vi.waitFor(() => expect(went).toEqual([['Ivy', 'n-b']]));
+    await vi.waitFor(() => expect(went).toEqual([['7', 'n-b']]));
     press(grid, 'ArrowRight');
     await vi.waitFor(() =>
         expect(sent).toContainEqual({ type: 'recentHistory.expand', payload: { id: 'b', open: true } }),

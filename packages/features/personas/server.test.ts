@@ -1,99 +1,37 @@
-import type { Backup, InUseView, PersonasView } from './protocol.ts';
+import type { Backup, InUseView } from './protocol.ts';
 import { expect, test } from 'vite-plus/test';
-import { personasFeature, recordOf } from './server.ts';
-import type { Image, PersonaRecord, Ports, Range } from './server.ts';
+import { personasFeature } from './server.ts';
+import type { Ports, Range } from './server.ts';
 import type { ActionContext, ActionResult, User } from '@st/server-ui';
 
 const user: User = { handle: 'u', directories: { root: '/u' } };
 
-const LEVELS = ['default', 'preset:p1', 'user', 'device', 'world', 'character', 'bookmarks', 'chat', 'tab'];
+const LEVELS = ['default', 'user', 'character', 'chat', 'tab'];
 
-// Fake ports over `personas` and per-level `persona` settings. The narrowest level in range wins, as in the settings
-// cascade.
-function world(personas: Record<string, PersonaRecord>, levels: Record<string, string> = {}) {
-    const state = {
-        personas: { ...personas },
-        images: Object.fromEntries(
-            Object.keys(personas).map((avatar): [string, Image] => [
-                avatar,
-                { url: `User Avatars/${avatar}`, thumbnail: `thumb/${avatar}`, crop: null },
-            ]),
-        ),
-        levels: { ...levels },
-        options: {} as Record<string, Record<string, unknown>>,
-        range: { from: 'default', to: 'user' } as Range,
-        made: 0,
-        characters: { 'Bob.png': 'Bob' } as Record<string, string>,
-    };
+// Fake ports over characters by id and the `persona` setting by level; the narrowest level in the range wins.
+function world(characters: Record<string, string>, levels: Record<string, string> = {}) {
+    const state = { levels: { ...levels }, range: { from: 'default', to: 'user' } as Range };
     const ports: Ports = {
-        personas: async () =>
-            Object.entries(state.personas).map(([avatar, record], i) => ({ avatar, record, thing: String(i + 1) })),
-        write: async (_c, change) => {
-            for (const { avatar, record } of change.set ?? []) state.personas[avatar] = record;
-            for (const avatar of change.delete ?? []) delete state.personas[avatar];
-        },
-        images: {
-            list: async () => state.images,
-            save: async (_u, _upload, avatar) => {
-                const to = avatar ?? `new${++state.made}.png`;
-                state.images[to] = { url: to, thumbnail: to, crop: null };
-                return to;
-            },
-            copy: async (_u, _from, to) => {
-                const made = to ?? `new${++state.made}.png`;
-                state.images[made] = { url: made, thumbnail: made, crop: null };
-                return made;
-            },
-            fromCharacter: async (_u, character, to) => {
-                if (!(character in state.characters)) return false;
-                state.images[to] = { url: to, thumbnail: to, crop: null };
-                return true;
-            },
-            remove: async (_u, avatar) => void delete state.images[avatar],
-            crop: async (_u, avatar, crop) => {
-                const image = state.images[avatar];
-                if (!image) return false;
-                image.crop = crop;
-                return true;
-            },
-        },
-        characterName: async (_u, character) => state.characters[character] ?? null,
         inUse: {
-            read: async (_c, range) => {
+            read: async (_context, range) => {
                 const { from, to } = range ?? { from: 'default', to: 'tab' };
-                let found = { avatar: null as string | null, level: null as string | null };
-                for (const level of LEVELS.slice(LEVELS.indexOf(from), LEVELS.indexOf(to) + 1)) {
-                    const avatar = state.levels[level];
-                    if (avatar !== undefined) found = { avatar, level };
-                }
-                return found;
+                const level = LEVELS.slice(LEVELS.indexOf(from), LEVELS.indexOf(to) + 1).findLast(
+                    (each) => state.levels[each] !== undefined,
+                );
+                return { character: (level && state.levels[level]) ?? null, level: level ?? null };
             },
-            write: async (_c, range, avatar) => {
-                if (avatar === undefined) delete state.levels[range.to];
-                else state.levels[range.to] = avatar;
+            write: async (_context, range, character) => {
+                if (character === undefined) delete state.levels[range.to];
+                else state.levels[range.to] = character;
                 return null;
             },
         },
-        options: {
-            read: async (_c, range) => {
-                const { from, to } = range;
-                const found: Record<string, unknown> = {};
-                for (const level of LEVELS.slice(LEVELS.indexOf(from), LEVELS.indexOf(to) + 1))
-                    Object.assign(found, state.options[level]);
-                return found;
-            },
-            write: async (_c, range, change) => {
-                const at = (state.options[range.to] ??= {});
-                for (const [field, value] of Object.entries(change)) {
-                    if (value === undefined) delete at[field];
-                    else at[field] = value;
-                }
-                return null;
-            },
-        },
+        nameOf: async (_user, character) => characters[character] ?? null,
         username: async () => 'Me',
         range: async () => state.range,
-        nameStylesOf: async () => ({ styles: {}, things: {} }),
+        backup: async (_user, played) => ({ personas: characters, default_persona: played }),
+        restore: async (_user, backup) =>
+            backup === 'a backup' ? { made: ['3'], skipped: ['Ann'], warnings: [], played: '3' } : null,
     };
     const { feature } = personasFeature(ports);
     const context: ActionContext = {
@@ -104,141 +42,48 @@ function world(personas: Record<string, PersonaRecord>, levels: Record<string, s
         chat: { tree: '1' },
         upload: null,
     };
-    const view = () => feature.views['personas']!(context) as Promise<PersonasView>;
     const inUse = () => feature.views['personas.inUse']!(context) as Promise<InUseView>;
-    const act = (type: string, payload: unknown, upload: ActionContext['upload'] = null): Promise<ActionResult> =>
-        feature.actions[type]!({ ...context, upload }, payload);
-    return { state, view, inUse, act };
+    const act = (type: string, payload: unknown): Promise<ActionResult> => feature.actions[type]!(context, payload);
+    return { state, inUse, act };
 }
 
-const ANN = recordOf('Ann', { description: 'Ann is {{user}}.' });
-const BEA = recordOf('Bea');
-const changed = { changed: ['personas', 'personas.inUse', 'personas.known'] };
-const image = { path: '/tmp/x', name: 'x.png', type: 'image/png', size: 1 };
+const PEOPLE = { '1': 'Ann', '2': 'Bea' };
+const changed = { changed: ['personas.inUse'] };
 
-test('lists the personas sorted, with the one the range resolves in use', async () => {
-    const w = world({ 'b.png': BEA, 'a.png': ANN }, { user: 'a.png', chat: 'b.png' });
-    const shown = await w.view();
-    expect(shown.personas.map((p) => p.name)).toEqual(['Ann', 'Bea']);
-    expect(shown.inUse).toEqual({ avatar: 'a.png', missing: false, level: 'user', atTop: true });
-    expect(await w.inUse()).toEqual({ avatar: 'b.png', name: 'Bea' });
-});
-
-test('keeps the sort order as a setting at the top of the range', async () => {
-    const w = world({ 'b.png': BEA, 'a.png': ANN });
-    expect((await w.view()).options).toEqual({ sortOrder: 'az' });
-    expect(await w.act('personas.options', { sortOrder: 'za' })).toEqual({ changed: ['personas'] });
-    expect(w.state.options['user']).toEqual({ sortOrder: 'za' });
-    const shown = await w.view();
-    expect(shown.personas.map((p) => p.name)).toEqual(['Bea', 'Ann']);
-    expect(shown.options).toEqual({ sortOrder: 'za' });
-    w.state.range = { from: 'default', to: 'default' };
-    expect(await w.act('personas.options', { sortOrder: 'az' })).toMatchObject({ rejected: expect.any(String) });
-});
-
-test('shows the persona opened, else the one in use; a persona made is opened', async () => {
-    const w = world({ 'a.png': ANN, 'b.png': BEA }, { user: 'a.png' });
-    expect((await w.view()).open).toBe('a.png');
-    await w.act('personas.view', { open: 'b.png' });
-    expect(await w.view()).toMatchObject({ open: 'b.png', inUse: { avatar: 'a.png' } });
-    await w.act('personas.delete', { avatars: ['b.png'] });
-    expect((await w.view()).open).toBe('a.png');
-    await w.act('personas.create', { name: 'Cy', title: '' });
-    expect((await w.view()).open).toBe('new1.png');
-    await w.act('personas.view', { open: null });
-    expect((await w.view()).open).toBe('a.png');
-});
-
-test('states a pick at the top of the range, and takes it back there', async () => {
-    const w = world({ 'a.png': ANN, 'b.png': BEA }, { user: 'a.png' });
+test('states whom the user plays at the top of the range, and takes it back there', async () => {
+    const w = world(PEOPLE, { user: '1' });
+    expect(await w.inUse()).toEqual({ character: '1', name: 'Ann', missing: false, level: 'user', atTop: true });
     w.state.range = { from: 'default', to: 'chat' };
-    expect(await w.act('personas.use', { avatar: 'b.png' })).toEqual(changed);
-    expect(w.state.levels).toEqual({ user: 'a.png', chat: 'b.png' });
-    expect((await w.view()).inUse).toMatchObject({ avatar: 'b.png', level: 'chat', atTop: true });
+    expect(await w.act('personas.use', { character: '2' })).toEqual(changed);
+    expect(w.state.levels).toEqual({ user: '1', chat: '2' });
+    expect(await w.inUse()).toMatchObject({ character: '2', name: 'Bea', level: 'chat', atTop: true });
     expect(await w.act('personas.unset', {})).toEqual(changed);
-    expect((await w.view()).inUse).toMatchObject({ avatar: 'a.png', level: 'user', atTop: false });
+    expect(await w.inUse()).toMatchObject({ character: '1', level: 'user', atTop: false });
 });
 
-test('refuses a pick of a persona that is gone, or at the defaults', async () => {
-    const w = world({ 'a.png': ANN });
-    expect(await w.act('personas.use', { avatar: 'gone.png' })).toMatchObject({ rejected: expect.any(String) });
+test('refuses to play a character that is gone, and to change the defaults', async () => {
+    const w = world(PEOPLE);
+    expect(await w.act('personas.use', { character: '9' })).toMatchObject({ rejected: expect.any(String) });
     w.state.range = { from: 'default', to: 'default' };
-    expect(await w.act('personas.use', { avatar: 'a.png' })).toMatchObject({ rejected: expect.any(String) });
+    expect(await w.act('personas.use', { character: '1' })).toMatchObject({ rejected: expect.any(String) });
+    expect(w.state.levels).toEqual({});
 });
 
-test('says when the persona the levels name is gone, and names the user then', async () => {
-    const w = world({ 'a.png': ANN }, { user: 'gone.png' });
-    expect((await w.view()).inUse).toMatchObject({ avatar: 'gone.png', missing: true });
-    expect(await w.inUse()).toEqual({ avatar: 'gone.png', name: 'Me' });
+test('gives the user’s own name when they play nobody, or a character that is gone', async () => {
+    expect(await world(PEOPLE).inUse()).toMatchObject({ character: null, name: 'Me', missing: false });
+    expect(await world(PEOPLE, { user: '9' }).inUse()).toMatchObject({ character: '9', name: 'Me', missing: true });
 });
 
-test('creates, uploads, edits, duplicates and deletes personas', async () => {
-    const w = world({ 'a.png': ANN });
-    await w.act('personas.create', { name: 'Cy', title: 'the third' });
-    expect(w.state.personas['new1.png']).toMatchObject({ name: 'Cy', title: 'the third' });
-    await w.act('personas.upload', { name: 'Di', description: 'd' }, image);
-    expect(w.state.personas['new2.png']).toMatchObject({ name: 'Di', description: 'd' });
-    expect(await w.act('personas.upload', { name: 'Ed' })).toMatchObject({ rejected: expect.any(String) });
-    await w.act('personas.edit', { avatar: 'a.png', fields: { position: 4, depth: 3 } });
-    expect(w.state.personas['a.png']).toEqual({ ...ANN, position: 4, depth: 3 });
-    await w.act('personas.duplicate', { avatar: 'a.png' });
-    expect(w.state.personas['new3.png']).toEqual(w.state.personas['a.png']);
-    await w.act('personas.delete', { avatars: ['a.png'] });
-    expect(w.state.personas['a.png']).toBeUndefined();
-    expect(w.state.images['a.png']).toBeUndefined();
-});
-
-test('deletes several personas at once, and none when one of them is gone', async () => {
-    const w = world({ 'a.png': ANN, 'b.png': BEA });
-    expect(await w.act('personas.delete', { avatars: ['a.png', 'gone.png'] })).toMatchObject({
-        rejected: expect.any(String),
+test('backs up with whom the user plays by default, and plays the restored one', async () => {
+    const w = world(PEOPLE, { user: '1', chat: '2' });
+    const backup = JSON.parse(((await w.act('personas.backup', {})).outcome as Backup).json) as object;
+    expect(backup).toEqual({ personas: PEOPLE, default_persona: '1' });
+    expect(await w.act('personas.restore', { backup: 'a backup' })).toEqual({
+        ...changed,
+        outcome: { made: ['3'], skipped: ['Ann'], warnings: [] },
     });
-    expect(Object.keys(w.state.personas).sort()).toEqual(['a.png', 'b.png']);
-    expect(await w.act('personas.delete', { avatars: ['a.png', 'b.png'] })).toEqual(changed);
-    expect(w.state.personas).toEqual({});
-});
-
-test('names an image of the user’s, making it a persona if it isn’t one', async () => {
-    const w = world({ 'a.png': ANN });
-    w.state.images['user-default.png'] = { url: 'u', thumbnail: 'u', crop: null };
-    await w.act('personas.name', { avatar: 'user-default.png', name: 'Me' });
-    expect(w.state.personas['user-default.png']).toEqual(recordOf('Me'));
-    await w.act('personas.name', { avatar: 'a.png', name: 'Anna' });
-    expect(w.state.personas['a.png']).toEqual({ ...ANN, name: 'Anna' });
-    expect(await w.act('personas.name', { avatar: 'gone.png', name: 'X' })).toMatchObject({
-        rejected: expect.any(String),
-    });
-});
-
-test('makes a persona from a character, over the one made from it before', async () => {
-    const w = world({ 'Bob (Persona).png': recordOf('Bob', { title: 'kept', description: 'old' }) });
-    await w.act('personas.fromCharacter', { character: 'Bob.png', description: 'new' });
-    expect(w.state.personas['Bob (Persona).png']).toMatchObject({ name: 'Bob', title: '', description: 'new' });
-    expect(await w.act('personas.fromCharacter', { character: 'Gone.png', description: '' })).toMatchObject({
-        rejected: expect.any(String),
-    });
-});
-
-test('backs up in upstream’s format and restores what isn’t here', async () => {
-    const w = world({ 'a.png': ANN }, { user: 'a.png', chat: 'a.png' });
-    const done = await w.act('personas.backup', {});
-    const backup = JSON.parse((done.outcome as Backup).json) as Record<string, unknown>;
-    expect(backup).toEqual({
-        personas: { 'a.png': 'Ann' },
-        persona_descriptions: { 'a.png': { ...ANN, name: undefined, connections: [] } },
-        default_persona: 'a.png',
-    });
-
-    const other = world({ 'a.png': BEA });
-    const restored = await other.act('personas.restore', {
-        backup: { ...backup, personas: { 'a.png': 'Ann', 'b.png': 'Bea' }, default_persona: 'b.png' },
-    });
-    expect(restored).toMatchObject({ ...changed, outcome: { skipped: ['Ann'] } });
-    expect(other.state.personas['a.png']).toEqual(BEA);
-    expect(other.state.personas['b.png']).toMatchObject({ name: 'Bea' });
-    expect(other.state.images['b.png']).toBeDefined();
-    expect(other.state.levels['user']).toBe('b.png');
-    expect(await other.act('personas.restore', { backup: { nope: 1 } })).toMatchObject({
+    expect(w.state.levels['user']).toBe('3');
+    expect(await w.act('personas.restore', { backup: 'something else' })).toMatchObject({
         rejected: expect.any(String),
     });
 });

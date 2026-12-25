@@ -1,3 +1,4 @@
+import { isByAnother } from '../chat-completion-messages.js';
 import { registerProvider } from './model.js';
 
 /**
@@ -9,7 +10,7 @@ import { registerProvider } from './model.js';
  * @property {string} [name]
  * @property {string} [mes]
  * @property {boolean} [is_user]
- * @property {string} [force_avatar]
+ * @property {string} [speaker]
  * @property {{ type?: string|null, ignore?: boolean }} [extra]
  */
 
@@ -22,7 +23,7 @@ import { registerProvider } from './model.js';
  * @property {{ role: 'assistant'|'user'|'system'|'tool', data: Record<string, any> }[]} [parts]
  */
 
-registerProvider('history', (/** @type {{ format: 'text', items: TextHistoryItem[], continued: boolean } | { format: 'chat', messages: ChatHistoryMessage[] }} */ state) => {
+registerProvider('history', (/** @type {{ format: 'text', items: TextHistoryItem[], speaker?: string, continued: boolean } | { format: 'chat', messages: ChatHistoryMessage[] }} */ state) => {
     /** @type {Section[]} */
     const sections = [];
     if (state.format === 'text') {
@@ -36,7 +37,7 @@ registerProvider('history', (/** @type {{ format: 'text', items: TextHistoryItem
                 budget: state.continued && last ? 'keep' : 'drop',
                 continued: state.continued && last,
                 part: 'chat_history',
-                data: { forceAvatar: item.force_avatar, ignore: item.extra?.ignore === true },
+                data: { byAnother: isByAnother(item, state.speaker), ignore: item.extra?.ignore === true },
             });
         });
         return sections;

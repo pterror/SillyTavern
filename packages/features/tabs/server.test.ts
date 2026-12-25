@@ -8,7 +8,7 @@ import type { Ports, Stored } from './server.ts';
 import { emptyWindow, findGroup } from './layout.ts';
 import type { ContentTab, Group, LayoutTab } from './layout.ts';
 import type { ActionContext, ActionResult, User } from '@st/server-ui';
-import type { Avatar, ChatOwner } from '@st/protocol';
+import type { Chat } from '@st/protocol';
 
 const user: User = { handle: 'u', directories: { root: '/u' } };
 
@@ -17,11 +17,13 @@ const user: User = { handle: 'u', directories: { root: '/u' } };
 const readingNow = new AsyncLocalStorage<Set<string>>();
 const read = (key: string) => readingNow.getStore()?.add(key);
 
-// In-memory `Ports`: sessions and their trees, tab statements, page subjects, deleted things, feature states, windows.
+// In-memory `Ports`: sessions and the histories they are in, tab statements, page subjects, deleted things, feature
+// states, windows.
 function stand() {
     let made = 0;
     const windows = new Map<string, Stored>();
-    const trees = new Map<string, string | null>();
+    const histories = new Map<string, string>();
+    const binned = new Set<string>();
     const statements = new Map<string, string>();
     const tabStates = new Map<string, string>();
     const editing = new Map<string, string>();
@@ -30,7 +32,6 @@ function stand() {
     const named = new Set<string>();
     const deleted: string[] = [];
     const forked: string[] = [];
-    const owners: Record<string, ChatOwner> = { t1: { avatar: 'ivy.png' }, t2: { group: 'g' } };
     let last: string | null = null;
     const ports: Ports = {
         readWindow: async (_user, home) => {
@@ -47,10 +48,11 @@ function stand() {
         used: async (_user, home) => void (last = home),
         newSession: () => `s${++made}`,
         forkSession: async (_user, from) => {
-            if (!trees.has(from)) return null;
+            const history = histories.get(from);
+            if (history === undefined) return null;
             const session = `s${++made}`;
             forked.push(from);
-            trees.set(session, trees.get(from)!);
+            histories.set(session, history);
             return session;
         },
         copyTabStatements: async (_user, from, to) => {
@@ -61,21 +63,20 @@ function stand() {
             const kept = tabStates.get(from);
             if (kept !== undefined) tabStates.set(to, kept);
         },
-        goTo: async (_user, session, chat, go) => {
-            const tree = 'avatar' in chat ? 't1' : 't2';
-            if (go !== null && 'message' in go && go.message === 'gone') return 'unknown node';
-            trees.set(session, tree);
+        goTo: async (_user, session, history, at) => {
+            if (at === 'gone') return 'There is no such message.';
+            histories.set(session, history);
             return null;
         },
         deleteSession: async (_user, session) => {
             deleted.push(session);
-            trees.delete(session);
+            histories.delete(session);
         },
         named: async (_user, session) => named.has(session),
-        treeOf: async (_user, session) => trees.get(session) ?? null,
-        chatOf: async (_user, tree) => {
-            const owner = owners[tree];
-            return owner ? { owner, name: data(`name of ${tree}`), avatar: avatarOf(tree) } : null;
+        historyOf: async (_user, session) => histories.get(session) ?? null,
+        chatOf: async (_user, session) => {
+            const history = histories.get(session);
+            return history === undefined || binned.has(history) ? null : chatIn(history);
         },
         reading: () => {
             const keys = new Set<string>();
@@ -127,7 +128,7 @@ function stand() {
         list,
         blank,
         windows,
-        trees,
+        binned,
         statements,
         tabStates,
         editing,
@@ -139,10 +140,11 @@ function stand() {
     };
 }
 
-// Avatar of a tree's owner; `t2` is a group, so a collage.
-const avatarOf = (tree: string): Avatar => ({
-    images: [{ url: `/thumbnail/${tree}`, still: `/thumbnail/${tree}-still` }],
-    collage: tree === 't2',
+const chatIn = (history: string): Chat => ({
+    history,
+    name: data(`name of ${history}`),
+    people: [{ id: '1', name: data('Ivy') }],
+    picture: { images: [{ url: `/thumbnail/${history}`, still: null }], collage: false },
 });
 
 const rejected = (result: ActionResult) => ('rejected' in result ? result.rejected : null);
@@ -196,7 +198,7 @@ test("a new window holds one layout tab with one group with a chat tab, stating 
     statements.set(first.home, 'home statements');
     statements.set(chat.session!, 'chat statements');
 
-    await act(first.home, 'tabs.open', { chat: { avatar: 'ivy.png' }, go: { opening: true } });
+    await act(first.home, 'tabs.open', { history: '11', at: null });
     const opened = await list(first.home);
     expect(opened.tabs.map((tab) => tab.id)).toEqual([chat.id]);
 
@@ -209,21 +211,19 @@ test("a new window holds one layout tab with one group with a chat tab, stating 
 test('opens, adds, activates, moves and closes tabs, down to none', async () => {
     const { act, list, deleted, blank } = stand();
     const { home } = await blank();
-    expect(rejected(await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } }))).toBeNull();
+    expect(rejected(await act(home, 'tabs.open', { history: '11' }))).toBeNull();
     const opened = await list(home);
     const chat = opened.tabs[0]!;
     expect(opened.tabs).toHaveLength(1);
     expect(opened.active).toBe(chat.id);
-    expect(chat.title).toEqual({ owner: { avatar: 'ivy.png' }, name: 'name of t1', avatar: avatarOf('t1') });
+    expect(chat.title).toEqual(chatIn('11'));
 
-    expect(rejected(await act(home, 'tabs.open', { chat: { group: 'g' }, go: { opening: true } }))).toBeNull();
+    expect(rejected(await act(home, 'tabs.open', { history: '12', at: null }))).toBeNull();
     const moved = await list(home);
     expect(moved.tabs).toHaveLength(1);
     expect(moved.tabs[0]!.session).toBe(chat.session);
-    expect(moved.tabs[0]!.title).toEqual({ owner: { group: 'g' }, name: 'name of t2', avatar: avatarOf('t2') });
-    expect(rejected(await act(home, 'tabs.open', { chat: { group: 'g' }, go: { message: 'gone' } }))).toBe(
-        'unknown node',
-    );
+    expect(moved.tabs[0]!.title).toEqual(chatIn('12'));
+    expect(rejected(await act(home, 'tabs.open', { history: '12', at: 'gone' }))).toBe('There is no such message.');
 
     expect(rejected(await act(home, 'tabs.new', {}))).toBeNull();
     const added = await list(home);
@@ -251,7 +251,7 @@ test('opens, adds, activates, moves and closes tabs, down to none', async () => 
 test('what is opened from an empty tab takes its place, pinned if it was', async () => {
     const { act, list, blank } = stand();
     const { home } = await blank();
-    await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
+    await act(home, 'tabs.open', { history: '11' });
     const chat = (await list(home)).tabs[0]!;
     await act(home, 'tabs.new', {});
     await act(home, 'tabs.new', {});
@@ -266,7 +266,7 @@ test('what is opened from an empty tab takes its place, pinned if it was', async
 
     // Single chat tab: opening a chat from an empty tab moves the chat tab there.
     await act(home, 'tabs.activate', { id: first!.id });
-    await act(home, 'tabs.open', { chat: { group: 'g' } });
+    await act(home, 'tabs.open', { history: '12' });
     const after = await list(home);
     expect(after.tabs.map((tab) => tab.id)).toEqual([chat.id, page.id]);
     expect(after.active).toBe(chat.id);
@@ -292,7 +292,7 @@ test('closing a tab activates its right neighbor, else its left', async () => {
 test("closing a chat tab deletes its session only when it isn't named", async () => {
     const { act, list, named, deleted, blank } = stand();
     const { home } = await blank();
-    await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' }, go: { opening: true } });
+    await act(home, 'tabs.open', { history: '11', at: null });
     const chat = (await list(home)).tabs[0]!;
     named.add(chat.session!);
     await act(home, 'tabs.close', { id: chat.id });
@@ -341,7 +341,7 @@ test("a new tab of a page with no opener of that page starts as the page's tab c
 test('a reload restores the tabs and the active tab', async () => {
     const { tabs, act, list, blank } = stand();
     const { home } = await blank();
-    await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' }, go: { opening: true } });
+    await act(home, 'tabs.open', { history: '11', at: null });
     await act(home, 'tabs.new', {});
     const before = await list(home);
     const again = await tabs.startWindow(user, { home, from: null });
@@ -350,8 +350,7 @@ test('a reload restores the tabs and the active tab', async () => {
 });
 
 test('a window that is not kept starts as a new window does', async () => {
-    const { tabs, list, trees } = stand();
-    trees.set('old', 't1');
+    const { tabs, list } = stand();
     const started = await tabs.startWindow(user, { home: 'old', from: null });
     const view = await list('old');
     expect(view.all.map((tab) => tab.kind)).toEqual(['layout', 'chat']);
@@ -361,7 +360,7 @@ test('a window that is not kept starts as a new window does', async () => {
 test('a duplicated window forks every session in its list', async () => {
     const { tabs, act, list, forked, blank } = stand();
     const { home } = await blank();
-    await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' }, go: { opening: true } });
+    await act(home, 'tabs.open', { history: '11', at: null });
     await act(home, 'tabs.new', {});
     const original = await list(home);
     const copy = await tabs.startWindow(user, { home: null, from: home });
@@ -374,23 +373,25 @@ test('a duplicated window forks every session in its list', async () => {
     expect(await list(home)).toEqual(original);
 });
 
-test('deleting a tree closes every chat tab on it in every window', async () => {
-    const { tabs, act, list, deleted, blank } = stand();
+test('deleting histories closes every chat tab in them in every window', async () => {
+    const { tabs, act, list, deleted, binned, blank } = stand();
     const one = await blank();
-    await act(one.home, 'tabs.open', { chat: { avatar: 'ivy.png' }, go: { opening: true } });
+    await act(one.home, 'tabs.open', { history: '11', at: null });
     const two = await blank();
-    await act(two.home, 'tabs.open', { chat: { avatar: 'ivy.png' }, go: { opening: true } });
+    await act(two.home, 'tabs.open', { history: '11', at: null });
     const three = await blank();
-    await act(three.home, 'tabs.open', { chat: { group: 'g' }, go: { opening: true } });
+    await act(three.home, 'tabs.open', { history: '12', at: null });
     const changed: string[] = [];
     tabs.watch(user, two.home, () => changed.push(two.home));
     deleted.length = 0;
 
-    await tabs.treeDeleted(user, 't1');
+    binned.add('11');
+    expect((await list(one.home)).tabs.at(-1)!.title).toBeNull();
+    await tabs.historiesDeleted(user, ['11', '99']);
     expect((await list(one.home)).tabs).toEqual([]);
     expect((await list(one.home)).active).toBeNull();
     expect((await list(two.home)).tabs).toEqual([]);
-    expect((await list(three.home)).tabs.map((tab) => tab.title?.name)).toEqual(['name of t2']);
+    expect((await list(three.home)).tabs.map((tab) => tab.title?.name)).toEqual(['name of 12']);
     expect(deleted).toHaveLength(2);
     expect(changed).toEqual([two.home]);
 });
@@ -399,7 +400,7 @@ test('names the sessions a window shows for its stream, its own first', async ()
     const { tabs, act, list, blank } = stand();
     const { home } = await blank();
     expect(await tabs.sessionsOf(user, home)).toEqual({ all: [{ session: home, actsFor: null }], chat: null });
-    await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
+    await act(home, 'tabs.open', { history: '11' });
     const chat = (await list(home)).tabs[0]!;
     await act(home, 'tabs.openPage', { page: 'backgrounds', from: chat.id });
     await act(home, 'tabs.new', {});
@@ -417,7 +418,7 @@ test('names the sessions a window shows for its stream, its own first', async ()
 test('a page opened again shows the tab it has, and its title names no chat', async () => {
     const { act, list, statements, blank } = stand();
     const { home } = await blank();
-    await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
+    await act(home, 'tabs.open', { history: '11' });
     const chat = (await list(home)).tabs[0]!;
     statements.set(chat.session!, 'chat statements');
 
@@ -494,7 +495,7 @@ test('a page acts on the chat tab the user was in last, unless it targets anothe
 test("closing a chat tab leaves the pages, which act on no chat once there's none", async () => {
     const { tabs, act, list, deleted, blank } = stand();
     const { home } = await blank();
-    await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
+    await act(home, 'tabs.open', { history: '11' });
     const chat = (await list(home)).tabs[0]!;
     await act(home, 'tabs.openPage', { page: 'backgrounds', from: chat.id });
     const page = (await list(home)).tabs[1]!;
@@ -511,7 +512,7 @@ test("closing a chat tab leaves the pages, which act on no chat once there's non
 test('a duplicated window keeps its page tabs with sessions of their own', async () => {
     const { tabs, act, list, blank } = stand();
     const { home } = await blank();
-    await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
+    await act(home, 'tabs.open', { history: '11' });
     const chat = (await list(home)).tabs[0]!;
     await act(home, 'tabs.openPage', { page: 'backgrounds', from: chat.id });
     const page = (await list(home)).tabs[1]!;
@@ -529,7 +530,7 @@ test('a duplicated window keeps its page tabs with sessions of their own', async
 test("a duplicated window's tabs keep the features' states their originals have", async () => {
     const { tabs, act, list, tabStates, blank } = stand();
     const { home } = await blank();
-    await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
+    await act(home, 'tabs.open', { history: '11' });
     await act(home, 'tabs.openPage', { page: 'help', from: null });
     const [chat, page] = (await list(home)).tabs;
     tabStates.set(home, 'home state');
@@ -545,7 +546,7 @@ test("a duplicated window's tabs keep the features' states their originals have"
 test("a page's tab names what its feature says the page edits in the tab's session", async () => {
     const { act, list, editing, blank } = stand();
     const { home } = await blank();
-    await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
+    await act(home, 'tabs.open', { history: '11' });
     const chat = (await list(home)).tabs[0]!;
     await act(home, 'tabs.openPage', { page: 'backgrounds', from: chat.id });
     await act(home, 'tabs.openPage', { page: 'help', from: chat.id });
@@ -562,7 +563,7 @@ test("a page's tab names what its feature says the page edits in the tab's sessi
 test('a page whose subject is deleted closes in every window, shown or not, with its session', async () => {
     const { tabs, act, list, editing, gone, windowReads, deleted, blank } = stand();
     const one = await blank();
-    await act(one.home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
+    await act(one.home, 'tabs.open', { history: '11' });
     const chat = (await list(one.home)).tabs[0]!;
     await act(one.home, 'tabs.openPage', { page: 'backgrounds', from: chat.id });
     await act(one.home, 'tabs.openPage', { page: 'help', from: chat.id });
@@ -789,8 +790,8 @@ test("a chat opened from an empty tab in another group than the focused one take
     const right = (await list(home)).tabs.find((tab) => tab.id === 'e')!.group;
     expect((await list(home)).focus).toBe('g');
 
-    expect(rejected(await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' }, from: 'nope' }))).not.toBeNull();
-    await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' }, from: 'e' });
+    expect(rejected(await act(home, 'tabs.open', { history: '11', from: 'nope' }))).not.toBeNull();
+    await act(home, 'tabs.open', { history: '11', from: 'e' });
     const view = await list(home);
     const chat = view.tabs.find((tab) => tab.kind === 'chat')!;
     expect(chat.group).toBe(right);
@@ -807,15 +808,15 @@ test('a plain open of a chat makes the chat tab the preview tab, which only a ch
 
     // A rejected open replaces nothing.
     const refused = await act(home, 'tabs.open', {
-        chat: { avatar: 'ivy.png' },
-        go: { message: 'gone' },
+        history: '11',
+        at: 'gone',
         preview: true,
     });
     expect(rejected(refused)).not.toBeNull();
     expect((await list(home)).tabs[2]!.id).toBe(page.id);
     expect(deleted).toEqual([]);
 
-    await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' }, preview: true });
+    await act(home, 'tabs.open', { history: '11', preview: true });
     let view = await list(home);
     const chat = view.tabs[2]!;
     expect(chat).toMatchObject({ kind: 'chat', preview: true });
@@ -824,7 +825,7 @@ test('a plain open of a chat makes the chat tab the preview tab, which only a ch
     expect(deleted).toEqual([]);
 
     // Another chat reuses the chat tab and session, keeping back/forward history.
-    await act(home, 'tabs.open', { chat: { group: 'g' }, preview: true });
+    await act(home, 'tabs.open', { history: '12', preview: true });
     view = await list(home);
     expect(view.tabs[2]).toMatchObject({ id: chat.id, session: chat.session, preview: true });
 
@@ -841,13 +842,13 @@ test('a plain open of a chat makes the chat tab the preview tab, which only a ch
     // `preview: false` makes the chat tab permanent; omitted, it is unchanged.
     await act(home, 'tabs.close', { id: view.tabs[3]!.id });
     await act(home, 'tabs.keep', { id: chat.id });
-    await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' } });
+    await act(home, 'tabs.open', { history: '11' });
     expect((await list(home)).tabs[2]!.preview).toBe(false);
     await act(home, 'tabs.close', { id: chat.id });
-    await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' }, preview: true });
+    await act(home, 'tabs.open', { history: '11', preview: true });
     const again = (await list(home)).tabs.find((tab) => tab.kind === 'chat')!;
     expect(again.preview).toBe(true);
-    await act(home, 'tabs.open', { chat: { avatar: 'ivy.png' }, preview: false });
+    await act(home, 'tabs.open', { history: '11', preview: false });
     expect((await list(home)).tabs.find((tab) => tab.kind === 'chat')!.preview).toBe(false);
 });
 

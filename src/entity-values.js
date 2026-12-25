@@ -1,4 +1,4 @@
-import { NAME_STYLE_FIELD, STATEMENT_PREFIX, TAG_ORDER_FIELD, TAG_USES_FIELD } from './library-codes.js';
+import { NAME_STYLE_FIELD, isOwnField } from './library-codes.js';
 import { textEdit } from './text-edit.js';
 
 /**
@@ -14,9 +14,9 @@ export function pushAll(list, items) {
  * @param {StoredEntity | null} entity
  * @returns {StoredEntity | null}
  */
-export function withoutStatements(entity) {
+export function withoutOwnFields(entity) {
     if (!entity) return entity;
-    return { ...entity, values: entity.values.filter(v => !(typeof v.field === 'string' && v.field.startsWith(STATEMENT_PREFIX))) };
+    return { ...entity, values: entity.values.filter(v => !isOwnField(v.field)) };
 }
 
 /**
@@ -27,16 +27,6 @@ export function withoutStatements(entity) {
 export function withoutNameStyle(entity) {
     if (!entity) return entity;
     return { ...entity, values: entity.values.filter(v => v.field !== NAME_STYLE_FIELD) };
-}
-
-/**
- * @template {{ values: { field: number | string }[] } | null} T
- * @param {T} entity
- * @returns {T}
- */
-export function withoutTagUses(entity) {
-    if (!entity) return entity;
-    return { ...entity, values: entity.values.filter(v => v.field !== TAG_USES_FIELD && v.field !== TAG_ORDER_FIELD) };
 }
 
 export function itemField(list, item) {
@@ -61,7 +51,7 @@ export const POSITION_GAP = 2 ** 20;
  * @property {{ which: number, hash: Buffer }[]} hashes
  * @property {number | null} [tagOrder]
  * @property {{ book: bigint, key: string, version: bigint }} [link]
- * @property {number} [entryIndex]
+ * @property {boolean} [binned] in the recycle bin
  * @property {{ file: string, offset: number }} [damaged] only `id` can be used too; anything else throws (engine/damaged.js)
  */
 

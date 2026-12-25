@@ -19,8 +19,8 @@ export type Stored = {
 
 export type Ports = {
     totals(user: User): Promise<Stored>;
-    // Zero counts for an unknown `avatar`.
-    character(user: User, avatar: string): Promise<Stored>;
+    // Zero counts for an unknown character.
+    character(user: User, character: string): Promise<Stored>;
     oldStatsFile(user: User): Promise<Data | null>;
 };
 
@@ -40,7 +40,7 @@ export function usageStatsFeature(ports: Ports) {
 
     const statsOf = async (user: User, of: StatsOf): Promise<Stats> => {
         if (of.of === 'character') {
-            return { of: 'character', avatar: of.avatar, counts: countsOf(await ports.character(user, of.avatar)) };
+            return { of: 'character', character: of.character, counts: countsOf(await ports.character(user, of.character)) };
         }
         const [totals, oldStatsFile] = await Promise.all([ports.totals(user), ports.oldStatsFile(user)]);
         return { of: 'all', counts: countsOf(totals), oldStatsFile };

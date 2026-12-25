@@ -45,33 +45,33 @@ const card = i => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', n
 
 describe('LibraryEngine.beginBatch', () => {
     test('writeCard calls in a batch share commits', async () => {
-        const { lib, directories, commits } = await openLibrary();
+        const { lib, commits } = await openLibrary();
         lib.beginBatch();
         const n = 12;
-        await Promise.all(Array.from({ length: n }, (_, i) => lib.writeCard(directories, `c${i}.png`, card(i))));
+        await Promise.all(Array.from({ length: n }, (_, i) => lib.writeCard({ avatar: `c${i}.png` }, card(i))));
         lib.endBatch();
         expect(commits()).toBeLessThan(n);
         const ids = await lib.ids(libMod.TYPE.character, Array.from({ length: n }, (_, i) => `c${i}.png`));
         expect(ids.every(id => id !== null)).toBe(true);
-        const cards = await lib.cards(Array.from({ length: n }, (_, i) => `c${i}.png`));
+        const cards = await lib.cards(ids);
         expect(cards.map(c => /** @type {any} */ (c).data.description)).toEqual(Array.from({ length: n }, (_, i) => `card ${i}`));
     });
 
     test('writeCard commits once per card outside a batch', async () => {
-        const { lib, directories, commits } = await openLibrary();
-        await Promise.all(Array.from({ length: 4 }, (_, i) => lib.writeCard(directories, `c${i}.png`, card(i))));
+        const { lib, commits } = await openLibrary();
+        await Promise.all(Array.from({ length: 4 }, (_, i) => lib.writeCard({ avatar: `c${i}.png` }, card(i))));
         expect(commits()).toBe(4);
     });
 
     test('a rejected commit fails alone and the other writes store', async () => {
-        const { lib, directories } = await openLibrary();
+        const { lib } = await openLibrary();
         lib.beginBatch();
-        await lib.writeCard(directories, 'a.png', card(0));
+        await lib.writeCard({ avatar: 'a.png' }, card(0));
         const [a] = await lib.ids(libMod.TYPE.character, ['a.png']);
         const results = await Promise.allSettled([
             lib.cardCommits.commit([{ kind: 'entityCreate', entity: lib.nextId++, type: libMod.TYPE.character, key: 'a.png', added: 1 }]),
-            lib.writeCard(directories, 'b.png', card(1)),
-            lib.writeCard(directories, 'c.png', card(2)),
+            lib.writeCard({ avatar: 'b.png' }, card(1)),
+            lib.writeCard({ avatar: 'c.png' }, card(2)),
         ]);
         lib.endBatch();
         expect(results.map(r => r.status)).toEqual(['rejected', 'fulfilled', 'fulfilled']);

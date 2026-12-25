@@ -3,7 +3,6 @@ import { replySceneOf } from './reply-scene.js';
 import { presetNamesOf } from './prompt-itemization.js';
 import { resolveTextGenBackend } from './textgen-backend-resolve.js';
 import { connectionFor, koboldApiOf } from './connection.js';
-import { persona_description_defaults, persona_description_positions } from '../public/scripts/constants.js';
 import { extension_prompt_roles } from './prompt/injections.js';
 
 /** Story string role -> injection role. */
@@ -91,7 +90,7 @@ const STORY_STRING_ROLES = Object.freeze({ system: extension_prompt_roles.SYSTEM
 
 /**
  * @typedef {object} ExtensionSettingsBundle
- * @property {import('./authors-note.js').AuthorsNoteSettings} [note]
+ * @property {import('./notes.js').DefaultNote} [note]
  * @property {CfgSettingsBundle} [cfg]
  */
 
@@ -178,8 +177,7 @@ export function readTextCompletionConnection(directories, settingsContext, mainA
 /**
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {object} params
- * @param {string} [params.avatar]
- * @param {string} [params.groupId]
+ * @param {bigint | null} [params.speaker] who replies
  * @param {string} [params.mainApi]
  * @param {import('./chat-request.js').ChatContext} [params.chatContext]
  * @param {string|null} [params.nodeId]
@@ -189,9 +187,8 @@ export function readTextCompletionConnection(directories, settingsContext, mainA
  * @param {boolean} [params.isSwipe]
  * @param {string} [params.textareaText]
  * @param {ChatMetadata} [params.chatMetadata]
- * @param {string} [params.userMessageText]
- * @param {object} [params.userMessageExtra]
- * @param {string|null} [params.userMessagePersona]
+ * @param {{ actsFor: string, device: string | null } | null} [params.tab] default the chat's
+ * @param {Record<string, any> | null} [params.userMessage] sent with the request, not stored yet
  * @param {import('./world-info/activation.js').WIEntry[]} [params.worldInfoCandidates]
  * @param {(text: string) => Promise<number>} [params.countTokens]
  * @param {(text: string) => number[]} [params.encodeTokens]
@@ -203,9 +200,9 @@ export function readTextCompletionConnection(directories, settingsContext, mainA
  * @returns {Promise<import('./prompt/text-prompt.js').TextCompletionPromptInput>}
  */
 export async function resolveTextCompletionGenerationInput(directories, {
-    avatar, groupId, mainApi = 'textgenerationwebui', chatContext, nodeId,
+    speaker = null, mainApi = 'textgenerationwebui', chatContext, tab, nodeId,
     type, isImpersonate = false, isContinue = false, isSwipe = false,
-    textareaText = '', chatMetadata: chatMetadataOverride, userMessageText, userMessageExtra, userMessagePersona,
+    textareaText = '', chatMetadata: chatMetadataOverride, userMessage,
     worldInfoCandidates: worldInfoCandidatesOverride, countTokens, encodeTokens, countPromptTokens, amountGen, macroExtras = {},
     skipWorldInfoAndNote = false, forceName2 = false,
 } = {}) {
@@ -220,7 +217,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
     }
 
     const scene = await replySceneOf(directories, {
-        avatar, groupId, chatContext, nodeId, isSwipe, isImpersonate, userMessageText, userMessageExtra, userMessagePersona,
+        speaker, chatContext, tab, nodeId, isSwipe, isImpersonate, userMessage,
         chatMetadata: chatMetadataOverride, worldInfoCandidates: worldInfoCandidatesOverride, skipWorldInfoAndNote,
     });
     const { settingsContext, chatMetadata, persona } = scene;
@@ -228,6 +225,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
         power_user: powerUser = {},
         extension_settings: extensionSettings = {},
     } = /** @type {TextCompletionSettingsBundle} */ (readSettingsFor(directories, settingsContext, ['power_user', 'extension_settings']));
+    const avatar = scene.present.speaker?.avatar;
     const connection = readTextCompletionConnection(directories, settingsContext, mainApi, amountGen);
 
     const context = connection.contextSettings;
@@ -244,12 +242,11 @@ export async function resolveTextCompletionGenerationInput(directories, {
         type, isImpersonate, isContinue, isSwipe, severalPresent: scene.severalPresent,
         name1: scene.name1, name2: scene.name2, ownName2: scene.ownName2, macroPersonas: scene.personas,
 
-        directories, avatar, speaker: scene.present.speaker?.avatar,
+        directories, avatar, speaker: scene.speaker,
         fields: scene.fields, depthPromptsOfPresent: scene.depthPromptsOfPresent, entryFilterContext: scene.entryFilterContext,
         resolvedNodeId: scene.resolvedNodeId,
-        chatResolutionAmbiguous: scene.chatResolutionAmbiguous,
         personaDescription: persona.description,
-        chatMetadata, chat: scene.chat, sentMessage: scene.sentMessage, textareaText,
+        chat: scene.chat, sentMessage: scene.sentMessage, textareaText,
         userPromptBias: powerUser.user_prompt_bias,
         forceName2Override: forceName2,
         skipWorldInfoAndNote,
@@ -276,8 +273,9 @@ export async function resolveTextCompletionGenerationInput(directories, {
 
         worldInfoCandidates: scene.worldInfoCandidates,
         worldInfoGlobals: scene.worldInfoGlobals,
+        timedEffects: scene.timedEffects, textsOf: scene.textsOf,
 
-        noteSettings, hasCharacterOrGroup: scene.hasCharacterOrGroup,
+        notes: scene.notes, noteSettings, hasCharacterOrGroup: scene.hasCharacterOrGroup,
 
         prompts: context.prompts, promptOrder: context.prompt_order,
         storyStringPosition: context.story_string_position,
@@ -285,9 +283,9 @@ export async function resolveTextCompletionGenerationInput(directories, {
         storyStringRole: STORY_STRING_ROLES[context.story_string_role ?? 'system'],
         sysPromptEnabled: Boolean(sysprompt.enabled),
         sysPromptContent: sysprompt.content,
-        personaDescriptionPosition: persona.position ?? persona_description_positions.IN_PROMPT,
-        personaDescriptionDepth: persona.depth ?? persona_description_defaults.depth,
-        personaDescriptionRole: persona.role ?? persona_description_defaults.role,
+        personaDescriptionPosition: persona.position,
+        personaDescriptionDepth: persona.depth,
+        personaDescriptionRole: persona.role,
         stripExamples: Boolean(powerUser.strip_examples),
         instructUserAlignmentMessage: instruct.user_alignment_message,
         instructWrap: Boolean(instruct.wrap),

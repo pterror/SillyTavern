@@ -1,9 +1,11 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
 import path from 'node:path';
-import { A_THING, storedTagDefinitions, storedTagNameStyle } from './tag-store-reads.js';
+import { NamedThings, A_THING, storedTagDefinitions, storedTagNameStyle } from './tag-store-reads.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
+/** @type {NamedThings} */
+let things;
 /** @type {typeof import('./converted-user.fixture.js')} */
 let fixture;
 /** @type {import('node:http').Server} */
@@ -34,6 +36,7 @@ beforeAll(async () => {
 afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
+    things = new NamedThings();
     user = await fixture.emptyUser('st-tags-restore-test-');
     directories = user.directories;
     globalThis.DATA_ROOT = user.dataRoot;
@@ -65,12 +68,12 @@ function cardJson(avatar) {
 
 /** @param {string} avatar */
 async function seedCharacter(avatar) {
-    await user.store.lib.writeCard(directories, avatar, cardJson(avatar));
+    things.set(avatar, (await user.store.lib.writeCard({ avatar }, cardJson(avatar))).id);
 }
 
-/** @param {string} id */
-async function seedGroup(id) {
-    await user.store.lib.writeGroup({ id, name: `Group ${id}`, members: [], fav: false });
+/** @param {string} name */
+async function seedHistory(name) {
+    things.set(name, await fixture.writeHistory(user.store.lib, { name }));
 }
 
 /** @param {object[]} tags */
@@ -89,9 +92,9 @@ async function restore({ tags = [], tag_map = {}, overwrite = false }) {
     return body;
 }
 
-/** @param {string[]} ids */
-async function tagsFor(ids) {
-    return (await post('/api/tags/for', { ids })).body;
+/** @param {string[]} names */
+async function tagsFor(names) {
+    return things.named((await post('/api/tags/for', { ids: names.map(name => String(things.id(name))) })).body);
 }
 
 /**
@@ -122,28 +125,28 @@ describe('POST /api/tags/restore assignments', () => {
 
     test('adds the backup tags to a character', async () => {
         await seedCharacter('Bob.png');
-        await user.store.lib.tags.assign('Bob.png', 'a');
+        await user.store.lib.tags.assign(things.id('Bob.png'), 'a');
 
         expect(await restore({ tag_map: { 'Bob.png': ['b'] } })).toEqual(NOTHING_LEFT_OUT);
 
         expect(await tagsFor(['Bob.png'])).toEqual({ 'Bob.png': ['a', 'b'] });
-        const page = await user.store.lib.query({ ids: ['Bob.png'], includeRows: true, limit: 1 });
+        const page = await user.store.lib.query({ ids: [things.id('Bob.png')], includeRows: true, limit: 1 });
         expect(/** @type {any} */ (page.rows)[0].item.tag_ids).toEqual(['a', 'b']);
     });
 
-    test('adds the backup tags to a group', async () => {
-        await seedGroup('1001');
-        await user.store.lib.tags.assign('1001', 'a');
+    test('adds the backup tags to a history', async () => {
+        await seedHistory('Trio');
+        await user.store.lib.tags.assign(things.id('Trio'), 'a');
 
-        expect(await restore({ tag_map: { 1001: ['b'] } })).toEqual(NOTHING_LEFT_OUT);
+        expect(await restore({ tag_map: { [`history-${things.id('Trio')}`]: ['b'] } })).toEqual(NOTHING_LEFT_OUT);
 
-        expect(await tagsFor(['1001'])).toEqual({ 1001: ['a', 'b'] });
+        expect(await tagsFor(['Trio'])).toEqual({ Trio: ['a', 'b'] });
     });
 
     test('leaves entities the backup omits unchanged', async () => {
         await seedCharacter('Bob.png');
         await seedCharacter('Carol.png');
-        await user.store.lib.tags.assign('Carol.png', 'a');
+        await user.store.lib.tags.assign(things.id('Carol.png'), 'a');
 
         await restore({ tag_map: { 'Bob.png': ['b'] } });
 
@@ -152,7 +155,7 @@ describe('POST /api/tags/restore assignments', () => {
 
     test('skips a character that already has every tag', async () => {
         await seedCharacter('Bob.png');
-        await user.store.lib.tags.assign('Bob.png', 'a');
+        await user.store.lib.tags.assign(things.id('Bob.png'), 'a');
         const before = await user.store.lib.changesEnd();
 
         expect(await restore({ tag_map: { 'Bob.png': ['a'] } })).toEqual(NOTHING_LEFT_OUT);
@@ -166,7 +169,7 @@ describe('POST /api/tags/restore assignments', () => {
         const result = await restore({ tag_map: { 'Gone.png': ['a'], 'no-such-group': ['a'], 'Bob.png': ['a'] } });
 
         expect(result.missingKeys.sort()).toEqual(['Gone.png', 'no-such-group']);
-        expect(await tagsFor(['Bob.png', 'Gone.png', 'no-such-group'])).toEqual({ 'Bob.png': ['a'], 'Gone.png': [], 'no-such-group': [] });
+        expect(await tagsFor(['Bob.png'])).toEqual({ 'Bob.png': ['a'] });
     });
 
     test('lists invalid tag ids without assigning them', async () => {
@@ -198,7 +201,7 @@ describe('POST /api/tags/restore assignments', () => {
     test('writes a batch-imported character', async () => {
         user.store.lib.beginBatch();
         try {
-            await user.store.lib.writeCard(directories, 'Bob.png', cardJson('Bob.png'));
+            await seedCharacter('Bob.png');
 
             expect(await restore({ tag_map: { 'Bob.png': ['a'] } })).toEqual(NOTHING_LEFT_OUT);
 
@@ -268,7 +271,7 @@ describe('POST /api/tags/restore definitions', () => {
         await seedTags([{ id: 'a', name: 'Fantasy', color: 'red', sort_order: 1 }]);
         await seedCharacter('Bob.png');
         await seedCharacter('Carol.png');
-        await user.store.lib.tags.assign('Carol.png', 'a');
+        await user.store.lib.tags.assign(things.id('Carol.png'), 'a');
 
         const result = await restore({
             tags: [{ id: 'other', name: 'FANTASY', color: 'blue', sort_order: 1 }],

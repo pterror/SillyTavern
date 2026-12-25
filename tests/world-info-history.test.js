@@ -16,7 +16,6 @@ let dir;
 
 const CONTENT = 104;
 const ORDER = 110;
-const DISPLAY_INDEX = 143;
 
 const ALICE = { user: 'alice', session: 'tab-1' };
 
@@ -37,121 +36,86 @@ afterEach(async () => {
     fs.rmSync(dir, { recursive: true, force: true });
 });
 
+/** @returns {Promise<bigint>} */
 async function makeBook() {
-    await books.write('b', {
+    const { book } = await books.write('b', {
         entries: {
             0: { uid: 0, key: ['dragon'], content: 'A dragon sleeps under the hill.', order: 100, displayIndex: 0 },
             1: { uid: 1, key: ['knight'], content: 'The knight keeps watch.', order: 100, displayIndex: 1 },
         },
     }, ALICE);
+    return book;
 }
 
-async function entity(uid) {
-    const at = await books.entryOf('b', uid);
-    if (typeof at === 'string') throw new Error(at);
-    return at.id;
+/**
+ * @param {bigint} book
+ * @param {string} uid
+ */
+async function listed(book, uid) {
+    const found = (await books.listed(book)).find(({ key }) => key === uid);
+    if (!found) throw new Error(`no entry ${uid}`);
+    return found;
 }
 
-async function kinds(id, field) {
-    return (await books.history(id, field)).changes.map((/** @type {any} */ c) => c.kind);
+/**
+ * @param {bigint} entity
+ * @param {number | null} field
+ */
+async function changesOf(entity, field) {
+    return (await library.store.worldQuery('history', { entity, field, limit: 50 })).changes;
 }
 
 describe('WorldInfoEngine history', () => {
     test('history records user, session and time per write', async () => {
-        await makeBook();
-        const id = await entity(0);
+        const book = await makeBook();
+        const { place, entity: { id } } = await listed(book, '0');
         const before = Date.now();
-        await books.editEntry('b', 0, { key: ['dragon'], content: 'A dragon sleeps under the old hill.', order: 100, displayIndex: 0 }, ALICE);
-        await books.editEntry('b', 0, { key: ['dragon'], content: 'A dragon sleeps under the old hill.', order: 101, displayIndex: 0 }, { user: 'bob', session: 'none' });
-        const content = await books.history(id, CONTENT);
-        expect(content.changes.map((/** @type {any} */ c) => c.kind)).toEqual(['edit', 'set']);
-        const [edit, set] = content.changes;
-        expect(edit.user).toBe(set.user);
-        expect(edit.session).not.toBeNull();
-        expect(edit.session).toBe(set.session);
-        expect(edit.time).toBeGreaterThanOrEqual(before);
-        const order = await books.history(id, ORDER);
-        expect(order.changes).toHaveLength(2);
-        expect(order.changes[0].session).toBeNull();
-        expect(order.changes[0].user).not.toBe(edit.user);
-        expect(await books.historyValue(id, ORDER, order.changes[1].id)).toEqual({ json: true, value: '100' });
-        expect(await books.historyValue(id, CONTENT, set.id)).toEqual({ json: false, value: 'A dragon sleeps under the hill.' });
-        await books.editEntry('b', 0, { key: ['dragon'], content: 'A dragon sleeps under the old hill.', order: 101, displayIndex: 0 }, ALICE);
-        expect(await kinds(id, CONTENT)).toEqual(['edit', 'set']);
-        expect(await library.nextIds()).toBe(await library.nextIds());
-        const fields = await books.historyFields(id);
-        expect(fields.fields).toContain(CONTENT);
-        expect(fields.fields).toContain(ORDER);
+        const edit = (/** @type {object} */ change, /** @type {any} */ actor) => books.editEntryById(book, place, current => ({ ...current, ...change }), actor);
+        await edit({ content: 'A dragon sleeps under the old hill.' }, ALICE);
+        await edit({ order: 101 }, { user: 'bob', session: 'none' });
+        const content = await changesOf(id, CONTENT);
+        expect(content.map((/** @type {any} */ c) => c.kind)).toEqual(['edit', 'set']);
+        const [edited, set] = content;
+        expect(edited.user).toBe(set.user);
+        expect(edited.session).not.toBeNull();
+        expect(edited.session).toBe(set.session);
+        expect(edited.time).toBeGreaterThanOrEqual(before);
+        const order = await changesOf(id, ORDER);
+        expect(order).toHaveLength(2);
+        expect(order[0].session).toBeNull();
+        expect(order[0].user).not.toBe(edited.user);
+        const value = (/** @type {number} */ field, /** @type {bigint} */ change) => library.store.worldQuery('historyValue', { entity: id, field, id: change });
+        expect(await value(ORDER, order[1].id)).toEqual({ json: true, value: '100' });
+        expect(await value(CONTENT, set.id)).toEqual({ json: false, value: 'A dragon sleeps under the hill.' });
+        await edit({}, ALICE);
+        expect(await changesOf(id, CONTENT)).toHaveLength(2);
     });
 
-    test('restore reuses the deleted uid, or the next free uid when taken', async () => {
-        await makeBook();
-        const id = await entity(1);
-        const read = async () => /** @type {any} */ (await books.read('b')).entries;
-        const { jsonHash } = await import('../public/scripts/hash-utils.js');
-        const was = (await read())[1];
-        await books.apply('b', [{ uid: 1, base_hash: jsonHash(was), data: null }], [], ALICE);
-        expect((await read())[1]).toBeUndefined();
-        const deleted = /** @type {any} */ (await books.deleted('b'));
-        expect(deleted.entries).toEqual([{ id, uid: '1', position: expect.any(Number), index: 1 }]);
-        expect(await kinds(id, null)).toEqual(['deleted']);
-        const restored = /** @type {any} */ (await books.restore('b', id, ALICE));
-        expect(restored.uid).toBe('1');
-        expect((await read())[1]).toEqual(was);
-        expect(Object.keys(await read())).toEqual(['0', '1']);
-        expect(/** @type {any} */ (await books.deleted('b')).entries).toEqual([]);
-        expect(await kinds(id, null)).toEqual(['restored', 'deleted']);
-        await books.apply('b', [{ uid: 1, base_hash: jsonHash(was), data: null }], [], ALICE);
-        const made = /** @type {any} */ (await books.createEntry('b'));
-        expect(made.entry.uid).toBe(1);
-        const again = /** @type {any} */ (await books.restore('b', id, ALICE));
-        expect(again.uid).toBe('2');
-        expect((await read())[2]).toEqual({ ...was, uid: 2 });
-        expect(await books.restore('b', id, ALICE)).toBe('no entry');
-    });
-
-    test('revert adds a new change', async () => {
-        await makeBook();
-        const id = await entity(0);
-        await books.editEntry('b', 0, { key: ['dragon'], content: 'Gone.', order: 100, displayIndex: 5 }, ALICE);
-        const [, first] = (await books.history(id, CONTENT)).changes;
-        const back = /** @type {any} */ (await books.revert('b', 0, CONTENT, first.id, ALICE));
-        expect(back.entry.content).toBe('A dragon sleeps under the hill.');
-        const after = (await books.history(id, CONTENT)).changes;
-        expect(after).toHaveLength(3);
-        expect(await books.historyValue(id, CONTENT, after[0].id)).toEqual({ json: false, value: 'A dragon sleeps under the hill.' });
-        const [, firstIndex] = (await books.history(id, DISPLAY_INDEX)).changes;
-        await books.revert('b', 0, DISPLAY_INDEX, firstIndex.id, ALICE);
-        const [e] = await library.entities([id]);
-        expect(e?.entryIndex).toBe(0);
-        expect(/** @type {any} */ (await books.read('b')).entries[0].displayIndex).toBe(0);
-        await expect(books.revert('b', 0, CONTENT, first.id, ALICE)).rejects.toThrow();
-        expect(await books.revert('b', 0, '\u0001relations', first.id, ALICE)).toBe('relations change by their own actions');
-    });
-
-    test('forget rejects the current change', async () => {
-        await makeBook();
-        const id = await entity(0);
-        const long = `${'The village keeps its watch from the tower. '.repeat(8)}`;
-        const write = (/** @type {string} */ content) => books.editEntry('b', 0, { key: ['dragon'], content, order: 100, displayIndex: 0 }, ALICE);
-        await write(long);
-        await write(`${long}One.`);
-        await write(`${long}One. Two.`);
-        await write(`${long}One. Two. Three.`);
-        const changes = (await books.history(id, CONTENT)).changes;
-        expect(changes.slice(0, 3).map((/** @type {any} */ c) => c.kind)).toEqual(['edit', 'edit', 'edit']);
-        const [now, two, one] = changes;
-        const rest = (await kinds(id, CONTENT)).slice(3);
-        await expect(books.forget('b', id, { field: CONTENT, change: now.id }, ALICE)).rejects.toThrow();
-        expect(await books.forget('b', id, { field: CONTENT, change: two.id }, ALICE)).toBe('ok');
-        expect(await kinds(id, CONTENT)).toEqual(['edit', 'forgotten', 'edit', ...rest]);
-        expect(await books.historyValue(id, CONTENT, now.id)).toEqual({ json: false, value: `${long}One. Two. Three.` });
-        expect(await books.forget('b', id, { field: CONTENT, change: one.id, marker: false }, ALICE)).toBe('ok');
-        expect(await kinds(id, CONTENT)).toEqual(['edit', 'forgotten', ...rest]);
-        expect(/** @type {any} */ (await books.read('b')).entries[0].content).toBe(`${long}One. Two. Three.`);
-        expect(await books.forget('b', id, { marker: false }, ALICE)).toBe('ok');
-        expect(await kinds(id, CONTENT)).toEqual(['set']);
-        expect(/** @type {any} */ (await books.read('b')).entries[0].content).toBe(`${long}One. Two. Three.`);
-        expect(await books.forget('b', 99n, { marker: false }, ALICE)).toBe('no entry');
-    });
+    for (const { why, how, elsewhere, made, back } of /** @type {const} */ ([
+        { why: 'an entry in the bin keeps its number', how: 'delete', elsewhere: false, made: '2', back: 1 },
+        { why: 'an entry taken out of its only lorebook keeps its number', how: 'takeOut', elsewhere: false, made: '2', back: 1 },
+        { why: 'an entry still in another lorebook comes back under the next free number', how: 'takeOut', elsewhere: true, made: '1', back: 2 },
+    ])) {
+        test(why, async () => {
+            const book = await makeBook();
+            if (elsewhere) {
+                const { book: other } = await books.write('other', { entries: {} }, ALICE);
+                await books.putIn(book, (await listed(book, '1')).place, other, { takeOut: false }, ALICE);
+            }
+            const { place } = await listed(book, '1');
+            const read = async () => /** @type {any} */ (await books.readById(book)).entries;
+            const was = (await read())[1];
+            const remove = async () => expect(typeof await books.removeEntry(book, place, how, ALICE)).toBe('object');
+            await remove();
+            expect(Object.keys(await read())).toEqual(['0']);
+            expect(await books.restoreIn(book, place, ALICE)).toEqual({ unreachableLoops: [] });
+            expect((await read())[1]).toEqual(was);
+            expect(Object.keys(await read())).toEqual(['0', '1']);
+            await remove();
+            expect(await books.createEntryIn(book, { after: null, entry: {}, relation: null }, 100, ALICE)).toMatchObject({ uid: made });
+            await books.restoreIn(book, place, ALICE);
+            expect((await read())[back]).toEqual({ ...was, uid: back });
+            expect(await books.restoreIn(book, place, ALICE)).toBe('no entry');
+        });
+    }
 });

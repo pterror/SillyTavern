@@ -2,6 +2,8 @@ import { describe, test, expect, beforeAll, beforeEach, afterEach, jest } from '
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { writeHistory } from './converted-user.fixture.js';
+import { NamedThings } from './tag-store-reads.js';
 import { oldStoreOracle } from './util/old-store-oracle.js';
 import { testTmpdir } from './util/temp-run-root.js';
 
@@ -17,6 +19,8 @@ let engine;
 let directories;
 /** @type {import('../src/library-engine.js').LibraryEngine} */
 let library;
+/** @type {NamedThings} by their keys in the old store */
+let things;
 
 /**
  * Returns a deep mapper that drops `keys` from each tag definition (an object with a string `id`).
@@ -70,6 +74,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+    things = new NamedThings();
     const tempDir = fs.mkdtempSync(path.join(testTmpdir(), 'st-library-engine-tags-test-'));
     directories = {
         root: tempDir,
@@ -129,9 +134,8 @@ describe('LibraryEngine.writeTag', () => {
 
     test('lists a tag key known only from tagAssign in tagPage once defined', async () => {
         oracle.begin('LibraryEngine.writeTag lists a tag key known only from tagAssign in tagPage once defined');
-        await library.writeCard(directories, 'x.png', JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'x', data: { name: 'x' } }));
+        const { id: character } = await library.writeCard({ avatar: 'x.png' }, JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'x', data: { name: 'x' } }));
         const id = library.nextId++;
-        const [character] = await library.ids(lib.TYPE.character, ['x.png']);
         await library.store.commit([{ kind: 'entityCreate', entity: id, type: lib.TYPE.tag, key: 'u', added: 1 }, { kind: 'tagAssign', entity: character, tag: id, assigned: true }]);
         expect(await pageIds({ sort: 0 })).toEqual([]);
         await library.writeTag({ id: 'u', name: 'Undefined until now', sort_order: 2 });
@@ -163,12 +167,15 @@ async function oldByIds(ids) {
     return { tags, deletedIds: deletedOrMerged.filter(id => !Object.hasOwn(merged, id)), merged };
 }
 
+const idOf = (/** @type {string} */ key) => (things.has(key) ? things.id(key) : 999_999n);
+const tagIdsOf = (/** @type {string} */ key) => library.tags.carriedBy(things.id(key));
+
 const both = {
     create: async (/** @type {any} */ tag, /** @type {any} */ options) => [await metadataDb.createTagDefinition(directories, structuredClone(tag), options), await library.tags.create(structuredClone(tag), options)],
     edit: async (/** @type {string} */ id, /** @type {any} */ patch) => [await metadataDb.editTagDefinition(directories, id, patch), await library.tags.edit(id, patch)],
     delete: async (/** @type {string} */ id, /** @type {string | null} */ into) => [await metadataDb.deleteTagDefinition(directories, id, into), await library.tags.delete(id, into)],
-    assign: async (/** @type {string} */ key, /** @type {string} */ tag) => [await metadataDb.assignEntityTagReporting(directories, key, tag), await library.tags.assign(key, tag)],
-    unassign: async (/** @type {string} */ key, /** @type {string} */ tag) => [await metadataDb.unassignEntityTag(directories, key, tag), await library.tags.unassign(key, tag)],
+    assign: async (/** @type {string} */ key, /** @type {string} */ tag) => [await metadataDb.assignEntityTagReporting(directories, key, tag), await library.tags.assign(idOf(key), tag)],
+    unassign: async (/** @type {string} */ key, /** @type {string} */ tag) => [await metadataDb.unassignEntityTag(directories, key, tag), await library.tags.unassign(idOf(key), tag)],
 };
 
 async function settle() {
@@ -194,7 +201,7 @@ async function setUpEntities(r, characters = 16, groups = 5) {
         const avatar = `c${i}.png`;
         const json = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: `c${i}`, data: { name: `c${i}`, description: 'd' } });
         await metadataDb.upsertCharacterFromWrite(directories, avatar, json);
-        await library.writeCard(directories, avatar, json);
+        things.set(avatar, (await library.writeCard({ avatar }, json)).id);
         keys.push(avatar);
     }
     for (let i = 0; i < groups; i++) {
@@ -202,7 +209,7 @@ async function setUpEntities(r, characters = 16, groups = 5) {
         const group = { id, name: `g${i}`, members: ['c0.png'], avatar_url: '', allow_self_responses: false, chat_id: id, chats: [id], fav: r() < 0.5 };
         fs.writeFileSync(path.join(directories.groups, `${id}.json`), JSON.stringify(group));
         await metadataDb.upsertGroupRow(directories, id, group.name, { fav: group.fav, group });
-        await library.writeGroup(group);
+        things.set(id, await writeHistory(library, { name: group.name, key: id, fav: group.fav }));
         keys.push(id);
     }
     return keys;
@@ -275,7 +282,8 @@ async function compareReads(keys, tagIds, minimum = 20) {
             expect({ sort, filter, ids: /** @type {any} */ (eng).rows }).toEqual({ sort, filter, ids: /** @type {any} */ (old).rows });
         }
     }
-    expect(await library.tags.tagIdsFor([...keys, 'nobody.png', 'nogroup', ''])).toEqual(await metadataDb.getEntityTagIdsForMany(directories, [...keys, 'nobody.png', 'nogroup', '']));
+    expect({ ...things.named(await library.tags.tagIdsFor(keys.map(idOf))), 'nobody.png': [], nogroup: [], '': [] })
+        .toEqual(await metadataDb.getEntityTagIdsForMany(directories, [...keys, 'nobody.png', 'nogroup', '']));
     expect(await library.tags.countUnused()).toBe(await metadataDb.countUnusedTags(directories));
     const names = [...TAG_NAMES, 'ALPHA', 'ölaf', 'nothing'];
     const byName = (/** @type {any[]} */ found) => found.map(f => [f.name, f.tag?.id ?? null]);
@@ -327,13 +335,13 @@ describe('library.tags vs. old store', () => {
         await both.unassign(keys[2], tagIds[3]);
         await both.unassign(keys[2], 'nobody');
         expect(await metadataDb.copyEntityTags(directories, keys[3], keys[4])).toBe('ok');
-        for (const tag of (await library.tags.tagIdsFor([keys[3]]))[keys[3]]) await library.tags.assign(keys[4], tag);
+        for (const tag of await tagIdsOf(keys[3])) await library.tags.assign(idOf(keys[4]), tag);
         expect(await metadataDb.copyEntityTags(directories, 'nobody.png', keys[4])).toBe('not_found');
         const movedOld = await metadataDb.moveEntityTags(directories, keys[5], keys[6]);
-        const moving = (await library.tags.tagIdsFor([keys[5]]))[keys[5]];
+        const moving = await tagIdsOf(keys[5]);
         for (const tag of moving) {
-            await library.tags.assign(keys[6], tag);
-            await library.tags.unassign(keys[5], tag);
+            await library.tags.assign(idOf(keys[6]), tag);
+            await library.tags.unassign(idOf(keys[5]), tag);
         }
         expect([...moving].sort()).toEqual([...movedOld.moved].sort());
 
@@ -375,18 +383,17 @@ describe('library.tags vs. old store', () => {
             }
         };
         expect(await feedIds(since => library.tags.changes(since, { limit: 7 }))).toEqual(await feedIds(since => metadataDb.getTagChangesSince(directories, since, { limit: 7 })));
-        const entityIds = async (/** @type {(c: any) => Promise<any>} */ read, /** @type {any} */ start) => {
+        const changed = async (/** @type {(page: any) => Promise<any>} */ after, /** @type {any} */ start) => {
             const ids = new Set();
-            let cursors = { sinceSeq: start.seq, sinceGroupsVersion: start.groupsVersion };
-            for (;;) {
-                const page = await read(cursors);
+            for (let page = start; ;) {
+                page = await after(page);
                 expect(page.reset).toBe(false);
                 for (const id of page.ids) ids.add(id);
                 if (!page.hasMore) return [...ids].sort();
-                cursors = { sinceSeq: page.seq, sinceGroupsVersion: page.groupsVersion };
             }
         };
-        expect(await entityIds(c => library.tags.entityChanges(c, { limit: 4 }), entityEnds[1])).toEqual(await entityIds(c => metadataDb.getEntityTagChangesSince(directories, c, { limit: 4 }), entityEnds[0]));
+        const oldChanged = await changed(({ seq, groupsVersion }) => metadataDb.getEntityTagChangesSince(directories, { sinceSeq: seq, sinceGroupsVersion: groupsVersion }, { limit: 4 }), entityEnds[0]);
+        expect(await changed(({ seq }) => library.tags.entityChanges(seq, { limit: 4 }), { seq: entityEnds[1] })).toEqual(oldChanged.map(key => String(idOf(key))).sort());
         expect((await library.tags.changes('x', { limit: 5 })).reset).toBe(true);
         expect((await library.tags.changes(Number.MAX_SAFE_INTEGER, { limit: 5 })).reset).toBe(true);
     });
@@ -582,7 +589,7 @@ describe('tags reorder pass', () => {
         await library.tags.lane(() => library.tags.passStep());
         const unwalked = (await library.store.tagPage({ sort: 1, unstamped: (await library.store.tagPass()).pass, limit: 100 })).ids;
         const behind = (await library.tags.tagKeys(unwalked.slice(-3))).map(String);
-        for (const key of ['c0.png', 'c1.png', 'c2.png', 'c3.png', 'c4.png', 'c5.png']) for (const tag of behind) await library.tags.assign(key, tag);
+        for (const key of ['c0.png', 'c1.png', 'c2.png', 'c3.png', 'c4.png', 'c5.png']) for (const tag of behind) await library.tags.assign(idOf(key), tag);
         await library.tags.create({ id: 'made-meanwhile', name: 'made meanwhile' });
         while ((await library.store.tagPass()).phase === 0) await library.tags.lane(() => library.tags.passStep());
         const walked = await library.store.tagPass();

@@ -5,7 +5,7 @@
  * @typedef {{ id: string, name: string, thing: string }} ShownFolder the folder a folder case lists
  */
 
-/** @typedef {{id:string, isGroup:boolean, version:number|null, favHash:number, tagIdsHash:number, contentHash:number, date_added:number, create_date:number|null, date_last_chat:number, chat_size:number, data_size:number, chat:string|null}} HashRow */
+/** @typedef {{id:string, type:'character'|'history', version:number, tagIdsHash:number, date_added:number, create_date:number|null, date_last_chat:number, chat_size:number, data_size:number}} HashRow */
 
 /**
  * @param {ArrayBuffer} buffer
@@ -34,21 +34,14 @@ export function deserializeQueryHashesBinary(buffer) {
         const rows = [];
         for (let i = 0; i < rowCount; i++) {
             const flags = view.getUint8(offset); offset += 1;
-            const isGroup = (flags & 0b1) !== 0;
+            const type = (flags & 0b1) !== 0 ? 'history' : 'character';
             const hasCreateDate = (flags & 0b10) !== 0;
 
             const idLen = view.getUint16(offset, true); offset += 2;
             const id = decoder.decode(new Uint8Array(buffer, offset, idLen)); offset += idLen;
 
-            let version = null, favHash = 0, tagIdsHash = 0, contentHash = 0;
-            if (isGroup) {
-                favHash = view.getUint32(offset, true); offset += 4;
-                tagIdsHash = view.getUint32(offset, true); offset += 4;
-                contentHash = view.getUint32(offset, true); offset += 4;
-            } else {
-                version = view.getFloat64(offset, true); offset += 8;
-                tagIdsHash = view.getUint32(offset, true); offset += 4;
-            }
+            const version = view.getFloat64(offset, true); offset += 8;
+            const tagIdsHash = view.getUint32(offset, true); offset += 4;
 
             const date_added = view.getFloat64(offset, true); offset += 8;
             const createDateRaw = view.getFloat64(offset, true); offset += 8;
@@ -56,13 +49,9 @@ export function deserializeQueryHashesBinary(buffer) {
             const chat_size = view.getFloat64(offset, true); offset += 8;
             const data_size = view.getFloat64(offset, true); offset += 8;
 
-            const chatLen = view.getUint16(offset, true); offset += 2;
-            const chat = chatLen > 0 ? decoder.decode(new Uint8Array(buffer, offset, chatLen)) : null;
-            offset += chatLen;
-
             rows.push({
-                id, isGroup, version, favHash, tagIdsHash, contentHash,
-                date_added, create_date: hasCreateDate ? createDateRaw : null, date_last_chat, chat_size, data_size, chat,
+                id, type, version, tagIdsHash,
+                date_added, create_date: hasCreateDate ? createDateRaw : null, date_last_chat, chat_size, data_size,
             });
         }
         return rows;

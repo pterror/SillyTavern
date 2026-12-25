@@ -32,7 +32,7 @@ describe('characters folder scan on watch start', () => {
         const formats = ['webp', 'jpeg'];
         const keys = formats.map(format => `legacy-${format}.png`);
         for (const [i, key] of keys.entries()) {
-            await lib.writeCard(directories, key, JSON.stringify({ name: key }));
+            await lib.writeCard({ avatar: key }, JSON.stringify({ name: key }));
             fs.writeFileSync(path.join(directories.characters, key), nativeCard(formats[i]).card);
         }
         const ids = await lib.ids(TYPE.character, keys);
@@ -54,9 +54,10 @@ describe('characters folder scan on watch start', () => {
     test('imports dropped and changed files and keeps converted ones', async () => {
         const { TYPE } = await import('../src/library-codes.js');
         const { watchDroppedCharacters } = await import('../src/endpoints/characters.js');
+        const { deleteCharacters } = await import('../src/bin.js');
         const lib = user.store.lib;
-        await lib.deleteEntity(TYPE.character, 'Bob.png');
-        await lib.deleteEntity(TYPE.character, 'Cara.png');
+        const deleted = await lib.ids(TYPE.character, ['Bob.png', 'Cara.png']);
+        await deleteCharacters(user.store, user.directories, deleted, { actor: { user: 'u', session: null } });
         fs.writeFileSync(path.join(user.directories.characters, 'Cara.png'), await cardPng('New Cara'));
         fs.writeFileSync(path.join(user.directories.characters, 'Dropped.png'), await cardPng('Dropped'));
 

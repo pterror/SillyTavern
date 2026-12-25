@@ -6,10 +6,8 @@ import { afterAll, test } from 'bun:test';
 
 import { nameStylesFeature } from '@st/name-styles/server';
 import { NO_NAME_STYLE_ID, nameStyleCss } from '@st/protocol/name-styles';
-import { NAME_STYLE_FIELD, TYPE } from './library-codes.js';
+import { FIELD, NAME_STYLE_FIELD, TYPE } from './library-codes.js';
 import { fontsDirectory, storedImagesDirectory, nameStylesPorts } from './name-styles-store.js';
-import { writeDrafts } from './settings-model/model-store.js';
-import { draft } from './settings-model/entity-draft.js';
 import { bookmarkNameStyleDeletes } from './bookmark-name-styles.js';
 import { write as writeCard } from './character-card-parser.js';
 import { cardParts } from './library-engine.js';
@@ -62,7 +60,7 @@ async function importWorld(file, name) {
  * @param {string} book
  * @param {number} uid
  */
-const entryOf = async (book, uid) => String((await lib.ids(TYPE.entry, [`${book}:${uid}`]))[0]);
+const entryOf = async (book, uid) => String((await lib.ids(TYPE.place, [`${book}:${uid}`]))[0]);
 
 /**
  * @param {string[]} things
@@ -82,7 +80,8 @@ test('stores an entry style sanitized on every write', async () => {
         },
     }, 'Sanitized');
     const entry = await entryOf(book, 0);
-    const [stored] = await lib.entities([BigInt(entry)], { fields: [NAME_STYLE_FIELD], lists: [] });
+    const [{ entry: own }] = await lib.store.worldQuery('places', { ids: [BigInt(entry)] });
+    const [stored] = await lib.entities([own], { fields: [NAME_STYLE_FIELD], lists: [] });
     assert.deepEqual(JSON.parse(stored.values[0].json), { rest: [{ property: 'color', value: 'teal' }] });
     const declarationsChange = await set({ thing: entry }, 'wordHover', [{ property: 'text-shadow', value: '0 0 2px gold' }, { property: 'width', value: '9px' }]);
     assert.deepEqual(declarationsChange.own, ['nameStyles.nameStyle', 'nameStyles.rendered']);
@@ -105,7 +104,7 @@ test('resolves styles from theme, world and shared styles, then the item', async
     await set({ shared: { id: everywhere, world: null } }, 'rest', [{ property: 'font-weight', value: '300' }]);
     await act('nameStyles.use', { thing: a, shared: everywhere, before: null });
     await set({ thing: a }, 'selected', red);
-    const nameStyle = (await renderedNameStyles([a, b, book]));
+    const nameStyle = await renderedNameStyles([a, b, book]);
     assert.deepEqual(nameStyle[a].layers, {
         rest: [{ property: 'font-style', value: 'italic' }, { property: 'color', value: 'gold' }, { property: 'font-weight', value: '300' }],
         selected: red,
@@ -187,18 +186,13 @@ test('stores world fonts once by hash and exports them with the world', async ()
     assert.deepEqual(moved[0].nameStyle, { rest: [{ property: 'color', value: 'plum' }] });
 });
 
-test('keeps character and persona styles through their own writes', async () => {
-    await writeDrafts(lib, [draft(TYPE.persona, 'p.png', { name: 'Ilse' })]);
-    const persona = String((await lib.ids(TYPE.persona, ['p.png']))[0]);
-    await set({ thing: persona }, 'rest', red);
-    await writeDrafts(lib, [draft(TYPE.persona, 'p.png', { name: 'Ilse Varro' })]);
-    assert.deepEqual((await renderedNameStyles([persona]))[persona].layers.rest, red);
+test('keeps character styles through their own writes', async () => {
     const card = name => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name, data: { name, first_mes: 'Hi.', alternate_greetings: [], extensions: {} } });
     await writeLibraryCard(user, 'c.png', card('Wren'), writeCard(image, card('Wren')));
     const character = String((await lib.ids(TYPE.character, ['c.png']))[0]);
     assert.deepEqual((await renderedNameStyles([character]))[character], null);
     await set({ thing: character }, 'rest', red);
-    await writeLibraryCard(user, 'c.png', card('Wren Vell'), writeCard(image, card('Wren Vell')));
+    await lib.writeCard(BigInt(character), card('Wren Vell'));
     assert.deepEqual((await renderedNameStyles([character]))[character].layers.rest, red);
     const [stored] = await lib.entities([BigInt(character)]);
     assert.equal(JSON.stringify(cardParts(stored)).includes('nameStyle'), false);
@@ -347,10 +341,10 @@ test('crops a thumbnail from the item picture or another image', async () => {
     await act('nameStyles.useOwnPicture', { thing: a });
     assert.deepEqual((await renderedNameStyles([a]))[a].picture, { before: true, after: false, crop: null, image: null });
 
-    assert.equal('ok', await worlds.setPicture(who, book, a, upload('own.png', image)));
+    assert.ok('undo' in await worlds.setPicture(who, book, a, upload('own.png', image), 'everywhere'));
     await act('nameStyles.open', { thing: a });
     assert.equal((await nameStyles.feature.views['nameStyles.nameStyle'](context)).picture.own, `/stored-images/${id}`);
-    assert.equal('ok', await worlds.setPicture(who, book, null, upload('world.png', image)));
+    assert.equal('ok', await worlds.setPicture(who, book, null, upload('world.png', image), 'everywhere'));
     await act('nameStyles.open', { thing: book });
     assert.equal((await nameStyles.feature.views['nameStyles.nameStyle'](context)).picture.own, `/stored-images/${id}`);
 
@@ -452,13 +446,13 @@ test('lists, renames and deletes user shared styles in theme settings', async ()
     assert.equal((await nameStyles.feature.views['nameStyles.theme'](context)).shared.some(s => s.id === shared.id), false);
 });
 
-test('stores tag and group styles by entity id', async () => {
+test('stores the styles of tags and chats by entity id', async () => {
     await lib.tags.create({ id: 'rogue', name: 'Rogue' });
-    await lib.writeGroup({ id: 'party', name: 'Party', members: [] });
+    const party = lib.nextId++;
+    await lib.store.commit([{ kind: 'entityCreate', entity: party, type: TYPE.history, key: String(party), added: 0 }, { kind: 'textValue', entity: party, field: FIELD.name, text: 'Party' }]);
     const [tag] = await lib.tags.definitions(await lib.ids(TYPE.tag, ['rogue']));
-    const [group] = await lib.groups(['party']);
-    const things = { tag: String(tag?.thing), group: String(group?.thing) };
-    assert.deepEqual(things, { tag: String((await lib.ids(TYPE.tag, ['rogue']))[0]), group: String((await lib.ids(TYPE.group, ['party']))[0]) });
+    const things = { tag: String(tag?.thing), history: String(party) };
+    assert.equal(things.tag, String((await lib.ids(TYPE.tag, ['rogue']))[0]));
     const teal = [{ property: 'color', value: 'teal' }];
     const own = async (/** @type {string} */ thing) => {
         const [stored] = await lib.entities([BigInt(thing)], { fields: [NAME_STYLE_FIELD], lists: [] });
@@ -476,11 +470,7 @@ test('stores tag and group styles by entity id', async () => {
 
     await lib.tags.edit('rogue', { name: 'Rogue II', folder_type: 'OPEN' });
     await lib.writeTag({ id: 'rogue', name: 'Rogue III' });
-    await lib.updateGroup('party', g => Object.assign(g, { name: 'Party II' }));
-    await lib.writeGroup({ id: 'party', name: 'Party III', members: [], thing: '1' });
     assert.deepEqual(await own(things.tag), { rest: teal });
-    assert.deepEqual(await own(things.group), { rest: teal });
-    assert.equal((await lib.groups(['party']))[0]?.thing, things.group);
 
     await lib.tags.edit('rogue', { color: 'red', color2: 'navy' });
     assert.deepEqual(await own(things.tag), { rest: [{ property: 'background-color', value: 'red' }, { property: 'color', value: 'navy' }] });

@@ -4,16 +4,18 @@ import { test } from 'bun:test';
 import { nextSpeakers, SpeakerUnknown } from './next-speakers.js';
 import { CHOOSING } from './present.js';
 
-const person = (/** @type {string} */ name, muted = false) => ({ id: BigInt(name.length), avatar: `${name}.png`, name, muted });
+const NAMES = ['Ada', 'Bo Barnes', 'Cy', 'Mute', 'Guest'];
+const person = (/** @type {string} */ name, muted = false) => ({ id: BigInt(NAMES.indexOf(name) + 1), avatar: `${name}.png`, name, muted });
 const ada = person('Ada');
 const bo = person('Bo Barnes');
 const cy = person('Cy');
 const mute = person('Mute', true);
 
-const by = (/** @type {import('./present.js').Person} */ { avatar, name }, mes = 'Hm.') => ({ name, mes, is_user: false, original_avatar: avatar });
-const user = (mes = 'Hello.') => ({ name: 'You', mes, is_user: true });
-const system = { name: 'System', mes: 'Ada and Cy are here.', is_user: false, is_system: true };
-const unnamed = { name: 'Ada', mes: 'Who wrote this?', is_user: false };
+const by = (/** @type {import('./present.js').Person} */ { id, name }, mes = 'Hm.') => ({ name, mes, is_user: false, speaker: String(id) });
+const user = (mes = 'Hello.') => ({ name: 'You', mes, is_user: true, speaker: '90' });
+const system = { name: 'System', mes: 'Ada and Cy are here.', is_user: false, is_system: true, speaker: 'nobody' };
+const narrated = { name: 'Narrator', mes: 'Rain falls.', is_user: false, speaker: 'nobody' };
+const unnamed = { name: 'Ada', mes: 'Who wrote this?', is_user: false, speaker: 'unknown' };
 
 /**
  * @param {string} type
@@ -21,13 +23,13 @@ const unnamed = { name: 'Ada', mes: 'Who wrote this?', is_user: false };
  */
 async function chosen(type, { people = [ada, bo, cy], speaker = null, choosing = CHOOSING.natural, allowSelf = false, chat = [], typed = '', talks = {}, random = 0.99 }) {
     const rolls = Array.isArray(random) ? [...random] : [];
-    const present = /** @type {any} */ ({ people, several: people.length > 1, speaker, choosing, allowSelf });
-    const speakers = await nextSpeakers(type, present, {
+    const present = /** @type {any} */ ({ people, several: people.length > 1, speaker });
+    const speakers = await nextSpeakers(type, present, /** @type {any} */ ({ choosing, allowSelf }), {
         said: { typed, up: async function* () { yield* [...chat].reverse(); } },
-        talkativeness: async () => new Map(Object.entries(talks)),
+        talkativeness: async () => new Map(Object.entries(talks).map(([name, talk]) => [BigInt(NAMES.indexOf(name) + 1), talk])),
         random: () => rolls.shift() ?? (typeof random === 'number' ? random : 0.99),
     });
-    return speakers.map(({ avatar }) => avatar.replace('.png', ''));
+    return speakers.map(({ id }) => NAMES[Number(id) - 1]);
 }
 
 test('whoever is asked speaks alone, also muted or from outside', async () => {
@@ -67,12 +69,12 @@ test('natural order: those named speak first, in the order named', async () => {
 });
 
 test('natural order: the others speak by talkativeness, someone always does', async () => {
-    const talks = { 'Ada.png': 1, 'Bo Barnes.png': 0, 'Cy.png': 0.4 };
+    const talks = { Ada: 1, 'Bo Barnes': 0, Cy: 0.4 };
     // Two rolls shuffle three people, then each gets one.
     assert.deepEqual((await chosen('normal', { typed: 'Hello.', talks, random: [0.99, 0.99, 0.9, 0.9, 0.9] })), ['Ada']);
     assert.deepEqual((await chosen('normal', { typed: 'Hello.', talks, random: [0.99, 0.99, 0.9, 0.9, 0.3] })), ['Ada', 'Cy']);
     assert.deepEqual((await chosen('normal', { typed: 'Hello.', random: [0.99, 0.99, 0.4, 0.6, 0.6] })), ['Ada'], 'half the time where it isn\'t set');
-    assert.deepEqual((await chosen('normal', { typed: 'Hello.', talks: { 'Ada.png': 0, 'Bo Barnes.png': 0, 'Cy.png': 0.1 }, random: 0.99 })), ['Cy'], 'one of those who talk at all');
+    assert.deepEqual((await chosen('normal', { typed: 'Hello.', talks: { Ada: 0, 'Bo Barnes': 0, Cy: 0.1 }, random: 0.99 })), ['Cy'], 'one of those who talk at all');
 });
 
 test('natural order: nobody answers themselves unless allowed', async () => {
@@ -85,7 +87,7 @@ test('natural order: nobody answers themselves unless allowed', async () => {
 test('swipe and continue: whoever wrote the message, by id', async () => {
     for (const type of ['swipe', 'continue']) {
         assert.deepEqual(await chosen(type, { chat: [by(ada), user(), { ...by(bo), name: 'Ada' }] }), ['Bo Barnes']);
-        assert.deepEqual(await chosen(type, { chat: [by(cy), user(), system] }), ['Cy'], 'passing over the user and the system');
+        assert.deepEqual(await chosen(type, { chat: [by(cy), user(), system, narrated] }), ['Cy'], 'passing over the user, the system and the narrator');
         assert.deepEqual(await chosen(type, { chat: [user()], random: 0 }), ['Ada'], 'anyone where nobody has spoken');
         await assert.rejects(chosen(type, { chat: [by(cy), unnamed] }), SpeakerUnknown);
     }

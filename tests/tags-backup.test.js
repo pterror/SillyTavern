@@ -1,13 +1,14 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from 'bun:test';
 import path from 'node:path';
-import { Buffer } from 'node:buffer';
+
+import { NamedThings } from './tag-store-reads.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
+/** @type {NamedThings} */
+let things;
 /** @type {typeof import('./converted-user.fixture.js')} */
 let fixture;
-/** @type {import('../src/character-card-parser.js').write} */
-let writeCard;
 /** @type {import('node:http').Server} */
 let server;
 let baseUrl;
@@ -15,15 +16,8 @@ let baseUrl;
 /** @type {import('../src/users.js').UserDirectoryList} */
 let directories;
 
-const BLANK_PNG = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-    'base64',
-);
-
 beforeAll(async () => {
-
     fixture = await import('./converted-user.fixture.js');
-    ({ write: writeCard } = await import('../src/character-card-parser.js'));
     const { router: tagsRouter } = await import('../src/endpoints/tags.js');
     const { router: charactersRouter } = await import('../src/endpoints/characters.js');
 
@@ -44,6 +38,7 @@ beforeAll(async () => {
 afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
+    things = new NamedThings();
     user = await fixture.emptyUser('st-tags-backup-test-');
     directories = user.directories;
     globalThis.DATA_ROOT = user.dataRoot;
@@ -75,20 +70,20 @@ function cardJson(avatar) {
 
 /** @param {string} avatar */
 async function seedCharacter(avatar) {
-    await fixture.writeCardWithImage(user, avatar, cardJson(avatar), writeCard(BLANK_PNG, cardJson(avatar)));
+    things.set(avatar, (await user.store.lib.writeCard({ avatar }, cardJson(avatar))).id);
 }
 
-/** @param {string} id */
-async function seedGroup(id) {
-    await user.store.lib.writeGroup({ id, name: `Group ${id}`, members: [], fav: false });
+/** @param {string} name */
+async function seedHistory(name) {
+    things.set(name, await fixture.writeHistory(user.store.lib, { name }));
 }
 
 /**
- * @param {string} id
+ * @param {string} name
  * @param {string[]} tagIds
  */
-async function assign(id, tagIds) {
-    for (const tagId of tagIds) expect((await user.store.lib.tags.assign(id, tagId)).result).toBe('ok');
+async function assign(name, tagIds) {
+    for (const tagId of tagIds) expect((await user.store.lib.tags.assign(things.id(name), tagId)).result).toBe('ok');
 }
 
 describe('POST /api/tags/backup', () => {
@@ -99,15 +94,15 @@ describe('POST /api/tags/backup', () => {
         await seedCharacter('Alice.png');
         await seedCharacter('Bob.png');
         await seedCharacter('Carol.png');
-        await seedGroup('1001');
+        await seedHistory('Trio');
         await assign('Alice.png', ['a', 'b']);
         await assign('Bob.png', ['c']);
-        await assign('1001', ['a']);
+        await assign('Trio', ['a']);
 
         const { status, body } = await post('/api/tags/backup', {});
         expect(status).toBe(200);
         expect(body.tags.map(tag => tag.id).sort()).toEqual(['a', 'b', 'c']);
-        expect(body.tag_map).toEqual({ 'Alice.png': ['a', 'b'], 'Bob.png': ['c'], 1001: ['a'] });
+        expect(body.tag_map).toEqual({ 'Alice.png': ['a', 'b'], 'Bob.png': ['c'], [`history-${things.id('Trio')}`]: ['a'] });
     });
 
     test('merges an entity spanning several batches into one entry', async () => {

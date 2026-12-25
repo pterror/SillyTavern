@@ -1,7 +1,7 @@
 import { createSignal, createStore, flush, reconcile } from 'solid-js';
 import type { Accessor, Signal } from 'solid-js';
 import { REF, rootKey } from '@st/protocol';
-import type { ActionAnswer, ChatOwner, FieldChange, ViewPush } from '@st/protocol';
+import type { ActionAnswer, FieldChange, ViewPush } from '@st/protocol';
 import type { Upload } from '@st/protocol/upload';
 import { isNameStyles } from './name-styles.ts';
 import type { NameStyleSheet } from './name-styles.ts';
@@ -20,9 +20,9 @@ export type Client = {
     // Resolves once every key's newest value is answered, resending any the server rejected. True if all were taken.
     flush(): Promise<boolean>;
     view<T>(key: string): Accessor<T | undefined>;
-    // Call after `session()` changes: reopens every view in the new session. `chat` is sent first as `chat.open` or
-    // `chat.close`; if undefined, the server keeps its current chat.
-    sessionMoved: (chat?: ChatOwner | null) => Promise<void>;
+    // Call after `session()` changes: reopens every view in the new session. `chat`, a history's id, is sent first as
+    // `chat.open` or `chat.close`; if undefined, the server keeps its current chat.
+    sessionMoved: (chat?: string | null) => Promise<void>;
     reread: (key: string) => Promise<void>;
     // Read version of the view; 0 until first read.
     version: (key: string) => number;
@@ -35,8 +35,9 @@ export type PageWindow = {
     client(session: string): Client;
     // Forgets the client of `session` (e.g. its tab closed); it is left out of later `window.sync` calls.
     release(session: string): void;
-    // Client whose session is re-read from `session()` on every request. `chat()` is sent with `window.sync`.
-    follow(session: () => string, chat: () => ChatOwner | null): Client;
+    // Client whose session is re-read from `session()` on every request. `chat()`, a history's id, is sent with
+    // `window.sync`.
+    follow(session: () => string, chat: () => string | null): Client;
     receive(push: ViewPush): void;
     // Call when connected to a server that knows nothing about the window. Sends `window.sync` (held hashes and open
     // views) before it returns, and resolves once the server has pushed what is missing.
@@ -285,14 +286,14 @@ export function createWindow({ act, home, nameStyleSheet }: WindowOptions): Page
     type Shown = {
         session: () => string;
         keys: Set<string>;
-        chat: (() => ChatOwner | null) | null;
+        chat: (() => string | null) | null;
         moved: () => void;
     };
     const clients: Shown[] = [];
     const shownBy = new WeakMap<Client, Shown>();
 
     const sync = async () => {
-        const sessions: Record<string, { views: string[]; chat?: ChatOwner | null }> = {};
+        const sessions: Record<string, { views: string[]; chat?: string | null }> = {};
         for (const each of clients) {
             const session = each.session();
             const into = (sessions[session] ??= { views: [] });
@@ -310,7 +311,7 @@ export function createWindow({ act, home, nameStyleSheet }: WindowOptions): Page
         }
     };
 
-    const makeClient = (session: () => string, chat: (() => ChatOwner | null) | null): Client => {
+    const makeClient = (session: () => string, chat: (() => string | null) | null): Client => {
         const [moves, setMoves] = createSignal(0);
         const mine: Shown = { session, keys: new Set(), chat, moved: () => setMoves((count) => count + 1) };
         // `session()` is not reactive; reading `moves()` here reruns view accessors after `moved()`.
@@ -380,8 +381,8 @@ export function createWindow({ act, home, nameStyleSheet }: WindowOptions): Page
             },
             async sessionMoved(shownChat) {
                 mine.moved();
-                if (shownChat !== undefined)
-                    await post(session(), shownChat ? 'chat.open' : 'chat.close', shownChat ?? {});
+                if (shownChat === null) await post(session(), 'chat.close', {});
+                else if (shownChat !== undefined) await post(session(), 'chat.open', { history: shownChat });
                 await Promise.all([...mine.keys].map(open));
             },
             reread: open,

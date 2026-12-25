@@ -97,7 +97,7 @@ test("shows the user's stats the view names", () => {
 
 test("shows a character's stats, since its first chat, without the old stats file", () => {
     const stand = mount();
-    stand.push({ of: 'character', avatar: 'rex.png', counts: { ...counts, firstChat: Date.now() - 3 * 86_400_000 } });
+    stand.push({ of: 'character', character: '7', counts: { ...counts, firstChat: Date.now() - 3 * 86_400_000 } });
     expect(heading(stand.host)).toBe('Character Stats');
     expect(facts(stand.host)[0]).toEqual(['First Interaction', '3 days ago']);
     expect(stand.host.querySelector('time')?.getAttribute('datetime')).toMatch(/^\d{4}-\d\d-\d\dT/);

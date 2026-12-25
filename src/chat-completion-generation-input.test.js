@@ -23,30 +23,34 @@ rememberOpenRouterModels([]);
 const { createLlamaCppPropsCheck } = await import('./llamacpp-props.js');
 const { writeBack } = await import('./token-count-store.js');
 
-const { convertedUser, writeLibraryCard, saveBranch, loadBranch, chatContextOf } = await import('../tests/converted-user.fixture.js');
+const { convertedUser, writeLibraryCard, saveBranch, loadBranch, replyAsked, treeOf } = await import('../tests/converted-user.fixture.js');
 
 const user = await convertedUser('st-chat-completion-generation-input-test-');
 const { directories } = user;
 globalThis.DATA_ROOT = user.dataRoot;
 const { newSessionKey } = await import('./chat-engine.js');
+const { TYPE } = await import('./library-codes.js');
+const { statementKey } = await import('./held.js');
+
+/** @typedef {import('../tests/converted-user.fixture.js').People} People */
 
 /**
- * @param {{ avatar?: string, group?: string }} owner
+ * @param {People} people
  * @param {string} [name]
  */
-async function ctxOf(owner, name) {
-    const session = name === undefined ? newSessionKey() : (await loadBranch(user.store, owner, name)).branch.session;
-    return chatContextOf(user.store, owner, session);
+async function ctxOf(people, name) {
+    const session = name === undefined ? newSessionKey() : (await loadBranch(user.store, people, name)).branch.session;
+    const { chat: chatContext, speaker } = await replyAsked(user, people, { session });
+    return { chatContext, speaker };
 }
 
 /**
  * Chat context for branch `name`, positioned at its last message as the page sends it.
- * @param {{ avatar?: string, group?: string }} owner
+ * @param {People} people
  * @param {string} name
  */
-async function atBranch(owner, name) {
-    const { branch } = await loadBranch(user.store, owner, name);
-    return { chatContext: await chatContextOf(user.store, owner, branch.session), nodeId: branch.leaf_id };
+async function atBranch(people, name) {
+    return { ...await ctxOf(people, name), nodeId: (await loadBranch(user.store, people, name)).branch.leaf_id };
 }
 
 async function writeLorebook(name, entries) {
@@ -93,15 +97,17 @@ async function writeCharacter(avatar, overrides = {}) {
     return avatar;
 }
 
+/** @returns {Promise<string>} the id of a character the user plays */
+const personaOf = async (/** @type {string} */ name, /** @type {string} */ description) => String((await user.store.lib.writeCard(
+    { avatar: `${name}.png` }, JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name, description, data: { name, description } }))).id);
+const tester = await personaOf('Tester', 'A curious {{user}}.');
+
 function buildSettingsFixture() {
     return {
         username: 'Tester',
-        persona: 'Tester.png',
+        persona: tester,
         main_api: 'openai',
         power_user: {
-            persona_data: {
-                'Tester.png': { description: 'A curious {{user}}.', position: 1 },
-            },
             pin_examples: false,
             prefer_character_prompt: true,
             prefer_character_jailbreak: false,
@@ -155,7 +161,7 @@ async function gemmaModelCountsWithGemma() {
         { name: 'Gem', is_user: false, mes: 'Hi.', send_date: 1, extra: {} },
     ]);
 
-    const input = await resolveChatCompletionGenerationInput(directories, { avatar, ...await atBranch({ avatar }, 'gem-chat') });
+    const input = await resolveChatCompletionGenerationInput(directories, { ...await atBranch({ avatar }, 'gem-chat') });
 
     const message = { role: 'user', content: 'Antidisestablishmentarianism, naïveté and 東京 split differently.' };
     const gemmaCount = (await encodeTextByLocalTokenizerType('gemma', `${message.role}\n\n${message.content}`)).length;
@@ -213,7 +219,7 @@ async function storedCountsSkipTextOnlyMessages() {
         const generate = async () => {
             stub.tokenizeBodies.length = 0;
             const input = await resolveChatCompletionGenerationInput(directories, {
-                avatar, ...await atBranch({ avatar }, 'stow-chat'), type: 'normal',
+                ...await atBranch({ avatar }, 'stow-chat'), type: 'normal',
                 llamaCppProps: createLlamaCppPropsCheck({ reuse: false }),
             });
             const prepared = await buildChatCompletionPrompt({ ...input, canUseToolsOverride: true });
@@ -242,24 +248,22 @@ async function storedCountsSkipTextOnlyMessages() {
 }
 
 async function historyMacrosAsTheirWritersWroteThem() {
-    const settings = buildSettingsFixture();
-    settings.power_user.personas = { 'Tester.png': 'Tester', 'Sam.png': 'Sam' };
-    settings.power_user.persona_data['Sam.png'] = { description: 'Sam is short.' };
-    writeAllSettings(directories, settings);
+    writeAllSettings(directories, buildSettingsFixture());
+    const sam = await personaOf('Sam', 'Sam is short.');
     const avatar = await writeCharacter('Quill.png', { name: 'Quill', data: { name: 'Quill', first_mes: 'Welcome, {{user}}.' } });
     await saveBranch(user.store, { avatar }, 'quill-chat', [
         { chat_metadata: {} },
         { name: 'Quill', is_user: false, mes: 'Welcome, {{user}}.', send_date: 1, extra: {} },
-        { name: 'Sam', is_user: true, persona: 'Sam.png', mes: 'I am {{user}}, I rolled {{roll:d20}}.', send_date: 2, extra: {} },
+        { name: 'Sam', is_user: true, speaker: sam, mes: 'I am {{user}}, I rolled {{roll:d20}}.', send_date: 2, extra: {} },
         { name: 'Quill', is_user: false, mes: 'A model wrote {{user}} and {{char}}.', send_date: 3, extra: { api: 'openai', model: 'gpt-4o' } },
-        { name: 'Quill', is_user: false, persona: 'Sam.png', mes: 'Edited for {{user}}.', send_date: 4, extra: { api: 'openai', model: 'gpt-4o', generated: [] } },
+        { name: 'Quill', is_user: false, persona: sam, mes: 'Edited for {{user}}.', send_date: 4, extra: { api: 'openai', model: 'gpt-4o', generated: [] } },
     ]);
     const input = await resolveChatCompletionGenerationInput(directories, {
-        avatar, ...await atBranch({ avatar }, 'quill-chat'), type: 'normal', userMessageText: 'And {{char}}?', userMessageExtra: {},
+        ...await atBranch({ avatar }, 'quill-chat'), type: 'normal', userMessage: { name: 'Tester', is_user: true, speaker: tester, mes: 'And {{char}}?', extra: {} },
     });
     const { chat } = await buildChatCompletionPrompt(input);
     const history = /** @type {{ role: string, content: string }[]} */ (chat).map(message => message.content);
-    for (const sent of ['Welcome, Tester.', 'I am Sam, I rolled {{roll:d20}}.', 'A model wrote {{user}} and {{char}}.', 'Edited for Sam.', 'And Quill?']) {
+    for (const sent of ['Welcome, Tester.', 'Sam: I am Sam, I rolled {{roll:d20}}.', 'A model wrote {{user}} and {{char}}.', 'Edited for Sam.', 'And Quill?']) {
         assert.ok(history.includes(sent), `the prompt sends "${sent}": ${JSON.stringify(history)}`);
     }
     writeAllSettings(directories, buildSettingsFixture());
@@ -292,12 +296,12 @@ async function run() {
     await saveBranch(user.store, { avatar: ownerId }, branchName, [
         { chat_metadata: {} },
         { name: 'Rex', is_user: false, mes: 'Hello there, traveler.', send_date: 1, extra: {} },
-        { name: 'Tester', is_user: true, mes: 'Hi Rex, nice to meet you.', send_date: 2, extra: {} },
+        { name: 'Tester', is_user: true, speaker: tester, mes: 'Hi Rex, nice to meet you.', send_date: 2, extra: {} },
         { name: 'Rex', is_user: false, mes: 'Likewise!', send_date: 3, extra: {} },
     ]);
 
     const input = await resolveChatCompletionGenerationInput(directories, {
-        avatar, ...await atBranch({ avatar }, branchName),
+        ...await atBranch({ avatar }, branchName),
         type: 'normal',
     });
 
@@ -307,8 +311,8 @@ async function run() {
     assert.equal(input.maxContext, 8192, 'maxContext from oai_settings.openai_max_context');
     assert.equal(input.maxTokens, 512, 'maxTokens from oai_settings.openai_max_tokens');
     assert.equal(input.squashSystemMessages, true);
-    assert.equal(input.personaDescription, 'A curious {{user}}.', 'personaDescription from power_user.persona_data');
-    assert.equal(input.personaDescriptionPosition, 1);
+    assert.equal(input.personaDescription, 'A curious {{user}}.', 'the description of whom the tab plays');
+    assert.equal(input.personaDescriptionPosition, 0);
     assert.equal(input.wiFormat, '{{worldInfo}}');
     const savedIds = buildSettingsFixture().oai_settings.prompts.map(p => p.identifier);
     assert.deepEqual(input.prompts.map(p => p.identifier).slice(0, savedIds.length), savedIds, 'saved prompts first');
@@ -321,22 +325,18 @@ async function run() {
     assert.equal(input.worldInfoCandidates.length, 2, 'worldInfoCandidates from globalSelect lorebook (wi1, wi2)');
     assert.equal(input.worldInfoCandidates[0].content, 'The ancient tower looms over the village.');
 
-    const { lib } = await (await import('./user-stores.js')).userStore(directories);
-    const refOf = async (uid) => {
-        const found = await lib.books.entryOf('TestLore', uid);
-        assert.equal(typeof found, 'object');
-        return { book: String(/** @type {any} */ (found).book), entry: String(/** @type {any} */ (found).id) };
-    };
+    const [testLore] = await user.store.lib.ids(TYPE.book, ['TestLore']);
+    const refOf = (/** @type {number} */ i) => ({ book: String(testLore), entry: String(input.worldInfoCandidates[i].id) });
     const storedMessages = (await loadBranch(user.store, { avatar }, branchName)).messages;
     const storedNodes = storedMessages.map(m => m.node_id);
     const { getStringHash } = await import('../public/scripts/hash-utils.js');
     assert.ok(input.activations, 'activations recorded');
     assert.deepEqual(input.activations.cut, []);
     const recorded = Object.fromEntries(input.activations.entries.map(e => [JSON.stringify(e.ref), e]));
-    const tower = recorded[JSON.stringify(await refOf('wi1'))];
+    const tower = recorded[JSON.stringify(refOf(0))];
     assert.equal(tower.reason, 'key');
     assert.deepEqual(tower.keys, [{ key: 'traveler', in: [{ node: storedNodes.at(-3), spans: [[13, 21]], of: getStringHash(storedMessages.at(-3).mes) }] }], 'activation key: node, spans and text hash');
-    const secret = recorded[JSON.stringify(await refOf('wi2'))];
+    const secret = recorded[JSON.stringify(refOf(1))];
     assert.deepEqual(secret.keys, [{ key: 'nice to meet', in: [{ node: storedNodes.at(-2), spans: [[8, 20]], of: getStringHash(storedMessages.at(-2).mes) }] }]);
     assert.deepEqual([secret.position, secret.depth, secret.role], [world_info_position.atDepth, WI_DEPTH_TEST_DEPTH, WI_DEPTH_TEST_ROLE]);
 
@@ -357,22 +357,18 @@ async function run() {
     assert.ok(!input.worldInfoAfter.includes(WI_DEPTH_TEST_CONTENT), '@Depth content not in worldInfoAfter');
 
     const overriddenWI = await resolveChatCompletionGenerationInput(directories, {
-        avatar, ...await atBranch({ avatar }, branchName), worldInfoCandidates: [],
+        ...await atBranch({ avatar }, branchName), worldInfoCandidates: [],
     });
     assert.deepEqual(overriddenWI.worldInfoCandidates, [], 'worldInfoCandidates override skips resolution');
 
-    const injected = await resolveChatCompletionGenerationInput(directories, {
-        avatar, ...await atBranch({ avatar }, branchName),
-        chatMetadata: {
-            script_injects: {
-                kept: { value: 'Stored at one.', position: extension_prompt_types.IN_CHAT, depth: 1, scan: false, role: extension_prompt_roles.USER },
-                filtered: { value: 'Filtered.', position: extension_prompt_types.IN_CHAT, depth: 1, scan: false, role: extension_prompt_roles.SYSTEM, filter: '{: /pass true :}' },
-            },
-        },
-    });
-    const kept = (injected.entries ?? []).find(entry => entry.key === 'script_inject_kept');
-    assert.deepEqual([kept?.position, kept?.depth, kept?.role, kept?.root.text], [extension_prompt_types.IN_CHAT, 1, extension_prompt_roles.USER, 'Stored at one.'], 'stored injections placed');
-    assert.ok(!(injected.entries ?? []).some(entry => entry.key === 'script_inject_filtered'), 'filtered injection skipped');
+    const { nodeId, ...ofBranch } = await atBranch({ avatar }, branchName);
+    const holder = { tree: await treeOf(user.store, { avatar }), at: nodeId, actor: { user: 'u', session: null } };
+    await user.store.chats.hold({ ...holder, set: { 'note:kept': { text: 'Stored at one.', position: 'chat', depth: 1, role: 'user' }, 'note:filtered': { text: 'Filtered.', filter: '{: /pass true :}' } } });
+    const injected = await resolveChatCompletionGenerationInput(directories, { ...ofBranch, nodeId });
+    await user.store.chats.hold({ ...holder, unset: ['note:kept', 'note:filtered'] });
+    const kept = (injected.entries ?? []).find(entry => entry.key === 'note:kept');
+    assert.deepEqual([kept?.position, kept?.depth, kept?.role, kept?.root.text], [extension_prompt_types.IN_CHAT, 1, extension_prompt_roles.USER, 'Stored at one.'], 'a note the point holds is placed');
+    assert.ok(!(injected.entries ?? []).some(entry => entry.key === 'note:filtered'), 'one a script decides on is not sent');
 
     assert.equal(input.messages.length, 3, 'messages from stored chat');
     assert.equal(input.messages[0].content, 'Likewise!', 'messages[0] is newest');
@@ -383,10 +379,10 @@ async function run() {
     assert.ok(!('is_user' in input.messages[0]), 'messages have no is_user');
 
     const withUserMessage = await resolveChatCompletionGenerationInput(directories, {
-        avatar, ...await atBranch({ avatar }, branchName),
-        userMessageText: 'What happens next, Rex?',
+        ...await atBranch({ avatar }, branchName),
+        userMessage: { name: 'Tester', is_user: true, mes: 'What happens next, Rex?', extra: {} },
     });
-    assert.equal(withUserMessage.messages.length, 4, 'userMessageText appends one message');
+    assert.equal(withUserMessage.messages.length, 4, 'userMessage appends one message');
     const appended = withUserMessage.messages[0];
     assert.equal(appended.role, 'user');
     assert.equal(appended.content, 'What happens next, Rex?');
@@ -398,9 +394,8 @@ async function run() {
     })();
     const dataUrl = `data:image/jpeg;base64,${jpegBuffer.toString('base64')}`;
     const withUserMessageExtra = await resolveChatCompletionGenerationInput(directories, {
-        avatar, ...await atBranch({ avatar }, branchName),
-        userMessageText: 'Look at this.',
-        userMessageExtra: { media: [{ url: dataUrl, type: 'image', source: 'upload' }], media_index: 0 },
+        ...await atBranch({ avatar }, branchName),
+        userMessage: { name: 'Tester', is_user: true, mes: 'Look at this.', extra: { media: [{ url: dataUrl, type: 'image', source: 'upload' }], media_index: 0 } },
         macroExtras: { imageInlining: true },
     });
     const appendedWithExtra = withUserMessageExtra.messages[0];
@@ -414,13 +409,14 @@ async function run() {
 
     fs.writeFileSync(path.join(directories.files, 'notes.txt'), 'The tower key is hidden under the loose stone.');
     const withFileExtra = await resolveChatCompletionGenerationInput(directories, {
-        avatar, ...await atBranch({ avatar }, branchName),
-        userMessageText: 'Check my notes.',
-        userMessageExtra: {
-            files: [
-                { url: '/user/files/notes.txt', size: 42, name: 'notes.txt', created: 1700000000000 },
-                { text: 'Also remember: the drawbridge is broken.', size: 10, name: 'inline.txt', created: 1700000000001 },
-            ],
+        ...await atBranch({ avatar }, branchName),
+        userMessage: {
+            name: 'Tester', is_user: true, mes: 'Check my notes.', extra: {
+                files: [
+                    { url: '/user/files/notes.txt', size: 42, name: 'notes.txt', created: 1700000000000 },
+                    { text: 'Also remember: the drawbridge is broken.', size: 10, name: 'inline.txt', created: 1700000000001 },
+                ],
+            },
         },
     });
     const appendedWithFileExtra = withFileExtra.messages[0];
@@ -448,7 +444,7 @@ async function run() {
     assert.equal(input.bias, '');
 
     const overridden = await resolveChatCompletionGenerationInput(directories, {
-        avatar, ...await atBranch({ avatar }, branchName),
+        ...await atBranch({ avatar }, branchName),
         macroExtras: { quietPrompt: 'Summarize the scene.', bias: '+happy' },
     });
     assert.equal(overridden.quietPrompt, 'Summarize the scene.', 'macroExtras is shallow-merged over the resolved object');
@@ -481,7 +477,7 @@ async function run() {
     biasFixture.power_user.user_prompt_bias = 'always speak in riddles';
     writeAllSettings(directories, biasFixture);
     const withBias = await resolveChatCompletionGenerationInput(directories, {
-        avatar, ...await atBranch({ avatar }, branchName),
+        ...await atBranch({ avatar }, branchName),
         type: 'normal',
     });
     assert.equal(
@@ -490,7 +486,7 @@ async function run() {
     );
 
     const withBiasContinue = await resolveChatCompletionGenerationInput(directories, {
-        avatar, ...await atBranch({ avatar }, branchName),
+        ...await atBranch({ avatar }, branchName),
         type: 'continue',
     });
     assert.equal(withBiasContinue.bias, '', 'continue: empty bias');
@@ -509,34 +505,22 @@ async function run() {
             data: { name: 'Zephyr', description: 'Zephyr is a chaotic weather spirit.', first_mes: 'Winds are shifting!' },
         });
 
-        const groupId = 'test-group-1';
-        const groupChatId = 'test-group-1-chat';
-        const groupMetadata = {
-            id: groupId,
-            name: 'Adventuring Party',
-            members: [nova, zephyr],
-            avatar_url: 'img/ai4.png',
-            allow_self_responses: false,
-            activation_strategy: 0,
-            generation_mode: 1,
-            disabled_members: [],
-            fav: false,
-            chat_id: groupChatId,
-            chats: [groupChatId],
-            auto_mode_delay: 5,
-            generation_mode_join_prefix: '',
-            generation_mode_join_suffix: '',
-        };
-        await user.store.lib.writeGroup(groupMetadata);
+        const everyones = { set: { key: 'name', equals: 'replies/definitions' }, aspect: 'value', value: 'unmuted' };
+        const ids = await user.store.lib.ids(TYPE.character, [nova, zephyr]);
+        const { tree } = await user.store.chats.start({
+            people: ids.flatMap(character => (character === null ? [] : [{ character }])),
+            set: { [statementKey(everyones)]: everyones }, actor: { user: 'u', session: null },
+        });
+        const party = { avatars: [nova, zephyr], tree: String(tree) };
 
-        await saveBranch(user.store, { group: groupId }, groupChatId, [
+        await saveBranch(user.store, party, 'party-chat', [
             { chat_metadata: {} },
             { name: 'Tester', is_user: true, mes: 'Hello, party!', send_date: 1, extra: {} },
             { name: 'Zephyr', is_user: false, mes: 'Winds are shifting!', send_date: 2, extra: {} },
         ]);
 
         const groupInput = await resolveChatCompletionGenerationInput(directories, {
-            avatar: nova, groupId, ...await atBranch({ group: groupId }, groupChatId),
+            ...await atBranch(party, 'party-chat'),
             type: 'normal',
         });
 
@@ -561,7 +545,7 @@ async function run() {
     {
         const mainLeafId = input.promptChat[input.promptChat.length - 1].node_id;
         const viaNodeId = await resolveChatCompletionGenerationInput(directories, {
-            avatar, chatContext: await ctxOf({ avatar }, branchName), nodeId: mainLeafId,
+            ...await ctxOf({ avatar }, branchName), nodeId: mainLeafId,
         });
         const withoutBookmarkLink = chat => chat.map(m => {
             const extra = { ...m.extra };
@@ -570,20 +554,12 @@ async function run() {
         });
         assert.deepEqual(withoutBookmarkLink(viaNodeId.promptChat), withoutBookmarkLink(input.promptChat), 'node_id resolves same history as branch_name');
         assert.equal(viaNodeId.resolvedNodeId, mainLeafId, 'resolvedNodeId is node_id');
-        assert.equal(viaNodeId.chatResolutionAmbiguous, false);
 
-        const ambiguous = await resolveChatCompletionGenerationInput(directories, {
-            avatar, chatContext: await ctxOf({ avatar }),
-        });
-        assert.equal(ambiguous.chatResolutionAmbiguous, true, 'no node_id with history: chatResolutionAmbiguous');
-        assert.equal(ambiguous.resolvedNodeId, null);
-        assert.equal(ambiguous.rawChatLength, 0, 'ambiguous: empty chat');
+        const atStart = await resolveChatCompletionGenerationInput(directories, await ctxOf({ avatar }));
+        assert.deepEqual([atStart.resolvedNodeId, atStart.rawChatLength], [null, 0], 'no node_id: a new chat, whatever others began there');
 
         const freshAvatar = await writeCharacter('FreshOwner.png', { name: 'FreshOwner', data: { name: 'FreshOwner', first_mes: 'Hi.' } });
-        const fresh = await resolveChatCompletionGenerationInput(directories, {
-            avatar: freshAvatar, chatContext: await ctxOf({ avatar: freshAvatar }),
-        });
-        assert.equal(fresh.chatResolutionAmbiguous, false, 'empty owner: not ambiguous');
+        const fresh = await resolveChatCompletionGenerationInput(directories, await ctxOf({ avatar: freshAvatar }));
         assert.equal(fresh.resolvedNodeId, null, 'empty owner: at tree root');
         assert.equal(fresh.rawChatLength, 0, 'new owner: empty chat');
     }
@@ -599,7 +575,7 @@ async function run() {
             Object.assign(settings.world_info_settings, worldInfoFlags);
             writeAllSettings(directories, settings);
             const resolved = await resolveChatCompletionGenerationInput(directories, {
-                avatar, ...await atBranch({ avatar }, branchName), type: 'normal', dryRun: true,
+                ...await atBranch({ avatar }, branchName), type: 'normal', dryRun: true,
             });
             return resolved.worldInfoBefore;
         };

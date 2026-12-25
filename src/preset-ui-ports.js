@@ -2,7 +2,7 @@ import sanitize from 'sanitize-filename';
 import { writeBundle } from './bundle-store.js';
 import { settingsDocumentOf } from './settings-documents.js';
 import { PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS } from '../public/scripts/preset-file-keys.js';
-import { settingsContextOf, settingsWriteContextOf } from './settings-reads.js';
+import { idIn, settingsContextOf, settingsWriteContextOf } from './settings-reads.js';
 import { changed, singleOf, singlesOf } from './settings-cascade.js';
 import { connectionAt, templateOf } from './settings-held.js';
 import { THEME_FIELDS } from '../public/scripts/theme-fields.js';
@@ -36,13 +36,7 @@ const KIND_LABELS = Object.freeze({
 });
 
 /** @param {import('@st/presets/server').Scope} scope */
-const contextOf = ({ owner }) => ({
-    avatar: owner && 'avatar' in owner ? owner.avatar : null,
-    groupId: owner && 'group' in owner ? owner.group : null,
-});
-
-/** @param {import('@st/presets/server').Scope} scope */
-const writeContextOf = scope => settingsWriteContextOf(scope, scope.owner);
+const writeContextOf = scope => settingsWriteContextOf(scope, idIn(scope.character));
 
 /** @param {import('@st/server-ui').User} user */
 function documentOf(user) {
@@ -150,7 +144,7 @@ export const presetPorts = {
     },
     async exportUpstream(scope, kinds) {
         const document = documentOf(scope.user);
-        const context = await settingsContextOf(/** @type {any} */ (scope.user.directories), { ...contextOf(scope), tab: scope });
+        const context = await settingsContextOf(/** @type {any} */ (scope.user.directories), { character: idIn(scope.character), tab: scope });
         const { settings } = document.view(context, scope.range);
         return Object.fromEntries(kinds.map(kind => {
             const { file, paths } = upstreamFileOf(settings, kind);

@@ -1,41 +1,29 @@
-import { describe, test, expect, beforeAll, beforeEach, afterEach } from 'bun:test';
+import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { testTmpdir } from './util/temp-run-root.js';
 import { testEngine } from './util/test-engines.js';
+import { LibraryEngine } from '../src/library-engine.js';
+import { TYPE } from '../src/library-codes.js';
+import { characterLinks, linkList, linkListRecords, storedLinks } from '../src/character-links.js';
+import { CHOICE, chooseRecord, readChoices } from '../src/settings-model/book-choices.js';
 
-
-/** @type {typeof import('../src/library-engine.js')} */
-let lib;
-/** @type {typeof import('../public/scripts/hash-utils.js')} */
-let hashUtils;
-/** @type {any} */
-let engine;
-/** @type {Record<string, any>} */
-/** @type {any} */
-let directories;
-/** @type {import('../src/library-engine.js').LibraryEngine} */
+/** @type {string} */
+let dir;
+/** @type {LibraryEngine} */
 let library;
 /** @type {import('../src/world-info-engine.js').WorldInfoEngine} */
 let books;
 
-beforeAll(async () => {
-    lib = await import('../src/library-engine.js');
-    hashUtils = await import('../public/scripts/hash-utils.js');
-});
-
 beforeEach(async () => {
-    const tempDir = fs.mkdtempSync(path.join(testTmpdir(), 'st-world-info-engine-test-'));
-    directories = { root: tempDir, worlds: path.join(tempDir, 'worlds'), characters: path.join(tempDir, 'characters') };
-    fs.mkdirSync(directories.worlds, { recursive: true });
-    fs.mkdirSync(directories.characters, { recursive: true });
-    library = await lib.LibraryEngine.open(engine, path.join(tempDir, 'store'));
+    dir = fs.mkdtempSync(path.join(testTmpdir(), 'st-world-info-engine-test-'));
+    library = await LibraryEngine.open(testEngine(), path.join(dir, 'store'));
     books = library.books;
 });
 
 afterEach(async () => {
     await library.close();
-    fs.rmSync(directories.root, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
 });
 
 function rng(seed) {
@@ -54,634 +42,170 @@ function makeEntry(r, uid) {
     const pick = (/** @type {any[]} */ list) => list[Math.floor(r() * list.length)];
     const words = (/** @type {number} */ n) => Array.from({ length: n }, () => pick(WORDS)).join(' ');
     /** @type {Record<string, unknown>} */
-    const e = {};
-    if (r() < 0.9) e.uid = r() < 0.9 ? uid : `${uid}`;
-    e.key = r() < 0.8 ? [words(1), words(2)] : [];
-    e.keysecondary = r() < 0.3 ? [words(1)] : [];
-    e.comment = words(Math.floor(r() * 4));
-    e.content = words(5 + Math.floor(r() * 40));
-    e.constant = r() < 0.2;
-    e.selective = r() < 0.5;
-    e.order = Math.floor(r() * 200);
-    e.position = Math.floor(r() * 5);
-    e.disable = false;
-    e.probability = 100;
-    e.depth = 4;
-    e.group = r() < 0.2 ? 'weather' : '';
-    e.scanDepth = r() < 0.5 ? null : 2;
-    if (r() < 0.8) e.displayIndex = r() < 0.9 ? Math.floor(r() * 50) : pick(['3', null, 'x', [7]]);
+    const e = {
+        uid,
+        key: r() < 0.8 ? [words(1), words(2)] : [],
+        keysecondary: r() < 0.3 ? [words(1)] : [],
+        comment: words(Math.floor(r() * 4)),
+        content: words(5 + Math.floor(r() * 40)),
+        constant: r() < 0.2,
+        selective: r() < 0.5,
+        order: Math.floor(r() * 200),
+        position: Math.floor(r() * 5),
+        disable: false,
+        scanDepth: r() < 0.5 ? null : 2,
+    };
+    if (r() < 0.8) e.displayIndex = Math.floor(r() * 50);
     if (r() < 0.2) e.characterFilter = { isExclude: false, names: [words(1)], tags: [] };
     if (r() < 0.2) e.extensions = { custom: { a: 1 } };
     if (r() < 0.15) e.someExtensionKey = { nested: [1, 'two'] };
-    if (r() < 0.1) e.triggers = ['normal'];
-    if (r() < 0.2) {
-        const keys = Object.keys(e);
-        const shuffled = keys.sort(() => r() - 0.5);
-        return Object.fromEntries(shuffled.map(k => [k, e[k]]));
-    }
     return e;
 }
 
 function makeBook(r, n) {
-    /** @type {Record<string, unknown>} */
+    /** @type {Record<string, any>} */
     const entries = {};
     for (let i = 0; i < n; i++) {
-        const k = r() < 0.9 ? i * (r() < 0.3 ? 3 : 1) : `k${i}`;
-        entries[k] = makeEntry(r, typeof k === 'number' ? k : i);
+        const uid = i * (r() < 0.3 ? 3 : 1);
+        entries[uid] = makeEntry(r, uid);
     }
-    /** @type {Record<string, unknown>} */
     return r() < 0.5 ? { entries, name: 'Display' } : { name: 'Display', extensions: { x: 1 }, entries };
 }
 
-function withCardBook(book) {
-    return {
-        ...book,
-        originalData: {
-            name: 'card book',
-            extensions: {},
-            entries: Object.values(book.entries).slice(0, 3).map((e, i) => ({ id: i, uid: /** @type {any} */ (e).uid, keys: ['k'], content: 'c', enabled: true, insertion_order: 100, extensions: {} })),
-        },
-    };
-}
+const json = (/** @type {any} */ v) => JSON.parse(JSON.stringify(v));
 
-async function storeCardCopy(name, data) {
-    const id = library.nextId++;
-    const keyed = [];
-    const records = await books.bookRecords(id, null, data, { world: true }, await books.stamper(null, keyed));
-    records.unshift({ kind: 'entityCreate', entity: id, type: lib.TYPE.book, key: name, added: Date.now() });
-    await library.store.commit([...keyed, ...records]);
-}
+/** @param {string[]} names */
+const madeBooks = async names => Object.fromEntries(await Promise.all(names.map(async name => [name, (await books.write(name, { entries: {} })).book])));
 
-function expectSameBook(got, want) {
-    expect(got).not.toBeNull();
-    expect(Object.keys(got).sort()).toEqual(Object.keys(want).sort());
-    for (const k of Object.keys(want)) {
-        if (k === 'entries') {
-            expect(Object.keys(got.entries)).toEqual(Object.keys(want.entries));
-            for (const uid of Object.keys(want.entries)) expect(JSON.stringify(got.entries[uid])).toBe(JSON.stringify(want.entries[uid]));
-        } else {
-            expect(JSON.stringify(got[k])).toBe(JSON.stringify(want[k]));
-        }
-    }
-}
-
-const json = (/** @type {unknown} */ v) => JSON.parse(JSON.stringify(v));
-
-function freeKey(entries) {
-    let k = 0;
-    while (Object.hasOwn(entries, String(k))) k++;
-    return k;
-}
-
-function modelApply(book, entryChanges, fieldChanges) {
-    const isObject = (/** @type {unknown} */ v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-    const hash = (/** @type {unknown} */ v) => (v === undefined ? null : hashUtils.jsonHash(v));
-    const entries = {};
-    const deleted = [];
-    const fields = {};
-    const conflicts = [];
-    const deletedUids = [];
-    for (const change of entryChanges) {
-        const k = String(change.uid);
-        const cur = book.entries[k];
-        const next = isObject(change.data) ? json({ ...change.data, uid: cur?.uid ?? change.uid }) : undefined;
-        if (hash(cur) === hash(next)) continue;
-        if (hash(cur) !== (change.base_hash ?? null)) {
-            conflicts.push({ uid: k, current: cur ?? null });
-            continue;
-        }
-        if (next) {
-            book.entries[k] = next;
-            entries[k] = next;
-        } else {
-            delete book.entries[k];
-            deleted.push(k);
-            deletedUids.push(change.uid);
-        }
-    }
-    for (const change of fieldChanges) {
-        const cur = book[change.key];
-        const next = change.value ?? undefined;
-        if (hash(cur) === hash(next)) continue;
-        if (hash(cur) !== (change.base_hash ?? null)) {
-            conflicts.push({ key: change.key, current: cur ?? null });
-            continue;
-        }
-        if (next === undefined) delete book[change.key]; else book[change.key] = json(next);
-        fields[change.key] = next ?? null;
-    }
-    const original = book.originalData;
-    if (deletedUids.length > 0 && original && Array.isArray(original.entries)) {
-        // eslint-disable-next-line eqeqeq
-        original.entries = original.entries.filter((/** @type {any} */ item) => !deletedUids.some(uid => item?.uid == uid));
-    }
-    return json({ ok: true, entries, deleted, fields, conflicts, unreachableLoops: [] });
-}
+const cardOf = (/** @type {string | undefined} */ world, name = 'A') => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name, extensions: world === undefined ? {} : { world } } });
+const makeCharacter = async (/** @type {string} */ avatar, /** @type {string | undefined} */ world) => (await library.writeCard({ avatar }, cardOf(world))).id;
+const worldOf = async (/** @type {bigint} */ id) => (await library.cardWorlds([id]))[0]?.world;
 
 /** Registers the WorldInfoEngine tests. */
 export function worldInfoEngineTests() {
-    beforeAll(() => {
-        engine = testEngine();
-    });
-
-    describe('books: route model parity', () => {
-        async function same(name, want) {
-            expectSameBook(json(await books.read(name)), want);
-        }
-
-        test('read and list return books as written', async () => {
+    describe('files', () => {
+        test('are read and listed as they were written', async () => {
             const r = rng(5);
             const want = [];
             for (let b = 0; b < 8; b++) {
                 const name = `Book ${b}`;
                 const data = makeBook(r, 3 + Math.floor(r() * 25));
                 await books.write(name, data);
-                await same(name, json(data));
-                expect(Object.keys(/** @type {object} */ (await books.read(name)))).toEqual(Object.keys(data));
+                const got = json(await books.read(name));
+                expect(got).toEqual(json(data));
+                expect(Object.keys(got)).toEqual(Object.keys(data));
                 want.push({ file_id: name, name: 'Display', extensions: data.extensions ?? {} });
             }
-            want.sort((a, b) => `${a.file_id}.json`.localeCompare(`${b.file_id}.json`));
             expect(await books.list()).toEqual(want);
         }, 120_000);
 
-        test('write records only changed entries', async () => {
-            const r = rng(9);
-            const data = makeBook(r, 40);
+        test('written again record only what changed', async () => {
+            const data = json(makeBook(rng(9), 40));
             await books.write('B', data);
-            expect((await books.write('B', JSON.parse(JSON.stringify(data)))).records).toBe(0);
-            const next = JSON.parse(JSON.stringify(data));
-            const uid = Object.keys(next.entries)[3];
-            next.entries[uid].content += ' more';
-            expect((await books.write('B', next)).records).toBe(1);
-            next.entries[uid].order = 7;
-            delete next.entries[Object.keys(next.entries)[5]];
-            expect((await books.write('B', next)).records).toBe(2);
-            await same('B', next);
+            expect((await books.write('B', data)).records).toBe(0);
+            const [, second, , fourth] = Object.keys(data.entries);
+            data.entries[fourth].content += ' more';
+            expect((await books.write('B', data)).records).toBe(1);
+            data.entries[fourth].order = 777;
+            delete data.entries[second];
+            await books.write('B', data);
+            expect(json(await books.read('B'))).toEqual(data);
         }, 120_000);
 
-        test('createEntry, editEntry, transplant, apply and write match the route model', async () => {
-            const r = rng(13);
-            const a = makeBook(r, 12);
-            const b = makeBook(r, 6);
-            /** @type {Record<string, any>} */
-            const model = { A: json(a), B: json(b) };
-            await books.write('A', a);
-            await books.write('B', b);
-            for (let step = 0; step < 120; step++) {
-                const name = r() < 0.5 ? 'A' : 'B';
-                const current = model[name];
-                const uids = Object.keys(current.entries);
-                const uid = uids[Math.floor(r() * uids.length)];
-                const op = Math.floor(r() * 5);
-                let got;
-                let want;
-                if (op === 0) {
-                    const k = freeKey(current.entries);
-                    current.entries[k] = { uid: k };
-                    want = { entry: { uid: k } };
-                    got = await books.createEntry(name);
-                } else if (op === 1 && uid !== undefined) {
-                    const data = { ...current.entries[uid], content: `edited ${step}`, order: step };
-                    const entry = json({ ...data, uid: current.entries[uid].uid });
-                    current.entries[uid] = entry;
-                    want = { entry, unreachableLoops: [] };
-                    got = json(await books.editEntry(name, uid, data));
-                } else if (op === 2 && uid !== undefined) {
-                    const target = model[name === 'A' ? 'B' : 'A'];
-                    const deleteOriginal = r() < 0.5;
-                    const k = freeKey(target.entries);
-                    const moved = { ...current.entries[uid] };
-                    moved.uid = k;
-                    const indexes = Object.values(target.entries).flatMap((/** @type {any} */ e) => (e.displayIndex != null ? [Number(e.displayIndex)] : []));
-                    moved.displayIndex = Math.max(-1, ...indexes) + 1;
-                    want = { entry: json(moved), unreachableLoops: [] };
-                    target.entries[k] = json(moved);
-                    if (deleteOriginal) delete current.entries[uid];
-                    const transplanted = await books.transplant({ source: name, target: name === 'A' ? 'B' : 'A', uid, deleteOriginal });
-                    got = typeof transplanted === 'object' ? { entry: transplanted.entry, unreachableLoops: transplanted.unreachableLoops } : transplanted;
-                } else if (op === 3) {
-                    const entries = [];
-                    for (const u of uids.slice(0, 3)) {
-                        const stale = r() < 0.2;
-                        const base = stale ? 12345 : hashUtils.jsonHash(current.entries[u]);
-                        entries.push(r() < 0.3 ? { uid: u, base_hash: base, data: null } : { uid: u, base_hash: base, data: { ...current.entries[u], comment: `c${step}` } });
-                    }
-                    const fresh = Number(uids.length ? Math.max(...uids.map(Number).filter(Number.isFinite)) + 100 + step : 500 + step);
-                    entries.push({ uid: fresh, base_hash: null, data: makeEntry(r, fresh) });
-                    const fields = [{ key: 'name', base_hash: hashUtils.jsonHash(current.name), value: `Renamed ${step}` }];
-                    if (r() < 0.3) fields.push({ key: 'extensions', base_hash: 1, value: { y: 2 } });
-                    want = modelApply(current, entries, fields);
-                    got = json(await books.apply(name, entries, fields));
-                } else if (op === 4) {
-                    const data = json(current);
-                    if (uid !== undefined) data.entries[uid].content = `whole ${step}`;
-                    model[name] = json(data);
-                    await books.write(name, data);
-                }
-                expect(got).toEqual(want);
-                await same('A', model.A);
-                await same('B', model.B);
-            }
-        }, 120_000);
-
-        test('apply prunes originalData.entries of a card copy on entry delete', async () => {
-            const r = rng(21);
-            const data = withCardBook(makeBook(r, 5));
-            await storeCardCopy('O', data);
-            await same('O', json(data));
-            const current = json(data);
-            const uid = Object.keys(current.entries)[0];
-            const entries = [{ uid, base_hash: hashUtils.jsonHash(current.entries[uid]), data: null }];
-            const want = modelApply(current, entries, []);
-            expect(json(await books.apply('O', entries, []))).toEqual(want);
-            await same('O', current);
-        }, 120_000);
-
-        test('write copies a book; delete removes it', async () => {
-            const r = rng(3);
-            const data = makeBook(r, 7);
-            await books.write('D', data);
-            await books.write('D2', /** @type {object} */ (await books.read('D')));
-            await same('D2', json(data));
-            expect(await books.delete('D')).toEqual({ characters: [], trees: [], choosers: [] });
-            expect(await books.delete('D')).toBeNull();
-            expect(await books.read('D')).toBeNull();
-            expect(await books.exists('D')).toBe(false);
-            expect((await books.list()).map(b => b.file_id)).toEqual(['D2']);
-            await books.write('D', { entries: {} });
-            expect(await books.read('D')).toEqual({ entries: {} });
-        }, 120_000);
-    });
-
-    describe('books: card copies', () => {
-        async function same(name, want) {
-            expectSameBook(json(await books.read(name)), want);
-        }
-
-        test('write and apply reject originalData with "card copy"', async () => {
-            const r = rng(31);
-            const plain = makeBook(r, 4);
-            expect(await books.write('Copy', withCardBook(plain))).toBe('card copy');
-            expect(await books.exists('Copy')).toBe(false);
-            await books.write('Plain', plain);
-            const card = withCardBook(plain).originalData;
-            expect(await books.apply('Plain', [], [{ key: 'originalData', base_hash: null, value: card }])).toBe('card copy');
-            await same('Plain', json(plain));
-            expect(await books.write('Plain', withCardBook(plain))).toBe('card copy');
-            await same('Plain', json(plain));
-        });
-    });
-
-
-    describe('books: engine-only behavior', () => {
-        test('chat metadata world_info follows rename and clears on delete', async () => {
-            const { ChatEngine } = await import('../src/chat-engine.js');
-            const { libraryPeople } = await import('../src/chat-people.js');
-            await library.writeCard(directories, 'c.png', JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'C', extensions: {} } }));
-            const [tree] = await library.ids(lib.TYPE.character, ['c.png']);
-            const chats = await ChatEngine.open(library.store, libraryPeople(library));
-            const actor = { user: 'u' };
-            const lorebook = async () => (await chats.metadata(/** @type {bigint} */ (tree), null)).world_info;
-            await books.write('Lore', { entries: {} });
-            await chats.mergeMetadata({ tree, at: null, set: { world_info: 'Lore', other: 1 }, unset: [], actor });
-            expect(await lorebook()).toBe('Lore');
-            await books.rename('Lore', 'Lore 2');
-            expect(await lorebook()).toBe('Lore 2');
-            const head = await library.store.chatQuery('nextIds', {});
-            await chats.mergeMetadata({ tree, at: null, set: { world_info: 'Lore 2' }, unset: [], actor });
-            expect(await library.store.chatQuery('nextIds', {})).toEqual(head);
-            expect(await books.delete('Lore 2')).toEqual({ characters: [], trees: [tree], choosers: [] });
-            expect(await lorebook()).toBeUndefined();
-            await books.write('Lore 2', { entries: {} });
-            expect(await lorebook()).toBeUndefined();
-            expect(await books.delete('Lore 2')).toEqual({ characters: [], trees: [], choosers: [] });
-            await chats.mergeMetadata({ tree, at: null, set: { world_info: 'Ghost' }, unset: [], actor });
-            expect(await lorebook()).toBe('Ghost');
-            await books.write('Ghost', { entries: {} });
-            await books.rename('Ghost', 'Found');
-            expect(await lorebook()).toBe('Found');
-            await chats.mergeMetadata({ tree, at: null, set: { world_info: 'Lore 2' }, unset: [], actor });
-            expect(await lorebook()).toBe('Lore 2');
-            await chats.mergeMetadata({ tree, at: null, set: { world_info: 'a/b' }, unset: [], actor });
-            expect(await lorebook()).toBe('a/b');
-            await chats.mergeMetadata({ tree, at: null, set: { world_info: null }, unset: [], actor });
-            expect(await lorebook()).toBeNull();
-            await chats.mergeMetadata({ tree, at: null, set: {}, unset: ['world_info'], actor });
-            expect(await chats.metadata(/** @type {bigint} */ (tree), null)).toEqual({ other: 1 });
-        }, 120_000);
-
-        test('book-choices: rename updates chooseRecord choices; delete drops them', async () => {
-            const { CHOICE, chooseRecord, readChoices } = await import('../src/settings-model/book-choices.js');
-            await library.writeCard(directories, 'c.png', JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'C', extensions: {} } }));
-            await library.writeGroup({ id: 'g1', name: 'G', members: ['c.png'], chat_id: 'g1', chats: ['g1'] });
-            const [character] = await library.ids(lib.TYPE.character, ['c.png']);
-            const [group] = await library.ids(lib.TYPE.group, ['g1']);
-            const [user, persona] = [library.nextId++, library.nextId++];
-            await library.store.commit([
-                { kind: 'entityCreate', entity: user, type: lib.TYPE.user, key: 'u', added: 0 },
-                { kind: 'entityCreate', entity: persona, type: lib.TYPE.persona, key: 'p.png', added: 0 },
-            ]);
-            for (const name of ['Lore', 'Other']) await books.write(name, { entries: { 0: { uid: 0, key: ['k'], content: name } } });
-            const holders = [user, persona, /** @type {bigint} */ (character), /** @type {bigint} */ (group)];
-            await library.store.commit([
-                chooseRecord(user, CHOICE.selected, ['Other', 'Lore']),
-                chooseRecord(persona, CHOICE.lorebook, ['Lore']),
-                chooseRecord(/** @type {bigint} */ (character), CHOICE.selected, ['Lore']),
-                chooseRecord(/** @type {bigint} */ (group), CHOICE.selected, ['Lore', 'Other']),
-            ]);
-            const choices = async () => [...(await readChoices(library, holders)).values()].map(slots => Object.fromEntries(slots));
-            expect(await books.rename('Lore', 'Lore 2')).toBe('ok');
-            expect(await choices()).toEqual([{ 0: ['Other', 'Lore 2'] }, { 1: ['Lore 2'] }, { 0: ['Lore 2'] }, { 0: ['Lore 2', 'Other'] }]);
-            const [id] = await library.ids(lib.TYPE.book, ['Lore 2']);
-            const deleted = await books.delete('Lore 2');
-            expect(deleted?.choosers.map(c => [c.owner, c.slot, c.type, c.key])).toEqual([
-                [user, CHOICE.selected, lib.TYPE.user, 'u'],
-                [persona, CHOICE.lorebook, lib.TYPE.persona, 'p.png'],
-                [character, CHOICE.selected, lib.TYPE.character, 'c.png'],
-                [group, CHOICE.selected, lib.TYPE.group, 'g1'],
-            ].sort((a, b) => (a[0] < b[0] ? -1 : 1)));
-            expect(await choices()).toEqual([{ 0: ['Other'] }, {}, {}, { 0: ['Other'] }]);
-            expect(await library.store.worldQuery('choosers', { book: id, limit: 10 })).toEqual({ choosers: [], more: false });
-            await books.write('Lore 2', { entries: {} });
-            expect(await choices()).toEqual([{ 0: ['Other'] }, {}, {}, { 0: ['Other'] }]);
-        }, 120_000);
-
-        test('editEntry and write on a 12,000-entry book', async () => {
+        test('of 12,000 entries change in one entry', async () => {
             const entries = Object.fromEntries(Array.from({ length: 12_000 }, (_, i) => [i, { uid: i, key: [`k${i}`], content: `c${i}`, displayIndex: i }]));
-            await books.write('Big', { entries });
-            const worldFile = /** @type {any} */ (await books.read('Big'));
-            expect(Object.keys(worldFile.entries).length).toBe(12_000);
-            expect(await books.editEntry('Big', 6000, { ...entries[6000], content: 'changed' })).toEqual({ entry: { ...entries[6000], content: 'changed' }, unreachableLoops: [] });
-            expect((await books.write('Big', { entries: { ...entries, 6000: { ...entries[6000], content: 'changed' } } })).records).toBe(0);
+            const { book } = await books.write('Big', { entries });
+            const place = (await books.listed(book)).find(({ key }) => key === '6000')?.place;
+            const done = await books.editEntryById(book, /** @type {bigint} */ (place), entry => ({ ...entry, content: 'changed' }));
+            expect(typeof done === 'object' && 'undo' in done).toBe(true);
+            entries[6000].content = 'changed';
+            expect((await books.write('Big', { entries })).records).toBe(0);
         }, 300_000);
 
-        test('exists and read resolve "a/b" as sanitized "ab"', async () => {
+        test('are found under a name without what file names can\'t have', async () => {
             await books.write('a/b', { entries: {} });
             expect(await books.exists('ab')).toBe(true);
             expect(await books.read('a/b')).toEqual({ entries: {} });
         });
+    });
 
-        test('writeCard round-trips data.character_book', async () => {
-            const r = rng(17);
-            const entries = Array.from({ length: 6 }, (_, i) => ({ keys: [`k${i}`], content: `c${i}`, extensions: { depth: i }, enabled: true, insertion_order: i, ...(i % 2 ? { id: i } : {}) }));
-            const card = { spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'C', description: 'd', extensions: {}, character_book: { name: 'cb', entries, extensions: {} } } };
-            await library.writeCard(directories, 'c.png', JSON.stringify(card));
-            const [storedCard] = await library.cards(['c.png']);
-            expect(JSON.stringify(/** @type {any} */ (storedCard).data.character_book)).toBe(JSON.stringify(card.data.character_book));
-            const next = JSON.parse(JSON.stringify(card));
-            next.data.character_book.entries[2].content = 'changed';
-            const { records } = await library.writeCard(directories, 'c.png', JSON.stringify(next));
-            expect(records).toBe(2);
-            next.data.character_book.entries.splice(1, 0, { keys: ['new'], content: 'n' });
-            next.data.character_book.entries.pop();
-            await library.writeCard(directories, 'c.png', JSON.stringify(next));
-            const [again] = await library.cards(['c.png']);
-            expect(JSON.stringify(/** @type {any} */ (again).data.character_book)).toBe(JSON.stringify(next.data.character_book));
-            const odd = { ...next, data: { ...next.data, character_book: { entries: 'none' } } };
-            await library.writeCard(directories, 'c.png', JSON.stringify(odd));
-            expect(/** @type {any} */ ((await library.cards(['c.png']))[0]).data.character_book).toEqual({ entries: 'none' });
-            expect(await books.owned((await library.ids(lib.TYPE.character, ['c.png']))[0], 'c')).toBeUndefined();
-            expect(r()).toBeLessThan(1);
-        }, 120_000);
-
-        test('rename moves extensions.world links; delete clears them', async () => {
-            const card = (/** @type {string} */ world, name = 'A') => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name, extensions: { world } } });
-            const worldOf = async (/** @type {string} */ avatar) => /** @type {any} */ ((await library.cards([avatar]))[0]).data.extensions.world;
-            const linked = async (/** @type {string} */ world) => (await library.query({ world, includeRows: false, includeHashes: true })).hashRows.map((/** @type {any} */ row) => row.id).sort();
-            const { computeContentIdentityHash } = await import('../src/character-card-normalize.js');
-            const hashesCurrent = async () => {
-                for (const avatar of ['a.png', 'b.png']) {
-                    const [storedCard] = await library.cards([avatar]);
-                    expect(await library.findByHash(lib.HASH.identity, computeContentIdentityHash(storedCard))).toBe(avatar);
-                }
-            };
-            await books.write('Lore', { entries: {} });
-            await library.writeCard(directories, 'a.png', card('Lore'));
-            await library.writeCard(directories, 'b.png', card('Ghost', 'B'));
-            expect(await linked('Lore')).toEqual(['a.png']);
-            expect(await linked('Ghost')).toEqual(['b.png']);
-            const before = (await library.query({ ids: ['a.png'], includeRows: false, includeHashes: true })).hashRows[0].version;
+    describe('names and links', () => {
+        test('a renamed lorebook keeps its links; a deleted one names nothing until it is back', async () => {
+            const { Lore, Other } = await madeBooks(['Lore', 'Other']);
+            const a = await makeCharacter('a.png', 'Lore');
+            expect(await books.rename('Lore', 'Other')).toBe('taken');
+            expect(await books.rename('Lore', 'Lore')).toBe('ok');
             expect(await books.rename('Lore', 'Lore 2')).toBe('ok');
-            expect(await worldOf('a.png')).toBe('Lore 2');
-            expect(await linked('Lore 2')).toEqual(['a.png']);
-            expect(await linked('Lore')).toEqual([]);
-            const after = (await library.query({ ids: ['a.png'], includeRows: false, includeHashes: true })).hashRows[0].version;
-            expect(after).toBeGreaterThan(before);
-            await hashesCurrent();
-            expect(await library.findByHash(lib.HASH.identity, computeContentIdentityHash(JSON.parse(card('Lore'))))).toBeNull();
-            expect(await books.rename('Lore 2', 'Ghost')).toBe('ok');
-            expect(await worldOf('a.png')).toBe('Ghost');
-            expect(await worldOf('b.png')).toBe('Ghost');
-            expect(await linked('Ghost')).toEqual(['a.png', 'b.png']);
-            await hashesCurrent();
-            const deleted = await books.delete('Ghost');
-            expect(deleted?.trees).toEqual([]);
-            expect(deleted?.characters.sort()).toEqual((await library.ids(lib.TYPE.character, ['a.png', 'b.png'])).sort());
-            expect(await worldOf('a.png')).toBeUndefined();
-            expect(await worldOf('b.png')).toBeUndefined();
-            expect(await linked('Ghost')).toEqual([]);
-            expect(await books.exists('Ghost')).toBe(false);
-            await hashesCurrent();
-            await books.write('Ghost', { entries: {} });
-            expect(await linked('Ghost')).toEqual([]);
-            expect(await worldOf('b.png')).toBeUndefined();
-            expect(await books.rename('Ghost', 'Found')).toBe('ok');
-            expect(await worldOf('b.png')).toBeUndefined();
-            await library.writeCard(directories, 'a.png', card('Found'));
-            expect((await library.writeCard(directories, 'b.png', card('Found', 'B'))).records).toBeGreaterThan(0);
-            expect(await worldOf('b.png')).toBe('Found');
-            await hashesCurrent();
-            expect((await library.writeCard(directories, 'b.png', card('Found', 'B'))).records).toBe(0);
-            expect(await books.rename('Found', 'Found')).toBe('ok');
-            await books.write('Other', { entries: {} });
-            expect(await books.rename('Other', 'Found')).toBe('taken');
-            expect(await books.rename('Found', 'Moved')).toBe('ok');
-            expect(await worldOf('a.png')).toBe('Moved');
-            expect(await worldOf('b.png')).toBe('Moved');
-            expect(await linked('Moved')).toEqual(['a.png', 'b.png']);
-            expect(await linked('Found')).toEqual([]);
-            expect(await books.exists('Found')).toBe(false);
-            await hashesCurrent();
-            await books.write('Found', { entries: {} });
-            expect(await linked('Found')).toEqual([]);
+            expect(await worldOf(a)).toBe('Lore 2');
+            const linked = async () => (await library.query({ world: Lore, includeRows: false, includeHashes: true })).hashRows.map((/** @type {any} */ row) => row.id);
+            expect(await linked()).toHaveLength(1);
+
+            await library.extraLinks(a, 'add', [Other]);
+            expect(await books.delete(Lore)).toEqual({ choosers: [] });
+            expect(await books.delete(Lore)).toBe('missing');
+            expect(await worldOf(a)).toBeUndefined();
+            await books.write('Lore 2', { entries: {} });
+            expect(await worldOf(a)).toBeUndefined();
+            expect(await library.extraBookNames(a)).toEqual(['Other']);
+            await books.undelete(Lore);
+            expect(await worldOf(a)).toBe('Lore 2 (1)');
         }, 120_000);
 
-        test('extraLinks: extensions.world leads the link list', async () => {
-            const card = (/** @type {string | undefined} */ world, name = 'A') => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name, extensions: world === undefined ? {} : { world } } });
-            const worldOf = async (/** @type {string} */ avatar) => /** @type {any} */ ((await library.cards([avatar]))[0]).data.extensions?.world;
-            const extras = (/** @type {string} */ avatar) => library.extraBookNames(avatar);
-            const linked = async (/** @type {string} */ world) => (await library.query({ world, includeRows: false, includeHashes: true })).hashRows.map((/** @type {any} */ row) => row.id).sort();
-            const { computeContentIdentityHash } = await import('../src/character-card-normalize.js');
-            const hashCurrent = async (/** @type {string} */ avatar) => {
-                const [storedCard] = await library.cards([avatar]);
-                expect(await library.findByHash(lib.HASH.identity, computeContentIdentityHash(storedCard))).toBe(avatar);
-            };
-            for (const name of ['A', 'B', 'C', 'D']) await books.write(name, { entries: {} });
-            await library.writeCard(directories, 'a.png', card('A'));
-            expect(await library.extraLinks('a.png', 'add', ['B', 'C', 'B', 'A'])).toEqual(['B', 'C']);
-            expect(await worldOf('a.png')).toBe('A');
-            expect(await extras('a.png')).toEqual(['B', 'C']);
-            for (const w of ['A', 'B', 'C']) expect(await linked(w)).toEqual(['a.png']);
+        test('choices in the settings follow a rename and a delete', async () => {
+            const { Lore } = await madeBooks(['Lore', 'Other']);
+            const character = await makeCharacter('c.png', undefined);
+            const user = library.nextId++;
+            await library.store.commit([{ kind: 'entityCreate', entity: user, type: TYPE.user, key: 'u', added: 0 }]);
+            await library.store.commit([chooseRecord(user, CHOICE.selected, ['Other', 'Lore']), chooseRecord(character, CHOICE.selected, ['Lore'])]);
+            const choices = async () => [...(await readChoices(library, [user, character])).values()].map(slots => slots.get(CHOICE.selected) ?? []);
+            await books.rename('Lore', 'Lore 2');
+            expect(await choices()).toEqual([['Other', 'Lore 2'], ['Lore 2']]);
+            const deleted = await books.delete(Lore);
+            expect(new Set(typeof deleted === 'object' ? deleted.choosers.map(c => c.owner) : [])).toEqual(new Set([user, character]));
+            expect(await choices()).toEqual([['Other'], []]);
+            await books.write('Lore 2', { entries: {} });
+            expect(await choices()).toEqual([['Other'], []]);
+            await library.store.commit([chooseRecord(user, CHOICE.selected, ['Other', 'Lore 2'])]);
+            await books.undelete(Lore);
+            expect(await choices()).toEqual([['Other', 'Lore 2', 'Lore 2 (1)'], ['Lore 2 (1)']]);
+        }, 120_000);
+
+        test('a character\'s other lorebooks are added, removed and put in order beside its main one', async () => {
+            const { A, B, C, D } = await madeBooks(['A', 'B', 'C', 'D']);
+            const a = await makeCharacter('a.png', 'A');
+            expect(await library.extraLinks(a, 'add', [B, C, B, A])).toEqual([B, C]);
             expect(await library.charLore()).toEqual([{ name: 'a', extraBooks: ['B', 'C'] }]);
-            expect(await library.extraLinks('a.png', 'set', ['D', 'B'])).toEqual(['D', 'B']);
-            expect(await linked('C')).toEqual([]);
-            expect(await library.extraLinks('a.png', 'remove', ['D'])).toEqual(['B']);
-            expect(await library.extraLinks('a.png', 'set', ['C', 'B', 'D'])).toEqual(['C', 'B', 'D']);
-            expect(await library.extraLinks('a.png', 'set', ['D', 'C', 'B'])).toEqual(['D', 'C', 'B']);
-            await library.writeCard(directories, 'a.png', card('C'));
-            expect(await worldOf('a.png')).toBe('C');
-            expect(await extras('a.png')).toEqual(['D', 'B']);
-            expect(await linked('A')).toEqual([]);
-            await hashCurrent('a.png');
-            await library.writeCard(directories, 'a.png', card(''));
-            expect(await worldOf('a.png')).toBe('');
-            expect(await extras('a.png')).toEqual(['D', 'B']);
-            expect(await linked('C')).toEqual([]);
-            await hashCurrent('a.png');
-            await library.writeCard(directories, 'a.png', card(undefined));
-            expect(await worldOf('a.png')).toBeUndefined();
-            expect(await extras('a.png')).toEqual(['D', 'B']);
-            await hashCurrent('a.png');
-            expect(await library.extraLinks('a.png', 'remove', ['D', 'B'])).toEqual([]);
+            expect(await library.extraLinks(a, 'set', [D, B])).toEqual([D, B]);
+            expect(await library.extraLinks(a, 'remove', [D])).toEqual([B]);
+            expect(await library.extraLinks(a, 'set', [D, C, B])).toEqual([D, C, B]);
+            await library.writeCard(a, cardOf('C'));
+            expect([await worldOf(a), await library.extraBookNames(a)]).toEqual(['C', ['D', 'B']]);
+            await library.writeCard(a, cardOf(undefined));
+            expect([await worldOf(a), await library.extraBookNames(a)]).toEqual([undefined, ['D', 'B']]);
+            expect(await library.extraLinks(a, 'remove', [D, B])).toEqual([]);
             expect(await library.charLore()).toEqual([]);
-            await library.writeCard(directories, 'a.png', card(''));
-            expect(await worldOf('a.png')).toBe('');
-            expect(await linked('B')).toEqual([]);
-            expect(await library.extraLinks('a.png', 'add', ['C', 'D'])).toEqual(['C', 'D']);
-            expect(await worldOf('a.png')).toBe('');
-            await hashCurrent('a.png');
-            await library.writeCard(directories, 'a.png', card('C'));
-            expect(await worldOf('a.png')).toBe('C');
-            expect(await extras('a.png')).toEqual(['D']);
-            await hashCurrent('a.png');
-            expect(await library.extraLinks('nobody.png', 'add', ['C'])).toBeNull();
-            await library.writeCard(directories, 'b.png', card('D', 'B'));
-            await library.extraLinks('b.png', 'add', ['C']);
-            expect(await books.rename('C', 'C2')).toBe('ok');
-            expect(await worldOf('a.png')).toBe('C2');
-            expect(await extras('b.png')).toEqual(['C2']);
-            expect(await linked('C2')).toEqual(['a.png', 'b.png']);
-            expect(await linked('C')).toEqual([]);
-            await hashCurrent('a.png');
-            expect(await books.rename('C2', 'C3')).toBe('ok');
-            expect((await books.delete('D'))?.characters.length).toBe(2);
-            expect(await extras('a.png')).toEqual([]);
-            expect(await worldOf('a.png')).toBe('C3');
-            expect(await worldOf('b.png')).toBeUndefined();
-            expect(await extras('b.png')).toEqual(['C3']);
-            expect(await library.charLore()).toEqual([{ name: 'b', extraBooks: ['C3'] }]);
-            await hashCurrent('a.png');
-            await hashCurrent('b.png');
-            await books.write('D', { entries: {} });
-            expect(await linked('D')).toEqual([]);
-            expect(await books.rename('D', 'C')).toBe('ok');
-            expect(await worldOf('a.png')).toBe('C3');
-            expect(await linked('C')).toEqual([]);
-            expect(await linked('C3')).toEqual(['a.png', 'b.png']);
-            expect(await library.charLoreDiffers([])).toBe(false);
-            expect(await library.charLoreDiffers([{ name: 'b', extraBooks: ['C3'] }])).toBe(false);
-            expect(await library.charLoreDiffers([{ name: 'b', extraBooks: ['X'] }])).toBe(true);
+            expect(await library.extraLinks(999_999n, 'add', [C])).toBeNull();
+
+            await library.extraLinks(a, 'add', [C]);
+            expect(await library.charLoreDiffers([{ name: 'a', extraBooks: ['C'] }])).toBe(false);
+            expect(await library.charLoreDiffers([{ name: 'a', extraBooks: ['X'] }])).toBe(true);
             expect(await library.charLoreDiffers([{ name: 'nobody', extraBooks: [] }])).toBe(true);
-            expect(await library.charLoreDiffers([{ name: 1 }])).toBe(true);
         }, 120_000);
 
-        test('extraLinks: keeps extra books with an empty extensions.world', async () => {
-            const card = (/** @type {string | undefined} */ world) => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'N', extensions: world === undefined ? {} : { world } } });
-            const worldOf = async () => /** @type {any} */ ((await library.cards(['n.png']))[0]).data.extensions?.world;
-            const extras = () => library.extraBookNames('n.png');
-            const stored = async () => /** @type {any} */ ((await library.entities(await library.ids(lib.TYPE.character, ['n.png'])))[0]);
-            const items = async () => (await stored()).items.filter((/** @type {any} */ i) => i.list === lib.LIST.links).length;
-            const linked = async (/** @type {string} */ world) => (await library.query({ world, includeRows: false, includeHashes: true })).hashRows.map((/** @type {any} */ row) => row.id);
-            const { computeContentIdentityHash } = await import('../src/character-card-normalize.js');
-            const hashCurrent = async () => {
-                const [storedCard] = await library.cards(['n.png']);
-                expect(await library.findByHash(lib.HASH.identity, computeContentIdentityHash(storedCard))).toBe('n.png');
-            };
-            for (const name of ['A', 'B', 'C']) await books.write(name, { entries: {} });
-            await library.writeCard(directories, 'n.png', card(''));
-            expect(await library.extraLinks('n.png', 'set', ['A', 'B'])).toEqual(['A', 'B']);
-            expect(await worldOf()).toBe('');
-            expect(await extras()).toEqual(['A', 'B']);
-            expect((await stored()).link ?? null).toBeNull();
-            expect(await items()).toBe(3);
-            expect(await linked('A')).toEqual(['n.png']);
-            expect(await library.charLore()).toEqual([{ name: 'n', extraBooks: ['A', 'B'] }]);
-            await hashCurrent();
-            expect(await library.extraLinks('n.png', 'add', ['C', 'A'])).toEqual(['A', 'B', 'C']);
-            expect(await library.extraLinks('n.png', 'remove', ['A', 'C'])).toEqual(['B']);
-            expect(await library.charLore()).toEqual([{ name: 'n', extraBooks: ['B'] }]);
-            expect(await library.extraLinks('n.png', 'set', ['C', 'B'])).toEqual(['C', 'B']);
-            expect(await worldOf()).toBe('');
-            expect(await library.extraLinks('n.png', 'remove', ['C', 'B'])).toEqual([]);
-            expect(await items()).toBe(0);
-            expect(await library.charLore()).toEqual([]);
-            expect(await library.extraLinks('n.png', 'add', ['A'])).toEqual(['A']);
-            await library.writeCard(directories, 'n.png', card('B'));
-            expect(await worldOf()).toBe('B');
-            expect(await extras()).toEqual(['A']);
-            expect(await items()).toBe(2);
-            await hashCurrent();
-            await library.writeCard(directories, 'n.png', card(''));
-            expect(await worldOf()).toBe('');
-            expect(await extras()).toEqual(['A']);
-            expect(await linked('B')).toEqual([]);
-            await hashCurrent();
-            await library.writeCard(directories, 'n.png', card('A'));
-            expect(await worldOf()).toBe('A');
-            expect(await extras()).toEqual([]);
-            expect(await items()).toBe(1);
-            await hashCurrent();
-            await library.writeCard(directories, 'n.png', card('B'));
-            expect(await library.extraLinks('n.png', 'set', ['A', 'C'])).toEqual(['A', 'C']);
-            expect((await books.delete('B'))?.characters).toEqual(await library.ids(lib.TYPE.character, ['n.png']));
-            expect(await worldOf()).toBeUndefined();
-            expect(await extras()).toEqual(['A', 'C']);
-            expect((await stored()).link ?? null).toBeNull();
-            await hashCurrent();
-            await library.writeCard(directories, 'n.png', card('C'));
-            expect(await worldOf()).toBe('C');
-            expect(await extras()).toEqual(['A']);
-            await hashCurrent();
-        }, 120_000);
-
-        test('linkListRecords: handles a null main link', async () => {
-            const { characterLinks, linkList, linkListRecords } = await import('../src/character-links.js');
-            const names = ['A', 'B', 'C', 'D', 'E'];
-            for (const name of names) await books.write(name, { entries: {} });
-            await library.writeCard(directories, 'a.png', JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'A' } }));
-            const ids = /** @type {bigint[]} */ (await library.ids(lib.TYPE.book, names));
+        test('any list of links can be reached from any other, with a main one or without', async () => {
+            const ids = Object.values(await madeBooks(['A', 'B', 'C', 'D', 'E']));
+            const a = await makeCharacter('a.png', undefined);
             const next = rng(11);
-            for (let round = 0; round < 40; round++) {
+            for (let round = 0; round < 60; round++) {
                 const picked = ids.filter(() => next() < 0.6).sort(() => next() - 0.5);
                 const main = next() < 0.5 ? null : picked[0] ?? null;
                 const extras = main === null ? picked : picked.slice(1);
-                const [stored] = await library.entities(await library.ids(lib.TYPE.character, ['a.png']));
-                const records = linkListRecords(/** @type {any} */ (stored).id, characterLinks(stored).items, linkList(main, extras));
-                if (records.length) await library.store.commit(records);
-                const [after] = await library.entities(await library.ids(lib.TYPE.character, ['a.png']));
-                const links = characterLinks(after);
-                expect(links.main).toBe(main === null ? null : main);
-                expect(links.extras).toEqual(extras);
-                expect(links.items.length).toBe(main === null && extras.length === 0 ? 0 : extras.length + 1);
-                expect(/** @type {any} */ (after).link?.book ?? null).toBe(main);
-            }
-        }, 120_000);
-
-        test('linkListRecords: commits any reorder without textEdit', async () => {
-            const { linkListRecords, storedLinks } = await import('../src/character-links.js');
-            const names = ['A', 'B', 'C', 'D', 'E'];
-            for (const name of names) await books.write(name, { entries: {} });
-            await library.writeCard(directories, 'a.png', JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'A' } }));
-            const ids = await library.ids(lib.TYPE.book, names);
-            const next = rng(7);
-            for (let round = 0; round < 40; round++) {
-                const want = ids.filter(() => next() < 0.6).sort(() => next() - 0.5);
-                const [stored] = await library.entities(await library.ids(lib.TYPE.character, ['a.png']));
-                const records = linkListRecords(/** @type {any} */ (stored).id, storedLinks(stored), /** @type {bigint[]} */ (want));
-                expect(records.some((/** @type {any} */ r) => r.kind === 'textEdit')).toBe(false);
-                if (records.length) await library.store.commit(records);
-                const [after] = await library.entities(await library.ids(lib.TYPE.character, ['a.png']));
-                expect(storedLinks(after).map(l => l.book)).toEqual(want);
+                const records = linkListRecords(a, characterLinks(await library.character(a)).items, linkList(main, extras));
+                if (records.length > 0) await library.store.commit(records);
+                const after = await library.character(a);
+                expect(characterLinks(after)).toMatchObject({ main, extras });
+                expect(storedLinks(after).map(link => link.book)).toEqual(main === null ? extras : [main, ...extras]);
+                expect(after?.link?.book ?? null).toBe(main);
             }
         }, 120_000);
     });

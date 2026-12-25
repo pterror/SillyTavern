@@ -1,16 +1,16 @@
-import { TYPE } from './library-codes.js';
-import { peopleOf } from './present.js';
-import { cardGreetingsOf } from './first-message-state.js';
-import { draftWriteOf } from './chat-engine.js';
+import { ChatEngine, greetingGroup } from './chat-engine.js';
+import { idIn } from './settings-reads.js';
+
+/** @typedef {import('./chat-engine.js').DraftOwner} DraftOwner */
 
 /**
- * Engine key: a stored message, a tree's root, or a card greeting (card entity id + greeting id).
- * @typedef {import('./chat-engine.js').DraftOwner} DraftOwner
+ * A greeting of a character present at a history's start.
+ * @typedef {{ speaker: string, id: number }} WireGreeting
  */
 
 /**
  * The page's form of `DraftOwner`.
- * @typedef {{ message: string } | { greeting: number, avatar: string } | { root: true }} WireDraftOwner
+ * @typedef {{ message: string } | { greeting: WireGreeting } | { root: true }} WireDraftOwner
  */
 
 /**
@@ -19,14 +19,10 @@ import { draftWriteOf } from './chat-engine.js';
  */
 
 /**
- * @param {import('./chat-request.js').ChatContext} chat
- * @param {string} avatar
- * @returns {Promise<boolean>} whether `avatar`'s greetings can open this chat: it is the chat's card or a group member
+ * @param {bigint} group a `greetingGroup`
+ * @returns {WireGreeting}
  */
-export async function opensChat(chat, avatar) {
-    const present = await peopleOf(chat.store.lib, chat);
-    return present !== null && present.people.some(person => person.avatar === avatar);
-}
+const greetingOfGroup = group => ({ speaker: String(group >> 32n), id: Number(group & 0xFFFFFFFFn) - 1 });
 
 /**
  * @param {import('./chat-request.js').ChatContext} chat
@@ -41,16 +37,11 @@ export async function draftOwnerOf(chat, wire) {
         return s ? { message: s.id } : null;
     }
     if (given.root === true) return { tree: chat.tree };
-    if (Number.isInteger(given.greeting) && typeof given.avatar === 'string' && given.avatar !== '') {
-        const greeting = /** @type {number} */ (given.greeting);
-        if (!await opensChat(chat, given.avatar)) return null;
-        const { ids, texts } = await cardGreetingsOf(chat.store, given.avatar);
-        const k = ids.indexOf(greeting);
-        if (k < 0 || texts[k] === '') return null;
-        const [card] = await chat.store.lib.ids(TYPE.character, [given.avatar]);
-        return card === null || card === undefined ? null : { tree: card, greeting };
-    }
-    return null;
+    const { speaker, id } = /** @type {Partial<WireGreeting>} */ (given.greeting ?? {});
+    const card = idIn(speaker);
+    if (card === null || typeof id !== 'number' || !Number.isInteger(id)) return null;
+    const isOffered = ChatEngine.greetingAt(await chat.store.chats.cardGreetings(chat.tree), { card, id }) >= 0;
+    return isOffered ? { tree: chat.tree, group: greetingGroup(card, id) } : null;
 }
 
 /**
@@ -63,9 +54,7 @@ export async function wireOwnerOf(store, owner) {
         const [id] = await store.chats.externalIds([owner.message]);
         return id ? { message: id } : null;
     }
-    if (owner.greeting === undefined) return { root: true };
-    const [key] = await store.lib.store.libraryKeys([owner.tree]);
-    return key ? { greeting: owner.greeting, avatar: key.key } : null;
+    return owner.group ? { greeting: greetingOfGroup(owner.group) } : { root: true };
 }
 
 /**
@@ -77,29 +66,4 @@ export async function endDraft(chat) {
     const owner = await chat.store.chats.endOwner({ tree: chat.tree, actor: chat.session.reader() });
     const wire = await wireOwnerOf(chat.store, owner);
     return wire === null ? undefined : { owner: wire, text: await chat.store.chats.draftOf(owner) };
-}
-
-/**
- * One frame per draft written by `records`, with the source `tab` and `change` so that tab reapplies only later
- * edits.
- * @param {import('./user-stores.js').UserStore} store
- * @param {Record<string, any>[]} records
- * @returns {Promise<{ type: 'draft', tree: { avatar: string } | { group: string }, owner: WireDraftOwner, text: string, tab?: string, change?: string }[]>}
- */
-export async function draftFrames(store, records) {
-    const frames = [];
-    for (const r of records) {
-        if (r.kind !== 'draftValue' && r.kind !== 'draftEdit') continue;
-        /** @type {DraftOwner} */
-        const owner = r.message !== undefined
-            ? { message: r.message }
-            : { tree: r.tree, ...(r.greeting === undefined ? {} : { greeting: r.greeting }) };
-        const written = draftWriteOf(r) ?? { text: await store.chats.draftOf(owner) };
-        const wire = await wireOwnerOf(store, owner);
-        const treeId = 'message' in owner ? (await store.chats.stored([owner.message])).get(owner.message)?.owner : owner.tree;
-        const [key] = wire === null || treeId === undefined ? [null] : await store.lib.store.libraryKeys([treeId]);
-        if (wire === null || !key) continue;
-        frames.push({ type: /** @type {const} */ ('draft'), tree: key.type === TYPE.group ? { group: key.key } : { avatar: key.key }, owner: wire, ...written });
-    }
-    return frames;
 }

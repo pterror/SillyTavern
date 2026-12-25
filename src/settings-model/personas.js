@@ -1,20 +1,25 @@
-import { TYPE } from '../library-codes.js';
-import { draft, without } from './entity-draft.js';
+import { singles, singlesOf } from '../settings-cascade.js';
+import { schemaOf } from '../../public/scripts/setting-schemas.js';
+import { PERSONA_DESCRIPTION_DEPTH, PERSONA_DESCRIPTION_POSITION, PERSONA_DESCRIPTION_ROLE } from '../../packages/features/personas/settings.js';
 
 /**
- * The active persona is the `persona` setting (a persona key), stated on the cascade like any setting. Upstream's
- * `default_persona` (else `user_avatar`) becomes the user's statement; each character's or group's first connected
- * persona becomes that owner's.
- * @typedef {import('./entity-draft.js').EntityDraft} EntityDraft
- * @typedef {{ type: 'character' | 'group', id: string }} PersonaConnection
- * @typedef {object} PersonaRecord upstream's `persona_descriptions` entry
+ * Upstream's `persona_description_positions` and roles, and the settings a character states for them. Upstream moved
+ * position 1 (after the character) into the prompt.
+ */
+const POSITIONS = new Map([[0, 'prompt'], [1, 'prompt'], [2, 'before_note'], [3, 'after_note'], [4, 'chat'], [9, 'none']]);
+const ROLES = Object.freeze(['system', 'user', 'assistant']);
+const DEFAULTS = Object.freeze({ position: 0, depth: 2, role: 0 });
+
+/**
+ * @typedef {{ type: 'character' | 'group', id: string }} PersonaConnection `id`: an avatar, or a group's id
+ * @typedef {object} PersonaRecord upstream's `persona_descriptions` entry, with the name
  * @property {string} name
+ * @property {string} title
  * @property {string} description
- * @property {number} position `persona_description_positions` value
+ * @property {number} position
  * @property {number} depth
  * @property {number} role
- * @property {string} lorebook world name
- * @property {string} title
+ * @property {string} lorebook its name
  * @typedef {object} UpstreamPersonaSettings
  * @property {Record<string, string>} [personas]
  * @property {Record<string, Record<string, any>>} [persona_descriptions]
@@ -23,12 +28,32 @@ import { draft, without } from './entity-draft.js';
  * @property {string} [user_avatar]
  * @property {string} [username]
  * @typedef {object} PersonasFromUpstream
- * @property {EntityDraft[]} personas
- * @property {string | undefined} inUse user-level `persona` statement
- * @property {{ owner: PersonaConnection, persona: string }[]} connected per-owner `persona` statements
+ * @property {{ avatar: string, record: PersonaRecord }[]} personas
+ * @property {string | undefined} inUse avatar of the persona in use; it may have no record
+ * @property {{ owner: PersonaConnection, persona: string }[]} connected the persona to play in the owner's chats
  * @property {string | undefined} username
  * @property {string[]} warnings
  */
+
+/**
+ * @param {string} name
+ * @param {unknown} described
+ * @returns {PersonaRecord}
+ */
+export function personaRecord(name, described) {
+    const d = /** @type {Record<string, unknown>} */ (described && typeof described === 'object' ? described : {});
+    const text = (/** @type {unknown} */ value) => (typeof value === 'string' ? value : '');
+    const number = (/** @type {unknown} */ value, /** @type {number} */ fallback) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
+    return {
+        name,
+        title: text(d.title),
+        description: text(d.description),
+        position: number(d.position, DEFAULTS.position),
+        depth: number(d.depth, DEFAULTS.depth),
+        role: number(d.role, DEFAULTS.role),
+        lorebook: text(d.lorebook),
+    };
+}
 
 /**
  * @param {UpstreamPersonaSettings} settings
@@ -44,8 +69,8 @@ export function personasFromUpstream(settings) {
     /** @type {Map<string, { owner: PersonaConnection, persona: string }>} */
     const connected = new Map();
     const personas = avatars.map((avatar) => {
-        const record = data[avatar] ?? { ...descriptions[avatar], name: names[avatar] ?? descriptions[avatar]?.name ?? '' };
-        for (const connection of Array.isArray(record.connections) ? record.connections : []) {
+        const described = data[avatar] ?? descriptions[avatar] ?? {};
+        for (const connection of Array.isArray(described.connections) ? described.connections : []) {
             if (!connection || (connection.type !== 'character' && connection.type !== 'group') || typeof connection.id !== 'string') {
                 warnings.push(`persona ${JSON.stringify(avatar)}: dropped connection without character or group: ${JSON.stringify(connection)}`);
                 continue;
@@ -55,42 +80,60 @@ export function personasFromUpstream(settings) {
             if (!had) connected.set(owner, { owner: { type: connection.type, id: connection.id }, persona: avatar });
             else if (had.persona !== avatar) warnings.push(`${owner}: dropped persona ${JSON.stringify(avatar)}; already connected to ${JSON.stringify(had.persona)}`);
         }
-        return draft(TYPE.persona, avatar, without(record, ['connections']));
+        return { avatar, record: personaRecord(String(data[avatar]?.name ?? names[avatar] ?? described.name ?? ''), described) };
     });
     const inUse = typeof settings.default_persona === 'string' && settings.default_persona !== '' ? settings.default_persona : settings.user_avatar;
-    const hasEntry = inUse !== undefined && avatars.includes(inUse);
     return {
         personas,
         inUse,
         connected: [...connected.values()],
-        username: hasEntry ? undefined : settings.username,
+        username: inUse !== undefined && avatars.includes(inUse) ? undefined : settings.username,
         warnings,
     };
 }
 
 /**
- * @param {EntityDraft[]} personas
- * @param {{ inUse?: unknown, connected?: { owner: PersonaConnection, persona: string }[], username?: string }} statements
- *   `inUse`: resolved `persona` value
- * @returns {{ persona_data: Record<string, Record<string, unknown>>, personas: Record<string, unknown>, persona_descriptions: Record<string, Record<string, unknown>>, username: string | undefined }}
+ * @param {PersonaRecord} record
+ * @returns {string} the card of the character it becomes
  */
-export function personasToUpstream(personas, statements) {
-    /** @type {Map<string, PersonaConnection[]>} */
-    const connectionsOf = new Map();
-    for (const { owner, persona } of statements.connected ?? []) {
-        if (!connectionsOf.has(persona)) connectionsOf.set(persona, []);
-        connectionsOf.get(persona).push({ ...owner });
-    }
-    /** @type {Record<string, Record<string, unknown>>} */
-    const persona_data = {};
-    for (const persona of personas) {
-        persona_data[persona.key] = { ...persona.values, connections: connectionsOf.get(persona.key) ?? [] };
-    }
-    const inUse = typeof statements.inUse === 'string' ? persona_data[statements.inUse] : undefined;
-    return {
-        persona_data,
-        personas: Object.fromEntries(Object.entries(persona_data).map(([avatar, record]) => [avatar, record.name])),
-        persona_descriptions: structuredClone(persona_data),
-        username: inUse ? /** @type {string} */ (inUse.name) : statements.username,
+export function cardOfPersona({ name, title, description }) {
+    return JSON.stringify({
+        spec: 'chara_card_v2', spec_version: '2.0',
+        data: { name, description, extensions: title === '' ? {} : { title } },
+    });
+}
+
+/**
+ * What the character states where the record differs from the defaults.
+ * @param {PersonaRecord} record
+ * @returns {import('../settings-cascade.js').Statement[]}
+ */
+export function statementsOfPersona({ position, depth, role }) {
+    const stated = {
+        [PERSONA_DESCRIPTION_POSITION.name]: POSITIONS.get(position) ?? 'prompt',
+        [PERSONA_DESCRIPTION_DEPTH.name]: depth,
+        [PERSONA_DESCRIPTION_ROLE.name]: ROLES[role] ?? 'system',
     };
+    return singles(Object.fromEntries(Object.entries(stated).filter(([name, value]) => value !== schemaOf(name)?.default)));
+}
+
+/**
+ * @param {any} card
+ * @param {import('../settings-cascade.js').Statement[]} statements the character's own
+ * @param {string} lorebook name of the main one
+ * @returns {PersonaRecord}
+ */
+export function recordOfCharacter(card, statements, lorebook) {
+    const stated = singlesOf({ statements });
+    const data = card?.data ?? {};
+    const position = [...POSITIONS].find(([, name]) => name === stated[PERSONA_DESCRIPTION_POSITION.name])?.[0];
+    const role = ROLES.indexOf(/** @type {string} */ (stated[PERSONA_DESCRIPTION_ROLE.name]));
+    return personaRecord(String(data.name ?? card?.name ?? ''), {
+        title: data.extensions?.title,
+        description: data.description ?? card?.description,
+        position,
+        depth: stated[PERSONA_DESCRIPTION_DEPTH.name],
+        role: role === -1 ? undefined : role,
+        lorebook,
+    });
 }

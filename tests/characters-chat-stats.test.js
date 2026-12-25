@@ -1,3 +1,4 @@
+/* global BigInt */
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -63,11 +64,9 @@ async function postJson(urlPath, body) {
 
 describe('/api/characters chat stats', () => {
     test('/batch, /get and /import return chat_size and date_last_chat from chatStats(), not the chats folder', async () => {
-        const avatar = 'Zorkmid.png';
-        expect((await postJson('/api/characters/create', { ch_name: 'Zorkmid', file_name: 'Zorkmid', description: 'd' })).status).toBe(200);
-        await fixture.saveBranch(user.store, { avatar }, 'Zorkmid chat', [{}, { name: 'User', is_user: true, mes: 'hello there', send_date: 5678, extra: {} }]);
-        const tree = await fixture.treeOf(user.store, { avatar });
-        const stats = (await user.store.lib.chatStats([tree])).get(tree);
+        const { character, avatar } = await (await postJson('/api/characters/create', { ch_name: 'Zorkmid', description: 'd' })).json();
+        await fixture.saveBranch(user.store, { avatar }, 'Zorkmid chat', [{}, { name: 'Zorkmid', is_user: false, mes: 'hello there', send_date: 5678, extra: {} }]);
+        const stats = (await user.store.lib.chatStats([BigInt(character)])).get(BigInt(character));
         const expected = [stats?.chat_size, stats?.date_last_chat];
         expect(expected[0]).toBeGreaterThan(0);
         expect(expected[0]).not.toBe(4321);
@@ -78,16 +77,16 @@ describe('/api/characters chat stats', () => {
         /** @type {[string, any][]} */
         const sent = [];
 
-        sent.push(['/batch', (await (await postJson('/api/characters/batch', { avatars: [avatar] })).json())[0]]);
-        sent.push(['/batch fields', (await (await postJson('/api/characters/batch', { avatars: [avatar], fields: ['chat_size', 'date_last_chat'] })).json())[0]]);
-        sent.push(['/get', await (await postJson('/api/characters/get', { avatar_url: avatar })).json()]);
+        sent.push(['/batch', (await (await postJson('/api/characters/batch', { ids: [character], full: true })).json())[0]]);
+        sent.push(['/batch row', (await (await postJson('/api/characters/batch', { ids: [character] })).json())[0].item]);
+        sent.push(['/get', await (await postJson('/api/characters/get', { character })).json()]);
 
         const formData = new FormData();
         formData.append('avatar', new Blob([JSON.stringify({ name: 'Zorkmid', description: 'reimported' })], { type: 'application/json' }), 'zorkmid.json');
         formData.append('file_type', 'json');
-        formData.append('preserved_name', avatar);
+        formData.append('over', character);
         const imported = await (await fetch(`${baseUrl}/api/characters/import`, { method: 'POST', body: formData })).json();
-        sent.push(['/import', imported.character]);
+        sent.push(['/import', imported.card]);
 
         expect(sent.map(([route, record]) => [route, record?.chat_size, record?.date_last_chat]))
             .toEqual(sent.map(([route]) => [route, expected[0], expected[1]]));

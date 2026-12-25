@@ -6,7 +6,7 @@ function buttons(rejected: string | null = null) {
     const character = new EventTarget();
     const shown: StatsOf[] = [];
     const failed: string[] = [];
-    let currentCharacter: string | null = 'rex.png';
+    let currentCharacter: string | null = '7';
     const stop = listenToButtons(
         { character },
         { currentCharacter: () => currentCharacter, failed: (message) => failed.push(message) },
@@ -30,7 +30,7 @@ test('shows the stats of the character the panel shows', async () => {
     stand.noCharacter();
     stand.click();
     await settle();
-    expect(stand.shown).toEqual([{ of: 'character', avatar: 'rex.png' }]);
+    expect(stand.shown).toEqual([{ of: 'character', character: '7' }]);
     expect(stand.failed).toEqual([]);
     stand.stop();
     stand.click();

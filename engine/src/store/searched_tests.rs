@@ -522,8 +522,7 @@ impl Model {
                         (CHARACTER, 7) => values(&[2]),
                         (CHARACTER, 8) => list(2),
                         (CHARACTER, 9) => list(0),
-                        (HISTORY, 10) => list(3),
-                        (HISTORY, 11) => vec![ent.key.clone()],
+                        (HISTORY, 10) => vec![ent.key.clone()],
                         _ => Vec::new(),
                     };
                     (true, v, p)

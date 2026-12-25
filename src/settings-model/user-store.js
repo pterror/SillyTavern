@@ -3,16 +3,15 @@ import { basedOn, historyWrites } from '../entity-values.js';
 import { changing } from '../../engine/changes.js';
 import { canonicalStringify } from '../../public/scripts/hash-utils.js';
 import { bookKey } from '../world-info-keys.js';
-import { draft, without } from './entity-draft.js';
+import { draft } from './entity-draft.js';
 import { USER_LISTS } from './refs.js';
 import { FOLLOWS_TEXT_GENERATION } from './capabilities.js';
 import { keysOf, readCatalog, readDraft, writeDrafts } from './model-store.js';
 import { CHOICE, SELECTION_FIELD, chooseRecord, readChoices, selectionOf } from './book-choices.js';
 import { VALUE, nameIs, singleOf, singlesOf } from '../settings-cascade.js';
 
-
 const CATALOG_TYPES = Object.freeze([
-    TYPE.connection, TYPE.proxy, TYPE.persona, TYPE.serverHistory, TYPE.regexScript, TYPE.dataBankFile,
+    TYPE.connection, TYPE.proxy, TYPE.serverHistory, TYPE.regexScript, TYPE.dataBankFile,
     TYPE.biasList, TYPE.preset,
 ]);
 
@@ -21,47 +20,29 @@ const MODEL_TYPES = Object.freeze([...Array.from({ length: TYPE.device - TYPE.us
 
 const PAGE = 500;
 
-// Fields on user, character and group entities. `settings` holds that level's `Statement[]`.
-const STATEMENTS = Object.freeze({
-    settings: `${STATEMENT_PREFIX}settings`,
-    dataBank: `${STATEMENT_PREFIX}dataBank`,
-});
+/** The user's `Statement[]`. */
+const SETTINGS_FIELD = `${STATEMENT_PREFIX}settings`;
+/** On a character: ids of its files in the data bank. */
+const DATA_BANK_FIELD = `${STATEMENT_PREFIX}dataBank`;
 
 /**
  * @typedef {import('./entity-draft.js').EntityDraft} EntityDraft
  * @typedef {import('./settings-compat.js').UserModel} UserModel
  * @typedef {import('../settings-cascade.js').Statement} Statement
- * @typedef {{ statements: Statement[] }} LevelSettings
- * @typedef {{ dataBank?: string[], settings?: LevelSettings }} OwnerStatements
- * @typedef {import('./book-choices.js').Chosen} Chosen
  */
+
+/** @param {UserModel} model */
+const selectedIn = model => selectionOf(singlesOf(model.user)[SELECTION_FIELD])?.names ?? [];
 
 /**
  * @param {UserModel} model
- * @returns {{ selected: string[], personas: Map<string, string> }}
- */
-function choicesOf(model) {
-    return {
-        selected: selectionOf(singlesOf(model.user)[SELECTION_FIELD])?.names ?? [],
-        personas: new Map(model.entities.filter(e => e.type === TYPE.persona).map(e => [e.key, typeof e.values.lorebook === 'string' ? e.values.lorebook : ''])),
-    };
-}
-
-/**
- * @param {UserModel} model
- * @param {Chosen} chosen
+ * @param {string[]} [selected] keys of the lorebooks selected everywhere
  * @returns {UserModel}
  */
-export function withChosen(model, chosen) {
-    let { user, entities } = model;
-    if (chosen.selected) {
-        const rest = selectionOf(singlesOf(user)[SELECTION_FIELD])?.rest ?? {};
-        user = { ...user, statements: withSelection(user.statements, { ...rest, globalSelect: chosen.selected }) };
-    }
-    if (chosen.personas.size) {
-        entities = entities.map(e => (e.type === TYPE.persona && chosen.personas.has(e.key) ? { ...e, values: { ...e.values, lorebook: chosen.personas.get(e.key) } } : e));
-    }
-    return { ...model, user, entities };
+export function withSelected(model, selected) {
+    if (!selected) return model;
+    const rest = selectionOf(singlesOf(model.user)[SELECTION_FIELD])?.rest ?? {};
+    return { ...model, user: { ...model.user, statements: withSelection(model.user.statements, { ...rest, globalSelect: selected }) } };
 }
 
 /**
@@ -102,32 +83,19 @@ function partsAndSelf(d) {
 }
 
 /**
+ * Characters with files of their own in the data bank.
  * @param {UserModel['statements']} statements
- * @returns {Map<string, { type: number, key: string, says: OwnerStatements }>}
+ * @returns {Map<string, string[]>} file urls by avatar
  */
-function ownersOf(statements) {
-    /** @type {Map<string, { type: number, key: string, says: OwnerStatements }>} */
-    const owners = new Map();
-    const at = (/** @type {'character' | 'group'} */ kind, /** @type {string} */ key) => {
-        const id = `${kind}:${key}`;
-        if (!owners.has(id)) owners.set(id, { type: kind === 'group' ? TYPE.group : TYPE.character, key, says: {} });
-        return /** @type {OwnerStatements} */ (owners.get(id)?.says);
-    };
-    for (const { avatar, files } of statements.dataBank?.characters ?? []) at('character', avatar).dataBank = files;
-    for (const [owner, settings] of Object.entries(statements.levels ?? {})) {
-        const colon = owner.indexOf(':');
-        at(/** @type {'character' | 'group'} */ (owner.slice(0, colon)), owner.slice(colon + 1)).settings = settings;
-    }
-    return owners;
-}
+const dataBanksOf = statements => new Map((statements.dataBank?.characters ?? []).map((/** @type {{ avatar: string, files: string[] }} */ { avatar, files }) => [avatar, files]));
 
 /**
  * @param {string} handle
  * @param {UserModel} model
- * @param {Map<string, { type: number, key: string }>} owners
+ * @param {string[]} characters avatars of those with files of their own in the data bank
  * @returns {EntityDraft}
  */
-export function userDraftOf(handle, model, owners) {
+export function userDraftOf(handle, model, characters) {
     const { user, statements } = model;
     // Selected book names are stored as choices (book-choices.js); the selection's other options stay a statement.
     const stated = user.statements.flatMap((statement) => {
@@ -136,7 +104,7 @@ export function userDraftOf(handle, model, owners) {
         return Object.keys(selection.rest).length ? [{ ...statement, value: selection.rest }] : [];
     });
     /** @type {Record<string, unknown>} */
-    const values = stated.length ? { [STATEMENTS.settings]: stated } : {};
+    const values = stated.length ? { [SETTINGS_FIELD]: stated } : {};
     const slot = (/** @type {string} */ name, /** @type {unknown} */ value) => {
         if (value !== undefined) values[`s:${name}`] = value;
     };
@@ -148,14 +116,12 @@ export function userDraftOf(handle, model, owners) {
     for (const [type, keys] of Object.entries(statements.order ?? {})) slot(`order.${type}`, keys);
     for (const [key, value] of Object.entries(model.ext)) values[`ext:${key}`] = value;
     for (const [key, value] of Object.entries(model.unknown)) values[`key:${key}`] = value;
-    const ownerList = (/** @type {number} */ type) => [...owners.values()].filter(h => h.type === type).map(h => h.key);
     /** @type {Record<number, string[] | undefined>} */
     const lists = {
         [USER_LISTS.regexScripts]: statements.regexScripts,
         [USER_LISTS.proxies]: model.entities.filter(e => e.type === TYPE.proxy).map(e => e.key),
         [USER_LISTS.dataBank]: statements.dataBank?.user,
-        [USER_LISTS.characters]: ownerList(TYPE.character),
-        [USER_LISTS.groups]: ownerList(TYPE.group),
+        [USER_LISTS.characters]: characters,
     };
     if (statements.dataBank) values['s:dataBank'] = true;
     return draft(TYPE.user, handle, values, /** @type {Record<number, string[]>} */ (Object.fromEntries(Object.entries(lists).filter(([, items]) => items !== undefined))));
@@ -166,100 +132,75 @@ export function userDraftOf(handle, model, owners) {
  * @param {string} handle
  * @param {UserModel} model
  * @param {{ actor?: import('../world-info-engine.js').Actor | null, previous?: UserModel }} [options]
- * @returns {Promise<{ warnings: string[], kept: string[], chosen: Chosen }>}
+ * @returns {Promise<{ warnings: string[], kept: string[], selected?: string[] }>} `selected`: what `withSelected`
+ *   takes, when the write changed it
  */
 export async function writeUserModel(lib, handle, model, { actor = null, previous } = {}) {
     /** @type {string[]} */
     const warnings = [];
-    const owners = ownersOf(model.statements);
-    const ownerIds = await lib.store.libraryIds([...owners.values()].map(h => [h.type, h.key]));
-    /** @type {{ type: number, key: string, says: OwnerStatements }[]} */
+    const banks = dataBanksOf(model.statements);
+    const avatars = [...banks.keys()];
+    const found = await lib.ids(TYPE.character, avatars);
+    /** @type {{ key: string, files: string[] }[]} */
     const orphans = [];
-    [...owners.entries()].forEach(([id, owner], i) => {
-        if (ownerIds[i] !== null) return;
-        orphans.push(owner);
-        owners.delete(id);
-        if (!previous?.kept?.includes(owner.key)) warnings.push(`${owner.key}: not in library; kept its statements unchanged`);
+    avatars.forEach((avatar, i) => {
+        if (found[i] !== null) return;
+        orphans.push({ key: avatar, files: banks.get(avatar) ?? [] });
+        banks.delete(avatar);
+        if (!previous?.kept?.includes(avatar)) warnings.push(`${avatar}: not in library; kept its data bank files unchanged`);
     });
     /** @type {[number, string][]} */
-    const refs = [];
-    for (const { type, key, says } of owners.values()) {
-        refs.push([type, key]);
-        for (const url of says.dataBank ?? []) refs.push([TYPE.dataBankFile, url]);
-    }
-    const user = userDraftOf(handle, model, owners);
+    const refs = [...banks].flatMap(([avatar, files]) => [[TYPE.character, avatar], ...files.map(url => /** @type {[number, string]} */ ([TYPE.dataBankFile, url]))]);
+    const user = userDraftOf(handle, model, [...banks.keys()]);
     if (orphans.length) user.values['s:orphans'] = orphans;
     const id = (/** @type {EntityDraft} */ d) => `${d.type}:${d.key}`;
     const before = new Map((previous?.entities ?? []).map(d => [id(d), canonicalStringify(d)]));
-    const changed = previous ? model.entities.filter(d => before.get(id(d)) !== canonicalStringify(d)) : model.entities;
+    const written = previous ? model.entities.filter(d => before.get(id(d)) !== canonicalStringify(d)) : model.entities;
     const kept = new Set(model.entities.map(id));
     const gone = (previous?.entities ?? []).filter(d => !kept.has(id(d)));
-    const next = choicesOf(model);
-    const was = previous ? choicesOf(previous) : null;
-    const selectedChanged = was ? JSON.stringify(was.selected) !== JSON.stringify(next.selected) : next.selected.length > 0;
-    const personasChanged = [...next.personas].filter(([avatar, name]) => (was?.personas.get(avatar) ?? '') !== name);
-    /** @type {{ id: bigint, avatar: string | null, lorebookNames: string[] }[]} */
-    const chose = [];
-    const stored = (/** @type {EntityDraft} */ d) => (d.type === TYPE.persona && Object.hasOwn(d.values, 'lorebook') ? { ...d, values: without(d.values, ['lorebook']) } : d);
-    await writeDrafts(lib, [...changed.map(stored), user], {
+    const names = selectedIn(model);
+    const selecting = previous ? JSON.stringify(selectedIn(previous)) !== JSON.stringify(names) : names.length > 0;
+    /** @type {bigint | undefined} */
+    let userId;
+    await writeDrafts(lib, [...written, user], {
         actor, warnings, refs,
         extra: async (ids, stamp) => {
-            chose.length = 0;
-            const choices = [];
-            const userId = ids.get(`${TYPE.user}:${handle}`);
-            if (selectedChanged && userId !== undefined) {
-                choices.push(chooseRecord(userId, CHOICE.selected, next.selected));
-                chose.push({ id: userId, avatar: null, lorebookNames: next.selected });
-            }
-            for (const [avatar, name] of personasChanged) {
-                const persona = ids.get(`${TYPE.persona}:${avatar}`);
-                if (persona === undefined) continue;
-                choices.push(chooseRecord(persona, CHOICE.lorebook, name ? [name] : []));
-                chose.push({ id: persona, avatar, lorebookNames: name ? [name] : [] });
-            }
+            userId = ids.get(`${TYPE.user}:${handle}`);
             const writes = historyWrites(stamp);
             const deletedIds = await lib.store.libraryIds(gone.flatMap(partsAndSelf).map(d => [d.type, d.key]));
-            const removed = deletedIds.filter(x => x !== null).map(entity => ({ kind: 'histEntityDelete', entity, ...stamp() }));
-            const idOf = (/** @type {number} */ type, /** @type {string} */ key) => ids.get(`${type}:${key}`);
-            const records = [];
-            for (const { type, key, says } of owners.values()) {
-                const owner = idOf(type, key);
-                if (owner === undefined) continue;
-                const [stored] = await lib.entities([owner]);
-                const ref = (/** @type {number} */ t, /** @type {string[]} */ keys) => keys.map(k => idOf(t, k)).filter(id => id !== undefined).map(String);
-                /** @type {[string, unknown][]} */
-                const next = [
-                    [STATEMENTS.dataBank, says.dataBank && ref(TYPE.dataBankFile, says.dataBank)],
-                    [STATEMENTS.settings, says.settings && says.settings.statements],
-                ];
-                for (const [field, value] of next) {
-                    const was = stored?.values.find(v => v.field === field)?.json;
-                    if (value === undefined) {
-                        if (was !== undefined) records.push(...basedOn(stored, writes.delete(owner, field)));
-                        continue;
-                    }
-                    const json = JSON.stringify(value);
-                    if (json !== was) records.push(...basedOn(stored, writes.json(owner, field, json, was)));
-                }
+            /** @type {object[]} */
+            const records = deletedIds.filter(x => x !== null).map(entity => ({ kind: 'histEntityDelete', entity, ...stamp() }));
+            const had = dataBanksOf(previous?.statements ?? {});
+            for (const avatar of new Set([...had.keys(), ...banks.keys()])) {
+                const [owner] = await lib.ids(TYPE.character, [avatar]);
+                if (owner === null) continue;
+                const [stored] = await lib.entities([owner], { fields: [DATA_BANK_FIELD], lists: [] });
+                const was = stored?.values.find(v => v.field === DATA_BANK_FIELD)?.json;
+                const files = banks.get(avatar);
+                const json = files && JSON.stringify(files.map(url => ids.get(`${TYPE.dataBankFile}:${url}`)).filter(x => x !== undefined).map(String));
+                if (json === was) continue;
+                records.push(...basedOn(stored, json === undefined ? writes.delete(owner, DATA_BANK_FIELD) : writes.json(owner, DATA_BANK_FIELD, json, was)));
             }
-            return [...records, ...removed, ...choices];
+            if (selecting && userId !== undefined) records.push(chooseRecord(userId, CHOICE.selected, names));
+            return records;
         },
     });
-    /** @type {Chosen} */
-    const chosen = { personas: new Map() };
-    const choicesByOwner = chose.length ? await readChoices(lib, chose.map(c => c.id)) : new Map();
-    for (const { id: owner, avatar, lorebookNames } of chose) {
-        const names = choicesByOwner.get(owner)?.get(avatar === null ? CHOICE.selected : CHOICE.lorebook) ?? [];
-        for (const name of lorebookNames) {
-            if (names.includes(bookKey(name))) continue;
-            warnings.push(avatar === null
-                ? `world_info_settings.world_info.globalSelect names ${JSON.stringify(name)}, which is no lorebook; left out`
-                : `persona ${JSON.stringify(avatar)}: its lorebook ${JSON.stringify(name)} is no lorebook; left out`);
-        }
-        if (avatar === null) chosen.selected = names;
-        else chosen.personas.set(avatar, names[0] ?? '');
+    const result = { warnings, kept: orphans.map(o => o.key) };
+    if (!selecting || userId === undefined) return result;
+    const selected = await selectedOf(lib, userId);
+    for (const name of names) {
+        if (!selected.includes(bookKey(name))) warnings.push(`world_info_settings.world_info.globalSelect names ${JSON.stringify(name)}, which is no lorebook; left out`);
     }
-    return { warnings, kept: orphans.map(o => o.key), chosen };
+    return { ...result, selected };
+}
+
+/**
+ * @param {import('../library-engine.js').LibraryEngine} lib
+ * @param {bigint} user
+ * @returns {Promise<string[]>} keys of the lorebooks the user has selected everywhere
+ */
+export async function selectedOf(lib, user) {
+    return (await readChoices(lib, [user])).get(user)?.get(CHOICE.selected) ?? [];
 }
 
 /**
@@ -290,7 +231,7 @@ export async function readUserModel(lib, handle) {
     const statements = { capabilities: {} };
     /** @type {unknown} */
     let disabledElsewhere;
-    /** @type {{ type: number, key: string, says: OwnerStatements }[]} */
+    /** @type {{ key: string, files: string[] }[]} */
     let orphans = [];
     /** @type {Record<string, unknown>} */
     const ext = {};
@@ -298,7 +239,7 @@ export async function readUserModel(lib, handle) {
     const unknown = {};
     for (const [field, value] of Object.entries(user.values)) {
         const name = field.slice(field.indexOf(':') + 1);
-        if (field === STATEMENTS.settings) level.statements = Array.isArray(value) ? value : [];
+        if (field === SETTINGS_FIELD) level.statements = Array.isArray(value) ? value : [];
         else if (field.startsWith('ext:')) ext[name] = value;
         else if (field.startsWith('key:')) unknown[name] = value;
         else if (name.startsWith('capability.')) statements.capabilities[name.slice('capability.'.length)] = capabilityOf(value);
@@ -313,72 +254,22 @@ export async function readUserModel(lib, handle) {
         statements.dataBank = { user: list(USER_LISTS.dataBank) ?? [], characters: [], disabledElsewhere: disabledElsewhere ?? [] };
     }
 
-    const owners = [
-        ...(list(USER_LISTS.characters) ?? []).map(key => ({ type: TYPE.character, kind: 'character', key })),
-        ...(list(USER_LISTS.groups) ?? []).map(key => ({ type: TYPE.group, kind: 'group', key })),
-    ];
-    for (const owner of owners) {
-        const entity = await lib.entity(owner.type, owner.key);
-        if (!entity) continue;
-        const json = (/** @type {string} */ field) => {
-            const v = entity.values.find(x => x.field === field)?.json;
-            return v === undefined ? undefined : JSON.parse(v);
-        };
-        const files = json(STATEMENTS.dataBank);
-        const settings = json(STATEMENTS.settings);
-        const keys = await keysOf(lib, (files ?? []).map(id => BigInt(/** @type {string} */ (id))));
-        const named = (/** @type {string[]} */ ids) => ids.map(id => keys.get(id)).filter(k => k !== undefined);
-        if (files) (statements.dataBank ??= { user: [], characters: [], disabledElsewhere: [] }).characters.push({ avatar: owner.key, files: named(files) });
-        if (Array.isArray(settings)) (statements.levels ??= {})[`${owner.kind}:${owner.key}`] = { statements: settings };
+    const bankOf = (/** @type {string} */ avatar, /** @type {string[]} */ files) => {
+        (statements.dataBank ??= { user: [], characters: [], disabledElsewhere: [] }).characters.push({ avatar, files });
+    };
+    for (const avatar of list(USER_LISTS.characters) ?? []) {
+        const json = (await lib.entity(TYPE.character, avatar))?.values.find(v => v.field === DATA_BANK_FIELD)?.json;
+        if (json === undefined) continue;
+        const ids = /** @type {string[]} */ (JSON.parse(json));
+        const urls = await keysOf(lib, ids.map(BigInt));
+        bankOf(avatar, ids.map(id => urls.get(id)).filter(url => url !== undefined));
     }
-    for (const { type, key, says } of orphans) {
-        if (says.dataBank) (statements.dataBank ??= { user: [], characters: [], disabledElsewhere: [] }).characters.push({ avatar: key, files: says.dataBank });
-        if (says.settings) (statements.levels ??= {})[`${type === TYPE.group ? 'group' : 'character'}:${key}`] = says.settings;
-    }
-    const chosen = await storedChoices(lib, handle, level, entities);
-    return { user: level, entities, ext, unknown, elsewhere: {}, statements, warnings: chosen.warnings, kept: orphans.map(o => o.key), choicesByName: chosen.byName };
-}
-
-/**
- * @param {import('../library-engine.js').LibraryEngine} lib
- * @param {string} handle
- * @param {UserModel['user']} level
- * @param {EntityDraft[]} entities
- * @returns {Promise<{ byName: boolean, warnings: string[] }>}
- */
-async function storedChoices(lib, handle, level, entities) {
-    /** @type {string[]} */
-    const warnings = [];
-    let byName = false;
-    const personas = entities.filter(e => e.type === TYPE.persona);
+    for (const { key, files } of orphans) bankOf(key, files);
     const [userId] = await lib.ids(TYPE.user, [handle]);
-    const personaIds = personas.length ? await lib.ids(TYPE.persona, personas.map(p => p.key)) : [];
-    const choicesByOwner = await readChoices(lib, [userId, ...personaIds].filter(id => id !== null));
-    const stored = singlesOf(level)[SELECTION_FIELD];
-    const selection = selectionOf(stored);
-    const named = selection !== null && (typeof stored !== 'object' || Array.isArray(stored) || Object.hasOwn(/** @type {object} */ (stored), 'globalSelect'));
-    if (named) byName = true;
-    const selected = named ? /** @type {{ names: string[] }} */ (selection).names : (userId === null ? undefined : choicesByOwner.get(userId)?.get(CHOICE.selected)) ?? [];
-    level.statements = withSelection(level.statements, { ...(selection?.rest ?? {}), globalSelect: selected });
-    const oldIds = personas.map(p => p.values.lorebook).filter(v => typeof v === 'string' && /^[1-9]\d*$/.test(v));
-    /** @type {{ id: bigint, key: string | null, defined: boolean }[]} */
-    const resolved = oldIds.length ? await lib.store.worldQuery('resolved', { ids: oldIds.map(v => BigInt(/** @type {string} */ (v))) }) : [];
-    const oldNames = new Map(oldIds.map((v, i) => [v, resolved[i]?.defined ? resolved[i].key : null]));
-    personas.forEach((persona, i) => {
-        if (Object.hasOwn(persona.values, 'lorebook')) {
-            byName = true;
-            const old = persona.values.lorebook;
-            const name = typeof old === 'string' ? oldNames.get(old) : undefined;
-            if (old !== '' && !name) warnings.push(`persona ${JSON.stringify(persona.key)}: its lorebook ${JSON.stringify(old)} is no lorebook; left out`);
-            persona.values.lorebook = name ?? '';
-            return;
-        }
-        const id = personaIds[i];
-        persona.values.lorebook = (id === null ? undefined : choicesByOwner.get(id)?.get(CHOICE.lorebook)?.[0]) ?? '';
-    });
-    return { byName, warnings };
+    const { rest = {} } = selectionOf(singlesOf(level)[SELECTION_FIELD]) ?? {};
+    level.statements = withSelection(level.statements, { ...rest, globalSelect: await selectedOf(lib, userId) });
+    return { user: level, entities, ext, unknown, elsewhere: {}, statements, warnings: [], kept: orphans.map(o => o.key) };
 }
-
 
 /**
  * @param {import('../library-engine.js').LibraryEngine} lib
@@ -411,13 +302,9 @@ async function deleteUserModelOnce(lib, handle) {
     const records = [];
     const stamp = await lib.stamper(null, records);
     const writes = historyWrites(stamp);
-    for (const [list, type] of [[USER_LISTS.characters, TYPE.character], [USER_LISTS.groups, TYPE.group]]) {
-        for (const key of /** @type {string[]} */ (user?.lists?.[list] ?? [])) {
-            const owner = await lib.entity(type, key);
-            for (const field of Object.values(STATEMENTS)) {
-                if (owner?.values.some(v => v.field === field)) records.push(...basedOn(owner, writes.delete(owner.id, field)));
-            }
-        }
+    for (const avatar of /** @type {string[]} */ (user?.lists?.[USER_LISTS.characters] ?? [])) {
+        const owner = await lib.entity(TYPE.character, avatar);
+        if (owner?.values.some(v => v.field === DATA_BANK_FIELD)) records.push(...basedOn(owner, writes.delete(owner.id, DATA_BANK_FIELD)));
     }
     for (const id of ids) records.push({ kind: 'histEntityDelete', entity: id, ...stamp() });
     if (records.length) await lib.store.commit(records);

@@ -6,7 +6,7 @@ use super::books::{self, ENTRY, LINKS, PLACE};
 use super::chat_query::Js;
 use super::derive::{Deriver, Loc, Out, View};
 use super::kinds::{
-    Cur, Head, Owner, apply_edit, bytes, dead, field, id, key, loc_bytes, parse_loc,
+    Cur, Head, Owner, apply_edit, apply_written_edit, bytes, dead, field, id, key, loc_bytes, parse_loc,
     parse_varints, repoint_text_of, text_of, varints, version, version_deleted,
 };
 use super::library::{
@@ -18,7 +18,7 @@ use super::sessions::check_actor;
 use super::state::{CHANGE, NEXT_CHANGE, change_loc};
 use crate::keyspace::val::{Val, get_bytes, get_u64, max_value, put_bytes, put_u64};
 use crate::log::format::{
-    Ctx, FieldRef, Record, Value, encode, get_uvarint, kind_by_name, wtf8_to_utf16,
+    Ctx, FieldRef, Record, Value, encode, get_uvarint, kind_by_name,
 };
 
 pub const HIST: u64 = 210;
@@ -643,7 +643,7 @@ fn changed(
             Some(t) => super::tags::Written::Text(t),
             None => super::tags::Written::Deleted,
         };
-        super::tags::field_written(view, out, e, at, f, w)?;
+        library::field_written(view, out, e, at, f, w)?;
     }
     let (oj, nj) = (json(old), json(new));
     if oj != nj {
@@ -653,7 +653,7 @@ fn changed(
             Some(j) => super::tags::Written::Json(j),
             None => super::tags::Written::Deleted,
         };
-        super::tags::field_written(view, out, e, at, f, w)?;
+        library::field_written(view, out, e, at, f, w)?;
     }
     Ok(())
 }
@@ -1002,18 +1002,8 @@ impl Deriver for ValueChange {
                     )));
                 }
                 let (offset, removed) = (id(&rec, 2), id(&rec, 3));
-                let v = apply_edit(cv, offset, removed, bytes(&rec, 4)).ok_or_else(|| {
-                    rejected(format!(
-                        "edit of entity {e}: bytes {offset}..{} outside its {} bytes",
-                        offset.saturating_add(removed),
-                        cv.len()
-                    ))
-                })?;
-                if wtf8_to_utf16(&v).is_err() {
-                    return Err(rejected(format!(
-                        "edit of entity {e}: offset falls inside a character"
-                    )));
-                }
+                let v = apply_written_edit(cv, offset, removed, bytes(&rec, 4))
+                    .map_err(|why| rejected(format!("edit of entity {e}: {why}")))?;
                 Some((json, v))
             }
         };

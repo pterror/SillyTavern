@@ -1,7 +1,9 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, test, mock } from 'bun:test';
+/* global BigInt */
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, mock } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Buffer } from 'node:buffer';
+import { TYPE } from '../src/library-codes.js';
 import { testTmpdir } from './util/temp-run-root.js';
 
 const fixtureRoot = fs.mkdtempSync(path.join(testTmpdir(), 'st-stored-bytes-server-'));
@@ -73,9 +75,9 @@ describe('stored avatar bytes', () => {
         form.set('avatar', new Blob([uploaded], { type: 'image/png' }), 'made.png');
         const response = await fetch(`${baseUrl}/api/characters/create`, { method: 'POST', body: form });
         expect(response.ok).toBe(true);
-        const avatar = await response.text();
+        const { character, avatar } = await response.json();
         expect((await storedFile(avatar)).equals(uploaded)).toBe(true);
-        expect((await user.store.lib.cards([avatar]))[0].name).toBe('Made');
+        expect((await user.store.lib.cards([BigInt(character)]))[0].name).toBe('Made');
     });
 
     test('checkForNewContent() keeps the bytes of bundled content', async () => {
@@ -88,6 +90,6 @@ describe('stored avatar bytes', () => {
         await contentManager.checkForNewContent([user.directories]);
 
         expect((await storedFile('Bundled.png')).equals(bundled)).toBe(true);
-        expect((await user.store.lib.cards(['Bundled.png']))[0].name).toBe('Bundled');
+        expect((await user.store.lib.cards(await user.store.lib.ids(TYPE.character, ['Bundled.png'])))[0].name).toBe('Bundled');
     });
 });

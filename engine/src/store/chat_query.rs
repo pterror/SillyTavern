@@ -38,7 +38,12 @@ fn field_version(view: &View, m: u64, f: &FieldRef) -> Result<Js, StoreError> {
 /// Each message's texts, values and times, each with its `super::basis` version. A damaged one still has its place:
 /// `owner` (null if no message of its line can be read), `parent` and `replies`.
 pub fn messages(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
-    let items = super::damage::each_js(view.log, ids, &|ids| messages_batch(view, ids))?;
+    messages_with(view, ids, false)
+}
+
+/// `binned`: also those in the bin.
+pub fn messages_with(view: &View, ids: &[u64], binned: bool) -> Result<Js, StoreError> {
+    let items = super::damage::each_js(view.log, ids, &|ids| messages_batch(view, ids, binned))?;
     let Js::Arr(mut items) = items else {
         unreachable!("a batch is a list")
     };
@@ -56,7 +61,7 @@ pub fn messages(view: &View, ids: &[u64]) -> Result<Js, StoreError> {
     Ok(Js::Arr(items))
 }
 
-fn messages_batch(view: &View, ids: &[u64]) -> Result<Vec<Js>, StoreError> {
+fn messages_batch(view: &View, ids: &[u64], binned: bool) -> Result<Vec<Js>, StoreError> {
     let entries = chat::message_entries(view, ids)?;
     let found: Vec<usize> = (0..ids.len()).filter(|&i| entries[i].is_some()).collect();
     let fids: Vec<u64> = found.iter().map(|&i| ids[i]).collect();
@@ -100,7 +105,8 @@ fn messages_batch(view: &View, ids: &[u64]) -> Result<Vec<Js>, StoreError> {
                 p
             }
         };
-        if p && prune::doomed(view, owner, m)? {
+        let shown = binned && super::hidden_lines::is_hidden(view, owner, m)?;
+        if p && !shown && prune::doomed(view, owner, m)? {
             continue;
         }
         let shape = shapes[j];
@@ -347,11 +353,12 @@ fn sessions_batch(view: &View, ids: &[u64]) -> Result<Vec<Js>, StoreError> {
             out.push(Js::Null);
             continue;
         };
-        let (tree, at) = match sessions::session_pointer(view, s)? {
-            Some((t, a)) => (Js::Big(t), opt_big(a)),
-            None => (Js::Null, Js::Null),
+        let (tree, at, binned) = match sessions::session_pointer(view, s)? {
+            Some((t, a)) => (Js::Big(t), opt_big(a), super::bin::is_hidden(view, t)?),
+            None => (Js::Null, Js::Null, false),
         };
         out.push(Js::Obj(vec![
+            ("binned", Js::Bool(binned)),
             ("id", Js::Big(s)),
             ("key", Js::Text(key)),
             ("name", position_name(view, s)?),
@@ -633,9 +640,9 @@ pub fn state_at(view: &View, tree: u64, at: Option<u64>) -> Result<Js, StoreErro
     ))
 }
 
-/// The changes to the keys `wanted` above `at`, as `state::stated`. `change` names one, to revert or unset it.
+/// The changes to the keys `wanted` above `at`, as `state::stated_in_order`. `change` names one, to revert or unset it.
 pub fn stated(view: &View, tree: u64, at: Option<u64>, wanted: &state::Wanted, every: bool) -> Result<Js, StoreError> {
-    let list = state::stated(view, tree, at, wanted, every)?.into_iter().map(|s| {
+    let list = state::stated_in_order(view, tree, at, wanted, every)?.into_iter().map(|s| {
         Js::Obj(vec![
             ("field", field_js(&s.key)),
             ("json", s.json.map_or(Js::Null, Js::Text)),
@@ -941,12 +948,12 @@ pub fn entity_changes(view: &View, after: u64, limit: usize) -> Result<Js, Store
     ]))
 }
 
-pub fn library_named(view: &View, kind: u64, name: &[u8], limit: usize) -> Result<Js, StoreError> {
+pub fn library_named(view: &View, listed: &[super::library::Listed], name: &[u8], limit: usize) -> Result<Js, StoreError> {
     use super::library::{BY_NAME, Scope, fold_name, order_prefix};
     let folded = fold_name(name);
     let mut out = Vec::new();
-    for fav in [false, true] {
-        let mut p = order_prefix(&Scope::All, BY_NAME, kind, fav);
+    for (listed, fav) in listed.iter().flat_map(|l| [(*l, false), (*l, true)]) {
+        let mut p = order_prefix(&Scope::All, BY_NAME, listed, fav);
         crate::keyspace::val::put_bytes(&mut p, &folded);
         for (k, _) in view.scan(&p, &key::prefix_end(&p), limit.saturating_sub(out.len()))? {
             let mut at = p.len();

@@ -18,14 +18,15 @@ import path from 'node:path';
  * @property {(context: import('./settings-document.js').SettingsView, range?: { from: string, to: string }) => { settings: Record<string, any>, sources: Record<string, string>, values: Record<string, unknown>, valueSources: Record<string, string>, connection: import('../packages/features/settings/model-limits.ts').LimitedConnection }} view
  *   `settings` and `sources` by page path; `values` and `valueSources` by setting name; `connection`: the resolved
  *   connection the model limits are based on
- * @property {(context: { session?: string | null, device?: string | null, tree?: string | null, nodeId?: string | null, avatar?: string | null, groupId?: string | null, world?: bigint | null }) => Promise<import('./settings-cascade.js').Place[]>} placesOf
- *   non-user places for a request; without `tree` the session's line is used; `world` overrides the line's world
+ * @property {(context: import('./settings-places.js').PlaceContext) => Promise<import('./settings-cascade.js').Place[]>} placesOf
+ *   non-user places; without `point`, those where the session is; `world` overrides the point's lorebooks
  * @property {(places: import('./settings-cascade.js').Place[], names: string[], set?: import('./settings-cascade.js').Predicate) => Record<string, Answer>} resolve
  *   resolves `names` plus every stated setting matched by `set`, at `places` and the user place
  * @property {(places: import('./settings-cascade.js').Place[], name: string, value: unknown, options: StateOptions) => Promise<Answer>} state
  *   sets the value (undefined deletes the statement) at the given level/place, else where `editField` puts it;
  *   returns the new resolution
- * @property {(place: { level: string, id?: string }, change: import('./settings-places.js').PlaceChange, options: { actor: import('./world-info-engine.js').Actor | null, line?: { tree: bigint, at: string | null } | null, userAgent?: string }) => Promise<void>} statePlace
+ * @property {(place: { level: string, id?: string }, change: import('./settings-places.js').PlaceChange, options: { actor: import('./world-info-engine.js').Actor | null, point?: import('./held.js').Point | null, userAgent?: string }) => Promise<boolean | void>} statePlace
+ *   false if skipped because `change.unless` held
  * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, saved: Record<string, any>) => Promise<void>} saveIn
  * @property {(context: import('./settings-document.js').WriteContext) => Promise<{ level: string, name: string | null, on?: boolean }[]>} levelsOf
  *   levels broadest first; presets appear as `preset:<key>` with the preset name and `on` if enabled; device levels
@@ -35,7 +36,7 @@ import path from 'node:path';
  * @property {(context: import('./settings-document.js').WriteContext, level: string) => Promise<import('./settings-cascade.js').Statement[] | null>} statementsAt
  *   statements at `level`; null if the context has no such level
  * @property {(context: import('./settings-document.js').WriteContext, level: string) => Promise<import('./settings-cascade.js').Statement[] | null>} listAt
- *   list an edit at `level` changes: as `statementsAt`, except at chat level it's the line's own (message or root)
+ *   list an edit at `level` changes: as `statementsAt`, except at chat level one statement a key, the nearest
  * @property {(context: import('./settings-document.js').WriteContext, level: string, change: import('./settings-places.js').PlaceChange) => Promise<string | null>} editAt
  *   edits `listAt`'s list; returns a refusal reason or null
  * @property {(context: import('./settings-document.js').WriteContext, places: Readonly<Record<string, unknown>>) => Promise<{ members: Record<string, string[]>, touching: Record<string, string[]>, metaOf: (name: string) => Record<string, unknown>, cycles: Cycle[] }>} interfaceOf
@@ -49,13 +50,9 @@ import path from 'node:path';
  * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, path: string, value: unknown) => Promise<string | null>} writeAt
  * @property {(context: import('./settings-document.js').WriteContext, range: { from: string, to: string }, entries: [string, unknown][]) => Promise<string | null>} writeAll
  *   writes each entry per `route`, all-or-nothing; returns a refusal or null
- * @property {(holder: string, change: import('./settings-places.js').PlaceChange) => Promise<boolean>} writeLevel
- *   edits a character or group level; false if skipped because `change.unless` held
  * @property {() => import('./settings-model/presets.js').Preset[]} presets
  * @property {(change: { put?: import('./settings-model/presets.js').Preset[], delete?: string[] }) => Promise<void>} writePresets
  *   upserts whole presets by key and deletes keys in `delete`
- * @property {(change: { set?: { avatar: string, record: Record<string, unknown> }[], delete?: string[] }, actor: import('./world-info-engine.js').Actor | null) => Promise<void>} writePersonas
- *   upserts persona records by avatar and deletes avatars in `delete`
  * @property {() => Record<string, unknown>[]} servers server history in upstream format: `label` (connection kind),
  *   `url`, `lastConnection`
  * @property {(label: string, url: string) => Promise<void>} serverConnected records a connection made now
@@ -80,12 +77,11 @@ import path from 'node:path';
  * @property {string} [level]
  * @property {string} [place]
  * @property {import('./world-info-engine.js').Actor | null} actor
- * @property {{ tree: bigint, at: string | null } | null} line tab's line; chat-level statements go on its message
+ * @property {import('./held.js').Point | null} point where chat-level statements go
  * @property {string} [userAgent]
  * @property {string | null} session
  * @property {string | null} device
- * @property {string | null} avatar
- * @property {string | null} groupId
+ * @property {bigint | null} character
  */
 
 /** @type {Map<string, OpenSettingsDocument>} */

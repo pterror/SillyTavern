@@ -4,15 +4,7 @@ import express from 'express';
 import type { Request, Response, Router } from 'express';
 import * as v from 'valibot';
 import { ACTION_ID_HEADER, SESSION_HEADER, rootKey, viewActions } from '@st/protocol';
-import type {
-    ActionAnswer,
-    ActionSchemas,
-    ChatOwner,
-    EntityChange,
-    HttpAnswer,
-    QueryValueOrError,
-    ViewPush,
-} from '@st/protocol';
+import type { ActionAnswer, ActionSchemas, EntityChange, HttpAnswer, QueryValueOrError, ViewPush } from '@st/protocol';
 import { build, diffEntity, reachOf } from './held.ts';
 import type { Held } from './held.ts';
 import { keptOf } from './session-state.ts';
@@ -25,6 +17,7 @@ export type { SessionState, SessionStore } from './session-state.ts';
 // Users are compared by `handle` only, since one folder path can be spelled many ways.
 export type User = { handle: string; directories: { root: string } & Record<string, string> };
 
+// `tree`: the history's id.
 export type ChatRef = { tree: string };
 
 // `session`: the tab showing the view; features key per-tab state by it. `actsFor`: the session whose chat position and
@@ -159,7 +152,8 @@ export type ActionMemory = {
 
 export type UiOptions = {
     userOf: (request: Request) => User | null;
-    chatOf: (user: User, owner: ChatOwner) => Promise<ChatRef | null>;
+    // null if there is no history with that id, or it is in the recycle bin.
+    chatOf: (user: User, history: string) => Promise<ChatRef | null>;
     reading?: () => Reading;
     // Without it, session states live in memory only while their tabs are open.
     sessionStore?: SessionStore;
@@ -682,8 +676,8 @@ export function createUi(
         if (window.syncing) await window.syncing;
         if (type === 'chat.open' || type === 'chat.close') {
             const parsed = v.safeParse(viewActions[type], payload);
-            if (!parsed.success) return refused('invalid chat owner');
-            tab.chat = type === 'chat.open' ? await chatOf(tab.user, parsed.output as ChatOwner) : null;
+            if (!parsed.success) return refused('invalid history');
+            tab.chat = 'history' in parsed.output ? await chatOf(tab.user, parsed.output.history) : null;
             return { ok: true, at: await answerAt(window, markChatFollowers(tab, window)) };
         }
         const parsed = v.safeParse(viewActions[type as 'view.open' | 'view.close'], payload);

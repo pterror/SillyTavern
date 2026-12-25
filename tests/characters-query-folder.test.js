@@ -1,3 +1,4 @@
+/* global BigInt */
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
@@ -11,8 +12,6 @@ let tagsRouter;
 /** @type {import('node:http').Server} */
 let server;
 let baseUrl;
-/** @type {import('../src/users.js').UserDirectoryList} */
-let directories;
 
 beforeAll(async () => {
     fixture = await import('./converted-user.fixture.js');
@@ -36,7 +35,6 @@ afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
     user = await fixture.emptyUser('st-query-folder-test-');
-    directories = user.directories;
     globalThis.DATA_ROOT = user.dataRoot;
 });
 
@@ -61,40 +59,46 @@ const CARRIES = {
     g1: [],
 };
 
+/** @type {Map<string, string>} names in `CARRIES` by id */
+const NAMES = new Map();
+
 async function seed() {
     for (const tag of TAGS) await user.store.lib.tags.create(tag);
     for (const [id, tags] of Object.entries(CARRIES)) {
+        /** @type {string} */
+        let made;
         if (id.endsWith('.png')) {
             const cardJson = JSON.stringify({ name: id, data: { name: id, tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
-            await user.store.lib.writeCard(directories, id, cardJson);
+            made = String((await user.store.lib.writeCard({ avatar: id }, cardJson)).id);
         } else {
-            await user.store.lib.writeGroup({ id, name: id, members: [], fav: false });
+            made = await fixture.writeHistory(user.store.lib, { name: id });
         }
-        for (const tagId of tags) await user.store.lib.tags.assign(id, tagId);
+        NAMES.set(made, id);
+        for (const tagId of tags) await user.store.lib.tags.assign(BigInt(made), tagId);
     }
 }
 
 /**
  * @param {object} filter
  * @param {object} [sort]
- * @returns {Promise<string[]>} the characters and groups, sorted; folder rows left out
+ * @returns {Promise<string[]>} the characters and histories, sorted; folder rows left out
  */
 async function listed(filter, sort = { field: 'name', order: 'asc' }) {
-    const res = await post('/api/characters/query', { filter: { includeGroups: true, ...filter }, sort, pageSize: 100 });
+    const res = await post('/api/characters/query', { filter: { lists: ['characters', 'histories'], ...filter }, sort, pageSize: 100 });
     expect(res.status).toBe(200);
     const body = await res.json();
-    return body.rows.filter(r => r.type !== 'folder').map(r => r.item.avatar ?? r.item.id).sort();
+    return body.rows.filter(r => r.type !== 'folder').map(r => NAMES.get(r.item.id)).sort();
 }
 
 /** @param {any} row */
-const rowKey = row => (row.type === 'folder' ? `folder:${row.item.id}` : row.item.avatar ?? row.item.id);
+const rowKey = row => (row.type === 'folder' ? `folder:${row.item.id}` : NAMES.get(row.item.id));
 
 /**
  * @param {object} body
  * @returns {Promise<any>}
  */
 async function query(body) {
-    const res = await post('/api/characters/query', { ...body, filter: { includeGroups: true, ...body.filter } });
+    const res = await post('/api/characters/query', { ...body, filter: { lists: ['characters', 'histories'], ...body.filter } });
     expect(res.status).toBe(200);
     return res.json();
 }
@@ -157,7 +161,7 @@ describe('/query filter.folder', () => {
         expect(outside.folder).toBeUndefined();
     });
 
-    test('pages a folder by its characters and groups only', async () => {
+    test('pages a folder by its characters and histories only', async () => {
         await seed();
         for (const by of /** @type {const} */ (['cursor', 'page'])) {
             expect(await everyRow({ folder: 'closedA' }, 1, by)).toEqual(['c1.png', 'c3.png', 'g0']);
@@ -204,7 +208,7 @@ describe('/query filter.folder', () => {
         expect(third.total).toBe(26 + 4);
     });
 
-    test('searches "none" as one flat list of every folder\'s characters and groups, with no folder rows', async () => {
+    test('searches "none" as one flat list of every folder\'s characters and histories, with no folder rows', async () => {
         await seed();
         // "closed" matches the closed folders' tag names on their members; no folder row is a result.
         const body = await query({ filter: { folder: 'none', folderOrder: 'alphabetical', search: 'closed' }, sort: { field: 'name', order: 'asc' }, pageSize: 100 });
@@ -228,67 +232,66 @@ describe('/query filter.folder', () => {
         await seed();
         const filter = { folder: 'none', folderOrder: 'alphabetical' };
         const rows = await query({ filter, sort: { field: 'name', order: 'desc' }, pageSize: 100 });
-        expect(rows.rows.slice(0, 3).map(r => r.item.members)).toEqual([['c3.png', 'c1.png'], ['c3.png', 'c2.png'], ['c4.png']]);
-        expect(Object.keys(rows.rows[0].item.member_thumbnails)).toEqual(['c3.png', 'c1.png']);
-        const res = await post('/api/characters/query', { filter: { includeGroups: true, ...filter }, sort: { field: 'name', order: 'asc' }, pageSize: 100, include: ['hashes'] });
+        expect(rows.rows.slice(0, 3).map(r => r.item.members.map(member => member.avatar))).toEqual([['c3.png', 'c1.png'], ['c3.png', 'c2.png'], ['c4.png']]);
+        expect(rows.rows[0].item.members[0]).toHaveProperty('thumbnail');
+        const res = await post('/api/characters/query', { filter: { lists: ['characters', 'histories'], ...filter }, sort: { field: 'name', order: 'asc' }, pageSize: 100, include: ['hashes'] });
         const { deserializeQueryHashesBinary } = await import('../public/scripts/query-hashes-binary.js');
         const decoded = deserializeQueryHashesBinary(await res.arrayBuffer());
-        expect(decoded.leadRows.map(r => r.members)).toEqual([['c1.png', 'c3.png'], ['c2.png', 'c3.png'], ['c4.png']]);
+        expect(decoded.leadRows.map(r => r.members.map(member => member.avatar))).toEqual([['c1.png', 'c3.png'], ['c2.png', 'c3.png'], ['c4.png']]);
         expect(decoded.folder).toBeUndefined();
-        const insideRes = await post('/api/characters/query', { filter: { includeGroups: true, folder: 'closedA' }, sort: { field: 'name', order: 'asc' }, pageSize: 100, include: ['hashes', 'total'] });
+        const insideRes = await post('/api/characters/query', { filter: { lists: ['characters', 'histories'], folder: 'closedA' }, sort: { field: 'name', order: 'asc' }, pageSize: 100, include: ['hashes', 'total'] });
         const inside = deserializeQueryHashesBinary(await insideRes.arrayBuffer());
         expect(inside.leadRows).toEqual([]);
         expect(inside.folder).toEqual({ id: 'closedA', name: 'Closed A', thing: expect.any(String) });
-        expect(inside.hashRows.map(r => r.id)).toEqual(['c1.png', 'c3.png', 'g0']);
+        expect(inside.hashRows.map(r => NAMES.get(r.id))).toEqual(['c1.png', 'c3.png', 'g0']);
         expect(inside.total).toBe(3);
     });
 
     test('puts folder rows ahead of the rows in hash responses', async () => {
         await seed();
-        const res = await post('/api/characters/query', { filter: { includeGroups: true, folder: 'none', folderOrder: 'alphabetical' }, sort: { field: 'name', order: 'asc' }, pageSize: 4, include: ['hashes', 'total'] });
+        const res = await post('/api/characters/query', { filter: { lists: ['characters', 'histories'], folder: 'none', folderOrder: 'alphabetical' }, sort: { field: 'name', order: 'asc' }, pageSize: 4, include: ['hashes', 'total'] });
         const { deserializeQueryHashesBinary } = await import('../public/scripts/query-hashes-binary.js');
         const decoded = deserializeQueryHashesBinary(await res.arrayBuffer());
         expect(decoded.leadRows.map(r => r.id)).toEqual(['closedA', 'closedB', 'openC']);
         expect(decoded.leadRows[2].open).toBe(true);
-        expect(decoded.hashRows.map(r => r.id)).toEqual(['c0.png']);
+        expect(decoded.hashRows.map(r => NAMES.get(r.id))).toEqual(['c0.png']);
         expect(decoded.total).toBe(7);
 
-        const query = { filter: { includeGroups: true, folder: 'none', folderOrder: 'alphabetical' }, sort: { field: 'name', order: 'asc' } };
+        const query = { filter: { lists: ['characters', 'histories'], folder: 'none', folderOrder: 'alphabetical' }, sort: { field: 'name', order: 'asc' } };
         const prepared = await (await post('/api/characters/bulk/prepare', { selection: { query, ranges: [[0, 4]] } })).json();
-        expect(prepared.sample).toEqual(['c0.png', 'c4.png']);
+        expect(prepared.sample.map(id => NAMES.get(id))).toEqual(['c0.png', 'c4.png']);
     });
 
     test('changes the "none" response when a tag becomes a closed folder', async () => {
         await seed();
-        const first = await (await post('/api/characters/query', { filter: { includeGroups: true, folder: 'none' }, pageSize: 100 })).json();
+        const first = await (await post('/api/characters/query', { filter: { lists: ['characters', 'histories'], folder: 'none' }, pageSize: 100 })).json();
         await user.store.lib.tags.edit('plain', { folder_type: 'CLOSED' });
-        const again = await (await post('/api/characters/query', { filter: { includeGroups: true, folder: 'none' }, pageSize: 100, ifToken: first.token })).json();
+        const again = await (await post('/api/characters/query', { filter: { lists: ['characters', 'histories'], folder: 'none' }, pageSize: 100, ifToken: first.token })).json();
         expect(again.unchanged).not.toBe(true);
-        expect(again.rows.filter(r => r.type !== 'folder').map(r => r.item.avatar ?? r.item.id).sort()).toEqual(['c0.png', 'c4.png', 'g1']);
+        expect(again.rows.filter(r => r.type !== 'folder').map(r => NAMES.get(r.item.id)).sort()).toEqual(['c0.png', 'c4.png', 'g1']);
         expect(again.rows.filter(r => r.type === 'folder').map(r => r.item.id).sort()).toEqual(['closedA', 'closedB', 'openC', 'plain']);
     });
 
-    test('lists every character and group under "none" while no tag is a closed folder', async () => {
+    test('lists every character and history under "none" while no tag is a closed folder', async () => {
         await seed();
         for (const id of ['closedA', 'closedB']) await user.store.lib.tags.edit(id, { folder_type: 'OPEN' });
         expect(await listed({ folder: 'none' })).toEqual(Object.keys(CARRIES).sort());
-        const body = await (await post('/api/characters/query', { filter: { includeGroups: true, folder: 'none' }, pageSize: 2 })).json();
+        const body = await (await post('/api/characters/query', { filter: { lists: ['characters', 'histories'], folder: 'none' }, pageSize: 2 })).json();
         expect(body.total).toBe(3 + Object.keys(CARRIES).length);
     });
 
     test('rejects invalid folder, folder list and folder order values', async () => {
         await seed();
-        expect((await post('/api/characters/query', { filter: { folder: 7, includeGroups: true } })).status).toBe(400);
-        expect((await post('/api/characters/query', { filter: { folder: '', includeGroups: true } })).status).toBe(400);
-        expect((await post('/api/characters/query', { filter: { folder: 'none' } })).status).toBe(400);
-        expect((await post('/api/characters/query', { filter: { folder: 'none', includeGroups: true, folderOrder: 'size' } })).status).toBe(400);
+        expect((await post('/api/characters/query', { filter: { folder: 7, lists: ['characters', 'histories'] } })).status).toBe(400);
+        expect((await post('/api/characters/query', { filter: { folder: '', lists: ['characters', 'histories'] } })).status).toBe(400);
+        expect((await post('/api/characters/query', { filter: { folder: 'none', lists: ['characters', 'histories'], folderOrder: 'size' } })).status).toBe(400);
     });
 
     test('rejects a folder cursor where the list has no folders', async () => {
         await seed();
         const body = await query({ filter: { folder: 'none' }, pageSize: 1 });
         expect(body.cursor.startsWith('f')).toBe(true);
-        const rejected = await post('/api/characters/query', { filter: { includeGroups: true, folder: 'closedA' }, pageSize: 1, cursor: body.cursor });
+        const rejected = await post('/api/characters/query', { filter: { lists: ['characters', 'histories'], folder: 'closedA' }, pageSize: 1, cursor: body.cursor });
         expect(rejected.status).toBe(400);
         expect((await rejected.json()).reason).toBe('invalid-cursor');
     });

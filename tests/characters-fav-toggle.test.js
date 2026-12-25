@@ -1,3 +1,4 @@
+/* global BigInt */
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
@@ -6,13 +7,7 @@ let user;
 let server;
 let baseUrl;
 
-/** @type {import('../src/users.js').UserDirectoryList} */
-let directories;
-let TYPE;
-
 beforeAll(async () => {
-
-    ({ TYPE } = await import('../src/library-codes.js'));
     const { router } = await import('../src/endpoints/characters.js');
 
     const express = (await import('express')).default;
@@ -32,7 +27,6 @@ afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
     user = await (await import('./converted-user.fixture.js')).emptyUser('st-characters-fav-toggle-test-');
-    ({ directories } = user);
     globalThis.DATA_ROOT = user.dataRoot;
 });
 
@@ -62,45 +56,28 @@ async function seedCharacter(avatar, isFav) {
         fav: isFav,
         data: { name, tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: isFav, world: '' } },
     });
-    await user.store.lib.writeCard(directories, avatar, cardJson);
+    return String((await user.store.lib.writeCard({ avatar }, cardJson)).id);
 }
 
 /** @param {string} avatar */
-async function storedFav(avatar) {
-    return (await user.store.lib.entity(TYPE.character, avatar))?.fav;
-}
+const storedFav = async id => (await user.store.lib.character(BigInt(id)))?.fav;
 
 describe('POST /api/characters/fav toggle', () => {
     test('toggles the stored value and returns it', async () => {
-        await seedCharacter('A.png', false);
+        const id = await seedCharacter('A.png', false);
 
-        const first = await fav({ avatar: 'A.png', toggle: true });
+        const first = await fav({ id, toggle: true });
         expect(first).toEqual({ status: 200, body: { fav: true } });
-        expect(await storedFav('A.png')).toBeTruthy();
+        expect(await storedFav(id)).toBeTruthy();
 
-        const second = await fav({ avatar: 'A.png', toggle: true });
+        const second = await fav({ id, toggle: true });
         expect(second).toEqual({ status: 200, body: { fav: false } });
-        expect(await storedFav('A.png')).toBeFalsy();
+        expect(await storedFav(id)).toBeFalsy();
     });
 
-    test('returns 404 for an unknown avatar', async () => {
-        const result = await fav({ avatar: 'Nobody.png', toggle: true });
+    test('returns 404 for an id without a character', async () => {
+        const result = await fav({ id: '99999', toggle: true });
         expect(result.status).toBe(404);
-    });
-
-    test('toggles each avatar from its own stored value', async () => {
-        await seedCharacter('A.png', false);
-        await seedCharacter('B.png', true);
-
-        const result = await fav({ bulk: [{ avatar: 'A.png', toggle: true }, { avatar: 'B.png', toggle: true }, { avatar: 'Nobody.png', toggle: true }] });
-        expect(result.status).toBe(200);
-        expect(result.body.results).toEqual([
-            { avatar: 'A.png', ok: true, fav: true },
-            { avatar: 'B.png', ok: true, fav: false },
-            { avatar: 'Nobody.png', ok: false },
-        ]);
-        expect(await storedFav('A.png')).toBeTruthy();
-        expect(await storedFav('B.png')).toBeFalsy();
     });
 
 });

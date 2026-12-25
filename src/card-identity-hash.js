@@ -10,10 +10,13 @@ export function stripInstallLocalFields(char) {
 }
 
 /**
+ * Cards that differ only in their lorebook count as the same.
  * @returns {string}
  */
 export function computeContentIdentityHash(character) {
     const stripped = stripInstallLocalFields(character);
+    delete stripped.data?.character_book;
+    delete stripped.data?.extensions?.world;
     return crypto.createHash('sha256').update(canonicalStringify(stripped)).digest('hex');
 }
 

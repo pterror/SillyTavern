@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import storage from 'node-persist';
-import sanitize from 'sanitize-filename';
 import { imageSize } from 'image-size';
 import writeFileAtomic from 'write-file-atomic';
 
@@ -11,7 +10,7 @@ import { imagesOf, removeImage, setImageCrop, writeAccountImage } from './image-
 import { cropOf, thumbnailsOf } from './thumbnail-urls.js';
 import { userStore } from './user-stores.js';
 import { getUserDirectories, toAvatarKey, toKey } from './users.js';
-import { readAllSettings } from './settings-store.js';
+import { idIn, resolveSettingsFor } from './settings-reads.js';
 import { originalNamed, sendThumbnail } from './endpoints/thumbnails.js';
 
 const DEFAULT_AVATAR = '/img/default-user.png';
@@ -118,10 +117,8 @@ async function shownImage(handle) {
     if (own) return { directories, entity: own, crop: cropOf(own), custom: true };
     const { openSettingsDocument } = await import('./settings-document.js');
     await openSettingsDocument(directories, handle);
-    const settings = readAllSettings(directories);
-    const persona = settings?.persona;
-    if (typeof persona !== 'string' || !persona) return null;
-    const entity = await lib.entity(TYPE.personaImage, sanitize(persona));
+    const persona = idIn(resolveSettingsFor(directories, {}, ['persona']).persona.value);
+    const entity = persona === null ? null : await lib.character(persona);
     return entity ? { directories, entity, crop: null, custom: false } : null;
 }
 

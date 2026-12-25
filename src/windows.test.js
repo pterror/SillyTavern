@@ -1,16 +1,13 @@
 import assert from 'node:assert/strict';
-import { afterAll, test } from 'bun:test';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { afterEach, test } from 'bun:test';
 
-import { write as writeCardIntoPng } from './character-card-parser.js';
-import { testTmpdir } from '../tests/util/temp-run-root.js';
-import { TYPE } from './library-codes.js';
-import { writeJson } from './json-entities.js';
+import { emptyUser } from '../tests/converted-user.fixture.js';
+import { deleteCharacters } from './bin.js';
+import { userSays } from './chat-test-library.js';
+import { FIELD, TYPE } from './library-codes.js';
 import { readPlaces, writePlace } from './settings-places.js';
 import { singlesOf } from './settings-cascade.js';
-import { startSource } from './tab-start.js';
+import { lastUsedTab } from './tab-use.js';
 import { tabPorts } from './tab-ports.js';
 import { recentHistoryPorts } from './recent-history-ports.js';
 import { readTabAside, readTabStates, writeTabAside, writeTabState } from './tab-states.js';
@@ -18,26 +15,24 @@ import { tabsFeature } from '@st/tabs/server';
 import { openReading } from '../engine/reads.js';
 import { VIEW } from '@st/tabs/protocol';
 
-const stores = await import('./user-stores.js');
-const { loadEngine } = await import('../engine/load.js');
-const engineBinding = loadEngine().binding;
-stores.setStoreEngine(() => engineBinding);
-afterAll(() => stores.closeUserStores());
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const handle = 'u';
-const card = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'Aria', data: { name: 'Aria', first_mes: '', alternate_greetings: [], extensions: {} } });
+const card = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Aria', description: '', personality: '', scenario: '', mes_example: '', first_mes: '', alternate_greetings: [], tags: [], extensions: {} } });
 const avatar = 'aria.png';
 
+/** @type {(() => Promise<void>)[]} */
+const cleanups = [];
+afterEach(async () => {
+    for (const cleanup of cleanups.splice(0)) await cleanup();
+});
+
+/** A library with the character Aria and a history she is in. */
 async function newStore() {
-    const root = fs.mkdtempSync(path.join(testTmpdir(), 'st-windows-test-'));
-    const directories = { characters: path.join(root, 'characters'), chats: path.join(root, 'chats'), root, files: path.join(root, 'user', 'files') };
-    for (const dir of [directories.characters, directories.chats, directories.files]) fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(directories.characters, avatar), writeCardIntoPng(fs.readFileSync(path.join(__dirname, '..', 'public', 'img', 'ai4.png')), card));
-    const store = await stores.userStore(directories, handle);
-    await store.lib.writeCard(directories, avatar, card);
+    const { store, directories, close } = await emptyUser('st-windows-test-');
+    cleanups.push(close);
+    const aria = (await store.lib.writeCard({ avatar }, card)).id;
+    const { tree } = await store.chats.start({ people: [{ character: aria }], actor: { user: handle } });
     /** @type {import('@st/server-ui').User} */
-    const user = { handle, directories: /** @type {any} */ (directories) };
+    const user = { handle, directories };
     // Test feature: its subject is the entity whose id is in tab state `look`.
     const look = {
         id: 'look',
@@ -46,7 +41,7 @@ async function newStore() {
             const thing = (await readTabStates(store.lib, session)).look;
             if (typeof thing !== 'string') return null;
             const [entity] = await store.lib.entities([BigInt(thing)]);
-            return entity ? { name: entity.key } : /** @type {const} */ ('gone');
+            return entity && !entity.binned ? { name: entity.key } : /** @type {const} */ ('gone');
         },
     };
     const tabs = tabsFeature(tabPorts, [{ id: 'help', actsOnChat: false }, look]);
@@ -57,14 +52,18 @@ async function newStore() {
         const view = /** @type {import('@st/tabs/protocol').ListView} */ (await tabs.feature.views[VIEW](context(home)));
         return { ...view, tabs: view.tabs.filter(tab => tab.kind !== 'layout') };
     };
-    const [tree] = await store.people.trees([{ avatar }]);
-    const treeSpeaker = (await store.people.byAvatar([avatar])).get(avatar) ?? null;
-    /** Appends `texts` in order at the session's pointer. */
+    /**
+     * Appends `texts` in order at the session's pointer.
+     * @returns {Promise<string[]>} their ids
+     */
     const send = async (/** @type {string} */ session, /** @type {string[]} */ texts) => {
-        const done = await store.chats.appendMessages({ tree, treeSpeaker, after: (await store.chats.pointer(session))?.at ?? null, contents: texts.map(mes => ({ name: 'User', is_user: true, mes })), actor: { user: handle, session } });
+        const done = await store.chats.appendMessages({ tree, after: (await store.chats.pointer(session))?.at ?? null, contents: texts.map(mes => userSays('nobody', 'User', mes)), actor: { user: handle, session } });
         assert.ok(done.ok);
+        return done.node_ids;
     };
-    return { store, user, tabs, act, list, context, tree, send };
+    /** Opens the history in the window. */
+    const open = (/** @type {string} */ home, /** @type {object} */ how = {}) => act(home, 'tabs.open', { history: String(tree), ...how });
+    return { store, user, tabs, act, list, context, aria, tree, send, open };
 }
 
 /**
@@ -79,24 +78,24 @@ const state = (store, session, set) => writePlace(store, { level: 'tab', id: ses
  * @param {string} session
  */
 async function tabOverrides(store, session) {
-    const places = await readPlaces(store, { statements: {} }, { session });
+    const places = await readPlaces(store, { session });
     return singlesOf(places.find(p => p.level === 'tab') ?? {});
 }
 
-test("window keeps its tabs; new window: one chat tab with the state of the last-used window's shown tab", async () => {
-    const { store, user, tabs, act, list, send } = await newStore();
+test('window keeps its tabs; new window: one chat tab with the state of the last-used window\'s shown tab', async () => {
+    const { store, user, tabs, list, send, open } = await newStore();
     const first = await tabs.startWindow(user, { home: null, from: null });
     assert.deepEqual((await list(first.home)).tabs.map(tab => tab.kind), ['chat']);
     assert.equal(first.chat, (await list(first.home)).tabs[0].session);
     await state(store, /** @type {string} */ (first.chat), { 'character_list/page_size': '10' });
-    assert.equal('rejected' in await act(first.home, 'tabs.open', { chat: { avatar }, go: { opening: true } }), false);
+    assert.equal('rejected' in await open(first.home), false);
     const chat = (await list(first.home)).tabs[0];
     assert.equal(chat.kind, 'chat');
-    assert.equal(chat.title?.name, 'Aria');
+    assert.deepEqual(chat.title?.people.map(person => person.name), ['Aria']);
     await send(/** @type {string} */ (chat.session), ['hi']);
 
     assert.deepEqual(await tabs.startWindow(user, { home: first.home, from: null }), { home: first.home, chat: chat.session });
-    assert.equal(await startSource(store.lib), first.home);
+    assert.equal(await lastUsedTab(store.lib), first.home);
 
     const second = await tabs.startWindow(user, { home: null, from: null });
     assert.deepEqual((await list(second.home)).tabs.map(tab => tab.kind), ['chat']);
@@ -106,9 +105,9 @@ test("window keeps its tabs; new window: one chat tab with the state of the last
 });
 
 test('duplicated window forks every session', async () => {
-    const { store, user, tabs, act, list, send } = await newStore();
+    const { store, user, tabs, list, send, open } = await newStore();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
-    await act(home, 'tabs.open', { chat: { avatar }, go: { opening: true } });
+    await open(home);
     const chat = (await list(home)).tabs.find(tab => tab.kind === 'chat');
     await send(chat.session, ['a', 'b']);
     const copy = await tabs.startWindow(user, { home: null, from: home });
@@ -119,9 +118,9 @@ test('duplicated window forks every session', async () => {
 });
 
 test('closing chat tab deletes its session; places stay in recent history', async () => {
-    const { store, user, tabs, act, list, context, send } = await newStore();
+    const { store, user, tabs, act, list, context, send, open } = await newStore();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
-    await act(home, 'tabs.open', { chat: { avatar }, go: { opening: true } });
+    await open(home);
     const chat = (await list(home)).tabs.find(tab => tab.kind === 'chat');
     await send(chat.session, ['kept']);
     const entries = async () => (await recentHistoryPorts.entries(context(home), 'all', null, 50))?.entries.map(e => e.message.text);
@@ -133,9 +132,9 @@ test('closing chat tab deletes its session; places stay in recent history', asyn
 });
 
 test('closing named chat tab keeps its session', async () => {
-    const { store, user, tabs, act, list, send } = await newStore();
+    const { store, user, tabs, act, list, send, open } = await newStore();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
-    await act(home, 'tabs.open', { chat: { avatar }, go: { opening: true } });
+    await open(home);
     const chat = (await list(home)).tabs.find(tab => tab.kind === 'chat');
     await send(chat.session, ['hi']);
     await store.chats.nameSession({ session: chat.session, name: 'Kept', actor: { user: handle, session: chat.session } });
@@ -144,15 +143,15 @@ test('closing named chat tab keeps its session', async () => {
     assert.notEqual(await store.chats.pointer(chat.session), null);
 });
 
-test('deleting character tree closes its chat tabs in every window', async () => {
-    const { store, user, tabs, act, list, tree, send } = await newStore();
+test('closing chat tabs of deleted histories, in every window', async () => {
+    const { store, user, tabs, list, tree, send, open } = await newStore();
     const one = await tabs.startWindow(user, { home: null, from: null });
-    await act(one.home, 'tabs.open', { chat: { avatar }, go: { opening: true } });
+    await open(one.home);
     await send((await list(one.home)).tabs[0].session, ['hi']);
     const two = await tabs.startWindow(user, { home: null, from: null });
-    await act(two.home, 'tabs.open', { chat: { avatar }, go: { opening: true } });
-    await store.lib.deleteEntity(TYPE.character, avatar, { keepChats: true });
-    await tabs.treeDeleted(user, String(tree));
+    await open(two.home);
+    assert.ok((await store.chats.deleteTree({ tree, actor: { user: handle } })).ok);
+    await tabs.historiesDeleted(user, [String(tree)]);
     for (const { home } of [one, two]) {
         const view = await list(home);
         assert.deepEqual(view.tabs, []);
@@ -160,17 +159,44 @@ test('deleting character tree closes its chat tabs in every window', async () =>
     }
 });
 
-test('no tabUse record: new window starts from newest tab with statements', async () => {
-    const { store } = await newStore();
-    const A = '0190a1b2-0000-7000-8000-00000000000a';
-    const B = '0190a1b2-0000-7000-8000-00000000000b';
-    await state(store, A, { 'character_list/page_size': 'A' });
-    await state(store, B, { 'character_list/page_size': 'B' });
-    assert.equal(await store.lib.entity(TYPE.tabUse, 'last'), null);
-    assert.equal(await startSource(store.lib), B);
+test('a chat opens at the message asked for, at its start, or where the tab was last in it', async () => {
+    const { store, user, tabs, list, aria, tree, send, open } = await newStore();
+    const { home } = await tabs.startWindow(user, { home: null, from: null });
+    await open(home);
+    const { session } = (await list(home)).tabs[0];
+    const at = async () => (await store.chats.pointer(session))?.at;
+    const [first] = await send(session, ['one']);
+    await store.chats.goTo({ tree, node_id: null, actor: { user: handle, session } });
+    const [last] = await send(session, ['two']);
+    await open(home, { at: first });
+    assert.equal(await at(), first);
+    await open(home);
+    assert.equal(await at(), first);
+
+    const elsewhere = await store.chats.start({ people: [], actor: { user: handle } });
+    await open(home, { history: String(elsewhere.tree) });
+    assert.deepEqual((await list(home)).tabs[0].title, { history: String(elsewhere.tree), name: null, people: [], picture: { images: [], collage: false } });
+    await open(home, { at: last });
+    assert.equal(await at(), last);
+    await open(home, { at: null });
+    assert.equal(await at(), null);
+
+    assert.deepEqual(await open(home, { at: 'elsewhere' }), { rejected: 'That message is gone.', changed: [VIEW] });
+    assert.deepEqual(await open(home, { history: String(aria) }), { rejected: 'That chat is gone.', changed: [VIEW] });
+    assert.equal((await store.chats.pointer(session))?.tree, tree);
 });
 
-test('page state and aside: kept with session, copied with window, deleted with tab', async () => {
+test('a chat tab is titled by who is there and what the chat is called', async () => {
+    const { store, user, tabs, list, aria, tree, open } = await newStore();
+    const { home } = await tabs.startWindow(user, { home: null, from: null });
+    await open(home);
+    await store.lib.store.commit([{ kind: 'textValue', entity: tree, field: FIELD.name, text: 'The inn' }]);
+    assert.deepEqual((await list(home)).tabs[0].title, {
+        history: String(tree), name: 'The inn', people: [{ id: String(aria), name: 'Aria' }], picture: { images: [{ url: 'img/ai4.png', still: null }], collage: false },
+    });
+});
+
+test('page state and aside: kept with session, copied with window, taken up by the next tab of the closed page', async () => {
     const { store, user, tabs, act, list } = await newStore();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     await act(home, 'tabs.openPage', { page: 'help', from: null });
@@ -187,20 +213,19 @@ test('page state and aside: kept with session, copied with window, deleted with 
     assert.equal(await readTabAside(store.lib, copied.session, 'image'), 'data:image/png;base64,AA==');
 
     assert.equal('rejected' in await act(home, 'tabs.close', { id: page.id }), false);
-    assert.deepEqual(await readTabStates(store.lib, page.session), {});
-    assert.equal(await store.lib.entity(TYPE.tabState, page.session), null);
-    assert.equal(await readTabAside(store.lib, page.session, 'image'), null);
-    assert.deepEqual(await readTabStates(store.lib, copied.session), { help: 'hotkeys' });
+    await act(home, 'tabs.openPage', { page: 'help', from: null });
+    const next = (await list(home)).tabs[1];
+    assert.notEqual(next.session, page.session);
+    assert.deepEqual(await readTabStates(store.lib, next.session), { help: 'hotkeys' });
 });
 
 test('page with deleted subject closes in every window and drops its state', async () => {
-    const { store, user, tabs, act, list } = await newStore();
+    const { store, user, tabs, act, list, aria } = await newStore();
     /** @type {Promise<void>} */
     let checked = Promise.resolve();
     store.lib.store.watch((/** @type {unknown} */ changes) => {
         checked = tabs.storeChanged(user, changes);
     });
-    const [aria] = await store.lib.ids(TYPE.character, [avatar]);
     const one = await tabs.startWindow(user, { home: null, from: null });
     await act(one.home, 'tabs.openPage', { page: 'help', from: null });
     await act(one.home, 'tabs.openPage', { page: 'look', from: null });
@@ -212,16 +237,16 @@ test('page with deleted subject closes in every window and drops its state', asy
     assert.equal(copied.subject, avatar);
     await checked;
 
-    await store.lib.deleteEntity(TYPE.character, avatar);
+    await deleteCharacters(store, user.directories, [aria], { actor: { user: handle } });
     await checked;
     for (const { home } of [one, two]) assert.deepEqual((await list(home)).tabs.map(tab => tab.page), [null, 'help']);
     for (const { session } of [page, copied]) assert.equal(await store.lib.entity(TYPE.tabState, session), null);
 });
 
 test('window change reads state left by the previous change, not the caller snapshot', async () => {
-    const { user, tabs, act, list } = await newStore();
+    const { user, tabs, act, list, open } = await newStore();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
-    await act(home, 'tabs.open', { chat: { avatar }, go: { opening: true } });
+    await open(home);
     const caller = openReading();
     assert.equal((await caller.run(() => list(home))).tabs.length, 1);
     await act(home, 'tabs.openPage', { page: 'help', from: null });
@@ -229,27 +254,4 @@ test('window change reads state left by the previous change, not the caller snap
     await caller.run(() => act(home, 'tabs.close', { id: chat.id }));
     caller.end();
     assert.deepEqual((await list(home)).tabs.map(tab => tab.page), ['help']);
-});
-
-test('a window kept in an older field is converted on its first read, which deletes the older field', async () => {
-    const { store, user, tabs, act, list } = await newStore();
-    const home = '0190a1b2-0000-7000-8000-0000000000c1';
-    const group = (/** @type {string} */ id, /** @type {string} */ tab) => ({ type: 'group', id, tabs: [{ id: tab, kind: 'new' }], active: tab });
-    await writeJson(store.lib, TYPE.window, home, 'areas', {
-        areas: { main: group('m', 'a'), left: null, right: group('r', 'b'), bottom: null },
-        shown: { left: false, right: true, bottom: false },
-        size: { left: 320, right: 400, bottom: 320 },
-        focus: 'r',
-        listOpen: false,
-        lastChat: null,
-        placed: {},
-        recent: ['b', 'a'],
-    });
-    await tabs.startWindow(user, { home, from: null });
-    const view = await list(home);
-    assert.deepEqual(view.tabs.map(tab => [tab.id, tab.group]), [['a', 'm'], ['b', 'r']]);
-    assert.equal(view.focus, 'r');
-    assert.deepEqual((await store.lib.entity(TYPE.window, home))?.values.map(v => v.field), ['grid']);
-    await act(home, 'tabs.activate', { id: 'a' });
-    assert.equal((await list(home)).focus, 'm');
 });

@@ -1,9 +1,8 @@
-import { actions, FOUND_VIEW, KINDS, OF, VIEW } from './protocol.ts';
-import type { Entry, FoundView, Kind, Leaves, ListView, Message, Named, Of, Pinned } from './protocol.ts';
+import { actions, FOUND_VIEW, OF, VIEW } from './protocol.ts';
+import type { Character, Entry, FoundView, Leaves, ListView, Message, Of, Pinned, Place } from './protocol.ts';
 import * as v from 'valibot';
 import { defineFeature, entity, sessionState } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
-import type { ChatOwner } from '@st/protocol';
 import type { Data } from '@st/protocol/text';
 
 // `group`: id to page the group's line ends via `Ports.leaves`; null for a chat's current position. `leaves`: number of
@@ -26,14 +25,15 @@ export type Ports = {
         before: string | null,
         limit: number,
     ): Promise<{ leaves: Message[]; next: string | null }>;
-    // The account's pinned messages, most recently pinned first; pins to deleted messages are omitted.
+    // The account's pinned messages, most recently pinned first; pins to messages that are deleted or in the recycle bin
+    // are omitted.
     pinned(context: ViewContext): Promise<Pinned[]>;
-    pin(context: ViewContext, chat: ChatOwner, nodeId: string, pinned: boolean): Promise<void>;
-    // Returns a refusal reason, or null on success.
-    rename(context: ViewContext, chat: ChatOwner, nodeId: string, name: string): Promise<string | null>;
-    deleteLine(context: ViewContext, chat: ChatOwner, nodeId: string): Promise<string | null>;
-    // Characters or groups matching `query`, best match first.
-    find(user: User, kind: Kind, query: string, limit: number): Promise<Named[]>;
+    // This and the next two return a refusal reason, or null on success.
+    pin(context: ViewContext, place: Place, pinned: boolean): Promise<string | null>;
+    rename(context: ViewContext, place: Place, name: string): Promise<string | null>;
+    deleteLine(context: ViewContext, place: Place): Promise<string | null>;
+    // Characters matching `query`, best match first.
+    find(user: User, query: string, limit: number): Promise<Character[]>;
 };
 
 export const PAGE = 50;
@@ -133,17 +133,14 @@ export function recentHistoryFeature(ports: Ports) {
     const readFound = async (context: ViewContext): Promise<FoundView> => {
         const find = historyOf(context).finding;
         if (!find) return null;
-        const found = await Promise.all(KINDS.map((kind) => ports.find(context.user, kind, find.query, FOUND)));
-        return { query: find.query, chats: found.flat() };
+        return { query: find.query, characters: await ports.find(context.user, find.query, FOUND) };
     };
 
     // Store writes mark the list via `storeChanged`, so `changed` is empty; `own` pushes the list before the answer.
-    const wrote = { changed: [], own: [VIEW] };
-    const done = (rejected: string | null) => (rejected === null ? wrote : { rejected });
+    const done = (rejected: string | null) => (rejected === null ? { changed: [], own: [VIEW] } : { rejected });
 
     const feature = defineFeature({
         schemas: actions,
-        saves: { 'recentHistory.takePins': 'steps' },
         views: { [VIEW]: readList, [FOUND_VIEW]: readFound },
         state: histories,
         actions: {
@@ -174,18 +171,10 @@ export function recentHistoryFeature(ports: Ports) {
                 change(context, (history) => ({ ...history, expanded: { ...history.expanded, [id]: pages + 1 } }));
                 return { changed: [VIEW] };
             },
-            'recentHistory.pin': async (context, { chat, nodeId, pinned }) => {
-                await ports.pin(context, chat, nodeId, pinned);
-                return wrote;
-            },
-            'recentHistory.rename': async (context, { chat, nodeId, name }) =>
-                done(await ports.rename(context, chat, nodeId, name)),
-            'recentHistory.delete': async (context, { chat, nodeId }) =>
-                done(await ports.deleteLine(context, chat, nodeId)),
-            'recentHistory.takePins': async (context, { pins }) => {
-                for (const { chat, nodeId } of pins) await ports.pin(context, chat, nodeId, true);
-                return wrote;
-            },
+            'recentHistory.pin': async (context, { pinned, ...place }) => done(await ports.pin(context, place, pinned)),
+            'recentHistory.rename': async (context, { name, ...place }) =>
+                done(await ports.rename(context, place, name)),
+            'recentHistory.delete': async (context, place) => done(await ports.deleteLine(context, place)),
             'recentHistory.find': async (context, { query }) => {
                 change(context, (history) => ({ ...history, finding: query === null ? null : { query } }));
                 if (query === null) return { changed: [FOUND_VIEW] };

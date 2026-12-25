@@ -106,8 +106,6 @@ const realFetch = globalThis.fetch;
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
-/** @type {import('../src/users.js').UserDirectoryList} */
-let directories;
 
 const FULL_CARD = {
     spec: 'chara_card_v2', spec_version: '2.0', name: 'Full', tags: ['t1'],
@@ -176,7 +174,6 @@ describe.each([false, true])('lazyLoadCharacters=%p', (lazy) => {
 
     beforeEach(async () => {
         user = await mode.fixture.emptyUser('st-hash-hit-shape-test-', mode.stores);
-        ({ directories } = user);
         globalThis.DATA_ROOT = user.dataRoot;
         clearClientCaches();
         toastrError.mockClear();
@@ -210,7 +207,7 @@ describe.each([false, true])('lazyLoadCharacters=%p', (lazy) => {
     }
 
     test.each(CARDS)('returns the same row on a hit as on a miss for a %s card', async (_label, card) => {
-        await user.store.lib.writeCard(directories, 'Char.png', JSON.stringify(card));
+        await user.store.lib.writeCard({ avatar: 'Char.png' }, JSON.stringify(card));
 
         const miss = await clientResolve('Char.png');
         expect(miss.batched).toBe(true);
@@ -222,7 +219,7 @@ describe.each([false, true])('lazyLoadCharacters=%p', (lazy) => {
     }, 30000);
 
     test('downloads a visible row again after its character changes', async () => {
-        await user.store.lib.writeCard(directories, 'Char.png', JSON.stringify(FULL_CARD));
+        await user.store.lib.writeCard({ avatar: 'Char.png' }, JSON.stringify(FULL_CARD));
         expect((await clientResolve('Char.png')).batched).toBe(true);
         expect((await clientResolve('Char.png')).batched).toBe(false);
 

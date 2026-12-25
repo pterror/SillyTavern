@@ -194,13 +194,17 @@ fn tabs_at(view: &View, m: u64) -> Result<Vec<u64>, StoreError> {
         .collect()
 }
 
-/// Sets m's `AT_ENTRY` to the latest activity of the tabs at it, or removes it if none are.
+/// Sets m's `AT_ENTRY` to the latest activity of the tabs at it, or removes it if none are. In the bin it has none:
+/// `tip_shown` sets it.
 fn refresh_at_entry(view: &View, out: &mut Out, tree: u64, m: u64) -> Result<(), StoreError> {
     let mut latest = None;
     for s in tabs_at(view, m)? {
         if let Some((_, pos)) = at_of(view, s, tree)? {
             latest = latest.max(Some(pos));
         }
+    }
+    if latest.is_some() && super::hidden_lines::is_marked(view, m)? && super::hidden_lines::is_hidden(view, tree, m)? {
+        latest = None;
     }
     let k = key::id(AT_ENTRY, m);
     let old = get_vals::<1>(view, &k)?.map(|[p]| p);
