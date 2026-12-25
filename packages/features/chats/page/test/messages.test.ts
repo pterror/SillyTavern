@@ -68,12 +68,19 @@ test('shows what the device had, then the newest from the server under it, then 
             at: 'd',
             blocks: [{ messages: [a, b] }],
             end: [c, d],
-            notes: { blocks: [{ tokens: [1, 2] }], end: { tokens: [3, 4], links: { 1: [[0, 4, '9']] } } },
+            notes: {
+                blocks: [{ tokens: [1, 2] }],
+                end: { tokens: [3, 4], links: { 1: [[0, 4, '9']] }, entries: { 9: { world: '8', picture: null } } },
+            },
         });
     });
     expect([shown.isLoaded(), shown.isWhole(), shown.at(), ids()]).toEqual([true, true, 'd', ['a', 'b', 'c', 'd']]);
     const [first, , , fourth] = shown.messages();
-    expect([shown.tokens(first!), shown.links(first!), shown.links(fourth!)]).toEqual([1, [], [[0, 4, '9']]]);
+    expect([shown.tokens(first!), shown.links(first!), shown.links(fourth!)]).toEqual([
+        1,
+        [],
+        [{ from: 0, to: 4, entry: '9', world: '8', picture: null }],
+    ]);
 
     set((draft) => {
         const { d, e } = draft.all as Record<'d' | 'e', KeptMessage>;

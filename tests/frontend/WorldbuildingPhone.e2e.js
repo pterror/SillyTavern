@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup } from './frontent-test-utils.js';
+import { createCharacters, goToLine, messagesIn, testSetup } from './frontent-test-utils.js';
 import { closeWorlds, makeWorld, useInEveryChat, worldsPane } from './worlds.js';
 
 const PHONE = { width: 390, height: 844 };
@@ -18,29 +18,11 @@ test.describe('worlds page on a phone', () => {
         await makeWorld(page, book, ENTRIES, { relationKinds: [{ id: 1, name: 'in' }] });
         await closeWorlds(page);
         await useInEveryChat(page, book);
-        await page.evaluate(async ({ name }) => {
-            // @ts-ignore
-            const context = stTest.context();
-            const form = new FormData();
-            form.set('ch_name', name);
-            form.set('first_mes', 'Hello.');
-            const created = await fetch('/api/characters/create', { method: 'POST', headers: context.getRequestHeaders({ omitContentType: true }), body: form });
-            if (!created.ok) throw new Error(`create failed: ${created.status}`);
-            await context.getCharacters();
-            const avatar = await created.text();
-            const { selectCharacterByAvatar } = await import('/script.js');
-            await selectCharacterByAvatar(avatar);
-        }, { name: 'Teller' });
-        await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
-        await page.evaluate(async () => {
-            // @ts-ignore
-            await stTest.context().sendMessageAsUser('We go to Ilse Varro.');
-        });
-        const link = page.locator('#chat .mes[mesid="1"] .mes_text .chat-name');
+        const [teller] = await createCharacters(page, ['Teller'], { greetings: ['Hello.'] });
+        await goToLine(page, [teller], [{ text: 'We go to Ilse Varro.' }]);
+        const link = messagesIn(page).last().locator('.mes_text .chat-name');
         await expect(link).toHaveCount(1, { timeout: 15000 });
         await page.setViewportSize(PHONE);
-        await page.evaluate(() => document.querySelector('#charInfoHolder:has(#char-info-panel.openDrawer) #charInfoDrawerIcon')?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-        await expect(page.locator('#char-info-panel')).not.toHaveClass(/openDrawer/);
         await link.click();
         const sheet = page.locator('.wb-chat-sheet');
         await expect(sheet).toBeVisible();

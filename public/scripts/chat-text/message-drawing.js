@@ -2,6 +2,7 @@ import { memberPeople } from '../macro-pill.js';
 import { nameMacroOf, nameMacrosIn } from '../name-macros.js';
 import { authorshipLookup } from '../text-authorship.js';
 import { loadChatEditor, loadedChatEditor } from './editors.js';
+import { entryNameRanges } from './entry-names.js';
 import { macroValuePieces } from './macros.js';
 import { OUTSIDE, chatHtmlPolicy } from './policy.js';
 import { MESSAGE_TEXT, REASONING_TEXT, editPosition, textReader } from './surface.js';
@@ -19,6 +20,7 @@ import { MESSAGE_TEXT, REASONING_TEXT, editPosition, textReader } from './surfac
  * @property {(present: readonly string[]) => boolean} mediaAllowed whether external media may load with these avatars present
  * @property {() => boolean} autoplay
  * @property {(error: unknown) => void} failed called when the editor couldn't be loaded
+ * @property {import('/ui/entry.js').NewUi['names']['inline']} inlineName
  * @property {import('../macro-pill.js').Translate} t
  */
 
@@ -40,7 +42,7 @@ export function messageVoiceOf(voice) {
 }
 
 /** @param {MessageDrawingOptions} options */
-export function messageDrawing({ settings, substituteNames, mediaAllowed, autoplay, failed, t }) {
+export function messageDrawing({ settings, substituteNames, mediaAllowed, autoplay, failed, inlineName, t }) {
     /** @returns {TextSetup['grammar']} */
     const grammarNow = () => {
         const { markdown_escape_strings: escapes, encode_tags: encodeTags, reasoning } = settings();
@@ -159,9 +161,14 @@ export function messageDrawing({ settings, substituteNames, mediaAllowed, autopl
                     return () => listeners.delete(listener);
                 },
             };
-            const drawn = () => textReader(setupOf(voice, () => [marked]), host);
-            let reader = drawn();
             let source = '';
+            /** @type {import('@pterror/interact-text/viewer').Overlay} */
+            const entries = {
+                ranges: () => entryNameRanges(source, voice.entries ?? [], inlineName),
+                watch: () => () => {},
+            };
+            const drawn = () => textReader(setupOf(voice, () => [entries, marked]), host);
+            let reader = drawn();
             const onAsked = (/** @type {MouseEvent} */ event) => {
                 const button = event.target instanceof Element ? event.target.closest(`button[${OUTSIDE}]`) : null;
                 if (!button) return;

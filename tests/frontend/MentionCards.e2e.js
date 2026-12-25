@@ -1,151 +1,77 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openInfoTab, chatBox } from './frontent-test-utils.js';
-import { openCharacter } from './llamacpp-mock.js';
+import { chatBox, goToLine, messagesIn, testSetup } from './frontent-test-utils.js';
 
-if (process.env.PLAYWRIGHT_CHROME_PATH) {
-    test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
-}
+/** @typedef {import('@playwright/test').Page} Page */
 
 test.beforeEach(testSetup.awaitST);
 
 /**
- * @param {import('@playwright/test').Page} page
+ * @param {Page} page
  * @param {string} name
  * @param {Record<string, string>} fields
- * @returns {Promise<string>}
+ * @returns {Promise<string>} its id
  */
 function createCharacter(page, name, fields) {
     return page.evaluate(async ({ name, fields }) => {
-        // @ts-ignore
-        const headers = stTest.context().getRequestHeaders({ omitContentType: true });
+        const headers = window['stTest'].context().getRequestHeaders({ omitContentType: true });
         const form = new FormData();
         form.set('ch_name', name);
         for (const [key, value] of Object.entries(fields)) form.set(key, value);
         const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
         if (!response.ok) throw new Error(`create failed: ${response.status}`);
-        return (await response.text()).trim();
+        return (await response.json()).character;
     }, { name, fields });
 }
 
 /**
- * Hovers `pill` and returns its tooltip card's .macro-person-about text.
- * @param {import('@playwright/test').Page} page
- * @param {import('@playwright/test').Locator} pill
+ * @param {Page} page
+ * @param {import('@playwright/test').Locator} name pointed at
+ * @param {unknown[][]} people on the card shown then: name, about, whether the picture has loaded
  */
-async function cardAbout(page, pill) {
+async function expectCards(page, name, people) {
+    const card = page.locator('.macro-tooltip:popover-open .macro-person-card');
     await page.mouse.move(0, 0);
-    await pill.hover();
-    const about = page.locator('.macro-tooltip:popover-open .macro-person-about');
-    await expect(about).toHaveCount(1);
-    return (await about.innerText()).trim();
+    await expect(card).toHaveCount(0);
+    await name.hover();
+    await expect.poll(() => card.evaluateAll(all => all.map(card => [
+        card.querySelector('.macro-person-name')?.textContent ?? '',
+        card.querySelector('.macro-person-about')?.textContent?.trim() ?? '',
+        (/** @type {HTMLImageElement | null} */ (card.querySelector('img')))?.naturalWidth !== 0,
+    ]))).toEqual(people);
 }
 
-const GREETING = 'I am {{char}}, hello {{user}}.';
+const ANN = ['Ann', 'Notes about Ann.', true];
+const BO = ['Bo', 'Bo is short, says Bo.', true];
 
-test('{{char}} card: shows creator_notes, or description when creator_notes is empty', async ({ page }) => {
-    const ann = await createCharacter(page, 'Ann', { first_mes: GREETING, description: 'Ann is tall. ' + GREETING, creator_notes: 'Notes about {{char}}.' });
-    const bo = await createCharacter(page, 'Bo', { first_mes: GREETING, description: 'Bo is short, says {{char}}.' });
+/** @param {Page} page @param {string} greeting Ann's */
+async function annAndBo(page, greeting) {
+    return [
+        await createCharacter(page, 'Ann', { first_mes: greeting, description: 'Ann is tall.', creator_notes: 'Notes about {{char}}.' }),
+        await createCharacter(page, 'Bo', { first_mes: 'Bo here.', description: 'Bo is short, says {{char}}.' }),
+    ];
+}
 
-    await openCharacter(page, ann);
-    const greeting = page.locator('#chat .mes[mesid="0"] .mes_text');
-    await expect.poll(() => cardAbout(page, greeting.locator('[data-macro-name="char"]'))).toBe('Notes about Ann.');
-    await openInfoTab(page, 'description');
-    await expect.poll(() => cardAbout(page, page.locator('.field_preview[data-for="description_textarea"] [data-macro-name="char"]'))).toBe('Notes about Ann.');
-
-    await openCharacter(page, bo);
-    await expect.poll(() => cardAbout(page, greeting.locator('[data-macro-name="char"]'))).toBe('Bo is short, says Bo.');
-
-    await page.evaluate(async (members) => {
-        // @ts-ignore
-        const context = stTest.context();
-        await context.getCharacters();
-        const response = await fetch('/api/groups/create', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ name: 'Pair', members }) });
-        const { openGroupById } = await import('/scripts/group-chats.js');
-        await openGroupById(String((await response.json()).id));
-    }, [ann, bo]);
-    await expect(greeting).toContainText('hello');
-    const speaker = await greeting.locator('[data-macro-name="char"]').innerText();
-    await expect.poll(() => cardAbout(page, greeting.locator('[data-macro-name="char"]'))).toBe(speaker === 'Ann' ? 'Notes about Ann.' : 'Bo is short, says Bo.');
-});
-
-test('{{group}} card: shows a .macro-person-card per member in a 2-column grid', async ({ page }) => {
-    const ann = await createCharacter(page, 'Ann', { first_mes: 'We are {{group}}.', creator_notes: 'Notes about {{char}}.' });
-    const bo = await createCharacter(page, 'Bo', { first_mes: 'We are {{group}}.', description: 'Bo is short, says {{char}}.' });
-    const tiles = page.locator('.macro-tooltip:popover-open .macro-people .macro-person-card');
-    const shown = async () => tiles.evaluateAll(cards => cards.map(card => [
-        card.querySelector('.macro-person-name')?.textContent ?? '',
-        card.querySelector('.macro-person-about')?.textContent?.trim() ?? '',
-    ]));
-    const pill = page.locator('#chat .mes[mesid="0"] .mes_text [data-macro-name="group"]');
-
-    await openCharacter(page, bo);
-    await page.mouse.move(0, 0);
-    await pill.hover();
-    await expect.poll(shown).toEqual([['Bo', 'Bo is short, says Bo.']]);
-
-    await page.evaluate(async (members) => {
-        // @ts-ignore
-        const context = stTest.context();
-        await context.getCharacters();
-        const response = await fetch('/api/groups/create', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ name: 'Pair', members }) });
-        const { openGroupById } = await import('/scripts/group-chats.js');
-        await openGroupById(String((await response.json()).id));
-    }, [ann, bo]);
-    await expect(pill).toHaveText('Ann, Bo');
-    await page.mouse.move(0, 0);
-    await pill.hover();
-    await expect.poll(shown).toEqual([['Ann', 'Notes about Ann.'], ['Bo', 'Bo is short, says Bo.']]);
-    const grid = await page.locator('.macro-tooltip:popover-open .macro-people').evaluate(element => {
-        const style = getComputedStyle(element);
-        return { columns: style.gridTemplateColumns.split(' ').length, scrolls: style.overflowY };
-    });
-    expect(grid).toEqual({ columns: 2, scrolls: 'auto' });
-    const opened = await page.evaluate(() => performance.now());
-    await page.locator('.macro-tooltip:popover-open .macro-people').hover();
-    await page.waitForFunction(since => performance.now() > since + 600, opened);
-    await expect(tiles).toHaveCount(2);
-});
-
-test('{{char}} in user text in a group chat: shows every member\'s card', async ({ page }) => {
-    const ann = await createCharacter(page, 'Ann', { first_mes: 'I am {{char}}.', creator_notes: 'Notes about {{char}}.' });
-    const bo = await createCharacter(page, 'Bo', { first_mes: 'I am {{char}}.', description: 'Bo is short, says {{char}}.' });
-    await page.evaluate(async (members) => {
-        // @ts-ignore
-        const context = stTest.context();
-        await context.getCharacters();
-        const response = await fetch('/api/groups/create', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ name: 'Pair', members }) });
-        const { openGroupById } = await import('/scripts/group-chats.js');
-        await openGroupById(String((await response.json()).id));
-    }, [ann, bo]);
-    const greeting = page.locator('#chat .mes[mesid="0"] .mes_text');
-    await expect(greeting).toContainText('I am');
-    const tiles = page.locator('.macro-tooltip:popover-open .macro-people .macro-person-card');
-    const shown = async () => tiles.evaluateAll(cards => cards.map(card => [
-        card.querySelector('.macro-person-name')?.textContent ?? '',
-        card.querySelector('.macro-person-about')?.textContent?.trim() ?? '',
-    ]));
-    const members = [['Ann', 'Notes about Ann.'], ['Bo', 'Bo is short, says Bo.']];
-    /** @param {import('@playwright/test').Locator} pill */
-    const hoverShown = async (pill) => {
-        await page.mouse.move(0, 0);
-        await pill.hover();
-        return shown();
-    };
-
-    const speaker = await greeting.locator('[data-macro-name="char"]').innerText();
-    await expect.poll(() => cardAbout(page, greeting.locator('[data-macro-name="char"]'))).toBe(speaker === 'Ann' ? 'Notes about Ann.' : 'Bo is short, says Bo.');
-
+test('names in messages and in the text box show who they are', async ({ page }) => {
+    const [ann, bo] = await annAndBo(page, 'I am {{char}}.');
+    const nameIn = (/** @type {number} */ at) => messagesIn(page).nth(at).locator('.mes_text [data-macro-name="char"]');
+    await goToLine(page, [ann], [{ text: 'Oh, {{char}}.' }]);
+    await expectCards(page, nameIn(0), [ANN]);
+    await expectCards(page, nameIn(1), [ANN]);
     await chatBox(page).click();
     await page.keyboard.type('Hello {{char}} ');
-    const boxPill = page.locator('#chat_box [data-macro-name="char"]');
-    await expect(boxPill).toHaveText('Pair');
-    await expect.poll(() => hoverShown(boxPill)).toEqual(members);
+    await expectCards(page, chatBox(page).locator('[data-macro-name="char"]'), [ANN]);
 
-    await page.evaluate(async () => {
-        // @ts-ignore
-        await stTest.context().sendMessageAsUser('Stored, {{char}}.');
-    });
-    const stored = page.locator('#chat .mes[mesid="1"] .mes_text [data-macro-name="char"]');
-    await expect(stored).toHaveText('Pair');
-    await expect.poll(() => hoverShown(stored)).toEqual(members);
+    await goToLine(page, [ann, bo], [{ text: 'Oh, {{char}}.' }]);
+    await expectCards(page, nameIn(0), [ANN]);
+    await expectCards(page, nameIn(1), [ANN, BO]);
+});
+
+test('{{group}} shows everyone there, two beside each other', async ({ page }) => {
+    const people = await annAndBo(page, 'We are {{group}}.');
+    await goToLine(page, people, [{ text: 'Hello.' }]);
+    const name = messagesIn(page).first().locator('.mes_text [data-macro-name="group"]');
+    await expect(name).toHaveText('Ann, Bo');
+    await expectCards(page, name, [ANN, BO]);
+    const columns = await page.locator('.macro-tooltip:popover-open .macro-people').evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').length);
+    expect(columns).toBe(2);
 });

@@ -8,6 +8,7 @@ import type {
     MacroValues,
     Message,
     MessagesView,
+    NamedEntry,
     Notes,
     WaitingFile,
 } from '../protocol.ts';
@@ -178,10 +179,13 @@ export function chatMessages(client: AppClient, history: string) {
             const notes = line().notes.get(message);
             return notes?.of.tokens[notes.at] ?? null;
         },
-        /** Names of lorebook entries in its text, as `[from, to, entry]`. */
-        links: (message: Message): readonly [number, number, string][] => {
+        /** Names of lorebook entries in its text. */
+        links: (message: Message): NamedEntry[] => {
             const notes = line().notes.get(message);
-            return notes?.of.links?.[notes.at] ?? [];
+            return (notes?.of.links?.[notes.at] ?? []).flatMap(([from, to, entry]) => {
+                const known = notes?.of.entries?.[entry];
+                return known === undefined ? [] : [{ from, to, entry, world: known.world, picture: known.picture }];
+            });
         },
         unsent: (): Unsent | null => {
             const draft = unsent();

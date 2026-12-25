@@ -1412,6 +1412,7 @@ async function firstLoadInit() {
             mediaAllowed: isExternalMediaAllowedWith,
             autoplay: mediaAutoplay,
             failed: error => console.error('The message editor could not be loaded:', error),
+            inlineName: (thing, picture) => newUi().names.inline(thing, picture),
             t,
         }),
         characterTags: characterTagsUi(),

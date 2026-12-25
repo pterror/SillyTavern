@@ -352,9 +352,9 @@ export async function beginWith(page, characters) {
 export async function goToLine(page, characters, messages) {
     await beginWith(page, characters);
     const ids = await page.evaluate(async ({ characters, messages }) => {
-        const { act, tabSession } = await import('/scripts/tab-session.js');
+        const { act, sessionHeaderValue } = await import('/scripts/tab-session.js');
         const done = async (type, payload) => {
-            const answer = await act(tabSession(), type, payload);
+            const answer = await act(sessionHeaderValue(), type, payload);
             if (!answer.ok) throw new Error(`${type}: ${answer.error}`);
             return answer.outcome;
         };

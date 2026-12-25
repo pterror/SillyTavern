@@ -42,6 +42,7 @@ export function chatVoices(line: ChatLine, place: string, loadsOutside: (message
                 outside: loadsOutside(message),
                 generated: message.authorship?.generated ?? [],
                 macros: macrosOf(message),
+                entries: part === 'text' ? line.links(message) : [],
                 written: {
                     history: line.history,
                     ...(message.message === null ? {} : { at: message.message }),
