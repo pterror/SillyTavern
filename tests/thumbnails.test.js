@@ -1,3 +1,4 @@
+/* global BigInt */
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,8 +22,6 @@ let images;
 let codes;
 /** @type {typeof import('../src/endpoints/thumbnails.js')} */
 let thumbnails;
-/** @type {typeof import('../src/persona-ports.js').savePersonaImage} */
-let savePersonaImage;
 /** @type {Buffer} */
 let png;
 
@@ -122,7 +121,6 @@ beforeAll(async () => {
     images = await import('../src/image-entities.js');
     codes = await import('../src/library-codes.js');
     thumbnails = await import('../src/endpoints/thumbnails.js');
-    ({ savePersonaImage } = await import('../src/persona-ports.js'));
     png = await solidPng(200, 40, 40);
 
     const express = (await import('express')).default;
@@ -136,7 +134,6 @@ beforeAll(async () => {
     });
     app.use('/api/chats', (await import('../src/endpoints/chats.js')).router);
     app.use('/thumbnail', thumbnails.router);
-    app.use('/api/avatars', (await import('../src/endpoints/avatars.js')).router);
     app.use('/api/characters', (await import('../src/endpoints/characters.js')).router);
     app.use('/api/images', (await import('../src/endpoints/images.js')).router);
     app.use('/user/images', (req, res, next) => express.static(user.directories.userImages)(req, res, next));
@@ -164,7 +161,8 @@ afterEach(() => user.close());
 async function seedCharacter(avatar, image) {
     const name = avatar.replace(/\.png$/, '');
     fs.writeFileSync(path.join(user.directories.characters, avatar), image);
-    await user.store.lib.writeCard({ avatar }, JSON.stringify({ name, data: { name, extensions: {} } }), { avatarIdentityHash: identity.stillHash(image), animatedHash: identity.animatedHash(image) });
+    const { id } = await user.store.lib.writeCard({ avatar }, JSON.stringify({ name, data: { name, extensions: {} } }), { avatarIdentityHash: identity.stillHash(image), animatedHash: identity.animatedHash(image) });
+    return String(id);
 }
 
 /**
@@ -179,8 +177,11 @@ async function createCharacter(name, image, crop = null) {
     const query = crop ? `?crop=${encodeURIComponent(JSON.stringify(crop))}` : '';
     const response = await fetch(`${baseUrl}/api/characters/create${query}`, { method: 'POST', body: form });
     expect(response.status).toBe(200);
-    return (await response.text()).trim();
+    return shown((await response.json()).character);
 }
+
+/** @param {string} character its id */
+const shown = async character => (await post('/api/characters/get', { character })).json();
 
 describe('image-identity, thumbnail-urls', () => {
     test('stillHash matches for APNGs sharing a first frame; animatedHash differs', async () => {
@@ -212,8 +213,7 @@ describe('image-identity, thumbnail-urls', () => {
 
 describe('GET /thumbnail/<hash>.<spec>.webp', () => {
     test('serves a character avatar as an immutable WebP', async () => {
-        await seedCharacter('Alice.png', png);
-        const character = await (await post('/api/characters/get', { avatar_url: 'Alice.png' })).json();
+        const character = await shown(await seedCharacter('Alice.png', png));
         expect(character.thumbnail).toBe(urls.stillUrl(identity.stillHash(png), 'avatar'));
 
         const first = await get(character.thumbnail);
@@ -230,8 +230,7 @@ describe('GET /thumbnail/<hash>.<spec>.webp', () => {
 
     test('serves an animated WebP for an APNG avatar and a still at thumbnail_still', async () => {
         const moving = await realApng(60, 90, [[200, 0, 0], [0, 200, 0], [0, 0, 200]]);
-        await seedCharacter('Moving.png', moving);
-        const character = await (await post('/api/characters/get', { avatar_url: 'Moving.png' })).json();
+        const character = await shown(await seedCharacter('Moving.png', moving));
         expect(character.thumbnail).toBe(urls.animatedUrl(/** @type {string} */ (identity.animatedHash(moving)), 'avatar'));
         expect(character.thumbnail_still).toBe(urls.stillUrl(identity.stillHash(moving), 'avatar'));
         const animated = await get(character.thumbnail);
@@ -250,10 +249,10 @@ describe('GET /thumbnail/<hash>.<spec>.webp', () => {
         writer.addFrame(0, 0, w, h, new Array(w * h).fill(0), { delay: 10 });
         writer.addFrame(0, 0, w, h, new Array(w * h).fill(1), { delay: 10 });
         const gif = out.subarray(0, writer.end());
-        const avatar = await createCharacter('Gif', gif);
+        const { id, avatar } = await createCharacter('Gif', gif);
         const stored = fs.readFileSync(path.join(user.directories.characters, avatar));
         expect(UPNG.decode(stored).frames.length).toBe(2);
-        const character = await (await post('/api/characters/get', { avatar_url: avatar })).json();
+        const character = await shown(id);
         expect(character.thumbnail.startsWith('/thumbnail/a')).toBe(true);
         expect((await webpFrames((await get(character.thumbnail)).bytes)).frames).toBe(2);
     });
@@ -312,18 +311,6 @@ describe('accountCache', () => {
     });
 });
 
-describe('POST /api/avatars/get', () => {
-    test('lists persona images with thumbnails until removeImage', async () => {
-        fs.writeFileSync(path.join(user.directories.avatars, 'me.png'), png);
-        await images.writePersonaImage(user.store.lib, 'me.png', png);
-        const listed = await (await post('/api/avatars/get')).json();
-        expect(listed).toEqual({ avatars: ['me.png'], thumbnails: { 'me.png': urls.stillUrl(identity.stillHash(png), 'avatar') }, thumbnails_still: {}, crops: {}, refs: { 'me.png': '/thumbnail?type=persona&file=me.png' }, nameStyles: { styles: {}, things: {} }, things: {} });
-        expect((await get(listed.thumbnails['me.png'])).status).toBe(200);
-        expect(await images.removeImage(user.store.lib, codes.TYPE.personaImage, 'me.png')).toBe(true);
-        expect(await (await post('/api/avatars/get')).json()).toEqual({ avatars: [], thumbnails: {}, thumbnails_still: {}, crops: {}, refs: {}, nameStyles: { styles: {}, things: {} }, things: {} });
-    });
-});
-
 describe('importImageFiles', () => {
     test('imports backgrounds and persona images with folderIds; a second run imports nothing', async () => {
         fs.writeFileSync(path.join(user.directories.backgrounds, 'room.png'), png);
@@ -345,8 +332,8 @@ describe('avatar crops', () => {
     test('create stores the image unchanged with avatar_crop; the thumbnail URL carries the crop', async () => {
         const image = await solidPng(10, 120, 200, 400, 600);
         const crop = { x: 100, y: 150, width: 200, height: 300 };
-        const avatar = await createCharacter('Framed', image, crop);
-        const exported = Buffer.from(await (await post('/api/characters/export', { format: 'png', avatar_url: avatar })).arrayBuffer());
+        const { id } = await createCharacter('Framed', image, crop);
+        const exported = Buffer.from(await (await post('/api/characters/export', { format: 'png', character: id })).arrayBuffer());
         const { parse } = await import('../src/character-card-parser.js');
         const { default: extract } = await import('png-chunks-extract');
         const imageChunks = (/** @type {Buffer} */ png) => extract(new Uint8Array(png)).filter(c => c.name !== 'tEXt');
@@ -358,7 +345,7 @@ describe('avatar crops', () => {
         } finally {
             fs.rmSync(file, { force: true });
         }
-        const character = await (await post('/api/characters/get', { avatar_url: avatar })).json();
+        const character = await shown(id);
         expect(character.thumbnail).toBe(urls.stillUrl(identity.stillHash(image), 'avatar', crop));
         expect((await get(character.thumbnail)).status).toBe(200);
     });
@@ -366,106 +353,84 @@ describe('avatar crops', () => {
     test('edit-avatar with a new crop changes the thumbnail URL', async () => {
         const image = await solidPng(10, 120, 200, 400, 600);
         const first = { x: 0, y: 0, width: 200, height: 300 };
-        const avatar = await createCharacter('Recrop', image, first);
-        const before = (await (await post('/api/characters/get', { avatar_url: avatar })).json()).thumbnail;
+        const { id } = await createCharacter('Recrop', image, first);
+        const before = (await shown(id)).thumbnail;
         const form = new FormData();
-        form.set('avatar_url', avatar);
+        form.set('character', id);
         form.set('avatar', new Blob([image]), 'upload');
         const second = { x: 200, y: 300, width: 200, height: 300 };
         expect((await fetch(`${baseUrl}/api/characters/edit-avatar?crop=${encodeURIComponent(JSON.stringify(second))}`, { method: 'POST', body: form })).status).toBe(200);
-        const after = (await (await post('/api/characters/get', { avatar_url: avatar })).json()).thumbnail;
+        const after = (await shown(id)).thumbnail;
         expect(after).toBe(urls.stillUrl(identity.stillHash(image), 'avatar', second));
         expect(after).not.toBe(before);
-        expect((await post('/api/characters/merge-attributes', { avatar, data: { description: 'changed' } })).status).toBe(200);
-        expect((await (await post('/api/characters/get', { avatar_url: avatar })).json()).thumbnail).toBe(after);
-    });
-
-    test('savePersonaImage stores the image unchanged with its crop', async () => {
-        const image = await realApng(40, 60, [[9, 9, 9], [90, 90, 90]]);
-        const crop = { x: 0, y: 0, width: 20, height: 30 };
-        await savePersonaImage(user.directories, user.store.lib, 'moving.png', image, crop);
-        expect(fs.readFileSync(path.join(user.directories.avatars, 'moving.png')).equals(image)).toBe(true);
-        const listed = await (await post('/api/avatars/get')).json();
-        expect(listed.thumbnails['moving.png']).toBe(urls.animatedUrl(/** @type {string} */ (identity.animatedHash(image)), 'avatar', crop));
-        expect(listed.thumbnails_still['moving.png']).toBe(urls.stillUrl(identity.stillHash(image), 'avatar', crop));
+        expect((await post('/api/characters/merge-attributes', { character: id, data: { description: 'changed' } })).status).toBe(200);
+        expect((await shown(id)).thumbnail).toBe(after);
     });
 
     test('POST /api/characters/crop sets and clears avatar_crop', async () => {
         const image = await solidPng(10, 120, 200, 400, 600);
-        const avatar = await createCharacter('Adjusted', image);
-        const thumbnail = async () => (await (await post('/api/characters/get', { avatar_url: avatar })).json()).thumbnail;
+        const { id } = await createCharacter('Adjusted', image);
+        const thumbnail = async () => (await shown(id)).thumbnail;
         expect(await thumbnail()).toBe(urls.stillUrl(identity.stillHash(image), 'avatar'));
         const crop = { x: 40, y: 60, width: 200, height: 300 };
-        expect((await post('/api/characters/crop', { avatar_url: avatar, crop })).status).toBe(200);
+        expect((await post('/api/characters/crop', { character: id, crop })).status).toBe(200);
         expect(await thumbnail()).toBe(urls.stillUrl(identity.stillHash(image), 'avatar', crop));
-        expect((await post('/api/characters/get', { avatar_url: avatar }).then(r => r.json())).data.extensions.avatar_crop).toEqual(crop);
-        expect((await post('/api/characters/crop', { avatar_url: avatar, crop: null })).status).toBe(200);
+        expect((await shown(id)).data.extensions.avatar_crop).toEqual(crop);
+        expect((await post('/api/characters/crop', { character: id, crop: null })).status).toBe(200);
         expect(await thumbnail()).toBe(urls.stillUrl(identity.stillHash(image), 'avatar'));
-        expect((await post('/api/characters/crop', { avatar_url: 'Missing.png', crop })).status).toBe(404);
-    });
-
-    test('setImageCrop sets a persona image crop', async () => {
-        const image = await solidPng(9, 9, 9, 40, 60);
-        await savePersonaImage(user.directories, user.store.lib, 'still.png', image, null);
-        const crop = { x: 0, y: 0, width: 20, height: 30 };
-        expect(await images.setImageCrop(user.store.lib, codes.TYPE.personaImage, 'still.png', crop)).toBe(true);
-        const listed = await (await post('/api/avatars/get')).json();
-        expect(listed.crops['still.png']).toEqual(crop);
-        expect(listed.thumbnails['still.png']).toBe(urls.stillUrl(identity.stillHash(image), 'avatar', crop));
-        expect(fs.readFileSync(path.join(user.directories.avatars, 'still.png')).equals(image)).toBe(true);
-        expect(await images.setImageCrop(user.store.lib, codes.TYPE.personaImage, 'missing.png', crop)).toBe(false);
+        expect((await post('/api/characters/crop', { character: '99999', crop })).status).toBe(404);
     });
 });
 
 describe('characters without an avatar', () => {
     const DEFAULT_IMAGE = 'public/img/ai4.png';
 
-    /** @param {string} avatar */
-    async function exportedImage(avatar) {
+    /** @param {string} id */
+    async function exportedImage(id) {
         const { default: extract } = await import('png-chunks-extract');
-        const exported = Buffer.from(await (await post('/api/characters/export', { format: 'png', avatar_url: avatar })).arrayBuffer());
+        const exported = Buffer.from(await (await post('/api/characters/export', { format: 'png', character: id })).arrayBuffer());
         return extract(new Uint8Array(exported)).filter(c => c.name !== 'tEXt');
     }
 
     test('remove-avatar drops the image, avatar hashes and avatar_crop, keeping card data', async () => {
         const { default: extract } = await import('png-chunks-extract');
         const moving = await realApng(60, 90, [[200, 0, 0], [0, 200, 0]]);
-        const avatar = await createCharacter('Bare', moving, { x: 0, y: 0, width: 40, height: 60 });
-        expect((await post('/api/characters/merge-attributes', { avatar, data: { description: 'kept' } })).status).toBe(200);
-        const before = await (await post('/api/characters/get', { avatar_url: avatar })).json();
+        const { id, avatar } = await createCharacter('Bare', moving, { x: 0, y: 0, width: 40, height: 60 });
+        expect((await post('/api/characters/merge-attributes', { character: id, data: { description: 'kept' } })).status).toBe(200);
+        const before = await shown(id);
         expect(before.thumbnail_still).toBeTruthy();
 
-        expect((await post('/api/characters/remove-avatar', { avatar_url: avatar })).status).toBe(200);
+        expect((await post('/api/characters/remove-avatar', { character: id })).status).toBe(200);
 
-        const after = await (await post('/api/characters/get', { avatar_url: avatar })).json();
+        const after = await shown(id);
         expect(after.thumbnail).toBeNull();
         expect(after.thumbnail_still).toBeUndefined();
         expect(after.data.extensions.avatar_crop).toBeUndefined();
         expect(after.data.description).toBe('kept');
         expect(after.data.name).toBe('Bare');
-        const entity = await user.store.lib.entity(codes.TYPE.character, avatar);
+        const entity = await user.store.lib.character(BigInt(id));
         expect(entity?.hashes.map(h => h.which).filter(w => w === codes.HASH.avatarIdentity || w === codes.HASH.animated)).toEqual([]);
         const { avatarFile } = await import('../src/character-avatars.js');
         expect(fs.existsSync(avatarFile(user.directories, avatar))).toBe(false);
-        expect(await exportedImage(avatar)).toEqual(extract(new Uint8Array(fs.readFileSync(DEFAULT_IMAGE))));
-        expect((await post('/api/characters/remove-avatar', { avatar_url: avatar })).status).toBe(200);
-        expect((await post('/api/characters/remove-avatar', { avatar_url: 'Missing.png' })).status).toBe(404);
+        expect(await exportedImage(id)).toEqual(extract(new Uint8Array(fs.readFileSync(DEFAULT_IMAGE))));
+        expect((await post('/api/characters/remove-avatar', { character: id })).status).toBe(200);
+        expect((await post('/api/characters/remove-avatar', { character: '99999' })).status).toBe(404);
     });
 
     test('create without an upload writes no avatar file', async () => {
         const form = new FormData();
         form.set('ch_name', 'Blank');
-        const avatar = (await (await fetch(`${baseUrl}/api/characters/create`, { method: 'POST', body: form })).text()).trim();
-        const character = await (await post('/api/characters/get', { avatar_url: avatar })).json();
+        const { character: id, avatar } = await (await fetch(`${baseUrl}/api/characters/create`, { method: 'POST', body: form })).json();
+        const character = await shown(id);
         expect(character.thumbnail).toBeNull();
         const { avatarFile } = await import('../src/character-avatars.js');
         expect(fs.existsSync(avatarFile(user.directories, avatar))).toBe(false);
 
         const form2 = new FormData();
-        form2.set('avatar_url', avatar);
+        form2.set('character', id);
         form2.set('avatar', new Blob([png]), 'upload');
         expect((await fetch(`${baseUrl}/api/characters/edit-avatar`, { method: 'POST', body: form2 })).status).toBe(200);
-        expect((await (await post('/api/characters/get', { avatar_url: avatar })).json()).thumbnail).toBe(urls.stillUrl(identity.stillHash(png), 'avatar'));
+        expect((await shown(id)).thumbnail).toBe(urls.stillUrl(identity.stillHash(png), 'avatar'));
     });
 });
 
