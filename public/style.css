@@ -443,6 +443,20 @@ input[type='checkbox']:focus-visible {
     margin-bottom: 5px;
 }
 
+.message-text button[data-outside] {
+    padding: 0.25em 0.75em;
+    border: 1px solid;
+    border-radius: 5px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.message-text button[data-outside]::before {
+    content: attr(aria-label);
+}
+
 .message-text br,
 .mes_bias br {
     content: ' ';
@@ -4783,7 +4797,8 @@ body.big-avatars .missing-avatar {
     transform: translateX(-50%);
 }
 
-p {
+/* The kit's own margins are in a layer, which any rule here would win over. */
+p:not(:where([data-kit])) {
     margin-bottom: 16px;
     margin-top: 0;
 }

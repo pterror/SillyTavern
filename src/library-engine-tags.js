@@ -354,13 +354,12 @@ export class LibraryTags extends EventEmitter {
         /** @type {Record<string, unknown>[]} */
         const definitions = [];
         for (const name of names) {
-            const [found] = await this.findByNames([name]);
-            if (found.tag) {
-                definitions.push(found.tag);
-                continue;
-            }
-            const made = await this.create({ id: crypto.randomUUID(), name, create_date: Date.now() });
-            if (made?.tag) definitions.push(made.tag);
+            // One at a time per name: cards imported at once would each create the tag they share.
+            const tag = await this.lib.serialized(TYPE.tag, `name:${tagNameKey(name)}`, async () => {
+                const [found] = await this.findByNames([name]);
+                return found.tag ?? (await this.create({ id: crypto.randomUUID(), name, create_date: Date.now() }))?.tag;
+            });
+            if (tag) definitions.push(tag);
         }
         let added = 0;
         for (const t of definitions) {

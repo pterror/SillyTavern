@@ -235,6 +235,22 @@ pub fn path_to(view: &View, at: Option<u64>) -> Result<Vec<u64>, StoreError> {
     Ok(above)
 }
 
+/// The last `limit` of `path_to(at)`, in time that doesn't depend on the rest. `at` mustn't be among messages being
+/// deleted, which only a walk to the start can tell.
+pub fn path_end(view: &View, at: u64, limit: usize) -> Result<Vec<u64>, StoreError> {
+    let mut end = Vec::new();
+    let mut cur = Some(at);
+    while let Some(m) = cur.filter(|_| end.len() < limit) {
+        let Some((_, parent)) = message_entry(view, m)? else {
+            return Err(StoreError::Rejected(format!("no message {m}")));
+        };
+        end.push(m);
+        cur = parent;
+    }
+    end.reverse();
+    Ok(end)
+}
+
 pub fn message_loc(view: &View, m: u64) -> Result<Option<Loc>, StoreError> {
     Ok(message_entry(view, m)?.map(|(l, _)| l))
 }
@@ -418,7 +434,7 @@ pub(super) fn bookmark_time_put(
     let mut k = key::ids(key::TREE_BOOKMARK_TIME, tree, tk);
     put_u64(&mut k, b);
     out.put(k, Vec::new());
-    super::recent_history::bookmark_placed(view, out, b, tree, pos)
+    super::ends::bookmark_placed(view, out, b, tree, pos)
 }
 
 pub(super) fn bookmark_time_del(
@@ -434,7 +450,7 @@ pub(super) fn bookmark_time_del(
         out.del(k);
         out.del(key::id(key::BOOKMARK_TIME, b));
     }
-    super::recent_history::bookmark_gone(view, out, b)
+    super::ends::bookmark_gone(view, out, b)
 }
 
 fn bookmark_listed(view: &View, out: &mut Out, b: u64, tree: u64, put: bool) -> Result<(), StoreError> {
@@ -448,7 +464,7 @@ fn bookmark_listed(view: &View, out: &mut Out, b: u64, tree: u64, put: bool) -> 
     if let Some(n) = super::searched::position_name(view, b)? {
         keys.push(bookmark_named_key(tree, &n, b));
     }
-    keys.extend(super::recent_history::bookmark_list_key(view, b)?);
+    keys.extend(super::ends::bookmark_list_key(view, b)?);
     for k in keys {
         if put {
             out.put(k, Vec::new());
@@ -579,11 +595,11 @@ pub fn bookmarks_at(view: &View, m: u64) -> Result<Vec<u64>, StoreError> {
 /// Pinned bookmarks on the path to `at` (inclusive), nearest first, then those at `tree`'s root; id order within a
 /// message. Reads `tree`'s bookmarks, not the path.
 pub fn pinned_above(view: &View, tree: u64, at: Option<u64>) -> Result<Vec<u64>, StoreError> {
-    let all = super::recent_history::bookmarks_of(view, tree)?;
-    let above = super::state::on_line(view, tree, at, all.iter().filter_map(|(_, m)| *m))?;
+    let all = super::ends::bookmarks(view, tree, None, usize::MAX)?;
+    let above = super::state::on_line(view, tree, at, all.iter().filter_map(|b| b.at))?;
     let mut found: Vec<(usize, u64)> = all
         .into_iter()
-        .filter_map(|(b, m)| Some((m.map_or(Some(usize::MAX), |m| above.get(&m).copied())?, b)))
+        .filter_map(|b| Some((b.at.map_or(Some(usize::MAX), |m| above.get(&m).copied())?, b.bookmark)))
         .collect();
     found.sort_unstable();
     let mut out = Vec::new();
@@ -646,7 +662,6 @@ impl Deriver for MessageAppend {
                 at,
                 false,
                 true,
-                Some(parent),
             )?;
             let f = match parent {
                 Some(p) => Fork::Message(p),
@@ -671,7 +686,9 @@ impl Deriver for MessageAppend {
             search::index::update(view, out, Scope::chat(owner), m, 0, &[], &items(Some(text)))?;
             message_files::text_written(out, message_files::Text::Message(m, &FieldRef::Code(MES)), text);
         }
-        if let Some(p) = parent {
+        if order::count(view, list)? > 0 {
+            // Bookmarks follow from ends only.
+        } else if let Some(p) = parent {
             for b in bookmarks_at(view, p)? {
                 if bookmark_mode(view, b)? == Some(FOLLOWING) {
                     bookmark_entries(out, b, owner, p, false);
@@ -801,6 +818,7 @@ pub(super) fn delete_message(
         }
     }
     super::message_files::message_deleted(view, out, m, owner)?;
+    super::described::message_deleted(out, m, owner);
     let parent = parent_of(view, m, &append)?;
     if let Some(v) = view.get(&key::id(key::MESSAGE_PARENT, m))? {
         dead(out, parse_loc(&v)?);
@@ -833,7 +851,7 @@ pub(super) fn delete_message(
     super::identity::removed(view, out, m)?;
     dead(out, l);
     out.del(key::id(key::MESSAGE, m));
-    super::hidden_lines::message_gone(view, out, m)?;
+    super::hidden_lines::message_gone(out, m);
     out.del(key::id(SHAPE, m));
     super::who::message_gone(view, out, owner, m)
 }
@@ -1548,14 +1566,6 @@ impl Deriver for PositionMove {
         let Some(tree) = bookmark_tree(view, b)? else {
             return Err(StoreError::Rejected(format!("bookmark {b} has no tree")));
         };
-        if let Some(m) = target {
-            if sessions::tree_of(view, m)? != tree {
-                return Err(StoreError::Rejected(format!(
-                    "message {m} isn't in tree {tree}"
-                )));
-            }
-            super::prune::reject_doomed(view, tree, m)?;
-        }
         match bookmark_at(view, b)? {
             Some(m) => bookmark_entries(out, b, tree, m, false),
             None => root_bookmark_entries(out, b, tree, false),
@@ -1563,8 +1573,14 @@ impl Deriver for PositionMove {
         bookmark_time_del(view, out, b, tree)?;
         match target {
             Some(m) => {
-                bookmark_entries(out, b, tree, m, true);
-                bookmark_time_put(view, out, b, tree, message_time(view, m)?, at.pos)?;
+                let to = sessions::tree_of(view, m)?;
+                super::prune::reject_doomed(view, to, m)?;
+                if let Some(name) = super::searched::position_name(view, b)?.filter(|_| to != tree) {
+                    out.del(bookmark_named_key(tree, &name, b));
+                    out.put(bookmark_named_key(to, &name, b), Vec::new());
+                }
+                bookmark_entries(out, b, to, m, true);
+                bookmark_time_put(view, out, b, to, message_time(view, m)?, at.pos)?;
             }
             None => {
                 root_bookmark_entries(out, b, tree, true);
@@ -1695,7 +1711,6 @@ impl Deriver for PointerMove {
             at,
             true,
             false,
-            None,
         )
     }
 
@@ -1726,8 +1741,8 @@ fn message_in(view: &View, tree: u64, m: Option<u64>) -> Result<(), StoreError> 
     Ok(())
 }
 
-/// A tab's position in a history, as it was when the store was converted: without a step in its history of positions,
-/// and without making a leaf of where it was. `step` is the entry of that history it is at.
+/// A tab's position in a history, as it was when the store was converted: without a step in its history of positions.
+/// `step` is the entry of that history it is at.
 pub struct SessionPlace;
 
 impl Deriver for SessionPlace {
@@ -1773,29 +1788,6 @@ impl Deriver for SessionStep {
     }
 }
 
-/// `message` is where a tab once left, for the place where it split off at `split` (none: at the start). See
-/// `recent_history`.
-pub struct Leaf;
-
-impl Deriver for Leaf {
-    fn derive(&self, rec: &Record, at: Loc, view: &View, out: &mut Out) -> Result<(), StoreError> {
-        let (m, split) = (id(rec, 0), opt_id(rec, 1));
-        let tree = sessions::tree_of(view, m)?;
-        message_in(view, tree, Some(m))?;
-        message_in(view, tree, split)?;
-        dead(out, at);
-        super::recent_history::leaf_placed(view, out, tree, m, split, at.pos)
-    }
-
-    fn is_live(&self, _: &Record, _: u64, _: &View) -> Result<bool, StoreError> {
-        Ok(false)
-    }
-
-    fn repoint(&self, _: &Record, _: u64, _: Loc, _: &View, _: &mut Out) -> Result<(), StoreError> {
-        Ok(())
-    }
-}
-
 pub struct PointerRoot;
 
 impl Deriver for PointerRoot {
@@ -1803,7 +1795,7 @@ impl Deriver for PointerRoot {
         let (s, u, tree) = (id(rec, 0), id(rec, 1), id(rec, 2));
         sessions::check_actor(view, Some(s), Some(u))?;
         let spot = sessions::Spot::Root(time_at(rec, 3));
-        sessions::moved(view, out, s, u, tree, spot, at, true, false, None)
+        sessions::moved(view, out, s, u, tree, spot, at, true, false)
     }
 
     fn is_live(&self, _: &Record, pos: u64, view: &View) -> Result<bool, StoreError> {
@@ -2036,7 +2028,6 @@ pub fn deriver(kind: &str) -> Option<&'static dyn Deriver> {
         "pointerRoot" => &PointerRoot,
         "sessionPlace" => &SessionPlace,
         "sessionStep" => &SessionStep,
-        "leaf" => &Leaf,
         "historyStep" => &HistoryStep,
         "sessionFork" => &SessionFork,
         "userPosition" => &UserPosition,

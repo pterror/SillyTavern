@@ -1,0 +1,349 @@
+import { render } from '@solidjs/web';
+import { createSignal, flush } from 'solid-js';
+import { text } from '@st/protocol/text';
+import { toElement, viewOf } from '@st/kit/host';
+import { byRole, nameOf, press, theOne } from '@st/kit/testing';
+import type { ActionResult } from '@st/page/app';
+import type { Client } from '@st/page/client';
+import { TabProvider } from '@st/page/context';
+import { data } from '@st/protocol/test-data';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
+import { BOX_VIEW, CHANGES_VIEW, EDITS_VIEW } from '../../protocol.ts';
+import type { BoxView, Change, ChangesView, EditsView, KeptMessage, MessagesView } from '../../protocol.ts';
+import { CHAT_ACTIONS, Chat } from '../index.ts';
+import type { ChatPage, ChatPorts, RunningReply } from '../index.ts';
+import { PLACED } from '../actions.ts';
+
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+    for (const cleanup of cleanups.splice(0)) cleanup();
+});
+
+const message = (id: string, said: string, more: Partial<KeptMessage> = {}): KeptMessage => ({
+    message: id,
+    speaker: '7',
+    role: 'assistant',
+    hidden: false,
+    text: data(said),
+    date: null,
+    index: 0,
+    count: 1,
+    bookmarks: [],
+    activated: false,
+    extra: {},
+    ...more,
+});
+const LINE: NonNullable<MessagesView> = {
+    history: '1',
+    at: 'c',
+    more: false,
+    blocks: [],
+    end: [
+        message('a', 'Hello.'),
+        message('b', 'What now?', { role: 'user', speaker: 'nobody', name: data('Ana') }),
+        message('c', 'The rain stops.', { index: 1, count: 2 }),
+    ],
+    notes: { blocks: [], end: { tokens: [3, 4, null] } },
+    speakers: { 7: { avatar: 'mira.png', name: data('Mira'), picture: null } },
+    macros: [],
+    nameStyles: { styles: {}, things: {} } as unknown as NonNullable<MessagesView>['nameStyles'],
+    present: [{ id: '7', avatar: 'mira.png', name: data('Mira'), muted: false }],
+};
+
+function mount(
+    line: NonNullable<MessagesView>,
+    options: {
+        edits?: Record<string, string>;
+        replies?: RunningReply[];
+        changes?: Change[];
+        /** How many other lines go through each state. */
+        others?: number;
+    } = {},
+) {
+    const [shown] = createSignal(line);
+    const views: Record<string, () => unknown> = {
+        [BOX_VIEW]: () =>
+            ({ history: '1', owner: { message: 'c' }, text: '', files: [], includes: null }) satisfies BoxView,
+        [EDITS_VIEW]: () => ({ history: '1', edits: options.edits ?? {}, includes: {} }) satisfies EditsView,
+        [CHANGES_VIEW]: () => ({ history: '1', changes: options.changes ?? [] }) satisfies ChangesView,
+    };
+    const [running] = createSignal<readonly RunningReply[]>(options.replies ?? []);
+    const did: [string, unknown][] = [];
+    const answer = async (type: string, payload: unknown): Promise<ActionResult> => {
+        did.push([type, payload]);
+        const others = options.others ?? 0;
+        if (others > 0 && !('how' in (payload as object))) return { ok: true, outcome: { others, done: false } };
+        return { ok: true, outcome: { binned: 'bin', cut: 'cut' } };
+    };
+    const client: Client = {
+        send: answer,
+        view: <T,>(key: string) => (views[key] ?? (() => undefined)) as unknown as () => T | undefined,
+        keptView: <T,>() => ({ now: shown as unknown as () => T | undefined, before: () => undefined }),
+        write: () => {},
+        flush: async () => true,
+        sessionMoved: async () => {},
+        reread: async () => {},
+        version: () => 0,
+    };
+    const ports: ChatPorts = {
+        replies: () => ({
+            running,
+            start: (asked) => answer('start', asked),
+            stop: (reply) => answer('stop', reply),
+            dismiss: (reply) => answer('dismiss', reply),
+        }),
+        undoDelete: (_client, history, deleted) => answer('undoDelete', { history, deleted }),
+        brought: () => null as never,
+        versions: () => null as never,
+        attach: async () => ({ list: 'files', entry: { url: '/user/files/a.txt', name: 'a.txt' } }),
+        writeForUser: async () => 'written',
+        prompt: { next: async () => null as never, of: async () => null as never },
+        copy: async (copied) => void did.push(['copy', copied]),
+        animated: () => false,
+        newId: () => 'new',
+    };
+    let page: ChatPage | undefined;
+    const host = document.createElement('div');
+    document.body.append(host);
+    const dispose = render(
+        () => (
+            <TabProvider
+                value={{
+                    id: 'tab',
+                    session: () => 's',
+                    client,
+                    active: () => true,
+                    openPage: async () => ({ error: 'no tabs' }),
+                }}
+            >
+                {toElement(
+                    viewOf(Chat, {
+                        ports,
+                        attach: (attached) => {
+                            page = attached;
+                            return () => {};
+                        },
+                        nowhere: () => null as never,
+                    }),
+                )}
+            </TabProvider>
+        ),
+        host,
+    );
+    flush();
+    cleanups.push(() => {
+        dispose();
+        host.remove();
+    });
+    const article = (at: number) => byRole(host, 'article').at(at)!;
+    return { host, did, article, page: () => page! };
+}
+
+const use = (root: ParentNode, button: string) => {
+    press(theOne(root, 'button', button), 'Enter');
+};
+const buttons = (root: ParentNode) => byRole(root, 'button').map(nameOf);
+const running = (more: Partial<RunningReply>): RunningReply => ({
+    id: 'r1',
+    type: 'normal',
+    after: 'c',
+    here: true,
+    speaker: { id: '7', avatar: 'mira.png', name: 'Mira' },
+    text: data('A new'),
+    reasoning: data(''),
+    error: null,
+    ...more,
+});
+
+test('shows the messages in order, with what can be done at each', () => {
+    const { host, article } = mount(LINE);
+    expect(byRole(host, 'article')).toHaveLength(3);
+    expect(article(0).textContent).toContain('Mira');
+    expect(article(1).textContent).toContain('Ana');
+    expect(buttons(article(1))).toEqual(['Edit', 'Copy', 'Delete', 'More']);
+    expect(buttons(article(2))).toEqual([
+        'Edit',
+        'Copy',
+        'Delete',
+        'Continue',
+        'Regenerate',
+        'More',
+        'Previous version',
+        'Next version',
+    ]);
+    expect(article(2).textContent).toContain('2 of 2');
+});
+
+test('every action on a message has a control at the message', () => {
+    const { reply, versionBefore, versionAfter, message: buttonsOf, messageMenu, edit, outside } = PLACED;
+    const placed: string[] = [
+        ...reply,
+        ...versionBefore,
+        ...versionAfter,
+        ...buttonsOf,
+        ...messageMenu,
+        ...edit,
+        ...outside,
+    ];
+    const missing = CHAT_ACTIONS.filter(({ id, about }) => about === 'message' && !placed.includes(id));
+    expect(missing.map(({ id }) => id)).toEqual([]);
+});
+
+test('another version is shown by its button, and written after the last one', async () => {
+    const { did, article } = mount(LINE);
+    use(article(2), 'Previous version');
+    await vi.waitFor(() =>
+        expect(did).toContainEqual(['messages.show', { history: '1', to: { message: 'c' }, side: 'before' }]),
+    );
+    use(article(2), 'Next version');
+    await vi.waitFor(() => expect(did).toContainEqual(['start', { type: 'swipe', history: '1', at: 'c' }]));
+});
+
+test('at a start, the greeting shown is what is answered, stored or not', async () => {
+    const greeting = { speaker: '7', id: 0 };
+    const start = { ...LINE, at: null, notes: { blocks: [], end: { tokens: [null] } } };
+    const stored = mount({ ...start, end: [message('a', 'Hello.')] });
+    use(stored.host, 'Send');
+    await vi.waitFor(() => expect(stored.did).toContainEqual(['start', { type: 'normal', history: '1', at: 'a' }]));
+
+    const { message: _none, ...unstored } = message('a', 'Hello.');
+    const card = mount({ ...start, end: [{ ...unstored, message: null, greeting }] });
+    use(card.host, 'Send');
+    await vi.waitFor(() =>
+        expect(card.did).toContainEqual(['start', { type: 'normal', history: '1', at: null, greeting }]),
+    );
+});
+
+test('a deleted message comes back by Undo, with the tab where it was', async () => {
+    const { host, did, article } = mount(LINE);
+    use(article(1), 'Delete');
+    await vi.waitFor(() => theOne(host, 'button', 'Undo'));
+    expect(did).toContainEqual(['messages.delete', { history: '1', message: 'b', what: 'range' }]);
+    use(host, 'Undo');
+    await vi.waitFor(() => expect(byRole(host, 'button', 'Undo')).toEqual([]));
+    expect(did.slice(-2)).toEqual([
+        ['undoDelete', { history: '1', deleted: { binned: 'bin', cut: 'cut' } }],
+        ['chats.open', { history: '1', at: 'c' }],
+    ]);
+});
+
+test('a message other lines have too asks there whether it goes from all of them', async () => {
+    const { host, did, article } = mount(LINE, { others: 2 });
+    use(article(1), 'Delete');
+    await vi.waitFor(() => expect(article(1).textContent).toContain('This is also part of 2 other lines.'));
+    expect(byRole(host, 'button', 'Undo')).toEqual([]);
+    use(article(1), 'Cancel');
+    await vi.waitFor(() => expect(article(1).textContent).not.toContain('other lines'));
+    expect(did).toHaveLength(1);
+
+    use(article(1), 'Delete');
+    await vi.waitFor(() => theOne(article(1), 'button', 'Delete it from all of them'));
+    use(article(1), 'Delete it only from this line');
+    await vi.waitFor(() => theOne(host, 'button', 'Undo'));
+    expect(did.at(-1)).toEqual(['messages.delete', { history: '1', message: 'b', what: 'range', how: 'beside' }]);
+});
+
+test('a reply being written shows its text and can be stopped where it is', async () => {
+    const { did, article, host } = mount(LINE, { replies: [running({})] });
+    expect(byRole(host, 'article')).toHaveLength(4);
+    expect(article(3).textContent).toContain('A new');
+    expect(buttons(article(3))).toEqual(['Stop']);
+    expect(buttons(article(2))).not.toContain('Regenerate');
+    use(article(3), 'Stop');
+    await vi.waitFor(() => expect(did).toContainEqual(['stop', 'r1']));
+});
+
+test('stopping leaves the replies on other lines', async () => {
+    const elsewhere = running({ id: 'r2', after: 'on-another-line', here: false });
+    const alone = mount(LINE, { replies: [elsewhere] });
+    expect(byRole(alone.host, 'button', 'Stop')).toEqual([]);
+    expect(buttons(alone.article(2))).toContain('Regenerate');
+
+    const { did, article } = mount(LINE, { replies: [elsewhere, running({})] });
+    use(article(3), 'Stop');
+    await vi.waitFor(() => expect(did).toContainEqual(['stop', 'r1']));
+    expect(did).not.toContainEqual(['stop', 'r2']);
+});
+
+test('a reply that failed says why, until it is dismissed', async () => {
+    const { did, article } = mount(LINE, { replies: [running({ text: null, error: data('No model') })] });
+    expect(article(3).textContent).toContain('No reply: No model');
+    use(article(3), 'Dismiss');
+    await vi.waitFor(() => expect(did).toContainEqual(['dismiss', 'r1']));
+});
+
+test('closing an edit keeps it and says so at the message; discarding it is its own action', async () => {
+    const { did, article, page } = mount(LINE, { edits: { b: 'What then?' } });
+    expect(article(1).textContent).toContain('This message has an unfinished edit.');
+    use(article(1), 'Go on editing');
+    await vi.waitFor(() => expect(buttons(article(1))).toEqual(['Save', 'Close', 'Discard']));
+    use(article(1), 'Close');
+    await vi.waitFor(() => expect(article(1).textContent).toContain('This message has an unfinished edit.'));
+    expect(did.filter(([type]) => type.startsWith('messages.'))).toEqual([]);
+
+    page().edits.open(page().rows()[1]!.message!, 0);
+    flush();
+    use(article(1), 'Discard');
+    await vi.waitFor(() => expect(did).toContainEqual(['messages.dropEdit', { history: '1', of: { message: 'b' } }]));
+});
+
+test('a greeting nobody has replied to is edited like any message, and stored only once it is changed', async () => {
+    const greeting = { speaker: '7', id: 0 };
+    const line = {
+        ...LINE,
+        at: null,
+        end: [message('unused', 'Hello.', { message: null, greeting, count: 2 })],
+        notes: { blocks: [], end: { tokens: [3] } },
+    };
+    const unchanged = mount(line);
+    use(unchanged.article(0), 'Edit');
+    await vi.waitFor(() => expect(buttons(unchanged.article(0))).toEqual(['Save', 'Close', 'Discard']));
+    use(unchanged.article(0), 'Save');
+    await vi.waitFor(() => expect(buttons(unchanged.article(0))).toContain('Edit'));
+    expect(unchanged.did).toEqual([]);
+
+    const changed = mount(line, { edits: { 'greeting/7/0': 'Hello there.' } });
+    use(changed.article(0), 'Go on editing');
+    await vi.waitFor(() => theOne(changed.article(0), 'button', 'Save'));
+    use(changed.article(0), 'Save');
+    await vi.waitFor(() =>
+        expect(changed.did).toContainEqual(['messages.finishEdit', { history: '1', of: { greeting } }]),
+    );
+});
+
+test('a note shows where it was set, and is taken back from there on, with Undo', async () => {
+    const note = { text: 'It rains.' };
+    const { did, article, host } = mount(LINE, { changes: [{ at: 'b', key: 'note:n', value: note }] });
+    expect(buttons(article(0)).concat(buttons(article(2)))).not.toContain('Note: It rains.');
+    use(article(1), 'Note: It rains.');
+    use(article(1), 'Remove from here on');
+    await vi.waitFor(() => theOne(host, 'button', 'Undo'));
+    expect(did).toEqual([['chats.hold', { history: '1', at: 'b', unset: ['note:n'] }]]);
+    use(host, 'Undo');
+    await vi.waitFor(() =>
+        expect(did.at(-1)).toEqual(['chats.hold', { history: '1', at: 'b', set: { 'note:n': note }, how: 'inPlace' }]),
+    );
+});
+
+test('a picture of another site is fetched only when asked for, or where the line says so', async () => {
+    const media = [{ type: 'image', url: 'https://pictures.test/a.png' }];
+    const line = { ...LINE, end: [message('a', 'Look.', { extra: { media } }), ...LINE.end.slice(1)] };
+    const { article, did } = mount(line);
+    expect(article(0).querySelector('img[src*="pictures.test"]')).toBeNull();
+    use(article(0), 'Show pictures from other sites from here on');
+    await vi.waitFor(() =>
+        expect(did).toEqual([['chats.hold', { history: '1', at: 'a', set: { outsideMedia: true } }]]),
+    );
+    use(article(0), 'Show what is at pictures.test');
+    await vi.waitFor(() => expect(article(0).querySelector('img[src*="pictures.test"]')).not.toBeNull());
+
+    const shown = mount(line, { changes: [{ at: 'a', key: 'outsideMedia', value: true }] });
+    expect(shown.article(0).querySelector('img[src*="pictures.test"]')).not.toBeNull();
+});
+
+test('what a failed action says shows at the message it was for', async () => {
+    const { article, page } = mount(LINE);
+    page().attempt(page().rows()[0]!.key, () => Promise.reject(text`It is gone.`));
+    await vi.waitFor(() => expect(article(0).textContent).toContain('It is gone.'));
+    expect(article(1).textContent).not.toContain('It is gone.');
+});

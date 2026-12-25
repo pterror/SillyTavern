@@ -136,6 +136,7 @@ function trimIf(text, trimSpaces) {
 
 /**
  * @typedef {object} ReplyStream
+ * @property {string} text all the model wrote so far
  * @property {string} reasoning
  * @property {number|null} reasoningEndedAt
  * @property {string|null} signature
@@ -153,6 +154,15 @@ export function noteReplyReasoning(pending, text) {
     if (settings?.mainApi === 'openai' && !settings.showThoughts) return;
     const stream = replyStreamOf(pending);
     stream.reasoning += text;
+    tellRound(pending);
+}
+
+/**
+ * The round reads what is written so far as it would be stored now, when a page is told of it.
+ * @param {any} pending
+ */
+function tellRound(pending) {
+    pending.round?.wrote?.(() => finishReply(pending, pending.replyStream.text));
 }
 
 /**
@@ -162,6 +172,10 @@ export function noteReplyReasoning(pending, text) {
 export function noteReplyText(pending, text) {
     if (!pending) return;
     const stream = replyStreamOf(pending);
+    if (text) {
+        stream.text = text;
+        tellRound(pending);
+    }
     if (stream.reasoningEndedAt !== null || !text) return;
     const settings = pending.finish;
     if (stream.reasoning || settings?.hiddenReasoningModel) {
@@ -242,7 +256,7 @@ export class StreamedChoices {
 
 /** @returns {ReplyStream} */
 function replyStreamOf(pending) {
-    pending.replyStream ??= { reasoning: '', reasoningEndedAt: null, signature: null, parseOff: false, suffixFrom: 0 };
+    pending.replyStream ??= { text: '', reasoning: '', reasoningEndedAt: null, signature: null, parseOff: false, suffixFrom: 0 };
     return pending.replyStream;
 }
 

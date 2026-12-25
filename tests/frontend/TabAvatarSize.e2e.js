@@ -67,7 +67,7 @@ test.describe('a tab avatar', () => {
         ]);
     });
 
-    test('in a Recent chats row is 2:3 at the row\'s height, its picture filling it', async ({ page }) => {
+    test("in a Recent row is 2:3 at the row's height, its picture filling it", async ({ page }) => {
         await page.evaluate(async (avatar) => {
             // @ts-ignore
             await stTest.context().openCharacterChat(avatar);
@@ -75,7 +75,11 @@ test.describe('a tab avatar', () => {
             await stTest.context().sendMessageAsUser('hello');
         }, SERAPHINA);
         await newTabButton(page).click();
-        const row = page.locator('#tab_strip .layout-launcher').getByRole('treegrid', { name: 'Recent chats' }).getByRole('row').filter({ hasText: 'hello' });
+        const row = page
+            .locator('#tab_strip .layout-launcher')
+            .getByRole('treegrid', { name: 'Recent', exact: true })
+            .getByRole('row')
+            .filter({ hasText: 'hello' });
         await expect(row.locator('[data-kit=avatar] img')).toHaveCount(1);
         const { avatar, image, row: box } = await row.evaluate(row => {
             const box = (/** @type {Element} */ element) => {

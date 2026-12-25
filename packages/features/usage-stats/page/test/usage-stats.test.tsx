@@ -6,7 +6,7 @@ import type { Kit } from '@st/kit/host';
 import type { Client } from '@st/page/client';
 import { TabProvider } from '@st/page/context';
 import { data } from '@st/protocol/test-data';
-import type { Counts, StatsView } from '../../protocol.ts';
+import type { Counts, Stats } from '../../protocol.ts';
 import { UsageStats, generationTime } from '../UsageStats.tsx';
 import { textString } from '@st/protocol/text';
 
@@ -30,12 +30,13 @@ afterEach(() => {
 
 // Mounts `UsageStats` with a fake client; `push` sets its view.
 function mount() {
-    const [view, setView] = createSignal<StatsView | undefined>(undefined);
+    const [view, setView] = createSignal<Stats | undefined>(undefined);
     const client: Client = {
         send: async () => ({ ok: true }),
         view: <T,>() => view as unknown as () => T | undefined,
         write: () => {},
         flush: async () => true,
+        keptView: () => ({ now: () => undefined, before: () => undefined }),
         sessionMoved: async () => {},
         reread: async () => {},
         version: () => 0,
@@ -66,7 +67,7 @@ function mount() {
     });
     return {
         host,
-        push: (next: StatsView) => {
+        push: (next: Stats) => {
             setView(next);
             flush();
         },
@@ -79,8 +80,6 @@ const heading = (host: HTMLElement) => host.querySelector('h1, h2, h3, h4, h5, h
 
 test("shows the user's stats the view names", () => {
     const stand = mount();
-    stand.push({ of: null });
-    expect(facts(stand.host)).toEqual([]);
     stand.push({ of: 'all', counts, oldStatsFile: data('old.json') });
     expect(heading(stand.host)).toBe('User Stats');
     expect(facts(stand.host)).toEqual([

@@ -18,7 +18,7 @@ export function repliesCompat(client: Client, old: OldPage) {
             () => JSON.stringify(view() ?? null),
             (shown: string) => {
                 const now = JSON.parse(shown) as RunningView | null;
-                if (now) old.running(now);
+                if (now) old.running({ ...now, rounds: now.rounds.filter((round) => round.error === null) });
             },
         );
     });

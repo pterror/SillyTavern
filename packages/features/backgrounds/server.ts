@@ -177,7 +177,7 @@ export function backgroundsFeature(ports: Ports) {
     };
 
     const changed: ActionResult = { changed: [VIEW, SHOWN_VIEW] };
-    const noChat: ActionResult = { rejected: 'Open a chat first.' };
+    const noChat: ActionResult = { rejected: 'Open a tab with messages first.' };
     const atDefaults: ActionResult = { rejected: 'Defaults can’t be changed.' };
 
     // Writes options at the top of the tab's range, like a settings edit.

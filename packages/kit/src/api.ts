@@ -72,9 +72,11 @@ export type IconName =
     | 'reset'
     | 'save'
     | 'search'
+    | 'send'
     | 'settings'
     | 'start'
     | 'stats'
+    | 'stop'
     | 'styles'
     | 'tags'
     | 'undo'
@@ -455,6 +457,13 @@ export type FeedProps = {
     /** Scrolled into view, without focus, each time a new object is given (so one article can be revealed again). */
     reveal?: { readonly id: string } | null | undefined;
     /**
+     * Opens at its end and stays there as it grows, until scrolled away from it; it fills the room its stack leaves in
+     * a page tab, whatever else is in the stack keeping its own height.
+     */
+    follows?: boolean | undefined;
+    /** Told the article focus came into, and null as it leaves them. */
+    onFocused?: ((id: string | null) => void) | undefined;
+    /**
      * Reordering by a drag on a handle in each title that `can` allows, dropped before or after an article `onto`
      * allows; a pointer's way only, so the app gives keyboard moves among an article's own controls.
      */
@@ -637,6 +646,7 @@ export type UserTextEditorProps = {
     voice?: Voice | undefined;
     find?: boolean | undefined;
     grows?: boolean | undefined;
+    focus?: Focusable | undefined;
 };
 /**
  * Which undoable part holds focus, from `undoScopes()`: the part of the innermost `UndoScope` given it as `of` that
@@ -658,9 +668,16 @@ export type RelativeTimeProps = { at: number };
 export type DateTimeProps = { at: number | string };
 export type BadgeProps = { text: Text; of?: string | undefined };
 export type LinkProps = { label: Text; url: string };
+/** `url`: loaded as it is drawn; what other sites hold is given only once the user asked for it, until then a `Link`. */
+export type MediaProps = { kind: 'image' | 'video' | 'audio'; url: string; label: Text; small?: boolean | undefined };
 
 export declare const Stack: (props: Children) => View;
-export declare const Row: (props: Children) => View;
+/**
+ * `quiet`: in a Feed's article, seen only while the article is pointed at, tapped or has focus. It keeps its room, so
+ * nothing moves, and stays in the tab order.
+ */
+export type RowProps = Children & { quiet?: boolean | undefined };
+export declare const Row: (props: RowProps) => View;
 /** Children as one run of text, wrapping as words do: a sentence holding names. */
 export declare const Inline: (props: Children) => View;
 export declare const Push: (props: Children) => View;
@@ -730,6 +747,7 @@ export declare const RelativeTime: (props: RelativeTimeProps) => View;
 export declare const DateTime: (props: DateTimeProps) => View;
 export declare const Badge: (props: BadgeProps) => View;
 export declare const Link: (props: LinkProps) => View;
+export declare const Media: (props: MediaProps) => View;
 
 /** A file the person chose: its name, and its contents read as text; `AppClient.send` sends it with an action. */
 export type ChosenFile = Upload & { readonly text: () => PromiseLike<string> };

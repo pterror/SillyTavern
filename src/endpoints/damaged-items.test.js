@@ -138,18 +138,29 @@ test('a damaged character can\'t be opened, edited, renamed, exported or duplica
 test('a damaged character goes to the bin, comes back and is erased', async () => {
     const [fay, gil] = [await writeCharacter('Fay.png', 'Fay', { description: damageable('fay') }), await writeCharacter('Gil.png', damageable('gil'))];
     for (const mark of ['fay', 'gil']) assert.ok(damageText(user, mark) > 0);
-    const bin = async () => (await listBin(store, { limit: 10 })).map(({ thing, kind, name }) => [Object.values(thing)[0], kind, name]).sort();
-    const there = async () => (await store.lib.ids(TYPE.character, ['Fay.png', 'Gil.png'])).map(id => id !== null);
-    const remove = () => characterPorts({ historiesDeleted: async () => {} }).delete({ handle: 'u', directories }, newSessionKey(), [fay, gil], true);
-    assert.equal(await remove(), true);
-    assert.deepEqual(await bin(), [[fay, 'character', 'Fay'], [gil, 'character', null]]);
+    const bin = async () =>
+        (await listBin(store, { limit: 10 }))
+            .map(({ thing, kind, name }) => [Object.values(thing)[0], kind, name])
+            .sort();
+    const there = async () => (await store.lib.ids(TYPE.character, ['Fay.png', 'Gil.png'])).map((id) => id !== null);
+    const remove = () =>
+        characterPorts({ historiesDeleted: async () => {} }).delete({ handle: 'u', directories }, newSessionKey(), {
+            characters: [fay, gil],
+            keepPictures: true,
+        });
+    const deleted = { done: true, linked: null };
+    assert.deepEqual(await remove(), deleted);
+    assert.deepEqual(await bin(), [
+        [fay, 'character', 'Fay'],
+        [gil, 'character', null],
+    ]);
     assert.deepEqual(await there(), [false, false]);
-    assert.equal(await remove(), false);
+    assert.equal(await remove(), 'character gone');
 
     for (const id of [fay, gil]) assert.equal(await restoreFromBin(store, { entity: BigInt(id) }), 'ok');
     assert.deepEqual(await there(), [true, true]);
 
-    assert.equal(await remove(), true);
+    assert.deepEqual(await remove(), deleted);
     await emptyBin(store, directories);
     assert.deepEqual(await bin(), []);
     assert.deepEqual(await store.lib.entities([BigInt(fay), BigInt(gil)]), [null, null]);

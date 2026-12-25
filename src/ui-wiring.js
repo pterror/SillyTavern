@@ -14,7 +14,7 @@ import { presetPorts } from './preset-ui-ports.js';
 import { heldOf } from './settings-held.js';
 import { coveredBy } from './settings-model/interface-places.js';
 import { settingNames } from '../public/scripts/setting-schemas.js';
-import { LINE_VIEW } from '@st/chats/protocol';
+import { BOX_VIEW, MESSAGES_VIEW } from '@st/chats/protocol';
 import { chatsFeature } from '@st/chats/server';
 import { chatChanges } from './chats-changes.js';
 import { chatReads } from './chats-reads.js';
@@ -92,7 +92,8 @@ import { damageMessage } from './damaged.js';
 import { openReading, outsideReadings, reading } from '../engine/reads.js';
 import { actionsOf, duringAction } from './action-memory.js';
 import { isAutomatic, startAutomatic, stopAutomatic } from './automatic-replies.js';
-import { roundEvents, roundOf, runningRounds, stopRound } from './rounds.js';
+import { dismissFailure, failedRounds, roundEvents, roundOf, runningRounds, stopRound } from './rounds.js';
+import { startReply } from './reply-start.js';
 import { chatSourceOf, connectionOf, connectionOfUpstream, limitedConnectionOf } from './connection.js';
 import { reportedContextList } from '@st/settings/model-limits';
 import { connectionStatus, hordeModelsSource, modelsSource, nanoGptProvidersSource, openRouterProvidersSource, openRouterQuantizationsSource, secretsSource, tokenizersSource } from './pick-sources.js';
@@ -219,7 +220,7 @@ const backgroundPorts = {
         async write(context, list) {
             const chat = await tabChat(context);
             if (!chat) throw new Error('No chat is open');
-            const written = await changePoint(chat, context, undefined, () => ({ set: { [LIST_KEY]: list } }));
+            const written = await changePoint(chat, { how: 'own' }, () => ({ set: { [LIST_KEY]: list } }));
             if ('refused' in written) throw new Error(`cannot write the chat's backgrounds: ${written.refused}`);
             await showTabsChat(context);
         },
@@ -448,21 +449,65 @@ const generateTurn = async (request, response) => {
     return generation.generateTurn(request, response);
 };
 
+/**
+ * Those of `rounds` whose reply is for the line the tab is on: it goes at the line's end or in place of a message on it.
+ * One the tab itself asked for stays while the line grows past it.
+ * @param {ViewContext} context
+ * @param {import('./rounds.js').Round[]} rounds
+ */
+async function roundsAt({ user, actsFor }, rounds) {
+    const { chats } = await userStore(directoriesOf(user), user.handle);
+    const point = await pointOfSession(chats, actsFor);
+    if (point === null) return [];
+    const [end] = point.at === null ? [null] : await chats.externalIds([point.at]);
+    const isFor = await Promise.all(
+        rounds.map(
+            async ({ tree, current, session }) =>
+                tree === point.tree &&
+                !!current &&
+                (current.type !== 'normal' || current.after === end || session === actsFor) &&
+                (await chats.goesThrough(point.at, current.after)),
+        ),
+    );
+    return rounds.filter((_, i) => isFor[i]);
+}
+
 /** @type {import('@st/replies/server').Ports} */
 const repliesPorts = {
-    running: (user, tree) => runningRounds(user.handle).filter(round => String(round.tree) === tree && round.current).map(round => {
-        const { current } = round;
-        return {
-            id: round.id,
-            session: round.session,
-            asked: round.turns[0].entry.id,
-            turn: current.n,
-            type: current.type,
-            after: current.after,
-            speaker: current.speaker,
-            waiting: round.waiting.map(({ id: next }) => String(next)),
-        };
-    }),
+    running: async (context) =>
+        (await roundsAt(context, [...failedRounds(context.user.handle), ...runningRounds(context.user.handle)])).map(
+            (round) => {
+                const { current } = round;
+                const written = current.written?.();
+                return {
+                    text: /** @type {any} */ (written?.mes ?? null),
+                    reasoning: /** @type {any} */ (written?.extra.reasoning ?? ''),
+                    error: /** @type {any} */ (round.error),
+                    id: round.id,
+                    session: round.session,
+                    asked: round.turns[0].entry.id,
+                    turn: current.n,
+                    type: current.type,
+                    after: current.after,
+                    speaker: current.speaker,
+                    waiting: round.waiting.map(({ id: next }) => String(next)),
+                };
+            },
+        ),
+    async start(context, payload) {
+        const chat = await tabChat(context, payload.history);
+        if (!chat) return null;
+        for (const failed of await roundsAt(context, failedRounds(context.user.handle))) dismissFailure(failed);
+        const round = startReply(context, payload, generateTurn);
+        await round.asking();
+        return round.id;
+    },
+    dismiss(user, id) {
+        const failed = roundOf(id, user.handle);
+        if (!failed || failed.error === null) return false;
+        dismissFailure(failed);
+        return true;
+    },
     async stop(user, id) {
         const running = roundOf(id, user.handle);
         if (!running || running.over) return false;
@@ -470,8 +515,15 @@ const repliesPorts = {
         return true;
     },
     automatic: {
-        in: (session, tree) => isAutomatic(session, BigInt(tree)),
-        start: ({ user, actsFor, device }, tree) => startAutomatic({ user, session: actsFor, device, tree: BigInt(tree) }, generateTurn, () => ui.changed(user, [RUNNING_VIEW])),
+        in: async ({ user, actsFor }) =>
+            isAutomatic((await userStore(directoriesOf(user), user.handle)).chats, actsFor),
+        async start({ user, actsFor, device }) {
+            const point = await pointOfSession((await userStore(directoriesOf(user), user.handle)).chats, actsFor);
+            if (point)
+                startAutomatic({ user, session: actsFor, device, ...point }, generateTurn, () =>
+                    ui.changed(user, [RUNNING_VIEW]),
+                );
+        },
         stop: stopAutomatic,
     },
 };
@@ -546,7 +598,7 @@ onUserStoreOpened(({ lib, events, root, handle }) => {
         ui.storeChanged(user, changes);
         outsideReadings(() => tabs.storeChanged(user, changes)).catch(error => console.error('[tabs] cannot close pages with deleted subjects:', error));
     });
-    events.on(MESSAGE_COUNTS_EVENT, () => ui.changed(user, [LINE_VIEW]));
+    events.on(MESSAGE_COUNTS_EVENT, () => ui.changed(user, [MESSAGES_VIEW]));
     // Job steps keep found loops in memory only, so refresh the view.
     events.on('worldbuildingJobStep', () => ui.changed(user, ['worldbuilding.loopsLeftByJobs']));
 });
@@ -816,6 +868,10 @@ const personas = personasFeature(personaPorts({
         },
     },
     range: context => settings.tabRange(context),
+    async sortOrder(context) {
+        const { values } = await settingsPorts.view(context, await settingsPorts.characterOf(context), /** @type {import('@st/settings/protocol').LevelRange} */ (FULL_RANGE));
+        return values['persona/sort_order'] === 'za' ? 'za' : 'az';
+    },
 }));
 
 /**
@@ -825,7 +881,19 @@ const personas = personasFeature(personaPorts({
  */
 const pageOf = (spec, feature) => (feature.subject ? { ...spec, subject: feature.subject } : spec);
 
-export const tabs = tabsFeature(tabPorts, [
+export const tabs = tabsFeature({
+    ...tabPorts,
+    async goTo(user, session, ...to) {
+        const rejected = await tabPorts.goTo(user, session, ...to);
+        if (rejected === null) await ui.sessionMoved(user, session);
+        return rejected;
+    },
+    async startChat(user, session, start) {
+        const rejected = await tabPorts.startChat(user, session, start);
+        if (rejected === null) await ui.sessionMoved(user, session);
+        return rejected;
+    },
+}, [
     pageOf(RECENT_HISTORY_PAGE, recentHistory.feature),
     pageOf(BACKGROUNDS_PAGE, backgrounds),
     PRESETS_PAGE,
@@ -854,18 +922,27 @@ const chats = chatsFeature({
 });
 
 /**
+ * @param {import('@st/server-ui').User} user
+ * @param {string} session
+ */
+async function chatOfSession(user, session) {
+    const at = await (await userStore(directoriesOf(user), user.handle)).chats.pointer(session);
+    return at ? { tree: String(at.tree) } : null;
+}
+
+/**
  * Follows the tab to the chat its session is in.
  * @param {ViewContext} context
  */
 async function showTabsChat(context) {
-    const at = await (await userStore(directoriesOf(context.user), context.user.handle)).chats.pointer(context.actsFor);
-    if (at) ui.showChat(context.user, context.session, context.device, { tree: String(at.tree) });
+    const chat = await chatOfSession(context.user, context.actsFor);
+    if (chat) ui.showChat(context.user, context.session, context.device, chat);
 }
 
 /** @param {unknown} error e.g. the account was closed */
 const notRemembered = error => console.warn('[actions] an action is not remembered:', error);
 
-export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isToken: isTokenSetting }), chats, swipesFeature(swipesPorts), activationsFeature(activationsPorts), repliesFeature(repliesPorts), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature, characters, binFeature(binPorts)], {
+export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isToken: isTokenSetting }), chats, swipesFeature(swipesPorts), activationsFeature(activationsPorts), repliesFeature(repliesPorts, [MESSAGES_VIEW, BOX_VIEW]), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature, characters, binFeature(binPorts)], {
     sessionStore: {
         read: async (user, session) => readTabStates(await libOf(user), session),
         write: async (user, session, name, value) => writeTabState(await libOf(user), session, name, value),
@@ -892,6 +969,7 @@ export const ui = createUi([backgrounds, settings, personas.feature, presetsFeat
         const tree = await historyNamed(await libOf(user), history);
         return tree === null ? null : { tree: String(tree) };
     },
+    lastChat: chatOfSession,
 });
 
 /**

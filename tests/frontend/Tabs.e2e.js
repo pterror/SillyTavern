@@ -20,10 +20,12 @@ const tabs = windowTabs;
 const tentative = tab => tab.locator('[data-part=tab-label][data-tentative]');
 
 /** @param {import('@playwright/test').Page} page */
-const launcher = page => page.locator('#tab_strip .layout-launcher').getByRole('heading', { name: 'Recent chats' });
+const launcher = (page) =>
+    page.locator('#tab_strip .layout-launcher').getByRole('heading', { name: 'Recent', exact: true });
 
 /** @param {import('@playwright/test').Page} page */
-const launcherRows = page => page.locator('#tab_strip .layout-launcher').getByRole('treegrid', { name: 'Recent chats' }).getByRole('row');
+const launcherRows = (page) =>
+    page.locator('#tab_strip .layout-launcher').getByRole('treegrid', { name: 'Recent', exact: true }).getByRole('row');
 
 /** @param {import('@playwright/test').Page} page */
 const newTab = page => newTabButton(page).click();
@@ -84,7 +86,7 @@ test.describe('tabs', () => {
         await expect(page.locator('#tab_strip .layout-grid > .layout-cell')).toHaveCount(1);
         await expect(tabs(page)).toHaveCount(1);
         await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
-        await expect(tabs(page).first()).toContainText('New chat');
+        await expect(tabs(page).first()).toContainText('New tab');
 
         await openChat(page, SERAPHINA);
         await expect(tabs(page)).toHaveCount(1);
@@ -345,26 +347,13 @@ test.describe('launcher', () => {
         await expect(row()).toHaveCount(0);
     });
 
-    test('migrates localStorage pinnedChats and removes the key', async ({ page }) => {
-        await launcherWithAChat(page);
-        const nodeId = await page.evaluate(() => {
-            // @ts-ignore
-            const { chat } = stTest.context();
-            return chat.at(-1).node_id;
-        });
-        await page.evaluate(({ nodeId, avatar }) => {
-            localStorage.setItem('pinnedChats', JSON.stringify({ [`char_${avatar}_${nodeId}`]: { avatar, node_id: nodeId } }));
-        }, { nodeId, avatar: SERAPHINA });
-        await testSetup.awaitST({ page });
-        await expect(launcherRows(page).first()).toContainText('Pinned');
-        await expect(launcherRows(page).first()).toContainText('hello');
-        await expect.poll(() => page.evaluate(() => localStorage.getItem('pinnedChats'))).toBeNull();
-    });
-
-    test('starts a new chat from the launcher’s character/group picker', async ({ page }) => {
+    test('starts with a character from the launcher’s picker', async ({ page }) => {
         await testSetup.awaitST({ page });
         await newTab(page);
-        await page.locator('#tab_strip .layout-launcher').getByRole('combobox', { name: 'New chat with a character/group…' }).fill('Sera');
+        await page
+            .locator('#tab_strip .layout-launcher')
+            .getByRole('combobox', { name: 'Start with a character…' })
+            .fill('Sera');
         await page.getByRole('group', { name: 'Characters' }).getByRole('option', { name: 'Seraphina' }).click();
         await expect(tabs(page)).toHaveCount(1);
         await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
@@ -403,24 +392,7 @@ test.describe('layouts', () => {
         await expect(top.nth(1)).toHaveAttribute('aria-selected', 'true');
         await closeOf(top.nth(1)).click();
         await expect(top).toHaveCount(0);
-        await expect(tabs(page).first()).toContainText('New chat');
-    });
-
-    test('#chat_tab is chat_width_max characters wide, centered in its group, and no wider than the group', async ({ page }) => {
-        await page.setViewportSize({ width: 1400, height: 800 });
-        await testSetup.awaitST({ page });
-        const width = (/** @type {number} */ ch) => page.evaluate(ch => window['$']('#chat_width_max').val(ch).trigger('input'), ch);
-        const boxes = () => page.evaluate(() => {
-            const chat = document.getElementById('chat_tab').getBoundingClientRect();
-            const group = document.getElementById('chat_tab').closest('.layout-group').getBoundingClientRect();
-            return { width: chat.width, left: chat.left - group.left, right: group.right - chat.right, group: group.width };
-        });
-        await width(40);
-        const narrow = await boxes();
-        expect(narrow.width).toBeLessThan(narrow.group / 2);
-        expect(Math.abs(narrow.left - narrow.right)).toBeLessThan(2);
-        await width(500);
-        await expect.poll(async () => (await boxes()).width).toBeCloseTo(narrow.group, 0);
+        await expect(tabs(page).first()).toContainText('New tab');
     });
 
     test('at 800px width draws only the focused group', async ({ page }) => {

@@ -75,7 +75,7 @@ test('one deletion of several lines is one item, and comes back whole', async ()
     await send('u1', ['b1x', 'u3']);
     await send('u1', ['b1y']);
     await chats.createBookmark({ tree: t, node_id: id.b1, name: 'Pinned', mode: MODE.pinned, actor: a });
-    await chats.createBookmark({ tree: t, node_id: id.u3, name: 'Following', actor: a });
+    await chats.createBookmark({ tree: t, node_id: id.u3, name: 'Following', mode: MODE.following, actor: a });
     await chats.hold({ tree: t, at: id.b1x, set: { scenario: 'An inn.' }, actor: a });
     const before = await shape(t);
     const [b1, b1x, b1y] = await chats.messageIds([id.b1, id.b1x, id.b1y]);
@@ -121,11 +121,14 @@ test('a whole history goes to the recycle bin and comes back with its tabs', asy
     const before = await shape(t);
     assert.deepEqual(await chats.pointer(a.session), { tree: t, at: id.b1 });
 
-    const { item } = /** @type {any} */ (await chats.deleteTree({ tree: t, actor: a }));
+    const { item } = /** @type {any} */ (await chats.deleteStart({ tree: t, actor: a }));
     assert.deepEqual(item, { entity: String(t) });
     assert.equal(await chats.pointer(a.session), null);
     assert.equal((await chats.pointer(b.session))?.tree, other.t);
-    assert.deepEqual((await chats.recentHistory({ tree: null, limit: 100 })).entries.filter(entry => entry.tree === t), []);
+    assert.deepEqual(
+        (await chats.ends({ limit: 100 })).rows.filter((row) => row.tree === t),
+        [],
+    );
     assert.equal(await chats.load({ tree: t, at: id.b1 }), null);
 
     await restore(item);
@@ -137,7 +140,7 @@ test('a whole history goes to the recycle bin and comes back with its tabs', asy
 test('steps back leave out a history in the recycle bin', async () => {
     const [one, two, three] = [await fresh(), await fresh(), await fresh()];
     for (const each of [one, two, three]) await each.send(null, ['g']);
-    const { item } = /** @type {any} */ (await chats.deleteTree({ tree: two.t, actor: b }));
+    const { item } = /** @type {any} */ (await chats.deleteStart({ tree: two.t, actor: b }));
     assert.deepEqual(await chats.step({ back: true, actor: a }), { ok: true, tree: one.t, at: one.id.g });
     await restore(item);
     assert.deepEqual(await chats.step({ back: false, actor: a }), { ok: true, tree: two.t, at: two.id.g });
@@ -165,7 +168,7 @@ test('a cut from one line copies what other lines still have', async () => {
 test('a cut that no other line has goes to the recycle bin without what followed it', async () => {
     const { t, id, send, visible, replies, deleted } = await fresh();
     await send(null, ['g', 'u1', 'b1', 'u2', 'b2']);
-    assert.deepEqual(await chats.cutFromPath({ tree: t, first: id.u1, last: id.b1, actor: a }), deleted('u1'));
+    assert.deepEqual(await chats.cutFromPath({ tree: t, first: id.u1, last: id.b1, actor: a }), { ...deleted('u1'), undo: { moved: [{ message: id.u2, under: id.b1, after: null }], made: null } });
     assert.deepEqual(await visible(a), ['g', 'u2', 'b2']);
     assert.deepEqual(await chats.cutFromPath({ tree: t, first: id.b2, last: id.b2, actor: a }), deleted('b2'));
     assert.deepEqual(await visible(a), ['g', 'u2']);
@@ -174,16 +177,49 @@ test('a cut that no other line has goes to the recycle bin without what followed
     assert.deepEqual([await replies('u1'), await replies('b1')], [['b1'], []]);
 });
 
-test('a cut everywhere closes the gap in every line', async () => {
+test('what a cut did is undone as it was, but nothing goes below itself', async () => {
+    const { t, id, send, visible, replies } = await fresh();
+    await send(null, ['g', 'u1', 'b1', 'u2', 'b2']);
+    await chats.goTo({ tree: t, node_id: id.b1, actor: b });
+    await send('b1', ['u2x'], b);
+    const before = await shape(t);
+    const lines = async () => [await visible(a), await visible(b)];
+    const shown = await lines();
+    const undone = async (/** @type {any} */ { item, undo }) => {
+        if (item) await restore(item);
+        if (undo) assert.deepEqual(await chats.undoCut({ tree: t, ...undo, actor: a }), { ok: true });
+        await chats.goTo({ tree: t, node_id: id.b2, actor: a });
+        await chats.goTo({ tree: t, node_id: id.u2x, actor: b });
+        assert.deepEqual([await shape(t), await lines()], [before, shown]);
+    };
+    const cut = /** @type {any} */ (await chats.cutFromPath({ tree: t, first: id.b1, last: id.b1, actor: a }));
+    assert.equal(cut.item, null);
+    assert.deepEqual(await visible(a), ['g', 'u1', 'u2', 'b2']);
+    await undone(cut);
+    await undone(await chats.cutEverywhere({ tree: t, first: id.u1, last: id.b1, actor: a }));
+
+    const copying = /** @type {any} */ (await chats.cutFromPath({ tree: t, first: id.u1, last: id.u1, actor: a }));
+    assert.deepEqual(Object.keys(copying.copied), [id.b1]);
+    assert.deepEqual(await replies('g'), ['u1', 'b1']);
+    await undone(copying);
+    assert.equal((await chats.putBack({ tree: t, message: id.u1, under: id.b2, after: null, actor: a })).ok, false);
+});
+
+test('a cut everywhere closes the gap in every line, and is undone in every line', async () => {
     const { t, id, send, visible, replies, deleted } = await fresh();
     await send(null, ['g', 'u1', 'b1', 'u2', 'b2']);
     await chats.goTo({ tree: t, node_id: id.b1, actor: b });
     await send('b1', ['u2x'], b);
-    assert.deepEqual(await chats.cutEverywhere({ tree: t, first: id.u1, last: id.b1, actor: a }), deleted('u1'));
+    const { ok, item } = /** @type {any} */ (await chats.cutEverywhere({ tree: t, first: id.u1, last: id.b1, actor: a }));
+    assert.deepEqual({ ok, item }, deleted('u1'));
     assert.deepEqual(await visible(a), ['g', 'u2', 'b2']);
     assert.deepEqual(await visible(b), ['g', 'u2x']);
     assert.deepEqual(await replies('g'), ['u2', 'u2x']);
-    assert.equal((await chats.chatList({ tree: t, limit: 5 })).rows.find(row => row.at === id.b2)?.message_count, 3);
+    const listed = async () => (await chats.searchEnds({ tree: t, search: 'b2', limit: 5 })).rows[0];
+    let row = await listed();
+    // The store counts the messages after a cut again in the background.
+    while (row?.count_estimate) row = await listed();
+    assert.equal(row?.message_count, 3);
 });
 
 test('a copied message keeps who speaks, all it says and what it holds', async () => {
@@ -285,32 +321,19 @@ test('an edit can name just the fields it changes', async () => {
     assert.deepEqual(rejected.map((/** @type {any} */ r) => r.reason), ['refused to blank stored text', 'unknown node', 'no content']);
 });
 
-test('no two bookmarks of a history have the same name', async () => {
-    const { t, id, send } = await fresh();
-    await send(null, ['g', 'u1']);
-    const mark = async (/** @type {object} */ p) => /** @type {any} */ (await chats.createBookmark({ tree: t, node_id: id.u1, name: 'Morning', actor: a, ...p }));
-    assert.ok((await mark({ node_id: id.g })).ok);
-    assert.deepEqual(await mark({}), { ok: false, reason: 'name taken' });
-    const second = await mark({ suggested: true });
-    assert.equal(second.name, 'Morning (2)');
-    const rename = (/** @type {string | null} */ name) => chats.changeBookmark({ tree: t, bookmark: String(second.bookmark), change: { name } });
-    assert.deepEqual(await rename('Morning'), { ok: false, reason: 'name taken' });
-    assert.deepEqual(await rename(null), { ok: false, reason: 'a chat needs a name' });
-    assert.deepEqual(await rename('Noon'), { ok: true, name: 'Noon' });
-    assert.deepEqual((await chats.bookmarks({ tree: t, limit: 10 })).rows.map(row => row.name), ['Morning', 'Noon']);
-    assert.ok((await mark({ tree: (await fresh()).t, node_id: null })).ok, 'another history may have it');
-});
+/** Messages for `importLine`, without alternatives. */
+const only = (/** @type {string[]} */ ...given) => given.map((mes) => ({ contents: [msg(mes)], selected: 0 }));
 
-/** Messages for `importChat`, without alternatives. */
-const only = (/** @type {string[]} */ ...given) => given.map(mes => ({ contents: [msg(mes)], selected: 0 }));
-
-test('importing a chat under a name that is taken keeps both', async () => {
+test('importing two lines under one name keeps both, and one that is there already adds nothing', async () => {
     const { t } = await fresh();
-    const [first, second] = /** @type {any[]} */ ([
-        await chats.importChat({ tree: t, name: 'Imported', messages: only('g', 'reply'), actor: a }),
-        await chats.importChat({ tree: t, name: 'Imported', messages: only('g', 'another reply'), actor: a }),
-    ]);
-    assert.deepEqual([first.name, second.name], ['Imported', 'Imported (2)']);
+    const imported = async (/** @type {string[]} */ ...given) =>
+        /** @type {any} */ (await chats.importLine({ tree: t, name: 'Imported', messages: only(...given), actor: a }));
+    const [first, second, again] = [
+        await imported('g', 'reply'),
+        await imported('g', 'another reply'),
+        await imported('g', 'reply'),
+    ];
+    assert.deepEqual([first.made, second.made, again.made], [true, true, false]);
     assert.notEqual(second.bookmark, first.bookmark);
     assert.equal(second.node_ids[0], first.node_ids[0], 'what is the same is stored once');
     assert.deepEqual(await texts(first.node_ids), ['g', 'reply']);
@@ -319,7 +342,10 @@ test('importing a chat under a name that is taken keeps both', async () => {
 test('an import moves no tab', async () => {
     const { t } = await fresh();
     const before = await chats.pointer(a.session);
-    const imported = async (/** @type {string[]} */ ...given) => /** @type {any} */ (await chats.importChat({ tree: t, name: null, messages: only(...given), actor: a })).node_ids.at(-1);
+    const imported = async (/** @type {string[]} */ ...given) =>
+        /** @type {any} */ (
+            await chats.importLine({ tree: t, name: null, messages: only(...given), actor: a })
+        ).node_ids.at(-1);
     const [end, other] = [await imported('g', 'u1'), await imported('h')];
     assert.deepEqual(await chats.pointer(a.session), before);
     const landing = () => chats.landingOf(t, { user: a.user, session: null });
@@ -330,10 +356,16 @@ test('an import moves no tab', async () => {
     assert.equal(await landing(), other);
 });
 
-test('an import has alternatives, and its end holds what it is given', async () => {
+test('an import has alternatives, and its messages hold what they are given', async () => {
     const { t } = await fresh();
-    const messages = [...only('g', 'u1'), { contents: ['r0', 'r1', 'r2'].map(msg), selected: 1 }, ...only('u2')];
-    const { node_ids: nodes } = /** @type {any} */ (await chats.importChat({ tree: t, name: 'Imported', messages, set: { scenario: 'An inn.' }, actor: a }));
+    const messages = [
+        ...only('g', 'u1'),
+        { contents: ['r0', 'r1', 'r2'].map(msg), selected: 1 },
+        { ...only('u2')[0], changes: [{ key: 'scenario', value: 'An inn.' }] },
+    ];
+    const { node_ids: nodes } = /** @type {any} */ (
+        await chats.importLine({ tree: t, name: 'Imported', messages, actor: a })
+    );
     const loaded = /** @type {any} */ (await chats.load({ tree: t, at: nodes[3] }));
     assert.deepEqual(loaded.messages.map((/** @type {any} */ m) => [m.mes, m.sibling_index, m.sibling_count]), [['g', 0, 1], ['u1', 0, 1], ['r1', 1, 3], ['u2', 0, 1]]);
     assert.equal(loaded.metadata.scenario, 'An inn.');

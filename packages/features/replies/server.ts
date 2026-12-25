@@ -1,30 +1,37 @@
 import { actions, RUNNING_VIEW } from './protocol.ts';
-import type { RunningRound, RunningView } from './protocol.ts';
+import type { RunningRound, RunningView, Start } from './protocol.ts';
 import { defineFeature } from '@st/server-ui';
 import type { ActionContext, User, ViewContext } from '@st/server-ui';
 
 export type Ports = {
-    // In the order they started.
-    running(user: User, tree: string): (Omit<RunningRound, 'here'> & { session: string | null })[];
+    // Those for the line the tab is on, in the order they started, with those that failed.
+    running(context: ViewContext): Promise<(Omit<RunningRound, 'here'> & { session: string | null })[]>;
+    // Resolves to the round's id once the user's message is stored and the reply is asked for; null without such a
+    // history. Failures that show in the chat are dismissed.
+    start(context: ActionContext, payload: Start): Promise<string | null>;
+    // false when no such round failed.
+    dismiss(user: User, round: string): boolean;
     // Keeps what was generated; false when no such round runs.
     stop(user: User, round: string): Promise<boolean>;
     automatic: {
-        in(session: string, tree: string): boolean;
+        // For the line the tab is on.
+        in(context: ViewContext): Promise<boolean>;
         // Until `stop`, or until the session or its user stops a reply.
-        start(context: ActionContext, tree: string): void;
+        start(context: ActionContext): Promise<void>;
         stop(session: string): void;
     };
 };
 
-export function repliesFeature(ports: Ports) {
+// `ownViews`: other views that show the message `replies.start` stores.
+export function repliesFeature(ports: Ports, ownViews: string[] = []) {
     const running = async (context: ViewContext): Promise<RunningView> => {
         if (!context.chat) return { rounds: [], automatic: false };
-        const { tree } = context.chat;
         return {
-            rounds: ports
-                .running(context.user, tree)
-                .map(({ session, ...round }) => ({ ...round, here: session === context.actsFor })),
-            automatic: ports.automatic.in(context.actsFor, tree),
+            rounds: (await ports.running(context)).map(({ session, ...round }) => ({
+                ...round,
+                here: session === context.actsFor,
+            })),
+            automatic: await ports.automatic.in(context),
         };
     };
 
@@ -33,14 +40,24 @@ export function repliesFeature(ports: Ports) {
         views: { [RUNNING_VIEW]: running },
         followChat: [RUNNING_VIEW],
         sessionClosed: (session) => ports.automatic.stop(session),
+        saves: { 'replies.start': 'steps' },
         actions: {
+            'replies.start': async (context, payload) => {
+                const round = await ports.start(context, payload);
+                if (round === null) return { rejected: 'What you were at is gone.' };
+                return { changed: [RUNNING_VIEW], own: [...ownViews, RUNNING_VIEW], outcome: { round } };
+            },
+            'replies.dismiss': async (context, { round }) =>
+                ports.dismiss(context.user, round)
+                    ? { changed: [RUNNING_VIEW] }
+                    : { rejected: 'This message is gone already.', changed: [RUNNING_VIEW] },
             'replies.stop': async (context, { round }) =>
                 (await ports.stop(context.user, round))
                     ? { changed: [RUNNING_VIEW] }
                     : { rejected: 'The reply already ended.', changed: [RUNNING_VIEW] },
             'replies.automatic': async (context, { on }) => {
-                if (!context.chat) return { rejected: 'Open a chat first.' };
-                if (on) ports.automatic.start(context, context.chat.tree);
+                if (!context.chat) return { rejected: 'Open a tab with messages first.' };
+                if (on) await ports.automatic.start(context);
                 else ports.automatic.stop(context.actsFor);
                 return { changed: [RUNNING_VIEW] };
             },

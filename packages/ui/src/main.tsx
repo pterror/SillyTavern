@@ -11,7 +11,7 @@ import type {
     TagSuggestion,
 } from '@st/tags/page';
 import { PAGE as TAGS_PAGE } from '@st/tags/protocol';
-import { For, createEffect, createSignal, flush, onCleanup } from 'solid-js';
+import { For, createEffect, createRoot, createSignal, flush, onCleanup, untrack } from 'solid-js';
 import { elementSetup } from '@st/page/element';
 import type { PageConnection } from '@st/page/connection';
 import { TextBox, createTextBox } from '@st/page/text-box';
@@ -64,7 +64,7 @@ import type {
 } from '@st/character-browser/page';
 import { localStorageOrNull, presetsCompat, recentStore } from '@st/presets/drawer';
 import { PagePresets, PresetList } from '@st/presets/page';
-import { toElement, viewOf } from '@st/kit/host';
+import { iconClass, toElement, viewOf } from '@st/kit/host';
 import type { View, Where } from '@st/kit';
 import type { Kit } from '@st/kit/host';
 import { KitRoot, addKitStyle, kitOf } from './kit-root.tsx';
@@ -77,6 +77,9 @@ export type { PageConnection, Refusal } from '@st/page/connection';
 export { SERVER_OWNED } from '@st/settings/drawer';
 export { TRIGGER_MARK_CLASS, TRIGGER_MARK_EARLIER_CLASS } from '@st/protocol/name-styles';
 import { createWindow } from '@st/page/client';
+import { ERASED_VIEW } from '@st/bin/protocol';
+import type { ErasedView } from '@st/bin/protocol';
+import { openDeviceStorage } from '@st/page/device-storage';
 import { createCommands } from '@st/page/commands';
 import type { BindingStorage, Command } from '@st/page/commands';
 import { commandSurfaces } from '@st/page/command-surfaces';
@@ -115,6 +118,12 @@ import { applyTokens } from '@st/settings/tokens';
 import { Swipes, swipesCompat } from '@st/swipes/page';
 import type { OpenedList, OldPage } from '@st/swipes/page';
 import { LIST_VIEW as SWIPES_LIST_VIEW } from '@st/swipes/protocol';
+import { Chat } from '@st/chats/page';
+import { characterActions, characterCommands, characterInUse } from './character-actions.ts';
+import { characterDeletion } from './character-deletion.tsx';
+import type { OldDeletion } from './character-deletion.tsx';
+import { chatCommands, chatOpening, chatPages, chatPorts } from './chats.ts';
+import type { OldChats } from './chats.ts';
 import { createSeen } from './swipes-seen.ts';
 import { Activations } from '@st/activations/page';
 import { repliesCompat } from '@st/replies/old-page';
@@ -128,6 +137,7 @@ import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
 import { Characters } from '@st/characters/page';
 import type { OldPage as CharactersOldPage } from '@st/characters/page';
 import { PAGE as CHARACTERS_PAGE } from '@st/characters/protocol';
+import type { List } from '@st/characters/protocol';
 import { CharacterEditor } from '@st/character-editor/page';
 import type { FieldTab, OldPage as CharacterEditorOldPage } from '@st/character-editor/page';
 import { PAGE as CHARACTER_EDITOR_PAGE, subjectKey as characterSubject } from '@st/character-editor/protocol';
@@ -205,24 +215,24 @@ export type StartOptions = {
     act: PageConnection['act'];
     // Home session; identifies the window, and the empty-tab launcher draws in it.
     home: () => string;
-    // Session old code acts for: the chat tab's, or `home` while there is no chat tab.
+    // Whose chats the device keeps; null if that isn't known, and then it keeps none.
+    account: string | null;
+    // Session old code acts for: the last active chat tab's, or `home` while there is no chat tab.
     oldSession: () => string;
     t: (text: string | Text, key?: string) => string;
     quietPrompt: (prompt: string) => Promise<string>;
-    // Id of the history the old page shows.
-    currentChat: () => string | null;
     swipes: OldPage;
     activations: ActivationsOldPage;
     replies: RepliesOldPage;
     usageStats: UsageStatsOldPage;
-    recentHistory: Omit<RecentHistoryOldPage, 'go' | 'animatedThumbnails'> & {
-        // Draws the history of that id in the chat tab. Resolves to an error message, or null.
-        show(history: string): Promise<string | null>;
+    chats: OldChats;
+    recentHistory: {
         // A message's date in the user's date format.
         date(value: string | number): string;
         // Tells the user the Recent history page did not open, and why.
         failed(message: string): void;
     };
+    characterDeletion: OldDeletion;
     tabs: TabsOldPage & {
         // `session` is null when the window has no chat tab.
         chatTabChanged(session: string | null): void;
@@ -249,7 +259,7 @@ export type StartOptions = {
         ): { input: InputPorts; tags: AssignedPorts; refresh(): void; stop(): void };
     };
     worldbuilding: WorldbuildingOldPage;
-    personas: PersonasOldPage;
+    personas: Omit<PersonasOldPage, 'post'>;
     containers: {
         backgroundLayer: HTMLElement;
         backgroundAnimation: HTMLElement;
@@ -264,15 +274,12 @@ export type StartOptions = {
         tgCfg: HTMLElement;
         usageStats: UsageStatsButtons;
         // `main` gets class `tab-shows-<kind>` for the active tab's kind; tab groups draw in `tabStrip`. `home` and
-        // `pageTabs` are the old launcher and page-tab hosts, now hidden. `chat`: the old chat body, moved into the
-        // group holding the chat tab.
+        // `pageTabs` are the old launcher and page-tab hosts, and `chat` the old chat, all hidden.
         main: HTMLElement;
         tabStrip: HTMLElement;
         home: HTMLElement;
         pageTabs: HTMLElement;
         chat: HTMLElement;
-        // Chat menu button, left of the chat box.
-        optionsButton: HTMLElement;
     };
 };
 
@@ -319,9 +326,18 @@ export function start(options: StartOptions) {
         oldDialogs,
     );
     const nameStyleSheet = documentNameStyleSheet(document);
-    const pageWindow = createWindow({ act: options.act, home: options.home, nameStyleSheet });
+    const device = options.account === null ? undefined : openDeviceStorage(options.account);
+    const pageWindow = createWindow({ act: options.act, home: options.home, nameStyleSheet, device });
+    if (device) {
+        const erased = pageWindow.home.view<ErasedView>(ERASED_VIEW);
+        createRoot(() => {
+            createEffect(erased, (mark) => {
+                if (mark !== undefined) void pageWindow.keepSince(mark);
+            });
+        });
+    }
     // Client for surfaces drawn in old code's containers; follows `oldSession`.
-    const client = pageWindow.follow(options.oldSession, options.currentChat);
+    const client = pageWindow.follow(options.oldSession);
     // Loads the trigger-mark CSS rules every chat uses.
     client.view(RENDERED_VIEW);
     // Before the tokens are applied: it registers the ones applyTokens reads.
@@ -385,19 +401,19 @@ export function start(options: StartOptions) {
         return shown.ok ? null : shown.error;
     };
 
-    // Opens `avatar`'s editor from the active tab: in the tab already editing it, else the group's preview tab, or a
-    // new tab if `permanent`. With `greeting`, switches to the greeting field tab and pages to it. Resolves to an error
-    // message, or null.
+    // Opens the editor of the character with id `character` from the active tab: in the tab already editing it, else the
+    // group's preview tab, or a new tab if `permanent`. With `greeting`, switches to the greeting field tab and pages to
+    // it. Resolves to an error message, or null.
     const openCharacterEditor = async (
-        avatar: string,
+        character: string,
         { permanent = false, greeting }: { permanent?: boolean; greeting?: { id: number; hash: number } } = {},
     ): Promise<string | null> => {
         const opened = await tabs.openPageFromShown(CHARACTER_EDITOR_PAGE.id, {
-            subject: characterSubject(avatar),
+            subject: characterSubject(character),
             preview: !permanent,
         });
         if ('error' in opened) return opened.error;
-        const shown = await opened.client.send('characterEditor.open', { character: avatar });
+        const shown = await opened.client.send('characterEditor.open', { character });
         if (!shown.ok) return shown.error;
         if (!greeting) return null;
         const fieldTab = options.characterEditor.fieldTab(opened.session);
@@ -405,6 +421,11 @@ export function start(options: StartOptions) {
         fieldTab.set('greeting');
         const paged = await opened.client.send('characterEditor.showGreeting', { ...greeting, order: Date.now() });
         return paged.ok ? null : paged.error;
+    };
+    // Puts the character in `lists` and takes it out of the others. Resolves to an error message, or null.
+    const listCharacter = async (character: string, lists: List[]): Promise<string | null> => {
+        const answer = await client.send('characters.listed', { character, lists });
+        return answer.ok ? null : answer.error;
     };
     // Opens a new-character editor from the active tab, in the group's preview tab or a new tab if `permanent`.
     // Resolves to an error message, or null.
@@ -499,7 +520,7 @@ export function start(options: StartOptions) {
                     icon: 'fa-user-pen',
                     run: (event) => {
                         row.leave();
-                        void openCharacterEditor(row.avatar, { permanent: heldOpen(event) }).then((error) => {
+                        void openCharacterEditor(row.character, { permanent: heldOpen(event) }).then((error) => {
                             if (error !== null) options.tabs.failed(error);
                         });
                     },
@@ -549,29 +570,6 @@ export function start(options: StartOptions) {
             // Exposed for redrawing elsewhere (the group members' popout); copies share this list's page state.
             Rows,
             Pagination,
-            async confirmDelete(count: number, samples: BulkTagView['samples']) {
-                const answer = await ask(
-                    {
-                        kind: 'confirm',
-                        message: `${options.t('Delete selected characters?')} (${count})`,
-                        detail: options.t('This permanently deletes the selected characters.'),
-                        body: () => (
-                            <div id="bulk_delete_avatars_block" class="avatars_inline avatars_inline_small">
-                                <For each={samples}>
-                                    {(sample) => (
-                                        <div class="avatar">
-                                            <img src={sample.image} alt={sample.name} title={sample.name} />
-                                        </div>
-                                    )}
-                                </For>
-                            </div>
-                        ),
-                        checkbox: { label: options.t('Also delete the chat files'), checked: false },
-                    },
-                    options.t,
-                );
-                return answer === null ? null : answer.checked;
-            },
             bulkTags(view: BulkTagView, old: BulkTagPorts) {
                 const host = document.createElement('div');
                 document.body.append(host);
@@ -684,12 +682,10 @@ export function start(options: StartOptions) {
                 }),
             ),
     };
-    // The background follows the active tab. The chat tab uses `client`, which follows the chat tab's session.
+    // The background follows the active tab.
     const activeClient = () => {
-        const active = tabs.active();
-        if (!active) return pageWindow.home;
-        if (active.session === null) return pageWindow.home;
-        return active.kind === 'chat' ? client : pageWindow.client(active.session);
+        const session = tabs.active()?.session ?? null;
+        return session === null ? pageWindow.home : pageWindow.client(session);
     };
     mountIn(backgroundLayer, () => <BackgroundLayer element={backgroundLayer} client={activeClient} />, windowTab);
     mount(backgroundAnimation, () => <AnimationOption />);
@@ -823,7 +819,21 @@ export function start(options: StartOptions) {
             const tab = useTab();
             return toElement(
                 viewOf(Personas, {
-                    old: options.personas,
+                    old: { post: options.chats.post, ...options.personas },
+                    characters: {
+                        rename: options.characterEditor.actions.rename,
+                        duplicate: options.characterEditor.actions.duplicate,
+                        changePicture: options.characterEditor.actions.uploadAvatar,
+                        cropPicture: options.characterEditor.actions.cropAvatar,
+                        linkLorebook: options.characterEditor.actions.linkWorld,
+                        async remove(chosen) {
+                            const why = await deleteCharacters(chosen);
+                            if (why !== null) throw text`Not deleted: ${why as Data}`;
+                        },
+                        listed: listCharacter,
+                        edit: (character) => void openCharacterEditor(character),
+                    },
+                    sortOrder: viewOf(NamedSetting, { setting: 'persona/sort_order' }),
                     levels: [viewOf(ChatTarget, { home: pageWindow.home }), viewOf(PageLevels, {})],
                     thumbnailSize: viewOf(NamedSetting, { setting: 'theme/thumbnail_size' }),
                     worlds: () => worldbuilding.worlds()?.map((world) => world.name as Data) ?? [],
@@ -856,9 +866,9 @@ export function start(options: StartOptions) {
         body: () => <Characters old={options.characters} />,
     };
 
-    const CharacterEditorTags = (props: { avatar: string }) => {
+    const CharacterEditorTags = (props: { character: string }) => {
         const list = createAssigned();
-        const ports = options.characterEditor.tags(props.avatar, (view) => list.show(view));
+        const ports = options.characterEditor.tags(props.character, (view) => list.show(view));
         onCleanup(() => ports.stop());
         return viewOf(AssignTags, { list, input: ports.input, tags: ports.tags });
     };
@@ -894,10 +904,10 @@ export function start(options: StartOptions) {
                 ...options.characterEditor,
                 fieldTab: () => options.characterEditor.fieldTab(tab.session()),
                 animated: backgrounds.animatedThumbnails,
-                openUsageStats: async (avatar) => {
+                openUsageStats: async (character) => {
                     const opened = await tab.openPage(USAGE_STATS_PAGE.id);
                     if ('error' in opened) return opened.error;
-                    const shown = await opened.client.send('usageStats.open', { of: 'character', avatar });
+                    const shown = await opened.client.send('usageStats.open', { of: 'character', character });
                     return shown.ok ? null : shown.error;
                 },
             };
@@ -924,30 +934,77 @@ export function start(options: StartOptions) {
         body: () => toElement(viewOf(Help, {})),
     };
 
-    // `from`: the tab opening the chat.
-    const openChat = async (history: string, at: string | null, where: Where, from: string | null) => {
-        const rejected = await tabs.open(history, { at, preview: where === 'here', from });
-        return rejected ?? (await options.recentHistory.show(history));
-    };
-    const startChat = async (character: string, from: string | null) => {
-        const started = await pageWindow.home.send('chats.start', { people: [{ character }] });
-        if (!started.ok) return started.error;
-        return openChat((started.outcome as { history: string }).history, null, 'here', from);
-    };
-    const recentHistoryOld = (from: () => string | null): RecentHistoryOldPage => ({
-        lineDeleted: (chat) => {
-            options.recentHistory.lineDeleted(chat);
+    const opening = chatOpening({ home: pageWindow.home, old: options.chats, open: tabs.open, shown });
+    const deleteCharacters = characterDeletion({
+        client,
+        old: options.characterDeletion,
+        ask: askKit,
+        place() {
+            const page = untrack(drawnChats.active);
+            if (page === null) return async () => {};
+            const { history, at } = page.line;
+            const end = untrack(at);
+            return () => tabs.open(history, { at: end });
         },
-        animatedThumbnails: backgrounds.animatedThumbnails,
-        go: (chat, nodeId, where) => openChat(chat.history, nodeId, where, from()),
     });
+    const characters = characterActions(opening, (character) => deleteCharacters([character]));
+    const recentHistoryOld = (from: () => string | null): RecentHistoryOldPage => ({
+        animatedThumbnails: backgrounds.animatedThumbnails,
+        go: (chat, nodeId, where) =>
+            tabs.open(chat.history, { at: nodeId, preview: where === 'here', new: where === 'newTab', from: from() }),
+    });
+
+    const launcher = (from: () => string | null) => {
+        const openFrom: Tab['openPage'] = (page, how) => openPage(page, from(), how);
+        return viewOf(Launcher, {
+            old: recentHistoryOld(from),
+            lastPoint: (character) => characters.run('character.lastPoint', character, { from: from() }),
+            start: (character) => characters.run('character.newChat', character, { from: from() }),
+            importMessages: (character) => characters.run('character.importMessages', character, { from: from() }),
+            openPage: async (page, where) => {
+                const opened = await openFrom(page, where === 'newTab' ? { new: true } : {});
+                return 'error' in opened ? opened.error : null;
+            },
+            openHistory: () => openRecentHistory(openFrom),
+        });
+    };
+
+    const activeTab = () => tabs.active()?.id ?? null;
+    const drawnChats = chatPages(activeTab);
+    const ChatTab = () => {
+        const { id } = useTab();
+        const ports = chatPorts({
+            old: options.chats,
+            animated: backgrounds.animatedThumbnails,
+            openEntryAt: (book, entry) => void worldbuilding.openEntryAt(book, entry),
+            swipes: { old: options.swipes, seen: seenSwipes },
+        });
+        return toElement(viewOf(Chat, { ports, attach: drawnChats.attach(id), nowhere: () => launcher(() => id) }));
+    };
+    commands.register(chatCommands({ active: drawnChats.active, activeTab, old: options.chats, t: options.t }), {
+        capture: true,
+    });
+    commands.register(
+        characterCommands({
+            actions: characters,
+            inUse: () => characterInUse(drawnChats.active()),
+            failed: options.recentHistory.failed,
+            t: options.t,
+        }),
+    );
 
     pages[RECENT_HISTORY_PAGE.id] = {
         label: options.t('Recent history'),
         icon: 'history',
         body: () => {
             const { id } = useTab();
-            return toElement(viewOf(RecentHistory, { old: recentHistoryOld(() => id) }));
+            return toElement(
+                viewOf(RecentHistory, {
+                    old: recentHistoryOld(() => id),
+                    importMessages: (character) =>
+                        characters.run('character.importMessages', character, { from: id, new: true }),
+                }),
+            );
         },
     };
     const openRecentHistory = (open: Tab['openPage']) => {
@@ -955,22 +1012,20 @@ export function start(options: StartOptions) {
             if ('error' in opened) options.recentHistory.failed(opened.error);
         });
     };
+
+    // Where nobody is in use to import with, the page asks whom.
     commands.register([
         {
-            // Chat menu entry for the Recent history page; same target as `page.open.recentHistory`.
-            id: 'history.recent',
-            label: options.t('Recent history'),
-            category: options.t('Chat'),
-            icon: 'fa-clock-rotate-left',
-            hidden: true,
-            menus: [{ menu: 'main', group: '2-chat', order: 2 }],
-            run: () => {
-                openRecentHistory(tabs.openPageFromShown);
-            },
+            id: 'messages.import',
+            label: options.t('Import messages…'),
+            category: options.t('Messages'),
+            icon: iconClass('page'),
+            when: () => characterInUse(drawnChats.active()) === null,
+            run: () => openRecentHistory(tabs.openPage),
         },
     ]);
 
-    const { main, tabStrip, home, pageTabs } = options.containers;
+    const { main, tabStrip, home, pageTabs, chat } = options.containers;
     const tabsView = tabsModel({ client: pageWindow.home, old: options.tabs, pages, t: options.t });
     commands.register(tabsView.commands());
     commands.register(tabsView.pageCommands());
@@ -989,26 +1044,6 @@ export function start(options: StartOptions) {
             />
         ),
         windowTab,
-    );
-    // The chat menu is built from commands placed in it; the old `#options` menu stays hidden and its links are run by
-    // those commands.
-    // Pressing the button closes an open menu like any outside press; `menuWasOpen` stops the click reopening it.
-    let menuWasOpen = false;
-    options.containers.optionsButton.addEventListener(
-        'pointerdown',
-        () => {
-            menuWasOpen = surfaces.menuOpen();
-        },
-        { capture: true },
-    );
-    options.containers.optionsButton.addEventListener(
-        'click',
-        (event) => {
-            event.stopImmediatePropagation();
-            if (!menuWasOpen) surfaces.openMenuOf(options.containers.optionsButton, 'main');
-            menuWasOpen = false;
-        },
-        { capture: true },
     );
     // `pageWindow` that also notifies the old page of each released session.
     const releasing: typeof pageWindow = {
@@ -1045,33 +1080,22 @@ export function start(options: StartOptions) {
                     pages={Object.fromEntries(Object.entries(pages).map(([id, page]) => [id, page.body]))}
                     window={releasing}
                     openPage={openPage}
-                    launcher={(from) => {
-                        const openFrom: Tab['openPage'] = (page, how) => openPage(page, from(), how);
-                        return toElement(
-                            viewOf(Launcher, {
-                                old: recentHistoryOld(from),
-                                start: (character) => startChat(character, from()),
-                                openPage: async (page, where) => {
-                                    const opened = await openFrom(page, where === 'newTab' ? { new: true } : {});
-                                    return 'error' in opened ? opened.error : null;
-                                },
-                                openHistory: () => openRecentHistory(openFrom),
-                            }),
-                        );
-                    }}
-                    chat={options.containers.chat}
-                    chatHome={main}
+                    launcher={(from) => toElement(launcher(from))}
+                    chat={ChatTab}
                     inSight={(shown) =>
-                        tabDialogs.inSight(new Set(shown.map((tab) => (tab.kind === 'chat' ? oldDialogs : tab.id))))
+                        tabDialogs.inSight(
+                            new Set(shown.flatMap((tab) => (tab.kind === 'chat' ? [tab.id, oldDialogs] : [tab.id]))),
+                        )
                     }
                 />
             );
         },
         windowTab,
     );
-    // `Layout` draws the launcher and page-tab bodies in the tab groups instead.
+    // `Layout` draws the tabs' bodies in the tab groups instead.
     home.hidden = true;
     pageTabs.hidden = true;
+    chat.hidden = true;
 
     return {
         receive: (push: ViewPush) => {
@@ -1079,7 +1103,7 @@ export function start(options: StartOptions) {
         },
         reconnected: () => pageWindow.reconnected(),
         // Call when `oldSession()` changes; old-page surfaces switch to the new session's views.
-        oldSessionMoved: () => client.sessionMoved(options.currentChat()),
+        oldSessionMoved: () => client.sessionMoved(),
         tabs: {
             open: tabs.open,
             // Opens `page` from the active tab. Resolves to its tab's session, or an error.
@@ -1121,12 +1145,14 @@ export function start(options: StartOptions) {
         backgrounds,
         characterEditor: {
             // `openCharacterEditor`, permanent if `heldOpen(event)`. Resolves to an error message, or null.
-            open: (avatar: string, event?: Event, greeting?: { id: number; hash: number }) =>
-                openCharacterEditor(avatar, { permanent: heldOpen(event), ...(greeting ? { greeting } : {}) }),
+            open: (character: string, event?: Event, greeting?: { id: number; hash: number }) =>
+                openCharacterEditor(character, { permanent: heldOpen(event), ...(greeting ? { greeting } : {}) }),
             // `newCharacter`, permanent if `heldOpen(event)`. Resolves to an error message, or null.
             create: (event?: Event) => newCharacter({ permanent: heldOpen(event) }),
         },
-        personas: personasCompat(client),
+        characterActions: characters.run,
+        listCharacter,
+        personas: personasCompat(client, options.chats.post),
         presets,
         characterLists: {
             // Mounts in page-tab `session`, or the old page's session if omitted. Call the result's `dispose` to unmount.
@@ -1383,6 +1409,8 @@ export function start(options: StartOptions) {
             // Shows help topic `name` in the help tab. Resolves to an error message, or null.
             open: (name: string) => showInPage(HELP_PAGE.id, 'help.open', { name }),
         },
+        // Resolves to why nothing was deleted; null if they were, or if the user gave it up.
+        deleteCharacters,
         recentHistory: {
             open: () => {
                 openRecentHistory(tabs.openPage);

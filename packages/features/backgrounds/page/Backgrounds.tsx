@@ -358,9 +358,12 @@ export function Backgrounds(props: BackgroundsProps) {
         />
     );
     const chatImages = (): Child => (
-        <Show when={view()?.chat !== null} fallback={<Note text={text`Open a chat to add a background to it.`} />}>
+        <Show
+            when={view()?.chat !== null}
+            fallback={<Note text={text`Open a tab with messages to add a background there.`} />}
+        >
             <PictureGrid
-                label={text`Chat images`}
+                label={text`Images used here`}
                 items={chat().map((each) => each.file)}
                 item={itemOf}
                 current={view()?.selected}
@@ -421,7 +424,7 @@ export function Backgrounds(props: BackgroundsProps) {
                     label={text`Backgrounds`}
                     tabs={[
                         { id: 'system', label: text`Library` },
-                        { id: 'chat', label: text`Chat images` },
+                        { id: 'chat', label: text`Images used here` },
                     ]}
                     selected={shelf()}
                     onSelect={(id) => setShelf(id as Shelf)}

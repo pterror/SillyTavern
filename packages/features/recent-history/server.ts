@@ -1,33 +1,28 @@
 import { actions, FOUND_VIEW, OF, VIEW } from './protocol.ts';
-import type { Character, Entry, FoundView, Leaves, ListView, Message, Of, Pinned, Place } from './protocol.ts';
+import type { Character, Ends, Entry, FoundView, ListView, Message, Of, Place, State } from './protocol.ts';
 import * as v from 'valibot';
 import { defineFeature, entity, sessionState } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
 import type { Data } from '@st/protocol/text';
 
-// `group`: id to page the group's line ends via `Ports.leaves`; null for a chat's current position. `leaves`: number of
-// line ends in the group, including the shown one.
-export type Listed = Omit<Entry, 'others'> & { group: string | null; leaves: number };
-
 export type Ports = {
-    // One page of entries, latest activity first; `before` is the previous page's `next`. null when `of` is `chat` and
-    // the tab shows no chat.
+    // One page of entries, latest first; `before` is the previous page's `next`. null when `of` is `line` and the tab is
+    // nowhere.
     entries(
         context: ViewContext,
         of: Of,
         before: string | null,
         limit: number,
-    ): Promise<{ entries: Listed[]; next: string | null } | null>;
-    // One page of a group's line ends, latest first, including the shown one.
-    leaves(
+    ): Promise<{ entries: Entry[]; next: string | null } | null>;
+    // One page of an entry's ends, latest first, including the shown one.
+    ends(
         context: ViewContext,
-        group: string,
+        entry: string,
         before: string | null,
         limit: number,
-    ): Promise<{ leaves: Message[]; next: string | null }>;
-    // The account's pinned messages, most recently pinned first; pins to messages that are deleted or in the recycle bin
-    // are omitted.
-    pinned(context: ViewContext): Promise<Pinned[]>;
+    ): Promise<{ states: State[]; next: string | null }>;
+    // The account's pinned states, most recently pinned first, without those that are deleted or in the recycle bin.
+    pinned(context: ViewContext): Promise<State[]>;
     // Returns a refusal reason, or null on success.
     pin(context: ViewContext, place: Place, pinned: boolean): Promise<string | null>;
     // Characters matching `query`, best match first.
@@ -35,7 +30,7 @@ export type Ports = {
 };
 
 export const PAGE = 50;
-export const LEAVES_PAGE = 50;
+export const ENDS_PAGE = 50;
 export const FOUND = 20;
 
 // Preview length in characters; more than a row's clamped lines can show in a wide layout.
@@ -55,10 +50,12 @@ const previewed = <T extends { message: Message }>(each: T): T => ({
     message: { ...each.message, text: previewOf(each.message.text) },
 });
 
+const stateId = ({ chat, message }: State): string => message.nodeId ?? `start:${chat.history}`;
+
 const pageCount = v.pipe(v.number(), v.integer(), v.minValue(1));
 
-// `of` null: no choice yet (see `ListView.of`). `expanded`: pages of line ends loaded, by entry id. `finding`: the
-// new-chat picker's query; null while closed.
+// `of` null: no choice yet (see `ListView.of`). `expanded`: pages of ends loaded, by entry id. `finding`: the picker's
+// query; null while closed.
 const tabState = v.object({
     of: v.nullable(v.picklist(OF)),
     pages: pageCount,
@@ -75,7 +72,7 @@ const fresh = (of: Of | null): History => ({ of, pages: 1, expanded: {}, finding
 const boundIn = (context: ViewContext): boolean => context.actsFor !== context.session;
 
 const ofIn = (history: History, context: ViewContext): Of =>
-    boundIn(context) ? (history.of ?? (context.chat !== null ? 'chat' : 'all')) : 'all';
+    boundIn(context) ? (history.of ?? (context.chat !== null ? 'line' : 'all')) : 'all';
 
 export function recentHistoryFeature(ports: Ports) {
     const histories = sessionState('recentHistory', tabState);
@@ -86,17 +83,16 @@ export function recentHistoryFeature(ports: Ports) {
 
     // Entries and pins are entities, so the window holds each once and updates send only changed ones.
 
-    const leavesOf = async (context: ViewContext, listed: Listed, pages: number): Promise<Leaves> => {
-        const messages: Message[] = [];
+    const endsOf = async (context: ViewContext, entry: Entry, pages: number): Promise<Ends> => {
+        const states: State[] = [];
         let before: string | null = null;
         for (let page = 0; page < pages; page++) {
-            const leafPage = await ports.leaves(context, listed.group!, before, LEAVES_PAGE);
-            for (const leaf of leafPage.leaves)
-                if (leaf.nodeId !== listed.message.nodeId) messages.push({ ...leaf, text: previewOf(leaf.text) });
-            before = leafPage.next;
+            const read = await ports.ends(context, entry.id, before, ENDS_PAGE);
+            states.push(...read.states.filter((each) => stateId(each) !== stateId(entry)).map(previewed));
+            before = read.next;
             if (before === null) break;
         }
-        return { messages, more: before !== null };
+        return { states, more: before !== null };
     };
 
     const readList = async (context: ViewContext): Promise<ListView> => {
@@ -104,28 +100,26 @@ export function recentHistoryFeature(ports: Ports) {
         const chatOpen = context.chat !== null;
         const of = ofIn(history, context);
         const pinned = (of === 'all' ? await ports.pinned(context) : []).map((each) =>
-            entity(`recentHistory.pinned:${each.message.nodeId}`, previewed(each)),
+            entity(`recentHistory.pinned:${stateId(each)}`, previewed(each)),
         );
-        const pinnedIds = new Set(pinned.map((each) => each.message.nodeId));
+        const pinnedIds = new Set(pinned.map(stateId));
         const entries: Entry[] = [];
-        const leaves: Record<string, Leaves> = {};
+        const ends: Record<string, Ends> = {};
         let before: string | null = null;
         for (let page = 0; page < history.pages; page++) {
             const entryPage = await ports.entries(context, of, before, PAGE);
             if (entryPage === null) break;
-            for (const listed of entryPage.entries) {
-                if (pinnedIds.has(listed.message.nodeId)) continue;
-                const { group, leaves: count, ...rest } = listed;
-                entries.push(
-                    entity(`recentHistory.entry:${listed.id}`, previewed({ ...rest, others: Math.max(0, count - 1) })),
-                );
-                const pages = group === null ? undefined : history.expanded[listed.id];
-                if (pages !== undefined) leaves[listed.id] = await leavesOf(context, listed, pages);
+            for (const entry of entryPage.entries) {
+                // One with others stays, or they couldn't be reached.
+                if (entry.others === 0 && pinnedIds.has(stateId(entry))) continue;
+                entries.push(entity(`recentHistory.entry:${entry.id}`, previewed(entry)));
+                const pages = entry.others === 0 ? undefined : history.expanded[entry.id];
+                if (pages !== undefined) ends[entry.id] = await endsOf(context, entry, pages);
             }
             before = entryPage.next;
             if (before === null) break;
         }
-        return { of, pinned, entries, leaves, more: before !== null, bound: boundIn(context), chatOpen };
+        return { of, pinned, entries, ends, more: before !== null, bound: boundIn(context), chatOpen };
     };
 
     const readFound = async (context: ViewContext): Promise<FoundView> => {
@@ -143,8 +137,8 @@ export function recentHistoryFeature(ports: Ports) {
         state: histories,
         actions: {
             'recentHistory.open': async (context, { of }) => {
-                if (of === 'chat' && !boundIn(context))
-                    return { rejected: 'This tab acts on no chat.', changed: [VIEW] };
+                if (of === 'line' && !boundIn(context))
+                    return { rejected: 'This page is for no tab with messages.', changed: [VIEW] };
                 change(context, (before) =>
                     ofIn(before, context) === of
                         ? { ...before, of, pages: 1 }
@@ -163,7 +157,7 @@ export function recentHistoryFeature(ports: Ports) {
                 });
                 return { changed: [VIEW] };
             },
-            'recentHistory.moreLeaves': async (context, { id }) => {
+            'recentHistory.moreEnds': async (context, { id }) => {
                 const pages = historyOf(context).expanded[id];
                 if (pages === undefined) return { rejected: 'That group is not expanded.', changed: [VIEW] };
                 change(context, (history) => ({ ...history, expanded: { ...history.expanded, [id]: pages + 1 } }));

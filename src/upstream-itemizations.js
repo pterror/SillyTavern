@@ -2,7 +2,6 @@ import { importedChatBookmarks } from './upstream-import.js';
 import { promptParts } from './prompt-itemization.js';
 
 const NAMED_CAP = 20;
-const CHATS_PAGE = 500;
 
 /**
  * @typedef {object} UpstreamItemizationResult
@@ -89,25 +88,6 @@ async function chatOf(store, mapped, chatId) {
 
 /**
  * @param {import('./user-stores.js').UserStore} store
- * @param {bigint[]} characters
- * @returns {Promise<Set<bigint>>} the histories they are or were in
- */
-async function historiesOf(store, characters) {
-    const histories = new Set();
-    for (const character of characters) {
-        let before;
-        for (;;) {
-            const rows = await store.lib.store.chatQuery('characterChats', { character, limit: CHATS_PAGE, ...(before === undefined ? {} : { before }) });
-            for (const { history } of rows) histories.add(history);
-            if (rows.length < CHATS_PAGE) break;
-            before = rows.at(-1).cursor;
-        }
-    }
-    return histories;
-}
-
-/**
- * @param {import('./user-stores.js').UserStore} store
  * @param {string} chatId
  * @returns {Promise<{ tree: bigint, bookmark: bigint }[]>}
  */
@@ -119,7 +99,11 @@ async function labelled(store, chatId) {
     for (const name of names) {
         const rows = await store.lib.store.chatQuery('libraryNamed', { characters: true, name, limit: NAMED_CAP });
         if (!rows.length) continue;
-        for (const tree of await historiesOf(store, rows.map((/** @type {{ id: bigint }} */ { id }) => id))) {
+        /** @type {import('./linked-to-characters.js').LinkedStates} */
+        const { alone, shared } = await store.lib.store.chatQuery('linkedStates', {
+            characters: rows.map((/** @type {{ id: bigint }} */ { id }) => id),
+        });
+        for (const tree of [...alone.histories, ...shared]) {
             if (found.has(tree)) continue;
             found.set(tree, await store.lib.store.chatQuery('bookmarksNamed', { tree, name: chatId }));
         }

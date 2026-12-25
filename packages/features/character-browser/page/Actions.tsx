@@ -52,15 +52,15 @@ export function createCharacterActions() {
 }
 
 export type CharacterActions = ReturnType<typeof createCharacterActions>;
-// Row the context menu opened on; `leave` undoes the selection change made by opening it.
-export type MenuRow = { avatar: string; leave(): void };
+// Row the context menu opened on, by its character's id; `leave` undoes the selection change made by opening it.
+export type MenuRow = { character: string; leave(): void };
 export type RowActions = { state: CharacterActions; old: ActionPorts; menu(anchor: Anchor, row?: MenuRow): void };
 
 const BULK_ACTIONS: readonly { id: BulkAction; label: string }[] = [
     { id: 'favorite', label: 'Favorite' },
     { id: 'tag', label: 'Tag' },
     { id: 'duplicate', label: 'Duplicate' },
-    { id: 'persona', label: 'Persona' },
+    { id: 'persona', label: 'Put in Personas' },
     { id: 'delete', label: 'Delete' },
 ];
 

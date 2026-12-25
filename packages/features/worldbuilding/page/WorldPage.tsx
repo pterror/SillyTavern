@@ -41,7 +41,6 @@ export function WorldPage(props: {
     const { t } = useUi();
     const wb = useWb();
     const book = () => props.world.id;
-    const ownBook = () => props.world.cameWith !== null;
     const groupBy = () => props.overview?.groupBy ?? null;
     const marked = () => props.lastChange?.markedTitleKeys?.book === book() && props.world.nameSuggestion === null;
     const hover = hoverCards();
@@ -63,29 +62,19 @@ export function WorldPage(props: {
                 <div class="wb-landing-head">
                     <Show when={props.world.picture}>{(url) => <Picture url={url()} class="wb-landing-pic" />}</Show>
                     <div class="wb-landing-body">
-                        <Show when={!ownBook()} fallback={<h1 class="wb-landing-name">{props.world.name}</h1>}>
-                            <Editable
-                                class="wb-landing-name"
-                                label={t('World name')}
-                                value={props.world.name}
-                                onSave={(name) => void wb.act('worldbuilding.renameWorld', { book: book(), name })}
-                            >
-                                <h1 class="wb-landing-name">{props.world.name}</h1>
-                            </Editable>
-                        </Show>
+                        <Editable
+                            class="wb-landing-name"
+                            label={t('World name')}
+                            value={props.world.name}
+                            onSave={(name) => void wb.act('worldbuilding.renameWorld', { book: book(), name })}
+                        >
+                            <h1 class="wb-landing-name">{props.world.name}</h1>
+                        </Editable>
                         <div class="wb-landing-meta">
                             <span>
                                 {props.world.entries === 1
                                     ? t('1 entry')
                                     : fill(t('${0} entries'), count(props.world.entries))}
-                                <Show when={props.world.cameWith}>
-                                    {(character) => (
-                                        <>
-                                            {' · '}
-                                            {t('Lorebook of')} <Name named={character()} />
-                                        </>
-                                    )}
-                                </Show>
                                 <Show when={props.kinds.length > 0 && !props.viewed}>
                                     {' · '}
                                     {t('Group by')}{' '}
@@ -109,7 +98,7 @@ export function WorldPage(props: {
                             <Show when={props.world.inCurrentChat}>
                                 <span class="wb-in-chat">
                                     <Icon name="check" size={14} />
-                                    {t('Used in this chat')}
+                                    {t('Used here')}
                                 </span>
                             </Show>
                         </div>

@@ -1,4 +1,5 @@
 import { expect, test } from 'vite-plus/test';
+import type { Data } from '@st/protocol/text';
 import type { ActionContext, User } from '@st/server-ui';
 import { RUNNING_VIEW } from './protocol.ts';
 import { repliesFeature } from './server.ts';
@@ -22,20 +23,27 @@ const round = (id: string, session: string | null) => ({
     after: null,
     speaker: { id: '3', avatar: 'ada.png', name: 'Ada' },
     waiting: ['4'],
+    text: null,
+    reasoning: '' as Data,
+    error: null,
 });
 
 function feature() {
     const automatic = new Map<string, string>();
     const stopped: string[] = [];
     const ports: Ports = {
-        running: (_user, tree) => (tree === '7' ? [round('r1', 'a')] : []),
+        running: async ({ chat }) => (chat?.tree === '7' ? [round('r1', 'a')] : []),
+        start: async (_context, { history }) => (history === '7' ? 'r2' : null),
+        dismiss: (_user, id) => id === 'r1',
         stop: async (_user, id) => {
             stopped.push(id);
             return id === 'r1';
         },
         automatic: {
-            in: (session, tree) => automatic.get(session) === tree,
-            start: (context, tree) => void automatic.set(context.actsFor, tree),
+            in: async ({ actsFor, chat }) => chat !== null && automatic.get(actsFor) === chat.tree,
+            start: async ({ actsFor, chat }) => {
+                if (chat) automatic.set(actsFor, chat.tree);
+            },
             stop: (session) => void automatic.delete(session),
         },
     };
@@ -65,7 +73,9 @@ test('any tab stops a reply; one that ended is refused', async () => {
 
 test('automatic replies are of one tab in one chat, until it closes', async () => {
     const { made, read, setAutomatic } = feature();
-    expect(await setAutomatic(tab('a', null), { on: true })).toMatchObject({ rejected: 'Open a chat first.' });
+    expect(await setAutomatic(tab('a', null), { on: true })).toMatchObject({
+        rejected: 'Open a tab with messages first.',
+    });
     await setAutomatic(tab('a'), { on: true });
     expect(await read(tab('a'))).toMatchObject({ automatic: true });
     expect(await read(tab('a', '8'))).toMatchObject({ automatic: false });

@@ -125,7 +125,17 @@ export function Worldbuilding(props: Props) {
         if (!done.ok && !isConflict(done.outcome)) say(done.error);
         return done;
     };
-    const edit: Wb['edit'] = (type, payload, text) => editEntry({ act, text: props.text }, t, type, payload, text);
+    // `ownId` of the entry whose edits are only for the world it is open in.
+    const [ownHere, setOwnHere] = createSignal<string | null>(null);
+    const openOwnId = () => {
+        const open = currentEntry();
+        return open && 'ownId' in open ? open.ownId : null;
+    };
+    const onlyHere = () => ownHere() !== null && openOwnId() === ownHere();
+    const edit: Wb['edit'] = (type, payload, text) => {
+        const scope = onlyHere() && payload.entry === currentEntry()?.entry ? 'here' : 'everywhere';
+        return editEntry({ act, text: props.text }, t, type, { ...payload, scope }, text);
+    };
     const overviewWindow = () => ({
         layout: layout().overview,
         ahead: aheadIn(height() > 0 ? height() : 820, layout().columns),
@@ -143,6 +153,8 @@ export function Worldbuilding(props: Props) {
     const wb: Wb = {
         act,
         edit,
+        onlyHere,
+        setOnlyHere: (only) => setOwnHere(only ? openOwnId() : null),
         showUndo,
         layout: () => layout().overview,
         overviewWindow,
@@ -297,7 +309,6 @@ export function Worldbuilding(props: Props) {
                                           name: currentWorld()?.name ?? '',
                                           picture: currentWorld()?.picture ?? null,
                                           isGlobal: currentWorld()?.isGlobal ?? false,
-                                          ownBookOf: currentWorld()?.cameWith?.text ?? null,
                                       }
                                     : null
                             }

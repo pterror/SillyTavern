@@ -3,8 +3,10 @@ import { groupsStore } from './group-store.js';
 
 /** @type {Character[]} */
 export let characters = [];
-export const charactersStore = new EntityStore(characters, c => c.avatar);
+/** By id. */
+export const charactersStore = new EntityStore(characters, c => c.id);
 
+/** The selected character's id, despite its name. */
 export let this_avatar;
 
 /** @type {string|null} */
@@ -13,11 +15,11 @@ let openGroupId = null;
 /**
  * @returns {string[]}
  */
-function openAvatars() {
+function openCharacters() {
     const group = openGroupId !== null ? groupsStore.get(openGroupId) : undefined;
-    const avatars = Array.isArray(group?.members) ? [...group.members] : [];
-    if (this_avatar !== undefined) avatars.push(this_avatar);
-    return avatars;
+    const ids = Array.isArray(group?.members) ? [...group.members] : [];
+    if (this_avatar !== undefined) ids.push(this_avatar);
+    return ids;
 }
 
 /**
@@ -49,18 +51,18 @@ function scheduleRelease() {
 }
 
 function releaseUnneededCharacters() {
-    const keep = new Set(openAvatars());
+    const keep = new Set(openCharacters());
     try {
         for (const keeper of cachedCharacterRetainers) {
-            for (const avatar of keeper()) keep.add(avatar);
+            for (const id of keeper()) keep.add(id);
         }
     } catch (error) {
         console.error('releaseUnneededCharacters: retainer threw, retrying:', error);
         scheduleRelease();
         return;
     }
-    const unneeded = characters.map(character => character.avatar).filter(avatar => !keep.has(avatar));
-    for (const avatar of unneeded) charactersStore.remove(avatar);
+    const unneeded = characters.map(character => character.id).filter(id => !keep.has(id));
+    for (const id of unneeded) charactersStore.remove(id);
 }
 
 groupsStore.onChange(scheduleRelease);
@@ -73,10 +75,10 @@ charactersStore.onChange((change) => {
  * @returns {Character}
  */
 export function cacheCharacter(character) {
-    const cachedCharacter = charactersStore.get(character.avatar);
+    const cachedCharacter = charactersStore.get(character.id);
     if (cachedCharacter) return cachedCharacter;
     if (character.shallow === true) {
-        throw new TypeError(`cacheCharacter: ${character.avatar} is shallow; only full characters can be cached`);
+        throw new TypeError(`cacheCharacter: ${character.id} is shallow; only full characters can be cached`);
     }
     charactersStore.create(character);
     return character;
@@ -91,9 +93,9 @@ export function setCharacterId(value) {
             this_avatar = charactersStore.has(value) ? value : undefined;
             break;
         case 'object': {
-            const avatar = value?.avatar;
-            if (typeof avatar === 'string' && avatar !== '') cacheCharacter(value);
-            this_avatar = (avatar !== undefined && charactersStore.has(avatar)) ? avatar : undefined;
+            const id = value?.id;
+            if (typeof id === 'string' && id !== '') cacheCharacter(value);
+            this_avatar = (id !== undefined && charactersStore.has(id)) ? id : undefined;
             break;
         }
         case 'undefined':

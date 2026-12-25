@@ -124,6 +124,32 @@ export async function hideChatMessageRange(start, end, unhide, nameFitler = null
         console.error('hideChatMessageRange: chatOpEditMany failed', error));
 }
 
+/**
+ * Stores a file to be attached to a message: a picture, video or sound as it is, anything else as its text.
+ * @param {File} file
+ * @param {string} [folder] of the user's images, for media
+ * @returns {Promise<{ list: 'media', entry: MediaAttachment } | { list: 'files', entry: FileAttachment }>} what
+ *   `extra[list]` gets; rejects with an Error for the user
+ */
+export async function storeAttachment(file, folder) {
+    const name = `${Date.now()}_${getStringHash(file.name)}`;
+    const base64 = async () => (await getBase64Async(file)).split(',')[1];
+    const type = MEDIA_TYPE.getFromMime(file.type);
+    if (type) {
+        const url = await saveBase64AsFile(await base64(), folder, name, getFileExtension(file));
+        return { list: 'media', entry: { url, type, title: file.name, source: MEDIA_SOURCE.UPLOAD } };
+    }
+    const convert = getConverter(file.type);
+    const response = await fetch('/api/files/upload', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ name: `${name}.txt`, data: convert ? convertTextToBase64(await convert(file)) : await base64() }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+    const { path: url } = await response.json();
+    return { list: 'files', entry: { url, size: file.size, name: file.name, created: Date.now() } };
+}
+
 export async function populateFileAttachment(message, inputId = 'file_form_input') {
     try {
         if (!message) return;
@@ -132,54 +158,11 @@ export async function populateFileAttachment(message, inputId = 'file_form_input
         if (!(fileInput instanceof HTMLInputElement)) return;
 
         for (const file of fileInput.files) {
-            const slug = getStringHash(file.name);
-            const fileNamePrefix = `${Date.now()}_${slug}`;
-            const fileBase64 = await getBase64Async(file);
-            let base64Data = fileBase64.split(',')[1];
-            const extension = getFileExtension(file);
-
-            const mediaType = MEDIA_TYPE.getFromMime(file.type);
-            if (mediaType) {
-                const imageUrl = await saveBase64AsFile(base64Data, name2, fileNamePrefix, extension);
-                extra.media = Array.isArray(extra.media) ? [...extra.media] : [];
-                /** @type {MediaAttachment} */
-                const mediaAttachment = {
-                    url: imageUrl,
-                    type: mediaType,
-                    title: file.name,
-                    source: MEDIA_SOURCE.UPLOAD,
-                };
-                extra.media.push(mediaAttachment);
+            const { list, entry } = await storeAttachment(file, name2);
+            extra[list] = [...(Array.isArray(extra[list]) ? extra[list] : []), entry];
+            if (list === 'media') {
                 extra.media_index = extra.media.length - 1;
                 extra.inline_image = true;
-            } else {
-                const uniqueFileName = `${fileNamePrefix}.txt`;
-
-                if (isConvertible(file.type)) {
-                    try {
-                        const converter = getConverter(file.type);
-                        const fileText = await converter(file);
-                        base64Data = convertTextToBase64(fileText);
-                    } catch (error) {
-                        toastr.error(String(error), t`Could not convert file`);
-                        console.error('Could not convert file', error);
-                    }
-                }
-
-                const fileUrl = await uploadFileAttachment(uniqueFileName, base64Data);
-
-                if (!fileUrl) {
-                    continue;
-                }
-
-                extra.files = Array.isArray(extra.files) ? [...extra.files] : [];
-
-                extra.files.push({
-                    url: fileUrl,
-                    size: file.size,
-                    name: file.name,
-                    created: Date.now(),
-                });
             }
         }
 
@@ -194,30 +177,6 @@ export async function populateFileAttachment(message, inputId = 'file_form_input
         toastr.error(t`Either the file is corrupted or its format is not supported.`, t`Could not upload the file`);
     } finally {
         $('#file_form').trigger('reset');
-    }
-}
-
-async function uploadFileAttachment(fileName, base64Data) {
-    try {
-        const result = await fetch('/api/files/upload', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({
-                name: fileName,
-                data: base64Data,
-            }),
-        });
-
-        if (!result.ok) {
-            const error = await result.text();
-            throw new Error(error);
-        }
-
-        const responseData = await result.json();
-        return responseData.path;
-    } catch (error) {
-        toastr.error(String(error), t`Could not upload file`);
-        console.error('Could not upload file', error);
     }
 }
 
@@ -242,22 +201,21 @@ async function getFileAttachment(url) {
     }
 }
 
+/**
+ * @param {File} file
+ * @returns {Promise<string | null>} why it can't be attached
+ */
+export async function attachmentRefusal(file) {
+    if (/^(image|video|audio)\//.test(file.type)) return null;
+    if (file.size > fileSizeLimit) return t`File is too big. Maximum size is ${humanFileSize(fileSizeLimit)}.`;
+    const isBinary = /^[\x00-\x08\x0E-\x1F\x7F-\xFF]*$/.test(await file.text());
+    return isBinary && !isConvertible(file.type) ? t`Binary files are not supported. Select a text file or image.` : null;
+}
+
 async function validateFile(file) {
-    const fileText = await file.text();
-    const isMedia = file.type.startsWith('image/') || file.type.startsWith('video/') || file.type.startsWith('audio/');
-    const isBinary = /^[\x00-\x08\x0E-\x1F\x7F-\xFF]*$/.test(fileText);
-
-    if (!isMedia && file.size > fileSizeLimit) {
-        toastr.error(t`File is too big. Maximum size is ${humanFileSize(fileSizeLimit)}.`);
-        return false;
-    }
-
-    if (isBinary && !isMedia && !isConvertible(file.type)) {
-        toastr.error(t`Binary files are not supported. Select a text file or image.`);
-        return false;
-    }
-
-    return true;
+    const refusal = await attachmentRefusal(file);
+    if (refusal !== null) toastr.error(refusal);
+    return refusal === null;
 }
 
 export function hasPendingFileAttachment() {
@@ -405,18 +363,18 @@ export function embedMessageFile(messageId) {
 
 class StylesPreference {
     /**
-     * @param {string|null} avatarId - The avatar ID of the character
+     * @param {string|null} id - The character's
      */
-    constructor(avatarId) {
-        this.avatarId = avatarId;
+    constructor(id) {
+        this.id = id;
     }
 
     /**
      * @returns {boolean} True if preference exists, false otherwise
      */
     exists() {
-        if (!this.avatarId) return true;
-        const character = charactersStore.get(this.avatarId);
+        if (!this.id) return true;
+        const character = charactersStore.get(this.id);
         return character?.allow_global_styles != null;
     }
 
@@ -424,8 +382,8 @@ class StylesPreference {
      * @returns {boolean} True if global styles are allowed, false otherwise
      */
     get() {
-        if (!this.avatarId) return false;
-        const character = charactersStore.get(this.avatarId);
+        if (!this.id) return false;
+        const character = charactersStore.get(this.id);
         return !!character?.allow_global_styles;
     }
 
@@ -433,15 +391,15 @@ class StylesPreference {
      * @param {boolean} allowed - Whether global styles are allowed
      */
     set(allowed) {
-        if (!this.avatarId) return;
-        const character = charactersStore.get(this.avatarId);
+        if (!this.id) return;
+        const character = charactersStore.get(this.id);
         if (character) {
             character.allow_global_styles = allowed;
         }
         fetch('/api/characters/allow-global-styles', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({ avatar: this.avatarId, allowed }),
+            body: JSON.stringify({ character: this.id, allowed }),
         }).catch(err => console.error('Failed to save global styles preference:', err));
     }
 }
@@ -476,26 +434,26 @@ async function migrateAllowGlobalStylesToDb() {
 }
 
 /**
- * @param {string} avatarId
+ * @param {string} character its id
  * @param {string} displayedIn selector of the element showing the creator's notes
  * @returns {string} selector prefix for the notes' style rules; '' if the card's global styles are allowed
  */
-export function creatorNotesStyleScope(avatarId, displayedIn) {
-    return new StylesPreference(avatarId).get() ? '' : `${displayedIn} `;
+export function creatorNotesStyleScope(character, displayedIn) {
+    return new StylesPreference(character).get() ? '' : `${displayedIn} `;
 }
 
 /**
  * Dialog to choose whether a card's styles apply globally or only to its creator's notes.
- * @param {string | null} [avatar] defaults to the open chat's character
+ * @param {string | null} [character] id of a cached character; defaults to the open chat's
  */
-export async function openGlobalStylesPreferenceDialog(avatar = null) {
-    if (avatar === null && selected_group) {
+export async function openGlobalStylesPreferenceDialog(character = null) {
+    if (character === null && selected_group) {
         toastr.info(t`To change the global styles preference, please select a character individually.`);
         return;
     }
 
-    const entityId = avatar ?? getCurrentEntityId();
-    const preference = new StylesPreference(entityId);
+    const id = character ?? getCurrentCharacter()?.id ?? null;
+    const preference = new StylesPreference(id);
     const currentValue = preference.get();
 
     const template = $(await renderTemplateAsync('globalStylesPreference'));
@@ -521,7 +479,7 @@ export async function openGlobalStylesPreferenceDialog(avatar = null) {
     await callGenericPopup(template, POPUP_TYPE.TEXT, '', { wide: false, large: false });
 
     const newValue = preference.get();
-    if (newValue !== currentValue && entityId === getCurrentEntityId()) {
+    if (newValue !== currentValue && id === getCurrentCharacter()?.id) {
         $('#rm_button_selected_ch').trigger('click');
         setGlobalStylesButtonClass(newValue);
     }
@@ -533,9 +491,9 @@ async function checkForCreatorNotesStyles() {
     }
 
     const notes = getCurrentCharacter().data?.creator_notes || getCurrentCharacter().creatorcomment;
-    const avatarId = getCurrentCharacter().avatar;
+    const { id } = getCurrentCharacter();
     const styleContents = await getStyleContentsFromMarkdown(notes);
-    if (getCurrentCharacter()?.avatar !== avatarId) {
+    if (getCurrentCharacter()?.id !== id) {
         return;
     }
 
@@ -544,7 +502,7 @@ async function checkForCreatorNotesStyles() {
         return;
     }
 
-    const preference = new StylesPreference(avatarId);
+    const preference = new StylesPreference(id);
     const hasPreference = preference.exists();
     if (!hasPreference) {
         if (alwaysAllowsCardStyles()) {
@@ -1055,6 +1013,15 @@ export function addDOMPurifyHooks() {
             node.setAttribute('rel', 'noopener');
         }
     });
+}
+
+/**
+ * @param {readonly string[]} avatars of the characters present; one who forbids media outweighs one who allows it
+ */
+export function isExternalMediaAllowedWith(avatars) {
+    const preferences = avatars.map(mediaPreferenceOf);
+    if (preferences.includes('forbid')) return false;
+    return preferences.includes('allow') || !externalMediaForbidden();
 }
 
 /**

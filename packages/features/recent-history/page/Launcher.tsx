@@ -20,14 +20,16 @@ const PAGE_OPEN = 'page.open.';
 
 type Asking = { kind: 'rename'; line: Line } | { kind: 'delete'; line: Line };
 
-// Empty-tab launcher, in the window's own session: new chat picker, key hints, the pages (`page.open.*` commands), and
-// recent history of all chats with pins. Picking a chat or a page opens it in the tab, or beside it (`Where`), through
-// `start` (a new chat with the character of that id), `old.go` and `openPage`, which open from the launcher's own tab
-// (the active one may be another group's) and resolve to the failure, or null. `openHistory` opens the Recent history
-// page there.
+// Empty-tab launcher, in the window's own session: pickers for a character to go on or start anew with, or to import
+// messages with, key hints, the pages (`page.open.*` commands), and the recent history with its pins. Picking a line or a
+// page opens it in the tab, or beside it (`Where`), through `lastPoint` and `start` (where the character of that id was
+// last, and their start), `importMessages` (the end of what was imported), `old.go` and `openPage`, which open from the launcher's own tab (the active one may be another group's) and
+// resolve to the failure, or null. `openHistory` opens the Recent history page there.
 export function Launcher(props: {
     old: OldPage;
+    lastPoint: (character: string) => Promise<string | null>;
     start: (character: string) => Promise<string | null>;
+    importMessages: (character: string) => Promise<string | null>;
     openPage: (page: string, where: Where) => Promise<string | null>;
     openHistory: () => void;
 }) {
@@ -72,16 +74,18 @@ export function Launcher(props: {
         const rejected = await props.openPage(command.slice(PAGE_OPEN.length), where);
         if (rejected !== null) throw text`${rejected as Data}`;
     };
-    const start = async (character: string) => {
-        const rejected = await props.start(character);
+    const opening = (open: (character: string) => Promise<string | null>) => async (character: string) => {
+        const rejected = await open(character);
         if (rejected !== null) throw text`${rejected as Data}`;
     };
     const place = (line: Line) => ({ history: line.chat.history, at: line.message.nodeId });
     const lineEnd = (line: Line) => ({ history: line.chat.history, message: line.message.nodeId });
-    const rename = (line: Line, name: string) =>
-        line.bookmark === null
+    const rename = (line: Line, name: string) => {
+        const [bookmark] = line.bookmarks;
+        return bookmark === undefined
             ? send('chats.bookmark', { ...lineEnd(line), name })
-            : send('chats.renameBookmark', { history: line.chat.history, bookmark: line.bookmark, name });
+            : send('chats.changeBookmark', { history: line.chat.history, bookmark: bookmark.id, name });
+    };
     const actions = (line: Line): readonly MenuAction[] => [
         {
             label: line.pinned ? text`Unpin` : text`Pin`,
@@ -107,7 +111,18 @@ export function Launcher(props: {
 
     return (
         <Stack>
-            <NewChat onPick={start} />
+            <CharacterPicker
+                label={text`Go to the last point with a character…`}
+                onPick={opening((character) => props.lastPoint(character))}
+            />
+            <CharacterPicker
+                label={text`Start with a character…`}
+                onPick={opening((character) => props.start(character))}
+            />
+            <CharacterPicker
+                label={text`Import messages with a character…`}
+                onPick={opening((character) => props.importMessages(character))}
+            />
             <Show when={hints().length > 0}>
                 <Facts facts={hints()} />
             </Show>
@@ -120,20 +135,14 @@ export function Launcher(props: {
                     </Row>
                 </Section>
             </Show>
-            <Section title={text`Recent chats`}>
+            <Section title={text`Recent`}>
                 <Row>
                     <Button label={text`All recent history`} onPress={() => props.openHistory()} />
                 </Row>
                 <Show when={history()} fallback={<Note text={text`Loading…`} />}>
                     {(list) =>
                         list().entries.length + list().pinned.length > 0 ? (
-                            <History
-                                history={list()}
-                                showChat
-                                old={props.old}
-                                label={text`Recent chats`}
-                                actions={actions}
-                            />
+                            <History history={list()} showChat old={props.old} label={text`Recent`} actions={actions} />
                         ) : (
                             <Note text={text`Nothing yet.`} />
                         )
@@ -150,7 +159,7 @@ export function Launcher(props: {
                         />
                     ) : (
                         <Dialog
-                            title={text`Delete this chat?`}
+                            title={text`Delete this line?`}
                             onClose={() => setAsking(null)}
                             actions={[
                                 <Button
@@ -158,10 +167,8 @@ export function Launcher(props: {
                                     icon="delete"
                                     tone="danger"
                                     onPress={async () => {
-                                        const line = now().line;
-                                        await send('messages.delete', { ...lineEnd(line), what: 'line' });
+                                        await send('messages.delete', { ...lineEnd(now().line), what: 'line' });
                                         setAsking(null);
-                                        props.old.lineDeleted(line.chat);
                                     }}
                                 />,
                                 <Button
@@ -172,7 +179,7 @@ export function Launcher(props: {
                                 />,
                             ]}
                         >
-                            <Note text={text`This deletes the messages that only this line of the chat holds.`} />
+                            <Note text={text`This deletes the messages that no other line shares.`} />
                         </Dialog>
                     )
                 }
@@ -182,7 +189,7 @@ export function Launcher(props: {
 }
 
 function RenameLine(props: { line: Line; onDone: () => void; rename: (name: string) => Promise<void> }) {
-    const [name, setName] = createSignal<string>(props.line.label ?? '');
+    const [name, setName] = createSignal<string>(props.line.bookmarks[0]?.name ?? '');
     const save = async () => {
         if (name().trim() === '') return;
         await props.rename(name().trim());
@@ -190,7 +197,7 @@ function RenameLine(props: { line: Line; onDone: () => void; rename: (name: stri
     };
     return (
         <Dialog
-            title={text`Name this chat`}
+            title={text`Name this line`}
             onClose={props.onDone}
             actions={[
                 <Button label={text`Rename`} tone="primary" onPress={save} />,
@@ -209,7 +216,7 @@ function RenameLine(props: { line: Line; onDone: () => void; rename: (name: stri
 }
 
 // Characters, searched by the server as typed. `onPick` gets the chosen one's id.
-function NewChat(props: { onPick: (character: string) => Promise<void> }) {
+export function CharacterPicker(props: { label: Text; onPick: (character: string) => Promise<void> }) {
     const { client } = useTab();
     const found = client.view<FoundView>(FOUND_VIEW);
     const source = {
@@ -222,7 +229,8 @@ function NewChat(props: { onPick: (character: string) => Promise<void> }) {
     };
     return (
         <Picker
-            label={text`New chat with a character…`}
+            label={props.label}
+            placeholder={props.label}
             options={source}
             value={null}
             onChange={async (id) => {

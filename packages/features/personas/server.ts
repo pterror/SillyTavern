@@ -1,5 +1,5 @@
-import { actions, IN_USE_VIEW } from './protocol.ts';
-import type { Backup, InUseView, Restored } from './protocol.ts';
+import { actions, IN_USE_VIEW, VIEW } from './protocol.ts';
+import type { Backup, InUseView, Persona, PersonasView, Restored, SortOrder } from './protocol.ts';
 import { defineFeature } from '@st/server-ui';
 import type { ActionContext, ActionResult, User, ViewContext } from '@st/server-ui';
 
@@ -16,6 +16,10 @@ export type Ports = {
     };
     // Name of a character in the library, whichever list it is in; null if it is gone.
     nameOf(user: User, character: string): Promise<string | null>;
+    // The Personas list, A to Z.
+    list(user: User): Promise<Persona[]>;
+    // The `persona/sort_order` setting as resolved for the tab.
+    sortOrder(context: ViewContext): Promise<SortOrder>;
     // Name of a user who plays nobody.
     username(user: User): Promise<string | null>;
     // The tab's settings level range, as set by its level slider.
@@ -31,7 +35,10 @@ const USER_RANGE: Range = { from: 'default', to: 'user' };
 
 export function personasFeature(ports: Ports) {
     const readInUse = async (context: ViewContext): Promise<InUseView> => {
-        const [{ character, level }, range] = await Promise.all([ports.inUse.read(context, null), ports.range(context)]);
+        const [{ character, level }, range] = await Promise.all([
+            ports.inUse.read(context, null),
+            ports.range(context),
+        ]);
         const name = character === null ? null : await ports.nameOf(context.user, character);
         return {
             character,
@@ -40,6 +47,11 @@ export function personasFeature(ports: Ports) {
             level,
             atTop: level === range.to,
         };
+    };
+
+    const readList = async (context: ViewContext): Promise<PersonasView> => {
+        const [personas, sortOrder] = await Promise.all([ports.list(context.user), ports.sortOrder(context)]);
+        return { personas: sortOrder === 'za' ? personas.toReversed() : personas, sortOrder };
     };
 
     const changed: ActionResult = { changed: [IN_USE_VIEW] };
@@ -55,7 +67,7 @@ export function personasFeature(ports: Ports) {
     const feature = defineFeature({
         schemas: actions,
         saves: { 'personas.restore': 'files' },
-        views: { [IN_USE_VIEW]: readInUse },
+        views: { [IN_USE_VIEW]: readInUse, [VIEW]: readList },
         followChat: [IN_USE_VIEW],
         actions: {
             'personas.use': async (context, { character }) =>

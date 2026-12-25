@@ -10,7 +10,7 @@ import {
 } from './character-list.js';
 import { getRequestHeaders } from './request-headers.js';
 import { eventSource, event_types } from './events.js';
-import { characters, charactersStore } from './character-store.js';
+import { charactersStore } from './character-store.js';
 import { FILTER_TYPES, FILTER_STATES, DEFAULT_FILTER_STATE, isFilterState, FilterHelper } from './filters.js';
 
 import { selected_group } from './group-chats.js';
@@ -28,7 +28,6 @@ import { beginLocalTagChange, heldTagIdsRead, isFetchedTagIdsCurrent, tagFetchSt
 import { newUi, newUiStarted } from './new-ui-page.js';
 import { addNameStyles } from './names.js';
 import { TAG_NAME_STYLES } from './name-scopes.js';
-import { isCharacterFilename } from './character-filename.js';
 
 export {
     loadTagsFromServer,
@@ -277,9 +276,8 @@ function resolveTagIdsArray(key) {
 
 function* allTagIdsEntries() {
     for (const character of charactersStore.getAll()) {
-        if (!character.avatar) continue;
         if (!Array.isArray(character.tag_ids)) character.tag_ids = [];
-        yield /** @type {[string, string[]]} */ ([character.avatar, character.tag_ids]);
+        yield /** @type {[string, string[]]} */ ([character.id, character.tag_ids]);
     }
     for (const group of groupsStore.getAll()) {
         if (!group.id) continue;
@@ -446,9 +444,8 @@ function unassignTagLocally(key, tagId) {
  */
 function redrawTagsOfKey(key, tagId) {
     redrawAfterTagChange([tagId], new Set([key]));
-    if (getTagKey() === key) {
-        if (selected_group) applyTagsOnGroupSelect(); else applyTagsOnCharacterSelect();
-    }
+    if (selected_group && getTagKey() === key) applyTagsOnGroupSelect();
+    applyTagsOnCharacterSelect();
     applyCharacterTagsToMessageDivs();
 }
 
@@ -1297,10 +1294,8 @@ async function rereadResidentEntityTagIds(onlyKeys) {
             invalidateGroupsFuseIndex();
             redrawAfterTagChange([...changedTagIds], changedKeys);
             refreshUsedTagBars();
-            const openKey = getTagKey();
-            if (openKey !== null && changedKeys.has(String(openKey))) {
-                if (selected_group) applyTagsOnGroupSelect(); else applyTagsOnCharacterSelect();
-            }
+            if (selected_group && changedKeys.has(String(getTagKey()))) applyTagsOnGroupSelect();
+            applyTagsOnCharacterSelect();
             applyCharacterTagsToMessageDivs();
         }
         if (tagSavesPending === 0) rereadEntitiesLeftWaiting();
@@ -1308,31 +1303,28 @@ async function rereadResidentEntityTagIds(onlyKeys) {
 }
 
 /**
- * This tab's position in the server's character and group tag logs (/api/tags/assignment-changes).
+ * This tab's position in the server's log of tag assignments (/api/tags/assignment-changes).
  * null when unknown; the next request then triggers a full re-read.
- * @type {{ sinceSeq: number, sinceGroupsVersion: number } | null}
+ * @type {number | null}
  */
-let entityTagChangesCursor = null;
+let entityTagChangesSeq = null;
 let entityTagChangesAskQueued = false;
 /** @type {Promise<void>} */
 let entityTagChangesChain = Promise.resolve();
 
 /**
  * Syncs tags of resident characters and groups: pages through /api/tags/assignment-changes from
- * `entityTagChangesCursor` and re-reads the resident entities listed. If the server can't answer, or more log rows
+ * `entityTagChangesSeq` and re-reads the resident entities listed. If the server can't answer, or more log rows
  * remain than there are resident entities, re-reads all resident entities instead. A failed request leaves the cursor
  * unchanged, so the next call retries the same range.
  */
 async function takeInEntityTagChanges() {
     for (;;) {
-        const page = await fetchTags('/api/tags/assignment-changes', entityTagChangesCursor ?? {});
-        if (!page || typeof page.seq !== 'number' || typeof page.groupsVersion !== 'number') return;
+        const page = await fetchTags('/api/tags/assignment-changes', entityTagChangesSeq === null ? {} : { sinceSeq: entityTagChangesSeq });
+        if (!page || typeof page.seq !== 'number') return;
 
-        const rowsLeft = (page.endSeq - page.seq) + (page.endGroupsVersion - page.groupsVersion);
-        if (page.reset || (page.hasMore && rowsLeft > onScreenEntityKeys(uncachedRowsOnScreen()).length)) {
-            if (await rereadResidentEntityTagIds()) {
-                entityTagChangesCursor = { sinceSeq: page.endSeq, sinceGroupsVersion: page.endGroupsVersion };
-            }
+        if (page.reset || (page.hasMore && page.endSeq - page.seq > onScreenEntityKeys(uncachedRowsOnScreen()).length)) {
+            if (await rereadResidentEntityTagIds()) entityTagChangesSeq = page.endSeq;
             refreshViewTagList();
             refreshUsedTagBars();
             return;
@@ -1341,7 +1333,7 @@ async function takeInEntityTagChanges() {
         const uncachedRows = uncachedRowsOnScreen();
         const cached = (Array.isArray(page.ids) ? page.ids : []).filter(key => typeof key === 'string' && (resolveTagIdsArray(key) || uncachedRows.has(key)));
         if (cached.length && !await rereadResidentEntityTagIds(cached)) return;
-        entityTagChangesCursor = { sinceSeq: page.seq, sinceGroupsVersion: page.groupsVersion };
+        entityTagChangesSeq = page.seq;
         if (Array.isArray(page.ids) && page.ids.length) {
             refreshViewTagList();
             refreshUsedTagBars();
@@ -1616,11 +1608,9 @@ async function loadTagDefinitionsFromServer() {
             console.error(`Failed to read tag change cursors: ${manifestResponse.statusText}`);
             return;
         }
-        const { changesSeq, assignmentChanges } = await manifestResponse.json();
+        const { changesSeq, assignmentChangesSeq } = await manifestResponse.json();
         tagChangesSeq = typeof changesSeq === 'number' ? changesSeq : null;
-        if (!entityTagChangesCursor && typeof assignmentChanges?.seq === 'number' && typeof assignmentChanges?.groupsVersion === 'number') {
-            entityTagChangesCursor = { sinceSeq: assignmentChanges.seq, sinceGroupsVersion: assignmentChanges.groupsVersion };
-        }
+        if (typeof assignmentChangesSeq === 'number') entityTagChangesSeq ??= assignmentChangesSeq;
     } catch (error) {
         console.error('Error reading tag change cursors:', error);
     }
@@ -1695,7 +1685,7 @@ function getTagKey() {
     }
 
     if (getSelectionState().type === 'character' && menu_type === 'character_edit') {
-        return getCurrentCharacter().avatar;
+        return getCurrentCharacter().id;
     }
 
     return null;
@@ -1714,15 +1704,6 @@ function getTagKeyForEntity(entityOrKey) {
     // If it's an object and has an 'id' property, we take this for further processing
     if (typeof x === 'object' && x !== null && 'id' in x) {
         x = x.id;
-    }
-
-    // Next lets check if its a valid character or character id, so we can swith it to its tag
-    let character;
-    if (!character && characters.indexOf(x) >= 0) character = x; // Check for char object
-    if (!character) character = charactersStore.get(x);
-
-    if (character) {
-        x = character.avatar;
     }
 
     if (x && resolveTagIdsArray(x)) {
@@ -1891,17 +1872,17 @@ function mergeServerTagDefinitions(tagDefinitions, nameStyles) {
 }
 
 /**
- * Gives character `avatar` the tags of the folders open in `folders` (an imported card lands in the folder shown).
- * @param {string} avatar
+ * Gives `character` the tags of the folders open in `folders` (an imported card lands in the folder shown).
+ * @param {string} character its id
  * @param {FilterHelper | undefined} folders
  */
-export async function assignOpenFolderTags(avatar, folders) {
+export async function assignOpenFolderTags(character, folders) {
     const ids = (folders ? getOpenBogusFolders(folders) : []).map(tag => tag.id);
     if (ids.length === 0) return;
-    if (resolveTagIdsArray(avatar)) {
-        if (ids.map(id => assignTagToKey(avatar, id)).some(Boolean)) redrawAfterTagChange(ids, new Set([avatar]));
+    if (resolveTagIdsArray(character)) {
+        if (ids.map(id => assignTagToKey(character, id)).some(Boolean)) redrawAfterTagChange(ids, new Set([character]));
     } else {
-        await saveTagsOnUncachedKey(avatar, ids, true);
+        await saveTagsOnUncachedKey(character, ids, true);
     }
 }
 
@@ -2047,9 +2028,8 @@ function redrawTagsOnScreen() {
     const uncachedRows = uncachedRowsOnScreen();
     updateEntityRowTags([...keys].filter(key => !uncachedRows.has(key)));
     redrawUncachedRows();
-    if (getTagKey() !== null) {
-        if (selected_group) applyTagsOnGroupSelect(); else applyTagsOnCharacterSelect();
-    }
+    if (selected_group) applyTagsOnGroupSelect();
+    applyTagsOnCharacterSelect();
     applyCharacterTagsToMessageDivs();
 }
 
@@ -2592,7 +2572,7 @@ function forgetTagUses(ids) {
  * @param {() => void} publish
  */
 function readTagUses(avatar, publish) {
-    if (tagUseOverrides.has(avatar) || !isCharacterFilename(avatar)) return;
+    if (tagUseOverrides.has(avatar)) return;
     let reading = tagUseReads.get(avatar);
     if (!reading) {
         const epoch = tagUseEpoch;

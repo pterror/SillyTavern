@@ -16,7 +16,7 @@ use crate::log::format::{get_uvarint, put_uvarint};
 
 /// The format of everything in a store: log records and what they mean, runs, and the entries derived into them. Raise it
 /// with every change of any of them; stores in another one are refused (`store::format`).
-pub const FORMAT: u8 = 6;
+pub const FORMAT: u8 = 7;
 
 /// Every format has had the magic, its number after it, and the checksum of the footer in the same places.
 const MAGIC: [u8; 8] = [b's', b't', b'-', b'r', b'u', b'n', 0, FORMAT];

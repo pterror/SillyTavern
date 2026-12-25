@@ -6,6 +6,7 @@ import express from 'express';
 
 import { convertedUser, treeOf, writeLibraryCard } from '../../tests/converted-user.fixture.js';
 import { write } from '../character-card-parser.js';
+import { TYPE } from '../library-codes.js';
 import { router } from './chats.js';
 
 const user = await convertedUser('st-chats-import-test-');
@@ -58,10 +59,23 @@ test('a chat file becomes a line of the history', async () => {
     const { status, body } = await importChat(jsonl, { history, file_type: 'jsonl' });
     assert.equal(status, 200);
     assert.deepEqual([body.ends.length, body.failed], [1, []]);
-    assert.deepEqual((await store.chats.load({ tree, at: body.ends[0] }))?.messages.map((/** @type {any} */ m) => m.mes), ['Imported hello.']);
-    const { rows } = await store.chats.chatList({ tree, limit: 5 });
-    assert.deepEqual(rows.map((/** @type {any} */ row) => row.at), body.ends);
+    const { rows } = await store.chats.ends({ of: { tree }, limit: 5 });
+    assert.deepEqual(
+        rows.map((row) => ({ history: String(row.tree), message: row.message?.node_id })),
+        body.ends,
+    );
+    assert.equal(rows[0].message?.mes, 'Imported hello.');
     assert.deepEqual((await store.chats.bookmarks({ tree, limit: 5 })).rows, [], 'without a bookmark');
+});
+
+test('a chat file becomes a line with a character', async () => {
+    const [id] = await store.lib.ids(TYPE.character, ['nia.png']);
+    const { status, body } = await importChat(jsonl.replace('Imported hello.', 'With her.'), { character: String(id), file_type: 'jsonl' });
+    assert.equal(status, 200);
+    const [end] = body.ends;
+    const loaded = await store.chats.load({ tree: BigInt(end.history), at: end.message });
+    assert.deepEqual(loaded?.messages.map(({ mes, speaker }) => [mes, speaker]), [['With her.', String(id)]]);
+    assert.equal((await importChat(jsonl, { character: '999999', file_type: 'jsonl' })).status, 404);
 });
 
 test('what isn\'t a chat file, or names no history, is refused', async () => {

@@ -1,14 +1,13 @@
-import { STATEMENT_PREFIX, TYPE } from './library-codes.js';
-import { AUTHOR } from './chat-engine.js';
+import { heldValue } from './chat-engine.js';
+import { refusedFor } from './chat-refusals.js';
 import { basedOn, historyWrites } from './entity-values.js';
 import { LOREBOOK, heldUnder, linkedLorebook, statementKey, statementsHeld } from './held.js';
+import { BOOKMARK_FIELD, STATEMENT_PREFIX, TYPE } from './library-codes.js';
 import { changed } from './settings-cascade.js';
+import { changeState } from './state-changes.js';
 
 /** `Statement[]` field on a tab view, device, character, or world book. */
 export const PLACE_FIELD = `${STATEMENT_PREFIX}settings`;
-
-/** Prefix of per-bookmark `Statement[]` fields (`${BOOKMARK_FIELD}<bookmark id>`) on the tree's bookmark settings. */
-export const BOOKMARK_FIELD = `${STATEMENT_PREFIX}settings:`;
 
 /** Device record fields. `deleted`: deletion time; a deleted device's statements are ignored until restored. */
 export const DEVICE_FIELDS = Object.freeze({ name: 'device:name', mobile: 'device:mobile', seen: 'device:seen', deleted: 'device:deleted' });
@@ -53,8 +52,11 @@ function jsonOf(entity, field) {
  * @param {PlaceContext} context
  * @returns {Promise<Place[]>}
  */
-export async function readPlaces({ lib, chats }, { session = null, device = null, point = null, character = null, world: subjectWorld = null }) {
-    const [tab, deviceEntity, chat, lorebooks, bookmarks, card] = await Promise.all([
+export async function readPlaces(
+    { lib, chats },
+    { session = null, device = null, point = null, character = null, world: subjectWorld = null },
+) {
+    const [tab, deviceEntity, here, lorebooks, bookmarks, card] = await Promise.all([
         session && session !== 'none' ? lib.entity(TYPE.tabView, session) : null,
         device ? lib.entity(TYPE.device, device) : null,
         point ? statementsHeld(chats.store, point) : [],
@@ -65,7 +67,7 @@ export async function readPlaces({ lib, chats }, { session = null, device = null
     /** @type {Place[]} */
     const places = [];
     if (tab) places.push({ level: 'tab', id: session ?? undefined, ...statementsOf(jsonOf(tab, PLACE_FIELD)) });
-    if (point) places.push({ level: 'chat', id: String(point.tree), ...(chat.length ? { statements: chat } : {}) });
+    if (point) places.push({ level: 'here', id: String(point.tree), ...(here.length ? { statements: here } : {}) });
     places.push(...bookmarks);
     if (card) places.push({ level: 'character', id: `character:${character}`, ...statementsOf(jsonOf(card, PLACE_FIELD)) });
     let worlds = subjectWorld === null ? lorebooks.map(e => linkedLorebook(e.json)).filter(id => id !== null) : [subjectWorld];
@@ -122,7 +124,7 @@ export async function statingPlaces({ lib, chats }, { session = null, device = n
     const stating = [];
     if (tab) stating.push({ level: 'tab', id: tab });
     if (where) {
-        stating.push({ level: 'chat', id: String(where.tree) });
+        stating.push({ level: 'here', id: String(where.tree) });
         const [bookmark] = await pinnedAbove(chats, where);
         if (bookmark !== undefined) stating.push({ level: 'bookmarks', id: `bookmark:${bookmark}` });
     }
@@ -230,7 +232,7 @@ async function commitEntityPlace(lib, entity, { type, key }, field, change, acto
  * @param {{ level: string, id?: string }} place
  * @param {PlaceChange} change
  * @param {{ actor: import('./world-info-engine.js').Actor | null, point?: import('./held.js').Point | null, userAgent?: string }} options
- *   `point`: for chat and bookmark statements
+ *   `point`: for statements from there on and those of bookmarks
  */
 export async function writePlace(stores, place, change, { actor, point = null, userAgent = '' }) {
     const { lib } = stores;
@@ -269,20 +271,20 @@ export async function writePlace(stores, place, change, { actor, point = null, u
         if (!point) throw new Error('bookmark statement requires a point');
         return writeEntityPlace(lib, TYPE.bookmarkSettings, String(point.tree), `${BOOKMARK_FIELD}${id.slice('bookmark:'.length)}`, change, actor);
     }
-    if (place.level === 'chat') {
-        if (!point) throw new Error('chat statement requires a point');
+    if (place.level === 'here') {
+        if (!point) throw new Error('a statement from here on requires a point');
         return writePoint(stores, point, change, actor);
     }
     throw new Error(`writePlace: unsupported level ${place.level}`);
 }
 
 /**
- * The statements a chat-level `writePlace` at `point` edits, nearest first, one a key.
+ * The statements that `writePlace` at the level `here` edits at `point`, nearest first, one a key.
  * @param {import('./chat-engine.js').ChatEngine} chats
  * @param {import('./held.js').Point} point
  * @returns {Promise<Statement[]>}
  */
-export async function chatListAt(chats, point) {
+export async function listHere(chats, point) {
     /** @type {Map<string, Statement>} */
     const byKey = new Map();
     for (const statement of await statementsHeld(chats.store, point)) {
@@ -318,32 +320,32 @@ export function heldChanges(held, next) {
 }
 
 /**
+ * Without a tab whose line it could be for alone, it is for everything that follows.
  * @param {Stores} stores
  * @param {import('./held.js').Point} point
  * @param {PlaceChange} change
  * @param {import('./world-info-engine.js').Actor | null} actor
  * @returns {Promise<boolean>} false when `change.unless` held
  */
-function writePoint({ chats }, point, change, actor) {
-    return chats.serialized(point.tree, async () => {
-        const held = await chatListAt(chats, point);
-        if (change.unless?.(held)) return false;
-        const changes = heldChanges(held, changed(held, change));
-        if (changes.length === 0) return true;
-        /** @type {object[]} */
-        const records = [];
-        const { user, session } = await chats.actorIds(actor ?? { user: '', session: null }, records);
-        const where = point.at === null ? { tree: point.tree } : { message: point.at };
-        const time = chats.now();
-        for (const { key, value } of changes) {
-            records.push({
-                kind: 'stateChange', id: chats.next.change++, ...where, time, author: AUTHOR.user, key, user,
-                ...(session === null ? {} : { session }), ...(value === undefined ? {} : { value }),
-            });
-        }
-        await chats.store.commit(records);
-        return true;
+async function writePoint(stores, point, change, actor) {
+    const hasTab = !!actor?.session && actor.session !== 'none';
+    let isWritten = true;
+    const written = await changeState(stores, {
+        tree: point.tree,
+        at: point.at,
+        how: hasTab ? 'own' : 'inPlace',
+        actor: actor ?? { user: '', session: null },
+        change: async () => {
+            const held = await listHere(stores.chats, point);
+            isWritten = !change.unless?.(held);
+            if (!isWritten) return [];
+            return heldChanges(held, changed(held, change)).map(({ key, value }) =>
+                value === undefined ? { key } : { key, value: heldValue(value), again: true },
+            );
+        },
     });
+    if (!written.ok) throw new Error(refusedFor(written.reason).refused);
+    return isWritten;
 }
 
 /**

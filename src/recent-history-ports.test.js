@@ -84,22 +84,30 @@ test('a person\'s picture is cropped and has a still when animated', async () =>
 test('people whose characters are deleted keep their names, for good too', async () => {
     const [aria, ben] = [await character('Aria'), await character('Ben')];
     await send(await start([aria, ben]), ['hi']);
-    const names = async () => (await entries())[0].chat.people.map(person => person.name);
-    await deleteCharacters(at.store, at.directories, [aria], { actor });
+    const names = async () => (await entries())[0].chat.people.map((person) => person.name);
+    await deleteCharacters(at.store, at.directories, [aria], {
+        along: { alone: false, afterOthers: false, states: [], lorebooks: [] },
+        actor,
+    });
     assert.deepEqual(await names(), ['Aria', 'Ben']);
     await emptyBin(at.store, at.directories);
     assert.deepEqual(await names(), ['Aria', 'Ben']);
 });
 
-test('one chat\'s entries are of the history the tab is in', async () => {
-    const one = await start([await character('Aria')]);
-    const two = await start([]);
-    await send(one, ['in one']);
-    await send(two, ['in two']);
-    const texts = async (/** @type {bigint | null} */ tree) => (await ports.entries(context(TAB, tree), 'chat', null, 50))?.entries.map(e => e.message.text);
-    assert.deepEqual(await texts(one), ['in one']);
-    assert.deepEqual(await texts(two), ['in two']);
-    assert.equal(await texts(null), undefined);
+test('"from here" has the lines that begin as the tab\'s does', async () => {
+    const tree = await start([await character('Aria')]);
+    await send(tree, ['one']);
+    const begun = await send(tree, ['two']);
+    await send(tree, ['two, left'], begun);
+    await send(tree, ['two, now'], begun);
+    const list = async (/** @type {bigint | null} */ of) =>
+        (await ports.entries(context(TAB, of), 'line', null, 50))?.entries.map((e) => [
+            e.message.text,
+            e.others,
+            e.current,
+        ]);
+    assert.deepEqual(await list(tree), [['two, now', 1, true]]);
+    assert.equal(await list(null), undefined);
 });
 
 test('pins: newest first, with the message and bookmark as they are now, without what is in the bin', async () => {
@@ -117,10 +125,19 @@ test('pins: newest first, with the message and bookmark as they are now, without
         Date.now = now;
     }
     assert.ok((await at.store.chats.createBookmark({ tree, node_id: second, name: 'Named', actor })).ok);
-    const pinned = async () => (await ports.pinned(context(HOME))).map(p => [p.chat.history, p.message.text, p.label]);
-    assert.deepEqual(await pinned(), [[String(other), 'three', null], [String(tree), 'two', 'Named'], [String(tree), 'one', null]]);
+    const pinned = async () =>
+        (await ports.pinned(context(HOME))).map((p) => [
+            p.chat.history,
+            p.message.text,
+            ...p.bookmarks.map((b) => b.name),
+        ]);
+    assert.deepEqual(await pinned(), [
+        [String(other), 'three'],
+        [String(tree), 'two', 'Named'],
+        [String(tree), 'one'],
+    ]);
 
-    assert.ok((await at.store.chats.deleteTree({ tree: other, actor })).ok);
+    assert.ok((await at.store.chats.deleteStart({ tree: other, actor })).ok);
     assert.equal(await ports.pin(context(HOME), place(tree, first), false), null);
     assert.deepEqual(await pinned(), [[String(tree), 'two', 'Named']]);
     assert.equal(await ports.pin(context(HOME), place(other, elsewhere), false), null, 'a pin to what is gone can be taken away');
@@ -132,25 +149,18 @@ test('only a message of the history can be pinned', async () => {
     const message = await send(tree, ['one']);
     const other = await start([]);
     assert.equal(await ports.pin(context(HOME), place(other, message), true), 'That message is gone.');
-    assert.equal(await ports.pin(context(HOME), place(aria, message), true), 'That chat is gone.');
+    assert.equal(await ports.pin(context(HOME), place(aria, message), true), 'What you were at is gone.');
     assert.deepEqual(await ports.pinned(context(HOME)), []);
-});
-
-test('an entry has the bookmark at its message', async () => {
-    const tree = await start([]);
-    const message = await send(tree, ['one']);
-    const marks = async () => (await entries()).map(({ bookmark, label }) => [bookmark, label]);
-    assert.deepEqual(await marks(), [[null, null]]);
-    const made = await at.store.chats.createBookmark({ tree, node_id: message, name: 'Named', actor });
-    assert.ok(made.ok);
-    assert.deepEqual(await marks(), [[String(made.bookmark), 'Named']]);
 });
 
 test('a deleted line is no longer an entry', async () => {
     const tree = await start([]);
     const message = await send(tree, ['gone']);
     assert.ok((await at.store.chats.deleteLine({ tree, node_id: message, actor })).ok);
-    assert.deepEqual(await entries(), []);
+    assert.deepEqual(
+        (await entries()).filter((entry) => entry.message.nodeId !== null),
+        [],
+    );
 });
 
 test('finds characters of both lists by name for a new chat', async () => {

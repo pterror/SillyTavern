@@ -39,6 +39,29 @@ function displayedMessage(message) {
 }
 
 /**
+ * @param {DisplayedMacros[]} wanted
+ * @returns {DisplayedMacros[]} one per scope that has macros, each source once
+ */
+export function byScope(wanted) {
+    /** @type {Map<string, { scope: TextScope, sources: Set<string> }>} */
+    const scopes = new Map();
+    for (const { sources, scope } of wanted) {
+        if (!sources.length) continue;
+        const key = JSON.stringify([scope.speaker, scope.persona, scope.user]);
+        const same = scopes.get(key) ?? { scope, sources: new Set() };
+        for (const source of sources) same.sources.add(source);
+        scopes.set(key, same);
+    }
+    return [...scopes.values()].map(({ scope, sources }) => ({ scope, sources: [...sources] }));
+}
+
+/**
+ * @param {Record<string, any>[]} messages stored messages, swipes or greetings
+ * @returns {DisplayedMacros[]} as `byScope`
+ */
+export const macrosIn = messages => byScope(messages.map(displayedMessage));
+
+/**
  * Fills macros once per distinct scope.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {MacroPlace} place
@@ -46,23 +69,14 @@ function displayedMessage(message) {
  * @returns {Promise<ScopeValues[]>} one per scope that has macros
  */
 export async function scopeMacroValues(directories, place, wanted) {
-    /** @type {Map<string, { scope: TextScope, sources: Set<string> }>} */
-    const byScope = new Map();
-    for (const { sources, scope } of wanted) {
-        if (!sources.length) continue;
-        const key = JSON.stringify([scope.speaker, scope.persona, scope.user]);
-        const same = byScope.get(key) ?? { scope, sources: new Set() };
-        for (const source of sources) same.sources.add(source);
-        byScope.set(key, same);
-    }
-    if (!byScope.size) return [];
+    const scopes = byScope(wanted);
+    if (!scopes.length) return [];
     const { macroValuesIn } = await import('./endpoints/macros.js');
     /** @type {ScopeValues[]} */
     const scopeValues = [];
-    for (const { scope, sources } of byScope.values()) {
-        const list = [...sources];
-        const { values, about } = await macroValuesIn(directories, place, scope, list);
-        scopeValues.push({ ...scope, values: Object.fromEntries(list.map((source, i) => [source, values[i] ?? null])), ...(Object.keys(about).length ? { about } : {}) });
+    for (const { scope, sources } of scopes) {
+        const { values, about } = await macroValuesIn(directories, place, scope, sources);
+        scopeValues.push({ ...scope, values: Object.fromEntries(sources.map((source, i) => [source, values[i] ?? null])), ...(Object.keys(about).length ? { about } : {}) });
     }
     return scopeValues;
 }

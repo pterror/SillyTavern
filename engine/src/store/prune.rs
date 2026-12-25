@@ -196,8 +196,6 @@ impl Deriver for SubtreeDelete {
         }
         let parent = parent_of(view, r, &append)?;
         let to = destination(view, tree, r, parent)?;
-        let listed_at = if super::bin::is_hidden(view, tree)? { None } else { to };
-        super::hidden_lines::tabs_leave_line(view, out, tree, r, listed_at)?;
         tabs_leave(view, out, tree, r, to, chat::time_at(rec, 3))?;
         for (b, m, goes) in bookmarks_below(view, tree, r, parent)? {
             if goes {

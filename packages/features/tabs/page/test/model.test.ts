@@ -33,7 +33,7 @@ test("a tab closes only once what holds its session's closing settles", async ()
     const client = { view: () => () => list, send } as unknown as Client;
     const model = tabsModel({
         client,
-        old: { mayClose: () => true, failed: () => {}, shown: () => {} },
+        old: { failed: () => {}, shown: () => {} },
         pages: {},
         t: (said) => said,
     });

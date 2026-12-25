@@ -87,13 +87,13 @@ function mount(answer: { ok: true } | { ok: false; error: string } = { ok: true 
 test('offers the last chat tab or a chosen one, and sends the choice', async () => {
     const { host, sent } = mount();
     const picker = host.querySelector('[role=combobox]')!;
-    expect(nameOf(picker)).toBe('Chat tab');
+    expect(nameOf(picker)).toBe('For the tab');
     press(picker, 'ArrowDown');
     await vi.waitFor(() =>
         expect([...host.querySelectorAll('[role=option]')].map((option) => option.textContent)).toEqual([
-            'Last chat tab (Alice, Bob)',
+            'The tab used last (Alice, Bob)',
             'Alice, Bob',
-            'New chat',
+            'New tab',
         ]),
     );
     press(picker, 'ArrowDown');

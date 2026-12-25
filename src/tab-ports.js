@@ -4,7 +4,7 @@ import { copyTabStatements, pointOfSession } from './settings-places.js';
 import { schemaOf } from '../public/scripts/setting-schemas.js';
 import { lastUsedTab, useTab } from './tab-use.js';
 import { readWindow, windowHomes, writeWindow } from './windows.js';
-import { NO_CHAT, refusedFor } from './chat-refusals.js';
+import { NO_HISTORY, refusedFor } from './chat-refusals.js';
 import { chatsShown, historyNamed } from './chats-shown.js';
 import { beginAsked } from './point-changes.js';
 import { copyTabStates, deleteTabStates } from './tab-states.js';
@@ -56,10 +56,16 @@ export const tabPorts = {
     async goTo(user, session, history, at) {
         const { lib, chats } = await storeOf(user);
         const tree = await historyNamed(lib, history);
-        if (tree === null) return NO_CHAT;
+        if (tree === null) return NO_HISTORY;
         const actor = { user: user.handle, session };
         const went = at === undefined ? await chats.goBackTo(tree, actor) : await chats.goTo({ tree, node_id: at, actor });
         return went.ok ? null : refusedFor(went.reason).refused;
+    },
+    async isAt(user, session, history, at) {
+        const { chats } = await storeOf(user);
+        const tree = (await sessionOf(user, session))?.tree ?? null;
+        if (tree === null || String(tree) !== history) return false;
+        return at === undefined || await chats.landingOf(tree, { user: user.handle, session }) === at;
     },
     async startChat(user, session, start) {
         const begun = await beginAsked({ user, actsFor: session }, start);
@@ -76,9 +82,9 @@ export const tabPorts = {
         return tree === null ? null : String(tree);
     },
     async chatOf(user, session) {
-        const { lib, chats } = await storeOf(user);
-        const point = await pointOfSession(chats, session);
-        return point && (await chatsShown(lib, [point]))[0];
+        const store = await storeOf(user);
+        const point = await pointOfSession(store.chats, session);
+        return point && (await chatsShown(store, [point]))[0];
     },
     reading: () => openReading(),
 };

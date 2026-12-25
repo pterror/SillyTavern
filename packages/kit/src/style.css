@@ -194,6 +194,9 @@
 
     [data-kit='section'][data-collapsible] [data-part='title'] > button {
         all: unset;
+        display: inline-flex;
+        align-items: center;
+        gap: var(--st-space-2);
         cursor: pointer;
     }
 
@@ -482,6 +485,31 @@
     [role='switch'][data-checked]::after {
         inset-inline-start: auto;
         inset-inline-end: var(--st-space-1);
+        background: var(--st-accent);
+    }
+
+    [role='checkbox'] {
+        display: flex;
+        align-items: center;
+        gap: var(--st-space-2);
+        min-block-size: var(--st-line);
+        cursor: pointer;
+    }
+
+    [role='checkbox']::before {
+        content: '';
+        flex: none;
+        box-sizing: border-box;
+        inline-size: 1.25em;
+        aspect-ratio: 1;
+        border: var(--st-hairline) solid var(--st-border);
+        border-radius: var(--st-radius);
+        background: var(--st-control);
+    }
+
+    [role='checkbox'][data-checked]::before {
+        border: 0.35em solid var(--st-control);
+        outline: var(--st-hairline) solid var(--st-border);
         background: var(--st-accent);
     }
 
@@ -833,6 +861,21 @@
         color: var(--st-danger);
     }
 
+    [data-kit='media'] :is(img, video) {
+        display: block;
+        max-inline-size: 100%;
+        max-block-size: 40vh;
+    }
+
+    [data-kit='media'][data-small] :is(img, video) {
+        max-block-size: calc(var(--st-line) * 3);
+    }
+
+    [data-kit='media'] audio {
+        display: block;
+        max-inline-size: 100%;
+    }
+
     /* The feed scrolls itself and draws only the articles near the view, each placed absolutely where interact's
        layout puts it and measured at its own height. The browser's scroll anchoring is off: interact keeps what is in
        view in place itself (its scrollBy), and both would move it twice. */
@@ -841,6 +884,12 @@
         min-block-size: 0;
         overflow: auto;
         overflow-anchor: none;
+    }
+
+    /* As tall as all the articles, also those not drawn. Without a width a browser doesn't count it as something to
+       scroll to, and the feed could go to its end only a few articles at a time. */
+    [data-kit='feed'] [data-part='sizer'] {
+        min-inline-size: 1px;
     }
 
     [data-kit='feed'] [role='article'] {
@@ -863,6 +912,14 @@
         scroll-margin-block: 100vh;
     }
 
+    /* While unseen it takes no press, so a tap that shows it can't also press one of its buttons. */
+    [data-kit='feed']
+        [role='article']:not(:hover, :focus-within, :has([aria-expanded='true']))
+        [data-kit='row'][data-quiet] {
+        opacity: 0;
+        pointer-events: none;
+    }
+
     /* The strip of marks is beside the feed and as tall as it, a mark at its article's share of the order. */
     [data-kit='feed'] {
         block-size: 70vh;
@@ -872,11 +929,27 @@
         grid-template-rows: minmax(0, 1fr);
     }
 
+    [data-kit='feed'][data-follows],
+    [data-kit='stack']:has(> [data-kit='feed'][data-follows]) {
+        flex: 1;
+        block-size: auto;
+        min-block-size: 0;
+    }
+
+    /* The unseen tooltips of the last row's buttons would make it scroll, and focus there would move it all up. */
+    [data-kit='stack']:has(> [data-kit='feed'][data-follows]) {
+        overflow: clip;
+    }
+
     [data-kit='feed'] [data-part='heading'] {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         gap: var(--st-space-1);
+    }
+
+    [data-kit='feed'] [data-part='heading'] [data-kit='avatar'] {
+        inline-size: calc(var(--st-font) * 2.5);
     }
 
     [data-kit='feed'] [data-part='drag'] {

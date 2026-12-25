@@ -8,8 +8,9 @@ Lines marked (user) are the user's decisions. The rest follows from them or was 
 ## Aims
 
 - Personas are characters. Groups aren't a thing of their own. (user)
-- Characters can join and leave any chat at any point. (user)
-- History is states and links between them. No history belongs to a character. (user)
+- Any character can join or leave at any point. (user)
+- History is states and links between them. No history belongs to a character. (user) There are no chats: "the issue is the
+  'chat' which *we don't have*". (user)
 - Inventories, pregnancies, stats and the like must be possible without the app special-casing any of them. (user) So
   anything can have facts, points in the history hold them, and the app never knows what they mean.
 - Nothing loads a whole thing where a part is needed. (user) No operation returns "the character" or "all settings": a
@@ -17,24 +18,27 @@ Lines marked (user) are the user's decisions. The rest follows from them or was 
 
 ## Histories
 
-A history is a **start** and everything that follows it. Each point after the start is a message. A point says what it
-follows; several may follow the same one, and those are alternatives. A chat is the line from a point back to the start.
+A **state** is a moment: what was said there, and what it holds. It says which state it follows; several may follow the same
+one, and those are alternatives. A state that follows none is a **start**: it has no text, and holds who is there before
+anything is said. A **line** is a state and all those above it, up to the start. An **end** is a state that nothing follows.
+A history is a start with everything that follows it. That is only how states are stored and named, and nothing applies to
+"a history": everything ever begun with the same people is in one.
 
-- **The start has no text.** It holds who is there before anything is said. The greetings are the alternatives right after
-  it: those of everyone present, used or not. Chats begun from the same greeting part ways after it.
-- **A new chat** uses the start of an existing history when everything the start holds is equal, else it makes a new one.
-  If several are equal, it uses the one last used. A history with a name, a picture, tags or the favorite mark isn't used,
-  because the new chat would show them.
-- **Bringing someone in** changes the point one is at, so it holds on that branch from there on. Changing the people at an
-  empty start is choosing another start. The one left is erased if nothing was written there, no tab is there and
-  nothing describes it.
-- **A history can have a name, a picture, tags and a favorite mark,** as anything in the library can. They describe it.
-  They don't apply to anything in it.
+- **The start isn't special.** Whatever a state can have, any state can have.
+- **The greetings** are the alternatives right after a start: those of everyone present, used or not. Lines that begin with
+  the same greeting part ways after it.
+- **Two starts are the same state** only if everything they hold is the same, their name included. Beginning with some people
+  goes to the start that holds exactly them, and makes it if there is none. So a start with a note or a name is another one
+  than the plain one, and one gets there from the lists or from a line that began there. Starts of the user's old groups
+  aren't merged.
+- **A start that nothing follows** is erased when one leaves it, unless a tab is there or it holds more than people or unsent
+  text.
 
-### What a point holds
+### What a state holds
 
-What a point holds applies from there on, on that branch, until a later point changes it. Each item has a key of its own,
-so changing one leaves the others alone.
+What a state holds applies from there on, to everything that follows it, until a later state changes it. Each item has a key
+of its own, so changing one leaves the others alone. A name, a picture, tags and the favorite mark belong to the one state
+they are given to and apply to nothing that follows.
 
 | Item | Holds |
 |---|---|
@@ -51,6 +55,38 @@ so changing one leaves the others alone.
   only where there is none yet does the tab's setting decide.
 - How replies are chosen, whose definitions are sent, and how long until the next automatic reply are ordinary settings.
 
+### Changing a state
+
+A change applies to what one says it applies to, never silently to more. The user on what a change applies to: "ask and/or
+offer tools to change the selection to them (probably not or)"; on inserting, cutting and deleting messages: "all either
+branch or inplace". (user) So each change says which:
+
+- **In place:** the state itself changes, for every line that goes through it.
+- **Beside it:** a new state with the change stands beside the old one, and only the line one is on goes through it. What
+  follows moves along; what other lines go through too is copied. Beside a start, that is another start. The line's own old
+  states then go to the bin.
+
+The answer to a change says how many other lines go through the state, so that a page can ask first. It is the same for text,
+people, notes and settings, and at the start as anywhere. Beginning somewhere else, by choosing other people at a start that
+nothing follows, is no change but going to another start.
+
+### Finding states
+
+- What is listed for a character is the ends the character is or was in, latest first. Ends that split off at the same state
+  are one group, which shows its latest. Bookmarks mark the ends they are at. The list of everything and the list within a
+  line are the same list with another limit. Whether a tab was ever there doesn't matter.
+- A start that nothing follows is an end if it holds more than people, or unsent text.
+- A reply passed over for another, with nothing after it, is listed only if it has a bookmark.
+- A search shows every end it finds by itself, not grouped.
+- An end is shown under the nearest name and picture at or above it.
+- An end's time is when its message was written; a start's, when it was last changed.
+- **The last time and size of a character** are those of the states the character is or was in; of a history, of all its
+  states.
+- **A bookmark** stays at its state, or marks where its line has got to, if the user chose that. Such a one, at an end, goes
+  along with what is added there, and to another version when its state is passed over for one that nothing follows. Names
+  needn't be unique.
+- Replies being written, and automatic ones, belong to the state they answer.
+
 ### Messages
 
 Every message names its speaker by character id, the user's messages included. Nothing is worked out from whose history it
@@ -63,24 +99,27 @@ is, because it is nobody's, or from a name. A narrator's or unknown speaker's me
 - A character has whichever fields it has. One that was a persona has no greetings, for example.
 - **Characters and Personas are two lists** of the same kind of thing. A character is in the list it was made in or
   imported to, and can be in both without a copy. Being in a list doesn't limit what can be done with it: any character
-  can be played, and any can be brought into a chat.
+  can be played, and any can be brought in anywhere.
 - Where the played character's description goes in the prompt is a setting, and can be stated on a character.
-- A character's chats are those it is or was in, found by an index, newest first.
-- **Deleting a character** deletes the chats no other character is in, the user's own not counted. (user) A chat with others
-  in it stays, and keeps the character's messages and name, and its picture unless the user chooses otherwise. It goes when
-  the last of its characters does.
+- **Deleting a character:** what goes along "depends what the user's intent behind deleting a character is". (user) So nothing
+  is decided for them: they are shown what is linked to the character, and say what goes along. None of it is an answer too.
+  What stays keeps the character's messages and name, and the picture unless the user chooses otherwise. What is linked:
+  - states nobody else is in and that nothing with somebody else follows; apart from these, such states that follow from ones
+    someone else was in. Whoever the user only played doesn't count;
+  - states others are in too, or that something with others follows. These go only if named one by one;
+  - lorebooks the character links to.
 
 ## Deleting
 
-Characters, chats, lorebooks and entries go to a recycle bin when they are deleted, and come back from it as they were: a
-character with the chats deleted with it, an entry with its places. The bin shows what is in it and how much space it
-takes. Only the user empties it, all of it or one thing.
+Characters, states, lorebooks and entries go to a recycle bin when they are deleted, and come back from it as they were: a
+character with all that went along, an entry with its places. A state goes with what follows it. The bin shows what is in it
+and how much space it takes. Only the user empties it, all of it or one thing.
 
 ## Lorebooks and entries
 
 - An entry has an id of its own. A lorebook lists entries, each with its place in that lorebook and the number upstream's
   format needs. The same entry can be in several.
-- **Editing an entry that is in several** works as editing a message that several chats share does: there is one action to
+- **Editing an entry that is in several** works as changing a state that several lines share does: there is one action to
   change it wherever it is, and one to change it only here, which puts a copy in its place in this lorebook and leaves the
   others alone. (user: not unconditionally everywhere) The editor shows where else it is.
 - **Taking an entry out of a lorebook** and **deleting it** are two actions. Taken out of the last thing that holds it, it
@@ -95,10 +134,10 @@ takes. Only the user empties it, all of it or one thing.
 
 ## Store
 
-- **State at a point:** an index by history, key and change gives the points where a key changes. The ones above a point are
+- **What a state holds:** an index by history, key and change gives the states where a key changes. The ones above a state are
   found by depth, without reading the messages between. Values that replies change often are found by walking up instead.
-- **A character's chats:** an index by character, last activity and end of the line. A message writes one entry for each
-  character present.
+- **Ends:** an index by time, and by history, state they split off at, and time. Adding or deleting a message changes only the
+  entries of the ends next to it. The same by character, with one entry for each character of the line.
 - When people change at an early point, the ends after it are updated in steps, with a mark that it is under way.
 - The log holds everything needed to make the rest again, order, positions and deletions included.
 
@@ -112,9 +151,9 @@ one beside it, and changes nothing in the old one. No code in the app reads the 
 | a character's or group's tree | a history with the same id |
 | a group's members | present from the start |
 | someone who left, but spoke | present from their first message to their last |
-| a group's name, picture, tags, favorite | the history's |
+| a group's name, picture, tags, favorite | the start's |
 | a group's settings and reply settings | stated at the start |
-| notes, lorebook, scenario and settings of a chat | held by the point they are set at now |
+| notes, lorebook, scenario and settings of a chat | held by the state they are set at now |
 | what an earlier conversion hung at the end of a chat | stays there; when it was set isn't known |
 | a persona | a character with a new id, in the Personas list; its lorebook becomes a linked one |
 | a persona's file name that a character also has | gets a new name |
@@ -124,8 +163,8 @@ one beside it, and changes nothing in the old one. No code in the app reads the 
 | `currentChat`, `conversationName`, `conversationActive`, chat variables, `setting:*`, `bundle:*` | dropped; nothing reads them |
 
 - Histories aren't merged, even where their starts are equal.
-- Settings of a member's other groups stop applying in a chat.
-- Ids stay, except where the table says otherwise. Activity keeps its order.
+- Settings of a member's other groups stop applying.
+- Ids stay, except where the table says otherwise. Where tabs once left isn't carried over; the lists don't need it.
 - What is ambiguous is listed in a report, never guessed. A run that only reports comes first.
 - Afterwards the script compares both stores: every message, its text, its place, its speaker and what applies at each end
   of a line.
@@ -136,11 +175,11 @@ one beside it, and changes nothing in the old one. No code in the app reads the 
 1. One place that works out who is present and reads what is needed of them, used by every backend.
 2. Who speaks next, and a round of replies, move from the page to the server, given who is present.
 
-**Then together,** since each names chats and people the way the others do:
+**Then together,** since each names states and people the way the others do:
 1. Engine: starts, the indexes, entries in several lorebooks.
-2. Server: chats addressed by a point, speakers on every message, personas in the library.
+2. Server: everything addressed by a state, speakers on every message, personas in the library.
 3. The conversion.
 4. A new chat page. The old one is built around one current character and goes. Until the new one is there, there is no
    working chat on this branch.
 
-**After:** the character list, tags, a list and search of chats across characters, and the remaining old pages.
+**After:** the character list, tags, a list and search of states across characters, and the remaining old pages.

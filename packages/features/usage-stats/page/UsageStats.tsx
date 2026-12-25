@@ -5,7 +5,7 @@ import { useTab } from '@st/page/app';
 import { text } from '@st/protocol/text';
 import type { Text } from '@st/protocol/text';
 import { VIEW } from '../protocol.ts';
-import type { Counts, Stats, StatsView } from '../protocol.ts';
+import type { Counts, Stats } from '../protocol.ts';
 
 const SECOND = 1000;
 
@@ -56,7 +56,7 @@ function Report(props: { report: Stats }): View {
             <Show when={oldStatsFile()}>
                 {(file) => (
                     <Note
-                        text={text`Your stats from before they were counted from your chats are kept in ${file()} in your data folder.`}
+                        text={text`Your stats from before they were counted from your messages are kept in ${file()} in your data folder.`}
                     />
                 )}
             </Show>
@@ -67,10 +67,6 @@ function Report(props: { report: Stats }): View {
 /** The stats the tab's view names: the user's, or a character's. */
 export function UsageStats(): View {
     const { client } = useTab();
-    const view = client.view<StatsView>(VIEW);
-    const shown = (): Stats | null => {
-        const current = view();
-        return current === undefined || current.of === null ? null : current;
-    };
-    return <Show when={shown()}>{(report) => <Report report={report()} />}</Show>;
+    const view = client.view<Stats>(VIEW);
+    return <Show when={view()}>{(report) => <Report report={report()} />}</Show>;
 }

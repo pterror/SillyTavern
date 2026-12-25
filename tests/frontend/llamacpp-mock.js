@@ -87,18 +87,20 @@ export function startLlamaCpp({ model = 'mock-llamacpp-model', reply = n => `Moc
  * @param {import('@playwright/test').Page} page
  * @param {string} name
  * @param {string} [greeting]
+ * @param {string} [other] a second greeting
  */
-export function createCharacter(page, name, greeting = 'Hello.') {
-    return page.evaluate(async ({ name, greeting }) => {
+export function createCharacter(page, name, greeting = 'Hello.', other) {
+    return page.evaluate(async ({ name, greeting, other }) => {
         // @ts-ignore
         const headers = stTest.context().getRequestHeaders({ omitContentType: true });
         const form = new FormData();
         form.set('ch_name', name);
         form.set('first_mes', greeting);
+        if (other !== undefined) form.set('alternate_greetings', other);
         const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
         if (!response.ok) throw new Error(`create failed: ${response.status}`);
         return response.text();
-    }, { name, greeting });
+    }, { name, greeting, other });
 }
 
 /**

@@ -159,11 +159,7 @@ export class FilterHelper {
      * @returns {boolean} Whether the entity is tagged with the given tag ID
      */
     isElementTagged(entity, tagId) {
-        const isCharacter = entity.type === 'character';
-        const lookupValue = isCharacter ? entity.item.avatar : String(entity.id);
-        const isTagged = isTagAssignedToKey(lookupValue, tagId);
-
-        return isTagged;
+        return isTagAssignedToKey(String(entity.id), tagId);
     }
 
     /**
@@ -265,7 +261,7 @@ export class FilterHelper {
 
             const fuzzySearchCharactersResults = fuzzySearchCharacters(searchValue, this.fuzzySearchCaches);
             const fuzzySearchGroupsResults = fuzzySearchGroups(searchValue, this.fuzzySearchCaches);
-            this.cacheScores(FILTER_TYPES.SEARCH, new Map(fuzzySearchCharactersResults.map(i => [`character.${i.item.avatar}`, i.score])));
+            this.cacheScores(FILTER_TYPES.SEARCH, new Map(fuzzySearchCharactersResults.map(i => [`character.${i.item.id}`, i.score])));
             this.cacheScores(FILTER_TYPES.SEARCH, new Map(fuzzySearchGroupsResults.map(i => [`group.${i.item.id}`, i.score])));
         }
 

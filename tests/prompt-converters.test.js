@@ -101,185 +101,70 @@ describe('convertTextCompletionPrompt', () => {
 
 
 describe('calculateClaudeBudgetTokens', () => {
-    test('missing effort returns null for both model kinds', () => {
-        expect(mod.calculateClaudeBudgetTokens(8192, undefined, true, true)).toBeNull();
-        expect(mod.calculateClaudeBudgetTokens(8192, undefined, true, false)).toBeNull();
+    test.each([
+        [undefined, null],
+        ['auto', null],
+        ['min', 'low'],
+        ['low', 'low'],
+        ['medium', 'medium'],
+        ['high', 'high'],
+        ['max', 'max'],
+    ])('adaptive model (Opus 4.6+): %s is %p', (effort, expected) => {
+        expect(mod.calculateClaudeBudgetTokens(8192, effort, true, true)).toBe(expected);
     });
 
-    describe('adaptive model (Opus 4.6+)', () => {
-        test('auto returns null', () => {
-            expect(mod.calculateClaudeBudgetTokens(8192, 'auto', true, true)).toBeNull();
-        });
-
-        test('min returns "low"', () => expect(mod.calculateClaudeBudgetTokens(8192, 'min', true, true)).toBe('low'));
-        test('low returns "low"', () => expect(mod.calculateClaudeBudgetTokens(8192, 'low', true, true)).toBe('low'));
-        test('medium returns "medium"', () => expect(mod.calculateClaudeBudgetTokens(8192, 'medium', true, true)).toBe('medium'));
-        test('high returns "high"', () => expect(mod.calculateClaudeBudgetTokens(8192, 'high', true, true)).toBe('high'));
-        test('max returns "max"', () => expect(mod.calculateClaudeBudgetTokens(8192, 'max', true, true)).toBe('max'));
-    });
-
-    describe('traditional model', () => {
-        test('auto returns null', () => {
-            expect(mod.calculateClaudeBudgetTokens(8192, 'auto', true, false)).toBeNull();
-        });
-
-        test('min returns 1024 regardless of maxTokens', () => {
-            expect(mod.calculateClaudeBudgetTokens(100, 'min', true, false)).toBe(1024);
-            expect(mod.calculateClaudeBudgetTokens(100000, 'min', true, false)).toBe(1024);
-        });
-
-        test('low is 10% of maxTokens, floored to 1024', () => {
-            expect(mod.calculateClaudeBudgetTokens(50000, 'low', true, false)).toBe(5000);
-            // 10% of 5000 = 500, but floor is 1024
-            expect(mod.calculateClaudeBudgetTokens(5000, 'low', true, false)).toBe(1024);
-        });
-
-        test('medium is 25% of maxTokens', () => {
-            expect(mod.calculateClaudeBudgetTokens(40000, 'medium', true, false)).toBe(10000);
-        });
-
-        test('high is 50% of maxTokens', () => {
-            expect(mod.calculateClaudeBudgetTokens(40000, 'high', true, false)).toBe(20000);
-        });
-
-        test('max is 95% of maxTokens', () => {
-            expect(mod.calculateClaudeBudgetTokens(40000, 'max', true, false)).toBe(38000);
-        });
-
-        test('non-streaming caps at 21333', () => {
-            expect(mod.calculateClaudeBudgetTokens(100000, 'max', false, false)).toBe(21333);
-        });
-
-        test('streaming does not cap at 21333', () => {
-            expect(mod.calculateClaudeBudgetTokens(100000, 'max', true, false)).toBe(95000);
-        });
+    test.each([
+        [undefined, 8192, true, null],
+        ['auto', 8192, true, null],
+        ['min', 100, true, 1024],
+        ['min', 100000, true, 1024],
+        ['low', 50000, true, 5000],
+        ['low', 5000, true, 1024],
+        ['medium', 40000, true, 10000],
+        ['high', 40000, true, 20000],
+        ['max', 40000, true, 38000],
+        ['max', 100000, true, 95000],
+        ['max', 100000, false, 21333],
+    ])('budget model: %s of %d tokens, streaming %p, is %p', (effort, maxTokens, stream, expected) => {
+        expect(mod.calculateClaudeBudgetTokens(maxTokens, effort, stream, false)).toBe(expected);
     });
 });
 
 
 describe('calculateGoogleBudgetTokens', () => {
-    describe('Gemini 4 Argon thinking levels', () => {
-        test.each([
-            ['auto', null],
-            ['min', 'low'],
-            ['low', 'low'],
-            ['medium', 'medium'],
-            ['high', 'high'],
-            ['max', 'high'],
-        ])('%s maps to %s', (effort, level) => {
-            expect(mod.calculateGoogleBudgetTokens(8192, effort, 'gemini-4-argon')).toBe(level);
-        });
+    const EFFORTS = ['auto', 'min', 'low', 'medium', 'high', 'max'];
+    const LEVELS = [null, 'low', 'low', 'medium', 'high', 'high'];
+    const WITH_MINIMAL = [null, 'minimal', 'low', 'medium', 'high', 'high'];
+    const PRO = [null, 'low', 'low', 'low', 'high', 'high'];
+
+    test.each([
+        ['gemini-4-argon', LEVELS],
+        ['gemini-3.8-flash', LEVELS],
+        ['gemini-3.7-flash', LEVELS],
+        ['gemini-3.6-flash', WITH_MINIMAL],
+        ['gemini-3.5-flash', WITH_MINIMAL],
+        ['gemini-3.5-flash-lite', WITH_MINIMAL],
+        ['gemini-3.1-flash-lite', WITH_MINIMAL],
+        ['gemini-3.1-flash-image', WITH_MINIMAL],
+        ['gemini-3-pro-image', PRO],
+        ['gemini-3.0-pro', PRO],
+    ])('thinking levels of %s', (model, levels) => {
+        expect(EFFORTS.map(effort => mod.calculateGoogleBudgetTokens(8192, effort, model))).toEqual(levels);
     });
 
-    test('returns null for unrecognized model', () => {
-        expect(mod.calculateGoogleBudgetTokens(8192, 'medium', 'gpt-4')).toBeNull();
-    });
-
-    describe('gemini-3 flash', () => {
-        test('auto returns null', () => expect(mod.calculateGoogleBudgetTokens(8192, 'auto', 'gemini-3.5-flash')).toBeNull());
-        test('min returns minimal', () => expect(mod.calculateGoogleBudgetTokens(8192, 'min', 'gemini-3.5-flash')).toBe('minimal'));
-        test('low returns low', () => expect(mod.calculateGoogleBudgetTokens(8192, 'low', 'gemini-3.5-flash')).toBe('low'));
-        test('medium returns medium', () => expect(mod.calculateGoogleBudgetTokens(8192, 'medium', 'gemini-3.5-flash')).toBe('medium'));
-        test('high returns high', () => expect(mod.calculateGoogleBudgetTokens(8192, 'high', 'gemini-3.5-flash')).toBe('high'));
-        test('max returns high', () => expect(mod.calculateGoogleBudgetTokens(8192, 'max', 'gemini-3.5-flash')).toBe('high'));
-    });
-
-    test('Gemini 3.7 Flash uses Gemini 3 thinking levels without minimal', () => {
-        expect(mod.calculateGoogleBudgetTokens(8192, 'auto', 'gemini-3.7-flash')).toBeNull();
-        expect(mod.calculateGoogleBudgetTokens(8192, 'min', 'gemini-3.7-flash')).toBe('low');
-        expect(mod.calculateGoogleBudgetTokens(8192, 'medium', 'gemini-3.7-flash')).toBe('medium');
-        expect(mod.calculateGoogleBudgetTokens(8192, 'max', 'gemini-3.7-flash')).toBe('high');
-    });
-
-    test('Gemini 3.8 Flash uses Gemini 3 thinking levels without minimal', () => {
-        expect(mod.calculateGoogleBudgetTokens(8192, 'auto', 'gemini-3.8-flash')).toBeNull();
-        expect(mod.calculateGoogleBudgetTokens(8192, 'min', 'gemini-3.8-flash')).toBe('low');
-        expect(mod.calculateGoogleBudgetTokens(8192, 'low', 'gemini-3.8-flash')).toBe('low');
-        expect(mod.calculateGoogleBudgetTokens(8192, 'max', 'gemini-3.8-flash')).toBe('high');
-    });
-
-    test('Gemini 3.6 Flash uses Gemini 3 thinking levels', () => {
-        expect(mod.calculateGoogleBudgetTokens(8192, 'auto', 'gemini-3.6-flash')).toBeNull();
-        expect(mod.calculateGoogleBudgetTokens(8192, 'min', 'gemini-3.6-flash')).toBe('minimal');
-        expect(mod.calculateGoogleBudgetTokens(8192, 'medium', 'gemini-3.6-flash')).toBe('medium');
-        expect(mod.calculateGoogleBudgetTokens(8192, 'max', 'gemini-3.6-flash')).toBe('high');
-    });
-
-    test('Gemini 3.5 Flash-Lite uses Gemini 3 thinking levels', () => {
-        expect(mod.calculateGoogleBudgetTokens(8192, 'auto', 'gemini-3.5-flash-lite')).toBeNull();
-        expect(mod.calculateGoogleBudgetTokens(8192, 'min', 'gemini-3.5-flash-lite')).toBe('minimal');
-        expect(mod.calculateGoogleBudgetTokens(8192, 'medium', 'gemini-3.5-flash-lite')).toBe('medium');
-        expect(mod.calculateGoogleBudgetTokens(8192, 'max', 'gemini-3.5-flash-lite')).toBe('high');
-    });
-
-    test('stable Gemini 3.1 Flash-Lite uses Gemini 3 thinking levels', () => {
-        expect(mod.calculateGoogleBudgetTokens(8192, 'min', 'gemini-3.1-flash-lite')).toBe('minimal');
-        expect(mod.calculateGoogleBudgetTokens(8192, 'medium', 'gemini-3.1-flash-lite')).toBe('medium');
-        expect(mod.calculateGoogleBudgetTokens(8192, 'max', 'gemini-3.1-flash-lite')).toBe('high');
-    });
-
-    test('stable Gemini 3 image models use Gemini 3 thinking levels', () => {
-        expect(mod.calculateGoogleBudgetTokens(8192, 'min', 'gemini-3.1-flash-image')).toBe('minimal');
-        expect(mod.calculateGoogleBudgetTokens(8192, 'max', 'gemini-3.1-flash-image')).toBe('high');
-        expect(mod.calculateGoogleBudgetTokens(8192, 'min', 'gemini-3-pro-image')).toBe('low');
-        expect(mod.calculateGoogleBudgetTokens(8192, 'max', 'gemini-3-pro-image')).toBe('high');
-    });
-
-    describe('gemini-3 pro', () => {
-        test('auto returns null', () => expect(mod.calculateGoogleBudgetTokens(8192, 'auto', 'gemini-3.0-pro')).toBeNull());
-        test('min returns low', () => expect(mod.calculateGoogleBudgetTokens(8192, 'min', 'gemini-3.0-pro')).toBe('low'));
-        test('low returns low', () => expect(mod.calculateGoogleBudgetTokens(8192, 'low', 'gemini-3.0-pro')).toBe('low'));
-        test('medium returns low', () => expect(mod.calculateGoogleBudgetTokens(8192, 'medium', 'gemini-3.0-pro')).toBe('low'));
-        test('high returns high', () => expect(mod.calculateGoogleBudgetTokens(8192, 'high', 'gemini-3.0-pro')).toBe('high'));
-        test('max returns high', () => expect(mod.calculateGoogleBudgetTokens(8192, 'max', 'gemini-3.0-pro')).toBe('high'));
-    });
-
-    describe('flash (non-gemini-3)', () => {
-        test('auto returns -1', () => {
-            expect(mod.calculateGoogleBudgetTokens(8192, 'auto', 'gemini-2.0-flash')).toBe(-1);
-        });
-
-        test('min returns 0', () => {
-            expect(mod.calculateGoogleBudgetTokens(8192, 'min', 'gemini-2.0-flash')).toBe(0);
-        });
-
-        test('caps at 24576', () => {
-            expect(mod.calculateGoogleBudgetTokens(500000, 'max', 'gemini-2.0-flash')).toBe(24576);
-        });
-    });
-
-    describe('flash-lite', () => {
-        test('min returns 0', () => {
-            expect(mod.calculateGoogleBudgetTokens(8192, 'min', 'gemini-2.0-flash-lite')).toBe(0);
-        });
-
-        test('floors at 512', () => {
-            expect(mod.calculateGoogleBudgetTokens(1000, 'low', 'gemini-2.0-flash-lite')).toBe(512);
-        });
-    });
-
-    describe('pro (non-gemini-3)', () => {
-        test('min returns 128', () => {
-            expect(mod.calculateGoogleBudgetTokens(8192, 'min', 'gemini-2.5-pro')).toBe(128);
-        });
-
-        test('floors at 128', () => {
-            expect(mod.calculateGoogleBudgetTokens(500, 'low', 'gemini-2.5-pro')).toBe(128);
-        });
-
-        test('caps at 32768', () => {
-            expect(mod.calculateGoogleBudgetTokens(500000, 'max', 'gemini-2.5-pro')).toBe(32768);
-        });
-    });
-
-    describe('model matching priority', () => {
-        // flash-lite must match before flash
-        test('flash-lite matches before flash', () => {
-            // flash-lite min = 0, flash min = 0 too, so use a differentiating case
-            // flash-lite low floors at 512, flash low does not
-            expect(mod.calculateGoogleBudgetTokens(1000, 'low', 'gemini-2.0-flash-lite')).toBe(512);
-            expect(mod.calculateGoogleBudgetTokens(1000, 'low', 'gemini-2.0-flash')).toBe(100);
-        });
+    test.each([
+        ['gpt-4', 'medium', 8192, null],
+        ['gemini-2.0-flash', 'auto', 8192, -1],
+        ['gemini-2.0-flash', 'min', 8192, 0],
+        ['gemini-2.0-flash', 'low', 1000, 100],
+        ['gemini-2.0-flash', 'max', 500000, 24576],
+        ['gemini-2.0-flash-lite', 'min', 8192, 0],
+        ['gemini-2.0-flash-lite', 'low', 1000, 512],
+        ['gemini-2.5-pro', 'min', 8192, 128],
+        ['gemini-2.5-pro', 'low', 500, 128],
+        ['gemini-2.5-pro', 'max', 500000, 32768],
+    ])('budget of %s at %s of %d tokens is %p', (model, effort, maxTokens, expected) => {
+        expect(mod.calculateGoogleBudgetTokens(maxTokens, effort, model)).toBe(expected);
     });
 });
 

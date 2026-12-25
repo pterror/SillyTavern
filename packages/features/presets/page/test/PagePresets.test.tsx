@@ -48,11 +48,11 @@ function mount(
         levels: [
             { level: 'default', name: null },
             { level: 'user', name: null },
-            { level: 'chat', name: null },
+            { level: 'here', name: null },
         ],
         places: { [PLACE]: members },
         switches,
-        range: { from: 'default', to: 'chat' },
+        range: { from: 'default', to: 'here' },
     });
     const presets: PresetsView = { all, builtIn: [] };
     const sent: { type: string; payload: unknown }[] = [];
@@ -64,6 +64,7 @@ function mount(
         view: <T,>(name: string) => (name === 'presets' ? () => presets : settings) as unknown as () => T | undefined,
         write: () => {},
         flush: async () => true,
+        keptView: () => ({ now: () => undefined, before: () => undefined }),
         sessionMoved: async () => {},
         reread: async () => {},
         version: () => 0,
@@ -108,8 +109,8 @@ const optionNames = (host: HTMLElement) =>
     [...host.querySelectorAll('[role=option]')].map((option) => option.textContent);
 
 test('switches on the picked preset at the top of the range and switches off the other one on there', async () => {
-    const { host, sent, recentKeys } = mount({ 'preset:local': 'chat', 'preset:p3': 'user' });
-    expect(notes(host)).toEqual(['Local on at Chat', 'Server 3 on at User']);
+    const { host, sent, recentKeys } = mount({ 'preset:local': 'here', 'preset:p3': 'user' });
+    expect(notes(host)).toEqual(['Local on: From here on', 'Server 3 on: User']);
     expect(nameOf(picker(host))).toBe('Switch on a preset');
     type(picker(host), 'Claude');
     await vi.waitFor(() => expect(optionNames(host)).toEqual(['Claude']));
@@ -126,7 +127,7 @@ test('switches on the picked preset at the top of the range and switches off the
 
 test('lists only the presets of the page, the recent ones first', async () => {
     const { host } = mount({}, undefined, ['p42', 'warm']);
-    expect(notes(host)).toEqual(['No preset on at Chat']);
+    expect(notes(host)).toEqual(['No preset on: From here on']);
     press(picker(host), 'ArrowDown');
     await vi.waitFor(() => expect(optionNames(host)[0]).toBe('Server 42'));
     expect(optionNames(host)).not.toContain('Warm');

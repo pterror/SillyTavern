@@ -503,6 +503,27 @@ pub fn produced(view: &View, m: u64) -> Result<Vec<(FieldRef, Option<Vec<u8>>)>,
     Ok(out)
 }
 
+/// `(key, value)` of each change that applies at message `m`, in order; value None once unset.
+pub fn holding(view: &View, m: u64) -> Result<Vec<(FieldRef, Option<Vec<u8>>)>, StoreError> {
+    let mut out = Vec::new();
+    for (c, active) in changes_at(view, Hang::Message(m))? {
+        if !active {
+            continue;
+        }
+        let l = change_loc(view, c)?.ok_or_else(|| StoreError::Entry(format!("change {c} has no record")))?;
+        let (r, _) = view.record(l.pos)?;
+        if !matches!(r.kind.name, "stateChange" | "stateCleared") {
+            continue;
+        }
+        let value = match &r.values[VALUE] {
+            Value::Text(t) => Some(t.clone()),
+            _ => None,
+        };
+        out.push((field(&r, 6).clone(), value));
+    }
+    Ok(out)
+}
+
 fn tree_at(view: &View, hang: Hang) -> Result<u64, StoreError> {
     match hang {
         Hang::Tree(t) => Ok(t),
@@ -591,6 +612,13 @@ pub struct Stated {
 /// A key with more changes than this in its history is looked for from the point up first: what replies change is found
 /// within a few messages.
 const FEW: usize = 256;
+/// Where in history `tree` keys starting with `prefix` are changed, reverted changes included.
+pub fn points(view: &View, tree: u64, prefix: &[u8]) -> Result<Vec<Hang>, StoreError> {
+    let mut p = of_key(tree, &FieldRef::Key(prefix.to_vec()));
+    p.truncate(p.len() - 2);
+    view.scan(&p, &key::prefix_end(&p), usize::MAX)?.iter().map(|(k, _)| Ok(parse_by_key(k)?.2)).collect()
+}
+
 /// How far up to look for such a key before reading all its changes.
 const NEAR: usize = 1024;
 
@@ -703,6 +731,9 @@ pub(super) fn reverted(view: &View, mut c: u64) -> Result<Option<(u64, FieldRef,
         }
         c = id(&rec, 1);
     };
+    if !matches!(rec.kind.name, "stateChange" | "stateCleared") {
+        return Ok(None);
+    }
     let hang = Hang::of(&rec);
     if let Hang::Message(m) = hang
         && super::chat::message_entry(view, m)?.is_none()
@@ -807,13 +838,15 @@ pub fn changes_at(view: &View, hang: Hang) -> Result<Vec<(u64, bool)>, StoreErro
 }
 
 static STATE_CHANGE: super::identity::Indexed = super::identity::Indexed(&StateChange);
+static STATE_REVERT: super::identity::Indexed = super::identity::Indexed(&StateRevert);
+static STATE_UNSET: super::identity::Indexed = super::identity::Indexed(&StateUnset);
 static STATE_CLEARED: super::identity::Indexed = super::identity::Indexed(&StateCleared);
 
 pub fn deriver(kind: &str) -> Option<&'static dyn Deriver> {
     Some(match kind {
         "stateChange" => &STATE_CHANGE,
-        "stateRevert" => &StateRevert,
-        "stateUnset" => &StateUnset,
+        "stateRevert" => &STATE_REVERT,
+        "stateUnset" => &STATE_UNSET,
         "stateCleared" => &STATE_CLEARED,
         _ => return None,
     })

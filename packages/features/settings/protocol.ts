@@ -261,17 +261,7 @@ export type LiveView = {
 
 // Cascade levels, broadest first. Each preset is its own level `preset:<key>`, placed where the cascade reads it: by default
 // broader than `user`. A preset no level switches on is placed broader still, so it remains editable.
-export const LEVELS = [
-    'default',
-    'model',
-    'user',
-    'device',
-    'world',
-    'character',
-    'bookmarks',
-    'chat',
-    'tab',
-] as const;
+export const LEVELS = ['default', 'model', 'user', 'device', 'world', 'character', 'bookmarks', 'here', 'tab'] as const;
 export type PresetLevel = `preset:${string}`;
 export type Level = (typeof LEVELS)[number] | PresetLevel;
 // `from` is the broader end.
@@ -296,8 +286,7 @@ function placed(present: readonly Level[]): Level[] {
 }
 
 // -1 for a preset not in `present`.
-export const positionOf = (level: Level, present: readonly Level[] = []): number =>
-    placed(present).indexOf(level);
+export const positionOf = (level: Level, present: readonly Level[] = []): number => placed(present).indexOf(level);
 
 // Levels of `present` within `range`, in `present` order.
 export const levelsIn = (range: LevelRange, present: readonly Level[]): Level[] => {

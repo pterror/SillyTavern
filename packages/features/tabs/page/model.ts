@@ -8,8 +8,6 @@ import { VIEW } from '../protocol.ts';
 import type { Direction, GridView, GroupView, ListView, Tab } from '../protocol.ts';
 
 export type OldPage = {
-    // Whether the tab may close now; if not, the legacy page tells the user why.
-    mayClose(tab: Tab): boolean;
     failed(message: string): void;
     // Called before a tab is shown, so whatever covers main closes.
     shown(): void;
@@ -64,7 +62,7 @@ export function tabsModel(options: {
     const title = (tab: Tab) => {
         if (tab.layout) return tab.layout.name;
         if (tab.kind === 'new') return t('New tab');
-        if (tab.kind === 'chat') return (tab.title && chatName(tab.title)) ?? t('New chat');
+        if (tab.kind === 'chat') return (tab.title && chatName(tab.title)) ?? t('New tab');
         const page = options.pages[tab.page ?? '']?.label ?? tab.page ?? '';
         return tab.subject === null ? page : `${page} · ${tab.subject}`;
     };
@@ -82,13 +80,9 @@ export function tabsModel(options: {
     // Sends a close once the closed tabs' surfaces have finished what holds it (`AppTab.holdClose`).
     const closeWhenSettled = (closed: readonly Tab[], type: string, payload: unknown) =>
         void closingSettled(closed.map((tab) => tab.session)).then(() => act(type, payload));
-    const mayClose = (list: ListView, tabs: readonly Tab[]) => {
-        const chat = tabs.find((tab) => tab.kind === 'chat');
-        return !chat || old.mayClose(chat);
-    };
     const close = (tab: Tab) => {
         const list = view();
-        if (!list || !mayClose(list, closedWith(list, tab))) return;
+        if (!list) return;
         const closed = closedWith(list, tab);
         if (closed.some((each) => each.id === list.active)) old.shown();
         closeWhenSettled(closed, 'tabs.close', { id: tab.id });
@@ -98,7 +92,7 @@ export function tabsModel(options: {
         old.shown();
         if (tab.id !== list?.active) void act('tabs.activate', { id: tab.id });
     };
-    // Mirrors the server's pick for `tabs.closeMany`, so the legacy page can veto closing its chat first.
+    // Mirrors the server's pick for `tabs.closeMany`, to wait for what holds the closing of those tabs.
     const closing = (list: ListView, many: Many) => {
         const group = many.which === 'all' ? many.group : list.tabs.find((tab) => tab.id === many.of)?.group;
         const tabs = group === undefined ? [] : tabsOf(list, group);
@@ -109,13 +103,12 @@ export function tabsModel(options: {
         const list = view();
         if (!list) return;
         const closed = closing(list, many).flatMap((tab) => closedWith(list, tab));
-        if (!mayClose(list, closed)) return;
         if (closed.some((tab) => tab.id === list.active)) old.shown();
         closeWhenSettled(closed, 'tabs.closeMany', many);
     };
     const closeGroup = (group: string) => {
         const list = view();
-        if (!list || !mayClose(list, tabsOf(list, group))) return;
+        if (!list) return;
         old.shown();
         closeWhenSettled(
             tabsOf(list, group).flatMap((tab) => closedWith(list, tab)),

@@ -12,6 +12,7 @@ import { deletedPictures, isDeletedPicture } from './deleted-pictures.js';
 import { originalOf } from './endpoints/thumbnails.js';
 import { presentJson, presentKey } from './held.js';
 import { FIELD, TYPE } from './library-codes.js';
+import { linkedShown } from './linked-to-characters.js';
 import { avatarPathOf } from './character-avatars.js';
 import { parseThumbnailUrl } from './thumbnail-urls.js';
 
@@ -43,20 +44,99 @@ async function chat(speakers, name) {
         ...records,
         { kind: 'entityCreate', entity: history, type: TYPE.history, key: `h${history}`, added: 1 },
         ...(name === undefined ? [] : [{ kind: 'textValue', entity: history, field: FIELD.name, text: name }]),
-        ...[...new Set(speakers)].map((id, i) => ({ kind: 'stateChange', id: chats.next.change++, tree: history, time: 1, author: 0, key: presentKey(id), value: presentJson(i, false), user: by })),
-        ...speakers.map((speaker, i) => ({ kind: 'messageAppend', id: messages[i], owner: history, speaker, time: 1, text: `Message ${messages[i]}`, flags: 0, user: by, ...(i === 0 ? {} : { parent: messages[i - 1] }) })),
+        ...[...new Set(speakers)].map((id, i) => ({
+            kind: 'stateChange',
+            id: chats.next.change++,
+            tree: history,
+            time: 1,
+            author: 0,
+            key: presentKey(id),
+            value: presentJson(i, false),
+            user: by,
+        })),
+        ...speakers.flatMap((speaker, i) => [
+            {
+                kind: 'messageAppend',
+                id: messages[i],
+                owner: history,
+                speaker,
+                time: 1,
+                text: `Message ${messages[i]}`,
+                flags: 0,
+                user: by,
+                ...(i === 0 ? {} : { parent: messages[i - 1] }),
+            },
+            { kind: 'keyMap', message: messages[i], key: Buffer.from(newSessionKey()) },
+        ]),
     ]);
+    while (!(await lib.store.chatQuery('linkedStates', { characters: speakers })).settled) await new Promise(setImmediate);
     return { history, messages };
 }
 
 const histories = async (/** @type {bigint[]} */ ids) => (await lib.entities(ids)).map(e => Boolean(e && !e.binned));
 
-test('a deleted character takes along the chats that only it is in, and comes back with them', async () => {
+const NOTHING = { alone: false, afterOthers: false, states: [], lorebooks: [] };
+
+test('a character isn\'t deleted before it is said what goes along, unless there is nothing', async () => {
+    const [ann, bea, cid] = [await make('Ann'), await make('Bo'), await make('Cid')];
+    const { history: own } = await chat([ann, ann]);
+    const { history: shared } = await chat([ann, bea]);
+    const { linked } = /** @type {any} */ (await deleteCharacters(store, directories, [ann], { actor }));
+    const { alone, afterOthers, shared: withOthers } = linkedShown(linked, 1);
+    assert.deepEqual([alone.states, afterOthers.states, withOthers.histories], [3, 0, [String(shared)]]);
+    assert.equal(await there(ann), true);
+    assert.deepEqual(await deleteCharacters(store, directories, [cid], { actor }), { histories: [], linked: null });
+
+    await deleteCharacters(store, directories, [ann], { along: NOTHING, keepPictures: false, actor });
+    assert.deepEqual([await there(ann), await histories([own, shared])], [false, [true, true]]);
+    const [{ people }] = await chatsShown(store, [{ tree: own, at: null }]);
+    assert.deepEqual(
+        people.map(({ name }) => name),
+        ['Ann'],
+    );
+    await emptyBin(store, directories);
+});
+
+test('messages with one character that follow others\' go along only if asked for, and those others are in only by name', async () => {
+    const [zoe, yan] = [await make('Zoe'), await make('Yan')];
+    const {
+        history,
+        messages: [first, , , last],
+    } = await chat([zoe, yan, zoe, zoe]);
+    const [atSecond, atThird] = [first + 1n, first + 2n];
+    const by = { user: 'u', session: newSessionKey() };
+    const [node] = /** @type {string[]} */ (await chats.externalIds([atThird]));
+    await chats.hold({ tree: history, at: node, unset: [presentKey(yan)], actor: by });
+    const { linked } = /** @type {any} */ (await deleteCharacters(store, directories, [zoe], { actor }));
+    const { alone, afterOthers } = linkedShown(linked, 1);
+    assert.deepEqual([alone.states, afterOthers.states], [0, 2]);
+
+    const messagesThere = async () => [...(await chats.stored([first, atSecond, atThird, last])).keys()];
+    const all = await messagesThere();
+    await deleteCharacters(store, directories, [zoe], { along: { ...NOTHING, alone: true }, actor });
+    assert.deepEqual(await messagesThere(), all);
+    assert.equal(await restoreFromBin(store, { entity: zoe }), 'ok');
+
+    await deleteCharacters(store, directories, [zoe], { along: { ...NOTHING, afterOthers: true }, actor });
+    assert.deepEqual(await messagesThere(), [first, atSecond]);
+    assert.equal((await listBin(store, { limit: 10 })).length, 1);
+    assert.equal(await restoreFromBin(store, { entity: zoe }), 'ok');
+    assert.deepEqual(await messagesThere(), all);
+
+    const done = await deleteCharacters(store, directories, [zoe], {
+        along: { ...NOTHING, alone: true, afterOthers: true, states: [{ history, at: null }] },
+        actor,
+    });
+    assert.deepEqual([done, await histories([history])], [{ histories: [history], linked: null }, [false]]);
+    await emptyBin(store, directories);
+});
+
+test('a deleted character takes along what is asked for, and comes back with it', async () => {
     const [ann, bea] = [await make('Ann'), await make('Bea')];
     const own = await chat([ann], 'A walk');
     const shared = await chat([ann, bea]);
-    const done = await deleteCharacters(store, directories, [ann], { actor });
-    assert.deepEqual(done, { histories: [own.history] });
+    const done = await deleteCharacters(store, directories, [ann], { along: { ...NOTHING, alone: true }, actor });
+    assert.deepEqual(done, { histories: [own.history], linked: null });
     assert.equal(await there(ann), false);
     assert.deepEqual(await histories([own.history, shared.history]), [false, true]);
 
@@ -76,11 +156,13 @@ test('a deleted character takes along the chats that only it is in, and comes ba
     assert.equal(await insideBin(store, { entity: ann }, { limit: 10 }), null);
 });
 
-test('characters deleted together take along the chats that only they share', async () => {
+test('characters deleted together take along what nobody else is in', async () => {
     const [cy, dee] = [await make('Cy'), await make('Dee')];
     const both = await chat([cy, dee]);
-    assert.deepEqual(await deleteCharacters(store, directories, [cy, dee, cy], { actor }), { histories: [both.history] });
-    assert.deepEqual((await listBin(store, { limit: 10 })).map(item => item.name).sort(), ['Cy', 'Dee']);
+    assert.deepEqual(
+        await deleteCharacters(store, directories, [cy, dee, cy], { along: { ...NOTHING, alone: true }, actor }),
+        { histories: [both.history], linked: null },
+    );
     assert.deepEqual(await deleteCharacters(store, directories, [cy], { actor }), { missing: [cy] });
     await emptyBin(store, directories);
     assert.deepEqual(await listBin(store, { limit: 10 }), []);
@@ -91,7 +173,13 @@ test('image files go when the bin is emptied, except where a chat that stays sho
     const [eve, flo, gus, hal] = [await make('Eve'), await make('Flo'), await make('Gus'), await make('Hal')];
     const { history } = await chat([eve, hal]);
     const other = await chat([flo, hal]);
-    const pictures = async () => (await chatsShown(lib, [history, other.history].map(tree => ({ tree, at: null })))).map(shown => shown.picture.images[0].url);
+    const pictures = async () =>
+        (
+            await chatsShown(
+                store,
+                [history, other.history].map((tree) => ({ tree, at: null })),
+            )
+        ).map((shown) => shown.picture.images[0].url);
     const shown = async () => {
         const [ofEve, ofFlo] = await pictures();
         assert.equal(ofFlo, 'img/ai4.png');
@@ -99,8 +187,8 @@ test('image files go when the bin is emptied, except where a chat that stays sho
         assert.equal(await avatarPathOf(lib, directories, 'Eve.png'), picture('Eve'));
         assert.notEqual(await avatarPathOf(lib, directories, 'Flo.png'), picture('Flo'));
     };
-    await deleteCharacters(store, directories, [eve], { actor });
-    await deleteCharacters(store, directories, [flo], { keepPictures: false, actor });
+    await deleteCharacters(store, directories, [eve], { along: NOTHING, actor });
+    await deleteCharacters(store, directories, [flo], { along: NOTHING, keepPictures: false, actor });
     await deleteCharacters(store, directories, [gus], { actor });
     const files = () => ['Eve', 'Flo', 'Gus'].map(name => fs.existsSync(picture(name)));
     assert.deepEqual(files(), [true, true, true]);

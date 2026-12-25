@@ -7,11 +7,12 @@ import { text } from '@st/protocol/text';
 import { Button } from './button.tsx';
 import { createSettle } from './field.tsx';
 import { focusesBy } from './focus.ts';
+import { Icon } from './icons.tsx';
 import { idOf } from './reference.ts';
 import { TextView } from './text.tsx';
 import { drawChild } from './view.ts';
 import type { Child } from './view.ts';
-import type { FormProps, GridProps, PageProps, ScrollProps, SectionProps, SplitProps } from './api.ts';
+import type { FormProps, GridProps, PageProps, RowProps, ScrollProps, SectionProps, SplitProps } from './api.ts';
 
 // Layout takes no spacing, sizes or alignment: every gap comes from the tokens by the container's role, and narrow
 // containers rearrange by container queries in style.css.
@@ -26,7 +27,11 @@ export const Stack = (props: { children?: Child }): JSX.Element => (
 );
 
 /** Children in a line that wraps. */
-export const Row = (props: { children?: Child }): JSX.Element => <div data-kit="row">{drawChild(props.children)}</div>;
+export const Row = (props: RowProps): JSX.Element => (
+    <div data-kit="row" data-quiet={props.quiet === true ? '' : undefined}>
+        {drawChild(props.children)}
+    </div>
+);
 
 /** Children as one run of text, wrapping as words do: a sentence holding names. */
 export const Inline = (props: { children?: Child }): JSX.Element => (
@@ -171,6 +176,7 @@ export function Section(props: SectionProps): JSX.Element {
             <div {...disclosure.propsOf(root)}>
                 <Dynamic component={tag} data-part="title">
                     <button {...disclosure.propsOf(trigger!)} type="button">
+                        <Icon name={open() ? 'down' : 'next'} />
                         <TextView text={props.title} />
                     </button>
                 </Dynamic>

@@ -1,7 +1,7 @@
 //! Messages in the recycle bin: lines (a message and all below it), and whole histories.
 //!
 //! Hiding a line takes its first message out of its list, and its bookmarks and the tabs in it out of the way, at once.
-//! What lists single messages (statistics, search, tips) follows in bounded background steps, which leave a mark on each
+//! What lists single messages (statistics, search, ends) follows in bounded background steps, which leave a mark on each
 //! message they have taken out. Restoring does the reverse, so either can take over where the other has got to.
 //! Until the steps are done, `doomed` knows what is hidden from the lines waiting.
 //!
@@ -24,10 +24,8 @@ use super::sessions;
 use crate::keyspace::val::{get_u64, put_u64};
 use crate::log::format::FieldRef;
 
-/// m → [line (first message + 1, 0 for a whole history), 1 if a leaf, its split's code, its activity]
+/// m → [line (first message + 1, 0 for a whole history)]
 pub const HIDDEN_MESSAGE: u64 = 46;
-/// (split's code, m): the `HIDDEN_MESSAGE`s that are leaves
-pub const HIDDEN_LEAF: u64 = 271;
 /// first message → [history, greeting group, what it stands after + 1 or 0]
 pub const HIDDEN_LINE: u64 = 47;
 /// (list, message + 1 or 0 for the front) → the hidden line right after it
@@ -136,45 +134,16 @@ pub fn any_pending(view: &View) -> Result<bool, StoreError> {
     Ok(!view.scan(&p, &key::prefix_end(&p), 1)?.is_empty())
 }
 
-fn mark(view: &View, m: u64) -> Result<Option<[u64; 4]>, StoreError> {
-    get_vals(view, &key::id(HIDDEN_MESSAGE, m))
+/// The line `m` is marked as in the bin with.
+fn mark(view: &View, m: u64) -> Result<Option<u64>, StoreError> {
+    Ok(get_vals::<1>(view, &key::id(HIDDEN_MESSAGE, m))?.map(|[line]| line))
 }
 
-fn put_mark(view: &View, out: &mut Out, m: u64, new: Option<[u64; 4]>) -> Result<(), StoreError> {
-    if let Some([_, 1, split, _]) = mark(view, m)? {
-        out.del(key::ids(HIDDEN_LEAF, split, m));
-    }
-    let k = key::id(HIDDEN_MESSAGE, m);
-    let Some(new) = new else {
-        out.del(k);
-        return Ok(());
-    };
-    if let [_, 1, split, _] = new {
-        out.put(key::ids(HIDDEN_LEAF, split, m), Vec::new());
-    }
-    out.put(k, varints(&new));
-    Ok(())
+pub fn message_gone(out: &mut Out, m: u64) {
+    out.del(key::id(HIDDEN_MESSAGE, m));
 }
 
-pub fn message_gone(view: &View, out: &mut Out, m: u64) -> Result<(), StoreError> {
-    put_mark(view, out, m, None)
-}
-
-/// Hidden leaves split at `gone`, which is being deleted, are split at `to` (`recent_history`'s code).
-pub fn split_gone(view: &View, out: &mut Out, gone: u64, to: u64) -> Result<(), StoreError> {
-    let p = key::id(HIDDEN_LEAF, gone + 1);
-    for (k, _) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
-        let m = get_u64(&k, &mut p.len()).ok_or_else(|| bad("hidden leaf key"))?;
-        if m != gone
-            && let Some([line, 1, _, activity]) = mark(view, m)?
-        {
-            put_mark(view, out, m, Some([line, 1, to, activity]))?;
-        }
-    }
-    Ok(())
-}
-
-/// Whether `m` is out of statistics, search and tips.
+/// Whether `m` is out of statistics, search and the lists of ends.
 pub fn is_marked(view: &View, m: u64) -> Result<bool, StoreError> {
     Ok(mark(view, m)?.is_some())
 }
@@ -195,8 +164,8 @@ pub fn is_hidden(view: &View, tree: u64, m: u64) -> Result<bool, StoreError> {
         }
     }
     match mark(view, m)? {
-        Some([0, ..]) => bin::is_hidden(view, tree),
-        Some([line, ..]) => is_line(view, line - 1),
+        Some(0) => bin::is_hidden(view, tree),
+        Some(line) => is_line(view, line - 1),
         None => Ok(false),
     }
 }
@@ -362,18 +331,6 @@ fn parent_now(view: &View, m: u64) -> Result<Option<u64>, StoreError> {
     parent_of(view, m, &append)
 }
 
-/// Lists the tabs in `r`'s line at `to`, and where they were as leaves until the background takes those out. Tabs that
-/// move on meanwhile then leave from `to`, however far the background is.
-pub fn tabs_leave_line(view: &View, out: &mut Out, tree: u64, r: u64, to: Option<u64>) -> Result<(), StoreError> {
-    let mut inside = Vec::new();
-    for (s, m) in super::recent_history::tabs_in(view, tree)? {
-        if prune::under(view, tree, r, m)? {
-            inside.push((s, m));
-        }
-    }
-    super::recent_history::tabs_left(view, out, tree, &inside, to)
-}
-
 pub fn hide(view: &View, out: &mut Out, r: u64, session: Option<u64>, at: Loc, time: i64) -> Result<(), StoreError> {
     let (_, append) = require_message(view, r)?;
     let tree = id(&append, APPEND_OWNER);
@@ -383,7 +340,6 @@ pub fn hide(view: &View, out: &mut Out, r: u64, session: Option<u64>, at: Loc, t
     let list = chat::list_of(view, r)?;
     let mut steps = Steps::new(view);
     steps.run(|v, o| sessions::restart_walks(v, o, tree))?;
-    steps.run(|v, o| tabs_leave_line(v, o, tree, r, to))?;
     steps.run(|v, o| prune::tabs_leave(v, o, tree, r, to, time))?;
     for (b, _, _) in prune::bookmarks_below(view, tree, r, parent)? {
         steps.run(|v, o| {
@@ -627,14 +583,13 @@ fn text(view: &View, m: u64) -> Result<Option<Vec<u8>>, StoreError> {
 
 fn hide_message(steps: &mut Steps, tree: u64, thing: Thing, m: u64, item: Option<Thing>) -> Result<(), StoreError> {
     let line = code(thing);
-    if let Some([was, ..]) = steps.run(|v, _| mark(v, m))? {
+    if let Some(was) = steps.run(|v, _| mark(v, m))? {
         if was == line {
             return Ok(());
         }
         // Marked by what it is in, whose restoring doesn't come here since the line is out of its list.
         show_message(steps, tree, m)?;
     }
-    let tip = steps.run(|v, o| super::recent_history::tip_hidden(v, o, tree, m))?;
     steps.run(|v, o| {
         let bytes = super::stats::removed(v, o, m)?;
         if let Some(item) = item {
@@ -643,40 +598,25 @@ fn hide_message(steps: &mut Steps, tree: u64, thing: Thing, m: u64, item: Option
         let t = text(v, m)?;
         chat::search_text(v, o, tree, m, t.as_deref(), None)?;
         super::greeting_index::remove_first_message(v, o, m)?;
-        let entry = tip.map_or([line, 0, 0, 0], |(split, activity)| [line, 1, split, activity]);
-        put_mark(v, o, m, Some(entry))
+        o.put(key::id(HIDDEN_MESSAGE, m), varints(&[line]));
+        Ok(())
     })
 }
 
 fn show_message(steps: &mut Steps, tree: u64, m: u64) -> Result<(), StoreError> {
-    let Some([_, tip, split, activity]) = steps.run(|v, _| mark(v, m))? else {
+    if steps.run(|v, _| mark(v, m))?.is_none() {
         return Ok(());
-    };
-    steps.run(|v, o| put_mark(v, o, m, None))?;
+    }
+    steps.run(|_, o| {
+        message_gone(o, m);
+        Ok(())
+    })?;
     steps.run(|v, o| {
         super::stats::added(v, o, m)?;
         let t = text(v, m)?;
         chat::search_text(v, o, tree, m, None, t.as_deref())?;
-        super::greeting_index::refresh_first_message(v, o, m, None, None, None)?;
-        super::recent_history::tip_shown(v, o, tree, m, (tip == 1).then_some((split, activity)))
+        super::greeting_index::refresh_first_message(v, o, m, None, None, None)
     })
-}
-
-/// A tab came to `m`, which may still have to be restored: it isn't a leaf then either.
-pub fn tab_came(view: &View, out: &mut Out, m: u64) -> Result<(), StoreError> {
-    if let Some([line, 1, ..]) = mark(view, m)? {
-        put_mark(view, out, m, Some([line, 0, 0, 0]))?;
-    }
-    Ok(())
-}
-
-/// The last tab at `m` was deleted: if `m` is in the bin, it comes back as a leaf. Returns whether it is.
-pub fn tab_gone(view: &View, out: &mut Out, m: u64, split: u64, activity: u64) -> Result<bool, StoreError> {
-    let Some([line, ..]) = mark(view, m)? else {
-        return Ok(false);
-    };
-    put_mark(view, out, m, Some([line, 1, split, activity]))?;
-    Ok(true)
 }
 
 /// One bounded step. What is being restored goes first, so that a step hiding what it is in finds it done; what was

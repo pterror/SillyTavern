@@ -11,7 +11,7 @@
 //! - `BY_CARD (t)`: `(card, item position, message)` for openings of item greetings; marked HELD while the opening
 //!   stands in for the greeting.
 //! - `STANDIN (t, group)`: the group's last opening, when it is linked to the greeting (`extra.greeting_id`) and has
-//!   exactly its text.
+//!   exactly its text, or was edited in its place there (`extra.greeting_edited`).
 //! - `GREETING_TREES (card, greeting, t)`: trees with openings of a greeting, so card changes can reach them.
 
 use super::StoreError;
@@ -48,6 +48,7 @@ const FIRST_MES_ITEM: u64 = 21;
 const DEFAULT_EPOCH: u64 = 23;
 const DEFAULT_POSITION: &[u8] = b"ext:greeting_default_position";
 const GREETING_ID: &[u8] = b"greeting_id";
+const GREETING_EDITED: &[u8] = b"greeting_edited";
 
 const GROUP_SPAN: u64 = 1 << 32;
 
@@ -258,12 +259,20 @@ pub fn greeting_rank(view: &View, card: &Card, i: u64, kind: Kind) -> Result<Opt
     })
 }
 
-fn message_link(view: &View, m: u64) -> Result<Option<u64>, StoreError> {
-    let Some(b) = view.get(&Owner::Message(m).value_key(&FieldRef::Key(GREETING_ID.to_vec())))? else {
+fn message_value<T>(view: &View, m: u64, field: &[u8], read: impl FnOnce(&[u8]) -> T) -> Result<Option<T>, StoreError> {
+    let Some(b) = view.get(&Owner::Message(m).value_key(&FieldRef::Key(field.to_vec())))? else {
         return Ok(None);
     };
     let (r, _) = view.record(parse_loc(&b)?.pos)?;
-    Ok(whole_number(bytes(&r, 2)))
+    Ok(Some(read(bytes(&r, 2))))
+}
+
+fn message_link(view: &View, m: u64) -> Result<Option<u64>, StoreError> {
+    Ok(message_value(view, m, GREETING_ID, whole_number)?.flatten())
+}
+
+fn is_true(json: &[u8]) -> bool {
+    json == b"true"
 }
 
 /// Message values being written, not yet in the view.
@@ -272,9 +281,11 @@ struct MessageWritten<'a> {
     m: u64,
     text: Option<Option<&'a [u8]>>,
     link: Option<Option<u64>>,
+    edited: Option<bool>,
 }
 
-/// Whether opening `m` is linked to group `g`'s greeting (at `kind`) and has exactly its text, after the given writes.
+/// Whether opening `m` is linked to group `g`'s greeting (at `kind`) and has exactly its text or was edited in its
+/// place, after the given writes.
 fn holds_with(
     view: &View,
     g: u64,
@@ -296,6 +307,13 @@ fn holds_with(
     };
     if link != Some(i) {
         return Ok(false);
+    }
+    let edited = match message_written.edited {
+        Some(edited) if mine => edited,
+        _ => message_value(view, m, GREETING_EDITED, is_true)?.unwrap_or(false),
+    };
+    if edited {
+        return Ok(true);
     }
     let Some(greeting) = greeting_text(view, c, i, kind, card_written)? else {
         return Ok(false);
@@ -499,7 +517,7 @@ fn message_written(view: &View, out: &mut Out, written: MessageWritten) -> Resul
 }
 
 pub fn message_text_written(view: &View, out: &mut Out, m: u64, now: Option<&[u8]>) -> Result<(), StoreError> {
-    message_written(view, out, MessageWritten { m, text: Some(now), link: None })
+    message_written(view, out, MessageWritten { m, text: Some(now), ..MessageWritten::default() })
 }
 
 pub fn message_value_written(
@@ -509,10 +527,13 @@ pub fn message_value_written(
     f: &FieldRef,
     now: Option<&[u8]>,
 ) -> Result<(), StoreError> {
-    if *f != FieldRef::Key(GREETING_ID.to_vec()) {
-        return Ok(());
-    }
-    message_written(view, out, MessageWritten { m, text: None, link: Some(now.and_then(whole_number)) })
+    let none = MessageWritten { m, ..MessageWritten::default() };
+    let written = match f {
+        FieldRef::Key(k) if k == GREETING_ID => MessageWritten { link: Some(now.and_then(whole_number)), ..none },
+        FieldRef::Key(k) if k == GREETING_EDITED => MessageWritten { edited: Some(now.is_some_and(is_true)), ..none },
+        _ => return Ok(()),
+    };
+    message_written(view, out, written)
 }
 
 /// Greeting `i` of card `c` changed from `was` to its state after `card_written`; updates every tree with openings

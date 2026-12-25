@@ -45,11 +45,11 @@ function mount(options: { switches?: Record<string, string>; recent?: string[]; 
         levels: [
             { level: 'default', name: null },
             { level: 'user', name: null },
-            { level: 'chat', name: data('Ivy') as Data | null },
+            { level: 'here', name: data('Ivy') as Data | null },
         ],
         places: {},
         switches: options.switches ?? {},
-        range: { from: 'default', to: 'chat' },
+        range: { from: 'default', to: 'here' },
     });
     const sent: { type: string; payload: unknown }[] = [];
     const client: Client = {
@@ -60,6 +60,7 @@ function mount(options: { switches?: Record<string, string>; recent?: string[]; 
         view: <T,>(name: string) => (name === 'presets' ? presets : settings) as unknown as () => T | undefined,
         write: () => {},
         flush: async () => true,
+        keptView: () => ({ now: () => undefined, before: () => undefined }),
         sessionMoved: async () => {},
         reread: async () => {},
         version: () => 0,
@@ -152,7 +153,7 @@ test('a chosen preset shows where it is on, switches on at the top of the range,
     expect(host.querySelector('[data-kit=facts]')?.textContent).toContain('Not for this tab');
     expect(drawnSettings.at(-1)).toEqual({ level: 'preset:warm', values: { 'chat/temperature': 1.2 } });
     expect(host.textContent).toContain('Settings of preset:warm');
-    press(theOne(host, 'switch', 'On at Chat (Ivy)'), 'Enter');
+    press(theOne(host, 'switch', 'On: From here on (Ivy)'), 'Enter');
     await settle();
     expect(sent.at(-1)).toEqual({ type: 'settings.switch', payload: { level: 'preset:warm', on: true } });
     expect(recentKeys()).toEqual(['warm']);
@@ -208,7 +209,7 @@ test('a refused switch is taken back and its reason shown at the switch', async 
     const { host } = mount({ answer: 'No room' });
     choose(host, 'warm');
     await settle();
-    const on = theOne(host, 'switch', 'On at Chat (Ivy)');
+    const on = theOne(host, 'switch', 'On: From here on (Ivy)');
     press(on, 'Enter');
     await vi.waitFor(() => expect(host.textContent).toContain('Not done: No room'));
     expect(on.getAttribute('aria-checked')).toBe('false');

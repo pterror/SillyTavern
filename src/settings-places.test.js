@@ -2,9 +2,20 @@ import assert from 'node:assert/strict';
 import { afterAll, test } from 'bun:test';
 
 import { emptyUser } from '../tests/converted-user.fixture.js';
+import { newSessionKey } from './chat-engine.js';
 import { TYPE } from './library-codes.js';
 import { lorebookKey, lorebookValue } from './held.js';
-import { DEVICE_FIELDS, changeDevice, chatListAt, deviceRecord, deviceSeen, listDevices, readPlaces, statingPlaces, writePlace } from './settings-places.js';
+import {
+    DEVICE_FIELDS,
+    changeDevice,
+    deviceRecord,
+    deviceSeen,
+    listDevices,
+    listHere,
+    readPlaces,
+    statingPlaces,
+    writePlace,
+} from './settings-places.js';
 import { LEVELS, ORDER, nameIs, resolveField, singles } from './settings-cascade.js';
 
 const user = await emptyUser('st-settings-places-test-');
@@ -22,8 +33,21 @@ const [first, second, aside] = [1001n, 1002n, 1003n];
     /** @type {object[]} */
     const records = [];
     const { user: by } = await chats.actorIds(actor, records);
-    const say = (/** @type {bigint} */ id, /** @type {bigint} */ parent) => ({ kind: 'messageAppend', id, owner: history, speaker: bob, time: 1, text: String(id), flags: 0, user: by, ...(parent ? { parent } : {}) });
-    await lib.store.commit([...records, say(first), say(second, first), say(aside, first)]);
+    const say = (/** @type {bigint} */ id, /** @type {bigint} */ parent) => [
+        {
+            kind: 'messageAppend',
+            id,
+            owner: history,
+            speaker: bob,
+            time: 1,
+            text: String(id),
+            flags: 0,
+            user: by,
+            ...(parent ? { parent } : {}),
+        },
+        { kind: 'keyMap', message: id, key: Buffer.from(newSessionKey()) },
+    ];
+    await lib.store.commit([...records, ...say(first), ...say(second, first), ...say(aside, first)]);
 }
 const at = (/** @type {bigint | null} */ message) => ({ tree: history, at: message });
 const catalog = { preset: () => undefined };
@@ -34,22 +58,27 @@ const value = async (/** @type {import('./held.js').Point} */ point, /** @type {
 };
 
 test('a statement at a point holds below it on its branch only', async () => {
-    await writePlace(store, { level: 'chat' }, { set: { theme: 'top' } }, { actor, point: at(first) });
-    await writePlace(store, { level: 'chat' }, { set: { theme: 'two', other: 'x' } }, { actor, point: at(second) });
-    assert.deepEqual(await value(at(second), 'theme'), ['two', 'chat']);
-    assert.deepEqual(await value(at(aside), 'theme'), ['top', 'chat']);
+    await writePlace(store, { level: 'here' }, { set: { theme: 'top' } }, { actor, point: at(first) });
+    await writePlace(store, { level: 'here' }, { set: { theme: 'two', other: 'x' } }, { actor, point: at(second) });
+    assert.deepEqual(await value(at(second), 'theme'), ['two', 'here']);
+    assert.deepEqual(await value(at(aside), 'theme'), ['top', 'here']);
     assert.deepEqual(await value(at(null), 'theme'), ['user', 'user']);
-    await writePlace(store, { level: 'chat' }, { delete: ['theme'] }, { actor, point: at(second) });
+    await writePlace(store, { level: 'here' }, { delete: ['theme'] }, { actor, point: at(second) });
     assert.deepEqual(await value(at(second), 'theme'), ['user', 'user'], 'unset there');
-    assert.deepEqual(await value(at(aside), 'theme'), ['top', 'chat']);
-    assert.deepEqual(await chatListAt(chats, at(second)), singles({ other: 'x' }));
+    assert.deepEqual(await value(at(aside), 'theme'), ['top', 'here']);
+    assert.deepEqual(await listHere(chats, at(second)), singles({ other: 'x' }));
 });
 
 test('moving a statement in the list of a point states again only what has to be nearer', async () => {
-    await writePlace(store, { level: 'chat' }, { set: { a: 1, b: 2, c: 3 } }, { actor, point: at(aside) });
-    const held = await chatListAt(chats, at(aside));
-    await writePlace(store, { level: 'chat' }, { list: { move: { from: 0, to: 2, saw: held[0] } } }, { actor, point: at(aside) });
-    assert.deepEqual(await chatListAt(chats, at(aside)), [held[1], held[2], held[0], ...held.slice(3)]);
+    await writePlace(store, { level: 'here' }, { set: { a: 1, b: 2, c: 3 } }, { actor, point: at(aside) });
+    const held = await listHere(chats, at(aside));
+    await writePlace(
+        store,
+        { level: 'here' },
+        { list: { move: { from: 0, to: 2, saw: held[0] } } },
+        { actor, point: at(aside) },
+    );
+    assert.deepEqual(await listHere(chats, at(aside)), [held[1], held[2], held[0], ...held.slice(3)]);
 });
 
 test('a character states settings of its own, and is a place to write to', async () => {
@@ -57,7 +86,10 @@ test('a character states settings of its own, and is a place to write to', async
     assert.deepEqual(await value(at(first), 'voice'), ['bob', 'character']);
     assert.equal(await writePlace(store, { level: 'character', id: `character:${bob}` }, { set: { voice: 'no' }, unless: s => s.length > 0 }, { actor }), false);
     const { places } = await statingPlaces(store, { point: at(first), character: bob, places: [] });
-    assert.deepEqual(places, [{ level: 'chat', id: String(history) }, { level: 'character', id: `character:${bob}` }]);
+    assert.deepEqual(places, [
+        { level: 'here', id: String(history) },
+        { level: 'character', id: `character:${bob}` },
+    ]);
 });
 
 test('several lorebooks at a point, nearest first', async () => {
@@ -91,8 +123,14 @@ test('device record created on first statement; every level read', async () => {
     await writePlace(store, { level: 'tab', id: tab }, { set: { look: 'tab' } }, { actor });
     await writePlace(store, { level: 'character', id: `character:${bob}` }, { set: { look: 'character' } }, { actor });
     const places = await readPlaces(store, { session: tab, device, point: at(first), character: bob });
-    assert.deepEqual(places.map(p => p.level), ['tab', 'chat', 'character', 'world', 'device']);
-    assert.deepEqual(LEVELS.filter(l => places.some(p => p.level === l)), ['tab', 'chat', 'character', 'world', 'device']);
+    assert.deepEqual(
+        places.map((p) => p.level),
+        ['tab', 'here', 'character', 'world', 'device'],
+    );
+    assert.deepEqual(
+        LEVELS.filter((l) => places.some((p) => p.level === l)),
+        ['tab', 'here', 'character', 'world', 'device'],
+    );
     assert.equal(resolveField(places, 'look', catalog).level, 'tab');
     const later = resolveField([...places, { level: 'user', statements: [{ set: nameIs('look'), aspect: ORDER, value: ['device'] }] }], 'look', catalog);
     assert.deepEqual([later.value, later.level], ['device', 'device']);

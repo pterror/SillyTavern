@@ -166,14 +166,14 @@ test.describe('Backgrounds page', () => {
         await openPage(page);
         const pageTab = tabs(page).filter({ hasText: /^Backgrounds$/ });
         await expect(pageTab).toHaveAttribute('aria-selected', 'true');
-        await expect(backgroundsPage(page).getByRole('combobox', { name: 'Chat tab', exact: true })).toHaveValue(/Backdrop/);
+        await expect(backgroundsPage(page).getByRole('combobox', { name: 'For the tab', exact: true })).toHaveValue(/Backdrop/);
 
         await tabs(page).first().click();
         await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
         await openPage(page);
         await expect(tabs(page).filter({ hasText: 'Backgrounds' })).toHaveCount(1);
         await expect(pageTab).toHaveAttribute('aria-selected', 'true');
-        await expect(backgroundsPage(page).getByRole('combobox', { name: 'Chat tab', exact: true })).toHaveValue(/Backdrop/);
+        await expect(backgroundsPage(page).getByRole('combobox', { name: 'For the tab', exact: true })).toHaveValue(/Backdrop/);
     });
 
     test('#bg1 follows the background/name the active tab resolves', async ({ page }) => {
@@ -183,7 +183,7 @@ test.describe('Backgrounds page', () => {
         const chats = await anotherBackground(page, [own]);
 
         await openNewChat(page, 'Scenery');
-        await stateBackground(page, 'chat', chats);
+        await stateBackground(page, 'here', chats);
         await page.reload();
         await testSetup.awaitST({ page });
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${chats}`);
@@ -207,14 +207,14 @@ test.describe('Backgrounds page', () => {
         const chats = await anotherBackground(page, [own]);
 
         await openNewChat(page, 'Backstage');
-        await stateBackground(page, 'chat', chats);
+        await stateBackground(page, 'here', chats);
         const chatTab = tabs(page).filter({ hasText: 'Backstage' }).first();
         await chatTab.click();
         await expect(chatTab).toHaveAttribute('aria-selected', 'true');
         await openPage(page);
         await expect(backgroundsPage(page).getByRole('button', { name: 'Unset background', exact: true })).toBeVisible();
         await expect(systemThumb(page, own)).toHaveAttribute('aria-current', 'true');
-        await topHandleAt(page, 'chat');
+        await topHandleAt(page, 'here');
         await expect(systemThumb(page, chats)).toHaveAttribute('aria-current', 'true');
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${chats}`);
 

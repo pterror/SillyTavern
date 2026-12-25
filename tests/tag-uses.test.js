@@ -213,6 +213,14 @@ describe('import and export', () => {
         expect(await publicNames('c.png')).toEqual([]);
     });
 
+    test('cards brought in at once share the new tag they both state', async () => {
+        await writeCharacter('c.png', ['Shared']);
+        await writeCharacter('d.png', ['Shared']);
+        const [one, other] = await Promise.all(['c.png', 'd.png'].map(name => lib().tags.seedCardTags(things.id(name))));
+        expect(one.tagIds).toHaveLength(1);
+        expect(other.tagIds).toEqual(one.tagIds);
+    });
+
     test('a duplicate keeps the original switched uses', async () => {
         await makeTags(['a']);
         await writeCharacter('c.png');

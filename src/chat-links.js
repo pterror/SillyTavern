@@ -52,6 +52,12 @@ export async function chatReadsBook(directories, store, tree, actor, book) {
 }
 
 /**
+ * @param {import('./world-info/references.js').Link} link
+ * @returns {[number, number, string]}
+ */
+const linkOf = ({ from, to, entry }) => [from, to, String(entry)];
+
+/**
  * Entry-name matches in `texts` (newest first) for entries of `books`, using each world's matching rules. The texts
  * share a budget of `maxReads`. If the budget runs out mid-text, only the first text is answered, with
  * `complete: false` (found links are correct, later names may be missed); the others are omitted and the page
@@ -83,7 +89,7 @@ export async function linksOfTexts(references, books, texts, maxReads = CHAT_TEX
             }
         }
         if (!complete && i > 0) break;
-        const links = linksAmong(spans).map(/** @returns {[number, number, string]} */ link => [link.from, link.to, String(link.entry)]);
+        const links = linksAmong(spans).map(linkOf);
         links.forEach(([, , thing]) => things.add(thing));
         messages[nodeId] = { of: getStringHash(text), links, complete };
         if (!complete) break;
@@ -95,9 +101,42 @@ export async function linksOfTexts(references, books, texts, maxReads = CHAT_TEX
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./user-stores.js').UserStore} store
  */
-function referencesOf(directories, store) {
-    const globals = worldInfoGlobalsOf(readSettingsFor(directories, {}, ['world_info_settings']).world_info_settings);
-    return new References(store.lib, { defaults: matchDefaultsOf(globals) });
+const referencesOf = (directories, store) => new References(store.lib, { defaults: matchingOf(directories) });
+
+/**
+ * @param {import('./users.js').UserDirectoryList} directories
+ */
+const matchingOf = directories => matchDefaultsOf(worldInfoGlobalsOf(readSettingsFor(directories, {}, ['world_info_settings']).world_info_settings));
+
+/**
+ * What the links in a chat's texts depend on besides the texts and the lorebooks' entries.
+ * @typedef {{ books: bigint[], defaults: ReturnType<typeof matchDefaultsOf> }} LinkSources
+ */
+
+/**
+ * @param {import('./chat-request.js').ChatContext} chat
+ * @param {import('./held.js').Point} point
+ * @returns {Promise<LinkSources>} for a reply after `point`
+ */
+export const linkSources = async ({ directories, store }, point) => ({ books: await chatLorebooks(directories, store, point), defaults: matchingOf(directories) });
+
+/**
+ * @param {import('./user-stores.js').UserStore} store
+ * @param {LinkSources} sources
+ * @param {string[]} texts
+ * @returns {Promise<{ links: [number, number, string][][], entries: Record<string, LinkedEntry> }>} `links` by text
+ */
+export async function linksIn(store, { books, defaults }, texts) {
+    if (!books.length) return { links: texts.map(() => []), entries: {} };
+    const references = new References(store.lib, { defaults });
+    /** @type {import('./world-info/references.js').Link[][]} */
+    const spans = texts.map(() => []);
+    for (const book of books) {
+        const found = await references.spansInEach(book, 0n, texts, { maxReads: CHAT_TEXT_LINK_READS_PER_RESPONSE });
+        found?.forEach((of, i) => spans[i].push(...of.spans));
+    }
+    const links = spans.map(of => linksAmong(of).map(linkOf));
+    return { links, entries: await linkedEntries(store, [...new Set(links.flat().map(([, , thing]) => thing))]) };
 }
 
 /**

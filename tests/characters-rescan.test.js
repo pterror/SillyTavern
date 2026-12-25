@@ -57,7 +57,7 @@ describe('characters folder scan on watch start', () => {
         const { deleteCharacters } = await import('../src/bin.js');
         const lib = user.store.lib;
         const deleted = await lib.ids(TYPE.character, ['Bob.png', 'Cara.png']);
-        await deleteCharacters(user.store, user.directories, deleted, { actor: { user: 'u', session: null } });
+        await deleteCharacters(user.store, user.directories, deleted, { along: {}, actor: { user: 'u', session: null } });
         fs.writeFileSync(path.join(user.directories.characters, 'Cara.png'), await cardPng('New Cara'));
         fs.writeFileSync(path.join(user.directories.characters, 'Dropped.png'), await cardPng('Dropped'));
 

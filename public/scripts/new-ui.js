@@ -1,69 +1,103 @@
 import { start } from '/ui/entry.js';
 import { newUi, newUiStarted, setNewUi } from './new-ui-page.js';
 import { act, attachNewPage, followChatTab, homeSession, sessionHeaderValue } from './tab-session.js';
-import { translate } from './i18n.js';
+import { t, translate } from './i18n.js';
 import { isText, textString } from '../../packages/protocol/src/text.js';
 import { recentHistoryOldPage } from './recent-history.js';
-import { attributeMessagesToPersona } from './personas.js';
-import { adjustCrop } from './popup.js';
-import { ensureImageFormatSupported } from './utils.js';
+import { knownUserHandle } from './user.js';
+import { copyText, ensureImageFormatSupported } from './utils.js';
 import { countWithConnection } from './tokenizers.js';
-import { clearOpenChat, mayLeaveChat, openChatOwner, uncoverSheld } from '../script.js';
-import { accountStorage } from './util/AccountStorage.js';
+import { getRequestHeaders, name1, uncoverSheld } from '../script.js';
+import { shouldSendOnEnter } from './RossAscends-mods.js';
 import { forgetViewSession } from './view-state.js';
 import { charactersPage } from './characters-page.js';
+import { characterDeletionOldPage } from './character-deletion.js';
 import { userTextEditor, userTextReader } from './message-text.js';
+import { messageVoiceOf } from './chat-text/message-drawing.js';
 import { characterEditorPage } from './character-editor-page.js';
-
-/** Legacy accountStorage key for welcome-screen pins, from before the server stored them. */
-const OLD_PINS_KEY = 'pinnedChats';
+import { attachmentRefusal, storeAttachment } from './chats.js';
+import { sendGeneration, wholeReplyOf } from './generation-request.js';
 
 /** @type {string | null} Last `sessionHeaderValue()` seen by `chatTabChanged`. */
 let oldSession = null;
 
 /** @type {import('/ui/entry.js').StartOptions['tabs']} */
 const tabsOldPage = {
-    mayClose: () => mayLeaveChat(),
     failed: message => toastr.warning(message),
     shown: uncoverSheld,
-    chatTabChanged(session) {
+    chatTabChanged() {
         const now = sessionHeaderValue();
         if (now === oldSession) return;
         oldSession = now;
-        if (session === null && openChatOwner()) void clearOpenChat();
         if (newUiStarted()) void newUi().oldSessionMoved();
     },
     released: session => forgetViewSession(session),
 };
 
-/**
- * One-time migration of OLD_PINS_KEY pins to the server; the key is removed once the server accepts them.
- * @param {ReturnType<typeof start>} started
- */
-function takeOldPins(started) {
-    const kept = accountStorage.getItem(OLD_PINS_KEY);
-    if (kept === null) return;
-    /** @type {{ chat: { avatar: string } | { group: string }, nodeId: string }[]} */
-    const pins = [];
+/** @type {import('/ui/entry.js').StartOptions['chats']['query']} */
+async function query(type, payload) {
     try {
-        for (const pin of Object.values(JSON.parse(kept) ?? {})) {
-            if (typeof pin?.node_id !== 'string') continue;
-            if (typeof pin.group === 'string' && pin.group !== '') pins.push({ chat: { group: pin.group }, nodeId: pin.node_id });
-            else if (typeof pin.avatar === 'string' && pin.avatar !== '') pins.push({ chat: { avatar: pin.avatar }, nodeId: pin.node_id });
-        }
+        const response = await fetch(`/api/ui/${type}`, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(payload) });
+        return await response.json();
     } catch (error) {
-        console.warn('takeOldPins: unparseable pinnedChats, dropping', error);
+        console.error(`query ${type} failed:`, error);
+        return { ok: false, error: t`The server couldn't be reached.` };
     }
-    void started.takePins(pins).then(taken => {
-        if (taken.ok) accountStorage.removeItem(OLD_PINS_KEY);
-        else console.error('takeOldPins: server rejected pins:', taken.error);
-    });
+}
+
+/** @type {import('/ui/entry.js').StartOptions['chats']['post']} */
+async function post(path, body) {
+    try {
+        const response = await fetch(path, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
+        const value = await response.json().catch(() => null);
+        if (response.ok) return { ok: true, value };
+        return { ok: false, error: value?.error?.message ?? t`The server answered with an error (${response.status}).` };
+    } catch (error) {
+        console.error(`${path} failed:`, error);
+        return { ok: false, error: t`The server couldn't be reached.` };
+    }
+}
+
+/** @type {import('/ui/entry.js').StartOptions['chats']['attach']} */
+async function attach(file) {
+    const refusal = await attachmentRefusal(file);
+    if (refusal !== null) throw new Error(refusal);
+    return storeAttachment(file);
+}
+
+/** @type {import('/ui/entry.js').StartOptions['chats']['generated']} */
+async function generated(body) {
+    try {
+        const { stream, data } = await sendGeneration(body, new AbortController().signal);
+        const whole = stream ? await wholeReplyOf(stream) : data;
+        return whole?.reply?.mes ?? whole?.generated?.text ?? '';
+    } catch (error) {
+        throw new Error(/** @type {any} */ (error)?.error?.message ?? String(error));
+    }
+}
+
+/** @type {import('/ui/entry.js').StartOptions['chats']['importFile']} */
+async function importFile(file, into) {
+    const form = new FormData();
+    for (const [field, id] of Object.entries(into)) form.set(field, id);
+    form.set('file_type', file.name.split('.').at(-1)?.toLowerCase() ?? '');
+    form.set('user_name', name1);
+    form.set('avatar', file);
+    try {
+        const response = await fetch('/api/chats/import', { method: 'POST', headers: getRequestHeaders({ omitContentType: true }), body: form });
+        const value = await response.json().catch(() => null);
+        if (response.ok) return { ok: true, value };
+        return { ok: false, error: value?.error ?? t`The server answered with an error (${response.status}).` };
+    } catch (error) {
+        console.error('importFile failed:', error);
+        return { ok: false, error: t`The server couldn't be reached.` };
+    }
 }
 
 /**
- * @param {{ presets: import('/ui/entry.js').StartOptions['presets'], quietPrompt: (prompt: string) => Promise<string>, currentChat: () => ({ avatar: string } | { group: string } | null), alternatives: import('/ui/entry.js').StartOptions['swipes'], activations: import('/ui/entry.js').StartOptions['activations'], replies: import('/ui/entry.js').StartOptions['replies'], worldbuilding: import('/ui/entry.js').StartOptions['worldbuilding'], groupLists: import('/ui/entry.js').StartOptions['groupLists'], characterTags: import('/ui/entry.js').StartOptions['characterTags'], tagManager: import('/ui/entry.js').StartOptions['tagManager'], characterFields: import('/ui/entry.js').StartOptions['characterFields'], currentCharacter: () => string | null }} options
+ * @param {{ messages: ReturnType<typeof import('./chat-text/message-drawing.js').messageDrawing>, presets: import('/ui/entry.js').StartOptions['presets'], quietPrompt: (prompt: string) => Promise<string>, swipes: import('/ui/entry.js').StartOptions['swipes'], activations: import('/ui/entry.js').StartOptions['activations'], replies: import('/ui/entry.js').StartOptions['replies'], worldbuilding: import('/ui/entry.js').StartOptions['worldbuilding'], groupLists: import('/ui/entry.js').StartOptions['groupLists'], characterTags: import('/ui/entry.js').StartOptions['characterTags'], tagManager: import('/ui/entry.js').StartOptions['tagManager'], characterFields: import('/ui/entry.js').StartOptions['characterFields'], currentCharacter: () => string | null }} options
  */
-export function startNewUi({ quietPrompt, currentChat, swipes, activations, replies, worldbuilding, currentCharacter, presets, groupLists, characterTags, tagManager, characterFields }) {
+export function startNewUi({ messages, quietPrompt, swipes, activations, replies, worldbuilding, currentCharacter, presets, groupLists, characterTags, tagManager, characterFields }) {
     if (newUiStarted()) return newUi();
     const element = (/** @type {string} */ id) => {
         const found = document.getElementById(id);
@@ -83,16 +117,23 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, repl
         groupLists,
         act,
         home: homeSession,
+        account: knownUserHandle(),
         oldSession: sessionHeaderValue,
         tabs: tabsOldPage,
         characters: charactersPage,
         characterEditor: characterEditorPage,
         t: (text, key) => (isText(text) ? textString(text, { translate: (textKey) => translate(textKey) }) : translate(text, key ?? null)),
         quietPrompt,
-        currentChat,
+        chats: { query, post, importFile, attach, generated, copy: copyText, sendsOnEnter: shouldSendOnEnter, suggesting: messages.suggesting },
         swipes,
-        userText: userTextReader,
-        userTextEditor,
+        userText(host, voice) {
+            const message = messageVoiceOf(voice);
+            return message ? messages.reader(host, message) : userTextReader(host, voice);
+        },
+        userTextEditor(host, editing) {
+            const message = messageVoiceOf(editing.voice);
+            return message ? messages.editor(host, editing, message) : userTextEditor(host, editing);
+        },
         activations,
         replies,
         worldbuilding,
@@ -101,11 +142,18 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, repl
             failed: message => toastr.error(message),
         },
         recentHistory: recentHistoryOldPage,
+        characterDeletion: characterDeletionOldPage,
         personas: {
-            crop: (image, crop) => adjustCrop(image, crop),
-            // An Upload is a File: only the kit's chooseFiles makes one.
-            imageFile: async file => /** @type {any} */ (await ensureImageFormatSupported(/** @type {any} */ (file))),
-            attributeMessages: attributeMessagesToPersona,
+            async create(name, image) {
+                const form = new FormData();
+                form.set('ch_name', name);
+                form.set('list', 'personas');
+                // An Upload is a File: only the kit's chooseFiles makes one.
+                if (image) form.set('avatar', await ensureImageFormatSupported(/** @type {any} */ (image)));
+                const response = await fetch('/api/characters/create', { method: 'POST', headers: getRequestHeaders({ omitContentType: true }), body: form });
+                if (!response.ok) return { error: t`The persona was not made.` };
+                return { character: (await response.json()).character };
+            },
             countTokens: async text => (await countWithConnection([text])).counts[0] ?? null,
         },
         containers: {
@@ -126,13 +174,11 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, repl
             home: element('home_tab'),
             pageTabs: element('page_tabs'),
             chat: element('chat_tab'),
-            optionsButton: element('options_button'),
         },
     });
     oldSession = sessionHeaderValue();
     followChatTab(() => started.tabs.chatSession());
     setNewUi(started);
-    takeOldPins(started);
     characterFields.ready();
     const page = started;
     attachNewPage({ views: push => page.receive(push), connected: () => void page.reconnected() });

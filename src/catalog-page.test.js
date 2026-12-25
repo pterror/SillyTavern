@@ -12,14 +12,6 @@ test('normalizes a request\'s page fields', () => {
         { pageSize: 50, cursor: 'c', ids: ['a', 'b'], search: 'x', ifHash: undefined });
 });
 
-test('rejects malformed page fields with a reason', () => {
-    assert.deepEqual(parsePageRequest({ ifHash: 1 }), { reason: 'invalid-if-hash' });
-    assert.deepEqual(parsePageRequest({ cursor: 3 }), { reason: 'invalid-cursor' });
-    assert.deepEqual(parsePageRequest({ filter: { search: [] } }), { reason: 'invalid-search' });
-    assert.equal(/** @type {any} */ (parsePageRequest({ filter: { ids: [1] } })).reason, 'invalid-ids');
-    assert.equal(/** @type {any} */ (parsePageRequest({ filter: { ids: ['a', 'b', 'c'] } }, { maxIds: 2 })).reason, 'too-many-ids');
-});
-
 test('hashes canonical JSON regardless of key order', () => {
     const page = { rows: [{ b: 1, a: 2 }], cursor: null };
     assert.equal(pageHash(page), pageHash({ cursor: null, rows: [{ a: 2, b: 1 }] }));

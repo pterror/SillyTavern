@@ -52,7 +52,7 @@ function viewOf(over: Partial<SettingsView> = {}): SettingsView {
             { level: 'user', name: null },
             { level: 'device', name: data('Firefox on Linux') },
             { level: 'character', name: null },
-            { level: 'chat', name: null },
+            { level: 'here', name: null },
             { level: 'tab', name: null },
         ],
         range: { from: 'default', to: 'user' },
@@ -98,6 +98,7 @@ function stand(
         view: <T,>(name: string) => (name === LIVE_VIEW ? live : current) as unknown as () => T | undefined,
         write: () => {},
         flush: async () => true,
+        keptView: () => ({ now: () => undefined, before: () => undefined }),
         sessionMoved: async () => {},
         reread: async () => {},
         version: () => 0,
@@ -199,14 +200,14 @@ test("marks the chat's level and dims what the range leaves unset", () => {
     expect(above.host.querySelector('[data-field="temp_openai"]')?.getAttribute('data-settings-level')).toBe('unset');
 
     const chat = mount(
-        viewOf({ range: { from: 'default', to: 'chat' }, sources: { 'chat/temperature': 'chat' } }),
+        viewOf({ range: { from: 'default', to: 'here' }, sources: { 'chat/temperature': 'here' } }),
         () => <CcSamplers />,
     );
     chat.host.querySelector<HTMLButtonElement>('[data-field="temp_openai"] .settings_unset')?.click();
     flushSync();
     expect(chat.sent.at(-1)).toEqual({
         type: 'settings.unset',
-        payload: { setting: 'chat/temperature', level: 'chat' },
+        payload: { setting: 'chat/temperature', level: 'here' },
     });
 
     const user = mount(viewOf(), () => <CcSamplers />);
@@ -263,7 +264,7 @@ test('sends the range from the slider, which has a stop for each level the tab h
     const { host, sent } = mount(viewOf(), () => <LevelSlider />);
     expect(
         [...host.querySelectorAll('.settings_level_label')].map((label) => label.getAttribute('data-level')),
-    ).toEqual(['default', 'user', 'device', 'character', 'chat', 'tab']);
+    ).toEqual(['default', 'user', 'device', 'character', 'here', 'tab']);
     expect(host.querySelector('[data-level="device"]')?.textContent).toBe('This device (Firefox on Linux)');
     expect(host.querySelector('[data-level="character"] .settings_level_count')?.textContent).toBe('3');
     const to = host.querySelector<HTMLInputElement>('.settings_level_to');
@@ -549,8 +550,8 @@ test('names the statements that keep settings from settling on an order', () => 
         {
             settings: ['chat/temperature', 'chat/top_p'],
             statements: [
-                { level: 'chat' as const, at: 0, statement: { set: true, aspect: 'order', value: ['device'] } },
-                { level: 'preset:p1' as const, at: 2, statement: { set: true, aspect: 'order', value: ['chat'] } },
+                { level: 'here' as const, at: 0, statement: { set: true, aspect: 'order', value: ['device'] } },
+                { level: 'preset:p1' as const, at: 2, statement: { set: true, aspect: 'order', value: ['here'] } },
             ],
         },
     ];

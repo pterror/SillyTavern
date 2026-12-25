@@ -1,19 +1,55 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Feed as InteractFeed } from '@pterror/interact-solid/2/feed';
+import { feedLayout } from './feed-layout.ts';
 import { Icon } from './icons.tsx';
 import { useTextString } from './text.tsx';
 import { drawChild } from './view.ts';
 import type { FeedProps } from './api.ts';
 
-// How many articles interact reads at least per page; the articles are in memory, so the feed reads them all at
-// once, and windowing still draws only those near the view.
-const PAGE = 10;
 // How near the feed's top or bottom edge a drag scrolls it, and by how much per move, in CSS pixels.
 const EDGE = 40;
 const EDGE_STEP = 20;
 
 type Drop = { id: string; side: 'before' | 'after' };
+
+// How far from its end a feed still counts as at it, in CSS pixels.
+const END = 16;
+
+/** Keeps `feed` scrolled to its end while it was there before it grew; returns what stops it. */
+function followEnd(feed: HTMLElement): () => void {
+    let height = feed.scrollHeight;
+    let view = feed.clientHeight;
+    let atEnd = true;
+    const toEnd = () => {
+        feed.scrollTop = feed.scrollHeight;
+    };
+    const resized = () => {
+        if (feed.scrollHeight === height && feed.clientHeight === view) return;
+        height = feed.scrollHeight;
+        view = feed.clientHeight;
+        if (atEnd) toEnd();
+    };
+    // A scroll while the height changes is the feed keeping its place, not the reader leaving the end.
+    const scrolled = () => {
+        const near = feed.scrollHeight - feed.scrollTop - feed.clientHeight <= END;
+        if (near) atEnd = true;
+        else if (feed.scrollHeight === height && feed.clientHeight === view) atEnd = false;
+        else resized();
+    };
+    const grown = new MutationObserver(resized);
+    grown.observe(feed, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] });
+    const sized = new ResizeObserver(resized);
+    sized.observe(feed);
+    // Before interact's own listener, which draws and measures what came into view and so changes the height.
+    feed.addEventListener('scroll', scrolled, { passive: true, capture: true });
+    toEnd();
+    return () => {
+        grown.disconnect();
+        sized.disconnect();
+        feed.removeEventListener('scroll', scrolled, { capture: true });
+    };
+}
 
 /**
  * Articles in interact's feed (the APG feed pattern), each named by its title and holding its own controls; only
@@ -46,6 +82,15 @@ export function Feed(props: FeedProps): JSX.Element {
             else setOpened({ active: reveal.id });
         },
         { defer: true },
+    );
+
+    // Told by each feed drawn: revealing an article draws another.
+    createEffect(
+        () => (opened(), props.follows === true),
+        (follows) => {
+            const feed = feedElement();
+            return follows && feed ? followEnd(feed) : undefined;
+        },
     );
 
     const [drop, setDrop] = createSignal<Drop | null>(null);
@@ -111,7 +156,16 @@ export function Feed(props: FeedProps): JSX.Element {
     });
 
     return (
-        <div data-kit="feed" ref={(element: HTMLElement) => (root = element)}>
+        <div
+            data-kit="feed"
+            data-follows={props.follows === true ? '' : undefined}
+            ref={(element: HTMLElement) => (root = element)}
+            onFocusIn={(event) => props.onFocused?.(idOf(event.target.closest('[role=article]')))}
+            onFocusOut={(event) => {
+                if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)))
+                    props.onFocused?.(null);
+            }}
+        >
             <For each={[opened()]}>
                 {(start) => (
                     <InteractFeed
@@ -119,9 +173,7 @@ export function Feed(props: FeedProps): JSX.Element {
                             get items() {
                                 return items();
                             },
-                            get pageSize() {
-                                return Math.max(PAGE, items().length);
-                            },
+                            implementations: feedLayout(),
                             get label() {
                                 return string(props.label);
                             },

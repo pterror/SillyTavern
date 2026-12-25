@@ -1,117 +1,109 @@
-import { NO_CHAT, NO_MESSAGE } from './chat-refusals.js';
+import { NO_HISTORY, NO_MESSAGE } from './chat-refusals.js';
 import { chatsShown, historyNamed } from './chats-shown.js';
-import { pin, pins, unpin } from './pins.js';
+import { pin, pins, startPin, startPinned, unpin } from './pins.js';
+import { pointOfSession } from './settings-places.js';
 import { userStore } from './user-stores.js';
 
 /**
  * @typedef {import('@st/server-ui').User} User
- * @typedef {import('@st/recent-history/protocol').Place} Place
- * @typedef {import('@st/protocol/text').Data} Data
+ * @typedef {import('@st/recent-history/protocol').State} State
+ * @typedef {import('./chat-engine.js').ListRow} ListRow
+ * @typedef {import('./user-stores.js').UserStore} UserStore
  */
 
 /** @param {User} user */
 const storeOf = user => userStore(/** @type {any} */ (user.directories), user.handle);
 
 /**
- * @param {import('./chat-engine.js').HistoryMessage} m
+ * @param {import('./chat-engine.js').HistoryMessage | null} m null: a start
+ * @param {number | null} time
  * @returns {import('@st/recent-history/protocol').Message}
  */
-const historyMessageOf = m => ({
-    nodeId: m.node_id,
-    text: /** @type {Data} */ (m.mes),
-    name: /** @type {Data} */ (m.name),
-    role: m.is_system ? 'system' : m.is_user ? 'user' : 'assistant',
-    date: typeof m.send_date === 'string' || typeof m.send_date === 'number' ? m.send_date : null,
+const messageShown = (m, time) => ({
+    nodeId: m?.node_id ?? null,
+    text: /** @type {any} */ (m?.mes ?? ''),
+    name: /** @type {any} */ (m?.name ?? ''),
+    role: m?.is_system ? 'system' : m?.is_user ? 'user' : 'assistant',
+    date: typeof m?.send_date === 'string' || typeof m?.send_date === 'number' ? m.send_date : time,
 });
 
 /**
- * @param {import('./chat-engine.js').ChatEngine} chats
- * @param {bigint[]} messages
- * @returns {Promise<{ bookmark: string | null, label: Data | null }[]>} the first bookmark at each and its name
+ * @param {UserStore} store
+ * @param {Pick<ListRow, 'tree' | 'message' | 'time' | 'bookmarks'>[]} rows
+ * @returns {Promise<State[]>}
  */
-async function marksAt(chats, messages) {
-    const marks = await chats.bookmarkAt(messages);
-    const ids = marks.filter(mark => mark !== null);
-    /** @type {({ id: bigint, name: Data | null } | null)[]} */
-    const bookmarks = ids.length ? await chats.store.chatQuery('bookmarks', { ids }) : [];
-    const names = new Map(bookmarks.flatMap(b => (b ? [[b.id, b.name]] : [])));
-    return marks.map(mark => (mark === null ? { bookmark: null, label: null } : { bookmark: String(mark), label: names.get(mark) ?? null }));
-}
-
-/**
- * @param {Awaited<ReturnType<typeof storeOf>>} store
- * @param {{ tree: bigint, at: bigint }[]} places messages of the store
- */
-async function shownAt({ lib, chats }, places) {
-    const [shown, marks] = await Promise.all([chatsShown(lib, places), marksAt(chats, places.map(place => place.at))]);
-    return places.map((_, i) => ({ chat: shown[i], ...marks[i] }));
-}
-
-/**
- * @param {Awaited<ReturnType<typeof storeOf>>} store
- * @param {Place} place
- * @returns {Promise<{ tree: bigint, message: bigint } | { refused: string }>}
- */
-async function placeNamed({ lib, chats }, { history, at }) {
-    const tree = await historyNamed(lib, history);
-    if (tree === null) return { refused: NO_CHAT };
-    const message = await chats.messageOf(tree, at);
-    return message ? { tree, message: message.id } : { refused: NO_MESSAGE };
+async function statesShown(store, rows) {
+    const ids = await store.chats.messageIds(rows.map(({ message }) => message?.node_id ?? ''));
+    const shown = await chatsShown(
+        store,
+        rows.map(({ tree }, i) => ({ tree, at: ids[i] })),
+    );
+    return rows.map(({ message, time, bookmarks }, i) => ({
+        chat: shown[i],
+        message: messageShown(message, time),
+        bookmarks: /** @type {any} */ (bookmarks),
+    }));
 }
 
 /** @type {import('@st/recent-history/server').Ports} */
 export const recentHistoryPorts = {
     async entries(context, of, before, limit) {
-        if (of === 'chat' && !context.chat) return null;
         const store = await storeOf(context.user);
-        const page = await store.chats.recentHistory({ tree: of === 'chat' && context.chat ? BigInt(context.chat.tree) : null, before, limit });
-        const ids = /** @type {bigint[]} */ (await store.chats.messageIds(page.entries.map(e => e.message.node_id)));
-        const shown = await shownAt(store, page.entries.map((e, i) => ({ tree: e.tree, at: ids[i] })));
+        const { chats } = store;
+        const here = context.chat && (await pointOfSession(chats, context.actsFor));
+        if (of === 'line' && !here) return null;
+        const line = of !== 'line' || !here ? {} : {
+            tree: here.tree,
+            ...(here.at === null ? {} : { through: await chats.lineFirst(here.tree, here.at) }),
+        };
+        const { rows, next } = await chats.ends({ of: line, before, limit });
+        const [states, [at]] = await Promise.all([
+            statesShown(store, rows),
+            here?.at == null ? [null] : chats.externalIds([here.at]),
+        ]);
         return {
-            entries: page.entries.map((e, i) => ({
-                id: e.group ?? `at:${e.message.node_id}`,
-                group: e.group,
-                ...shown[i],
-                message: historyMessageOf(e.message),
-                split: e.split === null ? null : e.split.number === null ? { start: true } : { number: e.split.number },
-                leaves: e.leaves,
+            entries: rows.map(({ tree, group, split, others }, i) => ({
+                id: group,
+                ...states[i],
+                current: here?.tree === tree && states[i].message.nodeId === at,
+                split: split === null ? null : split.number === null ? { start: true } : { number: split.number },
+                others,
             })),
-            next: page.next,
+            next,
         };
     },
-    async leaves(context, group, before, limit) {
+    async ends(context, entry, before, limit) {
         const store = await storeOf(context.user);
-        const page = await store.chats.historyLeaves({ group, before, limit });
-        return { leaves: page.leaves.map(historyMessageOf), next: page.next };
+        const { rows, next } = await store.chats.endGroup({ group: entry, before, limit });
+        return { states: await statesShown(store, rows), next };
     },
     async pinned(context) {
         const store = await storeOf(context.user);
         const { lib, chats } = store;
-        const ids = (await chats.messageIds((await pins(lib)).map(p => p.nodeId))).filter(id => id !== null);
-        const stored = await chats.stored(ids);
-        /** @type {bigint[]} */
-        const trees = [...new Set([...stored.values()].map(m => m.owner))];
+        const pinned = await pins(lib);
+        const ids = await chats.messageIds(pinned.map(({ nodeId }) => nodeId));
+        const stored = await chats.stored(ids.filter((id) => id !== null));
+        const points = pinned.flatMap(({ nodeId }, i) => {
+            const [id, start] = [ids[i], startPinned(nodeId)];
+            const tree = start ?? (id === null ? undefined : stored.get(id)?.owner);
+            return tree === undefined ? [] : [{ tree, at: start === null ? id : null }];
+        });
+        const trees = [...new Set(points.map(({ tree }) => tree))];
         const histories = trees.length ? await lib.entities(trees, { fields: [], lists: [] }) : [];
-        const here = new Set(trees.filter((_, i) => histories[i] && (histories[i].damaged || !histories[i].binned)));
-        const places = ids.flatMap(at => {
-            const tree = stored.get(at)?.owner;
-            return here.has(tree) ? [{ tree, at }] : [];
-        });
-        const [messages, shown] = await Promise.all([chats.historyMessages(places.map(place => place.at)), shownAt(store, places)]);
-        return places.flatMap(({ at }, i) => {
-            const message = messages.get(at);
-            return message ? [{ ...shown[i], message: historyMessageOf(message) }] : [];
-        });
+        const there = new Set(trees.filter((_, i) => histories[i] && (histories[i].damaged || !histories[i].binned)));
+        return statesShown(store, await chats.rowsAt(points.filter(({ tree }) => there.has(tree))));
     },
-    async pin(context, place, pinned) {
-        const store = await storeOf(context.user);
+    async pin(context, { history, at }, pinned) {
+        const { lib, chats } = await storeOf(context.user);
+        const key = at ?? startPin(history);
         if (!pinned) {
-            await unpin(store.lib, place.at);
+            await unpin(lib, key);
             return null;
         }
-        const found = await placeNamed(store, place);
-        if ('refused' in found) return found.refused;
-        await pin(store.lib, place.at);
+        const tree = await historyNamed(lib, history);
+        if (tree === null) return NO_HISTORY;
+        if (at !== null && !(await chats.messageOf(tree, at))) return NO_MESSAGE;
+        await pin(lib, key);
         return null;
     },
     async find(user, query, limit) {

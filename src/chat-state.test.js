@@ -94,11 +94,7 @@ test('a reply that is written again keeps what each version changes', async () =
     const [r1] = (await append([reply], [gain], { sendKeys: ['k1'] })).node_ids;
     assert.deepEqual([await stateAt(r1), await stateAt(at)], [{ scene: 'road', gold: 1 }, { scene: 'road' }]);
 
-    await hold(r1, { mood: 'glad' });
-    const before = await nextIds();
     assert.deepEqual((await append([reply], [gain], { actor: tabB })).node_ids, [r1]);
-    const after = await nextIds();
-    assert.deepEqual([after.change, after.message], [before.change, before.message], 'what the user changed there makes it no other message');
 
     const [r2] = (await append([reply], [[{ key: 'gold', value: 2 }]])).node_ids;
     const [r3] = (await append([reply], [[]])).node_ids;
@@ -113,8 +109,11 @@ test('a reply that is written again keeps what each version changes', async () =
     assert.deepEqual(await nextIds(), settled);
     const chain = (await append([reply, userSays(you, 'You', 'I take it.')], [gain, [{ key: 'gold', value: 1 }, { key: 'took', value: true }]])).node_ids;
     assert.equal(chain[0], r1);
-    assert.deepEqual(await stateAt(chain[1]), { scene: 'road', gold: 1, mood: 'glad', took: true });
+    assert.deepEqual(await stateAt(chain[1]), { scene: 'road', gold: 1, took: true });
     assert.deepEqual(await produced(chain[1]), [{ key: 'took', value: 'true' }]);
+
+    await hold(r1, { mood: 'glad' });
+    assert.notDeepEqual((await append([reply], [gain])).node_ids, [r1], 'one that holds something else is another');
 });
 
 test('text, speaker, tool calls and what a message changes tell it from others', async () => {

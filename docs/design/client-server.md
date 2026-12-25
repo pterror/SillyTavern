@@ -38,8 +38,10 @@ One connection per window carries operations, answers and changes, both ways.
 
 - **Every change a page asks for has an id** the page makes. Sent again after a lost connection, it isn't done twice, and
   gets the answer it got the first time. A page never reports a failure for something that was done.
-- **Resuming:** the device says up to which position of the store's log it has everything. The server sends what came
-  after for what the device holds. If the log no longer tells, they compare versions.
+- **Resuming:** the device says which versions it has, by hash, and the server sends what differs. A hash can stand for
+  many things at once, as a block of messages does ([chat-page.md](chat-page.md#reading)), so saying it stays small. A
+  position in the store's log would say it in fewer bytes, but a device that keeps some chats and not others has no one
+  position up to which it has everything.
 - **A silent connection is noticed** by both sides and replaced without the user doing anything.
 - An answer to a change never arrives before the change itself is in what the page shows.
 
@@ -57,7 +59,7 @@ One connection per window carries operations, answers and changes, both ways.
 
 1. One connection with ids for changes and noticing silence, under the current views and actions. Each action also gets
    its own HTTP endpoint, in place of `POST /api/ui/action` and `/api/ui/query`.
-2. What a device keeps across reloads, and resuming from a log position.
+2. What a device keeps across reloads, and resuming from what it has. Built for chats.
 3. Operations that use each other's answers.
 4. Pending changes for the whole page, not control by control.
 5. Stored bytes sent as they are, with the store's new layout.

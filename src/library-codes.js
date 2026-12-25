@@ -6,7 +6,7 @@ export const TYPE = Object.freeze({
     regexScript: 25, dataBankFile: 28, modelTemplateBinding: 29, bookmarkSettings: 30,
     movingUiPreset: 31, serverHistory: 32, movingUiLayout: 33, device: 34, background: 35, personaImage: 36,
     userImage: 37, tabView: 38, nameStyle: 39, tabUse: 40, accountImage: 41, pin: 42, window: 43,
-    tabState: 44, preset: 45, promptSettings: 46,
+    tabState: 44, preset: 45, promptSettings: 46, messageEdits: 47,
 });
 
 export const HASH = Object.freeze({ identity: 0, content: 1, avatarIdentity: 3, animated: 4 });
@@ -55,6 +55,9 @@ export const TAG_ORDER_FIELD = '\u0001tagOrder';
 export const TAG_KEY_PREFIX = 'tag:';
 
 export const STATEMENT_PREFIX = 'stmt:';
+
+/** Prefix of per-bookmark `Statement[]` fields (`${BOOKMARK_FIELD}<bookmark id>`) on a history's bookmark settings. */
+export const BOOKMARK_FIELD = `${STATEMENT_PREFIX}settings:`;
 
 // Character field: which of the lists it is in, JSON array of `LISTS` values. Without it, in Characters.
 export const LISTS_FIELD = '\u0001lists';

@@ -4,11 +4,13 @@ const { characters, charactersStore, setOpenGroupId, setCharacterId, cacheCharac
 const { groups, groupsStore, retainCachedGroups } = await import('../public/scripts/group-store.js');
 retainCachedGroups(() => groups.map(group => group.id));
 
-const alpha = { avatar: 'alpha.png', name: 'Alpha' };
-const gamma = { avatar: 'gamma.png', name: 'Gamma' };
-const delta = { avatar: 'delta.png', name: 'Delta' };
+const alpha = { id: '1', name: 'Alpha' };
+const gamma = { id: '2', name: 'Gamma' };
+const delta = { id: '3', name: 'Delta' };
 
-const pair = { id: 'pair', name: 'Pair', members: ['alpha.png', 'gamma.png'] };
+const pair = { id: 'pair', name: 'Pair', members: [alpha.id, gamma.id] };
+
+const held = () => characters.map(character => character.name).sort();
 
 beforeEach(() => {
     setCharacterId(undefined);
@@ -16,7 +18,7 @@ beforeEach(() => {
     for (const group of [...groups]) groupsStore.remove(group.id);
     groupsStore.create(pair);
     for (const character of [...characters]) {
-        charactersStore.remove(character.avatar);
+        charactersStore.remove(character.id);
     }
     for (const character of [alpha, gamma, delta]) {
         charactersStore.create(character);
@@ -25,17 +27,18 @@ beforeEach(() => {
 
 describe('cacheCharacter', () => {
     test('caches a full card and rejects a shallow row', () => {
-        const full = { avatar: 'full.png', name: 'Full', description: 'd', shallow: false };
+        const full = { id: '4', name: 'Full', description: 'd', shallow: false };
+        const row = { id: '5', name: 'Row', shallow: true };
         expect(cacheCharacter(full)).toBe(full);
-        expect(charactersStore.get('full.png')).toBe(full);
+        expect(charactersStore.get(full.id)).toBe(full);
 
-        expect(() => cacheCharacter({ avatar: 'row.png', name: 'Row', shallow: true })).toThrow(TypeError);
-        expect(charactersStore.has('row.png')).toBe(false);
-        expect(() => setCharacterId({ avatar: 'row.png', name: 'Row', shallow: true })).toThrow(TypeError);
+        expect(() => cacheCharacter(row)).toThrow(TypeError);
+        expect(charactersStore.has(row.id)).toBe(false);
+        expect(() => setCharacterId(row)).toThrow(TypeError);
     });
 
     test('keeps a cached character when given its shallow row', () => {
-        expect(cacheCharacter({ avatar: 'gamma.png', name: 'Gamma', shallow: true })).toBe(gamma);
+        expect(cacheCharacter({ id: gamma.id, name: 'Gamma', shallow: true })).toBe(gamma);
     });
 });
 
@@ -44,25 +47,25 @@ describe('charactersStore retention', () => {
         jest.useFakeTimers();
         try {
             setOpenGroupId('pair');
-            setCharacterId('delta.png');
+            setCharacterId(delta.id);
             jest.advanceTimersByTime(5000);
-            expect(characters.map(character => character.avatar).sort()).toEqual(['alpha.png', 'delta.png', 'gamma.png']);
+            expect(held()).toEqual(['Alpha', 'Delta', 'Gamma']);
 
             setOpenGroupId(null);
             jest.advanceTimersByTime(5000);
-            expect(characters.map(character => character.avatar)).toEqual(['delta.png']);
+            expect(held()).toEqual(['Delta']);
         } finally {
             jest.useRealTimers();
         }
     });
 
-    test('keeps the avatars a retainCachedCharacters() callback returns', () => {
+    test('keeps the ids a retainCachedCharacters() callback returns', () => {
         jest.useFakeTimers();
-        const stop = retainCachedCharacters(() => ['gamma.png']);
+        const stop = retainCachedCharacters(() => [gamma.id]);
         try {
-            setCharacterId('alpha.png');
+            setCharacterId(alpha.id);
             jest.advanceTimersByTime(5000);
-            expect(characters.map(character => character.avatar).sort()).toEqual(['alpha.png', 'gamma.png']);
+            expect(held()).toEqual(['Alpha', 'Gamma']);
         } finally {
             stop();
             jest.useRealTimers();

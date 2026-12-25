@@ -16,6 +16,7 @@ import { deserializeQueryHashesBinary } from './query-hashes-binary.js';
  * @property {string} [world]
  * @property {string[]} [excludeIds]
  * @property {string[]} [ids]
+ * @property {('characters'|'personas')[]} [lists] default Characters
  * @property {boolean} [includeGroups]
  * @property {boolean} [group]
  * @property {string} [folder] 'none' (characters outside closed folders) or a closed folder's tag id; results then
@@ -252,37 +253,24 @@ async function postHashQuery(body) {
     return deserializeQueryHashesBinary(await response.arrayBuffer());
 }
 
+/** `filter.lists` for characters named by id, whichever list they are in. */
+const EVERY_LIST = ['characters', 'personas'];
+
 const BATCH_FIELDS_CHUNK_SIZE = 500;
 
-const HASH_MODE_BATCH_FIELDS = /** @type {const} */ (['name', 'thing', 'fav', 'tags', 'tag_ids', 'data', 'thumbnail', 'avatar_ref']);
+const HASH_MODE_BATCH_FIELDS = /** @type {const} */ (['id', 'avatar', 'name', 'thing', 'fav', 'tags', 'tag_ids', 'data', 'thumbnail', 'avatar_ref']);
 
 /**
- * @param {string[]} ids
- * @param {readonly string[]} fields
- * @returns {Promise<object[]>}
+ * @param {string[]} ids of characters and histories
+ * @returns {Promise<Record<string, any>[]>} without those that aren't there
  */
-async function fetchBatchFields(ids, fields) {
-    if (ids.length === 0) return [];
+async function fetchRows(ids) {
     const chunks = [];
     for (let i = 0; i < ids.length; i += BATCH_FIELDS_CHUNK_SIZE) {
         chunks.push(ids.slice(i, i + BATCH_FIELDS_CHUNK_SIZE));
     }
-    const chunkResults = await Promise.all(chunks.map(chunk => postJson('/api/characters/batch', { avatars: chunk, fields: [...fields] })));
-    return chunkResults.flat();
-}
-
-/**
- * @param {string[]} ids
- * @returns {Promise<object[]>}
- */
-async function fetchGroupBatchFields(ids) {
-    if (ids.length === 0) return [];
-    const chunks = [];
-    for (let i = 0; i < ids.length; i += BATCH_FIELDS_CHUNK_SIZE) {
-        chunks.push(ids.slice(i, i + BATCH_FIELDS_CHUNK_SIZE));
-    }
-    const chunkResults = await Promise.all(chunks.map(chunk => postJson('/api/groups/batch', { ids: chunk })));
-    return chunkResults.flat();
+    const rows = await Promise.all(chunks.map(chunk => postJson('/api/characters/batch', { ids: chunk })));
+    return rows.flat().map(({ item }) => item);
 }
 
 /**
@@ -362,8 +350,8 @@ export class CharacterRepository {
         const resident = this.peek(id);
         if (resident) return resident;
 
-        const result = await this.query({ ids: [id] }, undefined, 1, 1, ['rows']);
-        return result.rows?.find(row => !row.damaged);
+        const result = await this.query({ ids: [id], lists: EVERY_LIST }, undefined, 1, 1, ['rows']);
+        return result.rows?.map(row => normalizeQueryRow(row).item).find(item => !item.damaged);
     }
 
     /**
@@ -383,9 +371,10 @@ export class CharacterRepository {
 
         for (let start = 0; start < missing.length; start += QUERY_ALL_PAGE_SIZE) {
             const chunk = missing.slice(start, start + QUERY_ALL_PAGE_SIZE);
-            const fetched = await this.query({ ids: chunk }, undefined, 1, chunk.length, ['rows']);
+            const fetched = await this.query({ ids: chunk, lists: EVERY_LIST }, undefined, 1, chunk.length, ['rows']);
             for (const row of fetched.rows ?? []) {
-                if (!row.damaged) result.set(row.avatar, row);
+                const { item } = normalizeQueryRow(row);
+                if (!item.damaged) result.set(item.id, item);
             }
         }
         return result;
@@ -402,7 +391,7 @@ export class CharacterRepository {
         const response = await fetch('/api/characters/get', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({ avatar_url: id }),
+            body: JSON.stringify({ character: id }),
         });
         if (response.status === 404) {
             return undefined;
@@ -448,7 +437,7 @@ export class CharacterRepository {
             const response = await fetch('/api/characters/batch', {
                 method: 'POST',
                 headers: getRequestHeaders(),
-                body: JSON.stringify({ avatars: chunk, full: true }),
+                body: JSON.stringify({ ids: chunk, full: true }),
             });
             if (!response.ok) {
                 throw new CharacterQueryError(`/api/characters/batch failed with ${response.status}`, { status: response.status, reason: undefined, body: undefined });
@@ -457,10 +446,10 @@ export class CharacterRepository {
             const characters = await response.json();
             for (const character of characters) {
                 character.shallow = false;
-                if (!isFetchedTagIdsCurrent(character.avatar, fetchStamp)) {
+                if (!isFetchedTagIdsCurrent(character.id, fetchStamp)) {
                     delete character.tag_ids;
                 }
-                result.set(character.avatar, character);
+                result.set(character.id, character);
             }
         }
         return result;
@@ -728,21 +717,21 @@ export class CharacterRepository {
         hashRows.forEach((hr, i) => {
             const row = keys[i] === null ? undefined : storedQuery.get(/** @type {string} */ (keys[i]));
             if (row) {
-                result.set(hr.id, { avatar: hr.id, ...projectCachedCharacter(row), ...liveFieldsFromHashRow(hr), shallow: true });
+                result.set(hr.id, { ...projectCachedCharacter(row), ...liveFieldsFromHashRow(hr), shallow: true });
             } else {
                 staleRows.push(hr);
             }
         });
 
         if (staleRows.length > 0) {
-            const fetched = await fetchBatchFields(staleRows.map(hr => hr.id), HASH_MODE_BATCH_FIELDS);
-            const fetchedByAvatar = new Map(fetched.map(c => [c.avatar, c]));
+            const fetched = await fetchRows(staleRows.map(hr => hr.id));
+            const fetchedById = new Map(fetched.map(c => [String(c.id), c]));
             /** @type {{ key: string, row: Record<string, any> }[]} */
             const toKeep = [];
             for (const hr of staleRows) {
-                const partial = fetchedByAvatar.get(hr.id);
+                const partial = fetchedById.get(hr.id);
                 if (!partial) continue;
-                const merged = { ...partial, ...liveFieldsFromHashRow(hr), avatar: hr.id, shallow: true };
+                const merged = { ...partial, ...liveFieldsFromHashRow(hr), shallow: true };
                 result.set(hr.id, merged);
                 const key = characterRowKey(hr);
                 if (key !== null && !partial.damaged) toKeep.push({ key, row: projectCachedCharacter(merged) });
@@ -775,7 +764,7 @@ export class CharacterRepository {
         });
 
         if (staleRows.length > 0) {
-            const fetched = await fetchGroupBatchFields(staleRows.map(hr => hr.id));
+            const fetched = await fetchRows(staleRows.map(hr => hr.id));
             const fetchedById = new Map(fetched.map(g => [g.id, g]));
             /** @type {{ key: string, row: Record<string, any> }[]} */
             const toKeep = [];

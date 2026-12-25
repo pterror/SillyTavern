@@ -300,28 +300,21 @@ pub fn found(f: Found) -> Js {
     Js::Obj(o)
 }
 
-/// Rows of a list: kind, message, split, leaves, bookmark and key.
+/// Rows of a list: `chat_query::end_row` for an end, `message` and `cursor` for a bookmark; both with `bookmarks`.
 fn list_items(items: Vec<crate::store::chat_search::Item>) -> Js {
-    use crate::store::recent_history::{Entry, Listed};
+    use crate::store::chat_search::Listed;
     arr(items, |h| {
-        let (kind, split, leaves) = match h.listed {
-            Listed::Tip(Entry::At { .. }) => ("at", None, 0.0),
-            Listed::Tip(Entry::Group { split, leaves, .. }) => ("group", split, leaves as f64),
-            Listed::Bookmark { .. } => ("bookmark", None, 0.0),
+        let mut row = match &h.listed {
+            Listed::End(row) => crate::store::chat_query::end_row(row),
+            Listed::Bookmark(_) => vec![("message", big(h.at())), ("cursor", row_key(h.key()))],
         };
-        Js::Obj(vec![
-            ("kind", name(kind)),
-            ("message", big(h.at())),
-            ("split", big(split)),
-            ("leaves", Js::Num(leaves)),
-            ("bookmark", big(h.bookmark)),
-            ("key", row_key(h.listed.key())),
-        ])
+        row.push(("bookmarks", bigs(h.marks)));
+        Js::Obj(row)
     })
 }
 
-fn row_key((a, k, x): (u64, u64, u64)) -> Js {
-    bigs(vec![a, k, x])
+fn row_key(key: crate::store::chat_search::ListKey) -> Js {
+    bigs(key.to_vec())
 }
 
 pub fn found_in_list(p: crate::store::chat_search::ListPage) -> Js {

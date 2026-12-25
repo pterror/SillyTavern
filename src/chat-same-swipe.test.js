@@ -247,9 +247,10 @@ test('an added opening is found by text and speaker', async () => {
 
 test('an import finds messages by text and speaker', async () => {
     const { t, below } = await fresh();
-    const imported = async (/** @type {Record<string, any>[]} */ ...messages) => /** @type {any} */ (await chats.importChat({
-        tree: t, name: null, messages: messages.map(content => ({ contents: [content], selected: 0 })), actor: a, bookmark: false,
-    })).node_ids;
+    const imported = async (/** @type {Record<string, any>[]} */ ...contents) => {
+        const messages = contents.map(content => ({ contents: [content], selected: 0 }));
+        return /** @type {any} */ (await chats.importLine({ tree: t, name: null, messages, actor: a })).node_ids;
+    };
     const [g1, u1] = await imported(said('g'), userSays(you, 'You', 'u1'));
     assert.deepEqual(await imported(says(ivy, 'Renamed', 'g'), userSays(you, 'Renamed', 'u1')), [g1, u1]);
     const [g2, u2] = await imported(says(namesake, 'Ivy', 'g'), userSays(alsoYou, 'You', 'u1'));

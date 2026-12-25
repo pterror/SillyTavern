@@ -1,29 +1,30 @@
 /**
  * What pages read of chats (`packages/features/chats`): parts of lines, what points hold, who is and was there.
  */
+import { CHANGES_SHOWN } from '@st/chats/protocol';
 import { endDraft } from './chat-drafts.js';
+import { messageOf, presentOf, tabLine } from './chat-lines.js';
 import { chatLinks } from './chat-links.js';
 import { pointOfReply, tabChat } from './chat-request.js';
 import { heldValue } from './chat-engine.js';
 import { linkedLorebook } from './held.js';
-import { FIELD, HISTORY_PICTURE_FIELD, TYPE } from './library-codes.js';
+import { TYPE } from './library-codes.js';
 import { draftWithMacros, sentMacroValues } from './message-macros.js';
-import { authorshipOfStored } from './message-authorship.js';
 import { countInChat } from './message-count-service.js';
 import { pointOfTab } from './message-writer.js';
 import { presentAt } from './present.js';
 import { idIn } from './settings-reads.js';
+import { descriptionsOf } from './state-descriptions.js';
+import { messageEdits } from './unfinished-edits.js';
 import { userStore } from './user-stores.js';
+import { filesWaiting } from './waiting-files.js';
 
 /**
  * @typedef {import('@st/server-ui').ViewContext} ViewContext
  * @typedef {import('./chat-request.js').ChatContext} ChatContext
  * @typedef {import('./held.js').Point} Point
- * @typedef {import('@st/chats/protocol').Message} Message
  * @typedef {import('@st/chats/protocol').Messages} Messages
  */
-
-const NAMED = Object.freeze({ fields: [FIELD.name], lists: [] });
 
 /**
  * @param {ChatContext} chat
@@ -35,42 +36,6 @@ export async function pointNamed(chat, at) {
     const point = await pointOfReply(chat, { nodeId: at });
     return at !== null && point.at === null ? null : point;
 }
-
-/**
- * @param {Record<string, any>} m a message or swipe as `ChatEngine` gives it
- * @returns {Message}
- */
-function messageOf(m) {
-    const extra = { ...m.extra };
-    const { activations, branches = [] } = extra;
-    for (const key of ['activations', 'bookmark_link', 'branches', 'generated']) delete extra[key];
-    const authorship = authorshipOfStored(m);
-    const isNobodys = extra.type === 'narrator' || extra.type === 'comment' || Array.isArray(extra.tool_invocations);
-    return {
-        message: m.node_id ?? null,
-        ...(m.node_id == null && m.greeting ? { greeting: { speaker: m.greeting.speaker, id: m.greeting.id } } : {}),
-        speaker: String(m.speaker ?? 'unknown'),
-        name: /** @type {any} */ (m.name ?? ''),
-        role: m.is_user ? 'user' : isNobodys ? 'system' : 'assistant',
-        hidden: !!m.is_system,
-        text: m.mes ?? '',
-        ...(m.title ? { title: m.title } : {}),
-        date: m.written ?? m.send_date ?? null,
-        index: m.sibling_index ?? 0,
-        count: m.sibling_count ?? 1,
-        bookmarks: branches,
-        activated: activations !== undefined,
-        ...(m.damaged ? { damaged: /** @type {const} */ (true) } : {}),
-        ...(Object.keys(authorship).length ? { authorship: /** @type {any} */ (authorship) } : {}),
-        extra,
-    };
-}
-
-/**
- * @param {import('./present.js').Person[]} people
- * @returns {import('@st/chats/protocol').Present[]}
- */
-const presentOf = people => people.map(({ id, avatar, name, muted }) => ({ id: String(id), avatar, name: /** @type {any} */ (name), muted }));
 
 /**
  * @param {{
@@ -124,34 +89,27 @@ export function chatReads({ nameStylesFor }) {
     }
 
     return {
-        async line(context, limit) {
+        messages: (context, before) => tabLine(context, before, nameStylesFor),
+
+        async box(context) {
             const chat = await tabChat(context);
-            if (!chat) return null;
-            const { store: { chats, lib }, tree, session } = chat;
-            const actor = session.reader();
-            const at = await chats.landingOf(tree, actor);
-            /** @type {Record<string, any>[]} */
-            let messages = [];
-            let more = false;
-            if (at === null) {
-                const { swipes: [greeting], default_index: index, total } = await chats.firstMessageSwipes({ tree, actor, range: { limit: 1 } });
-                if (greeting) messages = [{ ...greeting, sibling_index: index, sibling_count: total }];
-            } else {
-                const read = /** @type {NonNullable<Awaited<ReturnType<typeof part>>>} */ (await part(chat, at, undefined, limit));
-                messages = read.messages;
-                more = read.next !== null;
-            }
-            const point = /** @type {Point} */ (await pointNamed(chat, at));
-            const [shown, present, draft] = await Promise.all([
-                drawn(context.user, chat, messages, point),
-                presentAt(lib, point, { shown: true }),
-                endDraft(chat).then(typed => draftWithMacros(chat, typed)),
-            ]);
-            return {
-                history: String(tree), at, more, present: presentOf(present.people),
-                draft: draft ? { owner: draft.owner, text: draft.text, ...(draft.macro_values ? { macros: draft.macro_values } : {}) } : null,
-                ...shown,
-            };
+            const draft = chat && await draftWithMacros(chat, await endDraft(chat));
+            return chat && draft ? {
+                history: String(chat.tree), owner: draft.owner, text: draft.text, files: await filesWaiting(chat.store.lib, chat.tree, draft.owner),
+                ...(draft.macro_values ? { macros: draft.macro_values } : {}),
+            } : null;
+        },
+
+        async edits(context) {
+            const chat = await tabChat(context);
+            if (!chat) return {};
+            const edits = await messageEdits(chat.store.lib, chat.tree);
+            return Object.fromEntries(Object.entries(edits).map(([message, { text }]) => [message, text]));
+        },
+
+        async changes(context) {
+            const chat = await tabChat(context);
+            return chat && { history: String(chat.tree), changes: await lineChanges(chat) };
         },
 
         async read(context, { history, at, before, limit }) {
@@ -207,59 +165,134 @@ export function chatReads({ nameStylesFor }) {
         },
 
         async of({ user }, { character, before, limit }) {
-            const { chats, lib } = await storeOf(user);
-            const rows = /** @type {any[]} */ (await lib.store.chatQuery('characterChats', { character: BigInt(character), limit, ...(before === undefined ? {} : { before: JSON.parse(before, revived) }) }));
-            const at = await chats.externalIds(rows.flatMap(row => row.at ?? []));
-            const marks = rows.flatMap(row => row.bookmark ?? []);
-            const bookmarks = marks.length ? await lib.store.chatQuery('bookmarks', { ids: marks }) : [];
-            const next = rows.length < limit ? null : JSON.stringify(rows.at(-1).cursor, replaced);
-            return {
-                chats: rows.map(row => ({
-                    history: String(row.history), at: row.at === null ? null : /** @type {string} */ (at.shift()),
-                    bookmark: row.bookmark === null ? null : bookmarks.shift()?.name ?? null, played: row.played, last: Number(row.activity) || null,
-                })),
-                next,
-            };
+            const { chats } = await storeOf(user);
+            const { rows, next } = await chats.ends({ of: { character: BigInt(character) }, before, limit });
+            return { states: rows.map(listed), next };
         },
 
-        async info({ user }, { histories, fields }) {
+        async info({ user }, { states, fields }) {
             const store = await storeOf(user);
-            const { lib } = store;
-            const ids = histories.map(BigInt);
-            const found = await lib.entities(ids, { ...NAMED, fields: [...NAMED.fields, HISTORY_PICTURE_FIELD] });
-            const tags = fields.includes('tags') ? await lib.tags.tagIdsFor(ids) : {};
-            const textOf = (/** @type {any} */ entity, /** @type {number} */ field) => entity.values.find((/** @type {any} */ v) => v.field === field)?.text || null;
-            const entries = await Promise.all(ids.map(async (id, i) => {
-                const entity = found[i];
-                if (!entity || entity.damaged || entity.type !== TYPE.history || entity.binned) return [];
-                /** @type {import('@st/chats/protocol').Info} */
-                const info = {};
-                if (fields.includes('name')) info.name = textOf(entity, FIELD.name);
-                if (fields.includes('picture')) info.picture = textOf(entity, HISTORY_PICTURE_FIELD);
-                if (fields.includes('favorite')) info.favorite = !!entity.fav;
-                if (fields.includes('tags')) info.tags = tags[String(id)] ?? [];
-                if (fields.includes('present')) info.present = presentOf((await presentAt(lib, { tree: id, at: null }, { shown: true })).people);
-                return [[String(id), info]];
-            }));
-            return Object.fromEntries(entries.flat());
+            const { chats, lib } = store;
+            const trees = states.map(({ history }) => BigInt(history));
+            const entities = await lib.entities([...new Set(trees)], { fields: [], lists: [] });
+            const there = new Set(
+                entities.flatMap((e) => (e && !e.damaged && e.type === TYPE.history && !e.binned ? [e.id] : [])),
+            );
+            const ids = await chats.messageIds(states.map(({ at }) => at ?? ''));
+            const stored = await chats.stored(ids.filter((id) => id !== null));
+            const points = states.map(({ at }, i) => {
+                const id = ids[i];
+                const isThere =
+                    there.has(trees[i]) && (at === null || (id !== null && stored.get(id)?.owner === trees[i]));
+                return isThere ? { tree: trees[i], at: at === null ? null : id } : null;
+            });
+            const found = points.filter((point) => point !== null);
+            const descriptions = await descriptionsOf(store, found);
+            return Promise.all(
+                points.map(async (point) => {
+                    if (point === null) return null;
+                    const {
+                        name = null,
+                        picture = null,
+                        favorite = false,
+                        tags = [],
+                    } = descriptions[found.indexOf(point)];
+                    /** @type {import('@st/chats/protocol').Info} */
+                    const info = {};
+                    if (fields.includes('name')) info.name = /** @type {any} */ (name);
+                    if (fields.includes('picture')) info.picture = picture;
+                    if (fields.includes('favorite')) info.favorite = favorite;
+                    if (fields.includes('tags')) info.tags = tags;
+                    if (fields.includes('present'))
+                        info.present = presentOf((await presentAt(lib, point, { shown: true })).people);
+                    return info;
+                }),
+            );
         },
 
-        async lines(context, { history, search, after, scan, limit, bookmarksOnly }) {
+        async lines(context, { history, line, search, after, scan, limit, bookmarksOnly }) {
+            if (history === undefined) {
+                const { chats } = await storeOf(context.user);
+                const isListed = search.trim() === '' && !bookmarksOnly;
+                const { rows, next } = isListed
+                    ? await chats.ends({ before: after, limit })
+                    : await chats.searchAll({ search, after, limit, bookmarksOnly });
+                return { lines: rows.map(listed), next, scan: null, exact: true };
+            }
             const chat = await chatApart(context, history);
             if (!chat) return null;
-            const page = await chat.store.chats.searchChatList({ tree: chat.tree, search, after, scanCursor: scan, limit, bookmarksOnly });
+            const {
+                store: { chats },
+                tree,
+            } = chat;
+            const at = line === undefined ? null : (await chats.messageOf(tree, line))?.id;
+            if (at === undefined) return null;
+            const page = await chats.searchEnds({
+                tree,
+                through: at === null ? undefined : await chats.lineFirst(tree, at),
+                search,
+                after,
+                scanCursor: scan,
+                limit,
+                bookmarksOnly,
+            });
             return {
-                lines: page.rows.map(row => ({
-                    kind: row.kind, at: row.at,
-                    bookmark: row.bookmark === null ? null : { id: row.bookmark, name: /** @type {any} */ (row.name ?? '') },
-                    split: row.split && { message: row.split.node_id, number: row.split.number },
-                    others: row.others, messages: row.message_count, text: /** @type {any} */ (row.last_mes), last: row.last_activity,
-                })),
-                next: page.more && page.next !== undefined ? page.next : null, scan: page.scanCursor ?? null, exact: page.exact,
+                lines: page.rows.map(listed),
+                next: page.more && page.next !== undefined ? page.next : null,
+                scan: page.scanCursor ?? null,
+                exact: page.exact,
             };
         },
     };
 }
+
+/**
+ * What the states of the tab's line hold differently from what comes before them, under `CHANGES_SHOWN`.
+ * @param {ChatContext} chat
+ * @returns {Promise<import('@st/chats/protocol').Change[]>} of each key in the line's order
+ */
+async function lineChanges(chat) {
+    const { store: { chats, lib }, tree } = chat;
+    const actor = chat.session.reader();
+    let at = await chats.landingId(tree, actor);
+    if (at === null) {
+        // The greeting shown at a start is a state too, once it is stored.
+        const { swipes: [greeting] } = await chats.firstMessageSwipes({ tree, actor, range: { limit: 1 } });
+        if (greeting?.node_id != null) [at] = await chats.messageIds([greeting.node_id]);
+    }
+    const stated = /** @type {import('./held.js').Stated[]} */ ((await Promise.all(CHANGES_SHOWN.map(prefix =>
+        lib.store.chatQuery('stated', { tree, ...(at === null ? {} : { at }), prefix, every: true })))).flat());
+    const names = new Map();
+    const saying = [...new Set(stated.flatMap(each => each.message ?? []))];
+    for (const [i, name] of (await chats.externalIds(saying)).entries()) names.set(saying[i], name);
+    return [...Map.groupBy(stated, each => each.field)].flatMap(([key, nearestFirst]) => {
+        /** @type {string | null} */
+        let before = null;
+        // Only the last change at a state counts, which comes first here.
+        const last = nearestFirst.filter(({ message }, i) => i === 0 || nearestFirst[i - 1].message !== message);
+        return last.reverse().flatMap(({ json, message }) => {
+            if (json === before) return [];
+            before = json;
+            return [{ at: message === null ? null : names.get(message), key, ...(json === null ? {} : { value: heldValue(json) }) }];
+        });
+    });
+}
+
+/**
+ * @param {import('./chat-engine.js').ListRow} row
+ * @returns {import('@st/chats/protocol').Listed}
+ */
+const listed = ({ tree, message, bookmarks, split, others, message_count: messages, time, played }) => ({
+    history: String(tree),
+    at: message?.node_id ?? null,
+    bookmarks: /** @type {any} */ (bookmarks),
+    split: split && { message: split.node_id, number: split.number },
+    others,
+    messages,
+    text: /** @type {any} */ (message?.mes ?? null),
+    last: time,
+    played,
+});
 
 /**
  * A chat as no tab in particular sees it.
@@ -275,8 +308,7 @@ const storeOf = user => userStore(/** @type {any} */ (user.directories), user.ha
  * @param {import('@st/chats/protocol').Reached} reached
  * @returns {{ node_id: string } | { greeting: import('./chat-engine.js').GreetingRef }}
  */
-export const greetingOrNode = reached => ('message' in reached ? { node_id: reached.message } : { greeting: { card: BigInt(reached.greeting.speaker), id: reached.greeting.id } });
-
-// A cursor of the engine's as text: its big integers are written `"n:<digits>"`.
-const replaced = (/** @type {string} */ _, /** @type {unknown} */ value) => (typeof value === 'bigint' ? `n:${value}` : value);
-const revived = (/** @type {string} */ _, /** @type {unknown} */ value) => (typeof value === 'string' && /^n:\d+$/.test(value) ? BigInt(value.slice(2)) : value);
+export const greetingOrNode = (reached) =>
+    'message' in reached
+        ? { node_id: reached.message }
+        : { greeting: { card: BigInt(reached.greeting.speaker), id: reached.greeting.id } };

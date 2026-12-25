@@ -1,6 +1,6 @@
 import { openGroupById } from './group-chats.js';
 import { characters, charactersStore, this_avatar } from './character-store.js';
-import { getGroupAvatarView, applyCachedGroupChanges } from './group-chats.js';
+import { getGroupAvatarView } from './group-chats.js';
 import { groupsStore, cacheGroup } from './group-store.js';
 import { auxiliaryField } from './power-user.js';
 import { normalizeFav } from './hash-utils.js';
@@ -18,7 +18,6 @@ import { createSavedViews } from './saved-views.js';
 import { searchReadDivider } from './search-read-progress.js';
 import { getRandomSortSeed, rerollRandomSortSeed } from './random-sort.js';
 import { t } from './i18n.js';
-import { takePersonaChanges } from './personas.js';
 import { Popup } from './popup.js';
 import { schemaOf } from './setting-schemas.js';
 import { listPlaceOf, placeInView, placeRow, placeScrollTop } from './list-place.js';
@@ -36,6 +35,8 @@ export const DEFAULT_PRINT_TIMEOUT = debounce_timeout.quick;
 const PAGE_WANT = ['rows', 'total'];
 const HOTSWAP_FAVS_LIMIT = 25;
 const FIND_PAGE_CHUNK_SIZE = 1000;
+/** Which of `newUi().characterActions` a click on a character is. Nothing else relies on it. */
+const CHARACTER_CLICK = 'character.lastPoint';
 
 const fieldLabels = { name: 'Name', tag: 'Tag name', creator: 'Creator', description: 'Description', personality: 'Personality', scenario: 'Scenario', greeting: 'Greeting', alternate: 'Other greetings', example: 'Example messages', notes: 'Creator\'s notes', member: 'Group member', id: 'Group id' };
 const rangeLabels = { create_date: 'Created', date_last_chat: 'Last chat', chat_size: 'Chat history size', data_size: 'Card length' };
@@ -879,7 +880,7 @@ export function createCharacterList({
         }
         return {
             id: `${entity.type}:${entity.id}`, entity: String(entity.id), type: entity.type,
-            name, thing: String(item.thing ?? ''), image: folder || group || item.damaged ? '' : characterThumbnail(item),
+            name, thing: String(folder ? item.thing ?? '' : entity.id), image: folder || group || item.damaged ? '' : characterThumbnail(item),
             ...(item.damaged ? { damaged: true } : {}),
             favorite: normalizeFav(item.fav),
             description: String(item.data?.creator_notes ?? ''), version: String(item.data?.character_version ?? ''),
@@ -889,7 +890,7 @@ export function createCharacterList({
             ...(folder && item.open === true ? { open: true } : {}),
             count: folder ? `${item.countApprox ? '~' : ''}${item.count ?? 0}` : group ? `${members.length} ${members.length === 1 ? t`character` : t`characters`}` : '',
             tags: folder ? [] : inlineTagView(ids, filter), groupAvatar: group || (folder && (item.members ?? []).length > 0) ? getGroupAvatarView(item) : undefined,
-            members: members.map(member => ({ thing: String(member.thing ?? ''), text: member.name, labelKind: 'name' })),
+            members: members.map(member => ({ thing: member.id, text: member.name, labelKind: 'name' })),
             ...rowFields?.(entity),
         };
     }
@@ -1046,7 +1047,8 @@ export function createCharacterList({
                         if (item) cacheGroup(item);
                         await openGroupById(id, { preview: !permanent });
                     } else {
-                        await selectCharacterByAvatar(id, { preview: !permanent });
+                        const failure = await newUi().characterActions(CHARACTER_CLICK, id, { preview: !permanent });
+                        if (failure !== null) toastr.error(failure);
                     }
                 },
                 async bulk(action) {
@@ -1277,7 +1279,7 @@ export function updateCharacterListRow(id) {
  * @returns {Promise<void>}
  */
 export function characterSaved(character) {
-    for (const list of characterLists()) list.saved(character.avatar);
+    for (const list of characterLists()) list.saved(character.id);
     return eventSource.emit(event_types.CHARACTER_EDITED, { detail: { character } });
 }
 
@@ -1303,7 +1305,7 @@ export function redrawUncachedRows() {
     for (const list of characterLists()) list.redraw();
 }
 
-/** @param {string} id avatar of a deleted character */
+/** @param {string} id of a deleted character */
 export function removeCharacterListRow(id) {
     let removed = false;
     for (const list of characterLists()) removed = list.removeRow(id) || removed;
@@ -1329,11 +1331,10 @@ export function onCharacterListsMaybeVisible() {
 
 /**
  * @param {Character} character
- * @param {string|number} [id]
  * @returns {Entity}
  */
-export function characterToEntity(character, id) {
-    return { item: character, id: id === undefined ? character?.avatar : id, type: 'character' };
+export function characterToEntity(character) {
+    return { item: character, id: character.id, type: 'character' };
 }
 
 /**
@@ -1425,33 +1426,31 @@ async function readFolder(id, folderType) {
 }
 
 /**
- * @param {string} avatarUrl
+ * @param {string} id
  * @returns {Promise<boolean>}
  */
-export async function getOneCharacter(avatarUrl) {
-    if (!charactersStore.has(avatarUrl)) {
+export async function getOneCharacter(id) {
+    if (!charactersStore.has(id)) {
         return false;
     }
     const fetchStamp = tagFetchStamp();
     const response = await fetch('/api/characters/get', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({
-            avatar_url: avatarUrl,
-        }),
+        body: JSON.stringify({ character: id }),
     });
 
     if (response.ok) {
         const getData = await response.json();
         getData.chat = getData.chat ? String(getData.chat) : '';
         getData.shallow = false;
-        if (!isFetchedTagIdsCurrent(avatarUrl, fetchStamp)) {
+        if (!isFetchedTagIdsCurrent(id, fetchStamp)) {
             delete getData.tag_ids;
         }
 
-        if (charactersStore.has(avatarUrl)) {
-            charactersStore.update(avatarUrl, getData);
-            if ('tag_ids' in getData) heldTagIdsRead(avatarUrl, fetchStamp);
+        if (charactersStore.has(id)) {
+            charactersStore.update(id, getData);
+            if ('tag_ids' in getData) heldTagIdsRead(id, fetchStamp);
             return true;
         }
     }
@@ -1519,7 +1518,7 @@ export function startLibraryChangesAt(seq) {
 
 /**
  * @param {number} sinceSeq
- * @returns {Promise<{seq: number, changes: {id: string, op: 'upsert'|'delete', type?: 'group' | 'persona', revision?: string}[], hasMore: boolean}>}
+ * @returns {Promise<{seq: number, changes: {id: string, op: 'upsert'|'delete', type: 'character' | 'history', revision?: string}[], hasMore: boolean}>}
  */
 async function fetchChangesPage(sinceSeq) {
     const changesResponse = await fetch('/api/characters/changes', {
@@ -1544,48 +1543,32 @@ async function syncCached() {
     const upserted = new Set();
     /** @type {Set<string>} */
     const deleted = new Set();
-    /** @type {Set<string>} */
-    const groupsUpserted = new Set();
-    /** @type {Set<string>} */
-    const groupsDeleted = new Set();
-    /** @type {Set<string>} */
-    const personasUpserted = new Set();
-    /** @type {Set<string>} */
-    const personasDeleted = new Set();
     for (;;) {
         const page = await fetchChangesPage(seq);
         for (const { id, op, type, revision } of page.changes) {
-            if (type === 'persona') {
-                (op === 'delete' ? personasUpserted : personasDeleted).delete(id);
-                (op === 'delete' ? personasDeleted : personasUpserted).add(id);
+            if (type !== 'character' || !charactersStore.has(id)) continue;
+            if (op === 'upsert' && revision && charactersStore.get(id)?.card_revision === revision) {
+                upserted.delete(id);
                 continue;
             }
-            const [store, live, gone] = type === 'group' ? [groupsStore, groupsUpserted, groupsDeleted] : [charactersStore, upserted, deleted];
-            if (!store.has(id)) continue;
-            if (type !== 'group' && op === 'upsert' && revision && charactersStore.get(id)?.card_revision === revision) {
-                live.delete(id);
-                continue;
-            }
-            (op === 'delete' ? live : gone).delete(id);
-            (op === 'delete' ? gone : live).add(id);
+            (op === 'delete' ? upserted : deleted).delete(id);
+            (op === 'delete' ? deleted : upserted).add(id);
         }
         seq = Math.max(seq, page.seq);
         if (!page.hasMore) break;
     }
-    await applyCachedGroupChanges(groupsUpserted, groupsDeleted);
-    await takePersonaChanges(personasUpserted, personasDeleted);
     if (upserted.size > 0) {
         const full = await characterRepository.readFull([...upserted]);
-        for (const avatar of upserted) {
-            const character = full.get(avatar);
-            if (!character) deleted.add(avatar);
-            else if (!character.damaged && charactersStore.has(avatar)) charactersStore.update(avatar, character);
+        for (const id of upserted) {
+            const character = full.get(id);
+            if (!character) deleted.add(id);
+            else if (!character.damaged && charactersStore.has(id)) charactersStore.update(id, character);
         }
     }
     if (deleted.size > 0) {
         let kept = 0;
         for (const character of characters) {
-            if (!deleted.has(character.avatar)) characters[kept++] = character;
+            if (!deleted.has(character.id)) characters[kept++] = character;
         }
         characters.length = kept;
     }

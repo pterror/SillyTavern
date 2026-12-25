@@ -254,11 +254,16 @@
     "packages/features/chats": {
       "name": "@st/chats",
       "dependencies": {
+        "@solidjs/web": "2.0.0",
+        "@st/kit": "workspace:*",
+        "@st/page": "workspace:*",
         "@st/protocol": "workspace:*",
         "@st/server-ui": "workspace:*",
+        "solid-js": "2.0.0",
         "valibot": "1.5.0",
       },
       "devDependencies": {
+        "@pterror/interact-text": "catalog:",
         "vite-plus": "1.1.0",
       },
     },
@@ -530,9 +535,11 @@
         "@solidjs/web": "2.0.0",
         "@st/activations": "workspace:*",
         "@st/backgrounds": "workspace:*",
+        "@st/bin": "workspace:*",
         "@st/character-browser": "workspace:*",
         "@st/character-editor": "workspace:*",
         "@st/characters": "workspace:*",
+        "@st/chats": "workspace:*",
         "@st/help": "workspace:*",
         "@st/kit": "workspace:*",
         "@st/name-styles": "workspace:*",

@@ -12,7 +12,6 @@ import { deleteSettings, withSettings, withSettingsApart } from './prompt-settin
 import { jsonHash } from '../public/scripts/hash-utils.js';
 import { searchClauses } from './search-clauses.js';
 import { SPACE, actorIds, idOf } from './actor-ids.js';
-import { humanizedDateTime, humanizedTail } from '../public/scripts/humanized-date.js';
 import { hashGreetingText } from './greeting-ops.js';
 import { bookmarkNameStyleDeletes } from './bookmark-name-styles.js';
 import { authoredContent } from './message-authorship.js';
@@ -60,33 +59,6 @@ export function sessionTime(uuid) {
     return Number.parseInt(uuid.slice(0, 8) + uuid.slice(9, 13), 16);
 }
 
-/**
- * @param {string} name
- * @param {(name: string) => Promise<boolean>} taken
- * @returns {Promise<string>}
- */
-export async function freeName(name, taken) {
-    if (!await taken(name)) return name;
-    const tail = humanizedTail(name);
-    for (let i = 1; ; i++) {
-        const next = tail === null ? `${name} (${i + 1})` : `${tail.head}${humanizedDateTime(tail.time + i)}`;
-        if (!await taken(next)) return next;
-    }
-}
-
-/**
- * The first free name of the form "<word> N", counting from 1.
- * @param {string} word
- * @param {(name: string) => Promise<boolean>} taken
- * @returns {Promise<string>}
- */
-export async function numberedName(word, taken) {
-    for (let i = 1; ; i++) {
-        const name = `${word} ${i}`;
-        if (!await taken(name)) return name;
-    }
-}
-
 export const AUTHOR = Object.freeze({ user: 0, script: 1, model: 2, rule: 3, migration: 4 });
 const PRODUCED = 16;
 
@@ -123,9 +95,13 @@ export function defaultSessionKey(handle, tree) {
 
 /**
  * A change of what a point holds: the key's value from there on, or without `value` that it is unset. A value is stored as
- * JSON, except a lorebook link (`lorebookValue`).
- * @typedef {{ key: string, value?: unknown }} StateOp
+ * JSON, except a lorebook link (`lorebookValue`). `again`: written even if the point holds it already, which makes it the
+ * latest.
+ * @typedef {{ key: string, value?: unknown, again?: boolean }} StateOp
  * @typedef {{ key: string, json: string | null }} ProducedChange
+ *
+ * Changes to what a point holds, from what it holds when they are written, as stored.
+ * @typedef {(held: Map<string, string>) => StateOp[] | Promise<StateOp[]>} ChangeHeld
  */
 
 /**
@@ -145,13 +121,13 @@ export const heldValue = text => (linkedLorebook(text) !== null ? text : JSON.pa
  * @param {Map<string, string>} state
  * @returns {ProducedChange[]}
  */
-function producedChanges(ops, state) {
+export function producedChanges(ops, state) {
     /** @type {ProducedChange[]} */
     const out = [];
     for (const op of Array.isArray(ops) ? ops : []) {
         if (typeof op?.key !== 'string') continue;
         const json = op.value === undefined ? undefined : heldText(op.value);
-        if (state.get(op.key) === json) continue;
+        if (state.get(op.key) === json && !op.again) continue;
         if (json === undefined) state.delete(op.key);
         else state.set(op.key, json);
         out.push({ key: op.key, json: json ?? null });
@@ -231,8 +207,8 @@ function greeterOf(content) {
     return typeof speaker === 'bigint' && content.is_user !== true ? speaker : null;
 }
 
-/** Lane of `ChatEngine.start`; the others are ids of histories. */
-const STARTS = 'starts';
+/** Lane of `ChatEngine.start`; the others are ids of histories. Taken before those. */
+export const STARTS = 'starts';
 
 const GROUP_SPAN = 2n ** 32n;
 
@@ -261,7 +237,7 @@ function openingGroup(content) {
 
 /**
  * A first message whose text equals a greeting of its speaker is linked to it (greeting id + text hash); any other keeps
- * its origin greeting, unlinked.
+ * its origin greeting, unlinked. With `extra.greeting_edited` it goes on standing in that greeting's place.
  * @param {Record<string, any>} content
  * @param {TreeGreeting[]} greetings
  * @returns {Record<string, any>}
@@ -273,6 +249,7 @@ export function linkedToCard(content, greetings) {
     if (same) {
         extra.greeting_id = same.id;
         extra.greeting_hash = hashGreetingText(same.text);
+        delete extra.greeting_edited;
     } else {
         delete extra.greeting_hash;
         if (!Number.isInteger(extra.greeting_id)) delete extra.greeting_id;
@@ -280,14 +257,26 @@ export function linkedToCard(content, greetings) {
     return { ...content, extra };
 }
 
+/**
+ * How an edit of a first message is written. One that was a greeting of its card stays in that greeting's place.
+ * @param {Record<string, any>} now
+ * @param {Record<string, any>} edited
+ * @param {TreeGreeting[]} greetings
+ * @returns {Record<string, any>}
+ */
+function editedStart(now, edited, greetings) {
+    const next = linkedToCard(edited, greetings);
+    const card = greeterOf(now);
+    const wasGreeting = greetings.some(g => g.card === card && g.id === now.extra?.greeting_id && g.text === now.mes);
+    if (next.extra.greeting_hash === undefined && wasGreeting && openingGroup(next) === openingGroup(now)) next.extra.greeting_edited = true;
+    return next;
+}
+
 /** Page form of a message that can't be read. */
 const damagedMessage = () => ({ damaged: true, speaker: 'unknown', name: '', is_user: false, is_system: false, mes: '', extra: {} });
 
 /** @param {any} stored */
 const isItemized = stored => !stored.damaged && !!stored.itemized;
-
-/** @param {Record<string, any> | undefined} o */
-const textInList = o => (o?.damaged ? DAMAGED_MESSAGE : o?.mes || null);
 
 /**
  * @param {string|null} nodeId
@@ -332,33 +321,29 @@ function swipeEntry(nodeId, o, itemized) {
  */
 
 /**
+ * A state in a list: an end, or a bookmarked one.
  * @typedef {object} ListRow
- * @property {'at' | 'group' | 'bookmark'} kind 'at': a message tabs are at; 'group': leaves shown as the latest;
- *   'bookmark': a bookmark at a message no tip shows
  * @property {bigint} tree
- * @property {string | null} at null for a bookmark at the tree's root
- * @property {string | null} bookmark
- * @property {string | null} name
- * @property {{ node_id: string | null, number: number | null } | null} split for 'group': where the leaves split off
- *   (message number from 0); both null at the root
- * @property {number} others for 'group': number of other leaves
- * @property {string | null} group for 'group': id for `historyLeaves`
+ * @property {HistoryMessage | null} message null: the start
+ * @property {number} others how many other ends are behind this one, as they split off at the same state
+ * @property {{ node_id: string | null, number: number | null } | null} split that state, with its message number from 0;
+ *   both null: the start. Null without `others`
+ * @property {string} group for `endGroup`
+ * @property {{ id: string, name: string }[]} bookmarks at it
  * @property {string} position cursor for the rows after this one
  * @property {number} message_count
  * @property {boolean} count_estimate
- * @property {string | null} last_mes
- * @property {number | null} last_activity
+ * @property {number | null} time
+ * @property {boolean} played in a character's list: whether they are there only as played by the user
  */
 
 /**
- * @typedef {object} HistoryEntry
- * @property {'at' | 'group'} kind
- * @property {bigint} tree
- * @property {HistoryMessage} message where tabs are, or the group's latest leaf
- * @property {{ node_id: string | null, number: number | null } | null} split for 'group': where the leaves split off
- *   (message number from 0); both null at the root
- * @property {number} leaves for 'group': leaf count
- * @property {string | null} group for 'group': id for `historyLeaves`
+ * A history, those of its lines that begin with a message, or what a character is or was in; nothing: every history.
+ * @typedef {{} | { tree: bigint, through?: bigint } | { character: bigint }} EndsOf
+ */
+
+/**
+ * @typedef {{ tree: bigint, message: bigint | null, split: bigint | null, count: number, time: number | null, played: boolean, cursor: bigint[], bookmarks: bigint[] }} EngineRow
  */
 
 /**
@@ -374,8 +359,23 @@ function swipeEntry(nodeId, o, itemized) {
 
 /**
  * `item`: what went to the recycle bin; null when nothing did. `copied`: node ids of messages that had to be copied, to
- * those of their copies.
- * @typedef {{ ok: true, item: BinThing | null, copied?: Record<string, string> } | { ok: false, reason: string }} EditOutcome
+ * those of their copies. `put`: node ids of what was put in the line. `undo`: what `undoCut` takes, unless a cut only put
+ * something in the recycle bin.
+ * @typedef {{ ok: true, item: BinThing | null, copied?: Record<string, string>, put?: string[], undo?: CutUndo }
+ *   | { ok: false, reason: string }} EditOutcome
+ */
+
+/**
+ * As `EditOutcome`, in the store's ids. `roots`: first messages of the lines that go to the recycle bin, as one item.
+ * `moved`, `made`: as in `CutUndo`; `made` has all of the copies.
+ * @typedef {{ roots: bigint[], records?: object[], copies?: [bigint, bigint][], put?: bigint[], moved?: { message: bigint, under: bigint, after: bigint | null }[], made?: bigint[] }} EditPlan
+ */
+
+/**
+ * `moved`: the messages that took the place of what was cut, each with the one it was under and the one it came after
+ * there, null if it was the first. `made`: the first and last of the copies that were not there before; each is under the
+ * one before it.
+ * @typedef {{ moved: { message: string, under: string, after: string | null }[], made: { first: string, last: string } | null }} CutUndo
  */
 
 /**
@@ -847,16 +847,6 @@ export class ChatEngine {
     }
 
     /**
-     * @param {bigint} tree
-     * @param {string} name
-     * @param {bigint | null} [except]
-     */
-    async nameTaken(tree, name, except = null) {
-        const named = await this.store.chatQuery('bookmarksNamed', { tree, name });
-        return named.some((/** @type {bigint} */ b) => b !== except);
-    }
-
-    /**
      * @param {object} p
      * @param {bigint} p.tree
      * @param {string | null} p.at
@@ -1199,7 +1189,8 @@ export class ChatEngine {
             }
             const row = stored.get(e.node);
             const message = messages.get(e.node) ?? {};
-            const entry = { ...swipeEntry(this.externalId(row), message, false), is_system: !!message.is_system, greeting: e.holds ? greetingOf(e.holds) : null, ...(e.holds ? { written: writtenOf(e.holds) } : {}) };
+            const holds = e.holds !== null && message.extra?.greeting_edited !== true ? e.holds : null;
+            const entry = { ...swipeEntry(this.externalId(row), message, false), is_system: !!message.is_system, greeting: holds ? greetingOf(holds) : null, ...(holds ? { written: writtenOf(holds) } : {}) };
             return isItemized(row) ? { ...entry, extra: { ...(entry.extra && typeof entry.extra === 'object' ? entry.extra : {}), [ITEMIZED_PROMPT_FLAG]: true } } : entry;
         });
     }
@@ -1270,9 +1261,18 @@ export class ChatEngine {
      * @returns {Promise<string | null>}
      */
     async landingOf(tree, actor) {
-        const { user, session } = await this.knownActorIds(actor);
-        const lands = await this.store.chatQuery('landing', { tree, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
+        const lands = await this.landingId(tree, actor);
         return lands === null ? null : (await this.externalIds([lands]))[0];
+    }
+
+    /**
+     * @param {bigint} tree
+     * @param {Actor} actor
+     * @returns {Promise<bigint | null>}
+     */
+    async landingId(tree, actor) {
+        const { user, session } = await this.knownActorIds(actor);
+        return this.store.chatQuery('landing', { tree, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
     }
 
     /**
@@ -1411,9 +1411,10 @@ export class ChatEngine {
      * @param {import('./message-authorship.js').MessageWriter | null} [p.writer]
      * @param {(import('./message-authorship.js').MessageWriter | null | undefined)[]} [p.writers] per-message override of
      *   `writer`
+     * @param {string[]} [p.passesOver] messages these stand in for, for `followersMoved`
      * @returns {Promise<{ ok: boolean, reason?: string, node_ids: string[], already_stored?: string[] }>}
      */
-    appendMessages({ tree, after, contents, sendKeys = [], changes = [], author = AUTHOR.user, ref = null, insertAt = LAST, actor, draftSent = null, writer = null, writers = [] }) {
+    appendMessages({ tree, after, contents, sendKeys = [], changes = [], author = AUTHOR.user, ref = null, insertAt = LAST, actor, draftSent = null, writer = null, writers = [], passesOver = [] }) {
         return this.serialized(tree, async () => {
             /** @type {object[]} */
             const records = [];
@@ -1481,6 +1482,7 @@ export class ChatEngine {
                 const record = base === null ? null : draftRecord(draftSent.owner, now, draftAfterSend(base, now.text, draftSent.text), { user, ...(session === null ? {} : { session }) }, draftSent);
                 if (record !== null) records.push(record);
             }
+            if (end !== undefined && passesOver.length) records.push(...await this.followersMoved((await this.messageIds(passesOver)).filter(id => id !== null), end));
             await placing.finish();
             if (records.length) await this.store.commit(records);
             const external = await this.externalIds(ids);
@@ -1852,8 +1854,17 @@ export class ChatEngine {
         const records = [];
         if (enc.flags !== withoutSpeakerFlags(stored.flags)) enc.values.set(META.flags, JSON.stringify(enc.flags));
         before.delete(META.speaker);
-        if (enc.speaker !== stored.speaker) records.push({ kind: 'jsonValue', message: id, field: META.speaker, json: JSON.stringify(String(enc.speaker)) });
-        const storedName = before.has(META.nameFromSpeaker) ? null : stored.texts.find(t => t.field === TOP.name)?.text ?? stored.name;
+        before.delete(META.described);
+        if (enc.speaker !== stored.speaker)
+            records.push({
+                kind: 'jsonValue',
+                message: id,
+                field: META.speaker,
+                json: JSON.stringify(String(enc.speaker)),
+            });
+        const storedName = before.has(META.nameFromSpeaker)
+            ? null
+            : (stored.texts.find((t) => t.field === TOP.name)?.text ?? stored.name);
         if (enc.name === null && storedName !== null) enc.values.set(META.nameFromSpeaker, 'true');
         if (enc.name !== null && enc.name !== storedName) records.push({ kind: 'textValue', message: id, field: TOP.name, text: enc.name });
         const textNow = (enc.flags >>> 8 & 3) === 0 ? enc.text : undefined;
@@ -1952,7 +1963,8 @@ export class ChatEngine {
                 }
                 const now = /** @type {Record<string, any>} */ (decoded.get(id));
                 const patched = patchedContent(now, edit);
-                const started = patched !== null && s.parent === null ? (asStart ?? await this.startWriter(tree))(patched) : patched;
+                const started = patched === null || s.parent !== null ? patched
+                    : asStart ? asStart(patched) : editedStart(now, patched, ChatEngine.treeGreetings(await this.cardGreetings(tree)));
                 const next = started === null ? null : await authoredContent(now, started, writer);
                 if (next === null) {
                     rejected.push({ node_id: edit.node_id, reason: 'no content' });
@@ -2068,9 +2080,10 @@ export class ChatEngine {
      * @param {bigint} p.tree
      * @param {string | null} p.node_id
      * @param {Actor} p.actor
+     * @param {boolean} [p.passesOver] bookmarks that follow the tab's line go along if it ends at another version now
      * @returns {Promise<{ ok: boolean, reason?: string }>}
      */
-    async goToNow({ tree, node_id, actor }) {
+    async goToNow({ tree, node_id, actor, passesOver = false }) {
         if (node_id === null) return this.chooseCardGreetingNow({ tree, greeting: null, epoch: 0, actor });
         const s = await this.messageOf(tree, node_id);
         if (!s) return { ok: false, reason: 'unknown node' };
@@ -2082,8 +2095,27 @@ export class ChatEngine {
         const shown = await this.store.chatQuery('followed', { tree, ...(s.parent === null ? {} : { at: s.parent }), session, user });
         if (now?.tree === tree && now.at === moves[1].target && shown === s.id) return { ok: true };
         records.push(...moves);
+        if (passesOver && now?.tree === tree && now.at !== null && moves[1].target === s.id) {
+            const left = (await this.stored([now.at])).get(now.at);
+            if (left?.parent === s.parent) records.push(...await this.followersMoved([left.id], s.id));
+        }
         await this.store.commit(records);
         return { ok: true };
+    }
+
+    /**
+     * Records that take the bookmarks that follow a line from messages passed over to where the line ends instead.
+     * @param {bigint[]} from those that something follows keep theirs
+     * @param {bigint} to
+     * @returns {Promise<object[]>}
+     */
+    async followersMoved(from, to) {
+        const ends = [...(await this.stored(from)).values()].filter(s => s.replies === 0 && s.id !== to);
+        const ids = (await Promise.all(ends.map(({ id }) => this.store.chatQuery('bookmarksAt', { message: id })))).flat();
+        /** @type {{ id: bigint, mode: number }[]} */
+        const bookmarks = ids.length ? await this.store.chatQuery('bookmarks', { ids }) : [];
+        const time = this.now();
+        return bookmarks.filter(({ mode }) => mode === MODE.following).map(({ id }) => ({ kind: 'positionMove', id, time, at: to }));
     }
 
     /**
@@ -2185,9 +2217,10 @@ export class ChatEngine {
     }
 
     /**
+     * Puts a message between two for every line that goes through both.
      * @param {object} p
      * @param {bigint} p.tree
-     * @param {string} p.after
+     * @param {string | null} p.after null: the start
      * @param {string} p.before
      * @param {Record<string, any>} p.content
      * @param {string | null} [p.sendKey]
@@ -2203,24 +2236,23 @@ export class ChatEngine {
                 const [stored] = await this.store.chatQuery('sent', { owner: tree, keys: [Buffer.from(sendKey, 'utf8')] });
                 if (stored !== null) return { ok: true, node_id: (await this.externalIds([stored]))[0], already_stored: true };
             }
-            const [a, b] = await this.messageIds([after, before]);
-            const stored = await this.stored([a, b].filter(x => x !== null));
-            const sa = a === null ? undefined : stored.get(a);
-            const sb = b === null ? undefined : stored.get(b);
-            if (!sa || sa.owner !== tree) return { ok: false, reason: 'unknown after node' };
-            if (!sb || sb.owner !== tree) return { ok: false, reason: 'unknown before node' };
-            if (sb.parent !== a) return { ok: false, reason: 'not adjacent' };
-            const content = await authoredContent(null, given, writer);
+            const above = after === null ? null : await this.messageOf(tree, after);
+            const below = await this.messageOf(tree, before);
+            if (after !== null && !above) return { ok: false, reason: 'unknown after node' };
+            if (!below) return { ok: false, reason: 'unknown before node' };
+            const [a, b] = [above?.id ?? null, below.id];
+            if (below.parent !== a) return { ok: false, reason: 'not adjacent' };
+            const content = await this.contentToStore(a, given, a === null ? ChatEngine.treeGreetings(await this.cardGreetings(tree)) : [], writer);
             const [now] = session === null ? [null] : await this.store.chatQuery('sessions', { ids: [session] });
             const moves = session !== null && !(now?.tree === tree && now.at !== null && await this.store.chatQuery('within', { message: b, at: now.at }));
             const placing = new Placement(this, tree, { user, session }, records);
-            placing.leaving(/** @type {bigint} */ (b));
+            placing.leaving(b);
             const time = this.now();
             const { id, made } = await placing.add(a, await this.identityOf(content, []),
                 () => this.newMessageRecords(records, tree, a, content, { time, session: moves ? session : null, user, sendKey: sendKey ? Buffer.from(sendKey, 'utf8') : null }));
             if (!made && moves) records.push(...this.moveTo(session, user, a, id));
             records.push({ kind: 'messagePlace', message: id, after: b, first: false, user, ...(session === null ? {} : { session }) });
-            const under = await placing.move(/** @type {bigint} */ (b), id);
+            const under = await placing.move(b, id);
             if (moves) records.push(...this.moveTo(session, user, id, under));
             await placing.finish();
             await this.store.commit(records);
@@ -2241,20 +2273,46 @@ export class ChatEngine {
     }
 
     /**
-     * @param {{ roots: bigint[], records?: object[], copies?: [bigint, bigint][] }} plan `roots`: first messages of the lines
-     *   that go to the recycle bin, as one item
+     * @param {EditPlan} plan
      * @param {{ user: bigint, session: bigint | null }} who
      * @param {object[]} keys
      * @returns {Promise<EditOutcome>}
      */
-    async applyEdit({ roots, records: before = [], copies = [] }, who, keys) {
+    async applyEdit({ roots, records: before = [], copies = [], put = [], made = [], moved = [] }, who, keys) {
         const actorPart = { user: who.user, ...(who.session === null ? {} : { session: who.session }) };
         const time = this.now();
         const [first] = roots;
         const item = first === undefined ? null : { message: /** @type {string} */ ((await this.externalIds([first]))[0]) };
+        // Read before the commit: one in the recycle bin has no node id.
+        const places = moved.flatMap(({ message, under, after }) => [message, under, ...(after === null ? [] : [after])]);
+        const names = new Map((await this.externalIds(places)).map((name, i) => [places[i], /** @type {string} */ (name)]));
+        const nameOf = (/** @type {bigint} */ id) => /** @type {string} */ (names.get(id));
         const binned = roots.map(message => ({ kind: 'binned', message, ...(message === first ? {} : { withMessage: first }), ...actorPart, time }));
         if (before.length || binned.length) await this.store.commit([...keys, ...before, ...binned]);
-        return { ok: true, item, ...(copies.length ? { copied: await this.copiedIds(copies) } : {}) };
+        const [firstMade, lastMade] = made.length ? /** @type {string[]} */ (await this.externalIds([made[0], made[made.length - 1]])) : [];
+        /** @type {CutUndo} */
+        const undo = {
+            moved: moved.map(({ message, under, after }) => ({ message: nameOf(message), under: nameOf(under), after: after === null ? null : nameOf(after) })),
+            made: made.length ? { first: firstMade, last: lastMade } : null,
+        };
+        return {
+            ok: true,
+            item,
+            ...(copies.length ? { copied: await this.copiedIds(copies) } : {}),
+            ...(put.length ? { put: /** @type {string[]} */ (await this.externalIds(put)) } : {}),
+            ...(moved.length || made.length ? { undo } : {}),
+        };
+    }
+
+    /**
+     * @param {bigint} tree
+     * @param {bigint} id
+     * @param {bigint} parent of `id`
+     * @returns {Promise<bigint | null>} what `id` comes after among the messages under `parent`
+     */
+    async siblingBefore(tree, id, parent) {
+        const siblings = await this.children(tree, parent);
+        return siblings[siblings.indexOf(id) - 1] ?? null;
     }
 
     /**
@@ -2303,7 +2361,7 @@ export class ChatEngine {
 
     /**
      * @param {EditRequest} p
-     * @param {(who: { user: bigint, session: bigint | null }) => Promise<Parameters<ChatEngine['applyEdit']>[0] | { ok: false, reason: string }>} plan
+     * @param {(who: { user: bigint, session: bigint | null }) => Promise<EditPlan | { ok: false, reason: string }>} plan
      * @returns {Promise<EditOutcome>}
      */
     edit({ tree, actor }, plan) {
@@ -2337,11 +2395,11 @@ export class ChatEngine {
     }
 
     /**
-     * Puts a whole history in the recycle bin.
+     * Puts a start and everything that follows it in the recycle bin.
      * @param {EditRequest} p
      * @returns {Promise<EditOutcome>}
      */
-    deleteTree({ tree, actor }) {
+    deleteStart({ tree, actor }) {
         return this.serialized(tree, async () => {
             /** @type {object[]} */
             const records = [];
@@ -2352,10 +2410,11 @@ export class ChatEngine {
     }
 
     /**
-     * @param {EditRequest & { node_id: string }} p
+     * @param {EditRequest & { node_id: string | null }} p `node_id` null: the start
      */
     deleteBelow(p) {
         return this.edit(p, async () => {
+            if (p.node_id === null) return { roots: await this.children(p.tree, null) };
             const s = await this.messageOf(p.tree, p.node_id);
             return s ? { roots: await this.children(p.tree, s.id) } : { ok: false, reason: 'unknown node' };
         });
@@ -2384,62 +2443,524 @@ export class ChatEngine {
      * @param {EditRequest & { first: string, last: string }} p
      */
     cutFromPath(p) {
-        return this.edit(p, async ({ user, session }) => {
-            const range = await this.cutRange(p, session);
+        return this.edit(p, async (who) => {
+            const range = await this.cutRange(p, who.session);
             if ('ok' in range) return range;
             const { path, fi, li } = range;
-            const end = path.length - 1;
-            const stored = await this.stored(path);
-            const replies = (/** @type {number} */ i) => stored.get(path[i]).replies;
-            let k = end + 1;
-            if (li < end && replies(end) === 0) {
-                k = end;
-                while (k - 1 > li && replies(k - 1) === 1) k--;
+            return this.apart(p.tree, { path, from: fi, to: li + 1 }, [], who);
+        });
+    }
+
+    /**
+     * Ends the tab's line above a message, or at it. What only this line had goes to the recycle bin.
+     * @param {EditRequest & { node_id: string | null, isKept: boolean }} p `node_id` null: the start. `isKept`: the line
+     *   ends at it
+     */
+    cutEnd({ tree, actor, node_id, isKept }) {
+        return this.edit({ tree, actor }, async (who) => {
+            const at = node_id === null ? null : await this.onLine(tree, node_id, who.session);
+            if (at && 'ok' in at) return at;
+            const path = at ? at.path : await this.currentPath(tree, who.session);
+            if (!path) return { ok: false, reason: 'not on the path' };
+            const from = at ? at.index + (isKept ? 1 : 0) : 0;
+            return from === path.length ? { roots: [] } : this.apart(tree, { path, from, to: path.length }, [], who);
+        });
+    }
+
+    /**
+     * Puts `instead` in the place of a part of the tab's line, for that line alone: what follows moves if only this line
+     * has it, else it is copied.
+     * @param {bigint} tree
+     * @param {{ path: bigint[], from: number, to: number }} part of `path`, from index `from` to before `to`; where they are
+     *   equal, `instead` goes in between
+     * @param {{ of?: bigint, put: (placing: Placement, under: bigint | null) => Promise<bigint> }[]} instead messages to put,
+     *   each under the one before. `of`: the message of `path` it stands for. Without any, what only this line had of the
+     *   part goes to the recycle bin; otherwise it stays.
+     * @param {{ user: bigint, session: bigint | null }} who
+     * @returns {Promise<EditPlan>}
+     */
+    async apart(tree, { path, from, to }, instead, { user, session }) {
+        const end = path.length - 1;
+        const stored = await this.stored(path);
+        const replies = (/** @type {number} */ i) => stored.get(path[i]).replies;
+        // The first message that moves; those before it are copied.
+        let k = end + 1;
+        if (to <= end && replies(end) === 0) {
+            k = end;
+            while (k > to && replies(k - 1) === 1) k--;
+        }
+        const before = from > 0 ? path[from - 1] : null;
+        const isCut = !instead.length;
+        const place = isCut && k <= end ? { message: path[k], under: path[k - 1], after: await this.siblingBefore(tree, path[k], path[k - 1]) } : null;
+        /** @type {bigint[]} */
+        const roots = [];
+        if (isCut && replies(to - 1) - (k === to && k <= end ? 1 : 0) <= 0) {
+            let t = to - 1;
+            while (t > from && replies(t - 1) === 1) t--;
+            roots.push(path[t]);
+        }
+        /** @type {object[]} */
+        const records = [];
+        const placing = new Placement(this, tree, { user, session }, records);
+        placing.deleting(roots);
+        if (k <= end) placing.leaving(path[k]);
+        /** @type {[bigint, bigint][]} */
+        const copies = [];
+        /** @type {bigint[]} */
+        const line = [];
+        let under = before;
+        for (const { of, put } of instead) {
+            under = await put(placing, under);
+            line.push(under);
+            if (of !== undefined) copies.push([of, under]);
+        }
+        const put = [...line];
+        const firstNew = this.next.message;
+        /** @type {bigint[]} */
+        const made = [];
+        for (let i = to; i < k; i++) {
+            under = await this.addCopy(placing, stored.get(path[i]), under, user);
+            if (isCut && under >= firstNew) made.push(under);
+            copies.push([path[i], under]);
+            line.push(under);
+        }
+        if (k <= end) {
+            const at = await placing.move(path[k], under);
+            if (at === path[k] && under === before)
+                records.push({
+                    kind: 'messagePlace',
+                    message: path[k],
+                    after: path[from],
+                    first: false,
+                    user,
+                    ...(session === null ? {} : { session }),
+                });
+            line.push(at);
+        }
+        line.forEach((message, i) =>
+            records.push(
+                this.moveTo(/** @type {bigint} */ (session), user, i === 0 ? before : line[i - 1], message)[0],
+            ),
+        );
+        const newEnd = k <= end ? placing.survivor(path[end]) : under;
+        if (newEnd !== path[end]) {
+            records.push(
+                newEnd === null
+                    ? { kind: 'pointerRoot', session, user, tree, time: this.now() }
+                    : { kind: 'pointerMove', session, user, target: newEnd },
+            );
+            if (!isCut && newEnd !== null) {
+                records.push(...await this.draftMoved({ message: path[end] }, { message: newEnd }, { user, session }));
+                if (to > end) records.push(...await this.followersMoved([path[end]], newEnd));
             }
-            const before = fi > 0 ? path[fi - 1] : null;
-            const moved = k === li + 1 && k <= end;
+        }
+        await placing.finish();
+        return { roots, records, copies, put, made, moved: place && !placing.gone(place.message) ? [place] : [] };
+    }
+
+    /**
+     * Records that take what is typed under `from` to `to`, unless something is typed there.
+     * @param {DraftOwner} from
+     * @param {DraftOwner} to
+     * @param {{ user: bigint, session: bigint | null }} who
+     * @returns {Promise<object[]>}
+     */
+    async draftMoved(from, to, { user, session }) {
+        const [typed, there] = await Promise.all([this.draftAt(from), this.draftAt(to)]);
+        if (typed.text === '' || there.text !== '') return [];
+        const who = { user, ...(session === null ? {} : { session }) };
+        return [draftRecord(to, there, typed.text, who, {}), draftRecord(from, typed, '', who, {})].filter(
+            (record) => record !== null,
+        );
+    }
+
+    /**
+     * Copies a stored message to under `under`, with what it holds.
+     * @param {Placement} placing
+     * @param {any} s
+     * @param {bigint | null} under
+     * @param {bigint} user
+     * @param {{ changes?: ProducedChange[], author?: number, described?: string }} [differing] `changes` to what it
+     *   holds. `described`: as in `META.described`, '' for nothing; a copy is another state, so by default nothing.
+     * @returns {Promise<bigint>} the copy, or the message like it that is there
+     */
+    async addCopy(placing, s, under, user, { changes = [], author = AUTHOR.user, described = '' } = {}) {
+        const [content] = await this.decoded([s]);
+        const probe = contentProbe(content, changes, s.id);
+        probe.values.push({ field: META.described, json: described });
+        const [key] = await this.identityKeys([probe]);
+        const { id } = await placing.add(under, key, async () => {
+            const id = this.next.message++;
+            placing.records.push(...(await this.copyRecords(s, id, placing.tree, under, user)));
+            this.keyNew(placing.records, id);
+            if (described !== '')
+                placing.records.push({ kind: 'jsonValue', message: id, field: META.described, json: described });
+            placing.records.push(
+                ...this.changeRecords(
+                    changes,
+                    { message: id },
+                    { user, session: placing.actorPart.session ?? null },
+                    author,
+                ),
+            );
+            if (under === null) placing.records.push(...this.rootPlacement(id, content, user, null, false));
+            return id;
+        });
+        return id;
+    }
+
+    /**
+     * @param {ProducedChange[]} changes
+     * @param {{ tree: bigint } | { message: bigint }} where
+     * @param {{ user: bigint, session: bigint | null }} who
+     * @param {number} author
+     * @returns {object[]}
+     */
+    changeRecords(changes, where, { user, session }, author) {
+        const time = this.now();
+        return changes.map(({ key, json }) => ({
+            kind: 'stateChange',
+            id: this.next.change++,
+            ...where,
+            time,
+            author,
+            key,
+            user,
+            ...(session === null ? {} : { session }),
+            ...(json === null ? {} : { value: json }),
+        }));
+    }
+
+    /**
+     * Where in the tab's line a message is.
+     * @param {bigint} tree
+     * @param {string} node_id
+     * @param {bigint | null} session
+     * @returns {Promise<{ path: bigint[], index: number, stored: any } | { ok: false, reason: string }>}
+     */
+    async onLine(tree, node_id, session) {
+        const stored = await this.messageOf(tree, node_id);
+        if (!stored) return { ok: false, reason: 'unknown node' };
+        const path = await this.currentPath(tree, session);
+        const index = path ? path.indexOf(stored.id) : -1;
+        return !path || index < 0 ? { ok: false, reason: 'not on the path' } : { path, index, stored };
+    }
+
+    /**
+     * Whether the line that ends at `end` goes through a state.
+     * @param {bigint | null} end null: at the start
+     * @param {string | null} node_id null: the start
+     * @returns {Promise<boolean>}
+     */
+    async goesThrough(end, node_id) {
+        if (node_id === null) return true;
+        const [message] = end === null ? [null] : await this.messageIds([node_id]);
+        return message !== null && (message === end || this.store.chatQuery('within', { message, at: end }));
+    }
+
+    /**
+     * How many lines go through a message, or the start, besides the one the tab is on.
+     * @param {bigint} tree
+     * @param {bigint | null} at
+     * @param {Actor} actor
+     * @returns {Promise<number>}
+     */
+    async otherLines(tree, at, actor) {
+        const { session } = await this.knownActorIds(actor);
+        const [now] = session === null ? [null] : await this.store.chatQuery('sessions', { ids: [session] });
+        const end = now?.tree === tree ? now.at : null;
+        return this.store.chatQuery('otherLines', {
+            tree,
+            ...(at === null ? {} : { at }),
+            ...(end === null ? {} : { end }),
+        });
+    }
+
+    /**
+     * Puts a copy of a message with these changes in its place, for the tab's line alone.
+     * @param {EditRequest & { node_id: string, author?: number, described?: string, change: ChangeHeld }} p
+     *   `described`: as for `addCopy`; default as the message is described
+     */
+    changeApart({ tree, actor, node_id, author, described, change }) {
+        return this.edit({ tree, actor }, async (who) => {
+            const at = await this.onLine(tree, node_id, who.session);
+            if ('ok' in at) return at;
+            const { path, index, stored } = at;
+            const held = await this.stateMap(tree, stored.id);
+            const changes = producedChanges(await change(new Map(held)), held);
+            const kept =
+                stored.values.find((/** @type {{ field: unknown }} */ v) => v.field === META.described)?.json ?? '';
+            if (!changes.length && (described ?? kept) === kept) return { roots: [] };
+            return this.apart(
+                tree,
+                { path, from: index, to: index + 1 },
+                [
+                    {
+                        of: stored.id,
+                        put: (placing, under) =>
+                            this.addCopy(placing, stored, under, who.user, {
+                                changes,
+                                author,
+                                described: described ?? kept,
+                            }),
+                    },
+                ],
+                who,
+            );
+        });
+    }
+
+    /**
+     * Puts edited messages beside those of the tab's line, for that line alone.
+     * @param {EditRequest & { edits: { node_id: string, patch?: Record<string, any>, unset?: string[] }[], writer?: import('./message-authorship.js').MessageWriter | null }} p
+     */
+    editApart({ tree, actor, edits, writer = null }) {
+        return this.edit({ tree, actor }, async (who) => {
+            /** @type {Map<number, typeof edits[number]>} */
+            const asked = new Map();
             /** @type {bigint[]} */
-            const roots = [];
-            if (replies(li) - (moved ? 1 : 0) <= 0) {
-                let t = li;
-                while (t - 1 >= fi && replies(t - 1) === 1) t--;
-                roots.push(path[t]);
+            let path = [];
+            for (const edit of edits) {
+                const at = await this.onLine(tree, edit.node_id, who.session);
+                if ('ok' in at) return at;
+                path = at.path;
+                asked.set(at.index, edit);
             }
+            const from = Math.min(...asked.keys());
+            const to = Math.max(...asked.keys()) + 1;
+            const stored = await this.stored(path.slice(from, to));
+            const asStart = from === 0 ? await this.startWriter(tree) : null;
+            /** @type {Parameters<ChatEngine['apart']>[2]} */
+            const instead = [];
+            /** Whether a change is to something that isn't part of a message's identity, such as what is attached. */
+            let isUntold = false;
+            for (let i = from; i < to; i++) {
+                const s = stored.get(path[i]);
+                const edit = asked.get(i);
+                if (!edit) {
+                    instead.push({ of: s.id, put: (placing, under) => this.addCopy(placing, s, under, who.user) });
+                    continue;
+                }
+                const [now] = await this.decoded([s]);
+                const patched = patchedContent(now, edit);
+                if (patched === null) return { ok: false, reason: 'no content' };
+                const next = await authoredContent(now, i === 0 && asStart ? asStart(patched) : patched, writer);
+                if (now.mes && !next.mes) return { ok: false, reason: 'refused to blank stored text' };
+                const isChanged = JSON.stringify(patched) !== JSON.stringify(storedForm(now));
+                instead.push({
+                    of: s.id,
+                    put: async (placing, under) => {
+                        const id = await this.addVersion(placing, s, next, under, who);
+                        if (isChanged && id === s.id) isUntold = true;
+                        return id;
+                    },
+                });
+            }
+            const plan = await this.apart(tree, { path, from, to }, instead, who);
+            return isUntold ? { ok: false, reason: 'the same message' } : plan;
+        });
+    }
+
+    /**
+     * Adds a message like stored `s` that says `content` instead, and holds the same.
+     * @param {Placement} placing
+     * @param {any} s
+     * @param {Record<string, any>} content
+     * @param {bigint | null} under
+     * @param {{ user: bigint, session: bigint | null }} who
+     * @returns {Promise<bigint>}
+     */
+    async addVersion(placing, s, content, under, { user, session }) {
+        const probe = contentProbe(content, [], s.id);
+        probe.values.push({ field: META.described, json: '' });
+        const [key] = await this.identityKeys([probe]);
+        const { records } = placing;
+        const { id } = await placing.add(under, key, async () => {
+            const id = await this.newMessageRecords(records, placing.tree, under, content, {
+                time: this.now(),
+                session: null,
+                user,
+                sendKey: null,
+            });
+            records.push(...(await this.heldRecords(s.id, id, user)));
+            const group = under === null ? this.rootPlacement(id, content, user, session, false) : [];
+            const place = { kind: 'messagePlace', message: id, first: false, from: s.id, user, ...(session === null ? {} : { session }) };
+            records.push(...(group.length ? group : [place]));
+            return id;
+        });
+        return id;
+    }
+
+    /**
+     * Puts a message right before one of the tab's line, for that line alone.
+     * @param {EditRequest & { before: string, content: Record<string, any>, sendKey?: string | null, writer?: import('./message-authorship.js').MessageWriter | null }} p
+     */
+    insertApart({ tree, actor, before, content: given, sendKey = null, writer = null }) {
+        return this.edit({ tree, actor }, async (who) => {
+            const at = await this.onLine(tree, before, who.session);
+            if ('ok' in at) return at;
+            const { path, index } = at;
+            const above = index === 0 ? null : path[index - 1];
+            const content = await this.contentToStore(above, given, above === null ? ChatEngine.treeGreetings(await this.cardGreetings(tree)) : [], writer);
+            return this.apart(
+                tree,
+                { path, from: index, to: index },
+                [
+                    {
+                        put: async (placing, under) =>
+                            (
+                                await placing.add(under, await this.identityOf(content, []), () =>
+                                    this.newMessageRecords(placing.records, tree, under, content, {
+                                        time: this.now(),
+                                        session: null,
+                                        user: who.user,
+                                        sendKey: sendKey ? Buffer.from(sendKey, 'utf8') : null,
+                                    }),
+                                )
+                            ).id,
+                    },
+                ],
+                who,
+            );
+        });
+    }
+
+    /**
+     * Takes the tab's line to another start. What no other line has goes there with everything beside and below it, its
+     * bookmarks and the tabs that are in it, and its originals go to the recycle bin; the rest is copied.
+     * @param {object} p
+     * @param {bigint} p.tree
+     * @param {bigint} p.to
+     * @param {bigint[]} p.path the line, not empty
+     * @param {Actor} p.actor
+     * @returns {Promise<{ moved: Record<string, string>, bookmarks: bigint[] }>} `moved`: the node ids of the messages that
+     *   went along, to those they have there. `bookmarks`: those that did
+     */
+    async takeLine({ tree, to, path, actor }) {
+        /** @type {object[]} */
+        const records = [];
+        const { user, session } = await this.actorIds(actor, records);
+        if (session === null) throw new Error('takeLine requires a session');
+        const placing = new Placement(this, to, { user, session }, records);
+        const end = path[path.length - 1];
+        const stored = await this.stored(path);
+        const root =
+            stored.get(end).replies === 0
+                ? /** @type {bigint} */ (await this.store.chatQuery('lineStart', { at: end }))
+                : null;
+        /** @type {Map<bigint, bigint>} */
+        const copies = new Map();
+        /** @type {bigint | null} */
+        let under = null;
+        for (const id of path) {
+            if (id === root) break;
+            under = await this.addCopy(placing, stored.get(id), under, user);
+            copies.set(id, under);
+        }
+        /** @type {bigint[]} */
+        const bookmarks = [];
+        /** @type {Set<bigint>} */
+        const own = new Set();
+        const time = this.now();
+        const left = root === null ? [] : [{ id: root, under }];
+        for (let each = left.pop(); each; each = left.pop()) {
+            const { id } = each;
+            const s = (await this.stored([id])).get(id);
+            const described =
+                s.values.find((/** @type {{ field: unknown }} */ v) => v.field === META.described)?.json ?? '';
+            const copy = await this.addCopy(placing, s, each.under, user, { described });
+            copies.set(id, copy);
+            own.add(id);
+            for (const bookmark of /** @type {bigint[]} */ (
+                await this.store.chatQuery('bookmarksAt', { message: id })
+            )) {
+                bookmarks.push(bookmark);
+                records.push({ kind: 'positionMove', id: bookmark, time, at: copy });
+            }
+            records.push(...(await this.draftMoved({ message: id }, { message: copy }, { user, session })));
+            left.push(...(await this.children(tree, id)).reverse().map((child) => ({ id: child, under: copy })));
+        }
+        path.forEach((id, i) =>
+            records.push(
+                this.moveTo(
+                    session,
+                    user,
+                    i === 0 ? null : /** @type {bigint} */ (copies.get(path[i - 1])),
+                    /** @type {bigint} */ (copies.get(id)),
+                )[0],
+            ),
+        );
+        records.push({ kind: 'pointerMove', session, user, target: copies.get(end) });
+        for (const { id, at } of /** @type {{ id: bigint, at: bigint | null }[]} */ (
+            await this.store.chatQuery('sessionsIn', { tree })
+        )) {
+            if (id !== session && own.has(at))
+                records.push({
+                    kind: 'pointerMove',
+                    session: id,
+                    user,
+                    target: copies.get(/** @type {bigint} */ (at)),
+                });
+        }
+        await placing.finish();
+        // Read before the commit: those in the recycle bin have no node id.
+        const were = /** @type {string[]} */ (await this.externalIds([...own]));
+        if (root !== null) records.push({ kind: 'binned', message: root, user, session, time });
+        await this.store.commit(records);
+        const are = /** @type {string[]} */ (
+            await this.externalIds([...own].map((id) => /** @type {bigint} */ (copies.get(id))))
+        );
+        return { moved: Object.fromEntries(were.map((id, i) => [id, are[i]])), bookmarks };
+    }
+
+    /**
+     * Undoes what a cut did besides putting messages in the recycle bin, which have to be back by then: what moved goes
+     * back, and the copies go to the bin unless something follows them now.
+     * @param {EditRequest & CutUndo} p
+     * @returns {Promise<{ ok: true } | { ok: false, reason: string }>}
+     */
+    async undoCut({ tree, actor, moved, made }) {
+        for (const each of moved) {
+            const back = await this.putBack({ tree, actor, ...each });
+            if (!back.ok) return back;
+        }
+        if (made === null) return { ok: true };
+        const dropped = await this.edit({ tree, actor }, async () => {
+            const [first, last] = await Promise.all([this.messageOf(tree, made.first), this.messageOf(tree, made.last)]);
+            if (!first || !last) return { roots: [] };
+            let id = first.id;
+            while (id !== last.id) {
+                const below = await this.children(tree, id);
+                if (below.length !== 1) return { roots: [] };
+                [id] = below;
+            }
+            return { roots: (await this.children(tree, id)).length === 0 ? [first.id] : [] };
+        });
+        return dropped.ok ? { ok: true } : dropped;
+    }
+
+    /**
+     * `message` goes back under `under`, after `after` or as the first. If the session's line goes through it, it still does.
+     * @param {EditRequest & CutUndo['moved'][number]} p
+     */
+    putBack(p) {
+        return this.edit(p, async ({ user, session }) => {
+            const [message, under, after] = await Promise.all([p.message, p.under, p.after].map(node => (node === null ? null : this.messageOf(p.tree, node))));
+            if (!message || !under) return { ok: false, reason: 'unknown node' };
+            if (message.parent === under.id) return { roots: [] };
+            const above = await this.store.chatQuery('path', { tree: p.tree, at: under.id });
+            if (above.includes(message.id)) return { ok: false, reason: 'not adjacent' };
             /** @type {object[]} */
             const records = [];
             const placing = new Placement(this, p.tree, { user, session }, records);
-            placing.deleting(roots);
-            /** @type {[bigint, bigint][]} */
-            const copies = [];
-            /** @type {bigint | null} */
-            let parent = before;
-            /** @type {bigint | null} */
-            let first = null;
-            for (let i = li + 1; i < k; i++) {
-                const [key] = await placing.storedKeys([path[i]]);
-                const under = parent;
-                const { id } = await placing.add(under, key, async () => {
-                    const id = this.next.message++;
-                    records.push(...await this.copyRecords(stored.get(path[i]), id, under, user));
-                    this.keyNew(records, id);
-                    return id;
-                });
-                copies.push([path[i], id]);
-                first ??= id;
-                parent = id;
+            const at = await placing.move(message.id, under.id);
+            const hasPlace = p.after === null || after?.parent === under.id;
+            if (at === message.id && hasPlace) {
+                records.push({ kind: 'messagePlace', message: at, first: p.after === null, user, ...(after ? { after: after.id } : {}), ...(session === null ? {} : { session }) });
             }
-            if (k <= end) {
-                const at = await placing.move(path[k], parent);
-                if (at === path[k] && parent === before) records.push({ kind: 'messagePlace', message: path[k], after: path[fi], first: false, user, ...(session === null ? {} : { session }) });
-                first ??= at;
-            }
-            if (first !== null) records.push(this.moveTo(/** @type {bigint} */ (session), user, before, first)[0]);
-            const newEnd = k <= end ? placing.survivor(path[end]) : parent;
-            if (newEnd !== path[end]) {
-                records.push(newEnd === null ? { kind: 'pointerRoot', session, user, tree: p.tree, time: this.now() } : { kind: 'pointerMove', session, user, target: newEnd });
-            }
+            if (session !== null && (await this.currentPath(p.tree, session))?.includes(message.id)) records.push(this.moveTo(session, user, under.id, at)[0]);
             await placing.finish();
-            return { roots, records, copies };
+            return { roots: [], records };
         });
     }
 
@@ -2457,10 +2978,17 @@ export class ChatEngine {
             const records = [];
             const placing = new Placement(this, p.tree, { user, session }, records);
             placing.deleting([path[fi]]);
+            /** @type {{ message: bigint, under: bigint, after: bigint | null }[]} */
+            const moved = [];
             let anchor = path[fi];
             for (let i = fi; i <= li; i++) {
+                /** @type {bigint | null} */
+                let after = null;
                 for (const c of await this.children(p.tree, path[i])) {
+                    const previous = after;
+                    after = c;
                     if (i < li && c === path[i + 1]) continue;
+                    moved.push({ message: c, under: path[i], after: previous });
                     if (await placing.move(c, before) !== c || before === null) continue;
                     records.push({ kind: 'messagePlace', message: c, after: anchor, first: false, ...actorPart });
                     anchor = c;
@@ -2468,7 +2996,7 @@ export class ChatEngine {
             }
             if (li < path.length - 1) records.push(this.moveTo(/** @type {bigint} */ (session), user, before, path[li + 1])[0]);
             await placing.finish();
-            return { roots: [path[fi]], records };
+            return { roots: [path[fi]], records, moved: moved.filter(({ message }) => !placing.gone(message)) };
         });
     }
 
@@ -2491,13 +3019,22 @@ export class ChatEngine {
     /**
      * @param {any} s
      * @param {bigint} id
+     * @param {bigint} tree
      * @param {bigint | null} parent
      * @param {bigint} user
      */
-    async copyRecords(s, id, parent, user) {
+    async copyRecords(s, id, tree, parent, user) {
         const inAppend = ((s.flags >>> 8) & 3) === 0;
         /** @type {Record<string, unknown>} */
-        const append = { kind: 'messageAppend', id, owner: s.owner, time: s.time, ...appendSpeaker(s.flags, s.speaker), user, text: '' };
+        const append = {
+            kind: 'messageAppend',
+            id,
+            owner: tree,
+            time: s.time,
+            ...appendSpeaker(s.flags, s.speaker),
+            user,
+            text: '',
+        };
         if (parent !== null) append.parent = parent;
         if (s.name !== null) append.name = s.name;
         const records = [append];
@@ -2505,46 +3042,64 @@ export class ChatEngine {
             if (inAppend && t.field === TOP.mes) append.text = t.text;
             else records.push({ kind: 'textValue', message: id, field: t.field, text: t.text });
         }
-        for (const v of s.values) if (v.field !== META.speaker) records.push({ kind: 'jsonValue', message: id, field: v.field, json: v.json });
+        for (const v of s.values)
+            if (v.field !== META.speaker && v.field !== META.described)
+                records.push({ kind: 'jsonValue', message: id, field: v.field, json: v.json });
         for (const t of s.times) records.push({ kind: 'messageTime', message: id, field: t.field, delta: t.delta });
         if (s.itemized) {
             const it = await this.store.chatQuery('itemization', { message: s.id });
             if (it) records.push({ kind: 'itemization', message: id, raw: it.raw, data: it.data });
         }
-        for (const c of await this.store.chatQuery('activeChanges', { message: s.id })) {
-            /** @type {Record<string, unknown>} */
-            const r = { kind: 'stateChange', id: this.next.change++, message: id, time: c.time, author: c.author, key: c.key, user };
-            if (c.ref !== null) r.ref = c.ref;
-            if (c.confidence !== null) r.confidence = c.confidence;
-            if (c.value !== null) r.value = c.value;
-            records.push(r);
-        }
+        records.push(...(await this.heldRecords(s.id, id, user)));
         return records;
     }
 
 
     /**
+     * @param {bigint} from
+     * @param {bigint} to a new message
+     * @param {bigint} user
+     * @returns {Promise<object[]>} records that make `to` change what is held as `from` does
+     */
+    async heldRecords(from, to, user) {
+        const changes = /** @type {any[]} */ (await this.store.chatQuery('activeChanges', { message: from }));
+        return changes.map((c) => ({
+            kind: 'stateChange',
+            id: this.next.change++,
+            message: to,
+            time: c.time,
+            author: c.author,
+            key: c.key,
+            user,
+            ...(c.ref === null ? {} : { ref: c.ref }),
+            ...(c.confidence === null ? {} : { confidence: c.confidence }),
+            ...(c.value === null ? {} : { value: c.value }),
+        }));
+    }
+
+    /**
      * @param {object} p
      * @param {bigint} p.tree
      * @param {string | null} p.node_id
-     * @param {string | null} p.name
-     * @param {string} [p.numbered] with a null `name`: names it the first free "<numbered> N"
-     * @param {boolean} [p.suggested]
-     * @param {number} [p.mode]
+     * @param {string | null} p.name null: the first "Bookmark N" that no other bookmark of the history has
+     * @param {number} [p.mode] `following`: goes along when a message is added at its place, the end of a line
      * @param {Actor} p.actor
-     * @returns {Promise<{ ok: true, bookmark: bigint, name: string } | { ok: false, reason: 'unknown node' | 'name taken' }>}
+     * @returns {Promise<{ ok: true, bookmark: bigint, name: string } | { ok: false, reason: 'unknown node' }>}
      */
-    createBookmark({ tree, node_id, name, numbered, suggested = false, mode = MODE.following, actor }) {
+    createBookmark({ tree, node_id, name, mode = MODE.pinned, actor }) {
         return this.serialized(tree, async () => {
             const s = node_id === null ? null : await this.messageOf(tree, node_id);
             if (node_id !== null && !s) return { ok: false, reason: 'unknown node' };
             const records = [];
             const actorIds = await this.actorIds(actor, records);
             if (actorIds.session === null) throw new Error('createBookmark requires a session');
-            let label = name ?? humanizedDateTime(this.now());
-            if (name === null && numbered !== undefined) label = await numberedName(numbered, n => this.nameTaken(tree, n));
-            else if (suggested || name === null) label = await freeName(label, n => this.nameTaken(tree, n));
-            else if (await this.nameTaken(tree, label)) return { ok: false, reason: 'name taken' };
+            let label = name ?? 'Bookmark 1';
+            for (
+                let i = 2;
+                name === null && (await this.store.chatQuery('bookmarksNamed', { tree, name: label })).length;
+                i++
+            )
+                label = `Bookmark ${i}`;
             const b = this.next.position++;
             const where = s === null ? { kind: 'positionRoot', tree, time: this.now() } : { kind: 'positionCreate', pointer: s.id };
             records.push({ id: b, mode, session: actorIds.session, user: actorIds.user, ...where });
@@ -2558,18 +3113,17 @@ export class ChatEngine {
      * Adds a line of messages from a history's start.
      * @param {object} p
      * @param {bigint} p.tree
-     * @param {string | null} p.name
-     * @param {{ contents: Record<string, any>[], selected: number }[]} p.messages each with its alternatives in order, and
-     *   the index of the one the line goes on from
-     * @param {Record<string, unknown>} [p.set] what the line's end holds from then on
+     * @param {string | null} p.name of a bookmark at its end; null: none
+     * @param {{ contents: Record<string, any>[], selected: number, changes?: StateOp[] }[]} p.messages each with its
+     *   alternatives in order, the index of the one the line goes on from, and what is held differently from there on
      * @param {Actor} p.actor
-     * @param {boolean} [p.bookmark]
-     * @returns {Promise<{ ok: true, bookmark: bigint | null, name: string | null, node_ids: string[] } | { ok: false, reason: string }>}
+     * @returns {Promise<{ ok: true, made: boolean, bookmark: bigint | null, node_ids: string[] } | { ok: false, reason: string }>}
+     *   `made`: false if the line and the bookmark were there already
      */
-    async importChat({ tree, name, messages, set = {}, actor, bookmark = true }) {
-        [name, messages, set] = wellFormed([name, messages, set]);
+    async importLine({ tree, name, messages, actor }) {
+        [name, messages] = wellFormed([name, messages]);
         const asStart = await this.startWriter(tree);
-        const pathNodeIds = await this.serialized(tree, async () => {
+        const { ids, written } = await this.serialized(tree, async () => {
             /** @type {object[]} */
             const records = [];
             const { user } = await this.actorIds({ user: actor.user }, records);
@@ -2580,31 +3134,55 @@ export class ChatEngine {
             /** @type {bigint | null} */
             let parent = null;
             let written = 0;
-            for (const { contents, selected } of messages) {
+            let state = await this.stateMap(tree, null);
+            for (const { contents, selected, changes = [] } of messages) {
                 /** @type {bigint | null} */
                 let pick = null;
+                const held = new Map(state);
+                const produced = producedChanges(changes, held);
                 for (const [k, given] of contents.entries()) {
                     const content = await authoredContent(null, parent === null ? asStart(given) : given, null);
                     const under = parent;
-                    const { id: sid } = await placing.add(under, await this.identityOf(content, []), () => {
+                    const { id: sid } = await placing.add(under, await this.identityOf(content, produced), async () => {
                         const time = now + written++;
-                        return this.newMessageRecords(records, tree, under, content, { time, session: null, user, sendKey: null });
+                        const id = await this.newMessageRecords(records, tree, under, content, {
+                            time,
+                            session: null,
+                            user,
+                            sendKey: null,
+                        });
+                        records.push(
+                            ...this.changeRecords(produced, { message: id }, { user, session: null }, AUTHOR.user),
+                        );
+                        return id;
                     });
                     if (k === selected) pick = sid;
                 }
                 parent = /** @type {bigint} */ (pick);
+                state = held;
                 chosen.push(parent);
             }
             await placing.finish();
             if (records.length) await this.store.commit(records);
-            return this.externalIds(chosen);
+            return { ids: chosen, written };
         });
-        const last = pathNodeIds.length ? pathNodeIds[pathNodeIds.length - 1] : null;
-        if (Object.keys(set).length > 0) await this.hold({ tree, at: last, set, actor });
-        if (!bookmark) return { ok: true, bookmark: null, name: null, node_ids: pathNodeIds };
-        const made = await this.createBookmark({ tree, node_id: last, name, suggested: true, actor });
-        if (!made.ok) return made;
-        return { ok: true, bookmark: made.bookmark, name: made.name, node_ids: pathNodeIds };
+        const nodes = /** @type {string[]} */ (await this.externalIds(ids));
+        if (name === null) return { ok: true, made: written > 0, bookmark: null, node_ids: nodes };
+        const last = ids.at(-1) ?? null;
+        const there = /** @type {bigint[]} */ (
+            last === null ? [] : await this.store.chatQuery('bookmarksAt', { message: last })
+        );
+        const named = new Set(await this.store.chatQuery('bookmarksNamed', { tree, name }));
+        const same = there.find((id) => named.has(id));
+        if (same !== undefined) return { ok: true, made: written > 0, bookmark: same, node_ids: nodes };
+        const made = await this.createBookmark({
+            tree,
+            node_id: nodes.at(-1) ?? null,
+            name,
+            mode: MODE.following,
+            actor,
+        });
+        return made.ok ? { ok: true, made: true, bookmark: made.bookmark, node_ids: nodes } : made;
     }
 
     /**
@@ -2652,29 +3230,62 @@ export class ChatEngine {
      * @returns {Promise<{ ok: true } | { ok: false, reason: 'unknown message' }>}
      */
     hold({ tree, at, set = {}, unset = [], actor, author = AUTHOR.user, edit }) {
+        return this.change({
+            tree,
+            at,
+            actor,
+            author,
+            change: (held) => {
+                const edited = edit?.(Object.fromEntries([...held].map(([key, text]) => [key, heldValue(text)])));
+                return [
+                    ...Object.entries({ ...set, ...edited?.set }).map(([key, value]) => ({ key, value })),
+                    ...[...unset, ...(edited?.unset ?? [])].map((key) => ({ key })),
+                ];
+            },
+        });
+    }
+
+    /**
+     * Changes what a point holds from there on, and how a message is described.
+     * @param {object} p
+     * @param {bigint} p.tree
+     * @param {string | null} p.at
+     * @param {ChangeHeld} p.change
+     * @param {string} [p.described] as in `META.described`, for a message; default: as it is
+     * @param {Actor} p.actor
+     * @param {number} [p.author]
+     * @returns {Promise<{ ok: true } | { ok: false, reason: 'unknown message' }>}
+     */
+    change({ tree, at, change, described, actor, author = AUTHOR.user }) {
         return this.serialized(tree, async () => {
             const message = at === null ? null : (await this.messageOf(tree, at))?.id;
             if (message === undefined) return { ok: false, reason: 'unknown message' };
             const state = await this.stateMap(tree, message);
-            const edited = edit?.(Object.fromEntries([...state].map(([key, text]) => [key, heldValue(text)])));
-            /** @type {StateOp[]} */
-            const ops = [
-                ...Object.entries({ ...set, ...edited?.set }).map(([key, value]) => ({ key, value })),
-                ...[...unset, ...edited?.unset ?? []].map(key => ({ key })),
-            ];
-            const changes = producedChanges(ops, state);
-            if (changes.length === 0) return { ok: true };
-            /** @type {object[]} */
-            const records = [];
-            const { user, session } = await this.actorIds(actor, records);
-            const time = this.now();
-            records.push(...changes.map(({ key, json }) => ({
-                kind: 'stateChange', id: this.next.change++, ...(message === null ? { tree } : { message }), time, author, key, user,
-                ...(session === null ? {} : { session }), ...(json === null ? {} : { value: json }),
-            })));
-            await this.store.commit(records);
+            const changes = producedChanges(await change(new Map(state)), state);
+            const describing =
+                described === undefined || message === null
+                    ? []
+                    : [{ kind: 'jsonValue', message, field: META.described, json: described }];
+            await this.commitChanges({ tree, message, changes, actor, author, records: describing });
             return { ok: true };
         });
+    }
+
+    /**
+     * For callers serialized on the tree.
+     * @param {{ tree: bigint, message: bigint | null, changes: ProducedChange[], actor: Actor, author: number, records: object[] }} p
+     *   `records`: written with them
+     */
+    async commitChanges({ tree, message, changes, actor, author, records }) {
+        if (!changes.length && !records.length) return;
+        /** @type {object[]} */
+        const keys = [];
+        const who = await this.actorIds(actor, keys);
+        await this.store.commit([
+            ...keys,
+            ...this.changeRecords(changes, message === null ? { tree } : { message }, who, author),
+            ...records,
+        ]);
     }
 
     /**
@@ -2700,26 +3311,47 @@ export class ChatEngine {
     }
 
     /**
-     * `start` for callers in the lane of `STARTS`. It is one for all starts, so that two tabs that begin the same chat
-     * at once get the same history.
+     * `start` for callers in the lane of `STARTS`. It is one for all starts, so that two tabs that begin the same at once
+     * get the same history.
      * @param {Start} start
      * @returns {Promise<{ tree: bigint, made: boolean }>}
      */
     async startNow({ people, set = {}, actor }) {
-        const state = [...startOf(people), ...Object.entries(set).filter(([, value]) => value !== undefined).map(([key, value]) => ({ key, value: heldText(value) }))];
-        const found = /** @type {bigint | null} */ (await this.store.chatQuery('matchingStart', { state }));
-        if (found !== null) return { tree: found, made: false };
+        const state = [
+            ...startOf(people),
+            ...Object.entries(set)
+                .filter(([, value]) => value !== undefined)
+                .map(([key, value]) => ({ key, value: heldText(value) })),
+        ];
+        const [found] = /** @type {bigint[]} */ (await this.store.chatQuery('matchingStarts', { state }));
+        return found === undefined
+            ? { tree: await this.makeStart(state, actor), made: true }
+            : { tree: found, made: false };
+    }
+
+    /**
+     * @param {{ key: string, value: string }[]} state as stored, the latest change last
+     * @param {Actor} actor
+     * @param {(tree: bigint) => object[]} [describing] records that describe it
+     * @returns {Promise<bigint>} a new history that starts with it
+     */
+    async makeStart(state, actor, describing = () => []) {
         const tree = this.people.newId();
-        const time = this.now();
         /** @type {object[]} */
         const records = [];
-        const { user, session } = await this.actorIds(actor, records);
-        records.push({ kind: 'entityCreate', entity: tree, type: TYPE.history, key: String(tree), added: time });
-        for (const { key, value } of state) {
-            records.push({ kind: 'stateChange', id: this.next.change++, tree, time, author: AUTHOR.user, key, value, user, ...(session === null ? {} : { session }) });
-        }
-        await this.store.commit(records);
-        return { tree, made: true };
+        const who = await this.actorIds(actor, records);
+        await this.store.commit([
+            ...records,
+            { kind: 'entityCreate', entity: tree, type: TYPE.history, key: String(tree), added: this.now() },
+            ...this.changeRecords(
+                state.map(({ key, value }) => ({ key, json: value })),
+                { tree },
+                who,
+                AUTHOR.user,
+            ),
+            ...describing(tree),
+        ]);
+        return tree;
     }
 
     /**
@@ -2878,84 +3510,145 @@ export class ChatEngine {
     }
 
     /**
-     * Rows of a tree's chat list (`listed` in engine/src/store/recent_history.rs): its tips, plus bookmarks at messages
-     * no tip shows.
+     * The first message of a line that isn't a greeting offered at the start, which many lines have that share nothing
+     * else. Lines through it count as the same one.
      * @param {bigint} tree
-     * @param {{ kind: 'at' | 'group' | 'bookmark', message: bigint | null, split: bigint | null, leaves: number, bookmark: bigint | null, key: [bigint, bigint, bigint] }[]} items
+     * @param {bigint} at
+     * @returns {Promise<bigint>} the greeting where nothing else was written
+     */
+    async lineFirst(tree, at) {
+        const [first, second] = /** @type {bigint[]} */ (await this.store.chatQuery('path', { tree, at }));
+        if (second === undefined) return first;
+        const [message] = await this.decoded([(await this.stored([first])).get(first)], { shown: true });
+        return openingGroup(message) === 0n ? first : second;
+    }
+
+    /**
+     * A page of a list of ends (engine/src/store/ends.rs), latest first: those that split off at the same state are one
+     * row, the latest of them.
+     * @param {object} p
+     * @param {EndsOf} [p.of] default: all there are
+     * @param {string | null} [p.before] previous page's `next`
+     * @param {number} p.limit
+     * @returns {Promise<{ rows: ListRow[], next: string | null }>}
+     */
+    async ends({ of = {}, before = null, limit }) {
+        return this.pageOf(
+            await this.store.chatQuery('ends', {
+                ...of,
+                limit: limit + 1,
+                ...(before === null ? {} : { before: cursorOf(before) }),
+            }),
+            limit,
+        );
+    }
+
+    /**
+     * The ends behind a row of `ends`, latest first, the one shown included.
+     * @param {object} p
+     * @param {string} p.group `ListRow.group`
+     * @param {bigint} [p.character] only those they are or were in
+     * @param {string | null} [p.before] previous page's `next`
+     * @param {number} p.limit
+     * @returns {Promise<{ rows: ListRow[], next: string | null }>}
+     */
+    async endGroup({ group, character, before = null, limit }) {
+        const [tree, split] = group.split(':').map(BigInt);
+        const members = /** @type {any[]} */ (
+            await this.store.chatQuery('endGroup', {
+                tree,
+                ...(split === undefined ? {} : { split }),
+                ...(character === undefined ? {} : { character }),
+                limit: limit + 1,
+                ...(before === null ? {} : { before: cursorOf(before) }),
+            })
+        );
+        return this.pageOf(
+            members.map((member) => ({ ...member, tree, split: split ?? null, count: 1 })),
+            limit,
+        );
+    }
+
+    /**
+     * @param {EngineRow[]} read up to one more than `limit`
+     * @param {number} limit
+     */
+    async pageOf(read, limit) {
+        const page = read.slice(0, limit);
+        return {
+            rows: await this.listRows(page),
+            next: read.length > limit ? listCursor(page[page.length - 1].cursor) : null,
+        };
+    }
+
+    /**
+     * @param {EngineRow[]} read
      * @returns {Promise<ListRow[]>}
      */
-    async listRows(tree, items) {
-        const bookmarks = [...new Set(items.flatMap(i => (i.bookmark === null ? [] : [i.bookmark])))];
-        const marks = new Map((bookmarks.length ? await this.store.chatQuery('bookmarks', { ids: bookmarks }) : []).filter(Boolean).map(b => [b.id, b]));
-        const ats = items.flatMap(i => [i.message, i.split]).filter(a => a !== null);
-        const stored = await this.stored(/** @type {bigint[]} */ (ats));
-        const ids = [...stored.keys()];
-        const decoded = new Map((await this.decoded(ids.map(id => stored.get(id)), { shown: true })).map((d, i) => [ids[i], d]));
-        const rows = [];
-        for (const item of items) {
-            const m = item.message === null ? undefined : stored.get(item.message);
-            if (item.message !== null && !m) continue;
-            const count = await this.store.chatQuery('messageCount', { tree, ...(item.message === null ? {} : { at: item.message }) });
-            let split = null;
-            if (item.kind === 'group') {
-                const at = item.split === null ? undefined : stored.get(item.split);
-                const number = item.split === null ? null : (await this.store.chatQuery('messageCount', { tree, at: item.split })).count - 1;
-                split = { node_id: at ? this.externalId(at) : null, number };
-            }
-            /** @type {ListRow} */
-            const row = {
-                kind: item.kind,
-                tree,
-                at: m ? this.externalId(m) : null,
-                bookmark: item.bookmark === null ? null : String(item.bookmark),
-                name: item.bookmark === null ? null : marks.get(item.bookmark)?.name ?? null,
-                split,
-                others: item.kind === 'group' ? Math.max(0, item.leaves - 1) : 0,
-                group: item.kind === 'group' ? JSON.stringify({ tree: String(tree), split: item.split === null ? null : String(item.split) }) : null,
-                position: listCursor(item.key),
-                message_count: count.count,
-                count_estimate: count.estimate,
-                last_mes: m ? textInList(decoded.get(/** @type {bigint} */ (item.message))) : null,
-                last_activity: m && !m.damaged ? m.time : null,
-            };
-            rows.push(row);
-        }
-        return rows;
+    async listRows(read) {
+        const ids = [...new Set(read.flatMap((row) => row.bookmarks))];
+        const names = new Map(
+            (ids.length ? await this.store.chatQuery('bookmarks', { ids }) : [])
+                .filter(Boolean)
+                .map((/** @type {any} */ b) => [b.id, b.name]),
+        );
+        const messages = await this.historyMessages(
+            read.flatMap((row) => [row.message, row.split]).filter((id) => id !== null),
+        );
+        const countAt = (/** @type {bigint} */ tree, /** @type {bigint | null} */ at) =>
+            this.store.chatQuery('messageCount', { tree, ...(at === null ? {} : { at }) });
+        const there = read.filter((row) => row.message === null || messages.has(row.message));
+        return Promise.all(
+            there.map(async ({ tree, message, split, count, time, played, cursor, bookmarks }) => {
+                const counted = await countAt(tree, message);
+                const isGroup = count > 1;
+                return {
+                    tree,
+                    message: message === null ? null : (messages.get(message) ?? null),
+                    split: !isGroup ? null : {
+                        node_id: split === null ? null : (messages.get(split)?.node_id ?? null),
+                        number: split === null ? null : (await countAt(tree, split)).count - 1,
+                    },
+                    others: Math.max(0, count - 1),
+                    group: split === null ? String(tree) : `${tree}:${split}`,
+                    bookmarks: bookmarks.map((id) => ({ id: String(id), name: names.get(id) ?? '' })),
+                    position: listCursor(cursor),
+                    message_count: counted.count,
+                    count_estimate: counted.estimate,
+                    time,
+                    played,
+                };
+            }),
+        );
     }
 
     /**
+     * Ends, or bookmarks, of a history whose text or bookmark's name has `search`; all of them if that is empty.
      * @param {object} p
      * @param {bigint} p.tree
-     * @param {string} [p.after]
-     * @param {number} p.limit
-     */
-    async chatList({ tree, after, limit }) {
-        return this.searchChatList({ tree, search: '', after, limit });
-    }
-
-    /**
-     * @param {object} p
-     * @param {bigint} p.tree
-     * @param {string} p.search
+     * @param {bigint} [p.through] only of lines that begin with this message
+     * @param {string} [p.search]
      * @param {string} [p.after] `position` of the row to continue after
      * @param {number} p.limit
      * @param {string} [p.scanCursor]
      * @param {number} [p.scanBytes]
      * @param {boolean} [p.bookmarksOnly]
      */
-    async searchChatList({ tree, search, after, limit, scanCursor, scanBytes, bookmarksOnly = false }) {
-        const from = after === undefined ? undefined : LIST_CURSOR.exec(after);
-        if (from === null) throw new Error('invalid cursor');
+    async searchEnds({ tree, through, search = '', after, limit, scanCursor, scanBytes, bookmarksOnly = false }) {
         if (scanCursor !== undefined && !/^m\d+$/.test(scanCursor)) throw new Error('invalid scan cursor');
         const page = await this.store.chatSearchList({
-            tree, clauses: searchClauses(search), limit, bookmarksOnly,
-            ...(from === undefined ? {} : { after: [BigInt(from[1]), BigInt(from[2]), BigInt(from[3])] }),
+            tree,
+            clauses: searchClauses(search),
+            limit,
+            bookmarksOnly,
+            ...(through === undefined ? {} : { through }),
+            ...(after === undefined ? {} : { after: cursorOf(after) }),
             ...(search.trim() ? { scan: true } : {}),
             ...(scanCursor === undefined ? {} : { scanBelow: BigInt(scanCursor.slice(1)) }),
             ...(scanBytes === undefined ? {} : { scanBytes }),
         });
         return {
-            rows: await this.listRows(tree, [...page.hits, ...page.scanned]),
+            rows: await this.foundRows(tree, [...page.hits, ...page.scanned]),
             more: page.more,
             exact: page.exact && page.scan === undefined,
             ...(page.next === undefined ? {} : { next: listCursor(page.next) }),
@@ -2964,13 +3657,93 @@ export class ChatEngine {
     }
 
     /**
-     * @param {bigint[]} ids
-     * @returns {Promise<(bigint | null)[]>}
+     * @param {bigint} tree
+     * @param {any[]} found rows of `chatSearchList`
      */
-    async bookmarkAt(ids) {
-        const out = [];
-        for (const message of ids) out.push((await this.store.chatQuery('bookmarksAt', { message }))[0] ?? null);
-        return out;
+    async foundRows(tree, found) {
+        const at = found.flatMap((row) => (row.time === undefined && row.message !== null ? [row.message] : []));
+        const stored = await this.stored(at);
+        return this.listRows(
+            found.map((row) => ({
+                tree,
+                split: null,
+                count: 1,
+                played: false,
+                time: stored.get(row.message)?.time ?? null,
+                ...row,
+            })),
+        );
+    }
+
+    /**
+     * @param {{ tree: bigint, at: bigint | null }[]} points
+     * @returns {Promise<ListRow[]>} in their order, without messages that are gone
+     */
+    async rowsAt(points) {
+        const stored = await this.stored(points.flatMap(({ at }) => at ?? []));
+        const marks = await Promise.all(
+            points.map(({ tree, at }) => this.store.chatQuery('bookmarksAt', at === null ? { tree } : { message: at })),
+        );
+        return this.listRows(
+            points.map(({ tree, at }, i) => ({
+                tree,
+                message: at,
+                split: null,
+                count: 1,
+                time: (at !== null && stored.get(at)?.time) || null,
+                played: false,
+                cursor: [],
+                bookmarks: marks[i],
+            })),
+        );
+    }
+
+    /**
+     * `searchEnds` in every history, the last used first, by whole words only.
+     * @param {object} p
+     * @param {string} p.search
+     * @param {string} [p.after] previous page's `next`
+     * @param {number} p.limit about how many
+     * @param {boolean} [p.bookmarksOnly]
+     * @returns {Promise<{ rows: ListRow[], next: string | null }>} a page can be empty and have a next one
+     */
+    async searchAll({ search, after, limit, bookmarksOnly = false }) {
+        const clauses = searchClauses(search);
+        const [place, within] = after === undefined ? [] : after.split('/');
+        /** @type {ListRow[]} */
+        const rows = [];
+        const searchIn = async (/** @type {bigint} */ tree, /** @type {bigint[] | null} */ from) => {
+            const page = await this.store.chatSearchList({
+                tree,
+                clauses,
+                limit,
+                bookmarksOnly,
+                ...(from === null ? {} : { after: from }),
+            });
+            rows.push(...(await this.foundRows(tree, page.hits)));
+            return page.more ? listCursor(page.next) : null;
+        };
+        let before = place === undefined ? null : cursorOf(place);
+        if (before !== null && within) {
+            const next = await searchIn(before[1], cursorOf(within));
+            if (next !== null) return { rows, next: `${place}/${next}` };
+        }
+        for (let searched = 0; searched < SEARCHED_AT_ONCE && rows.length < limit;) {
+            const page = /** @type {EngineRow[]} */ (
+                await this.store.chatQuery('ends', { limit: 64, ...(before === null ? {} : { before }) })
+            );
+            for (const { tree, cursor } of page) {
+                before = cursor;
+                const [latest] = await this.store.chatQuery('ends', { tree, limit: 1 });
+                if (listCursor(latest?.cursor ?? []) !== listCursor(cursor)) continue;
+                searched++;
+                const next = await searchIn(tree, null);
+                if (next !== null) return { rows, next: `${listCursor(cursor)}/${next}` };
+                if (rows.length >= limit) break;
+            }
+            if (!page.length) return { rows, next: null };
+        }
+        return { rows, next: before === null ? null : listCursor(before) };
     }
 
     /**
@@ -2980,41 +3753,10 @@ export class ChatEngine {
     deleteLine(p) {
         return this.edit(p, async () => {
             const s = await this.messageOf(p.tree, p.node_id);
-            return s ? { roots: [await this.store.chatQuery('lineStart', { at: s.id })] } : { ok: false, reason: 'unknown node' };
+            return s
+                ? { roots: [await this.store.chatQuery('lineStart', { at: s.id })] }
+                : { ok: false, reason: 'unknown node' };
         });
-    }
-
-    /**
-     * A page of recent history (engine/src/store/recent_history.rs), latest activity first. Entries are messages tabs
-     * are at (`at`) or groups of leaves split off at one message (`group`), shown as the latest leaf.
-     * @param {object} p
-     * @param {bigint | null} p.tree null for all trees
-     * @param {string | null} [p.before] previous page's `next`
-     * @param {number} p.limit
-     * @returns {Promise<{ entries: HistoryEntry[], next: string | null }>}
-     */
-    async recentHistory({ tree, before = null, limit }) {
-        const page = await this.store.chatQuery('recentHistory', { ...(tree === null ? {} : { tree }), limit: limit + 1, ...(before === null ? {} : { before: Buffer.from(before, 'base64url') }) });
-        const pageEntries = page.slice(0, limit);
-        return { entries: await this.historyEntries(pageEntries), next: page.length > limit ? pageEntries[pageEntries.length - 1].cursor.toString('base64url') : null };
-    }
-
-    /**
-     * A page of a `recentHistory` group's leaves, latest first, including the shown one.
-     * @param {object} p
-     * @param {string} p.group
-     * @param {string | null} [p.before] previous page's `next`
-     * @param {number} p.limit
-     * @returns {Promise<{ leaves: HistoryMessage[], next: string | null }>}
-     */
-    async historyLeaves({ group, before = null, limit }) {
-        const { tree, split } = JSON.parse(group);
-        const page = await this.store.chatQuery('historyLeaves', { tree: BigInt(tree), ...(split === null ? {} : { split: BigInt(split) }), limit: limit + 1, ...(before === null ? {} : { before: Buffer.from(before, 'base64url') }) });
-        /** @type {{ cursor: Buffer, message: bigint }[]} */
-        const pageLeaves = page.slice(0, limit);
-        const messages = await this.historyMessages(pageLeaves.map(t => t.message));
-        const leaves = /** @type {HistoryMessage[]} */ (pageLeaves.map(t => messages.get(t.message)).filter(m => m !== undefined));
-        return { leaves, next: page.length > limit ? pageLeaves[pageLeaves.length - 1].cursor.toString('base64url') : null };
     }
 
     /**
@@ -3036,35 +3778,6 @@ export class ChatEngine {
                 send_date: m?.send_date ?? null,
             }];
         }));
-    }
-
-    /**
-     * @param {any[]} rows engine `recentHistory` rows
-     * @returns {Promise<HistoryEntry[]>}
-     */
-    async historyEntries(rows) {
-        const messages = await this.historyMessages(rows.flatMap(r => (r.split === null ? [r.message] : [r.message, r.split])));
-        const out = [];
-        for (const r of rows) {
-            const message = messages.get(r.message);
-            if (!message) continue;
-            let split = null;
-            if (r.kind === 'group') {
-                const at = r.split === null ? null : messages.get(r.split);
-                if (r.split !== null && !at) continue;
-                const number = r.split === null ? null : (await this.store.chatQuery('messageCount', { tree: r.tree, at: r.split })).count - 1;
-                split = { node_id: at ? at.node_id : null, number };
-            }
-            out.push({
-                kind: r.kind,
-                tree: r.tree,
-                message,
-                split,
-                leaves: r.leaves,
-                group: r.kind === 'group' ? JSON.stringify({ tree: String(r.tree), split: r.split === null ? null : String(r.split) }) : null,
-            });
-        }
-        return out;
     }
 
     /**
@@ -3137,7 +3850,7 @@ export class ChatEngine {
      * @param {object} p
      * @param {bigint} p.tree
      * @param {string} p.bookmark
-     * @param {{ name?: string | null, mode?: number, delete?: true }} p.change
+     * @param {{ name?: string, mode?: number, delete?: true }} p.change
      */
     changeBookmark({ tree, bookmark, change }) {
         return this.serialized(tree, async () => {
@@ -3148,10 +3861,8 @@ export class ChatEngine {
             if (change.delete) records.push({ kind: 'positionDelete', id: b.id }, ...(await bookmarkNameStyleDeletes(this.store, [b.id])));
             else {
                 if (change.name !== undefined && change.name !== b.name) {
-                    if (change.name === null || change.name.trim() === '') return { ok: false, reason: 'a chat needs a name' };
-                    if (await this.nameTaken(tree, change.name, b.id)) return { ok: false, reason: 'name taken' };
                     name = change.name;
-                    records.push({ kind: 'positionName', id: b.id, ...(name === null ? {} : { name }) });
+                    records.push({ kind: 'positionName', id: b.id, name });
                 }
                 if (change.mode !== undefined && change.mode !== b.mode) records.push({ kind: 'positionMode', id: b.id, mode: change.mode });
             }
@@ -3346,7 +4057,7 @@ export class ChatEngine {
     goToMessage({ tree, to, actor }) {
         return this.serialized(tree, async () => {
             if ('node_id' in to) {
-                const went = await this.goToNow({ tree, node_id: to.node_id, actor });
+                const went = await this.goToNow({ tree, node_id: to.node_id, actor, passesOver: true });
                 return went.ok ? { ok: true, node_id: to.node_id } : { ok: false, reason: 'unknown node' };
             }
             const place = await this.greetingPlace(tree, to.greeting);
@@ -3368,7 +4079,7 @@ export class ChatEngine {
             return { ok: true, node_id: null };
         }
         const [nodeId] = await this.externalIds([there.id]);
-        await this.goToNow({ tree, node_id: nodeId, actor });
+        await this.goToNow({ tree, node_id: nodeId, actor, passesOver: true });
         return { ok: true, node_id: nodeId };
     }
 
@@ -3448,11 +4159,16 @@ export class ChatEngine {
     }
 }
 
-const LIST_CURSOR = /^(\d+):(\d+):(\d+)$/;
+/** Histories `searchAll` searches for one page. */
+const SEARCHED_AT_ONCE = 500;
+
+const listCursor = (/** @type {bigint[]} */ key) => key.join(':');
 
 /**
- * @param {[bigint, bigint, bigint]} key
+ * @param {string} text from `listCursor`
+ * @returns {bigint[]}
  */
-function listCursor(key) {
-    return key.join(':');
+function cursorOf(text) {
+    if (!/^\d+(:\d+){1,2}$/.test(text)) throw new Error('invalid cursor');
+    return text.split(':').map(BigInt);
 }

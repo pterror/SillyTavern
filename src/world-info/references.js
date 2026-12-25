@@ -108,21 +108,35 @@ export class References {
      * @param {{ maxReads?: number }} [bound]
      * @returns {Promise<{ spans: Link[], complete: boolean, reads: number } | null>}
      */
-    async spans(book, entry, text, { maxReads = TEXT_LINK_READS_PER_REQUEST } = {}) {
-        /** @type {{ candidates: { entry: bigint, names: string[], caseSensitive: boolean | null, matchWholeWords: boolean | null }[], complete: boolean, reads: number } | null} */
-        const found = await this.store.worldQuery('textLinkCandidates', { book, entry, text, maxReads });
-        if (found === null) return null;
-        /** @type {Link[]} */
-        const spans = [];
-        for (const candidate of found.candidates) {
-            const target = /** @type {EntryMatchFields} */ ({ caseSensitive: candidate.caseSensitive, matchWholeWords: candidate.matchWholeWords });
-            for (const raw of candidate.names) {
-                const name = nameOf(raw, this.macroContext);
-                if (name === null) continue;
-                for (const [from, to] of mention(text, name, target, this.defaults).spans) spans.push({ entry: candidate.entry, from, to });
+    async spans(book, entry, text, bound) {
+        const found = await this.spansInEach(book, entry, [text], bound);
+        return found && found[0];
+    }
+
+    /**
+     * spans() of each text, for far fewer reads than one at a time. `maxReads` is for each.
+     * @param {bigint} book
+     * @param {bigint} entry
+     * @param {string[]} texts
+     * @param {{ maxReads?: number }} [bound]
+     * @returns {Promise<{ spans: Link[], complete: boolean, reads: number }[] | null>}
+     */
+    async spansInEach(book, entry, texts, { maxReads = TEXT_LINK_READS_PER_REQUEST } = {}) {
+        /** @type {{ candidates: { entry: bigint, names: string[], caseSensitive: boolean | null, matchWholeWords: boolean | null }[], complete: boolean, reads: number }[] | null} */
+        const found = await this.store.worldQuery('textLinkCandidates', { book, entry, texts, maxReads });
+        return found && found.map(({ candidates, complete, reads }, i) => {
+            /** @type {Link[]} */
+            const spans = [];
+            for (const candidate of candidates) {
+                const target = /** @type {EntryMatchFields} */ ({ caseSensitive: candidate.caseSensitive, matchWholeWords: candidate.matchWholeWords });
+                for (const raw of candidate.names) {
+                    const name = nameOf(raw, this.macroContext);
+                    if (name === null) continue;
+                    for (const [from, to] of mention(texts[i], name, target, this.defaults).spans) spans.push({ entry: candidate.entry, from, to });
+                }
             }
-        }
-        return { spans, complete: found.complete, reads: found.reads };
+            return { spans, complete, reads };
+        });
     }
 
     /**

@@ -1,9 +1,8 @@
 /* Tab layout (@st/tabs/page Layout), rendered into #tab_strip in #sheld: the root strip (the kit's Tabs) over a layout
    tab's grid (.layout-grid) or a content tab's body (.layout-root). Each group is the kit's Tabs over the active tab's
    body (.layout-body, the tab panel's content): the launcher for an
-   empty tab or no tab, the page for a page tab (.page-tab), or #chat_tab (#chat and #form_sheld, moved into the group)
-   for the chat tab. #home_tab and #page_tabs are unused. --sheldWidth sizes only the chat column, centered in its
-   group. */
+   empty tab or no tab, or the page of a page or chat tab (.page-tab). #chat_tab, the old chat, stays hidden; #home_tab
+   and #page_tabs are unused. */
 
 /* The kit's Tabs set the kit's font size; the bodies under them (`slotOf`, data-host) keep the app's. */
 #tab_strip [data-host] {

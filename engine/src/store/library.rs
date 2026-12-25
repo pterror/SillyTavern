@@ -121,7 +121,9 @@ pub const TAB_STATE: u64 = 44;
 pub const PRESET: u64 = 45;
 // What a reply was requested with, keyed by its hash (src/prompt-settings.js).
 pub const PROMPT_SETTINGS: u64 = 46;
-pub const LAST_TYPE: u64 = PROMPT_SETTINGS;
+// Unfinished edits of a history's messages, keyed by its id (src/message-edits.js).
+pub const MESSAGE_EDITS: u64 = 47;
+pub const LAST_TYPE: u64 = MESSAGE_EDITS;
 
 pub fn has_history(kind: u64) -> bool {
     matches!(kind, books::ENTRY | books::PLACE) || (FIRST_SETTINGS_TYPE..=LAST_SETTINGS_TYPE).contains(&kind) || kind == PRESET
@@ -607,7 +609,7 @@ pub fn sort_num(
             None => entity_info(view, e)?.map(|(_, _, a)| a),
         })
     };
-    // What a character says in a bulk load is in other partitions; `Loader::order_speakers` puts it in order.
+    // The states a character is in are in other partitions of a bulk load; `Loader::order_speakers` puts it in order.
     if view.is_bulk() && matches!(sort, LAST_CHAT | CHAT_SIZE) {
         let before = View { bulk: false, ..view.stored() };
         return sort_num(&before, e, kind, None, sort);
@@ -1281,6 +1283,7 @@ impl Deriver for JsonValue {
                     None => super::chat::shape_add(out, m, super::chat::SHAPE_EXTRA),
                 }
                 out.put(k, loc_bytes(at));
+                super::described::value_written(view, out, m, f, Some(bytes(rec, 2)))?;
                 super::openings::message_value_written(view, out, m, f, Some(bytes(rec, 2)))?;
                 if *f == FieldRef::Code(super::chat::SPEAKER) {
                     let speaker = super::chat::parse_speaker(bytes(rec, 2)).ok_or_else(|| {
@@ -1388,6 +1391,7 @@ impl Deriver for ValueDelete {
                 )?;
                 drop_text_of(view, out, h, f)?;
                 super::chat::drop_time(view, out, m, f)?;
+                super::described::value_written(view, out, m, f, None)?;
                 super::openings::message_value_written(view, out, m, f, None)?;
                 if *f == FieldRef::Code(super::chat::SPEAKER) {
                     let (_, append) = super::chat::require_message(view, m)?;

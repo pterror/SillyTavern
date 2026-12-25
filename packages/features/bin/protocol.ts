@@ -25,6 +25,10 @@ export type Item = Inside & {
     cursor: string;
 };
 
+// Differs after each deletion for good: what a device kept from before may have what was deleted.
+export const ERASED_VIEW = 'bin.erased';
+export type ErasedView = string;
+
 const limit = v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(500));
 
 export const queries = {
@@ -37,7 +41,20 @@ export const queries = {
 export const actions = {
     // Back as it was, with what went along.
     'bin.restore': v.object({ thing }),
+    // Undoes `messages.delete` in a history, given its outcome: `binned`, if anything was, comes back; then in `cut` each
+    // of `moved` goes back under the message it was under, and the copies from `made.first` to `made.last` go.
+    'bin.undoMessages': v.object({
+        history: id,
+        binned: v.nullable(thing),
+        cut: v.nullable(
+            v.object({
+                moved: v.array(v.object({ message: v.string(), under: v.string(), after: v.nullable(v.string()) })),
+                made: v.nullable(v.object({ first: v.string(), last: v.string() })),
+            }),
+        ),
+    }),
     // Deleted for good, with what went along.
     'bin.empty': v.object({ thing }),
     'bin.emptyAll': v.object({}),
 } satisfies ActionSchemas;
+export type Deletion = v.InferOutput<(typeof actions)['bin.undoMessages']>;

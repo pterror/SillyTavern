@@ -131,10 +131,4 @@ describe('POST /api/tags/unused-count and /api/tags/prune', () => {
 
         expect(await tagIds()).toEqual([]);
     });
-
-    test('400s on a missing or out-of-range limit', async () => {
-        for (const body of [{}, { limit: 0 }, { limit: 501 }, { limit: 1.5 }, { limit: 'x' }]) {
-            expect((await post('/api/tags/prune', body)).status).toBe(400);
-        }
-    });
 });

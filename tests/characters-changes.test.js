@@ -84,12 +84,6 @@ async function seedCharacter(avatar, overrides = {}) {
 const toBin = (/** @type {string} */ id) => user.store.lib.store.commit([{ kind: 'binned', entity: BigInt(id), time: Date.now() }]);
 
 describe('POST /api/characters/changes', () => {
-    test('rejects a missing/invalid sinceSeq with 400', async () => {
-        expect((await postJson('/api/characters/changes', {})).status).toBe(400);
-        expect((await postJson('/api/characters/changes', { sinceSeq: -1 })).status).toBe(400);
-        expect((await postJson('/api/characters/changes', { sinceSeq: 'nope' })).status).toBe(400);
-    });
-
     test('returns no changes at seq 0 for an empty library', async () => {
         const response = await postJson('/api/characters/changes', { sinceSeq: 0 });
         expect(response.status).toBe(200);

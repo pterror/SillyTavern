@@ -636,6 +636,29 @@ fn versions_of_a_message_go_oldest_first_after_it_and_what_was_made_from_it() {
 }
 
 #[test]
+fn an_opening_edited_in_its_greetings_place_stands_in_for_it() {
+    let (s, dir) = open("greeting-edited");
+    greeting_card(&s);
+    let g = group_of(1, 0).unwrap();
+    let edited = |m: u64| json_value((1, m), FieldRef::Key(b"greeting_edited".to_vec()), "true");
+    let first = || query(&s, |v| {
+        let all = Openings::of(v, CHAT, &[1])?;
+        Ok((all.total(), all.at(v, 0)?))
+    });
+    let (total, _) = first();
+    s.commit_wait(vec![append(10, CHAT, "hello"), link(10, Some(0)), last_in(10, g)]).unwrap();
+    s.commit_wait(vec![message_text(10, "hello there"), edited(10)]).unwrap();
+    let stands = (total, Some(Opening::Stored { id: 10, holds: Some((1, 0)) }));
+    assert_eq!(first(), stands);
+    s.commit_wait(vec![text_value(1, FieldRef::Code(13), "hello, changed on the card")]).unwrap();
+    assert_eq!(first(), stands);
+    s.commit_wait(vec![value_delete((1, 10), FieldRef::Key(b"greeting_edited".to_vec()))]).unwrap();
+    assert_eq!(first(), (total + 1, Some(Opening::Stored { id: 10, holds: None })));
+    drop(s);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn a_greetings_versions_go_oldest_first_before_the_opening_that_holds_it() {
     let (s, dir) = open("greeting-versions");
     greeting_card(&s);

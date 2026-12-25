@@ -35,6 +35,8 @@ import { requestStore, userStore } from '../user-stores.js';
 import { FIELD, HASH, listsOf, TYPE } from '../library-engine.js';
 import { LISTS } from '../library-codes.js';
 import { characterLinks } from '../character-links.js';
+import { linkedShown } from '../linked-to-characters.js';
+import { alongAsked } from '../library-ports.js';
 import { PLACE_FIELD } from '../settings-places.js';
 import { deleteCharacters } from '../bin.js';
 import { deletedPictures, isDeletedPicture } from '../deleted-pictures.js';
@@ -549,10 +551,26 @@ async function importFromByaf(uploadPath, context) {
             const actor = { user: store.handle, session: sessionHeaderOf(request) ?? null };
             const reasoning = readReasoningFormat(request.user.directories, await settingsContextOf(request.user.directories, { character }));
             for (const scenario of byafData.scenarios) {
-                const chatName = sanitize(`${scenario.title || card.name} - ${humanizedDateTime()} imported`, { replacement: sanitizeSafeCharacterReplacements });
-                const chatText = ByafParser.getChatFromScenario(scenario, request.body.user_name, card.name, byafData.chatBackgrounds);
-                const [header, ...messages] = chatText.split('\n').map(line => tryParse(line)).filter(x => x);
-                const saved = await importUpstreamChat(store, { people: [{ character }], header, messages: splitImportedReasoning(messages, reasoning), name: chatName, actor });
+                const chatName = sanitize(`${scenario.title || card.name} - ${humanizedDateTime()} imported`, {
+                    replacement: sanitizeSafeCharacterReplacements,
+                });
+                const chatText = ByafParser.getChatFromScenario(
+                    scenario,
+                    request.body.user_name,
+                    card.name,
+                    byafData.chatBackgrounds,
+                );
+                const [header, ...messages] = chatText
+                    .split('\n')
+                    .map((line) => tryParse(line))
+                    .filter((x) => x);
+                const saved = await importUpstreamChat(store, {
+                    character,
+                    header,
+                    messages: splitImportedReasoning(messages, reasoning),
+                    name: chatName,
+                    actor,
+                });
                 if (!saved.ok) throw new Error(`Couldn't import chat "${chatName}" from the BYAF file.`);
             }
         }
@@ -1300,29 +1318,34 @@ router.post('/allow-global-styles', requireCharacter, async function (request, r
 });
 
 /**
- * Puts characters in the bin together, with the histories that only they share. Tabs showing those are closed.
+ * Puts characters in the bin together, with what is said to go along. Tabs showing histories that go are closed.
  * @param {import('express').Request} request
  * @param {bigint[]} characters
- * @param {{ keepPictures?: boolean }} options
- * @returns {Promise<bigint[]>} those that were there no more; the others are deleted all the same
+ * @param {{ along?: import('../bin.js').Along, keepPictures?: boolean }} options
+ * @returns {Promise<{ gone: bigint[] } | { linked: import('@st/characters/protocol').Linked } | { error: string }>} `gone`: those
+ *   that were there no more, the others are deleted; else nothing was: `linked` could go along, as `deleteCharacters` says
  */
-async function deleteTogether(request, characters, { keepPictures }) {
+async function deleteTogether(request, characters, { along, keepPictures }) {
     const store = await requestStore(request);
     const actor = { user: store.handle, session: sessionHeaderOf(request) ?? null };
     /** @type {bigint[]} */
     const gone = [];
     for (let left = characters; left.length > 0;) {
-        const deleted = await deleteCharacters(store, request.user.directories, left, { keepPictures, actor });
+        const deleted = await deleteCharacters(store, request.user.directories, left, { along, keepPictures, actor });
         if ('missing' in deleted) {
+            if (deleted.missing === 'along') return { error: 'something that was to go along is gone' };
             const missing = new Set(deleted.missing);
             gone.push(...missing);
             left = left.filter(id => !missing.has(id));
             continue;
         }
-        await tabs.historiesDeleted(uiUser(request), deleted.histories.map(String)).catch(error => console.error('[characters/delete] failed to close chat tabs:', error));
+        if (!('histories' in deleted)) return { linked: linkedShown(deleted.linked, left.length) };
+        await tabs
+            .historiesDeleted(uiUser(request), deleted.histories.map(String))
+            .catch((error) => console.error('[characters/delete] failed to close chat tabs:', error));
         break;
     }
-    return gone;
+    return { gone };
 }
 
 const RESCAN_BATCH = 100;
@@ -2600,7 +2623,8 @@ async function applyBulkAction(request, action, id, options) {
 /**
  * Applies `action` to the selected characters, answering a line of JSON at a time: `{ type: 'item', id, … }` for those in
  * `watch`, `{ type: 'failed', id, error }`, `{ type: 'progress' | 'done' | 'error', done, failed }`. 'delete' takes them all
- * together, so chats that only they share go along; its option `keepPictures` (default true) keeps them in the chats that stay.
+ * together, with the options of the `characters.delete` action: without `along`, it deletes nothing and answers
+ * `{ type: 'linked', linked }` if they are in any states.
  */
 router.post('/bulk/run', requireSessionHeader, async function (request, response) {
     const { action, options, watch } = request.body ?? {};
@@ -2611,6 +2635,8 @@ router.post('/bulk/run', requireSessionHeader, async function (request, response
     if (typeof selection === 'string') return response.status(400).send({ error: true, reason: selection });
     const watched = new Set(Array.isArray(watch) ? watch.filter(id => typeof id === 'string').slice(0, BULK_MAX_NAMED) : []);
     const actionOptions = options && typeof options === 'object' ? options : {};
+    const goingAlong = alongAsked(actionOptions.along);
+    if (goingAlong === null) return response.status(400).send({ error: true, reason: 'invalid-along' });
     const { lib } = await requestStore(request);
 
     response.status(200);
@@ -2632,7 +2658,19 @@ router.post('/bulk/run', requireSessionHeader, async function (request, response
             for (let n = 0; n < list.chunks; n++) {
                 for (const { id, gone } of await runListChunk(lib, list.run, n)) if (!gone) deleted.add(id);
             }
-            for (const id of await deleteTogether(request, [...deleted], { keepPictures: actionOptions.keepPictures !== false })) deleted.delete(id);
+            const outcome = await deleteTogether(request, [...deleted], {
+                along: goingAlong,
+                keepPictures: actionOptions.keepPictures !== false,
+            });
+            if (!('gone' in outcome)) {
+                await send(
+                    'linked' in outcome
+                        ? { type: 'linked', linked: outcome.linked }
+                        : { type: 'error', error: outcome.error, done, failed },
+                );
+                return;
+            }
+            for (const id of outcome.gone) deleted.delete(id);
         }
         for (let n = 0; n < list.chunks; n++) {
             for (const { id, gone } of await runListChunk(lib, list.run, n)) {

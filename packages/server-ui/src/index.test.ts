@@ -18,6 +18,7 @@ let release = () => {};
 let held = Promise.resolve();
 let storeReads = 0;
 const closed: string[] = [];
+const lastChats = new Map<string, { tree: string }>();
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 const itemEntity = (item: Item) => entity(`item:${item.id}`, { ...item });
@@ -88,6 +89,7 @@ const ui = createUi([feature], {
         error instanceof Error && error.message === 'damaged' ? "It is damaged and can't be read." : null,
     userOf: (request) => (request.get('X-User') === 'bob' ? bob : alice),
     chatOf: async (_user, history) => (history === '404' ? null : { tree: history }),
+    lastChat: async (_user, session) => lastChats.get(session) ?? null,
     reading: (): Reading => {
         const before = storeReads;
         return {
@@ -333,6 +335,27 @@ test("marks the chat's views when the chat changes", async () => {
     await send(window.home, 'chat.open', { history: '404' });
     expect(changesOf(window.pushes).at(-1)).toMatchObject({ f: { value: { r: { chat: { s: null } } } } });
     expect((await send(window.home, 'chat.open', { history: 'x.png' })).ok).toBe(false);
+});
+
+test('a tab opened again is in the chat its session was in', async () => {
+    const window = await windowOf();
+    const session = newSession();
+    lastChats.set(session, { tree: '9' });
+    window.connection.attach(session);
+    await send(session, 'view.open', { key: 'count' });
+    expect(changesOf(window.pushes).at(-1)).toMatchObject({ v: { value: { chat: '9' } } });
+});
+
+test('an open tab follows its session to another chat', async () => {
+    const window = await windowOf();
+    const session = newSession();
+    window.connection.attach(session);
+    await send(session, 'view.open', { key: 'count' });
+    lastChats.set(session, { tree: '9' });
+    await ui.sessionMoved(alice, session);
+    await expect
+        .poll(() => changesOf(window.pushes).at(-1))
+        .toMatchObject({ f: { value: { r: { chat: { s: '9' } } } } });
 });
 
 test('a tab acting for another reads its chat, and follows it', async () => {

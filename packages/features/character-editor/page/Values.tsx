@@ -95,7 +95,7 @@ export function Talkativeness(props: { editing: Editing }) {
     };
     return (
         <UndoScope of={props.editing.scopes} part="talkativeness">
-            <Field label={text`Talkativeness`} help={text`How often the character speaks in a group chat.`}>
+            <Field label={text`Talkativeness`} help={text`How often the character speaks when others are present.`}>
                 <RangeField value={now()} min={0} max={1} step={0.05} onChange={(next) => set('talkativeness', next)} />
             </Field>
         </UndoScope>

@@ -23,6 +23,7 @@ function stand() {
     let made = 0;
     const windows = new Map<string, Stored>();
     const histories = new Map<string, string>();
+    const points = new Map<string, string | null>();
     const binned = new Set<string>();
     const statements = new Map<string, string>();
     const tabStates = new Map<string, string>();
@@ -66,8 +67,11 @@ function stand() {
         goTo: async (_user, session, history, at) => {
             if (at === 'gone') return 'There is no such message.';
             histories.set(session, history);
+            points.set(session, at ?? null);
             return null;
         },
+        isAt: async (_user, session, history, at) =>
+            histories.get(session) === history && (at === undefined || points.get(session) === at),
         startChat: async (_user, session, { people }) => {
             if (people.some(({ character }) => character === '404')) return 'That character is gone.';
             histories.set(session, `9${people.map(({ character }) => character).join('')}`);
@@ -223,19 +227,8 @@ test('opens, adds, activates, moves and closes tabs, down to none', async () => 
     expect(opened.active).toBe(chat.id);
     expect(chat.title).toEqual(chatIn('11'));
 
-    expect(rejected(await act(home, 'tabs.open', { history: '12', at: null }))).toBeNull();
-    const moved = await list(home);
-    expect(moved.tabs).toHaveLength(1);
-    expect(moved.tabs[0]!.session).toBe(chat.session);
-    expect(moved.tabs[0]!.title).toEqual(chatIn('12'));
     expect(rejected(await act(home, 'tabs.open', { history: '12', at: 'gone' }))).toBe('There is no such message.');
-
-    const started = (character: string) =>
-        act(home, 'tabs.startChat', { people: [{ character, muted: false }], hold: {} });
-    expect(rejected(await started('3'))).toBeNull();
-    const { tabs: withNew } = await list(home);
-    expect(withNew.map((tab) => [tab.session, tab.title])).toEqual([[chat.session, chatIn('93')]]);
-    expect(rejected(await started('404'))).toBe('That character is gone.');
+    expect((await list(home)).tabs).toHaveLength(1);
 
     expect(rejected(await act(home, 'tabs.new', {}))).toBeNull();
     const added = await list(home);
@@ -260,6 +253,29 @@ test('opens, adds, activates, moves and closes tabs, down to none', async () => 
     expect(deleted).toEqual([chat.session]);
 });
 
+test('several chats are open at once, and a chat already open at the point is shown in its tab', async () => {
+    const { act, list, blank } = stand();
+    const { home } = await blank();
+    const activeOf = async () => (await list(home)).active;
+    await act(home, 'tabs.open', { history: '11', at: null });
+    const one = await activeOf();
+    await act(home, 'tabs.open', { history: '12', at: 'm' });
+    const two = await activeOf();
+    await act(home, 'tabs.open', { history: '11', at: 'n' });
+    const three = await activeOf();
+    const view = await list(home);
+    expect(view.tabs.map((tab) => tab.id)).toEqual([one, two, three]);
+    expect(new Set(view.tabs.map((tab) => tab.session)).size).toBe(3);
+
+    await act(home, 'tabs.open', { history: '11', at: null });
+    expect(await activeOf()).toBe(one);
+    await act(home, 'tabs.open', { history: '12' });
+    expect(await activeOf()).toBe(two);
+    expect((await list(home)).tabs).toHaveLength(3);
+    await act(home, 'tabs.open', { history: '12', new: true });
+    expect((await list(home)).tabs).toHaveLength(4);
+});
+
 test('what is opened from an empty tab takes its place, pinned if it was', async () => {
     const { act, list, blank } = stand();
     const { home } = await blank();
@@ -276,16 +292,15 @@ test('what is opened from an empty tab takes its place, pinned if it was', async
     expect(page).toMatchObject({ kind: 'page', page: 'help', pinned: true });
     expect((await list(home)).active).toBe(page.id);
 
-    // Single chat tab: opening a chat from an empty tab moves the chat tab there.
     await act(home, 'tabs.activate', { id: first!.id });
     await act(home, 'tabs.open', { history: '12' });
     const after = await list(home);
-    expect(after.tabs.map((tab) => tab.id)).toEqual([chat.id, page.id]);
-    expect(after.active).toBe(chat.id);
+    expect(after.tabs.map((tab) => tab.id)).toEqual([chat.id, after.active, page.id]);
+    expect(after.tabs.map((tab) => tab.kind)).toEqual(['chat', 'chat', 'page']);
 
     // With `from: null`, the page tab is appended.
     await act(home, 'tabs.openPage', { page: 'backgrounds', from: null });
-    expect((await list(home)).tabs.map((tab) => tab.page)).toEqual([null, 'help', 'backgrounds']);
+    expect((await list(home)).tabs.map((tab) => tab.page)).toEqual([null, null, 'help', 'backgrounds']);
 });
 
 test('closing a tab activates its right neighbor, else its left', async () => {
@@ -811,7 +826,7 @@ test("a chat opened from an empty tab in another group than the focused one take
     expect(view.active).toBe(chat.id);
 });
 
-test('a plain open of a chat makes the chat tab the preview tab, which only a chat replaces', async () => {
+test("a plain open of a chat goes in the group's preview tab", async () => {
     const { act, list, deleted, blank } = stand();
     const { home } = await blank();
     await act(home, 'tabs.openPage', { page: 'help', from: null });
@@ -841,27 +856,24 @@ test('a plain open of a chat makes the chat tab the preview tab, which only a ch
     view = await list(home);
     expect(view.tabs[2]).toMatchObject({ id: chat.id, session: chat.session, preview: true });
 
-    // A plain page open makes the chat tab permanent and becomes the preview tab.
-    await act(home, 'tabs.openPage', { page: 'backgrounds', from: chat.id, preview: true });
+    // `preview: false` makes the chat's tab permanent, and the next plain open goes beside it.
+    await act(home, 'tabs.open', { history: '12', preview: false });
+    expect((await list(home)).tabs[2]!.preview).toBe(false);
+    await act(home, 'tabs.open', { history: '11', preview: true });
     view = await list(home);
     expect(view.tabs.map((tab) => [tab.kind, tab.preview])).toEqual([
         ['new', false],
         ['page', false],
         ['chat', false],
-        ['page', true],
+        ['chat', true],
     ]);
 
-    // `preview: false` makes the chat tab permanent; omitted, it is unchanged.
-    await act(home, 'tabs.close', { id: view.tabs[3]!.id });
-    await act(home, 'tabs.keep', { id: chat.id });
-    await act(home, 'tabs.open', { history: '11' });
-    expect((await list(home)).tabs[2]!.preview).toBe(false);
-    await act(home, 'tabs.close', { id: chat.id });
-    await act(home, 'tabs.open', { history: '11', preview: true });
-    const again = (await list(home)).tabs.find((tab) => tab.kind === 'chat')!;
-    expect(again.preview).toBe(true);
-    await act(home, 'tabs.open', { history: '11', preview: false });
-    expect((await list(home)).tabs.find((tab) => tab.kind === 'chat')!.preview).toBe(false);
+    // A plain page open takes the preview tab's place.
+    const previewed = view.tabs[3]!;
+    await act(home, 'tabs.openPage', { page: 'backgrounds', from: previewed.id, preview: true });
+    view = await list(home);
+    expect(view.tabs.map((tab) => tab.kind)).toEqual(['new', 'page', 'chat', 'page']);
+    expect(deleted).toEqual([previewed.session]);
 });
 
 // Tracks and cells of a grid view, groups by their tab ids.
@@ -1117,4 +1129,20 @@ test('one preview tab per group: pinning, moving or splitting a preview tab make
         to: 0,
     });
     expect(await previewOf()).toEqual([]);
+});
+
+test('starting a chat opens it beside the one shown, or in the preview tab', async () => {
+    const { act, list, blank } = stand();
+    const { home } = await blank();
+    await act(home, 'tabs.open', { history: '11' });
+    const start = (character: string, how = {}) =>
+        act(home, 'tabs.startChat', { people: [{ character, muted: false }], hold: {}, ...how });
+    const titles = async () => (await list(home)).tabs.map((tab) => tab.title);
+    expect(rejected(await start('404'))).toBe('That character is gone.');
+    expect(await titles()).toEqual([chatIn('11')]);
+    await start('3', { preview: true });
+    await start('4', { preview: true });
+    expect(await titles()).toEqual([chatIn('11'), chatIn('94')]);
+    await start('5');
+    expect(await titles()).toEqual([chatIn('11'), chatIn('94'), chatIn('95')]);
 });

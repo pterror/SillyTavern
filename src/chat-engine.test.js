@@ -288,7 +288,7 @@ test('stored openings are listed with the greeting they come from', async () => 
     await edit(/** @type {string} */ ((await firstMessages()).swipes[0].node_id), 'Greeting 1, retold');
     assert.deepEqual(await listed(), ['Greeting 1, retold', ...before.slice(1)]);
     await edit(holder, 'Greeting 1, also retold');
-    assert.deepEqual((await listed()).slice(0, 5), ['Greeting 1, retold', ...edits.slice(1), 'Greeting 1, also retold', 'Greeting 1']);
+    assert.deepEqual((await listed()).slice(0, 5), ['Greeting 1, retold', ...edits.slice(1), 'Greeting 1, also retold', 'Greeting 2, said again'], 'the edited greeting stands in place of the card\'s');
 });
 
 test('a tab that hasn\'t gone anywhere keeps showing its greeting as an opening is added', async () => {

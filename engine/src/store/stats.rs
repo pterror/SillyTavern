@@ -29,6 +29,8 @@ pub const GEN_MS: u64 = 5;
 pub const GEN_UNKNOWN: u64 = 6;
 pub const SIZE: u64 = 7;
 pub const COUNTERS: usize = 8;
+/// How many messages a history has, or a character is in
+const STATES: u64 = 8;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Stats {
@@ -339,8 +341,13 @@ pub fn chat_size(view: &View, owner: u64) -> Result<i64, StoreError> {
     counter(view, &stat_key(owner, SIZE))
 }
 
-/// Statistics of a character are of what they say; of a history, only the size of all its messages and the time of the
-/// last.
+/// Messages of a history, or those a character is in.
+pub fn states(view: &View, owner: u64) -> Result<u64, StoreError> {
+    Ok(counter(view, &stat_key(owner, STATES))?.max(0) as u64)
+}
+
+/// Statistics of a character are of what they say, but for the last time and size, which are of the messages they are in
+/// (`who`), as a history's are of all it has.
 fn apply(
     view: &View,
     out: &mut Out,
@@ -351,11 +358,8 @@ fn apply(
     let Some(history) = after.as_ref().or(before.as_ref()).map(|c| c.history) else {
         return Ok(());
     };
-    let d = counters(after)[SIZE as usize] - counters(before)[SIZE as usize];
-    if d != 0 {
-        out.add(stat_key(history, SIZE), d);
-    }
-    activity(view, out, history, m, before, after)?;
+    let counts = |c: &Option<Contrib>| c.as_ref().map(|c| Counted { time: c.time, size: c.size });
+    counted(view, out, history, m, counts(before).as_ref(), counts(after).as_ref())?;
     apply_said(view, out, m, before, after)
 }
 
@@ -377,7 +381,7 @@ fn apply_said(
     for i in 0..COUNTERS {
         let d = a[i] - b[i];
         if d != 0 && i != SWIPES as usize {
-            if let Some(o) = owner {
+            if let Some(o) = owner.filter(|_| i != SIZE as usize) {
                 out.add(stat_key(o, i as u64), d);
             }
             out.add(key::id(STAT_TOTAL, i as u64), d);
@@ -420,21 +424,34 @@ fn apply_said(
             out.put(all_user_at_key(t, m), Vec::new());
         }
     }
-    match owner {
-        Some(owner) => activity(view, out, owner, m, before, after),
-        None => Ok(()),
-    }
+    Ok(())
 }
 
-/// `m` among the messages of character or history `owner` by time, and `owner` in the orders by last chat and size.
-fn activity(
+/// What a message counts for in the last time and size of its history and of each character in it (`who`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Counted {
+    pub time: i64,
+    pub size: i64,
+}
+
+/// Counts `m` for `owner`, a history or character, as `after` instead of `before`, and moves `owner` in the orders by
+/// last time and size.
+pub fn counted(
     view: &View,
     out: &mut Out,
     owner: u64,
     m: u64,
-    before: &Option<Contrib>,
-    after: &Option<Contrib>,
+    before: Option<&Counted>,
+    after: Option<&Counted>,
 ) -> Result<(), StoreError> {
+    let size_of = |c: Option<&Counted>| c.map_or(0, |c| c.size);
+    let by = size_of(after) - size_of(before);
+    if by != 0 {
+        out.add(stat_key(owner, SIZE), by);
+    }
+    if before.is_some() != after.is_some() {
+        out.add(stat_key(owner, STATES), if after.is_some() { 1 } else { -1 });
+    }
     if view.is_bulk() {
         if let Some(c) = before {
             out.del(owner_time_key(owner, c.time, m));
@@ -444,8 +461,7 @@ fn activity(
         }
         return Ok(());
     }
-    let (b, a) = (counters(before), counters(after));
-    let t = |c: &Option<Contrib>| c.as_ref().map(|c| c.time);
+    let t = |c: Option<&Counted>| c.map(|c| c.time);
     if t(before) != t(after) {
         let p = key::id(OWNER_TIME, owner);
         let mut last = None;
@@ -463,13 +479,13 @@ fn activity(
         if let Some(new) = t(after) {
             out.put(owner_time_key(owner, new, m), Vec::new());
         }
-        let size = chat_size(view, owner)? + a[SIZE as usize] - b[SIZE as usize];
+        let size = chat_size(view, owner)? + by;
         library::change(view, out, owner, |st| {
             st.nums[(LAST_CHAT - 1) as usize] = Some(last.unwrap_or(0) as f64);
             st.nums[(CHAT_SIZE - 1) as usize] = Some(size as f64);
         })?;
-    } else if a[SIZE as usize] != b[SIZE as usize] {
-        let size = chat_size(view, owner)? + a[SIZE as usize] - b[SIZE as usize];
+    } else if by != 0 {
+        let size = chat_size(view, owner)? + by;
         library::change(view, out, owner, |st| {
             st.nums[(CHAT_SIZE - 1) as usize] = Some(size as f64);
         })?;

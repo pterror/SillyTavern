@@ -60,6 +60,7 @@ function mount() {
             return Promise.resolve({ ok: true });
         },
         view: <T,>() => panel as () => T | undefined,
+        keptView: () => ({ now: () => undefined, before: () => undefined }),
     };
     const [opened, setOpened] = createSignal<OpenedPanel | null>(null);
     const old = { messageNumber: (id: string) => (id === 'm1' ? 1 : null), openEntryAt: vi.fn() };

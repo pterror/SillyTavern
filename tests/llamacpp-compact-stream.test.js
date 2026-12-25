@@ -144,30 +144,25 @@ describe('encodeEvent', () => {
     });
 });
 
-describe('CompactStreamDecoder single push', () => {
-    test('decodes plain text', () => {
-        const bytes = encodeContent('hello');
-        const events = decodeInChunks(bytes, [bytes.length]);
-        expect(events).toEqual([{ content: 'hello' }]);
-    });
+describe('CompactStreamDecoder', () => {
+    const probabilities = [{ tok_str: 'hello', prob: 0.123 }, { tok_str: 'world', prob: 0.456 }];
 
-    test('decodes an index frame', () => {
-        const bytes = encodeIndexFrame(7);
-        const events = decodeInChunks(bytes, [bytes.length]);
-        expect(events).toEqual([{ index: 7 }]);
-    });
-
-    test('decodes a probabilities frame', () => {
-        const probs = [{ tok_str: 'a', prob: 0.9 }];
-        const bytes = encodeProbabilitiesFrame(probs);
-        const events = decodeInChunks(bytes, [bytes.length]);
-        expect(events).toEqual([{ probabilities: probs }]);
-    });
-
-    test('decodes an escaped 0xFF content byte to U+FFFD', () => {
-        const bytes = Buffer.from([0x61, FRAME_SENTINEL, FRAME_SENTINEL, 0x62]);
-        const events = decodeInChunks(bytes, [bytes.length]);
-        expect(events).toEqual([{ content: 'a�b' }]);
+    test.each([
+        ['plain text', encodeContent('hello'), [{ content: 'hello' }]],
+        ['multi-byte characters', encodeContent('a🎉世界b'), [{ content: 'a🎉世界b' }]],
+        ['empty content', encodeContent(''), []],
+        ['an index frame', encodeIndexFrame(42), [{ index: 42 }]],
+        ['a probabilities frame', encodeProbabilitiesFrame(probabilities), [{ probabilities }]],
+        ['an escaped 0xFF content byte', Buffer.from([0x61, FRAME_SENTINEL, FRAME_SENTINEL, 0x62]), [{ content: 'a\uFFFDb' }]],
+    ])('decodes %s whole, split at any byte and byte by byte', (_, bytes, expected) => {
+        // Text comes in one content event per chunk.
+        const decoded = (/** @type {number[]} */ chunkSizes) => {
+            const events = decodeInChunks(bytes, chunkSizes);
+            return events.length > 1 && events.every(e => 'content' in e) ? [{ content: events.map(e => e.content).join('') }] : events;
+        };
+        expect(decodeInChunks(bytes, [bytes.length || 1])).toEqual(expected);
+        for (let split = 1; split < bytes.length; split++) expect(decoded([split, bytes.length - split])).toEqual(expected);
+        expect(decoded([1])).toEqual(expected);
     });
 
     test('recovers an unknown frame type as a content byte', () => {
@@ -180,45 +175,6 @@ describe('CompactStreamDecoder single push', () => {
 });
 
 describe('CompactStreamDecoder chunk boundaries', () => {
-    test('reassembles a multi-byte character pushed byte by byte', () => {
-        const text = 'a🎉世界b';
-        const bytes = encodeContent(text);
-        const events = decodeInChunks(bytes, [1]);
-        const joined = events.map(e => e.content).join('');
-        expect(joined).toBe(text);
-    });
-
-    test('decodes an index frame split at any byte', () => {
-        const bytes = encodeIndexFrame(42);
-        for (let split = 1; split < bytes.length; split++) {
-            const events = decodeInChunks(bytes, [split, bytes.length - split]);
-            expect(events).toEqual([{ index: 42 }]);
-        }
-    });
-
-    test('decodes a probabilities frame split at any byte', () => {
-        const probs = [{ tok_str: 'hello', prob: 0.123 }, { tok_str: 'world', prob: 0.456 }];
-        const bytes = encodeProbabilitiesFrame(probs);
-        for (let split = 1; split < bytes.length; split++) {
-            const events = decodeInChunks(bytes, [split, bytes.length - split]);
-            expect(events).toEqual([{ probabilities: probs }]);
-        }
-    });
-
-    test('decodes a probabilities frame pushed byte by byte', () => {
-        const probs = [{ tok_str: 'x', prob: 1 }];
-        const bytes = encodeProbabilitiesFrame(probs);
-        const events = decodeInChunks(bytes, [1]);
-        expect(events).toEqual([{ probabilities: probs }]);
-    });
-
-    test('decodes a split escaped 0xFF like the unsplit case', () => {
-        const bytes = Buffer.from([0x61, FRAME_SENTINEL, FRAME_SENTINEL, 0x62]);
-        const events = decodeInChunks(bytes, [2, 2]);
-        const joined = events.map(e => e.content).join('');
-        expect(joined).toBe('a�b');
-    });
-
     test('decodes content split right before a control frame', () => {
         const bytes = Buffer.concat([Buffer.from('hi ', 'utf-8'), encodeIndexFrame(1), Buffer.from('there', 'utf-8')]);
         const events = decodeInChunks(bytes, [3, bytes.length - 3]);
@@ -227,12 +183,6 @@ describe('CompactStreamDecoder chunk boundaries', () => {
 });
 
 describe('CompactStreamDecoder empty tokens', () => {
-    test('emits no content event for empty content', () => {
-        const bytes = encodeContent('');
-        const events = decodeInChunks(bytes, [1]);
-        expect(events).toEqual([]);
-    });
-
     test('emits only index events for back-to-back index frames', () => {
         const bytes = Buffer.concat([encodeIndexFrame(1), encodeIndexFrame(2), encodeIndexFrame(3)]);
         const events = decodeInChunks(bytes, [4]);

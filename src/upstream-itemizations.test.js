@@ -41,9 +41,11 @@ const GROUP_ID = '1700000000000';
 /** The group's history has a name, so `treeOf`, which starts a chat with the same people, doesn't give it. */
 async function partyTree() {
     const [ori] = await store.lib.ids(TYPE.character, ['ori.png']);
-    const chats = await store.lib.store.chatQuery('characterChats', { character: ori, limit: 10 });
-    const named = await Promise.all(chats.map(({ history }) => store.lib.store.chatQuery('bookmarksNamed', { tree: history, name: 'Party chat' })));
-    return chats[named.findIndex(ids => ids.length > 0)].history;
+    const { rows } = await store.chats.ends({ of: { character: /** @type {bigint} */ (ori) }, limit: 10 });
+    const named = await Promise.all(
+        rows.map(({ tree }) => store.lib.store.chatQuery('bookmarksNamed', { tree, name: 'Party chat' })),
+    );
+    return rows[named.findIndex((ids) => ids.length > 0)].tree;
 }
 
 async function itemizationsOf(owner, name) {

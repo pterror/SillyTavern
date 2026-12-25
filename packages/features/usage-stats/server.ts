@@ -1,5 +1,5 @@
 import { actions, queries, VIEW } from './protocol.ts';
-import type { Counts, StatsOf, StatsView, Stats } from './protocol.ts';
+import type { Counts, StatsOf, Stats } from './protocol.ts';
 import { defineFeature, sessionState } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
 import type { Data } from '@st/protocol/text';
@@ -40,16 +40,17 @@ export function usageStatsFeature(ports: Ports) {
 
     const statsOf = async (user: User, of: StatsOf): Promise<Stats> => {
         if (of.of === 'character') {
-            return { of: 'character', character: of.character, counts: countsOf(await ports.character(user, of.character)) };
+            return {
+                of: 'character',
+                character: of.character,
+                counts: countsOf(await ports.character(user, of.character)),
+            };
         }
         const [totals, oldStatsFile] = await Promise.all([ports.totals(user), ports.oldStatsFile(user)]);
         return { of: 'all', counts: countsOf(totals), oldStatsFile };
     };
 
-    const read = async ({ user, session }: ViewContext): Promise<StatsView> => {
-        const of = shown.get(session);
-        return of ? statsOf(user, of) : { of: null };
-    };
+    const read = ({ user, session }: ViewContext): Promise<Stats> => statsOf(user, shown.get(session) ?? { of: 'all' });
 
     const feature = defineFeature({
         schemas: actions,

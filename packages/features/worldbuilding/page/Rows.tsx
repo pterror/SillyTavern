@@ -462,7 +462,7 @@ const deletedNotice = (selection: Selected, t: (text: string) => string): string
 export const hasSelection = (selection: Selected | null): selection is Selected =>
     selection !== null && (selection.base === 'matching' || selection.except.length > 0);
 
-type Menu = 'set' | 'moveTo' | 'alsoPutIn' | 'copyToWorld' | 'moveToWorld' | null;
+type Menu = 'set' | 'moveTo' | 'alsoPutIn' | 'putInWorld' | 'moveToWorld' | null;
 
 export function BulkBar(props: { selection: Selected; kinds: RelationKind[]; groupBy: string | null }) {
     const { t } = useUi();
@@ -497,8 +497,8 @@ export function BulkBar(props: { selection: Selected; kinds: RelationKind[]; gro
                 </button>
                 <Show when={menu() === 'set'}>
                     <SetMenu
-                        onSet={(set) => void run({ set })}
-                        onFillTitles={() => void run({ fillTitles: true })}
+                        onSet={(set) => void run({ set, scope: 'everywhere' })}
+                        onFillTitles={() => void run({ fillTitles: true, scope: 'everywhere' })}
                         onClose={() => setMenu(null)}
                     />
                 </Show>
@@ -561,9 +561,7 @@ export function BulkBar(props: { selection: Selected; kinds: RelationKind[]; gro
                                 from={props.selection.book}
                                 onPick={(toBook) =>
                                     void run(
-                                        transfer.menu === 'copyToWorld'
-                                            ? { copyToWorld: toBook }
-                                            : { moveToWorld: toBook },
+                                        transfer.menu === 'putInWorld' ? { putIn: toBook } : { moveToWorld: toBook },
                                     )
                                 }
                                 onClose={() => setMenu(null)}
@@ -649,7 +647,7 @@ function SetMenu(props: {
 }
 
 const TRANSFERS = [
-    { menu: 'copyToWorld', button: 'Copy to world…', heading: 'Copy the selected to' },
+    { menu: 'putInWorld', button: 'Also put in world…', heading: 'Also put the selected in' },
     { menu: 'moveToWorld', button: 'Move to world…', heading: 'Move the selected to' },
 ] as const;
 

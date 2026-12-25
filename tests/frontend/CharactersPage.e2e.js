@@ -29,20 +29,20 @@ async function api(page, path, body) {
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string[]} names
- * @returns {Promise<string[]>} their avatars
+ * @returns {Promise<string[]>} their ids
  */
 async function createCharacters(page, names) {
     return page.evaluate(async (names) => {
         const headers = window['stTest'].context().getRequestHeaders({ omitContentType: true });
-        const avatars = [];
+        const ids = [];
         for (const name of names) {
             const form = new FormData();
             form.append('ch_name', name);
             const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
             if (!response.ok) throw new Error(`create -> ${response.status}`);
-            avatars.push(await response.text());
+            ids.push((await response.json()).character);
         }
-        return avatars;
+        return ids;
     }, names);
 }
 
@@ -252,7 +252,7 @@ test.describe('Characters page', () => {
         for (const avatar of avatars) {
             await expect.poll(() => page.evaluate(async (avatar) => {
                 const headers = window['stTest'].context().getRequestHeaders();
-                const response = await fetch('/api/characters/get', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar }) });
+                const response = await fetch('/api/characters/get', { method: 'POST', headers, body: JSON.stringify({ character: avatar }) });
                 const fav = (await response.json()).fav;
                 return fav === true || fav === 'true';
             }, avatar)).toBe(true);
@@ -263,7 +263,7 @@ test.describe('Characters page', () => {
 
     test('.characters-page-favs follows search', async ({ page }) => {
         const [alpha, beta] = await createCharacters(page, ['Starred Alpha', 'Starred Beta']);
-        for (const avatar of [alpha, beta]) await api(page, '/api/characters/fav', { avatar, fav: true });
+        for (const id of [alpha, beta]) await api(page, '/api/characters/fav', { id, fav: true });
         await openFromRail(page);
         const favs = shown(page).locator('.characters-page-favs');
         await expect(favs.locator(`[data-avatar="${alpha}"]`)).toBeVisible();

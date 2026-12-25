@@ -490,6 +490,7 @@ async function storeReply(pending, generatedText) {
         return { node_id: anchorNodeId, mes, extra: finished.extra };
     }
     let after = anchorNodeId;
+    const passesOver = isSwipe ? [anchorNodeId, pending.round?.regenerated() ?? null].filter(id => id !== null) : [];
     if (isSwipe && anchorNodeId === null && chat.pendingFirstMessage) chat.pendingFirstMessage = null;
     else if (isSwipe) {
         const replaced = typeof anchorNodeId === 'string' ? await store.chats.messageOf(tree, anchorNodeId) : null;
@@ -500,8 +501,8 @@ async function storeReply(pending, generatedText) {
         after = replaced.parent === null ? null : (await store.chats.externalIds([replaced.parent]))[0];
     }
     const appended = after === null
-        ? await appendUnderStart(chat, { contents: [replyContent], changes: [changes], writer })
-        : await store.chats.appendMessages({ tree, after, contents: [replyContent], changes: [changes], actor, writer });
+        ? await appendUnderStart(chat, { contents: [replyContent], changes: [changes], writer, passesOver })
+        : await store.chats.appendMessages({ tree, after, contents: [replyContent], changes: [changes], actor, writer, passesOver });
     if (!appended.ok || !appended.node_ids.length) {
         console.error('reply not stored:', appended.reason);
         return { error: String(appended.reason ?? (isSwipe ? 'the new swipe could not be written' : 'the reply could not be written')) };

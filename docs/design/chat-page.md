@@ -1,0 +1,155 @@
+# The chat page
+
+How the first version of the new chat page works. The model is in [data.md](data.md), the connection in
+[client-server.md](client-server.md), tabs in [tabs.md](tabs.md).
+
+## Built so far
+
+Chat tabs show the new page, `packages/features/chats/page`: `messages.ts` reads a chat from the device and the server,
+`model.ts` holds what one tab shows and can do, `actions.ts` the actions and where they have controls, `Chat.tsx` and
+`Message.tsx` draw. All of the server's side is there.
+
+Not built: who joins and leaves, lorebooks and settings from a point on, branches and moving between chats, export, and
+the rest of the old menu. The old chat is hidden but still loaded: old code for replies, groups and extensions works
+on it.
+
+## Settled with the user
+
+- A chat isn't a thing of its own. There are points in a history; a chat is the line from a point back to the start.
+  A tab holds a point. A character isn't a container of chats.
+- Everything one can do is an action with a name and something it acts on. Buttons, keys, menus and the command palette
+  refer to actions, and the user chooses which get which. This is part of a fully general UI and scripting, which isn't
+  designed yet: nothing here may stand in its way, so no action lives in a button.
+- Opening a character and going to the last point with them are two actions. "Open" is kept for the place a character
+  (a moment, a lorebook, an entry, a tag) will have.
+- An unfinished edit is a draft: it survives a reload, shows on other devices, and changes the message when finished.
+  A plain edit is in place.
+- Any character can join or leave at any point; nothing is made for groups.
+- An open chat loads whole, newest messages first, and is kept on the device.
+- Several chats can be open in tabs. Selecting messages highlights the lorebook entries they brought up.
+- No long press, and no bars that slide out as drawers. Timers, ids and token counts are always in the page, hidden
+  with CSS.
+
+## Our choices
+
+Easy to change.
+
+- **Temporary:** a click on a character goes to the last point with them, because the place a character opens to doesn't
+  exist yet. Only the character list's default names that action; nothing else may rely on it.
+- What a state changes shows at its message, and what the start holds above the first one, in one way for all kinds
+  (`Changes.tsx`): a line that opens in place. A change is stored as it is made and offers Undo; there is no Save. A
+  kind says how it is worded and which controls it has, in `KINDS`; `CHANGES_SHOWN` in the protocol says which held
+  keys are sent. Notes and pictures from other sites are there; people, lorebooks and settings are to come. What
+  changes nothing (set again to what holds already) isn't shown. The list at the text box of all that applies leads to
+  the state that says each.
+- Deleting acts at once and offers Undo (`bin.undoMessages`), which restores from the recycle bin and puts a message
+  taken out of the middle of a line back in its place.
+- A change to a state that other lines go through is asked about at that state (`questions.ts`): how many other lines
+  there are, and whether it is for all of them or only for this one. Every change to a state goes through
+  `questions.change`. Until the user says, nothing is stored, and what they chose stays in view. An unfinished edit
+  stays open. What is attached can't be for one line alone, as a message is told from its versions by what it says. A
+  version off the line shown is deleted from every line that goes through it, asking if there is more than one.
+- Deleting a character asks what goes along: the messages where nobody else ever was (chosen from the outset), those
+  after some with others, those where others were there too, and lorebooks. The server names only the starts of those
+  with others there, so they go with everything else from the same starts. If nothing was ever written with the
+  character, it goes without a question. Undo brings all of it back, and the tab to where it was.
+- A message's buttons show while it is pointed at, focused or tapped, and always on the last one. They keep their room
+  and their place in the tab order (`Row quiet` in the kit).
+- Only replies on the line shown are drawn, stopped and cleared. `placeOf` in `rows.ts` tells which line a reply is of,
+  and `start` in `repliesPorts` (`src/ui-wiring.js`) which failed ones a new one clears.
+- At a start, what is answered is the greeting shown: the message, once something was written under it, else the card's.
+- Editing a greeting works like editing any message: it changes in place, the card keeps its own, and an edit that
+  changes nothing stores nothing. The changed one is stored as a message with `extra.greeting_edited`, which stands in
+  the place of the card's among the versions at that start.
+- What is attached waits with the unsent text, kept on the server under the same end: it survives a reload, shows in
+  every tab and goes with the text. It goes when it is sent, or when the user deletes all of the text, which offers
+  Undo.
+- Nothing is fetched from another site until the user asks: a button stands in the place of each picture, video or sound,
+  and one action shows all of them from a state on (`outsideMedia` held there). The old setting that allows media of
+  other sites still allows it in texts.
+- An error shows on the message it concerns.
+- A reply goes on when its tab closes. A tab opened later shows it.
+- Not in this version: auto-swipe and its blacklist, the list and gallery switch, "expand message actions", settings
+  for click-to-edit, delete confirmation and auto-saving edits, token probabilities, CFG, tool calls.
+
+## What a tab holds
+
+A point: a history and a message in it, in the tab's session on the server. Everything the page shows follows from it.
+Swiping, sending and deleting move the point; the page never keeps one of its own. Each chat tab has its own session,
+views and scroll position, so any number can be open, also on the same history.
+
+## Reading
+
+The page reads the views of the chats feature through `line.ts`, which adds the unfinished edits to what `messages.ts`
+has. Components get rows from `model.ts` and never see a view. Changes made offline fit in there later without touching
+what draws.
+
+| View | Holds |
+|---|---|
+| `chats.messages` | the point, who is present, and the messages of its line in blocks |
+| `chats.box` | the unsent text at the point, and the files waiting with it |
+| `chats.edits` | the unfinished edits of messages on the line |
+| `chats.changes` | what the states of the line change, for the kinds the page shows |
+| `replies.running` | the replies being written or failed, with their text |
+
+- **Each message is sent once.** A message is an entity of its own, also when several lines or chats share it. Its token
+  count, its links to lorebook entries and its speaker's name change without it, so they stand beside it.
+- **Blocks** are lists of messages, about 32 long. The hash of a block stands for everything in it, so a device says
+  what it has of a long chat in a few kilobytes, and is sent the rest. Whether a block ends at a message depends only on
+  that message's id. Counted from the start of the line, one message put in or deleted would change every block after it;
+  and blocks holding the text itself would send 32 messages again for one edit.
+- **The newest messages are sent first,** then parts that double in size. After a lost connection the device says what it
+  has got, and the parts go on from there.
+- **The device keeps** what it got of a chat, by history and account, up to 64 million characters; the chats used longest
+  ago go first. It shows a chat from there before the server answers. Once something was erased for good, a device drops
+  all it keeps the next time it connects.
+- **The server keeps** the stretches of the lines it read and what each read, and reads one again only after a change to
+  that.
+- **Typing doesn't reread the line.** The unsent text and the edits are views of their own.
+- **Growing text.** A field that only got longer is sent as what was added. The server holds the length and hash of
+  what it sent, not the text. On a slow connection several steps go as one.
+
+## Actions
+
+Registered in the command registry with `chat.` and `message.` ids, named by what they do. What the old page could do
+already keeps its id, since the keys a user chose are stored by id. An action on a message acts
+on the message focus is in, else the newest. It takes the chat tab it acts in from the tab in use. The buttons on a
+message and at the text box are lists of command ids, held in one place, so choosing them can become a setting.
+
+| Action | Does |
+|---|---|
+| `character.lastPoint` | goes to the last point with a character, or starts a chat if there is none |
+| `character.newChat` | goes to the start with a character |
+| `character.delete` | deletes a character, with Undo |
+| `chat.send` | sends the unsent text and asks for a reply; without text, asks for a reply |
+| `chat.stop` | stops the replies in this line |
+| `chat.regenerate`, `chat.continue` | another reply in place of the last one; more of the last one |
+| `chat.swipeLeft`, `chat.swipeRight` | moves between the versions at that place; past the last one of a reply, asks for another |
+| `message.edit`, `message.acceptEdit` | starts and applies an edit |
+| `message.leaveEdit`, `message.dropEdit` | closes an edit and keeps it unfinished; throws it away |
+| `message.delete` | deletes a message, with Undo |
+| `message.select` | selects or unselects a message |
+| `message.versions` | lists every version of a message, the greetings among those of the first |
+| `message.attach`, `chat.attach` | attaches files to a message; to the next one |
+| `message.notes`, `chat.notes` | begins a note that applies from a message on; from the end of the line on |
+| `chat.applying` | lists what applies at the end of the line |
+| `message.showOutside` | shows what other sites hold, from a message on |
+| `message.prompt`, `chat.prompt` | the prompt a reply was written with; the one the next would get |
+| `chat.impersonate` | has the model write the user's next message into the text box |
+
+## Drawing a message
+
+A message is a row: who speaks, its text, its state (being written, failed, edited), its actions. The text is drawn by
+`chat-text`, which gets everything it needs as arguments: the settings that shape text, the name styles, and the
+message's voice (speaker, role, macro values). No global says which chat is shown, so any number of chats can be drawn
+at once. A reply being written is drawn by the same component as a stored one, from `replies.running`. When the line
+has the stored message, the row for the running one goes.
+
+## New on the server
+
+- `chats.messages` sends the whole line, newest messages first, and `chats.box` the unsent text.
+- `replies.start` starts a reply over the connection: send, regenerate, swipe or continue, in one trip with the text
+  sent. `replies.running` carries the text so far, and a failed reply with its error until it is dismissed or another
+  is asked for there.
+- `chats.edits` with actions to write, finish and drop an edit's draft.
+- A window can have any number of chat tabs.
