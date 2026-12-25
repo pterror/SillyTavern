@@ -342,10 +342,9 @@ const KIND_LABELS: Record<Open['kind'], Text> = {
     entry: text`Entry`,
     world: text`World`,
     character: text`Character`,
-    persona: text`Persona`,
     bookmark: text`Bookmark`,
     tag: text`Tag`,
-    group: text`Group`,
+    history: text`Group`,
 };
 
 // The name where it is drawn, as stored; `moving`: its style has motion, so it is also shown still. `mark`: the key
