@@ -193,10 +193,11 @@ import {
 import { SERVER_OWNED, attachActions, onceStarted, registerCommands } from './scripts/new-ui-page.js';
 import { loader } from './scripts/action-loader.js';
 import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
-import { embedMessageFile, hideChatMessageRange, hasPendingFileAttachment, populateFileAttachment, isExternalMediaAllowed, creatorNotesStyleScope, warnExternalMediaBlocked, initChatUtilities, addDOMPurifyHooks, initMessageMediaVolume, showMediaLightbox, openExternalMediaOverridesDialog } from './scripts/chats.js';
+import { embedMessageFile, hideChatMessageRange, hasPendingFileAttachment, populateFileAttachment, isExternalMediaAllowed, isExternalMediaAllowedWith, creatorNotesStyleScope, warnExternalMediaBlocked, initChatUtilities, addDOMPurifyHooks, initMessageMediaVolume, showMediaLightbox, openExternalMediaOverridesDialog } from './scripts/chats.js';
 import { arriveChatBox, chatBoxFollowEnd, chatBoxLeft, chatBoxMoveRejected, chatBoxText, focusChatBox, dropChatBoxChat, giveBackChatBoxText, initChatBox, moveChatBox, takeChatBoxPush, takeChatBoxText, writeChatBox } from './scripts/chat-box.js';
 import { endOwnerOf } from './scripts/chat-box-draft-owner.js';
 import { chatBoxSetup } from './scripts/message-text.js';
+import { messageDrawing } from './scripts/chat-text/message-drawing.js';
 import { initChatEditors, loadChatEditor } from './scripts/chat-text/editors.js';
 import { initTextBoxes, promptTextPorts } from './scripts/text-box-editor.js';
 import { readerSelection, textSettingsChanged } from './scripts/chat-text/surface.js';
@@ -1410,6 +1411,14 @@ async function firstLoadInit() {
 
     setStage('Loading user data');
     startNewUi({
+        messages: messageDrawing({
+            settings: () => power_user,
+            substituteNames: text => substituteNames(text),
+            mediaAllowed: isExternalMediaAllowedWith,
+            autoplay: mediaAutoplay,
+            failed: error => console.error('The message editor could not be loaded:', error),
+            t,
+        }),
         characterTags: characterTagsUi(),
         tagManager: tagManagerUi(),
         characterFields: characterFieldsUi(),

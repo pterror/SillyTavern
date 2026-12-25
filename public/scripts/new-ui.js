@@ -13,6 +13,7 @@ import { accountStorage } from './util/AccountStorage.js';
 import { forgetViewSession } from './view-state.js';
 import { charactersPage } from './characters-page.js';
 import { userTextEditor, userTextReader } from './message-text.js';
+import { messageVoiceOf } from './chat-text/message-drawing.js';
 import { characterEditorPage } from './character-editor-page.js';
 
 /** Legacy accountStorage key for welcome-screen pins, from before the server stored them. */
@@ -61,9 +62,9 @@ function takeOldPins(started) {
 }
 
 /**
- * @param {{ presets: import('/ui/entry.js').StartOptions['presets'], quietPrompt: (prompt: string) => Promise<string>, currentChat: () => ({ avatar: string } | { group: string } | null), alternatives: import('/ui/entry.js').StartOptions['swipes'], activations: import('/ui/entry.js').StartOptions['activations'], replies: import('/ui/entry.js').StartOptions['replies'], worldbuilding: import('/ui/entry.js').StartOptions['worldbuilding'], groupLists: import('/ui/entry.js').StartOptions['groupLists'], characterTags: import('/ui/entry.js').StartOptions['characterTags'], tagManager: import('/ui/entry.js').StartOptions['tagManager'], characterFields: import('/ui/entry.js').StartOptions['characterFields'], currentCharacter: () => string | null }} options
+ * @param {{ messages: ReturnType<typeof import('./chat-text/message-drawing.js').messageDrawing>, presets: import('/ui/entry.js').StartOptions['presets'], quietPrompt: (prompt: string) => Promise<string>, currentChat: () => ({ avatar: string } | { group: string } | null), alternatives: import('/ui/entry.js').StartOptions['swipes'], activations: import('/ui/entry.js').StartOptions['activations'], replies: import('/ui/entry.js').StartOptions['replies'], worldbuilding: import('/ui/entry.js').StartOptions['worldbuilding'], groupLists: import('/ui/entry.js').StartOptions['groupLists'], characterTags: import('/ui/entry.js').StartOptions['characterTags'], tagManager: import('/ui/entry.js').StartOptions['tagManager'], characterFields: import('/ui/entry.js').StartOptions['characterFields'], currentCharacter: () => string | null }} options
  */
-export function startNewUi({ quietPrompt, currentChat, swipes, activations, replies, worldbuilding, currentCharacter, presets, groupLists, characterTags, tagManager, characterFields }) {
+export function startNewUi({ messages, quietPrompt, currentChat, swipes, activations, replies, worldbuilding, currentCharacter, presets, groupLists, characterTags, tagManager, characterFields }) {
     if (newUiStarted()) return newUi();
     const element = (/** @type {string} */ id) => {
         const found = document.getElementById(id);
@@ -91,8 +92,14 @@ export function startNewUi({ quietPrompt, currentChat, swipes, activations, repl
         quietPrompt,
         currentChat,
         swipes,
-        userText: userTextReader,
-        userTextEditor,
+        userText(host, voice) {
+            const message = messageVoiceOf(voice);
+            return message ? messages.reader(host, message) : userTextReader(host, voice);
+        },
+        userTextEditor(host, editing) {
+            const message = messageVoiceOf(editing.voice);
+            return message ? messages.editor(host, editing, message) : userTextEditor(host, editing);
+        },
         activations,
         replies,
         worldbuilding,

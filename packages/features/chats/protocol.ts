@@ -281,10 +281,12 @@ export type EditsView = {
 /**
  * How the root's reader and editor draw a message or the unsent text (public/scripts/chat-text/message-drawing.js).
  * `chat`: names the place its chat is drawn, whose messages share their styles. `generated`: the parts `[from, to)` a
- * model wrote, whose macros stay as written; `to` null is the text's end, however long it grows.
+ * model wrote, whose macros stay as written; `to` null is the text's end, however long it grows. `present`: avatars of
+ * those there, whose preferences say whether media from other sites load.
  */
 export type MessageVoice = {
     chat: string;
+    present: readonly string[];
     part: 'text' | 'reasoning';
     generated: (readonly [number, number | null])[];
     macros: Pick<MacroValues[number], 'values' | 'about'> | null;

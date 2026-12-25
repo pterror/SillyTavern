@@ -1058,6 +1058,15 @@ export function addDOMPurifyHooks() {
 }
 
 /**
+ * @param {readonly string[]} avatars of the characters present; one who forbids media outweighs one who allows it
+ */
+export function isExternalMediaAllowedWith(avatars) {
+    const preferences = avatars.map(mediaPreferenceOf);
+    if (preferences.includes('forbid')) return false;
+    return preferences.includes('allow') || !externalMediaForbidden();
+}
+
+/**
  * Shows a one-time toast per character or group that external media was blocked, and how to allow it.
  */
 export function warnExternalMediaBlocked() {
