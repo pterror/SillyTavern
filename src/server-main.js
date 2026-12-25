@@ -75,7 +75,8 @@ import { checkForNewContent } from './endpoints/content-manager.js';
 import { init as settingsInit } from './endpoints/settings.js';
 import { ServerStartup, setupPrivateEndpoints } from './server-startup.js';
 import { diskCache, stopDroppedWatches } from './endpoints/characters.js';
-import { closeUserStores, setStoreEngine } from './user-stores.js';
+import { closeUserStores, setStoreEngine, userStore } from './user-stores.js';
+import { engineProblem, sendProblem, storeProblem } from './start-problem.js';
 import { resumeAccounts } from './user-accounts.js';
 import { initializeLocalImportScan, disposeLocalImportScan } from './local-import-scan.js';
 import { migrateFlatSecrets } from './endpoints/secrets.js';
@@ -157,6 +158,10 @@ if (cliArgs.whitelistMode) {
 }
 
 app.use(hostWhitelistMiddleware);
+
+/** @type {import('./start-problem.js').StartProblem|null} why the server runs without the app */
+let startProblem = null;
+app.use((_request, response, next) => (startProblem ? sendProblem(response, startProblem) : next()));
 
 if (cliArgs.listen) {
     app.use(accessLoggerMiddleware());
@@ -246,6 +251,14 @@ app.get('/', cacheBuster.middleware, async (request, response, next) => {
         const query = request.url.split('?')[1];
         const redirectUrl = query ? `/login?${query}` : '/login';
         return response.redirect(redirectUrl);
+    }
+
+    if (request.user) {
+        try {
+            await userStore(request.user.directories);
+        } catch (error) {
+            return sendProblem(response, storeProblem(error));
+        }
     }
 
     try {
@@ -562,7 +575,11 @@ async function loadStoreEngine() {
     } catch (err) {
         if (!(err instanceof EngineFetchError || err instanceof EngineLoadError)) throw err;
         console.error(color.red(err.message));
-        process.exit(1);
+        startProblem = engineProblem(err);
+        await verifySecuritySettings();
+        await new ServerStartup(app, cliArgs).start();
+        console.error('The page says the same until the server is started with an engine.');
+        return new Promise(() => {});
     }
 }
 
