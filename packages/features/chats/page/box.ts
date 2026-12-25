@@ -137,6 +137,20 @@ export function chatBox(options: {
             writer.document.edited();
         }
     };
+    /** Has the box hold `text` in place of what it holds, typed just now or not. */
+    const replaceWith = async (at: Unsent, text: string): Promise<ActionResult> => {
+        const known = editor?.unincluded().text ?? at.text;
+        isMoving = true;
+        const change = newestEdit();
+        take({ ...at, text }, change);
+        const saved = await save(at, {
+            text,
+            changes: [{ from: 0, to: known.length, insert: text, deleted: known }],
+            ...(change === null ? {} : { change }),
+        });
+        settled();
+        return saved;
+    };
     const carry = async (from: Unsent, to: Unsent) => {
         const { text } = held();
         isMoving = true;
@@ -221,34 +235,14 @@ export function chatBox(options: {
         async clear(): Promise<ActionResult> {
             const from = place;
             if (from === null || isMoving) return { ok: false, error: 'The text box is busy.' };
-            const { text, changes } = held();
-            isMoving = true;
-            const change = newestEdit();
-            take({ ...from, text: '' }, change);
-            const saved = await save(from, {
-                text: '',
-                changes: [...changes, { from: 0, to: text.length, insert: '', deleted: text }],
-                ...(change === null ? {} : { change }),
-            });
-            settled();
-            return saved;
+            return replaceWith(from, '');
         },
         /** Puts `added` after what the box holds. */
         async add(added: string): Promise<ActionResult> {
             const from = place;
             if (from === null || isMoving) return { ok: false, error: 'The text box is busy.' };
-            const { text, changes } = held();
-            const insert = text === '' || /\s$/.test(text) ? added : ` ${added}`;
-            isMoving = true;
-            const change = newestEdit();
-            take({ ...from, text: `${text}${insert}` }, change);
-            const saved = await save(from, {
-                text: `${text}${insert}`,
-                changes: [...changes, { from: text.length, to: text.length, insert, deleted: '' }],
-                ...(change === null ? {} : { change }),
-            });
-            settled();
-            return saved;
+            const { text } = held();
+            return replaceWith(from, `${text}${text === '' || /\s$/.test(text) ? '' : ' '}${added}`);
         },
     };
 }

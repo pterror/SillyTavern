@@ -15,6 +15,13 @@ const placeOf = (id: string): Place => {
     return { at: at === 'start' ? null : at, key };
 };
 
+/** People first, as they are in order. */
+const inOrder = (changes: readonly Change[]): Change[] => {
+    const orderOf = ({ key, value }: Change) =>
+        key.startsWith(PRESENT) ? ((value as { order: number } | undefined)?.order ?? 0) : Number.MAX_VALUE;
+    return changes.toSorted((a, b) => orderOf(a) - orderOf(b));
+};
+
 const without = <T>(all: ReadonlyMap<string, T>, id: string): ReadonlyMap<string, T> =>
     new Map([...all].filter(([each]) => each !== id));
 
@@ -113,7 +120,7 @@ export function lineChanges(options: {
     return {
         /** By id, those of a state, the ones begun here last. */
         at: (at: string | null): readonly string[] => {
-            const stored = [...byPlace().values()].filter((change) => change.at === at).map(idOf);
+            const stored = inOrder([...byPlace().values()].filter((change) => change.at === at)).map(idOf);
             const own = [...begun().keys()].filter((id) => placeOf(id).at === at && !byPlace().has(id));
             return [...stored, ...own];
         },
@@ -136,7 +143,7 @@ export function lineChanges(options: {
             setNames((now) => new Map(now).set(key, name));
         },
         /** By id, what applies from the state on, wherever it was set. */
-        applying: (at: string | null): readonly string[] => heldAt(at).map(idOf),
+        applying: (at: string | null): readonly string[] => inOrder(heldAt(at)).map(idOf),
         isOpen: (id: string) => opened().has(id),
         setOpen,
         /** Shows a new one, open, which is stored with the first change to it. */

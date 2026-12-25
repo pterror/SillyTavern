@@ -470,6 +470,8 @@ export type FeedProps = {
     reorder?: FeedReorder | undefined;
     /** A strip beside the feed marking these articles at their places in the order; `current` marks apart. */
     marks?: readonly FeedMark[] | undefined;
+    /** Attributes an article has, `class` among them, by which the user's custom CSS finds it (as `CssName`). */
+    cssAttributes?: ((id: string) => Readonly<Record<string, string>>) | undefined;
 };
 export type FeedReorder = {
     can: (id: string) => boolean;
@@ -535,8 +537,13 @@ export type Anchor = { readonly [ANCHOR]: true };
  * button or a press outside calls `onClose`; the app stops drawing it to close it.
  */
 export type PopoverProps = { title: Text; anchor?: Anchor | undefined; onClose: () => void; children?: Child };
+/**
+ * `cssName`: a class name by which the user's custom CSS finds it, so it must stay as it is. The app's own styles are
+ * the kit's, not made by it.
+ */
+export type CssName = { cssName?: string | undefined };
 /** `thing`: whose name style draws it. */
-export type NameProps = { name: Data; thing: string };
+export type NameProps = CssName & { name: Data; thing: string };
 /**
  * A name in the name style of `thing` as it looks in `state` (default `rest`). `declarations`: CSS drawn over the style,
  * a change being previewed. `picture`: the URL of the picture shown beside the name where the style shows one.
@@ -592,7 +599,7 @@ export type TextMark = { readonly from: number; readonly to: number };
  * `onPress`: a press on the text, not on a link or control drawn in it, nor one ending a selection; `at` is the offset
  * in the source it was at (to start editing there).
  */
-export type UserTextProps = {
+export type UserTextProps = CssName & {
     source: Data | Markdown;
     voice?: Voice | undefined;
     marks?: readonly TextMark[] | undefined;
@@ -660,7 +667,7 @@ export type UndoScopeProps<P> = {
     children?: Child;
 };
 /** A character's or group's picture, drawn by the root as the character list draws it; `animated`: the user's setting. */
-export type AvatarProps = { label: Text; of: Images; animated: boolean };
+export type AvatarProps = CssName & { label: Text; of: Images; animated: boolean };
 export type FactsProps = { facts: readonly Fact[] };
 /** `at`: milliseconds since the epoch. */
 export type RelativeTimeProps = { at: number };

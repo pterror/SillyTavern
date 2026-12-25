@@ -370,7 +370,10 @@ test('a slash command does what it names, or is held back until it is sent as wr
         const mounted = mount(LINE, { typed });
         await vi.waitFor(() => expect(mounted.page().box.text()).toBe(typed));
         use(mounted.host, 'Send');
-        return { ...mounted, started: () => mounted.did.filter(([type]) => type === 'start').map(([, asked]) => asked) };
+        return {
+            ...mounted,
+            started: () => mounted.did.filter(([type]) => type === 'start').map(([, asked]) => asked),
+        };
     };
     const known = await send('/regenerate');
     await vi.waitFor(() => expect(known.started()).toEqual([expect.objectContaining({ type: 'regenerate' })]));

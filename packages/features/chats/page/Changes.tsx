@@ -125,6 +125,7 @@ export function Adding(props: {
         await changes.set({ at, key }, value, about);
         props.onClose();
     };
+    const unusedBooks = () => ports.lorebooks().filter(({ id }) => changes.valueAt(at, `${LOREBOOK}${id}`) !== true);
     const others = () => Object.entries(PLAIN).filter(([key]) => changes.valueAt(at, key) === undefined);
     // The names of those offered, by id.
     const offered = new Map<string, Data>();
@@ -139,6 +140,7 @@ export function Adding(props: {
                 <Dialog title={text`Add somebody from here on`} onClose={props.onClose}>
                     <Picker
                         label={text`Character`}
+                        placeholder={text`Type a name`}
                         options={{ search: async (query) => optionsOf(await find(query)) }}
                         value={null}
                         onChange={(id) => {
@@ -152,15 +154,18 @@ export function Adding(props: {
         case 'lorebook':
             return (
                 <Dialog title={text`Use a lorebook from here on`} onClose={props.onClose}>
-                    <Picker
-                        label={text`Lorebook`}
-                        options={optionsOf(ports.lorebooks())}
-                        value={null}
-                        onChange={(id) => {
-                            const name = offered.get(id)!;
-                            return add(`${LOREBOOK}${id}`, true, name, text`${name} is in use from there on.`);
-                        }}
-                    />
+                    <Stack>
+                        <For each={unusedBooks()} fallback={<Note text={text`There is no other lorebook.`} />}>
+                            {({ id, name }) => (
+                                <Button
+                                    label={text`${name}`}
+                                    onPress={() =>
+                                        add(`${LOREBOOK}${id}`, true, name, text`${name} is in use from there on.`)
+                                    }
+                                />
+                            )}
+                        </For>
+                    </Stack>
                 </Dialog>
             );
         case 'other':

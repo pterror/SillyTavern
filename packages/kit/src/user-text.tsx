@@ -57,7 +57,7 @@ export function UserText(props: UserTextProps): JSX.Element {
     const reader = kit.userText;
     if (reader === undefined)
         return (
-            <div data-kit="user-text" data-plain="" onClick={() => props.onPress?.(0)}>
+            <div data-kit="user-text" class={props.cssName} data-plain="" onClick={() => props.onPress?.(0)}>
                 {source()}
             </div>
         );
@@ -83,6 +83,7 @@ export function UserText(props: UserTextProps): JSX.Element {
     return (
         <div
             data-kit="user-text"
+            class={props.cssName}
             onClick={(event: MouseEvent) => {
                 if (props.onPress === undefined) return;
                 const at = drawn?.pressed(event) ?? null;

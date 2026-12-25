@@ -6,7 +6,7 @@ import { useTab } from '@st/page/app';
 import { text } from '@st/protocol/text';
 import { Attachments } from './Attachments.tsx';
 import { Adding, Applying, Changes, Choosing } from './Changes.tsx';
-import { ActionButtons, ActionMenu, MessageBody, MessageTitle } from './Message.tsx';
+import { ActionButtons, ActionMenu, MessageBody, MessageTitle, messageCss } from './Message.tsx';
 import { Prompt } from './Prompt.tsx';
 import { Question } from './Question.tsx';
 import { PLACED, remove } from './actions.ts';
@@ -68,6 +68,7 @@ function History(props: {
                 follows
                 reveal={page.revealed()}
                 onFocused={page.setFocused}
+                cssAttributes={(key) => messageCss(page, key)}
             />
             <Show when={page.rows().length === 0 && page.line.isWhole()}>
                 <Note text={text`Nothing here yet.`} />

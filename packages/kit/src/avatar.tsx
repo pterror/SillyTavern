@@ -22,6 +22,7 @@ export function Avatar(props: AvatarProps): JSX.Element {
     return (
         <span
             data-kit="avatar"
+            class={props.cssName}
             role="img"
             aria-label={string(props.label)}
             data-collage={props.of.collage && images().length > 0 ? images().length : undefined}
