@@ -47,9 +47,11 @@ Easy to change.
 - A change to a state that other lines go through is asked about at that state (`questions.ts`): how many other lines
   there are, and whether it is for all of them or only for this one. Every change to a state goes through
   `questions.change`. Until the user says, nothing is stored, and what they chose stays in view. An unfinished edit
-  stays open.
+  stays open. What is attached can't be for one line alone, as a message is told from its versions by what it says. A
+  version off the line shown is deleted from every line that goes through it, asking if there is more than one.
 - Deleting a character asks what goes along: the messages where nobody else ever was (chosen from the outset), those
-  after some with others, and lorebooks. Messages others have a part in stay. If nothing was ever written with the
+  after some with others, those where others were there too, and lorebooks. The server names only the starts of those
+  with others there, so they go with everything else from the same starts. If nothing was ever written with the
   character, it goes without a question. Undo brings all of it back, and the tab to where it was.
 - A message's buttons show while it is pointed at, focused or tapped, and always on the last one. They keep their room
   and their place in the tab order (`Row quiet` in the kit).
