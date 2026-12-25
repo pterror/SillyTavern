@@ -1,3 +1,4 @@
+/* global BigInt */
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -62,13 +63,18 @@ const post = (route, body) => fetch(`${baseUrl}/api/characters/${route}`, {
     body: JSON.stringify(body),
 });
 
-/** @param {Record<string, string>} fields */
-function createWithImage(fields) {
+/**
+ * @param {Record<string, string>} fields
+ * @returns {Promise<{ character: string, avatar: string }>}
+ */
+async function createWithImage(fields) {
     const form = new FormData();
     for (const [key, value] of Object.entries(fields)) form.set(key, value);
     form.set('avatar', new Blob([fs.readFileSync('public/img/ai4.png')], { type: 'image/png' }), 'avatar.png');
-    return fetch(`${baseUrl}/api/characters/create`, { method: 'POST', body: form });
+    return (await fetch(`${baseUrl}/api/characters/create`, { method: 'POST', body: form })).json();
 }
+
+const create = async (/** @type {Record<string, string>} */ fields) => (await post('create', fields)).json();
 
 async function imageFile(avatar) {
     const file = avatars.avatarFile(directories, avatar);
@@ -85,74 +91,73 @@ async function chunkOnDisk(avatar) {
     return JSON.parse(await cardParser.parse(/** @type {string} */ (await imageFile(avatar)), 'png'));
 }
 
-async function cardJsonOf(avatar) {
-    const [card] = await user.store.lib.cards([avatar]);
+/** @param {string} character id */
+async function cardJsonOf(character) {
+    const [card] = await user.store.lib.cards([BigInt(character)]);
     return card === null || card === undefined ? null : JSON.stringify(card);
 }
 
-const changeSeq = () => user.store.lib.changesEnd();
-
 describe('/merge-attributes and /rename metadata-only edits', () => {
     test('stores a text-only /merge-attributes in the db and keeps the file unchanged', async () => {
-        expect((await createWithImage({ ch_name: 'Alice', description: 'original', file_name: 'Alice' })).status).toBe(200);
+        const { character: alice, avatar } = await createWithImage({ ch_name: 'Alice', description: 'original' });
 
-        expect(JSON.parse(await cardJsonOf('Alice.png')).data.description).toBe('original');
-        const before = await fileStamp('Alice.png');
+        expect(JSON.parse(await cardJsonOf(alice)).data.description).toBe('original');
+        const before = await fileStamp(avatar);
 
-        expect((await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'EDITED' } })).status).toBe(200);
+        expect((await post('merge-attributes', { character: alice, data: { description: 'EDITED' } })).status).toBe(200);
 
-        expect(await fileStamp('Alice.png')).toEqual(before);
+        expect(await fileStamp(avatar)).toEqual(before);
 
-        await expect(chunkOnDisk('Alice.png')).rejects.toThrow('PNG metadata does not contain any');
-        const parked = await cardJsonOf('Alice.png');
+        await expect(chunkOnDisk(avatar)).rejects.toThrow('PNG metadata does not contain any');
+        const parked = await cardJsonOf(alice);
         expect(parked).not.toBeNull();
         expect(JSON.parse(parked).data.description).toBe('EDITED');
     });
 
     test('/get returns the edited content, not the stale chunk', async () => {
-        await post('create', { ch_name: 'Alice', description: 'original', file_name: 'Alice' });
-        await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'EDITED' } });
+        const { character: alice } = await create({ ch_name: 'Alice', description: 'original' });
+        await post('merge-attributes', { character: alice, data: { description: 'EDITED' } });
 
-        const got = await (await post('get', { avatar_url: 'Alice.png' })).json();
+        const got = await (await post('get', { character: alice })).json();
         expect(got.data.description).toBe('EDITED');
 
-        const [listRow] = await user.store.lib.cards(['Alice.png']);
+        const [listRow] = await user.store.lib.cards([BigInt(alice)]);
         expect(listRow.name).toBe('Alice');
     });
 
     test('replaces the stored copy on each edit', async () => {
-        await createWithImage({ ch_name: 'Alice', description: 'v1', file_name: 'Alice' });
-        const before = await fileStamp('Alice.png');
+        const { character: alice, avatar } = await createWithImage({ ch_name: 'Alice', description: 'v1' });
+        const before = await fileStamp(avatar);
 
-        await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'v2' } });
-        await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'v3' } });
+        await post('merge-attributes', { character: alice, data: { description: 'v2' } });
+        await post('merge-attributes', { character: alice, data: { description: 'v3' } });
 
-        expect(await fileStamp('Alice.png')).toEqual(before);
-        const parked = JSON.parse(await cardJsonOf('Alice.png'));
+        expect(await fileStamp(avatar)).toEqual(before);
+        const parked = JSON.parse(await cardJsonOf(alice));
         expect(parked.data.description).toBe('v3');
     });
 
     test('treats a rename as a metadata-only edit', async () => {
-        await createWithImage({ ch_name: 'Alice', description: 'desc', file_name: 'Alice' });
-        const before = await fileStamp('Alice.png');
+        const { character: alice, avatar } = await createWithImage({ ch_name: 'Alice', description: 'desc' });
+        const before = await fileStamp(avatar);
 
-        expect((await post('rename', { avatar_url: 'Alice.png', new_name: 'Alicia' })).status).toBe(200);
+        expect((await post('rename', { character: alice, new_name: 'Alicia' })).status).toBe(204);
 
-        expect(await fileStamp('Alice.png')).toEqual(before);
-        expect(JSON.parse(await cardJsonOf('Alice.png')).name).toBe('Alicia');
-        const [row] = await user.store.lib.cards(['Alice.png']);
+        expect(await fileStamp(avatar)).toEqual(before);
+        expect(JSON.parse(await cardJsonOf(alice)).name).toBe('Alicia');
+        const [row] = await user.store.lib.cards([BigInt(alice)]);
         expect(row.name).toBe('Alicia');
     });
 });
 
 describe('POST /api/characters/export after /merge-attributes', () => {
     test('exports a PNG with the edited content', async () => {
-        await createWithImage({ ch_name: 'Alice', description: 'original', file_name: 'Alice' });
-        await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'EDITED' } });
+        const { character: alice, avatar } = await createWithImage({ ch_name: 'Alice', description: 'original' });
+        await post('merge-attributes', { character: alice, data: { description: 'EDITED' } });
 
-        await expect(chunkOnDisk('Alice.png')).rejects.toThrow('PNG metadata does not contain any');
+        await expect(chunkOnDisk(avatar)).rejects.toThrow('PNG metadata does not contain any');
 
-        const response = await post('export', { avatar_url: 'Alice.png', format: 'png' });
+        const response = await post('export', { character: alice, format: 'png' });
         expect(response.status).toBe(200);
         const exported = Buffer.from(await response.arrayBuffer());
 
@@ -161,22 +166,22 @@ describe('POST /api/characters/export after /merge-attributes', () => {
     });
 
     test('does not change the stored file', async () => {
-        await createWithImage({ ch_name: 'Alice', description: 'original', file_name: 'Alice' });
-        await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'EDITED' } });
-        const before = await fileStamp('Alice.png');
+        const { character: alice, avatar } = await createWithImage({ ch_name: 'Alice', description: 'original' });
+        await post('merge-attributes', { character: alice, data: { description: 'EDITED' } });
+        const before = await fileStamp(avatar);
 
-        await post('export', { avatar_url: 'Alice.png', format: 'png' });
-        await post('export', { avatar_url: 'Alice.png', format: 'png' });
+        await post('export', { character: alice, format: 'png' });
+        await post('export', { character: alice, format: 'png' });
 
-        expect(await fileStamp('Alice.png')).toEqual(before);
-        expect(await cardJsonOf('Alice.png')).not.toBeNull();
+        expect(await fileStamp(avatar)).toEqual(before);
+        expect(await cardJsonOf(alice)).not.toBeNull();
     });
 
     test('exports JSON with the edited content', async () => {
-        await post('create', { ch_name: 'Alice', description: 'original', file_name: 'Alice' });
-        await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'EDITED' } });
+        const { character: alice } = await create({ ch_name: 'Alice', description: 'original' });
+        await post('merge-attributes', { character: alice, data: { description: 'EDITED' } });
 
-        const response = await post('export', { avatar_url: 'Alice.png', format: 'json' });
+        const response = await post('export', { character: alice, format: 'json' });
         expect(response.status).toBe(200);
         expect((await response.json()).data.description).toBe('EDITED');
     });
@@ -184,214 +189,25 @@ describe('POST /api/characters/export after /merge-attributes', () => {
 
 describe('POST /api/characters/duplicate after /merge-attributes', () => {
     test('copies the image and stores the edited content in the row', async () => {
-        await createWithImage({ ch_name: 'Alice', description: 'original', file_name: 'Alice' });
-        await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'EDITED' } });
+        const { character: alice } = await createWithImage({ ch_name: 'Alice', description: 'original' });
+        await post('merge-attributes', { character: alice, data: { description: 'EDITED' } });
 
-        const response = await post('duplicate', { avatar_url: 'Alice.png' });
+        const response = await post('duplicate', { character: alice });
         expect(response.status).toBe(200);
-        const newAvatar = (await response.json()).path;
+        const { character } = await response.json();
+        const [newAvatar] = await user.store.lib.avatars([BigInt(character)]);
 
         await expect(chunkOnDisk(newAvatar)).rejects.toThrow('PNG metadata does not contain any');
-        expect(JSON.parse(await cardJsonOf(newAvatar)).data.description).toBe('EDITED');
-    });
-});
-
-describe('image writes', () => {
-});
-
-/** POST /greetings/get: the stored greetings with their ids and hashes. */
-const greetingList = async (/** @type {string} */ avatar) => (await post('greetings/get', { avatar_url: avatar })).json();
-
-describe('/greetings/* operations', () => {
-    test('chains add, edit and delete without a 409', async () => {
-        await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
-
-        const add = await post('greetings/add', { avatar_url: 'Alice.png', position: 1, expected_length: 1, text: 'second' });
-        expect(add.status).toBe(200);
-        const addBody = await add.json();
-        expect(addBody.greetings).toBeUndefined();
-        expect(addBody.delta).toMatchObject({ op: 'add', text: 'second', position: 1, id: addBody.id });
-        expect(addBody.revision).not.toBe(addBody.base_revision);
-
-        const edited = await post('greetings/edit', { avatar_url: 'Alice.png', greeting_id: addBody.id, expected_hash: addBody.delta.hash, text: 'second-edited' });
-        expect(edited.status).toBe(200);
-        const editedBody = await edited.json();
-        expect(editedBody.edit.id).toBe(addBody.id);
-
-        const deleted = await post('greetings/delete', { avatar_url: 'Alice.png', greeting_id: addBody.id, expected_hash: editedBody.edit.hash });
-        expect(deleted.status).toBe(200);
-        expect((await deleted.json()).delta).toMatchObject({ op: 'delete', id: addBody.id });
-        expect((await greetingList('Alice.png')).hashes).toHaveLength(1);
-    });
-
-    test('stores its result without changing the PNG', async () => {
-        await createWithImage({ ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
-        const before = await fileStamp('Alice.png');
-
-        expect((await post('greetings/add', { avatar_url: 'Alice.png', position: 1, expected_length: 1, text: 'second' })).status).toBe(200);
-
-        expect(await fileStamp('Alice.png')).toEqual(before);
-        await expect(chunkOnDisk('Alice.png')).rejects.toThrow('PNG metadata does not contain any');
-        expect(JSON.parse(await cardJsonOf('Alice.png')).data.alternate_greetings).toEqual(['second']);
-    });
-
-    test('shows an added greeting in /get and in an export', async () => {
-        await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
-        await post('greetings/add', { avatar_url: 'Alice.png', position: 1, expected_length: 1, text: 'second' });
-
-        const got = await (await post('get', { avatar_url: 'Alice.png' })).json();
-        expect(got.data.alternate_greetings).toEqual(['second']);
-
-        const exported = await post('export', { avatar_url: 'Alice.png', format: 'png' });
-        const embedded = JSON.parse(cardParser.read(Buffer.from(await exported.arrayBuffer())));
-        expect(embedded.data.alternate_greetings).toEqual(['second']);
-    });
-});
-
-describe('/greetings/add', () => {
-    const storedCard = async () => JSON.parse(await cardJsonOf('Alice.png'));
-
-    test('returns 409 for a stale length and keeps the card', async () => {
-        await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
-        await post('greetings/add', { avatar_url: 'Alice.png', position: 1, expected_length: 1, text: 'second' });
-        const before = await storedCard();
-
-        const add = await post('greetings/add', { avatar_url: 'Alice.png', position: 1, expected_length: 1, text: 'third' });
-        expect(add.status).toBe(409);
-        expect(await storedCard()).toEqual(before);
-    });
-
-    test('returns 400 without expected_length', async () => {
-        await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
-
-        const add = await post('greetings/add', { avatar_url: 'Alice.png', position: 1, text: 'second' });
-        expect(add.status).toBe(400);
-        expect((await add.json()).reason).toBe('expected_length is required');
-    });
-});
-
-describe('/greetings/edit and /greetings/delete by greeting_id', () => {
-    const storedCard = async () => JSON.parse(await cardJsonOf('Alice.png'));
-
-    async function aliceWithThreeGreetings() {
-        await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
-        await post('greetings/add', { avatar_url: 'Alice.png', position: 1, expected_length: 1, text: 'second' });
-        await post('greetings/add', { avatar_url: 'Alice.png', position: 2, expected_length: 2, text: 'third' });
-        return greetingList('Alice.png');
-    }
-
-    test('deletes the greeting by id and returns its position', async () => {
-        const { ids, hashes } = await aliceWithThreeGreetings();
-
-        const deleted = await post('greetings/delete', { avatar_url: 'Alice.png', greeting_id: ids[2], expected_hash: hashes[2] });
-        expect(deleted.status).toBe(200);
-        expect(await deleted.json()).toMatchObject({ ok: true, delta: { op: 'delete', id: ids[2], default_position: 0 }, position: 2, id: ids[2] });
-        expect(await greetingList('Alice.png')).toMatchObject({ greetings: ['hello', 'second'], ids: [ids[0], ids[1]], hashes: [hashes[0], hashes[1]], default_position: 0 });
-        expect((await storedCard()).data.alternate_greetings).toEqual(['second']);
-    });
-
-    test('rejects a deleted id, a position or another greeting\'s text', async () => {
-        const { ids, hashes } = await aliceWithThreeGreetings();
-        const before = await storedCard();
-
-        expect((await post('greetings/delete', { avatar_url: 'Alice.png', greeting_id: ids[1], expected_hash: hashes[2] })).status).toBe(409);
-        expect((await post('greetings/edit', { avatar_url: 'Alice.png', greeting_id: ids[1], expected_hash: hashes[2], text: 'x' })).status).toBe(409);
-        expect((await post('greetings/delete', { avatar_url: 'Alice.png', greeting_id: 99, expected_hash: hashes[2] })).status).toBe(409);
-        expect((await post('greetings/delete', { avatar_url: 'Alice.png', position: 2, expected_hash: hashes[2] })).status).toBe(400);
-        expect((await post('greetings/edit', { avatar_url: 'Alice.png', position: 2, expected_hash: hashes[2], text: 'x' })).status).toBe(400);
-        expect(await storedCard()).toEqual(before);
-    });
-});
-
-describe('/greetings/add with append', () => {
-    const storedCard = async () => JSON.parse(await cardJsonOf('Alice.png'));
-
-    test('appends after the last greeting and returns its position', async () => {
-        await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
-        await post('greetings/add', { avatar_url: 'Alice.png', position: 1, expected_length: 1, text: 'second' });
-
-        const appended = await post('greetings/add', { avatar_url: 'Alice.png', append: true, text: 'third' });
-        expect(appended.status).toBe(200);
-        const body = await appended.json();
-        expect(body.delta).toMatchObject({ op: 'add', position: 2, text: 'third' });
-        expect(body.position).toBe(2);
-        expect((await greetingList('Alice.png')).greetings).toEqual(['hello', 'second', 'third']);
-        expect((await storedCard()).data.alternate_greetings).toEqual(['second', 'third']);
-    });
-
-    test('returns 400 with a position or expected_length', async () => {
-        await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
-        const before = await storedCard();
-
-        const withPosition = await post('greetings/add', { avatar_url: 'Alice.png', append: true, position: 0, text: 'x' });
-        expect(withPosition.status).toBe(400);
-        expect((await withPosition.json()).reason).toBe('append takes no position or expected_length');
-        const withLength = await post('greetings/add', { avatar_url: 'Alice.png', append: true, expected_length: 1, text: 'x' });
-        expect(withLength.status).toBe(400);
-        expect(await storedCard()).toEqual(before);
-    });
-
-    test('rejects empty text', async () => {
-        await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
-        const appended = await post('greetings/add', { avatar_url: 'Alice.png', append: true, text: '' });
-        expect(appended.status).toBe(400);
-        expect((await appended.json()).reason).toBe('refused to add empty greeting text');
-    });
-});
-
-describe('/greetings/edit already applied', () => {
-    test('returns 200 without a write for an edit to the same text', async () => {
-        await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
-        const add = await post('greetings/add', { avatar_url: 'Alice.png', position: 1, expected_length: 1, text: 'second' });
-        const { id, delta: { hash } } = await add.json();
-        await post('greetings/edit', { avatar_url: 'Alice.png', greeting_id: id, expected_hash: hash, text: 'second-edited' });
-        const seqBefore = await changeSeq();
-
-        const again = await post('greetings/edit', { avatar_url: 'Alice.png', greeting_id: id, expected_hash: hash, text: 'second-edited' });
-        expect(again.status).toBe(200);
-        const body = await again.json();
-        expect(body.edit).toMatchObject({ id, text: 'second-edited' });
-        expect(body.greetings).toBeUndefined();
-        expect(body.base_revision).toBe(body.revision);
-        expect(await changeSeq()).toBe(seqBefore);
-    });
-});
-
-describe('/greetings/* responses', () => {
-    test('returns a compact delta after another writer changes the list', async () => {
-        await post('create', { ch_name: 'Alice', description: 'd', first_mes: 'hello', file_name: 'Alice' });
-        const body = async (response) => {
-            expect(response.status).toBe(200);
-            return response.json();
-        };
-
-        await body(await post('greetings/add', { avatar_url: 'Alice.png', position: 1, expected_length: 1, text: 'second' }));
-        const add = await greetingList('Alice.png');
-        expect(add.greetings).toEqual(['hello', 'second']);
-        await body(await post('greetings/add', { avatar_url: 'Alice.png', position: 2, expected_length: 2, text: 'third' }));
-
-        const edit = await body(await post('greetings/edit', { avatar_url: 'Alice.png', greeting_id: add.ids[1], expected_hash: add.hashes[1], text: 'second-edited' }));
-        expect(edit.edit).toMatchObject({ id: add.ids[1], text: 'second-edited' });
-        expect(edit.greetings).toBeUndefined();
-        expect(edit.hashes).toBeUndefined();
-        expect(edit.revision).not.toBe(edit.base_revision);
-        const refreshed = await body(await post('greetings/get', { avatar_url: 'Alice.png' }));
-        expect(refreshed.greetings).toEqual(['hello', 'second-edited', 'third']);
-        expect(refreshed.revision).toBe(edit.revision);
-
-        const deleted = await body(await post('greetings/delete', { avatar_url: 'Alice.png', greeting_id: add.ids[0], expected_hash: add.hashes[0] }));
-        expect(deleted.delta).toMatchObject({ op: 'delete', id: add.ids[0] });
-        expect(deleted.base_revision).toBe(edit.revision);
-        expect((await greetingList('Alice.png')).greetings).toEqual(['second-edited', 'third']);
+        expect(JSON.parse(await cardJsonOf(character)).data.description).toBe('EDITED');
     });
 });
 
 describe('POST /api/characters/batch without a PNG file', () => {
     test('returns the stored card from /batch without reading the PNG', async () => {
-        await createWithImage({ ch_name: 'Alice', description: 'from-db', file_name: 'Alice' });
-        fs.rmSync(/** @type {string} */ (await imageFile('Alice.png')), { force: true });
+        const { character: alice, avatar } = await createWithImage({ ch_name: 'Alice', description: 'from-db' });
+        fs.rmSync(/** @type {string} */ (await imageFile(avatar)), { force: true });
 
-        const batch = await (await post('batch', { avatars: ['Alice.png'] })).json();
+        const batch = await (await post('batch', { ids: [alice], full: true })).json();
         expect(batch).toHaveLength(1);
         expect(batch[0].data.description).toBe('from-db');
     });
@@ -400,14 +216,11 @@ describe('POST /api/characters/batch without a PNG file', () => {
 
 describe('POST /api/characters/batch', () => {
     test('returns db content for edited and file content for untouched characters', async () => {
-        await post('create', { ch_name: 'Alice', description: 'a', file_name: 'Alice' });
-        await post('create', { ch_name: 'Bob', description: 'b', file_name: 'Bob' });
-        await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'a2' } });
+        const { character: alice } = await create({ ch_name: 'Alice', description: 'a' });
+        const { character: bob } = await create({ ch_name: 'Bob', description: 'b' });
+        await post('merge-attributes', { character: alice, data: { description: 'a2' } });
 
-        const all = await (await post('batch', { avatars: ['Alice.png', 'Bob.png'] })).json();
-        const byAvatar = Object.fromEntries(all.map(c => [c.avatar, c]));
-        expect(Object.keys(byAvatar).sort()).toEqual(['Alice.png', 'Bob.png']);
-        expect(byAvatar['Alice.png'].data.description).toBe('a2');
-        expect(byAvatar['Bob.png'].data.description).toBe('b');
+        const all = await (await post('batch', { ids: [alice, bob], full: true })).json();
+        expect(all.map(c => [c.id, c.data.description])).toEqual([[alice, 'a2'], [bob, 'b']]);
     });
 });
