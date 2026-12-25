@@ -18,33 +18,27 @@ const FOLDED_PROMPTS = Object.freeze({
     jailbreak: { setting: SYSPROMPT_POST_HISTORY.name, shipped: '' },
 });
 
-/** Marker names that replace the `main` and `jailbreak` prompts in the prompt list. */
-const MARKER_NAMES = Object.freeze({ main: 'System Prompt', jailbreak: 'Post-History Instructions' });
+/** Settings of other kinds of preset that a chat completion file also holds. */
+export const FOLDED_SETTINGS = Object.freeze([...Object.values(FOLDED_CC_KEYS), ...Object.values(FOLDED_PROMPTS)].map(({ setting }) => setting));
 
 /**
- * Replaces the `main` and `jailbreak` prompts with markers. `texts`: their text by setting; `changed`: only those
- * differing from upstream's default.
+ * The `main` and `jailbreak` prompts' text by setting. `changed`: only those differing from upstream's default.
  * @param {unknown} prompts
- * @returns {{ prompts: unknown, texts: Record<string, string>, changed: Record<string, string> }}
+ * @returns {{ texts: Record<string, string>, changed: Record<string, string> }}
  */
-export function foldedPrompts(prompts) {
+function foldedPrompts(prompts) {
     /** @type {Record<string, string>} */
     const texts = {};
     /** @type {Record<string, string>} */
     const changed = {};
-    if (!Array.isArray(prompts)) return { prompts, texts, changed };
-    const out = prompts.map(prompt => {
+    for (const prompt of Array.isArray(prompts) ? prompts : []) {
         const id = prompt?.identifier;
-        if (!Object.hasOwn(FOLDED_PROMPTS, id) || prompt.marker === true) return prompt;
+        if (!Object.hasOwn(FOLDED_PROMPTS, id) || prompt.marker === true) continue;
         const { setting, shipped } = FOLDED_PROMPTS[/** @type {'main' | 'jailbreak'} */ (id)];
-        const text = typeof prompt.content === 'string' ? prompt.content : '';
-        texts[setting] = text;
-        if (text !== shipped) changed[setting] = text;
-        const rest = { ...prompt };
-        delete rest.content;
-        return { ...rest, name: MARKER_NAMES[/** @type {'main' | 'jailbreak'} */ (id)], marker: true };
-    });
-    return { prompts: out, texts, changed };
+        texts[setting] = typeof prompt.content === 'string' ? prompt.content : '';
+        if (texts[setting] !== shipped) changed[setting] = texts[setting];
+    }
+    return { texts, changed };
 }
 
 /**
@@ -62,11 +56,7 @@ export function foldedCcFile(file) {
         if (rest[key] !== shipped && typeof rest[key] === 'string') settings[setting] = rest[key];
         delete rest[key];
     }
-    if (Object.hasOwn(rest, 'prompts')) {
-        const folded = foldedPrompts(rest.prompts);
-        rest.prompts = folded.prompts;
-        Object.assign(settings, folded.changed);
-    }
+    Object.assign(settings, foldedPrompts(rest.prompts).changed);
     return { file: rest, settings };
 }
 
@@ -106,14 +96,11 @@ export function foldUpstreamPrompts(settings) {
         }
         put(setting, value);
     }
-    if (Object.hasOwn(oai, 'prompts')) {
-        const folded = foldedPrompts(oai.prompts);
-        oai.prompts = folded.prompts;
-        if (chat) {
-            for (const [setting, text] of Object.entries(folded.texts)) put(setting, text);
-            // Upstream's chat completion always sent the system prompt, regardless of text completion's switch.
-            if (Object.keys(folded.texts).length) put(SYSPROMPT_ENABLED.name, true);
-        }
+    if (chat) {
+        const { texts } = foldedPrompts(oai.prompts);
+        for (const [setting, text] of Object.entries(texts)) put(setting, text);
+        // Upstream's chat completion always sent the system prompt, regardless of text completion's switch.
+        if (Object.keys(texts).length) put(SYSPROMPT_ENABLED.name, true);
     }
     return warnings;
 }
@@ -131,15 +118,10 @@ export function unfoldedCcFile(file, overrides) {
     if (Array.isArray(out.prompts)) {
         out.prompts = out.prompts.map(prompt => {
             const id = prompt?.identifier;
-            if (!Object.hasOwn(FOLDED_PROMPTS, id) || prompt.marker !== true) return prompt;
+            if (!Object.hasOwn(FOLDED_PROMPTS, id)) return prompt;
             const { setting, shipped } = FOLDED_PROMPTS[/** @type {'main' | 'jailbreak'} */ (id)];
-            const rest = { ...prompt };
-            delete rest.marker;
-            return { ...rest, name: UPSTREAM_NAMES[/** @type {'main' | 'jailbreak'} */ (id)], content: Object.hasOwn(overrides, setting) ? overrides[setting] : shipped };
+            return { ...prompt, content: Object.hasOwn(overrides, setting) ? overrides[setting] : shipped };
         });
     }
     return out;
 }
-
-/** Upstream's display names for the `main` and `jailbreak` prompts. */
-const UPSTREAM_NAMES = Object.freeze({ main: 'Main Prompt', jailbreak: 'Post-History Instructions' });

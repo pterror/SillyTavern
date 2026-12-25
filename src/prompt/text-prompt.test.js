@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { write as writeCardIntoPng } from '../character-card-parser.js';
 import { worldInfoGlobalsOf } from '../../public/scripts/world-info-globals.js';
 import { testTmpdir } from '../../tests/util/temp-run-root.js';
-import { contextWithStoryPrompts } from '../settings-model/story-string.js';
-import { schemaOf } from '../../public/scripts/setting-schemas.js';
+import { layoutOfContext } from '../settings-model/upstream-layout.js';
+import { PROMPT_LAYOUT } from '../../public/scripts/settings.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const { buildTextCompletionPrompt } = await import('./text-prompt.js');
@@ -53,10 +53,8 @@ for (const [avatar, cardV2] of /** @type {[string, any][]} */ ([['aria.png', car
     characters.set(avatar, (await (await stores.userStore(directories)).lib.writeCard({ avatar }, json)).id);
 }
 
-const storyList = (/** @type {string} */ storyString) => {
-    const { context } = contextWithStoryPrompts({ story_string: storyString, story_string_position: 0 });
-    return { prompts: context.prompts, promptOrder: context.prompt_order };
-};
+const LAYOUT = PROMPT_LAYOUT.schema.default;
+const layoutOfStory = (/** @type {string} */ storyString, more = {}) => ({ layout: layoutOfContext({ story_string: storyString, story_string_position: 0, ...more }).layout ?? LAYOUT });
 const storyString = '{{#if anchorBefore}}{{anchorBefore}}\n{{/if}}{{#if system}}{{system}}\n{{/if}}{{#if wiBefore}}{{wiBefore}}\n{{/if}}{{#if description}}{{description}}\n{{/if}}{{#if personality}}{{char}}\'s personality: {{personality}}\n{{/if}}{{#if scenario}}Scenario: {{scenario}}\n{{/if}}{{#if wiAfter}}{{wiAfter}}\n{{/if}}{{#if persona}}{{persona}}\n{{/if}}{{#if anchorAfter}}{{anchorAfter}}\n{{/if}}{{trim}}';
 const chat = [
     { name: 'Aria', mes: 'Hello there!', is_user: false },
@@ -106,7 +104,7 @@ function input(overrides = {}) {
         thisMaxContext: 100000, countTokens: async (/** @type {string} */ text) => text.length,
         encodeTokens: (/** @type {string} */ text) => Array.from(text).map(c => /** @type {number} */ (c.codePointAt(0))),
         amountGen: 80, mainApi: 'textgenerationwebui', worldInfoCandidates: [], worldInfoRandom: () => 0.5,
-        worldInfoGlobals: worldInfoGlobalsOf({}), ...storyList(storyString), hasCharacterOrGroup: true,
+        worldInfoGlobals: worldInfoGlobalsOf({}), layout: LAYOUT, hasCharacterOrGroup: true,
         contextSettings: { example_separator: '***', chat_start: '' }, instructPreset: plain,
         settings: { type: 'ooba' }, model: 'm', isDryRun: true,
         ...overrides,
@@ -115,8 +113,8 @@ function input(overrides = {}) {
 
 const CASES = {
     'plain': {},
-    'chatml sysprompt': { instructPreset: chatml, instructWrap: true, sysPromptEnabled: true, sysPromptContent: 'Sys.', sysPromptPostHistory: 'PHI.' },
-    'continue phi': { type: 'continue', isContinue: true, chat: chatEndsAssistant, sysPromptEnabled: true, sysPromptPostHistory: 'PHI.', notes: notesOfUpstream({ script_injects: injects }).notes },
+    'chatml sysprompt': { instructPreset: chatml, instructWrap: true, sysprompt: { enabled: true, content: 'Sys.', post_history: 'PHI.' } },
+    'continue phi': { type: 'continue', isContinue: true, chat: chatEndsAssistant, sysprompt: { enabled: true, content: '', post_history: 'PHI.' }, notes: notesOfUpstream({ script_injects: injects }).notes },
     'impersonate': { type: 'impersonate', isImpersonate: true },
     'lore all positions + note in chat': {
         notes,
@@ -127,21 +125,21 @@ const CASES = {
         ],
     },
     'persona top of note': { notes, personaDescription: '{{user}} is tall.', personaDescriptionPosition: 2 },
-    'cfg depth 1': { chatGuidanceScale: 1.5, chatMetadataPrompts: { positivePrompt: 'Be vivid.', negativePrompt: 'Be dull.' }, promptInsertionDepth: 1, sysPromptEnabled: true, sysPromptPostHistory: 'PHI.' },
-    'story string at depth': { storyStringPosition: 'in_chat', storyStringDepth: 2, storyStringRole: 0 },
-    'outlet in a card field': { avatar: 'outlet.png', ...storyList('{{description}}\n{{trim}}'), worldInfoCandidates: [lore(7, 'Outlet lore.', { outletName: 'spot' })] },
+    'cfg depth 1': { chatGuidanceScale: 1.5, chatMetadataPrompts: { positivePrompt: 'Be vivid.', negativePrompt: 'Be dull.' }, promptInsertionDepth: 1, sysprompt: { enabled: true, content: '', post_history: 'PHI.' } },
+    'story string at depth': layoutOfStory(storyString, { story_string_position: 1, story_string_depth: 2 }),
+    'outlet in a card field': { avatar: 'outlet.png', ...layoutOfStory('{{description}}\n{{trim}}'), worldInfoCandidates: [lore(7, 'Outlet lore.', { outletName: 'spot' })] },
 };
 
 /** @type {Record<string, string>} */
 const EXPECTED = {
-    'plain': 'Aria is a ranger. Aria guards the woods for User.\nAria\'s personality: brave\nScenario: A misty dawn.\n***\nUser: Hi.\nAria: Welcome.\n***\nUser: Who?\nAria: Aria.\nAria: Hello there!\nUser: Tell me about the woods.\nDepth note: Aria is tired.\nAria: They are old and quiet.\nUser: Any danger?\nAria:',
-    'chatml sysprompt': '<|im_start|>system\nSys.\nAria is a ranger. Aria guards the woods for User.\nAria\'s personality: brave\nScenario: A misty dawn.\n<|im_end|>\n***\n<|im_start|>user\nUser: Hi.<|im_end|>\n<|im_start|>assistant\nWelcome.<|im_end|>\n***\n<|im_start|>user\nUser: Who?<|im_end|>\n<|im_start|>assistant\nAria.<|im_end|>\n<|im_start|>assistant\nHello there!<|im_end|>\n<|im_start|>user\nTell me about the woods.<|im_end|>\n<|im_start|>system\nDepth note: Aria is tired.<|im_end|>\n<|im_start|>assistant\nThey are old and quiet.<|im_end|>\n<|im_start|>user\nAny danger?<|im_end|>\n<|im_start|>user\nPHI.<|im_end|>\n<|im_start|>assistant\n',
-    'continue phi': 'Page before.\nAria is a ranger. Aria guards the woods for User.\nAria\'s personality: brave\nScenario: A misty dawn.\nPage after.\n***\nUser: Hi.\nAria: Welcome.\n***\nUser: Who?\nAria: Aria.\nAria: Hello there!\nUser: Tell me about the woods.\nAria: They are old and quiet.\nAria: Page at two as assistant.\nDepth note: Aria is tired.\nUser: Any danger?\nPage at zero.\nPHI.\nAria: Wolves, sometimes. And',
-    'impersonate': 'Aria is a ranger. Aria guards the woods for User.\nAria\'s personality: brave\nScenario: A misty dawn.\n***\nUser: Hi.\nAria: Welcome.\n***\nUser: Who?\nAria: Aria.\nAria: Hello there!\nUser: Tell me about the woods.\nDepth note: Aria is tired.\nAria: They are old and quiet.\nUser: Any danger?\nUser:',
-    'lore all positions + note in chat': 'Before char lore.\nAria is a ranger. Aria guards the woods for User.\nAria\'s personality: brave\nScenario: A misty dawn.\nAfter char lore.\n***\nUser: EM top?\nAria: EM top.\n***\nUser: Hi.\nAria: Welcome.\n***\nUser: Who?\nAria: Aria.\n***\nEM bottom lore.\nAria: Hello there!\nUser: Tell me about the woods.\nDepth note: Aria is tired.\nAria: They are old and quiet.\nTop of note lore.\nNote: Aria hears a sound.\nBottom of note lore.\nDepth one lore.\nUser: Any danger?\nUser: Depth zero user lore.\nAria:',
-    'persona top of note': 'Aria is a ranger. Aria guards the woods for User.\nAria\'s personality: brave\nScenario: A misty dawn.\n***\nUser: Hi.\nAria: Welcome.\n***\nUser: Who?\nAria: Aria.\nAria: Hello there!\nUser: Tell me about the woods.\nDepth note: Aria is tired.\nAria: They are old and quiet.\nUser is tall.\nNote: Aria hears a sound.\nUser: Any danger?\nAria:',
-    'cfg depth 1': 'Aria is a ranger. Aria guards the woods for User.\nAria\'s personality: brave\nScenario: A misty dawn.\n***\nUser: Hi.\nAria: Welcome.\n***\nUser: Who?\nAria: Aria.\nAria: Hello there!\nUser: Tell me about the woods.\nDepth note: Aria is tired.\nAria: They are old and quiet.\nUser: Any danger?\nBe vivid.\nPHI.\nAria:',
-    'story string at depth': '***\nUser: Hi.\nAria: Welcome.\n***\nUser: Who?\nAria: Aria.\nAria: Hello there!\nUser: Tell me about the woods.\nDepth note: Aria is tired.\nAria is a ranger. Aria guards the woods for User.\nAria\'s personality: brave\nScenario: A misty dawn.\nAria: They are old and quiet.\nUser: Any danger?\nAria:',
+    'plain': 'Aria is a ranger. Aria guards the woods for User.\nbrave\nA misty dawn.\n***\nUser: Hi.\nAria: Welcome.\n***\nUser: Who?\nAria: Aria.\nAria: Hello there!\nUser: Tell me about the woods.\nDepth note: Aria is tired.\nAria: They are old and quiet.\nUser: Any danger?\nAria:',
+    'chatml sysprompt': '<|im_start|>system\nSys.\nAria is a ranger. Aria guards the woods for User.\nbrave\nA misty dawn.<|im_end|>\n***\n<|im_start|>user\nUser: Hi.<|im_end|>\n<|im_start|>assistant\nWelcome.<|im_end|>\n***\n<|im_start|>user\nUser: Who?<|im_end|>\n<|im_start|>assistant\nAria.<|im_end|>\n<|im_start|>assistant\nHello there!<|im_end|>\n<|im_start|>user\nTell me about the woods.<|im_end|>\n<|im_start|>system\nDepth note: Aria is tired.<|im_end|>\n<|im_start|>assistant\nThey are old and quiet.<|im_end|>\n<|im_start|>user\nAny danger?<|im_end|>\n<|im_start|>system\nPHI.<|im_end|>\n<|im_start|>assistant\n',
+    'continue phi': 'Page before.\nPage after.\nAria is a ranger. Aria guards the woods for User.\nbrave\nA misty dawn.\n***\nUser: Hi.\nAria: Welcome.\n***\nUser: Who?\nAria: Aria.\nAria: Hello there!\nUser: Tell me about the woods.\nAria: They are old and quiet.\nAria: Page at two as assistant.\nDepth note: Aria is tired.\nUser: Any danger?\nPage at zero.\nPHI.\nAria: Wolves, sometimes. And',
+    'impersonate': 'Aria is a ranger. Aria guards the woods for User.\nbrave\nA misty dawn.\n***\nUser: Hi.\nAria: Welcome.\n***\nUser: Who?\nAria: Aria.\nAria: Hello there!\nUser: Tell me about the woods.\nDepth note: Aria is tired.\nAria: They are old and quiet.\nUser: Any danger?\nUser:',
+    'lore all positions + note in chat': 'Before char lore.\nAria is a ranger. Aria guards the woods for User.\nbrave\nA misty dawn.\nAfter char lore.\n***\nUser: EM top?\nAria: EM top.\n***\nUser: Hi.\nAria: Welcome.\n***\nUser: Who?\nAria: Aria.\n***\nEM bottom lore.\nAria: Hello there!\nUser: Tell me about the woods.\nDepth note: Aria is tired.\nAria: They are old and quiet.\nTop of note lore.\nNote: Aria hears a sound.\nBottom of note lore.\nDepth one lore.\nUser: Any danger?\nUser: Depth zero user lore.\nAria:',
+    'persona top of note': 'Aria is a ranger. Aria guards the woods for User.\nbrave\nA misty dawn.\n***\nUser: Hi.\nAria: Welcome.\n***\nUser: Who?\nAria: Aria.\nAria: Hello there!\nUser: Tell me about the woods.\nDepth note: Aria is tired.\nAria: They are old and quiet.\nUser is tall.\nNote: Aria hears a sound.\nUser: Any danger?\nAria:',
+    'cfg depth 1': 'Aria is a ranger. Aria guards the woods for User.\nbrave\nA misty dawn.\n***\nUser: Hi.\nAria: Welcome.\n***\nUser: Who?\nAria: Aria.\nAria: Hello there!\nUser: Tell me about the woods.\nDepth note: Aria is tired.\nAria: They are old and quiet.\nUser: Any danger?\nBe vivid.\nPHI.\nAria:',
+    'story string at depth': '***\nUser: Hi.\nAria: Welcome.\n***\nUser: Who?\nAria: Aria.\nAria: Hello there!\nUser: Tell me about the woods.\nAria is a ranger. Aria guards the woods for User.\nAria\'s personality: brave\nScenario: A misty dawn.\nDepth note: Aria is tired.\nAria: They are old and quiet.\nUser: Any danger?\nAria:',
     'outlet in a card field': 'Aria. Outlet: Outlet lore.\n***\nUser: Hi.\nAria: Welcome.\n***\nUser: Who?\nAria: Aria.\nAria: Hello there!\nUser: Tell me about the woods.\nDepth note: Aria is tired.\nAria: They are old and quiet.\nUser: Any danger?\nAria:',
 };
 
@@ -187,7 +185,7 @@ test('fits a prompt exactly at the budget', async () => {
 test('itemizes each part as built, including post-history instructions', async () => {
     const postHistory = 'Stay in character.';
     const result = await buildTextCompletionPrompt(await input({
-        sysPromptEnabled: true, sysPromptContent: 'You are Aria.', sysPromptPostHistory: postHistory, tokenPadding: 64,
+        sysprompt: { enabled: true, content: 'You are Aria.', post_history: postHistory }, tokenPadding: 64,
         settings: { type: 'ooba', temp: 0.7 }, presetNames: 'Simple, Formatting',
     }));
     const itemized = await result.itemize();
@@ -199,7 +197,7 @@ test('itemizes each part as built, including post-history instructions', async (
     assert.equal(itemized.messages_count, 4);
     assert.equal(itemized.examples_count, 2);
     assert.deepEqual(itemized.parts.map(p => p.part), ['story_string', 'system_prompt', 'description', 'personality', 'scenario', 'examples', 'chat_history', 'injections', 'post_history']);
-    assert.equal(itemized.parts.find(p => p.part === 'post_history')?.tokens, postHistory.length);
+    assert.equal(itemized.parts.find(p => p.part === 'post_history')?.tokens, `${postHistory}\n`.length);
 });
 
 test('omits world info and author\'s note with skipWorldInfoAndNote', async () => {
@@ -228,19 +226,18 @@ test('unset last_output_sequence falls back to output_sequence; empty sends no s
     assert.ok(empty.endsWith('### LastIn:User: Any danger?Aria:'), empty);
 });
 
-test('without a chosen template, everything that applies has a place; one without a place says what it leaves out', async () => {
+test('unchanged, everything that applies has a place; one without a place says what it leaves out', async () => {
     const applies = {
         notes: notesOfUpstream({ script_injects: injects }).notes, personaDescription: '{{user}} is tall.', personaDescriptionPosition: 0,
         worldInfoCandidates: [lore(0, 'Before char lore.'), lore(1, 'After char lore.')],
     };
-    const chosen = { prompts: schemaOf('context/prompts')?.default, promptOrder: schemaOf('context/prompt_order')?.default };
-    const result = await buildTextCompletionPrompt(await input({ ...applies, ...chosen }));
-    const texts = ['Page before.', 'Before char lore.', 'Aria is a ranger.', 'personality: brave', 'Scenario: A misty dawn.', 'After char lore.', 'User is tall.', 'Page after.', 'User: Hi.'];
+    const result = await buildTextCompletionPrompt(await input(applies));
+    const texts = ['Page before.', 'Page after.', 'Before char lore.', 'User is tall.', 'Aria is a ranger.', 'brave', 'A misty dawn.', 'After char lore.', 'User: Hi.'];
     const places = texts.map(text => result.combinedPrompt.indexOf(text));
     assert.ok(places.every((at, i) => at >= 0 && (i === 0 || at > places[i - 1])), result.combinedPrompt);
     assert.equal('left_out' in await result.itemize(), false);
 
-    const lacking = await buildTextCompletionPrompt(await input({ ...applies, ...storyList('{{description}}\n{{wiBefore}}\n') }));
+    const lacking = await buildTextCompletionPrompt(await input({ ...applies, ...layoutOfStory('{{description}}\n{{wiBefore}}\n') }));
     assert.ok(!lacking.combinedPrompt.includes('After char lore.'));
     const { left_out: leftOut } = await lacking.itemize();
     assert.deepEqual(Object.fromEntries(leftOut.map((/** @type {{ part: string, count: number }} */ { part, count }) => [part, count])), { personality: 1, scenario: 1, persona: 1, world_info: 1, extensions: 2 });

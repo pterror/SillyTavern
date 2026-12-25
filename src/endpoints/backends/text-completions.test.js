@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 
 import { write as writeCard } from '../../character-card-parser.js';
-import { contextWithStoryPrompts } from '../../settings-model/story-string.js';
+import { layoutOfContext } from '../../settings-model/upstream-layout.js';
 import { streamAsSetting } from '../../../tests/util/stream-as-setting.js';
 import { routerWithGenerate } from '../../../tests/util/router-with-generate.js';
 import { test } from 'bun:test';
@@ -985,7 +985,7 @@ async function run() {
 
         const groupSettings = buildSettingsFixture();
         groupSettings.power_user.context.names_as_stop_strings = true;
-        Object.assign(groupSettings.power_user.context, contextWithStoryPrompts({ story_string: '{{#if description}}{{description}}\n{{/if}}', story_string_position: 0 }).context);
+        groupSettings.prompt_layout = layoutOfContext({ story_string: '{{#if description}}{{description}}\n{{/if}}', story_string_position: 0 }).layout;
         writeAllSettings(directories, groupSettings);
 
         await saveBranch(user.store, party, groupChatId, [
@@ -1838,7 +1838,7 @@ async function run() {
         const tokenizeBodies = () => backend.requests.filter(r => r.url === '/tokenize').map(r => JSON.parse(r.body));
         const settings = buildSettingsFixture();
         settings.power_user.tokenizer = 99;
-        settings.power_user.context = contextWithStoryPrompts({ story_string: '{{wiBefore}}\n{{description}}\n{{wiAfter}}' }).context;
+        settings.prompt_layout = layoutOfContext({ story_string: '{{wiBefore}}\n{{description}}\n{{wiAfter}}' }).layout;
         settings.world_info_settings = {
             world_info: { globalSelect: [String(book)], charLore: [] },
             world_info_depth: 10,

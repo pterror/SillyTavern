@@ -12,7 +12,6 @@ import { bucketActivatedEntries } from './world-info/result-bucketing.js';
 import { positionedEntries } from './prompt/injections.js';
 import { withoutOutletReferences } from './prompt/model.js';
 import { notesInPrompt } from './notes.js';
-import { promptOrderWithDefault, promptsWithDefaults, withSystemPrompt } from '../public/scripts/prompt-manager-defaults.js';
 import { chatCompletionSettingsWithDefaults } from '../public/scripts/chat-completion-defaults.js';
 import { countChatCompletionMessages } from './endpoints/tokenizers.js';
 import { resolveTokenizer, createTokenizerOutcome, describeTokenizer, tokenizerIdentity } from './tokenizer-resolve.js';
@@ -22,6 +21,7 @@ import { appendFileAttachments } from './file-attachment-inline.js';
 import { substituteNames } from './name-substitution.js';
 import { filledChat } from './message-scope.js';
 import { exampleBlocks } from './example-blocks.js';
+import { persona_description_positions } from '../public/scripts/constants.js';
 
 /**
  * @typedef {Pick<import('./users.js').UserDirectoryList, 'root'>} Directories
@@ -66,14 +66,11 @@ import { exampleBlocks } from './example-blocks.js';
  * @property {string} [workers_ai_model]
  * @property {string} [names_behavior]
  * @property {string} [inline_image_quality]
- * @property {string} [wi_format]
  * @property {number} [openai_max_context]
  * @property {number} [openai_max_tokens]
  * @property {boolean} [squash_system_messages]
  * @property {string} [group_nudge_prompt]
  * @property {string} [impersonation_prompt]
- * @property {Record<string, any>[]} [prompts]
- * @property {{ identifier: string, enabled: boolean }[]} [prompt_order]
  * @property {boolean} [continue_prefill]
  * @property {string} [new_group_chat_prompt]
  * @property {string} [continue_nudge_prompt]
@@ -86,6 +83,7 @@ import { exampleBlocks } from './example-blocks.js';
  * @property {boolean} [prefer_character_jailbreak]
  * @property {string} [user_prompt_bias]
  * @property {boolean} [pin_examples]
+ * @property {boolean} [strip_examples]
  * @property {string} [media_display]
  * @property {{ enabled?: boolean, content?: string, post_history?: string }} [sysprompt]
  * @property {{ chat_start?: string, example_separator?: string }} [context]
@@ -197,8 +195,9 @@ export async function resolveChatCompletionGenerationInput(directories, {
         oai_settings: savedOaiSettings = /** @type {OaiSettingsShape} */ ({}),
         power_user: powerUser = /** @type {PowerUserSettingsShape} */ ({}),
         extension_settings: extensionSettings = {},
-    } = /** @type {{ oai_settings?: OaiSettingsShape, power_user?: PowerUserSettingsShape, extension_settings?: Record<string, any> }} */ (readSettingsFor(directories, settingsContext, [
-        'oai_settings', 'power_user', 'extension_settings',
+        prompt_layout: layout,
+    } = /** @type {{ oai_settings?: OaiSettingsShape, power_user?: PowerUserSettingsShape, extension_settings?: Record<string, any>, prompt_layout: import('@st/settings/prompt-layout').LayoutSection[] }} */ (readSettingsFor(directories, settingsContext, [
+        'oai_settings', 'power_user', 'extension_settings', 'prompt_layout',
     ]));
     const withDefaults = /** @type {OaiSettingsShape} */ (chatCompletionSettingsWithDefaults(savedOaiSettings));
     const oaiSettings = responseLength === undefined ? withDefaults : { ...withDefaults, openai_max_tokens: responseLength };
@@ -300,7 +299,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
         if (!continued.endsWith(' ')) continued += oaiSettings.continue_postfix;
     }
 
-    const messageExamples = buildChatCompletionMessageExamples(
+    const messageExamples = powerUser.strip_examples === true ? [] : buildChatCompletionMessageExamples(
         exampleBlocks(fields.mesExamples, worldInfoExamples, { macroContext }),
         { severalPresent, name1, name2, appendNamesForGroup: true },
     );
@@ -324,10 +323,11 @@ export async function resolveChatCompletionGenerationInput(directories, {
         charDescription: fields.description,
         charPersonality: fields.personality,
         scenario: fields.scenario,
-        systemPromptOverride: fields.system,
-        jailbreakPromptOverride: fields.jailbreak,
-        personaDescription: persona.description,
-        personaDescriptionPosition: persona.position,
+        layout,
+        sysprompt: powerUser.sysprompt,
+        cardSystemPrompt: fields.system,
+        cardPostHistory: fields.jailbreak,
+        personaDescription: persona.position === persona_description_positions.IN_PROMPT ? persona.description : '',
 
         worldInfoBefore,
         worldInfoAfter,
@@ -337,7 +337,6 @@ export async function resolveChatCompletionGenerationInput(directories, {
         worldInfoCandidates,
         activations,
         timedEffects,
-        wiFormat: oaiSettings.wi_format,
 
         bias: promptBias,
 
@@ -362,8 +361,6 @@ export async function resolveChatCompletionGenerationInput(directories, {
         groupNudgePrompt: oaiSettings.group_nudge_prompt,
         impersonationPrompt: oaiSettings.impersonation_prompt,
 
-        prompts: withSystemPrompt(promptsWithDefaults(oaiSettings.prompts), powerUser.sysprompt),
-        promptOrder: promptOrderWithDefault(oaiSettings.prompt_order),
         macroContext,
 
         mainApi: 'openai',

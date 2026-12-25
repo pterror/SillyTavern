@@ -144,16 +144,6 @@ function buildSettingsFixture() {
             freq_pen_openai: 0,
             pres_pen_openai: 0,
             top_p_openai: 1,
-            prompts: [
-                { identifier: 'system_prompt', name: 'Main Prompt', role: 'system', content: 'You are {{char}}.', system_prompt: true },
-                { identifier: 'char_description', name: 'Char Description', role: 'system', content: '', system_prompt: true },
-                { identifier: 'chat_history', name: 'Chat History', role: 'system', content: '', system_prompt: true },
-            ],
-            prompt_order: [
-                { identifier: 'system_prompt', enabled: true },
-                { identifier: 'char_description', enabled: true },
-                { identifier: 'chat_history', enabled: true },
-            ],
         },
     };
 }

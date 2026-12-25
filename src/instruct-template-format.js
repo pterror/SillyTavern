@@ -234,23 +234,21 @@ export function storyStringEndsLine(instruct) {
 /**
  * @param {string} storyString
  * @param {InstructSettings} instructPreset
- * @param {{story_string_position?: 'in_prompt' | 'in_chat', name1?: string, name2?: string, macroContext?: import('./name-substitution.js').NameContext}} [contextSettings]
+ * @param {{name1?: string, name2?: string, macroContext?: import('./name-substitution.js').NameContext}} [names]
  * @returns {string}
  */
-export function formatInstructModeStoryString(storyString, instructPreset, contextSettings = {}) {
+export function formatInstructModeStoryString(storyString, instructPreset, { name1, name2, macroContext = {} } = {}) {
     if (!storyString) return '';
 
     const instruct = structuredClone(instructPreset);
-    const { name1, name2, macroContext = {} } = contextSettings;
-    const applySequences = contextSettings.story_string_position !== 'in_chat';
     const separator = instruct.wrap ? '\n' : '';
 
-    if (applySequences && instruct.story_string_prefix) {
+    if (instruct.story_string_prefix) {
         const prefix = substituteNames(instruct.story_string_prefix, { ...macroContext, name1, name2 }).replace(/{{name}}/gi, 'System');
         storyString = prefix + separator + storyString;
     }
 
-    if (applySequences && instruct.story_string_suffix) {
+    if (instruct.story_string_suffix) {
         const suffix = substituteNames(instruct.story_string_suffix, { ...macroContext, name1, name2 });
         storyString = storyString + suffix;
     }

@@ -6,7 +6,7 @@
         "./protocol": "./protocol.ts",
         "./server": "./server.ts",
         "./model-limits": "./model-limits.ts",
-        "./story-places": "./story-places.ts",
+        "./prompt-layout": "./prompt-layout.ts",
         "./tokens": "./tokens.ts",
         "./drawer": "./drawer/index.ts",
         "./page": "./page/index.ts"

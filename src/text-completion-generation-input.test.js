@@ -4,8 +4,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { write as writeCard } from './character-card-parser.js';
-import { contextWithStoryPrompts } from './settings-model/story-string.js';
 import { test } from 'bun:test';
+
+import { PROMPT_LAYOUT } from '../public/scripts/settings.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -101,7 +102,6 @@ function buildSettingsFixture(mainApi = 'textgenerationwebui') {
                 user_alignment_message: '',
             },
             context: {
-                ...contextWithStoryPrompts({ story_string: '{{#if system}}{{system}}\n{{/if}}{{wiBefore}}{{description}}{{wiAfter}}' }).context,
                 chat_start: '***',
                 example_separator: '***',
                 names_as_stop_strings: true,
@@ -267,8 +267,7 @@ async function run() {
     assert.equal(input.reasoningAddToPrompts, true, 'reasoning settings resolve from power_user.reasoning.*');
     assert.equal(input.reasoningMaxAdditions, 2);
     assert.equal(input.instructWrap, true);
-    assert.deepEqual(input.prompts.map((/** @type {any} */ prompt) => prompt.identifier), ['extension_prompts_before', 'system_prompt', 'world_info_before', 'char_description', 'world_info_after', 'extension_prompts_after'], 'context template prompts');
-    assert.deepEqual(input.promptOrder, input.prompts.map((/** @type {any} */ prompt) => ({ identifier: prompt.identifier, enabled: true })));
+    assert.deepEqual(input.layout, PROMPT_LAYOUT.schema.default);
     assert.equal(input.chatStart, '***', 'chatStart is the context template\'s chat_start');
     assert.equal(input.namesAsStopStrings, true, 'namesAsStopStrings resolves from power_user.context.names_as_stop_strings');
     assert.equal(input.customStoppingStringsRaw, '"CUSTOM_STOP"');

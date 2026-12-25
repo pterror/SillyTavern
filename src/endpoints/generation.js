@@ -157,7 +157,6 @@ router.post('/prompt', requireSessionHeader, applyCarriedSettings, async functio
             connection: api,
             prompt: built.prompt,
             itemization,
-            prompt_manager: 'promptManagerParts' in built && built.promptManagerParts ? built.promptManagerParts() : null,
         });
     } catch (error) {
         console.error('Could not build the prompt:', error);

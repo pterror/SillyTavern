@@ -2439,7 +2439,7 @@ export async function chatCompletionParameters(directories, {
  * @param {number} [params.responseLength]
  * @param {boolean} [params.skipWorldInfoAndNote] Omit lorebook entries and the author's note.
  * @param {boolean} [params.dryRun] Build the prompt without side effects.
- * @returns {Promise<{ params: object, prompt: object[], promptManagerParts?: () => { parts: import('../../prompt/chat-prompt.js').PromptManagerPart[], overridden: string[] }, settings: object, source: string|undefined, anchorNodeId: string|null, anchorContent: object|null, activations: import('../../world-info/activation-record.js').ActivationRecord|null, name1: string, name2: string, enabledClientToolNames: Set<string>, enabledStealthClientToolNames: Set<string>, warnings: Array<{kind: string, key: string, message: string, entries?: string[]}>, tokenCountRows: import('../../token-count-store.js').PendingTokenRows, itemize: () => Promise<import('../../prompt-itemization.js').PromptItemization> }>}
+ * @returns {Promise<{ params: object, prompt: object[], settings: object, source: string|undefined, anchorNodeId: string|null, anchorContent: object|null, activations: import('../../world-info/activation-record.js').ActivationRecord|null, name1: string, name2: string, enabledClientToolNames: Set<string>, enabledStealthClientToolNames: Set<string>, warnings: Array<{kind: string, key: string, message: string, entries?: string[]}>, tokenCountRows: import('../../token-count-store.js').PendingTokenRows, itemize: () => Promise<import('../../prompt-itemization.js').PromptItemization> }>}
  */
 export async function buildRawActionChatCompletionRequest(directories, {
     speaker = null, chat, nodeId, settingsContext,
@@ -2463,7 +2463,7 @@ export async function buildRawActionChatCompletionRequest(directories, {
 
     const anchorNodeId = anchorOf(orchestratorInput, { nodeId, isContinue, isSwipe, messages: orchestratorInput.rawChatLength });
 
-    const { chat: messages, itemize: itemizeParts, promptManagerParts, canPerformToolCalls: toolCallsAllowed } = await buildChatCompletionPrompt(orchestratorInput);
+    const { chat: messages, itemize: itemizeParts, canPerformToolCalls: toolCallsAllowed } = await buildChatCompletionPrompt(orchestratorInput);
 
     const clientToolsByName = new Map();
     if (toolCallsAllowed && Array.isArray(clientToolSchemas)) {
@@ -2509,7 +2509,7 @@ export async function buildRawActionChatCompletionRequest(directories, {
     });
 
     return {
-        params: generate_data, prompt: messages, promptManagerParts, settings, source: chatSourceOf(connection), anchorNodeId, anchorContent, name1: orchestratorInput.macroContext.name1, name2: orchestratorInput.name2, enabledClientToolNames, enabledStealthClientToolNames, warnings, tokenCountRows, itemize,
+        params: generate_data, prompt: messages, settings, source: chatSourceOf(connection), anchorNodeId, anchorContent, name1: orchestratorInput.macroContext.name1, name2: orchestratorInput.name2, enabledClientToolNames, enabledStealthClientToolNames, warnings, tokenCountRows, itemize,
         countText: (/** @type {string} */ text) => orchestratorInput.tokenHandler.countTokenAsyncFn([{ content: text }]),
         activations: orchestratorInput.activations, timedEffects: orchestratorInput.timedEffects,
     };

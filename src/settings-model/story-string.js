@@ -1,20 +1,23 @@
 import Handlebars from 'handlebars';
 
-import { storyMarker, storyPromptOrderOf } from '../../public/scripts/story-prompts.js';
-
-/** @typedef {import('../../public/scripts/story-prompts.js').StoryPrompt} StoryPrompt */
+/**
+ * Text, or one of the layout's places (`LAYOUT_PLACES`) with the text around it. `otherwise` stands in for all of it
+ * where nothing goes to that place.
+ * @typedef {{ place: null, text: string } | { place: string, prefix: string, suffix: string, otherwise?: string }} StoryPart
+ */
 
 /**
- * Story string source text left out of the prompt list.
- * @typedef {object} Unconverted
- * @property {string} part
+ * Something of a story string that isn't kept as it was.
+ * @typedef {object} Lost
+ * @property {string} part its source
  * @property {boolean} renderedNothing an unknown field, which the story string renderer rendered as ''
+ * @property {boolean} [changed] kept, but otherwise than it was; `part` says how
  */
 
 const OUTLET_REFERENCE = /\{\{\s*outlet\s*::\s*([^{}]*?)\s*\}\}/gi;
 
 /** @type {Readonly<Record<string, string>>} */
-const FIELD_MARKERS = Object.freeze({
+const PLACE_OF_FIELD = Object.freeze({
     system: 'system_prompt',
     description: 'char_description',
     personality: 'char_personality',
@@ -27,11 +30,14 @@ const FIELD_MARKERS = Object.freeze({
     anchorBefore: 'extension_prompts_before',
     anchorAfter: 'extension_prompts_after',
     mesExamples: 'chat_examples',
-    mesExamplesRaw: 'chat_examples_raw',
+    mesExamplesRaw: 'chat_examples',
 });
 
-/** Upstream's story string where no context template was ever chosen. It has no place for lorebook entries. */
-const UNCHOSEN = '{{#if system}}{{system}}\n{{/if}}{{#if description}}{{description}}\n{{/if}}{{#if personality}}{{char}}\'s personality: {{personality}}\n{{/if}}{{#if scenario}}Scenario: {{scenario}}\n{{/if}}{{#if persona}}{{persona}}\n{{/if}}';
+/** Upstream's field for each place, of several the first. @type {Readonly<Record<string, string>>} */
+export const FIELD_OF_PLACE = Object.freeze(Object.fromEntries(Object.entries(PLACE_OF_FIELD).reverse().map(([field, place]) => [place, field])));
+
+/** @param {string} field @returns {string | undefined} */
+export const placeOfField = field => (Object.hasOwn(PLACE_OF_FIELD, field) ? PLACE_OF_FIELD[field] : undefined);
 
 const NAMES = Object.freeze(['char', 'user']);
 
@@ -76,23 +82,22 @@ function fieldOf(node) {
 }
 
 /**
- * Converts a Handlebars story string to a prompt list that renders the same text. `{{#if field}}…{{field}}…{{/if}}`
- * becomes the field's marker with the surrounding block text as prefix and suffix; a bare `{{field}}` becomes a plain
- * marker; text between them becomes literal entries.
+ * What a Handlebars story string is made of. `{{#if field}}…{{field}}…{{/if}}` is the field's place with the text
+ * around it, a bare `{{field}}` its place; what is between them is text.
  * @param {string} storyString
- * @returns {{ prompts: StoryPrompt[], unconverted: Unconverted[] }}
+ * @returns {{ parts: StoryPart[], lost: Lost[] }}
  */
-export function storyStringToPrompts(storyString) {
+function partsOfStoryString(storyString) {
     const source = String(storyString ?? '').replace(OUTLET_REFERENCE, reference => `\\${reference}`);
-    /** @type {Unconverted[]} */
-    const unconverted = [];
+    /** @type {Lost[]} */
+    const lost = [];
 
     /** @type {any} */
     let ast;
     try {
         ast = Handlebars.parse(source);
     } catch (error) {
-        return { prompts: [], unconverted: [{ part: `the whole story string (${error instanceof Error ? error.message.split('\n')[0] : String(error)})`, renderedNothing: false }] };
+        return { parts: [], lost: [{ part: `the whole story string (${error instanceof Error ? error.message.split('\n')[0] : String(error)})`, renderedNothing: false }] };
     }
 
     const lineStarts = [0];
@@ -102,38 +107,26 @@ export function storyStringToPrompts(storyString) {
         return source.slice(offset(node.loc.start), offset(node.loc.end)).replace(/\\(\{\{\s*outlet\s*::)/gi, '$1');
     };
 
-    /** @type {StoryPrompt[]} */
-    const prompts = [];
+    /** @type {StoryPart[]} */
+    const parts = [];
     let literal = '';
-    let texts = 0;
     const flush = () => {
-        if (literal === '') return;
-        texts++;
-        prompts.push({ identifier: `storyText${texts}`, name: `Text ${texts}`, content: literal });
+        if (literal !== '') parts.push({ place: null, text: literal });
         literal = '';
     };
     /**
      * @param {string} field
      * @param {any} node
-     * @param {{ prefix: string, suffix: string, otherwise: string } | null} [wrapped] if-block text around the field;
-     *   `otherwise` is the else branch
+     * @param {{ prefix: string, suffix: string, otherwise?: string }} [around] the text around the field in its block
      */
-    const addMarker = (field, node, wrapped = null) => {
-        const identifier = FIELD_MARKERS[field];
-        if (prompts.some(prompt => prompt.identifier === identifier)) {
-            unconverted.push({ part: written(node), renderedNothing: false });
+    const addPlace = (field, node, around = { prefix: '', suffix: '' }) => {
+        const place = PLACE_OF_FIELD[field];
+        if (parts.some(part => part.place === place)) {
+            lost.push({ part: written(node), renderedNothing: false });
             return;
         }
         flush();
-        if (!wrapped) {
-            prompts.push(storyMarker(identifier));
-            return;
-        }
-        prompts.push(storyMarker(identifier, wrapped.prefix, wrapped.suffix, { not: { empty: identifier } }));
-        if (wrapped.otherwise === '') return;
-        literal = wrapped.otherwise;
-        flush();
-        prompts[prompts.length - 1].when = { empty: identifier };
+        parts.push({ place, ...around });
     };
 
     /**
@@ -146,8 +139,8 @@ export function storyStringToPrompts(storyString) {
         const field = fieldOf(node);
         if (field !== null && NAMES.includes(field)) return `{{${field}}}`;
         if (field !== null && NOTHING.includes(field)) return '';
-        if (field !== null && !Object.hasOwn(FIELD_MARKERS, field)) {
-            unconverted.push({ part: written(node), renderedNothing: true });
+        if (field !== null && !Object.hasOwn(PLACE_OF_FIELD, field)) {
+            lost.push({ part: written(node), renderedNothing: true });
             return '';
         }
         return null;
@@ -161,81 +154,94 @@ export function storyStringToPrompts(storyString) {
         }
         const field = fieldOf(node);
         if (field !== null) {
-            addMarker(field, node);
+            addPlace(field, node);
             continue;
         }
         const wrapped = node.type === 'BlockStatement' ? wrappedField(node, textOf) : null;
-        if (wrapped) addMarker(wrapped.field, node, wrapped);
-        else unconverted.push({ part: written(node), renderedNothing: false });
+        if (wrapped) {
+            const { field: name, ...around } = wrapped;
+            addPlace(name, node, around);
+        } else lost.push({ part: written(node), renderedNothing: false });
     }
     flush();
-    return { prompts, unconverted };
+    return { parts, lost };
 }
 
 /**
  * @param {any} node
- * @returns {boolean} true if the node renders text without a FIELD_MARKERS field
+ * @returns {boolean} true if the node renders text without a PLACE_OF_FIELD field
  */
 function isText(node) {
     if (node.type === 'ContentStatement' || node.type === 'CommentStatement') return true;
     const field = fieldOf(node);
-    return field !== null && !Object.hasOwn(FIELD_MARKERS, field);
+    return field !== null && !Object.hasOwn(PLACE_OF_FIELD, field);
 }
 
 /**
  * Matches `{{#if field}}…{{field}}…{{/if}}`, optionally with a plain `{{else}}` branch.
  * @param {any} block
  * @param {(node: any) => string | null} textOf
- * @returns {{ field: string, prefix: string, suffix: string, otherwise: string } | null}
+ * @returns {{ field: string, prefix: string, suffix: string, otherwise?: string } | null}
  */
 function wrappedField(block, textOf) {
     if (fieldOf(block.path) !== 'if' || block.params.length !== 1 || block.hash) return null;
     if (block.inverse && (block.inverse.chained || !block.inverse.body.every(isText))) return null;
     const field = fieldOf(block.params[0]);
-    if (field === null || !Object.hasOwn(FIELD_MARKERS, field)) return null;
+    if (field === null || !Object.hasOwn(PLACE_OF_FIELD, field)) return null;
     const body = block.program.body;
     const at = body.findIndex((/** @type {any} */ node) => !isText(node));
-    if (at < 0 || fieldOf(body[at]) === null || FIELD_MARKERS[fieldOf(body[at]) ?? ''] !== FIELD_MARKERS[field]) return null;
+    if (at < 0 || fieldOf(body[at]) === null || PLACE_OF_FIELD[fieldOf(body[at]) ?? ''] !== PLACE_OF_FIELD[field]) return null;
     const around = [body.slice(0, at), body.slice(at + 1)];
     if (!around[1].every(isText)) return null;
     const [prefix, suffix] = around.map(nodes => nodes.map(textOf).join(''));
     const otherwise = block.inverse ? block.inverse.body.map(textOf).join('') : '';
-    return { field, prefix, suffix, otherwise };
+    return { field, prefix, suffix, ...(otherwise === '' ? {} : { otherwise }) };
 }
 
+/** This app's former identifiers in a context template's lists, by which its bundled files still go. */
+const FORMER_IDS = Object.freeze({
+    main: 'system_prompt', charDescription: 'char_description', charPersonality: 'char_personality', personaDescription: 'persona_description',
+    worldInfoBefore: 'world_info_before', worldInfoAfter: 'world_info_after', anchorBefore: 'extension_prompts_before', anchorAfter: 'extension_prompts_after',
+    dialogueExamples: 'chat_examples', dialogueExamplesRaw: 'chat_examples', chat_examples_raw: 'chat_examples',
+});
+const placeOfFormer = (/** @type {string} */ id) => (Object.hasOwn(FORMER_IDS, id) ? FORMER_IDS[/** @type {keyof typeof FORMER_IDS} */ (id)] : id);
+
 /**
- * Replaces `story_string` with `prompts` and `prompt_order` (chat completion format).
+ * What `context` puts before the chat: its story string, or the lists (`prompts` in `prompt_order`) this app once
+ * converted it to.
  * @param {Record<string, any>} context
- * @returns {{ context: Record<string, any>, unconverted: Unconverted[] }}
+ * @returns {{ parts: StoryPart[], lost: Lost[] } | null} null without either
  */
-export function contextWithStoryPrompts(context) {
-    if (typeof context?.story_string !== 'string') return { context, unconverted: [] };
-    const { prompts, unconverted } = storyStringToPrompts(withAnchors(context));
-    /** @type {Record<string, any>} */
-    const converted = { ...context, prompts, prompt_order: storyPromptOrderOf(prompts) };
-    delete converted.story_string;
-    return { context: converted, unconverted };
-}
-
-/**
- * `context` without a story string nobody chose, so that our default applies.
- * @param {Record<string, any>} context the settings', not a template's
- * @returns {Record<string, any>}
- */
-export function withoutUnchosenStory(context) {
-    if (context.story_string !== UNCHOSEN) return context;
-    const left = { ...context };
-    delete left.story_string;
-    return left;
+export function storyParts(context) {
+    if (typeof context?.story_string === 'string') return partsOfStoryString(withAnchors(context));
+    if (!Array.isArray(context?.prompts) || !Array.isArray(context.prompt_order)) return null;
+    const order = context.prompt_order.find((/** @type {any} */ entry) => Array.isArray(entry?.order))?.order ?? context.prompt_order;
+    /** @type {StoryPart[]} */
+    const parts = [];
+    for (const { identifier, enabled } of order) {
+        const prompt = context.prompts.find((/** @type {any} */ each) => each?.identifier === identifier);
+        if (!enabled || !prompt) continue;
+        const last = parts.at(-1);
+        if (prompt.marker) {
+            const place = placeOfFormer(identifier);
+            if (!parts.some(part => part.place === place)) parts.push({ place, prefix: prompt.prefix ?? '', suffix: prompt.suffix ?? '' });
+        } else if (last && last.place !== null && typeof prompt.when?.empty === 'string' && placeOfFormer(prompt.when.empty) === last.place) {
+            last.otherwise = prompt.content ?? '';
+        } else {
+            parts.push({ place: null, text: prompt.content ?? '' });
+        }
+    }
+    return { parts, lost: [] };
 }
 
 /**
  * @param {string} where
- * @param {Unconverted[]} unconverted
+ * @param {Lost[]} lost
  * @returns {string[]}
  */
-export function unconvertedWarnings(where, unconverted) {
-    return unconverted.map(({ part, renderedNothing }) => (renderedNothing
-        ? `${where}: dropped ${part}: renders nothing`
-        : `${where}: cannot convert ${part} to prompt list; dropped`));
+export function storyWarnings(where, lost) {
+    return lost.map(({ part, renderedNothing, changed }) => {
+        if (changed) return `${where}: ${part}`;
+        return renderedNothing ? `${where}: dropped ${part}: renders nothing` : `${where}: cannot convert ${part} to the prompt layout; dropped`;
+    });
 }

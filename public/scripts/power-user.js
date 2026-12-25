@@ -159,7 +159,7 @@ power_user.reasoning.name = DEFAULT_REASONING_SETTINGS.name;
 
 /** @type {(ContextSettings & { name: string })[]} */
 
-import { CONTEXT_PROMPT_KEYS, contextControls } from './formatting-template-fields.js';
+import { contextControls } from './formatting-template-fields.js';
 import { TOKENIZER_CHOICES } from './tokenizer-choices.js';
 
 let browser_has_focus = true;
@@ -693,7 +693,6 @@ export function switchMaxContextSize() {
  */
 export async function contextFromServer(values) {
     const settings = structuredClone(values);
-    for (const key of CONTEXT_PROMPT_KEYS) power_user.context[key] = structuredClone(settings[key] ?? []);
     for (const control of contextControls) {
         const value = settings[control.property];
         if (value === undefined) continue;
@@ -703,7 +702,6 @@ export async function contextFromServer(values) {
         else element.val(value);
         if (!CSS.supports('field-sizing', 'content') && element.is('textarea')) await resetScrollHeight(element);
     }
-    $('#context_story_string_inject_settings').toggle(power_user.context.story_string_position === 'in_chat');
 }
 
 // TODO: Maybe add a refresh button to reset settings to preset
@@ -900,7 +898,7 @@ async function importTheme(file) {
  * Exports the resolved theme. The name defaults to the supplying preset's and can be edited in the prompt.
  */
 async function exportTheme() {
-    const { theme } = await newUi().presets.exportUpstream(['theme']);
+    const { theme } = (await newUi().presets.exportUpstream(['theme'])).files;
     if (!theme) return;
     const name = await callGenericPopup(t`Theme name:`, POPUP_TYPE.INPUT, String(theme.name ?? ''));
     if (!name) return;
@@ -1070,10 +1068,6 @@ jQuery(() => {
     });
 
     // Settings that go to settings.json
-    $('#context_story_string_position').on('input', function () {
-        $('#context_story_string_inject_settings').toggle($(this).val() === 'in_chat');
-    });
-
     $('#markdown_escape_strings').on('input', function () {
         power_user.markdown_escape_strings = String($(this).val());
         textSettingsChanged();

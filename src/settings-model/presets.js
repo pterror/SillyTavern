@@ -6,10 +6,11 @@ import { draft } from './entity-draft.js';
 import { onAspect, presetId, singles, singlesOf, switchesOf } from '../settings-cascade.js';
 import { schemaOf } from '../../public/scripts/setting-schemas.js';
 import { migrateInstructModeSettings } from '../../public/scripts/formatting-template-fields.js';
-import { contextWithStoryPrompts, unconvertedWarnings } from './story-string.js';
+import { storyWarnings } from './story-string.js';
+import { isDefaultLayout, layoutOfContext, layoutOfMessages, messagesOfLayout, storyOfLayout } from './upstream-layout.js';
 import { foldedCcFile, unfoldedCcFile } from './merged-prompts.js';
 import { fileOfTemplate, templateOfFile } from '../instruct-template-format.js';
-import { CHAT_LOGIT_BIAS, KOBOLD_GUI_SETTINGS } from '../../public/scripts/settings.js';
+import { CHAT_LOGIT_BIAS, KOBOLD_GUI_SETTINGS, PROMPT_LAYOUT } from '../../public/scripts/settings.js';
 import { valueFromUpstream, valueToUpstream } from '../../public/scripts/upstream-values.js';
 import { UPSTREAM_FILES, fileKeyOf } from './upstream-files.js';
 
@@ -187,22 +188,47 @@ function migratedCcFile(file) {
 /** Upstream file keys of removed (never read) settings; dropped without a warning. */
 const REMOVED_FILE_KEYS = Object.freeze(['extensions', 'trim_sentences']);
 
+/** File keys that make up the layout, by section. @type {Readonly<Record<string, readonly string[]>>} */
+const LAYOUT_KEYS = Object.freeze({
+    'preset.openai': ['prompts', 'prompt_order', 'wi_format'],
+    'template.context': ['story_string', 'story_string_position', 'story_string_depth', 'story_string_role', 'prompts', 'prompt_order'],
+});
+
+/**
+ * The layout a section file has, unless it is the default or one nobody chose.
+ * @param {string} section
+ * @param {Record<string, unknown>} file
+ * @param {(lost: import('./story-string.js').Lost) => void} lose
+ * @returns {Record<string, unknown>}
+ */
+function layoutStatement(section, file, lose) {
+    if (!LAYOUT_KEYS[section]?.some(key => Object.hasOwn(file, key))) return {};
+    if (section === 'preset.openai') {
+        const layout = layoutOfMessages(file);
+        return isDefaultLayout(layout) ? {} : { [PROMPT_LAYOUT.name]: layout };
+    }
+    const { layout, lost } = layoutOfContext(file);
+    lost.forEach(lose);
+    return layout === null ? {} : { [PROMPT_LAYOUT.name]: layout };
+}
+
 /**
  * Converts a section file to setting values (`valueFromUpstream`). `name` is the preset's, not a setting. Keys
  * without a schema are dropped and passed to `leftOut`.
  * @param {string} section
  * @param {Record<string, unknown>} file
  * @param {(key: string) => void} [leftOut]
+ * @param {(lost: import('./story-string.js').Lost) => void} [lose] called for what a story string loses
  * @returns {Record<string, unknown>}
  */
-export function sectionStatements(section, file, leftOut = () => {}) {
+export function sectionStatements(section, file, leftOut = () => {}, lose = () => {}) {
     const lengths = lengthsOf(section, file);
     const folded = section === 'preset.openai' ? foldedCcFile(migratedCcFile(file)) : { file: section === 'template.instruct' ? templateOfFile(file) : file, settings: {} };
     /** @type {Record<string, unknown>} */
-    const out = { ...folded.settings };
+    const out = { ...folded.settings, ...layoutStatement(section, folded.file, lose) };
     for (const [key, value] of Object.entries(folded.file)) {
         // CC_BIAS_KEY becomes a preset switch (`withBiasChoice`).
-        if (key === 'name' || REMOVED_FILE_KEYS.includes(key) || (section === 'preset.openai' && (CONNECTION_PRESET_KEYS.includes(key) || key === CC_BIAS_KEY))) continue;
+        if (key === 'name' || REMOVED_FILE_KEYS.includes(key) || LAYOUT_KEYS[section]?.includes(key) || (section === 'preset.openai' && (CONNECTION_PRESET_KEYS.includes(key) || key === CC_BIAS_KEY))) continue;
         const setting = lengths[key] ?? (Object.hasOwn(UPSTREAM_FILES[section] ?? {}, key) ? UPSTREAM_FILES[section][key] : undefined);
         if (setting === undefined || schemaOf(setting) === undefined) leftOut(key);
         else out[setting] = valueFromUpstream(setting, value);
@@ -216,12 +242,20 @@ export function sectionStatements(section, file, leftOut = () => {}) {
  * Inverse of `sectionStatements`.
  * @param {string} section
  * @param {Record<string, unknown>} overrides
+ * @param {(lost: string) => void} [lose] called for what upstream's file can't say
  * @returns {Record<string, unknown>}
  */
-export function sectionFile(section, overrides) {
+export function sectionFile(section, overrides, lose = () => {}) {
     /** @type {Record<string, unknown>} */
     const file = {};
+    const layout = overrides[PROMPT_LAYOUT.name];
+    if (Array.isArray(layout) && Object.hasOwn(LAYOUT_KEYS, section)) {
+        const written = section === 'preset.openai' ? messagesOfLayout(layout) : storyOfLayout(layout);
+        Object.assign(file, written.file);
+        written.lost.forEach(lose);
+    }
     for (const [field, value] of Object.entries(overrides)) {
+        if (field === PROMPT_LAYOUT.name) continue;
         const key = fileKeyOf(section, field);
         if (key !== undefined) file[key] = valueToUpstream(field, value);
     }
@@ -315,14 +349,7 @@ export function presetsFromFiles(list, newKey, taken = new Set(), biasKeyOf = ()
         let unique = base;
         for (let n = 2; used.has(unique); n++) unique = `${base} ${n}`;
         used.add(unique);
-        let read = file;
-        if (section === 'template.context') {
-            const { context, unconverted } = contextWithStoryPrompts(file);
-            warnings.push(...unconvertedWarnings(`context template ${JSON.stringify(name)}`, unconverted));
-            skipped.push(...unconverted.map(({ part }) => ({ of: unique, field: 'story_string', ref: part })));
-            read = context;
-        }
-        if (section === 'template.instruct') read = instructFile(file);
+        const read = section === 'template.instruct' ? instructFile(file) : file;
         const key = newKey(`preset:${section}:${name}`);
         byFile.set(`${section}/${name}`, key);
         const label = `${SECTION_LABELS[section]} preset ${JSON.stringify(name)}`;
@@ -330,6 +357,9 @@ export function presetsFromFiles(list, newKey, taken = new Set(), biasKeyOf = ()
             ...sectionStatements(section, read, leftOut => {
                 warnings.push(`${label}: unknown setting ${JSON.stringify(leftOut)}; dropped`);
                 skipped.push({ of: unique, field: leftOut });
+            }, lost => {
+                warnings.push(...storyWarnings(`context template ${JSON.stringify(name)}`, [lost]));
+                skipped.push({ of: unique, field: 'story_string', ref: lost.part });
             }),
             ...(section === 'preset.openai' && connections ? connectionOfFile(migratedCcFile(read)) : {}),
         });

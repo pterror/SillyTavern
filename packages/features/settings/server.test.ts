@@ -16,10 +16,12 @@ import { settingsFeature } from './server.ts';
 import type { LiveOptions, PickSource, Ports } from './server.ts';
 import type { ActionContext, User } from '@st/server-ui';
 import { NO_CONNECTION } from './model-limits.ts';
+import { LAYOUT_PLACES } from './prompt-layout.ts';
 import { PAGE_PATHS, SETTINGS } from './settings-index.js';
 import type { LimitedConnection, ModelRecord } from './model-limits.ts';
 
 const user: User = { handle: 'u', directories: { root: '/u' } };
+const PLACES = Object.keys(LAYOUT_PLACES);
 
 const held = (settings: Record<string, unknown>): HeldSettings => ({
     connection: { main_api: settings['main_api'] },
@@ -143,7 +145,8 @@ function world(live: LiveOptions = {}) {
         models: (_user, source) => models[source] ?? [],
         defaults: () => ({
             'chat/temperature': 1,
-            'chat/wi_format': '{{worldInfo}}',
+            'chat/impersonation_prompt': '[Start]',
+            'prompt/layout': PLACES.map((id) => ({ id })),
             'world_info/depth': 2,
             'world_info/min_activations': 0,
         }),
@@ -208,20 +211,16 @@ test("resolves each field's value, level and deciding API", async () => {
     expect(view.api).toEqual({ main: 'openai', source: 'openai', textgen: '', backend: 'openai', mode: 'chat' });
 });
 
-test('says what the context template in use leaves out, for text completion only', async () => {
+test('says what the prompt layout in use leaves out', async () => {
     const w = world();
-    w.levels.tab['context/prompts'] = [{ identifier: 'char_description' }, { identifier: 'scenario' }];
-    w.levels.tab['context/prompt_order'] = [
-        { identifier: 'char_description', enabled: true },
-        { identifier: 'scenario', enabled: false },
-    ];
-    Object.assign(w.connection, { api: 'textgenerationwebui' });
-    const { withoutPlace } = await w.view();
-    expect(withoutPlace).toContain('scenario');
-    expect(withoutPlace).toContain('world_info_before');
-    expect(withoutPlace).not.toContain('char_description');
-    Object.assign(w.connection, { api: 'openai' });
     expect((await w.view()).withoutPlace).toEqual([]);
+    w.levels.tab['prompt/layout'] = [
+        { id: 'char_description' },
+        { id: 'group', name: 'Group', enabled: false },
+        { id: 'scenario', parent: 'group' },
+        ...PLACES.filter((id) => id !== 'char_description' && id !== 'scenario').map((id) => ({ id })),
+    ];
+    expect((await w.view()).withoutPlace).toEqual(['scenario']);
 });
 
 test('counts levels over the whole chat', async () => {
@@ -352,18 +351,18 @@ test('rejects a value beyond a named range', async () => {
 
 test("resets to the app default at the range's top", async () => {
     const w = world();
-    w.levels.user['chat/wi_format'] = 'mine {{worldInfo}}';
-    expect(await w.act('settings.reset', { setting: 'chat/wi_format', level: 'user' })).toEqual({
+    w.levels.user['chat/impersonation_prompt'] = 'mine [Start]';
+    expect(await w.act('settings.reset', { setting: 'chat/impersonation_prompt', level: 'user' })).toEqual({
         changed: ['settings', 'settings.live'],
     });
-    expect(w.writes.at(-1)).toMatchObject({ key: 'chat/wi_format', value: '{{worldInfo}}' });
+    expect(w.writes.at(-1)).toMatchObject({ key: 'chat/impersonation_prompt', value: '[Start]' });
 });
 
 test('falls back to the app default when no level sets a field', async () => {
     const w = world();
     const view = await w.view();
-    expect(view.values['chat/wi_format']).toBe('{{worldInfo}}');
-    expect(view.sources['chat/wi_format']).toBeUndefined();
+    expect(view.values['chat/impersonation_prompt']).toBe('[Start]');
+    expect(view.sources['chat/impersonation_prompt']).toBeUndefined();
 });
 
 test('follows the text backend for top K off and mirostat modes', async () => {
@@ -903,4 +902,25 @@ test('marks the token settings’ view changed only by a write of a token settin
     expect(await w.act('settings.range', { from: 'default', to: 'character' })).toEqual({
         changed: ['settings', 'settings.live'],
     });
+});
+
+test('reads and writes a setting with an editor of its own, checking what it holds', async () => {
+    const w = world();
+    const write = (value: unknown) => w.act('settings.set', { setting: 'prompt/layout', level: 'user', value });
+    expect((await w.view()).values['prompt/layout']).toHaveLength(PLACES.length);
+    expect(await write([{ id: 'a', parent: 'gone' }])).toEqual({ rejected: 'a is part of gone, which doesn’t exist.' });
+    expect(await write([{ id: 'a' }, { id: 'a' }])).toEqual({ rejected: 'Two sections have the id a.' });
+    expect(
+        await write([
+            { id: 'a', parent: 'b' },
+            { id: 'b', parent: 'a' },
+        ]),
+    ).toEqual({
+        rejected: 'a is part of itself.',
+    });
+    expect(await write([{ id: 'chat_history' }])).toMatchObject({ changed: expect.arrayContaining(['settings']) });
+    expect((await w.view()).values['prompt/layout']).toEqual([{ id: 'chat_history' }]);
+    expect(await w.act('settings.set', { setting: 'theme/main_text_color', level: 'user', value: 5 })).toHaveProperty(
+        'rejected',
+    );
 });

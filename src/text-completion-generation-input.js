@@ -3,10 +3,6 @@ import { replySceneOf } from './reply-scene.js';
 import { presetNamesOf } from './prompt-itemization.js';
 import { resolveTextGenBackend } from './textgen-backend-resolve.js';
 import { connectionFor, koboldApiOf } from './connection.js';
-import { extension_prompt_roles } from './prompt/injections.js';
-
-/** Story string role -> injection role. */
-const STORY_STRING_ROLES = Object.freeze({ system: extension_prompt_roles.SYSTEM, user: extension_prompt_roles.USER, assistant: extension_prompt_roles.ASSISTANT });
 
 /**
  * @typedef {object} ReasoningSettings
@@ -26,11 +22,6 @@ const STORY_STRING_ROLES = Object.freeze({ system: extension_prompt_roles.SYSTEM
 
 /**
  * @typedef {object} PowerUserContextSettings
- * @property {import('../public/scripts/story-prompts.js').StoryPrompt[]} [prompts]
- * @property {import('../public/scripts/story-prompts.js').StoryPromptOrderEntry[]} [prompt_order]
- * @property {'in_prompt' | 'in_chat'} [story_string_position]
- * @property {number} [story_string_depth]
- * @property {'system' | 'user' | 'assistant'} [story_string_role]
  * @property {boolean} [names_as_stop_strings]
  */
 
@@ -106,6 +97,7 @@ const STORY_STRING_ROLES = Object.freeze({ system: extension_prompt_roles.SYSTEM
  * @property {string} [persona]
  * @property {number} [amount_gen]
  * @property {number} [max_context]
+ * @property {import('@st/settings/prompt-layout').LayoutSection[]} prompt_layout
  */
 
 /**
@@ -224,7 +216,8 @@ export async function resolveTextCompletionGenerationInput(directories, {
     const {
         power_user: powerUser = {},
         extension_settings: extensionSettings = {},
-    } = /** @type {TextCompletionSettingsBundle} */ (readSettingsFor(directories, settingsContext, ['power_user', 'extension_settings']));
+        prompt_layout: layout,
+    } = /** @type {TextCompletionSettingsBundle} */ (readSettingsFor(directories, settingsContext, ['power_user', 'extension_settings', 'prompt_layout']));
     const avatar = scene.present.speaker?.avatar;
     const connection = readTextCompletionConnection(directories, settingsContext, mainApi, amountGen);
 
@@ -277,12 +270,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
 
         notes: scene.notes, noteSettings, hasCharacterOrGroup: scene.hasCharacterOrGroup,
 
-        prompts: context.prompts, promptOrder: context.prompt_order,
-        storyStringPosition: context.story_string_position,
-        storyStringDepth: context.story_string_depth,
-        storyStringRole: STORY_STRING_ROLES[context.story_string_role ?? 'system'],
-        sysPromptEnabled: Boolean(sysprompt.enabled),
-        sysPromptContent: sysprompt.content,
+        layout, sysprompt,
         personaDescriptionPosition: persona.position,
         personaDescriptionDepth: persona.depth,
         personaDescriptionRole: persona.role,
@@ -290,8 +278,6 @@ export async function resolveTextCompletionGenerationInput(directories, {
         instructUserAlignmentMessage: instruct.user_alignment_message,
         instructWrap: Boolean(instruct.wrap),
         pinExamples: Boolean(powerUser.pin_examples),
-
-        sysPromptPostHistory: sysprompt.post_history,
 
         chatStart: context.chat_start,
         naiPreamble: mainApi === 'novel' ? /** @type {any} */ (connection.settings).preamble : '',

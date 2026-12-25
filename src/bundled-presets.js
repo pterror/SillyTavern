@@ -8,6 +8,7 @@ import { SECTION_LABELS, holdsSection, presetDraft, presetOf, presetsFromFiles, 
 import { singles, singlesOf } from './settings-cascade.js';
 import { schemaOf, settingNames } from '../public/scripts/setting-schemas.js';
 import { fileKeyOf } from './settings-model/upstream-files.js';
+import { PROMPT_LAYOUT } from '../public/scripts/settings.js';
 
 /** `default/content/index.json` type of the bundled files of each preset section (`SECTIONS`). */
 export const BUNDLED_TYPES = Object.freeze({
@@ -107,7 +108,8 @@ function leftOut(section, values) {
         return structuredClone(meta?.default);
     };
     for (const name of settingNames()) {
-        if (fileKeyOf(section, name) === undefined || Object.hasOwn(values, name)) continue;
+        // The model gives no layout, so there is none to override.
+        if (fileKeyOf(section, name) === undefined || Object.hasOwn(values, name) || name === PROMPT_LAYOUT.name) continue;
         const value = valueOf(name, []);
         if (value !== undefined) out[name] = value;
     }

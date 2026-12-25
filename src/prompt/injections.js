@@ -62,9 +62,6 @@ export function roleName(role) {
  * @property {number} [personaDescriptionDepth]
  * @property {number} [personaDescriptionRole]
  * @property {{ depth?: number, role: number, entries: string[] }[]} [worldInfoDepth]
- * @property {Section|null} [storyStringAtDepth]
- * @property {number} [storyStringDepth]
- * @property {number} [storyStringRole]
  * @property {{ text: string, depth: number, role: number }[]} [depthPromptsOfPresent]
  * @property {{ text: string, depth: number, role: number } | null} [characterDepthPrompt]
  * @property {(text: string) => string} substitute
@@ -77,7 +74,7 @@ export function roleName(role) {
 export function positionedEntries({
     injections = {}, authorsNote, anBefore = [], anAfter = [],
     personaDescription = '', personaDescriptionPosition, personaDescriptionDepth, personaDescriptionRole,
-    worldInfoDepth = [], storyStringAtDepth = null, storyStringDepth = 1, storyStringRole = extension_prompt_roles.SYSTEM,
+    worldInfoDepth = [],
     depthPromptsOfPresent = [], characterDepthPrompt = null, substitute,
 }) {
     /** @type {Map<string, PositionedEntry>} */
@@ -130,14 +127,6 @@ export function positionedEntries({
             lore.entries.map((text, i) => ({ id: `${id}:${i}`, parent: id, order: i, text: substitute(text), part: 'world_info' })));
     }
 
-    if (storyStringAtDepth) {
-        entries.set(inject_ids.STORY_STRING, {
-            key: inject_ids.STORY_STRING, position: extension_prompt_types.IN_CHAT, depth: Number(storyStringDepth ?? 1),
-            role: Number(storyStringRole ?? extension_prompt_roles.SYSTEM),
-            root: { ...storyStringAtDepth, id: `inject:${inject_ids.STORY_STRING}` }, children: [],
-        });
-    }
-
     if (depthPromptsOfPresent.length > 0) {
         depthPromptsOfPresent.forEach((prompt, index) => {
             set(inject_ids.DEPTH_PROMPT_INDEX(index), extension_prompt_types.IN_CHAT, prompt.depth, prompt.role, { text: substitute(prompt.text), part: 'injections' });
@@ -147,15 +136,4 @@ export function positionedEntries({
     }
 
     return [...entries.values()];
-}
-
-/**
- * @param {PositionedEntry} entry
- * @param {string} parent
- * @param {import('./model.js').Position} [at]
- * @param {number} [order]
- * @returns {Section[]}
- */
-export function placeEntry(entry, parent, at = { last: true }, order = 0) {
-    return [{ ...entry.root, parent, at, order }, ...entry.children];
 }

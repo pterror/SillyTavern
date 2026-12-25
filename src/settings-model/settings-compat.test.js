@@ -4,12 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { TYPE } from '../library-codes.js';
-import { DEAD_PATHS, assemble, catalogOf, importUpstream, lostLeaves, modelOf, same, unitOfPath, upstreamBiasKeys } from './settings-compat.js';
+import { DEAD_PATHS, assemble, catalogOf, foldLayouts, importUpstream, lostLeaves, modelOf, same, unitOfPath, upstreamBiasKeys } from './settings-compat.js';
+import { layoutOfContext } from './upstream-layout.js';
+import { PROMPT_LAYOUT } from '../../public/scripts/settings.js';
 import { holdsSection, presetOf, presetsFromFiles, presetsIn, switchStatement } from './presets.js';
 import { nameIs, resolveField, singlesOf, switchesOf } from '../settings-cascade.js';
 import { CONVERTED_SETTINGS, valueFromUpstream } from '../../public/scripts/upstream-values.js';
 import { pagePathsOf } from '../../public/scripts/setting-schemas.js';
-import { foldedPrompts } from './merged-prompts.js';
 
 const CONTENT = path.join(import.meta.dirname, '../../default/content');
 const SHIPPED_FILE = JSON.parse(fs.readFileSync(path.join(CONTENT, 'settings.json'), 'utf8'));
@@ -256,12 +257,11 @@ function lost(settings, back) {
 }
 
 /**
- * Applies `foldedPrompts`, then `valueFromUpstream` for CONVERTED_SETTINGS, as an import does.
+ * Applies `valueFromUpstream` for CONVERTED_SETTINGS, as an import does.
  * @param {Record<string, any>} settings
  */
 function inOurForms(settings) {
     const out = structuredClone(settings);
-    if (out.oai_settings && Object.hasOwn(out.oai_settings, 'prompts')) out.oai_settings.prompts = foldedPrompts(out.oai_settings.prompts).prompts;
     for (const name of CONVERTED_SETTINGS) {
         for (const page of pagePathsOf(name)) {
             const keys = page.split('.');
@@ -585,13 +585,25 @@ test('reads places before the user level', () => {
     assert.equal(shown.sources['power_user.chat_display'], 'device');
 });
 
-test('imports story_string as context template prompts over a template file with story_string', () => {
+test('of upstream\'s two prompt lists one is in use, the other a preset that is off', () => {
+    const scenarioOnly = '{{#if scenario}}{{scenario}}\n{{/if}}';
     const settings = structuredClone(SHIPPED);
-    settings.power_user.context = { preset: 'Old', story_string: '{{#if scenario}}{{scenario}}\n{{/if}}{{#unless x}}y{{/unless}}', story_string_position: 0 };
-    const old = { name: 'Old', story_string: '{{#if scenario}}{{scenario}}\n{{/if}}', story_string_position: 0 };
-    const model = imported(settings, filesWith([{ section: 'template.context', name: 'Old', file: old }]));
-    assert.deepEqual(Object.keys(singlesOf(model.user)).filter(key => /^template\.context\/(prompts|prompt_order|story_string)$/.test(key)), [], 'prompts come from the template');
-    assert.deepEqual(model.warnings.filter(warning => warning.startsWith('power_user.context')), ['power_user.context: cannot convert {{#unless x}}y{{/unless}} to prompt list; dropped']);
+    settings.power_user.context = { preset: 'Old', story_string: `${scenarioOnly}{{#unless x}}y{{/unless}}`, story_string_position: 0 };
+    const old = { section: 'template.context', name: 'Old', file: { name: 'Old', story_string: '{{description}}', story_string_position: 0 } };
+    const model = imported(settings, filesWith([old]));
+    assert.deepEqual(model.warnings.filter(warning => warning.startsWith('power_user.context')), ['power_user.context: cannot convert {{#unless x}}y{{/unless}} to the prompt layout; dropped']);
+    const layout = assemble(model).settings.prompt_layout;
+    assert.deepEqual(layout, PROMPT_LAYOUT.schema.default, 'the messages\' list is in use, over the chosen template\'s');
+    const text = presetNamed(model, 'Prompts of text completion');
+    assert.deepEqual(singlesOf(text ?? {})['prompt/layout'], layoutOfContext({ story_string: scenarioOnly, story_string_position: 0 }).layout);
+    assert.equal(switchedOn(model.user).includes(/** @type {string} */ (text?.key)), false);
+
+    const flipped = structuredClone(settings);
+    flipped.oai_settings.wi_format = '[{0}]';
+    const { drafts } = foldLayouts(flipped, presetsIn([]), keys(), 'text');
+    assert.deepEqual(flipped.prompt_layout, singlesOf(text ?? {})['prompt/layout']);
+    assert.deepEqual(drafts.map(entity => presetOf(entity).name), ['Prompts of chat completion']);
+    assert.equal(['prompts', 'prompt_order', 'wi_format'].some(key => Object.hasOwn(flipped.oai_settings, key)), false);
 });
 
 test('states default of a page-missing setting only where chosen preset differs', () => {

@@ -12,7 +12,6 @@ const { keyOf } = await import('../src/settings-model/keys.js');
 const { upstreamActiveSecret } = await import('../src/endpoints/secrets.js');
 const { FILES_ASIDE } = await import('../src/settings-store.js');
 const { BUNDLE_FOLDERS } = await import('../src/bundle-files.js');
-const { foldedPrompts } = await import('../src/settings-model/merged-prompts.js');
 const { canonicalStringify } = await import('../public/scripts/hash-utils.js');
 const { CONVERTED_SETTINGS, valueFromUpstream } = await import('../public/scripts/upstream-values.js');
 const { pagePathsOf, schemaOf } = await import('../public/scripts/setting-schemas.js');
@@ -55,12 +54,11 @@ export function readUpstream(aside) {
 }
 
 /**
- * Upstream settings with prompts folded and CONVERTED_SETTINGS in our forms, as `importUpstream` reads them.
+ * Upstream settings with CONVERTED_SETTINGS in our forms, as `importUpstream` reads them.
  * @param {Record<string, any>} settings
  */
 export function inOurForms(settings) {
     const out = structuredClone(settings);
-    if (out.oai_settings && Object.hasOwn(out.oai_settings, 'prompts')) out.oai_settings.prompts = foldedPrompts(out.oai_settings.prompts).prompts;
     for (const name of CONVERTED_SETTINGS) {
         for (const page of pagePathsOf(name)) {
             const keys = page.split('.');

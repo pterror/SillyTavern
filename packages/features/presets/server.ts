@@ -31,7 +31,7 @@ export type Ports = {
     exportUpstream(
         scope: Scope,
         kinds: UpstreamKind[],
-    ): Promise<Partial<Record<UpstreamKind, Record<string, unknown>>>>;
+    ): Promise<{ files: Partial<Record<UpstreamKind, Record<string, unknown>>>; warnings: string[] }>;
     // Whether setting `name` declares a token, so a change of its value changes the token settings' view.
     isToken(name: string): boolean;
 };
@@ -98,7 +98,7 @@ export function presetsFeature(ports: Ports) {
             },
             'presets.upstream.export': async (context, { kinds }) => ({
                 changed: [],
-                outcome: { files: await ports.exportUpstream(await ports.scopeOf(context), kinds) },
+                outcome: await ports.exportUpstream(await ports.scopeOf(context), kinds),
             }),
         },
     });

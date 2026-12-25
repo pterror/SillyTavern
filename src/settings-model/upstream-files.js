@@ -18,7 +18,6 @@ export const UPSTREAM_FILES = Object.freeze({
         min_p: 'chat/min_p',
         top_a: 'chat/top_a',
         impersonation_prompt: 'chat/impersonation_prompt',
-        wi_format: 'chat/wi_format',
         group_nudge_prompt: 'chat/group_nudge_prompt',
         new_group_chat_prompt: 'chat/new_group_chat_prompt',
         continue_nudge_prompt: 'chat/continue_nudge_prompt',
@@ -42,8 +41,8 @@ export const UPSTREAM_FILES = Object.freeze({
         reasoning_effort: 'chat/reasoning_effort',
         verbosity: 'chat/verbosity',
         assistant_impersonation: 'chat/assistant_impersonation',
-        prompts: 'chat/prompts',
-        prompt_order: 'chat/prompt_order',
+        // With `prompt_order` and `wi_format` (upstream-layout.js).
+        prompts: 'prompt/layout',
     },
     'preset.textgenerationwebui': {
         temp: 'text/temp',
@@ -182,11 +181,8 @@ export const UPSTREAM_FILES = Object.freeze({
         use_stop_strings: 'context/use_stop_strings',
         names_as_stop_strings: 'context/names_as_stop_strings',
         single_line: 'context/single_line',
-        story_string_position: 'context/story_string_position',
-        story_string_depth: 'context/story_string_depth',
-        story_string_role: 'context/story_string_role',
-        prompts: 'context/prompts',
-        prompt_order: 'context/prompt_order',
+        // With its position, depth and role (upstream-layout.js).
+        story_string: 'prompt/layout',
     },
     'template.sysprompt': {
         content: 'sysprompt/content',

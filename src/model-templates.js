@@ -6,7 +6,8 @@ import { cleanStatusUrl } from './backend-status.js';
 import { fetchLlamaCppProps } from './llamacpp-props.js';
 import { textServerOf } from './textgen-backend-resolve.js';
 import { bundledStatements } from './bundled-presets.js';
-import { MODEL_LEVEL } from './settings-cascade.js';
+import { MODEL_LEVEL, singleOf } from './settings-cascade.js';
+import { PROMPT_LAYOUT } from '../public/scripts/settings.js';
 
 // Model to bundled template matching. By chat template: upstream's `public/scripts/chat-templates.js`
 // (`hash_derivations`, `substr_derivations`; removed here in 30791c70c), which named instruct and context templates.
@@ -217,6 +218,7 @@ export function modelPlaceOf(connection) {
         ...bundledStatements('template.instruct', name) ?? [],
         ...bundledStatements('template.context', name) ?? [],
         ...bundledStatements('template.reasoning', reasoning) ?? [],
-    ];
+        // A model needs its markers, not an order of parts.
+    ].filter(statement => singleOf(statement) !== PROMPT_LAYOUT.name);
     return statements.length ? { level: MODEL_LEVEL, id: name, statements } : null;
 }

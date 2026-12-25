@@ -55,8 +55,8 @@ function textsIn(value, into = []) {
  */
 function settingsTexts(settings) {
     const read = (/** @type {string} */ path) => path.split('.').reduce((at, key) => at?.[key], settings);
-    const prompts = Array.isArray(settings.oai_settings?.prompts) ? settings.oai_settings.prompts.map((/** @type {any} */ prompt) => prompt?.content) : [];
-    return [...SETTINGS_TEXT_ROOTS.flatMap(path => textsIn(read(path))), ...textsIn(prompts)];
+    const layout = Array.isArray(settings.prompt_layout) ? settings.prompt_layout.map((/** @type {any} */ section) => section?.text) : [];
+    return [...SETTINGS_TEXT_ROOTS.flatMap(path => textsIn(read(path))), ...textsIn(layout)];
 }
 
 /**
@@ -95,7 +95,7 @@ export async function textCounts(directories, settingsContext, texts) {
  * @returns {Promise<TextCounts|null>}
  */
 export async function shownTextCounts(directories, settingsContext, more = []) {
-    const roots = [...new Set([...SETTINGS_TEXT_ROOTS.map(path => path.split('.')[0]), 'oai_settings'])];
+    const roots = [...new Set([...SETTINGS_TEXT_ROOTS.map(path => path.split('.')[0]), 'prompt_layout'])];
     const { character, point, session, device = null } = settingsContext;
     const { id } = await playedAt(directories, { character, point, tab: session ? { actsFor: session, device } : null });
     const persona = id === null ? null : await personaOf((await userStore(directories)).lib, id);

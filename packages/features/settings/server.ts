@@ -11,6 +11,7 @@ import {
     SAMPLER_NAMES,
     actions,
     fieldOfSetting,
+    isEditable,
     rangeOf,
     rangeWithin,
     errorOf,
@@ -39,7 +40,7 @@ import type {
 import { SETTINGS } from './settings-index.js';
 import type { Source } from './settings-index.js';
 import { rangeOnStops } from './sources.ts';
-import { missingStoryPlaces } from './story-places.ts';
+import { layoutProblem, missingPlaces } from './prompt-layout.ts';
 import { levelName } from '@st/protocol/levels';
 import { defineFeature } from '@st/server-ui';
 import type { ActionResult, ChatRef, User, ViewContext } from '@st/server-ui';
@@ -293,6 +294,11 @@ function valueError(names: readonly string[], value: unknown): string | null {
             if (error !== null) return error;
             continue;
         }
+        if (name === 'prompt/layout') {
+            const problem = layoutProblem(value);
+            if (problem !== null) return problem;
+            continue;
+        }
         const shipped = SETTINGS[name]?.default;
         if (shipped === undefined || shipped === null) continue;
         const kind = (x: unknown) => (Array.isArray(x) ? 'array' : x === null ? 'null' : typeof x);
@@ -391,11 +397,7 @@ export function settingsFeature(
         const values: SettingsView['values'] = {};
         const sources: SettingsView['sources'] = {};
         const defaults = ports.defaults();
-        // Place members a field draws; others no page shows.
-        const drawn = Object.values(places.members)
-            .flat()
-            .filter((name) => fieldOfSetting(name) !== undefined);
-        for (const name of new Set([...FIELDS.map((field) => field.setting), ...drawn])) {
+        for (const name of Object.keys(SETTINGS).filter(isEditable)) {
             values[name] = settingsView.values[name] ?? defaults[name];
             const level = settingsView.valueSources[name];
             if (level !== undefined && isSource(level)) sources[name] = level;
@@ -429,13 +431,7 @@ export function settingsFeature(
                 mode: (settingsView.connection ?? NO_CONNECTION).mode,
             },
             samplerSelects: samplerSelectsOf(settingsView.values),
-            withoutPlace:
-                (whole.connection ?? NO_CONNECTION).api === 'openai'
-                    ? []
-                    : missingStoryPlaces(
-                          whole.values['context/prompts'] ?? defaults['context/prompts'],
-                          whole.values['context/prompt_order'] ?? defaults['context/prompt_order'],
-                      ),
+            withoutPlace: missingPlaces(whole.values['prompt/layout'] ?? defaults['prompt/layout']),
             held: ports.held(settingsView.settings),
         };
     };
@@ -626,7 +622,7 @@ export function settingsFeature(
         actions: {
             'settings.set': async (context, { setting, level, value }) => {
                 const field = fieldOfSetting(setting);
-                if (!field) return { rejected: 'There is no such setting.' };
+                if (!field && !isEditable(setting)) return { rejected: 'There is no such setting.' };
                 const character = await ports.characterOf(context);
                 const range = await rangeTo(context, level);
                 if (typeof range === 'string') return { rejected: range };
@@ -636,11 +632,13 @@ export function settingsFeature(
                     (source) => ports.models(context.user, source),
                     settingsView.connection ?? NO_CONNECTION,
                 );
-                const error = errorOf(
-                    field,
-                    value,
-                    ranges[field.setting] ?? { min: field.min, max: field.max, step: field.step },
-                );
+                const error = field
+                    ? errorOf(
+                          field,
+                          value,
+                          ranges[field.setting] ?? { min: field.min, max: field.max, step: field.step },
+                      )
+                    : valueError([setting], value);
                 if (error !== null) return { rejected: error };
                 if (
                     setting === 'text/mirostat_mode' &&
@@ -649,14 +647,14 @@ export function settingsFeature(
                 )
                     return { rejected: 'Mirostat mode 1 isn’t available on this backend.' };
                 const entries: [string, unknown][] = [[setting, value]];
-                if (field.excludes !== undefined && value !== 0) entries.push([field.excludes, 0]);
+                if (field?.excludes !== undefined && value !== 0) entries.push([field.excludes, 0]);
                 return writtenAt(
                     level,
                     entries.map(([name]) => name),
                 )(await ports.write(context, character, range, entries));
             },
             'settings.unset': async (context, { setting, level }) => {
-                if (!fieldOfSetting(setting)) return { rejected: 'There is no such setting.' };
+                if (!isEditable(setting)) return { rejected: 'There is no such setting.' };
                 if (level === 'default') return { rejected: 'Defaults can’t be removed.' };
                 const range = await rangeTo(context, level);
                 if (typeof range === 'string') return { rejected: range };
@@ -665,7 +663,7 @@ export function settingsFeature(
                 );
             },
             'settings.reset': async (context, { setting, level }) => {
-                if (!fieldOfSetting(setting)) return { rejected: 'There is no such setting.' };
+                if (!isEditable(setting)) return { rejected: 'There is no such setting.' };
                 if (level === 'default') return { rejected: 'Already at the default.' };
                 const range = await rangeTo(context, level);
                 if (typeof range === 'string') return { rejected: range };
