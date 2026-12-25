@@ -3,6 +3,7 @@ import type { JSX } from '@solidjs/web';
 import { FullListbox } from '@pterror/interact-solid/2/full-listbox';
 import { held } from './change.ts';
 import { createSettle } from './field.tsx';
+import { Icon } from './icons.tsx';
 import { Look } from './name.tsx';
 import { TextView, useTextString } from './text.tsx';
 import type { CollectionProps, ItemProps, Placement } from './api.ts';
@@ -35,9 +36,15 @@ export function placementOf(
 }
 
 // `data-item`: the item's id, its identity for tests.
-function ItemView(props: { id: string; item: ItemProps }): JSX.Element {
+// `grip`: where a touch drags the item instead of scrolling the list; a mouse drags it anywhere.
+function ItemView(props: { id: string; item: ItemProps; grip: boolean }): JSX.Element {
     return (
         <span data-part="item" data-item={props.id}>
+            <Show when={props.grip}>
+                <span data-part="drag" aria-hidden="true">
+                    <Icon name="drag" />
+                </span>
+            </Show>
             <span data-part="title">
                 <Show when={props.item.look} fallback={<TextView text={props.item.title} />}>
                     {(thing) => (
@@ -154,7 +161,11 @@ export function Collection(props: CollectionProps): JSX.Element {
                         const key = String(id);
                         count(key, 1);
                         onCleanup(() => count(key, -1));
-                        return <Show when={items().get(key)}>{(item) => <ItemView id={key} item={item()} />}</Show>;
+                        return (
+                            <Show when={items().get(key)}>
+                                {(item) => <ItemView id={key} item={item()} grip={props.onReorder !== undefined} />}
+                            </Show>
+                        );
                     },
                     onSelectedChange: (next: readonly Interval[]) => {
                         const chosen = next.findLast((interval) => interval.selected)?.to;
