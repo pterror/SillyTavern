@@ -48,39 +48,28 @@ function jsonOf(entity, field) {
 }
 
 /**
- * What a character states.
- * @param {import('./library-engine.js').LibraryEngine} lib
- * @param {bigint} character
- * @returns {Promise<{ place: Place, book: bigint | null } | null>} `book`: its main lorebook; null if the character is gone
- */
-export async function characterPlace(lib, character) {
-    const card = await lib.character(character, { fields: [PLACE_FIELD], lists: [] });
-    return card && { place: { level: 'character', id: `character:${character}`, ...statementsOf(jsonOf(card, PLACE_FIELD)) }, book: card.link?.book ?? null };
-}
-
-/**
  * All non-user places, closest first within each level.
  * @param {Stores} stores
  * @param {PlaceContext} context
  * @returns {Promise<Place[]>}
  */
 export async function readPlaces({ lib, chats }, { session = null, device = null, point = null, character = null, world: subjectWorld = null }) {
-    const [tab, deviceEntity, chat, lorebooks, bookmarks, spoken] = await Promise.all([
+    const [tab, deviceEntity, chat, lorebooks, bookmarks, card] = await Promise.all([
         session && session !== 'none' ? lib.entity(TYPE.tabView, session) : null,
         device ? lib.entity(TYPE.device, device) : null,
         point ? statementsHeld(chats.store, point) : [],
         point && subjectWorld === null ? heldUnder(chats.store, point, LOREBOOK) : [],
         point ? bookmarkPlaces({ lib, chats }, point) : [],
-        character === null ? null : characterPlace(lib, character),
+        character === null ? null : lib.character(character, { fields: [PLACE_FIELD], lists: [] }),
     ]);
     /** @type {Place[]} */
     const places = [];
     if (tab) places.push({ level: 'tab', id: session ?? undefined, ...statementsOf(jsonOf(tab, PLACE_FIELD)) });
     if (point) places.push({ level: 'chat', id: String(point.tree), ...(chat.length ? { statements: chat } : {}) });
     places.push(...bookmarks);
-    if (spoken) places.push(spoken.place);
+    if (card) places.push({ level: 'character', id: `character:${character}`, ...statementsOf(jsonOf(card, PLACE_FIELD)) });
     let worlds = subjectWorld === null ? lorebooks.map(e => linkedLorebook(e.json)).filter(id => id !== null) : [subjectWorld];
-    if (worlds.length === 0 && spoken?.book) worlds = [spoken.book];
+    if (worlds.length === 0 && card?.link?.book) worlds = [card.link.book];
     for (const book of worlds.length ? await lib.entities([...new Set(worlds)], { fields: [PLACE_FIELD], lists: [] }) : []) {
         if (book && !book.binned) places.push({ level: 'world', id: `book:${book.id}`, ...statementsOf(jsonOf(book, PLACE_FIELD)) });
     }

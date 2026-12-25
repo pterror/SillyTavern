@@ -89,7 +89,7 @@ export async function importPersonas({ lib }, directories, personas) {
 /**
  * @param {import('./user-stores.js').UserStore} store
  * @param {{ owner: import('./settings-model/personas.js').PersonaConnection, persona: string }[]} connected `persona`: its id
- * @returns {Promise<typeof connected>} those whose owner isn't in the library
+ * @returns {Promise<{ owner: import('./settings-model/personas.js').PersonaConnection, persona: string }[]>} those whose owner isn't in the library
  */
 async function connect(store, connected) {
     const missing = [];

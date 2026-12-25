@@ -3,7 +3,7 @@ import { afterAll, test } from 'bun:test';
 
 import { emptyUser } from '../tests/converted-user.fixture.js';
 import { PERSONA_DESCRIPTION_DEPTH, PERSONA_DESCRIPTION_POSITION } from '../packages/features/personas/settings.js';
-import { descriptionPlaceOf, personaIn, personaOf } from './persona-records.js';
+import { personaIn, personaOf } from './persona-records.js';
 import { personaPorts } from './persona-ports.js';
 import { deleteCharacters } from './bin.js';
 import { singles } from './settings-cascade.js';
@@ -24,7 +24,7 @@ const card = (/** @type {string} */ name) => JSON.stringify({ spec: 'chara_card_
 
 const { lib } = user.store;
 const { id: ann } = await lib.writeCard({ avatar: 'Ann.png', lists: ['personas'] }, card('Ann'));
-const { id: bob } = await lib.writeCard({ avatar: 'Bob.png' }, card('Bob'));
+await lib.writeCard({ avatar: 'Bob.png' }, card('Bob'));
 await openSettingsDocument(user.directories, 'u');
 
 test('personas backed up are restored elsewhere once, with what they state', async () => {
@@ -46,14 +46,12 @@ test('personas backed up are restored elsewhere once, with what they state', asy
     assert.equal(await ports.restore(as(other, 'o'), { name: 'no backup' }), null);
 });
 
-test('what is known of a persona, and where its description goes', async () => {
+test('the character the user plays is found by what the tab states', async () => {
     assert.deepEqual(await personaOf(lib, ann), { id: ann, name: 'Ann', avatar: 'Ann.png', description: 'Ann, described' });
     assert.equal(await personaOf(lib, 99999n), null);
-    const spoken = { places: [{ level: 'tab', statements: singles({ persona: String(ann) }) }, { level: 'character', id: `character:${bob}`, statements: singles({ [position]: 'none' }) }] };
-    assert.equal((await personaIn(user.directories, spoken))?.id, ann);
-    const place = await descriptionPlaceOf(user.directories, spoken, ann);
-    assert.deepEqual([place.position, place.depth], ['chat', 7]);
+    const played = { places: [{ level: 'tab', statements: singles({ persona: String(ann) }) }] };
+    assert.equal((await personaIn(user.directories, played))?.id, ann);
     await deleteCharacters(user.store, user.directories, [ann], { actor: { user: 'u' } });
     assert.equal(await personaOf(lib, ann), null);
-    assert.equal(await personaIn(user.directories, spoken), null);
+    assert.equal(await personaIn(user.directories, played), null);
 });
