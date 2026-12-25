@@ -24,8 +24,6 @@ test('makes an edit user-written', () => {
 });
 
 test('text-preserving write keeps authorship', () => {
-    const sent = authoredContent(null, { name: 'You', is_user: true, persona: 'sam.png', mes: 'Hi {{char}}', extra: {} }, PERSON);
-    assert.equal(sent.persona, 'sam.png', 'user message keeps its persona');
     const generated = authoredContent(null, reply, MODEL);
     const kept = authoredContent(generated, { ...generated, extra: { ...generated.extra, generated: [] } }, PERSON);
     assert.equal('generated' in kept.extra, false, 'text-preserving write keeps extra.generated');
@@ -37,6 +35,12 @@ test('continuation of user text: generated range after it', () => {
     assert.deepEqual(continued.extra.generated, [['Hello {{user}}'.length, continued.mes.length]]);
     assert.equal(continued.persona, 'pat.png');
     assert.deepEqual(macroAuthorshipOf(continued), { generated: continued.extra.generated });
+});
+
+test('a user message says who wrote it by its speaker alone', () => {
+    const sent = authoredContent(null, { name: 'You', speaker: '12', is_user: true, mes: 'Hi {{char}}', extra: {} }, PERSON);
+    assert.equal(sent.speaker, '12');
+    assert.equal('persona' in sent, false);
 });
 
 test('user-stored greeting gets the chat persona', () => {

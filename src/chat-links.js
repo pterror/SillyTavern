@@ -32,8 +32,7 @@ const TRACKED_SESSIONS_MAX = 256;
  * @returns {Promise<bigint[]>}
  */
 export async function chatLorebooks(directories, store, point) {
-    const [nodeId] = point.at === null ? [null] : await store.chats.externalIds([point.at]);
-    const settings = readSettingsFor(directories, await settingsContextOf(directories, { chat: { tree: point.tree }, nodeId }), ['world_info_settings', 'persona']);
+    const settings = readSettingsFor(directories, await settingsContextOf(directories, { point }), ['world_info_settings', 'persona']);
     const selected = settings.world_info_settings?.world_info?.globalSelect ?? [];
     const played = /^\d+$/.test(settings.persona) ? BigInt(settings.persona) : null;
     return everyLorebook(await lorebooksAt(store.lib, point, { selected, played }));
@@ -43,9 +42,9 @@ export async function chatLorebooks(directories, store, point) {
  * What to state at a point so that `book` is in use from there on, or no longer is.
  * @param {bigint} book
  * @param {boolean} used
- * @returns {{ key: string, value: string | null }} `value` null: the key is unset
+ * @returns {import('./chat-engine.js').StateOp}
  */
-export const lorebookChange = (book, used) => ({ key: lorebookKey(book), value: used ? lorebookValue(book) : null });
+export const lorebookChange = (book, used) => ({ key: lorebookKey(book), ...(used ? { value: lorebookValue(book) } : {}) });
 
 /**
  * Whether a reply in the chat reads `book`.
@@ -105,7 +104,7 @@ export async function linksOfTexts(references, books, texts, maxReads = CHAT_TEX
  * @param {import('./user-stores.js').UserStore} store
  */
 function referencesOf(directories, store) {
-    const globals = worldInfoGlobalsOf(readSettingsFor(directories, { avatar: null, groupId: null, tree: null, nodeId: null }, ['world_info_settings']).world_info_settings);
+    const globals = worldInfoGlobalsOf(readSettingsFor(directories, {}, ['world_info_settings']).world_info_settings);
     return new References(store.lib, { defaults: matchDefaultsOf(globals) });
 }
 

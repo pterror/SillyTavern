@@ -11,11 +11,10 @@ import { readTextCompletionConnection, resolveTextCompletionGenerationInput } fr
 import { createTextCompletionParameters } from '../text-completion-parameters.js';
 import { tokenizerStateFor } from '../connection-counts.js';
 import { buildTextCompletionPrompt } from '../prompt/text-prompt.js';
-import { textCompletionQuietInput } from '../page-writes.js';
 import { withStoredMessages } from '../stored-messages.js';
 import { answerLogprobs, novelAiTokenLogprobs } from '../reply-logprobs.js';
 import { answerReply } from '../assistant-reply-persist.js';
-import { anchorOf, isChatTurn, openReplyTurn, pendingReplyOf } from '../reply-turn.js';
+import { anchorOf, isChatTurn, openReplyTurn, pendingReplyOf, textCompletionQuietInput } from '../reply-turn.js';
 import { withGenerationStop } from '../generation-stop.js';
 import { forwardAndPersistCompactStream } from './backends/text-completions.js';
 import { fetchOutgoing } from '../outgoing-fetch.js';
@@ -176,35 +175,32 @@ router.post('/status', carriedSettings('the connection wasn\'t checked'), async 
  * @param {import('../users.js').UserDirectoryList} directories
  * @param {object} params
  * @param {import('express').Request} [params.request]
- * @param {string} [params.characterAvatar]
- * @param {string} [params.groupId]
+ * @param {bigint | null} [params.speaker] who replies
  * @param {import('../chat-request.js').ChatContext} params.chat
  * @param {string|null} params.nodeId
  * @param {string} [params.type]
  * @param {boolean} [params.isImpersonate]
  * @param {boolean} [params.isContinue]
  * @param {boolean} [params.isSwipe]
- * @param {string} [params.userMessageText]
- * @param {object} [params.userMessageExtra]
- * @param {string|null} [params.userMessagePersona]
+ * @param {import('../settings-reads.js').SettingsContext} params.settingsContext
+ * @param {Record<string, any> | null} [params.userMessage] sent with the request, not stored yet
  * @param {boolean} [params.skipWorldInfoAndNote] omit world info entries and the author's note
  * @param {boolean} [params.forceName2] start the reply with the character's name
  * @param {boolean} [params.dryRun] build the prompt without the side effects of a send
  * @returns {Promise<{ params: object, prompt: string, anchorNodeId: string|null, anchorContent: object|null, activations: import('../world-info/activation-record.js').ActivationRecord|null, tokenCountRows: import('../token-count-store.js').PendingTokenRows, name1: string, name2: string, warnings: object[], itemize: () => Promise<import('../prompt-itemization.js').PromptItemization> }>}
  */
 export async function buildRawActionNovelRequest(directories, {
-    request, characterAvatar, groupId, chat, nodeId,
-    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessageText, userMessageExtra, userMessagePersona,
+    request, speaker = null, chat, nodeId, settingsContext,
+    type = 'normal', isImpersonate = false, isContinue = false, isSwipe = false, userMessage,
     tokenizerOptions = {}, quiet = {}, responseLength, dryRun = false, skipWorldInfoAndNote = false, forceName2 = false,
 } = {}) {
-    const settingsContext = await settingsContextOf(directories, { avatar: characterAvatar, groupId, chat, nodeId });
     const { nai_settings: naiSettings = {} } = readSettingsFor(directories, settingsContext, ['nai_settings']);
     const tokenizer = await novelTokenizer(directories, { request, settingsContext, tokenizerOptions });
     const { encodeTokens, countTokens, encodeTokensByType, novelTokenizerType } = tokenizer;
 
     const orchestratorInput = await resolveTextCompletionGenerationInput(directories, {
-        avatar: characterAvatar, groupId, mainApi: 'novel', chatContext: chat, nodeId,
-        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, userMessagePersona, skipWorldInfoAndNote, forceName2,
+        speaker, mainApi: 'novel', chatContext: chat, nodeId,
+        type, isImpersonate, isContinue, isSwipe, userMessage, skipWorldInfoAndNote, forceName2,
         countTokens, encodeTokens, amountGen: responseLength,
         macroExtras: { encodeTokensByType, novelTokenizerType, ...textCompletionQuietInput(quiet), isDryRun: dryRun },
     });
@@ -218,7 +214,7 @@ export async function buildRawActionNovelRequest(directories, {
         params: { ...assembled.generate_data, streaming: Boolean(naiSettings.streaming_novel) && type !== 'quiet' },
         secretId: chosenSecretFor(directories, settingsContext),
         prompt: assembled.combinedPrompt,
-        anchorNodeId, anchorContent, activations: assembled.activations, tokenCountRows: tokenizer.pending,
+        anchorNodeId, anchorContent, activations: assembled.activations, timedEffects: assembled.timedEffects, tokenCountRows: tokenizer.pending,
         name1: orchestratorInput.name1, name2: orchestratorInput.name2,
         warnings: tokenizer.warnings(assembled.droppedEntries),
         itemize: async () => ({ ...(await assembled.itemize()), tokenizer: tokenizer.describe() }),

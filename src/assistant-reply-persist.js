@@ -1,6 +1,4 @@
 import { storedForm } from './chat-engine.js';
-import { avatarRefString } from './avatar-refs.js';
-import { TYPE } from './library-codes.js';
 import { sentMacroValues } from './message-macros.js';
 import { appendUnderStart } from './pending-first-message.js';
 import { isGenerationDiscarded, recordGenerationPersisted, trackGenerationPersist } from './generation-stop.js';
@@ -8,7 +6,7 @@ import { extractReasoningFromData, extractReasoningSignatureFromData, finishRepl
 import { storeReplyImages } from './reply-images.js';
 import { mergeRecords, withSentMessage } from './world-info/activation-record.js';
 import { tokenCountText } from '../public/scripts/token-count-text.js';
-import { countMessagesLater, countedFirstMessageState } from './message-count-service.js';
+import { countInChat } from './message-count-service.js';
 import { getStringHash } from '../public/scripts/hash-utils.js';
 
 /**
@@ -179,16 +177,15 @@ async function removeStoredReply(pending, stored) {
     if (pending.isContinue) return;
     const { store, tree, session } = pending.chat;
     for (const node_id of [stored.node_id, ...(stored.alternatives ?? []).map(alternative => alternative.node_id)]) {
-        const removed = await store.chats.deleteSubtree({ tree, node_id, actor: session.actor(), confirm: 'any' });
-        if (!removed.ok && removed.reason !== 'unknown node') throw new Error(`cannot remove reply: ${removed.reason}`);
+        const removed = await store.chats.deleteSubtree({ tree, node_id, actor: session.actor() });
+        if (!removed.ok && removed.reason !== 'unknown message' && removed.reason !== 'unknown node') throw new Error(`cannot remove reply: ${removed.reason}`);
     }
 }
 
 /** @typedef {{node_id: string, mes: string, extra: Record<string, any>}} StoredAlternative */
 /**
  * @typedef {object} ShownBelowReply the tab's line below the reply's parent; the page replaces its own from there down.
- *   `below` is null for the whole line (reply is an opening, or its parent is gone), which then also carries
- *   `countedFirstMessageState`.
+ *   `below` is null for the whole line (reply is an opening, or its parent is gone).
  * @property {string | null} below
  * @property {Record<string, any>[]} messages
  */
@@ -361,23 +358,16 @@ async function withShownLine(pending, reply) {
 }
 
 /**
- * @param {{ chat: import('./chat-request.js').ChatContext, directories?: import('./users.js').UserDirectoryList }} pending
+ * @param {{ chat: import('./chat-request.js').ChatContext }} pending
  * @param {StoredReply} reply
  * @returns {Promise<ShownBelowReply>}
  */
-async function shownBelowReply(pending, reply) {
-    const { chat } = pending;
+async function shownBelowReply({ chat }, reply) {
     const { chats } = chat.store;
-    const actor = chat.session.reader();
     const s = await chats.messageOf(chat.tree, reply.node_id);
     const parent = s?.parent == null ? null : (await chats.externalIds([s.parent]))[0];
-    const line = await chats.lineBelow({ tree: chat.tree, below: parent, actor });
-    const messages = line.messages.map(m => (m.node_id === reply.node_id ? { ...m, mes: reply.mes, extra: reply.extra } : m));
-    const directories = pending.directories ?? chat.directories;
-    if (line.below !== null || !directories) return { below: line.below, messages };
-    const owner = chat.groupId ? { groupId: chat.groupId } : { avatar: chat.avatar };
-    const opening = await countedFirstMessageState(directories, { store: chat.store, tree: chat.tree, actor, owner });
-    return { ...opening, below: null, messages };
+    const line = await chats.lineBelow({ tree: chat.tree, below: parent, actor: chat.session.reader() });
+    return { below: line.below, messages: line.messages.map(m => (m.node_id === reply.node_id ? { ...m, mes: reply.mes, extra: reply.extra } : m)) };
 }
 
 /**
@@ -392,19 +382,15 @@ function carriedIds(reply, sentNodeId) {
 
 /**
  * Adds `macro_values` for the carried messages.
- * @param {{ chat: import('./chat-request.js').ChatContext, directories?: import('./users.js').UserDirectoryList, name2?: string, sentNodeId?: string | null }} pending
+ * @param {{ chat: import('./chat-request.js').ChatContext, sentNodeId?: string | null }} pending
  * @param {StoredReply} reply
  * @returns {Promise<StoredReply>}
  */
-async function withReplyMacros(pending, reply) {
-    const directories = pending.directories ?? pending.chat.directories;
-    if (!directories) return reply;
+async function withReplyMacros({ chat, sentNodeId }, reply) {
     try {
-        const { chat } = pending;
         const shown = new Map((reply.shown?.messages ?? []).map(m => [m.node_id, m]));
-        const messages = /** @type {Record<string, any>[]} */ ((await Promise.all(carriedIds(reply, pending.sentNodeId).map(id => shown.get(id) ?? chat.store.chats.displayedMessage(chat.tree, id)))).filter(Boolean));
-        const owner = { avatar: chat.avatar, groupId: chat.groupId, chat, at: reply.node_id };
-        const values = await sentMacroValues(directories, owner, { messages });
+        const messages = await Promise.all(carriedIds(reply, sentNodeId).map(id => shown.get(id) ?? chat.store.chats.displayedMessage(chat.tree, id)));
+        const values = await sentMacroValues(chat.directories, { chat, at: reply.node_id }, messages);
         return values ? { ...reply, macro_values: values } : reply;
     } catch (error) {
         console.warn('withReplyMacros failed:', error);
@@ -413,16 +399,14 @@ async function withReplyMacros(pending, reply) {
 }
 
 /**
- * @param {{ chat: import('./chat-request.js').ChatContext, directories?: import('./users.js').UserDirectoryList, sentNodeId?: string | null }} pending
+ * @param {{ chat: import('./chat-request.js').ChatContext, sentNodeId?: string | null }} pending
  * @param {StoredReply} reply
  * @returns {Promise<StoredReply>}
  */
-async function withReplyLinks(pending, reply) {
-    const directories = pending.directories ?? pending.chat.directories;
-    if (!directories) return reply;
+async function withReplyLinks({ chat, sentNodeId }, reply) {
     try {
         const { storedChatLinks } = await import('./chat-links.js');
-        const links = await storedChatLinks(directories, pending.chat, carriedIds(reply, pending.sentNodeId));
+        const links = await storedChatLinks(chat.directories, chat, carriedIds(reply, sentNodeId));
         return links ? { ...reply, links } : reply;
     } catch (error) {
         console.warn('withReplyLinks failed:', error);
@@ -459,19 +443,17 @@ async function withReplyCounts(pending, reply) {
 }
 
 /**
- * For a stopped generation: doesn't wait for the count; uses the stored count, or `countMessagesLater` pushes it.
- * @param {{ chat: import('./chat-request.js').ChatContext, directories?: import('./users.js').UserDirectoryList }} pending
+ * For a stopped generation: doesn't wait for the count; uses the stored one, or it is pushed once known.
+ * @param {{ chat: import('./chat-request.js').ChatContext }} pending
  * @param {StoredReply} reply
  * @returns {Promise<StoredReply>}
  */
-async function countedLater(pending, reply) {
-    const directories = pending.directories ?? pending.chat.directories;
-    if (!directories) return reply;
+async function countedLater({ chat }, reply) {
     const counted = { node_id: reply.node_id, mes: reply.mes, extra: reply.extra };
     try {
-        await countMessagesLater(directories, pending.chat.store, pending.chat, [counted]);
+        await countInChat(chat, { messages: [counted] });
     } catch (error) {
-        console.warn('countMessagesLater failed:', error);
+        console.warn('countedLater failed:', error);
         return reply;
     }
     return { ...reply, extra: counted.extra };
@@ -515,19 +497,17 @@ function activationsOf(pending) {
     return pending.isContinue ? mergeRecords(pending.anchorContent?.extra?.activations, own) : own;
 }
 
-const REPLIED = Object.freeze({ key: 'tainted', value: true });
-
-/** @type {import('./message-authorship.js').MessageWriter} */
-const MODEL = Object.freeze({ origin: 'model' });
+/**
+ * @param {{ name2: string, speaker?: bigint | null }} pending
+ */
+const spokenBy = ({ name2, speaker = null }) => ({ name: name2, speaker: speaker === null ? 'nobody' : String(speaker) });
 
 /**
- * Who said the reply; in a chat that is its speaker's own, the chat says it.
- * @param {{ chat: import('./chat-request.js').ChatContext, name2: string, speaker?: string | null }} pending
+ * What a reply changes from there on.
+ * @param {{ chat: import('./chat-request.js').ChatContext, effectChanges?: import('./chat-engine.js').StateOp[] }} pending
+ * @returns {import('./chat-engine.js').StateOp[]}
  */
-function spokenBy({ chat, name2, speaker = null }) {
-    if (speaker === null || speaker === chat.treeSpeaker?.avatar) return { name: name2 };
-    return { name: name2, original_avatar: speaker, force_avatar: avatarRefString(TYPE.character, speaker) };
-}
+const changesOf = ({ chat, effectChanges = [] }) => [...effectChanges, ...chat.replyChanges ?? []];
 
 /**
  * @param {{ round?: { id: number } | null }} pending
@@ -552,10 +532,10 @@ async function storeReply(pending, generatedText) {
     if (!generatedText) {
         return null;
     }
-    const { store, tree, treeSpeaker } = chat;
+    const { store, tree } = chat;
     const actor = await storingActor(chat);
-    const changes = [...(Array.isArray(chat.replyChanges) ? chat.replyChanges : []), REPLIED];
-    const writer = (await chat.writer?.('model')) ?? MODEL;
+    const changes = changesOf(pending);
+    const writer = await chat.writer('model');
 
     const times = generationTimes(pending);
     const finished = finishReply(pending, generatedText, pending.completion);
@@ -569,7 +549,7 @@ async function storeReply(pending, generatedText) {
     if (isContinue && anchorNodeId === null && chat.pendingFirstMessage && anchorContent) {
         const mes = finished.mes;
         const extra = { ...(anchorContent.extra && typeof anchorContent.extra === 'object' ? anchorContent.extra : {}), ...finished.extra };
-        const stored = await appendUnderStart(chat, { contents: [], firstMessage: { ...anchorContent, mes, title, extra, ...times }, writer });
+        const stored = await appendUnderStart(chat, { contents: [], firstMessage: { ...anchorContent, mes, title, extra, ...times }, firstChanges: changes, writer });
         if (!stored.ok) return { error: String(stored.reason ?? 'the continued message could not be written') };
         return { node_id: /** @type {string} */ (chat.openedAt), mes, extra: finished.extra };
     }
@@ -582,7 +562,7 @@ async function storeReply(pending, generatedText) {
         const mes = finished.mes;
         const extra = { ...(anchorContent.extra && typeof anchorContent.extra === 'object' ? anchorContent.extra : {}), ...finished.extra };
         const edited = await store.chats.editMessages({
-            tree, treeSpeaker, edits: [{ node_id: anchorNodeId, content: storedForm({ ...anchorContent, mes, title, extra, ...times }), changes }], actor, writer,
+            tree, edits: [{ node_id: anchorNodeId, content: storedForm({ ...anchorContent, mes, title, extra, ...times }), changes }], actor, writer,
         });
         if (edited.rejected.length) {
             console.error('continue not stored:', edited.rejected[0].reason);
@@ -602,7 +582,7 @@ async function storeReply(pending, generatedText) {
     }
     const appended = after === null
         ? await appendUnderStart(chat, { contents: [replyContent], changes: [changes], writer })
-        : await store.chats.appendMessages({ tree, treeSpeaker, after, contents: [replyContent], changes: [changes], actor, writer });
+        : await store.chats.appendMessages({ tree, after, contents: [replyContent], changes: [changes], actor, writer });
     if (!appended.ok || !appended.node_ids.length) {
         console.error('reply not stored:', appended.reason);
         return { error: String(appended.reason ?? (isSwipe ? 'the new swipe could not be written' : 'the reply could not be written')) };
@@ -624,7 +604,7 @@ async function storeAlternatives(pending, nodeId, { title, times, changes, write
     const given = pending.completion?.alternatives ?? alternativesOfAnswer(pending.completion?.data, pending.finish?.mainApi);
     const alternatives = given.filter(alternative => alternative.text);
     if (!alternatives.length) return [];
-    const { store, tree, treeSpeaker, session } = pending.chat;
+    const { store, tree, session } = pending.chat;
     const reply = await store.chats.messageOf(tree, nodeId);
     const after = reply?.parent == null ? null : (await store.chats.externalIds([reply.parent]))[0];
     const by = await generatedBy(pending);
@@ -641,7 +621,7 @@ async function storeAlternatives(pending, nodeId, { title, times, changes, write
         Object.assign(finished.extra, by, roundOf(pending));
         if (activations) /** @type {Record<string, unknown>} */ (finished.extra).activations = activations;
         const content = { ...spokenBy(pending), is_user: false, mes: finished.mes, title, extra: { ...finished.extra }, send_date: Date.now(), ...times };
-        const added = await store.chats.appendMessages({ tree, treeSpeaker, after, contents: [content], changes: [changes], actor: { user: session.actor().user }, writer });
+        const added = await store.chats.appendMessages({ tree, after, contents: [content], changes: [changes], actor: { user: session.actor().user }, writer });
         if (!added.ok || !added.node_ids.length) {
             console.error('reply alternative not stored:', added.reason);
             failed++;

@@ -7,27 +7,28 @@ import { EventEmitter } from 'node:events';
 
 import { outsideReadings, reading } from '../engine/reads.js';
 import { inLastRound } from '../public/scripts/reply-round.js';
-import { chatContext } from './chat-request.js';
+import { chatContext, chatSettings, pointOfReply } from './chat-request.js';
 import { promptFailure } from './damaged.js';
 import { closeGenerationStop, discardGenerationById, openGenerationStop, stopGenerationById } from './generation-stop.js';
-import { NotInLibrary, presentIn } from './present.js';
+import { greetingShown } from './pending-first-message.js';
+import { NotInLibrary, REPLY_RULE_SETTINGS, presentAt, replyRulesOf } from './present.js';
 import { nextSpeakers, SpeakerUnknown } from './next-speakers.js';
 import { openReplyTurn } from './reply-turn.js';
 import { sessionHeaderOf } from './request-session.js';
-import { resolveSettingsFor, settingsContextOf } from './settings-reads.js';
+import { idIn, resolveSettingsFor } from './settings-reads.js';
 import { storeUserMessage, withStoredMessages } from './stored-messages.js';
 import { TurnResponse, turnRequest } from './turn-response.js';
 import { requestStore } from './user-stores.js';
 
 /**
- * Answers one turn; `request.body.character_avatar` is its speaker.
+ * Answers one turn; `request.body.speaker` says who replies.
  * @typedef {(request: import('express').Request, response: import('express').Response) => Promise<unknown>} Generate
  */
 
 const KEPT_MS = 10 * 60 * 1000;
 const UNSTORED = new Set(['quiet', 'impersonate']);
 /** What the page asked for that holds for every turn; the rest was for the first. */
-const EVERY_TURN = ['group_id', 'page_macro_context', 'response_length', 'skip_wian', 'force_name2', 'client_tools', 'stealth_tool_names', 'json_schema'];
+const EVERY_TURN = ['history', 'response_length', 'skip_wian', 'force_name2', 'client_tools', 'stealth_tool_names', 'json_schema'];
 const AUTOMATIC_SETTINGS = ['auto_swipe', 'auto_swipe_minimum_length', 'auto_swipe_blacklist', 'auto_swipe_blacklist_threshold', 'auto_continue'];
 /** Characters; a continuation that adds no more isn't continued again. */
 const TOO_SHORT_TO_CONTINUE = 5;
@@ -46,7 +47,7 @@ export const roundEvents = new EventEmitter();
  * @typedef {object} Turn
  * @property {number} n
  * @property {string} type
- * @property {{ avatar: string, name: string } | null} speaker null before one is chosen, and where nobody replies
+ * @property {{ id: string, avatar: string, name: string } | null} speaker null before one is chosen, and where nobody replies
  * @property {string | null} after the message the reply goes under or in place of, once known
  * @property {string} before the text a continuation is added to
  * @property {import('express').Request} request
@@ -56,12 +57,6 @@ export const roundEvents = new EventEmitter();
 
 /** @param {unknown} value */
 const textOr = value => (typeof value === 'string' && value !== '' ? value : null);
-
-/**
- * @param {any} written
- * @returns {Record<string, any>[]}
- */
-const messagesOf = written => (Array.isArray(written?.messages) ? written.messages : []);
 
 /** @param {string} message */
 const failure = message => ({ error: { message } });
@@ -94,13 +89,10 @@ export class Round extends EventEmitter {
         /** @type {string} */
         this.handle = asked.user.profile.handle;
         this.session = sessionHeaderOf(asked) ?? null;
-        const groupId = textOr(asked.body.group_id);
-        this.owner = { groupId, avatar: groupId === null ? textOr(asked.body.character_avatar) : null };
-        /** @type {bigint | null} */
-        this.tree = null;
+        this.tree = idIn(asked.body.history);
         /** @type {Turn[]} */
         this.turns = [];
-        /** @type {{ avatar: string }[]} */
+        /** @type {{ id: bigint }[]} */
         this.waiting = [];
         this.stopped = false;
         this.over = false;
@@ -161,7 +153,7 @@ export class Round extends EventEmitter {
                 const next = this.stopped ? null : this.#after(turn);
                 if (next === null) return;
                 turn = this.#open(next.type, next.body);
-                turn.speaker = await this.#named(next.body.character_avatar);
+                turn.speaker = await this.#named(BigInt(next.body.speaker));
             }
         } catch (error) {
             console.error('A round of replies failed:', error);
@@ -189,24 +181,22 @@ export class Round extends EventEmitter {
     async #choose(turn) {
         const { request, response } = turn;
         const { body } = request;
-        const { avatar, groupId } = this.owner;
         const refuse = (/** @type {string} */ message) => {
             this.failed = true;
             response.status(400).send(failure(message));
             return false;
         };
-        if (avatar === null && groupId === null) return refuse('A generation needs a character or a group.');
         try {
             const { present, speakers } = await reading(async () => {
-                const chat = await chatContext(request, { avatar, group: groupId });
-                if (!chat) throw new NotInLibrary(groupId === null ? `Character not found: ${avatar}` : `Group not found: ${groupId}`);
-                this.tree = chat.tree;
+                const chat = await chatContext(request, body.history);
+                if (!chat) throw new NotInLibrary('Chat not found.');
                 const { lib } = chat.store;
-                const present = await presentIn(lib, { avatar: textOr(body.character_avatar), groupId });
-                if (this.#stores(turn)) await this.#readSettings(chat);
+                const point = await pointOfReply(chat, { nodeId: textOr(body.node_id) });
+                const present = await presentAt(lib, point, { speaker: idIn(body.speaker) });
+                const rules = await this.#readSettings(chat, point);
                 const up = await this.#lineAbove(turn, chat, present.several);
-                const typed = body.user_message?.mes;
-                const speakers = await nextSpeakers(turn.type, present, {
+                const typed = body.message?.text;
+                const speakers = await nextSpeakers(turn.type, present, rules, {
                     said: { typed: typeof typed === 'string' ? typed : '', up },
                     talkativeness: people => talkativenessOf(lib, people),
                 });
@@ -217,8 +207,8 @@ export class Round extends EventEmitter {
                 await this.#storeWithoutReply(turn, this.stopped ? 'stopped' : present.people.length ? 'nobody_chosen' : 'nobody_present');
                 return false;
             }
-            body.character_avatar = first.avatar;
-            turn.speaker = await this.#named(first.avatar);
+            body.speaker = String(first.id);
+            turn.speaker = await this.#named(first.id);
             this.waiting = waiting;
             return true;
         } catch (error) {
@@ -244,10 +234,11 @@ export class Round extends EventEmitter {
      * @param {boolean} several
      * @returns {Promise<() => AsyncIterable<Record<string, any>>>}
      */
-    async #lineAbove(turn, { store: { chats }, tree }, several) {
+    async #lineAbove(turn, chat, several) {
+        const { store: { chats }, tree } = chat;
         const { body } = turn.request;
         const at = textOr(body.node_id);
-        const unsent = [...messagesOf(body.first_message), ...messagesOf(body.page_messages)].reverse();
+        const greeting = at === null ? await greetingShown(chat, body.greeting) : null;
         let replaced = 0;
         if (turn.type === 'regenerate' && at !== null) {
             /** @type {Record<string, any> | undefined} */
@@ -261,31 +252,37 @@ export class Round extends EventEmitter {
             if (replaced === 0) turn.type = body.type = 'normal';
         }
         return async function* () {
-            yield* unsent;
+            if (greeting) yield greeting;
             if (at === null) return;
             let passed = 0;
             for await (const message of chats.lineUp({ tree, at })) if (passed++ >= replaced) yield message;
         };
     }
 
-    /** @param {import('./chat-request.js').ChatContext} chat */
-    async #readSettings(chat) {
-        const { directories } = this.asked.user;
-        const answers = resolveSettingsFor(directories, await settingsContextOf(directories, { ...this.owner, chat }), AUTOMATIC_SETTINGS);
+    /**
+     * @param {import('./chat-request.js').ChatContext} chat
+     * @param {import('./held.js').Point} point
+     * @returns {Promise<import('./present.js').ReplyRules>}
+     */
+    async #readSettings(chat, point) {
+        const answers = resolveSettingsFor(chat.directories, await chatSettings(chat, point), [...AUTOMATIC_SETTINGS, ...REPLY_RULE_SETTINGS]);
         const [swipes, minimum, blocked, threshold, continues] = AUTOMATIC_SETTINGS.map(name => /** @type {any} */ (answers[name]?.value));
         const tokens = Number(continues?.target_length ?? 400);
         this.automatic = {
             swipe: swipes === true ? { minimum: Number(minimum ?? 0), blocked: Array.isArray(blocked) ? blocked.map(String) : [], threshold: Number(threshold ?? 2) } : null,
             continueTo: continues?.enabled === true && tokens > 0 ? { tokens, chatCompletions: continues.allow_chat_completions === true } : null,
         };
+        return replyRulesOf(answers);
     }
 
-    /** @param {string} avatar */
-    async #named(avatar) {
-        const known = this.turns.find(({ speaker }) => speaker?.avatar === avatar)?.speaker;
+    /** @param {bigint} speaker */
+    async #named(speaker) {
+        const id = String(speaker);
+        const known = this.turns.find(turn => turn.speaker?.id === id)?.speaker;
         if (known) return known;
         const { lib } = await requestStore(this.asked);
-        return { avatar, name: (await presentIn(lib, { avatar })).title };
+        const { avatar, name } = /** @type {import('./present.js').Person} */ ((await presentAt(lib, null, { speaker })).speaker);
+        return { id, avatar, name };
     }
 
     /**
@@ -326,24 +323,24 @@ export class Round extends EventEmitter {
         const reply = entry.persisted;
         // A reply that waits for the page's tools isn't over.
         if (!reply && body.client_tools?.length) return null;
-        const next = (/** @type {string} */ nextType, /** @type {string} */ avatar, /** @type {string} */ nodeId) => ({
+        const next = (/** @type {string} */ nextType, /** @type {string} */ speaker, /** @type {string} */ nodeId) => ({
             type: nextType,
-            body: { ...Object.fromEntries(EVERY_TURN.filter(key => key in body).map(key => [key, body[key]])), character_avatar: avatar, node_id: nodeId },
+            body: { ...Object.fromEntries(EVERY_TURN.filter(key => key in body).map(key => [key, body[key]])), speaker, node_id: nodeId },
         });
         const { swipe, continueTo } = this.automatic;
         // Not from the request: the backends put their own in place of its body.
-        const avatar = turn.speaker?.avatar;
-        if (reply && avatar) {
+        const speaker = turn.speaker?.id;
+        if (reply && speaker) {
             // Every such reply may be unwanted, so without a page to stop it there would be no end.
-            if (swipe && response.readToEnd && isUnwantedReply(reply.mes, swipe)) return next('swipe', avatar, reply.node_id);
+            if (swipe && response.readToEnd && isUnwantedReply(reply.mes, swipe)) return next('swipe', speaker,reply.node_id);
             const added = type === 'continue' ? reply.mes.slice(before.length) : reply.mes;
             const tokens = /** @type {any} */ (reply.extra)?.text_token_count;
             const continues = continueTo && (continueTo.chatCompletions || response.getHeader('X-ST-Connection') !== 'openai');
-            if (continues && added.trim().length > TOO_SHORT_TO_CONTINUE && typeof tokens === 'number' && tokens < continueTo.tokens) return next('continue', avatar, reply.node_id);
+            if (continues && added.trim().length > TOO_SHORT_TO_CONTINUE && typeof tokens === 'number' && tokens < continueTo.tokens) return next('continue', speaker,reply.node_id);
         }
         const under = reply?.node_id ?? after;
         const waited = under === null ? undefined : this.waiting.shift();
-        return waited === undefined ? null : next('normal', waited.avatar, /** @type {string} */ (under));
+        return waited === undefined ? null : next('normal', String(waited.id),/** @type {string} */ (under));
     }
 
     /**
@@ -355,7 +352,7 @@ export class Round extends EventEmitter {
         const turn = await openReplyTurn(request, express);
         if (!turn) return;
         const { chat, prompt, userMessage } = turn;
-        if (userMessage && !await storeUserMessage(express, { chat, anchorNodeId: prompt.nodeId ?? null, ref: request.body.user_message_ref, message: userMessage })) return;
+        if (userMessage && !await storeUserMessage(express, { chat, anchorNodeId: prompt.nodeId ?? null, ref: request.body.message_ref, message: userMessage })) return;
         response.send(withStoredMessages({ no_reply: why }, express));
     }
 
@@ -375,12 +372,12 @@ export class Round extends EventEmitter {
 /**
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @param {import('./present.js').Person[]} people
- * @returns {Promise<Map<string, number>>}
+ * @returns {Promise<Map<bigint, number>>}
  */
 async function talkativenessOf(lib, people) {
     const cards = await lib.cardsWith(people.map(person => person.id), ['extensions.talkativeness']);
     const stated = cards.map(each => parseFloat(each?.card.data?.extensions?.talkativeness));
-    return new Map(people.flatMap((person, i) => (Number.isNaN(stated[i]) ? [] : [[person.avatar, stated[i]]])));
+    return new Map(people.flatMap((person, i) => (Number.isNaN(stated[i]) ? [] : [[person.id, stated[i]]])));
 }
 
 /**

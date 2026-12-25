@@ -1,12 +1,8 @@
 import { getStringHash } from '../public/scripts/hash-utils.js';
-import { settingsContextOf } from './settings-reads.js';
 import { countingKey, tokenizerStateFor } from './connection-counts.js';
 import { openTokenizer } from './endpoints/tokenizers-current.js';
-import { firstMessageState } from './first-message-state.js';
-import { extraOf, shownFirstMessages, targetsOf } from './message-counts.js';
-import { requestStore } from './user-stores.js';
-import { chatContext } from './chat-request.js';
-import { sentMacroValues } from './message-macros.js';
+import { extraOf, targetsOf } from './message-counts.js';
+import { chatContext, chatSettings } from './chat-request.js';
 
 export const COUNTING_AT_ONCE = 4;
 const PUSH_EVERY_MS = 100;
@@ -22,7 +18,6 @@ export const MESSAGE_COUNTS_EVENT = 'message-counts';
 
 /** @typedef {{ count: number, hash: number, key: string } | { waiting: string }} CountRecord */
 /** @typedef {{ node_id: string, hash: number, key: string, count: number }} PushedCount */
-/** @typedef {{ avatar?: string | null, groupId?: string | null }} Owner */
 
 /**
  * @param {import('./token-count-store.js').StoredCounter} counter
@@ -193,62 +188,23 @@ export async function countForPage(store, counting, sources, { pushStored = fals
 }
 
 /**
- * @param {import('./users.js').UserDirectoryList} directories
- * @param {import('./user-stores.js').UserStore} store
- * @param {Owner} owner
- * @param {import('./message-counts.js').CountSources} sources
+ * Gives each message its cached count (`Counting.known`) or `token_count_waiting`, without waiting: the count is pushed
+ * once computed.
+ * @param {import('./chat-request.js').ChatContext} chat
+ * @param {import('./message-counts.js').CountSources} sources `extra` of each is replaced in place
  * @param {{ pushStored?: boolean }} [options]
  * @returns {Promise<Record<string, CountRecord>>}
  */
-async function countFor(directories, store, owner, sources, options) {
-    const context = await settingsContextOf(directories, { avatar: owner.avatar ?? null, groupId: owner.groupId ?? null });
-    const counting = await openCounting(directories, context);
-    return counting ? countForPage(store, counting, { avatar: owner.avatar ?? null, ...sources }, options) : {};
-}
-
-/**
- * Non-blocking count: each message gets its cached count (`Counting.known`) or `token_count_waiting`, and the count is
- * pushed once computed.
- * @param {import('./users.js').UserDirectoryList} directories
- * @param {import('./user-stores.js').UserStore} store
- * @param {Owner} owner
- * @param {Record<string, any>[]} messages `extra` is replaced in place
- */
-export async function countMessagesLater(directories, store, owner, messages) {
-    await countFor(directories, store, owner, { messages });
-}
-
-/**
- * @param {import('express').Request} request
- * @param {Owner} owner
- * @param {import('./message-counts.js').CountSources} sources
- * @returns {Promise<Record<string, CountRecord>>}
- */
-export async function countSent(request, owner, sources) {
-    return countFor(request.user.directories, await requestStore(request), owner, sources);
-}
-
-/**
- * `firstMessageState` plus token counts and `first_message_macros`.
- * @param {import('./users.js').UserDirectoryList} directories
- * @param {Parameters<typeof firstMessageState>[0] & { owner: Owner }} p `owner`: the chat's character or group
- */
-export async function countedFirstMessageState(directories, p) {
-    const state = await firstMessageState(p);
-    const swipes = shownFirstMessages(state);
-    const owner = { avatar: p.owner.avatar ?? null, groupId: p.owner.groupId ?? null };
-    const [, values] = await Promise.all([
-        countFor(directories, p.store, owner, { swipes }),
-        sentMacroValues(directories, owner, { swipes }),
-    ]);
-    return values ? { ...state, first_message_macros: values } : state;
+export async function countInChat(chat, sources, options) {
+    const counting = await openCounting(chat.directories, await chatSettings(chat));
+    return counting ? countForPage(chat.store, counting, sources, options) : {};
 }
 
 /**
  * @param {import('./chat-request.js').ChatContext} chat
  * @param {unknown[]} nodeIds
  */
-async function storedMessages(chat, nodeIds) {
+export async function storedMessages(chat, nodeIds) {
     const ids = [...new Set(nodeIds.filter(id => typeof id === 'string' && id !== ''))].map(String);
     const chatMessages = await Promise.all(ids.map(id => chat.store.chats.displayedMessage(chat.tree, id)));
     return chatMessages.flatMap((message, i) => (message ? [{ ...message, node_id: ids[i] }] : []));
@@ -256,25 +212,12 @@ async function storedMessages(chat, nodeIds) {
 
 /**
  * @param {import('express').Request} request
- * @param {import('./chat-request.js').ChatContext} chat
- * @param {unknown[]} nodeIds
- * @returns {Promise<Record<string, CountRecord> | undefined>}
- */
-export async function storedMessageCounts(request, chat, nodeIds) {
-    const messages = await storedMessages(chat, nodeIds);
-    if (!messages.length) return undefined;
-    const records = await countFor(request.user.directories, chat.store, chat, { messages });
-    return Object.keys(records).length ? records : undefined;
-}
-
-/**
- * @param {import('express').Request} request
- * @param {{ avatar: unknown, group: unknown }} owner
+ * @param {unknown} history
  * @param {unknown[]} nodeIds
  */
-export async function pushStoredCounts(request, owner, nodeIds) {
-    const chat = await chatContext(request, owner);
+export async function pushStoredCounts(request, history, nodeIds) {
+    const chat = await chatContext(request, history);
     if (!chat) return;
     const messages = await storedMessages(chat, nodeIds);
-    if (messages.length) await countFor(request.user.directories, chat.store, chat, { messages }, { pushStored: true });
+    if (messages.length) await countInChat(chat, { messages }, { pushStored: true });
 }
