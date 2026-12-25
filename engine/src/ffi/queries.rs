@@ -977,6 +977,18 @@ pub fn world_query(op: &str, a: &Obj) -> Result<TreeQuery> {
                 s.chat_query(|v| Ok(Js::Num(h::entry_change_count(v, entry)? as f64)))
             })
         }
+        "items" => {
+            let (entity, list, after, before, limit) = (
+                req_integer(a, "entity")?,
+                req_integer(a, "list")?,
+                opt_integer(a, "after")?,
+                opt_integer(a, "before")?,
+                req_integer(a, "limit")? as usize,
+            );
+            Box::new(move |s| {
+                s.chat_query(|v| b::items_page(v, entity, list, after, before, limit))
+            })
+        }
         "itemPositions" => {
             let (entity, list, items) = (
                 req_integer(a, "entity")?,

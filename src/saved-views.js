@@ -582,10 +582,10 @@ export function createRecords(lib, { owner, key, name, view, position }) {
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @param {bigint} owner
  * @param {{ after?: number | null, before?: number, limit: number }} at
- * @returns {Promise<{ entries: { id: bigint, position: number }[], more: boolean }>}
+ * @returns {Promise<{ items: { id: bigint, position: number }[], more: boolean }>}
  */
 export function viewPositions(lib, owner, { after = null, before, limit }) {
-    return lib.store.worldQuery('entries', { book: owner, ...(after === null ? {} : { after }), ...(before === undefined ? {} : { before }), limit });
+    return lib.store.worldQuery('items', { entity: owner, list: VIEWS, ...(after === null ? {} : { after }), ...(before === undefined ? {} : { before }), limit });
 }
 
 /** @param {{ root: string }} directories */
@@ -612,14 +612,14 @@ export async function listSavedViews(directories, { contains = '', after = null,
     let more = false;
     if (!needle) {
         const page = await viewPositions(lib, owner, { after, limit: take });
-        kept = page.entries;
+        kept = page.items;
         more = page.more;
     } else {
         let from = after;
         for (;;) {
             const page = await viewPositions(lib, owner, { after: from, limit: NAME_SCAN_PAGE });
-            const names = await lib.entities(page.entries.map(e => e.id), { fields: [FIELD.name], lists: [] });
-            for (const [i, e] of page.entries.entries()) {
+            const names = await lib.entities(page.items.map(e => e.id), { fields: [FIELD.name], lists: [] });
+            for (const [i, e] of page.items.entries()) {
                 const name = names[i]?.values.find(v => v.field === FIELD.name)?.text ?? '';
                 if (!foldName(name).includes(needle)) continue;
                 if (kept.length === take) {
@@ -628,8 +628,8 @@ export async function listSavedViews(directories, { contains = '', after = null,
                 }
                 kept.push(e);
             }
-            if (more || !page.more || page.entries.length === 0) break;
-            from = page.entries[page.entries.length - 1].position;
+            if (more || !page.more) break;
+            from = page.items[page.items.length - 1].position;
         }
     }
     const stored = (await storedViews(lib, kept.map(e => e.id))).filter(s => s !== null);
@@ -667,8 +667,8 @@ export async function createSavedView(directories, { name, view }) {
     const canonical = /** @type {Record<string, unknown>} */ (view);
     await lane(lib, async () => {
         const owner = await viewOwner(lib);
-        const last = owner === null ? null : (await lib.store.worldQuery('numbers', { book: owner })).lastPosition;
-        const { records } = createRecords(lib, { owner, key, name, view: canonical, position: (last ?? 0) + POSITION_GAP });
+        const [last] = owner === null ? [] : (await viewPositions(lib, owner, { before: Number.MAX_SAFE_INTEGER, limit: 1 })).items;
+        const { records } = createRecords(lib, { owner, key, name, view: canonical, position: (last?.position ?? 0) + POSITION_GAP });
         await lib.store.commit(records);
     });
     savedViewsEvents.emit('changed', (await userStore(directories)).handle);
@@ -743,7 +743,7 @@ export async function moveSavedView(directories, id, { anchor, side }) {
         if (vid === aid) return 'unchanged';
         const [at, from] = await lib.store.worldQuery('itemPositions', { entity: owner, list: VIEWS, items: [aid, vid] });
         if (at === null || from === null) return 'missing';
-        const near = (await viewPositions(lib, owner, side === 'after' ? { after: at, limit: 2 } : { before: at, limit: 2 })).entries;
+        const near = (await viewPositions(lib, owner, side === 'after' ? { after: at, limit: 2 } : { before: at, limit: 2 })).items;
         if (near[0]?.id === vid) return 'unchanged';
         const neighbour = near.find(e => e.id !== vid);
         let position;
@@ -764,9 +764,9 @@ export async function moveSavedView(directories, id, { anchor, side }) {
         let after = null;
         for (;;) {
             const page = await viewPositions(lib, owner, { after, limit: 1000 });
-            pushAll(all, page.entries);
-            if (!page.more || page.entries.length === 0) break;
-            after = page.entries[page.entries.length - 1].position;
+            pushAll(all, page.items);
+            if (!page.more) break;
+            after = page.items[page.items.length - 1].position;
         }
         const order = all.filter(e => e.id !== vid).map(e => e.id);
         const ai = order.indexOf(aid);
