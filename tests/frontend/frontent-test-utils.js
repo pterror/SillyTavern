@@ -137,11 +137,12 @@ export async function openCharactersPage(page) {
  * Creates characters over the API, without telling the page's own code.
  * @param {import('@playwright/test').Page} page
  * @param {string[]} names
- * @param {{ greetings?: string[] }} [options]
+ * @param {{ greetings?: string[], fields?: Record<string, string> }} [options] `fields`: others of the form
+ *   /api/characters/create takes
  * @returns {Promise<string[]>} their ids
  */
-export function createCharacters(page, names, { greetings = [] } = {}) {
-    return page.evaluate(async ({ names, greetings }) => {
+export function createCharacters(page, names, { greetings = [], fields = {} } = {}) {
+    return page.evaluate(async ({ names, greetings, fields }) => {
         const headers = window['stTest'].context().getRequestHeaders({ omitContentType: true });
         const ids = [];
         for (const name of names) {
@@ -149,12 +150,13 @@ export function createCharacters(page, names, { greetings = [] } = {}) {
             form.set('ch_name', name);
             form.set('first_mes', greetings[0] ?? '');
             for (const text of greetings.slice(1)) form.append('alternate_greetings', text);
+            for (const [field, value] of Object.entries(fields)) form.set(field, value);
             const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
             if (!response.ok) throw new Error(`create failed: ${response.status}`);
             ids.push((await response.json()).character);
         }
         return ids;
-    }, { names, greetings });
+    }, { names, greetings, fields });
 }
 
 /**
@@ -320,6 +322,17 @@ export const messagesIn = page => messagesTab(page).getByRole('feed', { name: 'M
 export const chatBox = page => messagesTab(page).getByRole('textbox', { name: 'Message', exact: true });
 
 /**
+ * Types a message and sends it with Enter.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} text
+ */
+export async function say(page, text) {
+    await chatBox(page).click();
+    await page.keyboard.type(text);
+    await page.keyboard.press('Enter');
+}
+
+/**
  * What an editor holds; macros and markup are drawn as something else.
  * @param {import('@playwright/test').Locator} content its `.cm-content`
  * @returns {Promise<string>}
@@ -365,6 +378,25 @@ export async function goToLine(page, characters, messages) {
     }, { characters, messages });
     await expect(messagesIn(page)).toHaveCount(messages.length + 1);
     return ids;
+}
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {string} character id
+ * @returns {Promise<any[]>} the messages up to the last point with the character, as `Message` in @st/chats/protocol
+ */
+export function storedLine(page, character) {
+    return page.evaluate(async (character) => {
+        const headers = window['stTest'].context().getRequestHeaders();
+        const query = async (type, payload) => {
+            const answer = await (await fetch(`/api/ui/${type}`, { method: 'POST', headers, body: JSON.stringify(payload) })).json();
+            if (!answer.ok) throw new Error(`${type}: ${answer.error}`);
+            return answer.value;
+        };
+        const last = await query('states.last', { character });
+        if (last === null || last.at === null) return [];
+        return (await query('messages.read', { history: last.history, at: last.at, limit: 200 })).messages.reverse();
+    }, character);
 }
 
 /** The character that every new account has. @param {import('@playwright/test').Page} page @returns {Promise<string>} its id */

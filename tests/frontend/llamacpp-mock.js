@@ -1,6 +1,5 @@
 import http from 'node:http';
-import { expect } from './fixtures.js';
-import { connectWith, openCharactersPage, setTextStreaming } from './frontent-test-utils.js';
+import { connectWith, createCharacters, setTextStreaming } from './frontent-test-utils.js';
 
 /**
  * @typedef {object} LlamaCppMockState
@@ -88,35 +87,11 @@ export function startLlamaCpp({ model = 'mock-llamacpp-model', reply = n => `Moc
  * @param {string} name
  * @param {string} [greeting]
  * @param {string} [other] a second greeting
+ * @returns {Promise<string>} its id
  */
-export function createCharacter(page, name, greeting = 'Hello.', other) {
-    return page.evaluate(async ({ name, greeting, other }) => {
-        // @ts-ignore
-        const headers = stTest.context().getRequestHeaders({ omitContentType: true });
-        const form = new FormData();
-        form.set('ch_name', name);
-        form.set('first_mes', greeting);
-        if (other !== undefined) form.set('alternate_greetings', other);
-        const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
-        if (!response.ok) throw new Error(`create failed: ${response.status}`);
-        return response.text();
-    }, { name, greeting, other });
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} avatar
- */
-export async function openCharacter(page, avatar) {
-    await openCharactersPage(page);
-    await page.evaluate(async (avatar) => {
-        // @ts-ignore
-        await stTest.context().getCharacters();
-        const { selectCharacterByAvatar } = await import('/script.js');
-        await selectCharacterByAvatar(avatar);
-    }, avatar);
-    await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar, { timeout: 10000 });
-    await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
+export async function createCharacter(page, name, greeting = 'Hello.', other) {
+    const [id] = await createCharacters(page, [name], { greetings: other === undefined ? [greeting] : [greeting, other] });
+    return id;
 }
 
 /**

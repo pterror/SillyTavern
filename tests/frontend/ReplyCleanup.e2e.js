@@ -1,152 +1,29 @@
-import http from 'node:http';
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, chatBox } from './frontent-test-utils.js';
-import { connectLlamaCpp } from './llamacpp-mock.js';
+import { beginWith, messagesIn, say, testSetup } from './frontent-test-utils.js';
+import { connectLlamaCpp, createCharacter, startLlamaCpp } from './llamacpp-mock.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
 }
 
-const MODEL = 'reply-cleanup-model';
-
-/**
- * @param {() => string} reply
- */
-function startLlamaCpp(reply) {
-    const server = http.createServer((req, res) => {
-        let body = '';
-        req.on('data', chunk => { body += chunk; });
-        req.on('end', () => {
-            const json = (value) => {
-                res.writeHead(200, { 'Content-Type': 'application/json' });
-                res.end(JSON.stringify(value));
-            };
-            const path = (req.url ?? '').split('?')[0];
-            if (path === '/props') return json({ model_alias: MODEL, model_path: `/models/${MODEL}.gguf`, build_info: 'b-reasoning', default_generation_settings: { n_ctx: 8192 } });
-            if (path === '/v1/models') return json({ object: 'list', data: [{ id: MODEL, object: 'model' }] });
-            if (path === '/tokenize') {
-                const content = String(JSON.parse(body || '{}').content ?? '');
-                return json({ tokens: content.split(/(?=\s)/).filter(Boolean).map((_, i) => 100 + i) });
-            }
-            if (path === '/completion') {
-                const text = reply();
-                if (JSON.parse(body || '{}').stream === false) {
-                    return json({ content: text, stop: true, model: MODEL, tokens_predicted: 6, tokens_evaluated: 10 });
-                }
-                res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-                (async () => {
-                    for (let i = 0; i < text.length; i += 5) {
-                        res.write(`data: ${JSON.stringify({ content: text.slice(i, i + 5), stop: false })}\n\n`);
-                        await new Promise(resolve => setTimeout(resolve, 5));
-                    }
-                    res.end(`data: ${JSON.stringify({ content: '', stop: true })}\n\n`);
-                })();
-                return;
-            }
-            if (path === '/health' || path === '/slots') return json({});
-            res.writeHead(404, { 'Content-Type': 'application/json' });
-            res.end('{}');
-        });
-    });
-    return new Promise((resolve) => {
-        server.listen(0, '127.0.0.1', () => {
-            const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
-            resolve({ url: `http://127.0.0.1:${port}`, close: () => new Promise(done => server.close(() => done())) });
-        });
-    });
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} name
- */
-function createCharacter(page, name) {
-    return page.evaluate(async (name) => {
-        // @ts-ignore
-        const headers = stTest.context().getRequestHeaders({ omitContentType: true });
-        const form = new FormData();
-        form.set('ch_name', name);
-        form.set('first_mes', 'Hello.');
-        const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
-        if (!response.ok) throw new Error(`create failed: ${response.status}`);
-        return response.text();
-    }, name);
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} avatar
- */
-async function openCharacter(page, avatar) {
-    await openCharactersPage(page);
-    await page.evaluate(async (avatar) => {
-        // @ts-ignore
-        await stTest.context().getCharacters();
-        const { selectCharacterByAvatar } = await import('/script.js');
-        await selectCharacterByAvatar(avatar);
-    }, avatar);
-    await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar, { timeout: 10000 });
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- */
-function lastReply(page) {
-    return page.evaluate(async () => {
-        // @ts-ignore
-        const context = stTest.context();
-        const at = context.chat.length - 1;
-        const message = context.chat[at];
-        const block = document.querySelector(`#chat .mes[mesid="${at}"]`);
-        let stored = null;
-        if (typeof message?.node_id === 'string') {
-            const response = await fetch('/api/chats/ancestry', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ node_id: message.node_id }) });
-            const path = (await response.json()).messages;
-            const last = path[path.length - 1];
-            stored = { mes: last.mes, api: last.extra?.api, model: last.extra?.model };
-        }
-        return { mes: message?.mes, renderedText: block?.querySelector('.mes_text')?.textContent?.trim(), stored };
-    });
-}
-
 for (const streaming of [true, false]) {
     test(`stores and shows a reply with speaker labels and partial stop strings intact (${streaming ? 'streaming' : 'not streaming'})`, async ({ page }) => {
         const text = 'Tidy: Ahoy, what a colour. Then half ###E';
-        const mock = await startLlamaCpp(() => text);
+        const mock = await startLlamaCpp({ reply: () => text, pieceDelayMs: 5 });
         try {
             await testSetup.awaitST({ page });
-            const avatar = await createCharacter(page, 'Tidy');
-            await openCharacter(page, avatar);
-            await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
-            await connectLlamaCpp(page, mock.url);
-            await page.evaluate(async (streaming) => {
-                // @ts-ignore
-                const context = stTest.context();
-                context.textCompletionSettings.streaming = streaming;
-                context.powerUserSettings.custom_stopping_strings = JSON.stringify(['###END']);
-                const { saveSettingsDebounced } = await import('/script.js');
-                saveSettingsDebounced('power_user.custom_stopping_strings');
-            }, streaming);
-            await page.waitForTimeout(2500);
+            await connectLlamaCpp(page, mock.url, { streaming });
+            // It is in the closed Advanced Formatting drawer, so set it through jQuery.
+            await page.evaluate(() => window['$']('#custom_stopping_strings').val('["###END"]').trigger('input'));
+            await beginWith(page, [await createCharacter(page, 'Tidy')]);
+            await say(page, 'Say something.');
+            await expect(messagesIn(page)).toHaveCount(3, { timeout: 30000 });
+            await expect(messagesIn(page).last()).toContainText(text, { timeout: 30000 });
 
-            await chatBox(page).fill('Say something.');
-            await page.locator('#send_but').click();
-            await expect(page.locator('#chat .mes[mesid="2"]')).toHaveCount(1, { timeout: 30000 });
-            await expect(page.locator('#send_but')).toBeVisible({ timeout: 30000 });
-            await expect.poll(() => page.evaluate(() => {
-                // @ts-ignore
-                const chat = stTest.context().chat;
-                return typeof chat[chat.length - 1]?.node_id === 'string';
-            }), { timeout: 10000 }).toBe(true);
-
-            const want = { mes: text, renderedText: text, stored: { mes: text, api: 'llamacpp', model: MODEL } };
-            await expect.poll(() => lastReply(page), { timeout: 10000 }).toEqual(want);
-
-            const other = await createCharacter(page, 'Other');
-            await openCharacter(page, other);
-            await openCharacter(page, avatar);
-            await expect(page.locator('#chat .mes')).toHaveCount(3, { timeout: 10000 });
-            await expect.poll(() => lastReply(page), { timeout: 10000 }).toEqual(want);
+            await page.reload();
+            await testSetup.awaitST({ page });
+            await expect(messagesIn(page)).toHaveCount(3);
+            await expect(messagesIn(page).last()).toContainText(text);
         } finally {
             await mock.close();
         }

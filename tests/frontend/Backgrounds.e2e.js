@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, windowTabs, newTabButton } from './frontent-test-utils.js';
+import { createCharacters, goToLine, testSetup, windowTabs, newTabButton } from './frontent-test-utils.js';
+import { connectLlamaCpp, startLlamaCpp } from './llamacpp-mock.js';
 
 /** @param {import('@playwright/test').Page} page */
 const backgroundsPage = page => page.locator('.page-tab[data-page="backgrounds"]:not([hidden])');
@@ -76,26 +77,12 @@ async function choose(page, name, option) {
 }
 
 /**
- * Creates a character and opens its chat.
+ * Creates a character and goes to a line with it.
  * @param {import('@playwright/test').Page} page
  * @param {string} name
  */
 async function openNewChat(page, name) {
-    const avatar = await page.evaluate(async (name) => {
-        // @ts-ignore
-        const headers = stTest.context().getRequestHeaders({ omitContentType: true });
-        const form = new FormData();
-        form.set('ch_name', name);
-        form.set('first_mes', 'Hello.');
-        return (await fetch('/api/characters/create', { method: 'POST', headers, body: form })).text();
-    }, name);
-    await page.evaluate(async (avatar) => {
-        // @ts-ignore
-        await stTest.context().getCharacters();
-        // @ts-ignore
-        await stTest.context().openCharacterChat(avatar);
-    }, avatar);
-    await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
+    await goToLine(page, await createCharacters(page, [name], { greetings: ['Hello.'] }), [{ text: 'Where are we?' }]);
 }
 
 /**
@@ -263,7 +250,7 @@ test.describe('Backgrounds page', () => {
         await expect(systemThumb(page, users)).toHaveAttribute('aria-current', 'true');
         await chatTab.click();
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${characters}`);
-        await tabs(page).filter({ hasText: 'New tab' }).click();
+        await tabs(page).filter({ hasText: 'New tab' }).last().click();
         await expect.poll(() => currentBackground(page)).toContain(`backgrounds/${users}`);
     });
 
@@ -282,7 +269,26 @@ test.describe('Backgrounds page', () => {
         expect(await currentBackground(page)).toBe(before);
     });
 
-    test('Show lists the backgrounds of a folder, added one by one or picked together', async ({ page }) => {
+    test('Auto-select picks the background the model names for the messages of the tab used last', async ({ page }) => {
+        let named = '';
+        const mock = await startLlamaCpp({ reply: () => named });
+        try {
+            await connectLlamaCpp(page, mock.url);
+            await openNewChat(page, 'Scout');
+            await openPage(page);
+            const file = await anotherBackground(page);
+            named = file.replace(/\.[^.]+$/, '');
+            await backgroundsPage(page).getByRole('button', { name: 'Auto-select', exact: true }).click();
+            await expect(systemThumb(page, file)).toHaveAttribute('aria-current', 'true', { timeout: 20000 });
+            const prompt = mock.log.find(entry => entry.url.startsWith('/completion'))?.body.prompt;
+            expect(prompt).toContain('Where are we?');
+            expect(prompt).toContain(`- ${named}`);
+        } finally {
+            await mock.close();
+        }
+    });
+
+    test('Show lists the backgrounds of a folder,added one by one or picked together', async ({ page }) => {
         await openPage(page);
         const folder = 'E2E folder';
         await backgroundsPage(page).getByRole('button', { name: 'Folders', exact: true }).click();

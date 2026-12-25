@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { test, expect } from './fixtures.js';
-import { testSetup, chatBox, connectWith, setTextStreaming } from './frontent-test-utils.js';
-import { createCharacter, openCharacter } from './llamacpp-mock.js';
+import { beginWith, connectWith, messagesIn, say, setTextStreaming, storedLine, testSetup } from './frontent-test-utils.js';
+import { createCharacter } from './llamacpp-mock.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -44,9 +44,6 @@ for (const type of ['koboldcpp', 'generic']) {
         const mock = await startCompletionsServer();
         try {
             await testSetup.awaitST({ page });
-            const avatar = await createCharacter(page, `ReplyModel-${type}`);
-            await openCharacter(page, avatar);
-
             await connectWith(page, {
                 main_api: 'textgenerationwebui',
                 'textgenerationwebui_settings.type': type,
@@ -56,17 +53,11 @@ for (const type of ['koboldcpp', 'generic']) {
             // @ts-ignore
             await expect.poll(() => page.evaluate(() => stTest.context().onlineStatus), { timeout: 15000 }).toBe(MODEL);
 
-            await chatBox(page).fill('Question');
-            await page.locator('#send_but').click();
-            await expect(page.locator('#chat .mes[mesid="2"] .mes_text')).toContainText('A reply.', { timeout: 30000 });
-
-            const stored = await page.evaluate(async (avatar) => {
-                // @ts-ignore
-                const headers = stTest.context().getRequestHeaders();
-                const opened = await (await fetch('/api/chats/open', { method: 'POST', headers, body: JSON.stringify({ avatar_url: avatar }) })).json();
-                return opened.messages?.[2]?.extra ?? null;
-            }, avatar);
-            expect(stored).toMatchObject({ api: type, model: MODEL });
+            const character = await createCharacter(page, `ReplyModel-${type}`);
+            await beginWith(page, [character]);
+            await say(page, 'Question');
+            await expect(messagesIn(page).last()).toContainText('A reply.', { timeout: 30000 });
+            await expect.poll(async () => (await storedLine(page, character)).at(-1)?.extra).toMatchObject({ api: type, model: MODEL });
         } finally {
             await mock.close();
         }

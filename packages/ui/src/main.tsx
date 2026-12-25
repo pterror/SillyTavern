@@ -124,7 +124,7 @@ import { characterActions, characterCommands, characterInUse } from './character
 import type { OpenedHow } from './character-actions.ts';
 import { characterDeletion } from './character-deletion.tsx';
 import type { OldDeletion } from './character-deletion.tsx';
-import { chatCommands, chatOpening, chatPages, chatPorts } from './chats.ts';
+import { chatCommands, chatOpening, chatPages, chatPorts, quietReply } from './chats.ts';
 import type { OldChats } from './chats.ts';
 import { createSeen } from './swipes-seen.ts';
 import { Activations } from '@st/activations/page';
@@ -222,7 +222,6 @@ export type StartOptions = {
     // Session old code acts for: the last active chat tab's, or `home` while there is no chat tab.
     oldSession: () => string;
     t: (text: string | Text, key?: string) => string;
-    quietPrompt: (prompt: string) => Promise<string>;
     swipes: OldPage;
     activations: ActivationsOldPage;
     replies: RepliesOldPage;
@@ -693,7 +692,7 @@ export function start(options: StartOptions) {
         body: () =>
             toElement(
                 viewOf(Backgrounds, {
-                    quietPrompt: options.quietPrompt,
+                    quietPrompt: quietReply(useTab().client, options.chats),
                     prepare: videoAsImage,
                     levels: [viewOf(ChatTarget, { home: pageWindow.home }), viewOf(PageLevels, {})],
                     thumbnailSize: viewOf(NamedSetting, { setting: 'theme/thumbnail_size' }),

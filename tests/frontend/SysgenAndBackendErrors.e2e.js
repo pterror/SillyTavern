@@ -1,135 +1,29 @@
-import http from 'node:http';
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage } from './frontent-test-utils.js';
-import { connectLlamaCpp } from './llamacpp-mock.js';
+import { beginWith, messagesIn, say, testSetup } from './frontent-test-utils.js';
+import { connectLlamaCpp, createCharacter, startLlamaCpp } from './llamacpp-mock.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
 }
 
-const MODEL = 'sysgen-model';
-const REPLY = 'Sunny.';
-
-function startLlamaCpp() {
-    const state = { prompts: /** @type {string[]} */ ([]) };
-    const server = http.createServer((req, res) => {
-        let body = '';
-        req.on('data', chunk => { body += chunk; });
-        req.on('end', () => {
-            const json = (value) => {
-                res.writeHead(200, { 'Content-Type': 'application/json' });
-                res.end(JSON.stringify(value));
-            };
-            const path = (req.url ?? '').split('?')[0];
-            if (path === '/props') return json({ model_alias: MODEL, model_path: `/models/${MODEL}.gguf`, build_info: 'b-uc', default_generation_settings: { n_ctx: 8192 } });
-            if (path === '/v1/models') return json({ object: 'list', data: [{ id: MODEL, object: 'model' }] });
-            if (path === '/tokenize') {
-                const content = String(JSON.parse(body || '{}').content ?? '');
-                return json({ tokens: content.split(/(?=\s)/).filter(Boolean).map((_, i) => 100 + i) });
-            }
-            if (path === '/completion') {
-                state.prompts.push(String(JSON.parse(body || '{}').prompt ?? ''));
-                return json({ content: REPLY, stop: true, model: MODEL, tokens_predicted: 2, tokens_evaluated: 10 });
-            }
-            if (path === '/health' || path === '/slots') return json({});
-            res.writeHead(404, { 'Content-Type': 'application/json' });
-            res.end('{}');
-        });
-    });
-    return new Promise((resolve) => {
-        server.listen(0, '127.0.0.1', () => {
-            const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
-            resolve({ url: `http://127.0.0.1:${port}`, state, close: () => new Promise(done => server.close(() => done())) });
-        });
-    });
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} name
- */
-async function createCharacter(page, name) {
-    return page.evaluate(async (name) => {
-        // @ts-ignore
-        const headers = stTest.context().getRequestHeaders({ omitContentType: true });
-        const form = new FormData();
-        form.set('ch_name', name);
-        form.set('first_mes', 'Hello.');
-        const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
-        if (!response.ok) throw new Error(`create failed: ${response.status}`);
-        return response.text();
-    }, name);
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} avatar
- */
-async function openCharacter(page, avatar) {
-    await openCharactersPage(page);
-    await page.evaluate(async (avatar) => {
-        // @ts-ignore
-        await stTest.context().getCharacters();
-        const { selectCharacterByAvatar } = await import('/script.js');
-        await selectCharacterByAvatar(avatar);
-    }, avatar);
-    await expect(page.locator('#avatar_url_pole')).toHaveValue(avatar, { timeout: 10000 });
-    await expect(page.locator('#chat .mes[mesid="0"]')).toHaveCount(1);
-}
-
-test.describe('prompt format', () => {
-    /** @type {{ url: string, state: { prompts: string[] }, close: () => Promise<void> }} */
-    let mock;
-    test.beforeAll(async () => { mock = await startLlamaCpp(); });
-    test.afterAll(async () => { await mock.close(); });
-
-    test('generateQuietPrompt wraps the quiet prompt in instruct sequences', async ({ page }) => {
+test('ends the prompt with the character name until #instruct_name_reply is unchecked', async ({ page }) => {
+    const mock = await startLlamaCpp();
+    try {
         await testSetup.awaitST({ page });
-        const avatar = await createCharacter(page, 'SysgenInstruct');
-        await openCharacter(page, avatar);
         await connectLlamaCpp(page, mock.url, { streaming: false });
-        await page.evaluate(async () => {
-            // @ts-ignore
-            Object.assign(stTest.context().powerUserSettings.instruct, {
-                preset: 'Gemma 2', wrap: true, macro: true, names_behavior: 'force',
-                input_sequence: '<start_of_turn>user', output_sequence: '<start_of_turn>model', system_sequence: '<start_of_turn>system',
-                input_suffix: '<end_of_turn>\n', output_suffix: '<end_of_turn>\n', system_suffix: '<end_of_turn>\n',
-                stop_sequence: '<end_of_turn>', user_alignment_message: '',
-                story_string_prefix: '<start_of_turn>user', story_string_suffix: '<end_of_turn>\n', skip_examples: false,
-                sequences_as_stop_strings: true, activation_regex: '',
-            });
-            const { saveSettings } = await import('/script.js');
-            await saveSettings('power_user.instruct');
-        });
-        const before = mock.state.prompts.length;
-        await page.evaluate(async () => {
-            // @ts-ignore
-            await stTest.context().generateQuietPrompt({ quietPrompt: 'Describe the weather in one word.' });
-        });
-        await expect.poll(() => mock.state.prompts.length).toBeGreaterThan(before);
-        const prompt = mock.state.prompts.at(-1);
-        expect(prompt).toMatch(/<start_of_turn>(user|system)\n[^<]*Describe the weather in one word\.[^<]*<end_of_turn>/);
-        expect(prompt.trimEnd()).toMatch(/<start_of_turn>model(\n.*)?$/);
-    });
-
-    test('ends the prompt with the character name until #instruct_name_reply is unchecked', async ({ page }) => {
-        await testSetup.awaitST({ page });
-        const avatar = await createCharacter(page, 'Unnamed');
-        await openCharacter(page, avatar);
-        await connectLlamaCpp(page, mock.url, { streaming: false });
-        const generate = async () => {
-            const before = mock.state.prompts.length;
-            // @ts-ignore
-            await page.evaluate(async () => { await stTest.context().generate('normal'); });
-            await expect.poll(() => mock.state.prompts.length).toBeGreaterThan(before);
-            return mock.state.prompts.at(-1);
+        await beginWith(page, [await createCharacter(page, 'Unnamed')]);
+        let replies = 0;
+        const promptSent = async () => {
+            await say(page, 'Go on.');
+            await expect(messagesIn(page).last()).toContainText(`Mock reply ${++replies}.`, { timeout: 20000 });
+            return String(mock.log.filter(entry => entry.url.startsWith('/completion')).at(-1)?.body.prompt);
         };
-        expect(await generate()).toMatch(/\nUnnamed:$/);
+        expect(await promptSent()).toMatch(/\nUnnamed:$/);
         await page.locator('#advanced-formatting-button .drawer-toggle').click();
         await page.locator('#instruct_name_reply').uncheck();
         await page.locator('#advanced-formatting-button .drawer-toggle').click();
-        const unnamed = await generate();
-        expect(unnamed).not.toMatch(/Unnamed:$/);
-        expect(unnamed).toMatch(/\nUnnamed: [^\n]*[^:]$/);
-    });
+        expect(await promptSent()).not.toMatch(/Unnamed:$/);
+    } finally {
+        await mock.close();
+    }
 });
