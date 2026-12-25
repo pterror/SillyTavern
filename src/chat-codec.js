@@ -1,6 +1,4 @@
 import { parseTimestamp } from './timestamps.js';
-import { avatarRefString } from './avatar-refs.js';
-import { TYPE } from './library-codes.js';
 
 export const TOP = Object.freeze({
     mes: 1,
@@ -62,7 +60,7 @@ export const EXTRA = Object.freeze({
 const TOP_BY_CODE = new Map(Object.entries(TOP).map(([k, c]) => [c, k]));
 const EXTRA_BY_CODE = new Map(Object.entries(EXTRA).map(([k, c]) => [c, k]));
 
-const F = Object.freeze({ isUser: 0, sendDate: 2, order: 4, isSystem: 6, mes: 8, extra: 10, name: 12, isName: 14, originalAvatar: 16, forceAvatar: 17 });
+const F = Object.freeze({ isUser: 0, sendDate: 2, order: 4, isSystem: 6, mes: 8, extra: 10, name: 12, isName: 14, nobody: 18, unknown: 19 });
 
 const ORDERS = Object.freeze([
     ['name', 'is_user', 'is_system', 'send_date', 'mes', 'extra', 'force_avatar', 'original_avatar'],
@@ -139,6 +137,24 @@ function applyOrder(keys, base, order) {
 }
 
 /**
+ * Who speaks in a message: a character's id, or that nobody does (narration), or that it isn't known. In a message's
+ * JSON (`speaker`) an id is a decimal string.
+ * @typedef {bigint | 'nobody' | 'unknown'} SpeakerId
+ */
+
+/**
+ * @param {Record<string, any>} message
+ * @returns {SpeakerId}
+ */
+export function speakerIdOf(message) {
+    const { speaker } = message;
+    if (speaker === 'nobody' || speaker === 'unknown') return speaker;
+    if (typeof speaker === 'string' && /^\d+$/.test(speaker)) return BigInt(speaker);
+    throw new Error(`a message needs a speaker: ${JSON.stringify(speaker)}`);
+}
+
+/**
+ * A character in the library or its recycle bin.
  * @typedef {object} Speaker
  * @property {bigint} id
  * @property {string} name
@@ -159,7 +175,7 @@ export function speakerNameAt(speaker, time) {
  * @property {number} flags
  * @property {string} text
  * @property {string | null} name
- * @property {bigint | null} speaker
+ * @property {SpeakerId} speaker
  * @property {Map<number | string, string>} values
  * @property {Map<number | string, number>} times
  */
@@ -167,7 +183,7 @@ export function speakerNameAt(speaker, time) {
 /**
  * @param {Record<string, any>} message
  * @param {number} time
- * @param {Speaker | null} speaker
+ * @param {Speaker | null} speaker the character `message.speaker` names; null for one that isn't known anymore, too
  * @returns {Encoded}
  */
 export function encodeMessage(message, time, speaker) {
@@ -244,9 +260,6 @@ export function encodeMessage(message, time, speaker) {
         json(TOP.name, message.name);
     } else if (!speaker || speakerNameAt(speaker, time) !== message.name) name = message.name;
 
-    if (speaker && message.original_avatar === speaker.avatar) flags |= 1 << F.originalAvatar;
-    if (speaker && message.force_avatar === avatarRefString(TYPE.character, speaker.avatar)) flags |= 1 << F.forceAvatar;
-
     const extraKeys = [];
     if (!has('extra')) flags |= 1 << F.extra;
     else if (message.extra === null || typeof message.extra !== 'object' || Array.isArray(message.extra)) {
@@ -261,11 +274,9 @@ export function encodeMessage(message, time, speaker) {
         if (order) values.set(META.extraOrder, JSON.stringify(order));
     }
 
-    const keys = Object.keys(message);
+    const keys = Object.keys(message).filter(k => k !== 'speaker');
     for (const k of keys) {
         if (['is_user', 'is_system', 'is_name', 'send_date', 'gen_started', 'gen_finished', 'mes', 'name', 'extra'].includes(k)) continue;
-        if (k === 'original_avatar' && flags & (1 << F.originalAvatar)) continue;
-        if (k === 'force_avatar' && flags & (1 << F.forceAvatar)) continue;
         json(topField(k), message[k]);
     }
     let usual = ORDERS.findIndex(base => orderOf(keys, base) === '');
@@ -274,7 +285,7 @@ export function encodeMessage(message, time, speaker) {
         values.set(META.order, JSON.stringify(orderOf(keys, ORDERS[0])));
     }
     flags |= usual << F.order;
-    return { flags, text, name, speaker: speaker?.id ?? null, values, times };
+    return { flags, text, name, speaker: speakerIdOf(message), values, times };
 }
 
 /**
@@ -282,22 +293,12 @@ export function encodeMessage(message, time, speaker) {
  * @property {bigint} id
  * @property {number} time
  * @property {number} flags
- * @property {bigint | null} speaker
+ * @property {SpeakerId} speaker
  * @property {string | null} name
  * @property {{ field: number | string, text: string }[]} texts
  * @property {{ field: number | string, json: string }[]} values
  * @property {{ field: number | string, delta: number }[]} times
  */
-
-/**
- * @param {Stored} stored
- * @returns {bigint | null} speaker character id
- */
-export function speakerIdOf(stored) {
-    const over = stored.values.find(v => v.field === META.speaker);
-    const id = over ? JSON.parse(over.json) : stored.speaker;
-    return id === null || id === undefined ? null : BigInt(id);
-}
 
 /**
  * @param {Stored} stored
@@ -311,10 +312,8 @@ export function decodeMessage(stored, speakerOf) {
     const times = new Map(stored.times.map(t => [t.field, t.delta]));
     const text = stored.texts.find(t => t.field === TOP.mes)?.text;
     const flags = values.has(META.flags) ? Number(JSON.parse(/** @type {string} */ (values.get(META.flags)))) : stored.flags;
-    const speakerId = speakerIdOf(stored);
-    const speaker = speakerId === null ? null : speakerOf(speakerId);
+    const speaker = typeof stored.speaker === 'bigint' ? speakerOf(stored.speaker) : null;
     const state = (/** @type {number} */ shift) => (flags >>> shift) & 3;
-    const bit = (/** @type {number} */ shift) => (flags >>> shift) & 1;
     /** @type {Map<string, string>} */
     const top = new Map();
     /** @type {Map<string, string>} */
@@ -360,9 +359,6 @@ export function decodeMessage(stored, speakerOf) {
     if (nameState === 0) top.set('name', JSON.stringify(storedName ?? (speaker ? speakerNameAt(speaker, stored.time) : '')));
     else if (nameState === 2) top.set('name', /** @type {string} */ (values.get(TOP.name)));
 
-    if (bit(F.originalAvatar) && speaker) top.set('original_avatar', JSON.stringify(speaker.avatar));
-    if (bit(F.forceAvatar) && speaker) top.set('force_avatar', JSON.stringify(avatarRefString(TYPE.character, speaker.avatar)));
-
     const extraState = state(F.extra);
     for (const [field, j] of values) {
         const k = fieldKey(field);
@@ -378,7 +374,18 @@ export function decodeMessage(stored, speakerOf) {
     const keys = usual === 3
         ? applyOrder([...top.keys()], ORDERS[0], JSON.parse(/** @type {string} */ (values.get(META.order))))
         : applyOrder([...top.keys()], ORDERS[usual], '');
-    return `{${keys.map(k => `${JSON.stringify(k)}:${top.get(k)}`).join(',')}}`;
+    return `{${[...keys.map(k => `${JSON.stringify(k)}:${top.get(k)}`), `"speaker":"${stored.speaker}"`].join(',')}}`;
+}
+
+/**
+ * The parts of a `messageAppend` that say who speaks.
+ * @param {number} flags
+ * @param {SpeakerId} speaker
+ * @returns {{ flags: number, speaker?: bigint }}
+ */
+export function appendSpeaker(flags, speaker) {
+    const others = flags & ~(1 << F.nobody | 1 << F.unknown);
+    return typeof speaker === 'bigint' ? { flags: others, speaker } : { flags: others | 1 << F[speaker] };
 }
 
 /**
@@ -389,9 +396,8 @@ export function decodeMessage(stored, speakerOf) {
  */
 export function messageRecords(id, enc, { parent, owner, time, session = null, user, sendKey = null }) {
     /** @type {Record<string, unknown>} */
-    const append = { kind: 'messageAppend', id, owner, time, text: enc.text, flags: enc.flags, user };
+    const append = { kind: 'messageAppend', id, owner, time, text: enc.text, user, ...appendSpeaker(enc.flags, enc.speaker) };
     if (parent !== null) append.parent = parent;
-    if (enc.speaker !== null) append.speaker = enc.speaker;
     if (enc.name !== null) append.name = enc.name;
     if (session !== null) append.session = session;
     if (sendKey) append.sendKey = sendKey;

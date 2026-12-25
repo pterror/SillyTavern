@@ -16,44 +16,45 @@ const alice = { id: 7n, name: 'Alice', avatar: 'alice.png' };
 const bot = { id: 8n, name: 'Bot', avatar: 'bot.png' };
 const speakers = new Map([[7n, alice], [8n, bot]]);
 
+/** Each with its speaker: a character here, one that isn't in the library anymore, nobody, or unknown. */
 const corpus = [
-    [{ name: 'User', is_user: true, is_system: false, send_date: new Date(t - 30).toISOString(), mes: 'Hi there', extra: { isSmallSys: false }, force_avatar: '/thumbnail?type=persona&file=user.png' }, null],
-    [{ name: 'Bot', is_user: false, mes: 'Hello', extra: {}, send_date: t, gen_started: t - 1000, gen_finished: t }, bot],
-    [{ extra: { api: 'openai', model: 'gpt', reasoning: '', reasoning_duration: null, reasoning_signature: null }, name: 'Bot', is_user: false, send_date: 'October 10, 2025 3:04pm', mes: 'x', title: '', gen_started: '2025-10-10T15:04:00.000Z', gen_finished: '2025-10-10T15:04:05.123Z' }, bot],
-    [{ mes: 5, is_user: 'yes', name: null, extra: [1, 2], zzz: { a: 1 }, is_system: 0, '\u0001weird': 1, send_date: 0, is_name: 'n' }, null],
-    [{ name: 'Alice', is_user: false, send_date: t, mes: 'hi', extra: { gen_id: 123, tokens: [1] }, force_avatar: '/thumbnail?type=avatar&file=alice.png', original_avatar: 'alice.png' }, alice],
-    [{ name: 'Old name', is_user: false, is_system: false, send_date: new Date(t).toISOString(), mes: 'renamed since', extra: {} }, alice],
-    [{ mes: 'a\ud800b 😀', name: 'X', extra: { b: 1, a: 2, '\u0002x': 3, '\u0001y': [] } }, null],
-    [{}, null],
-    [{ name: 'User', is_user: true, is_system: false, send_date: 'not a date', mes: '', extra: { model: 'm', api: 'a' }, is_name: true }, null],
-    [{ name: 'Bot', is_user: false, is_system: true, send_date: new Date(t + 5).toISOString(), mes: 'sys', extra: { type: 'narrator', isSmallSys: true }, gen_started: null, gen_finished: 'yesterday' }, bot],
-];
+    [{ name: 'User', is_user: true, is_system: false, send_date: new Date(t - 30).toISOString(), mes: 'Hi there', extra: { isSmallSys: false }, force_avatar: '/thumbnail?type=persona&file=user.png' }, 90n],
+    [{ name: 'Bot', is_user: false, mes: 'Hello', extra: {}, send_date: t, gen_started: t - 1000, gen_finished: t }, bot.id],
+    [{ extra: { api: 'openai', model: 'gpt', reasoning: '', reasoning_duration: null, reasoning_signature: null }, name: 'Bot', is_user: false, send_date: 'October 10, 2025 3:04pm', mes: 'x', title: '', gen_started: '2025-10-10T15:04:00.000Z', gen_finished: '2025-10-10T15:04:05.123Z' }, bot.id],
+    [{ mes: 5, is_user: 'yes', name: null, extra: [1, 2], zzz: { a: 1 }, is_system: 0, '\u0001weird': 1, send_date: 0, is_name: 'n' }, 'unknown'],
+    [{ name: 'Alice', is_user: false, send_date: t, mes: 'hi', extra: { gen_id: 123, tokens: [1] }, force_avatar: '/thumbnail?type=avatar&file=alice.png', original_avatar: 'alice.png' }, alice.id],
+    [{ name: 'Old name', is_user: false, is_system: false, send_date: new Date(t).toISOString(), mes: 'renamed since', extra: {} }, alice.id],
+    [{ mes: 'a\ud800b 😀', name: 'X', extra: { b: 1, a: 2, '\u0002x': 3, '\u0001y': [] } }, 'unknown'],
+    [{}, 'nobody'],
+    [{ name: 'User', is_user: true, is_system: false, send_date: 'not a date', mes: '', extra: { model: 'm', api: 'a' }, is_name: true }, 'unknown'],
+    [{ name: 'Bot', is_user: false, is_system: true, send_date: new Date(t + 5).toISOString(), mes: 'sys', extra: { type: 'narrator', isSmallSys: true }, gen_started: null, gen_finished: 'yesterday' }, bot.id],
+].map(([message, speaker]) => ({ ...message, speaker: String(speaker) }));
 
 const engine = testEngine();
+const speakerOf = (/** @type {{ speaker: string }} */ { speaker }) => (/^\d+$/.test(speaker) ? speakers.get(BigInt(speaker)) ?? null : null);
 
 test('round-trips every message shape byte for byte', async () => {
     const store = await engine.Store.open(path.join(tmp, 'store'));
     await store.commit([{ kind: 'keyMap', user: 1n, key: Buffer.from('user') }]);
-    const records = [];
-    for (const [i, [message, speaker]] of corpus.entries()) {
-        const enc = encodeMessage(message, t + i, speaker);
+    const records = [{ kind: 'entityCreate', entity: 1n, type: 1, key: 'history', added: t }];
+    for (const [i, message] of corpus.entries()) {
+        const enc = encodeMessage(message, t + i, speakerOf(message));
         records.push(...messageRecords(BigInt(i), enc, { parent: i > 0 ? BigInt(i - 1) : null, owner: 1n, time: t + i, user: 1n }));
     }
     await store.commit(records);
     const stored = await store.chatQuery('messages', { ids: corpus.map((_, i) => BigInt(i)) });
-    for (const [i, [message]] of corpus.entries()) {
+    for (const [i, message] of corpus.entries()) {
         const json = decodeMessage(stored[i], id => speakers.get(id) ?? null);
         assert.equal(json, JSON.stringify(wellFormed(message)), `message ${i}`);
     }
     const renamed = id => (id === 7n ? { ...alice, name: 'Alicia', avatar: 'alicia.png' } : speakers.get(id) ?? null);
     const four = JSON.parse(decodeMessage(stored[4], renamed));
     assert.equal(four.name, 'Alicia');
-    assert.equal(four.original_avatar, 'alicia.png');
-    assert.equal(four.force_avatar, '/thumbnail?type=avatar&file=alicia.png');
+    assert.equal(four.speaker, '7');
     assert.equal(JSON.parse(decodeMessage(stored[5], renamed)).name, 'Old name');
     for (const i of [0, 1, 2, 4]) {
-        const enc = encodeMessage(corpus[i][0], t + i, corpus[i][1]);
-        assert.ok(enc.flags < 128 || i === 4, `flags of ${i}: ${enc.flags}`);
+        const enc = encodeMessage(corpus[i], t + i, speakerOf(corpus[i]));
+        assert.ok(enc.flags < 128, `flags of ${i}: ${enc.flags}`);
         assert.ok(!enc.values.has(10), `order of ${i}`);
         assert.equal(enc.name, i === 0 ? 'User' : null);
     }
@@ -64,7 +65,7 @@ test('speaker name at time; stores differing names only', () => {
     const renamed = { id: 7n, name: 'Third', avatar: 'a.png', renames: [{ until: 100, name: 'First' }, { until: 200, name: 'Second' }] };
     assert.deepEqual([50, 99, 100, 150, 200, 900].map(time => speakerNameAt(renamed, time)), ['First', 'First', 'Second', 'Second', 'Third', 'Third']);
     assert.equal(speakerNameAt(alice, 5), 'Alice');
-    const message = { name: 'First', is_user: false, is_system: false, mes: 'hi', original_avatar: 'a.png' };
+    const message = { name: 'First', is_user: false, is_system: false, mes: 'hi', speaker: '7' };
     assert.equal(encodeMessage(message, 50, renamed).name, null);
     assert.equal(encodeMessage(message, 150, renamed).name, 'First');
     const stored = (/** @type {number} */ time, /** @type {string} */ name = 'First') => {
