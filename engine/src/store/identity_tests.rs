@@ -185,7 +185,7 @@ fn same_messages_are_found_by_identity() {
     assert_eq!(same(&s, None, &x), Vec::<u64>::new());
     assert_eq!(same(&s, None, &stored_key(&s, 100)), vec![100]);
     let given = Parts { flags: 0, speaker: chat::Speaker::Character(TREE),
-        name: None, text: Some(b"x".to_vec()), values: Vec::new(), produced: Vec::new() };
+        name: None, text: Some(b"x".to_vec()), values: Vec::new(), holding: Vec::new() };
     assert_eq!(key_of(&s, Probe::Content { parts: given, changes_of: None }), Some(x.clone()));
     let calls = Parts {
         flags: 0,
@@ -193,7 +193,7 @@ fn same_messages_are_found_by_identity() {
         name: None,
         text: Some(b"x".to_vec()),
         values: vec![(83, b"[{\"id\":1}]".to_vec())],
-        produced: Vec::new(),
+        holding: Vec::new(),
     };
     assert_ne!(key_of(&s, Probe::Content { parts: calls, changes_of: None }), Some(x));
     drop(s);
@@ -297,7 +297,7 @@ fn deleting_a_book_unsets_its_links_in_the_index() {
         name: None,
         text: Some(b"x".to_vec()),
         values: Vec::new(),
-        produced: vec![(FieldRef::Key(WORLD_INFO.to_vec()), None)],
+        holding: vec![(FieldRef::Key(WORLD_INFO.to_vec()), None)],
     };
     assert_eq!(key_of(&s, Probe::Content { parts: given, changes_of: None }), Some(unlinked.clone()));
     assert_eq!(same(&s, Some(100), &linked), Vec::<u64>::new());
@@ -326,7 +326,7 @@ fn an_edit_probe_adds_its_changes_after_the_stored_ones() {
         name: None,
         text: Some(b"x".to_vec()),
         values: Vec::new(),
-        produced: vec![(FieldRef::Key(b"b".to_vec()), Some(b"2".to_vec()))],
+        holding: vec![(FieldRef::Key(b"b".to_vec()), Some(b"2".to_vec()))],
     };
     assert_eq!(key_of(&s, Probe::Content { parts: edited, changes_of: Some(101) }), Some(stored_key(&s, 102)));
     drop(s);

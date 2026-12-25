@@ -2,8 +2,8 @@
 //! identity.
 //!
 //! Identity covers: whether the user wrote it, the speaker (by name where that is no character), text, recorded tool calls,
-//! and the state changes in order, with a lorebook link compared by the book it resolves to through forwards
-//! (`books::resolve`), never by name. Two messages with equal identity are the same message.
+//! its name, picture, tags and favorite mark, and what it holds by key, with a lorebook link compared by the book it
+//! resolves to through forwards (`books::resolve`), never by name. Two messages with equal identity are the same message.
 //!
 //! Each listed message has exactly one entry, `BY_IDENTITY (tree, parent + 1 or 0 at the root, crc32c, length,
 //! message)`, pointed to by `ENTRY message`. A message in no list (root of a subtree being deleted) has none. Every
@@ -23,12 +23,15 @@ pub const BY_IDENTITY: u64 = 440;
 pub(super) const ENTRY: u64 = 441;
 
 const TOOL_INVOCATIONS: u64 = 83;
+/// `META.described` in src/chat-codec.js
+const DESCRIBED: u64 = 26;
 
 /// Message fields whose JSON values feed the identity.
-const WATCHED: [u64; 6] = [chat::MES, chat::IS_USER, chat::NAME, chat::FLAGS, chat::SPEAKER, TOOL_INVOCATIONS];
+const WATCHED: [u64; 7] =
+    [chat::MES, chat::IS_USER, chat::NAME, chat::FLAGS, chat::SPEAKER, TOOL_INVOCATIONS, DESCRIBED];
 
-/// Identity inputs: `flags`, `speaker` and `name` from the messageAppend, the text, JSON values of `WATCHED` fields, and the
-/// state changes it makes (`state::produced`).
+/// Identity inputs: `flags`, `speaker` and `name` from the messageAppend, the text, JSON values of `WATCHED` fields, and
+/// what it holds (`state::holding`); of several with one key, the last counts.
 #[derive(Clone)]
 pub struct Parts {
     pub flags: u64,
@@ -36,7 +39,7 @@ pub struct Parts {
     pub name: Option<Vec<u8>>,
     pub text: Option<Vec<u8>>,
     pub values: Vec<(u64, Vec<u8>)>,
-    pub produced: Vec<(FieldRef, Option<Vec<u8>>)>,
+    pub holding:Vec<(FieldRef, Option<Vec<u8>>)>,
 }
 
 impl Parts {
@@ -114,17 +117,27 @@ pub fn identity(view: &View, p: &Parts) -> Result<Vec<u8>, StoreError> {
         _ => None,
     };
     part(&mut out, calls.unwrap_or(b"[]"));
-    for (k, value) in &p.produced {
-        match k {
-            FieldRef::Code(c) => {
-                out.push(b'n');
-                put_u64(&mut out, *c);
+    part(&mut out, p.value(DESCRIBED).unwrap_or_default());
+    let by_key: BTreeMap<Vec<u8>, &Option<Vec<u8>>> = p
+        .holding
+        .iter()
+        .map(|(k, value)| {
+            let mut name = Vec::new();
+            match k {
+                FieldRef::Code(c) => {
+                    name.push(b'n');
+                    put_u64(&mut name, *c);
+                }
+                FieldRef::Key(k) => {
+                    name.push(b'k');
+                    part(&mut name, k);
+                }
             }
-            FieldRef::Key(k) => {
-                out.push(b'k');
-                part(&mut out, k);
-            }
-        }
+            (name, value)
+        })
+        .collect();
+    for (name, value) in by_key {
+        out.extend(name);
         let link = value.as_deref().and_then(state::link_target);
         match (value, link) {
             (_, Some(book)) => {
@@ -165,7 +178,7 @@ fn stored(view: &View, m: u64) -> Result<Option<(u64, Option<u64>, Parts)>, Stor
         },
         text: kinds::text_value_of(view, h, &FieldRef::Code(chat::MES))?,
         values,
-        produced: state::produced(view, m)?,
+        holding: state::holding(view, m)?,
     };
     Ok(Some((id(&rec, APPEND_OWNER), parent, parts)))
 }
@@ -231,8 +244,8 @@ pub fn same(view: &View, tree: u64, parent: Option<u64>, identity: &[u8]) -> Res
     Ok(found)
 }
 
-/// A stored message, or one given by its parts. `changes_of` is the stored message being edited: its state changes
-/// are prepended to `parts.produced`.
+/// A stored message, or one given by its parts. `changes_of` is the stored message being edited: what it holds comes
+/// before `parts.holding`, and what describes it is kept unless the parts have their own.
 #[derive(Clone)]
 pub enum Probe {
     Message(u64),
@@ -247,10 +260,11 @@ pub fn identities(view: &View, probes: Vec<Probe>) -> Result<Js, StoreError> {
             Probe::Message(m) => stored(view, m)?.map(|(_, _, parts)| parts),
             Probe::Content { mut parts, changes_of } => {
                 parts.values.retain(|(c, _)| WATCHED.contains(c));
-                if let Some(m) = changes_of {
-                    let mut produced = state::produced(view, m)?;
-                    produced.append(&mut parts.produced);
-                    parts.produced = produced;
+                if let Some((_, _, was)) = changes_of.map(|m| stored(view, m)).transpose()?.flatten() {
+                    parts.holding.splice(0..0, was.holding);
+                    if parts.value(DESCRIBED).is_none() {
+                        parts.values.extend(was.values.into_iter().filter(|(c, _)| *c == DESCRIBED));
+                    }
                 }
                 Some(parts)
             }
@@ -273,9 +287,16 @@ fn touched(rec: &Record, view: &View) -> Result<(Vec<u64>, bool), StoreError> {
             _ => (Vec::new(), false),
         },
         "stateChange" | "stateCleared" => match rec.values[1] {
-            Value::Sel(1, m) if state::is_produced(rec) => (vec![m], false),
+            Value::Sel(1, m) => (vec![m], false),
             _ => (Vec::new(), false),
         },
+        "stateRevert" | "stateUnset" => {
+            let of = if rec.kind.name == "stateRevert" { id(rec, 1) } else { id(rec, 0) };
+            match state::reverted(view, of)? {
+                Some((_, _, state::Hang::Message(m))) => (vec![m], false),
+                _ => (Vec::new(), false),
+            }
+        }
         "bookForward" => {
             let mut ms = Vec::new();
             for b in books::resolving_as(view, id(rec, 0))? {

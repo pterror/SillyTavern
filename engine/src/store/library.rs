@@ -609,7 +609,7 @@ pub fn sort_num(
             None => entity_info(view, e)?.map(|(_, _, a)| a),
         })
     };
-    // What a character says in a bulk load is in other partitions; `Loader::order_speakers` puts it in order.
+    // The states a character is in are in other partitions of a bulk load; `Loader::order_speakers` puts it in order.
     if view.is_bulk() && matches!(sort, LAST_CHAT | CHAT_SIZE) {
         let before = View { bulk: false, ..view.stored() };
         return sort_num(&before, e, kind, None, sort);

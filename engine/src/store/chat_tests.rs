@@ -847,7 +847,9 @@ fn append(
 ) -> Record {
     let id = model.next_msg;
     model.next_msg += 1;
-    if let Some(p) = parent {
+    if let Some(p) = parent
+        && model.children(parent, owner).is_empty()
+    {
         for b in model.bookmarks.values_mut() {
             if b.at == p && b.mode == FOLLOWING {
                 b.at = id;
@@ -2942,7 +2944,15 @@ fn moved_bookmark_keeps_origin() {
         Ok(())
     })
     .unwrap();
-    assert!(s.commit_wait_current(vec![mv(10, Some(2))]).is_err());
+    s.commit_wait_current(vec![mv(10, Some(2))]).unwrap();
+    s.derived(|v| {
+        assert_eq!(chat::bookmark_at(v, 10)?, Some(2));
+        assert_eq!(chat::bookmarks_named(v, 8, b"saved")?, vec![10]);
+        assert!(chat::bookmarks_named(v, 7, b"saved")?.is_empty());
+        Ok(())
+    })
+    .unwrap();
+    s.commit_wait_current(vec![mv(10, Some(1))]).unwrap();
     assert!(s.commit_wait_current(vec![mv(99, Some(1))]).is_err());
     s.commit_wait_current(vec![mv(10, None)]).unwrap();
     s.derived(|v| {

@@ -292,12 +292,6 @@ pub static KINDS: &[Kind] = &[
         internal: false,
     },
     Kind {
-        name: "leaf",
-        base: 280,
-        slots: &[req("message", Ty::Id(Space::Message)), opt("split", Ty::Id(Space::Message))],
-        internal: false,
-    },
-    Kind {
         name: "sessionStep",
         base: 284,
         slots: &[

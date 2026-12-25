@@ -4,7 +4,7 @@ use super::StoreError;
 use super::chat;
 use super::derive::View;
 use super::kinds::{self, Owner};
-use super::recent_history::{self, ListKey, Listed};
+use super::ends::{self, Bookmark, Row};
 use super::sessions;
 use crate::keyspace::val::get_u64;
 use crate::log::format::FieldRef;
@@ -286,17 +286,35 @@ impl ScanSink for MessageSink<'_> {
     }
 }
 
-/// A row of a tree's list (`recent_history::listed`). `bookmark` is the one whose name the row shows: the row's own,
-/// or one at the message its tip points to.
+/// A row of a history's list of ends, or of bookmarks. `marks` are the bookmarks at the row's state, or the row's own.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Item {
     pub listed: Listed,
-    pub bookmark: Option<u64>,
+    pub marks: Vec<u64>,
 }
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Listed {
+    End(Row),
+    Bookmark(Bookmark),
+}
+
+/// A row's place in its list; later rows are smaller.
+pub type ListKey = [u64; 3];
 
 impl Item {
     pub fn at(&self) -> Option<u64> {
-        self.listed.at()
+        match &self.listed {
+            Listed::End(row) => row.at,
+            Listed::Bookmark(b) => b.at,
+        }
+    }
+
+    pub fn key(&self) -> ListKey {
+        match &self.listed {
+            Listed::End(row) => row.cursor,
+            Listed::Bookmark(b) => [b.cursor[0], b.cursor[1], 0],
+        }
     }
 }
 
@@ -326,10 +344,12 @@ struct Candidates {
     by_depth: Vec<(u64, HashSet<u64>)>,
 }
 
+/// `through`: only rows whose line goes through that first message.
 #[allow(clippy::too_many_arguments)]
 pub fn chat_list(
     view: &View,
     tree: u64,
+    through: Option<u64>,
     clauses: &[Clause],
     start: ListStart,
     limit: usize,
@@ -371,6 +391,7 @@ pub fn chat_list(
         walk(
             view,
             tree,
+            through,
             after,
             limit,
             bookmarks_only,
@@ -413,6 +434,7 @@ pub fn chat_list(
     walk(
         view,
         tree,
+        through,
         None,
         usize::MAX,
         bookmarks_only,
@@ -459,12 +481,12 @@ impl ScanSink for TextSink<'_> {
 type Hit<'a> = dyn FnMut(&Item, &[Vec<u8>], &mut u64, &mut u64, &mut bool) -> Result<bool, StoreError>
     + 'a;
 
-/// `tree`'s list after `after`, each row with the names of the bookmarks it shows: a bookmark row's own, or those at
-/// the message a tip points to; the first is the row's `bookmark`.
+/// `tree`'s list after `after`, each row with the names of its `marks`.
 #[allow(clippy::too_many_arguments)]
 fn walk(
     view: &View,
     tree: u64,
+    through: Option<u64>,
     after: Option<ListKey>,
     limit: usize,
     bookmarks_only: bool,
@@ -474,9 +496,15 @@ fn walk(
     hit: &mut Hit,
 ) -> Result<(), StoreError> {
     const BATCH: usize = 64;
+    let scope = through.map_or(ends::Scope::History(tree), |m| ends::Scope::Line(tree, m));
     let mut last = after;
     loop {
-        let batch = recent_history::listed(view, tree, last, BATCH, bookmarks_only)?;
+        let batch: Vec<Listed> = if bookmarks_only {
+            let after = last.map(|[pos, b, _]| [pos, b]);
+            ends::bookmarks(view, tree, after, BATCH)?.into_iter().map(Listed::Bookmark).collect()
+        } else {
+            ends::rows(view, scope, last, BATCH)?.into_iter().map(Listed::End).collect()
+        };
         *work += crate::search::query::SEEK + batch.len() as u64;
         let full = batch.len() == BATCH;
         for listed in batch {
@@ -487,23 +515,23 @@ fn walk(
                 out.next = last;
                 return Ok(());
             }
-            last = Some(listed.key());
-            let marks = match listed {
-                Listed::Bookmark { bookmark, .. } => vec![bookmark],
-                Listed::Tip(_) => match listed.at() {
-                    Some(m) => chat::bookmarks_at(view, m)?,
-                    None => Vec::new(),
-                },
+            let marks = match &listed {
+                Listed::Bookmark(b) => vec![b.bookmark],
+                Listed::End(row) => super::chat_query::marks_at(view, tree, row.at)?,
             };
             *reads += 1 + marks.len() as u64;
             let mut names = Vec::with_capacity(marks.len());
             for b in &marks {
                 names.push(super::searched::position_name(view, *b)?.unwrap_or_default());
             }
-            let item = Item {
-                listed,
-                bookmark: marks.first().copied(),
-            };
+            let item = Item { listed, marks };
+            last = Some(item.key());
+            if bookmarks_only
+                && let Some(first) = through
+                && !item.at().map_or(Ok(false), |m| super::prune::under(view, tree, first, m))?
+            {
+                continue;
+            }
             if hit(&item, &names, work, reads, &mut out.exact)? {
                 out.hits.push(item);
             }

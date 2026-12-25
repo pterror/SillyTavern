@@ -15,6 +15,7 @@ pub mod commit_checks;
 pub mod damage;
 pub mod derive;
 pub mod drafts;
+pub mod ends;
 pub mod entry_label;
 pub mod entry_page;
 mod format;
@@ -27,6 +28,7 @@ pub mod kinds;
 pub mod library;
 pub mod library_query;
 pub mod library_search;
+pub mod linked;
 pub mod local_import;
 pub mod lock;
 pub mod matching;
@@ -47,7 +49,6 @@ pub mod stats;
 pub mod tags;
 pub mod unreadable;
 pub mod visits;
-pub mod recent_history;
 pub mod token_cache;
 pub mod world_bulk;
 pub mod world_cells;
@@ -1129,9 +1130,11 @@ pub trait Reads {
         Ok(found)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn chat_search_list(
         &self,
         tree: u64,
+        through: Option<u64>,
         clauses: &[crate::search::query::Clause],
         start: chat_search::ListStart,
         limit: usize,
@@ -1142,6 +1145,7 @@ pub trait Reads {
             chat_search::chat_list(
                 v,
                 tree,
+                through,
                 clauses,
                 start,
                 limit,
@@ -2618,8 +2622,6 @@ mod drafts_tests;
 mod state_tests;
 #[cfg(test)]
 mod tags_tests;
-#[cfg(test)]
-mod recent_history_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

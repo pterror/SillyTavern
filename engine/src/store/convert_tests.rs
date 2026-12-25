@@ -6,8 +6,7 @@ use std::fs;
 use super::bin_tests::{SMALL, bookmark, check_faults, opt, pool, rec, settle, temp_dir};
 use super::chat::{self, Speaker};
 use super::kinds::{self, key};
-use super::recent_history::{self, Entry, Listed};
-use super::who_tests::{CHARACTERS, CHATS, Changes, characters_and_histories, check, say};
+use super::who_tests::{CHATS,Changes, characters_and_histories, check, say};
 use super::*;
 use crate::keyspace::val::get_u64;
 use crate::log::format::{Value, get_uvarint};
@@ -84,7 +83,7 @@ fn a_character_may_speak_elsewhere_during_a_bulk_load() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// What tabs show: where they are, what is back and forward, and the lists, without activities.
+/// Where tabs are, what is back and forward, and where bookmarks are.
 fn shown(s: &Store) -> Vec<String> {
     s.derived(|v| {
         let mut out = Vec::new();
@@ -97,23 +96,9 @@ fn shown(s: &Store) -> Vec<String> {
             }
         }
         for t in CHATS {
-            for row in recent_history::listed(v, t, None, usize::MAX, false)? {
-                let row = match row {
-                    Listed::Tip(Entry::At { at, .. }) => format!("tab at {at}"),
-                    Listed::Tip(Entry::Group { split, latest, leaves, .. }) => {
-                        format!("{leaves} from {split:?}, latest {latest}")
-                    }
-                    Listed::Bookmark { bookmark, at, .. } => format!("bookmark {bookmark} at {at:?}"),
-                };
-                out.push(format!("{t}: {row}"));
+            for b in ends::bookmarks(v, t, None, usize::MAX)? {
+                out.push(format!("bookmark {} at {:?}", b.bookmark, b.at));
             }
-        }
-        for c in CHARACTERS {
-            let mut chats: Vec<_> = who::lines(v, c, None, 1000)?.iter().map(|l| (l.history, l.at)).collect();
-            out.push(format!("{c}: {:?}", chats.iter().map(|c| c.0).collect::<Vec<_>>()));
-            // A move that made a leaf gave it the activity of the tab.
-            chats.sort_unstable();
-            out.push(format!("{c}: {chats:?}"));
         }
         Ok(out)
     })
@@ -121,7 +106,7 @@ fn shown(s: &Store) -> Vec<String> {
 }
 
 /// The numbers in the keys and values of a structure.
-fn rows(v: &View, structure: u64) -> StoreResult<Vec<(Vec<u64>, Vec<u64>)>> {
+fn numbers(v: &View, structure: u64) -> StoreResult<Vec<(Vec<u64>, Vec<u64>)>> {
     let p = key::of(structure);
     let all = v.scan(&p, &key::prefix_end(&p), usize::MAX)?;
     Ok(all
@@ -141,9 +126,8 @@ fn rows(v: &View, structure: u64) -> StoreResult<Vec<(Vec<u64>, Vec<u64>)>> {
         .collect())
 }
 
-/// The records that put the tabs, leaves and bookmarks of `s` in a store with the same messages.
+/// The records that put the tabs and bookmarks of `s` in a store with the same messages.
 fn placing(s: &Store) -> Vec<Record> {
-    let uncode = |c: u64| opt(c.checked_sub(1));
     s.derived(|v| {
         let mut out = Vec::new();
         for session in 1..=3 {
@@ -155,25 +139,25 @@ fn placing(s: &Store) -> Vec<Record> {
                 out.push(rec("sessionStep", vec![Value::Id(session), Value::Id(tree), opt(m)]));
             }
         }
-        let mut by_activity: BTreeMap<(u64, bool), Record> = BTreeMap::new();
-        for (k, b) in rows(v, recent_history::LEAF)? {
-            by_activity.insert((b[2], false), rec("leaf", vec![Value::Id(k[0]), uncode(b[1])]));
+        for t in CHATS {
+            for b in ends::bookmarks(v, t, None, usize::MAX)?.into_iter().rev() {
+                out.push(bookmark(b.bookmark, chat::bookmark_at(v, b.bookmark)?.unwrap()));
+            }
         }
-        for (k, b) in rows(v, recent_history::BOOKMARK_ENTRY)? {
-            by_activity.insert((b[1], true), bookmark(k[0], chat::bookmark_at(v, k[0])?.unwrap()));
-        }
+        let mut by_activity: BTreeMap<u64, Record> = BTreeMap::new();
         let mut latest: BTreeMap<u64, u64> = BTreeMap::new();
-        for (k, b) in rows(v, recent_history::LEAF_AT)? {
-            let (session, tree, at, activity) = (k[0], k[1], b[0], b[1]);
-            let values = vec![Value::Id(session), Value::Id(1), Value::Id(tree), uncode(at), Value::Time(0), Value::Absent];
-            by_activity.insert((activity, true), rec("sessionPlace", values));
+        for (k, b) in numbers(v, sessions::USER_TREE_LAST)? {
+            let (tree, session, activity) = (k[1], k[2], b[0]);
+            let at = opt(sessions::session_in_tree(v, session, tree)?.unwrap());
+            let values = vec![Value::Id(session), Value::Id(1), Value::Id(tree), at, Value::Time(0), Value::Absent];
+            by_activity.insert(activity, rec("sessionPlace", values));
             let l = latest.entry(session).or_default();
             *l = activity.max(*l);
         }
         for (session, activity) in latest {
             let cursor = sessions::cursor(v, session)?.unwrap();
             let step = sessions::history(v, session, 0, usize::MAX)?.iter().filter(|(n, ..)| *n <= cursor).count();
-            by_activity.get_mut(&(activity, true)).unwrap().values[5] = Value::UInt(step as u64);
+            by_activity.get_mut(&activity).unwrap().values[5] = Value::UInt(step as u64);
         }
         out.extend(by_activity.into_values());
         Ok(out)
@@ -213,7 +197,7 @@ fn placing_survives_faults() {
 }
 
 #[test]
-fn placed_tabs_and_leaves_are_where_moves_left_them() {
+fn placed_tabs_are_where_moves_left_them() {
     for seed in 0..10 {
         let dirs = [temp_dir("placing"), temp_dir("placed")];
         let [from, to] = [0, 1].map(|i| Store::open_in(&dirs[i], SMALL, pool()).unwrap());

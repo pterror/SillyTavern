@@ -604,7 +604,6 @@ pub fn history_deleted(view: &View, out: &mut Out, tree: u64) -> Result<(), Stor
         out.del(remembered_in_key(tree, which, a));
         if which == 0 {
             out.del(key::ids(SESSION_TREE, a, tree));
-            super::recent_history::history_deleted(out, tree, a);
         } else {
             out.del(key::ids(USER_TREE, a, tree));
         }
@@ -661,10 +660,9 @@ pub fn moved(
     at: Loc,
     owned: bool,
     meaningful: bool,
-    appended: Option<Option<u64>>,
 ) -> Result<(), StoreError> {
     let target = spot.message();
-    pointer_moved(view, out, s, u, tree, spot, at, meaningful, appended)?;
+    pointer_moved(view, out, s, u, tree, spot, at, meaningful)?;
     step_added(view, out, s, tree, target, at, owned)
 }
 
@@ -732,10 +730,8 @@ fn pointer_moved(
     spot: Spot,
     at: Loc,
     meaningful: bool,
-    appended: Option<Option<u64>>,
 ) -> Result<(), StoreError> {
     let entering = session_pointer(view, s)?.map(|(t, _)| t) != Some(tree);
-    super::recent_history::moved(view, out, s, tree, spot.message(), appended, at.pos)?;
     at_spot(view, out, s, u, tree, spot, at)?;
     if meaningful || !entering {
         activity(view, out, s, tree, at.pos)?;
@@ -755,7 +751,6 @@ pub fn placed(
     at: Loc,
     step: Option<u64>,
 ) -> Result<(), StoreError> {
-    super::recent_history::placed(view, out, s, tree, spot.message(), at.pos)?;
     at_spot(view, out, s, u, tree, spot, at)?;
     if let Some(n) = step {
         if n == 0 || n > history_len(view, s)? {
@@ -982,7 +977,7 @@ pub fn stepped(
     if let Some(m) = target {
         super::prune::reject_doomed(view, tree, m)?;
     }
-    pointer_moved(view, out, s, u, tree, Spot::of(target, time), at, false, None)?;
+    pointer_moved(view, out, s, u, tree, Spot::of(target, time), at, false)?;
     set_cursor_entry(view, out, s, n, Some(at))
 }
 
@@ -1025,7 +1020,7 @@ pub fn forked(
         Target::Message(m) => (tree_of(view, m)?, Spot::Message(m)),
         Target::Root(tree) => (tree, Spot::Root(time)),
     };
-    pointer_moved(view, out, s, u, tree, spot, at, false, None)?;
+    pointer_moved(view, out, s, u, tree, spot, at, false)?;
     out.put(key::id(HISTORY_CUR, s), varints(&[n, 0, 0]));
     Ok(())
 }
@@ -1241,7 +1236,6 @@ pub fn message_deleted(
         Some(p) => Some(p),
         None => newest_root_but(view, tree, m)?,
     };
-    super::recent_history::message_deleted(view, out, tree, m, parent, to)?;
     let sp = key::id(SESSIONS_AT, m);
     for (k, _) in view.scan(&sp, &key::prefix_end(&sp), usize::MAX)? {
         let mut at = sp.len();
@@ -1298,7 +1292,6 @@ pub fn message_deleted(
 
 pub fn session_deleted(view: &View, out: &mut Out, s: u64) -> Result<(), StoreError> {
     chat::tombstone_key(view, out, chat::KEYED_SESSION, s)?;
-    super::recent_history::session_deleted(view, out, s)?;
     let fp = key::id(FORK_SESSION, s);
     let mut deleted = Vec::new();
     let mut owned = Vec::new();
@@ -1565,7 +1558,7 @@ pub fn depth_step(view: &View, out: &mut Out, picking: &mut Picking) -> Result<b
     for _ in 0..DEPTH_SLICE {
         let Some(n) = next else { break };
         steps.run(|v, o| super::who::refresh(v, o, tree, n))?;
-        super::who::relist_at(&mut steps, n)?;
+        super::who::set_changed(&mut steps, n)?;
         next = steps.run(|v, o| {
             for h in super::hidden_lines::below(v, n)? {
                 walk_from(v, o, tree, Some(h))?;

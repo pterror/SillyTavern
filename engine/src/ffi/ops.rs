@@ -656,8 +656,8 @@ fn on_snapshot(op: &str, args: &Args) -> Result<Option<TreeQuery>> {
                 s.chat_search_messages(tree, &clauses, start, limit, scan_bytes).map(values::found_messages)
             })
         }
-        // Searches a tree's list (`recent_history::listed`). `hits`: matching rows; `scanned`: rows whose message text
-        // was matched beyond the index. A row's `key` is its list position; `next` is the row to resume after.
+        // Searches a history's list of ends or bookmarks. `hits`: matching rows; `scanned`: rows whose message text was
+        // matched beyond the index. A row's `cursor` is its list position; `next` is that of the row to resume after.
         "chatSearchList" => {
             use crate::store::chat_search::{ListScan, ListStart, SCAN_BYTES};
             let q = object(0, "query")?;
@@ -665,7 +665,7 @@ fn on_snapshot(op: &str, args: &Args) -> Result<Option<TreeQuery>> {
             let after = match q.get::<&Arg>("after")? {
                 None => None,
                 Some(_) => match integers(q, "after")?[..] {
-                    [a, k, x] => Some((a, k, x)),
+                    [a, b, c] => Some([a, b, c]),
                     _ => return Err(invalid("after must be a row key".into())),
                 },
             };
@@ -675,11 +675,11 @@ fn on_snapshot(op: &str, args: &Args) -> Result<Option<TreeQuery>> {
                 false => None,
             };
             let bookmarks_only = q.get::<bool>("bookmarksOnly")?.unwrap_or(false);
-            let below = opt_integer(q, "scanBelow")?;
+            let (below, through) = (opt_integer(q, "scanBelow")?, opt_integer(q, "through")?);
             Box::new(move |s| {
                 let start = below.map_or(ListStart::Items { after }, ListStart::ScanBelow);
                 let scan = scan.map(|bytes| ListScan { bytes });
-                s.chat_search_list(tree, &clauses, start, limit, scan, bookmarks_only).map(values::found_in_list)
+                s.chat_search_list(tree, through, &clauses, start, limit, scan, bookmarks_only).map(values::found_in_list)
             })
         }
         "search" => {

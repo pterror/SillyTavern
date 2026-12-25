@@ -1,11 +1,11 @@
-//! Who is or was in a chat, the chats of a character, and starts by what they hold.
+//! Who is or was in a state, the ends each character is in, and starts by what they hold.
 //!
-//! In a chat are the characters stated to be present at a point of it (`present:<id>` with a value) and those who speak
-//! in it. A point where someone new comes in has everyone's set (`WHO`); every message's `DEPTH` entry names the nearest
-//! such point at or above it. When that changes above other messages, `sessions::depth_step` goes through them.
+//! In a state are the characters stated to be present there or above it (`present:<id>` with a value) and those who speak
+//! there or above. A state where someone new comes in has everyone's set (`WHO`); every message's `DEPTH` entry names the
+//! nearest such state at or above it. When that changes above other messages, `sessions::depth_step` goes through them.
 //!
-//! `LINES` lists what `recent_history` shows of a history, tips and bookmarks, under each character of their chat.
-//! `after` keeps it and the rest up to date from what a record's derivation has written.
+//! `LINES` lists the ends of `ends` under each character in them. `after` keeps it and the rest up to date from what a
+//! record's derivation has written.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -14,10 +14,10 @@ use super::chat::{self, Speaker};
 use super::chat_query::Js;
 use super::damage::readable;
 use super::derive::{Deriver, Loc, Out, Steps, View};
-use super::kinds::{dead, get_vals, id, key, loc_bytes, parse_loc, parse_varints, varints};
-use super::library::{self, CHARACTER, counter};
+use super::kinds::{dead, get_vals, id, key, loc_bytes, parse_loc, varints};
+use super::library::{self, counter};
 use super::state::{self, Hang};
-use super::{bin, hidden_lines, item_order, order, recent_history, sessions, stats};
+use super::{bin, ends, hidden_lines, item_order, order, sessions, stats};
 use crate::keyspace::val::{get_u64, put_u64};
 use crate::log::format::{FieldRef, Record, Value};
 
@@ -25,19 +25,20 @@ use crate::log::format::{FieldRef, Record, Value};
 pub const WHO: u64 = 111;
 /// (character, history) → how many `WHO` there have it
 pub const WHO_IN: u64 = 113;
-/// (kind, x) → [history, activity, characters as in `WHO`…]: how x is listed in `LINES`
+/// m → [history, split, time, characters as in `WHO`…]: how end m is listed in `LINES`
 pub const LISTED: u64 = 114;
-/// (character, activity, history, kind, x) → [1 if only the user played it]
+/// (character, time, history, message + 1): `ends`' cursors
 pub const LINES: u64 = 115;
+/// (character, history, split) → how many ends of the group are in `LINES`
+pub const GROUPED: u64 = 117;
+/// m → [time, size, characters as in `WHO`…]: what m counts for in `stats` of each character in it
+pub const COUNTED: u64 = 118;
 /// history → hash of what its start holds; absent for an empty one
 pub const START_HASH: u64 = 93;
 /// (hash, history)
 pub const START: u64 = 94;
 /// character → location of its `characterErased`
 pub const ERASED: u64 = 116;
-
-const TIP: u64 = 0;
-const BOOKMARK: u64 = 1;
 
 pub const PRESENT: &[u8] = b"present:";
 
@@ -76,7 +77,16 @@ fn set_at(view: &View, tree: u64, point: u64) -> Result<Set, StoreError> {
     })
 }
 
-/// Who is or was in the chat from `at` (None: the start) up, each with whether only the user played it. While
+/// Where in history `tree` someone new comes in (`ends::code`).
+pub fn points(view: &View, tree: u64) -> Result<Vec<u64>, StoreError> {
+    let p = key::id(WHO, tree);
+    view.scan(&p, &key::prefix_end(&p), usize::MAX)?
+        .iter()
+        .map(|(k, _)| get_u64(k, &mut p.len()).ok_or_else(|| bad("character set key")))
+        .collect()
+}
+
+/// Who is or was in the state `at` (None: the start), each with whether only the user played it. While
 /// `sessions::depths_pending`, this may be from before the change being worked through.
 pub fn who(view: &View, tree: u64, at: Option<u64>) -> Result<Set, StoreError> {
     let point = match at {
@@ -91,6 +101,10 @@ pub fn present_key(f: &FieldRef) -> Option<u64> {
         FieldRef::Key(k) => std::str::from_utf8(k.strip_prefix(PRESENT)?).ok()?.parse().ok(),
         FieldRef::Code(_) => None,
     }
+}
+
+pub fn present_field(c: u64) -> FieldRef {
+    FieldRef::Key([PRESENT, c.to_string().as_bytes()].concat())
 }
 
 /// Those `hang` itself brings in.
@@ -144,7 +158,7 @@ fn put_set(view: &View, out: &mut Out, tree: u64, point: u64, new: Option<&Set>)
 }
 
 /// Histories `c` is or was in, those in the bin or being deleted included.
-fn histories_of(view: &View, c: u64) -> Result<Vec<u64>, StoreError> {
+pub fn histories_of(view: &View, c: u64) -> Result<Vec<u64>, StoreError> {
     let p = key::id(WHO_IN, c);
     let mut out = Vec::new();
     for (k, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
@@ -218,64 +232,104 @@ pub fn message_gone(view: &View, out: &mut Out, tree: u64, m: u64) -> Result<(),
     put_set(view, out, tree, m + 1, None).map(drop)
 }
 
-fn line_key((c, activity, tree, kind, x): (u64, u64, u64, u64, u64)) -> Vec<u8> {
-    let mut k = key::ids(LINES, c, activity);
-    for v in [tree, kind, x] {
-        put_u64(&mut k, v);
-    }
+fn key3(structure: u64, a: u64, b: u64, c: u64) -> Vec<u8> {
+    let mut k = key::ids(structure, a, b);
+    put_u64(&mut k, c);
     k
 }
 
-/// `(history, activity, where)` of a tip or bookmark if `recent_history` lists it.
-fn listed(view: &View, kind: u64, x: u64) -> Result<Option<(u64, u64, Option<u64>)>, StoreError> {
-    if kind == TIP {
-        return Ok(recent_history::tip_of(view, x)?.map(|(tree, activity)| (tree, activity, Some(x))));
-    }
-    Ok(recent_history::listed_bookmark(view, x)?.map(|(tree, activity, at)| (tree, activity, at)))
+fn row_of(view: &View, k: &[u8]) -> Result<Vec<u64>, StoreError> {
+    view.get(k)?.map_or(Ok(Vec::new()), |b| all_varints(&b))
 }
 
-fn relist(view: &View, out: &mut Out, kind: u64, x: u64) -> Result<(), StoreError> {
-    let mut row = Vec::new();
-    if let Some((tree, activity, at)) = listed(view, kind, x)? {
-        let set = who(view, tree, at)?;
-        if !set.is_empty() {
-            row = vec![tree, activity];
-            row.extend(codes(&set));
-        }
-    }
-    let k = key::ids(LISTED, kind, x);
-    let old = match view.get(&k)? {
-        Some(b) => all_varints(&b)?,
-        None => Vec::new(),
-    };
-    if old == row {
-        return Ok(());
-    }
-    let keys = |row: &[u64]| -> Vec<(Vec<u8>, u64)> {
-        let [tree, activity, codes @ ..] = row else { return Vec::new() };
-        codes.iter().map(|c| (line_key((c / 2, *activity, *tree, kind, x)), c % 2)).collect()
-    };
-    for (k, _) in keys(&old) {
-        out.del(k);
-    }
-    for (k, played) in keys(&row) {
-        out.put(k, varints(&[played]));
-    }
+fn put_row(out: &mut Out, k: Vec<u8>, row: &[u64]) {
     if row.is_empty() {
         out.del(k);
     } else {
-        out.put(k, varints(&row));
+        out.put(k, varints(row));
     }
+}
+
+fn relist(view: &View, out: &mut Out, m: u64) -> Result<(), StoreError> {
+    let mut row = Vec::new();
+    if let Some(end) = ends::listed_end(view, m)? {
+        let set = who(view, end[0], Some(m))?;
+        if !set.is_empty() {
+            row = end.to_vec();
+            row.extend(codes(&set));
+        }
+    }
+    let k = key::id(LISTED, m);
+    let old = row_of(view, &k)?;
+    if old == row {
+        return Ok(());
+    }
+    if let [tree, split, time, codes @ ..] = &old[..] {
+        for c in codes.iter().map(|c| c / 2) {
+            let mut line = key3(LINES, c, *time, *tree);
+            put_u64(&mut line, m + 1);
+            out.del(line);
+            out.add(key3(GROUPED, c, *tree, *split), -1);
+        }
+    }
+    if let [tree, split, time, codes @ ..] = &row[..] {
+        for c in codes.iter().map(|c| c / 2) {
+            let mut line = key3(LINES, c, *time, *tree);
+            put_u64(&mut line, m + 1);
+            out.put(line, Vec::new());
+            out.add(key3(GROUPED, c, *tree, *split), 1);
+        }
+    }
+    put_row(out, k, &row);
     Ok(())
 }
 
-/// Lists the tip and bookmarks at `m` again.
-pub fn relist_at(steps: &mut Steps, m: u64) -> Result<(), StoreError> {
-    steps.run(|v, o| relist(v, o, TIP, m))?;
-    for b in steps.run(|v, _| chat::bookmarks_at(v, m))? {
-        steps.run(|v, o| relist(v, o, BOOKMARK, b))?;
+/// How many listed ends that split off at `split` (`ends::code`) have `c` in them.
+pub fn ends_with(view: &View, c: u64, tree: u64, split: u64) -> Result<u64, StoreError> {
+    Ok(counter(view, &key3(GROUPED, c, tree, split))?.max(0) as u64)
+}
+
+/// Whether listed end `m` has `c` in it, and then whether that is only as played by the user.
+pub fn character_at(view: &View, c: u64, m: u64) -> Result<Option<bool>, StoreError> {
+    let row = row_of(view, &key::id(LISTED, m))?;
+    Ok(row.iter().skip(3).find(|code| **code / 2 == c).map(|code| code % 2 == 1))
+}
+
+/// Counts `m` for the characters in it. Its size is worked out again only if `resized`.
+fn recount(view: &View, out: &mut Out, m: u64, resized: bool) -> Result<(), StoreError> {
+    let k = key::id(COUNTED, m);
+    let old = row_of(view, &k)?;
+    let mut row = Vec::new();
+    if chat::message_entry(view, m)?.is_some() && !hidden_lines::is_marked(view, m)? {
+        let set = who(view, chat::owner_of(view, m)?, Some(m))?;
+        if !set.is_empty() {
+            let size = match old.get(1) {
+                Some(size) if !resized => *size,
+                _ => stats::size(view, m)? as u64,
+            };
+            row = vec![sessions::time_key(chat::message_time(view, m)?), size];
+            row.extend(codes(&set));
+        }
     }
+    if old == row {
+        return Ok(());
+    }
+    let counts = |row: &[u64]| -> BTreeMap<u64, stats::Counted> {
+        let [time, size, codes @ ..] = row else { return BTreeMap::new() };
+        codes.iter().map(|c| (c / 2, stats::Counted { time: *time as i64 - (1 << 53), size: *size as i64 })).collect()
+    };
+    let (was, is) = (counts(&old), counts(&row));
+    for c in was.keys().chain(is.keys().filter(|c| !was.contains_key(c))) {
+        stats::counted(view, out, *c, m, was.get(c), is.get(c))?;
+    }
+    put_row(out, k, &row);
     Ok(())
+}
+
+/// Who is in `m` may have changed.
+pub fn set_changed(steps: &mut Steps, m: u64) -> Result<(), StoreError> {
+    steps.run(|v, o| relist(v, o, m))?;
+    steps.run(|v, o| recount(v, o, m, false))
 }
 
 fn message_changed(steps: &mut Steps, m: u64) -> Result<(), StoreError> {
@@ -289,7 +343,7 @@ fn message_changed(steps: &mut Steps, m: u64) -> Result<(), StoreError> {
     if !steps.run(|v, o| refresh(v, o, tree, m))? {
         return Ok(());
     }
-    relist_at(steps, m)?;
+    set_changed(steps, m)?;
     steps.run(|v, o| {
         let below = order::count(v, order::List::children(m))? > 0 || !hidden_lines::below(v, m)?.is_empty();
         if below { sessions::walk_from(v, o, tree, Some(m)) } else { Ok(()) }
@@ -311,9 +365,6 @@ fn start_changed(steps: &mut Steps, tree: u64) -> Result<(), StoreError> {
     })?;
     if !changed {
         return Ok(());
-    }
-    for b in steps.run(|v, _| chat::root_bookmarks(v, tree))? {
-        steps.run(|v, o| relist(v, o, BOOKMARK, b))?;
     }
     steps.run(|v, o| sessions::walk_from(v, o, tree, None))
 }
@@ -346,16 +397,18 @@ fn put_start(view: &View, out: &mut Out, tree: u64, hash: u64) -> Result<(), Sto
 
 pub fn history_created(out: &mut Out, tree: u64) {
     out.put(key::ids(START, 0, tree), Vec::new());
+    ends::history_created(out, tree);
 }
 
 pub fn history_deleted(view: &View, out: &mut Out, tree: u64) -> Result<(), StoreError> {
     out.del(key::ids(START, start_hash(view, tree)?, tree));
     out.del(key::id(START_HASH, tree));
+    ends::history_deleted(out, tree);
     Ok(())
 }
 
-/// Whether history `tree` has a name, a picture, tags or the favorite mark.
-fn described(view: &View, tree: u64) -> Result<bool, StoreError> {
+/// Whether the start of history `tree` has a name, a picture, tags or the favorite mark.
+pub fn described(view: &View, tree: u64) -> Result<bool, StoreError> {
     let p = key::id(key::HEAD, tree);
     Ok(!view.scan(&p, &key::prefix_end(&p), 1)?.is_empty()
         || library::fav_of(view, tree)?
@@ -375,15 +428,15 @@ pub fn unused(view: &View, tree: u64) -> Result<bool, StoreError> {
         && !described(view, tree)?)
 }
 
-/// The history whose start holds exactly `wanted` (values as stored); of several, the one last used. Those with a name,
-/// picture, tags or favorite mark aren't looked at, since a new chat there would have them too.
-pub fn matching_start(view: &View, wanted: &[(FieldRef, Vec<u8>)]) -> Result<Option<u64>, StoreError> {
+/// The histories whose start holds exactly `wanted` (values as stored), the last used first: those with a name, picture,
+/// tags or favorite mark, or else those without any.
+pub fn matching_starts(view: &View, wanted: &[(FieldRef, Vec<u8>)], with: bool) -> Result<Vec<u64>, StoreError> {
     let sum = wanted.iter().fold(0u64, |h, (f, json)| h.wrapping_add(hash(f, json)));
     let p = key::id(START, sum);
-    let mut best = None;
+    let mut found = Vec::new();
     for (k, _) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
         let tree = get_u64(&k, &mut p.len()).ok_or_else(|| bad("start key"))?;
-        if bin::is_hidden(view, tree)? || described(view, tree)? {
+        if bin::is_hidden(view, tree)? || described(view, tree)? != with {
             continue;
         }
         let held = state::state_at(view, tree, None)?;
@@ -391,16 +444,18 @@ pub fn matching_start(view: &View, wanted: &[(FieldRef, Vec<u8>)]) -> Result<Opt
             && held.iter().all(|e| wanted.iter().any(|(f, json)| *f == e.key && *json == e.json));
         if same {
             let used = sessions::in_tree(view, tree, None, 1)?.first().map(|(pos, _)| *pos);
-            best = best.max(Some((used, tree)));
+            found.push((used, tree));
         }
     }
-    Ok(best.map(|(_, tree)| tree))
+    found.sort_unstable_by(|a, b| b.cmp(a));
+    Ok(found.into_iter().map(|(_, tree)| tree).collect())
 }
 
 #[derive(Default)]
 struct Touched {
-    tips: BTreeSet<u64>,
-    bookmarks: BTreeSet<u64>,
+    ends: ends::Touched,
+    /// Messages that came, went or have another size
+    resized: BTreeSet<u64>,
     messages: BTreeSet<u64>,
     starts: BTreeSet<u64>,
     /// Keys of starts, encoded, whose statement may differ
@@ -431,16 +486,11 @@ impl Touched {
         for (k, _) in &out.entries {
             let mut at = 0;
             let structure = get_u64(k, &mut at).ok_or_else(|| bad("key"))?;
+            t.ends.key(structure, k)?;
+            if matches!(structure, key::MESSAGE | key::MSG_TEXT | key::MSG_VALUE | hidden_lines::HIDDEN_MESSAGE) {
+                t.resized.insert(get_u64(k, &mut at.clone()).ok_or_else(|| bad("message key"))?);
+            }
             match structure {
-                recent_history::AT_ENTRY | recent_history::LEAF => {
-                    t.tips.insert(get_u64(k, &mut at).ok_or_else(|| bad("tip key"))?);
-                }
-                recent_history::BOOKMARK_RECENT => {
-                    let mut last = || get_u64(k, &mut at).ok_or_else(|| bad("bookmark list key"));
-                    last()?;
-                    last()?;
-                    t.bookmarks.insert(last()?);
-                }
                 state::BY_KEY => {
                     let (tree, f, hang, _) = state::parse_by_key(k)?;
                     t.change(tree, f, hang);
@@ -456,6 +506,7 @@ impl Touched {
                     let f = library::field_after(k, key::MSG_VALUE)?;
                     if matches!(f, FieldRef::Code(chat::SPEAKER | chat::IS_USER | chat::IS_SYSTEM | chat::FLAGS)) {
                         t.messages.insert(m);
+                        t.ends.message(m);
                     }
                 }
                 _ => {}
@@ -465,8 +516,8 @@ impl Touched {
     }
 
     fn is_empty(&self) -> bool {
-        self.tips.is_empty()
-            && self.bookmarks.is_empty()
+        self.ends.is_empty()
+            && self.resized.is_empty()
             && self.messages.is_empty()
             && self.starts.is_empty()
             && self.stated.is_empty()
@@ -504,11 +555,11 @@ pub fn after(view: &View, rec: Option<(&Record, Loc)>, out: &mut Out) -> Result<
     for t in &touched.starts {
         start_changed(&mut steps, *t)?;
     }
-    for m in &touched.tips {
-        steps.run(|v, o| relist(v, o, TIP, *m))?;
+    for m in ends::after(view, &mut steps, &touched.ends)? {
+        steps.run(|v, o| relist(v, o, m))?;
     }
-    for b in &touched.bookmarks {
-        steps.run(|v, o| relist(v, o, BOOKMARK, *b))?;
+    for m in &touched.resized {
+        steps.run(|v, o| recount(v, o, *m, true))?;
     }
     let mut own = Out::default();
     steps.finish(&mut own);
@@ -534,194 +585,6 @@ pub fn may_walk(rec: &Record) -> bool {
                 )
         }
         _ => false,
-    }
-}
-
-/// Where a chat of a character ends: a tip, or a bookmark (`at` None: at the start) where there is no tip.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Line {
-    pub history: u64,
-    pub at: Option<u64>,
-    pub bookmark: Option<u64>,
-    pub activity: u64,
-    /// Whether the character is only there as played by the user
-    pub played: bool,
-    pub cursor: Vec<u8>,
-}
-
-/// The chats `c` is or was in, latest activity first. `before`: the `cursor` of the last one seen.
-pub fn lines(view: &View, c: u64, before: Option<&[u8]>, limit: usize) -> Result<Vec<Line>, StoreError> {
-    const BATCH: usize = 64;
-    let p = key::id(LINES, c);
-    let mut end = match before {
-        Some(b) if b.starts_with(&p) && b.len() > p.len() => b.to_vec(),
-        Some(_) => return Err(StoreError::Rejected("a cursor of another list".into())),
-        None => key::prefix_end(&p),
-    };
-    let mut out = Vec::new();
-    while out.len() < limit {
-        let rows = view.scan_vals_rev(&p, &end, BATCH.max(limit - out.len()))?;
-        let Some((last, _)) = rows.last() else { break };
-        end = last.clone();
-        for (k, v) in rows {
-            let mut at = p.len();
-            let mut next = || get_u64(&k, &mut at).ok_or_else(|| bad("character chat key"));
-            let (activity, history, kind, x) = (next()?, next()?, next()?, next()?);
-            let place = if kind == TIP { Some(x) } else { chat::bookmark_at(view, x)? };
-            let shown = match place {
-                Some(m) => {
-                    (kind == TIP || !recent_history::is_tip(view, m)?) && !super::prune::doomed(view, history, m)?
-                }
-                None => !bin::is_hidden(view, history)?,
-            };
-            if !shown {
-                continue;
-            }
-            let [played] = parse_varints::<1>(&v.into_bytes(&k))?;
-            out.push(Line {
-                history,
-                at: place,
-                bookmark: (kind == BOOKMARK).then_some(x),
-                activity,
-                played: played == 1,
-                cursor: k,
-            });
-            if out.len() == limit {
-                break;
-            }
-        }
-    }
-    Ok(out)
-}
-
-/// The histories, and the lines of others by their first message.
-pub type SoleChats = (Vec<u64>, Vec<u64>);
-
-/// What goes with each of `characters` when they are deleted in this order: what no character is in but it, those only
-/// the user played, and those deleted already or before it.
-pub fn sole_chats(view: &View, characters: &[u64]) -> Result<Vec<SoleChats>, StoreError> {
-    let mut gone = BTreeSet::new();
-    let mut taken = BTreeSet::new();
-    let mut out = Vec::new();
-    for c in characters {
-        let goes = match gone.contains(c) {
-            true => SoleChats::default(),
-            false => sole_chats_after(view, *c, &gone, &taken)?,
-        };
-        gone.insert(*c);
-        taken.extend(goes.0.iter().copied());
-        out.push(goes);
-    }
-    Ok(out)
-}
-
-fn sole_chats_after(view: &View, c: u64, gone: &BTreeSet<u64>, taken: &BTreeSet<u64>) -> Result<SoleChats, StoreError> {
-    let (mut histories, mut firsts) = (Vec::new(), Vec::new());
-    let mut others: HashMap<u64, bool> = gone.iter().map(|o| (*o, false)).collect();
-    for tree in histories_of(view, c)? {
-        if taken.contains(&tree) || bin::is_hidden(view, tree)? {
-            continue;
-        }
-        let (mut goes, mut stays) = (BTreeSet::new(), BTreeSet::new());
-        // None where the last of its characters has already gone.
-        let mut keeps = |set: &Set| -> Result<Option<bool>, StoreError> {
-            let mut gone = false;
-            for o in set.iter().filter(|(_, played)| !**played).map(|(o, _)| *o) {
-                gone = true;
-                if o == c {
-                    continue;
-                }
-                let there = match others.get(&o) {
-                    Some(there) => *there,
-                    None => {
-                        let there = matches!(library::entity_info(view, o)?, Some((CHARACTER, _, _)))
-                            && !bin::is_hidden(view, o)?;
-                        others.insert(o, there);
-                        there
-                    }
-                };
-                if there {
-                    return Ok(Some(true));
-                }
-            }
-            Ok(match gone {
-                true if set.get(&c) != Some(&false) => None,
-                gone => Some(!gone),
-            })
-        };
-        let ends = recent_history::ends(view, tree)?;
-        if ends.is_empty() {
-            // Nothing tells its lines apart, so it goes only if all of them would.
-            let p = key::id(WHO, tree);
-            let mut kept = false;
-            for (_, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
-                kept = kept || keeps(&set_of(&all_varints(&v)?))? == Some(true);
-            }
-            if !kept {
-                histories.push(tree);
-            }
-            continue;
-        }
-        for at in ends {
-            if let Some(m) = at
-                && super::prune::doomed(view, tree, m)?
-            {
-                continue;
-            }
-            match keeps(&who(view, tree, at)?)? {
-                Some(true) => stays.insert(at),
-                Some(false) => goes.insert(at),
-                None => false,
-            };
-        }
-        if goes.is_empty() {
-            continue;
-        }
-        if stays.is_empty() {
-            histories.push(tree);
-            continue;
-        }
-        let mut first = BTreeSet::new();
-        for m in goes.into_iter().flatten() {
-            if let Some(f) = first_apart(view, tree, m, stays.iter().flatten())? {
-                first.insert(f);
-            }
-        }
-        firsts.extend(first);
-    }
-    Ok((histories, firsts))
-}
-
-/// The highest message at or above `m` that none of `others` is at or below.
-fn first_apart<'a>(
-    view: &View,
-    tree: u64,
-    m: u64,
-    others: impl Iterator<Item = &'a u64>,
-) -> Result<Option<u64>, StoreError> {
-    let mut shared = None;
-    for o in others {
-        let common = recent_history::closest_common(view, tree, m, *o)?;
-        if common == Some(m) {
-            return Ok(None);
-        }
-        if let Some(x) = common {
-            let deeper = match shared {
-                Some(s) => super::prune::under(view, tree, s, x)?,
-                None => true,
-            };
-            if deeper {
-                shared = Some(x);
-            }
-        }
-    }
-    let mut cur = m;
-    loop {
-        let parent = chat::message_entry(view, cur)?.and_then(|(_, p)| p);
-        if parent == shared || parent.is_none() {
-            return Ok(Some(cur));
-        }
-        cur = parent.expect("checked above");
     }
 }
 
@@ -789,31 +652,4 @@ pub fn who_js(view: &View, tree: u64, at: Option<u64>) -> Result<Js, StoreError>
         .map(|(c, played)| Js::Obj(vec![("character", Js::Big(c)), ("played", Js::Bool(played))]))
         .collect();
     Ok(Js::Obj(vec![("characters", Js::Arr(list)), ("settled", Js::Bool(!sessions::depths_pending(view, tree)?))]))
-}
-
-pub fn lines_js(view: &View, c: u64, before: Option<&[u8]>, limit: usize) -> Result<Js, StoreError> {
-    let big = |v: Option<u64>| v.map_or(Js::Null, Js::Big);
-    Ok(Js::Arr(
-        lines(view, c, before, limit)?
-            .into_iter()
-            .map(|l| {
-                Js::Obj(vec![
-                    ("history", Js::Big(l.history)),
-                    ("at", big(l.at)),
-                    ("bookmark", big(l.bookmark)),
-                    ("activity", Js::Big(l.activity)),
-                    ("played", Js::Bool(l.played)),
-                    ("cursor", Js::Bytes(l.cursor)),
-                ])
-            })
-            .collect(),
-    ))
-}
-
-pub fn sole_chats_js(view: &View, characters: &[u64]) -> Result<Js, StoreError> {
-    let list = |v: Vec<u64>| Js::Arr(v.into_iter().map(Js::Big).collect());
-    let chats = sole_chats(view, characters)?.into_iter();
-    Ok(Js::Arr(
-        chats.map(|(histories, lines)| Js::Obj(vec![("histories", list(histories)), ("lines", list(lines))])).collect(),
-    ))
 }
