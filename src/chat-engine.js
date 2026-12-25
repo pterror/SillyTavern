@@ -513,6 +513,8 @@ class Placement {
         this.removed = new Set();
         /** @type {Set<bigint>} roots of subtrees this commit also deletes */
         this.deleted = new Set();
+        /** @type {Map<bigint | null, bigint[]> | null} `ChatEngine.binnedLines` with this commit's merges; null until read */
+        this.binned = null;
     }
 
     /**
@@ -613,7 +615,8 @@ class Placement {
     }
 
     /**
-     * Merges `from` into `to`: same identity, same parent.
+     * Merges `from` into `to`: same identity, same parent. Lines in the recycle bin that were below `from` come back below
+     * `to`; the store refuses to delete `from` while there are any.
      * @param {bigint} from
      * @param {bigint} to
      */
@@ -621,10 +624,24 @@ class Placement {
         const under = [...await this.kids(from)];
         this.into.set(from, to);
         for (const c of under) await this.move(c, to);
+        const binned = await this.binnedBelow(from);
+        this.binned?.delete(from);
+        this.binned?.set(to, [...await this.binnedBelow(to), ...binned]);
+        for (const line of binned) this.records.push({ kind: 'messageParent', message: line, parent: to, ...this.actorPart });
         const time = this.engine.now();
         for (const b of /** @type {bigint[]} */ (await this.engine.store.chatQuery('bookmarksAt', { message: from }))) {
             this.records.push({ kind: 'positionMove', id: b, time, at: to });
         }
+    }
+
+    /**
+     * @param {bigint} id
+     * @returns {Promise<bigint[]>} first messages of lines that were deleted from right below `id` and are in the recycle bin,
+     *   at this point in the commit
+     */
+    async binnedBelow(id) {
+        this.binned ??= await this.engine.binnedLines(this.tree);
+        return this.binned.get(id) ?? [];
     }
 
     /**
@@ -845,14 +862,25 @@ export class ChatEngine {
     }
 
     /**
+     * A tab stays in a history that goes to the recycle bin, so that it is there again once that is restored. Until then it
+     * is nowhere.
+     * @param {(bigint | null)[]} trees where tabs are
+     * @returns {Promise<Set<bigint | null>>} those that aren't in the bin
+     */
+    async outsideBin(trees) {
+        const ids = [...new Set(trees)].filter(tree => tree !== null);
+        const histories = ids.length ? await this.store.libraryEntities(ids, { fields: [], lists: [] }) : [];
+        return new Set(ids.filter((_, i) => histories[i] && !histories[i].binned));
+    }
+
+    /**
      * @param {string} session
      */
     async pointer(session) {
         const [sid] = await this.store.chatQuery('ids', { space: SPACE.session, keys: [session] });
         if (sid === null) return null;
         const [s] = await this.store.chatQuery('sessions', { ids: [sid] });
-        // A tab stays in a history that goes to the recycle bin, so that it is there again once that is restored.
-        if (!s || s.tree === null || s.binned) return null;
+        if (!s || !(await this.outsideBin([s.tree])).has(s.tree)) return null;
         return { tree: s.tree, at: s.at === null ? null : (await this.externalIds([s.at]))[0] };
     }
 
@@ -936,6 +964,32 @@ export class ChatEngine {
             return out;
         }
         return this.listed(tree, parent, 0);
+    }
+
+    /**
+     * Reads the whole recycle bin, since the store has no index of the lines by what they were below.
+     * @param {bigint} tree
+     * @returns {Promise<Map<bigint | null, bigint[]>>} first messages of the lines of `tree` in the bin, by the message they
+     *   were below
+     */
+    async binnedLines(tree) {
+        const lines = [];
+        for (let after; ;) {
+            const items = await this.store.chatQuery('bin', { limit: 500, ...(after === undefined ? {} : { after }) });
+            for (const { thing, count } of items) {
+                const { history, ...item } = thing;
+                lines.push(thing, ...(count > 1 ? await this.store.chatQuery('binContents', { ...item, limit: count }) : []));
+            }
+            if (items.length < 500) break;
+            after = items[items.length - 1].cursor;
+        }
+        const ids = lines.filter(thing => thing.history === tree).map(thing => thing.message);
+        /** @type {Map<bigint | null, bigint[]>} */
+        const below = new Map();
+        for (const { id, parent } of ids.length ? await this.store.chatQuery('messages', { ids, binned: true }) : []) {
+            below.set(parent, [...below.get(parent) ?? [], id]);
+        }
+        return below;
     }
 
     /**
@@ -1825,7 +1879,7 @@ export class ChatEngine {
 
     /**
      * Merges `s`, edited to match `same`, into it (`Placement.merge`). If `same` is an unstored card greeting, it is
-     * stored first when `s` has children or bookmarks; otherwise `s` is deleted and the session shows the greeting.
+     * stored first when `s` has children, also in the recycle bin, or bookmarks; otherwise `s` is deleted and the session shows the greeting.
      * Afterward the session shows `same` with the line it showed below `s`.
      * @param {Placement} placing
      * @param {bigint} tree
@@ -1841,7 +1895,7 @@ export class ChatEngine {
         let target;
         if ('node' in same) target = same.node;
         else {
-            if (!(await placing.kids(s.id)).size && !(await this.store.chatQuery('bookmarksAt', { message: s.id })).length) {
+            if (!(await placing.kids(s.id)).size && !(await placing.binnedBelow(s.id)).length && !(await this.store.chatQuery('bookmarksAt', { message: s.id })).length) {
                 records.push(...await this.showRecords(tree, s.parent, same, user, session));
                 placing.remove(s.id);
                 return same;
@@ -2594,8 +2648,8 @@ export class ChatEngine {
      */
     revertStatements({ tree, at, keys, actor }) {
         return this.serialized(tree, async () => {
-            const [message] = await this.messageIds([at]);
-            if (message === null) return { ok: false, reason: 'unknown message' };
+            const message = (await this.messageOf(tree, at))?.id;
+            if (message === undefined) return { ok: false, reason: 'unknown message' };
             const taken = (await this.store.chatQuery('activeChanges', { message })).filter((/** @type {{ key: unknown }} */ c) => typeof c.key === 'string' && keys.includes(c.key));
             if (taken.length === 0) return { ok: true };
             const records = [];
@@ -2818,10 +2872,11 @@ export class ChatEngine {
         const stored = await this.stored(/** @type {bigint[]} */ (ats));
         const ids = [...stored.keys()];
         const decoded = new Map((await this.decoded(ids.map(id => stored.get(id)), { shown: true })).map((d, i) => [ids[i], d]));
+        const outsideBin = await this.outsideBin(entries.map(e => e.tree));
         const rows = [];
         for (const [i, e] of entries.entries()) {
             const s = sessions[i];
-            if (!s || e.tree === null) continue;
+            if (!s || e.tree === null || !outsideBin.has(e.tree)) continue;
             const m = e.at === null ? undefined : stored.get(e.at);
             const count = await this.store.chatQuery('messageCount', { tree: e.tree, ...(e.at === null ? {} : { at: e.at }) });
             /** @type {Record<string, any>} */
@@ -3378,19 +3433,17 @@ export class ChatEngine {
      * @param {object} p
      * @param {bigint} p.tree
      * @param {string | null} p.at
-     * @param {string | null} [p.session]
      * @param {'none' | 'last' | 'all'} [p.damaged] which messages may be damaged (`damaged: true`, without content); any
      *   other throws a `DamagedRefusal`
+     * @returns {Promise<{ messages: Record<string, any>[], metadata: Record<string, unknown>, node_id: string | null } | null>}
+     *   `metadata`: what the point holds, as `held` gives it; null: no such message
      */
-    async load({ tree, at, session = null, damaged = 'none' }) {
-        let atId = null;
-        if (at !== null) {
-            [atId] = await this.messageIds([at]);
-            if (atId === null) return null;
-        }
-        const ids = atId === null ? [] : await this.store.chatQuery('path', { tree, at: atId });
-        const { messages, all } = await this.sent(tree, ids, { damaged });
-        return { messages, metadata: await this.metadata(tree, atId, session), node_id: atId === null ? null : this.externalId(/** @type {any} */ (all.get(atId))) };
+    async load({ tree, at, damaged = 'none' }) {
+        const end = at === null ? null : await this.messageOf(tree, at);
+        if (at !== null && end === null) return null;
+        const ids = end === null ? [] : await this.store.chatQuery('path', { tree, at: end.id });
+        const { messages } = await this.sent(tree, ids, { damaged });
+        return { messages, metadata: await this.held(tree, end?.id ?? null), node_id: end === null ? null : this.externalId(end) };
     }
 
     /**
@@ -3400,9 +3453,7 @@ export class ChatEngine {
      * @returns {AsyncGenerator<Record<string, any>, void, void>}
      */
     async* lineUp({ tree, at }) {
-        const [atId] = await this.messageIds([at]);
-        if (atId === null) return;
-        const ids = /** @type {bigint[]} */ (await this.store.chatQuery('path', { tree, at: atId }));
+        const ids = await this.pathIds(tree, at) ?? [];
         for (let end = ids.length, size = 4; end > 0; end -= size, size = Math.min(size * 2, 64)) {
             const read = ids.slice(Math.max(0, end - size), end);
             const all = await this.stored(read);

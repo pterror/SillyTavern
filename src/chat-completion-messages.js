@@ -44,7 +44,6 @@ export const MEDIA_DISPLAY = {
  * @property {boolean} [is_user]
  * @property {string} [mes]
  * @property {string} [name]
- * @property {string} [force_avatar]
  * @property {string} [speaker]
  * @property {ChatMessageExtra} [extra]
  */
@@ -87,6 +86,12 @@ export function getMediaIndex(mes) {
  */
 
 /**
+ * @param {ChatMessage} message
+ * @param {string | undefined} speaker
+ */
+const isByAnother = (message, speaker) => message.speaker !== undefined && message.speaker !== 'unknown' && message.speaker !== speaker;
+
+/**
  * @param {ChatMessage[]} chat
  * @param {BuildChatCompletionMessagesContext} context
  * @returns {object[]}
@@ -120,7 +125,7 @@ export function buildChatCompletionMessages(chat, {
             case character_names_behavior.NONE:
                 break;
             case character_names_behavior.DEFAULT:
-                if ((severalPresent && chat[j].name !== name1) || (chat[j].force_avatar && chat[j].name !== name1 && chat[j].extra?.type !== system_message_types.NARRATOR)) {
+                if (chat[j].name !== name1 && (severalPresent || (isByAnother(chat[j], speaker) && chat[j].extra?.type !== system_message_types.NARRATOR))) {
                     content = `${chat[j].name}: ${content}`;
                 }
                 break;

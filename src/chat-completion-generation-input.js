@@ -150,8 +150,7 @@ function isTextOnlyMessage(message) {
 /**
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {object} [params]
- * @param {string} [params.avatar]
- * @param {string} [params.groupId]
+ * @param {bigint | null} [params.speaker] who replies
  * @param {import('./chat-request.js').ChatContext} [params.chatContext]
  * @param {string|null} [params.nodeId]
  * @param {string} [params.type]
@@ -162,9 +161,8 @@ function isTextOnlyMessage(message) {
  * @param {string} [params.cyclePrompt]
  * @param {string} [params.textareaText]
  * @param {ChatMetadata} [params.chatMetadata]
- * @param {string} [params.userMessageText]
- * @param {SanitizedUserMessageExtra} [params.userMessageExtra]
- * @param {string|null} [params.userMessagePersona]
+ * @param {{ actsFor: string, device: string | null } | null} [params.tab] default the chat's
+ * @param {Record<string, any> | null} [params.userMessage] sent with the request, not stored yet
  * @param {WIEntry[]} [params.worldInfoCandidates]
  * @param {string} [params.model]
  * @param {import('./chat-completion-tool-capabilities.js').ChatCompletionToolCapabilityModel[]} [params.modelList]
@@ -180,9 +178,9 @@ function isTextOnlyMessage(message) {
  * @returns {Promise<import('./prompt/chat-prompt.js').ChatCompletionPromptInput & { promptChat: TreeChatMessage[], resolvedNodeId: string | null, chatResolutionAmbiguous: boolean, rawChatLength: number, name2: string, worldInfoCandidates: WIEntry[], activations: import('./world-info/activation-record.js').ActivationRecord | null, tokenizerOutcome: import('./tokenizer-resolve.js').TokenizerOutcome, countingTokenizer: () => object|null, tokenCountRows: import('./token-count-store.js').PendingTokenRows }>}
  */
 export async function resolveChatCompletionGenerationInput(directories, {
-    avatar, groupId, chatContext, nodeId,
+    speaker = null, chatContext, tab, nodeId,
     type, isImpersonate = false, isContinue = false, isSwipe = false, dryRun,
-    cyclePrompt = '', textareaText = '', chatMetadata: chatMetadataOverride, userMessageText, userMessageExtra, userMessagePersona,
+    cyclePrompt = '', textareaText = '', chatMetadata: chatMetadataOverride, userMessage,
     worldInfoCandidates: worldInfoCandidatesOverride,
     model: modelOverride, modelList,
     countTokenAsyncFn: countTokenAsyncFnOverride, tokenHandler: tokenHandlerOverride,
@@ -192,7 +190,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
     void isContinue;
 
     const scene = await replySceneOf(directories, {
-        avatar, groupId, chatContext, nodeId, isSwipe, isImpersonate, userMessageText, userMessageExtra, userMessagePersona,
+        speaker, chatContext, tab, nodeId, isSwipe, isImpersonate, userMessage,
         chatMetadata: chatMetadataOverride, worldInfoCandidates: worldInfoCandidatesOverride, skipWorldInfoAndNote,
     });
     const { settingsContext, chatMetadata, persona, name1, name2, presentNames, severalPresent, macroContext, fields, worldInfoGlobals, worldInfoCandidates } = scene;

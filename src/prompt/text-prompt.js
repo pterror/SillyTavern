@@ -58,7 +58,7 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {boolean} [chatResolutionAmbiguous] no message was named and the tab isn't at the chat's start
  * @property {object[]} chat
  * @property {object|null} [sentMessage]
- * @property {Readonly<Record<string, { name?: unknown }>>} [macroPersonas] by avatar, from `personaRecordsOf`; resolves
+ * @property {Readonly<Record<string, { name?: unknown }>>} [macroPersonas] by id, as `personaNames` gives them; resolves
  *   `{{user}}` per message
  * @property {string} [ownName2] `{{char}}` in user messages; defaults to `name2`
  * @property {string} [textareaText]

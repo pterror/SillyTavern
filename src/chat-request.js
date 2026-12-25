@@ -1,46 +1,58 @@
-import { requestStore } from './user-stores.js';
-import { deviceHeaderOf, requestSession } from './request-session.js';
 import { draftOwnerOf } from './chat-drafts.js';
 import { baseOf } from './draft-merge.js';
+import { TYPE } from './library-codes.js';
 import { messageWriter } from './message-writer.js';
+import { deviceHeaderOf, requestSession, sessionHeaderOf } from './request-session.js';
+import { idIn } from './settings-reads.js';
+import { requestStore } from './user-stores.js';
 
 /**
+ * A history as one request sees it.
  * @typedef {object} ChatContext
  * @property {import('./user-stores.js').UserStore} store
- * @property {bigint} tree
- * @property {import('./chat-codec.js').Speaker | null} treeSpeaker
+ * @property {bigint} tree the history
  * @property {import('./request-session.js').RequestSession} session
- * @property {string | null} device browser device id from the request
+ * @property {{ actsFor: string, device: string | null }} tab whose settings apply
  * @property {import('./chat-engine.js').StateOp[]} [replyChanges]
- * @property {string | null} avatar null for a group chat
- * @property {string | null} groupId null for a character chat
- * @property {import('./users.js').UserDirectoryList} [directories]
- * @property {import('./pending-first-message.js').PendingFirstMessage | null} [pendingFirstMessage] page-sent opening, stored with the first message under it
- * @property {string} [openedAt] node id the opening was stored as
+ * @property {import('./users.js').UserDirectoryList} directories
+ * @property {import('./pending-first-message.js').PendingFirstMessage | null} [pendingFirstMessage] greeting shown at
+ *   the start, stored with the first message under it
+ * @property {string} [openedAt] node id the greeting was stored as
  * @property {({ owner: import('./chat-drafts.js').DraftOwner } & import('./chat-engine.js').DraftSave) | null} [draftSent]
  *   the draft whose text this request sends; the write that stores the message also removes that text from the draft
- * @property {(origin?: 'model' | 'person' | 'upstream') => Promise<import('./message-authorship.js').MessageWriter>} [writer]
+ * @property {(origin?: 'model' | 'person' | 'upstream') => Promise<import('./message-authorship.js').MessageWriter>} writer
  *   author of the messages this request writes; default 'person'
  */
 
 /**
- * @param {any} request
- * @param {{ avatar?: unknown, group?: unknown }} owner
- * @returns {Promise<ChatContext | null>}
+ * @param {import('./user-stores.js').UserStore} store
+ * @param {unknown} history id as a page gives it
+ * @returns {Promise<bigint | null>} null if there is none, or it is in the recycle bin
  */
-export async function chatContext(request, { avatar, group }) {
+export async function historyIn(store, history) {
+    const id = idIn(history);
+    const [entity] = id === null ? [] : await store.lib.entities([id], { fields: [], lists: [] });
+    return entity && entity.type === TYPE.history && !entity.binned ? id : null;
+}
+
+/**
+ * @param {any} request
+ * @param {unknown} history
+ * @returns {Promise<ChatContext | null>} null without such a history
+ */
+export async function chatContext(request, history) {
     const store = await requestStore(request);
-    const groupId = typeof group === 'string' && group !== '' ? group : null;
-    const name = typeof avatar === 'string' && avatar !== '' ? avatar : null;
-    if (groupId === null && name === null) return null;
-    const [tree] = await store.people.trees([groupId !== null ? { group: groupId } : { avatar: /** @type {string} */ (name) }]);
-    if (tree === null || tree === undefined) return null;
-    const treeSpeaker = groupId !== null || name === null ? null : (await store.people.byAvatar([name])).get(name) ?? null;
+    const tree = await historyIn(store, history);
+    if (tree === null) return null;
     const session = await requestSession(store.chats, request, tree);
     const replyChanges = request.body?.reply_changes;
     /** @type {ChatContext} */
-    const chat = { store, tree, treeSpeaker, session, device: deviceHeaderOf(request), avatar: groupId === null ? name : null, groupId, directories: request.user?.directories, ...(Array.isArray(replyChanges) ? { replyChanges } : {}) };
-    chat.writer = origin => messageWriter(request, chat, origin);
+    const chat = {
+        store, tree, session, directories: request.user.directories,
+        tab: { actsFor: sessionHeaderOf(request) ?? 'none', device: deviceHeaderOf(request) },
+        ...(Array.isArray(replyChanges) ? { replyChanges } : {}),
+        writer: origin => messageWriter(chat, origin),
+    };
     const sent = request.body?.draft_sent;
     if (sent !== undefined) {
         const owner = await draftOwnerOf(chat, sent);
@@ -49,49 +61,34 @@ export async function chatContext(request, { avatar, group }) {
     return chat;
 }
 
-/**
- * @param {ChatContext} chat
- */
-async function rootIsCurrent(chat) {
-    const { chats } = chat.store;
-    if (!await chats.hasFirstMessages(chat.tree)) return true;
-    const sid = await chats.sessionId(chat.session.reader().session ?? undefined);
-    if (sid === null) return false;
-    const where = await chats.store.chatQuery('sessionInTree', { session: sid, tree: chat.tree });
-    return where !== null && where.at === null;
+/** @param {ChatContext} chat */
+async function isAtStart({ store: { chats }, tree, session }) {
+    if (!await chats.hasFirstMessages(tree)) return true;
+    const { session: key } = session.reader();
+    const at = key ? await chats.pointer(key) : null;
+    return at !== null && at.tree === tree && at.at === null;
 }
 
 /**
- * The messages a prompt is built from. A damaged one throws a `DamagedRefusal`.
+ * What a prompt is built from. A damaged message throws a `DamagedRefusal`.
  * @param {ChatContext | null | undefined} chat
- * @param {{ nodeId?: string | null, replacesLast?: boolean }} at `replacesLast`: the prompt leaves out the last message,
- *   so that one may be damaged
- * @returns {Promise<{ chat: any[], metadata: Record<string, any>, resolvedNodeId: string | null, ambiguous?: true }>}
+ * @param {{ nodeId?: string | null, replacesLast?: boolean }} at `replacesLast`: the reply takes the place of the last
+ *   message, so that one may be damaged, and what it changed doesn't apply
+ * @returns {Promise<{ chat: any[], metadata: Record<string, any>, point: import('./held.js').Point | null, resolvedNodeId: string | null, ambiguous?: true }>}
+ *   `metadata`: what the point holds, by key
  */
 export async function loadChatHistory(chat, { nodeId, replacesLast = false }) {
-    const none = { chat: [], metadata: {}, resolvedNodeId: null };
+    const none = { chat: [], metadata: {}, point: null, resolvedNodeId: null };
     if (!chat) return none;
-    const { chats } = chat.store;
-    /** @type {string | null | undefined} */
-    let at;
-    if (nodeId != null) {
-        if (!await chats.messageOf(chat.tree, nodeId)) return none;
-        at = nodeId;
+    const { store: { chats }, tree } = chat;
+    if (nodeId == null) {
+        if (!chat.pendingFirstMessage && !await isAtStart(chat)) return { ...none, ambiguous: true };
+        const messages = chat.pendingFirstMessage?.messages.map(message => ({ ...message, node_id: null })) ?? [];
+        return { chat: messages, metadata: await chats.held(tree, null), point: { tree, at: null }, resolvedNodeId: null };
     }
-    if (at === undefined && chat.pendingFirstMessage) {
-        const root = await chats.load({ tree: chat.tree, at: null });
-        return { chat: chat.pendingFirstMessage.messages.map(m => ({ ...m, node_id: null })), metadata: root?.metadata ?? {}, resolvedNodeId: null };
-    }
-    if (at === undefined && !await rootIsCurrent(chat)) return { ...none, ambiguous: true };
-    const loaded = await chats.load({ tree: chat.tree, at: at ?? null, damaged: replacesLast ? 'last' : 'none' });
+    const end = await chats.messageOf(tree, nodeId);
+    const loaded = end ? await chats.load({ tree, at: nodeId, damaged: replacesLast ? 'last' : 'none' }) : null;
     if (!loaded) return none;
-    return { chat: loaded.messages, metadata: loaded.metadata, resolvedNodeId: loaded.node_id };
-}
-
-/**
- * @param {{ drops?: { bookmarks: unknown[], changes: unknown[] } }} withDrops
- */
-export function droppedOf(withDrops) {
-    const d = withDrops.drops;
-    return d && (d.bookmarks.length || d.changes.length) ? d : null;
+    const point = { tree, at: replacesLast ? end.parent ?? null : end.id };
+    return { chat: loaded.messages, metadata: replacesLast ? await chats.held(tree, point.at) : loaded.metadata, point, resolvedNodeId: loaded.node_id };
 }

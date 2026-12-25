@@ -178,8 +178,7 @@ export function readTextCompletionConnection(directories, settingsContext, mainA
 /**
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {object} params
- * @param {string} [params.avatar]
- * @param {string} [params.groupId]
+ * @param {bigint | null} [params.speaker] who replies
  * @param {string} [params.mainApi]
  * @param {import('./chat-request.js').ChatContext} [params.chatContext]
  * @param {string|null} [params.nodeId]
@@ -189,9 +188,8 @@ export function readTextCompletionConnection(directories, settingsContext, mainA
  * @param {boolean} [params.isSwipe]
  * @param {string} [params.textareaText]
  * @param {ChatMetadata} [params.chatMetadata]
- * @param {string} [params.userMessageText]
- * @param {object} [params.userMessageExtra]
- * @param {string|null} [params.userMessagePersona]
+ * @param {{ actsFor: string, device: string | null } | null} [params.tab] default the chat's
+ * @param {Record<string, any> | null} [params.userMessage] sent with the request, not stored yet
  * @param {import('./world-info/activation.js').WIEntry[]} [params.worldInfoCandidates]
  * @param {(text: string) => Promise<number>} [params.countTokens]
  * @param {(text: string) => number[]} [params.encodeTokens]
@@ -203,9 +201,9 @@ export function readTextCompletionConnection(directories, settingsContext, mainA
  * @returns {Promise<import('./prompt/text-prompt.js').TextCompletionPromptInput>}
  */
 export async function resolveTextCompletionGenerationInput(directories, {
-    avatar, groupId, mainApi = 'textgenerationwebui', chatContext, nodeId,
+    speaker = null, mainApi = 'textgenerationwebui', chatContext, tab, nodeId,
     type, isImpersonate = false, isContinue = false, isSwipe = false,
-    textareaText = '', chatMetadata: chatMetadataOverride, userMessageText, userMessageExtra, userMessagePersona,
+    textareaText = '', chatMetadata: chatMetadataOverride, userMessage,
     worldInfoCandidates: worldInfoCandidatesOverride, countTokens, encodeTokens, countPromptTokens, amountGen, macroExtras = {},
     skipWorldInfoAndNote = false, forceName2 = false,
 } = {}) {
@@ -220,7 +218,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
     }
 
     const scene = await replySceneOf(directories, {
-        avatar, groupId, chatContext, nodeId, isSwipe, isImpersonate, userMessageText, userMessageExtra, userMessagePersona,
+        speaker, chatContext, tab, nodeId, isSwipe, isImpersonate, userMessage,
         chatMetadata: chatMetadataOverride, worldInfoCandidates: worldInfoCandidatesOverride, skipWorldInfoAndNote,
     });
     const { settingsContext, chatMetadata, persona } = scene;
@@ -228,6 +226,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
         power_user: powerUser = {},
         extension_settings: extensionSettings = {},
     } = /** @type {TextCompletionSettingsBundle} */ (readSettingsFor(directories, settingsContext, ['power_user', 'extension_settings']));
+    const avatar = scene.present.speaker?.avatar;
     const connection = readTextCompletionConnection(directories, settingsContext, mainApi, amountGen);
 
     const context = connection.contextSettings;
