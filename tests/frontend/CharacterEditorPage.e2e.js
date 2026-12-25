@@ -2,6 +2,7 @@ import { assignedTag, pickTag, tagsField } from './tag-manager-utils.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { read as readCard } from '../../src/character-card-parser.js';
+import { cardToGreetingsModel } from '../../src/greeting-list.js';
 import { test, expect } from './fixtures.js';
 import { betweenConnection } from './connection.js';
 import { charactersButton, openCharactersPage, testSetup, windowTabs } from './frontent-test-utils.js';
@@ -87,7 +88,7 @@ async function choose(page, name, option) {
  * @param {string} name
  * @param {string} description
  * @param {string[]} [alternates] alternate_greetings
- * @returns {Promise<string>} the character's avatar
+ * @returns {Promise<string>} the character's id
  */
 async function newCharacter(page, name, description, alternates = []) {
     return page.evaluate(async ({ name, description, alternates }) => {
@@ -100,23 +101,23 @@ async function newCharacter(page, name, description, alternates = []) {
         for (const text of alternates) form.append('alternate_greetings', text);
         const response = await fetch('/api/characters/create', { method: 'POST', headers: context.getRequestHeaders({ omitContentType: true }), body: form });
         if (!response.ok) throw new Error(`create failed: ${response.status}`);
-        const avatar = await response.text();
+        const { character } = await response.json();
         await context.getCharacters();
-        return avatar;
+        return character;
     }, { name, description, alternates });
 }
 
 /**
  * The stored `data.description`, from /api/characters/get
  * @param {import('@playwright/test').Page} page
- * @param {string} avatar
+ * @param {string} avatar the character's id
  * @returns {Promise<string>}
  */
 async function storedDescription(page, avatar) {
     return page.evaluate(async (avatar) => {
         // @ts-ignore
         const context = stTest.context();
-        const response = await fetch('/api/characters/get', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar }) });
+        const response = await fetch('/api/characters/get', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ character: avatar }) });
         return (await response.json()).data.description;
     }, avatar);
 }
@@ -124,39 +125,32 @@ async function storedDescription(page, avatar) {
 /**
  * The stored card, from /api/characters/get
  * @param {import('@playwright/test').Page} page
- * @param {string} avatar
+ * @param {string} avatar the character's id
  * @returns {Promise<any>}
  */
 async function storedCard(page, avatar) {
     return page.evaluate(async (avatar) => {
         // @ts-ignore
         const headers = stTest.context().getRequestHeaders();
-        const body = JSON.stringify({ avatar_url: avatar });
+        const body = JSON.stringify({ character: avatar });
         return (await fetch('/api/characters/get', { method: 'POST', headers, body })).json();
     }, avatar);
 }
 
 /**
- * The stored greetings, in order, from /api/characters/greetings/get
+ * The stored greetings, in order
  * @param {import('@playwright/test').Page} page
- * @param {string} avatar
+ * @param {string} avatar the character's id
  * @returns {Promise<string[]>}
  */
 async function storedGreetings(page, avatar) {
-    return page.evaluate(async (avatar) => {
-        // @ts-ignore
-        const context = stTest.context();
-        const body = JSON.stringify({ avatar_url: avatar });
-        const headers = context.getRequestHeaders();
-        const response = await fetch('/api/characters/greetings/get', { method: 'POST', headers, body });
-        return (await response.json()).greetings;
-    }, avatar);
+    return cardToGreetingsModel(await storedCard(page, avatar)).greetings;
 }
 
 /**
  * Opens the editor with Edit in the character row's context menu on the Characters page
  * @param {import('@playwright/test').Page} page
- * @param {string} avatar
+ * @param {string} avatar the character's id
  * @param {{ modifiers?: ('Control' | 'Alt')[] }} [how]
  */
 async function editFromRow(page, avatar, { modifiers = [] } = {}) {
@@ -178,7 +172,7 @@ async function showEditor(page, name) {
 /**
  * Opens the editor with `newUi().characterEditor.open`, as the old page does
  * @param {import('@playwright/test').Page} page
- * @param {string} avatar
+ * @param {string} avatar the character's id
  */
 async function edit(page, avatar) {
     const error = await page.evaluate(async avatar => (await import('/scripts/new-ui-page.js')).newUi().characterEditor.open(avatar), avatar);
@@ -195,7 +189,7 @@ async function caretAtEnd(content) {
 }
 
 test.describe('character editor page', () => {
-    test('opens from the Characters row menu Edit; chat menu "Edit character" shows the same tab', async ({ page }) => {
+    test('opens from the Characters row menu Edit',async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
         await editFromRow(page, avatar);
@@ -204,17 +198,6 @@ test.describe('character editor page', () => {
         await expect(await field(page, 'description')).toHaveText('A rogue.');
         // Opening the context menu must not leave the row bulk-selected
         await expect(page.locator('.characters-page-rows .bulk_select_checkbox')).toHaveCount(0);
-
-        await page.evaluate(async (avatar) => {
-            // @ts-ignore
-            await stTest.context().openCharacterChat(avatar);
-        }, avatar);
-        await expect(page.locator('#send_form')).toBeVisible();
-        await page.locator('#options_button').click();
-        await page.locator('.commandMenu [role=menuitem]', { hasText: 'Edit character' }).click();
-        await expect(editorTabs(page)).toHaveCount(1);
-        await expect(editorTab(page, 'Rogue')).toHaveAttribute('aria-selected', 'true');
-        await expect(heading(page, 'Rogue')).toBeVisible();
     });
 
     test('plain open replaces the preview tab, Ctrl open adds a kept tab, typing pins a preview', async ({ page }) => {
@@ -506,12 +489,11 @@ test.describe('character editor page', () => {
         await edit(page, avatar);
         await expect(editorTabs(page)).toHaveCount(1);
         await button(editor(page), 'Delete Character').click();
-        await page.locator('.popup-button-ok').click();
         await expect(editorTabs(page)).toHaveCount(0);
         await expect.poll(() => page.evaluate(async (avatar) => {
             // @ts-ignore
             const headers = stTest.context().getRequestHeaders();
-            const body = JSON.stringify({ avatar_url: avatar });
+            const body = JSON.stringify({ character: avatar });
             return (await fetch('/api/characters/get', { method: 'POST', headers, body })).status;
         }, avatar)).not.toBe(200);
     });
@@ -542,9 +524,8 @@ test.describe('character editor page', () => {
         const duplicated = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/duplicate');
         await more.click();
         await menuItem(page, 'Duplicate').click();
-        await page.locator('.popup-button-ok').click();
         const response = await duplicated;
-        expect(response.request().postDataJSON()).toMatchObject({ avatar_url: avatar });
+        expect(response.request().postDataJSON()).toMatchObject({ character: avatar });
         expect(response.ok()).toBe(true);
     });
 
@@ -561,7 +542,7 @@ test.describe('character editor page', () => {
         const exported = () => page.evaluate(async (avatar) => {
             // @ts-ignore
             const headers = stTest.context().getRequestHeaders();
-            const body = JSON.stringify({ format: 'json', avatar_url: avatar });
+            const body = JSON.stringify({ format: 'json', character: avatar });
             return (await (await fetch('/api/characters/export', { method: 'POST', headers, body })).json()).data.tags;
         }, avatar);
         await expect.poll(exported, { message: 'export data.tags carries the public uses' }).toEqual(['outlaw']);
@@ -597,7 +578,7 @@ test.describe('character editor page', () => {
         await expect(page.locator('dialog.popup[open] .cropper-container')).toBeVisible();
         const cropped = page.waitForRequest(r => new URL(r.url()).pathname === '/api/characters/crop');
         await page.locator('dialog.popup[open] .popup-button-ok').click();
-        expect((await cropped).postDataJSON()).toMatchObject({ avatar_url: avatar });
+        expect((await cropped).postDataJSON()).toMatchObject({ character: avatar });
         await expect.poll(async () => (await storedCard(page, avatar)).data.extensions.avatar_crop).toBeTruthy();
     });
 
@@ -794,7 +775,7 @@ test.describe('character editor page', () => {
         await page.evaluate(async (avatar) => {
             // @ts-ignore
             const context = stTest.context();
-            const body = JSON.stringify({ avatar, data: { extensions: { github_repo: 'example/bard' } } });
+            const body = JSON.stringify({ character: avatar, data: { extensions: { github_repo: 'example/bard' } } });
             const response = await fetch('/api/characters/merge-attributes', { method: 'POST', headers: context.getRequestHeaders(), body });
             if (!response.ok) throw new Error(`merge failed: ${response.status}`);
             await context.getCharacters();
@@ -828,7 +809,7 @@ test.describe('character editor page', () => {
         await page.evaluate(async (avatar) => {
             // @ts-ignore
             const context = stTest.context();
-            const body = JSON.stringify({ avatar, data: { personality: 'Calm.', mes_example: '<START>Hi.' } });
+            const body = JSON.stringify({ character: avatar, data: { personality: 'Calm.', mes_example: '<START>Hi.' } });
             await fetch('/api/characters/merge-attributes', { method: 'POST', headers: context.getRequestHeaders(), body });
         }, avatar);
         await edit(page, avatar);
@@ -901,8 +882,8 @@ test.describe('character editor page: new character', () => {
 
         const created = page.waitForResponse(response => new URL(response.url()).pathname === '/api/characters/create');
         await button(editor(page), 'Create').click();
-        const avatar = await (await created).text();
-        await expect(page.locator('#chat .mes[mesid="0"] .mes_text')).toHaveText('Well met!');
+        const { character: avatar } = await (await created).json();
+        await expect(page.getByRole('feed', { name: 'Messages' }).getByRole('article')).toContainText('Well met!');
         await expect(editorTabs(page)).toHaveCount(1);
         await editorTab(page, 'Bard').click();
         await expect(heading(page, 'Bard')).toBeVisible();
@@ -912,7 +893,7 @@ test.describe('character editor page: new character', () => {
         await expect.poll(() => page.evaluate(async (avatar) => {
             // @ts-ignore
             const headers = stTest.context().getRequestHeaders();
-            const body = JSON.stringify({ format: 'json', avatar_url: avatar });
+            const body = JSON.stringify({ format: 'json', character: avatar });
             return (await (await fetch('/api/characters/export', { method: 'POST', headers, body })).json()).data.tags;
         }, avatar), { message: 'the draft\'s personal use stays out of the card' }).toEqual(['minstrel']);
         await expect(button(editor(page), 'secret: personal on this character')).toBeVisible();

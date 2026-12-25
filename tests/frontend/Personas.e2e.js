@@ -1,24 +1,14 @@
 import { test, expect } from './fixtures.js';
 import { createPersona, editPersona, personaAction, personaCell, personaGrid, personasPage, testSetup, windowTabs } from './frontent-test-utils.js';
 
-const SERAPHINA = 'default_Seraphina.png';
-
 /** @param {import('@playwright/test').Page} page */
 const tabs = windowTabs;
 
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} name
- */
-const dialog = (page, name) => page.getByRole('dialog', { name, exact: true });
-
 /** @param {import('@playwright/test').Page} page */
 async function openSeraphina(page) {
-    await page.evaluate(async (avatar) => {
-        // @ts-ignore
-        await stTest.context().openCharacterChat(avatar);
-    }, SERAPHINA);
-    await expect(page.locator('#chat .mes').first()).toBeVisible();
+    await page.getByRole('combobox', { name: /Start with/ }).filter({ visible: true }).fill('Seraphina');
+    await page.getByRole('option', { name: 'Seraphina', exact: true }).filter({ visible: true }).click();
+    await expect(page.getByRole('feed', { name: 'Messages' }).getByRole('article').first()).toBeVisible();
 }
 
 /** @param {import('@playwright/test').Page} page */
@@ -140,14 +130,14 @@ test.describe('personas page', () => {
         await expect(cell(page, ed).locator('[data-part=title]')).toHaveText('Edda');
 
         const named = personaGrid(personasPage(page)).locator('[data-item]').filter({ has: page.locator('[data-part=title]', { hasText: /^Edda$/ }) });
-        await personaAction(personasPage(page), ed, 'Duplicate…');
-        await dialog(page, 'Duplicate persona').getByRole('button', { name: 'Duplicate', exact: true }).click();
+        await personaAction(personasPage(page), ed, 'Duplicate');
         await expect(named).toHaveCount(2);
 
         await personaAction(personasPage(page), ed, 'Delete…');
-        await dialog(page, 'Delete personas').getByRole('button', { name: 'Delete', exact: true }).click();
         await expect(cell(page, ed)).toHaveCount(0);
         await expect(named).toHaveCount(1);
+        await page.getByRole('button', { name: 'Undo', exact: true }).filter({ visible: true }).last().click();
+        await expect(cell(page, ed)).toHaveCount(1);
     });
 
     test('deletes the picked personas together', async ({ page }) => {
@@ -158,7 +148,6 @@ test.describe('personas page', () => {
         await cell(page, gus).click({ modifiers: ['ControlOrMeta'] });
         await expect(personasPage(page).getByRole('status').filter({ hasText: '2 selected' })).toBeVisible();
         await personasPage(page).getByRole('button', { name: 'Delete…', exact: true }).click();
-        await dialog(page, 'Delete personas').getByRole('button', { name: 'Delete', exact: true }).click();
         await expect(cell(page, fay)).toHaveCount(0);
         await expect(cell(page, gus)).toHaveCount(0);
     });
