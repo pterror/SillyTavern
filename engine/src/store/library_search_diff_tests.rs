@@ -208,7 +208,7 @@ fn build(dir: &PathBuf, seed: u64, n: u64, pairs: Pairs) -> Lib {
                 fields[ALTERNATE.0 as usize].push(v.into_bytes());
             }
         } else {
-            fields[11].push(key.as_bytes().to_vec());
+            fields[10].push(key.as_bytes().to_vec());
         }
         recs.push(rec("fav", vec![Value::Id(e), Value::Bit(fav)]));
         recs.push(rec(
