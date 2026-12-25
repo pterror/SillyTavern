@@ -327,6 +327,24 @@ test('lists, saves and deletes bundles in the store', async () => {
     assert.deepEqual((await listBundles(directories, 'preset.openai')).map(b => b.name), ['Default (Chat Completion)']);
 });
 
+test('a chat completion preset and a context template of one name keep their own when the other is replaced or deleted', async () => {
+    const directories = seedUser('one-name');
+    await openSettingsDocument(directories, 'one-name');
+    const names = async (/** @type {string} */ section) => (await listBundles(directories, section)).map(b => b.name).filter(name => name === 'Mine');
+    const prompts = async () => (await readBundle(directories, 'preset.openai', 'Mine'))?.prompts.map((/** @type {any} */ prompt) => prompt.identifier);
+    const own = { identifier: 'own', name: 'Own', content: 'Own text.' };
+    const chat = { temperature: 0.9, prompts: [own], prompt_order: [{ character_id: 100001, order: [{ identifier: 'main', enabled: true }, { identifier: 'own', enabled: true }] }] };
+    await writeBundle(directories, 'preset.openai', 'Mine', chat);
+    assert.deepEqual([await names('preset.openai'), await names('template.context')], [['Mine'], []], 'a prompt list makes no context template');
+    assert.ok((await prompts()).includes('own'));
+
+    await writeBundle(directories, 'template.context', 'Mine', { chat_start: '***', always_force_name2: true });
+    assert.ok((await prompts()).includes('own'), 'a context template without a story string leaves the prompts');
+    assert.equal(await deleteBundle(directories, 'template.context', 'Mine'), true);
+    assert.deepEqual([await names('preset.openai'), await names('template.context')], [['Mine'], []]);
+    assert.ok((await prompts()).includes('own'));
+});
+
 test('imports a newer bundle file on open, unless it is an unchanged bundled copy', async () => {
     const directories = seedUser('arrivals');
     await openSettingsDocument(directories, 'arrivals');

@@ -12,7 +12,7 @@ import { sameColor } from '../../public/scripts/css-color.js';
 import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
 import { BIAS_SUFFIX, holdsSection, presetDraft, presetOf, presetsIn, sectionFile, switchStatement } from './presets.js';
 import { storyWarnings } from './story-string.js';
-import { layoutOfContext, layoutOfMessages } from './upstream-layout.js';
+import { layoutOfContext, layoutOfMessages, placesPutLast } from './upstream-layout.js';
 import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defaults.js';
 import { CONNECTION_TYPES, connectionOfPage, connectionPage, hasModes, modeOf, modelPathOf, secretKeyOfType, typeOfPickers } from '../../public/scripts/connection-settings.js';
 import { capabilitiesFromUpstream, capabilitiesToUpstream } from './capabilities.js';
@@ -589,7 +589,7 @@ export function foldLayouts(settings, presets, newKey, inUse = LAYOUT_IN_USE) {
         for (let n = 2; presets.has(name); n++) name = `${LAYOUT_NAMES[other]} ${n}`;
         drafts.push(presetDraft(newKey(`preset:layout:${other}`), name, singles({ [PROMPT_LAYOUT.name]: unused })));
     }
-    return { drafts, warnings: storyWarnings('power_user.context', story.lost) };
+    return { drafts, warnings: [...storyWarnings('oai_settings', placesPutLast(oai ?? {})), ...storyWarnings('power_user.context', story.lost)] };
 }
 
 /**

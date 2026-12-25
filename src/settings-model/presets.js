@@ -7,12 +7,12 @@ import { onAspect, presetId, singles, singlesOf, switchesOf } from '../settings-
 import { schemaOf } from '../../public/scripts/setting-schemas.js';
 import { migrateInstructModeSettings } from '../../public/scripts/formatting-template-fields.js';
 import { storyWarnings } from './story-string.js';
-import { isDefaultLayout, layoutOfContext, layoutOfMessages, messagesOfLayout, storyOfLayout } from './upstream-layout.js';
-import { foldedCcFile, unfoldedCcFile } from './merged-prompts.js';
+import { isDefaultLayout, layoutOfContext, layoutOfMessages, messagesOfLayout, placesPutLast, storyOfLayout } from './upstream-layout.js';
+import { FOLDED_SETTINGS, foldedCcFile, statesFoldedPrompt, unfoldedCcFile } from './merged-prompts.js';
 import { fileOfTemplate, templateOfFile } from '../instruct-template-format.js';
 import { CHAT_LOGIT_BIAS, KOBOLD_GUI_SETTINGS, PROMPT_LAYOUT } from '../../public/scripts/settings.js';
 import { valueFromUpstream, valueToUpstream } from '../../public/scripts/upstream-values.js';
-import { UPSTREAM_FILES, fileKeyOf } from './upstream-files.js';
+import { UPSTREAM_FILES, fileKeyOf, sectionsOf } from './upstream-files.js';
 
 /**
  * Upstream preset folders. A setting stored in a section's files lists the section in its schema's `sections` and
@@ -205,6 +205,7 @@ function layoutStatement(section, file, lose) {
     if (!LAYOUT_KEYS[section]?.some(key => Object.hasOwn(file, key))) return {};
     if (section === 'preset.openai') {
         const layout = layoutOfMessages(file);
+        placesPutLast(file).forEach(lose);
         return isDefaultLayout(layout) ? {} : { [PROMPT_LAYOUT.name]: layout };
     }
     const { layout, lost } = layoutOfContext(file);
@@ -248,7 +249,8 @@ export function sectionStatements(section, file, leftOut = () => {}, lose = () =
 export function sectionFile(section, overrides, lose = () => {}) {
     /** @type {Record<string, unknown>} */
     const file = {};
-    const layout = overrides[PROMPT_LAYOUT.name];
+    // Upstream's file has the prompts' texts in its list.
+    const layout = overrides[PROMPT_LAYOUT.name] ?? (section === 'preset.openai' && statesFoldedPrompt(overrides) ? PROMPT_LAYOUT.schema.default : undefined);
     if (Array.isArray(layout) && Object.hasOwn(LAYOUT_KEYS, section)) {
         const written = section === 'preset.openai' ? messagesOfLayout(layout) : storyOfLayout(layout);
         Object.assign(file, written.file);
@@ -274,13 +276,25 @@ export function inSection(section, field) {
 }
 
 /**
+ * Whether `field`, which files of several sections hold, belongs to another section's in a preset: that section has
+ * settings of its own there. FOLDED_SETTINGS don't tell, since chat completion files hold them too.
+ * @param {string} section
+ * @param {string} field
+ * @param {Record<string, unknown>} overrides `singlesOf` the preset
+ */
+export function ofOtherSection(section, field, overrides) {
+    return sectionsOf(field).some(other => other !== section
+        && Object.keys(overrides).some(each => ofSection(other, each) && sectionsOf(each).length === 1 && !FOLDED_SETTINGS.includes(each)));
+}
+
+/**
  * True if `overrides` has a setting stored in the section's files; length settings alone don't count.
  * @param {string} section
  * @param {Record<string, unknown>} overrides `singlesOf` the preset
  * @returns {boolean}
  */
 export function holdsSection(section, overrides) {
-    return Object.keys(overrides).some(field => ofSection(section, field));
+    return Object.keys(overrides).some(field => ofSection(section, field) && !ofOtherSection(section, field, overrides));
 }
 
 
@@ -358,8 +372,9 @@ export function presetsFromFiles(list, newKey, taken = new Set(), biasKeyOf = ()
                 warnings.push(`${label}: unknown setting ${JSON.stringify(leftOut)}; dropped`);
                 skipped.push({ of: unique, field: leftOut });
             }, lost => {
-                warnings.push(...storyWarnings(`context template ${JSON.stringify(name)}`, [lost]));
-                skipped.push({ of: unique, field: 'story_string', ref: lost.part });
+                const messages = section === 'preset.openai';
+                warnings.push(...storyWarnings(messages ? label : `context template ${JSON.stringify(name)}`, [lost]));
+                skipped.push({ of: unique, field: messages ? 'prompt_order' : 'story_string', ref: lost.part });
             }),
             ...(section === 'preset.openai' && connections ? connectionOfFile(migratedCcFile(read)) : {}),
         });

@@ -594,8 +594,13 @@
         flex: none;
     }
 
-    [role='option']:is([data-active], [data-chosen], [aria-selected='true']) {
+    [role='option']:is([data-active]:not([data-kit='collection'] *), [data-chosen], [aria-selected='true']) {
         background: var(--st-selected);
+    }
+
+    [data-kit='collection'] > [role='listbox']:focus-visible [role='option'][data-active] {
+        outline: calc(var(--st-space) / 2) solid var(--st-focus);
+        outline-offset: calc(var(--st-space) / -2);
     }
 
     /* A group's heading: a row of the listbox before the group's first option. */
@@ -779,8 +784,17 @@
     [data-kit='collection'] [data-part='item'] {
         display: flex;
         flex: 1;
+        align-self: stretch;
         align-items: center;
         gap: var(--st-space-2);
+    }
+
+    [data-kit='collection'] [data-part='item'] > [data-part='drag'] {
+        display: flex;
+        align-self: stretch;
+        align-items: center;
+        margin-inline-start: calc(var(--st-space-2) * -1);
+        padding-inline: var(--st-space-2);
     }
 
     [data-kit='collection'] [data-part='meta'] {
@@ -1019,7 +1033,7 @@
         display: none;
     }
 
-    [data-kit='feed'] [data-part='drag'] {
+    :is([data-kit='feed'], [data-kit='collection']) [data-part='drag'] {
         cursor: grab;
         touch-action: none;
         color: var(--st-muted);

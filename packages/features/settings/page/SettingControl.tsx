@@ -17,6 +17,7 @@ import {
     TextField,
 } from '@st/kit';
 import type { Child, View } from '@st/kit';
+import { createSignal } from 'solid-js';
 import { text } from '@st/protocol/text';
 import { tokenOf } from '../protocol.ts';
 import type { Control, ShownSetting } from '../settings-index.js';
@@ -188,6 +189,9 @@ function controlOf(
 
 const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+/** A change made here. `to`: the value it set, or null if that isn't known, as when it was removed from its level. */
+type Change = { readonly restore: () => Promise<void>; readonly to: { readonly value: unknown } | null };
+
 /**
  * One setting declaration: its Field (label, unit, help, where the value comes from, unset and reset, links) and the
  * control its `control.kind` names. Hidden where it doesn't apply (mode, backends). With `at`, the setting as that
@@ -202,14 +206,33 @@ export function SettingControl(props: { setting: string; data: ShownSetting; at?
         const token = tokenOf(props.data, value);
         if (token !== null) previewToken(token.property, token.value);
     };
+    const [changes, setChanges] = createSignal<readonly Change[]>([]);
+    const undoably = async (to: { value: unknown } | null, make: () => Promise<void>) => {
+        const restore = saved.restorer();
+        await make();
+        if (restore !== null) setChanges((made) => [...made, { restore, to }]);
+    };
+    // Not offered once something else has changed the setting since, which undoing would take back too.
+    const undoable = () => {
+        const last = changes().at(-1);
+        return last !== undefined && (last.to === null || sameValue(last.to.value, saved.value())) ? last : undefined;
+    };
+    const undo = async (change: Change) => {
+        await change.restore();
+        setChanges((made) => made.filter((each) => each !== change));
+    };
     const state: SettingState = {
         ...saved,
         set: (value) => {
+            // An editor's changes are to a list the user wrote; other controls are set back as they were set.
+            if (props.data.control.kind === 'editor') return undoably({ value }, () => saved.set(value));
             const sent = saved.set(value);
             const token = props.data.token;
             if (token !== undefined) void sent.finally(() => previewToken(token, null));
             return sent;
         },
+        unset: () => undoably(null, saved.unset),
+        reset: () => undoably({ value: props.data.default }, saved.reset),
     };
     const resettable = () =>
         props.data.default !== undefined && !state.disabled() && !sameValue(state.value(), props.data.default);
@@ -232,6 +255,9 @@ export function SettingControl(props: { setting: string; data: ShownSetting; at?
                     </Show>,
                     <Show when={resettable()}>
                         <Button label={text`Restore default`} icon="reset" iconOnly onPress={state.reset} />
+                    </Show>,
+                    <Show when={undoable()}>
+                        {(change) => <Button label={text`Undo`} icon="undo" onPress={() => undo(change())} />}
                     </Show>,
                 ]}
                 links={<For each={state.links()}>{(link) => <Link label={link.label} url={link.url} />}</For>}

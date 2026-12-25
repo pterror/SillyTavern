@@ -38,8 +38,11 @@ const TYPES: Record<string, Text> = {
     quiet: text`Background requests`,
 };
 
-const nameOf = (section: LayoutSection): Text =>
-    isPlace(section.id) ? LAYOUT_PLACES[section.id] : text`${(section.name?.trim() || section.id) as Data}`;
+const nameOf = (section: LayoutSection): Text => {
+    if (isPlace(section.id)) return LAYOUT_PLACES[section.id];
+    const name = section.name?.trim() ?? '';
+    return text`${(name === '' ? section.id : name) as Data}`;
+};
 const isNotes = (id: string) => id === 'extension_prompts_before' || id === 'extension_prompts_after';
 const isMessages = (id: string) => id === HISTORY || id === EXAMPLES;
 

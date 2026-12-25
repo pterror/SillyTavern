@@ -81,7 +81,7 @@ export function PresetList(props: {
     const [creating, setCreating] = createSignal(false);
     const [deleting, setDeleting] = createSignal<AnyPreset | null>(null);
     const [overwriting, setOverwriting] = createSignal<readonly Found[] | null>(null);
-    // What the last import couldn't take over.
+    // What the last import couldn't take over, or not as it was.
     const [leftOut, setLeftOut] = createSignal<readonly string[]>([]);
 
     const all = () => view()?.all ?? [];
@@ -227,7 +227,7 @@ export function PresetList(props: {
             }
             status={
                 <For each={leftOut()}>
-                    {(part) => <Status tone="warning" text={text`Not imported: ${part as Data}`} />}
+                    {(part) => <Status tone="warning" text={text`Imported, but: ${part as Data}`} />}
                 </For>
             }
         >

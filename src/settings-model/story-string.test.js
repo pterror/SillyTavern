@@ -90,9 +90,25 @@ test('upstream\'s prompt list becomes the layout and is written back', () => {
     assert.deepEqual(layoutOfMessages(back.file), layout);
 });
 
+test('what upstream sends although its order doesn\'t list it is sent last, and what the layout lacks isn\'t sent by upstream', () => {
+    const listed = ['main', 'charDescription', 'chatHistory', 'scenario'].map(identifier => ({ identifier, enabled: identifier !== 'scenario' }));
+    const layout = layoutOfMessages({ prompts: [{ identifier: 'charPersonality', role: 'user', injection_position: 1 }], prompt_order: [{ character_id: 100001, order: listed }] });
+    const on = layout.filter(section => section.enabled !== false);
+    assert.deepEqual(on.map(section => section.id), ['extension_prompts_before', 'system_prompt', 'extension_prompts_after', 'char_description', 'chat_history', 'world_info_before', 'world_info_after', 'char_personality', 'persona_description']);
+    assert.deepEqual(on.find(section => section.id === 'char_personality'), { id: 'char_personality' });
+
+    const { file } = messagesOfLayout([{ id: 'chat_history' }]);
+    assert.deepEqual(layoutOfMessages(file).filter(section => section.enabled !== false && !section.id.startsWith('extension_prompts')).map(section => section.id), ['chat_history']);
+});
+
 test('a layout without notes\' places in upstream\'s order says so when it is written', () => {
     const layout = [...LAYOUT.slice(1), { id: 'extension_prompts_before', enabled: false }];
     assert.deepEqual(messagesOfLayout(layout).lost, ['where notes go: beside the system prompt', 'Notes before the system prompt: can’t be switched off']);
+});
+
+test('what is part of a group is written into the story string', () => {
+    const { file } = storyOfLayout([{ id: 'group', name: 'Group', format: '<{{content}}>' }, { id: 'scenario', parent: 'group' }, { id: 'text', name: 'Text', text: 'Text.', parent: 'group' }, { id: 'chat_history' }]);
+    assert.equal(file.story_string, '<{{#if scenario}}{{scenario}}\n{{/if}}Text.\n>\n{{trim}}');
 });
 
 test('a layout is written as a story string and read back', () => {

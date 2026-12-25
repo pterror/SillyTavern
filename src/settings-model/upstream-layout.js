@@ -104,8 +104,32 @@ function loreFormatOf(format) {
 }
 
 /**
+ * What upstream sends last, in this order, when its prompt order doesn't list it; listed and switched off, it isn't
+ * sent (`preparePromptsForChatCompletion` and `populateChatCompletion` in upstream's openai.js).
+ */
+const SENT_UNLISTED = Object.freeze(['world_info_before', 'world_info_after', 'char_description', 'char_personality', 'scenario', 'persona_description']);
+
+/** @param {unknown} promptOrder @returns {{ id: string, enabled: boolean }[]} by our ids */
+function listedIn(promptOrder) {
+    let order = Array.isArray(promptOrder) ? promptOrder : [];
+    if (order.some(entry => entry && Object.hasOwn(entry, 'character_id'))) order = order.find(entry => String(entry?.character_id) === String(UPSTREAM_ORDER))?.order ?? [];
+    return order.filter(entry => typeof entry?.identifier === 'string').map(entry => ({ id: ourId(entry.identifier), enabled: entry.enabled !== false }));
+}
+
+/** @param {{ id: string }[]} listed @returns {string[]} */
+const unlistedIn = listed => (listed.length === 0 ? [] : SENT_UNLISTED.filter(id => !listed.some(entry => entry.id === id)));
+
+/**
+ * @param {{ prompt_order?: unknown }} file
+ * @returns {import('./story-string.js').Lost[]} the places `layoutOfMessages` puts last because the file's order doesn't
+ *   list them
+ */
+export const placesPutLast = ({ prompt_order: promptOrder }) => unlistedIn(listedIn(promptOrder))
+    .map(id => ({ part: `${nameOf({ id })}: not in the prompt order, so it is sent last, as in SillyTavern`, renderedNothing: false, changed: true }));
+
+/**
  * The layout of a chat completion preset or of upstream's chat completion settings. Prompts the order doesn't list are
- * kept, switched off. Notes get their places beside the system prompt, where upstream puts them.
+ * kept, switched off, except SENT_UNLISTED. Notes get their places beside the system prompt, where upstream puts them.
  * @param {{ prompts?: unknown, prompt_order?: unknown, wi_format?: unknown }} file
  * @returns {LayoutSection[]}
  */
@@ -113,9 +137,7 @@ export function layoutOfMessages({ prompts, prompt_order: promptOrder, wi_format
     /** @type {Map<string, Record<string, any>>} */
     const byId = new Map();
     for (const prompt of Array.isArray(prompts) ? prompts : []) if (typeof prompt?.identifier === 'string') byId.set(ourId(prompt.identifier), prompt);
-    let order = Array.isArray(promptOrder) ? promptOrder : [];
-    if (order.some(entry => entry && Object.hasOwn(entry, 'character_id'))) order = order.find(entry => String(entry?.character_id) === String(UPSTREAM_ORDER))?.order ?? [];
-    const listed = order.filter(entry => typeof entry?.identifier === 'string').map(entry => ({ id: ourId(entry.identifier), enabled: entry.enabled !== false }));
+    const listed = listedIn(promptOrder);
     const entries = listed.length > 0 ? listed : DEFAULT_LAYOUT.filter(({ id }) => id !== NOTES_BEFORE && id !== NOTES_AFTER).map(({ id, enabled }) => ({ id, enabled: enabled !== false }));
 
     const loreFormat = loreFormatOf(wiFormat);
@@ -126,6 +148,8 @@ export function layoutOfMessages({ prompts, prompt_order: promptOrder, wi_format
         layout.push(sectionOfPrompt(id, enabled, byId.get(id) ?? {}, loreFormat));
     };
     for (const { id, enabled } of entries) add(id, enabled);
+    // Upstream ignores the role and depth of a prompt its order doesn't list.
+    layout.push(...unlistedIn(listed).map(id => sectionOfPrompt(id, true, {}, loreFormat)));
     for (const [id, prompt] of byId) if (!isPlace(id) && String(prompt.content ?? '').trim() !== '') add(id, false);
 
     const main = layout.findIndex(section => section.id === 'system_prompt');
@@ -146,12 +170,14 @@ export function layoutOfMessages({ prompts, prompt_order: promptOrder, wi_format
 const nameOf = section => (isPlace(section.id) ? keyOf(LAYOUT_PLACES[section.id]) : section.name || section.id);
 
 /**
- * Inverse of `layoutOfMessages`, in upstream's encoding.
- * @param {readonly LayoutSection[]} layout
+ * Inverse of `layoutOfMessages`, in upstream's encoding. Places the layout lacks are listed as switched off, since
+ * upstream sends some that aren't listed.
+ * @param {readonly LayoutSection[]} given
  * @returns {{ file: { prompts: Record<string, unknown>[], prompt_order: unknown[], wi_format: string }, lost: string[] }} `lost`:
  *   what upstream's list can't say, for people
  */
-export function messagesOfLayout(layout) {
+export function messagesOfLayout(given) {
+    const layout = withAllPlaces([...given]);
     /** @type {string[]} */
     const lost = [];
     /** @type {{ identifier: string, enabled: boolean }[]} */
@@ -163,7 +189,10 @@ export function messagesOfLayout(layout) {
     const ids = layout.map(section => section.id);
     const main = ids.indexOf('system_prompt');
     if (ids.indexOf(NOTES_BEFORE) !== main - 1 || ids.indexOf(NOTES_AFTER) !== main + 1) lost.push('where notes go: beside the system prompt');
-    for (const section of layout) {
+    const isRoot = (/** @type {LayoutSection} */ { parent }) => parent === undefined || parent === HISTORY;
+    /** @type {(root: LayoutSection, section?: LayoutSection) => { section: LayoutSection, root: LayoutSection }[]} */
+    const withParts = (root, section = root) => [{ section, root }, ...(section.id === HISTORY ? [] : layout.filter(each => each.parent === section.id).flatMap(each => withParts(root, each)))];
+    for (const { section, root } of layout.filter(isRoot).flatMap(each => withParts(each))) {
         const { id, parent } = section;
         if (id === NOTES_BEFORE || id === NOTES_AFTER) {
             if (section.enabled === false) lost.push(`${nameOf(section)}: can’t be switched off`);
@@ -185,14 +214,13 @@ export function messagesOfLayout(layout) {
         order.push({ identifier, enabled: isOn(layout, section) });
         const builtIn = Object.hasOwn(UPSTREAM_NAMES, id);
         const marker = isPlace(id) && !isOverridable(id);
-        const inChat = parent === HISTORY;
         prompts.push({
             identifier, name: builtIn ? UPSTREAM_NAMES[/** @type {keyof typeof UPSTREAM_NAMES} */ (id)] : section.name ?? id,
             system_prompt: builtIn, marker,
             ...(id === HISTORY || id === EXAMPLES ? {} : {
-                role: section.role ?? 'system',
+                role: root.role ?? 'system',
                 ...(isPlace(id) ? {} : { content: section.text ?? '' }),
-                injection_position: inChat ? 1 : 0, injection_depth: section.at?.fromEnd ?? UPSTREAM_DEPTH, injection_order: section.order ?? DEFAULT_ORDER,
+                injection_position: root.parent === HISTORY ? 1 : 0, injection_depth: root.at?.fromEnd ?? UPSTREAM_DEPTH, injection_order: root.order ?? DEFAULT_ORDER,
                 injection_trigger: section.when && 'types' in section.when ? [...section.when.types] : [],
                 forbid_overrides: section.noOverride === true,
             }),
@@ -373,16 +401,23 @@ export function storyOfLayout(layout) {
         const { id, when } = section;
         if (section.role !== undefined && section.role !== 'system') lost.push(`${nameOf(section)}: its role`);
         if (section.noOverride) lost.push(`${nameOf(section)}: that the character can’t replace it`);
-        const inside = within(id);
-        if (inside.length > 0) lost.push(...inside.map(child => `${nameOf(child)}: a part of ${nameOf(section)}`));
-        const [head, tail] = (section.format ?? PLAIN).split(PLAIN);
+        const children = within(id);
+        lost.push(...children.map(child => `${nameOf(child)}: that it is a part of ${nameOf(section)}`));
+        const inside = children.map(written).join('');
+        const [head, tail = ''] = (section.format ?? PLAIN).split(PLAIN);
         if (isPlace(id)) {
             if (when) lost.push(`${nameOf(section)}: when it is sent`);
             const field = FIELD_OF_PLACE[id];
-            return `{{#if ${field}}}${head}{{${field}}}${tail ?? ''}\n{{/if}}`;
+            if (field === undefined) {
+                lost.push(nameOf(section));
+                return inside;
+            }
+            return `{{#if ${field}}}${head}{{${field}}}${tail}\n{{/if}}${inside}`;
         }
-        const text = `${head}${section.text ?? ''}${tail ?? ''}\n`;
-        if ((section.text ?? '') === '') return '';
+        const own = section.text ?? '';
+        if (own === '' && inside === '') return '';
+        if (own === '' && head + tail !== '') lost.push(`${nameOf(section)}: that the text around it is only sent with what it holds`);
+        const text = inside === '' ? `${head}${own}${tail}\n` : `${head}${own === '' ? '' : `${own}\n`}${inside}${tail === '' ? '' : `${tail}\n`}`;
         if (!when) return text;
         const other = 'empty' in when ? when.empty : 'not' in when && 'empty' in when.not ? when.not.empty : undefined;
         if (other !== undefined && placeOfField(FIELD_OF_PLACE[other] ?? '') !== undefined) return 'empty' in when ? `{{#if ${FIELD_OF_PLACE[other]}}}{{else}}${text}{{/if}}` : `{{#if ${FIELD_OF_PLACE[other]}}}${text}{{/if}}`;
