@@ -32,17 +32,15 @@ export function LevelSettings(props: { level: Level; values: Readonly<Record<str
     );
     const stated = () => shown().filter(({ name }) => name in props.values);
     // Those for the tab's connection, as its settings pages show them (labels repeat across backends), grouped by
-    // page in order of first declaration.
+    // page in the pages' order.
     const addable = createMemo((): PickerOption[] => {
         const current = view();
         if (current === undefined) return [];
-        const byPage = new Map<PageTag, PickerOption[]>();
+        const byPage = new Map((Object.keys(TAGS) as PageTag[]).map((page): [PageTag, PickerOption[]] => [page, []]));
         for (const { name, data } of shown()) {
             if (name in props.values || !isVisible(data, current.api, samplerSelectOf(current))) continue;
             const page = data.tags[0];
-            const options = byPage.get(page) ?? [];
-            options.push({ id: name, label: data.label, group: TAGS[page] });
-            byPage.set(page, options);
+            byPage.get(page)?.push({ id: name, label: data.label, group: TAGS[page] });
         }
         return [...byPage.values()].flat();
     });
