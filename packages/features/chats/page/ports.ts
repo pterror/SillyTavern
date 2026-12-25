@@ -74,8 +74,6 @@ export type ChatPorts = {
     readonly undoDelete: (client: AppClient, history: string, deleted: Deleted) => Promise<ActionResult>;
     /** Draws the lorebook entries `messages` brought up, looking through what `replies` were asked with. */
     readonly brought: (client: AppClient, of: () => { messages: string[]; replies: string[] }) => View;
-    /** Starts a chat with these characters, in the tab the user is in. Rejects with a Text if it can't. */
-    readonly startChat: (people: readonly { character: string; muted: boolean }[]) => Promise<void>;
     /** Draws the list of a message's versions. */
     readonly versions: (client: AppClient, of: VersionsOf) => View;
     /** Stores a file to be attached. Rejects with a Text if it can't be. */

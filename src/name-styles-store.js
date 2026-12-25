@@ -9,6 +9,7 @@ import { thumbnailsOf } from './thumbnail-urls.js';
 import { chatsShown } from './chats-shown.js';
 import { basedOn } from './entity-values.js';
 import { BOOKMARK_NAME_STYLE } from './bookmark-name-styles.js';
+import { userStore } from './user-stores.js';
 import { FONT_FIELD, SHARED_NAME_STYLE_FIELD, WORLD_PICTURE_FIELD } from './world-info-engine.js';
 
 export const FONTS_DIRECTORY = 'fonts';
@@ -414,7 +415,9 @@ export function nameStylesPorts({ libOf }) {
                 return { named: named(typeof name === 'string' ? name : ''), picture: pictureOf(entity) };
             }
             if (entity.type === TYPE.history) {
-                const [chat] = await chatsShown(lib, [{ tree: entity.id, at: null }]);
+                const [chat] = await chatsShown(await userStore(/** @type {any} */ (user.directories), user.handle), [
+                    { tree: entity.id, at: null },
+                ]);
                 const [picture] = chat.picture.collage ? [] : chat.picture.images;
                 return { named: named(chat.name ?? chat.people.map(p => p.name).join(', ')), picture: picture ? picture.still ?? picture.url : null };
             }

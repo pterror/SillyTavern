@@ -26,6 +26,7 @@ export const META = Object.freeze({
     sendDateNum: 23,
     genStartedNum: 24,
     genFinishedNum: 25,
+    described: 26,
 });
 
 export const EXTRA = Object.freeze({

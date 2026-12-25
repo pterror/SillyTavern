@@ -1,0 +1,36 @@
+/** @jsxImportSource @st/kit */
+import { Button, Row, Show, Status } from '@st/kit';
+import type { View } from '@st/kit';
+import { text } from '@st/protocol/text';
+import type { ChatPage } from './model.ts';
+
+/** Asks whether a change to the state `at` is for the other lines that go through it too. */
+export function Question(props: { page: ChatPage; at: string | null }): View {
+    return (
+        <Show when={props.page.questions.at(props.at)}>
+            {(asked) => (
+                <Row>
+                    <Status
+                        tone="info"
+                        text={
+                            asked().others === 1
+                                ? text`This is also part of 1 other line.`
+                                : text`This is also part of ${asked().others} other lines.`
+                        }
+                    />
+                    <Button
+                        label={asked().removes ? text`Delete it from all of them` : text`Change it in all of them`}
+                        onPress={() => asked().choose({ how: 'inPlace' })}
+                    />
+                    <Button
+                        label={
+                            asked().removes ? text`Delete it only from this line` : text`Change it only in this line`
+                        }
+                        onPress={() => asked().choose({ how: 'beside' })}
+                    />
+                    <Button label={text`Cancel`} icon="close" onPress={() => props.page.questions.drop(props.at)} />
+                </Row>
+            )}
+        </Show>
+    );
+}

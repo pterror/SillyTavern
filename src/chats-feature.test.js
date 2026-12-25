@@ -9,9 +9,10 @@ import { emptyUser } from '../tests/converted-user.fixture.js';
 import { chatChanges } from './chats-changes.js';
 import { chatReads } from './chats-reads.js';
 import { applyGreetingsModelToCard } from './greeting-list.js';
-import { TYPE } from './library-codes.js';
 import { binPorts } from './library-ports.js';
+import { recentHistoryPorts } from './recent-history-ports.js';
 import { openSettingsDocument } from './settings-document.js';
+import { listHere, pointOfSession, writePlace } from './settings-places.js';
 
 const user = await emptyUser('st-chats-feature-test-');
 const { store, directories } = user;
@@ -112,7 +113,7 @@ test('a chat starts on the greeting of who is there, which is stored under the f
 });
 
 test('an edited greeting takes the place of the card\'s there, whether or not something was written under it', async () => {
-    const gil = await character('Gil', ['Gil here.', 'Gil again.']);
+    const gil = await character('Gus', ['Gil here.', 'Gil again.']);
     const [t, other] = [tab(), tab()];
     await t.act('chats.start', only(gil));
     const { history } = t;
@@ -218,50 +219,132 @@ test('who joins at a start brings the tab to the start with them, along with wha
     assert.deepEqual((await lib.entities([BigInt(both)], { fields: [], lists: [] })), [null], 'the start nobody used is gone');
 });
 
-test('a start left stays while something uses it', async () => {
+test('who joins at a start joins only the tab that asked', async () => {
     const eli = await character('Eli');
-    const left = async (/** @type {(t: ReturnType<typeof tab>) => Promise<unknown>} */ use) => {
-        const t = tab();
-        await t.act('chats.start', only(eli));
-        const { history } = t;
-        await use(t);
-        await t.act('chats.join', { history, character: bob });
-        assert.notEqual(t.history, history);
-        return history;
-    };
-    const there = async (/** @type {string} */ history) => (await lib.entities([BigInt(history)], { fields: [], lists: [] }))[0] !== null;
-    assert.equal(await there(await left(async () => {})), false);
-    const other = tab();
-    const shared = await left(() => other.act('chats.start', only(eli)));
-    assert.equal(await there(shared), true);
-    const named = await left(t => t.act('chats.describe', { history: t.history, name: 'Mine' }));
-    assert.equal(await there(named), true);
+    const [t, other] = [tab(), tab()];
+    await t.act('chats.start', only(eli));
+    await other.act('chats.start', only(eli));
+    await t.act('chats.join', { history: t.history, character: bob });
+    const names = async (/** @type {ReturnType<typeof tab>} */ of) =>
+        (await of.line()).present.map((/** @type {any} */ p) => p.name);
+    assert.deepEqual([await names(t), await names(other)], [['Eli', 'Bob'], ['Eli']]);
 });
 
-test('a new chat isn\'t in a history that has a name, a picture, tags or the favorite mark', async () => {
-    const fia = await character('Fia');
-    const tag = lib.nextId++;
-    await lib.store.commit([{ kind: 'entityCreate', entity: tag, type: TYPE.tag, key: 'old-group', added: 0 }]);
-    const begun = async () => {
-        const t = tab();
-        await t.act('chats.start', only(fia));
-        return t;
-    };
-    const seen = new Set();
-    for (const as of [{ name: 'Old group' }, { picture: 'user/images/group.png' }, { favorite: true }, null]) {
-        const t = await begun();
-        const { history } = t;
-        assert.equal(seen.has(history), false);
-        seen.add(history);
-        if (as) await t.act('chats.describe', { history, ...as });
-        else await lib.store.commit([{ kind: 'tagAssign', entity: BigInt(history), tag, assigned: true }]);
-    }
-    const plain = await begun();
-    assert.equal(seen.has(plain.history), false);
+/** A tab that began with `id`, and wrote `text`. */
+async function begun(/** @type {string} */ id, /** @type {string} */ text) {
+    const t = tab();
+    await t.act('chats.start', only(id));
+    const {
+        messages: [message],
+    } = await t.act('messages.add', { history: t.history, after: null, messages: [{ text }] });
+    return { t, message };
+}
 
-    await plain.act('chats.describe', { history: plain.history, name: 'Mine', favorite: true });
-    await plain.act('chats.describe', { history: plain.history, name: null, favorite: false });
-    assert.equal((await begun()).history, plain.history, 'no longer described');
+const recent = async () => {
+    const context = /** @type {any} */ ({ user: { handle: 'u', directories }, chat: null });
+    return /** @type {any} */ (await recentHistoryPorts.entries(context, 'all', null, 100)).entries;
+};
+
+test('a setting or note given to a start others began from is only for the line one is on, unless it is said to be for all', async () => {
+    const gil = await character('Gil');
+    const { t: older } = await begun(gil, 'older');
+    const { t } = await begun(gil, 'newer');
+    const { history } = t;
+    assert.equal(older.history, history);
+    const scenario = async (/** @type {ReturnType<typeof tab>} */ of) =>
+        (await of.ask('chats.held', { history: of.history, at: null, keys: ['scenario'] }))[0]?.value ?? null;
+
+    assert.deepEqual(await t.act('chats.hold', { history, at: null, set: { scenario: 'A train' } }), {
+        done: false,
+        others: 1,
+        history,
+    });
+    assert.deepEqual([await scenario(older), await scenario(t)], [null, null]);
+
+    const beside = await t.act('chats.hold', { history, at: null, set: { scenario: 'A train' }, how: 'beside' });
+    assert.deepEqual([beside.done, beside.others, beside.history], [true, 1, t.history]);
+    assert.notEqual(t.history, history);
+    assert.deepEqual([await scenario(older), await scenario(t)], [null, 'A train']);
+    assert.deepEqual([(await older.texts()).at(-1), (await t.texts()).at(-1)], ['older', 'newer']);
+
+    const point = await pointOfSession(chats, t.session);
+    await writePlace(
+        store,
+        { level: 'here', id: t.history },
+        { put: [], set: { backgroundName: 'x' }, delete: [] },
+        { actor: { user: 'u', session: t.session }, point },
+    );
+    assert.deepEqual(await listHere(chats, /** @type {any} */ (await pointOfSession(chats, older.session))), []);
+
+    const { t: another } = await begun(gil, 'another');
+    assert.equal(another.history, history, 'the plain start is still there');
+    await another.act('chats.hold', { history, at: null, set: { scenario: 'A ship' }, how: 'inPlace' });
+    assert.deepEqual(
+        [await scenario(older), await scenario(another), await scenario(t)],
+        ['A ship', 'A ship', 'A train'],
+    );
+});
+
+test('what a message holds is changed for all that follows, or beside it for one line', async () => {
+    const hal = await character('Hana');
+    const { t, message } = await begun(hal, 'shared');
+    const { history } = t;
+    const other = tab();
+    const {
+        messages: [left],
+    } = await t.act('messages.add', { history, after: message, messages: [{ text: 'left' }] });
+    await other.act('chats.open', { history, at: message });
+    const {
+        messages: [right],
+    } = await other.act('messages.add', { history, after: message, messages: [{ text: 'right' }] });
+    const names = async (/** @type {string} */ at) =>
+        (await t.ask('chats.present', { history, at })).map((/** @type {any} */ p) => p.name);
+
+    assert.equal((await t.act('chats.join', { history, at: message, character: bob })).done, false);
+    await t.act('chats.join', { history, at: message, character: bob, how: 'beside' });
+    assert.deepEqual([await names((await t.line()).at), await names(right)], [['Hana', 'Bob'], ['Hana']]);
+    assert.deepEqual((await t.texts()).slice(-2), ['shared', 'left']);
+
+    await other.act('chats.join', { history, at: message, character: cat, how: 'inPlace' });
+    assert.deepEqual(await names(right), ['Hana', 'Cat']);
+    assert.ok(left);
+});
+
+test('a name belongs to one state, and a named start isn\'t taken for a plain one', async () => {
+    const ida = await character('Ines');
+    const { t: first } = await begun(ida, 'first');
+    const { t: second, message } = await begun(ida, 'second');
+    const { history } = first;
+    await second.act('states.describe', { history, at: message, name: 'Beach', favorite: true });
+    const named = async () =>
+        new Map(
+            (await recent())
+                .filter((/** @type {any} */ e) => e.chat.people[0]?.name === 'Ines')
+                .map((/** @type {any} */ e) => [e.message.text, e.chat.name]),
+        );
+    const states = async (/** @type {(string | null)[]} */ ...at) =>
+        (
+            await first.ask('states.info', {
+                states: at.map((one) => ({ history, at: one })),
+                fields: ['name', 'favorite', 'tags', 'present'],
+            })
+        ).map((/** @type {any} */ s) => [s.name, s.favorite, s.tags, s.present.length]);
+    assert.deepEqual(await states(message, null), [
+        ['Beach', true, [], 1],
+        [null, false, [], 1],
+    ]);
+    const {
+        messages: [below],
+    } = await second.act('messages.add', { history, after: message, messages: [{ text: 'below the beach' }] });
+    assert.deepEqual(await states(below), [[null, false, [], 1]]);
+    assert.equal((await named()).get('below the beach'), 'Beach', 'lists say what a line goes under');
+
+    await second.act('states.describe', { history, at: null, name: 'Trip', how: 'beside' });
+    const trip = second.history;
+    assert.notEqual(trip, history);
+    assert.equal((await begun(ida, 'third')).t.history, history);
+    await first.act('states.describe', { history, at: null, name: 'Trip', how: 'beside' });
+    assert.equal(first.history, trip, 'one that is the same is found again');
 });
 
 test('who joins, leaves or is muted at a message does so from there on', async () => {
@@ -301,18 +384,129 @@ test('a point holds values, notes and lorebooks from there on, and says where ea
     await assert.rejects(t.act('chats.hold', { history, set: { 'lorebook:999999': true } }), /lorebook is gone/);
 });
 
-test('what a start holds changes in place until chats were begun there, and then on another start', async () => {
+test('a start with a note or unsent text is listed, and is where going to the character leads', async () => {
+    const jo = await character('Jo');
     const t = tab();
-    await t.act('chats.start', { people: [{ character: bob }, { character: cat }] });
+    await t.act('chats.start', only(jo));
+    await t.act('chats.hold', { history: t.history, set: { 'note:1': { text: 'n' } } });
+    await t.act('chats.draft', {
+        history: t.history,
+        owner: { root: true },
+        text: 'long text',
+        changes: [{ from: 0, to: 0, insert: 'long text', deleted: '' }],
+    });
+    const { states } = await t.ask('states.of', { character: jo, limit: 1 });
+    assert.deepEqual(
+        states.map((/** @type {any} */ s) => [s.history, s.at]),
+        [[t.history, null]],
+    );
+    assert.ok(
+        (await recent()).some((/** @type {any} */ e) => e.chat.history === t.history && e.message.nodeId === null),
+    );
+});
+
+test('lists have the ends, grouped by where they split, wherever tabs are, and agree', async () => {
+    const kim = await character('Kim');
+    const { t, message } = await begun(kim, 'split here');
     const { history } = t;
-    await t.act('chats.hold', { history, set: { scenario: 'A ship' } });
-    assert.equal(t.history, history);
-    await t.act('messages.add', { history, after: null, messages: [{ text: 'Ahoy' }] });
-    await t.act('chats.open', { history, at: null });
-    await t.act('chats.hold', { history, set: { scenario: 'A train' } });
-    assert.notEqual(t.history, history);
-    const scenario = async (/** @type {string} */ of) => (await t.ask('chats.held', { history: of, at: null, keys: ['scenario'] }))[0].value;
-    assert.deepEqual([await scenario(history), await scenario(t.history)], ['A ship', 'A train']);
+    const add = async (/** @type {string} */ after, /** @type {string} */ text) =>
+        (await t.act('messages.add', { history, after, messages: [{ text }] })).messages[0];
+    const one = await add(message, 'one');
+    const middle = await add(one, 'one, on');
+    const end = await add(middle, 'one, end');
+    await t.act('chats.open', { history, at: message });
+    const two = await add(message, 'two');
+    const { bookmark } = await t.act('chats.bookmark', { history, message: middle, name: 'mark' });
+    await tab().act('chats.open', { history, at: one });
+
+    const ofCharacter = async () =>
+        (await t.ask('states.of', { character: kim, limit: 50 })).states.map((/** @type {any} */ s) => [
+            s.at,
+            s.others,
+            s.split?.message,
+        ]);
+    const ofAll = async () =>
+        (await recent())
+            .filter((/** @type {any} */ e) => e.chat.history === history)
+            .map((/** @type {any} */ e) => [e.message.nodeId, e.others]);
+    assert.deepEqual(await ofCharacter(), [[two, 1, message]]);
+    assert.deepEqual(await ofAll(), [[two, 1]]);
+    const all = await t.ask('chats.lines', { history, limit: 20 });
+    assert.deepEqual(
+        all.lines.map((/** @type {any} */ l) => l.at),
+        [two],
+    );
+    const marks = await t.ask('chats.lines', { history, bookmarksOnly: true, limit: 20 });
+    assert.deepEqual(
+        marks.lines.map((/** @type {any} */ l) => [l.at, l.bookmarks]),
+        [[middle, [{ id: bookmark, name: 'mark' }]]],
+    );
+    assert.ok(end);
+});
+
+test('the search is of the line one is on, or of everything', async () => {
+    const lea = await character('Lea');
+    const { t: a, message: inA } = await begun(lea, 'pelican one');
+    const { message: inB } = await begun(lea, 'pelican two');
+    const { message: elsewhere } = await begun(cat, 'pelican three');
+    const found = async (/** @type {object} */ where) =>
+        new Set(
+            (await a.ask('chats.lines', { ...where, search: 'pelican', limit: 20 })).lines.map(
+                (/** @type {any} */ l) => l.at,
+            ),
+        );
+    assert.deepEqual(await found({ history: a.history, line: inA }), new Set([inA]));
+    assert.deepEqual(await found({ history: a.history }), new Set([inA, inB]));
+    assert.deepEqual(await found({}), new Set([inA, inB, elsewhere]));
+});
+
+test('a bookmark that follows goes along with what is added at the end of its line, the others stay', async () => {
+    const { t, message } = await begun(await character('Max'), 'marked');
+    const { history } = t;
+    const { bookmark: follows } = await t.act('chats.bookmark', { history, message, name: 'Same', follow: true });
+    const { bookmark: stays } = await t.act('chats.bookmark', { history, message, name: 'Same' });
+    const {
+        messages: [next],
+    } = await t.act('messages.add', { history, after: message, messages: [{ text: 'next' }] });
+    const where = async () => {
+        const { lines } = await t.ask('chats.lines', { history, bookmarksOnly: true, limit: 20 });
+        return Object.fromEntries(
+            lines.flatMap((/** @type {any} */ l) => l.bookmarks.map((/** @type {any} */ b) => [b.id, l.at])),
+        );
+    };
+    assert.deepEqual(await where(), { [follows]: next, [stays]: message });
+    await t.act('chats.open', { history, at: message });
+    await t.act('messages.add', { history, after: message, messages: [{ text: 'another line' }] });
+    assert.deepEqual(await where(), { [follows]: next, [stays]: message });
+
+    await t.act('chats.open', { history, at: next });
+    const { message: other } = await t.act('messages.addSwipe', { history, beside: { message: next }, message: { text: 'instead' } });
+    assert.deepEqual(await where(), { [follows]: other, [stays]: message });
+    await t.act('messages.show', { history, to: { message: next } });
+    assert.deepEqual(await where(), { [follows]: next, [stays]: message });
+});
+
+test('a message is put before the first one like before any other', async () => {
+    const t = tab();
+    await t.act('chats.start', only(cat));
+    const { history } = t;
+    const { messages: [first, second] } = await t.act('messages.add', { history, after: null, messages: [{ text: 'first' }, { text: 'second' }] });
+    const texts = async () => (await t.line()).messages.map((/** @type {any} */ m) => m.text).reverse();
+    const put = (/** @type {string} */ text, /** @type {object} */ how = {}) =>
+        t.act('messages.add', { history, after: null, before: first, messages: [{ text }], ...how });
+    await put('zeroth');
+    assert.deepEqual(await texts(), ['zeroth', 'first', 'second']);
+
+    const other = tab();
+    await other.act('chats.open', { history, at: first });
+    await other.act('messages.add', { history, after: first, messages: [{ text: 'elsewhere' }] });
+    const { messages: [zeroth] } = await t.line().then((/** @type {any} */ line) => ({ messages: line.messages.map((/** @type {any} */ m) => m.message).reverse() }));
+    const before = { history, after: null, before: zeroth, messages: [{ text: 'earliest' }] };
+    assert.deepEqual(await t.act('messages.add', before), { others: 1, done: false });
+    assert.equal((await t.act('messages.add', { ...before, how: 'beside' })).done, true);
+    assert.deepEqual(await texts(), ['earliest', 'zeroth', 'first', 'second']);
+    await t.act('chats.open', { history, at: second });
+    assert.deepEqual((await other.line()).messages.map((/** @type {any} */ m) => m.text).reverse(), ['zeroth', 'first', 'elsewhere']);
 });
 
 test('messages are written as anyone, and said to be someone else\'s', async () => {
@@ -352,7 +546,6 @@ test('swipes, edits and inserted messages', async () => {
     await t.act('messages.edit', { history, edits: [{ message: b, text: 'first, edited', hidden: true }] });
     const [edited] = (await t.line()).messages;
     assert.deepEqual([edited.text, edited.hidden, edited.index, edited.count], ['first, edited', true, 0, 2]);
-    await assert.rejects(t.act('messages.edit', { history, edits: [{ message: b, text: 'second' }], finished: false }), /already says this/);
     const { merged } = await t.act('messages.edit', { history, edits: [{ message: b, text: 'second' }] });
     assert.deepEqual(merged, [{ message: b, into: { message: other } }]);
 
@@ -382,17 +575,17 @@ test('a deletion is undone from its outcome, wherever in the line it was', async
     const undo = (/** @type {any} */ { binned, cut }) => binPorts.undoMessages(
         { handle: 'u', directories }, t.session, v.parse(binActions['bin.undoMessages'], { history, binned, cut }));
 
-    for (const [what, first, last, left] of /** @type {[string, number, number, string[] | null][]} */ ([
+    for (const [what, first, last, left, how] of /** @type {[string, number, number, string[] | null, string?][]} */ ([
         ['range', 1, 2, ['undo a', 'undo d']],
         ['range', 0, 0, texts.slice(1)],
         ['range', 3, 3, texts.slice(0, 3)],
-        ['everywhere', 1, 2, ['undo a', 'undo d']],
+        ['range', 1, 2, ['undo a', 'undo d'], 'beside'],
         ['swipe', 2, 2, texts.slice(0, 2)],
         ['swipes', 1, 1, texts.slice(0, 1)],
         ['below', 1, 1, texts.slice(0, 2)],
         ['line', 3, 3, null],
     ])) {
-        const deleted = await t.act('messages.delete', { history, message: ids[first], what, last: ids[last] });
+        const deleted = await t.act('messages.delete', { history, message: ids[first], what, last: ids[last], how });
         const now = await t.texts();
         if (left) assert.deepEqual(now, left);
         else assert.ok(!now.includes(texts[0]), 'another line shows, if there is one');
@@ -468,11 +661,14 @@ test('bookmarks, lines, and the steps of a tab', async () => {
     const { messages: [a, b] } = await t.act('messages.add', { history, after: null, messages: [{ text: 'lines test' }, { text: 'needle here' }] });
     const { bookmark, name } = await t.act('chats.bookmark', { history, message: a });
     assert.match(name, /^Bookmark/);
-    await t.act('chats.renameBookmark', { history, bookmark, name: 'The start' });
+    await t.act('chats.changeBookmark', { history, bookmark, name: 'The start' });
     const { lines } = await t.ask('chats.lines', { history, bookmarksOnly: true, limit: 20 });
-    assert.deepEqual(lines.map((/** @type {any} */ l) => [l.bookmark?.id, l.bookmark?.name, l.at]), [[bookmark, 'The start', a]]);
+    assert.deepEqual(
+        lines.map((/** @type {any} */ l) => [l.bookmarks, l.at]),
+        [[[{ id: bookmark, name: 'The start' }], a]],
+    );
     await t.act('chats.deleteBookmark', { history, bookmark });
-    await assert.rejects(t.act('chats.renameBookmark', { history, bookmark, name: 'x' }), /bookmark is gone/);
+    await assert.rejects(t.act('chats.changeBookmark', { history, bookmark, name: 'x' }), /bookmark is gone/);
 
     await t.act('chats.open', { history, at: null });
     assert.equal((await t.line()).at, null);
@@ -480,26 +676,22 @@ test('bookmarks, lines, and the steps of a tab', async () => {
     assert.equal((await t.line()).at, b);
 });
 
-test('a chat has a name, a picture and tags, is listed with who was there, and can be deleted', async () => {
-    const dee = await character('Dee');
-    const t = tab();
-    await t.act('chats.start', { people: [{ character: dee }, { character: ann }] });
+test('a start is deleted with all that follows it when that is asked for', async () => {
+    const { t, message } = await begun(await character('Dee'), 'hello Dee');
     const { history } = t;
-    await t.act('messages.add', { history, after: null, messages: [{ text: 'hello Dee' }] });
-    await t.act('chats.describe', { history, name: 'Voyage', favorite: true });
-    const info = async () => t.ask('chats.info', { histories: [history], fields: ['name', 'picture', 'favorite', 'tags', 'present'] });
-    const { [history]: known } = await info();
-    assert.deepEqual([known.name, known.picture, known.favorite, known.tags, known.present.map((/** @type {any} */ p) => p.name)], ['Voyage', null, true, [], ['Dee', 'Ann']]);
-    await t.act('chats.describe', { history, name: null });
-    assert.equal((await info())[history].name, null);
-
-    const { chats: of, next } = await t.ask('chats.of', { character: dee, limit: 10 });
-    assert.deepEqual([of.map((/** @type {any} */ c) => [c.history, c.played]), next], [[[history, false]], null]);
-
-    await t.act('chats.delete', { history });
+    await t.act('messages.delete', { history, message: null, what: 'swipe', how: 'inPlace' });
     assert.deepEqual(deleted, [history]);
-    assert.deepEqual(await info(), {});
-    await assert.rejects(t.act('chats.open', { history }), /chat is gone/);
+    assert.deepEqual(
+        await t.ask('states.info', {
+            states: [
+                { history, at: null },
+                { history, at: message },
+            ],
+            fields: ['name'],
+        }),
+        [null, null],
+    );
+    await assert.rejects(t.act('chats.open', { history }), /is gone/);
 });
 
 test('an entry\'s timed effect starts and ends on request', async () => {

@@ -28,6 +28,10 @@ const limit = (most: number) => v.pipe(v.number(), v.integer(), v.minValue(1), v
 
 // A point of a history: a message, or null for its start. Left out, it is where the tab is.
 const point = { history: id, at: v.optional(v.nullable(nodeId)) };
+// What a change to a state is for: everything that follows it (`inPlace`), or only the tab's line, which then goes
+// through a new state in its place while other lines keep the old one (`beside`). Left out, nothing is changed if other
+// lines go through the state, and the outcome says how many (`Changed`).
+const how = v.optional(v.picklist(['inPlace', 'beside']));
 // A query isn't asked by a tab, so it always names its point.
 const place = { history: id, at: v.nullable(nodeId) };
 const { people } = chatStart.entries;
@@ -85,37 +89,45 @@ export const actions = {
     'chats.start': chatStart,
     // `at` left out: where the tab was last in it, else where it was used last.
     'chats.open': v.object(point),
-    // Changes what a point holds from there on. While the tab is at that start and chats were begun there, it goes to
-    // the start that holds this instead, so that those don't change.
-    'chats.hold': v.object({ ...point, set: v.optional(held, {}), unset: v.optional(v.array(key), []) }),
-    // The three that change who is present. While the tab is at that start, it goes to the start with these people.
-    // `join` puts the character last.
-    'chats.join': v.object({ ...point, character: id, muted: v.optional(v.boolean(), false) }),
-    'chats.leave': v.object({ ...point, character: id }),
-    'chats.arrange': v.object({ ...point, people }),
+    // Changes what a state holds from there on. Outcome of these and of `states.describe`: `Changed`.
+    'chats.hold': v.object({ ...point, how, set: v.optional(held, {}), unset: v.optional(v.array(key), []) }),
+    // The three that change who is present. `join` puts the character last.
+    'chats.join': v.object({ ...point, how, character: id, muted: v.optional(v.boolean(), false) }),
+    'chats.leave': v.object({ ...point, how, character: id }),
+    'chats.arrange': v.object({ ...point, how, people }),
     // Starts or ends an effect of an entry at the point, by the entry's own id, for as long as its settings say.
     'chats.timedEffect': v.object({
         ...point,
+        how,
         entry: id,
         effect: v.picklist(['sticky', 'cooldown']),
         active: v.boolean(),
     }),
-    // null takes the name or picture away. `picture`: the path of a stored image.
-    'chats.describe': v.object({
-        history: id,
+    // What this one state is called and marked with. null takes the name or picture away. `picture`: the path of a stored
+    // image. `tags`: the keys of all it has.
+    'states.describe': v.object({
+        ...point,
+        how,
         name: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.minLength(1)))),
         picture: v.optional(v.nullable(v.pipe(v.string(), v.minLength(1)))),
         favorite: v.optional(v.boolean()),
+        tags: v.optional(v.array(key)),
     }),
-    // To the recycle bin.
-    'chats.delete': v.object({ history: id }),
-    // Outcome: the bookmark. Without `name`, the first free numbered one.
+    // Outcome: the bookmark. Without `name`, the first free numbered one. `message` null: the start. `follow`: at the end
+    // of a line, it marks where the line has got to: it goes along as messages are added, and to another version of the
+    // last one when a tab at it passes to that and nothing follows it either.
     'chats.bookmark': v.object({
         history: id,
-        message: nodeId,
+        message: v.nullable(nodeId),
         name: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1))),
+        follow: v.optional(v.boolean(), false),
     }),
-    'chats.renameBookmark': v.object({ history: id, bookmark: id, name: v.pipe(v.string(), v.trim(), v.minLength(1)) }),
+    'chats.changeBookmark': v.object({
+        history: id,
+        bookmark: id,
+        name: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1))),
+        follow: v.optional(v.boolean()),
+    }),
     'chats.deleteBookmark': v.object({ history: id, bookmark: id }),
     // Outcome: the draft as merged with what other tabs typed. `change`: the page's id for the newest edit in it,
     // which `BoxView.includes` then reports.
@@ -127,47 +139,50 @@ export const actions = {
         add: v.optional(v.array(waiting), []),
         remove: v.optional(v.array(v.string()), []),
     }),
-    // One step back or forward through where the tab has been, in this chat or another.
+    // One step back or forward through where the tab has been.
     'chats.step': v.object({ back: v.boolean() }),
 
     // Adds messages at the end `after`; null: at the start, under `greeting` if one is shown, which is stored then.
-    // `before`: puts the one message between `after` and that reply to it. A `sendKey` stored before isn't stored again.
-    // `draft`: what of it was typed, which leaves the draft as the message is stored. Without `messages`, only the greeting
-    // is stored. Outcome: `messages`, the new ones, and `greeting`, the message that stands for it now.
+    // `before`: puts the one message between `after`, which can be the start, and that message under it, for whom `how`
+    // says. A `sendKey` stored before isn't stored again. `draft`: what of it was typed, which leaves the draft as the
+    // message is stored. Without `messages`, only the greeting is stored. Outcome: `messages`, the new ones, and
+    // `greeting`, the message that stands for it now; with `before` also as `Changed`.
     'messages.add': v.object({
         history: id,
         after: v.nullable(nodeId),
         before: v.optional(nodeId),
+        how,
         greeting: v.optional(greeting),
         draft: v.optional(draft),
         messages: v.array(v.object({ ...written.entries, sendKey: v.optional(v.string()) })),
     }),
     // Another in place of the message, which stays beside it.
     'messages.addSwipe': v.object({ history: id, beside: reached, message: written }),
-    // `finished` false while it is still being typed: an edit that makes the message equal to another beside it is then
-    // refused instead of merging the two.
+    // With several messages, `others` in the outcome is the most lines that go through one of them.
     'messages.edit': v.object({
         history: id,
         edits: v.pipe(v.array(v.object({ message: nodeId, ...patch.entries })), v.minLength(1)),
-        finished: v.optional(v.boolean(), true),
+        how,
     }),
     // What is typed into an unfinished edit, begun by its first write. Outcome: a `WriteOutcome`
     // (@st/protocol/documents).
     'messages.draftEdit': v.object({ history: id, of: reached, ...documentWrite }),
     // Changes the message to the edit's text, as `messages.edit`. A greeting is stored with it as a message that stands in
     // its place in this history; the card keeps its own.
-    'messages.finishEdit': v.object({ history: id, of: reached }),
+    'messages.finishEdit': v.object({ history: id, of: reached, how }),
     'messages.dropEdit': v.object({ history: id, of: reached }),
     // Says who speaks in these messages.
-    'messages.speaker': v.object({ history: id, messages: v.pipe(v.array(nodeId), v.minLength(1)), speaker }),
-    // `range`: takes the messages from `message` to `last` out of the tab's line, `everywhere` out of every line, with
-    // what follows moving up. The others go with everything below: `swipe` the message, `swipes` it and all beside it,
-    // `below` what follows it, `line` what only the line that ends at it has. All to the recycle bin.
+    'messages.speaker': v.object({ history: id, messages: v.pipe(v.array(nodeId), v.minLength(1)), speaker, how }),
+    // `range`: the messages from `message` to `last`, with what follows moving up. The others go with everything below:
+    // `swipe` the message, `swipes` it and all beside it, `below` what follows it, `line` what only the line that ends at
+    // it has, which is never another's. `beside`: only the tab's line loses them. `message` null: the start, which goes
+    // with `swipe`, or with `line` if nothing follows it. All to the recycle bin, as one item.
     'messages.delete': v.object({
         history: id,
-        message: nodeId,
-        what: v.picklist(['swipe', 'swipes', 'below', 'line', 'range', 'everywhere']),
+        message: v.nullable(nodeId),
+        what: v.picklist(['swipe', 'swipes', 'below', 'line', 'range']),
         last: v.optional(nodeId),
+        how,
     }),
     // Shows a message or greeting with the line below it, or the one beside it.
     'messages.show': v.object({ history: id, to: reached, side: v.optional(v.picklist(['before', 'after'])) }),
@@ -186,16 +201,20 @@ export const queries = {
     'chats.present': v.object(place),
     // Everyone who is or was present on the line up to there, or wrote in it.
     'chats.who': v.object(place),
-    // Where the character was present or played, the last used first; `before` as given back as `next`.
-    'chats.of': v.object({ character: id, before: v.optional(v.string()), limit: limit(200) }),
-    'chats.info': v.object({
-        histories: v.pipe(v.array(id), v.maxLength(200)),
+    // The ends of lines the character is or was in, or played, the last used first; `before` as given back as `next`.
+    'states.of': v.object({ character: id, before: v.optional(v.string()), limit: limit(200) }),
+    // In the order asked for.
+    'states.info': v.object({
+        states: v.pipe(v.array(v.object(place)), v.maxLength(200)),
         fields: v.pipe(v.array(v.picklist(FIELDS)), v.minLength(1)),
     }),
-    // The ends of a history's lines and its bookmarks. With `search`, those whose text or bookmark has it: `scan` goes on
-    // through text not searched yet.
+    // The ends of a history's lines and its bookmarks; without `history`, of all of them. `line`: a message, for only the
+    // lines that have the first thing in common that was written in its line. With `search`, those whose text or bookmark
+    // has it: `scan` goes on through text not searched yet. Without `history`, only whole words are searched for, and a
+    // page can be empty although there is a `next` one.
     'chats.lines': v.object({
-        history: id,
+        history: v.optional(id),
+        line: v.optional(nodeId),
         search: v.optional(v.string(), ''),
         after: v.optional(v.string()),
         scan: v.optional(v.string()),
@@ -255,12 +274,22 @@ export type Part = Messages & { next: string | null };
 export type Present = { id: string; avatar: string; name: Data; muted: boolean };
 export type Who = { id: string; avatar: string; name: Data; played: boolean; present: boolean };
 export type Held = { key: string; value: unknown; at: string | null };
-export type ChatOf = {
+// `others`: how many other lines go through the state. `done` false: they would have changed too, and `how` didn't say
+// whether they should, so nothing was. `history`: where the tab is now.
+export type Changed = { done: boolean; others: number; history?: string };
+// A state in a list: the end of a line, or a bookmarked one. `others`: how many other ends it stands for, which split off
+// at the same state, `split`, with its number from 0; null for the start. `played`: in a character's list, whether they are
+// there only as played by the user. `last`: when it was used.
+export type Listed = {
     history: string;
     at: string | null;
-    bookmark: Data | null;
-    played: boolean;
+    bookmarks: { id: string; name: Data }[];
+    split: { message: string | null; number: number | null } | null;
+    others: number;
+    messages: number;
+    text: Data | null;
     last: number | null;
+    played: boolean;
 };
 export type Info = {
     name?: Data | null;
@@ -269,17 +298,7 @@ export type Info = {
     tags?: string[];
     present?: Present[];
 };
-export type Line = {
-    kind: 'at' | 'group' | 'bookmark';
-    at: string | null;
-    bookmark: { id: string; name: Data } | null;
-    split: { message: string | null; number: number | null } | null;
-    others: number;
-    messages: number;
-    text: Data | null;
-    last: number | null;
-};
-export type Lines = { lines: Line[]; next: string | null; scan: string | null; exact: boolean };
+export type Lines = { lines: Listed[]; next: string | null; scan: string | null; exact: boolean };
 
 export type Draft = {
     owner: Reached | { root: true };

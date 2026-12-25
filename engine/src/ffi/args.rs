@@ -62,6 +62,15 @@ pub fn integers(o: &Obj, name: &str) -> Result<Vec<u64>> {
     list(name, o.get::<&Arg>(name)?.ok_or_else(|| missing(name))?, integer)
 }
 
+/// A place in a list, as the row there gave it.
+pub fn cursor<const N: usize>(o: &Obj, name: &str) -> Result<Option<[u64; N]>> {
+    if o.given(name)?.is_none() {
+        return Ok(None);
+    }
+    let bad = |_| invalid(format!("{name} must be a row's cursor"));
+    integers(o, name)?.try_into().map(Some).map_err(bad)
+}
+
 pub fn opt_buffer(o: &Obj, name: &str) -> Result<Option<Vec<u8>>> {
     match o.given(name)? {
         Some(v) => Ok(Some(<&[u8]>::of(name, v)?.to_vec())),

@@ -56,6 +56,9 @@ export const TAG_KEY_PREFIX = 'tag:';
 
 export const STATEMENT_PREFIX = 'stmt:';
 
+/** Prefix of per-bookmark `Statement[]` fields (`${BOOKMARK_FIELD}<bookmark id>`) on a history's bookmark settings. */
+export const BOOKMARK_FIELD = `${STATEMENT_PREFIX}settings:`;
+
 // Character field: which of the lists it is in, JSON array of `LISTS` values. Without it, in Characters.
 export const LISTS_FIELD = '\u0001lists';
 export const LISTS = Object.freeze({ characters: 'characters', personas: 'personas' });

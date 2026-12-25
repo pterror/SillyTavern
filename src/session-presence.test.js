@@ -84,7 +84,7 @@ test('a fork of a tab in a history in the recycle bin is there once that is rest
     const { t, id, send, actor, from } = await fresh();
     await send(null, ['a']);
     const position = /** @type {any} */ (await chats.sessionPosition(from));
-    const { item } = /** @type {any} */ (await chats.deleteTree({ tree: t, actor }));
+    const { item } = /** @type {any} */ (await chats.deleteStart({ tree: t, actor }));
     const fork = await forked(from, position);
     assert.equal(await chats.pointer(fork), null);
     await library.restore(item);

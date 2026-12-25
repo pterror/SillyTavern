@@ -9,6 +9,7 @@ import { NEW_NOTE } from './Changes.tsx';
 import { done } from './model.ts';
 import type { ChatPage } from './model.ts';
 import type { Deleted } from './ports.ts';
+import type { Way } from './questions.ts';
 import type { Row } from './rows.ts';
 
 /** Where in the chat's tab the keyboard is: the text box, a message's editor, or neither. */
@@ -52,16 +53,29 @@ const isLastReply = (row: Row | null) =>
     row !== null && row.isNewest && row.message !== null && row.message.role === 'assistant';
 const isIdleReply = (row: Row | null) => isLastReply(row) && (row!.reply === null || row!.reply.error !== null);
 
-async function remove(page: ChatPage, message: Message, what: Actions['messages.delete']['what'], about: Text) {
+/** `way`: said already; else the user is asked if other lines go through it, and false comes back. */
+export function remove(
+    page: ChatPage,
+    message: string,
+    what: Actions['messages.delete']['what'],
+    about: Text,
+    way: Way = {},
+) {
     const { client, ports, line } = page;
     const { history } = line;
     const at = line.at();
-    const outcome = await done(client.send('messages.delete', { history, message: message.message, what }));
-    page.select(message.message!, false);
-    page.offerUndo(about, async () => {
-        await done(ports.undoDelete(client, history, outcome as Deleted));
-        await done(client.send('chats.open', { history, at }));
-        page.dropUndo();
+    return page.questions.change<Deleted>({
+        at: message,
+        removes: true,
+        way,
+        send: (chosen) => client.send('messages.delete', { history, message, what, ...chosen }),
+        made(outcome) {
+            page.select(message, false);
+            page.offerUndo(about, async () => {
+                await done(ports.undoDelete(client, history, outcome));
+                await done(client.send('chats.open', { history, at }));
+            });
+        },
     });
 }
 
@@ -110,7 +124,8 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         keys: ['$mod+Enter'],
         keysIn: (_page, place) => place === 'edit',
         applies: (page, message) => page.edits.isOpen(message),
-        run: (page, message) => done(page.edits.finish(message)),
+        run: (page, message) =>
+            page.questions.change({ at: message.message, send: (way) => page.edits.finish(message, way) }),
     }),
     onMessage({
         id: 'message.leaveEdit',
@@ -278,7 +293,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         label: text`Delete`,
         icon: 'delete',
         tone: 'danger',
-        run: (page, message) => remove(page, message, 'range', text`The message was deleted.`),
+        run: (page, { message }) => remove(page, message, 'range', text`The message was deleted.`),
     }),
     onStored({
         id: 'message.deleteFrom',
@@ -286,7 +301,8 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         icon: 'delete',
         tone: 'danger',
         applies: (page, { message }) => page.line.at() !== message,
-        run: (page, message) => remove(page, message, 'swipe', text`The message and everything below it were deleted.`),
+        run: (page, { message }) =>
+            remove(page, message, 'swipe', text`The message and everything below it were deleted.`),
     }),
     {
         id: 'message.versions',
@@ -391,7 +407,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         label: text`New chat with the same people`,
         icon: 'add',
         applies: (page) => page.line.present().length > 0,
-        run: (page) => page.ports.startChat(page.line.present().map(({ id, muted }) => ({ character: id, muted }))),
+        run: (page) => done(page.client.send('chats.open', { history: page.line.history, at: null })),
     },
     {
         id: 'chat.toBottom',
@@ -411,9 +427,7 @@ function addNote(page: ChatPage, at: string | null) {
     if (row) page.reveal(row.key);
 }
 
-function setHidden(page: ChatPage, message: string, hidden: boolean) {
-    return done(page.client.send('messages.edit', { history: page.line.history, edits: [{ message, hidden }] }));
-}
+const setHidden = (page: ChatPage, message: string, hidden: boolean) => page.change(message, { hidden });
 
 export const chatAction = (id: string): ChatAction => {
     const found = CHAT_ACTIONS.find((action) => action.id === id);

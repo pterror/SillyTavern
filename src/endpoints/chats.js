@@ -6,6 +6,7 @@ import path from 'node:path';
 
 import express from 'express';
 
+import { NO_HISTORY } from '../chat-refusals.js';
 import { chatContext } from '../chat-request.js';
 import { sentDamaged } from '../damaged.js';
 import { readForeignChats } from '../foreign-chats.js';
@@ -22,10 +23,10 @@ router.use(requireSessionHeader);
 const textOr = (/** @type {unknown} */ given, /** @type {string} */ otherwise) => (typeof given === 'string' && given !== '' ? given : otherwise);
 
 /**
- * Adds the chats of the uploaded file to `history`, each as a line from its start. `file_type`: `jsonl` for upstream's
- * and Chub's, `json` for other programs'. `user_name`, `character_name`: what messages without a name are called by.
- * Answers `{ ends, failed }`: the last message of each line, and why any others weren't stored. The tab goes to the last
- * line, by way of the others, since a history lists the lines that tabs were at.
+ * Adds the chats of the uploaded file, each as a line from the start of `history`, or from one with who speaks first where
+ * nobody present there speaks. `file_type`: `jsonl` for upstream's and Chub's, `json` for other programs'. `user_name`,
+ * `character_name`: what messages without a name are called by. Answers `{ ends, failed }`: the last message of each
+ * line, and why any others weren't stored. The tab goes to the last line.
  */
 router.post('/import', async function (request, response) {
     if (!request.file) return response.sendStatus(400);
@@ -34,7 +35,7 @@ router.post('/import', async function (request, response) {
         const text = await fs.promises.readFile(upload, 'utf8').finally(() => fs.promises.rm(upload, { force: true }));
         const { history, file_type: type, user_name: user, character_name: character } = request.body ?? {};
         const chat = await chatContext(request, history);
-        if (!chat) return response.status(404).send({ error: 'That chat is gone.' });
+        if (!chat) return response.status(404).send({ error: NO_HISTORY });
         if (type !== 'json' && type !== 'jsonl') return response.status(400).send({ error: 'Not a chat file.' });
 
         const { store, tree, directories, session } = chat;
@@ -48,16 +49,22 @@ router.post('/import', async function (request, response) {
         const ends = [];
         const failed = [];
         for (const { header, messages } of read) {
-            const imported = await importUpstreamChat(store, { tree, header, messages: splitImportedReasoning(messages, format), name: null, actor: session.actor() });
+            const imported = await importUpstreamChat(store, {
+                near: tree,
+                header,
+                messages: splitImportedReasoning(messages, format),
+                name: null,
+                actor: session.actor(),
+            });
             if (!imported.ok) {
                 failed.push(imported.reason);
                 continue;
             }
             const end = imported.node_ids.at(-1);
-            if (end === undefined) continue;
-            await store.chats.goTo({ tree, node_id: end, actor: session.actor() });
-            ends.push(end);
+            if (end !== undefined) ends.push({ history: String(imported.tree), message: end });
         }
+        const last = ends.at(-1);
+        if (last) await store.chats.goTo({ tree: BigInt(last.history), node_id: last.message, actor: session.actor() });
         return response.send({ ends, failed });
     } catch (error) {
         if (error instanceof SyntaxError) return response.status(400).send({ error: 'Not a chat file.' });

@@ -389,11 +389,8 @@ test('reads chat trees, sessions, state and stats', async () => {
     assert.deepEqual(await store.chatQuery('stated', { tree: 3n, at: 1n, prefix: 'present:' }), [{ field: 'present:30', json: 'true', change: 2n, message: null }]);
     assert.deepEqual(await store.chatQuery('stated', { tree: 3n, at: 1n, keys: ['note', 'none'] }), [{ field: 'note', json: '"hi"', change: 0n, message: 1n }]);
     assert.deepEqual(await store.chatQuery('who', { tree: 3n, at: 1n }), { characters: [{ character: 30n, played: false }], settled: true });
-    const lines = await store.chatQuery('characterChats', { character: 30n, limit: 50 });
-    assert.deepEqual(lines.map((/** @type {any} */ l) => l.history), lines.map(() => 3n));
-    assert.ok(lines.length > 0);
-    assert.equal(await store.chatQuery('matchingStart', { state: [{ key: 'x', value: '1' }, { key: 'present:30', value: 'true' }] }), 3n);
-    assert.equal(await store.chatQuery('matchingStart', { state: [{ key: 'x', value: '2' }] }), null);
+    assert.deepEqual(await store.chatQuery('matchingStarts', { state: [{ key: 'x', value: '1' }, { key: 'present:30', value: 'true' }] }), [3n]);
+    assert.deepEqual(await store.chatQuery('matchingStarts', { state: [{ key: 'x', value: '2' }] }), []);
     assert.deepEqual(await store.chatQuery('itemization', { message: 1n }), { raw: true, data: Buffer.from([1, 2, 3]) });
     assert.deepEqual(await store.chatQuery('sent', { owner: 3n, keys: [Buffer.alloc(16, 1), Buffer.alloc(16, 2)] }), [1n, null]);
     assert.throws(() => store.chatQuery('nope', {}), /no chat read/);
@@ -410,10 +407,10 @@ test('gives a character and its chats back from the bin', async () => {
         { kind: 'stateChange', id: 1n, tree: 3n, time: 5, author: 0, key: 'present:30', value: 'true' },
         { kind: 'messageAppend', id: 1n, owner: 3n, speaker: 30n, time: 1, text: 'Hi', flags: 0, user: 1n },
     ]);
-    const chats = () => store.chatQuery('characterChats', { character: 30n, limit: 50 });
+    const chats = () => store.chatQuery('ends', { character: 30n, limit: 50 });
     const before = await chats();
-    const [alone] = await store.chatQuery('soleChats', { characters: [30n] });
-    assert.deepEqual(alone, { histories: [3n], lines: [] });
+    const { alone } = await store.chatQuery('linkedStates', { characters: [30n] });
+    assert.deepEqual([alone.histories, alone.states], [[3n], []]);
     await store.commit([
         { kind: 'binned', entity: 30n, time: 9 },
         ...alone.histories.map((/** @type {bigint} */ h) => ({ kind: 'binned', entity: h, withEntity: 30n, time: 9 })),
@@ -424,6 +421,7 @@ test('gives a character and its chats back from the bin', async () => {
     assert.equal(item.count, 2);
     await store.commit([{ kind: 'binRestored', entity: 30n }]);
     assert.deepEqual(await store.libraryIds([[0, 'ana.png']]), [30n]);
+    while ((await chats()).length === 0) await new Promise(setImmediate);
     assert.deepEqual(await chats(), before);
     await store.close();
 });

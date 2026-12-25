@@ -1,5 +1,5 @@
-//! Reads and writes of chats in a made-up store: `histories <new directory> <characters>`. Each character has 60 chats of
-//! 200 messages; one chat has 2,500, and each of its replies changes a value.
+//! Reads and writes of histories in a made-up store: `histories <new directory> <characters>`. Each character is in 60 of
+//! 200 messages; one has 2,500, and each of its replies changes a value.
 
 use std::path::Path;
 use std::sync::mpsc;
@@ -8,7 +8,7 @@ use std::time::Instant;
 use st_engine::log::format::{FieldRef, Record, Value, kind_by_name};
 use st_engine::store::chat::{KEYED_SESSION, KEYED_USER};
 use st_engine::store::derive::View;
-use st_engine::store::{Reads, Store, StoreConfig, StoreError, state, who};
+use st_engine::store::{Reads, Store, StoreConfig, StoreError, ends, state};
 
 const CHATS: u64 = 60;
 const MESSAGES: u64 = 200;
@@ -29,8 +29,8 @@ fn value(v: &View, tree: u64, at: u64, key: &str) -> Result<usize, StoreError> {
     Ok(state::stated(v, tree, Some(at), &state::Wanted::Keys(vec![FieldRef::Key(key.into())]), false)?.len())
 }
 
-fn chats(v: &View, character: u64) -> Result<usize, StoreError> {
-    Ok(who::lines(v, character, None, 50)?.len())
+fn newest(v: &View, character: u64) -> Result<usize, StoreError> {
+    Ok(ends::rows(v, ends::Scope::Character(character), None, 50)?.len())
 }
 
 fn rec(kind: &str, values: Vec<Value>) -> Record {
@@ -204,7 +204,7 @@ fn main() {
     println!("| read | found | lookups | blocks | best us | median us |\n|---|---|---|---|---|---|");
     read(&s, "who is present 2,000 messages down", |v| present(v, l.long, l.long_at));
     read(&s, "a value each reply changes, there", |v| value(v, l.long, l.long_at, "mood"));
-    read(&s, "a character's newest 50 chats", |v| chats(v, 7));
+    read(&s, "a character's newest 50 ends", |v| newest(v, 7));
 
     println!("| write | entries | entry bytes | lookups | best us | median us |\n|---|---|---|---|---|---|");
     let n = 200;

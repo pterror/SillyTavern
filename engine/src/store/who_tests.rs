@@ -7,8 +7,10 @@ use super::bin_tests::{
     opt, pool, rec, restored, settle, temp_dir,
 };
 use super::chat::{self, Speaker};
+use super::ends::Cursor;
 use super::kinds::{self, key};
 use super::library::{self, CHARACTER, HISTORY};
+use super::linked::{self, Going};
 use super::state::{self, Hang, Wanted};
 use super::*;
 use crate::keyspace::val::get_u64;
@@ -123,10 +125,74 @@ fn check_state(v: &View, slow: &Slow, at: Option<u64>, when: &str) -> StoreResul
     Ok(())
 }
 
+/// An end as `END` has it: m → (split, time, whether listed)
+type Ends = BTreeMap<u64, (u64, u64, bool)>;
+
+fn slow_ends(v: &View, slow: &Slow) -> StoreResult<Ends> {
+    let mut replies: BTreeMap<Option<u64>, Vec<u64>> = BTreeMap::new();
+    let mut live = Vec::new();
+    for (m, parent) in &slow.parents {
+        if !prune::doomed(v, slow.tree, *m)? {
+            live.push(*m);
+            replies.entry(*parent).or_default().push(*m);
+        }
+    }
+    let mut out = Ends::new();
+    for m in live.into_iter().filter(|m| !replies.contains_key(&Some(*m))) {
+        let mut split = slow.parents[&m];
+        while let Some(p) = split
+            && replies[&Some(p)].len() < 2
+        {
+            split = slow.parents[&p];
+        }
+        let beside = &replies[&slow.parents[&m]];
+        let passed_over = split == slow.parents[&m]
+            && beside.iter().any(|b| replies.contains_key(&Some(*b)))
+            && !stats::by_user(v, m)?;
+        out.insert(m, (ends::code(split), sessions::time_key(chat::message_time(v, m)?), !passed_over));
+    }
+    Ok(out)
+}
+
+/// The rows of a list of `ends` from the slow reading: (time, history, message + 1, split, how many, whether only played).
+fn slow_rows<'a>(ends: impl Iterator<Item = (u64, &'a Ends)>, of: impl Fn(u64) -> Option<bool>) -> Vec<(Cursor, u64, u64, bool)> {
+    let mut out = Vec::new();
+    for (tree, ends) in ends {
+        let mut groups: BTreeMap<u64, Vec<(u64, u64, bool)>> = BTreeMap::new();
+        for (m, (split, time, _)) in ends.iter().filter(|(_, e)| e.2) {
+            if let Some(played) = of(*m) {
+                groups.entry(*split).or_default().push((*time, *m, played));
+            }
+        }
+        for (split, members) in groups {
+            let (time, m, played) = *members.iter().max().unwrap();
+            out.push(([time, tree, m + 1], split, members.len() as u64, played));
+        }
+    }
+    out.sort_unstable_by(|a, b| b.cmp(a));
+    out
+}
+
+/// A list read page by page, without the starts in it.
+fn rows(v: &View, scope: ends::Scope) -> StoreResult<Vec<(Cursor, u64, u64, bool)>> {
+    let mut out: Vec<ends::Row> = Vec::new();
+    loop {
+        let page = ends::rows(v, scope, out.last().map(|r| r.cursor), 3)?;
+        if page.is_empty() {
+            break;
+        }
+        out.extend(page);
+    }
+    assert!(out.is_sorted_by(|a, b| a.cursor > b.cursor));
+    out.retain(|r| r.at.is_some());
+    Ok(out.into_iter().map(|r| (r.cursor, ends::code(r.split), r.count, r.played)).collect())
+}
+
 /// Compares what the indexes say with a slow reading of the same data. Background work must be done.
 pub(super) fn check(s: &Store, when: &str) {
     s.derived(|v| {
-        let mut lines: BTreeMap<u64, Vec<(u64, u64, Option<u64>, Option<u64>, bool)>> = BTreeMap::new();
+        let mut all_ends: BTreeMap<u64, Ends> = BTreeMap::new();
+        let mut all_sets: BTreeMap<u64, Set> = BTreeMap::new();
         let mut sizes: BTreeMap<u64, i64> = BTreeMap::new();
         let mut counts: BTreeMap<(u64, u64), i64> = BTreeMap::new();
         let mut starts: Vec<(Found, Option<u64>, u64)> = Vec::new();
@@ -137,20 +203,19 @@ pub(super) fn check(s: &Store, when: &str) {
             if !there {
                 assert!(slow.parents.is_empty(), "{when}: messages of a deleted history");
             }
-            let mut sets: BTreeMap<Option<u64>, Set> = BTreeMap::new();
             for at in std::iter::once(None).chain(slow.parents.keys().map(|m| Some(*m))) {
                 check_state(v, &slow, at, when)?;
                 let want = slow.who(v, at)?;
                 assert_eq!(who::who(v, tree, at)?, want, "{when}: who is in {tree} at {at:?}");
                 if let Some(m) = at {
                     assert_eq!(sessions::depth(v, m)?, Some(slow.path(at).len() as u64 - 1), "{when}: depth of {m}");
-                    let append = chat::require_message(v, m)?.1;
-                    let shown = !prune::doomed(v, tree, m)?;
-                    if let (true, Speaker::Character(c)) = (shown, chat::speaker_of(v, m, &append)?) {
-                        *sizes.entry(c).or_default() += stats::size(v, m)?;
+                    if !prune::doomed(v, tree, m)? {
+                        for c in want.keys() {
+                            *sizes.entry(*c).or_default() += stats::size(v, m)?;
+                        }
                     }
+                    all_sets.insert(m, want.clone());
                 }
-                sets.insert(at, want);
             }
             let p = key::id(who::WHO, tree);
             for (_, b) in v.scan(&p, &key::prefix_end(&p), usize::MAX)? {
@@ -160,50 +225,44 @@ pub(super) fn check(s: &Store, when: &str) {
                     *counts.entry((code / 2, tree)).or_default() += 1;
                 }
             }
-            for (m, _) in &slow.parents {
-                if let Some((t, activity)) = recent_history::tip_of(v, *m)?
-                    && !prune::doomed(v, tree, *m)?
-                {
+            let ends = slow_ends(v, &slow)?;
+            let mut got = Ends::new();
+            for m in slow.parents.keys() {
+                if let Some([t, split, time, listed]) = kinds::get_vals::<4>(v, &key::id(ends::END, *m))? {
                     assert_eq!(t, tree);
-                    for (c, played) in &sets[&Some(*m)] {
-                        lines.entry(*c).or_default().push((activity, tree, Some(*m), None, *played));
-                    }
+                    got.insert(*m, (split, time, listed == 1));
                 }
             }
-            for (b, at) in recent_history::bookmarks_of(v, tree)? {
-                let skipped = match at {
-                    Some(m) => recent_history::is_tip(v, m)? || prune::doomed(v, tree, m)?,
-                    None => hidden,
-                };
-                let activity = recent_history::listed_bookmark(v, b)?.unwrap().1;
-                for (c, played) in sets[&at].iter().filter(|_| !skipped) {
-                    lines.entry(*c).or_default().push((activity, tree, at, Some(b), *played));
-                }
+            assert_eq!(got, ends, "{when}: ends in {tree}");
+            assert_eq!(ends::ends_in(v, tree)?, ends.keys().copied().collect::<Vec<_>>(), "{when}: ends of {tree}");
+            let only = std::iter::once((tree, &ends));
+            assert_eq!(rows(v, ends::Scope::History(tree))?, slow_rows(only, |_| Some(false)), "{when}: list of {tree}");
+            for first in slow.parents.iter().filter(|(_, p)| p.is_none()).map(|(m, _)| *m) {
+                let through = |m| slow.path(Some(m)).contains(&Hang::Message(first)).then_some(false);
+                let want = slow_rows(std::iter::once((tree, &ends)), through);
+                assert_eq!(rows(v, ends::Scope::Line(tree, first))?, want, "{when}: list through {first}");
             }
+            for at in std::iter::once(None).chain(slow.parents.keys().map(|m| Some(*m))) {
+                let through = |m: u64| at.is_none_or(|at| slow.path(Some(m)).contains(&Hang::Message(at)));
+                let lines = ends.iter().filter(|(m, e)| e.2 && through(**m)).count() as u64;
+                assert_eq!(ends::other_lines(v, tree, at, None)?, lines, "{when}: lines through {at:?} of {tree}");
+            }
+            all_ends.insert(tree, ends);
             if there && !hidden {
                 let held = stated(v, tree, None, &Wanted::All, false)?.into_iter().filter(|s| s.1.is_some());
                 let held = held.map(|(k, j, _, _)| (k, j, 0, Hang::Tree(0))).collect();
                 starts.push((held, sessions::in_tree(v, tree, None, 1)?.first().map(|x| x.0), tree));
             }
         }
+        let every = || all_ends.iter().map(|(t, e)| (*t, e));
+        assert_eq!(rows(v, ends::Scope::All)?, slow_rows(every(), |_| Some(false)), "{when}: the list of everything");
         for c in CHARACTERS {
-            let mut want = lines.remove(&c).unwrap_or_default();
-            want.sort_unstable();
-            let mut got = Vec::new();
-            let mut before: Option<Vec<u8>> = None;
-            loop {
-                let page = who::lines(v, c, before.as_deref(), 3)?;
-                let Some(last) = page.last() else { break };
-                before = Some(last.cursor.clone());
-                got.extend(page.into_iter().map(|l| (l.activity, l.history, l.at, l.bookmark, l.played)));
-            }
-            assert!(got.windows(2).all(|w| w[0].0 >= w[1].0), "{when}: chats of {c} aren't newest first");
-            got.sort_unstable();
-            assert_eq!(got, want, "{when}: chats of {c}");
+            let want = slow_rows(every(), |m| all_sets[&m].get(&c).copied());
+            assert_eq!(rows(v, ends::Scope::Character(c))?, want, "{when}: list of {c}");
             assert_eq!(
                 stats::character_stats(v, c)?.counters[stats::SIZE as usize],
                 sizes.get(&c).copied().unwrap_or(0),
-                "{when}: size of what {c} says"
+                "{when}: size of what {c} is in"
             );
             for sort in [library::LAST_CHAT, library::CHAT_SIZE] {
                 let Some((kind, place)) = library::listed_sort_key(v, c, sort)? else { continue };
@@ -229,10 +288,10 @@ pub(super) fn check(s: &Store, when: &str) {
             let want = starts.iter().filter(|s| s.0 == *held).map(|s| (s.1, s.2)).max().map(|s| s.1);
             let wanted: Vec<(FieldRef, Vec<u8>)> =
                 held.iter().map(|s| (FieldRef::Key(s.0.clone().into_bytes()), s.1.clone().unwrap())).collect();
-            assert_eq!(who::matching_start(v, &wanted)?, want, "{when}: the start that holds {held:?}");
+            assert_eq!(who::matching_starts(v, &wanted, false)?.first().copied(), want,"{when}: the start that holds {held:?}");
         }
         let unlike = [(FieldRef::Key(b"mood".to_vec()), b"\"unlike any\"".to_vec())];
-        assert_eq!(who::matching_start(v, &unlike)?, None);
+        assert!(who::matching_starts(v, &unlike, false)?.is_empty());
         Ok(())
     })
     .unwrap();
@@ -525,8 +584,59 @@ fn what_is_stated_comes_nearest_first_across_keys() {
 }
 
 #[test]
-fn deleting_a_character_takes_the_chats_nobody_else_is_in() {
-    let dir = temp_dir("sole");
+fn what_is_linked_to_a_character_is_told_apart_by_who_else_is_there() {
+    let dir = temp_dir("linked");
+    let s = Store::open_in(&dir, StoreConfig::default(), pool()).unwrap();
+    s.commit_wait(characters_and_histories()).unwrap();
+    let (a, b, me) = (Speaker::Character(1), Speaker::Character(2), Speaker::Character(5));
+    s.commit_wait(vec![
+        change(1, Hang::Tree(51), "present:1", Some("1")),
+        change(2, Hang::Tree(51), "present:2", Some("1")),
+        say(1, None, 50, a, false, Some(1)),
+        say(2, Some(1), 50, me, true, Some(1)),
+        say(3, Some(2), 50, a, false, Some(1)),
+        // The other one leaves at 5; at 8, in an alternative, they come back.
+        say(4, None, 51, b, false, Some(1)),
+        say(5, Some(4), 51, me, true, Some(1)),
+        change(3, Hang::Message(5), "present:2", None),
+        say(6, Some(5), 51, a, false, Some(1)),
+        say(7, Some(6), 51, me, true, Some(1)),
+        say(8, Some(5), 51, a, false, Some(1)),
+        change(4, Hang::Message(8), "present:2", Some("1")),
+        say(9, Some(6), 51, me, true, Some(1)),
+        // An alternative without the other one from the beginning
+        say(10, None, 52, a, false, Some(1)),
+        say(11, Some(10), 52, b, false, Some(1)),
+        say(12, Some(10), 52, a, false, Some(1)),
+        say(13, Some(12), 52, me, true, Some(1)),
+    ])
+    .unwrap();
+    let going = |histories: &[u64], states: &[u64], count| Going {
+        histories: histories.to_vec(),
+        states: states.to_vec(),
+        count,
+        ..Going::default()
+    };
+    let linked = |of: &[u64]| {
+        settle(&s);
+        let mut l = s.derived(|v| linked::linked(v, of)).unwrap();
+        assert!(l.settled && (l.alone.histories.is_empty() || l.alone.size > 0));
+        (l.alone.size, l.after_others.size) = (0, 0);
+        (l.alone, l.after_others, l.shared)
+    };
+    assert_eq!(linked(&[1]), (going(&[50], &[12], 5), going(&[], &[6], 3), vec![51, 52]));
+    assert_eq!(linked(&[1, 2]), (going(&[50, 51, 52], &[], 13), Going::default(), vec![]));
+    assert_eq!(linked(&[2]), (Going::default(), Going::default(), vec![51, 52]));
+    assert_eq!(linked(&[5]).2, vec![50, 51, 52], "the one the user plays is with others");
+    s.commit_wait(vec![binned(Thing::Entity(2), None, 1)]).unwrap();
+    assert_eq!(linked(&[1]).0, going(&[50, 51, 52], &[], 13), "the other one is deleted already");
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_name_of_an_erased_character_stays_while_messages_need_it() {
+    let dir = temp_dir("erased");
     let s = Store::open_in(&dir, StoreConfig::default(), pool()).unwrap();
     s.commit_wait(characters_and_histories()).unwrap();
     let (a, b, me) = (Speaker::Character(1), Speaker::Character(2), Speaker::Character(5));
@@ -541,28 +651,12 @@ fn deleting_a_character_takes_the_chats_nobody_else_is_in() {
         say(8, Some(7), 51, me, true, Some(2)),
     ])
     .unwrap();
-    s.derived(|v| {
-        assert_eq!(who::sole_chats(v, &[1])?, [(vec![50], vec![7])], "a line of a chat others are in elsewhere");
-        assert_eq!(who::sole_chats(v, &[2])?, [(vec![], vec![])]);
-        assert_eq!(who::sole_chats(v, &[1, 2])?, [(vec![50], vec![7]), (vec![51], vec![])], "the last one of a chat");
-        assert_eq!(who::sole_chats(v, &[2, 1])?, [(vec![], vec![]), (vec![50, 51], vec![])]);
-        assert_eq!(who::sole_chats(v, &[5])?, [(vec![], vec![])], "chats of the one the user plays are the others'");
-        Ok(())
-    })
-    .unwrap();
     let one = Thing::Entity(1);
     s.commit_wait(vec![
         binned(one, None, 1),
         binned(Thing::Entity(50), Some(one), 1),
         binned(Thing::Line(7), Some(one), 1),
     ])
-    .unwrap();
-    settle(&s);
-    s.derived(|v| {
-        assert_eq!(who::sole_chats(v, &[2])?, [(vec![51], vec![])], "the other one there is already deleted");
-        assert!(who::lines(v, 1, None, 10)?.iter().all(|l| l.history == 51 && l.at < Some(7)));
-        Ok(())
-    })
     .unwrap();
     s.commit_wait(vec![emptied(one)]).unwrap();
     settle(&s);
@@ -653,11 +747,7 @@ fn finished(commits: &[Vec<Record>], at_once: bool, seed: u64) -> StoreResult<BT
     }
     hold_background(&s, false);
     settle(&s);
-    let mut out = super::bin_tests::entries(&s);
-    for structure in (recent_history::LEAF_AT..=recent_history::LEAF_ALL).chain([who::LISTED, who::LINES]) {
-        let p = key::of(structure);
-        out.extend(s.scan(&p, &key::prefix_end(&p), usize::MAX).unwrap());
-    }
+    let out = super::bin_tests::entries(&s);
     check(&s, &format!("seed {seed}, at once: {at_once}"));
     drop(s);
     fs::remove_dir_all(&dir).unwrap();

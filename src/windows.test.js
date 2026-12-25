@@ -150,7 +150,7 @@ test('closing chat tabs of deleted histories, in every window', async () => {
     await send((await list(one.home)).tabs[0].session, ['hi']);
     const two = await tabs.startWindow(user, { home: null, from: null });
     await open(two.home);
-    assert.ok((await store.chats.deleteTree({ tree, actor: { user: handle } })).ok);
+    assert.ok((await store.chats.deleteStart({ tree, actor: { user: handle } })).ok);
     await tabs.historiesDeleted(user, [String(tree)]);
     for (const { home } of [one, two]) {
         const view = await list(home);
@@ -186,7 +186,10 @@ test('a chat opens at the message asked for, at its start, or where the tab was 
     assert.equal(await at(), null);
 
     assert.deepEqual(await open(home, { at: 'elsewhere' }), { rejected: 'That message is gone.', changed: [VIEW] });
-    assert.deepEqual(await open(home, { history: String(aria) }), { rejected: 'That chat is gone.', changed: [VIEW] });
+    assert.deepEqual(await open(home, { history: String(aria) }), {
+        rejected: 'What you were at is gone.',
+        changed: [VIEW],
+    });
     assert.equal((await store.chats.pointer(session))?.tree, tree);
 });
 
@@ -255,7 +258,10 @@ test('page with deleted subject closes in every window and drops its state', asy
     assert.equal(copied.subject, avatar);
     await checked;
 
-    await deleteCharacters(store, user.directories, [aria], { actor: { user: handle } });
+    await deleteCharacters(store, user.directories, [aria], {
+        along: { alone: true, afterOthers: false, states: [], lorebooks: [] },
+        actor: { user: handle },
+    });
     await checked;
     for (const { home } of [one, two]) assert.deepEqual((await list(home)).tabs.map(tab => tab.page), [null, 'help']);
     for (const { session } of [page, copied]) assert.equal(await store.lib.entity(TYPE.tabState, session), null);

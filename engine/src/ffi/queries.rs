@@ -2,7 +2,7 @@
 
 use super::wire::{Arg, FromArg, Obj};
 use super::args::{
-    byte_list, bytes_of, field_arg, integer, integers, invalid, opt_buffer, opt_integer, req_integer, signed, string,
+    byte_list, bytes_of, cursor, field_arg, integer, integers, invalid, opt_buffer, opt_integer, req_integer, signed, string,
     Result,
 };
 use crate::log::format::FieldRef;
@@ -373,7 +373,7 @@ pub fn library_keys(keys: Vec<Vec<&Arg>>) -> Result<Vec<(u64, Vec<u8>)>> {
 
 /// `{ message }` probes a stored message. Otherwise the probe is an encoded message's parts (`encodeMessage` in
 /// src/chat-codec.js): `flags`, `text`, `speaker`, `values` (`{ field, json }`), and the changes it makes as `produced`
-/// (`{ key, value }`, null value = unset), applied after those of stored message `changesOf` if given.
+/// (`{ key, value }`, null value = unset), applied after what stored message `changesOf`, if given, holds.
 fn identity_probe(p: &Obj) -> Result<crate::store::identity::Probe> {
     use crate::store::identity::{Parts, Probe};
     if let Some(m) = opt_integer(p, "message")? {
@@ -421,7 +421,7 @@ fn identity_probe(p: &Obj) -> Result<crate::store::identity::Probe> {
             name,
             text,
             values,
-            produced,
+            holding: produced,
         },
         changes_of: opt_integer(p, "changesOf")?,
     })
@@ -723,9 +723,13 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
             let (tree, at) = (req_integer(a, "tree")?, opt_integer(a, "at")?);
             Box::new(move |s| s.chat_query(|v| cr::pinned_above(v, tree, at)))
         }
+        // At a message, or at the start of a history.
         "bookmarksAt" => {
-            let m = req_integer(a, "message")?;
-            Box::new(move |s| s.chat_query(|v| cr::bookmarks_at(v, m)))
+            let message = opt_integer(a, "message")?;
+            let tree = if message.is_some() { 0 } else { req_integer(a, "tree")? };
+            Box::new(move |s| {
+                s.chat_query(|v| Ok(cr::Js::Arr(cr::marks_at(v, tree, message)?.into_iter().map(cr::Js::Big).collect())))
+            })
         }
         "state" => {
             let (tree, at) = (req_integer(a, "tree")?, opt_integer(a, "at")?);
@@ -747,29 +751,34 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
             let (tree, at) = (req_integer(a, "tree")?, opt_integer(a, "at")?);
             Box::new(move |s| s.chat_query(|v| crate::store::who::who_js(v, tree, at)))
         }
-        "characterChats" => {
-            let (character, limit) = (req_integer(a, "character")?, limit(a)?);
-            let before = opt_buffer(a, "before")?;
+        // Messages with a name, picture, tags or favorite mark, at `at` and above, nearest first.
+        "describedAbove" => {
+            let (tree, at) = (req_integer(a, "tree")?, req_integer(a, "at")?);
             Box::new(move |s| {
-                s.chat_query(|v| crate::store::who::lines_js(v, character, before.as_deref(), limit))
+                s.chat_query(|v| {
+                    Ok(cr::Js::Arr(crate::store::described::above(v, tree, at)?.into_iter().map(cr::Js::Big).collect()))
+                })
             })
         }
-        "soleChats" => {
+        // What states `characters` are in and how they hang together with others (`linked`).
+        "linkedStates" => {
             let characters = integers(a, "characters")?;
-            Box::new(move |s| s.chat_query(|v| crate::store::who::sole_chats_js(v, &characters)))
+            Box::new(move |s| s.chat_query(|v| crate::store::linked::linked_js(v, &characters)))
         }
         "erased" => {
             let ids = integers(a, "ids")?;
             Box::new(move |s| s.chat_query(|v| crate::store::who::erased_js(v, &ids)))
         }
-        "matchingStart" => {
+        // `described`: those with a name, picture, tags or favorite mark; else those without.
+        "matchingStarts" => {
+            let described = a.get::<bool>("described")?.unwrap_or(false);
             let mut wanted = Vec::new();
             for v in a.get::<Vec<&Obj>>("state")?.unwrap_or_default() {
                 let f = field_arg(v.get::<&Arg>("key")?.ok_or_else(|| invalid("state key is missing".into()))?)?;
                 let value = v.get::<&Arg>("value")?.ok_or_else(|| invalid("state value is missing".into()))?;
                 wanted.push((f, string("value", value)?));
             }
-            Box::new(move |s| s.chat_query(|v| cr::matching_start(v, &wanted)))
+            Box::new(move |s| s.chat_query(|v| cr::matching_starts(v, &wanted, described)))
         }
         "unused" => {
             let tree = req_integer(a, "tree")?;
@@ -908,18 +917,37 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
                 s.chat_query(|v| Ok(cr::Js::Bool(crate::store::prune::pending_in(v, tree)?)))
             })
         }
-        "recentHistory" => {
-            let (tree, before, limit) = (opt_integer(a, "tree")?, opt_buffer(a, "before")?, limit(a)?);
+        // Groups of ends, latest first: of a history, of the lines of one through message `through`, with `character` in
+        // them, or all.
+        "ends" => {
+            use crate::store::ends::Scope;
+            let scope = match (opt_integer(a, "tree")?, opt_integer(a, "through")?, opt_integer(a, "character")?) {
+                (None, None, None) => Scope::All,
+                (Some(tree), None, None) => Scope::History(tree),
+                (Some(tree), Some(m), None) => Scope::Line(tree, m),
+                (None, None, Some(c)) => Scope::Character(c),
+                _ => return Err(invalid("ends: give tree, tree and through, or character".into())),
+            };
+            let (before, limit) = (cursor::<3>(a, "before")?, limit(a)?);
+            Box::new(move |s| s.chat_query(|v| cr::ends(v, scope, before, limit)))
+        }
+        "endGroup" => {
+            let (tree, split) = (req_integer(a, "tree")?, opt_integer(a, "split")?);
+            let character = opt_integer(a, "character")?;
+            let (before, limit) = (cursor::<2>(a, "before")?, limit(a)?);
+            Box::new(move |s| s.chat_query(|v| cr::end_group(v, tree, split, character, before, limit)))
+        }
+        // How many lines go through a state besides the one that ends at `end`.
+        "otherLines" => {
+            let (tree, at) = (req_integer(a, "tree")?, opt_integer(a, "at")?);
+            let end = opt_integer(a, "end")?;
             Box::new(move |s| {
-                s.chat_query(|v| cr::recent_history(v, tree, before.as_deref(), limit))
+                s.chat_query(|v| Ok(Js::Num(crate::store::ends::other_lines(v, tree, at, end)? as f64)))
             })
         }
-        "historyLeaves" => {
+        "sessionsIn" => {
             let tree = req_integer(a, "tree")?;
-            let (split, before, limit) = (opt_integer(a, "split")?, opt_buffer(a, "before")?, limit(a)?);
-            Box::new(move |s| {
-                s.chat_query(|v| cr::history_leaves(v, tree, split, before.as_deref(), limit))
-            })
+            Box::new(move |s| s.chat_query(|v| cr::sessions_in(v, tree)))
         }
         "sent" => {
             let (owner, keys) = (req_integer(a, "owner")?, byte_list(a, "keys")?);

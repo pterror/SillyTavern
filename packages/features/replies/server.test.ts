@@ -32,7 +32,7 @@ function feature() {
     const automatic = new Map<string, string>();
     const stopped: string[] = [];
     const ports: Ports = {
-        running: (_user, tree) => (tree === '7' ? [round('r1', 'a')] : []),
+        running: async ({ chat }) => (chat?.tree === '7' ? [round('r1', 'a')] : []),
         start: async (_context, { history }) => (history === '7' ? 'r2' : null),
         dismiss: (_user, id) => id === 'r1',
         stop: async (_user, id) => {
@@ -40,8 +40,10 @@ function feature() {
             return id === 'r1';
         },
         automatic: {
-            in: (session, tree) => automatic.get(session) === tree,
-            start: (context, tree) => void automatic.set(context.actsFor, tree),
+            in: async ({ actsFor, chat }) => chat !== null && automatic.get(actsFor) === chat.tree,
+            start: async ({ actsFor, chat }) => {
+                if (chat) automatic.set(actsFor, chat.tree);
+            },
             stop: (session) => void automatic.delete(session),
         },
     };

@@ -22,7 +22,7 @@ test('a greeting given the text of an edited opening becomes that opening', asyn
     const sent = await chats.appendMessages({ tree, after: null, actor, contents: [says(cara, 'Cara', 'Hello', { greeting_id: 0 }), userSays('nobody', 'You', 'Reply')] });
     const [opening, reply] = sent.node_ids;
     await chats.editMessages({ tree, actor, edits: [{ node_id: opening, patch: { mes: 'Edited hello' }, finished: true }] });
-    assert.equal((await chats.firstMessageSwipes({ tree, actor })).total, 2);
+    assert.equal((await chats.firstMessageSwipes({ tree, actor })).total, 1);
 
     const changed = await changeGreetings({ directories, store, character: cara, change: { op: 'edit', id: 0, hash: hashGreetingText('Hello'), text: 'Edited hello' } });
     assert.equal(changed.ok, true);

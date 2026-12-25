@@ -35,7 +35,7 @@ test.describe('settings actions', () => {
         // Each preset is a level of its own, `preset:<key>`.
         expect(levels.some(level => /^preset:./.test(level))).toBe(true);
         expect(levels).not.toContain('character');
-        expect(levels).not.toContain('chat');
+        expect(levels).not.toContain('here');
         expect(await act(page, 'settings.range', { from: 'default', to: 'character' })).toMatchObject({ ok: false });
         await expect.poll(async () => (await shownSettings(page))?.range).toEqual({ from: 'default', to: 'user' });
     });

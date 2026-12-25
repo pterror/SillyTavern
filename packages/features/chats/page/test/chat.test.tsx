@@ -52,7 +52,13 @@ const LINE: NonNullable<MessagesView> = {
 
 function mount(
     line: NonNullable<MessagesView>,
-    options: { edits?: Record<string, string>; replies?: RunningReply[]; changes?: Change[] } = {},
+    options: {
+        edits?: Record<string, string>;
+        replies?: RunningReply[];
+        changes?: Change[];
+        /** How many other lines go through each state. */
+        others?: number;
+    } = {},
 ) {
     const [shown] = createSignal(line);
     const views: Record<string, () => unknown> = {
@@ -65,6 +71,8 @@ function mount(
     const did: [string, unknown][] = [];
     const answer = async (type: string, payload: unknown): Promise<ActionResult> => {
         did.push([type, payload]);
+        const others = options.others ?? 0;
+        if (others > 0 && !('how' in (payload as object))) return { ok: true, outcome: { others, done: false } };
         return { ok: true, outcome: { binned: 'bin', cut: 'cut' } };
     };
     const client: Client = {
@@ -86,7 +94,6 @@ function mount(
         }),
         undoDelete: (_client, history, deleted) => answer('undoDelete', { history, deleted }),
         brought: () => null as never,
-        startChat: async () => {},
         versions: () => null as never,
         attach: async () => ({ list: 'files', entry: { url: '/user/files/a.txt', name: 'a.txt' } }),
         writeForUser: async () => 'written',
@@ -220,6 +227,22 @@ test('a deleted message comes back by Undo, with the tab where it was', async ()
     ]);
 });
 
+test('a message other lines have too asks there whether it goes from all of them', async () => {
+    const { host, did, article } = mount(LINE, { others: 2 });
+    use(article(1), 'Delete');
+    await vi.waitFor(() => expect(article(1).textContent).toContain('This is also part of 2 other lines.'));
+    expect(byRole(host, 'button', 'Undo')).toEqual([]);
+    use(article(1), 'Cancel');
+    await vi.waitFor(() => expect(article(1).textContent).not.toContain('other lines'));
+    expect(did).toHaveLength(1);
+
+    use(article(1), 'Delete');
+    await vi.waitFor(() => theOne(article(1), 'button', 'Delete it from all of them'));
+    use(article(1), 'Delete it only from this line');
+    await vi.waitFor(() => theOne(host, 'button', 'Undo'));
+    expect(did.at(-1)).toEqual(['messages.delete', { history: '1', message: 'b', what: 'range', how: 'beside' }]);
+});
+
 test('a reply being written shows its text and can be stopped where it is', async () => {
     const { did, article, host } = mount(LINE, { replies: [running({})] });
     expect(byRole(host, 'article')).toHaveLength(4);
@@ -298,7 +321,7 @@ test('a note shows where it was set, and is taken back from there on, with Undo'
     expect(did).toEqual([['chats.hold', { history: '1', at: 'b', unset: ['note:n'] }]]);
     use(host, 'Undo');
     await vi.waitFor(() =>
-        expect(did.at(-1)).toEqual(['chats.hold', { history: '1', at: 'b', set: { 'note:n': note } }]),
+        expect(did.at(-1)).toEqual(['chats.hold', { history: '1', at: 'b', set: { 'note:n': note }, how: 'inPlace' }]),
     );
 });
 

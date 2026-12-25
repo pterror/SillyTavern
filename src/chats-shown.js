@@ -1,8 +1,9 @@
-/** What lists and tabs show of a chat: what its history is called, who is there, and a picture. */
+/** What lists and tabs show of a state: what it goes under, who is there, and a picture. */
 import { deletedPictures, thumbnailsOfDeleted } from './deleted-pictures.js';
 import { imageThumbnails } from './image-entities.js';
-import { FIELD, HISTORY_PICTURE_FIELD, TYPE } from './library-codes.js';
+import { FIELD, TYPE } from './library-codes.js';
 import { presentIds } from './present.js';
+import { titlesOf } from './state-descriptions.js';
 import { CROP_FIELDS, thumbnailsOf } from './thumbnail-urls.js';
 
 /**
@@ -69,28 +70,29 @@ export async function peopleShown(lib, ids) {
 }
 
 /**
- * @param {LibraryEngine} lib
+ * @param {{ lib: LibraryEngine, chats: import('./chat-engine.js').ChatEngine }} stores
  * @param {Point[]} points
  * @returns {Promise<Chat[]>} in the order of `points`
  */
-export async function chatsShown(lib, points) {
-    const trees = [...new Set(points.map(point => point.tree))];
-    const [histories, present] = await Promise.all([
-        trees.length ? lib.entities(trees, { fields: [FIELD.name, HISTORY_PICTURE_FIELD], lists: [] }) : [],
-        Promise.all(points.map(point => presentIds(lib.store, point))),
+export async function chatsShown(stores, points) {
+    const { lib } = stores;
+    const [titles, present] = await Promise.all([
+        titlesOf(stores, points),
+        Promise.all(points.map((point) => presentIds(lib.store, point))),
     ]);
-    const textOf = (/** @type {number} */ i, /** @type {number} */ field) => (histories[i]?.damaged ? null : histories[i]?.values.find(v => v.field === field)?.text || null);
-    const pictures = trees.map((_, i) => textOf(i, HISTORY_PICTURE_FIELD));
     const [people, thumbnails] = await Promise.all([
-        peopleShown(lib, [...new Set(present.flat().map(person => person.id))]),
-        imageThumbnails(lib, TYPE.userImage, pictures.filter(key => key !== null), 'avatar'),
+        peopleShown(lib, [...new Set(present.flat().map((person) => person.id))]),
+        imageThumbnails(
+            lib,
+            TYPE.userImage,
+            titles.flatMap(({ picture }) => picture ?? []),
+            'avatar',
+        ),
     ]);
-    const own = new Map(trees.map((tree, i) => {
-        const shown = pictures[i] === null ? undefined : thumbnails.get(/** @type {string} */ (pictures[i]));
-        return [tree, { name: /** @type {Data | null} */ (textOf(i, FIELD.name)), picture: shown ? thumbnail(shown) : null }];
-    }));
     return points.map(({ tree }, i) => {
-        const { name, picture } = /** @type {{ name: Data | null, picture: Thumbnail | null }} */ (own.get(tree));
+        const name = /** @type {Data | null} */ (titles[i].name);
+        const own = thumbnails.get(titles[i].picture ?? '');
+        const picture = own ? thumbnail(own) : null;
         const there = present[i].flatMap(({ id }) => {
             const person = people.get(id);
             return person ? [{ id: String(id), ...person }] : [];

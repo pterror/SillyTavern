@@ -5,38 +5,42 @@
 import { readJson, writeJson } from './json-entities.js';
 import { TYPE } from './library-codes.js';
 
-/** @typedef {import('./chat-request.js').ChatContext} ChatContext */
+/** @typedef {import('./library-engine.js').LibraryEngine} LibraryEngine */
 
 /**
- * @param {ChatContext} chat
+ * @param {LibraryEngine} lib
+ * @param {bigint} tree
  * @param {string} field
  * @returns {Promise<Record<string, any>>}
  */
-export const unfinishedIn = async ({ store: { lib }, tree }, field) => await readJson(lib, TYPE.messageEdits, String(tree), field) ?? {};
+export const unfinishedIn = async (lib, tree, field) => await readJson(lib, TYPE.messageEdits, String(tree), field) ?? {};
 
-/** @type {Map<string, Promise<unknown>>} the last change of each, by the account's folder, the history and the field */
-const lanes = new Map();
+/** @type {WeakMap<LibraryEngine, Map<string, Promise<unknown>>>} the last change of each, by the history and the field */
+const lanes = new WeakMap();
 
 /**
  * Runs one change at a time, as each reads all of the field and writes it back.
  * @template T
- * @param {ChatContext} chat
+ * @param {LibraryEngine} lib
+ * @param {bigint} tree
  * @param {string} field
  * @param {(now: Record<string, any>, write: (next: Record<string, any>) => Promise<void>) => Promise<T>} change
  * @returns {Promise<T>}
  */
-export async function changeUnfinished(chat, field, change) {
-    const key = JSON.stringify([chat.directories.root, String(chat.tree), field]);
-    const before = lanes.get(key);
+export async function changeUnfinished(lib, tree, field, change) {
+    const ofLib = lanes.get(lib) ?? new Map();
+    lanes.set(lib, ofLib);
+    const key = `${tree}/${field}`;
+    const before = ofLib.get(key);
     const run = (async () => {
         await before?.catch(() => {});
-        return change(await unfinishedIn(chat, field), next => writeJson(chat.store.lib, TYPE.messageEdits, String(chat.tree), field, next));
+        return change(await unfinishedIn(lib, tree, field), next => writeJson(lib, TYPE.messageEdits, String(tree), field, next));
     })();
-    lanes.set(key, run);
+    ofLib.set(key, run);
     try {
         return await run;
     } finally {
-        if (lanes.get(key) === run) lanes.delete(key);
+        if (ofLib.get(key) === run) ofLib.delete(key);
     }
 }
 

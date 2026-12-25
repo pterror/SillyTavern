@@ -7,25 +7,23 @@ import { chatName } from '@st/protocol';
 import type { Chat } from '@st/protocol';
 import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
-import type { Entry, ListView, Message } from '../protocol.ts';
+import type { Entry, ListView, State } from '../protocol.ts';
 
 export type OldPage = {
-    // Shows the chat at `nodeId`; `where` `newTab`: in a tab of its own. Returns a failure reason, or null.
-    go(chat: Chat, nodeId: string, where: Where): Promise<string | null>;
+    // Goes to `nodeId`, null for the start; `where` `newTab`: in a tab of its own. Returns a failure reason, or null.
+    go(chat: Chat, nodeId: string | null, where: Where): Promise<string | null>;
     // Resolved animated-thumbnails setting.
     animatedThumbnails(): boolean;
 };
 
-/** A line of a chat a row shows: a pinned message, an entry, or one of an entry's other endings (`leaf`). */
-export type Line = {
-    readonly chat: Chat;
-    readonly message: Message;
-    readonly bookmark: string | null;
-    readonly label: Data | null;
+/** The state a row shows: a pinned one, an entry, or one of an entry's other endings (`leaf`). */
+export type Line = State & {
     readonly pinned: boolean;
     readonly current: boolean;
     readonly leaf: boolean;
 };
+
+const keyOf = ({ chat, message }: State): string => message.nodeId ?? `start:${chat.history}`;
 
 // A row: a line, or the "Show more" row after an entry's endings loaded so far.
 type Shown = { line: Line; entry: Entry | null } | { more: Entry };
@@ -38,7 +36,7 @@ const joined = (parts: readonly (Text | null)[]): Text | null =>
 
 const nameOf = (chat: Chat): Text => {
     const name = chatName(chat);
-    return name === null ? text`Unnamed chat` : text`${name}`;
+    return name === null ? text`Nobody` : text`${name}`;
 };
 
 const splitText = (entry: Entry): Text | null => {
@@ -55,8 +53,8 @@ const splitText = (entry: Entry): Text | null => {
 };
 
 /**
- * Pinned messages, then entries, in a treegrid: an entry with other endings expands into them, loaded in pages. Opening
- * a row shows its chat there; more entries load as the end comes into view. `actions`: a row's actions besides opening
+ * Pinned states, then entries, in a treegrid: an entry with other endings expands into them, loaded in pages. Opening a
+ * row goes there; more entries load as the end comes into view. `actions`: a row's actions besides opening
  * it.
  */
 export function History(props: {
@@ -89,39 +87,30 @@ export function History(props: {
                 line: {
                     chat: entry.chat,
                     message: entry.message,
-                    bookmark: entry.bookmark,
-                    label: entry.label,
+                    bookmarks: entry.bookmarks,
                     pinned: false,
-                    current: entry.split === null,
+                    current: entry.current,
                     leaf: false,
                 },
                 entry,
             });
-            const leaves = props.history.leaves[entry.id];
-            for (const message of leaves?.messages ?? [])
-                rows.set(`leaf:${entry.id}:${message.nodeId}`, {
-                    line: {
-                        chat: entry.chat,
-                        message,
-                        bookmark: null,
-                        label: null,
-                        pinned: false,
-                        current: false,
-                        leaf: true,
-                    },
+            const ends = props.history.ends[entry.id];
+            for (const state of ends?.states ?? [])
+                rows.set(`leaf:${entry.id}:${keyOf(state)}`, {
+                    line: { ...state, pinned: false, current: false, leaf: true },
                     entry: null,
                 });
-            if (leaves?.more === true) rows.set(`more:${entry.id}`, { more: entry });
+            if (ends?.more === true) rows.set(`more:${entry.id}`, { more: entry });
         }
         return { rows, top };
     });
     const childrenOf = (entry: Entry): readonly string[] | undefined => {
         if (entry.others === 0) return undefined;
-        const leaves = props.history.leaves[entry.id];
-        if (leaves === undefined) return [];
+        const ends = props.history.ends[entry.id];
+        if (ends === undefined) return [];
         return [
-            ...leaves.messages.map((message) => `leaf:${entry.id}:${message.nodeId}`),
-            ...(leaves.more ? [`more:${entry.id}`] : []),
+            ...ends.states.map((state) => `leaf:${entry.id}:${keyOf(state)}`),
+            ...(ends.more ? [`more:${entry.id}`] : []),
         ];
     };
     const row = (id: string): TreeRow => {
@@ -134,7 +123,7 @@ export function History(props: {
             joined([
                 line.pinned ? text`Pinned` : null,
                 props.showChat || line.leaf ? nameOf(chat) : null,
-                line.label === null ? null : text`${line.label}`,
+                ...line.bookmarks.map(({ name }) => text`${name}`),
                 line.current ? text`Now` : null,
                 entry === null ? null : splitText(entry),
             ]) ?? nameOf(chat);
@@ -144,7 +133,12 @@ export function History(props: {
                 <Avatar label={nameOf(chat)} of={chat.picture} animated={props.old.animatedThumbnails()} />
             ),
             meta: message.date === null ? undefined : <DateTime at={message.date} />,
-            text: message.name === '' ? text`${message.text}` : text`${message.name}: ${message.text}`,
+            text:
+                message.nodeId === null
+                    ? text`Nothing written yet`
+                    : message.name === ''
+                      ? text`${message.text}`
+                      : text`${message.name}: ${message.text}`,
             current: line.current,
             children: entry === null ? undefined : childrenOf(entry),
         };
@@ -165,14 +159,14 @@ export function History(props: {
             rows={shown().top}
             row={row}
             expanded={props.history.entries
-                .filter((entry) => props.history.leaves[entry.id] !== undefined)
+                .filter((entry) => props.history.ends[entry.id] !== undefined)
                 .map((entry) => `entry:${entry.id}`)}
             onExpand={(id, open) => send('recentHistory.expand', { id: id.slice('entry:'.length), open })}
             onOpen={async (id, where) => {
                 const at = shown().rows.get(id);
                 if (at === undefined) return;
                 if ('more' in at) {
-                    await send('recentHistory.moreLeaves', { id: at.more.id });
+                    await send('recentHistory.moreEnds', { id: at.more.id });
                     return;
                 }
                 const rejected = await props.old.go(at.line.chat, at.line.message.nodeId, where);

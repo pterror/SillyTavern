@@ -175,7 +175,14 @@ const CARA = '7';
 // Tab levels, plus the chat and character levels when a chat is open. The tab reads preset p1.
 function presentLevels(chat: boolean, character: string | null): PresentLevel[] {
     const ofCharacter: Level[] = character === null ? [] : ['character'];
-    const levels: Level[] = ['default', 'preset:p1', 'user', ...ofCharacter, ...(chat ? (['chat'] as const) : []), 'tab'];
+    const levels: Level[] = [
+        'default',
+        'preset:p1',
+        'user',
+        ...ofCharacter,
+        ...(chat ? (['here'] as const) : []),
+        'tab',
+    ];
     return levels.map((level) => (level === 'preset:p1' ? { level, name: null, on: true } : { level, name: null }));
 }
 
@@ -197,7 +204,7 @@ test("resolves each field's value, level and deciding API", async () => {
     expect(view.values['chat/temperature']).toBe(1.4);
     expect(view.sources['chat/temperature']).toBe('user');
     expect(view.range).toEqual({ from: 'default', to: 'user' });
-    expect(view.levels.map(({ level }) => level)).toEqual(['default', 'preset:p1', 'user', 'character', 'chat', 'tab']);
+    expect(view.levels.map(({ level }) => level)).toEqual(['default', 'preset:p1', 'user', 'character', 'here', 'tab']);
     expect(view.api).toEqual({ main: 'openai', source: 'openai', textgen: '', backend: 'openai', mode: 'chat' });
 });
 
@@ -240,7 +247,7 @@ test('writes a setting at the level given, falling back within the range, and th
     const view = await w.view();
     expect(view.values['chat/temperature']).toBe(0.4);
     expect(view.sources['chat/temperature']).toBe('character');
-    await w.act('settings.range', { from: 'chat', to: 'tab' });
+    await w.act('settings.range', { from: 'here', to: 'tab' });
     await w.act('settings.set', { setting: 'chat/temperature', level: 'user', value: 0.5 });
     expect(w.writes.at(-1)).toMatchObject({ range: { from: 'user', to: 'user' } });
     expect(await w.act('settings.set', { setting: 'chat/temperature', level: 'device', value: 0.6 })).toEqual({
@@ -562,21 +569,21 @@ test('offers only the levels the tab has, and reads a range within them', async 
     expect(await w.act('settings.range', { from: 'default', to: 'device' })).toMatchObject({
         rejected: 'This tab has no “This device” level.',
     });
-    expect(await w.act('settings.range', { from: 'user', to: 'chat' })).toEqual({
+    expect(await w.act('settings.range', { from: 'user', to: 'here' })).toEqual({
         changed: ['settings', 'settings.live'],
     });
-    w.levels.chat['chat/temperature'] = 0.2;
+    w.levels.here['chat/temperature'] = 0.2;
     const view = await w.view();
-    expect(view.range).toEqual({ from: 'user', to: 'chat' });
+    expect(view.range).toEqual({ from: 'user', to: 'here' });
     expect(view.values['chat/temperature']).toBe(0.2);
-    expect(view.sources['chat/temperature']).toBe('chat');
-    expect(view.counts.chat).toBe(1);
-    await w.act('settings.unset', { setting: 'chat/temperature', level: 'chat' });
-    expect(w.writes.at(-1)).toMatchObject({ range: { from: 'user', to: 'chat' }, value: undefined });
+    expect(view.sources['chat/temperature']).toBe('here');
+    expect(view.counts.here).toBe(1);
+    await w.act('settings.unset', { setting: 'chat/temperature', level: 'here' });
+    expect(w.writes.at(-1)).toMatchObject({ range: { from: 'user', to: 'here' }, value: undefined });
 });
 
 test("moves a range's ends inward onto the levels a tab has", () => {
-    const solo: Level[] = ['default', 'preset:p1', 'user', 'character', 'chat', 'tab'];
+    const solo: Level[] = ['default', 'preset:p1', 'user', 'character', 'here', 'tab'];
     expect(rangeWithin({ from: 'default', to: 'device' }, solo)).toEqual({ from: 'default', to: 'user' });
     expect(rangeWithin({ from: 'device', to: 'tab' }, solo)).toEqual({ from: 'character', to: 'tab' });
     expect(rangeWithin({ from: 'bookmarks', to: 'bookmarks' }, solo)).toEqual({ from: 'character', to: 'character' });
@@ -669,8 +676,8 @@ test('names the narrowest level switching each preset on, and never reads a rang
     w.lists['user'] = [on(true)];
     w.lists['character'] = [on(false)];
     expect((await w.view()).switches).toEqual({ 'preset:p1': 'user' });
-    w.lists['chat'] = [on(true)];
-    expect((await w.view()).switches).toEqual({ 'preset:p1': 'chat' });
+    w.lists['here'] = [on(true)];
+    expect((await w.view()).switches).toEqual({ 'preset:p1': 'here' });
     await w.act('settings.range', { from: 'default', to: 'preset:p1' });
     expect((await w.view()).range).toEqual({ from: 'default', to: 'user' });
 });

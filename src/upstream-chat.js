@@ -5,7 +5,20 @@ import { BACKGROUND_NAME } from '../packages/features/backgrounds/settings.js';
 import { PERSONA } from '../packages/features/personas/settings.js';
 import { backgroundOfCss, cssOfBackground } from './upstream-chat-metadata.js';
 import { heldValue, storedForm } from './chat-engine.js';
-import { FACT, LOREBOOK, NOTE, PRESENT, STATEMENT, TIMED, linkedLorebook, lorebookKey, lorebookValue, statementKey } from './held.js';
+import {
+    FACT,
+    LOREBOOK,
+    NOTE,
+    PRESENT,
+    STATEMENT,
+    TIMED,
+    linkedLorebook,
+    lorebookKey,
+    lorebookValue,
+    presentJson,
+    presentKey,
+    statementKey,
+} from './held.js';
 import { FIELD, TYPE } from './library-codes.js';
 import { notesOfUpstream, upstreamOfNotes } from './notes.js';
 import { presentIds } from './present.js';
@@ -67,16 +80,15 @@ function alternativesOf(message) {
 
 /**
  * @param {UserStore} store
- * @param {bigint} tree
+ * @param {bigint[]} present
  * @param {UpstreamMessage[]} messages
  * @param {bigint | null} persona whom the user plays by the chat's metadata
  * @returns {Promise<(message: UpstreamMessage) => string>} who speaks in one
  */
-async function speakersOf({ lib, people }, tree, messages, persona) {
-    const avatars = [...new Set(messages.flatMap(message => avatarOf(message) ?? []))];
+async function speakersOf({ lib, people }, present, messages, persona) {
+    const avatars = [...new Set(messages.flatMap((message) => avatarOf(message) ?? []))];
     const ids = avatars.length ? await lib.ids(TYPE.character, avatars) : [];
     const byAvatar = new Map(avatars.map((avatar, i) => [avatar, ids[i]]));
-    const present = (await presentIds(lib.store, { tree, at: null })).map(({ id }) => id);
     const named = await people.speakers([...present, ...(persona === null ? [] : [persona])], { shown: true });
     const text = (/** @type {bigint | null | undefined} */ id, /** @type {string} */ otherwise) => (id === null || id === undefined ? otherwise : String(id));
     return (message) => {
@@ -94,16 +106,21 @@ async function speakersOf({ lib, people }, tree, messages, persona) {
 
 /**
  * @param {UserStore} store
- * @param {bigint} tree
+ * @param {bigint[]} present
  * @param {unknown} given `chat_metadata`
  * @returns {Promise<{ set: Record<string, unknown>, persona: bigint | null }>} what the chat's end holds
  */
-async function heldOfMetadata({ lib }, tree, given) {
-    const { custom_background: css, persona: avatar, world_info: lorebook, ...others } = /** @type {Record<string, any>} */ (given && typeof given === 'object' ? given : {});
+async function heldOfMetadata({ lib }, present, given) {
+    const {
+        custom_background: css,
+        persona: avatar,
+        world_info: lorebook,
+        ...others
+    } = /** @type {Record<string, any>} */ (given && typeof given === 'object' ? given : {});
     for (const key of DROPPED) delete others[key];
     const { metadata, notes } = notesOfUpstream(others);
     const [persona] = typeof avatar === 'string' && avatar !== '' ? await lib.ids(TYPE.character, [avatar]) : [null];
-    const own = async () => (await linkedBy(lib, (await presentIds(lib.store, { tree, at: null })).map(({ id }) => id))).flat();
+    const own = async () => (await linkedBy(lib, present)).flat();
     const book = typeof lorebook === 'string' && lorebook !== '' ? await lib.books.find(lorebook, await own()) : null;
     const statements = singles({ [BACKGROUND_NAME.name]: backgroundOfCss(css) ?? undefined, [PERSONA.name]: persona === null ? undefined : String(persona) });
     return {
@@ -118,21 +135,47 @@ async function heldOfMetadata({ lib }, tree, given) {
 }
 
 /**
- * Stores a chat as a line of a history, from its start.
+ * @param {{ contents: UpstreamMessage[], selected: number }[]} line
+ * @returns {Map<bigint, { first: number, last: number }>} by who speaks in it, not played by the user, in the order they do
+ */
+function spokenIn(line) {
+    /** @type {Map<bigint, { first: number, last: number }>} */
+    const spoken = new Map();
+    for (const [i, { contents, selected }] of line.entries()) {
+        const { speaker, is_user: isUser } = contents[selected];
+        const id = isUser ? null : idIn(speaker);
+        if (id !== null) spoken.set(id, { first: spoken.get(id)?.first ?? i, last: i });
+    }
+    return spoken;
+}
+
+/**
+ * Stores a chat as a line from a start. Who speaks in it without being present there is from their first message to
+ * their last.
  * @param {UserStore} store
  * @param {object} p
- * @param {bigint} [p.tree]
- * @param {{ character: bigint }[]} [p.people] instead of `tree`: who is present from the start
+ * @param {bigint} [p.tree] the start
+ * @param {bigint} [p.near] instead of `tree`: the start, unless only others than those present there speak; then the one
+ *   with whoever does first
+ * @param {bigint} [p.character] as `near`: the start with them
  * @param {Record<string, any> | null} p.header
  * @param {UpstreamMessage[]} p.messages
- * @param {string | null} p.name of the bookmark at its end, made free if another has it; null for none
+ * @param {string | null} p.name of the bookmark at its end; null for none
  * @param {import('./chat-engine.js').Actor} p.actor
- * @returns {Promise<{ ok: true, tree: bigint, bookmark: bigint | null, name: string | null, node_ids: string[] } | { ok: false, reason: string }>}
+ * @returns {Promise<{ ok: true, made: boolean, tree: bigint, bookmark: bigint | null, node_ids: string[] } | { ok: false, reason: string }>}
+ *   `made`: false if all of it was there already
  */
-export async function importUpstreamChat(store, { tree: given, people = [], header, messages, name, actor }) {
-    const tree = given ?? (await store.chats.start({ people, actor })).tree;
-    const { set, persona } = await heldOfMetadata(store, tree, header?.chat_metadata);
-    const speakerOf = await speakersOf(store, tree, messages, persona);
+export async function importUpstreamChat(
+    store,
+    { tree: given, near, character: owner, header, messages, name, actor },
+) {
+    const start =
+        given ??
+        near ??
+        (await store.chats.start({ people: owner === undefined ? [] : [{ character: owner }], actor })).tree;
+    const around = (await presentIds(store.lib.store, { tree: start, at: null })).map(({ id }) => id);
+    const { set, persona } = await heldOfMetadata(store, around, header?.chat_metadata);
+    const speakerOf = await speakersOf(store, around, messages, persona);
     const line = messages.map((message) => {
         const { alternatives, selected } = alternativesOf(message);
         const contents = alternatives.map((alternative) => {
@@ -140,9 +183,25 @@ export async function importUpstreamChat(store, { tree: given, people = [], head
             for (const field of AVATAR_FIELDS) delete content[field];
             return storedForm(content);
         });
-        return { contents, selected };
+        return { contents, selected, changes: /** @type {import('./chat-engine.js').StateOp[]} */ ([]) };
     });
-    const imported = await store.chats.importChat({ tree, name, messages: line, set, actor, bookmark: name !== null });
+
+    const spoken = spokenIn(line);
+    const [firstToSpeak] = spoken.keys();
+    const fits = given !== undefined || firstToSpeak === undefined || around.some((id) => spoken.has(id));
+    const there = fits ? around : [firstToSpeak];
+    for (const [character, { first, last }] of spoken) {
+        if (there.includes(character)) continue;
+        there.push(character);
+        line[first].changes.push({ key: presentKey(character), value: JSON.parse(presentJson(there.length - 1)) });
+        line[last + 1]?.changes.push({ key: presentKey(character) });
+    }
+
+    line.at(-1)?.changes.push(...Object.entries(set).map(([key, value]) => ({ key, value })));
+    const tree = !line.length && Object.keys(set).length
+        ? (await store.chats.start({ people: [], set: { ...await store.chats.held(start, null), ...set }, actor })).tree
+        : fits ? start : (await store.chats.start({ people: [{ character: firstToSpeak }], actor })).tree;
+    const imported = await store.chats.importLine({ tree, name, messages: line, actor });
     return imported.ok ? { ...imported, tree } : imported;
 }
 

@@ -39,9 +39,10 @@ export async function greetingShown({ store: { chats }, tree, writer }, given) {
  * @param {import('./chat-engine.js').StateOp[] | null} [p.firstChanges] what `firstMessage` changes
  * @param {import('./message-authorship.js').MessageWriter | null} [p.writer] author of `contents` and of what
  *   `firstMessage` adds
+ * @param {string[]} [p.passesOver] as for `ChatEngine.appendMessages`
  * @returns {Promise<{ ok: boolean, reason?: string, node_ids: string[] }>} node ids of `contents`
  */
-export async function appendUnderStart(chat, { contents, sendKeys = [], changes = [], firstMessage: continued = null, firstChanges = null, writer = null }) {
+export async function appendUnderStart(chat, { contents, sendKeys = [], changes = [], firstMessage: continued = null, firstChanges = null, writer = null, passesOver = [] }) {
     const { store, tree, session } = chat;
     const pending = chat.pendingFirstMessage;
     const greetings = pending?.messages ?? [];
@@ -54,6 +55,7 @@ export async function appendUnderStart(chat, { contents, sendKeys = [], changes 
         actor: session.actor(),
         draftSent: chat.draftSent ?? null,
         writers: [...first.map(() => AS_AUTHORED), ...contents.map(() => writer)],
+        passesOver,
     });
     if (!made.ok || !first.length) return made;
     chat.pendingFirstMessage = null;

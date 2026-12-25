@@ -50,7 +50,7 @@ export const roundEvents = new EventEmitter();
  * @property {number} n
  * @property {string} type
  * @property {{ id: string, avatar: string, name: string } | null} speaker null before one is chosen, and where nobody replies
- * @property {string | null} after the message the reply goes under or in place of, once known
+ * @property {string | null} after the message the reply goes under or in place of; null for the start
  * @property {string} before the text a continuation is added to
  * @property {(() => { mes: string, extra: { reasoning: string } }) | null} written the reply so far, as it would be
  *   stored; null before the model wrote anything
@@ -102,6 +102,8 @@ export class Round extends EventEmitter {
         this.over = false;
         this.failed = false;
         this.began = false;
+        /** Last message of the round this one is generated instead of. @type {string | null} */
+        this.regenerated = null;
         /** Why there is no reply, for the user, until they dismiss it. @type {string | null} */
         this.error = null;
         /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -147,9 +149,20 @@ export class Round extends EventEmitter {
         const response = new TurnResponse(request);
         const entry = openGenerationStop(request, /** @type {any} */ (response));
         /** @type {Turn} */
-        const turn = { n: this.turns.length, type, speaker: null, after: null, before: '', written: null, request, response, entry };
+        const turn = {
+            n: this.turns.length,
+            type,
+            speaker: null,
+            after: textOr(body.node_id),
+            before: '',
+            written: null,
+            request,
+            response,
+            entry,
+        };
         response.locals.round = {
             id: this.mark,
+            regenerated: () => this.regenerated,
             began: (/** @type {{ after: string | null, before: string }} */ at) => {
                 Object.assign(turn, at);
                 this.began = true;
@@ -297,6 +310,7 @@ export class Round extends EventEmitter {
                 replaced++;
             }
             if (replaced === 0) turn.type = body.type = 'normal';
+            else this.regenerated = at;
         }
         return async function* () {
             if (greeting) yield greeting;

@@ -4,8 +4,9 @@ import type { ActionResult, AppClient } from '@st/page/app';
 import { fieldWriter } from '@st/page/shared-document';
 import type { FieldWriter } from '@st/page/shared-document';
 import { editKey } from '../protocol.ts';
-import type { Message, Reached } from '../protocol.ts';
+import type { Changed, Message, Reached } from '../protocol.ts';
 import type { ChatLine } from './line.ts';
+import type { Way } from './questions.ts';
 
 type Editing = { readonly writer: FieldWriter; saving: Promise<void> };
 
@@ -107,16 +108,20 @@ export function messageEdits(options: {
         close(message: Message) {
             close(keyOf(message));
         },
-        /** Changes the message to the edit's text. Rejects with a Text while the newest typing isn't saved. */
-        async finish(message: Message): Promise<ActionResult> {
+        /**
+         * Changes the message to the edit's text; the editor stays open if that wasn't done. Rejects with a Text while
+         * the newest typing isn't saved.
+         */
+        async finish(message: Message, way: Way): Promise<ActionResult> {
             const key = keyOf(message);
             const failure = await saved(key);
             if (failure !== null) throw failure;
-            const answer =
+            const answer: ActionResult =
                 line.edit(key) === undefined
-                    ? ({ ok: true } as const)
-                    : await client.send('messages.finishEdit', ofKey(key));
-            if (answer.ok) close(key);
+                    ? { ok: true }
+                    : await client.send('messages.finishEdit', { ...ofKey(key), ...way });
+            const isMade = answer.ok && (answer.outcome as Changed | undefined)?.done !== false;
+            if (isMade) close(key);
             return answer;
         },
         async drop(message: Message): Promise<ActionResult> {

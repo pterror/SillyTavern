@@ -58,9 +58,12 @@ test('a chat file becomes a line of the history', async () => {
     const { status, body } = await importChat(jsonl, { history, file_type: 'jsonl' });
     assert.equal(status, 200);
     assert.deepEqual([body.ends.length, body.failed], [1, []]);
-    assert.deepEqual((await store.chats.load({ tree, at: body.ends[0] }))?.messages.map((/** @type {any} */ m) => m.mes), ['Imported hello.']);
-    const { rows } = await store.chats.chatList({ tree, limit: 5 });
-    assert.deepEqual(rows.map((/** @type {any} */ row) => row.at), body.ends);
+    const { rows } = await store.chats.ends({ of: { tree }, limit: 5 });
+    assert.deepEqual(
+        rows.map((row) => ({ history: String(row.tree), message: row.message?.node_id })),
+        body.ends,
+    );
+    assert.equal(rows[0].message?.mes, 'Imported hello.');
     assert.deepEqual((await store.chats.bookmarks({ tree, limit: 5 })).rows, [], 'without a bookmark');
 });
 

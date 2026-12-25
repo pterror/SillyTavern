@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterAll, test } from 'bun:test';
 
 import { chatLibrary } from './chat-test-library.js';
+import { presentIds } from './present.js';
 import { importUpstreamChat, upstreamChat } from './upstream-chat.js';
 
 const library = await chatLibrary('upstream-chat-test-');
@@ -18,12 +19,19 @@ const me = await library.persona('Me');
 const says = (name, mes, more = {}) => ({ name, is_user: false, is_system: false, send_date: '2024-05-01T10:00:00.000Z', mes, extra: {}, ...more });
 
 /**
- * @param {bigint[]} people
+ * @param {bigint[]} people present from its start
  * @param {Record<string, any>[]} messages
  * @param {Record<string, any>} [metadata]
  */
 async function imported(people, messages, metadata = {}) {
-    const made = await importUpstreamChat(store, { people: people.map(character => ({ character })), header: { chat_metadata: metadata }, messages, name: null, actor });
+    const start = people.length === 1 ? { character: people[0] } : { tree: await library.history(people) };
+    const made = await importUpstreamChat(store, {
+        ...start,
+        header: { chat_metadata: metadata },
+        messages,
+        name: null,
+        actor,
+    });
     if (!made.ok) throw new Error(made.reason);
     const at = made.node_ids.at(-1) ?? null;
     return { ...made, at, ...(await chats.load({ tree: made.tree, at })) };
@@ -42,6 +50,31 @@ test('messages without a picture are the only character\'s; pictures name anyone
 test('among several, a message without a picture is of who has the name', async () => {
     const { messages } = await imported([ann, bob], [says('Bob', 'a'), says('Someone', 'b')]);
     assert.deepEqual(messages?.map(m => m.speaker), [String(bob), 'unknown']);
+});
+
+test('who speaks in a file is there from their first message to their last, and it goes to a start that fits', async () => {
+    const present = async (/** @type {bigint} */ tree, /** @type {(string | null)[]} */ at) =>
+        Promise.all(
+            at.map(async (one) =>
+                (
+                    await presentIds(lib.store, { tree, at: one === null ? null : (await chats.messageIds([one]))[0] })
+                ).map(({ id }) => id),
+            ),
+        );
+    const bobs = says('Bob', 'I pass by.', { original_avatar: 'bob.png' });
+    const { tree, node_ids: ids } = await imported([ann], [says('Ann', '1'), bobs, says('Ann', '3')]);
+    assert.deepEqual(await present(tree, [null, ...ids]), [[ann], [ann], [ann, bob], [ann]]);
+
+    const { tree: annsStart } = await chats.start({ people: [{ character: ann }], actor });
+    const onlyBob = await importUpstreamChat(store, {
+        near: annsStart,
+        header: null,
+        messages: [bobs],
+        name: null,
+        actor,
+    });
+    assert.ok(onlyBob.ok);
+    assert.deepEqual(await present(onlyBob.tree, [null]), [[bob]]);
 });
 
 test('what the metadata says is held at the end', async () => {
@@ -64,8 +97,12 @@ test('a chat exported and imported again is the same', async () => {
     const [at] = await chats.messageIds([first.at]);
     const lines = await upstreamChat(store, { tree: first.tree, at });
     const [header, one, two] = lines ?? [];
-    assert.deepEqual(header, { user_name: 'Me', character_name: 'Ann, Bob', chat_metadata: { note_prompt: 'Rain.', persona: 'me.png' } });
-    assert.deepEqual([one.original_avatar, one.swipe_id, one.swipes], ['bob.png', 2, ['a', 'one', 'two']], 'with what another chat has in its place');
+    assert.deepEqual(header, {
+        user_name: 'Me',
+        character_name: 'Ann, Bob',
+        chat_metadata: { note_prompt: 'Rain.', persona: 'me.png' },
+    });
+    assert.deepEqual([one.original_avatar, one.swipe_id, one.swipes], ['bob.png', 1, ['one', 'two']]);
     assert.deepEqual([two.is_user, two.force_avatar], [true, '/thumbnail?type=persona&file=me.png']);
     const again = await importUpstreamChat(store, { tree: first.tree, header, messages: [one, two], name: null, actor });
     assert.deepEqual(again.ok && again.node_ids, first.node_ids, 'equal messages are found again');

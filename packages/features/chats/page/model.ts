@@ -4,7 +4,7 @@ import type { ChosenFile } from '@st/kit';
 import type { ActionResult, AppClient } from '@st/page/app';
 import { isText, text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
-import type { Draft, Message } from '../protocol.ts';
+import type { Draft, Message, MessagePatch } from '../protocol.ts';
 import { attachedTo, extraOf, newExtraOf } from './attachments.ts';
 import type { Attached } from './attachments.ts';
 import { chatBox } from './box.ts';
@@ -12,6 +12,7 @@ import { lineChanges } from './changes.ts';
 import { messageEdits } from './edits.ts';
 import { chatLine } from './line.ts';
 import type { ChatPorts, PromptShown, ReplyAsked, Where } from './ports.ts';
+import { stateQuestions } from './questions.ts';
 import { placeOf, rowMaker } from './rows.ts';
 import type { Row } from './rows.ts';
 import { chatVoices } from './voices.ts';
@@ -72,7 +73,13 @@ export function chatPage(options: {
         };
         setUndo(offered);
     };
-    const changes = lineChanges({ client, line, done, offerUndo });
+    const questions = stateQuestions(done);
+    const change = (message: string, patch: MessagePatch) =>
+        questions.change({
+            at: message,
+            send: (way) => client.send('messages.edit', { history, edits: [{ message, ...patch }], ...way }),
+        });
+    const changes = lineChanges({ client, line, done, offerUndo, questions });
     const voices = chatVoices(line, options.tab, changes.loadsOutside);
 
     // `at`: the end it goes under; once the message is stored, the line ends elsewhere.
@@ -217,6 +224,8 @@ export function chatPage(options: {
         dropUndo() {
             setUndo(null);
         },
+        questions,
+        change,
         isWriting,
         /** Whether a reply can be asked for in place of the last one. */
         canAskAgain: () => line.isCurrent() && !isWriting(),
@@ -240,12 +249,7 @@ export function chatPage(options: {
         unattach: (one: Attached) => unattach([one]),
         /** Makes `next` of what is attached to a stored message all that is. */
         reattach: (message: Message & { message: string }, next: (now: Attached[]) => Attached[]) =>
-            done(
-                client.send('messages.edit', {
-                    history,
-                    edits: [{ message: message.message, extra: extraOf(next(attachedTo(message.extra))) }],
-                }),
-            ),
+            change(message.message, { extra: extraOf(next(attachedTo(message.extra))) }),
         isWritingForUser: () => replies.running().some(({ type }) => type === FOR_USER),
         /** Why the user's next message couldn't be written for them. */
         forUserFailure,

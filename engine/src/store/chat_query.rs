@@ -4,7 +4,7 @@ use super::derive::{Loc, View};
 use super::kinds::{Owner, bytes, key, parse_loc, parse_varints, text_value_of};
 use super::library::field_after;
 use super::sessions::{self, Fork};
-use super::{StoreError, prune, state, stats};
+use super::{StoreError, ends, prune, state, stats};
 use crate::keyspace::val::{get_u64, max_value};
 use crate::log::format::{FieldRef, Value};
 
@@ -602,15 +602,6 @@ pub fn pinned_above(view: &View, tree: u64, at: Option<u64>) -> Result<Js, Store
     ))
 }
 
-pub fn bookmarks_at(view: &View, m: u64) -> Result<Js, StoreError> {
-    Ok(Js::Arr(
-        chat::bookmarks_at(view, m)?
-            .into_iter()
-            .map(Js::Big)
-            .collect(),
-    ))
-}
-
 pub fn state_at(view: &View, tree: u64, at: Option<u64>) -> Result<Js, StoreError> {
     Ok(Js::Arr(
         state::state_at(view, tree, at)?
@@ -644,8 +635,8 @@ pub fn stated(view: &View, tree: u64, at: Option<u64>, wanted: &state::Wanted, e
     Ok(Js::Arr(list.collect()))
 }
 
-pub fn matching_start(view: &View, wanted: &[(FieldRef, Vec<u8>)]) -> Result<Js, StoreError> {
-    Ok(opt_big(super::who::matching_start(view, wanted)?))
+pub fn matching_starts(view: &View, wanted: &[(FieldRef, Vec<u8>)], described: bool) -> Result<Js, StoreError> {
+    Ok(bigs(&super::who::matching_starts(view, wanted, described)?))
 }
 
 fn stats_js(s: stats::Stats, estimate: bool) -> Js {
@@ -746,17 +737,14 @@ pub fn bookmarks_named(view: &View, tree: u64, name: &[u8]) -> Result<Js, StoreE
     ))
 }
 
-/// First message of the stretch of `at`'s line that no other line shares: walks up from `at`, stopping below a
-/// message that has another reply, a bookmark, or its own tip.
+/// First message of what `at`'s line has to itself: walks up from `at`, stopping below a message that has another reply or
+/// a bookmark.
 pub fn line_start(view: &View, at: u64) -> Result<Js, StoreError> {
     use super::order::{self, List};
     chat::require_message(view, at)?;
     let mut cur = at;
     while let Some((_, Some(p))) = chat::message_entry(view, cur)? {
-        if order::count(view, List::children(p))? > 1
-            || !chat::bookmarks_at(view, p)?.is_empty()
-            || super::recent_history::is_tip(view, p)?
-        {
+        if order::count(view, List::children(p))? > 1 || !chat::bookmarks_at(view, p)?.is_empty() {
             break;
         }
         cur = p;
@@ -983,63 +971,76 @@ pub fn local_import_paths(
     ))
 }
 
-pub fn recent_history(
-    view: &View,
-    tree: Option<u64>,
-    before: Option<&[u8]>,
-    limit: usize,
-) -> Result<Js, StoreError> {
+fn bigs(ids: &[u64]) -> Js {
+    Js::Arr(ids.iter().map(|n| Js::Big(*n)).collect())
+}
+
+pub fn end_row(row: &ends::Row) -> Vec<(&'static str, Js)> {
+    vec![
+        ("tree", Js::Big(row.history)),
+        ("message", opt_big(row.at)),
+        ("split", opt_big(row.split)),
+        ("count", Js::Num(row.count as f64)),
+        ("time", Js::Num(row.time() as f64)),
+        ("played", Js::Bool(row.played)),
+        ("cursor", bigs(&row.cursor)),
+    ]
+}
+
+/// `(id, at)` of the tabs in history `tree`.
+pub fn sessions_in(view: &View, tree: u64) -> Result<Js, StoreError> {
     let mut out = Vec::new();
-    for (cursor, e) in super::recent_history::entries(view, tree, before, limit)? {
-        out.push(Js::Obj(match e {
-            super::recent_history::Entry::At { tree, at, activity } => vec![
-                ("tree", Js::Big(tree)),
-                ("cursor", Js::Bytes(cursor)),
-                ("kind", Js::Text(b"at".to_vec())),
-                ("message", Js::Big(at)),
-                ("activity", Js::Big(activity)),
-                ("split", Js::Null),
-                ("leaves", Js::Num(0.0)),
-            ],
-            super::recent_history::Entry::Group {
-                tree,
-                split,
-                latest,
-                activity,
-                leaves,
-            } => vec![
-                ("tree", Js::Big(tree)),
-                ("cursor", Js::Bytes(cursor)),
-                ("kind", Js::Text(b"group".to_vec())),
-                ("message", Js::Big(latest)),
-                ("activity", Js::Big(activity)),
-                ("split", opt_big(split)),
-                ("leaves", Js::Num(leaves as f64)),
-            ],
-        }));
+    for s in sessions::pointers_in(view, tree)? {
+        if let Some((_, at)) = sessions::session_pointer(view, s)? {
+            out.push(Js::Obj(vec![("id", Js::Big(s)), ("at", opt_big(at))]));
+        }
     }
     Ok(Js::Arr(out))
 }
 
-pub fn history_leaves(
+pub fn ends(
+    view: &View,
+    scope: ends::Scope,
+    before: Option<ends::Cursor>,
+    limit: usize,
+) -> Result<Js, StoreError> {
+    let mut out = Vec::new();
+    for r in ends::rows(view, scope, before, limit)? {
+        let mut row = end_row(&r);
+        row.push(("bookmarks", bigs(&marks_at(view, r.history, r.at)?)));
+        out.push(Js::Obj(row));
+    }
+    Ok(Js::Arr(out))
+}
+
+/// Bookmarks at a message of `tree`, or at its start.
+pub fn marks_at(view: &View, tree: u64, at: Option<u64>) -> Result<Vec<u64>, StoreError> {
+    match at {
+        Some(m) => chat::bookmarks_at(view, m),
+        None => chat::root_bookmarks(view, tree),
+    }
+}
+
+/// The ends of a group of `ends`, those with `character` in them if one is given.
+pub fn end_group(
     view: &View,
     tree: u64,
     split: Option<u64>,
-    before: Option<&[u8]>,
+    character: Option<u64>,
+    before: Option<[u64; 2]>,
     limit: usize,
 ) -> Result<Js, StoreError> {
-    Ok(Js::Arr(
-        super::recent_history::group_leaves(view, tree, split, before, limit)?
-            .into_iter()
-            .map(|(cursor, m, activity)| {
-                Js::Obj(vec![
-                    ("cursor", Js::Bytes(cursor)),
-                    ("message", Js::Big(m)),
-                    ("activity", Js::Big(activity)),
-                ])
-            })
-            .collect(),
-    ))
+    let mut out = Vec::new();
+    for e in ends::group(view, tree, split, character, before, limit)? {
+        out.push(Js::Obj(vec![
+            ("message", Js::Big(e.at)),
+            ("time", Js::Num((e.cursor[0] as i64 - (1 << 53)) as f64)),
+            ("played", Js::Bool(e.played)),
+            ("cursor", bigs(&e.cursor)),
+            ("bookmarks", bigs(&chat::bookmarks_at(view, e.at)?)),
+        ]));
+    }
+    Ok(Js::Arr(out))
 }
 
 fn greeting_js(view: &View, c: u64, i: u64) -> Result<Js, StoreError> {

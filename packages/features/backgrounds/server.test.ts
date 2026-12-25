@@ -6,7 +6,7 @@ import type { ActionContext, ActionResult, User } from '@st/server-ui';
 
 const user: User = { handle: 'u', directories: { root: '/u' } };
 
-const LEVELS = ['default', 'preset:p1', 'user', 'device', 'world', 'character', 'bookmarks', 'chat', 'tab'];
+const LEVELS = ['default', 'preset:p1', 'user', 'device', 'world', 'character', 'bookmarks', 'here', 'tab'];
 
 // Per-level options, resolved like the settings cascade: the narrowest level in range that sets a field wins.
 function world(
@@ -131,14 +131,14 @@ test('reads within the range, and shows what every level resolves', async () => 
 
 test('takes back the background the top level states', async () => {
     const w = world([{ file: 'a.png' }, { file: 'b.png' }], { name: 'a.png' });
-    w.state.levels['chat'] = { name: 'b.png' };
+    w.state.levels['here'] = { name: 'b.png' };
     expect((await w.view()).selectedAtTop).toBe(true);
-    w.state.range = { from: 'default', to: 'chat' };
+    w.state.range = { from: 'default', to: 'here' };
     expect(await w.view()).toMatchObject({ selected: 'b.png', selectedAtTop: true });
     expect(await w.act('backgrounds.unset', { field: 'name' })).toEqual({
         changed: ['backgrounds', 'backgrounds.shown'],
     });
-    expect(w.state.levels['chat']).toEqual({});
+    expect(w.state.levels['here']).toEqual({});
     expect(await w.view()).toMatchObject({ selected: 'a.png', selectedAtTop: false });
 });
 

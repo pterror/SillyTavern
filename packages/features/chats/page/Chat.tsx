@@ -8,7 +8,8 @@ import { Attachments } from './Attachments.tsx';
 import { Applying, Changes } from './Changes.tsx';
 import { ActionButtons, ActionMenu, MessageBody, MessageTitle } from './Message.tsx';
 import { Prompt } from './Prompt.tsx';
-import { PLACED } from './actions.ts';
+import { Question } from './Question.tsx';
+import { PLACED, remove } from './actions.ts';
 import { shownHistory } from './line.ts';
 import { chatPage, done } from './model.ts';
 import type { ChatPage, Opened } from './model.ts';
@@ -57,6 +58,7 @@ function History(props: { history: string; ports: ChatPorts; attach: (page: Chat
             />
             <Show when={page.rows().length === 0 && page.line.isWhole()}>
                 <Note text={text`Nothing here yet.`} />
+                <Question page={page} at={null} />
                 <Changes page={page} at={null} />
             </Show>
             <Show when={isAnySelected()}>
@@ -142,7 +144,11 @@ function OpenedDialog(props: { page: ChatPage; opened: Opened }): View {
                     await done(client.send('messages.show', { history, to }));
                 },
                 remove: async (message) => {
-                    await done(client.send('messages.delete', { history, message, what: 'swipe' }));
+                    const isShown = line.messages().some((shown) => shown.message === message);
+                    const way = isShown ? {} : ({ how: 'inPlace' } as const);
+                    const isGone = await remove(page, message, 'swipe', text`The version was deleted.`, way);
+                    // The question is at the message.
+                    if (!isGone) page.close();
                 },
                 onClose: page.close,
             });

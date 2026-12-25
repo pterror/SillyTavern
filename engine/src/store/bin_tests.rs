@@ -207,8 +207,7 @@ pub(super) fn entries(s: &Store) -> BTreeMap<Vec<u8>, Vec<u8>> {
     ];
     let skip: BTreeSet<u64> = LEFT_OUT
         .into_iter()
-        .chain([sessions::REMEMBERED_IN, who::LISTED, who::LINES])
-        .chain(super::recent_history::LEAF_AT..=super::recent_history::LEAF_ALL)
+        .chain([sessions::REMEMBERED_IN])
         .collect();
     let end = vec![0xff; 12];
     s.scan(&[], &end, usize::MAX)
@@ -506,7 +505,7 @@ fn a_history_goes_with_its_character_and_comes_back_with_it() {
         .chain([hidden_lines::HIDDEN_MESSAGE, hidden_lines::HIDE_STEP, prune::PRUNE_TREE, key::POSITION])
         .chain([sessions::PTR_IN_TREE, sessions::REMEMBERED_IN, sessions::SESSION_TREE, sessions::USER_TREE])
         .chain([sessions::SESSION_PTR, sessions::TREE_ACTIVITY, sessions::TREE_ACTIVITY_AT])
-        .chain(super::recent_history::LEAF_AT..=super::recent_history::LEAF_ALL);
+        .chain(ends::END..=ends::GROUP_ALL);
     for structure in of_messages {
         let p = key::of(structure);
         assert_eq!(left.keys().filter(|k| k.starts_with(&p)).count(), 0, "structure {structure}");
@@ -611,8 +610,6 @@ fn a_fork_of_a_tab_in_a_binned_history_is_there_with_it() {
             settle(&s);
             check_tips(&s, "restored");
             assert_eq!(place(&s, 3), (at, false));
-            let tabs = |v: &View| Ok(v.get(&key::id(super::recent_history::AT_ENTRY, at.unwrap().1.unwrap()))?.is_some());
-            assert!(s.derived(tabs).unwrap());
             let step = |s: &Store| s.derived(|v| sessions::step_target(v, 3, true)).unwrap().map(|(n, _)| n);
             assert_eq!(step(&s), Some(if line { 1 } else { 2 }));
             drop(s);
@@ -853,15 +850,13 @@ pub(super) fn check_faults(
     }
 }
 
-/// Nothing in the bin is a tip or the message a tab is at.
+/// Nothing in the bin is an end.
 fn check_tips(s: &Store, when: &str) {
     s.derived(|v| {
-        for structure in [super::recent_history::LEAF, super::recent_history::AT_ENTRY] {
-            let p = key::of(structure);
-            for (k, _) in v.scan(&p, &key::prefix_end(&p), usize::MAX)? {
-                let m = get_u64(&k, &mut p.len()).unwrap();
-                assert!(!hidden_lines::is_marked(v, m)?, "{when}: message {m} in the bin is in structure {structure}");
-            }
+        let p = key::of(ends::END);
+        for (k, _) in v.scan(&p, &key::prefix_end(&p), usize::MAX)? {
+            let m = get_u64(&k, &mut p.len()).unwrap();
+            assert!(!hidden_lines::is_marked(v, m)?, "{when}: message {m} in the bin is an end");
         }
         Ok(())
     })

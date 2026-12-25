@@ -84,7 +84,7 @@ test('resolveField: first covering statement in a level wins', () => {
 
 test('resolveField returns level, place, from, index and statement', () => {
     const ps = [
-        { level: 'chat' },
+        { level: 'here' },
         { level: 'bookmarks', id: 'b1' },
         { level: 'bookmarks', id: 'b2', statements: st({ x: 1, temp: 0.4 }) },
         { level: 'character', id: 'character:a.png', statements: st({ temp: 0.3 }) },
@@ -102,65 +102,90 @@ test('ORDER statement applies to its set; first covering one wins', () => {
     const userFirst = ['user', 'tab'];
     const ps = places({
         device: [{ set: sampler, aspect: ORDER, value: userFirst }],
-        chat: st({ temp: 0.2, other: 1 }),
+        here: st({ temp: 0.2, other: 1 }),
         user: st({ temp: 0.9, other: 2 }),
     });
     const r = resolveField(ps, 'temp', catalog);
     assert.equal(r.value, 0.9);
-    assert.deepEqual(r.order.order, ['user', 'tab', 'chat', 'bookmarks', 'character', 'world', 'device']);
+    assert.deepEqual(r.order.order, ['user', 'tab', 'here', 'bookmarks', 'character', 'world', 'device']);
     assert.equal(resolveField(ps, 'other', catalog).value, 1);
-    const specific = places({ device: [{ set: nameIs('temp'), aspect: ORDER, value: ['chat'] }, { set: sampler, aspect: ORDER, value: userFirst }], chat: st({ temp: 0.2 }), user: st({ temp: 0.9 }) });
+    const specific = places({
+        device: [
+            { set: nameIs('temp'), aspect: ORDER, value: ['here'] },
+            { set: sampler, aspect: ORDER, value: userFirst },
+        ],
+        here: st({ temp: 0.2 }),
+        user: st({ temp: 0.9 }),
+    });
     assert.equal(resolveField(specific, 'temp', catalog).value, 0.2);
 });
 
 test('orderOf: unknown ids kept; unlisted levels appended in LEVELS order', () => {
-    const o = orderOf(places({ user: st({}, { order: ['someday', 'device', 'chat'] }) }), 'temp', catalog);
-    assert.deepEqual(o.order, ['someday', 'device', 'chat', 'tab', 'bookmarks', 'character', 'world', 'user']);
+    const o = orderOf(places({ user: st({}, { order: ['someday', 'device', 'here'] }) }), 'temp', catalog);
+    assert.deepEqual(o.order, ['someday', 'device', 'here', 'tab', 'bookmarks', 'character', 'world', 'user']);
 });
 
 test('onAspect false skips a level without reordering; true restores it', () => {
-    const order = ['user', 'chat'];
-    const off = places({ device: [...st({}, { order }), { set: nameIs('theme'), aspect: onAspect('user'), value: false }], chat: st({ theme: 'chat' }), user: st({ theme: 'mine' }) });
+    const order = ['user', 'here'];
+    const off = places({
+        device: [...st({}, { order }), { set: nameIs('theme'), aspect: onAspect('user'), value: false }],
+        here: st({ theme: 'here' }),
+        user: st({ theme: 'mine' }),
+    });
     const r = resolveField(off, 'theme', catalog);
-    assert.equal(r.value, 'chat');
+    assert.equal(r.value, 'here');
     assert.equal(r.order.order[0], 'user');
-    const back = places({ device: [...st({}, { order }), { set: nameIs('theme'), aspect: onAspect('user'), value: true }], chat: st({ theme: 'chat' }), user: st({ theme: 'mine' }) });
+    const back = places({
+        device: [...st({}, { order }), { set: nameIs('theme'), aspect: onAspect('user'), value: true }],
+        here: st({ theme: 'here' }),
+        user: st({ theme: 'mine' }),
+    });
     assert.equal(resolveField(back, 'theme', catalog).value, 'mine');
 });
 
 test('orderOf iterates ORDER to a fixed point', () => {
     const ps = places({
-        chat: st({}, { order: ['tab', 'device', 'user'] }),
-        device: st({}, { order: ['device', 'user', 'chat'] }),
+        here: st({}, { order: ['tab', 'device', 'user'] }),
+        device: st({}, { order: ['device', 'user', 'here'] }),
         user: st({ temp: 1 }),
     });
     const o = orderOf(ps, 'temp', catalog);
-    assert.deepEqual(o.order.slice(0, 3), ['device', 'user', 'chat']);
+    assert.deepEqual(o.order.slice(0, 3), ['device', 'user', 'here']);
     assert.equal(o.steps.length, 3);
     assert.equal(o.cycle, null);
 });
 
 test('orderOf: ORDER cycle stops at first repeat and sets cycle', () => {
-    const ps = places({ chat: st({}, { order: ['device'] }), device: st({}, { order: ['chat'] }) });
+    const ps = places({ here: st({}, { order: ['device'] }), device: st({}, { order: ['here'] }) });
     const o = orderOf(ps, 'temp', catalog);
     assert.deepEqual(o.order[0], 'device');
     assert.ok(o.cycle);
-    assert.deepEqual(o.cycle.map(s => s.order[0]), ['device', 'chat']);
-    assert.deepEqual(o.steps.map(s => s.order[0]), ['tab', 'device', 'chat', 'device']);
+    assert.deepEqual(
+        o.cycle.map((s) => s.order[0]),
+        ['device', 'here'],
+    );
+    assert.deepEqual(
+        o.steps.map((s) => s.order[0]),
+        ['tab', 'device', 'here', 'device'],
+    );
 });
 
 test('orderOf: on switches resolve in the same fixed point, closest wins', () => {
     const ps = places({
-        chat: st({ x: 'chat' }, { on: { device: false } }),
+        here: st({ x: 'here' }, { on: { device: false } }),
         device: st({ x: 'device' }, { on: { world: false, device: true } }),
         world: st({ x: 'world' }),
     });
     const o = orderOf(ps, 'x', catalog);
     assert.deepEqual(o.on, { device: false }, 'switched-off level contributes no switches');
     assert.equal(o.cycle, null);
-    assert.equal(resolveField(ps, 'x', catalog).value, 'chat');
-    const both = places({ chat: st({}, { on: { tab: false } }), user: st({}, { on: { world: false } }) });
-    assert.deepEqual(orderOf(both, 'x', catalog).on, { tab: false, world: false }, 'switches from several places merge');
+    assert.equal(resolveField(ps, 'x', catalog).value, 'here');
+    const both = places({ here: st({}, { on: { tab: false } }), user: st({}, { on: { world: false } }) });
+    assert.deepEqual(
+        orderOf(both, 'x', catalog).on,
+        { tab: false, world: false },
+        'switches from several places merge',
+    );
 });
 
 test('metaAspect statements set metadata used by predicates, same fixed point', () => {
@@ -174,28 +199,48 @@ test('metaAspect statements set metadata used by predicates, same fixed point', 
     assert.equal(r.value, 7);
     assert.deepEqual(r.order.meta.tags, ['mine']);
     assert.equal(resolveField(ps, 'temp', catalog).value, undefined, 'other settings keep their metadata');
-    const ordered = places({ device: [{ set: nameIs('x'), aspect: metaAspect('order'), value: ['user', 'device', 'chat'] }], chat: st({ x: 'chat' }), user: st({ x: 'user' }) });
+    const ordered = places({
+        device: [{ set: nameIs('x'), aspect: metaAspect('order'), value: ['user', 'device', 'here'] }],
+        here: st({ x: 'here' }),
+        user: st({ x: 'user' }),
+    });
     assert.equal(resolveField(ordered, 'x', catalog).value, 'user', 'order from metaAspect(order)');
 });
 
 test('resolveField combines statements per schema', () => {
     const ps = places({
-        chat: st({ books: { items: ['chat-book'], minus: ['global-b'] }, look: { a: 1 }, voices: 'v1' }),
+        here: st({ books: { items: ['chat-book'], minus: ['global-b'] }, look: { a: 1 }, voices: 'v1' }),
         character: st({ books: ['char-book', 'global-a'], look: { a: 2, b: 2 } }),
         user: st({ books: ['global-a', 'global-b'], voices: 'v2' }),
     });
     assert.deepEqual(resolveField(ps, 'books', catalog).value, ['global-a', 'char-book', 'chat-book']);
     assert.deepEqual(resolveField(ps, 'look', catalog).value, { a: 1, b: 2, c: 0 });
-    assert.deepEqual(resolveField(ps, 'voices', catalog).all?.map(s => [s.value, s.level]), [['v1', 'chat'], ['v2', 'user']]);
+    assert.deepEqual(
+        resolveField(ps, 'voices', catalog).all?.map((s) => [s.value, s.level]),
+        [
+            ['v1', 'here'],
+            ['v2', 'user'],
+        ],
+    );
 });
 
 test('defaultFrom: value of the source setting at the same places, chained', () => {
     assert.equal(resolveField(places({}), 'system', catalog).value, 'USER: ');
-    const ps = places({ chat: st({ input: '<|user|>' }), user: st({ input: 'U: ' }) });
+    const ps = places({ here: st({ input: '<|user|>' }), user: st({ input: 'U: ' }) });
     const derived = resolveField(ps, 'first', catalog);
     assert.deepEqual([derived.value, derived.from, derived.derivedFrom], ['<|user|>', 'default', 'system']);
-    assert.equal(resolveField(places({ user: st({ system: '' }) }), 'first', catalog).value, '', 'stated empty string is not a fallback');
-    assert.equal(resolveField(places({ chat: st({ input: 'C: ' }) }), 'system', catalog, { within: place => place.level !== 'chat' }).value, 'USER: ', 'defaultFrom honors within');
+    assert.equal(
+        resolveField(places({ user: st({ system: '' }) }), 'first', catalog).value,
+        '',
+        'stated empty string is not a fallback',
+    );
+    assert.equal(
+        resolveField(places({ here: st({ input: 'C: ' }) }), 'system', catalog, {
+            within: (place) => place.level !== 'here',
+        }).value,
+        'USER: ',
+        'defaultFrom honors within',
+    );
     const metaStated = places({ user: [{ set: nameIs('input'), aspect: metaAspect('defaultFrom'), value: 'system' }] });
     assert.equal(resolveField(metaStated, 'input', catalog).value, '', 'stated defaultFrom read; loop ends at the looped-to default');
     assert.equal(resolveField(places({}), 'loop_a', catalog).value, 'b', 'defaultFrom loop ends at the looped-to default');
@@ -215,14 +260,19 @@ test('editField target: given index, supplying place, or schema default place', 
     assert.deepEqual(editField(ps, 'top_p', 0.5, catalog), { op: 'set', index: at(ps, 'user'), field: 'top_p', value: 0.5 });
     assert.deepEqual(editField(ps, 'view/tab', 'greeting', catalog), { op: 'set', index: at(ps, 'tab'), field: 'view/tab', value: 'greeting' });
     const tabOff = places({ user: [{ set: nameIs('view/tab'), aspect: onAspect('tab'), value: false }] });
-    assert.equal(editField(tabOff, 'view/tab', 'greeting', catalog)?.index, at(tabOff, 'chat'));
-    assert.deepEqual(editField(ps, 'temp', 0.4, catalog, at(ps, 'device')), { op: 'set', index: at(ps, 'device'), field: 'temp', value: 0.4 });
+    assert.equal(editField(tabOff, 'view/tab', 'greeting', catalog)?.index, at(tabOff, 'here'));
+    assert.deepEqual(editField(ps, 'temp', 0.4, catalog, at(ps, 'device')), {
+        op: 'set',
+        index: at(ps, 'device'),
+        field: 'temp',
+        value: 0.4,
+    });
 });
 
 test('editField deletes a statement equal to the inherited value', () => {
-    const ps = places({ chat: st({ temp: 0.3 }), user: st({ temp: 1.0, top_p: 0.9 }) });
-    assert.deepEqual(editField(ps, 'temp', 1.0, catalog), { op: 'delete', index: at(ps, 'chat'), field: 'temp' });
-    assert.equal(editField(ps, 'top_p', 0.9, catalog, at(ps, 'chat')), null);
+    const ps = places({ here: st({ temp: 0.3 }), user: st({ temp: 1.0, top_p: 0.9 }) });
+    assert.deepEqual(editField(ps, 'temp', 1.0, catalog), { op: 'delete', index: at(ps, 'here'), field: 'temp' });
+    assert.equal(editField(ps, 'top_p', 0.9, catalog, at(ps, 'here')), null);
     assert.equal(editField(ps, 'temp', 0.3, catalog), null);
     const shared = places({ user: [{ set: sampler, aspect: VALUE, value: 0.5 }] });
     assert.deepEqual(editField(shared, 'temp', 0.6, catalog), { op: 'set', index: at(shared, 'user'), field: 'temp', value: 0.6 }, 'setting under a shared statement gets its own');
@@ -236,20 +286,33 @@ const PRESETS = {
     Base: st({ rep_pen: 1.2, top_p: 0.8 }),
     Stack: st({ temp: 0.7 }, { on: { 'preset:Base': true } }),
     Loop: st({}, { on: { 'preset:Stack': true, 'preset:Loop': true } }),
-    Sorted: st({}, { order: ['user', 'preset:Sorted', 'chat'] }),
+    Sorted: st({}, { order: ['user', 'preset:Sorted', 'here'] }),
 };
 /** @type {import('./settings-cascade.js').Catalog} */
 const withPresets = { ...catalog, preset: key => PRESETS[key] };
 const on = (/** @type {string[]} */ ...keys) => Object.fromEntries(keys.map(key => [`preset:${key}`, true]));
 
 test('presets: read after all levels when on; closest switch wins', () => {
-    const ps = places({ chat: st({}, { on: on('Cool') }), user: st({ top_p: 0.5 }, { on: on('Warm') }) });
+    const ps = places({ here: st({}, { on: on('Cool') }), user: st({ top_p: 0.5 }, { on: on('Warm') }) });
     const order = orderOf(ps, 'temp', withPresets);
-    assert.deepEqual(order.order, ['tab', 'chat', 'bookmarks', 'character', 'world', 'device', 'user', 'preset:Cool', 'preset:Warm']);
+    assert.deepEqual(order.order, [
+        'tab',
+        'here',
+        'bookmarks',
+        'character',
+        'world',
+        'device',
+        'user',
+        'preset:Cool',
+        'preset:Warm',
+    ]);
     const r = resolveField(ps, 'temp', withPresets);
     assert.deepEqual([r.value, r.level, r.place], [0.3, 'preset', 'Cool']);
     assert.equal(resolveField(ps, 'top_p', withPresets).value, 0.5, 'level beats preset');
-    const offAtChat = places({ chat: st({}, { on: { 'preset:Warm': false } }), user: st({}, { on: on('Warm', 'Cool') }) });
+    const offAtChat = places({
+        here: st({}, { on: { 'preset:Warm': false } }),
+        user: st({}, { on: on('Warm', 'Cool') }),
+    });
     assert.deepEqual(orderOf(offAtChat, 'temp', withPresets).presets, ['Cool']);
     assert.equal(resolveField(offAtChat, 'temp', withPresets).value, 0.3);
     assert.equal(resolveField(places({ user: st({ temp: 0.1 }) }), 'temp', withPresets).value, 0.1, 'preset not switched on is ignored');
@@ -266,16 +329,18 @@ test('presets switched on by a preset follow it', () => {
 });
 
 test('ORDER places presets; listed but off presets do nothing', () => {
-    const placed = places({ user: st({ temp: 0.1 }, { order: ['preset:Warm', 'chat', 'preset:Gone'], on: on('Warm') }) });
+    const placed = places({
+        user: st({ temp: 0.1 }, { order: ['preset:Warm', 'here', 'preset:Gone'], on: on('Warm') }),
+    });
     const order = orderOf(placed, 'temp', withPresets);
-    assert.deepEqual(order.order.slice(0, 3), ['preset:Warm', 'chat', 'preset:Gone']);
+    assert.deepEqual(order.order.slice(0, 3), ['preset:Warm', 'here', 'preset:Gone']);
     assert.equal(resolveField(placed, 'temp', withPresets).value, 1.5);
 });
 
 test('preset ORDER read in the fixed point; self-switching preset stops at repeat', () => {
-    const sorted = places({ chat: st({ temp: 0.4 }), user: st({ temp: 0.6 }, { on: on('Sorted') }) });
+    const sorted = places({ here: st({ temp: 0.4 }), user: st({ temp: 0.6 }, { on: on('Sorted') }) });
     const order = orderOf(sorted, 'temp', withPresets);
-    assert.deepEqual(order.order.slice(0, 3), ['user', 'preset:Sorted', 'chat']);
+    assert.deepEqual(order.order.slice(0, 3), ['user', 'preset:Sorted', 'here']);
     assert.equal(order.cycle, null);
     assert.equal(resolveField(sorted, 'temp', withPresets).value, 0.6);
     const loop = places({ user: st({}, { on: on('Loop') }) });
@@ -318,8 +383,10 @@ test('model level: read after presets whatever the order; an edit of its value g
 });
 
 test('within: order and presets still use all places', () => {
-    const ps = places({ chat: st({ temp: 0.4 }), user: st({ temp: 0.1 }, { on: on('Warm') }) });
-    const r = resolveField(ps, 'temp', withPresets, { within: place => place.level === 'preset' || place.level === 'chat' });
+    const ps = places({ here: st({ temp: 0.4 }), user: st({ temp: 0.1 }, { on: on('Warm') }) });
+    const r = resolveField(ps, 'temp', withPresets, {
+        within: (place) => place.level === 'preset' || place.level === 'here',
+    });
     assert.equal(r.value, 0.4);
     const presetOnly = resolveField(ps, 'temp', withPresets, { within: place => place.level === 'preset' });
     assert.deepEqual([presetOnly.value, presetOnly.place], [1.5, 'Warm']);
@@ -344,9 +411,16 @@ test('changed() list edits throw StaleStatements unless saw matches', () => {
 });
 
 test('orderOf.cycling lists statements that cover the setting in only some orders', () => {
-    const ps = places({ chat: st({}, { order: ['device'] }), device: st({}, { order: ['chat'] }), user: st({ temp: 1 }) });
+    const ps = places({
+        here: st({}, { order: ['device'] }),
+        device: st({}, { order: ['here'] }),
+        user: st({ temp: 1 }),
+    });
     const o = orderOf(ps, 'temp', catalog);
-    assert.deepEqual(o.cycling.map(c => [c.level, c.at, c.statement.aspect]).sort(), [['chat', 0, 'order'], ['device', 0, 'order']]);
+    assert.deepEqual(o.cycling.map((c) => [c.level, c.at, c.statement.aspect]).sort(), [
+        ['device', 0, 'order'],
+        ['here', 0, 'order'],
+    ]);
     const settled = orderOf(places({ user: st({ temp: 1 }, { order: ['user'] }) }), 'temp', catalog);
     assert.deepEqual(settled.cycling, []);
 });

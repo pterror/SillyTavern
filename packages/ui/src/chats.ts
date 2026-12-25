@@ -2,7 +2,7 @@ import { iconClass, viewOf } from '@st/kit/host';
 import { Brought } from '@st/activations/page';
 import { CHAT_ACTIONS, appliesHere, runByKey, runHere } from '@st/chats/page';
 import type { Attached, ChatAction, ChatPage, ChatPorts, Place, PromptShown, Where } from '@st/chats/page';
-import type { ChatOf } from '@st/chats/protocol';
+import type { Listed } from '@st/chats/protocol';
 import type { Client } from '@st/page/client';
 import type { Command } from '@st/page/commands';
 import { text } from '@st/protocol/text';
@@ -95,20 +95,17 @@ export function chatOpening(options: { home: Client; old: OldChats; open: TabsCo
     };
     /** Goes to the last point with a character; without one, starts a chat. */
     const lastPoint = async (character: string, how: OpenedHow = {}): Promise<string | null> => {
-        const found = await old.query('chats.of', { character, limit: 1 });
+        const found = await old.query('states.of', { character, limit: 1 });
         if (!found.ok) return found.error;
-        const [last] = (found.value as { chats: ChatOf[] }).chats;
+        const [last] = (found.value as { states: Listed[] }).states;
         if (last === undefined) return start([{ character }], how);
         return open(last.history, { ...how, at: last.at });
     };
     return { start, lastPoint };
 }
 
-/** `tab`: the tab a page is in, which a chat started there opens from. */
 export function chatPorts(options: {
     old: OldChats;
-    tab: string;
-    start: ReturnType<typeof chatOpening>['start'];
     animated: () => boolean;
     openEntryAt: (book: string, entry: string) => void;
     swipes: { old: SwipesOldPage; seen: SeenLists };
@@ -181,10 +178,6 @@ export function chatPorts(options: {
                 },
                 openEntryAt: options.openEntryAt,
             }),
-        async startChat(people) {
-            const failure = await options.start(people, { from: options.tab });
-            if (failure !== null) throw said(failure);
-        },
         copy: (copied) => old.copy(copied),
         animated: options.animated,
         newId: () => crypto.randomUUID(),

@@ -99,8 +99,18 @@ async function connect(store, connected) {
             missing.push(each);
             continue;
         }
-        const place = owner.type === 'group' ? { level: 'chat', id: String(id) } : { level: 'character', id: `character:${id}` };
-        await writePlace(store, place, { set: { persona }, unless: stated => stated.some(s => s.aspect === 'value' && /** @type {any} */ (s.set)?.equals === 'persona') }, { actor: null, point: { tree: id, at: null } });
+        const place =
+            owner.type === 'group' ? { level: 'here', id: String(id) } : { level: 'character', id: `character:${id}` };
+        await writePlace(
+            store,
+            place,
+            {
+                set: { persona },
+                unless: (stated) =>
+                    stated.some((s) => s.aspect === 'value' && /** @type {any} */ (s.set)?.equals === 'persona'),
+            },
+            { actor: null, point: { tree: id, at: null } },
+        );
     }
     return missing;
 }

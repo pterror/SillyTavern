@@ -6,7 +6,7 @@ import type { ActionContext, ActionResult, User } from '@st/server-ui';
 
 const user: User = { handle: 'u', directories: { root: '/u' } };
 
-const LEVELS = ['default', 'user', 'character', 'chat', 'tab'];
+const LEVELS = ['default', 'user', 'character', 'here', 'tab'];
 
 // Fake ports over characters by id and the `persona` setting by level; the narrowest level in the range wins.
 function world(characters: Record<string, string>, levels: Record<string, string> = {}) {
@@ -53,10 +53,10 @@ const changed = { changed: ['personas.inUse'] };
 test('states whom the user plays at the top of the range, and takes it back there', async () => {
     const w = world(PEOPLE, { user: '1' });
     expect(await w.inUse()).toEqual({ character: '1', name: 'Ann', missing: false, level: 'user', atTop: true });
-    w.state.range = { from: 'default', to: 'chat' };
+    w.state.range = { from: 'default', to: 'here' };
     expect(await w.act('personas.use', { character: '2' })).toEqual(changed);
-    expect(w.state.levels).toEqual({ user: '1', chat: '2' });
-    expect(await w.inUse()).toMatchObject({ character: '2', name: 'Bea', level: 'chat', atTop: true });
+    expect(w.state.levels).toEqual({ user: '1', here: '2' });
+    expect(await w.inUse()).toMatchObject({ character: '2', name: 'Bea', level: 'here', atTop: true });
     expect(await w.act('personas.unset', {})).toEqual(changed);
     expect(await w.inUse()).toMatchObject({ character: '1', level: 'user', atTop: false });
 });
@@ -75,7 +75,7 @@ test('gives the user’s own name when they play nobody, or a character that is 
 });
 
 test('backs up with whom the user plays by default, and plays the restored one', async () => {
-    const w = world(PEOPLE, { user: '1', chat: '2' });
+    const w = world(PEOPLE, { user: '1', here: '2' });
     const backup = JSON.parse(((await w.act('personas.backup', {})).outcome as Backup).json) as object;
     expect(backup).toEqual({ personas: PEOPLE, default_persona: '1' });
     expect(await w.act('personas.restore', { backup: 'a backup' })).toEqual({

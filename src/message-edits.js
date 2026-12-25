@@ -1,12 +1,13 @@
 /**
- * Edits of messages that aren't finished.
+ * What pages do to unfinished edits of messages (`packages/features/chats`).
  */
 import { editKey } from '@st/chats/protocol';
 import { NO_MESSAGE, refusedFor } from './chat-refusals.js';
 import { baseOf, mergeApart } from './draft-merge.js';
 import { editMessages } from './messages-changes.js';
 import { appendUnderStart, greetingShown } from './pending-first-message.js';
-import { changeUnfinished, unfinishedIn, without } from './unfinished.js';
+import { changingEdits } from './unfinished-edits.js';
+import { without } from './unfinished.js';
 
 /**
  * @typedef {import('./chat-request.js').ChatContext} ChatContext
@@ -15,20 +16,8 @@ import { changeUnfinished, unfinishedIn, without } from './unfinished.js';
  * @typedef {import('@st/chats/server').Written} Written
  */
 
-/**
- * @typedef {object} Edit
- * @property {string} from the message's text when the edit began
- * @property {string} text
- */
-
-const EDITS_FIELD = 'edits';
 const NO_EDIT = 'This edit was finished or dropped elsewhere.';
-
-/**
- * @param {ChatContext} chat
- * @returns {Promise<Record<string, Edit>>} by `editKey`
- */
-export const messageEdits = chat => unfinishedIn(chat, EDITS_FIELD);
+const DONE = Object.freeze({ outcome: { others: 0, done: true } });
 
 /**
  * @param {ChatContext} chat
@@ -64,7 +53,7 @@ export async function draftEdit(chat, { of, text, changes }) {
     const shown = await shownAs(chat, of);
     if (!shown) return { refused: NO_MESSAGE };
     const key = editKey(of);
-    return changeUnfinished(chat, EDITS_FIELD, async (edits, write) => {
+    return changingEdits(chat.store.lib, chat.tree, async (edits, write) => {
         const stored = String(shown.content.mes ?? '');
         const edit = edits[key] ?? { from: stored, text: stored };
         const merged = mergeApart(base, edit.text, text);
@@ -86,27 +75,29 @@ async function storeEdited(chat, greeting, text) {
     chat.pendingFirstMessage = { messages: [greeting], record: () => {} };
     const edited = { ...greeting, mes: text, extra: { ...greeting.extra, greeting_edited: true } };
     const stored = await appendUnderStart(chat, { contents: [], firstMessage: edited, writer: await chat.writer() });
-    return stored.ok ? {} : refusedFor(stored.reason);
+    return stored.ok ? DONE : refusedFor(stored.reason);
 }
 
 /**
  * @param {ChatContext} chat
  * @param {Actions['messages.finishEdit']} payload
- * @returns {Promise<Written>} as `messages.edit`; where the message changed meanwhile in the same place, the edit's text wins
+ * @returns {Promise<Written>} as `messages.edit`; where the message changed meanwhile in the same place, the edit's text
+ *   wins. The edit stays unfinished if nothing was changed because other lines have the message too
  */
-export function finishEdit(chat, { of }) {
+export function finishEdit(chat, { of, how }) {
     const key = editKey(of);
-    return changeUnfinished(chat, EDITS_FIELD, async (edits, write) => {
+    return changingEdits(chat.store.lib, chat.tree, async (edits, write) => {
         const edit = edits[key];
         if (!edit) return { refused: NO_EDIT };
         const shown = await shownAs(chat, of);
         if (!shown) return { refused: NO_MESSAGE };
         const { message, content } = shown;
         const text = mergeApart(edit.from, String(content.mes ?? ''), edit.text) ?? edit.text;
-        const done = text === content.mes ? {}
+        const done = text === content.mes ? DONE
             : message === null ? await storeEdited(chat, content, text)
-                : await editMessages(chat, { history: String(chat.tree), edits: [{ message, text }], finished: true });
-        if (!('refused' in done)) await write(without(edits, key));
+                : await editMessages(chat, { history: String(chat.tree), edits: [{ message, text }], how });
+        const isMade = 'outcome' in done && /** @type {{ done: boolean }} */ (done.outcome).done;
+        if (isMade) await write(without(edits, key));
         return done;
     });
 }
@@ -116,9 +107,9 @@ export function finishEdit(chat, { of }) {
  * @param {Actions['messages.dropEdit']} payload
  * @returns {Promise<Written>}
  */
-export function dropEdit(chat, { of }) {
+export function dropEdit({ store: { lib }, tree }, { of }) {
     const key = editKey(of);
-    return changeUnfinished(chat, EDITS_FIELD, async (edits, write) => {
+    return changingEdits(lib, tree, async (edits, write) => {
         if (edits[key]) await write(without(edits, key));
         return {};
     });

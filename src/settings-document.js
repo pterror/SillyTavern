@@ -22,7 +22,7 @@ import { serverDirectory } from './server-directory.js';
 import { withinAllowed } from '@st/settings/model-limits';
 import { FULL_RANGE } from '@st/settings/protocol';
 import { modelListOf, modelListsVersion } from './model-lists.js';
-import { chatListAt, placesFor, statingPlaces, writePlace } from './settings-places.js';
+import { listHere, placesFor, statingPlaces, writePlace } from './settings-places.js';
 import { membersOf, touchedBy } from './settings-model/interface-places.js';
 import { pagePathsOf, schemaOf, settingNames } from '../public/scripts/setting-schemas.js';
 import { connectionOfPage } from '../public/scripts/connection-settings.js';
@@ -666,9 +666,9 @@ async function open(directories, handle) {
             return place ? structuredClone(place.statements ?? []) : null;
         },
         async listAt(context, level) {
-            if (level !== 'chat') return document.statementsAt(context, level);
+            if (level !== 'here') return document.statementsAt(context, level);
             const { point } = await levelsAt(context);
-            return point ? chatListAt(store.chats, point) : null;
+            return point ? listHere(store.chats, point) : null;
         },
         async editAt(context, level, change) {
             const { at, point } = await levelsAt(context);
@@ -806,8 +806,9 @@ async function open(directories, handle) {
             const closer = [...places];
             const has = (/** @type {string} */ l, /** @type {string | undefined} */ id) => closer.some(p => p.level === l && (id === undefined || p.id === id));
             if (session && session !== 'none' && !has('tab')) closer.push({ level: 'tab', id: session });
-            if (point && !has('chat')) closer.push({ level: 'chat', id: String(point.tree) });
-            if (character !== null && !has('character')) closer.push({ level: 'character', id: `character:${character}` });
+            if (point && !has('here')) closer.push({ level: 'here', id: String(point.tree) });
+            if (character !== null && !has('character'))
+                closer.push({ level: 'character', id: `character:${character}` });
             if (device && !has('device')) closer.push({ level: 'device', id: device });
             if (level && level !== 'user' && level !== PRESET_LEVEL && place !== undefined && !has(level, place)) closer.push({ level, id: place });
             const stating = statingAt(closer);

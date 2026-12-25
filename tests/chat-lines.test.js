@@ -281,10 +281,10 @@ test('a page that lost its connection halfway gets the newest messages first, th
 test('tokens are counted and links to lorebook entries found, and neither changes a message', async () => {
     const { lib } = user.store;
     const { shown, history, ids } = await chatOf(70);
-    const { book: id } = await lib.books.create('Places', { entries: { 0: { uid: 0, key: ['Harbor'], keysecondary: [], comment: 'Harbor', content: 'x', extensions: { names: ['Harbor'] } } } });
-    const book = { id: String(id) };
-    await shown.act('chats.hold', { history, set: { [`lorebook:${book.id}`]: true } });
-    await shown.act('messages.edit', { history, edits: [{ message: ids[3], text: 'At the Harbor.' }, { message: ids[69], text: 'The Harbor again.' }] });
+    await lib.books.create('Places', { entries: { 0: { uid: 0, key: ['Harbor'], keysecondary: [], comment: 'Harbor', content: 'x', extensions: { names: ['Harbor'] } } } });
+    const book = await lib.books.find('Places');
+    await shown.act('chats.hold', { history, at: null, how: 'inPlace', set: { [`lorebook:${book.id}`]: true } });
+    await shown.act('messages.edit', { history, edits: [{ message: ids[3], text: 'At the Harbor.' }, { message: ids[69], text: 'The Harbor again.' }], how: 'inPlace' });
     const notes = () => {
         const view = shown.view(MESSAGES_VIEW);
         const at = [...view.blocks.map((/** @type {any} */ block, /** @type {number} */ i) => [block.messages, view.notes.blocks[i]]), [view.end, view.notes.end]];
@@ -296,7 +296,7 @@ test('tokens are counted and links to lorebook entries found, and neither change
     expect(notes().get(ids[69]).entries[entry]).toMatchObject({ world: String(book.id) });
     await shown.until(() => [...notes().values()].every(({ tokens }) => typeof tokens === 'number'));
     shown.sent();
-    await shown.act('chats.hold', { history, unset: [`lorebook:${book.id}`] });
+    await shown.act('chats.hold', { history, at: null, how: 'inPlace', unset: [`lorebook:${book.id}`] });
     await shown.until(() => [...notes().values()].every(({ links }) => links === undefined));
     expect(shown.sent()).toEqual([]);
 });
@@ -327,7 +327,8 @@ test.each(SEEDS)('two tabs and a page that keeps coming back show what a reread 
         const by = pick([one, two]);
         await by.whole();
         const messages = by.messages();
-        const kind = pick(['add', 'edit', 'edit', 'insert', 'swipe', 'show', 'range', 'everywhere', 'swipeGone', 'restore', 'hide', 'back']);
+        const kind = pick(['add', 'edit', 'edit', 'insert', 'swipe', 'show', 'range', 'range', 'swipeGone', 'restore', 'hide', 'back']);
+        const how = pick(['inPlace', 'beside']);
         // Beside the first message is the greeting, which `messages.read` doesn't give.
         const swiped = messages.flatMap(({ count }, /** @type {number} */ i) => (i > 0 && count > 1 ? [i] : []));
         const index = ['show', 'swipeGone'].includes(kind) && swiped.length ? pick(swiped) : Math.floor(random() * messages.length);
@@ -335,15 +336,15 @@ test.each(SEEDS)('two tabs and a page that keeps coming back show what a reread 
         const texts = [{ text: `${kind} ${step}` }, ...(random() < 0.3 ? [{ text: `then ${step}` }] : [])];
         const done = await (async () => {
             if (kind === 'add') return by.act('messages.add', { history, after: messages.at(-1).message, messages: texts });
-            if (kind === 'edit') return by.act('messages.edit', { history, edits: [{ message, text: `edited ${step}` }] });
-            if (kind === 'hide') return by.act('messages.edit', { history, edits: [{ message, hidden: random() < 0.5 }] });
-            if (kind === 'insert' && index > 0) return by.act('messages.add', { history, after: messages[index - 1].message, before: message, messages: [{ text: `insert ${step}` }] });
+            if (kind === 'edit') return by.act('messages.edit', { history, edits: [{ message, text: `edited ${step}` }], how });
+            if (kind === 'hide') return by.act('messages.edit', { history, edits: [{ message, hidden: random() < 0.5 }], how });
+            if (kind === 'insert' && index > 0) return by.act('messages.add', { history, after: messages[index - 1].message, before: message, how, messages: [{ text: `insert ${step}` }] });
             if (kind === 'swipe') return by.act('messages.addSwipe', { history, beside: { message }, message: { text: `swipe ${step}` } });
             if (kind === 'show' && index > 0) return by.act('messages.show', { history, to: { message }, side: pick(['before', 'after']) });
             if (kind === 'back') return by.act('chats.step', { back: random() < 0.6 });
             const last = messages[Math.min(messages.length - 1, index + Math.floor(random() * 4))].message;
-            if ((kind === 'range' || kind === 'everywhere') && messages.length > 30) return by.act('messages.delete', { history, message, last, what: kind });
-            if (kind === 'swipeGone' && messages[index].count > 1) return by.act('messages.delete', { history, message, what: 'swipe' });
+            if (kind === 'range' && messages.length > 30) return by.act('messages.delete', { history, message, last, what: kind, how });
+            if (kind === 'swipeGone' && messages[index].count > 1) return by.act('messages.delete', { history, message, what: 'swipe', how });
             if (kind === 'restore') {
                 const [newest] = await listBin(user.store, { after: null, limit: 1 });
                 if (newest) return by.act('bin.restore', { thing: newest.thing });
@@ -360,7 +361,11 @@ test.each(SEEDS)('two tabs and a page that keeps coming back show what a reread 
             three = await page({ history, session: three.session, has: three.has });
         }
         for (const shown of [one, two, three]) {
-            if (shown.view(MESSAGES_VIEW)?.history !== history || shown.view(MESSAGES_VIEW).at === null) await shown.act('chats.open', { history });
+            // At the start is only the greeting, which `messages.read` doesn't give.
+            if (shown.view(MESSAGES_VIEW)?.history !== history || shown.view(MESSAGES_VIEW).at === null) {
+                const { rows: [latest] } = await user.store.chats.ends({ of: { tree: BigInt(history) }, limit: 1 });
+                await shown.act('chats.open', { history, at: latest.message.node_id });
+            }
             // What another page did comes on its own.
             for (let tries = 0; ; tries++) {
                 await shown.whole();
@@ -379,5 +384,5 @@ test.each(SEEDS)('two tabs and a page that keeps coming back show what a reread 
 }, 120_000);
 
 test('of that, nothing was only refused', () => {
-    expect([...did].sort()).toEqual(['add', 'back', 'edit', 'everywhere', 'hide', 'insert', 'range', 'restore', 'show', 'swipe', 'swipeGone']);
+    expect([...did].sort()).toEqual(['add', 'back', 'edit', 'hide', 'insert', 'range', 'restore', 'show', 'swipe', 'swipeGone']);
 });

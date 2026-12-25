@@ -109,9 +109,9 @@ test.describe('personas page', () => {
         await openPersonas(page);
         await use(page, bo);
 
-        await topHandleAt(page, 'chat');
+        await topHandleAt(page, 'here');
         await use(page, cy);
-        await expect(personasPage(page).getByText(/is in use, stated at/)).toContainText('Chat');
+        await expect(personasPage(page).getByText(/is in use, stated at/)).toContainText('From here on');
         await expect.poll(() => sentAs(page)).toBe('Cy');
 
         await personasPage(page).getByRole('button', { name: 'Unset persona', exact: true }).click();

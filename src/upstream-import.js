@@ -160,26 +160,41 @@ async function runImport(store, directories) {
             report.notImported.push({ file: where, why: parsed.error });
             return;
         }
-        const tree = 'history' in owner ? owner.history : (await store.chats.start({ people: [owner], actor })).tree;
-        const named = await store.lib.store.chatQuery('bookmarksNamed', { tree, name });
-        if (named.length) {
-            report.present.push({ file: where, why: `owner already has a chat named "${name}"` });
-            return;
-        }
         const header = /** @type {Record<string, any> | null} */ (parsed.header);
-        let metadata = header?.chat_metadata;
-        if (groupMetadata && hasContent(metadata) && JSON.stringify(metadata) !== JSON.stringify(groupMetadata.metadata)) {
-            report.notImported.push({ file: groupMetadata.file, why: `metadata of chat "${name}": chat file has its own metadata` });
-        } else if (groupMetadata) {
-            metadata = groupMetadata.metadata;
-        }
-        const at = await settingsContextOf(directories, 'history' in owner ? { point: { tree, at: null } } : owner);
-        const messages = splitImportedReasoning(/** @type {Record<string, any>[]} */ (parsed.messages), readReasoningFormat(directories, at));
-        const imported = await importUpstreamChat(store, { tree, header: { ...header, chat_metadata: metadata }, messages, name, actor });
+        const own = header?.chat_metadata;
+        const isOwnKept =
+            groupMetadata !== undefined &&
+            hasContent(own) &&
+            JSON.stringify(own) !== JSON.stringify(groupMetadata.metadata);
+        const metadata = groupMetadata && !isOwnKept ? groupMetadata.metadata : own;
+        const at = await settingsContextOf(
+            directories,
+            'history' in owner ? { point: { tree: owner.history, at: null } } : owner,
+        );
+        const messages = splitImportedReasoning(
+            /** @type {Record<string, any>[]} */ (parsed.messages),
+            readReasoningFormat(directories, at),
+        );
+        const imported = await importUpstreamChat(store, {
+            ...('history' in owner ? { tree: owner.history } : owner),
+            header: { ...header, chat_metadata: metadata },
+            messages,
+            name,
+            actor,
+        });
         if (!imported.ok) {
             report.notImported.push({ file: where, why: `cannot store chat: ${imported.reason}` });
             return;
         }
+        if (!imported.made) {
+            report.present.push({ file: where, why: 'all of it is there already' });
+            return;
+        }
+        if (isOwnKept)
+            report.notImported.push({
+                file: groupMetadata.file,
+                why: `metadata of chat "${name}": chat file has its own metadata`,
+            });
         map.chats[where] = `b${imported.bookmark}`;
         report.imported[kind]++;
         report.imported.messages += parsed.messages.length;

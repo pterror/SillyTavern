@@ -114,7 +114,7 @@ async function cara(directories, handle) {
 async function chatStart(directories, handle) {
     const { chats } = await userStore(directories, handle);
     const point = { tree: (await chats.start({ people: [], actor: { user: handle, session: null } })).tree, at: null };
-    return levelOf(directories, { level: 'chat', id: String(point.tree) }, { point });
+    return levelOf(directories, { level: 'here', id: String(point.tree) }, { point });
 }
 
 /**
@@ -490,10 +490,17 @@ test('writes settings the top level cannot hold to the next level that can', asy
     const swipe = document.view({}).settings.power_user.auto_swipe;
     const source = document.settings.oai_settings.chat_completion_source === 'claude' ? 'openai' : 'claude';
     const chat = await chatStart(directories, 'next-down');
-    assert.equal(await document.writeAll(await chat.context(), { from: 'default', to: 'chat' }, [['power_user.auto_swipe', !swipe], ['main_api', 'openai'], ['oai_settings.chat_completion_source', source]]), null);
+    assert.equal(
+        await document.writeAll(await chat.context(), { from: 'default', to: 'here' }, [
+            ['power_user.auto_swipe', !swipe],
+            ['main_api', 'openai'],
+            ['oai_settings.chat_completion_source', source],
+        ]),
+        null,
+    );
     const inChat = document.view(await chat.context());
-    assert.equal(inChat.sources['power_user.auto_swipe'], 'chat');
-    assert.equal(inChat.sources['oai_settings.chat_completion_source'], 'chat', 'connection setting written to the chat');
+    assert.equal(inChat.sources['power_user.auto_swipe'], 'here');
+    assert.equal(inChat.sources['oai_settings.chat_completion_source'], 'here', 'connection setting written there');
     assert.equal(inChat.settings.oai_settings.chat_completion_source, source);
     assert.equal(document.view({}).settings.power_user.auto_swipe, swipe);
     assert.notEqual(document.settings.oai_settings.chat_completion_source, source);
@@ -682,12 +689,23 @@ test('writes settings by name at a level; the view resolves them by name', async
     assert.equal(viewed.settings.oai_settings.custom_model, 'qwen');
 
     const chat = await chatStart(directories, 'write-by-name');
-    assert.equal(await document.writeAll(await chat.context(), { from: 'default', to: 'chat' }, [['chat/temperature', 0.3], ['connection/model', 'gemma']]), null);
+    assert.equal(
+        await document.writeAll(await chat.context(), { from: 'default', to: 'here' }, [
+            ['chat/temperature', 0.3],
+            ['connection/model', 'gemma'],
+        ]),
+        null,
+    );
     const inChat = document.view(await chat.context());
-    assert.deepEqual([inChat.values['chat/temperature'], inChat.valueSources['chat/temperature']], [0.3, 'chat']);
-    assert.deepEqual([inChat.values['connection/model'], inChat.valueSources['connection/model']], ['gemma', 'chat']);
+    assert.deepEqual([inChat.values['chat/temperature'], inChat.valueSources['chat/temperature']], [0.3, 'here']);
+    assert.deepEqual([inChat.values['connection/model'], inChat.valueSources['connection/model']], ['gemma', 'here']);
     assert.equal(document.view({}).values['connection/model'], 'qwen');
-    assert.equal(await document.writeAll(await chat.context(), { from: 'default', to: 'chat' }, [['connection/model', undefined]]), null);
+    assert.equal(
+        await document.writeAll(await chat.context(), { from: 'default', to: 'here' }, [
+            ['connection/model', undefined],
+        ]),
+        null,
+    );
     assert.equal(document.view(await chat.context()).values['connection/model'], 'qwen');
 });
 

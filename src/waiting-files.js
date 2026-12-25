@@ -8,6 +8,7 @@ import { changeUnfinished, unfinishedIn, without } from './unfinished.js';
 /**
  * @typedef {import('./chat-request.js').ChatContext} ChatContext
  * @typedef {import('./chat-drafts.js').WireDraftOwner} WireDraftOwner
+ * @typedef {import('./library-engine.js').LibraryEngine} LibraryEngine
  * @typedef {import('@st/chats/protocol').WaitingFile} WaitingFile
  */
 
@@ -17,19 +18,21 @@ const FIELD = 'files';
 const keyOf = owner => ('root' in owner ? 'root' : editKey(owner));
 
 /**
- * @param {ChatContext} chat
+ * @param {LibraryEngine} lib
+ * @param {bigint} tree
  * @param {WireDraftOwner} owner
  * @returns {Promise<WaitingFile[]>}
  */
-export const filesWaiting = async (chat, owner) => (await unfinishedIn(chat, FIELD))[keyOf(owner)] ?? [];
+export const filesWaiting = async (lib, tree, owner) => (await unfinishedIn(lib, tree, FIELD))[keyOf(owner)] ?? [];
 
 /**
- * @param {ChatContext} chat
+ * @param {LibraryEngine} lib
+ * @param {bigint} tree
  * @param {WireDraftOwner} owner
  * @param {{ add?: WaitingFile[], remove?: string[] }} change `remove`: by address
  */
-export function changeWaitingFiles(chat, owner, { add = [], remove = [] }) {
-    return changeUnfinished(chat, FIELD, async (all, write) => {
+export function changeWaitingFiles(lib, tree, owner, { add = [], remove = [] }) {
+    return changeUnfinished(lib, tree, FIELD, async (all, write) => {
         const key = keyOf(owner);
         const now = /** @type {WaitingFile[]} */ (all[key] ?? []);
         const gone = new Set([...remove, ...add.map(({ entry }) => entry.url)]);
@@ -44,9 +47,36 @@ export function changeWaitingFiles(chat, owner, { add = [], remove = [] }) {
  * @param {ChatContext} chat
  * @param {Record<string, any>[]} messages
  */
-export async function filesSent(chat, messages) {
+export async function filesSent({ store, tree, draftSent }, messages) {
     const sent = messages.flatMap(({ extra }) => [extra?.media, extra?.files].flatMap(list => (Array.isArray(list) ? list.map(entry => entry?.url) : [])));
-    if (sent.length === 0 || !chat.draftSent) return;
-    const owner = await wireOwnerOf(chat.store, chat.draftSent.owner);
-    if (owner) await changeWaitingFiles(chat, owner, { remove: sent });
+    if (sent.length === 0 || !draftSent) return;
+    const owner = await wireOwnerOf(store, draftSent.owner);
+    if (owner) await changeWaitingFiles(store.lib, tree, owner, { remove: sent });
+}
+
+/**
+ * Makes a change that may put another state in the place of the one the tab's line ends at, and takes the files waiting
+ * there along.
+ * @template T
+ * @param {Pick<ChatContext['store'], 'lib' | 'chats'>} stores
+ * @param {{ tree: bigint, actor: import('./chat-engine.js').Actor }} at
+ * @param {() => Promise<T>} change
+ * @returns {Promise<T>}
+ */
+export async function filesFollow({ lib, chats }, { tree, actor }, change) {
+    const all = await unfinishedIn(lib, tree, FIELD);
+    if (actor.session == null || Object.keys(all).length === 0) return change();
+    const endIn = async (/** @type {bigint} */ history) => wireOwnerOf({ chats }, await chats.endOwner({ tree: history, actor }));
+    const from = await endIn(tree);
+    const files = /** @type {WaitingFile[]} */ (from === null ? [] : all[keyOf(from)] ?? []);
+    const done = await change();
+    if (from === null || files.length === 0) return done;
+
+    const now = (await chats.pointer(actor.session))?.tree ?? tree;
+    const to = await endIn(now);
+    if (to === null || (now === tree && keyOf(to) === keyOf(from))) return done;
+    await changeWaitingFiles(lib, now, to, { add: files });
+    const [isThere] = await lib.entities([tree], { fields: [], lists: [] });
+    if (isThere) await changeWaitingFiles(lib, tree, from, { remove: files.map(({ entry }) => entry.url) });
+    return done;
 }

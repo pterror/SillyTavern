@@ -24,8 +24,11 @@ test('characters go to the bin and come back, all of those named or none', async
     const refused = await characters.actions['characters.delete'](context, { characters: [ann, '99999'], keepPictures: true });
     assert.equal(typeof /** @type {any} */ (refused).rejected, 'string');
     assert.deepEqual(await inBin(), []);
-    assert.deepEqual(await characters.actions['characters.delete'](context, { characters: [ann, bea], keepPictures: true }), { changed: [] });
-    assert.deepEqual((await inBin()).map(item => item.name).sort(), ['Ann', 'Bea']);
+    assert.deepEqual(
+        await characters.actions['characters.delete'](context, { characters: [ann, bea], keepPictures: true }),
+        { changed: [], outcome: { done: true, linked: null } },
+    );
+    assert.deepEqual((await inBin()).map((item) => item.name).sort(), ['Ann', 'Bea']);
     assert.deepEqual(await bin.actions['bin.restore'](context, { thing: { entity: ann } }), { changed: [] });
     assert.equal(typeof /** @type {any} */ (await bin.actions['bin.restore'](context, { thing: { entity: ann } })).rejected, 'string');
     assert.deepEqual(await bin.queries['bin.contents'].run(context, { thing: { entity: bea }, after: null, limit: 10 }), []);

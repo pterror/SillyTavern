@@ -24,6 +24,7 @@ import type { Data } from '@st/protocol/text';
 import type { Message } from '../protocol.ts';
 import { Attachments } from './Attachments.tsx';
 import { Changes } from './Changes.tsx';
+import { Question } from './Question.tsx';
 import { PLACED, chatAction } from './actions.ts';
 import { attachedTo } from './attachments.ts';
 import type { Attached } from './attachments.ts';
@@ -180,6 +181,7 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
     return (
         <>
             <Show when={row().number === 1}>
+                <Question page={page} at={null} />
                 <Changes page={page} at={null} />
             </Show>
             <Show when={reasoning() !== ''}>
@@ -267,6 +269,7 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
                 </Line>
             </Show>
             <Show when={isStored()}>
+                <Question page={page} at={message()!.message} />
                 <Changes page={page} at={message()!.message} />
             </Show>
         </>

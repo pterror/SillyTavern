@@ -146,7 +146,7 @@ export function PresetList(props: {
                     />
                     <Show when={top() !== 'default'}>
                         <Switch
-                            label={text`On at ${levelName(top())}`}
+                            label={text`On: ${levelName(top())}`}
                             value={where() === top()}
                             onChange={(on) => switchAtTop(detail.preset, on)}
                         />

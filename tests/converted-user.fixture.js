@@ -164,10 +164,12 @@ export async function chatContextOf({ directories, store }, people, session) {
 export async function namedChat(store, people, name, messages, { session, set = {} }) {
     const tree = await treeOf(store, people);
     const actor = { user: 'u', session };
-    const line = (await spoken(store, people, messages)).map(content => ({ contents: [content], selected: 0 }));
-    const imported = await store.chats.importChat({ tree, name, messages: line, set, actor });
+    const line = (await spoken(store, people, messages)).map((content) => ({ contents: [content], selected: 0 }));
+    const imported = await store.chats.importLine({ tree, name, messages: line, actor });
     if (!imported.ok) throw new Error(imported.reason);
-    await store.chats.goTo({ tree, node_id: imported.node_ids.at(-1) ?? null, actor });
+    const at = imported.node_ids.at(-1) ?? null;
+    await store.chats.hold({ tree, at, set, actor });
+    await store.chats.goTo({ tree, node_id: at, actor });
     return imported.node_ids;
 }
 

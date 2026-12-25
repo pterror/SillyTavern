@@ -962,8 +962,6 @@ export function start(options: StartOptions) {
         const { id } = useTab();
         const ports = chatPorts({
             old: options.chats,
-            tab: id,
-            start: opening.start,
             animated: backgrounds.animatedThumbnails,
             openEntryAt: (book, entry) => void worldbuilding.openEntryAt(book, entry),
             swipes: { old: options.swipes, seen: seenSwipes },

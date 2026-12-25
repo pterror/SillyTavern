@@ -92,9 +92,12 @@ async function writeCharacter(owner, avatar, name) {
  */
 async function chatsOf(store, people) {
     const tree = await treeOf(store, people);
-    const [page, marks] = [await store.chats.chatList({ tree, limit: 500 }), await store.chats.bookmarks({ tree, limit: 500 })];
-    const ends = [...page.rows.map((/** @type {any} */ r) => r.at), ...marks.rows.map((/** @type {any} */ b) => b.at)];
-    return Promise.all([...new Set(ends)].map(async at => (await store.chats.load({ tree, at }))?.messages ?? []));
+    const { rows } = await store.chats.ends({ of: { tree }, limit: 500 });
+    const groups = await Promise.all(
+        rows.map((/** @type {any} */ { group }) => store.chats.endGroup({ group, limit: 500 })),
+    );
+    const ends = groups.flatMap((group) => group.rows.map((/** @type {any} */ row) => row.message?.node_id ?? null));
+    return Promise.all(ends.map(async (at) => (await store.chats.load({ tree, at }))?.messages ?? []));
 }
 
 /**

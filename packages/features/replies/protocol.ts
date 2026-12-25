@@ -6,9 +6,9 @@ import type { Data } from '@st/protocol/text';
 
 export const RUNNING_VIEW = 'replies.running';
 
-// Replies being generated one after another in the tab's chat. `asked`: the generation id the page asked with; no page
-// has it if none asked. `after`: the message the current reply goes under or in place of, null until known or when it
-// starts the chat. `speaker` and `waiting`: ids of who speaks and of those who speak next, in order. `here`: whether this tab's session asked.
+// Replies being generated one after another for the line the tab is on. `asked`: the generation id the page asked with;
+// no page has it if none asked. `after`: the message the current reply goes under (`type` `normal`) or in place of, null
+// for the start. `speaker` and `waiting`: ids of who speaks and of those who speak next, in order. `here`: whether this tab's session asked.
 // `text` and `reasoning`: all of the current reply so far, for a continuation with what it is added to; null before the
 // model wrote anything. `error`: it ended without a reply, and why; it stays until dismissed or another is started.
 export type RunningRound = {
@@ -25,7 +25,7 @@ export type RunningRound = {
     error: Data | null;
 };
 
-// `automatic`: whether replies go on by themselves in the tab's chat.
+// `automatic`: whether replies go on by themselves on the line the tab is on.
 export type RunningView = { rounds: RunningRound[]; automatic: boolean };
 
 const round = v.pipe(v.string(), v.uuid());
