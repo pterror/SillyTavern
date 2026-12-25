@@ -36,8 +36,12 @@ Easy to change.
 
 - **Temporary:** a click on a character goes to the last point with them, because the place a character opens to doesn't
   exist yet. Only the character list's default names that action; nothing else may rely on it.
-- What a point changes (who is present, a note, a lorebook, a setting) will show in one general way for all kinds. It
-  isn't built. The page draws a list of rows; messages are one kind of row, so these can be another.
+- What a state changes shows at its message, and what the start holds above the first one, in one way for all kinds
+  (`Changes.tsx`): a line that opens in place. A change is stored as it is made and offers Undo; there is no Save. A
+  kind says how it is worded and which controls it has, in `KINDS`; `CHANGES_SHOWN` in the protocol says which held
+  keys are sent. Notes and pictures from other sites are there; people, lorebooks and settings are to come. What
+  changes nothing (set again to what holds already) isn't shown. The list at the text box of all that applies leads to
+  the state that says each.
 - Deleting acts at once and offers Undo (`bin.undoMessages`), which restores from the recycle bin and puts a message
   taken out of the middle of a line back in its place.
 - A message's buttons show while it is pointed at, focused or tapped, and always on the last one. They keep their room
@@ -45,11 +49,15 @@ Easy to change.
 - Only replies on the line shown are drawn, stopped and cleared. `placeOf` in `rows.ts` tells which line a reply is of,
   and `start` in `repliesPorts` (`src/ui-wiring.js`) which failed ones a new one clears.
 - At a start, what is answered is the greeting shown: the message, once something was written under it, else the card's.
-- Editing a greeting stores it as a message, beside the ones on the card.
-- A note applies from the message it is written at. `NotesPort` can say how many other lines a change reaches and offer
-  to make it on the shown line only; so far it does neither, and every change reaches all that follows.
-- What is attached waits at the text box in this tab only, and is lost on a reload. A picture on another site is a link:
-  drawing it would ask that site.
+- Editing a greeting works like editing any message: it changes in place, the card keeps its own, and an edit that
+  changes nothing stores nothing. The changed one is stored as a message with `extra.greeting_edited`, which stands in
+  the place of the card's among the versions at that start.
+- What is attached waits with the unsent text, kept on the server under the same end: it survives a reload, shows in
+  every tab and goes with the text. It goes when it is sent, or when the user deletes all of the text, which offers
+  Undo.
+- Nothing is fetched from another site until the user asks: a button stands in the place of each picture, video or sound,
+  and one action shows all of them from a state on (`outsideMedia` held there). The old setting that allows media of
+  other sites still allows it in texts.
 - An error shows on the message it concerns.
 - A reply goes on when its tab closes. A tab opened later shows it.
 - Not in this version: auto-swipe and its blacklist, the list and gallery switch, "expand message actions", settings
@@ -70,8 +78,9 @@ what draws.
 | View | Holds |
 |---|---|
 | `chats.messages` | the point, who is present, and the messages of its line in blocks |
-| `chats.box` | the unsent text at the point |
+| `chats.box` | the unsent text at the point, and the files waiting with it |
 | `chats.edits` | the unfinished edits of messages on the line |
+| `chats.changes` | what the states of the line change, for the kinds the page shows |
 | `replies.running` | the replies being written or failed, with their text |
 
 - **Each message is sent once.** A message is an entity of its own, also when several lines or chats share it. Its token
@@ -112,7 +121,9 @@ message and at the text box are lists of command ids, held in one place, so choo
 | `message.select` | selects or unselects a message |
 | `message.versions` | lists every version of a message, the greetings among those of the first |
 | `message.attach`, `chat.attach` | attaches files to a message; to the next one |
-| `message.notes`, `chat.notes` | the notes that apply at a message; at the end of the line |
+| `message.notes`, `chat.notes` | begins a note that applies from a message on; from the end of the line on |
+| `chat.applying` | lists what applies at the end of the line |
+| `message.showOutside` | shows what other sites hold, from a message on |
 | `message.prompt`, `chat.prompt` | the prompt a reply was written with; the one the next would get |
 | `chat.impersonate` | has the model write the user's next message into the text box |
 
