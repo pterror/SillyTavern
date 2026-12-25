@@ -33,7 +33,7 @@ import { levelText } from '@st/protocol/levels';
 import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 import type { Upload } from '@st/protocol/upload';
-import { IN_USE_VIEW, VIEW } from '../protocol.ts';
+import { FROM_MESSAGE, IN_USE_VIEW, VIEW } from '../protocol.ts';
 import type { actions, Backup, InUseView, Persona, PersonasView, Position, Restored, Role } from '../protocol.ts';
 
 type Actions = typeof actions;
@@ -324,16 +324,21 @@ function InUse(props: {
                 <Show when={props.inUse?.level} fallback={<Note text={text`No persona is in use at these levels.`} />}>
                     {(level) => (
                         <Show when={played()} fallback={<Inline>{text`Stated at ${piece(stated(level()))}.`}</Inline>}>
-                            {(persona) => (
-                                <Inline>
-                                    {text`${piece(
-                                        <Button
-                                            label={text`${persona().name}`}
-                                            onPress={() => props.onOpen(persona().character)}
-                                        />,
-                                    )} is in use, stated at ${piece(stated(level()))}.`}
-                                </Inline>
-                            )}
+                            {(persona) => {
+                                const button = () => (
+                                    <Button
+                                        label={text`${persona().name}`}
+                                        onPress={() => props.onOpen(persona().character)}
+                                    />
+                                );
+                                return (
+                                    <Inline>
+                                        {level() === FROM_MESSAGE
+                                            ? text`${piece(button())} is in use here, as in your messages above.`
+                                            : text`${piece(button())} is in use, stated at ${piece(stated(level()))}.`}
+                                    </Inline>
+                                );
+                            }}
                         </Show>
                     )}
                 </Show>

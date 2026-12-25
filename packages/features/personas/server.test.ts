@@ -26,6 +26,7 @@ function world(characters: Record<string, string>, levels: Record<string, string
                     ? { character: null, level: null }
                     : { character: state.levels[level] ?? null, level };
             },
+            play: (context, range, character) => ports.inUse.write(context, range, character),
             write: async (_context, range, character) => {
                 if (character === undefined) delete state.levels[range.to];
                 else state.levels[range.to] = character;

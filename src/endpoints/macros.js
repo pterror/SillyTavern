@@ -3,6 +3,7 @@ import express from 'express';
 import { chatContext, pointOfReply } from '../chat-request.js';
 import { personaNames, scopedContext } from '../message-scope.js';
 import { pointOfTab } from '../message-writer.js';
+import { playedAt } from '../played.js';
 import { presentAt } from '../present.js';
 import { deviceHeaderOf, requireSessionHeader, sessionHeaderOf } from '../request-session.js';
 import { baseChatReplace, substituteNames } from '../name-substitution.js';
@@ -79,8 +80,8 @@ export async function scopeNamesOf(directories, { chat = null, point: named, cha
     const { lib, people } = await userStore(directories);
     const point = chat === null ? null : named ?? await pointOfTab(chat);
     const present = await presentAt(lib, point, { speaker: character, shown: true });
-    const { username, persona } = /** @type {Record<string, any>} */ (readSettingsFor(directories, await settingsContextOf(directories, { character, point, tab }), ['username', 'persona']));
-    const played = idIn(scope.persona) ?? (scope.user === null ? idIn(persona) : null);
+    const { username } = /** @type {Record<string, any>} */ (readSettingsFor(directories, await settingsContextOf(directories, { character, point, tab }), ['username']));
+    const played = idIn(scope.persona) ?? (scope.user === null ? (await playedAt(directories, { point, character, tab })).id : null);
     const personas = await personaNames(people, played === null ? [] : [played]);
     const own = {
         name1: (played === null ? null : nonEmpty(personas[String(played)]?.name)) ?? nonEmpty(username) ?? 'User',

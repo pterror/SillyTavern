@@ -1,5 +1,7 @@
 import { readSettingsFor } from './settings-reads.js';
-import { personaIn } from './persona-records.js';
+import { personaOf } from './persona-records.js';
+import { playedAt } from './played.js';
+import { userStore } from './user-stores.js';
 import { countWithConnection } from './connection-counts.js';
 import { textCountKey } from '../public/scripts/text-count-key.js';
 
@@ -88,12 +90,14 @@ export async function textCounts(directories, settingsContext, texts) {
 /**
  * `textCounts` of the text boxes' settings and the description of whom the user plays there, plus `more`.
  * @param {import('./users.js').UserDirectoryList} directories
- * @param {import('./settings-reads.js').SettingsContext} settingsContext
+ * @param {import('./settings-reads.js').SettingsContext & { session?: string | null, device?: string | null }} settingsContext
  * @param {string[]} [more] e.g. the open chat's texts
  * @returns {Promise<TextCounts|null>}
  */
 export async function shownTextCounts(directories, settingsContext, more = []) {
     const roots = [...new Set([...SETTINGS_TEXT_ROOTS.map(path => path.split('.')[0]), 'oai_settings'])];
-    const persona = await personaIn(directories, settingsContext);
+    const { character, point, session, device = null } = settingsContext;
+    const { id } = await playedAt(directories, { character, point, tab: session ? { actsFor: session, device } : null });
+    const persona = id === null ? null : await personaOf((await userStore(directories)).lib, id);
     return textCounts(directories, settingsContext, [...settingsTexts(readSettingsFor(directories, settingsContext, roots)), ...(persona ? [persona.description] : []), ...more]);
 }

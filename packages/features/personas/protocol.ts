@@ -5,6 +5,8 @@ import type { Data } from '@st/protocol/text';
 // Acts on a chat tab's chat (`@st/tabs`): whom the user plays is a setting, resolved within the tab's level range.
 export const PAGE: PageSpec = { id: 'personas', actsOnChat: true };
 
+// The `level` of whom the user plays because the nearest message of theirs above is by them.
+export const FROM_MESSAGE = 'message';
 // Whom the user plays next in the tab.
 export const IN_USE_VIEW = 'personas.inUse';
 // The setting it is (settings.js); its value is the character's id.
@@ -41,7 +43,7 @@ export type Persona = {
 export type PersonasView = { personas: Persona[]; sortOrder: SortOrder };
 
 // `character`: id, or null when the user plays nobody. `name`: the character's, else the user's. `missing`: the character
-// is gone. `level`: the settings level that says it; `atTop`: that is the top of the tab's range, so it can be unset there.
+// is gone. `level`: the settings level that says it, or `FROM_MESSAGE`; `atTop`: that is the top of the tab's range, so it can be unset there.
 export type InUseView = {
     character: string | null;
     name: string | null;

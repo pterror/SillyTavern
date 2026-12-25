@@ -4,6 +4,7 @@ import { storedImageUrl } from '@st/name-styles/name-style';
 import { getStringHash } from '../public/scripts/hash-utils.js';
 import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
 import { lorebookKey, lorebookValue } from './held.js';
+import { playedAt } from './played.js';
 import { readSettingsFor, settingsContextOf } from './settings-reads.js';
 import { matchDefaultsOf } from './world-info/key-matching.js';
 import { everyLorebook, lorebooksAt } from './world-info/lorebooks-at.js';
@@ -21,12 +22,13 @@ import { References, linksAmong } from './world-info/references.js';
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./user-stores.js').UserStore} store
  * @param {import('./held.js').Point} point
+ * @param {{ actsFor: string, device: string | null } | null} [tab]
  * @returns {Promise<bigint[]>}
  */
-export async function chatLorebooks(directories, store, point) {
-    const settings = readSettingsFor(directories, await settingsContextOf(directories, { point }), ['world_info_settings', 'persona']);
+export async function chatLorebooks(directories, store, point, tab = null) {
+    const settings = readSettingsFor(directories, await settingsContextOf(directories, { point, tab }), ['world_info_settings']);
     const selected = settings.world_info_settings?.world_info?.globalSelect ?? [];
-    const played = /^\d+$/.test(settings.persona) ? BigInt(settings.persona) : null;
+    const { id: played } = await playedAt(directories, { point, tab });
     return everyLorebook(await lorebooksAt(store.lib, point, { selected, played }));
 }
 
@@ -45,10 +47,11 @@ export const lorebookChange = (book, used) => ({ key: lorebookKey(book), ...(use
  * @param {bigint} tree
  * @param {import('./chat-engine.js').Actor} actor whose chat position is read
  * @param {bigint} book
+ * @param {string | null} [device] the actor's
  * @returns {Promise<boolean>}
  */
-export async function chatReadsBook(directories, store, tree, actor, book) {
-    return (await chatLorebooks(directories, store, await landingPoint(store, tree, actor))).includes(book);
+export async function chatReadsBook(directories, store, tree, actor, book, device = null) {
+    return (await chatLorebooks(directories, store, await landingPoint(store, tree, actor), { actsFor: actor.session ?? 'none', device })).includes(book);
 }
 
 /**
@@ -118,7 +121,7 @@ const matchingOf = directories => matchDefaultsOf(worldInfoGlobalsOf(readSetting
  * @param {import('./held.js').Point} point
  * @returns {Promise<LinkSources>} for a reply after `point`
  */
-export const linkSources = async ({ directories, store }, point) => ({ books: await chatLorebooks(directories, store, point), defaults: matchingOf(directories) });
+export const linkSources = async ({ directories, store, tab }, point) => ({ books: await chatLorebooks(directories, store, point, tab), defaults: matchingOf(directories) });
 
 /**
  * @param {import('./user-stores.js').UserStore} store
@@ -176,12 +179,12 @@ const displayedText = message => (message && typeof message.mes === 'string' ? m
  * @param {import('./held.js').Point} point
  * @returns {Promise<ChatLinks>}
  */
-export async function chatLinks({ directories, store }, messages, point) {
+export async function chatLinks({ directories, store, tab }, messages, point) {
     const texts = messages.flatMap(message => {
         const text = displayedText(message);
         return typeof message?.node_id === 'string' && message.node_id !== '' && text !== null ? [{ nodeId: message.node_id, text }] : [];
     });
-    const books = texts.length ? await chatLorebooks(directories, store, point) : [];
+    const books = texts.length ? await chatLorebooks(directories, store, point, tab) : [];
     if (!books.length) return { messages: Object.fromEntries(texts.map(({ nodeId, text }) => [nodeId, { of: getStringHash(text), links: [], complete: true }])), entries: {} };
     const found = await linksOfTexts(referencesOf(directories, store), books, texts);
     return { messages: found.messages, entries: await linkedEntries(store, found.things) };

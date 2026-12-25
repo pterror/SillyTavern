@@ -376,6 +376,12 @@ export function decodeMessage(stored, speakerOf) {
     return `{${[...keys.map(k => `${JSON.stringify(k)}:${top.get(k)}`), `"speaker":"${stored.speaker}"`].join(',')}}`;
 }
 
+/** @param {any} stored a message as the engine gives it */
+export function isByUser({ flags, values }) {
+    const kept = values.find((/** @type {{ field: number | string }} */ value) => value.field === META.flags);
+    return ((kept ? Number(JSON.parse(kept.json)) : flags) >>> F.isUser & 3) === 1;
+}
+
 /** @param {number} flags */
 export const withoutSpeakerFlags = flags => flags & ~(1 << F.nobody | 1 << F.unknown);
 
