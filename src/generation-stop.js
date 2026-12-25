@@ -77,7 +77,7 @@ export function closeGenerationStop(entry) {
  */
 export function withGenerationStop(handler) {
     return async function (request, response) {
-        const entry = openGenerationStop(request, response);
+        const entry = entryOf(response) ?? openGenerationStop(request, response);
         try {
             return await handler(request, response);
         } finally {
@@ -257,30 +257,6 @@ export async function discardGenerationById(id, handle) {
         }
     }
     return { state: timedOut ? 'discarding' : 'discarded' };
-}
-
-/**
- * @param {import('express').Request} request
- * @param {import('express').Response} response
- */
-export async function handleGenerationDiscard(request, response) {
-    const result = await discardGenerationById(request.params.id, request.user?.profile?.handle);
-    if (result.state === 'unknown') {
-        return response.status(404).json(result);
-    }
-    return response.status(result.state === 'failed' ? 500 : 200).json(result);
-}
-
-/**
- * @param {import('express').Request} request
- * @param {import('express').Response} response
- */
-export async function handleGenerationStop(request, response) {
-    const result = await stopGenerationById(request.params.id, request.user?.profile?.handle);
-    if (result.state === 'unknown') {
-        return response.status(404).json(result);
-    }
-    return response.json(result);
 }
 
 /**

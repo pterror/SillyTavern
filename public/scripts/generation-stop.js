@@ -2,6 +2,8 @@ import { getRequestHeaders } from './request-headers.js';
 
 /** @type {Set<string>} */
 const active = new Set();
+/** @type {Set<string>} */
+const begun = new Set();
 /** @type {Map<string, Promise<StopResult|null>>} */
 const stops = new Map();
 /** @type {string|null} */
@@ -11,6 +13,7 @@ let streamId = null;
  * @typedef {object} StopResult
  * @property {'stopped'|'finished'|'stopping'|'discarded'|'unknown'} state
  * @property {import('./generation-request.js').ReplyAnswer|null} [reply] Set once the reply is stored.
+ * @property {number} [turn] Number of the last turn of the round it was in.
  */
 
 function newId() {
@@ -22,13 +25,20 @@ function newId() {
 }
 
 /**
+ * @param {string} [id] a generation the server started, or a round, so that `stopServerGenerations` stops it too
  * @returns {string}
  */
-export function beginServerGeneration() {
-    const id = newId();
+export function beginServerGeneration(id = newId()) {
     active.add(id);
+    begun.add(id);
     return id;
 }
+
+/**
+ * @param {string} id
+ * @returns {boolean} whether `beginServerGeneration` was ever called with it
+ */
+export const wasBegunHere = id => begun.has(id);
 
 /**
  * Marks `id` as streaming; `takeStreamStopResult` collects its stop result when the stream ends.

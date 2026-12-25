@@ -5,7 +5,6 @@ import { DOMPurify } from '../lib.js';
 import { is_send_press, substituteNames } from '../script.js';
 import { main_api } from './generation-params.js';
 import { event_types, eventSource } from './events.js';
-import { is_group_generating } from './group-chats.js';
 import { debounce, waitUntilCondition, escapeHtml, uuidv4 } from './utils.js';
 import { debounce_timeout } from './constants.js';
 import { chatCompletionDefaultPrompts, promptManagerDefaultPromptOrder } from './prompt-manager-defaults.js';
@@ -751,7 +750,7 @@ class PromptManager {
         if ('character' === this.configuration.promptOrder.strategy && null === this.activeCharacter) return;
         if (invalidate) this.setBuiltPrompt(null);
 
-        waitUntilCondition(() => !is_send_press && !is_group_generating, 1024 * 1024, 100).then(async () => {
+        waitUntilCondition(() => !is_send_press, 1024 * 1024, 100).then(async () => {
             const scrollPosition = this.#getScrollPosition();
             await this.renderPromptManager();
             await this.renderPromptManagerListItems();
@@ -766,7 +765,7 @@ class PromptManager {
     refreshPreview() {
         if (this.previewPending) return this.previewPending;
         // Skip during generation: its result already carries the counts.
-        if (is_send_press || is_group_generating) return Promise.resolve();
+        if (is_send_press) return Promise.resolve();
         this.previewPending = this.tryGenerate().finally(() => {
             this.previewPending = null;
             this.render(false);

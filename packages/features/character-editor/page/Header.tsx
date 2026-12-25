@@ -60,6 +60,8 @@ export function Actions(props: { editing: Editing; can: (which: 'undo' | 'redo')
     const run = (action: () => Promise<void>) => () => action().finally(props.changed);
     const more = (): MenuAction[] => [
         { label: text`Export as PNG`, onPress: run(() => actions.exportCard(props.editing.avatar, 'png')) },
+        { label: text`Export as WebP`, onPress: run(() => actions.exportCard(props.editing.avatar, 'webp')) },
+        { label: text`Export as JPEG`, onPress: run(() => actions.exportCard(props.editing.avatar, 'jpeg')) },
         { label: text`Export as JSON`, onPress: run(() => actions.exportCard(props.editing.avatar, 'json')) },
         { label: text`Duplicate`, onPress: run(() => actions.duplicate(props.editing.avatar)) },
         { label: text`Convert to Persona`, onPress: run(() => actions.toPersona(props.editing.avatar)) },

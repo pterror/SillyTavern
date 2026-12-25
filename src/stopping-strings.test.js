@@ -92,8 +92,8 @@ assert.deepEqual(
         namesAsStopStrings: true,
         name1: 'User',
         name2: 'Char',
-        isGroup: true,
-        groupMemberNames: [{ name: 'Other' }],
+        severalPresent: true,
+        presentNames: [{ name: 'Other' }],
         instructPreset: { ...noSequences, stop_sequence: 'STOP' },
         customStoppingStringsRaw: JSON.stringify(['custom1']),
     });
@@ -170,8 +170,8 @@ assert.deepEqual(
         isImpersonate: false,
         name1: 'User',
         name2: 'Char',
-        isGroup: true,
-        groupMemberNames: [{ name: 'Char' }, { name: 'Ally' }, { name: '' }, { name: undefined }, 'Buddy'],
+        severalPresent: true,
+        presentNames: [{ name: 'Char' }, { name: 'Ally' }, { name: '' }, { name: undefined }, 'Buddy'],
         instructPreset: noSequences,
     });
     assert.deepEqual(
@@ -188,11 +188,11 @@ assert.deepEqual(
         isImpersonate: false,
         name1: 'User',
         name2: 'Char',
-        isGroup: false,
-        groupMemberNames: [{ name: 'Ally' }],
+        severalPresent: false,
+        presentNames: [{ name: 'Ally' }],
         instructPreset: noSequences,
     });
-    assert.deepEqual(result, ['\nUser:'], 'group members ignored when isGroup is false');
+    assert.deepEqual(result, ['\nUser:'], 'group members ignored when severalPresent is false');
 }
 
 {
@@ -202,8 +202,8 @@ assert.deepEqual(
         isImpersonate: false,
         name1: 'User',
         name2: '',
-        isGroup: true,
-        groupMemberNames: [{ name: 'Ally' }],
+        severalPresent: true,
+        presentNames: [{ name: 'Ally' }],
         instructPreset: noSequences,
     });
     assert.deepEqual(result, ['\nUser:'], 'group members skipped entirely when name2 falsy and not impersonating');

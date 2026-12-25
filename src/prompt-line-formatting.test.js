@@ -101,7 +101,7 @@ assert.equal(
 );
 
 {
-    const result = formatMessageHistoryItem({ name: 'Bob', mes: 'hi', is_user: false }, undefined, { isGroup: false, name1: 'Alice', name2: 'Bob', instructPreset });
+    const result = formatMessageHistoryItem({ name: 'Bob', mes: 'hi', is_user: false }, undefined, { severalPresent: false, name1: 'Alice', name2: 'Bob', instructPreset });
     assert.ok(result.includes('### Response:'), `expected instruct wrapper in: ${result}`);
     assert.ok(result.includes('hi'));
 }
@@ -117,7 +117,7 @@ function baseParams(overrides = {}) {
         isImpersonate: false,
         promptBias: '',
         isContinue: false,
-        isGroup: false,
+        severalPresent: false,
         instructPreset,
         ...overrides,
     };

@@ -87,7 +87,7 @@ export function resolvedTemplateOfFile(file) {
  * @param {string} mes
  * @param {boolean} isUser
  * @param {boolean} isNarrator
- * @param {boolean} isGroup
+ * @param {boolean} severalPresent
  * @param {string|undefined} forceAvatar
  * @param {string} name1
  * @param {string} name2
@@ -96,11 +96,11 @@ export function resolvedTemplateOfFile(file) {
  * @param {import('./name-substitution.js').NameContext} [macroContext]
  * @returns {string}
  */
-export function formatInstructModeChat(name, mes, isUser, isNarrator, isGroup, forceAvatar, name1, name2, forceOutputSequence, instructPreset, macroContext = {}) {
+export function formatInstructModeChat(name, mes, isUser, isNarrator, severalPresent, forceAvatar, name1, name2, forceOutputSequence, instructPreset, macroContext = {}) {
     const instruct = structuredClone(instructPreset);
     let includeNames = isNarrator ? false : instruct.names_behavior === names_behavior_types.ALWAYS;
 
-    if (!isNarrator && instruct.names_behavior === names_behavior_types.FORCE && ((isGroup && name !== name1) || (forceAvatar && name !== name1))) {
+    if (!isNarrator && instruct.names_behavior === names_behavior_types.FORCE && ((severalPresent && name !== name1) || (forceAvatar && name !== name1))) {
         includeNames = true;
     }
 
@@ -149,15 +149,15 @@ export function formatInstructModeChat(name, mes, isUser, isNarrator, isGroup, f
  * @param {string} name2
  * @param {boolean} isQuiet
  * @param {boolean} isQuietToLoud
- * @param {boolean} isGroup
+ * @param {boolean} severalPresent
  * @param {InstructSettings} instructPreset
  * @param {import('./name-substitution.js').NameContext} [macroContext]
  * @param {boolean} [forceName] name the reply even when `name_reply` is false
  * @returns {string}
  */
-export function formatInstructModePrompt(name, isImpersonate, promptBias, name1, name2, isQuiet, isQuietToLoud, isGroup, instructPreset, macroContext = {}, forceName = false) {
+export function formatInstructModePrompt(name, isImpersonate, promptBias, name1, name2, isQuiet, isQuietToLoud, severalPresent, instructPreset, macroContext = {}, forceName = false) {
     const instruct = structuredClone(instructPreset);
-    const includeNames = replyIsNamed({ name, isImpersonate, isQuiet, isQuietToLoud, isGroup, forceName }, instruct);
+    const includeNames = replyIsNamed({ name, isImpersonate, isQuiet, isQuietToLoud, severalPresent, forceName }, instruct);
 
     function getSequence() {
         if (isImpersonate) return instruct.last_input_sequence ?? instruct.input_sequence;
@@ -201,12 +201,12 @@ export function formatInstructModePrompt(name, isImpersonate, promptBias, name1,
 }
 
 /**
- * @param {{ name?: string, isImpersonate?: boolean, isQuiet?: boolean, isQuietToLoud?: boolean, isGroup?: boolean, forceName?: boolean }} turn
+ * @param {{ name?: string, isImpersonate?: boolean, isQuiet?: boolean, isQuietToLoud?: boolean, severalPresent?: boolean, forceName?: boolean }} turn
  * @param {InstructSettings} instruct
  * @returns {boolean}
  */
-export function replyIsNamed({ name, isImpersonate = false, isQuiet = false, isQuietToLoud = false, isGroup = false, forceName = false }, instruct) {
-    const names = instruct.names_behavior === names_behavior_types.ALWAYS || (isGroup && instruct.names_behavior === names_behavior_types.FORCE);
+export function replyIsNamed({ name, isImpersonate = false, isQuiet = false, isQuietToLoud = false, severalPresent = false, forceName = false }, instruct) {
+    const names = instruct.names_behavior === names_behavior_types.ALWAYS || (severalPresent && instruct.names_behavior === names_behavior_types.FORCE);
     return Boolean(name) && names && !(isQuiet && !isQuietToLoud) && (isImpersonate || instruct.name_reply !== false || forceName);
 }
 
@@ -308,10 +308,10 @@ export function getInstructStoppingSequences(instructPreset, contextSettings, { 
 /**
  * @param {{role: string, content: string, name?: string, ignoreInstruct?: boolean}[]} prompt
  * @param {InstructSettings} instructPreset
- * @param {{name1?: string, name2?: string, isGroup?: boolean}} [options]
+ * @param {{name1?: string, name2?: string, severalPresent?: boolean}} [options]
  * @returns {string}
  */
-export function constructPrompt(prompt, instructPreset, { name1 = '', name2 = '', isGroup = false } = {}) {
+export function constructPrompt(prompt, instructPreset, { name1 = '', name2 = '', severalPresent = false } = {}) {
     const instruct = structuredClone(instructPreset);
     const formattedMessages = [];
     const prefillActive = prompt.length > 0 ? prompt[prompt.length - 1].role === 'assistant' : false;
@@ -325,14 +325,14 @@ export function constructPrompt(prompt, instructPreset, { name1 = '', name2 = ''
                 messageContent = formatInstructModeChat(
                     message.name ?? message.role, message.content,
                     message.role === 'user', message.role === 'system',
-                    isGroup, undefined, name1, name2, undefined, instruct,
+                    severalPresent, undefined, name1, name2, undefined, instruct,
                 );
             }
 
             if (isLastMessage) {
                 let last_line = formatInstructModePrompt(
                     'assistant', false, prefillActive ? message.content : undefined,
-                    name1, name2, true, false, isGroup, instruct,
+                    name1, name2, true, false, severalPresent, instruct,
                 );
 
                 if (prefillActive) {

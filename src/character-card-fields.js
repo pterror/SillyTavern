@@ -1,23 +1,28 @@
-import { readCardContent } from './endpoints/characters.js';
-import { getGroupsByIds } from './endpoints/groups.js';
 import { baseChatReplace } from './name-substitution.js';
-import { isDamage } from './damaged.js';
+import { DEFINITIONS } from './present.js';
 
 /**
  * @typedef {object} CharacterCardFields
- * @property {string} [system]
- * @property {string} [jailbreak]
- * @property {string} [description]
- * @property {string} [personality]
- * @property {string} [scenario]
- * @property {string} [persona]
- * @property {string} [mesExamplesRaw]
- * @property {string} [mesExamples]
- * @property {string} [charVersion]
- * @property {string} [charDepthPrompt]
- * @property {string} [creatorNotes]
- * @property {string} [firstMessage]
- * @property {string[]} [alternateGreetings]
+ * @property {string} system
+ * @property {string} jailbreak
+ * @property {string} description
+ * @property {string} personality
+ * @property {string} scenario
+ * @property {string} persona
+ * @property {string} mesExamples
+ * @property {string} charDepthPrompt
+ * @property {number} charDepthPromptDepth
+ * @property {number} charDepthPromptRole
+ * @property {string} creatorNotes
+ */
+
+/**
+ * @typedef {{ text: string, depth: number, role: number }} DepthPrompt
+ * @typedef {object} Definitions what the present people's cards give a prompt
+ * @property {CharacterCardFields} fields
+ * @property {DepthPrompt[]} depthPrompts one per person whose definitions are joined; empty when only the speaker's are used
+ * @property {{ character: Record<string, any> | null, extraBooks: string[], tagKeys: string[] }} speaker the speaker's
+ *   world link, character book, extra books and tags
  */
 
 const extension_prompt_roles = {
@@ -47,226 +52,106 @@ function getExtensionPromptRoleByName(roleName) {
     return extension_prompt_roles.SYSTEM;
 }
 
+const DEFINITION_KEYS = Object.freeze(['description', 'personality', 'scenario', 'mes_example', 'extensions.depth_prompt']);
+const SPEAKER_KEYS = Object.freeze([...DEFINITION_KEYS, 'system_prompt', 'post_history_instructions', 'creator_notes']);
+
 /**
- * @param {import('./users.js').UserDirectoryList} directories
- * @param {string} avatar
- * @returns {Promise<object|null>}
+ * @param {Record<string, any>} card
+ * @param {import('./name-substitution.js').NameContext} names
+ * @returns {DepthPrompt}
  */
-async function loadCharacter(directories, avatar) {
-    if (!avatar) return null;
-    try {
-        const raw = await readCardContent(directories, avatar);
-        if (raw === undefined) return null;
-        return JSON.parse(raw);
-    } catch (error) {
-        if (isDamage(error)) throw error;
-        console.error(`[character-card-fields] Failed to load character "${avatar}":`, error);
-        return null;
-    }
+function depthPromptOf(card, names) {
+    const note = card.data?.extensions?.depth_prompt;
+    return {
+        text: baseChatReplace(note?.prompt?.trim(), names) || '',
+        depth: note?.depth ?? DEPTH_PROMPT_DEPTH_DEFAULT,
+        role: getExtensionPromptRoleByName(note?.role ?? 'system'),
+    };
 }
 
 /**
- * @param {import('./users.js').UserDirectoryList} directories
- * @param {object} group
- * @param {string} characterAvatar
- * @param {object} chatMetadata
- * @returns {Promise<{description: string, personality: string, scenario: string, mesExamples: string}|null>}
+ * @param {{ name: string, card: Record<string, any> }[]} people whose definitions are joined
+ * @param {import('./present.js').Present['definitions']} joined
+ * @param {Record<string, any>} chatMetadata
+ * @param {import('./name-substitution.js').NameContext} macroContext
  */
-async function computeGroupCards(directories, group, characterAvatar, chatMetadata, macroContext) {
-    if (!group || !group.generation_mode || !Array.isArray(group.members) || !group.members.length) {
-        return null;
-    }
-
-    const APPEND_DISABLED = 2;
-    const disabledMembers = Array.isArray(group.disabled_members) ? group.disabled_members : [];
-
-    /** @type {Map<string, object|null>} */
-    const memberCache = new Map();
-    async function getMember(memberAvatar) {
-        if (memberCache.has(memberAvatar)) return memberCache.get(memberAvatar);
-        const character = await loadCharacter(directories, memberAvatar);
-        memberCache.set(memberAvatar, character);
-        return character;
-    }
-
-    function customTransform(value, fieldName, characterName, trim) {
-        if (!value) return '';
-        value = value.replace(/<FIELDNAME>/gi, fieldName);
-        value = trim ? value.trim() : value;
-        return baseChatReplace(value, { ...macroContext, name2: characterName });
-    }
-
-    function replaceAndPrepareForJoin(value, characterName, fieldName, preprocess = null) {
-        value = value?.trim() ?? '';
-        if (!value) return '';
-        if (typeof preprocess === 'function') {
-            value = preprocess(value);
-        }
-        const prefix = customTransform(group.generation_mode_join_prefix, fieldName, characterName, false);
-        const suffix = customTransform(group.generation_mode_join_suffix, fieldName, characterName, false);
-        value = customTransform(value, fieldName, characterName, true);
-        return `${prefix}${value}${suffix}`;
-    }
-
-    async function collectField(fieldName, getter, preprocess = null) {
-        const values = [];
-        for (const member of group.members) {
-            const character = await getMember(member);
-            if (!character) continue;
-            if (disabledMembers.includes(member) && characterAvatar !== member && group.generation_mode !== APPEND_DISABLED) {
-                continue;
-            }
-            values.push(replaceAndPrepareForJoin(getter(character), character.name, fieldName, preprocess));
-        }
-        return values.filter(x => x.length).join('\n');
-    }
-
-    const scenarioOverride = String(chatMetadata?.scenario || '');
-    const mesExamplesOverride = String(chatMetadata?.mes_example || '');
-
-    const [description, personality] = await Promise.all([
-        collectField('Description', c => c.description),
-        collectField('Personality', c => c.personality),
-    ]);
-
-    const scenario = baseChatReplace(scenarioOverride.trim(), macroContext)
-        || await collectField('Scenario', c => c.scenario);
-    const mesExamples = baseChatReplace(mesExamplesOverride.trim(), macroContext)
-        || await collectField('Example Messages', c => c.mes_example, x => (!x.startsWith('<START>') ? `<START>\n${x}` : x));
-
-    return { description, personality, scenario, mesExamples };
+function joinedCards(people, { prefix, suffix }, chatMetadata, macroContext) {
+    const filled = (/** @type {string} */ value, /** @type {string} */ fieldName, /** @type {string} */ name) =>
+        baseChatReplace(value.replace(/<FIELDNAME>/gi, fieldName), { ...macroContext, name2: name });
+    const joined = (/** @type {string} */ fieldName, /** @type {string} */ key, /** @type {(text: string) => string} */ preprocess = text => text) => people
+        .map(({ name, card }) => {
+            const text = String(card[key] ?? '').trim();
+            return text ? `${filled(prefix, fieldName, name)}${filled(preprocess(text), fieldName, name)}${filled(suffix, fieldName, name)}` : '';
+        })
+        .filter(Boolean)
+        .join('\n');
+    const override = (/** @type {unknown} */ text) => baseChatReplace(String(text || '').trim(), macroContext);
+    return {
+        description: joined('Description', 'description'),
+        personality: joined('Personality', 'personality'),
+        scenario: override(chatMetadata?.scenario) || joined('Scenario', 'scenario'),
+        mesExamples: override(chatMetadata?.mes_example) || joined('Example Messages', 'mes_example', text => (text.startsWith('<START>') ? text : `<START>\n${text}`)),
+    };
 }
 
 /**
- * @param {import('./users.js').UserDirectoryList} directories
- * @param {string} groupId
- * @param {string} characterAvatar
- * @param {import('./name-substitution.js').NameContext} [macroContext]
- * @returns {Promise<{text: string, depth: number, role: number}[]>}
- */
-export async function getGroupCharacterDepthPrompts(directories, groupId, characterAvatar, macroContext = {}) {
-    if (!groupId) return [];
-    const group = (await getGroupsByIds(directories, [groupId]))[groupId] ?? null;
-    if (!group || !Array.isArray(group.members) || !group.members.length) return [];
-
-    const SWAP = 0;
-    if (group.generation_mode === SWAP) return [];
-
-    const disabledMembers = Array.isArray(group.disabled_members) ? group.disabled_members : [];
-
-    const depthPrompts = [];
-    for (const member of group.members) {
-        const character = await loadCharacter(directories, member);
-        if (!character) continue;
-        if (disabledMembers.includes(member) && characterAvatar !== member) continue;
-
-        const depthPromptText = baseChatReplace(character.data?.extensions?.depth_prompt?.prompt?.trim(), { ...macroContext, name2: character.name }) || '';
-        const depthPromptDepth = character.data?.extensions?.depth_prompt?.depth ?? DEPTH_PROMPT_DEPTH_DEFAULT;
-        const depthPromptRole = getExtensionPromptRoleByName(character.data?.extensions?.depth_prompt?.role ?? 'system');
-
-        if (depthPromptText) {
-            depthPrompts.push({ text: depthPromptText, depth: depthPromptDepth, role: depthPromptRole });
-        }
-    }
-    return depthPrompts;
-}
-
-/**
- * @param {import('./users.js').UserDirectoryList} directories
- * @param {object} options
- * @param {string} [options.avatar]
- * @param {string} [options.groupId]
+ * Reads the definitions a reply by `present.speaker` is given, and no other card values.
+ * @param {import('./library-engine.js').LibraryEngine} lib
+ * @param {import('./present.js').Present} present
+ * @param {object} [options]
  * @param {boolean} [options.preferCharacterPrompt]
  * @param {boolean} [options.preferCharacterJailbreak]
  * @param {string} [options.personaDescription]
- * @param {object} [options.chatMetadata]
+ * @param {Record<string, any>} [options.chatMetadata]
  * @param {import('./name-substitution.js').NameContext} [options.macroContext]
- * @returns {Promise<CharacterCardFields & {charDepthPromptDepth: number, charDepthPromptRole: number}>}
+ * @returns {Promise<Definitions>}
  */
-export async function getCharacterCardFields(directories, options = {}) {
-    const {
-        avatar,
-        groupId,
-        preferCharacterPrompt = false,
-        preferCharacterJailbreak = false,
-        personaDescription,
-        chatMetadata = {},
-        macroContext = {},
-    } = options;
-
-    const character = await loadCharacter(directories, avatar);
-    const useGroupCards = Boolean(groupId) && Boolean(character);
-    const group = useGroupCards ? ((await getGroupsByIds(directories, [groupId]))[groupId] ?? null) : null;
-    const groupCards = group ? await computeGroupCards(directories, group, avatar, chatMetadata, macroContext) : null;
-
-    const name2 = character?.name || undefined;
-    const names = { ...macroContext, name2 };
-
+export async function definitionsOf(lib, present, { preferCharacterPrompt = false, preferCharacterJailbreak = false, personaDescription, chatMetadata = {}, macroContext = {} } = {}) {
+    const { speaker, definitions } = present;
+    const names = { ...macroContext, name2: speaker?.name || undefined };
     const persona = baseChatReplace(personaDescription?.trim(), names);
-
-    if (!character) {
+    const [own] = speaker ? await lib.cardsWith([speaker.id], SPEAKER_KEYS, { lore: true }) : [null];
+    if (!speaker || !own) {
         return {
-            system: '',
-            mesExamples: '',
-            description: '',
-            personality: '',
-            persona,
-            scenario: '',
-            jailbreak: '',
-            version: '',
-            charDepthPrompt: '',
-            charDepthPromptDepth: DEPTH_PROMPT_DEPTH_DEFAULT,
-            charDepthPromptRole: extension_prompt_roles.SYSTEM,
-            creatorNotes: '',
-            firstMessage: '',
-            alternateGreetings: [],
+            fields: {
+                system: '', jailbreak: '', description: '', personality: '', scenario: '', mesExamples: '', creatorNotes: '', persona,
+                charDepthPrompt: '', charDepthPromptDepth: DEPTH_PROMPT_DEPTH_DEFAULT, charDepthPromptRole: extension_prompt_roles.SYSTEM,
+            },
+            depthPrompts: [],
+            speaker: { character: null, extraBooks: [], tagKeys: [] },
         };
     }
 
-    const systemPrompt = chatMetadata?.system_prompt || character.data?.system_prompt || '';
-    const system = preferCharacterPrompt ? baseChatReplace(systemPrompt.trim(), names) : '';
+    const { card } = own;
+    const isJoined = present.several && definitions.of !== DEFINITIONS.speaker;
+    const others = isJoined ? present.people.filter(person => person.id !== speaker.id) : [];
+    const cards = others.length ? await lib.cardsWith(others.map(person => person.id), DEFINITION_KEYS) : [];
+    const cardOf = new Map(others.map((person, i) => [person.id, cards[i]?.card]));
+    cardOf.set(speaker.id, card);
+    const people = isJoined ? present.people.flatMap(person => {
+        const theirs = cardOf.get(person.id);
+        return theirs ? [{ ...person, card: theirs }] : [];
+    }) : [];
+    const heard = (/** @type {{ id: bigint, muted: boolean }} */ person) => !person.muted || person.id === speaker.id;
 
-    const jailbreak = preferCharacterJailbreak
-        ? baseChatReplace(character.data?.post_history_instructions?.trim(), names)
-        : '';
-
-    const version = character?.data?.character_version ?? '';
-    const charDepthPrompt = baseChatReplace(character.data?.extensions?.depth_prompt?.prompt?.trim(), names);
-    const charDepthPromptDepth = character.data?.extensions?.depth_prompt?.depth ?? DEPTH_PROMPT_DEPTH_DEFAULT;
-    const charDepthPromptRole = getExtensionPromptRoleByName(character.data?.extensions?.depth_prompt?.role ?? 'system');
-    const creatorNotes = baseChatReplace(character.data?.creator_notes?.trim(), names);
-
-    const description = groupCards ? groupCards.description : baseChatReplace(character.description?.trim(), names);
-    const personality = groupCards ? groupCards.personality : baseChatReplace(character.personality?.trim(), names);
-
-    const scenarioText = chatMetadata?.scenario || character.scenario || '';
-    const scenario = groupCards ? groupCards.scenario : baseChatReplace(scenarioText.trim(), names);
-
-    const exampleDialog = chatMetadata?.mes_example || character.mes_example || '';
-    const mesExamples = groupCards ? groupCards.mesExamples : baseChatReplace(exampleDialog.trim(), names);
-
-    const firstMes = character.first_mes?.trim() || '';
-    const firstMessage = baseChatReplace(firstMes, names);
-
-    const altGreetings = character.data?.alternate_greetings;
-    const alternateGreetings = Array.isArray(altGreetings)
-        ? altGreetings.map(greeting => baseChatReplace(greeting?.trim(), names))
-        : [];
-
+    const fill = (/** @type {unknown} */ text) => baseChatReplace(String(text || '').trim(), names);
+    const definitionTexts = isJoined
+        ? joinedCards(people.filter(person => definitions.of === DEFINITIONS.everyone || heard(person)), definitions, chatMetadata, macroContext)
+        : {
+            description: fill(card.description), personality: fill(card.personality),
+            scenario: fill(chatMetadata?.scenario || card.scenario), mesExamples: fill(chatMetadata?.mes_example || card.mes_example),
+        };
+    const note = depthPromptOf(card, names);
     return {
-        system,
-        mesExamples,
-        description,
-        personality,
-        persona,
-        scenario,
-        jailbreak,
-        version,
-        charDepthPrompt,
-        charDepthPromptDepth,
-        charDepthPromptRole,
-        creatorNotes,
-        firstMessage,
-        alternateGreetings,
+        fields: {
+            ...definitionTexts,
+            system: preferCharacterPrompt ? fill(chatMetadata?.system_prompt || card.data?.system_prompt) : '',
+            jailbreak: preferCharacterJailbreak ? fill(card.data?.post_history_instructions) : '',
+            persona,
+            charDepthPrompt: note.text, charDepthPromptDepth: note.depth, charDepthPromptRole: note.role,
+            creatorNotes: fill(card.data?.creator_notes),
+        },
+        depthPrompts: people.filter(heard).map(person => depthPromptOf(person.card, { ...macroContext, name2: person.name })).filter(prompt => prompt.text),
+        speaker: { character: card, extraBooks: own.extraBooks, tagKeys: own.tagKeys },
     };
 }

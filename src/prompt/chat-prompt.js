@@ -144,7 +144,7 @@ function shouldTrigger(prompt, generationType) {
  * @property {string} [wiFormat]
  * @property {any[]} [prompts]
  * @property {{ identifier: string, enabled: boolean }[]} [promptOrder]
- * @property {string[]} [groupMemberNames]
+ * @property {string[]} [presentNames]
  * @property {import('../name-substitution.js').NameContext} [macroContext]
  * @property {string} [mainApi]
  * @property {any} [settings]
@@ -165,7 +165,7 @@ function shouldTrigger(prompt, generationType) {
  * @property {boolean} [continuePrefill]
  * @property {boolean} [namesInCompletion]
  * @property {boolean} [pinExamples]
- * @property {{ isGroup?: boolean, newChatPrompt?: string, newGroupChatPrompt?: string, continueNudgePrompt?: string, sendIfEmpty?: string, namesBehavior?: string }} [historyOptions]
+ * @property {{ severalPresent?: boolean, newChatPrompt?: string, newGroupChatPrompt?: string, continueNudgePrompt?: string, sendIfEmpty?: string, namesBehavior?: string }} [historyOptions]
  * @property {string} [newExampleChatPrompt]
  */
 
@@ -187,7 +187,7 @@ export async function buildChatCompletionPrompt({
     messages, messageExamples = [], tokenHandler, maxContext, maxTokens,
     squashSystemMessages = false, groupNudgePrompt, impersonationPrompt,
     personaDescription, personaDescriptionPosition, wiFormat = null,
-    prompts = [], promptOrder = [], groupMemberNames = [], macroContext = {},
+    prompts = [], promptOrder = [], presentNames = [], macroContext = {},
     mainApi, settings = {}, source, postProcessing, model, modelList,
     canUseToolsOverride, includeSignatureOverride, toolReasoningModeOverride, includeToolReasoningOverride,
     imageInlining = false, videoInlining = false, audioInlining = false, imageQuality = 'auto', directories,
@@ -203,9 +203,9 @@ export async function buildChatCompletionPrompt({
     const resolvedCanPerformToolCalls = canPerformToolCalls({ type, mainApi, settings, source, postProcessing, model, modelList });
     const chatCompletionSource = source;
     const generationType = String(type || 'normal').toLowerCase().trim();
-    const isGroup = Boolean(historyOptions.isGroup);
+    const severalPresent = Boolean(historyOptions.severalPresent);
 
-    const groupContext = groupMemberNames.length > 0 ? { ...macroContext, group: groupMemberNames.join(', ') } : macroContext;
+    const groupContext = presentNames.length > 0 ? { ...macroContext, group: presentNames.join(', ') } : macroContext;
     const prepare = (/** @type {string|undefined} */ content) => substituteNames(content ?? '', groupContext);
 
     /** @type {PromptRecord[]} */
@@ -403,14 +403,14 @@ export async function buildChatCompletionPrompt({
     };
 
     if (hasHistory) {
-        const newChat = isGroup ? historyOptions.newGroupChatPrompt : historyOptions.newChatPrompt;
+        const newChat = severalPresent ? historyOptions.newGroupChatPrompt : historyOptions.newChatPrompt;
         sections.push({ id: 'history:start', parent: 'history', at: { first: true }, role: 'system', text: substituteNames(newChat ?? '', macroContext), squash: false, part: 'chat_start' });
         const last = working[working.length - 1];
         if (last && last.role === 'assistant' && historyOptions.sendIfEmpty) {
             sections.push({ id: 'history:empty-reply', parent: 'history', order: 1, role: 'user', text: historyOptions.sendIfEmpty, budget: 'drop', priority: -2, part: 'chat_history', squash: true });
         }
         const nudge = collection.find(p => p.identifier === 'group_nudge');
-        if (isGroup && nudge && type !== 'impersonate') {
+        if (severalPresent && nudge && type !== 'impersonate') {
             sections.push({ id: 'history:group-nudge', parent: 'history', order: 2, role: /** @type {any} */ (nudge.role || 'system'), text: nudge.content ?? '', squash: false, part: 'nudge' });
         }
     }

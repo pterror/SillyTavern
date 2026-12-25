@@ -17,8 +17,8 @@ import { createNovelGenerationData } from './novel-generation-data.js';
  * @property {string} name1
  * @property {string} name2
  * @property {object[]} [chat]
- * @property {boolean} [isGroup]
- * @property {string[]} [groupMemberNames]
+ * @property {boolean} [severalPresent]
+ * @property {string[]} [presentNames]
  * @property {string[]} [ephemeralStoppingStrings]
  * @property {{ guidanceScale?: number|null, negativePrompt?: string }} [cfgValues]
  * @property {number} [thisMaxContext] context budget override
@@ -39,13 +39,13 @@ import { createNovelGenerationData } from './novel-generation-data.js';
  * @returns {Promise<{ generate_data: Record<string, any>, droppedEntries: string[], stoppingStrings: string[], bannedTokens: any, bannedStrings: any, logitBias: object }>}
  */
 export async function createTextCompletionParameters(connection, {
-    prompt, type, isImpersonate = false, isContinue = false, name1, name2, chat = [], isGroup = false, groupMemberNames = [],
+    prompt, type, isImpersonate = false, isContinue = false, name1, name2, chat = [], severalPresent = false, presentNames = [],
     ephemeralStoppingStrings = [], cfgValues = {}, thisMaxContext = connection.thisMaxContext, macroContext,
     encodeTokens, encodeTokensByType, novelTokenizerType, koboldFlags = {}, isHorde = false, novelDataTier, presetOrder,
 }) {
     const { mainApi, settings, model, amountGen, maxContext, requestTokenProbabilities, apiServer } = connection;
     const stoppingStringsParams = {
-        namesAsStopStrings: connection.namesAsStopStrings, singleLine: connection.singleLine, name1, name2, chat, isGroup, groupMemberNames,
+        namesAsStopStrings: connection.namesAsStopStrings, singleLine: connection.singleLine, name1, name2, chat, severalPresent, presentNames,
         instructPreset: connection.instructPreset, contextSettings: connection.contextSettings,
         customStoppingStringsRaw: connection.customStoppingStringsRaw, customStoppingStringsMacro: connection.customStoppingStringsMacro,
         ephemeralStoppingStrings, macroContext,

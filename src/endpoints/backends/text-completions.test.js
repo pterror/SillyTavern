@@ -1071,7 +1071,7 @@ async function run() {
         const stopStrings = builtGroup.params.stop ?? builtGroup.params.stopping_strings ?? [];
         assert.ok(Array.isArray(stopStrings) && stopStrings.length > 0, 'stop strings present');
         assert.ok(stopStrings.some(s => s.includes('Zephyr')), 'namesAsStopStrings includes non-responding member');
-        assert.ok(!stopStrings.some(s => s.includes('Nova')), 'groupMemberNames stop strings exclude name2');
+        assert.ok(!stopStrings.some(s => s.includes('Nova')), 'presentNames stop strings exclude name2');
 
         const branchBeforeGroup = await loadBranch(user.store, { group: groupId }, groupChatId);
         const messageCountBeforeGroup = branchBeforeGroup.messages.length;

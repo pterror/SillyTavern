@@ -2225,6 +2225,8 @@
         <template id="NULL_SELECTOR" class="displayNone"></template>
         <div id="export_format_popup" class="list-group" popover="manual">
             <div class="export_format list-group-item" data-format="png">PNG</div>
+            <div class="export_format list-group-item" data-format="webp">WebP</div>
+            <div class="export_format list-group-item" data-format="jpeg">JPEG</div>
             <div class="export_format list-group-item" data-format="json">JSON</div>
         </div>
         <div id="zoomed_avatar_template" class="template_element">
@@ -2561,21 +2563,6 @@
                     </div>
                     <small class="character_name_block_sub_line bogus_folder_hidden_counter"></small>
                     <div class="bogus_folder_avatars_block avatars_inline avatars_inline_small tags tags_inline"></div>
-                </div>
-            </div>
-        </div>
-        <div id="bogus_folder_back_template" class="template_element">
-            <div class="bogus_folder_select bogus_folder_select_back entity_block flex-container wide100p alignitemsflexstart">
-                <div class="avatar flex alignitemscenter textAlignCenter">
-                    <i class="bogus_folder_icon fa-solid fa-xl fa-right-from-bracket fa-flip-horizontal"></i>
-                </div>
-                <div class="bogus_folder_back_placeholder flex alignitemscenter textAlignCenter">
-                    <i class="bogus_folder_icon fa-solid fa-xl fa-right-from-bracket fa-flip-horizontal"></i>
-                </div>
-                <div class="flex-container wide100pLess70px character_select_container height100p alignitemscenter">
-                    <div class="wide100p character_name_block">
-                        <span class="ch_name" data-i18n="Go back">Go back</span>
-                    </div>
                 </div>
             </div>
         </div>
@@ -3014,6 +3001,9 @@
                         </div>
                         <div id="chat_box" class="chat-editor"></div>
                         <div id="rightSendForm" class="alignContentCenter">
+                            <div id="mes_stop_elsewhere" title="Stop the reply another window asked for" data-i18n="[title]Stop the reply another window asked for">
+                                <i class="fa-regular fa-circle-stop"></i>
+                            </div>
                             <div id="mes_stop" title="Abort request" class="mes_stop" data-i18n="[title]Abort request">
                                 <i class="fa-solid fa-circle-stop"></i>
                             </div>

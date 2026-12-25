@@ -311,16 +311,6 @@
     text-decoration-thickness: 2px;
 }
 
-.bogus_folder_select_back .avatar {
-    display: none !important;
-}
-
-.bogus_folder_select_back .bogus_folder_back_placeholder {
-    min-height: calc(var(--mainFontSize)*2);
-    width: var(--avatar-base-width);
-    justify-content: center;
-}
-
 .tag button.tag_remove {
     background: transparent;
     border: 0;

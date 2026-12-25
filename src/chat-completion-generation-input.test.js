@@ -540,12 +540,12 @@ async function run() {
             type: 'normal',
         });
 
-        assert.equal(groupInput.macroContext.isGroup, true, 'macroContext.isGroup');
-        assert.equal(groupInput.historyOptions.isGroup, true, 'historyOptions.isGroup');
+        assert.equal(groupInput.macroContext.severalPresent, true, 'macroContext.severalPresent');
+        assert.equal(groupInput.historyOptions.severalPresent, true, 'historyOptions.severalPresent');
 
         assert.equal(groupInput.name2, 'Nova', 'group: name2 is responding member');
 
-        assert.deepEqual(groupInput.groupMemberNames.slice().sort(), ['Nova', 'Zephyr'], 'groupMemberNames lists all members');
+        assert.deepEqual(groupInput.presentNames.slice().sort(), ['Nova', 'Zephyr'], 'presentNames lists all members');
 
         assert.ok(groupInput.charDescription.includes('Nova is a stoic starship engineer.'), 'charDescription includes Nova');
         assert.ok(groupInput.charDescription.includes('Zephyr is a chaotic weather spirit.'), 'charDescription includes Zephyr');

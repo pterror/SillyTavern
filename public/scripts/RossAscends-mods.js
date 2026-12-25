@@ -28,7 +28,7 @@ import {
     sendOnEnter,
 } from './power-user.js';
 
-import { selected_group, is_group_generating, openGroupById } from './group-chats.js';
+import { openGroupById } from './group-chats.js';
 import { applyTagsOnCharacterSelect } from './tags.js';
 import { debounce } from './utils.js';
 import { oai_settings } from './chat-completion-settings.js';
@@ -312,7 +312,7 @@ function RA_checkOnlineStatus() {
             $('#API-status-top').removeClass('fa-plug-circle-exclamation redOverlayGlow');
             $('#API-status-top').addClass('fa-plug');
 
-            if (!is_send_press && !(selected_group && is_group_generating)) {
+            if (!is_send_press) {
                 $('#send_but').removeClass('displayNone');
                 $('#mes_continue').removeClass('displayNone');
                 $('#mes_impersonate').removeClass('displayNone');

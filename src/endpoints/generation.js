@@ -1,7 +1,7 @@
 import express from 'express';
 import { requireSessionHeader } from '../request-session.js';
 import { promptFailure } from '../damaged.js';
-import { generationEntryOf, handleGenerationDiscard, handleGenerationStop, recordGenerationPersisted, trackGenerationPersist } from '../generation-stop.js';
+import { generationEntryOf, recordGenerationPersisted, trackGenerationPersist } from '../generation-stop.js';
 import { retryPersistReply, storedReplyRemover, unstoredReply } from '../assistant-reply-persist.js';
 import { readReasoningFormat } from '../reply-reasoning.js';
 import { reachedConnectionFor, readSettingsFor, settingsContextOf } from '../settings-reads.js';
@@ -15,6 +15,7 @@ import { generateHorde, hordeJobOf } from './horde.js';
 import { previewNames } from './macros.js';
 import { rawPrompt } from '../raw-prompt.js';
 import { chatContext } from '../chat-request.js';
+import { handleGenerationDiscard, handleGenerationStop, roundOf, startRound } from '../rounds.js';
 import { writeBack } from '../token-count-store.js';
 import { carriedSettings } from './settings.js';
 
@@ -98,11 +99,27 @@ async function generationTarget(request, response, { needsOwner = true } = {}) {
 
 const applyCarriedSettings = carriedSettings('nothing was generated');
 
-router.post('/generate', requireSessionHeader, applyCarriedSettings, async function (request, response) {
+/** @type {import('../rounds.js').Generate} */
+export async function generateTurn(request, response) {
     const target = await generationTarget(request, response);
     if (!target) return;
     request.body.owner_id = target.groupId ?? target.avatar;
-    return GENERATORS[target.api](request, response);
+    await GENERATORS[target.api](request, response);
+}
+
+// The answer is the round's first turn; `X-ST-Turn` says whether others may follow, which `/round` answers.
+router.post('/generate', requireSessionHeader, applyCarriedSettings, async function (request, response) {
+    const turn = await startRound(request, generateTurn).turn(0);
+    turn?.response.answer(response);
+});
+
+// Turn `n` of a round, once it starts, from its beginning; 204 when the round ended before it.
+router.get('/round/:id/:n', async function (request, response) {
+    const round = roundOf(request.params.id, request.user?.profile?.handle);
+    if (!round) return response.status(404).json({ error: 'unknown_round' });
+    const turn = await round.turn(Number(request.params.n));
+    if (!turn) return response.sendStatus(204);
+    turn.response.answer(response);
 });
 
 router.post('/prompt', requireSessionHeader, applyCarriedSettings, async function (request, response) {

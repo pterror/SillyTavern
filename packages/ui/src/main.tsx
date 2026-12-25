@@ -117,6 +117,8 @@ import type { OpenedList, OldPage } from '@st/swipes/page';
 import { LIST_VIEW as SWIPES_LIST_VIEW } from '@st/swipes/protocol';
 import { createSeen } from './swipes-seen.ts';
 import { Activations } from '@st/activations/page';
+import { repliesCompat } from '@st/replies/old-page';
+import type { OldPage as RepliesOldPage } from '@st/replies/old-page';
 import { activationsCompat } from '@st/activations/old-page';
 import type { OpenedPanel, OldPage as ActivationsOldPage } from '@st/activations/page';
 import { listenToButtons as listenToUsageStatsButtons } from '@st/usage-stats/old-page';
@@ -210,6 +212,7 @@ export type StartOptions = {
     currentChat: () => ChatOwner | null;
     swipes: OldPage;
     activations: ActivationsOldPage;
+    replies: RepliesOldPage;
     usageStats: UsageStatsOldPage;
     recentHistory: Omit<RecentHistoryOldPage, 'go' | 'animatedThumbnails'> & {
         // Draws `chat` in the chat tab. Resolves to an error message, or null.
@@ -1369,6 +1372,7 @@ export function start(options: StartOptions) {
         },
         swipes: swipesCompat(setOpenedList),
         activations,
+        replies: repliesCompat(client, options.replies),
         worldbuilding,
         help: {
             // Shows help topic `name` in the help tab. Resolves to an error message, or null.

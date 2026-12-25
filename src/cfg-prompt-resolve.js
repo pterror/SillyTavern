@@ -17,7 +17,7 @@ import { substituteNames } from './name-substitution.js';
  * @typedef {object} GetGuidanceScaleParams
  * @property {number} [chatGuidanceScale]
  * @property {boolean} [groupchatIndividualChars]
- * @property {boolean} [isGroup]
+ * @property {boolean} [severalPresent]
  * @property {CfgSettings} [charaCfg]
  * @property {CfgSettings} [globalCfg]
  */
@@ -35,7 +35,7 @@ export const cfgType = {
 export function getGuidanceScale({
     chatGuidanceScale,
     groupchatIndividualChars = false,
-    isGroup = false,
+    severalPresent = false,
     charaCfg,
     globalCfg,
 } = {}) {
@@ -43,7 +43,7 @@ export function getGuidanceScale({
         return { type: cfgType.chat, value: chatGuidanceScale };
     }
 
-    if (charaCfg && (!isGroup || groupchatIndividualChars) && charaCfg.guidance_scale !== 1) {
+    if (charaCfg && (!severalPresent || groupchatIndividualChars) && charaCfg.guidance_scale !== 1) {
         return { type: cfgType.chara, value: charaCfg.guidance_scale };
     }
 

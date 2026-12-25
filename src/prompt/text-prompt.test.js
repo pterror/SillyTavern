@@ -12,6 +12,8 @@ import { contextWithStoryPrompts } from '../settings-model/story-string.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const { buildTextCompletionPrompt } = await import('./text-prompt.js');
+const { definitionsOf } = await import('../character-card-fields.js');
+const { presentIn } = await import('../present.js');
 const { PromptOverBudgetError } = await import('./model.js');
 const stores = await import('../user-stores.js');
 const { loadEngine } = await import('../../engine/load.js');
@@ -82,12 +84,20 @@ const injects = {
     'ext-none': { value: 'Page none.', position: -1, depth: 0, scan: false, role: 0 },
 };
 
+/** @param {Record<string, any>} given */
+async function withDefinitions({ avatar, ...given }) {
+    const { lib } = await stores.userStore(directories);
+    const { name1, chatMetadata, personaDescription } = given;
+    const { fields } = await definitionsOf(lib, await presentIn(lib, { avatar }), { chatMetadata, personaDescription, macroContext: { name1 } });
+    return { ...given, avatar, fields };
+}
+
 /**
  * @param {Record<string, any>} [overrides]
- * @returns {any}
+ * @returns {Promise<any>}
  */
 function input(overrides = {}) {
-    return {
+    return withDefinitions({
         type: 'normal', name1: 'User', name2: 'Aria', directories, avatar: 'aria.png', chatMetadata: {}, chat,
         thisMaxContext: 100000, countTokens: async (/** @type {string} */ text) => text.length,
         encodeTokens: (/** @type {string} */ text) => Array.from(text).map(c => /** @type {number} */ (c.codePointAt(0))),
@@ -96,7 +106,7 @@ function input(overrides = {}) {
         contextSettings: { example_separator: '***', chat_start: '' }, instructPreset: plain,
         settings: { type: 'ooba' }, model: 'm', isDryRun: true,
         ...overrides,
-    };
+    });
 }
 
 const CASES = {
@@ -133,12 +143,12 @@ const EXPECTED = {
 
 for (const [name, overrides] of Object.entries(CASES)) {
     test(`builds the text completion prompt for ${name}`, async () => {
-        assert.equal((await buildTextCompletionPrompt(input(overrides))).combinedPrompt, EXPECTED[name]);
+        assert.equal((await buildTextCompletionPrompt(await input(overrides))).combinedPrompt, EXPECTED[name]);
     });
 }
 
 test('names the reply per template, forced by a non-user bias, NovelAI or forceName2Override', async () => {
-    const build = async (/** @type {Record<string, any>} */ overrides) => (await buildTextCompletionPrompt(input({ instructPreset: { ...plain, name_reply: false }, ...overrides }))).combinedPrompt;
+    const build = async (/** @type {Record<string, any>} */ overrides) => (await buildTextCompletionPrompt(await input({ instructPreset: { ...plain, name_reply: false }, ...overrides }))).combinedPrompt;
     assert.ok((await build({ instructPreset: plain })).endsWith('Any danger?\nAria:'));
     assert.ok((await build({})).endsWith('Any danger?'), 'unnamed reply continues the last line');
     assert.ok((await build({ userPromptBias: 'Well,' })).endsWith('Any danger? Well,'), 'userPromptBias appended after a space');
@@ -147,32 +157,32 @@ test('names the reply per template, forced by a non-user bias, NovelAI or forceN
 });
 
 test('adds the alignment message only to an instruct chat not starting with the user', async () => {
-    const opened = await buildTextCompletionPrompt(input({ instructPreset: alpaca, instructUserAlignmentMessage: 'Let us begin.' }));
+    const opened = await buildTextCompletionPrompt(await input({ instructPreset: alpaca, instructUserAlignmentMessage: 'Let us begin.' }));
     assert.ok(opened.combinedPrompt.includes('Aria.### FirstIn:User: Let us begin.### First:Aria: Hello there!'), opened.combinedPrompt);
-    const startsWithUser = await buildTextCompletionPrompt(input({ instructPreset: alpaca, instructUserAlignmentMessage: 'Let us begin.', chat: chat.slice(1) }));
+    const startsWithUser = await buildTextCompletionPrompt(await input({ instructPreset: alpaca, instructUserAlignmentMessage: 'Let us begin.', chat: chat.slice(1) }));
     assert.ok(!startsWithUser.combinedPrompt.includes('Let us begin.'));
 });
 
 test('drops examples before the oldest history over the budget', async () => {
-    const full = (await buildTextCompletionPrompt(input())).combinedPrompt;
+    const full = (await buildTextCompletionPrompt(await input())).combinedPrompt;
     const lastExample = '***\nUser: Who?\nAria: Aria.\n';
     const allExamples = '***\nUser: Hi.\nAria: Welcome.\n' + lastExample;
-    assert.equal((await buildTextCompletionPrompt(input({ thisMaxContext: full.length - 1 }))).combinedPrompt, full.replace(lastExample, ''));
+    assert.equal((await buildTextCompletionPrompt(await input({ thisMaxContext: full.length - 1 }))).combinedPrompt, full.replace(lastExample, ''));
     assert.equal(
-        (await buildTextCompletionPrompt(input({ thisMaxContext: full.length - allExamples.length - 1 }))).combinedPrompt,
+        (await buildTextCompletionPrompt(await input({ thisMaxContext: full.length - allExamples.length - 1 }))).combinedPrompt,
         full.replace(allExamples, '').replace('Aria: Hello there!\n', ''),
     );
-    await assert.rejects(buildTextCompletionPrompt(input({ thisMaxContext: 40 })), PromptOverBudgetError);
+    await assert.rejects(buildTextCompletionPrompt(await input({ thisMaxContext: 40 })), PromptOverBudgetError);
 });
 
 test('fits a prompt exactly at the budget', async () => {
-    const full = (await buildTextCompletionPrompt(input())).combinedPrompt;
-    assert.equal((await buildTextCompletionPrompt(input({ thisMaxContext: full.length }))).combinedPrompt, full);
+    const full = (await buildTextCompletionPrompt(await input())).combinedPrompt;
+    assert.equal((await buildTextCompletionPrompt(await input({ thisMaxContext: full.length }))).combinedPrompt, full);
 });
 
 test('itemizes each part as built, including post-history instructions', async () => {
     const postHistory = 'Stay in character.';
-    const result = await buildTextCompletionPrompt(input({
+    const result = await buildTextCompletionPrompt(await input({
         sysPromptEnabled: true, sysPromptContent: 'You are Aria.', sysPromptPostHistory: postHistory, tokenPadding: 64,
         settings: { type: 'ooba', temp: 0.7 }, presetNames: 'Simple, Formatting',
     }));
@@ -190,7 +200,7 @@ test('itemizes each part as built, including post-history instructions', async (
 
 test('omits world info and author\'s note with skipWorldInfoAndNote', async () => {
     const withLore = CASES['lore all positions + note in chat'];
-    assert.equal((await buildTextCompletionPrompt(input({ ...withLore, skipWorldInfoAndNote: true }))).combinedPrompt, EXPECTED.plain);
+    assert.equal((await buildTextCompletionPrompt(await input({ ...withLore, skipWorldInfoAndNote: true }))).combinedPrompt, EXPECTED.plain);
 });
 
 test('fills user macros in history from each message scope', async () => {
@@ -200,12 +210,12 @@ test('fills user macros in history from each message scope', async () => {
         { name: 'Aria', mes: 'A model wrote {{user}}.', is_user: false, extra: { api: 'openai' } },
         { name: 'User', mes: 'And {{char}}?', is_user: true, extra: {} },
     ];
-    const { combinedPrompt } = await buildTextCompletionPrompt(input({ chat: written, macroPersonas: { 'sam.png': { name: 'Sam' } } }));
+    const { combinedPrompt } = await buildTextCompletionPrompt(await input({ chat: written, macroPersonas: { 'sam.png': { name: 'Sam' } } }));
     assert.ok(combinedPrompt.endsWith('Aria: Welcome, User.\nSam: I am Sam, I rolled {{roll:d20}}.\nDepth note: Aria is tired.\nAria: A model wrote {{user}}.\nUser: And Aria?\nAria:'), combinedPrompt);
 });
 
 test('unset last_output_sequence falls back to output_sequence; empty sends no sequence', async () => {
-    const build = async (/** @type {string|undefined} */ last_output_sequence) => (await buildTextCompletionPrompt(input({
+    const build = async (/** @type {string|undefined} */ last_output_sequence) => (await buildTextCompletionPrompt(await input({
         instructPreset: { ...alpaca, last_output_sequence }, instructWrap: false,
     }))).combinedPrompt;
     const notSet = await build(undefined);

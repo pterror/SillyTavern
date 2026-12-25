@@ -3,12 +3,9 @@ import { getVersion, delay, Cache, tryParse } from '../util.js';
 import { promptFailure } from '../damaged.js';
 import { connectionSecret } from './secrets.js';
 import { buildRawActionKoboldRequest } from './backends/kobold.js';
-import { generateTurnOf, textCompletionQuietInput } from '../page-writes.js';
-import { storeUserMessage } from '../stored-messages.js';
-import { persistAssistantReply, unstoredReply } from '../assistant-reply-persist.js';
-import { readReasoningFormat, readReplyFinishSettings } from '../reply-reasoning.js';
-import { startItemizing } from '../prompt-itemization.js';
-import { chatContext } from '../chat-request.js';
+import { textCompletionQuietInput } from '../page-writes.js';
+import { persistAssistantReply } from '../assistant-reply-persist.js';
+import { isChatTurn, openReplyTurn, pendingReplyOf } from '../reply-turn.js';
 import { generationIdFor, onGenerationStop, withGenerationStop } from '../generation-stop.js';
 import { chosenSecretFor, settingsContextOf } from '../settings-reads.js';
 import { connectionFor } from '../connection.js';
@@ -231,60 +228,6 @@ async function cancelHordeJob(jobId, agent) {
 }
 
 /**
- * @param {import('express').Request} request
- * @param {import('express').Response} response
- * @returns {Promise<{ body: object, rawActionPersist: object|null, secretId: string|null }>}
- */
-async function buildRawActionHordePayload(request, response) {
-    const {
-        character_avatar: characterAvatar, group_id: groupId,
-        type = 'normal',
-    } = request.body;
-    const isImpersonate = type === 'impersonate';
-    const isContinue = type === 'continue';
-    const isSwipe = type === 'swipe' || type === 'regenerate';
-
-    const directories = request.user.directories;
-    const chat = await chatContext(request, { avatar: characterAvatar, group: groupId });
-    if (!chat) throw new Error(groupId ? `Group not found: ${groupId}` : `Character not found: ${characterAvatar}`);
-    const turn = await generateTurnOf(response, chat, request.body);
-    if (!turn) return null;
-    const { nodeId, userMessageText, userMessageExtra, quiet, responseLength, skipWorldInfoAndNote, forceName2 } = turn;
-
-    const built = await buildRawActionKoboldRequest(directories, {
-        request, characterAvatar, groupId, chat, nodeId,
-        type, isImpersonate, isContinue, isSwipe, userMessageText, userMessageExtra, responseLength, skipWorldInfoAndNote, forceName2,
-        macroExtras: { isHorde: true, ...textCompletionQuietInput(quiet) },
-    });
-
-    const skipPersistence = isImpersonate || type === 'quiet';
-    let replyAnchorNodeId = built.anchorNodeId;
-    const userMessage = turn.userMessage;
-    if (!skipPersistence && typeof userMessageText === 'string') {
-        const userNodeId = await storeUserMessage(response, {
-            chat, anchorNodeId: built.anchorNodeId, ref: request.body.user_message_ref,
-            message: userMessage,
-        });
-        if (!userNodeId) return null;
-        replyAnchorNodeId = userNodeId;
-    }
-    const continuesUserMessage = isContinue && replyAnchorNodeId !== built.anchorNodeId;
-    if (!skipPersistence) chat.session.actor();
-    const rawActionPersist = !skipPersistence
-        ? {
-            chat, anchorNodeId: replyAnchorNodeId, name2: built.name2, isSwipe, isContinue, anchorContent: continuesUserMessage ? userMessage : built.anchorContent,
-            itemization: startItemizing(built.itemize),
-            countText: built.countText,
-            finish: await readReplyFinishSettings(directories, { mainApi: 'koboldhorde', avatar: characterAvatar, groupId, name1: built.name1, name2: built.name2 }),
-        }
-        : unstoredReply(await readReasoningFormat(directories, { avatar: characterAvatar, groupId }));
-
-    const settingsContext = await settingsContextOf(directories, { avatar: characterAvatar, groupId, chat, nodeId, request });
-    const connection = connectionFor(directories, settingsContext);
-    return { body: hordeJobOf(built.params.prompt, built.params, connection), rawActionPersist, secretId: connection.secret };
-}
-
-/**
  * Horde job body: the prompt, the Kobold params Horde accepts, and the worker filters.
  * @param {string} prompt
  * @param {Record<string, any>} koboldParams
@@ -429,18 +372,24 @@ export const generateHorde = withGenerationStop(async (request, response) => {
     const warnings = [];
     /** @type {string | null} the stored secret the settings choose, read where the turn is built */
     let secretId = null;
-    if (request.body.owner_id && (request.body.character_avatar || request.body.group_id)) {
+    if (isChatTurn(request.body)) {
+        const { directories } = request.user;
+        const turn = await openReplyTurn(request, response);
+        if (!turn) return;
+        const { characterAvatar, groupId, chat, nodeId } = turn.prompt;
+        let built;
         try {
-            const built = await buildRawActionHordePayload(request, response);
-            request.body = built.body;
-            secretId = built.secretId;
-            rawActionPersist = built.rawActionPersist
-                ? { ...built.rawActionPersist, warnings, generationStop: response.locals.generationStop }
-                : null;
+            built = await buildRawActionKoboldRequest(directories, { ...turn.prompt, macroExtras: { isHorde: true, ...textCompletionQuietInput(turn.quiet) } });
         } catch (error) {
             console.error('Failed to build raw-action Horde request:', error);
-            return response.status(400).send({ error: true, message: await promptFailure(request.user.directories, error) });
+            return response.status(400).send({ error: true, message: await promptFailure(directories, error) });
         }
+        warnings.push(...built.warnings);
+        rawActionPersist = await pendingReplyOf(request, response, turn, built, { mainApi: 'koboldhorde' }, warnings);
+        if (!rawActionPersist) return;
+        const connection = connectionFor(directories, await settingsContextOf(directories, { avatar: characterAvatar, groupId, chat, nodeId, request }));
+        secretId = connection.secret;
+        request.body = hordeJobOf(built.params.prompt, built.params, connection);
     }
 
     const apiKey = connectionSecret(request.user.directories, secretId ?? chosenSecretFor(request.user.directories, await settingsContextOf(request.user.directories, { request }))) || ANONYMOUS_KEY;

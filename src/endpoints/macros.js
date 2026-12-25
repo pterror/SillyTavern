@@ -2,12 +2,12 @@ import express from 'express';
 import { requireSessionHeader } from '../request-session.js';
 
 import { chatContext } from '../chat-request.js';
-import { characterAbout, resolveSpeakers } from '../macro-scope.js';
+import { presentIn } from '../present.js';
 import { knownPersona, scopedContext } from '../message-scope.js';
 import { baseChatReplace, substituteNames } from '../name-substitution.js';
 import { readSettingsFor, settingsContextOf } from '../settings-reads.js';
 import { personaRecordsOf } from '../persona-records.js';
-import { storeRoute } from '../user-stores.js';
+import { storeRoute, userStore } from '../user-stores.js';
 import { carriedSettings } from './settings.js';
 import { nameMacroOf, nameMacrosIn } from '../../public/scripts/name-macros.js';
 
@@ -54,6 +54,16 @@ export async function previewNames(request, body = request.body ?? {}, { withCha
 }
 
 /**
+ * Text shown for a character mention: `creator_notes`, else `description`.
+ * @param {Record<string, any> | null | undefined} card
+ * @returns {string}
+ */
+function characterAbout(card) {
+    const notes = String(card?.data?.creator_notes ?? card?.creatorcomment ?? '').trim();
+    return notes || String(card?.data?.description ?? card?.description ?? '').trim();
+}
+
+/**
  * Names for a character or group, using `chat`'s settings when given. `name2`: the speaker (null: the user);
  * `persona`: null for the chat's current persona.
  * @param {import('../users.js').UserDirectoryList} directories
@@ -61,26 +71,26 @@ export async function previewNames(request, body = request.body ?? {}, { withCha
  * @returns {Promise<ScopeNames>}
  */
 export async function scopeNamesOf(directories, { avatar, groupId, chat = null, at = null, name2: speaker = null, persona = null }) {
-    const speakers = await resolveSpeakers(directories, { avatar, groupId }, { namesOnly: true, shown: true });
+    const { lib } = await userStore(directories);
+    const present = await presentIn(lib, { avatar, groupId }, { shown: true });
     const settingsContext = await settingsContextOf(directories, { avatar, groupId, chat, nodeId: at });
     const { username, persona: userAvatar } = /** @type {Record<string, any>} */ (readSettingsFor(directories, settingsContext, ['username', 'persona']));
     const name1 = typeof username === 'string' && username !== '' ? username : 'User';
-    const own = { name1, name2: speakers.name2, isGroup: groupId !== null, groupMembers: speakers.groupMembers };
+    const own = { name1, name2: present.speaker?.name ?? present.title, severalPresent: present.several, presentNames: present.people.map(person => person.name).filter(Boolean) };
     const personas = personaRecordsOf(directories);
     const names = scopedContext(own, { speaker: typeof speaker === 'string' ? speaker : null, persona }, personas);
     const personaAvatar = knownPersona(personas, persona) ?? userAvatar;
-    /** @param {Record<string, any> | null | undefined} card */
-    const aboutOf = card => baseChatReplace(characterAbout(card), { ...names, name2: card?.name || undefined }) ?? '';
-    const member = speakers.memberCards.find(card => card.name === names.name2);
-    const character = member ?? speakers.character;
-    const members = (groupId !== null ? speakers.memberCards : speakers.character ? [{ ...speakers.character, avatar }] : [])
-        .map(card => ({ avatar: String(card.avatar ?? ''), name: String(card.name ?? ''), about: aboutOf(card) }));
-    const charNamesGroup = groupId !== null && avatar === null && typeof speaker !== 'string';
+    const shown = present.speaker && !present.people.some(person => person.id === present.speaker?.id) ? [...present.people, present.speaker] : present.people;
+    const cards = shown.length ? await lib.cardsWith(shown.map(person => person.id), ['creator_notes', 'description'], { shown: true }) : [];
+    const abouts = new Map(shown.map((person, i) => [person.id, baseChatReplace(characterAbout(cards[i]?.card), { ...names, name2: person.name || undefined }) ?? '']));
+    const character = present.people.find(person => person.name === names.name2) ?? present.speaker;
+    const members = present.people.map(({ id, avatar: theirs, name }) => ({ avatar: theirs, name, about: abouts.get(id) ?? '' }));
+    const charIsTitle = present.speaker === null && typeof speaker !== 'string';
     return {
         names,
         about: {
             user: baseChatReplace(personas[personaAvatar]?.description?.trim(), { ...names, name2: character?.name || undefined }) ?? '',
-            char: charNamesGroup ? members : aboutOf(character),
+            char: charIsTitle ? members : character ? abouts.get(character.id) ?? '' : '',
             group: members,
         },
     };

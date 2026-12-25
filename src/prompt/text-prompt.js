@@ -1,11 +1,9 @@
 import { getBiasStrings, formatMessageHistoryItem, lastPromptLineParts } from '../prompt-line-formatting.js';
-import { getCharacterCardFields, getGroupCharacterDepthPrompts } from '../character-card-fields.js';
 import { buildCoreChat, finalizeCoreChatMessage } from '../core-chat-build.js';
 import { createReasoningFoldState, foldReasoningIntoMessage, isReasoningLimitReached } from '../reasoning-fold.js';
 import { getGuidanceScale, adjustMaxContextForCfg } from '../cfg-prompt-resolve.js';
 import { parseDecorators } from '../world-info/decorators.js';
 import { activateWorldInfoEntries } from '../world-info/activation.js';
-import { entryFilterContextOf } from '../world-info/entry-filter-context.js';
 import { buildActivationRecord } from '../world-info/activation-record.js';
 import { userStore } from '../user-stores.js';
 import { bucketActivatedEntries } from '../world-info/result-bucketing.js';
@@ -40,7 +38,7 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {boolean} [isImpersonate]
  * @property {boolean} [isContinue]
  * @property {boolean} [isSwipe]
- * @property {boolean} [isGroup]
+ * @property {boolean} [severalPresent]
  * @property {boolean} [isDryRun]
  * @property {boolean} [canUseTools]
  * @property {string} [quiet_prompt]
@@ -51,11 +49,16 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {string} [name2]
  * @property {import('../users.js').UserDirectoryList} directories
  * @property {string} [avatar]
- * @property {string} [groupId]
+ * @property {string} [speaker] avatar of the character replying; with several present, only their own reasoning is added
+ * @property {import('../character-card-fields.js').CharacterCardFields} fields
+ * @property {import('../character-card-fields.js').DepthPrompt[]} [depthPromptsOfPresent]
+ * @property {(trigger: string) => { trigger: string, characterFilename?: string, characterTags?: string[] }} [entryFilterContext]
  * @property {boolean} [preferCharacterPrompt]
  * @property {boolean} [preferCharacterJailbreak]
  * @property {string} [personaDescription]
  * @property {object} [chatMetadata]
+ * @property {string|null} [resolvedNodeId]
+ * @property {boolean} [chatResolutionAmbiguous] no message was named and the tab isn't at the chat's start
  * @property {object[]} chat
  * @property {object|null} [sentMessage]
  * @property {Readonly<Record<string, { name?: unknown }>>} [macroPersonas] by avatar, from `personaRecordsOf`; resolves
@@ -118,7 +121,7 @@ const DEPTH_ROLE_ORDER = { [extension_prompt_roles.ASSISTANT]: 0, [extension_pro
  * @property {string} [customStoppingStringsRaw]
  * @property {boolean} [customStoppingStringsMacro]
  * @property {string[]} [ephemeralStoppingStrings]
- * @property {string[]} [groupMemberNames]
+ * @property {string[]} [presentNames]
  * @property {string} [bannedTokensRaw]
  * @property {string} [globalBannedTokensRaw]
  * @property {boolean} [sendBannedTokens]
@@ -201,11 +204,11 @@ function novelInstruction(text, braced) {
 
 export async function buildTextCompletionPrompt(input) {
     const {
-        type, isImpersonate = false, isContinue = false, isSwipe = false, isGroup = false, isDryRun = false,
+        type, isImpersonate = false, isContinue = false, isSwipe = false, severalPresent = false, isDryRun = false,
         canUseTools = false, quiet_prompt: quietPromptAsGiven, quietToLoud = false, quietName,
         generationTrigger = GENERATION_TYPE_TRIGGERS.includes(type) ? type : 'normal',
         name1 = '', name2 = '',
-        directories, avatar, groupId, preferCharacterPrompt = false, preferCharacterJailbreak = false,
+        directories, avatar, speaker, fields, depthPromptsOfPresent = [], entryFilterContext = trigger => ({ trigger }), preferCharacterPrompt = false, preferCharacterJailbreak = false,
         personaDescription, chatMetadata = {}, chat, sentMessage = null, textareaText = '', userPromptBias = '',
         forceName2Override = false, skipWorldInfoAndNote = false,
         reasoningAddToPrompts = false, reasoningMaxAdditions = 999999, reasoningPrefix = '', reasoningSeparator = '', reasoningSuffix = '',
@@ -222,7 +225,7 @@ export async function buildTextCompletionPrompt(input) {
         sysPromptPostHistory = '',
         mainApi, naiPreamble = '', chatStart = '',
         namesAsStopStrings = false, singleLine = false, customStoppingStringsRaw, customStoppingStringsMacro = false,
-        ephemeralStoppingStrings = [], groupMemberNames = [],
+        ephemeralStoppingStrings = [], presentNames = [],
         bannedTokensRaw = '', globalBannedTokensRaw = '', sendBannedTokens = false, logitBiasEntries = [],
         settings = {}, presetNames = null, model,
         koboldFlags = {}, isHorde = false, apiServer, novelDataTier, presetOrder,
@@ -235,12 +238,8 @@ export async function buildTextCompletionPrompt(input) {
     if (mainApi === 'novel' && typeof novelTokenizerType !== 'string') throw new Error('buildTextCompletionPrompt: novelTokenizerType is required for novel');
 
     /** @type {import('../name-substitution.js').NameContext} */
-    const macroContext = { name1, name2, isGroup, groupMembers: groupMemberNames };
+    const macroContext = { name1, name2, severalPresent, presentNames };
     const { messageBias, promptBias, isUserPromptBias } = getBiasStrings({ textareaText, type, chat, userPromptBias, macroContext });
-
-    const fields = await getCharacterCardFields(directories, {
-        avatar, groupId, preferCharacterPrompt, preferCharacterJailbreak, personaDescription, chatMetadata, macroContext,
-    });
 
     const substitute = (/** @type {string} */ text) => substituteNames(text, macroContext);
     const quiet_prompt = quietPromptAsGiven ? novelInstruction(substitute(quietPromptAsGiven), mainApi === 'novel' && !quietToLoud) : quietPromptAsGiven;
@@ -258,8 +257,7 @@ export async function buildTextCompletionPrompt(input) {
     const reasoningConfig = { addToPrompts: reasoningAddToPrompts, maxAdditions: reasoningMaxAdditions, reasoningPrefix, reasoningSeparator, reasoningSuffix, macroContext };
     for (let i = coreChat.length - 1; i >= 0; i--) {
         const isPrefix = isContinue && i === coreChat.length - 1;
-        const isOtherGroupMember = isGroup && coreChat[i].name !== name2;
-        if (!isOtherGroupMember) {
+        if (!severalPresent || coreChat[i].original_avatar === speaker) {
             const reasoning = reasoningOf(coreChat[i].extra);
             const duration = coreChat[i].extra?.reasoning_duration ?? null;
             const { content, state } = foldReasoningIntoMessage(reasoningState, coreChat[i].mes, reasoning, isPrefix, duration, reasoningConfig);
@@ -269,7 +267,7 @@ export async function buildTextCompletionPrompt(input) {
         if (isReasoningLimitReached(reasoningState, { addToPrompts: reasoningAddToPrompts, maxAdditions: reasoningMaxAdditions })) break;
     }
 
-    const cfgGuidanceScale = getGuidanceScale({ chatGuidanceScale, groupchatIndividualChars, isGroup, charaCfg, globalCfg });
+    const cfgGuidanceScale = getGuidanceScale({ chatGuidanceScale, groupchatIndividualChars, severalPresent, charaCfg, globalCfg });
     const { thisMaxContext, negativePrompt, positivePrompt } = await adjustMaxContextForCfg({
         cfgGuidanceScale, thisMaxContext: input.thisMaxContext, countTokens,
         chatMetadataPrompts, charaCfg, globalCfg, promptCombine, promptSeparator, promptInsertionDepth, macroContext,
@@ -299,7 +297,7 @@ export async function buildTextCompletionPrompt(input) {
     const { activatedEntries, trace } = await activateWorldInfoEntries(decoratedCandidates, chatForWI, {
         maxContext: thisMaxContext, globals: worldInfoGlobals,
         globalScanData, macroContext, countTokens, random: worldInfoRandom, chatMetadata, isDryRun,
-        entryFilterContext: await entryFilterContextOf(directories, avatar, generationTrigger), additionalScanInjects: scanInjects.map(([, text]) => text),
+        entryFilterContext: entryFilterContext(generationTrigger), additionalScanInjects: scanInjects.map(([, text]) => text),
     });
     const activations = isDryRun || !directories ? null : await buildActivationRecord(trace, {
         messages: scannedMessages,
@@ -311,7 +309,7 @@ export async function buildTextCompletionPrompt(input) {
     const rawExampleBlocks = exampleBlocks(fields.mesExamples, lore.worldInfoExamples, {
         macroContext,
     });
-    const formattedExampleBlocks = formatInstructModeExampleBlocks(rawExampleBlocks, name1, name2, { instructPreset, contextSettings, isGroup, macroContext }).map(block => block.join(''));
+    const formattedExampleBlocks = formatInstructModeExampleBlocks(rawExampleBlocks, name1, name2, { instructPreset, contextSettings, severalPresent, macroContext }).map(block => block.join(''));
     const mesExamples = formattedExampleBlocks.join('');
     // Matches upstream: with instruct off, each raw example block starts with `example_separator`.
     const separatorHeading = contextSettings.example_separator ? `${substituteNames(contextSettings.example_separator, macroContext)}\n` : '';
@@ -335,13 +333,12 @@ export async function buildTextCompletionPrompt(input) {
         compose: storyStringText({ position: storyStringPosition, instructPreset, contextSettings, name1, name2, macroContext }),
     };
 
-    const groupDepthPrompts = isGroup && hasCharacterOrGroup ? await getGroupCharacterDepthPrompts(directories, groupId, avatar, macroContext) : [];
     const entries = positionedEntries({
         injections: chatInjections(chatMetadata), authorsNote, anBefore: lore.anBefore, anAfter: lore.anAfter,
         personaDescription, personaDescriptionPosition, personaDescriptionDepth, personaDescriptionRole,
         worldInfoDepth: lore.worldInfoDepth,
         storyStringAtDepth: storyStringAtDepth ? storyString : null, storyStringDepth, storyStringRole,
-        groupDepthPrompts,
+        depthPromptsOfPresent,
         characterDepthPrompt: hasCharacterOrGroup ? { text: fields.charDepthPrompt || '', depth: fields.charDepthPromptDepth, role: fields.charDepthPromptRole } : null,
         substitute,
     });
@@ -417,7 +414,7 @@ export async function buildTextCompletionPrompt(input) {
     const forceName = Boolean((promptBias && !isUserPromptBias) || mainApi === 'novel' || forceName2Override);
     const lastLine = lastPromptLineParts({
         quiet_prompt, name1, name2, quietToLoud, type, quietName, isImpersonate, promptBias, forceName,
-        isContinue, isGroup, instructPreset, macroContext,
+        isContinue, severalPresent, instructPreset, macroContext,
     });
     const trimNewline = type !== 'continue' && instructWrap && type !== 'quiet';
     const lastLineAt = /** @type {import('./model.js').Position} */ (continuedShifted ? { fromEnd: 1 } : { last: true });
@@ -441,13 +438,13 @@ export async function buildTextCompletionPrompt(input) {
     if (addUserAlignment && !firstChatItemIsUser(collected)) {
         const alignment = formatMessageHistoryItem(
             { name: name1, mes: substituteNames(instructUserAlignmentMessage, macroContext), is_user: true },
-            force_output_sequence.FIRST, { isGroup, name1, name2, instructPreset, macroContext },
+            force_output_sequence.FIRST, { severalPresent, name1, name2, instructPreset, macroContext },
         );
         collected = [...collected, { id: 'alignment', parent: 'history', at: { first: true }, text: alignment, part: 'injections' }];
     }
 
     const { root } = place(collected);
-    const formatContext = { isGroup, name1, name2, instructPreset, macroContext };
+    const formatContext = { severalPresent, name1, name2, instructPreset, macroContext };
     const formatMessage = (/** @type {Section} */ section, inner, variant) => {
         const item = {
             name: section.name, mes: inner, is_user: section.role === 'user', force_avatar: section.data?.forceAvatar,
@@ -497,7 +494,7 @@ export async function buildTextCompletionPrompt(input) {
         namesAsStopStrings, singleLine, customStoppingStringsRaw, customStoppingStringsMacro,
         bannedTokensRaw, globalBannedTokensRaw, sendBannedTokens, logitBiasEntries, textType: input.textType, connection: input.connection,
     }, {
-        prompt: combinedPrompt, type, isImpersonate, isContinue, name1, name2, chat, isGroup, groupMemberNames, ephemeralStoppingStrings,
+        prompt: combinedPrompt, type, isImpersonate, isContinue, name1, name2, chat, severalPresent, presentNames, ephemeralStoppingStrings,
         cfgValues: { guidanceScale: cfgGuidanceScale, negativePrompt: negativePrompt?.value }, thisMaxContext, macroContext,
         encodeTokens, encodeTokensByType, novelTokenizerType, koboldFlags, isHorde, novelDataTier, presetOrder,
     });

@@ -1,4 +1,6 @@
 import { storedForm } from './chat-engine.js';
+import { avatarRefString } from './avatar-refs.js';
+import { TYPE } from './library-codes.js';
 import { sentMacroValues } from './message-macros.js';
 import { appendUnderStart } from './pending-first-message.js';
 import { isGenerationDiscarded, recordGenerationPersisted, trackGenerationPersist } from './generation-stop.js';
@@ -518,24 +520,51 @@ const REPLIED = Object.freeze({ key: 'tainted', value: true });
 /** @type {import('./message-authorship.js').MessageWriter} */
 const MODEL = Object.freeze({ origin: 'model' });
 
+/**
+ * Who said the reply; in a chat that is its speaker's own, the chat says it.
+ * @param {{ chat: import('./chat-request.js').ChatContext, name2: string, speaker?: string | null }} pending
+ */
+function spokenBy({ chat, name2, speaker = null }) {
+    if (speaker === null || speaker === chat.treeSpeaker?.avatar) return { name: name2 };
+    return { name: name2, original_avatar: speaker, force_avatar: avatarRefString(TYPE.character, speaker) };
+}
+
+/**
+ * @param {{ round?: { id: number } | null }} pending
+ * @returns {{ gen_id?: number }} the round the reply belongs to, by which it is generated again as a whole
+ */
+const roundOf = ({ round }) => (round ? { gen_id: round.id } : {});
+
+/**
+ * Who stores the reply, whose tab goes to it, unless the tab has gone to another chat since.
+ * @param {import('./chat-request.js').ChatContext} chat
+ * @returns {Promise<import('./chat-engine.js').Actor>}
+ */
+async function storingActor({ store, tree, session }) {
+    const actor = session.actor();
+    const at = actor.session ? await store.chats.pointer(actor.session) : null;
+    return at === null || at.tree === tree ? actor : { user: actor.user, session: null };
+}
+
 /** @returns {Promise<StoredReply|{error: string}|null>} */
 async function storeReply(pending, generatedText) {
-    const { chat, anchorNodeId, name2, isSwipe, isContinue, anchorContent } = pending;
+    const { chat, anchorNodeId, isSwipe, isContinue, anchorContent } = pending;
     if (!generatedText) {
         return null;
     }
-    const { store, tree, treeSpeaker, session } = chat;
+    const { store, tree, treeSpeaker } = chat;
+    const actor = await storingActor(chat);
     const changes = [...(Array.isArray(chat.replyChanges) ? chat.replyChanges : []), REPLIED];
     const writer = (await chat.writer?.('model')) ?? MODEL;
 
     const times = generationTimes(pending);
     const finished = finishReply(pending, generatedText, pending.completion);
-    Object.assign(finished.extra, await generatedBy(pending));
+    Object.assign(finished.extra, await generatedBy(pending), isContinue ? {} : roundOf(pending));
     const activations = activationsOf(pending);
     if (activations) /** @type {Record<string, unknown>} */ (finished.extra).activations = activations;
     await storeReplyImages(pending, /** @type {Record<string, unknown>} */ (finished.extra));
     const title = typeof pending.title === 'string' ? pending.title : '';
-    const replyContent = { name: name2, is_user: false, mes: finished.mes, title, extra: { ...finished.extra }, send_date: Date.now(), ...times };
+    const replyContent = { ...spokenBy(pending), is_user: false, mes: finished.mes, title, extra: { ...finished.extra }, send_date: Date.now(), ...times };
 
     if (isContinue && anchorNodeId === null && chat.pendingFirstMessage && anchorContent) {
         const mes = finished.mes;
@@ -553,7 +582,7 @@ async function storeReply(pending, generatedText) {
         const mes = finished.mes;
         const extra = { ...(anchorContent.extra && typeof anchorContent.extra === 'object' ? anchorContent.extra : {}), ...finished.extra };
         const edited = await store.chats.editMessages({
-            tree, treeSpeaker, edits: [{ node_id: anchorNodeId, content: storedForm({ ...anchorContent, mes, title, extra, ...times }), changes }], actor: session.actor(), writer,
+            tree, treeSpeaker, edits: [{ node_id: anchorNodeId, content: storedForm({ ...anchorContent, mes, title, extra, ...times }), changes }], actor, writer,
         });
         if (edited.rejected.length) {
             console.error('continue not stored:', edited.rejected[0].reason);
@@ -573,7 +602,7 @@ async function storeReply(pending, generatedText) {
     }
     const appended = after === null
         ? await appendUnderStart(chat, { contents: [replyContent], changes: [changes], writer })
-        : await store.chats.appendMessages({ tree, treeSpeaker, after, contents: [replyContent], changes: [changes], actor: session.actor(), writer });
+        : await store.chats.appendMessages({ tree, treeSpeaker, after, contents: [replyContent], changes: [changes], actor, writer });
     if (!appended.ok || !appended.node_ids.length) {
         console.error('reply not stored:', appended.reason);
         return { error: String(appended.reason ?? (isSwipe ? 'the new swipe could not be written' : 'the reply could not be written')) };
@@ -609,9 +638,9 @@ async function storeAlternatives(pending, nodeId, { title, times, changes, write
             ? { reasoning: alternative.reasoning, reasoningEndedAt: null, signature: null, parseOff: false, suffixFrom: 0 }
             : null;
         const finished = finishReply({ ...pending, isContinue: false, replyStream }, alternative.text, alternative.completion ?? {});
-        Object.assign(finished.extra, by);
+        Object.assign(finished.extra, by, roundOf(pending));
         if (activations) /** @type {Record<string, unknown>} */ (finished.extra).activations = activations;
-        const content = { name: pending.name2, is_user: false, mes: finished.mes, title, extra: { ...finished.extra }, send_date: Date.now(), ...times };
+        const content = { ...spokenBy(pending), is_user: false, mes: finished.mes, title, extra: { ...finished.extra }, send_date: Date.now(), ...times };
         const added = await store.chats.appendMessages({ tree, treeSpeaker, after, contents: [content], changes: [changes], actor: { user: session.actor().user }, writer });
         if (!added.ok || !added.node_ids.length) {
             console.error('reply alternative not stored:', added.reason);

@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage, chatBox } from './frontent-test-utils.js';
+import { testSetup, openCharactersPage, chatBox, setTextStreaming } from './frontent-test-utils.js';
 import { connectLlamaCpp } from './llamacpp-mock.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -115,12 +115,7 @@ for (const streaming of [true, false]) {
             const avatar = await createCharacter(page, 'NotSaved');
             await openCharacter(page, avatar);
             await connectLlamaCpp(page, mock.url);
-            await page.evaluate(async (streaming) => {
-                // @ts-ignore
-                stTest.context().textCompletionSettings.streaming = streaming;
-                await (await import('/script.js')).saveSettings('textgenerationwebui_settings');
-            }, streaming);
-            await page.waitForTimeout(2500);
+            await setTextStreaming(page, streaming);
 
             let realNodeId = null;
             let generationId = null;

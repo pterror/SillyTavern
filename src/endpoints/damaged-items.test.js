@@ -140,9 +140,12 @@ test('a damaged character can\'t be opened, edited, renamed, exported or duplica
 test('a prompt that needs a damaged card is refused and names it', async () => {
     const session = newSessionKey();
     const chatContext = await chatContextOf(store, { group: group.id }, session);
+    const joined = (await post('groups/create', { name: 'Joined', members: ['Ada.png', 'Bo.png'], generation_mode: 1 })).body;
+    const joinedChat = await chatContextOf(store, { group: joined.id }, session);
     for (const [api, resolve] of Object.entries(inputs)) {
         await assert.rejects(resolve({ avatar: 'Bo.png', chatContext: null }), { id: BigInt(boThing) }, api);
-        await assert.rejects(resolve({ avatar: 'Ada.png', groupId: group.id, chatContext }), { id: BigInt(boThing) }, `${api}, as a group's member`);
+        await assert.rejects(resolve({ avatar: 'Ada.png', groupId: joined.id, chatContext: joinedChat }), { id: BigInt(boThing) }, `${api}, with everyone's definitions`);
+        assert.equal((await resolve({ avatar: 'Ada.png', groupId: group.id, chatContext })).name2, 'Ada', `${api}, with only the speaker's`);
         assert.equal((await resolve({ avatar: 'Ada.png', chatContext: null })).name2, 'Ada', api);
     }
     const answer = await post('generation/prompt', { character_avatar: 'Bo.png', type: 'normal' });

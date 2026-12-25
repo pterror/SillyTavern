@@ -6,6 +6,8 @@ import encode from './png/encode.js';
 import extract from 'png-chunks-extract';
 import PNGtext from 'png-chunk-text';
 import { NO_CARD_DATA } from './character-import-error.js';
+import { archivedCard, writeJpegCard } from './jpeg-card.js';
+import { clearExifFlag, exifCard, webpChunks, writeWebpCard } from './webp-card.js';
 
 /**
  * @param {string} message
@@ -81,6 +83,18 @@ export const write = (image, data) => {
 };
 
 /**
+ * @param {Buffer} image PNG, WebP or JPEG
+ * @param {string} data card JSON
+ * @returns {Buffer} the image holding the card the way its format does, in place of any card it held
+ */
+export function writeInFormat(image, data) {
+    const mime = nativeCardMime(image);
+    if (!mime) return write(image, data);
+    const bare = stripNativeCardMetadata(image, mime);
+    return mime === 'image/webp' ? writeWebpCard(bare, data) : writeJpegCard(bare, data);
+}
+
+/**
  * @param {Array<{name: string, data: Uint8Array}>} chunks
  * @returns {Array<{name: string, data: Uint8Array}>}
  */
@@ -110,23 +124,28 @@ function unpackPngChunks(payload) {
     return chunks;
 }
 
-/** @param {Buffer} image */
+/**
+ * A part of a WebP or JPEG that holds a card: its `json`, or in `payload` a PNG text chunk's data or, when `packed`,
+ * whole PNG chunks.
+ * @typedef {{ start: number, end: number } & ({ json: string } | { payload: Buffer, packed: boolean })} CardSection
+ */
+
+/**
+ * @param {Buffer} image
+ * @returns {Generator<CardSection>}
+ */
 function* webpMetadata(image) {
-    const limit = image.readUInt32LE(4) + 8;
-    if (limit < 12 || limit > image.length) throw new Error('Invalid WebP container size');
-    for (let pos = 12; pos < limit;) {
-        if (pos + 8 > limit) throw new Error('Truncated WebP chunk');
-        const size = image.readUInt32LE(pos + 4);
-        const end = pos + 8 + size;
-        if (end + size % 2 > limit) throw new Error('Invalid WebP chunk size');
-        if (image.toString('latin1', pos, pos + 4) === 'PNGC') {
-            yield { start: pos, end: end + size % 2, payload: image.subarray(pos + 8, end), packed: true };
-        }
-        pos = end + size % 2;
+    for (const { id, start, end, payload } of webpChunks(image)) {
+        if (id === 'PNGC') yield { start, end, payload, packed: true };
+        const json = id === 'EXIF' ? exifCard(payload) : null;
+        if (json !== null) yield { start, end, json };
     }
 }
 
-/** @param {Buffer} image */
+/**
+ * @param {Buffer} image
+ * @returns {Generator<CardSection>}
+ */
 function* jpegMetadata(image) {
     for (let pos = 2; pos < image.length;) {
         const start = pos;
@@ -147,6 +166,8 @@ function* jpegMetadata(image) {
         }
         pos += size;
     }
+    const archived = archivedCard(image);
+    if (archived) yield { ...archived, end: image.length };
 }
 
 /** @param {Buffer} image */
@@ -172,15 +193,20 @@ function metadataSections(image, mime) {
 export function stripNativeCardMetadata(image, mime) {
     const parts = [];
     let pos = 0;
+    let hadExif = false;
     for (const section of metadataSections(image, mime)) {
         parts.push(image.subarray(pos, section.start));
         pos = section.end;
+        hadExif ||= 'json' in section;
     }
     if (!pos) return image;
     const end = mime === 'image/webp' ? image.readUInt32LE(4) + 8 : image.length;
     parts.push(image.subarray(pos, end));
     const result = Buffer.concat(parts);
-    if (mime === 'image/webp') result.writeUInt32LE(result.length - 8, 4);
+    if (mime === 'image/webp') {
+        result.writeUInt32LE(result.length - 8, 4);
+        if (hadExif) clearExifFlag(result);
+    }
     return result;
 }
 
@@ -194,11 +220,12 @@ export const read = (image) => {
     const mime = nativeCardMime(image);
     if (mime) {
         const chunks = [];
-        for (const { payload, packed } of metadataSections(image, mime)) {
-            if (packed) {
-                for (const chunk of unpackPngChunks(payload)) chunks.push(chunk);
+        for (const section of metadataSections(image, mime)) {
+            if ('json' in section) return section.json;
+            if (section.packed) {
+                for (const chunk of unpackPngChunks(section.payload)) chunks.push(chunk);
             } else {
-                chunks.push({ name: 'tEXt', data: payload });
+                chunks.push({ name: 'tEXt', data: section.payload });
             }
         }
         return readFromChunks(chunks, mime === 'image/webp' ? 'WebP' : 'JPEG');

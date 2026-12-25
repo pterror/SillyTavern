@@ -1,13 +1,8 @@
-import { readSettingsFor, settingsContextOf } from './settings-reads.js';
-import { personaRecordsOf } from './persona-records.js';
+import { readSettingsFor } from './settings-reads.js';
+import { replySceneOf } from './reply-scene.js';
 import { presetNamesOf } from './prompt-itemization.js';
 import { resolveTextGenBackend } from './textgen-backend-resolve.js';
 import { connectionFor, koboldApiOf } from './connection.js';
-import { loadChatHistory } from './chat-request.js';
-import { readExtraBooks } from './endpoints/characters.js';
-import { resolveSpeakers } from './macro-scope.js';
-import { resolveWorldInfoCandidates } from './world-info/candidate-resolution.js';
-import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
 import { persona_description_defaults, persona_description_positions } from '../public/scripts/constants.js';
 import { extension_prompt_roles } from './prompt/injections.js';
 
@@ -196,6 +191,7 @@ export function readTextCompletionConnection(directories, settingsContext, mainA
  * @param {ChatMetadata} [params.chatMetadata]
  * @param {string} [params.userMessageText]
  * @param {object} [params.userMessageExtra]
+ * @param {string|null} [params.userMessagePersona]
  * @param {import('./world-info/activation.js').WIEntry[]} [params.worldInfoCandidates]
  * @param {(text: string) => Promise<number>} [params.countTokens]
  * @param {(text: string) => number[]} [params.encodeTokens]
@@ -209,7 +205,7 @@ export function readTextCompletionConnection(directories, settingsContext, mainA
 export async function resolveTextCompletionGenerationInput(directories, {
     avatar, groupId, mainApi = 'textgenerationwebui', chatContext, nodeId,
     type, isImpersonate = false, isContinue = false, isSwipe = false,
-    textareaText = '', chatMetadata: chatMetadataOverride, userMessageText, userMessageExtra,
+    textareaText = '', chatMetadata: chatMetadataOverride, userMessageText, userMessageExtra, userMessagePersona,
     worldInfoCandidates: worldInfoCandidatesOverride, countTokens, encodeTokens, countPromptTokens, amountGen, macroExtras = {},
     skipWorldInfoAndNote = false, forceName2 = false,
 } = {}) {
@@ -223,52 +219,16 @@ export async function resolveTextCompletionGenerationInput(directories, {
         throw new Error(`resolveTextCompletionGenerationInput: unsupported mainApi '${mainApi}'`);
     }
 
-    const settingsContext = await settingsContextOf(directories, { avatar, groupId, chat: chatContext, nodeId });
+    const scene = await replySceneOf(directories, {
+        avatar, groupId, chatContext, nodeId, isSwipe, isImpersonate, userMessageText, userMessageExtra, userMessagePersona,
+        chatMetadata: chatMetadataOverride, worldInfoCandidates: worldInfoCandidatesOverride, skipWorldInfoAndNote,
+    });
+    const { settingsContext, chatMetadata, persona } = scene;
     const {
         power_user: powerUser = {},
-        world_info_settings: worldInfoSettings = {},
         extension_settings: extensionSettings = {},
-        username,
-        persona: userAvatar,
-    } = /** @type {TextCompletionSettingsBundle} */ (readSettingsFor(directories, settingsContext, [
-        'power_user', 'world_info_settings', 'extension_settings', 'username', 'persona',
-    ]));
+    } = /** @type {TextCompletionSettingsBundle} */ (readSettingsFor(directories, settingsContext, ['power_user', 'extension_settings']));
     const connection = readTextCompletionConnection(directories, settingsContext, mainApi, amountGen);
-    const personas = personaRecordsOf(directories);
-    const activePersona = (typeof userAvatar === 'string' && Object.hasOwn(personas, userAvatar) ? personas[userAvatar] : null) ?? {};
-    const worldInfoSelection = worldInfoSettings.world_info ?? {};
-    const worldInfoGlobals = worldInfoGlobalsOf(worldInfoSettings);
-
-    const isGroup = Boolean(groupId);
-    const hasCharacterOrGroup = Boolean(avatar) || Boolean(groupId);
-
-    const { chat: loadedChat, metadata: loadedChatMetadata, resolvedNodeId, ambiguous: chatResolutionAmbiguous } =
-        await loadChatHistory(chatContext, { nodeId, replacesLast: isSwipe });
-    const chatMetadata = chatMetadataOverride ?? loadedChatMetadata;
-
-    const { name2, character, groupMembers: groupMemberNames } = await resolveSpeakers(directories, { avatar, groupId });
-    const ownName2 = typeof groupId === 'string' && groupId !== '' ? (await resolveSpeakers(directories, { avatar: null, groupId }, { namesOnly: true })).name2 : name2;
-    const name1 = (username != null && username !== '') ? username : 'User';
-
-    const sentMessage = typeof userMessageText === 'string'
-        ? { is_user: true, name: name1, mes: userMessageText, extra: userMessageExtra && typeof userMessageExtra === 'object' ? userMessageExtra : {}, send_date: Date.now() }
-        : null;
-    const chat = sentMessage ? [...loadedChat, sentMessage] : loadedChat;
-
-    const WORLD_INFO_METADATA_KEY = 'world_info';
-    let worldInfoCandidates = skipWorldInfoAndNote ? [] : worldInfoCandidatesOverride;
-    if (worldInfoCandidates === undefined) {
-        const characterExtraBooks = avatar != null ? await readExtraBooks(directories, avatar) : [];
-        worldInfoCandidates = /** @type {import('./world-info/activation.js').WIEntry[]} */ (await resolveWorldInfoCandidates({
-            directories,
-            selectedWorldInfo: worldInfoSelection.globalSelect ?? [],
-            character,
-            characterExtraBooks,
-            chatWorldName: chatMetadata[WORLD_INFO_METADATA_KEY] ?? null,
-            personaWorldLorebook: activePersona.lorebook ?? null,
-            worldInfoCharacterStrategy: worldInfoGlobals.world_info_character_strategy,
-        }));
-    }
 
     const context = connection.contextSettings;
     const instruct = connection.instructPreset;
@@ -281,14 +241,15 @@ export async function resolveTextCompletionGenerationInput(directories, {
 
     const resolved = {
         ...connection,
-        type, isImpersonate, isContinue, isSwipe, isGroup,
-        name1, name2, ownName2, macroPersonas: personas,
+        type, isImpersonate, isContinue, isSwipe, severalPresent: scene.severalPresent,
+        name1: scene.name1, name2: scene.name2, ownName2: scene.ownName2, macroPersonas: scene.personas,
 
-        directories, avatar, groupId,
-        resolvedNodeId,
-        chatResolutionAmbiguous: Boolean(chatResolutionAmbiguous),
-        personaDescription: activePersona.description,
-        chatMetadata, chat, sentMessage, textareaText,
+        directories, avatar, speaker: scene.present.speaker?.avatar,
+        fields: scene.fields, depthPromptsOfPresent: scene.depthPromptsOfPresent, entryFilterContext: scene.entryFilterContext,
+        resolvedNodeId: scene.resolvedNodeId,
+        chatResolutionAmbiguous: scene.chatResolutionAmbiguous,
+        personaDescription: persona.description,
+        chatMetadata, chat: scene.chat, sentMessage: scene.sentMessage, textareaText,
         userPromptBias: powerUser.user_prompt_bias,
         forceName2Override: forceName2,
         skipWorldInfoAndNote,
@@ -313,10 +274,10 @@ export async function resolveTextCompletionGenerationInput(directories, {
             positivePrompt: chatMetadata.cfg_positive_prompt,
         },
 
-        worldInfoCandidates,
-        worldInfoGlobals,
+        worldInfoCandidates: scene.worldInfoCandidates,
+        worldInfoGlobals: scene.worldInfoGlobals,
 
-        noteSettings, hasCharacterOrGroup,
+        noteSettings, hasCharacterOrGroup: scene.hasCharacterOrGroup,
 
         prompts: context.prompts, promptOrder: context.prompt_order,
         storyStringPosition: context.story_string_position,
@@ -324,9 +285,9 @@ export async function resolveTextCompletionGenerationInput(directories, {
         storyStringRole: STORY_STRING_ROLES[context.story_string_role ?? 'system'],
         sysPromptEnabled: Boolean(sysprompt.enabled),
         sysPromptContent: sysprompt.content,
-        personaDescriptionPosition: activePersona.position ?? persona_description_positions.IN_PROMPT,
-        personaDescriptionDepth: activePersona.depth ?? persona_description_defaults.depth,
-        personaDescriptionRole: activePersona.role ?? persona_description_defaults.role,
+        personaDescriptionPosition: persona.position ?? persona_description_positions.IN_PROMPT,
+        personaDescriptionDepth: persona.depth ?? persona_description_defaults.depth,
+        personaDescriptionRole: persona.role ?? persona_description_defaults.role,
         stripExamples: Boolean(powerUser.strip_examples),
         instructUserAlignmentMessage: instruct.user_alignment_message,
         instructWrap: Boolean(instruct.wrap),
@@ -337,7 +298,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
         chatStart: context.chat_start,
         naiPreamble: mainApi === 'novel' ? /** @type {any} */ (connection.settings).preamble : '',
 
-        groupMemberNames,
+        presentNames: scene.presentNames,
     };
 
     return { ...resolved, ...macroExtras };

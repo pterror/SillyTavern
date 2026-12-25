@@ -68,14 +68,19 @@ describe('POST /api/settings/save-partial', () => {
     test('returns text_counts for the shown texts, the saved sysprompt included', async () => {
         const { textCountKey } = await import('../public/scripts/text-count-key.js');
         const connection = { main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'ooba', server_urls: { ooba: '' } } };
+        const countsAfterSave = async (/** @type {Record<string, any>} */ keys) => {
+            const response = await postPartialSave(keys);
+            expect(response.status).toBe(200);
+            return (await response.json()).text_counts.counts;
+        };
+        writeSettingsFile({ ...connection });
+        const defaults = Object.keys(await countsAfterSave({ power_user: { tokenizer: 'gpt2', sysprompt: { content: '' } } }));
         writeSettingsFile({ ...connection, persona: 'me.png', power_user: { tokenizer: 'gpt2', persona_data: { 'me.png': { description: 'A tall traveller from the north.' } }, sysprompt: { content: 'Be brief.' } } });
 
-        const response = await postPartialSave({ power_user: { tokenizer: 'gpt2', sysprompt: { content: 'Be very brief.' } } });
+        const counts = await countsAfterSave({ power_user: { tokenizer: 'gpt2', sysprompt: { content: 'Be very brief.' } } });
 
-        expect(response.status).toBe(200);
-        const { text_counts: counted } = await response.json();
-        expect(Object.keys(counted.counts).sort()).toEqual([textCountKey('A tall traveller from the north.'), textCountKey('Be very brief.')].sort());
-        expect(Object.values(counted.counts).every(count => Number.isInteger(count) && count > 0)).toBe(true);
+        expect(Object.keys(counts).sort()).toEqual([...defaults, textCountKey('A tall traveller from the north.'), textCountKey('Be very brief.')].sort());
+        expect(Object.values(counts).every(count => Number.isInteger(count) && count > 0)).toBe(true);
     });
 
     test('merges the sent keys into existing content, leaving other keys untouched', async () => {

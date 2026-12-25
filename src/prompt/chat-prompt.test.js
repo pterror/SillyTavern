@@ -42,8 +42,8 @@ const defaultOrder = () => structuredClone(promptOrderWithDefault(undefined));
  */
 function input(c) {
     const type = c.type ?? 'normal';
-    const isGroup = Boolean(c.isGroup);
-    const macroContext = { name1: 'User', name2: 'Aria', isGroup, groupMembers: c.groupMemberNames };
+    const severalPresent = Boolean(c.severalPresent);
+    const macroContext = { name1: 'User', name2: 'Aria', severalPresent, presentNames: c.presentNames };
     const promptChat = c.chat ?? chat;
     const chatForMessages = filledChat(promptChat, macroContext, {}, 'Aria');
     const namesBehavior = c.namesBehavior ?? 'default';
@@ -59,12 +59,12 @@ function input(c) {
         systemPromptOverride: '', jailbreakPromptOverride: '', personaDescription: '', personaDescriptionPosition: 0,
         worldInfoBeforeEntries: c.lore ? lore.before : [], worldInfoAfterEntries: c.lore ? lore.after : [], entries,
         wiFormat: '{{worldInfo}}', bias: '', type, cyclePrompt: c.cyclePrompt ?? '',
-        messages: buildChatCompletionMessages(chatForMessages, { isGroup, name1: 'User', name2: 'Aria', namesBehavior, currentApi: 'openai', currentModel: 'gpt' }),
+        messages: buildChatCompletionMessages(chatForMessages, { severalPresent, name1: 'User', namesBehavior, currentApi: 'openai', currentModel: 'gpt' }),
         messageExamples: buildChatCompletionMessageExamples(
             exampleBlocks('<START>\nUser: Hi.\nAria: Welcome.\n<START>\nUser: Who?\nAria: Aria.', [], { macroContext }),
-            { isGroup, name1: 'User', name2: 'Aria', appendNamesForGroup: true },
+            { severalPresent, name1: 'User', name2: 'Aria', appendNamesForGroup: true },
         ),
-        groupMemberNames: c.groupMemberNames ?? [],
+        presentNames: c.presentNames ?? [],
         tokenHandler: new TokenHandler(async (m) => JSON.stringify(m).length), maxContext: c.maxContext ?? 100000, maxTokens: 300,
         squashSystemMessages: Boolean(c.squash),
         groupNudgePrompt: '[Write the next reply only as {{char}}.]', impersonationPrompt: '',
@@ -73,7 +73,7 @@ function input(c) {
         canUseToolsOverride: c.tools, includeSignatureOverride: c.tools ? false : undefined,
         continuePrefill: Boolean(c.continuePrefill), namesInCompletion: namesBehavior === 'completion',
         pinExamples: Boolean(c.pinExamples),
-        historyOptions: { isGroup, newChatPrompt: '[Start a new Chat]', newGroupChatPrompt: '[Start a new group chat.]', continueNudgePrompt: c.continueNudgePrompt ?? '', sendIfEmpty: c.sendIfEmpty ?? '', namesBehavior },
+        historyOptions: { severalPresent, newChatPrompt: '[Start a new Chat]', newGroupChatPrompt: '[Start a new group chat.]', continueNudgePrompt: c.continueNudgePrompt ?? '', sendIfEmpty: c.sendIfEmpty ?? '', namesBehavior },
         newExampleChatPrompt: '[Example Chat]',
     };
 }
@@ -102,7 +102,7 @@ const CASES = {
         chat: [...chat.slice(0, 3), { name: 'Aria', mes: 'calling', is_user: false, extra: { tool_invocations: [{ id: 't1', name: 'look', parameters: '{}', result: 'Seen.', reasoning: 'r1' }] } }, { name: 'Aria', mes: 'thinking', is_user: false, extra: { tool_invocations: [{ id: 't2', name: 'look', parameters: '{}', result: 'More.' }] } }],
         settings: { chat_completion_source: 'openrouter', function_calling: true, show_thoughts: true, tool_reasoning_mode: 'active_chain' }, tools: true, page,
     },
-    'group nudge': { isGroup: true, groupMemberNames: ['Aria', 'Bo'] },
+    'group nudge': { severalPresent: true, presentNames: ['Aria', 'Bo'] },
     'send if empty': { chat: chatEndsAssistant, sendIfEmpty: '[nothing]' },
 };
 

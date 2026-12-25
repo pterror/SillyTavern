@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, chatBox, awaitLoaderGone } from './frontent-test-utils.js';
+import { testSetup, chatBox, awaitLoaderGone, setTextStreaming } from './frontent-test-utils.js';
 import { startLlamaCpp, createCharacter, openCharacter, connectLlamaCpp } from './llamacpp-mock.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -25,11 +25,7 @@ async function openStreamingChat(page, mockUrl, prefix) {
     const avatar = await createCharacter(page, prefix);
     await openCharacter(page, avatar);
     await connectLlamaCpp(page, mockUrl);
-    await page.evaluate(async () => {
-        // @ts-ignore
-        stTest.context().textCompletionSettings.streaming = true;
-        await (await import('/script.js')).saveSettings('textgenerationwebui_settings');
-    });
+    await setTextStreaming(page, true);
     return avatar;
 }
 

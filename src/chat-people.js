@@ -1,3 +1,4 @@
+import { peopleOfTree } from './present.js';
 import { FIELD, NAME_HISTORY, TYPE, renamesOf } from './library-codes.js';
 import { storedValues } from './entity-values.js';
 import { greetingModelOf, writtenTimes } from './greeting-items.js';
@@ -74,12 +75,8 @@ export function libraryPeople(lib) {
         },
         /** @param {bigint} tree */
         async members(tree) {
-            const [key] = await lib.store.libraryKeys([tree]);
-            if (!key || key.type !== TYPE.group) return [];
-            const [group] = await lib.groups([key.key]);
-            const avatars = (Array.isArray(group?.members) ? group.members : []).filter(a => typeof a === 'string');
-            const ids = await lib.ids(TYPE.character, avatars);
-            return avatars.flatMap((avatar, i) => (ids[i] === null || ids[i] === undefined ? [] : [{ id: ids[i], avatar }]));
+            const found = await peopleOfTree(lib, tree);
+            return found === null || found.owner.groupId === null ? [] : found.people;
         },
         /** @type {import('./chat-engine.js').Books} */
         books: {

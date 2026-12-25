@@ -1,4 +1,5 @@
 import { TYPE } from './library-codes.js';
+import { peopleOf } from './present.js';
 import { cardGreetingsOf } from './first-message-state.js';
 import { draftWriteOf } from './chat-engine.js';
 
@@ -23,10 +24,8 @@ import { draftWriteOf } from './chat-engine.js';
  * @returns {Promise<boolean>} whether `avatar`'s greetings can open this chat: it is the chat's card or a group member
  */
 export async function opensChat(chat, avatar) {
-    if (chat.avatar !== null) return avatar === chat.avatar;
-    if (chat.groupId === null) return false;
-    const [group] = await chat.store.lib.groups([chat.groupId]);
-    return Array.isArray(group?.members) && group.members.includes(avatar);
+    const present = await peopleOf(chat.store.lib, chat);
+    return present !== null && present.people.some(person => person.avatar === avatar);
 }
 
 /**

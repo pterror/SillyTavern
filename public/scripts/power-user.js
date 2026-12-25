@@ -1005,7 +1005,7 @@ function showMedia() {
  * @returns {{ enabled: boolean, allow_chat_completions: boolean, target_length: number }} `auto_continue`;
  *   `target_length` is in tokens
  */
-export function autoContinueSettings() {
+function autoContinueSettings() {
     const stated = viewState(AUTO_CONTINUE, {});
     const value = stated !== null && typeof stated === 'object' ? /** @type {Record<string, unknown>} */ (stated) : {};
     return {
@@ -1033,55 +1033,6 @@ function showAutoSwipe() {
     $('#auto_swipe_minimum_length').val(Number(viewState(AUTO_SWIPE_MINIMUM_LENGTH, 0)));
     $('#auto_swipe_blacklist').val(autoSwipeBlacklist().join(', '));
     $('#auto_swipe_blacklist_threshold').val(Number(viewState(AUTO_SWIPE_BLACKLIST_THRESHOLD, 2)));
-}
-
-/**
- * @param {string} text the generated text
- * @returns {boolean} whether `auto_swipe` is on and `text` matches its filters
- */
-export function autoSwipes(text) {
-    return viewState(AUTO_SWIPE, false) === true && generatedTextFiltered(text);
-}
-
-/**
- * Checks if the generated text should be filtered based on the auto-swipe settings.
- * @param {string} text The text to check
- * @returns {boolean} If the generated text should be filtered
- */
-function generatedTextFiltered(text) {
-    /**
-     * Checks if the given text contains any of the blacklisted words.
-     * @param {string} text The text to check
-     * @param {string[]} blacklist The list of blacklisted words
-     * @param {number} threshold The number of blacklisted words that need to be present to trigger the check
-     * @returns {boolean} Whether the text contains blacklisted words
-     */
-    function containsBlacklistedWords(text, blacklist, threshold) {
-        const regex = new RegExp(`\\b(${blacklist.join('|')})\\b`, 'gi');
-        const matches = text.match(regex) || [];
-        return matches.length >= threshold;
-    }
-
-    // Make sure a generated text is non-empty
-    // Otherwise we might get in a loop with a broken API
-    text = text.trim();
-    if (text.length > 0) {
-        const minimumLength = Number(viewState(AUTO_SWIPE_MINIMUM_LENGTH, 0));
-        if (minimumLength) {
-            if (text.length < minimumLength) {
-                return true;
-            }
-        }
-        const blacklist = autoSwipeBlacklist();
-        const threshold = Number(viewState(AUTO_SWIPE_BLACKLIST_THRESHOLD, 2));
-        if (blacklist.length && threshold) {
-            if (containsBlacklistedWords(text, blacklist, threshold)) {
-                return true;
-            }
-        }
-    }
-
-    return false;
 }
 
 export function markCharacterEditorCountsStale() {

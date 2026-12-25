@@ -17,6 +17,7 @@
         "@st/presets": "workspace:*",
         "@st/protocol": "workspace:*",
         "@st/recent-history": "workspace:*",
+        "@st/replies": "workspace:*",
         "@st/settings": "workspace:*",
         "@st/swipes": "workspace:*",
         "@st/tabs": "workspace:*",

@@ -6,7 +6,7 @@ import { withOriginal } from '../public/scripts/name-macros.js';
 import { extractMessageBias, withoutBiasMarkers } from './prompt-line-formatting.js';
 
 const solo = { name1: 'Ann', name2: 'Bo' };
-const group = { name1: 'Ann', name2: 'Bo', isGroup: true, groupMembers: ['Bo', 'Cy'] };
+const group = { name1: 'Ann', name2: 'Bo', severalPresent: true, presentNames: ['Bo', 'Cy'] };
 
 test('substituteNames: case- and space-insensitive user/char/group', () => {
     assert.equal(substituteNames('{{user}}, {{ CHAR }} and {{Group}}', solo), 'Ann, Bo and Bo');

@@ -83,7 +83,7 @@ export function getBiasStrings({ textareaText, type, chat = [], userPromptBias =
 
 /**
  * @typedef {object} FormatMessageHistoryItemContext
- * @property {boolean} [isGroup]
+ * @property {boolean} [severalPresent]
  * @property {string} name1
  * @property {string} name2
  * @property {import('./instruct-template-format.js').InstructSettings} instructPreset
@@ -99,11 +99,11 @@ export function getBiasStrings({ textareaText, type, chat = [], userPromptBias =
  * @param {FormatMessageHistoryItemContext} context
  * @returns {string}
  */
-export function formatMessageHistoryItem(chatItem, forceOutputSequence, { isGroup = false, name1, name2, instructPreset, macroContext = {} }) {
+export function formatMessageHistoryItem(chatItem, forceOutputSequence, { severalPresent = false, name1, name2, instructPreset, macroContext = {} }) {
     if (chatItem.extra?.[IGNORE_SYMBOL]) return '';
     const isNarratorType = chatItem?.extra?.type === system_message_types.NARRATOR;
     const itemName = chatItem.is_user ? chatItem.name : (chatItem?.name || name2);
-    return formatInstructModeChat(itemName, chatItem.mes, chatItem.is_user, isNarratorType, isGroup, chatItem.force_avatar, name1, name2, forceOutputSequence, instructPreset, macroContext);
+    return formatInstructModeChat(itemName, chatItem.mes, chatItem.is_user, isNarratorType, severalPresent, chatItem.force_avatar, name1, name2, forceOutputSequence, instructPreset, macroContext);
 }
 
 /**
@@ -130,7 +130,7 @@ export function plainHistoryLine(chatItem, name2) {
  * @property {boolean} [isImpersonate]
  * @property {string} [promptBias]
  * @property {boolean} [isContinue]
- * @property {boolean} [isGroup]
+ * @property {boolean} [severalPresent]
  * @property {boolean} [forceName] name the reply even where the template omits names
  * @property {import('./instruct-template-format.js').InstructSettings} instructPreset
  */
@@ -151,7 +151,7 @@ export function lastPromptLineParts({
     isImpersonate,
     promptBias,
     isContinue,
-    isGroup = false,
+    severalPresent = false,
     forceName = false,
     instructPreset,
     macroContext = {},
@@ -159,20 +159,20 @@ export function lastPromptLineParts({
     /** @type {{ text: string, breakBefore?: boolean, trimNewline?: boolean }[]} */
     const parts = [];
     if (quiet_prompt && quiet_prompt.length) {
-        parts.push({ text: formatInstructModeChat(name1, quiet_prompt, false, true, isGroup, '', name1, name2, false, instructPreset, macroContext) });
+        parts.push({ text: formatInstructModeChat(name1, quiet_prompt, false, true, severalPresent, '', name1, name2, false, instructPreset, macroContext) });
     }
 
     if (!isContinue) {
         const name = (quiet_prompt && !quietToLoud && !isImpersonate) ? (quietName ?? 'System') : (isImpersonate ? name1 : name2);
         const isQuiet = Boolean(quiet_prompt) && type == 'quiet';
-        const named = replyIsNamed({ name, isImpersonate, isQuiet, isQuietToLoud: quietToLoud, isGroup, forceName }, instructPreset);
+        const named = replyIsNamed({ name, isImpersonate, isQuiet, isQuietToLoud: quietToLoud, severalPresent, forceName }, instructPreset);
         if (writesPlainLines(instructPreset) && !named) {
             // Upstream's instruct-off format: an unnamed reply continues the last line after a space.
             const last = parts.at(-1);
             if (last) last.text = last.text.replace(/\n$/, '');
             parts.push({ text: !isImpersonate && promptBias ? ` ${promptBias.trimStart()}` : '', trimNewline: !last });
         } else {
-            parts.push({ text: formatInstructModePrompt(name, isImpersonate, promptBias, name1, name2, isQuiet, quietToLoud, isGroup, instructPreset, macroContext, forceName) });
+            parts.push({ text: formatInstructModePrompt(name, isImpersonate, promptBias, name1, name2, isQuiet, quietToLoud, severalPresent, instructPreset, macroContext, forceName) });
         }
     }
 

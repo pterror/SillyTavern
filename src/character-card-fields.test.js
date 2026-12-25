@@ -7,13 +7,17 @@ import { write as writeCard } from './character-card-parser.js';
 import { test } from 'bun:test';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const { getCharacterCardFields, getGroupCharacterDepthPrompts } = await import('./character-card-fields.js');
+const { definitionsOf } = await import('./character-card-fields.js');
+const { presentIn } = await import('./present.js');
 
 const { convertedUser, writeLibraryCard } = await import('../tests/converted-user.fixture.js');
 
 const user = await convertedUser('st-character-card-fields-test-');
-const { directories } = user;
 globalThis.DATA_ROOT = user.dataRoot;
+
+const { lib } = user.store;
+const definitions = async ({ avatar = null, groupId = null, ...options }) => definitionsOf(lib, await presentIn(lib, { avatar, groupId }), options);
+const cardFields = async (options) => (await definitions(options)).fields;
 
 const baseImage = fs.readFileSync(path.join(__dirname, '..', 'public', 'img', 'ai4.png'));
 
@@ -91,7 +95,7 @@ async function run() {
             },
         });
 
-        const fields = await getCharacterCardFields(directories, {
+        const fields = await cardFields({
             avatar,
             preferCharacterPrompt: true,
             preferCharacterJailbreak: true,
@@ -104,14 +108,11 @@ async function run() {
         assert.equal(fields.personality, 'Cheerful');
         assert.equal(fields.scenario, 'A cozy cafe');
         assert.equal(fields.mesExamples, '<START>\nAlice: Hi!');
-        assert.equal(fields.firstMessage, 'Hello, Alice here!');
-        assert.equal(fields.version, '1.2');
         assert.equal(fields.charDepthPrompt, 'Depth note for Alice');
         assert.equal(fields.charDepthPromptDepth, 4);
         assert.equal(fields.charDepthPromptRole, 0);
         assert.equal(fields.creatorNotes, 'Notes about Alice.');
         assert.equal(fields.persona, 'A curious ');
-        assert.deepEqual(fields.alternateGreetings, ['Greeting one from Alice', 'Greeting two from Alice']);
     }
 
     {
@@ -122,7 +123,7 @@ async function run() {
                 post_history_instructions: 'Stay Bob.',
             },
         });
-        const fields = await getCharacterCardFields(directories, {
+        const fields = await cardFields({
             avatar,
             preferCharacterPrompt: false,
             preferCharacterJailbreak: false,
@@ -137,29 +138,26 @@ async function run() {
             mes_example: '<START>\nCarol\'s own example',
             data: { name: 'Carol' },
         });
-        const fields = await getCharacterCardFields(directories, {
+        const fields = await cardFields({
             avatar,
             chatMetadata: { scenario: 'Per-chat scenario override', mes_example: 'Per-chat example override' },
         });
         assert.equal(fields.scenario, 'Per-chat scenario override');
         assert.equal(fields.mesExamples, 'Per-chat example override');
 
-        const fieldsNoOverride = await getCharacterCardFields(directories, { avatar, chatMetadata: {} });
+        const fieldsNoOverride = await cardFields({ avatar, chatMetadata: {} });
         assert.equal(fieldsNoOverride.scenario, 'Carol\'s own scenario');
         assert.equal(fieldsNoOverride.mesExamples, '<START>\nCarol\'s own example');
     }
 
     {
-        const fields = await getCharacterCardFields(directories, { avatar: undefined, personaDescription: 'Just a persona' });
+        const fields = await cardFields({ personaDescription: 'Just a persona' });
         assert.equal(fields.system, '');
         assert.equal(fields.jailbreak, '');
         assert.equal(fields.description, '');
         assert.equal(fields.personality, '');
         assert.equal(fields.scenario, '');
         assert.equal(fields.mesExamples, '');
-        assert.equal(fields.firstMessage, '');
-        assert.equal(fields.version, '');
-        assert.deepEqual(fields.alternateGreetings, []);
         assert.equal(fields.persona, 'Just a persona');
         assert.equal(fields.charDepthPromptDepth, 4);
         assert.equal(fields.charDepthPromptRole, 0);
@@ -172,7 +170,7 @@ async function run() {
                 extensions: { depth_prompt: { prompt: 'Dave depth note', depth: 7, role: 'user' } },
             },
         });
-        const fieldsUser = await getCharacterCardFields(directories, { avatar: avatarUser });
+        const fieldsUser = await cardFields({ avatar: avatarUser });
         assert.equal(fieldsUser.charDepthPrompt, 'Dave depth note');
         assert.equal(fieldsUser.charDepthPromptDepth, 7);
         assert.equal(fieldsUser.charDepthPromptRole, 1, 'role \'user\' resolves to extension_prompt_roles.USER (1)');
@@ -183,7 +181,7 @@ async function run() {
                 extensions: { depth_prompt: { prompt: 'Eve depth note', depth: 0, role: 'assistant' } },
             },
         });
-        const fieldsAssistant = await getCharacterCardFields(directories, { avatar: avatarAssistant });
+        const fieldsAssistant = await cardFields({ avatar: avatarAssistant });
         assert.equal(fieldsAssistant.charDepthPromptDepth, 0);
         assert.equal(fieldsAssistant.charDepthPromptRole, 2, 'role \'assistant\' resolves to extension_prompt_roles.ASSISTANT (2)');
 
@@ -193,7 +191,7 @@ async function run() {
                 extensions: { depth_prompt: { prompt: 'Frank depth note', depth: 2, role: 1 } },
             },
         });
-        const fieldsNumericRole = await getCharacterCardFields(directories, { avatar: avatarNumericRole });
+        const fieldsNumericRole = await cardFields({ avatar: avatarNumericRole });
         assert.equal(fieldsNumericRole.charDepthPromptRole, 1, 'a valid numeric role passes through unchanged');
 
         const avatarBadRole = await writeCharacter('Grace.png', {
@@ -202,7 +200,7 @@ async function run() {
                 extensions: { depth_prompt: { prompt: 'Grace depth note', role: 'not-a-role' } },
             },
         });
-        const fieldsBadRole = await getCharacterCardFields(directories, { avatar: avatarBadRole });
+        const fieldsBadRole = await cardFields({ avatar: avatarBadRole });
         assert.equal(fieldsBadRole.charDepthPromptRole, 0, 'unrecognized role name falls back to SYSTEM (0)');
     }
 
@@ -234,7 +232,7 @@ async function run() {
             generation_mode_join_suffix: '\n[/<FIELDNAME>]',
         });
 
-        const fields = await getCharacterCardFields(directories, {
+        const fields = await cardFields({
             avatar: memberA,
             groupId: 'group-append',
             chatMetadata: {},
@@ -259,7 +257,7 @@ async function run() {
             + '[Example Messages of MemberB]\n<START>\nB example line\n[/Example Messages]',
         );
 
-        const fieldsAsDisabled = await getCharacterCardFields(directories, {
+        const fieldsAsDisabled = await cardFields({
             avatar: memberDisabled,
             groupId: 'group-append',
         });
@@ -270,13 +268,13 @@ async function run() {
             members: [memberA, memberDisabled],
             disabled_members: [memberDisabled],
         });
-        const fieldsAppendDisabled = await getCharacterCardFields(directories, {
+        const fieldsAppendDisabled = await cardFields({
             avatar: memberA,
             groupId: 'group-append-disabled',
         });
         assert.ok(fieldsAppendDisabled.description.includes('Disabled description'), 'APPEND_DISABLED mode always includes disabled members');
 
-        const fieldsOverride = await getCharacterCardFields(directories, {
+        const fieldsOverride = await cardFields({
             avatar: memberA,
             groupId: 'group-append',
             chatMetadata: { scenario: 'Group chat scenario override', mes_example: 'Group chat example override' },
@@ -285,7 +283,7 @@ async function run() {
         assert.equal(fieldsOverride.mesExamples, 'Group chat example override');
 
         await writeGroup('group-swap', { generation_mode: 0, members: [memberA, memberB] });
-        const fieldsSwap = await getCharacterCardFields(directories, { avatar: memberA, groupId: 'group-swap' });
+        const fieldsSwap = await cardFields({ avatar: memberA, groupId: 'group-swap' });
         assert.equal(fieldsSwap.description, 'A description');
     }
 
@@ -318,7 +316,7 @@ async function run() {
             disabled_members: [memberDisabledCurrent, memberDisabledOther],
         });
 
-        const depthPrompts = await getGroupCharacterDepthPrompts(directories, 'group-depth-prompts', memberDisabledCurrent);
+        const depthPrompts = (await definitions({ groupId: 'group-depth-prompts', avatar: memberDisabledCurrent })).depthPrompts;
         assert.equal(depthPrompts.length, 2, 'no-prompt member excluded, disabled-and-not-current member excluded');
         const byText = depthPrompts.map(p => p.text);
         assert.ok(byText.includes('Depth note for DepthMemberWith'), 'enabled member with a depth_prompt is included, macro-substituted');
@@ -335,13 +333,17 @@ async function run() {
 
         await writeGroup('group-depth-prompts-swap', {
             generation_mode: 0,
-            members: [memberWithPrompt],
+            members: [memberWithPrompt, memberNoPrompt],
         });
-        const swapPrompts = await getGroupCharacterDepthPrompts(directories, 'group-depth-prompts-swap', memberWithPrompt);
+        const swapPrompts = (await definitions({ groupId: 'group-depth-prompts-swap', avatar: memberWithPrompt })).depthPrompts;
         assert.deepEqual(swapPrompts, [], 'SWAP-mode group returns no depth prompts at all');
 
-        assert.deepEqual(await getGroupCharacterDepthPrompts(directories, undefined, memberWithPrompt), []);
-        assert.deepEqual(await getGroupCharacterDepthPrompts(directories, 'no-such-group', memberWithPrompt), []);
+        assert.deepEqual((await definitions({ avatar: memberWithPrompt })).depthPrompts, [], 'one person present: their note is among the fields');
+        await assert.rejects(definitions({ groupId: 'no-such-group', avatar: memberWithPrompt }), /Group not found/);
+        await assert.rejects(definitions({ avatar: 'no-such-character.png' }), /Character not found/);
+
+        await writeGroup('group-of-one', { generation_mode: 1, members: [memberWithPrompt], generation_mode_join_prefix: '<', generation_mode_join_suffix: '>' });
+        assert.deepEqual(await definitions({ groupId: 'group-of-one', avatar: memberWithPrompt }), await definitions({ avatar: memberWithPrompt }), 'one person present is the same, whoever holds the chat');
     }
 
     console.log('character-card-fields.test.js: all assertions passed');

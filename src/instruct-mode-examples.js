@@ -26,7 +26,7 @@ import { parseExampleIntoIndividual } from './chat-completion-messages.js';
  * @param {object} [options]
  * @param {ExamplesInstructPreset} [options.instructPreset]
  * @param {ExamplesContextSettings} [options.contextSettings]
- * @param {boolean} [options.isGroup]
+ * @param {boolean} [options.severalPresent]
  * @param {string[]} [options.groupBotNames]
  * @param {import('./name-substitution.js').NameContext} [options.macroContext]
  * @returns {string[][]} One list of formatted strings per example block kept.
@@ -34,7 +34,7 @@ import { parseExampleIntoIndividual } from './chat-completion-messages.js';
 export function formatInstructModeExampleBlocks(mesExamplesArray, name1, name2, {
     instructPreset = {},
     contextSettings = {},
-    isGroup = false,
+    severalPresent = false,
     groupBotNames = [],
     macroContext = {},
 } = {}) {
@@ -49,7 +49,7 @@ export function formatInstructModeExampleBlocks(mesExamplesArray, name1, name2, 
     }
 
     const includeNames = instructPreset.names_behavior === names_behavior_types.ALWAYS;
-    const includeGroupNames = isGroup && [names_behavior_types.ALWAYS, names_behavior_types.FORCE].includes(instructPreset.names_behavior);
+    const includeGroupNames = severalPresent && [names_behavior_types.ALWAYS, names_behavior_types.FORCE].includes(instructPreset.names_behavior);
 
     let inputPrefix = instructPreset.input_sequence || '';
     let outputPrefix = instructPreset.output_sequence || '';
@@ -82,7 +82,7 @@ export function formatInstructModeExampleBlocks(mesExamplesArray, name1, name2, 
     for (const item of mesExamplesArray) {
         const cleanedItem = item.replace(/<START>/i, '{Example Dialogue:}').replace(/\r/gm, '');
         const blockExamples = parseExampleIntoIndividual(cleanedItem, {
-            name1, name2, isGroup, appendNamesForGroup: includeGroupNames, groupBotNames,
+            name1, name2, severalPresent, appendNamesForGroup: includeGroupNames, groupBotNames,
         });
 
         if (blockExamples.length === 0) {

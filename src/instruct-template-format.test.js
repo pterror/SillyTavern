@@ -120,7 +120,7 @@ assert.equal(
     const forcePreset = { ...preset, names_behavior: 'force', enabled: true };
     const result = constructPrompt(
         [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'hello' }, { role: 'user', content: 'thanks' }],
-        forcePreset, { name1: 'Alice', name2: 'Bob', isGroup: false },
+        forcePreset, { name1: 'Alice', name2: 'Bob', severalPresent: false },
     );
     assert.equal(result.includes('Bob:'), false, 'solo chat, names_behavior FORCE: no name prefix');
 }
@@ -129,7 +129,7 @@ assert.equal(
     const forcePreset = { ...preset, names_behavior: 'force', enabled: true };
     const result = constructPrompt(
         [{ role: 'user', content: 'hi' }, { role: 'assistant', name: 'Carol', content: 'hello' }, { role: 'user', content: 'thanks' }],
-        forcePreset, { name1: 'Alice', name2: 'Bob', isGroup: true },
+        forcePreset, { name1: 'Alice', name2: 'Bob', severalPresent: true },
     );
     assert.equal(result.includes('Carol: hello'), true, 'group chat, names_behavior FORCE: name prefix');
 }

@@ -1,18 +1,12 @@
-import { readSettingsFor, settingsContextOf } from './settings-reads.js';
-import { personaRecordsOf } from './persona-records.js';
-import { loadChatHistory } from './chat-request.js';
-import { readExtraBooks } from './endpoints/characters.js';
-import { resolveSpeakers } from './macro-scope.js';
-import { getCharacterCardFields, getGroupCharacterDepthPrompts } from './character-card-fields.js';
+import { readSettingsFor } from './settings-reads.js';
+import { replySceneOf } from './reply-scene.js';
 import { buildChatCompletionMessages, buildChatCompletionMessageExamples, character_names_behavior } from './chat-completion-messages.js';
 import { TokenHandler } from './prompt/chat-message.js';
 import { chatModelOf, chatSourceOf, connectionFor } from './connection.js';
 import { read } from '../packages/features/settings/setting.js';
 import { CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS, CONNECTION_PROMPT_POST_PROCESSING } from '../public/scripts/settings.js';
 import { tokenizerStateFor } from './connection-counts.js';
-import { resolveWorldInfoCandidates } from './world-info/candidate-resolution.js';
 import { activateWorldInfoEntries } from './world-info/activation.js';
-import { entryFilterContextOf } from './world-info/entry-filter-context.js';
 import { buildActivationRecord } from './world-info/activation-record.js';
 import { userStore } from './user-stores.js';
 import { bucketActivatedEntries } from './world-info/result-bucketing.js';
@@ -31,7 +25,6 @@ import { appendFileAttachments } from './file-attachment-inline.js';
 import { substituteNames } from './name-substitution.js';
 import { filledChat } from './message-scope.js';
 import { exampleBlocks } from './example-blocks.js';
-import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
 
 /**
  * @typedef {Pick<import('./users.js').UserDirectoryList, 'root'>} Directories
@@ -173,6 +166,7 @@ function isTextOnlyMessage(message) {
  * @param {ChatMetadata} [params.chatMetadata]
  * @param {string} [params.userMessageText]
  * @param {SanitizedUserMessageExtra} [params.userMessageExtra]
+ * @param {string|null} [params.userMessagePersona]
  * @param {WIEntry[]} [params.worldInfoCandidates]
  * @param {string} [params.model]
  * @param {import('./chat-completion-tool-capabilities.js').ChatCompletionToolCapabilityModel[]} [params.modelList]
@@ -185,53 +179,37 @@ function isTextOnlyMessage(message) {
  * @param {import('./llamacpp-props.js').LlamaCppPropsCheck} [params.llamaCppProps]
  * @param {import('./token-count-store.js').PendingTokenRows} [params.tokenCountRows]
  * @param {boolean} [params.skipWorldInfoAndNote] omit lorebook entries and author's note
- * @returns {Promise<import('./prompt/chat-prompt.js').ChatCompletionPromptInput & { promptChat: TreeChatMessage[], worldInfoCandidates: WIEntry[], activations: import('./world-info/activation-record.js').ActivationRecord | null, tokenizerOutcome: import('./tokenizer-resolve.js').TokenizerOutcome, countingTokenizer: () => object|null, tokenCountRows: import('./token-count-store.js').PendingTokenRows }>}
+ * @returns {Promise<import('./prompt/chat-prompt.js').ChatCompletionPromptInput & { promptChat: TreeChatMessage[], resolvedNodeId: string | null, chatResolutionAmbiguous: boolean, rawChatLength: number, name2: string, worldInfoCandidates: WIEntry[], activations: import('./world-info/activation-record.js').ActivationRecord | null, tokenizerOutcome: import('./tokenizer-resolve.js').TokenizerOutcome, countingTokenizer: () => object|null, tokenCountRows: import('./token-count-store.js').PendingTokenRows }>}
  */
 export async function resolveChatCompletionGenerationInput(directories, {
     avatar, groupId, chatContext, nodeId,
     type, isImpersonate = false, isContinue = false, isSwipe = false, dryRun,
-    cyclePrompt = '', textareaText = '', chatMetadata: chatMetadataOverride, userMessageText, userMessageExtra,
+    cyclePrompt = '', textareaText = '', chatMetadata: chatMetadataOverride, userMessageText, userMessageExtra, userMessagePersona,
     worldInfoCandidates: worldInfoCandidatesOverride,
     model: modelOverride, modelList,
     countTokenAsyncFn: countTokenAsyncFnOverride, tokenHandler: tokenHandlerOverride,
     quietPrompt, quietImage, responseLength,
     macroExtras = {}, llamaCppProps, tokenCountRows: tokenCountRowsParam, skipWorldInfoAndNote = false,
 } = {}) {
-    void isImpersonate; void isContinue;
+    void isContinue;
 
-    const settingsContext = await settingsContextOf(directories, { avatar, groupId, chat: chatContext, nodeId });
+    const scene = await replySceneOf(directories, {
+        avatar, groupId, chatContext, nodeId, isSwipe, isImpersonate, userMessageText, userMessageExtra, userMessagePersona,
+        chatMetadata: chatMetadataOverride, worldInfoCandidates: worldInfoCandidatesOverride, skipWorldInfoAndNote,
+    });
+    const { settingsContext, chatMetadata, persona, name1, name2, presentNames, severalPresent, macroContext, fields, worldInfoGlobals, worldInfoCandidates } = scene;
     const {
         oai_settings: savedOaiSettings = /** @type {OaiSettingsShape} */ ({}),
         power_user: powerUser = /** @type {PowerUserSettingsShape} */ ({}),
-        world_info_settings: worldInfoSettings = /** @type {WorldInfoSettingsShape} */ ({}),
         extension_settings: extensionSettings = {},
-        username,
-        persona: userAvatar,
-    } = /** @type {{ oai_settings?: OaiSettingsShape, power_user?: PowerUserSettingsShape, world_info_settings?: WorldInfoSettingsShape, extension_settings?: Record<string, any>, username?: string, persona?: string, }} */ (readSettingsFor(directories, settingsContext, [
-        'oai_settings', 'power_user', 'world_info_settings', 'extension_settings', 'username', 'persona',
+    } = /** @type {{ oai_settings?: OaiSettingsShape, power_user?: PowerUserSettingsShape, extension_settings?: Record<string, any> }} */ (readSettingsFor(directories, settingsContext, [
+        'oai_settings', 'power_user', 'extension_settings',
     ]));
     const withDefaults = /** @type {OaiSettingsShape} */ (chatCompletionSettingsWithDefaults(savedOaiSettings));
     const oaiSettings = responseLength === undefined ? withDefaults : { ...withDefaults, openai_max_tokens: responseLength };
-    const worldInfoSelection = /** @type {WorldInfoSelectionShape} */ (worldInfoSettings.world_info ?? {});
-    const worldInfoGlobals = worldInfoGlobalsOf(worldInfoSettings);
-    const personas = personaRecordsOf(directories);
-    const activePersona = (typeof userAvatar === 'string' && Object.hasOwn(personas, userAvatar) ? personas[userAvatar] : null) ?? {};
 
-    const isGroup = Boolean(groupId);
-
-    const { chat: loadedChat, metadata: loadedChatMetadata, resolvedNodeId, ambiguous: chatResolutionAmbiguous } =
-        await loadChatHistory(chatContext, { nodeId, replacesLast: isSwipe });
-    const chatMetadata = chatMetadataOverride ?? loadedChatMetadata;
-
-    const { name2, character, groupMembers: groupMemberNames } = await resolveSpeakers(directories, { avatar, groupId });
-    const name1 = (username != null && username !== '') ? username : 'User';
-
-    /** @type {TreeChatMessage | null} */
-    const sentMessage = typeof userMessageText === 'string'
-        ? { is_user: true, name: name1, mes: userMessageText, extra: /** @type {ChatMessageExtra} */ (userMessageExtra && typeof userMessageExtra === 'object' ? userMessageExtra : {}), send_date: Date.now() }
-        : null;
-    /** @type {TreeChatMessage[]} */
-    const chat = sentMessage !== null ? [...loadedChat, sentMessage] : loadedChat;
+    const sentMessage = /** @type {TreeChatMessage | null} */ (scene.sentMessage);
+    const chat = /** @type {TreeChatMessage[]} */ (scene.chat);
 
     const promptChatBeforeFileInline = isSwipe && chat.length ? chat.slice(0, -1) : chat;
 
@@ -241,48 +219,19 @@ export async function resolveChatCompletionGenerationInput(directories, {
         mes: await appendFileAttachments(msg.extra ?? null, msg.mes ?? '', { directories }),
     })));
 
-    const fields = await getCharacterCardFields(directories, {
-        avatar,
-        groupId,
-        preferCharacterPrompt: Boolean(powerUser.prefer_character_prompt),
-        preferCharacterJailbreak: Boolean(powerUser.prefer_character_jailbreak),
-        personaDescription: activePersona.description,
-        chatMetadata,
-        macroContext: { name1, isGroup, groupMembers: groupMemberNames },
-    });
-
-    const WORLD_INFO_METADATA_KEY = 'world_info';
-    let worldInfoCandidates = skipWorldInfoAndNote ? [] : worldInfoCandidatesOverride;
-    if (worldInfoCandidates === undefined) {
-        const characterExtraBooks = avatar != null ? await readExtraBooks(directories, avatar) : [];
-        worldInfoCandidates = /** @type {WIEntry[]} */ (await resolveWorldInfoCandidates({
-            directories,
-            selectedWorldInfo: worldInfoSelection.globalSelect ?? [],
-            character,
-            characterExtraBooks,
-            chatWorldName: /** @type {string | null} */ (chatMetadata[WORLD_INFO_METADATA_KEY] ?? null),
-            personaWorldLorebook: activePersona.lorebook ?? null,
-            worldInfoCharacterStrategy: worldInfoGlobals.world_info_character_strategy,
-        }));
-    }
-
     const connection = connectionFor(directories, settingsContext);
     const source = chatSourceOf(connection);
     const model = modelOverride ?? chatModelOf(connection);
     const namesBehavior = oaiSettings.names_behavior;
     const imageQuality = oaiSettings.inline_image_quality;
 
-    /** @type {NameContext} */
-    const macroContext = { name1, name2, isGroup, groupMembers: groupMemberNames };
-
-    const ownName2 = typeof groupId === 'string' && groupId !== '' ? (await resolveSpeakers(directories, { avatar: null, groupId }, { namesOnly: true })).name2 : name2;
-    const sentChat = await Promise.all(filledChat(promptChatBeforeFileInline, macroContext, personas, ownName2).map(async msg => ({
+    const sentChat = await Promise.all(filledChat(promptChatBeforeFileInline, macroContext, scene.personas, scene.ownName2).map(async msg => ({
         ...msg,
         mes: await appendFileAttachments(msg.extra ?? null, msg.mes ?? '', { directories }),
     })));
 
     const messages = buildChatCompletionMessages(/** @type {import('./chat-completion-messages.js').ChatMessage[]} */ (sentChat), {
-        isGroup, name1, name2, namesBehavior,
+        severalPresent, name1, speaker: scene.present.speaker?.avatar, namesBehavior,
         currentApi: source,
         currentModel: model ?? undefined,
         mediaDisplaySetting: powerUser.media_display,
@@ -331,7 +280,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
     const countTokensForWorldInfo = async (text) => tokenHandler.countTokenAsyncFn([{ content: text }]);
     const noteSettings = extensionSettings.note ?? {};
     /** @type {ReturnType<typeof resolveAuthorsNote>} */
-    const authorsNote = skipWorldInfoAndNote ? { disabled: true } : resolveAuthorsNote({ chatMetadata, noteSettings, chat: promptChat, avatar, hasCharacterOrGroup: Boolean(avatar) || Boolean(groupId) });
+    const authorsNote = skipWorldInfoAndNote ? { disabled: true } : resolveAuthorsNote({ chatMetadata, noteSettings, chat: promptChat, avatar, hasCharacterOrGroup: scene.hasCharacterOrGroup });
     const scanInjects = [
         ['quiet', quietPrompt],
         ['note', authorsNote.disabled === false && authorsNote.scan ? authorsNote.value : ''],
@@ -341,7 +290,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
         globals: worldInfoGlobals,
         globalScanData, macroContext, countTokens: countTokensForWorldInfo,
         chatMetadata, isDryRun: Boolean(dryRun),
-        entryFilterContext: await entryFilterContextOf(directories, avatar, generationTrigger),
+        entryFilterContext: scene.entryFilterContext(generationTrigger),
         additionalScanInjects: scanInjects.map(([, text]) => text),
     });
     const activations = dryRun === true ? null : await buildActivationRecord(trace, {
@@ -358,25 +307,25 @@ export async function resolveChatCompletionGenerationInput(directories, {
     }
 
     const messageExamples = buildChatCompletionMessageExamples(
-        exampleBlocks(fields.mesExamples ?? '', worldInfoExamples, { macroContext }),
-        { isGroup, name1, name2, appendNamesForGroup: true },
+        exampleBlocks(fields.mesExamples, worldInfoExamples, { macroContext }),
+        { severalPresent, name1, name2, appendNamesForGroup: true },
     );
 
     const entries = positionedEntries({
         injections: chatInjections(chatMetadata), authorsNote, anBefore, anAfter,
-        personaDescription: typeof activePersona.description === 'string' ? activePersona.description : '',
-        personaDescriptionPosition: activePersona.position ?? persona_description_positions.IN_PROMPT,
-        personaDescriptionDepth: activePersona.depth ?? persona_description_defaults.depth,
-        personaDescriptionRole: activePersona.role ?? persona_description_defaults.role,
+        personaDescription: typeof persona.description === 'string' ? persona.description : '',
+        personaDescriptionPosition: persona.position ?? persona_description_positions.IN_PROMPT,
+        personaDescriptionDepth: persona.depth ?? persona_description_defaults.depth,
+        personaDescriptionRole: persona.role ?? persona_description_defaults.role,
         worldInfoDepth: worldInfoDepthEntries,
-        groupDepthPrompts: isGroup && avatar != null ? await getGroupCharacterDepthPrompts(directories, groupId, avatar, macroContext) : [],
-        characterDepthPrompt: { text: fields.charDepthPrompt ?? '', depth: fields.charDepthPromptDepth, role: fields.charDepthPromptRole },
+        depthPromptsOfPresent: scene.depthPromptsOfPresent,
+        characterDepthPrompt: { text: fields.charDepthPrompt, depth: fields.charDepthPromptDepth, role: fields.charDepthPromptRole },
         substitute: text => substituteNames(text, macroContext),
     });
 
     const resolved = {
-        resolvedNodeId,
-        chatResolutionAmbiguous: Boolean(chatResolutionAmbiguous),
+        resolvedNodeId: scene.resolvedNodeId,
+        chatResolutionAmbiguous: scene.chatResolutionAmbiguous,
 
         name2,
         charDescription: fields.description,
@@ -384,8 +333,8 @@ export async function resolveChatCompletionGenerationInput(directories, {
         scenario: fields.scenario,
         systemPromptOverride: fields.system,
         jailbreakPromptOverride: fields.jailbreak,
-        personaDescription: activePersona.description,
-        personaDescriptionPosition: activePersona.position ?? 0,
+        personaDescription: persona.description,
+        personaDescriptionPosition: persona.position ?? 0,
 
         worldInfoBefore,
         worldInfoAfter,
@@ -405,7 +354,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
         entries, cyclePrompt: continued,
 
         messages, messageExamples,
-        groupMemberNames,
+        presentNames,
 
         tokenHandler,
         tokenizerOutcome,
@@ -442,7 +391,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
         pinExamples: Boolean(powerUser.pin_examples),
 
         historyOptions: {
-            isGroup,
+            severalPresent,
             newChatPrompt: powerUser.context?.chat_start,
             newGroupChatPrompt: oaiSettings.new_group_chat_prompt,
             continueNudgePrompt: oaiSettings.continue_nudge_prompt,

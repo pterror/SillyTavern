@@ -8,7 +8,6 @@
             "default": "./src/app.ts"
         },
         "./autocomplete": "./src/autocomplete.tsx",
-        "./avatar": "./src/avatar.tsx",
         "./classes": "./src/classes.ts",
         "./client": "./src/client.ts",
         "./closing": "./src/closing.ts",

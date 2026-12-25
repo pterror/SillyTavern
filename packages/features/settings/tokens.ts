@@ -1,5 +1,5 @@
 import { createEffect, createRoot, createSignal } from 'solid-js';
-import { parseColor } from '@st/kit/color';
+import { lightnessOf } from '@st/kit/color';
 import { SURFACE, TEXT_COLOR, propertyOf } from '@st/kit/tokens';
 import { TOKENS_VIEW } from './protocol.ts';
 import type { TokensView } from './protocol.ts';
@@ -15,16 +15,16 @@ type Computed = (property: string) => string;
 
 /**
  * The theme's `color-scheme`: dark where its surface is darker than its text; null where either is in a form
- * `parseColor` doesn't read. What shows through a translucent surface isn't known, so it counts as what the text is
+ * `lightnessOf` doesn't read. What shows through a translucent surface isn't known, so it counts as what the text is
  * readable on: black behind light text, white behind dark. `only`: the browser must not recolor the page.
  */
 function schemeOf(computed: Computed): 'only dark' | 'only light' | null {
-    const surface = parseColor(computed(propertyOf(SURFACE)));
-    const text = parseColor(computed(propertyOf(TEXT_COLOR)));
+    const surface = lightnessOf(computed(propertyOf(SURFACE)));
+    const text = lightnessOf(computed(propertyOf(TEXT_COLOR)));
     if (surface === null || text === null) return null;
-    const { l, alpha } = surface.color;
-    const behind = text.color.l > 0.5 ? 0 : 1;
-    return l * alpha + behind * (1 - alpha) < text.color.l ? 'only dark' : 'only light';
+    const { l, alpha } = surface;
+    const behind = text.l > 0.5 ? 0 : 1;
+    return l * alpha + behind * (1 - alpha) < text.l ? 'only dark' : 'only light';
 }
 
 /** Shows `value` as custom property `property` before it is saved; null ends that, showing the resolved value again. */
