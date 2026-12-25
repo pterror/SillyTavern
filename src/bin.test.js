@@ -124,7 +124,7 @@ test('messages with one character that follow others\' go along only if asked fo
     assert.deepEqual(await messagesThere(), all);
 
     const done = await deleteCharacters(store, directories, [zoe], {
-        along: { ...NOTHING, states: [{ history, at: null }] },
+        along: { ...NOTHING, alone: true, afterOthers: true, states: [{ history, at: null }] },
         actor,
     });
     assert.deepEqual([done, await histories([history])], [{ histories: [history], linked: null }, [false]]);

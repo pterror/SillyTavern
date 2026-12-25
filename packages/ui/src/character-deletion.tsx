@@ -39,14 +39,25 @@ export function DeletionQuestion(props: {
 }): View {
     const [alone, setAlone] = createSignal(true);
     const [afterOthers, setAfterOthers] = createSignal(false);
+    // The server says only which starts these follow from, so the starts go whole.
+    const [shared, setShared] = createSignal(false);
     const [keepPictures, setKeepPictures] = createSignal(true);
     const [lorebooks, setLorebooks] = createSignal<readonly string[]>([]);
     const has = (group: Group) => group.messages > 0 || group.atLeast;
     const isShared = () => props.linked.shared.histories.length > 0;
+    const isAloneGoing = () => alone() || shared();
+    const isAfterOthersGoing = () => afterOthers() || shared();
     const isAnyLeft = () =>
-        isShared() || (has(props.linked.alone) && !alone()) || (has(props.linked.afterOthers) && !afterOthers());
+        (isShared() && !shared()) ||
+        (has(props.linked.alone) && !isAloneGoing()) ||
+        (has(props.linked.afterOthers) && !isAfterOthersGoing());
     const choose = () => {
-        const along = { alone: alone(), afterOthers: afterOthers(), states: [], lorebooks: [...lorebooks()] };
+        const along = {
+            alone: isAloneGoing(),
+            afterOthers: isAfterOthersGoing(),
+            states: shared() ? props.linked.shared.histories.map((history) => ({ history, at: null })) : [],
+            lorebooks: [...lorebooks()],
+        };
         props.onDelete({ along, keepPictures: keepPictures() });
     };
     return (
@@ -66,15 +77,28 @@ export function DeletionQuestion(props: {
                     <Show when={has(props.linked.alone)}>
                         <Checkbox
                             label={text`${amount(props.linked.alone)} where nobody else ever was`}
-                            value={alone()}
+                            value={isAloneGoing()}
+                            disabled={shared()}
                             onChange={(on) => void setAlone(on)}
                         />
                     </Show>
                     <Show when={has(props.linked.afterOthers)}>
                         <Checkbox
                             label={text`${amount(props.linked.afterOthers)} with nobody else, after some with others`}
-                            value={afterOthers()}
+                            value={isAfterOthersGoing()}
+                            disabled={shared()}
                             onChange={(on) => void setAfterOthers(on)}
+                        />
+                    </Show>
+                    <Show when={isShared()}>
+                        <Checkbox
+                            label={
+                                props.linked.shared.states === null
+                                    ? text`The messages where others were there too, with everything else from the same starts`
+                                    : text`${amount({ messages: props.linked.shared.states })} where others were there too, with everything else from the same starts`
+                            }
+                            value={shared()}
+                            onChange={(on) => void setShared(on)}
                         />
                     </Show>
                     <For each={props.linked.lorebooks}>
@@ -96,15 +120,6 @@ export function DeletionQuestion(props: {
                         )}
                     </For>
                 </Stack>
-                <Show when={isShared()}>
-                    <Note
-                        text={
-                            props.linked.shared.states === null
-                                ? text`Messages that others have a part in stay.`
-                                : text`${amount({ messages: props.linked.shared.states })} that others have a part in stay.`
-                        }
-                    />
-                </Show>
                 <Show when={isAnyLeft()}>
                     <Checkbox
                         label={text`Keep the picture beside the messages that stay`}

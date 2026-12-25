@@ -120,15 +120,17 @@ async function goingAlong({ lib, chats }, { alone = false, afterOthers = false, 
         if (!message) return null;
         named.push({ history, message: message.id });
     }
+    const grouped = groups.flatMap((group) => group.states);
+    const owners = grouped.length > 0 && states.length > 0 ? await lib.store.chatQuery('messages', { ids: grouped }) : [];
     const messages = new Set([
-        ...groups.flatMap((group) => group.states),
+        ...grouped.filter((_, i) => !histories.has(owners[i]?.owner)),
         ...named.flatMap(({ history, message }) => (histories.has(history) ? [] : [message])),
     ]);
     for (const { history, message } of named) {
         const path = await lib.store.chatQuery('path', { tree: history, at: message });
         if (path.slice(0, -1).some((/** @type {bigint} */ above) => messages.has(above))) messages.delete(message);
     }
-    for (const message of groups.flatMap((group) => group.states)) {
+    for (const message of grouped) {
         for (const other of named) {
             if (
                 other.message !== message &&
