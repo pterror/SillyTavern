@@ -8,7 +8,6 @@ import { PAGE as NAME_STYLES_PAGE } from '@st/name-styles/protocol';
 import { LOOP_CHECK_VISITS_PER_WRITE, MAX_CARDS_PER_REQUEST, MENTION_PAGES_AT_MOST } from '../protocol.ts';
 import type {
     DamagedEntryView,
-    Deleted,
     MentionsPage,
     OpenEntryView,
     EntrySettings,
@@ -36,6 +35,7 @@ import type { Selected } from './Selection.tsx';
 import { EntryText } from './Text.tsx';
 import { EntryContent } from './EntryContent.tsx';
 import { WorldChoice } from './WorldChoice.tsx';
+import { offerUndo, putInWorld } from './between-worlds.ts';
 import { fill } from './format.ts';
 import { PHONE } from './layout.ts';
 
@@ -146,6 +146,19 @@ export function EntryPage(props: {
                 kinds={props.kinds}
                 onWorld={props.onWorld}
             />
+            <Show when={props.entry.alsoIn.length > 0}>
+                <div class="wb-rels">
+                    <span>{fill(t('Also in ${0}.'), props.entry.alsoIn.map(({ name }) => name).join(', '))}</span>
+                    <label class="checkbox_label">
+                        <input
+                            type="checkbox"
+                            checked={wb.onlyHere()}
+                            onChange={(event) => wb.setOnlyHere(event.currentTarget.checked)}
+                        />
+                        {t('Change it only in this world')}
+                    </label>
+                </div>
+            </Show>
             <EntryContent
                 entry={props.entry}
                 title={
@@ -467,10 +480,12 @@ function EntryMenu(props: { entry: OpenEntryView; opener: () => HTMLElement | un
     const { t } = useUi();
     const wb = useWb();
     const tab = useTab();
-    const [sending, setSending] = createSignal<'move' | 'copy' | null>(null);
+    const [sending, setSending] = createSignal<'move' | 'putIn' | null>(null);
     let box: HTMLDivElement | undefined;
     dismissOn(() => box, props.onClose, props.opener, { align: 'end' });
     const at = () => ({ book: props.entry.book, entry: props.entry.entry });
+    const isShared = () => props.entry.alsoIn.length > 0;
+    const pictureOf = () => ({ ...at(), scope: wb.onlyHere() ? 'here' : 'everywhere' });
     // Start the action before closing the menu so it reads the menu's props while they still exist.
     const run = (action: () => Promise<unknown>) => {
         const started = action();
@@ -512,9 +527,9 @@ function EntryMenu(props: { entry: OpenEntryView; opener: () => HTMLElement | un
                             class="list-group-item"
                             type="button"
                             role="menuitem"
-                            onClick={() => setSending('copy')}
+                            onClick={() => setSending('putIn')}
                         >
-                            {t('Copy to world…')}
+                            {t('Also put in world…')}
                         </button>
                         <button
                             class="list-group-item"
@@ -530,7 +545,7 @@ function EntryMenu(props: { entry: OpenEntryView; opener: () => HTMLElement | un
                             role="menuitem"
                             onClick={() =>
                                 run(async () => {
-                                    const entry = at();
+                                    const entry = pictureOf();
                                     const file = await chooseFile('image/*');
                                     if (file) await wb.act('worldbuilding.setPicture', entry, file);
                                 })
@@ -543,9 +558,24 @@ function EntryMenu(props: { entry: OpenEntryView; opener: () => HTMLElement | un
                                 class="list-group-item"
                                 type="button"
                                 role="menuitem"
-                                onClick={() => run(() => wb.act('worldbuilding.removePicture', at()))}
+                                onClick={() => run(() => wb.act('worldbuilding.removePicture', pictureOf()))}
                             >
                                 {t('Remove picture')}
+                            </button>
+                        </Show>
+                        <Show when={isShared()}>
+                            <button
+                                type="button"
+                                role="menuitem"
+                                class="list-group-item"
+                                onClick={() =>
+                                    run(async () => {
+                                        const done = await wb.act('worldbuilding.takeOutEntry', at());
+                                        offerUndo(wb, done, t('Took ${0} out of this world'));
+                                    })
+                                }
+                            >
+                                {t('Take out of this world')}
                             </button>
                         </Show>
                         <button
@@ -554,18 +584,11 @@ function EntryMenu(props: { entry: OpenEntryView; opener: () => HTMLElement | un
                             class="list-group-item wb-danger"
                             onClick={() =>
                                 run(async () => {
-                                    const done = await wb.act('worldbuilding.deleteEntry', at());
-                                    const deletion = done.ok ? (done.outcome as Deleted | undefined) : undefined;
-                                    if (!deletion) return;
-                                    const { book, set, one } = deletion.deleted;
-                                    wb.showUndo(
-                                        fill(t('Deleted ${0}'), one?.text ?? ''),
-                                        () => void wb.act('worldbuilding.undoDelete', { book, set }),
-                                    );
+                                    offerUndo(wb, await wb.act('worldbuilding.deleteEntry', at()), t('Deleted ${0}'));
                                 })
                             }
                         >
-                            {t('Delete')}
+                            {isShared() ? t('Delete in every world') : t('Delete')}
                         </button>
                     </>
                 }
@@ -576,30 +599,30 @@ function EntryMenu(props: { entry: OpenEntryView; opener: () => HTMLElement | un
     );
 }
 
-function SendTo(props: { entry: OpenEntryView; how: 'move' | 'copy'; onDone: () => void }) {
+function SendTo(props: { entry: OpenEntryView; how: 'move' | 'putIn'; onDone: () => void }) {
     const { t } = useUi();
     const wb = useWb();
     const at = { book: props.entry.book, entry: props.entry.entry };
     return (
         <WorldChoice
-            heading={props.how === 'move' ? t('Move to') : t('Copy to')}
+            heading={props.how === 'move' ? t('Move to') : t('Also put in')}
             from={props.entry.book}
-            onPick={(toBook, name) =>
+            onPick={(book, name) =>
                 void (async () => {
                     props.onDone();
-                    if (props.how === 'copy') {
-                        await wb.act('worldbuilding.copyEntryToWorld', { ...at, toBook });
-                        return;
-                    }
-                    const sure = await ask(
-                        {
-                            kind: 'confirm',
-                            message: fill(t('Move ${0} to ${1}?'), props.entry.label.text, name),
-                            detail: t('Its relations stay in this world.'),
-                        },
-                        t,
-                    );
-                    if (sure) await wb.act('worldbuilding.moveEntryToWorld', { ...at, toBook });
+                    const isMoved = props.how === 'move';
+                    const label = props.entry.label.text;
+                    const sure =
+                        !isMoved ||
+                        (await ask(
+                            {
+                                kind: 'confirm',
+                                message: fill(t('Move ${0} to ${1}?'), label, name),
+                                detail: t('Its relations stay in this world.'),
+                            },
+                            t,
+                        ));
+                    if (sure) await putInWorld(wb, t, { at, label, to: { book, name }, isMoved });
                 })()
             }
         />

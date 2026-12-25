@@ -13,6 +13,8 @@ const ENTRY: OpenEntryView = {
     book: '1',
     entry: '7',
     deleted: false,
+    ownId: '7',
+    alsoIn: [],
     entryKey: '7',
     version: '3',
     label: { thing: '7', text: 'Ilse Varro', labelKind: 'name' },
@@ -66,6 +68,8 @@ function stand(entry: OpenEntryView) {
         backlinks: () => ({ endRank: 1, layout: { regionsByNestingLevel: [], cardTextCharacters: 0 } }),
         open: () => {},
         say: () => {},
+        onlyHere: () => false,
+        setOnlyHere: () => {},
         showUndo: () => {},
         drag: { press: () => {}, moves: () => false, clickIsDrop: () => false, activeDrag: () => null },
     };

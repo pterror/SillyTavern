@@ -142,7 +142,6 @@ test('a hidden tab that resizes sends no viewport, and sends it once shown', asy
             name: 'Old world',
             description: '',
             picture: null,
-            cameWith: null,
             entries: 0,
             nameSuggestion: null,
             isGlobal: false,

@@ -11,6 +11,9 @@ export type Wb = {
     act(type: string, payload: unknown, file?: File): Promise<ActionResult>;
     // Entry edit against the version in `payload`; see `editEntry`.
     edit(type: string, payload: EntryEditPayload, text?: TextField): Promise<Edited>;
+    // Whether edits of the open entry leave the other worlds it is in as they are.
+    onlyHere: Accessor<boolean>;
+    setOnlyHere(onlyHere: boolean): void;
     layout: Accessor<OverviewLayout>;
     // Initial top-level read for a newly shown world.
     overviewWindow: Accessor<{ layout: OverviewLayout; ahead: number }>;
