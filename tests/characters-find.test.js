@@ -60,7 +60,7 @@ async function seedCharacter(avatar, name) {
         name,
         data: { name, tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } },
     });
-    await user.store.lib.writeCard(directories, avatar, cardJson);
+    await user.store.lib.writeCard({ avatar }, cardJson);
 }
 
 /**
@@ -120,8 +120,8 @@ describe('POST /api/characters/find', () => {
     });
 
     test('matches a non-string name as upstream stringifies it', async () => {
-        await user.store.lib.writeCard(directories, 'n.png', JSON.stringify({ spec: 'chara_card_v2', data: { name: 42 } }));
-        await user.store.lib.writeCard(directories, 'f.png', JSON.stringify({ name: false }));
+        await user.store.lib.writeCard({ avatar: 'n.png' }, JSON.stringify({ spec: 'chara_card_v2', data: { name: 42 } }));
+        await user.store.lib.writeCard({ avatar: 'f.png' }, JSON.stringify({ name: false }));
         await seedCharacter('a.png', '5');
         await seedCharacter('b.png', 'B');
 

@@ -49,7 +49,7 @@ async function postJson(urlPath, body) {
  */
 async function seedCharacter(avatar, description = 'd') {
     const name = avatar.replace(/\.png$/, '');
-    await user.store.lib.writeCard(user.directories, avatar, JSON.stringify({ name, data: { name, description, extensions: {} } }));
+    await user.store.lib.writeCard({ avatar }, JSON.stringify({ name, data: { name, description, extensions: {} } }));
 }
 
 describe('POST /api/characters/batch', () => {

@@ -62,7 +62,7 @@ function cardJson(name, tags = []) {
 }
 
 async function seedCharacter(avatar, tags = []) {
-    await user.store.lib.writeCard(directories, avatar, cardJson(avatar.replace(/\.png$/, ''), tags));
+    await user.store.lib.writeCard({ avatar }, cardJson(avatar.replace(/\.png$/, ''), tags));
 }
 
 async function seedGroup(id) {

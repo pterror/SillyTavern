@@ -65,7 +65,7 @@ function cardJson(avatar) {
 
 /** @param {string} avatar */
 async function seedCharacter(avatar) {
-    await user.store.lib.writeCard(directories, avatar, cardJson(avatar));
+    await user.store.lib.writeCard({ avatar }, cardJson(avatar));
 }
 
 /** @param {string} id */
@@ -198,7 +198,7 @@ describe('POST /api/tags/restore assignments', () => {
     test('writes a batch-imported character', async () => {
         user.store.lib.beginBatch();
         try {
-            await user.store.lib.writeCard(directories, 'Bob.png', cardJson('Bob.png'));
+            await user.store.lib.writeCard({ avatar: 'Bob.png' }, cardJson('Bob.png'));
 
             expect(await restore({ tag_map: { 'Bob.png': ['a'] } })).toEqual(NOTHING_LEFT_OUT);
 

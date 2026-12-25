@@ -49,7 +49,7 @@ afterEach(() => user.close());
 async function seedPngLessCharacter(avatar) {
     const name = avatar.replace(/\.png$/, '');
     const card = { name, spec: 'chara_card_v2', spec_version: '2.0', data: { name, extensions: {} } };
-    await user.store.lib.writeCard(directories, avatar, JSON.stringify(card));
+    await user.store.lib.writeCard({ avatar }, JSON.stringify(card));
 }
 
 async function getBytes(urlPath) {

@@ -169,7 +169,7 @@ describe('POST /api/characters/rename', () => {
             const b = await say('b', a);
             const [card] = await user.store.lib.cards([avatar]);
             card.data.description = 'edited';
-            await user.store.lib.writeCard(directories, avatar, JSON.stringify(card));
+            await user.store.lib.writeCard({ avatar }, JSON.stringify(card));
             const stores = await import('../src/user-stores.js');
             await stores.closeUserStores();
             user.store = await stores.userStore(directories, 'u');

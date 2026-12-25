@@ -287,7 +287,7 @@ describe('scanDirectory', () => {
         const stored = structuredClone((await user.store.lib.cards([avatar]))[0]);
         stored.data.name = 'Ghost Renamed';
         stored.name = 'Ghost Renamed';
-        await user.store.lib.writeCard(directories, avatar, JSON.stringify(stored));
+        await user.store.lib.writeCard({ avatar }, JSON.stringify(stored));
         const exported = await materializeCard(directories, avatar);
         expect(JSON.parse(cardParser.read(exported.buffer)).data.name).toBe('Ghost Renamed');
         expect(JSON.parse(cardParser.read(fs.readFileSync(file))).data.name).toBe('Ghost');
@@ -329,7 +329,7 @@ describe('scanDirectory', () => {
          */
         async function seedPoisonedRow(data) {
             const { getCharaCardV2 } = await import('../src/character-card-normalize.js');
-            await user.store.lib.writeCard(directories, 'Poisoned.png', JSON.stringify(getCharaCardV2(structuredClone(data), false)));
+            await user.store.lib.writeCard({ avatar: 'Poisoned.png' }, JSON.stringify(getCharaCardV2(structuredClone(data), false)));
             expect(await characters()).toEqual(['Poisoned.png']);
         }
 

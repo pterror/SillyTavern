@@ -167,7 +167,7 @@ afterEach(() => user.close());
 async function seedCharacter(avatar, image) {
     const name = avatar.replace(/\.png$/, '');
     fs.writeFileSync(path.join(user.directories.characters, avatar), image);
-    await user.store.lib.writeCard(user.directories, avatar, JSON.stringify({ name, data: { name, extensions: {} } }), { avatarIdentityHash: identity.stillHash(image), animatedHash: identity.animatedHash(image) });
+    await user.store.lib.writeCard({ avatar }, JSON.stringify({ name, data: { name, extensions: {} } }), { avatarIdentityHash: identity.stillHash(image), animatedHash: identity.animatedHash(image) });
 }
 
 /**

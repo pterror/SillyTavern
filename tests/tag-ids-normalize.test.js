@@ -116,7 +116,7 @@ async function assignTags(id, tagIds) {
 
 describe('list row tag_ids', () => {
     test('sorts tags assigned in any order', async () => {
-        await user.store.lib.writeCard(directories, 'Bob.png', card('Bob'));
+        await user.store.lib.writeCard({ avatar: 'Bob.png' }, card('Bob'));
         await assignTags('Bob.png', ['tb', 'ta', 'tc']);
         expect((await readListRow('Bob.png')).tag_ids).toEqual(['ta', 'tb', 'tc']);
 
@@ -127,7 +127,7 @@ describe('list row tag_ids', () => {
     test('sorts the tags of a batch-imported character', async () => {
         user.store.lib.beginBatch();
         try {
-            await user.store.lib.writeCard(directories, 'Bob.png', card('Bob'));
+            await user.store.lib.writeCard({ avatar: 'Bob.png' }, card('Bob'));
             await assignTags('Bob.png', ['tb', 'ta']);
         } finally {
             user.store.lib.endBatch();
@@ -136,7 +136,7 @@ describe('list row tag_ids', () => {
     });
 
     test('stores ids in JS order where SQLite orders them differently', async () => {
-        await user.store.lib.writeCard(directories, 'Bob.png', card('Bob'));
+        await user.store.lib.writeCard({ avatar: 'Bob.png' }, card('Bob'));
         await assignTags('Bob.png', [HIGH_BMP, ASTRAL]);
         expect((await readListRow('Bob.png')).tag_ids).toEqual(JS_SORTED);
     });

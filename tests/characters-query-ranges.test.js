@@ -50,7 +50,7 @@ async function seed() {
             name: c.id, create_date: new Date(c.created).toISOString(),
             data: { name: c.id, description: 'd'.repeat(c.dataSize), tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } },
         });
-        await user.store.lib.writeCard(directories, c.id, cardJson, { fav: c.fav, dateAdded: c.created });
+        await user.store.lib.writeCard({ avatar: c.id }, cardJson, { fav: c.fav, dateAdded: c.created });
         if (c.messages > 0) await fixture.saveBranch(user.store, { avatar: c.id }, `chat ${c.id}`, [{}, ...Array.from({ length: c.messages }, (_, m) => ({ name: 'User', is_user: true, mes: `message ${m} `.repeat(m + 1), send_date: 'x', extra: {} }))]);
     }
     for (const g of GROUPS) {

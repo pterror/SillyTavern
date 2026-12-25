@@ -43,7 +43,7 @@ async function seed() {
     try {
         for (const c of CHARACTERS) {
             const card = { name: c.name, ...(c.noCreateDate ? {} : { create_date: new Date(c.date).toISOString() }), data: { name: c.name, description: 'd', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } };
-            await user.store.lib.writeCard(directories, c.id, JSON.stringify(card), { fav: c.fav, dateAdded: c.date });
+            await user.store.lib.writeCard({ avatar: c.id }, JSON.stringify(card), { fav: c.fav, dateAdded: c.date });
             if (c.chat) await fixture.saveBranch(user.store, { avatar: c.id }, `chat ${c.id}`, [{}, message(c.longer)]);
         }
         for (const g of GROUPS) {
@@ -141,7 +141,7 @@ describe('/query sorted pages with creation-order ties', () => {
         const first = await user.store.lib.query({ sortField: 'name', sortOrder: 'asc', offset: 0, limit: 3, includeTotal: false });
         const seen = first.rows.map(idOf);
         const cardJson = JSON.stringify({ name: 'Aaa', data: { name: 'Aaa', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
-        await user.store.lib.writeCard(directories, 'new.png', cardJson);
+        await user.store.lib.writeCard({ avatar: 'new.png' }, cardJson);
         const next = await user.store.lib.query({ sortField: 'name', sortOrder: 'asc', offset: 3, limit: 100, includeTotal: false, cursor: first.cursor });
         const rest = expected('name', 'asc', undefined).filter(e => !seen.includes(e));
         expect(next.rows.map(idOf)).toEqual(rest);

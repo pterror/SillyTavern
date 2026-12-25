@@ -57,7 +57,7 @@ async function seedCharacter(avatar) {
         name: avatar.replace(/\.png$/, ''),
         data: { name: avatar.replace(/\.png$/, ''), tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } },
     });
-    await user.store.lib.writeCard(directories, avatar, cardJson);
+    await user.store.lib.writeCard({ avatar }, cardJson);
 }
 
 describe('POST /api/tags/for', () => {

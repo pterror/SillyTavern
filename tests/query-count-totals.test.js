@@ -60,7 +60,7 @@ function cardFor(name, fav) {
 }
 
 async function seedCharacter(id, fav = false) {
-    await user.store.lib.writeCard(directories, id, JSON.stringify(cardFor(id.replace(/\.png$/, ''), fav)));
+    await user.store.lib.writeCard({ avatar: id }, JSON.stringify(cardFor(id.replace(/\.png$/, ''), fav)));
 }
 
 async function seedCharacterWithFile(id, name) {
@@ -103,7 +103,7 @@ async function seedLibrary() {
     await seedCharacter('e.png');
     const lore = cardFor('w', false);
     lore.data.extensions.world = 'lore';
-    await user.store.lib.writeCard(directories, 'w.png', JSON.stringify(lore));
+    await user.store.lib.writeCard({ avatar: 'w.png' }, JSON.stringify(lore));
     await seedGroup('ga', true);
     await seedGroup('gb');
     await seedGroup('gc');

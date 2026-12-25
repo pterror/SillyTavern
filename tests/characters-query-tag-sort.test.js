@@ -46,7 +46,7 @@ async function seed() {
     try {
         for (const c of CHARACTERS) {
             const card = { name: c.name, create_date: new Date(c.date).toISOString(), data: { name: c.name, description: 'd', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } };
-            await user.store.lib.writeCard(directories, c.id, JSON.stringify(card), { fav: c.fav, dateAdded: c.date });
+            await user.store.lib.writeCard({ avatar: c.id }, JSON.stringify(card), { fav: c.fav, dateAdded: c.date });
             if (c.chat) await fixture.saveBranch(user.store, { avatar: c.id }, `chat ${c.id}`, [{}, message]);
             for (const t of c.tags) await user.store.lib.assignTag(TYPE.character, c.id, t, true);
         }
@@ -155,7 +155,7 @@ describe('/query included and excluded tags', () => {
     test('stays correct through tag, sort key, fav, insert and delete writes', async () => {
         await seed();
         const lib = user.store.lib;
-        await lib.writeCard(directories, 'm.png', JSON.stringify({ name: 'Zed', create_date: new Date(1).toISOString(), data: { name: 'Zed', description: 'd', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } }));
+        await lib.writeCard({ avatar: 'm.png' }, JSON.stringify({ name: 'Zed', create_date: new Date(1).toISOString(), data: { name: 'Zed', description: 'd', tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } }));
         await lib.updateEntity(TYPE.character, 'm.png', { dateAdded: 1 });
         await lib.setFav(TYPE.character, 'm.png', true);
         await lib.assignTag(TYPE.character, 'b.png', 'T1', false);

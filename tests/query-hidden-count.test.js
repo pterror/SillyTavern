@@ -100,7 +100,7 @@ async function seedCharacter(avatar, { name = avatar.replace(/\.png$/, ''), fav 
         await fixture.writeCardWithImage(user, avatar, card, cardParser.write(image, card));
         return;
     }
-    await user.store.lib.writeCard(directories, avatar, card);
+    await user.store.lib.writeCard({ avatar }, card);
 }
 
 /**

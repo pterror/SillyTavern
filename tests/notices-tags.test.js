@@ -49,7 +49,7 @@ test('sends tags-changed for each tags.create', async () => {
 test('sends no tags-changed for a writeCard commit', async () => {
     const page = await openPage();
     try {
-        await user.store.lib.writeCard(user.directories, 'Plain.png', JSON.stringify({ name: 'Plain', data: { name: 'Plain' } }));
+        await user.store.lib.writeCard({ avatar: 'Plain.png' }, JSON.stringify({ name: 'Plain', data: { name: 'Plain' } }));
         expect(await page.gets(f => Object.keys(f).length === 0)).toBe(true);
         expect(page.got.some(f => f?.type === 'tags-changed')).toBe(false);
     } finally {
@@ -68,7 +68,7 @@ test('sends views-changed and no empty library frame for saved view writes', asy
         expect(await page.gets(f => f?.type === 'views-changed')).toBe(true);
         await new Promise(resolve => setTimeout(resolve, 1000));
         expect(page.got.some(f => Object.keys(f).length === 0)).toBe(false);
-        await user.store.lib.writeCard(user.directories, 'AfterViews.png', JSON.stringify({ name: 'AfterViews', data: { name: 'AfterViews' } }));
+        await user.store.lib.writeCard({ avatar: 'AfterViews.png' }, JSON.stringify({ name: 'AfterViews', data: { name: 'AfterViews' } }));
         expect(await page.gets(f => Object.keys(f).length === 0)).toBe(true);
     } finally {
         page.close();

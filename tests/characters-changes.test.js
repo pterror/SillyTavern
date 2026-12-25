@@ -78,7 +78,7 @@ async function seedCharacter(avatar, overrides = {}) {
         },
         ...overrides,
     };
-    await user.store.lib.writeCard(directories, avatar, JSON.stringify(card));
+    await user.store.lib.writeCard({ avatar }, JSON.stringify(card));
 }
 
 describe('POST /api/characters/changes', () => {
@@ -269,7 +269,7 @@ describe('POST /api/characters/changes for dependent avatars', () => {
     test('upserts groups whose collage includes a character after /remove-avatar', async () => {
         const { stillHash, animatedHash } = await import('../src/image-identity.js');
         fs.writeFileSync(path.join(directories.characters, 'Alice.png'), png);
-        await user.store.lib.writeCard(directories, 'Alice.png', JSON.stringify({ name: 'Alice', data: { name: 'Alice', extensions: {} } }), { avatarIdentityHash: stillHash(png), animatedHash: animatedHash(png) });
+        await user.store.lib.writeCard({ avatar: 'Alice.png' }, JSON.stringify({ name: 'Alice', data: { name: 'Alice', extensions: {} } }), { avatarIdentityHash: stillHash(png), animatedHash: animatedHash(png) });
         await seedCharacter('B.png');
         await user.store.lib.writeGroup({ id: '100', name: 'Shown', members: ['Alice.png', 'B.png'] });
         await user.store.lib.writeGroup({ id: '300', name: 'Without', members: ['B.png'] });

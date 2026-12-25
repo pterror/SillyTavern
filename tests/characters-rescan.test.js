@@ -32,7 +32,7 @@ describe('characters folder scan on watch start', () => {
         const formats = ['webp', 'jpeg'];
         const keys = formats.map(format => `legacy-${format}.png`);
         for (const [i, key] of keys.entries()) {
-            await lib.writeCard(directories, key, JSON.stringify({ name: key }));
+            await lib.writeCard({ avatar: key }, JSON.stringify({ name: key }));
             fs.writeFileSync(path.join(directories.characters, key), nativeCard(formats[i]).card);
         }
         const ids = await lib.ids(TYPE.character, keys);

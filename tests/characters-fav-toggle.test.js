@@ -62,7 +62,7 @@ async function seedCharacter(avatar, isFav) {
         fav: isFav,
         data: { name, tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: isFav, world: '' } },
     });
-    await user.store.lib.writeCard(directories, avatar, cardJson);
+    await user.store.lib.writeCard({ avatar }, cardJson);
 }
 
 /** @param {string} avatar */

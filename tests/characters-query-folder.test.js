@@ -66,7 +66,7 @@ async function seed() {
     for (const [id, tags] of Object.entries(CARRIES)) {
         if (id.endsWith('.png')) {
             const cardJson = JSON.stringify({ name: id, data: { name: id, tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: false, world: '' } } });
-            await user.store.lib.writeCard(directories, id, cardJson);
+            await user.store.lib.writeCard({ avatar: id }, cardJson);
         } else {
             await user.store.lib.writeGroup({ id, name: id, members: [], fav: false });
         }

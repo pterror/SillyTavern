@@ -31,7 +31,7 @@ function cardJson(greetings, defaultIndex) {
  * @returns {Promise<any>} greetingModel(avatar) with each greeting cut to { id, text }; written times are tested in src/greeting-written.test.js
  */
 async function write(avatar, greetings, defaultIndex, model) {
-    await user.store.lib.writeCard(user.directories, avatar, cardJson(greetings, defaultIndex), model ? { greetings: model } : {});
+    await user.store.lib.writeCard({ avatar }, cardJson(greetings, defaultIndex), model ? { greetings: model } : {});
     const stored = await user.store.lib.greetingModel(avatar);
     return { ...stored, greetings: stored.greetings.map(({ id, text }) => ({ id, text })) };
 }
@@ -88,7 +88,7 @@ describe('writeCard greetings', () => {
 describe('writeCard duplicate greetings', () => {
     test('keeps the first copy and moves defaultId to it', async () => {
         const card = JSON.parse(cardJson(['x', 'y', 'x', 'z'], 2));
-        await user.store.lib.writeCard(user.directories, 'dupes.png', JSON.stringify(card));
+        await user.store.lib.writeCard({ avatar: 'dupes.png' }, JSON.stringify(card));
         const model = await user.store.lib.greetingModel('dupes.png');
         expect(model.greetings.map(g => g.text)).toEqual(['x', 'y', 'z']);
         expect(model.greetings.find(g => g.id === model.defaultId)?.text).toBe('x');

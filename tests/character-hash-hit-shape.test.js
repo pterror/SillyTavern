@@ -210,7 +210,7 @@ describe.each([false, true])('lazyLoadCharacters=%p', (lazy) => {
     }
 
     test.each(CARDS)('returns the same row on a hit as on a miss for a %s card', async (_label, card) => {
-        await user.store.lib.writeCard(directories, 'Char.png', JSON.stringify(card));
+        await user.store.lib.writeCard({ avatar: 'Char.png' }, JSON.stringify(card));
 
         const miss = await clientResolve('Char.png');
         expect(miss.batched).toBe(true);
@@ -222,7 +222,7 @@ describe.each([false, true])('lazyLoadCharacters=%p', (lazy) => {
     }, 30000);
 
     test('downloads a visible row again after its character changes', async () => {
-        await user.store.lib.writeCard(directories, 'Char.png', JSON.stringify(FULL_CARD));
+        await user.store.lib.writeCard({ avatar: 'Char.png' }, JSON.stringify(FULL_CARD));
         expect((await clientResolve('Char.png')).batched).toBe(true);
         expect((await clientResolve('Char.png')).batched).toBe(false);
 

@@ -19,7 +19,7 @@ beforeAll(async () => {
     for (let i = 1; i <= CHARACTER_COUNT; i++) {
         const name = `char${i}`;
         const card = { name, data: { name, description: 'd'.repeat(i * 100), tags: [], extensions: { fav: false, world: '' } } };
-        await lib.writeCard(directories, `${name}.png`, JSON.stringify(card), { fav: i % 2 === 1, dateAdded: Date.UTC(2026, 0, i) });
+        await lib.writeCard({ avatar: `${name}.png` }, JSON.stringify(card), { fav: i % 2 === 1, dateAdded: Date.UTC(2026, 0, i) });
         await lib.tags.create({ id: `tag${i}`, name: `Tag ${i}` });
     }
     for (let i = 1; i <= CHARACTER_COUNT; i++) {

@@ -93,7 +93,7 @@ async function seedCharacter(avatar, overrides = {}) {
         },
         ...overrides,
     };
-    await user.store.lib.writeCard(directories, avatar, JSON.stringify(card));
+    await user.store.lib.writeCard({ avatar }, JSON.stringify(card));
 }
 
 /**
@@ -120,7 +120,7 @@ async function seedStoredCharacter(avatar, data = {}) {
         spec_version: '2.0',
         data: cardData,
     };
-    await user.store.lib.writeCard(directories, avatar, JSON.stringify(card));
+    await user.store.lib.writeCard({ avatar }, JSON.stringify(card));
 }
 
 /**

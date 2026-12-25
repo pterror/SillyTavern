@@ -211,7 +211,7 @@ describe('PNG-less character existence', () => {
             const second = await characters.mintCharacterId(directories);
             replay();
 
-            await user.store.lib.writeCard(directories, `${first}.png`, JSON.stringify({ name: 'Ghost', spec: 'chara_card_v2', data: { name: 'Ghost' } }));
+            await user.store.lib.writeCard({ avatar: `${first}.png` }, JSON.stringify({ name: 'Ghost', spec: 'chara_card_v2', data: { name: 'Ghost' } }));
             expect(await hasImageFile(`${first}.png`)).toBe(false);
 
             expect(await characters.mintCharacterId(directories)).toBe(second);

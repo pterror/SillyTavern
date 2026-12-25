@@ -54,7 +54,7 @@ function cardJson(name) {
 }
 
 async function seedCharacter(avatar) {
-    await user.store.lib.writeCard(directories, avatar, cardJson(avatar.replace(/\.png$/, '')));
+    await user.store.lib.writeCard({ avatar }, cardJson(avatar.replace(/\.png$/, '')));
 }
 
 async function saveTags(ids) {
@@ -110,7 +110,7 @@ describe('POST /api/tags/unused-count and /api/tags/prune', () => {
         await saveTags(['pendingTag']);
         user.store.lib.beginBatch();
         try {
-            await user.store.lib.writeCard(directories, 'Bob.png', cardJson('Bob'));
+            await user.store.lib.writeCard({ avatar: 'Bob.png' }, cardJson('Bob'));
             expect((await user.store.lib.tags.assign('Bob.png', 'pendingTag')).result).toBe('ok');
 
             expect(await unusedCount()).toBe(0);

@@ -43,7 +43,7 @@ function cardJson() {
 }
 
 async function seedEntities() {
-    await user.store.lib.writeCard(directories, 'Bob.png', cardJson());
+    await user.store.lib.writeCard({ avatar: 'Bob.png' }, cardJson());
     await user.store.lib.writeGroup({ id: 'group1', name: 'G', members: [] });
 }
 

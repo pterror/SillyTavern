@@ -155,25 +155,25 @@ async function createCharacter(value) {
 
 describe('character fav writers', () => {
     test.each(FAV_CASES)('writeCard, new row: %s', async (_label, value, expected) => {
-        await user.store.lib.writeCard(directories, 'Bob.png', cardWithFav(value));
+        await user.store.lib.writeCard({ avatar: 'Bob.png' }, cardWithFav(value));
         expect(await storedFav('Bob.png')).toEqual(storedFavFor(expected));
     });
 
     test.each([[true, 'false'], [false, 'true']])('writeCard keeps an existing row\'s column (%p) over the card (%p)', async (existing, cardValue) => {
-        await user.store.lib.writeCard(directories, 'Bob.png', cardWithFav(existing));
-        await user.store.lib.writeCard(directories, 'Bob.png', cardWithFav(cardValue));
+        await user.store.lib.writeCard({ avatar: 'Bob.png' }, cardWithFav(existing));
+        await user.store.lib.writeCard({ avatar: 'Bob.png' }, cardWithFav(cardValue));
         expect(await storedFav('Bob.png')).toEqual(storedFavFor(existing));
     });
 
     test.each(FAV_CASES)('POST /fav: %s', async (_label, value, expected) => {
-        await user.store.lib.writeCard(directories, 'Bob.png', cardWithFav(!expected));
+        await user.store.lib.writeCard({ avatar: 'Bob.png' }, cardWithFav(!expected));
         const response = await postJson('/api/characters/fav', withFav({ avatar: 'Bob.png' }, value));
         expect(response.status).toBe(204);
         expect(await storedFav('Bob.png')).toEqual(storedFavFor(expected));
     });
 
     test.each(FAV_CASES)('POST /fav bulk: %s', async (_label, value, expected) => {
-        await user.store.lib.writeCard(directories, 'Bob.png', cardWithFav(!expected));
+        await user.store.lib.writeCard({ avatar: 'Bob.png' }, cardWithFav(!expected));
         const response = await postJson('/api/characters/fav', { bulk: [withFav({ avatar: 'Bob.png' }, value)] });
         expect(response.status).toBe(200);
         expect((await response.json()).results).toEqual([{ avatar: 'Bob.png', ok: true }]);
