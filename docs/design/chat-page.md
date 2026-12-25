@@ -5,13 +5,11 @@ How the first version of the new chat page works. The model is in [data.md](data
 
 ## Built so far
 
-The server's side, except the blocks under [Reading](#reading): `replies.start` and `replies.running`, unfinished edits,
-any number of chat tabs in a window, and the lorebook entries several selected messages brought up. On the page: drawing
-and editing a message without the old page's globals, and a feed that stays at its end. **The page itself isn't built**:
-`model.ts`, the actions and what draws a chat tab are still to write, and chat tabs still show the old page.
-
-Until there are blocks, `chats.line` holds the newest 30 messages, and each `chats.more` adds 30. Every change to the
-draft or the line reads all of what is loaded again.
+The server's side: what is under [Reading](#reading), `replies.start` and `replies.running`, unfinished edits, any number
+of chat tabs in a window, and the lorebook entries several selected messages brought up. On the page: drawing and editing
+a message without the old page's globals, a feed that stays at its end, and `messages.ts`, which reads a chat from the
+device and the server. **The page itself isn't finished**: its model doesn't read through `messages.ts` yet, and chat
+tabs still show the old page.
 
 ## Settled with the user
 
@@ -53,18 +51,27 @@ views and scroll position, so any number can be open, also on the same history.
 ## Reading
 
 The page reads through one module, `model.ts` of the chats feature. Components get rows from it and never see a view.
-Keeping chats on the device and changes made offline fit in there later without touching what draws.
+Changes made offline fit in there later without touching what draws.
 
 | View | Holds |
 |---|---|
-| `chats.line` | the point, who is present, and the messages of its line in blocks |
+| `chats.messages` | the point, who is present, and the messages of its line in blocks |
 | `chats.box` | the unsent text at the point |
 | `chats.edits` | the unfinished edits of messages on the line |
 | `replies.running` | the replies being written or failed, with their text |
 
-- **Blocks.** Messages come in blocks of a fixed number, counted from the start of the line, so adding a message changes
-  only the last block. Each block is an entity with a hash: a device that has a block sends its hash and isn't sent the
-  block again. The newest blocks are sent first, as parts of one view.
+- **Each message is sent once.** A message is an entity of its own, also when several lines or chats share it. Its token
+  count, its links to lorebook entries and its speaker's name change without it, so they stand beside it.
+- **Blocks** are lists of messages, about 32 long. The hash of a block stands for everything in it, so a device says
+  what it has of a long chat in a few kilobytes, and is sent the rest. Whether a block ends at a message depends only on
+  that message's id. Counted from the start of the line, one message put in or deleted would change every block after it;
+  and blocks holding the text itself would send 32 messages again for one edit.
+- **The newest messages are sent first,** then parts that double in size. After a lost connection the device says what it
+  has got, and the parts go on from there.
+- **The device keeps** what it got of a chat, by history and account, up to 64 million characters; the chats used longest
+  ago go first. It shows a chat from there before the server answers.
+- **The server keeps** the stretches of the lines it read and what each read, and reads one again only after a change to
+  that.
 - **Typing doesn't reread the line.** The unsent text and the edits are views of their own.
 - **Growing text.** A field that only got longer is sent as what was added. The server holds the length and hash of
   what it sent, not the text. On a slow connection several steps go as one.
@@ -99,7 +106,7 @@ has the stored message, the row for the running one goes.
 
 ## New on the server
 
-- `chats.line` sends the whole line in blocks, newest first. `chats.more` goes.
+- `chats.messages` sends the whole line, newest messages first, and `chats.box` the unsent text.
 - `replies.start` starts a reply over the connection: send, regenerate, swipe or continue, in one trip with the text
   sent. `replies.running` carries the text so far, and a failed reply with its error until it is dismissed or another
   is asked for there.
