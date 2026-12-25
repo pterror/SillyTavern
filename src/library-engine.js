@@ -181,6 +181,8 @@ export function listRowValues() {
 const NO_VALUES = Object.freeze({ fields: [], lists: [] });
 
 const COLLAGE_MEMBERS = 4;
+/** Above it, a folder's count is a lower bound. */
+const FOLDER_COUNT_CAP = 20_000;
 
 const CROP = `${EXTENSION_PREFIX}avatar_crop`;
 
@@ -879,14 +881,14 @@ export class LibraryEngine {
     }
 
     /**
-     * Gives each folder row the first characters it holds in the list's sort as `members`, for a collage. One store
-     * read for all folders.
+     * Gives each folder row the first characters it holds in the list's sort as `members`, for a collage, and how many
+     * it holds of what the list shows as `count`; a tag's own count has everything the tag is on. One store read for
+     * all folders.
      * @param {Record<string, any>[]} folders rows with `id`, a tag key
-     * @param {{ sortField?: string, sortOrder?: 'asc' | 'desc', seed?: number, personas?: boolean }} sort `personas`:
-     *   the list is Personas, not Characters
+     * @param {{ sortField?: string, sortOrder?: 'asc' | 'desc', seed?: number, within?: { characters?: boolean, personas?: boolean, histories?: boolean } }} list
      * @returns {Promise<Record<string, any>[]>} `members`: `{ id, avatar, thumbnail, thumbnail_still? }` each
      */
-    async withFolderMembers(folders, { sortField, sortOrder, seed, personas = false }) {
+    async withFolderMembers(folders, { sortField, sortOrder, seed, within = { characters: true } }) {
         if (folders.length === 0) return folders;
         // Tag ids as `query()` resolves them: a tag merged away stands for the tag it went into.
         const statuses = /** @type {({ id: bigint, state: string, into?: string } | null)[]} */ (await this.store.tagStatus(folders.map(f => String(f.id))));
@@ -894,13 +896,21 @@ export class LibraryEngine {
         const intoIds = new Map(/** @type {any[]} */ (intoKeys.length > 0 ? await this.store.tagStatus(intoKeys) : []).map((s, i) => [intoKeys[i], s?.id ?? 0n]));
         const tagIds = statuses.map(s => (!s ? 0n : s.state !== 'deleted' ? s.id : s.into === undefined ? 0n : intoIds.get(s.into) ?? 0n));
         const sort = listSort(sortField, sortOrder, seed);
-        const pages = await this.store.libraryPages(tagIds.map(id => ({
-            characters: !personas, personas, count: false, offset: 0, limit: COLLAGE_MEMBERS, cap: 0, sort, allTags: [id],
-        })));
+        const pictured = { characters: within.characters === true, personas: within.characters !== true };
+        const read = await this.store.libraryPages(tagIds.flatMap(id => [
+            { ...pictured, count: false, offset: 0, limit: COLLAGE_MEMBERS, cap: 0, sort, allTags: [id] },
+            { ...within, count: true, offset: 0, limit: 0, cap: FOLDER_COUNT_CAP, sort, allTags: [id] },
+        ]));
+        const pages = tagIds.map((_, i) => read[2 * i]);
+        const totals = tagIds.map((_, i) => read[2 * i + 1]);
         const ids = [...new Set(pages.flatMap(p => p.ids))];
         const shown = new Map((await this.entities(ids, { fields: [CROP], lists: [] })).flatMap(e => (e && !e.damaged
             ? [[e.id, { id: String(e.id), avatar: e.key, ...thumbnailsOf(e, 'avatar') }]] : [])));
-        folders.forEach((f, i) => { f.members = pages[i].ids.flatMap(id => shown.get(id) ?? []); });
+        folders.forEach((f, i) => {
+            f.members = pages[i].ids.flatMap(id => shown.get(id) ?? []);
+            f.count = Number(totals[i].total);
+            f.countApprox = !totals[i].totalExact;
+        });
         return folders;
     }
 
