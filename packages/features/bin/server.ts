@@ -30,7 +30,7 @@ export const binFeature = (ports: Ports) =>
             'bin.list': async ({ user }, page) => ports.list(user, page),
             'bin.contents': async ({ user }, { thing, ...page }) => ports.contents(user, thing, page),
         },
-        saves: { 'bin.empty': 'files', 'bin.emptyAll': 'files' },
+        saves: { 'bin.empty': 'files', 'bin.emptyAll': 'files', 'bin.undoMessages': 'steps' },
         actions: {
             'bin.restore': async ({ user }, { thing }) =>
                 ({ ok: DONE, gone: GONE, inside: INSIDE })[await ports.restore(user, thing)],
