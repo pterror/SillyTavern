@@ -1,16 +1,16 @@
+/* global BigInt */
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
+
+import { deleteCharacters } from '../src/bin.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
-let TYPE;
+
 /** @type {import('node:http').Server} */
 let server;
 let baseUrl;
 
-
 beforeAll(async () => {
-
-    ({ TYPE } = await import('../src/library-codes.js'));
     const { router } = await import('../src/endpoints/characters.js');
 
     const express = (await import('express')).default;
@@ -70,92 +70,94 @@ async function seedCharacter(avatar, isFav = false) {
         fav: isFav,
         data: { name, tags: [], creator: '', character_version: '', creator_notes: '', extensions: { fav: isFav, world: '' } },
     });
-    await user.store.lib.writeCard({ avatar }, cardJson);
+    return String((await user.store.lib.writeCard({ avatar }, cardJson)).id);
 }
 
 async function seedMany(n) {
     /** @type {string[]} */
     const avatars = [];
+    /** @type {string[]} */
+    const ids = [];
     for (let i = 0; i < n; i++) avatars.push(`C${String(i).padStart(4, '0')}.png`);
     user.store.lib.beginBatch();
     try {
         for (let i = 0; i < n; i += 100) {
-            await Promise.all(avatars.slice(i, i + 100).map((avatar, j) => seedCharacter(avatar, (i + j) % 3 === 0)));
+            ids.push(...await Promise.all(avatars.slice(i, i + 100).map((avatar, j) => seedCharacter(avatar, (i + j) % 3 === 0))));
         }
     } finally {
         user.store.lib.endBatch();
     }
-    return avatars;
+    return ids;
 }
 
-const LIST = { filter: { includeGroups: true }, sort: { field: 'name', order: 'asc' } };
+const LIST = { filter: {}, sort: { field: 'name', order: 'asc' } };
 
 /**
  * @param {object} selection
  * @returns {Promise<string[]>}
  */
-async function jobAvatars(selection) {
-    const avatars = [];
-    let after = '';
+async function selectedIds(selection) {
+    const ids = [];
+    let after;
     for (;;) {
         const { body } = await post('/bulk/ids', { selection, after });
-        avatars.push(...body.avatars);
-        if (!body.more) return avatars;
-        after = body.avatars[body.avatars.length - 1];
+        ids.push(...body.ids);
+        if (!body.more) return ids;
+        after = body.after;
     }
 }
 
 describe('POST /api/characters/bulk/prepare', () => {
     test('selects all filter matches minus exclusions plus picks', async () => {
-        const avatars = await seedMany(30);
-        const favs = avatars.filter((_, i) => i % 3 === 0);
+        const ids = await seedMany(30);
+        const favs = ids.filter((_, i) => i % 3 === 0);
 
-        const selection = { query: { filter: { fav: true, includeGroups: true }, sort: LIST.sort }, all: true, exclude: [favs[0]], include: ['C0001.png'] };
+        const selection = { query: { filter: { fav: true }, sort: LIST.sort }, all: true, exclude: [favs[0]], include: [ids[1]] };
         const { status, body } = await post('/bulk/prepare', { selection, current: favs[1] });
 
         expect(status).toBe(200);
         expect(body.count).toBe(favs.length);
         expect(body.containsCurrent).toBe(true);
         expect(body.missing).toEqual([]);
-        expect((await jobAvatars(selection)).sort()).toEqual([...favs.slice(1), 'C0001.png'].sort());
+        expect((await selectedIds(selection)).sort()).toEqual([...favs.slice(1), ids[1]].sort());
     });
 
     test('resolves ranges as list positions across pages', async () => {
-        const avatars = await seedMany(1030);
+        const ids = await seedMany(1030);
 
         const selection = { query: LIST, ranges: [[5, 9], [995, 1004]] };
         const { body } = await post('/bulk/prepare', { selection });
 
         expect(body.count).toBe(15);
-        expect((await jobAvatars(selection)).sort()).toEqual([...avatars.slice(5, 10), ...avatars.slice(995, 1005)].sort());
+        expect((await selectedIds(selection)).sort()).toEqual([...ids.slice(5, 10), ...ids.slice(995, 1005)].sort());
     }, 60000);
 
     test('excludes excludeRanges positions from all', async () => {
-        const avatars = await seedMany(20);
+        const ids = await seedMany(20);
 
-        const selection = { query: LIST, all: true, excludeRanges: [[0, 4]], include: ['C0002.png'] };
+        const selection = { query: LIST, all: true, excludeRanges: [[0, 4]], include: [ids[2]] };
         await post('/bulk/prepare', { selection });
 
-        expect((await jobAvatars(selection)).sort()).toEqual([...avatars.slice(5), 'C0002.png'].sort());
+        expect((await selectedIds(selection)).sort()).toEqual([...ids.slice(5), ids[2]].sort());
     });
 
-    test('reports picked avatars without a character as missing', async () => {
-        await seedMany(3);
+    test('reports picked ids without a character as missing', async () => {
+        const [first] = await seedMany(3);
 
-        const { body } = await post('/bulk/prepare', { selection: { include: ['C0000.png', 'Nobody.png'] } });
+        const { body } = await post('/bulk/prepare', { selection: { include: [first, '99999'] } });
 
         expect(body.count).toBe(1);
-        expect(body.missing).toEqual(['Nobody.png']);
+        expect(body.missing).toEqual(['99999']);
     });
 
     test('rejects malformed selections and rules without a list', async () => {
         expect((await post('/bulk/prepare', { selection: { all: true } })).status).toBe(400);
         expect((await post('/bulk/prepare', { selection: { query: LIST, ranges: [[1]] } })).status).toBe(400);
-        expect((await post('/bulk/prepare', { selection: { include: ['../x.png'] } })).status).toBe(400);
+        expect((await post('/bulk/prepare', { selection: { include: ['x.png'] } })).status).toBe(400);
         expect((await post('/bulk/prepare', {})).status).toBe(400);
     });
 
-    test('samples at most the first 30 avatars', async () => {
+    test('samples at most the first 30 characters', async () => {
         await seedMany(40);
         const { body } = await post('/bulk/prepare', { selection: { query: LIST, all: true } });
         expect(body.count).toBe(40);
@@ -165,72 +167,69 @@ describe('POST /api/characters/bulk/prepare', () => {
 
 describe('POST /api/characters/bulk/run', () => {
     test('toggles fav per character in batches', async () => {
-        const avatars = await seedMany(1200);
+        const ids = await seedMany(1200);
         const selection = { query: LIST, all: true };
 
-        const lines = await postLines('/bulk/run', { selection, action: 'fav', watch: ['C0000.png', 'C0001.png'] });
+        const lines = await postLines('/bulk/run', { selection, action: 'fav', watch: ids.slice(0, 2) });
 
         expect(lines.filter(line => line.type === 'item')).toEqual([
-            { type: 'item', avatar: 'C0000.png', fav: false },
-            { type: 'item', avatar: 'C0001.png', fav: true },
+            { type: 'item', id: ids[0], fav: false },
+            { type: 'item', id: ids[1], fav: true },
         ]);
         expect(lines.filter(line => line.type === 'progress')).toEqual([
             { type: 'progress', done: 1000, failed: 0 },
             { type: 'progress', done: 1200, failed: 0 },
         ]);
         expect(lines[lines.length - 1]).toEqual({ type: 'done', done: 1200, failed: 0 });
-        const favs = Object.fromEntries(await Promise.all(avatars.map(async avatar => [avatar, (await user.store.lib.entity(TYPE.character, avatar))?.fav])));
-        expect(avatars.filter(avatar => favs[avatar]).length).toBe(1200 - Math.ceil(1200 / 3));
+        const stored = await user.store.lib.entities(ids.map(BigInt), { fields: [], lists: [] });
+        expect(stored.filter(e => e.fav).length).toBe(1200 - Math.ceil(1200 / 3));
     }, 60000);
 
-    test('deletes exactly the selected characters', async () => {
-        const avatars = await seedMany(12);
+    test('puts exactly the selected characters in the bin', async () => {
+        const ids = await seedMany(12);
         const selection = { query: LIST, ranges: [[2, 6]] };
 
         const lines = await postLines('/bulk/run', { selection, action: 'delete' });
 
         expect(lines[lines.length - 1]).toEqual({ type: 'done', done: 5, failed: 0 });
-        const exists = Object.fromEntries(await Promise.all(avatars.map(async avatar => [avatar, (await user.store.lib.entity(TYPE.character, avatar)) !== null])));
-        expect(avatars.filter(avatar => exists[avatar])).toEqual([...avatars.slice(0, 2), ...avatars.slice(7)]);
+        const { body: exists } = await post('/exists', { ids });
+        expect(ids.filter(id => exists[id])).toEqual([...ids.slice(0, 2), ...ids.slice(7)]);
     });
 
     test('reports failed characters and continues with the rest', async () => {
-        await seedMany(3);
-        const selection = { include: ['C0000.png', 'C0001.png'] };
-        await post('/bulk/prepare', { selection });
-        await user.store.lib.deleteEntity(TYPE.character, 'C0001.png');
+        const [stays, goes] = await seedMany(3);
+        const selection = { include: [stays, goes] };
+        await deleteCharacters(user.store, user.directories, [BigInt(goes)], { actor: { user: 'u', session: null } });
 
         const lines = await postLines('/bulk/run', { selection, action: 'fav' });
 
-        expect(lines.filter(line => line.type === 'failed').map(line => line.avatar)).toEqual(['C0001.png']);
+        expect(lines.filter(line => line.type === 'failed').map(line => line.id)).toEqual([goes]);
         expect(lines[lines.length - 1]).toEqual({ type: 'done', done: 1, failed: 1 });
     });
 
     test('adds, lists shared, removes and resets tags', async () => {
-        await seedMany(4);
-        for (const id of ['own', 'shared', 'other']) await user.store.lib.writeTag({ id, name: id });
-        await user.store.lib.assignTag(TYPE.character, 'C0000.png', 'own', true);
-        const selection = { include: ['C0000.png', 'C0001.png', 'C0002.png'] };
-        await post('/bulk/prepare', { selection });
+        const ids = await seedMany(4);
+        const { tags } = user.store.lib;
+        const tagsOf = async i => (await tags.tagIdsFor([BigInt(ids[i])]))[ids[i]] ?? [];
+        for (const id of ['own', 'shared', 'other']) await tags.create({ id, name: id });
+        await tags.assign(BigInt(ids[0]), 'own');
+        const selection = { include: ids.slice(0, 3) };
 
         await postLines('/bulk/run', { selection, action: 'tag-add', options: { tagIds: ['shared', 'other'] } });
         expect((await post('/bulk/mutual-tags', { selection })).body.tagIds.sort()).toEqual(['other', 'shared']);
 
         await postLines('/bulk/run', { selection, action: 'tag-remove', options: { tagIds: ['other'] } });
         expect((await post('/bulk/mutual-tags', { selection })).body.tagIds).toEqual(['shared']);
-        const afterRemove = await user.store.lib.tags.tagIdsFor(['C0000.png', 'C0003.png']);
-        expect(afterRemove['C0000.png'].sort()).toEqual(['own', 'shared']);
-        expect(afterRemove['C0003.png'] ?? []).toEqual([]);
+        expect((await tagsOf(0)).sort()).toEqual(['own', 'shared']);
+        expect(await tagsOf(3)).toEqual([]);
 
         await postLines('/bulk/run', { selection, action: 'tag-reset' });
-        const afterReset = await user.store.lib.tags.tagIdsFor(['C0000.png', 'C0001.png']);
-        expect(afterReset['C0000.png'] ?? []).toEqual([]);
-        expect(afterReset['C0001.png'] ?? []).toEqual([]);
+        expect(await tagsOf(0)).toEqual([]);
+        expect(await tagsOf(1)).toEqual([]);
     });
 
     test('returns 400 without a selection or for an unknown action', async () => {
-        await seedMany(1);
-        const selection = { include: ['C0000.png'] };
+        const selection = { include: await seedMany(1) };
         const noSelection = await post('/bulk/run', { job: 'nope', action: 'fav' });
         expect(noSelection.status).toBe(400);
         expect(noSelection.body.reason).toBe('selection-required');

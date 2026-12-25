@@ -174,12 +174,12 @@ describe('/api/users avatar', () => {
         const directories = users.getUserDirectories('dave');
         const image = await png(40, 60);
         const store = await stores.userStore(directories, 'dave');
-        const { writeLibraryCard } = await import('./converted-user.fixture.js');
-        const played = await writeLibraryCard({ directories, store }, 'face.png', JSON.stringify({ name: 'Face', data: { name: 'Face' } }), image);
+        const { characterIn, writeCardWithImage } = await import('./converted-user.fixture.js');
+        await writeCardWithImage({ directories, store }, 'face.png', JSON.stringify({ name: 'Face', data: { name: 'Face' } }), image);
         const { openSettingsDocument } = await import('../src/settings-document.js');
         const { settingsDocumentOf } = await import('../src/settings-documents.js');
         await openSettingsDocument(directories, 'dave');
-        await settingsDocumentOf(directories).statePlace({ level: 'user' }, { set: { persona: String(played) } }, { actor: null });
+        await settingsDocumentOf(directories).statePlace({ level: 'user' }, { set: { persona: await characterIn(store, 'face.png') } }, { actor: null });
 
         const shown = await me('dave');
         expect(shown.avatar).toBe(`/api/users/avatar/dave/s${identity.stillHash(image)}.c120x120.full.webp`);
