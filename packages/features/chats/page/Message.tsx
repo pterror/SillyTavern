@@ -223,7 +223,7 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
                 )}
             </Show>
             <Show when={!isEditing() && row().sending === null}>
-                <Line>
+                <Line quiet={!row().isNewest && row().reply === null}>
                     <Show when={running() !== null}>
                         <ActionButtons page={page} ids={PLACED.running} row={row} />
                     </Show>

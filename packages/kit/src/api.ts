@@ -668,9 +668,16 @@ export type RelativeTimeProps = { at: number };
 export type DateTimeProps = { at: number | string };
 export type BadgeProps = { text: Text; of?: string | undefined };
 export type LinkProps = { label: Text; url: string };
+/** `url`: on this server; what other sites hold isn't loaded unasked, so it is given as a `Link`. */
+export type MediaProps = { kind: 'image' | 'video' | 'audio'; url: string; label: Text };
 
 export declare const Stack: (props: Children) => View;
-export declare const Row: (props: Children) => View;
+/**
+ * `quiet`: in a Feed's article, seen only while the article is pointed at, tapped or has focus. It keeps its room, so
+ * nothing moves, and stays in the tab order.
+ */
+export type RowProps = Children & { quiet?: boolean | undefined };
+export declare const Row: (props: RowProps) => View;
 /** Children as one run of text, wrapping as words do: a sentence holding names. */
 export declare const Inline: (props: Children) => View;
 export declare const Push: (props: Children) => View;
@@ -740,6 +747,7 @@ export declare const RelativeTime: (props: RelativeTimeProps) => View;
 export declare const DateTime: (props: DateTimeProps) => View;
 export declare const Badge: (props: BadgeProps) => View;
 export declare const Link: (props: LinkProps) => View;
+export declare const Media: (props: MediaProps) => View;
 
 /** A file the person chose: its name, and its contents read as text; `AppClient.send` sends it with an action. */
 export type ChosenFile = Upload & { readonly text: () => PromiseLike<string> };

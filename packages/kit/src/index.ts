@@ -27,6 +27,7 @@ import {
     Stack as DrawStack,
 } from './layout.tsx';
 import { LevelRange as DrawLevelRange } from './level-range.tsx';
+import { Media as DrawMedia } from './media.tsx';
 import { MenuButton as DrawMenuButton } from './menu-button.tsx';
 import { Name as DrawName } from './name.tsx';
 import {
@@ -130,6 +131,7 @@ export const UndoScope: typeof Api.UndoScope = component(DrawUndoScope) as typeo
 export const useTextMatch: typeof Api.useTextMatch = textMatch;
 export const Badge: typeof Api.Badge = component(DrawBadge);
 export const Link: typeof Api.Link = component(DrawLink);
+export const Media: typeof Api.Media = component(DrawMedia);
 
 export const whenShown: typeof Api.whenShown = platformWhenShown;
 export const download: typeof Api.download = platformDownload;
