@@ -169,6 +169,10 @@ test('a deleted message comes back with Undo, in its place', async ({ page }) =>
 
 test('a greeting is edited and swiped like any message, and what followed it comes back', async ({ page }) => {
     const { messages, last } = chatOf(page);
+    await createCharacter(page, 'Nell', GREETING, 'You are late, says Nell.');
+    await newTabButton(page).click();
+    await pick(page, /New chat with/, 'Nell');
+    await expect(last).toContainText(GREETING);
     await use(last, 'Edit');
     await expect(last.getByRole('textbox', { name: 'Edit message' })).toBeFocused();
     await page.keyboard.press('End');
@@ -249,18 +253,21 @@ test('a picture is sent along, a note goes into the prompt, and the model writes
     const buffer = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
     await (await chooser).setFiles({ name: 'dot.png', mimeType: 'image/png', buffer });
     await expect(tab.getByRole('button', { name: 'Take off dot.png' })).toBeVisible();
+    await page.reload();
+    await expect(tab.getByRole('button', { name: 'Take off dot.png' })).toBeVisible();
     await send(page, 'Look.');
     await expect(last).toContainText('Mock reply 1.');
     await expect(messages.nth(1).getByRole('img', { name: 'dot.png' })).toBeVisible();
     await expect(tab.getByRole('button', { name: 'Take off dot.png' })).toHaveCount(1);
 
     const dialog = page.getByRole('dialog').filter({ visible: true });
-    await boxMenu('Notes');
-    await dialog.getByRole('button', { name: 'Add a note' }).click();
-    await dialog.getByRole('textbox', { name: 'Text' }).click();
+    await boxMenu('Add a note');
+    await last.getByRole('textbox', { name: 'Text' }).click();
     await page.keyboard.type('It is raining.');
-    await dialog.getByRole('button', { name: 'Save' }).click();
-    await expect(dialog.getByRole('button', { name: 'It is raining.' })).toBeVisible();
+    await box.click();
+    await expect(last.getByRole('button', { name: 'Note: It is raining.' })).toBeVisible();
+    await boxMenu('What applies here');
+    await expect(page.getByRole('button', { name: 'Note: It is raining.' })).toHaveCount(2);
     await page.keyboard.press('Escape');
     await boxMenu('Next prompt');
     await expect(dialog).toContainText('It is raining.');
