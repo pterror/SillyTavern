@@ -160,7 +160,20 @@ export function NameStyleScreen(props: { openEntry: (world: string, entry: strin
         const now = view();
         return now !== undefined && now.thing !== null ? now : null;
     };
-    return <Show when={open()}>{(openView) => <Screen view={openView()} openEntry={props.openEntry} />}</Show>;
+    return (
+        <Show
+            when={open()}
+            fallback={
+                <Show when={view()}>
+                    <Note
+                        text={text`This page shows how a name looks. Open it from an entry in Worlds, with “Look…”.`}
+                    />
+                </Show>
+            }
+        >
+            {(openView) => <Screen view={openView()} openEntry={props.openEntry} />}
+        </Show>
+    );
 }
 
 // What a panel and its controls share.
