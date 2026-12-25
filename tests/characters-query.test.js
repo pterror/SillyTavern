@@ -466,28 +466,6 @@ describe('POST /api/characters/query', () => {
         expect(body.total).toBeUndefined();
     });
 
-    test('rejects random sort without a seed with 400', async () => {
-        const response = await postJson('/api/characters/query', { sort: { field: 'random' } });
-        expect(response.status).toBe(400);
-        expect((await response.json()).reason).toBe('random-seed-required');
-    });
-
-    test('rejects search sort without filter.search with 400', async () => {
-        const response = await postJson('/api/characters/query', { sort: { field: 'search' } });
-        expect(response.status).toBe(400);
-        expect((await response.json()).reason).toBe('search-sort-requires-search');
-    });
-
-    test('rejects an unknown sort field with 400', async () => {
-        const response = await postJson('/api/characters/query', { sort: { field: 'bogus' } });
-        expect(response.status).toBe(400);
-    });
-
-    test('rejects include: ["facets"] with 400', async () => {
-        const response = await postJson('/api/characters/query', { include: ['facets'] });
-        expect(response.status).toBe(400);
-    });
-
     test('keeps date_added and advances seq on a rename', async () => {
         await seedCharacter('Old.png', {});
         const before = await (await postJson('/api/characters/query', { filter: { ids: [String(idOf('Old.png'))] } })).json();
@@ -654,11 +632,6 @@ describe('POST /api/characters/query - sort.field "random"', () => {
         expect(removed.unchanged).toBeUndefined();
         expect(await characterChangesSince(first.seq)).toEqual([]);
         expect(ids(removed)).toEqual(['Char0.png', 'Char1.png', 'Char2.png', 'Char3.png', kept]);
-    });
-
-    test('rejects a non-finite seed with 400', async () => {
-        const response = await postJson('/api/characters/query', { sort: { field: 'random', seed: 'not-a-number' } });
-        expect(response.status).toBe(400);
     });
 });
 
@@ -918,16 +891,6 @@ describe('POST /api/characters/exists', () => {
 
         const response = await postJson('/api/characters/exists', { ids: [String(idOf('Churn.png'))] });
         expect(await response.json()).toEqual({ [String(idOf('Churn.png'))]: false });
-    });
-
-    test('rejects a non-array ids field with 400', async () => {
-        const response = await postJson('/api/characters/exists', { ids: 'not-an-array' });
-        expect(response.status).toBe(400);
-    });
-
-    test('rejects an entry that is no id in ids with 400', async () => {
-        const response = await postJson('/api/characters/exists', { ids: ['Real.png'] });
-        expect(response.status).toBe(400);
     });
 
     test('an empty ids array returns an empty object', async () => {

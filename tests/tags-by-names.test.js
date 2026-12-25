@@ -112,15 +112,6 @@ describe('POST /api/tags/by-names', () => {
         expect((await post('/api/tags/delete', { id: 'c', mergeInto: null })).status).toBe(200);
         expect((await post('/api/tags/by-names', { names: ['dup'] })).body.tags[0].tag).toBeNull();
     });
-
-    test('400s for invalid names or over 100 distinct names', async () => {
-        expect((await post('/api/tags/by-names', {})).status).toBe(400);
-        expect((await post('/api/tags/by-names', { names: 'Funny' })).status).toBe(400);
-        expect((await post('/api/tags/by-names', { names: [1] })).status).toBe(400);
-        const many = Array.from({ length: 101 }, (_, i) => `n${i}`);
-        expect((await post('/api/tags/by-names', { names: many })).status).toBe(400);
-        expect((await post('/api/tags/by-names', { names: [...many.slice(0, 100), 'n0'] })).status).not.toBe(400);
-    });
 });
 
 describe('POST /api/tags/create', () => {

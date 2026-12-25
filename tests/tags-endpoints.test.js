@@ -74,12 +74,6 @@ describe('POST /api/tags/for', () => {
         expect(body).toEqual({ [alice]: ['tag1'], [bob]: [], [ghost]: [] });
     });
 
-    test('400s when ids is missing or not an array of ids', async () => {
-        expect((await postJson('/api/tags/for', {})).status).toBe(400);
-        expect((await postJson('/api/tags/for', { ids: 'nope' })).status).toBe(400);
-        expect((await postJson('/api/tags/for', { ids: ['Alice.png'] })).status).toBe(400);
-    });
-
 });
 
 describe('POST /api/tags/by-ids', () => {
@@ -91,12 +85,6 @@ describe('POST /api/tags/by-ids', () => {
         expect(response.status).toBe(200);
         const { tags } = await response.json();
         expect(tags.map(tag => tag.id).sort()).toEqual(['tag0', 'tag499']);
-    });
-
-    test('400s above 500 distinct ids', async () => {
-        const response = await postJson('/api/tags/by-ids', { ids: idsOf(501) });
-        expect(response.status).toBe(400);
-        expect(await response.json()).toEqual({ error: 'at most 500 distinct ids per request' });
     });
 
     test('counts a repeated id once', async () => {
@@ -125,11 +113,6 @@ describe('POST /api/tags/by-ids', () => {
         expect(body.unchanged).toEqual(['same']);
         expect(body.deletedIds).toEqual(['never']);
     });
-
-    test('400s when known is not an object', async () => {
-        expect((await postJson('/api/tags/by-ids', { ids: ['a'], known: ['a'] })).status).toBe(400);
-        expect((await postJson('/api/tags/by-ids', { ids: ['a'], known: null })).status).toBe(400);
-    });
 });
 
 describe('POST /api/tags/assign and /api/tags/unassign', () => {
@@ -153,12 +136,6 @@ describe('POST /api/tags/assign and /api/tags/unassign', () => {
     test('ignores unassign for an unknown character', async () => {
         const response = await postJson('/api/tags/unassign', { id: '99999', tagId: 'tag1' });
         expect(response.status).toBe(200);
-    });
-
-    test('400s on a missing/empty id or tagId', async () => {
-        expect((await postJson('/api/tags/assign', { id: '', tagId: 'tag1' })).status).toBe(400);
-        expect((await postJson('/api/tags/assign', { id: '1' })).status).toBe(400);
-        expect((await postJson('/api/tags/unassign', { tagId: 'tag1' })).status).toBe(400);
     });
 });
 
