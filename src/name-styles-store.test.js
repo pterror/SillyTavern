@@ -62,7 +62,7 @@ async function importWorld(file, name) {
  * @param {string} book
  * @param {number} uid
  */
-const entryOf = async (book, uid) => String((await lib.ids(TYPE.entry, [`${book}:${uid}`]))[0]);
+const entryOf = async (book, uid) => String((await lib.ids(TYPE.place, [`${book}:${uid}`]))[0]);
 
 /**
  * @param {string[]} things
@@ -82,7 +82,8 @@ test('stores an entry style sanitized on every write', async () => {
         },
     }, 'Sanitized');
     const entry = await entryOf(book, 0);
-    const [stored] = await lib.entities([BigInt(entry)], { fields: [NAME_STYLE_FIELD], lists: [] });
+    const [{ entry: own }] = await lib.store.worldQuery('places', { ids: [BigInt(entry)] });
+    const [stored] = await lib.entities([own], { fields: [NAME_STYLE_FIELD], lists: [] });
     assert.deepEqual(JSON.parse(stored.values[0].json), { rest: [{ property: 'color', value: 'teal' }] });
     const declarationsChange = await set({ thing: entry }, 'wordHover', [{ property: 'text-shadow', value: '0 0 2px gold' }, { property: 'width', value: '9px' }]);
     assert.deepEqual(declarationsChange.own, ['nameStyles.nameStyle', 'nameStyles.rendered']);
@@ -347,10 +348,10 @@ test('crops a thumbnail from the item picture or another image', async () => {
     await act('nameStyles.useOwnPicture', { thing: a });
     assert.deepEqual((await renderedNameStyles([a]))[a].picture, { before: true, after: false, crop: null, image: null });
 
-    assert.equal('ok', await worlds.setPicture(who, book, a, upload('own.png', image)));
+    assert.ok('undo' in await worlds.setPicture(who, book, a, upload('own.png', image), 'everywhere'));
     await act('nameStyles.open', { thing: a });
     assert.equal((await nameStyles.feature.views['nameStyles.nameStyle'](context)).picture.own, `/stored-images/${id}`);
-    assert.equal('ok', await worlds.setPicture(who, book, null, upload('world.png', image)));
+    assert.equal('ok', await worlds.setPicture(who, book, null, upload('world.png', image), 'everywhere'));
     await act('nameStyles.open', { thing: book });
     assert.equal((await nameStyles.feature.views['nameStyles.nameStyle'](context)).picture.own, `/stored-images/${id}`);
 

@@ -64,6 +64,7 @@ test('a damaged entry can\'t be edited, duplicated, put in another world or expo
     const other = /** @type {{ book: string }} */ (await worlds.createWorld(who, 'Inland'));
     await refused(entries.putEntryInWorld(who, book, quay, other.book, false));
     await refused(entries.putEntryInWorld(who, book, quay, other.book, true));
+    await refused(lib.books.startBulk(bookId, { selected: { world: true }, except: [] }, { putIn: other.book }, 1));
     await refused(worlds.exportWorld(uiUser, book));
     await refused(worlds.duplicateWorld(who, book));
     assert.deepEqual((await worlds.readWorlds(uiUser)).map(world => [world.name, world.entries]), [['Coast', 3], ['Inland', 0]]);

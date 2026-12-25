@@ -982,7 +982,7 @@ export class WorldInfoEngine {
     /**
      * Records that put an entry in `book` too, last in its order.
      * @param {bigint} book
-     * @param {bigint} entry
+     * @param {import('./entity-values.js').StoredEntity} entry
      * @param {string} key a free one
      * @param {{ maxIndex: number | null, lastPosition: number | null }} numbers `book`'s
      * @param {number} nth how many the same commit puts in before
@@ -990,13 +990,15 @@ export class WorldInfoEngine {
      * @returns {{ place: bigint, records: object[] }}
      */
     putInRecords(book, entry, key, numbers, nth, writes) {
+        // The commit would read its texts for the indexes of `book` and fail without naming it.
+        if (entry.damaged) throw new DamagedItem(entry, 'entity');
         const place = this.lib.nextId++;
         const position = (numbers.lastPosition ?? 0) + POSITION_GAP * (nth + 1);
         const displayIndex = Math.max(-1, numbers.maxIndex ?? -1) + 1 + nth;
         return {
             place,
             records: [
-                ...placeRecords(place, { entry, position, displayIndex }, null, writes),
+                ...placeRecords(place, { entry: entry.id, position, displayIndex }, null, writes),
                 { kind: 'entityCreate', entity: place, type: TYPE.place, key: `${book}:${key}`, added: 0 },
             ],
         };
@@ -1594,8 +1596,6 @@ export class WorldInfoEngine {
         return this.transferLane(book, toBook, async () => {
             const from = await this.entryIn(book, place);
             if (!from) return 'no entry';
-            // The commit would read its texts for the other lorebook's indexes and fail without naming it.
-            if (from.entity.damaged) throw new DamagedItem(from.entity, 'entity');
             const numbers = await this.store.worldQuery('numbers', { book: toBook });
             if (numbers.freeKey >= MAX_UID) return { rejected: 'That world has no free entry number left.' };
             if ((await this.holders([from.entity.id]))[0].some(holder => holder.book === toBook)) return { rejected: 'This entry is in that world already.' };
@@ -1603,7 +1603,7 @@ export class WorldInfoEngine {
             const records = [];
             const stamp = await this.stamper(actor, records);
             const sources = takeOut ? await this.sourcesOf(book, [from]) : [];
-            const put = this.putInRecords(toBook, from.entity.id, String(numbers.freeKey), numbers, 0, historyWrites(stamp));
+            const put = this.putInRecords(toBook, from.entity, String(numbers.freeKey), numbers, 0, historyWrites(stamp));
             pushAll(records, put.records);
             if (takeOut) pushAll(records, movedOutRecords(book, [from], stamp, set));
             await this.store.commit(records);
@@ -2248,7 +2248,7 @@ export class WorldInfoEngine {
         const records = [];
         const stamp = await this.stamper(state.actor, records);
         const writes = historyWrites(stamp);
-        missing.forEach((x, i) => pushAll(records, this.putInRecords(toBook, x.entity.id, keys[i], numbers, i, writes).records));
+        missing.forEach((x, i) => pushAll(records, this.putInRecords(toBook, x.entity, keys[i], numbers, i, writes).records));
         const sources = moving ? await this.sourcesOf(book, listed) : [];
         if (moving) pushAll(records, movedOutRecords(book, listed, stamp, state.set === undefined ? null : BigInt(state.set)));
         await this.store.commit([...records, ...also]);

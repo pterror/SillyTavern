@@ -5,6 +5,7 @@ import { wordRuns } from '../draft-merge.js';
  * @returns {import('@st/worldbuilding/protocol').ConflictField}
  */
 function conflictFieldView({ field, mine, theirs, merged }) {
+    /** @type {import('@st/worldbuilding/protocol').ConflictField['diff']} */
     const diff = merged === null ? null : wordRuns(String(mine ?? ''), String(theirs ?? '')).map(run => ({ text: run.text, in: run.in === 'from' ? 'mine' : run.in === 'to' ? 'theirs' : 'both' }));
     return { field, mine: mine ?? null, theirs: theirs ?? null, merged, diff };
 }
