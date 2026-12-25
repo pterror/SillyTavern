@@ -1,4 +1,5 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, test, mock } from 'bun:test';
+/* global BigInt */
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, mock } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Buffer } from 'node:buffer';

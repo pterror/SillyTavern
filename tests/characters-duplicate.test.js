@@ -1,3 +1,4 @@
+/* global BigInt */
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
 import { Buffer } from 'node:buffer';
 

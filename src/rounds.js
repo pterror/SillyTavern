@@ -332,15 +332,15 @@ export class Round extends EventEmitter {
         const speaker = turn.speaker?.id;
         if (reply && speaker) {
             // Every such reply may be unwanted, so without a page to stop it there would be no end.
-            if (swipe && response.readToEnd && isUnwantedReply(reply.mes, swipe)) return next('swipe', speaker,reply.node_id);
+            if (swipe && response.readToEnd && isUnwantedReply(reply.mes, swipe)) return next('swipe', speaker, reply.node_id);
             const added = type === 'continue' ? reply.mes.slice(before.length) : reply.mes;
             const tokens = /** @type {any} */ (reply.extra)?.text_token_count;
             const continues = continueTo && (continueTo.chatCompletions || response.getHeader('X-ST-Connection') !== 'openai');
-            if (continues && added.trim().length > TOO_SHORT_TO_CONTINUE && typeof tokens === 'number' && tokens < continueTo.tokens) return next('continue', speaker,reply.node_id);
+            if (continues && added.trim().length > TOO_SHORT_TO_CONTINUE && typeof tokens === 'number' && tokens < continueTo.tokens) return next('continue', speaker, reply.node_id);
         }
         const under = reply?.node_id ?? after;
         const waited = under === null ? undefined : this.waiting.shift();
-        return waited === undefined ? null : next('normal', String(waited.id),/** @type {string} */ (under));
+        return waited === undefined ? null : next('normal', String(waited.id), /** @type {string} */ (under));
     }
 
     /**

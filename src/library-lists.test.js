@@ -84,9 +84,9 @@ test('a card\'s own lorebook becomes a linked one, and is in the card again when
 
 test('unlinking a lorebook leaves it in the library', async () => {
     const [id] = await lib.ids(TYPE.character, ['Eve.png']);
-    const [{ book }] = /** @type {any} */ (await lib.cardWorlds([/** @type {bigint} */ (id)]));
+    const [{ book }] = /** @type {any} */ (await lib.cardWorlds([(id)]));
     await lib.linkBook(/** @type {bigint} */ (id), null);
-    assert.equal(/** @type {any} */ (await lib.cardWorlds([/** @type {bigint} */ (id)]))[0].book, null);
+    assert.equal(/** @type {any} */ (await lib.cardWorlds([(id)]))[0].book, null);
     assert.equal((await lib.entities([book]))[0]?.type, TYPE.book);
 });
 

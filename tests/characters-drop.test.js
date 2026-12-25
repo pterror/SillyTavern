@@ -1,3 +1,4 @@
+/* global BigInt */
 import { describe, test, expect, beforeAll, afterAll, afterEach, jest } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
