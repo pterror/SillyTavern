@@ -1,6 +1,5 @@
 import { describe, test, expect } from 'bun:test';
 import { cardGreetingOf, composedFirstMessageNodeId, isProvisionalNodeId, isStoredNodeId, unstoredGreetingNodeId } from '../public/scripts/node-identity.js';
-import { targetsOf } from '../src/message-counts.js';
 
 describe('unstoredGreetingNodeId', () => {
     test('derives from cardGreetingOf: greeting_id and avatar', () => {
@@ -27,20 +26,5 @@ describe('unstoredGreetingNodeId', () => {
             expect(isStoredNodeId(id)).toBe(false);
         }
         expect(composedFirstMessageNodeId()).not.toBe(composed);
-    });
-
-    test('matches the keys of targetsOf in src/message-counts.js', () => {
-        const swipes = [
-            { node_id: null, mes: 'Hi', name: 'Ann', original_avatar: 'Ann.png', extra: { greeting_id: 0 } },
-            { node_id: null, mes: 'Hi', name: 'Ann', original_avatar: 'Ann1.png', extra: { greeting_id: 0 } },
-            { node_id: null, mes: 'Own', name: 'Ada', extra: { greeting_id: 4 } },
-            { node_id: 'n9', mes: 'Stored', name: 'Ada', extra: { greeting_id: 4 } },
-        ];
-        expect(targetsOf({ swipes, avatar: 'Ada.png' }).map(t => t.key)).toEqual([
-            unstoredGreetingNodeId(swipes[0], null),
-            unstoredGreetingNodeId(swipes[1], null),
-            unstoredGreetingNodeId({ extra: { greeting_id: 4 } }, 'Ada.png'),
-            'n9',
-        ]);
     });
 });

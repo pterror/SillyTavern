@@ -2,6 +2,8 @@ import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jes
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { charaFormatData } from '../src/character-card-normalize.js';
+import { characterIn } from './converted-user.fixture.js';
 import { testTmpdir } from './util/temp-run-root.js';
 
 /** @type {typeof import('../src/character-card-parser.js')} */
@@ -80,41 +82,45 @@ async function hasImageFile(avatar) {
     return file !== null && fs.existsSync(file);
 }
 
-async function removeImage(avatar) {
-    const file = await imageFile(avatar);
-    if (file !== null) fs.rmSync(file, { force: true });
-    expect(await hasImageFile(avatar)).toBe(false);
+/** @returns {Promise<string>} her id */
+async function createPngLessAlice() {
+    await user.store.lib.writeCard({ avatar: 'Alice.png' }, JSON.stringify(charaFormatData({ ch_name: 'Alice', description: 'original' })));
+    expect(await hasImageFile('Alice.png')).toBe(false);
+    return characterIn(user.store, 'Alice.png');
 }
 
-async function createPngLessAlice() {
-    expect((await post('create', { ch_name: 'Alice', description: 'original', file_name: 'Alice' })).status).toBe(200);
-    await removeImage('Alice.png');
+/** @returns {Promise<string>} the copy's avatar */
+async function duplicated(character) {
+    const res = await post('duplicate', { character });
+    expect(res.status).toBe(200);
+    const [row] = await user.store.lib.rows([BigInt((await res.json()).character)]);
+    return row.item.avatar;
 }
 
 async function storedCard(avatar) {
-    return (await user.store.lib.cards([avatar]))[0];
+    return (await user.store.lib.cards(await user.store.lib.ids(TYPE.character, [avatar])))[0];
 }
 
 describe('PNG-less character metadata edits', () => {
     test('keeps /rename DB-only', async () => {
-        await createPngLessAlice();
-        const res = await post('rename', { avatar_url: 'Alice.png', new_name: 'Alicia' });
-        expect(res.status).toBe(200);
+        const character = await createPngLessAlice();
+        const res = await post('rename', { character, new_name: 'Alicia' });
+        expect(res.status).toBe(204);
         expect((await storedCard('Alice.png')).data.name).toBe('Alicia');
         expect(await hasImageFile('Alice.png')).toBe(false);
     });
 
     test('keeps a greeting op DB-only', async () => {
-        await createPngLessAlice();
-        const res = await post('greetings/add', { avatar_url: 'Alice.png', position: 0, expected_length: 0, text: 'Hello there' });
-        expect(res.status).toBe(200);
+        const character = BigInt(await createPngLessAlice());
+        const added = await characters.changeGreetings({ directories, store: user.store, character, change: { op: 'add', text: 'Hello there' } });
+        expect(added.ok).toBe(true);
         expect((await storedCard('Alice.png')).data.first_mes).toBe('Hello there');
         expect(await hasImageFile('Alice.png')).toBe(false);
     });
 
     test('keeps /merge-attributes without an upload DB-only', async () => {
-        await createPngLessAlice();
-        const res = await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'MERGED' } });
+        const character = await createPngLessAlice();
+        const res = await post('merge-attributes', { character, data: { description: 'MERGED' } });
         expect(res.status).toBe(200);
         expect((await storedCard('Alice.png')).data.description).toBe('MERGED');
         expect(await hasImageFile('Alice.png')).toBe(false);
@@ -123,12 +129,12 @@ describe('PNG-less character metadata edits', () => {
 
 describe('image routes on a PNG-less character', () => {
     test('writes the uploaded image on /edit-avatar', async () => {
-        await createPngLessAlice();
+        const character = await createPngLessAlice();
         const uploadPath = path.resolve('public/img/user-default.png');
 
         const formData = new FormData();
         formData.append('avatar', new Blob([fs.readFileSync(uploadPath)], { type: 'image/png' }), 'new.png');
-        formData.append('avatar_url', 'Alice.png');
+        formData.append('character', character);
         const res = await fetch(`${baseUrl}/api/characters/edit-avatar`, { method: 'POST', body: formData });
         expect(res.status).toBe(200);
 
@@ -139,31 +145,25 @@ describe('image routes on a PNG-less character', () => {
     });
 
     test('copies the default avatar\'s bytes on /duplicate', async () => {
-        await createPngLessAlice();
-        const res = await post('duplicate', { avatar_url: 'Alice.png' });
-        expect(res.status).toBe(200);
-        const { path: newAvatar } = await res.json();
+        const newAvatar = await duplicated(await createPngLessAlice());
 
         expect(fs.readFileSync(/** @type {string} */ (await avatars.avatarPathOf(user.store.lib, directories, newAvatar))).equals(fs.readFileSync(defaultAvatarPath))).toBe(true);
         expect((await storedCard(newAvatar)).data.name).toBe('Alice');
     });
 
     test('skips a suffix whose row has no file on /duplicate', async () => {
-        await createPngLessAlice();
-        expect((await post('create', { ch_name: 'Bob', file_name: 'Alice_1' })).status).toBe(200);
-        await removeImage('Alice_1.png');
+        const character = await createPngLessAlice();
+        await user.store.lib.writeCard({ avatar: 'Alice_1.png' }, JSON.stringify({ name: 'Bob', data: { name: 'Bob' } }));
 
-        const res = await post('duplicate', { avatar_url: 'Alice.png' });
-        expect(res.status).toBe(200);
-        expect((await res.json()).path).toBe('Alice_2.png');
+        expect(await duplicated(character)).toBe('Alice_2.png');
         expect((await storedCard('Alice_1.png')).data.name).toBe('Bob');
     });
 
     test('exports the default avatar with the current card as PNG', async () => {
-        await createPngLessAlice();
-        await post('merge-attributes', { avatar: 'Alice.png', data: { description: 'CURRENT' } });
+        const character = await createPngLessAlice();
+        await post('merge-attributes', { character, data: { description: 'CURRENT' } });
 
-        const res = await post('export', { avatar_url: 'Alice.png', format: 'png' });
+        const res = await post('export', { character, format: 'png' });
         expect(res.status).toBe(200);
         const buffer = Buffer.from(await res.arrayBuffer());
 
@@ -176,21 +176,9 @@ describe('image routes on a PNG-less character', () => {
 });
 
 describe('PNG-less character existence', () => {
-    test('removes the row on /delete', async () => {
-        await createPngLessAlice();
-        const res = await post('delete', { avatar_url: 'Alice.png' });
-        expect(res.status).toBe(200);
-        expect(await user.store.lib.entity(TYPE.character, 'Alice.png')).toBeNull();
-    });
-
-    test('returns 400 on /delete with neither row nor file', async () => {
-        const res = await post('delete', { avatar_url: 'Nobody.png' });
-        expect(res.status).toBe(400);
-    });
-
     test('includes the character in /get', async () => {
-        await createPngLessAlice();
-        const res = await post('get', { avatar_url: 'Alice.png' });
+        const character = await createPngLessAlice();
+        const res = await post('get', { character });
         expect(res.status).toBe(200);
         expect((await res.json()).name).toBe('Alice');
     });

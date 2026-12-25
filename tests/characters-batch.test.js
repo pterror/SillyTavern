@@ -1,6 +1,4 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
-import fs from 'node:fs';
-import path from 'node:path';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
@@ -49,32 +47,24 @@ async function postJson(urlPath, body) {
  */
 async function seedCharacter(avatar, description = 'd') {
     const name = avatar.replace(/\.png$/, '');
-    await user.store.lib.writeCard({ avatar }, JSON.stringify({ name, data: { name, description, extensions: {} } }));
+    return (await user.store.lib.writeCard({ avatar }, JSON.stringify({ name, data: { name, description, extensions: {} } }))).id;
 }
 
 describe('POST /api/characters/batch', () => {
-    test('returns an empty array for no avatars', async () => {
-        const response = await postJson('/api/characters/batch', { avatars: [] });
+    test('returns an empty array for no ids', async () => {
+        const response = await postJson('/api/characters/batch', { ids: [] });
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual([]);
     });
 
-    test('rejects a path-traversal avatar with 400', async () => {
-        const response = await postJson('/api/characters/batch', { avatars: ['../../etc/passwd'] });
-        expect(response.status).toBe(400);
+    test.each(['Alice.png', 123, '-1'])('rejects %p, which is no id', async id => {
+        expect((await postJson('/api/characters/batch', { ids: [id] })).status).toBe(400);
     });
 
-    test('rejects a non-string avatar entry with 400', async () => {
-        const response = await postJson('/api/characters/batch', { avatars: [123] });
-        expect(response.status).toBe(400);
-    });
-
-    test('omits an avatar without a character', async () => {
-        await seedCharacter('Alice.png');
-        fs.writeFileSync(path.join(user.directories.characters, 'Broken.png'), 'not a real character card');
-
-        const response = await postJson('/api/characters/batch', { avatars: ['Broken.png', 'Alice.png'] });
+    test('omits an id without a character', async () => {
+        const alice = await seedCharacter('Alice.png');
+        const response = await postJson('/api/characters/batch', { ids: ['99999', String(alice)] });
         expect(response.status).toBe(200);
-        expect((await response.json()).map(c => c.avatar)).toEqual(['Alice.png']);
+        expect((await response.json()).map(({ type, item }) => [type, item.avatar])).toEqual([['character', 'Alice.png']]);
     });
 });

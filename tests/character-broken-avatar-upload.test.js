@@ -62,10 +62,7 @@ afterEach(async () => {
     await user.close();
 });
 
-async function hasCharacter(avatar) {
-    const { TYPE } = await import('../src/library-codes.js');
-    return (await user.store.lib.entity(TYPE.character, avatar)) !== null;
-}
+const characterCount = async () => (await user.store.lib.query({ includeTotal: true })).total;
 
 async function imageOf(avatar) {
     return fs.readFileSync(/** @type {string} */ (await avatars.avatarPathOf(user.store.lib, directories, avatar)));
@@ -96,21 +93,22 @@ describe('POST /api/characters with an unreadable avatar', () => {
 
     test.each([['not an image', notAnImage], ['a broken png', brokenPng]])('/create rejects %s and writes nothing', async (_label, bytes) => {
         const before = written();
-        const res = await postForm('create', { ch_name: 'Bob', file_name: 'Bob' }, bytes);
+        const res = await postForm('create', { ch_name: 'Bob' }, bytes);
         expect(res.status).toBe(400);
         expect(await res.text()).toMatch(/couldn't read my-avatar\.webp as an image/);
-        expect(await hasCharacter('Bob.png')).toBe(false);
+        expect(await characterCount()).toBe(0);
         expect(written()).toEqual(before);
     });
 
     test.each([['not an image', notAnImage], ['a broken png', brokenPng]])('/edit-avatar rejects %s and keeps the old avatar', async (_label, bytes) => {
-        const created = await postForm('create', { ch_name: 'Alice', file_name: 'Alice' }, null);
+        const created = await postForm('create', { ch_name: 'Alice' }, null);
         expect(created.status).toBe(200);
-        const before = await imageOf('Alice.png');
+        const { character, avatar } = await created.json();
+        const before = await imageOf(avatar);
 
-        const res = await postForm('edit-avatar', { avatar_url: 'Alice.png' }, bytes);
+        const res = await postForm('edit-avatar', { character }, bytes);
         expect(res.status).toBe(400);
         expect(await res.text()).toMatch(/couldn't read my-avatar\.webp as an image/);
-        expect((await imageOf('Alice.png')).equals(before)).toBe(true);
+        expect((await imageOf(avatar)).equals(before)).toBe(true);
     });
 });

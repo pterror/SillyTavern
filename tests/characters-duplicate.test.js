@@ -13,7 +13,6 @@ let user;
 /** @type {typeof import('./converted-user.fixture.js')} */
 let fixture;
 /** @type {typeof import('../src/library-codes.js').TYPE} */
-let TYPE;
 /** @type {import('express').Router} */
 let router;
 /** @type {import('node:http').Server} */
@@ -25,7 +24,6 @@ beforeAll(async () => {
     ({ router } = await import('../src/endpoints/characters.js'));
     ({ write: writeCard } = await import('../src/character-card-parser.js'));
     fixture = await import('./converted-user.fixture.js');
-    ({ TYPE } = await import('../src/library-codes.js'));
 
     const express = (await import('express')).default;
     const app = express();
@@ -49,42 +47,32 @@ beforeEach(async () => {
 
 afterEach(() => user.close());
 
-async function writeTestCharacter(name, data = { name: 'Ghost', spec: 'chara_card_v2' }) {
-    const buffer = writeCard(BLANK_PNG, JSON.stringify(data));
-    await fixture.writeCardWithImage(user, name, JSON.stringify(data), buffer);
+async function writeTestCharacter(avatar) {
+    const json = JSON.stringify({ name: 'Ghost', spec: 'chara_card_v2' });
+    await fixture.writeCardWithImage(user, avatar, json, writeCard(BLANK_PNG, json));
+    return fixture.characterIn(user.store, avatar);
 }
 
-async function duplicate(avatarUrl) {
-    return fetch(`${baseUrl}/api/characters/duplicate`, {
+async function duplicate(character) {
+    const response = await fetch(`${baseUrl}/api/characters/duplicate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ avatar_url: avatarUrl }),
+        body: JSON.stringify({ character }),
     });
+    expect(response.status).toBe(200);
+    const [{ item }] = await user.store.lib.rows([BigInt((await response.json()).character)]);
+    return item.avatar;
 }
 
 describe('/api/characters/duplicate', () => {
     test('increments a plain numeric suffix', async () => {
-        await writeTestCharacter('Ghost_1.png');
-
-        const response = await duplicate('Ghost_1.png');
-        expect(response.status).toBe(200);
-        const body = await response.json();
-        expect(body.path).toBe('Ghost_2.png');
-        expect(await user.store.lib.entity(TYPE.character, 'Ghost_2.png')).not.toBeNull();
+        expect(await duplicate(await writeTestCharacter('Ghost_1.png'))).toBe('Ghost_2.png');
     });
 
     test('does not wedge on a suffix long enough to lose float precision', async () => {
-        const hugeDigitName = `Ghost_${'9'.repeat(24)}.png`;
-        await writeTestCharacter(hugeDigitName);
-
-        const first = await duplicate(hugeDigitName);
-        expect(first.status).toBe(200);
-        const firstBody = await first.json();
-        expect(firstBody.path).toBe(`${hugeDigitName.replace('.png', '')}_1.png`);
-
-        const second = await duplicate(hugeDigitName);
-        expect(second.status).toBe(200);
-        const secondBody = await second.json();
-        expect(secondBody.path).toBe(`${hugeDigitName.replace('.png', '')}_2.png`);
+        const name = `Ghost_${'9'.repeat(24)}`;
+        const character = await writeTestCharacter(`${name}.png`);
+        expect(await duplicate(character)).toBe(`${name}_1.png`);
+        expect(await duplicate(character)).toBe(`${name}_2.png`);
     }, 10_000);
 });
