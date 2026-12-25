@@ -8,6 +8,7 @@ import { write as writeCard } from './character-card-parser.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+const { TYPE } = await import('./library-codes.js');
 const { importUpstreamData, MAP_FILE } = await import('./upstream-import.js');
 const { importUpstreamItemizations, fromUpstream } = await import('./upstream-itemizations.js');
 const { emptyUser, writeLibraryCard, treeOf } = await import('../tests/converted-user.fixture.js');
@@ -36,6 +37,14 @@ const NIA_CHAT = 'Nia - 2024-01-01@10h00m00s';
 const counter = { count: async (/** @type {string} */ text) => text.length, tokenizer: () => ({ name: 'by length' }) };
 const importAll = (/** @type {{ chat_id: string, entries: Record<string, unknown>[] }[]} */ chats) => importUpstreamItemizations(store, directories.root, chats, counter);
 const GROUP_ID = '1700000000000';
+
+/** The group's history has a name, so `treeOf`, which starts a chat with the same people, doesn't give it. */
+async function partyTree() {
+    const [ori] = await store.lib.ids(TYPE.character, ['ori.png']);
+    const chats = await store.lib.store.chatQuery('characterChats', { character: ori, limit: 10 });
+    const named = await Promise.all(chats.map(({ history }) => store.lib.store.chatQuery('bookmarksNamed', { tree: history, name: 'Party chat' })));
+    return chats[named.findIndex(ids => ids.length > 0)].history;
+}
 
 async function itemizationsOf(owner, name) {
     const tree = await treeOf(store, owner);
@@ -93,7 +102,7 @@ test('attaches entries to messages by position and lists the rest', async () => 
     assert.match(nia.unmatched[2].why, /no message position/);
     assert.deepEqual(await itemizationsOf({ avatar: 'nia.png' }, NIA_CHAT), [[0, 'p0'], [2, 'p2']]);
     assert.equal(party.status, 'stored');
-    assert.deepEqual(await itemizationsOf({ avatars: ['nia.png', 'ori.png'] }, 'Party chat'), [[1, 'g1']]);
+    assert.deepEqual(await itemizationsOf({ tree: await partyTree() }, 'Party chat'), [[1, 'g1']]);
 });
 
 test('stores nothing on a second run', async () => {
