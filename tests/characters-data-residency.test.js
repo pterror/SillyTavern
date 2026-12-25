@@ -223,4 +223,9 @@ describe('POST /api/characters/batch', () => {
         const all = await (await post('batch', { ids: [alice, bob], full: true })).json();
         expect(all.map(c => [c.id, c.data.description])).toEqual([[alice, 'a2'], [bob, 'b']]);
     });
+
+    test('rejects more than 200 whole characters', async () => {
+        const ids = Array.from({ length: 201 }, (_, i) => String(i + 1));
+        expect((await post('batch', { ids, full: true })).status).toBe(400);
+    });
 });
