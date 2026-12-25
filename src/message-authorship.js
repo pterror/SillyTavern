@@ -8,7 +8,8 @@ import { generatedSpansOf, validSpans, isUpstreamGenerated } from '../public/scr
  *   unless it records its author
  * @typedef {object} MessageWriter
  * @property {'model' | 'person' | 'upstream'} origin
- * @property {string | null} [persona] chat's current persona, recorded on `person` writes
+ * @property {string | null} [persona] whom the user plays; recorded on what they write in others' messages, as
+ *   `speaker` says it of their own
  */
 
 /**
@@ -87,9 +88,10 @@ export function authoredContent(before, content, writer) {
 
     if (origin === 'model') {
         if (before !== null && 'persona' in before) next.persona = before.persona;
-    } else if (origin === 'person' && typeof writer?.persona === 'string' && !(content.is_user === true && typeof content.persona === 'string')) {
+    } else if (origin === 'person' && typeof writer?.persona === 'string') {
         next.persona = writer.persona;
     }
+    if (content.is_user === true) delete next.persona;
 
     return withoutEmptyExtra(next, content);
 }

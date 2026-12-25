@@ -1,12 +1,12 @@
 import express from 'express';
-import { requireSessionHeader } from '../request-session.js';
 
-import { chatContext } from '../chat-request.js';
-import { presentIn } from '../present.js';
-import { knownPersona, scopedContext } from '../message-scope.js';
+import { chatContext, pointOfReply } from '../chat-request.js';
+import { personaNames, scopedContext } from '../message-scope.js';
+import { pointOfTab } from '../message-writer.js';
+import { presentAt } from '../present.js';
+import { deviceHeaderOf, requireSessionHeader, sessionHeaderOf } from '../request-session.js';
 import { baseChatReplace, substituteNames } from '../name-substitution.js';
-import { readSettingsFor, settingsContextOf } from '../settings-reads.js';
-import { personaRecordsOf } from '../persona-records.js';
+import { idIn, readSettingsFor, settingsContextOf } from '../settings-reads.js';
 import { storeRoute, userStore } from '../user-stores.js';
 import { carriedSettings } from './settings.js';
 import { nameMacroOf, nameMacrosIn } from '../../public/scripts/name-macros.js';
@@ -22,35 +22,41 @@ const MAX_MACRO_LENGTH = 100_000;
  */
 
 /**
- * Descriptions shown in a name macro's pill. `user`: the persona description. `group`: each member's card (the
- * character's in a solo chat). `char`: `characterAbout` of the named character, or the members' cards when `{{char}}`
- * names a group.
+ * Descriptions shown in a name macro's pill. `user`: of the character the user plays. `group`: the card of each person
+ * present. `char`: `characterAbout` of the named character, or all those cards where `{{char}}` is everyone present.
  * @typedef {{ user?: string, char?: string | CharacterAboutCard[], group?: CharacterAboutCard[] }} MentionAbout
  */
 
 /**
- * Name macro values for a character or group, and their pill descriptions.
+ * Values of name macros, and their pill descriptions.
  * @typedef {object} ScopeNames
  * @property {import('../name-substitution.js').NameContext} names
  * @property {Required<MentionAbout>} about
  */
 
 /**
+ * Where a text is: at a point of a chat, or with a character's card.
+ * @typedef {object} MacroPlace
+ * @property {import('../chat-request.js').ChatContext | null} [chat]
+ * @property {string | null} [at] node id in the chat; default: where the tab is
+ * @property {bigint | null} [character] who `{{char}}` is where the scope doesn't say
+ * @property {{ actsFor: string, device: string | null } | null} [tab] default the chat's
+ */
+
+const nonEmpty = (/** @type {unknown} */ value) => (typeof value === 'string' && value !== '' ? value : null);
+
+/**
  * @param {any} request
- * @param {Record<string, any>} [body]
- * @param {{ withChat?: boolean }} [options] false: read the character's or group's settings, ignoring the chat's
+ * @param {{ history?: unknown, node_id?: unknown, character?: unknown, speaker?: unknown, persona?: unknown, user?: unknown }} [body]
+ *   a `MacroPlace` and a `TextScope`; without a history, the card of `character`
  * @returns {Promise<ScopeNames>}
  */
-export async function previewNames(request, body = request.body ?? {}, { withChat = true } = {}) {
-    const avatar = typeof body.avatar_url === 'string' && body.avatar_url !== '' ? body.avatar_url : null;
-    const groupId = typeof body.group_id === 'string' && body.group_id !== '' ? body.group_id : null;
-    const chat = withChat && (avatar !== null || groupId !== null) ? await chatContext(request, { avatar, group: groupId }) : null;
+export async function previewNames(request, body = request.body ?? {}) {
     return scopeNamesOf(request.user.directories, {
-        avatar, groupId, chat,
-        at: typeof body.at === 'string' && body.at !== '' ? body.at : null,
-        name2: typeof body.name2 === 'string' ? body.name2 : null,
-        persona: typeof body.persona === 'string' && body.persona !== '' ? body.persona : null,
-    });
+        chat: nonEmpty(body.history) === null ? null : await chatContext(request, body.history),
+        at: nonEmpty(body.node_id), character: idIn(body.character),
+        tab: { actsFor: sessionHeaderOf(request) ?? 'none', device: deviceHeaderOf(request) },
+    }, { speaker: typeof body.speaker === 'string' ? body.speaker : null, persona: nonEmpty(body.persona), user: nonEmpty(body.user) });
 }
 
 /**
@@ -64,33 +70,33 @@ function characterAbout(card) {
 }
 
 /**
- * Names for a character or group, using `chat`'s settings when given. `name2`: the speaker (null: the user);
- * `persona`: null for the chat's current persona.
  * @param {import('../users.js').UserDirectoryList} directories
- * @param {{ avatar: string | null, groupId: string | null, chat?: import('../chat-request.js').ChatContext | null, at?: string | null, name2?: string | null, persona?: string | null }} owner
+ * @param {MacroPlace} place
+ * @param {import('../message-scope.js').TextScope} [scope]
  * @returns {Promise<ScopeNames>}
  */
-export async function scopeNamesOf(directories, { avatar, groupId, chat = null, at = null, name2: speaker = null, persona = null }) {
-    const { lib } = await userStore(directories);
-    const present = await presentIn(lib, { avatar, groupId }, { shown: true });
-    const settingsContext = await settingsContextOf(directories, { avatar, groupId, chat, nodeId: at });
-    const { username, persona: userAvatar } = /** @type {Record<string, any>} */ (readSettingsFor(directories, settingsContext, ['username', 'persona']));
-    const name1 = typeof username === 'string' && username !== '' ? username : 'User';
-    const own = { name1, name2: present.speaker?.name ?? present.title, severalPresent: present.several, presentNames: present.people.map(person => person.name).filter(Boolean) };
-    const personas = personaRecordsOf(directories);
-    const names = scopedContext(own, { speaker: typeof speaker === 'string' ? speaker : null, persona }, personas);
-    const personaAvatar = knownPersona(personas, persona) ?? userAvatar;
+export async function scopeNamesOf(directories, { chat = null, at = null, character = null, tab = chat?.tab ?? null }, scope = { speaker: null, persona: null, user: null }) {
+    const { lib, people } = await userStore(directories);
+    const point = chat === null ? null : at === null ? await pointOfTab(chat) : await pointOfReply(chat, { nodeId: at });
+    const present = await presentAt(lib, point, { speaker: character, shown: true });
+    const { username, persona } = /** @type {Record<string, any>} */ (readSettingsFor(directories, await settingsContextOf(directories, { character, point, tab }), ['username', 'persona']));
+    const played = idIn(scope.persona) ?? (scope.user === null ? idIn(persona) : null);
+    const personas = await personaNames(people, played === null ? [] : [played]);
+    const own = {
+        name1: (played === null ? null : nonEmpty(personas[String(played)]?.name)) ?? nonEmpty(username) ?? 'User',
+        name2: present.speaker?.name ?? present.title, severalPresent: present.several, presentNames: present.people.map(person => person.name).filter(Boolean),
+    };
+    const names = scopedContext(own, scope, personas);
     const shown = present.speaker && !present.people.some(person => person.id === present.speaker?.id) ? [...present.people, present.speaker] : present.people;
-    const cards = shown.length ? await lib.cardsWith(shown.map(person => person.id), ['creator_notes', 'description'], { shown: true }) : [];
+    const [user, ...cards] = await lib.cardsWith([played, ...shown.map(person => person.id)], ['creator_notes', 'description'], { shown: true });
     const abouts = new Map(shown.map((person, i) => [person.id, baseChatReplace(characterAbout(cards[i]?.card), { ...names, name2: person.name || undefined }) ?? '']));
-    const character = present.people.find(person => person.name === names.name2) ?? present.speaker;
-    const members = present.people.map(({ id, avatar: theirs, name }) => ({ avatar: theirs, name, about: abouts.get(id) ?? '' }));
-    const charIsTitle = present.speaker === null && typeof speaker !== 'string';
+    const mentioned = present.people.find(person => person.name === names.name2) ?? present.speaker;
+    const members = present.people.map(({ id, avatar, name }) => ({ avatar, name, about: abouts.get(id) ?? '' }));
     return {
         names,
         about: {
-            user: baseChatReplace(personas[personaAvatar]?.description?.trim(), { ...names, name2: character?.name || undefined }) ?? '',
-            char: charIsTitle ? members : character ? abouts.get(character.id) ?? '' : '',
+            user: baseChatReplace(user?.card.data?.description?.trim(), { ...names, name2: mentioned?.name || undefined }) ?? '',
+            char: present.speaker === null && scope.speaker === null ? members : mentioned ? abouts.get(mentioned.id) ?? '' : '',
             group: members,
         },
     };
@@ -116,17 +122,18 @@ function macroValues({ names, about }, macros) {
 
 /**
  * @param {import('../users.js').UserDirectoryList} directories
- * @param {Parameters<typeof scopeNamesOf>[1]} owner
+ * @param {MacroPlace} place
+ * @param {import('../message-scope.js').TextScope} scope
  * @param {string[]} macros
  * @returns {Promise<{ values: (string | null)[], about: MentionAbout }>}
  */
-export async function macroValuesIn(directories, owner, macros) {
-    return macros.length ? macroValues(await scopeNamesOf(directories, owner), macros) : { values: [], about: {} };
+export async function macroValuesIn(directories, place, scope, macros) {
+    return macros.length ? macroValues(await scopeNamesOf(directories, place, scope), macros) : { values: [], about: {} };
 }
 
 /**
  * @param {any} request
- * @param {{ avatar_url?: string, group_id?: string, at?: string | null }} scope
+ * @param {Parameters<typeof previewNames>[1]} scope
  * @param {string[]} texts
  * @returns {Promise<string[]>} `texts` with name macros substituted
  */

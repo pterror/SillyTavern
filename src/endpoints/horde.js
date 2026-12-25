@@ -3,9 +3,8 @@ import { getVersion, delay, Cache, tryParse } from '../util.js';
 import { promptFailure } from '../damaged.js';
 import { connectionSecret } from './secrets.js';
 import { buildRawActionKoboldRequest } from './backends/kobold.js';
-import { textCompletionQuietInput } from '../page-writes.js';
 import { persistAssistantReply } from '../assistant-reply-persist.js';
-import { isChatTurn, openReplyTurn, pendingReplyOf } from '../reply-turn.js';
+import { isChatTurn, openReplyTurn, pendingReplyOf, textCompletionQuietInput } from '../reply-turn.js';
 import { generationIdFor, onGenerationStop, withGenerationStop } from '../generation-stop.js';
 import { chosenSecretFor, settingsContextOf } from '../settings-reads.js';
 import { connectionFor } from '../connection.js';
@@ -376,7 +375,6 @@ export const generateHorde = withGenerationStop(async (request, response) => {
         const { directories } = request.user;
         const turn = await openReplyTurn(request, response);
         if (!turn) return;
-        const { characterAvatar, groupId, chat, nodeId } = turn.prompt;
         let built;
         try {
             built = await buildRawActionKoboldRequest(directories, { ...turn.prompt, macroExtras: { isHorde: true, ...textCompletionQuietInput(turn.quiet) } });
@@ -387,7 +385,7 @@ export const generateHorde = withGenerationStop(async (request, response) => {
         warnings.push(...built.warnings);
         rawActionPersist = await pendingReplyOf(request, response, turn, built, { mainApi: 'koboldhorde' }, warnings);
         if (!rawActionPersist) return;
-        const connection = connectionFor(directories, await settingsContextOf(directories, { avatar: characterAvatar, groupId, chat, nodeId, request }));
+        const connection = connectionFor(directories, turn.prompt.settingsContext);
         secretId = connection.secret;
         request.body = hordeJobOf(built.params.prompt, built.params, connection);
     }

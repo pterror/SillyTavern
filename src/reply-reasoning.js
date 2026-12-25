@@ -1,6 +1,6 @@
 import { CHAT_COMPLETION_SOURCES, TEXTGEN_TYPES } from './constants.js';
 import { substituteNames } from './name-substitution.js';
-import { readSettingsFor, settingsContextOf } from './settings-reads.js';
+import { readSettingsFor } from './settings-reads.js';
 import { ReasoningType, reasoningOf, splitReasoningBlock, withReasoning } from '../public/scripts/reasoning-block.js';
 import { continuedText } from '../public/scripts/continued-text.js';
 import { chatCompletionSettingsWithDefaults } from '../public/scripts/chat-completion-defaults.js';
@@ -33,16 +33,15 @@ const HIDDEN_REASONING_MODELS = ['gpt-4.5', 'o1', 'o3', 'gemini-2.0-flash-thinki
  * @param {string} params.mainApi
  * @param {string|null} [params.source]
  * @param {string|null|Promise<string|null>} [params.model]
- * @param {string|null} [params.avatar]
- * @param {string|null} [params.groupId]
+ * @param {import('./settings-reads.js').SettingsContext} [params.settingsContext]
  * @param {string} [params.name1]
  * @param {string} [params.name2]
- * @returns {Promise<ReplyFinishSettings>}
+ * @returns {ReplyFinishSettings}
  */
-export async function readReplyFinishSettings(directories, { mainApi, source = null, model = null, avatar = null, groupId = null, name1 = '', name2 = '' }) {
+export function readReplyFinishSettings(directories, { mainApi, source = null, model = null, settingsContext = {}, name1 = '', name2 = '' }) {
     const paths = ['power_user', 'oai_settings.show_thoughts', 'oai_settings.continue_postfix'];
     /** @type {any} */
-    const settings = readSettingsFor(directories, await settingsContextOf(directories, { avatar, groupId }), paths);
+    const settings = readSettingsFor(directories, settingsContext, paths);
     const powerUser = settings.power_user;
     const macroContext = { name1, name2 };
 
@@ -358,12 +357,12 @@ export function finishUnstoredReply(pending, generatedText) {
 
 /**
  * @param {import('./users.js').UserDirectoryList} directories
- * @param {{ avatar?: string | null, groupId?: string | null, request?: { get(name: string): string | undefined } | null }} owner
- * @returns {Promise<ReasoningFormat>}
+ * @param {import('./settings-reads.js').SettingsContext} settingsContext
+ * @returns {ReasoningFormat}
  */
-export async function readReasoningFormat(directories, { avatar = null, groupId = null, request = null }) {
+export function readReasoningFormat(directories, settingsContext) {
     /** @type {any} */
-    const settings = readSettingsFor(directories, await settingsContextOf(directories, { avatar, groupId, request }), ['power_user']);
+    const settings = readSettingsFor(directories, settingsContext, ['power_user']);
     return reasoningFormatOf(settings.power_user);
 }
 

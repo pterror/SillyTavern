@@ -42,9 +42,9 @@ export async function chatLorebooks(directories, store, point) {
  * What to state at a point so that `book` is in use from there on, or no longer is.
  * @param {bigint} book
  * @param {boolean} used
- * @returns {{ key: string, value: string | null }} `value` null: the key is unset
+ * @returns {import('./chat-engine.js').StateOp}
  */
-export const lorebookChange = (book, used) => ({ key: lorebookKey(book), value: used ? lorebookValue(book) : null });
+export const lorebookChange = (book, used) => ({ key: lorebookKey(book), ...(used ? { value: lorebookValue(book) } : {}) });
 
 /**
  * Whether a reply in the chat reads `book`.
@@ -104,7 +104,7 @@ export async function linksOfTexts(references, books, texts, maxReads = CHAT_TEX
  * @param {import('./user-stores.js').UserStore} store
  */
 function referencesOf(directories, store) {
-    const globals = worldInfoGlobalsOf(readSettingsFor(directories, {},['world_info_settings']).world_info_settings);
+    const globals = worldInfoGlobalsOf(readSettingsFor(directories, {}, ['world_info_settings']).world_info_settings);
     return new References(store.lib, { defaults: matchDefaultsOf(globals) });
 }
 

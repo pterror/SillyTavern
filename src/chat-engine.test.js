@@ -1,566 +1,374 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
-import { oldStoreOracle } from '../tests/util/old-store-oracle.js';
-import { fakeOwners } from './chat-test-people.js';
-import { storeCardGreetings, storedGreetingModel } from './chat-test-cards.js';
-import { testTmpdir } from '../tests/util/temp-run-root.js';
-import { testEngine } from '../tests/util/test-engines.js';
+import { MODE, defaultSessionKey, newSessionKey } from './chat-engine.js';
+import { chatLibrary, openChatLibrary, says, userSays } from './chat-test-library.js';
+import { ITEMIZED_PROMPT_FLAG } from './prompt-itemization.js';
 
-const oracles = [await oldStoreOracle('chat-engine/message-tree', 'message-tree-db.js', () => directories, { files: false })];
-const tree = oracles[0].store;
-const { AUTHOR, ChatEngine, MODE, defaultSessionKey, newSessionKey } = await import('./chat-engine.js');
+const library = await chatLibrary('chat-engine-test-');
+afterAll(() => library.close());
+const { store, chats, setGreetings, under } = library;
+const [cara, ivy, you] = [await library.character('Cara'), await library.character('Ivy'), await library.persona('You')];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-const root = fs.mkdtempSync(path.join(testTmpdir(), 'chat-engine-test-'));
-const directories = { root };
+const at = (/** @type {number} */ minute, /** @type {Record<string, any>} */ message) => ({ ...message, send_date: `2025-10-10T10:${String(minute).padStart(2, '0')}:00.000Z` });
+const greeting = at(0, says(cara, 'Cara', 'Hello!'));
+const user1 = at(1, userSays(you, 'You', 'Hi Cara.', { isSmallSys: false }));
+const bot1 = at(2, says(cara, 'Cara', 'How are you?', { api: 'openai', model: 'm' }));
+const bot2 = at(3, says(cara, 'Cara', 'What brings you here?'));
+const user2 = at(4, userSays(you, 'You', 'Just visiting.'));
 
-function testAgainstOld(/** @type {string} */ name, /** @type {() => Promise<void>} */ fn) {
-    test(name, async () => {
-        // The old store's answers were recorded under this name, and for owners named like it.
-        for (const o of oracles) o.begin(`native: ${name}`);
-        await fn();
-        for (const o of oracles) o.end();
-    });
+const newTab = () => ({ user: 'tester', session: newSessionKey() });
+
+async function fresh(present = [cara]) {
+    const actor = newTab();
+    const chat = await library.chat(present, mes => says(cara, 'Cara', mes), actor);
+    const { t } = chat;
+    return {
+        ...chat, actor,
+        visible: () => library.lineTexts(t, actor),
+        steps: async () => /** @type {any} */ (await chats.sessionPosition(actor.session)).length,
+        firstMessages: (range = {}, who = actor) => chats.firstMessageSwipes({ tree: t, actor: who, range: { offset: 0, limit: 20, ...range } }),
+        shown: async (/** @type {{ user: string, session?: string }} */ who = actor) => {
+            const { swipes, default_index, offset } = await chats.firstMessageSwipes({ tree: t, actor: /** @type {any} */ (who) });
+            return swipes[default_index - offset]?.mes ?? null;
+        },
+    };
 }
-afterAll(() => {
-    tree.disposeMessageTreeStores();
-    fs.rmSync(root, { recursive: true, force: true });
+
+/** A greeting, then `user1`, with `bot1` and then `bot2` as replies, and `user2` after `bot2`, where the tab is. */
+async function conversation() {
+    const chat = await fresh();
+    await chat.send(null, [greeting, user1, bot1]);
+    await chat.send(user1.mes, [bot2, user2]);
+    const { id } = chat;
+    return { ...chat, g: id[greeting.mes], u1: id[user1.mes], b1: id[bot1.mes], b2: id[bot2.mes], u2: id[user2.mes] };
+}
+
+test('a line loads as it was sent, with the place of each message among its swipes', async () => {
+    const { t, actor, g, u1, b1, b2, u2 } = await conversation();
+    const placed = (/** @type {object} */ message, /** @type {string} */ node_id, index = 0, count = 1) => ({ ...message, node_id, sibling_index: index, sibling_count: count });
+    const start = [placed(greeting, g), placed(user1, u1)];
+    const end = [...start, placed(bot2, b2, 1, 2), placed(user2, u2)];
+    assert.deepEqual(await library.line(t, actor), end);
+    const loaded = /** @type {any} */ (await chats.load({ tree: t, at: b1 }));
+    assert.deepEqual([loaded.messages, loaded.node_id], [[...start, placed(bot1, b1, 0, 2)], b1]);
+    assert.deepEqual([(await chats.load({ tree: t, at: null }))?.messages, await chats.load({ tree: t, at: 'no such message' })], [[], null]);
 });
 
-const cara = { id: 1n, name: 'Cara', avatar: 'cara.png' };
-const people = {
-    speakers: async ids => new Map(ids.filter(id => id === cara.id).map(id => [id, cara])),
-    byAvatar: async avatars => new Map(avatars.filter(a => a === cara.avatar).map(a => [a, cara])),
-};
-people.owners = fakeOwners(people);
-const actor = { user: 'tester', session: '0190a1b2-0000-7000-8000-0000000000aa' };
-const ivy = { id: 2n, name: 'Ivy', avatar: 'ivy.png' };
-const ivyPeople = {
-    speakers: async ids => new Map(ids.filter(id => id === ivy.id).map(id => [id, ivy])),
-    byAvatar: async avatars => new Map(avatars.filter(a => a === ivy.avatar).map(a => [a, ivy])),
-};
-ivyPeople.owners = fakeOwners(ivyPeople);
+test('a message that is sent again is stored once', async () => {
+    const { t, id, actor, send } = await fresh();
+    const [g] = await send(null, [greeting]);
+    const append = (/** @type {string} */ after, /** @type {object[]} */ contents, /** @type {any[]} */ sendKeys = []) => chats.appendMessages({ tree: t, after, contents, sendKeys, actor });
+    const [u1, b1] = (await append(g, [user1, bot1], ['k1', null])).node_ids;
+    const retry = await append(g, [user1], ['k1']);
+    assert.deepEqual([retry.node_ids, retry.already_stored], [[u1], [u1]]);
+    assert.deepEqual((await append(u1, [bot1])).node_ids, [b1]);
+    assert.deepEqual([await under(t, id[greeting.mes]), await under(t, u1)], [[u1], [b1]]);
+    assert.deepEqual(await chats.storedSendKeys(t, ['k1', 'nope', 3]), ['k1']);
+});
 
-const greeting = { name: 'Cara', is_user: false, is_system: false, send_date: '2025-10-10T10:00:00.000Z', mes: 'Hello!', extra: {} };
-const user1 = { name: 'You', is_user: true, is_system: false, send_date: '2025-10-10T10:01:00.000Z', mes: 'Hi Cara.', extra: { isSmallSys: false } };
-const bot1 = { name: 'Cara', is_user: false, mes: 'How are you?', extra: { api: 'openai', model: 'm' }, send_date: '2025-10-10T10:02:00.000Z' };
-const bot1b = { name: 'Cara', is_user: false, mes: 'What brings you here?', extra: {}, send_date: '2025-10-10T10:03:00.000Z' };
-const user2 = { name: 'You', is_user: true, is_system: false, send_date: '2025-10-10T10:04:00.000Z', mes: 'Just visiting.', extra: {} };
-const inserted = { name: 'You', is_user: true, is_system: false, send_date: '2025-10-10T10:05:00.000Z', mes: '(an aside)', extra: {} };
+test('an edited reply is the user\'s text, and can\'t be blank or another reply\'s', async () => {
+    const { t, actor, b1, b2 } = await conversation();
+    const edited = { ...bot2, mes: 'What brings you here, traveler?', extra: { api: 'x' } };
+    const edit = (/** @type {object[]} */ ...contents) => chats.editMessages({ tree: t, edits: contents.map(content => ({ node_id: b2, content })), actor });
+    assert.deepEqual((await edit(edited)).rejected, []);
+    const stored = { ...edited, extra: { ...edited.extra, generated: [] } };
+    assert.deepEqual(await library.read([b2]), [stored]);
+    const { rejected } = await edit({ ...edited, mes: '' }, bot1);
+    assert.deepEqual(rejected.map(r => [r.reason, r.same]), [['refused to blank stored text', undefined], ['an alternative with this text already exists', { node_id: b1 }]]);
+    assert.deepEqual(await library.read([b2]), [stored]);
+});
 
-function normalized(messages, names) {
-    return messages.map(m => {
-        const out = structuredClone(m);
-        out.node_id = names.get(m.node_id) ?? m.node_id;
-        out.sibling_index ??= out.swipe_id ?? 0;
-        out.sibling_count ??= Array.isArray(out.swipes) ? out.swipes.length : 1;
-        for (const key of ['swipes', 'swipe_info', 'swipe_id']) delete out[key];
-        return out;
-    });
-}
+test('counts the messages and words of a character', async () => {
+    const [ann, me] = [await library.character('Ann'), await library.persona('Me')];
+    const { send } = await fresh([ann]);
+    const hers = (/** @type {string} */ mes) => says(ann, 'Ann', mes);
+    await send(null, [hers('Hello!'), userSays(me, 'Me', 'Hi Ann.'), hers('How are you?')]);
+    await send('Hi Ann.', [hers('What brings you here?')]);
+    const { characters: [stats] } = await store.chatQuery('stats', { characters: [ann] });
+    assert.deepEqual([stats.charMsgs, stats.charWords, stats.swipes], [2, 7, 1], 'without the greeting');
+    assert.deepEqual((({ userMsgs, userWords }) => [userMsgs, userWords])((await store.chatQuery('stats', { characters: [me] })).characters[0]), [1, 2]);
+});
 
-/**
- * Messages as the old store holds them (no `extra.generated`), with `recorded` spans set by name.
- * @param {any[]} messages
- * @param {Map<string, [number, number][]>} recorded by name
- * @param {string} label
- */
-function asOldStore(messages, recorded, label) {
-    const strip = (/** @type {any} */ m) => {
-        if (!recorded.has(m.node_id)) return m;
-        assert.deepEqual(m.extra.generated, recorded.get(m.node_id), label);
-        const extra = { ...m.extra };
-        delete extra.generated;
-        return { ...m, extra };
-    };
-    return messages.map(m => ({ ...strip(m), ...(Array.isArray(m.swipe_info) ? { swipe_info: m.swipe_info.map(strip) } : {}) }));
-}
+test('a message can go between two and out again', async () => {
+    const { t, actor, visible, b2, u2 } = await conversation();
+    const before = await visible();
+    const aside = userSays(you, 'You', '(an aside)');
+    const { ok, node_id } = /** @type {any} */ (await chats.graftMessage({ tree: t, after: b2, before: u2, content: aside, actor }));
+    assert.equal(ok, true);
+    assert.deepEqual(await visible(), [...before.slice(0, 3), aside.mes, user2.mes]);
+    assert.equal((await chats.cutFromPath({ tree: t, first: node_id, last: node_id, actor })).ok, true);
+    assert.deepEqual(await visible(), before);
+});
 
-function withBranchesOfLabels(messages) {
-    return messages.map(m => {
-        const out = structuredClone(m);
-        if (out.extra && typeof out.extra === 'object') {
-            delete out.extra.branches;
-            if (typeof out.extra.bookmark_link === 'string') {
-                const { bookmark_link: link, ...rest } = out.extra;
-                const flagged = Object.hasOwn(rest, tree.ITEMIZED_PROMPT_FLAG);
-                delete rest[tree.ITEMIZED_PROMPT_FLAG];
-                out.extra = { ...rest, bookmark_link: link, branches: [link], ...(flagged ? { [tree.ITEMIZED_PROMPT_FLAG]: true } : {}) };
-            }
-        }
-        return out;
-    });
-}
+test('a message shows the bookmarks made at it', async () => {
+    const { t, actor, u1, b1 } = await conversation();
+    const mark = async (/** @type {string} */ node_id, /** @type {string} */ name, mode = MODE.following) => assert.equal((await chats.createBookmark({ tree: t, node_id, name, mode, actor })).ok, true);
+    await mark(u1, 'Saved here');
+    await mark(b1, 'Checkpoint', MODE.pinned);
+    const extras = async () => /** @type {any} */ (await chats.load({ tree: t, at: b1 })).messages.slice(1).map((/** @type {any} */ m) => [m.extra.bookmark_link, m.extra.branches]);
+    assert.deepEqual(await extras(), [['Saved here', ['Saved here']], ['Checkpoint', ['Checkpoint']]]);
 
+    const marks = async () => (await chats.bookmarks({ tree: t, limit: 10 })).rows;
+    const [saved, checkpoint] = await marks();
+    assert.deepEqual([saved, checkpoint].map(b => [b.name, b.mode, b.at]), [['Saved here', 'following', u1], ['Checkpoint', 'pinned', b1]]);
+    const change = (/** @type {string} */ bookmark, /** @type {object} */ to, tree = t) => chats.changeBookmark({ tree, bookmark, change: to });
+    await change(checkpoint.id, { name: 'Renamed', mode: MODE.following });
+    assert.deepEqual((await chats.bookmarks({ tree: t, after: saved.id, limit: 10 })).rows.map(b => [b.name, b.mode]), [['Renamed', 'following']]);
+    assert.deepEqual(await change(saved.id, { delete: true }), { ok: true });
+    assert.deepEqual((await marks()).map(b => b.name), ['Renamed']);
+    assert.deepEqual(await extras(), [[undefined, undefined], ['Renamed', ['Renamed']]]);
+    assert.deepEqual(await change(checkpoint.id, { name: 'x' }, await library.history([cara])), { ok: false, reason: 'unknown bookmark' });
+});
 
-const engine = testEngine();
-
-testAgainstOld('loads a conversation the same as the old store', async () => {
-    const owner = 'cara-native';
-    const store = await engine.Store.open(path.join(root, 'engine'));
-    const chats = await ChatEngine.open(store, people);
-    let clock = 1_760_090_000_000;
-    chats.now = () => (clock += 1000);
-    const oldNames = new Map();
-    const newNames = new Map();
-    const name = (oldId, newId, n) => {
-        oldNames.set(oldId, n);
-        newNames.set(newId, n);
-    };
-    const t = cara.id;
-
-    const [og] = (await tree.addOpeningAlternatives(directories, owner, [greeting])).node_ids;
-    const ng = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: null, contents: [greeting], actor: { user: actor.user } })).node_ids[0];
-    name(og, ng, 'greeting');
-    await chats.goTo({ tree: t, node_id: ng, actor });
-    const old1 = await tree.appendMessages(directories, owner, og, [user1, bot1], { sendKeys: ['k1', null] });
-    const new1 = await chats.appendMessages({ tree: t, treeSpeaker: cara, after: ng, contents: [user1, bot1], sendKeys: ['k1', null], actor });
-    name(old1.node_ids[0], new1.node_ids[0], 'user1');
-    name(old1.node_ids[1], new1.node_ids[1], 'bot1');
-    const retryOld = await tree.appendMessages(directories, owner, og, [user1], { sendKeys: ['k1'] });
-    const retryNew = await chats.appendMessages({ tree: t, treeSpeaker: cara, after: ng, contents: [user1], sendKeys: ['k1'], actor });
-    assert.deepEqual(retryNew.already_stored, [new1.node_ids[0]]);
-    assert.deepEqual(retryOld.already_stored, [old1.node_ids[0]]);
-    const duplicateNew = await chats.appendMessages({ tree: t, treeSpeaker: cara, after: new1.node_ids[0], contents: [bot1], actor });
-    assert.deepEqual(duplicateNew.node_ids, [new1.node_ids[1]]);
-
-    const [ob] = (await tree.addAlternatives(directories, owner, old1.node_ids[1], [bot1b])).node_ids;
-    const nb = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: new1.node_ids[0], contents: [bot1b], actor: { user: actor.user } })).node_ids[0];
-    name(ob, nb, 'bot1b');
-    await tree.selectDefaultChild(directories, ob);
-    await chats.goTo({ tree: t, node_id: nb, actor });
-    const old2 = await tree.appendMessages(directories, owner, ob, [user2]);
-    const new2 = await chats.appendMessages({ tree: t, treeSpeaker: cara, after: nb, contents: [user2], actor });
-    name(old2.node_ids[0], new2.node_ids[0], 'user2');
-
-    const compare = async (label, recorded = new Map()) => {
-        const o = await tree.loadAtNode(directories, owner, og);
-        const { at } = await chats.pointer(actor.session);
-        const n = await chats.load({ tree: t, at });
-        assert.deepEqual(asOldStore(normalized(n.messages, newNames), recorded, label), normalized(withBranchesOfLabels(o.messages), oldNames), label);
-    };
-    await compare('after sends, a retry, an alternative and a choice');
-
-    const edited = { ...bot1b, mes: 'What brings you here, traveler?', extra: { api: 'x' } };
-    await tree.editMessage(directories, owner, ob, edited);
-    assert.deepEqual((await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: nb, content: edited }], actor })).rejected, []);
-    const edit = new Map([['bot1b', []]]);
-    await compare('after an edit, which makes the text the person\'s', edit);
-    const rejected = await chats.editMessages({ tree: t, treeSpeaker: cara, edits: [{ node_id: nb, content: { ...edited, mes: '' } }, { node_id: nb, content: bot1 }], actor });
-    assert.deepEqual(rejected.rejected.map(r => r.reason), ['refused to blank stored text', 'an alternative with this text already exists']);
-
-    const oldStats = (await tree.readMessageStats(directories, [owner])).owners.get(owner);
-    const { owners: [newStats] } = await store.chatQuery('stats', { owners: [t] });
-    assert.deepEqual(
-        { user: newStats.userMsgs, char: newStats.charMsgs, userWords: newStats.userWords, charWords: newStats.charWords, swipes: newStats.swipes },
-        { user: oldStats.user_msgs, char: oldStats.char_msgs, userWords: oldStats.user_words, charWords: oldStats.char_words, swipes: oldStats.swipes },
-    );
-    const og2 = await tree.graftMessage(directories, owner, ob, old2.node_ids[0], inserted);
-    const ng2 = await chats.graftMessage({ tree: t, treeSpeaker: cara, after: nb, before: new2.node_ids[0], content: inserted, actor });
-    name(og2.node_id, ng2.node_id, 'inserted');
-    await compare('after a graft', edit);
-    assert.equal((await chats.cutFromPath({ tree: t, first: ng2.node_id, last: ng2.node_id, actor, confirm: 'any' })).ok, true);
-    await tree.degraftMessage(directories, owner, og2.node_id);
-    assert.equal((await tree.deleteAlternative(directories, owner, og2.node_id)).ok, true);
-    await compare('after a cut', edit);
-    await tree.labelNode(directories, old1.node_ids[0], 'Saved here', { ownerId: owner });
-    await chats.createBookmark({ tree: t, node_id: new1.node_ids[0], name: 'Saved here', actor });
-    await compare('after a bookmark on the path', edit);
-
-    await tree.labelNode(directories, old1.node_ids[1], 'Checkpoint', { ownerId: owner });
-    const checkpoint = await chats.createBookmark({ tree: t, node_id: new1.node_ids[1], name: 'Checkpoint', mode: MODE.pinned, actor });
-    const atFirst = await chats.load({ tree: t, at: new1.node_ids[1] });
-    const reply = atFirst.messages.find(m => m.node_id === new1.node_ids[1]);
-    assert.equal(reply.extra.bookmark_link, checkpoint.name);
-    assert.deepEqual(reply.extra.branches, [checkpoint.name]);
-    const oldAtFirst = await tree.loadAtNode(directories, owner, old1.node_ids[1]);
-    const withoutLast = ms => ms.map((m, i) => {
-        if (i === ms.length - 1) {
-            delete m.extra?.bookmark_link;
-            delete m.extra?.branches;
-        }
-        return m;
-    });
-    assert.deepEqual(withoutLast(asOldStore(normalized(atFirst.messages, newNames), edit, 'at the first reply')), withoutLast(normalized(withBranchesOfLabels(oldAtFirst.messages), oldNames)));
-
-    await chats.mergeMetadata({ tree: t, at: new1.node_ids[1], set: { note_prompt: 'A', hp: 3 }, unset: [], actor });
-    await chats.mergeMetadata({ tree: t, at: nb, set: { note_prompt: 'B', hp: 2, mp: 1 }, unset: [], actor });
-    assert.deepEqual(await chats.metadata(t, (await chats.messageIds([nb]))[0]), { note_prompt: 'B', hp: 2, mp: 1 });
-    assert.deepEqual(await chats.metadata(t, (await chats.messageIds([new1.node_ids[1]]))[0]), { note_prompt: 'A', hp: 3 });
-    await chats.mergeMetadata({ tree: t, at: nb, set: {}, unset: ['note_prompt', 'hp', 'mp'], actor });
-    assert.deepEqual(await chats.metadata(t, (await chats.messageIds([nb]))[0]), {});
-
-    await chats.mergeMetadata({ tree: t, at: ng, set: { scene: 'inn', hp: 10 }, unset: [], actor });
-    const head = await store.chatQuery('nextIds', {});
-    await chats.mergeMetadata({ tree: t, at: new1.node_ids[0], set: { scene: 'inn', integrity: 'x' }, unset: [], actor, author: AUTHOR.script });
-    assert.deepEqual(await store.chatQuery('nextIds', {}), head, 'unchanged and derived keys: no nextIds');
-    await chats.mergeMetadata({ tree: t, at: new1.node_ids[0], set: { hp: 9 }, unset: [], actor, author: AUTHOR.script });
-    const chatState = await chats.stateAt({ tree: t, at: new1.node_ids[0] });
-    assert.deepEqual(chatState.state, { scene: 'inn', hp: 9 });
-    assert.deepEqual(await chats.stateAt({ tree: t, at: new1.node_ids[0], ifHash: chatState.hash }), { unchanged: true });
-    assert.deepEqual((await chats.stateAt({ tree: t, at: ng })).state, { scene: 'inn', hp: 10 });
-    assert.deepEqual(await chats.mergeMetadata({ tree: t, at: 'no such message', set: {}, unset: [], actor }), { ok: false, reason: 'unknown chat' });
-    await chats.mergeMetadata({ tree: t, at: ng, set: {}, unset: ['scene', 'hp'], actor });
-    await chats.mergeMetadata({ tree: t, at: new1.node_ids[0], set: {}, unset: ['hp'], actor });
-
-    assert.equal((await chats.load({ tree: t, at: nb, session: actor.session })).metadata.integrity, actor.session);
-    const history = async () => store.chatQuery('history', { session: (await store.chatQuery('ids', { space: 1, keys: [actor.session] }))[0], limit: 1000 });
-    await chats.mergeMetadata({ tree: t, at: nb, set: { integrity: 'other', main_chat: 'x' }, unset: ['integrity'], actor });
-    assert.deepEqual(await chats.metadata(t, (await chats.messageIds([nb]))[0]), {});
-
-    const [inTree] = (await chats.sessionsInTree({ tree: t, limit: 10 })).rows;
-    const where = (await chats.pointer(actor.session)).at;
-    const currentPath = (await chats.load({ tree: t, at: where })).messages;
-    assert.deepEqual(
-        { session: inTree.session, name: inTree.name, at: inTree.at, count: inTree.message_count, last: inTree.last_mes },
-        { session: actor.session, name: null, at: where, count: currentPath.length, last: currentPath[currentPath.length - 1].mes },
-    );
-    assert.deepEqual((await chats.recentSessions({ limit: 10 })).rows.map(r => r.session), [actor.session]);
+test('lists tabs by where they were last, with their names', async () => {
+    const { t, actor, g, u2, visible, steps } = await conversation();
+    const inTree = (p = {}) => chats.sessionsInTree({ tree: t, limit: 10, ...p });
+    const [row] = (await inTree()).rows;
+    assert.deepEqual([row.session, row.name, row.at, row.message_count, row.last_mes], [actor.session, null, u2, (await visible()).length, user2.mes]);
+    const name = async () => (await chats.recentSessions({ limit: 1 })).rows.map(r => [r.session, r.name]);
+    const before = await steps();
     await chats.nameSession({ session: actor.session, name: 'Evening', actor });
-    const named = (await chats.sessionsInTree({ tree: t, limit: 10, withMetadata: true })).rows[0];
-    assert.equal(named.name, 'Evening');
-    assert.equal(named.chat_metadata.integrity, actor.session);
-    const before = (await history()).length;
-    await chats.nameSession({ session: actor.session, name: 'Evening', actor });
+    assert.deepEqual(await name(), [[actor.session, 'Evening']]);
     await chats.nameSession({ session: actor.session, name: null, actor });
-    assert.equal((await chats.recentSessions({ limit: 10 })).rows[0].name, null);
-    assert.equal((await history()).length, before);
-    const second = { user: actor.user, session: '0190a1b2-0000-7000-8000-0000000000dd' };
-    await chats.goTo({ tree: t, node_id: ng, actor: second });
-    const both = await chats.sessionsInTree({ tree: t, limit: 1 });
-    assert.deepEqual([both.rows[0].session, both.more], [second.session, true]);
-    assert.deepEqual((await chats.sessionsInTree({ tree: t, limit: 1, before: both.rows[0].position })).rows.map(r => r.session), [actor.session]);
+    assert.deepEqual(await name(), [[actor.session, null]]);
+    assert.equal(await steps(), before, 'a name is no step');
+
+    const second = newTab();
+    await chats.goTo({ tree: t, node_id: g, actor: second });
+    const page = await inTree({ limit: 1 });
+    assert.deepEqual([page.rows.map(r => r.session), page.more], [[second.session], true]);
+    assert.deepEqual((await inTree({ limit: 1, before: page.rows[0].position })).rows.map(r => r.session), [actor.session]);
     assert.deepEqual(await chats.deleteSession(second.session), { ok: true });
-    assert.deepEqual((await chats.recentSessions({ limit: 10 })).rows.map(r => r.session), [actor.session]);
+    assert.deepEqual((await inTree()).rows.map(r => r.session), [actor.session]);
     assert.deepEqual(await chats.deleteSession(second.session), { ok: false, reason: 'unknown session' });
-
-    const marks = (await chats.bookmarks({ tree: t, limit: 10 })).rows;
-    assert.deepEqual(marks.map(b => [b.name, b.mode, b.at]), [['Saved here', 'following', new1.node_ids[0]], ['Checkpoint', 'pinned', new1.node_ids[1]]]);
-    await chats.changeBookmark({ tree: t, bookmark: marks[1].id, change: { name: 'Renamed', mode: MODE.following } });
-    assert.deepEqual((await chats.bookmarks({ tree: t, after: marks[0].id, limit: 10 })).rows.map(b => [b.name, b.mode]), [['Renamed', 'following']]);
-    await tree.labelNode(directories, old1.node_ids[1], 'Renamed', { ownerId: owner });
-    assert.deepEqual(await chats.changeBookmark({ tree: t, bookmark: marks[0].id, change: { delete: true } }), { ok: true });
-    await tree.labelNode(directories, old1.node_ids[0], null, { ownerId: owner });
-    assert.deepEqual((await chats.bookmarks({ tree: t, limit: 10 })).rows.map(b => b.name), ['Renamed']);
-    assert.deepEqual(await chats.changeBookmark({ tree: t + 1n, bookmark: marks[1].id, change: { name: 'x' } }), { ok: false, reason: 'unknown bookmark' });
-
-    await tree.endPathAt(directories, owner, old1.node_ids[0]);
-    await tree.loadAtNode(directories, owner, og);
-    assert.deepEqual(await chats.goTo({ tree: t, node_id: new1.node_ids[0], actor }), { ok: true });
-    const landed = (await chats.pointer(actor.session)).at;
-    assert.notEqual(landed, new1.node_ids[0], 'goTo shows the line under the message');
-    const ends = (await store.chatQuery('history', { session: (await store.chatQuery('ids', { space: 1, keys: [actor.session] }))[0], limit: 1000 })).length;
-    assert.deepEqual(await chats.goTo({ tree: t, node_id: new1.node_ids[0], actor }), { ok: true });
-    assert.equal((await store.chatQuery('history', { session: (await store.chatQuery('ids', { space: 1, keys: [actor.session] }))[0], limit: 1000 })).length, ends, 'no move: no history write');
-    await tree.endPathAtAnchor(directories, owner);
-    assert.deepEqual(await chats.goTo({ tree: t, node_id: null, actor }), { ok: true });
-    assert.equal(await tree.loadDefaultChain(directories, owner), null);
-    assert.deepEqual(await chats.pointer(actor.session), { tree: t, at: null });
-    assert.deepEqual((await chats.load({ tree: t, at: null })).messages, []);
-    assert.deepEqual(await chats.goTo({ tree: t, node_id: 'no such message', actor }), { ok: false, reason: 'unknown node' });
-
-    const sid = (await store.chatQuery('ids', { space: 1, keys: [actor.session] }))[0];
-    const entries = await store.chatQuery('history', { session: sid, limit: 1000 });
-    const back1 = await chats.step({ back: true, actor });
-    assert.deepEqual(back1, { ok: true, tree: t, at: landed });
-    const back2 = await chats.step({ back: true, actor });
-    assert.equal(back2.ok, true);
-    assert.deepEqual(await chats.pointer(actor.session), { tree: t, at: back2.at });
-    assert.deepEqual(await chats.step({ back: false, actor }), back1);
-    assert.equal((await store.chatQuery('history', { session: sid, limit: 1000 })).length, entries.length);
-    await chats.goTo({ tree: t, node_id: null, actor });
-    assert.deepEqual(await chats.step({ back: false, actor }), { ok: false, reason: 'nothing forward' });
-    assert.deepEqual(await chats.step({ back: true, actor: { user: actor.user, session: '0190a1b2-0000-7000-8000-0000000000cc' } }), { ok: false, reason: 'nothing back' });
-
-    const handle = actor.user;
-    assert.deepEqual(await chats.resolveSession({ tree: t, user: handle, header: actor.session }), { session: actor.session, identifier: actor.session });
-    const fresh = '0190a1b2-0000-7000-8000-0000000000bb';
-    assert.deepEqual(await chats.resolveSession({ tree: t, user: handle, header: fresh }), { session: fresh, identifier: fresh });
-    const v5 = (await chats.resolveSession({ tree: t, user: handle, header: 'none' })).identifier;
-    assert.equal((await chats.resolveSession({ tree: t, user: handle, header: 'none' })).session, null);
-    assert.equal(v5, defaultSessionKey(handle, t));
-    const made = newSessionKey();
-    assert.match(made, /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-    assert.notEqual(made, newSessionKey());
-    const [sessionId] = await store.chatQuery('ids', { space: 1, keys: [actor.session] });
-    await store.commit([{ kind: 'positionDelete', id: sessionId }]);
-    assert.deepEqual(await chats.resolveSession({ tree: t, user: handle, header: actor.session }), { session: null, identifier: v5 });
-
-    await store.close();
 });
 
-testAgainstOld('returns greetings and swipes as the old store does', async () => {
-    const owner = 'ivy-native';
-    const store = await engine.Store.open(path.join(root, 'engine-first-messages'));
-    const chats = await ChatEngine.open(store, ivyPeople);
-    let clock = 1_760_090_000_000;
-    chats.now = () => (clock += 1000);
-    const t = ivy.id;
-    const names = new Map();
-    const nameAll = (oldIds, newIds, labels) => oldIds.forEach((o, i) => {
-        if (o !== null) names.set(o, labels[i]);
-        if (newIds[i] !== null) names.set(newIds[i], labels[i]);
-    });
-    const mapped = value => JSON.parse(JSON.stringify(value), (_, v) => (typeof v === 'string' ? names.get(v) ?? v : v));
+test('a tab steps back and forward through where it was', async () => {
+    const { t, actor, b1, u1, u2, steps } = await conversation();
+    const go = (/** @type {string | null} */ node_id) => chats.goTo({ tree: t, node_id, actor });
+    const step = (/** @type {boolean} */ back, who = actor) => chats.step({ back, actor: who });
+    assert.deepEqual(await go(b1), { ok: true });
+    const before = await steps();
+    assert.deepEqual(await go(u1), { ok: true });
+    assert.deepEqual([await chats.pointer(actor.session), await steps()], [{ tree: t, at: b1 }, before], 'it is on the line shown already');
+    assert.deepEqual(await go(null), { ok: true });
+    assert.deepEqual(await chats.pointer(actor.session), { tree: t, at: null });
+    assert.deepEqual(await go('no such message'), { ok: false, reason: 'unknown node' });
 
-    const g = n => ({ name: 'Ivy', is_user: false, is_system: false, send_date: `2025-10-10T10:0${n}:00.000Z`, mes: `Greeting ${n}`, extra: {} });
-    const blank = { ...g(9), mes: '   ' };
-    const old1 = await tree.addOpeningAlternatives(directories, owner, [g(1), g(2), blank]);
-    const new1 = await chats.addFirstMessages({ tree: t, treeSpeaker: ivy, contents: [g(1), g(2), blank], actor: { user: actor.user } });
-    nameAll(old1.node_ids, new1.node_ids, ['g1', 'g2', null]);
-    assert.deepEqual(mapped(new1), mapped(old1));
-    const old2 = await tree.addOpeningAlternatives(directories, owner, [g(2), g(3)]);
-    const new2 = await chats.addFirstMessages({ tree: t, treeSpeaker: ivy, contents: [g(2), g(3)], actor: { user: actor.user } });
-    nameAll(old2.node_ids, new2.node_ids, ['g2', 'g3']);
-    assert.deepEqual(mapped(new2), mapped(old2));
+    const all = await steps();
+    assert.deepEqual([await step(true), await step(true)], [{ ok: true, tree: t, at: b1 }, { ok: true, tree: t, at: u2 }]);
+    assert.deepEqual(await chats.pointer(actor.session), { tree: t, at: u2 });
+    assert.deepEqual(await step(false), { ok: true, tree: t, at: b1 });
+    assert.equal(await steps(), all);
+    await go(u2);
+    assert.deepEqual(await step(false), { ok: false, reason: 'nothing forward' });
+    assert.deepEqual(await step(true, newTab()), { ok: false, reason: 'nothing back' });
+});
+
+test('a tab without a session, or with a deleted one, has the user\'s default', async () => {
+    const { t, actor, send } = await fresh();
+    await send(null, [greeting]);
+    const resolve = (/** @type {string} */ header) => chats.resolveSession({ tree: t, user: actor.user, header });
+    const byDefault = { session: null, identifier: defaultSessionKey(actor.user, t) };
+    for (const session of [actor.session, newSessionKey()]) assert.deepEqual(await resolve(session), { session, identifier: session });
+    assert.deepEqual(await resolve('none'), byDefault);
+    await chats.deleteSession(actor.session);
+    assert.deepEqual(await resolve(actor.session), byDefault);
+    assert.match(newSessionKey(), UUID);
+});
+
+test('added openings are stored once and move no tab', async () => {
+    const { t, actor, send, visible } = await fresh();
+    const g = (/** @type {number} */ n) => at(n, says(cara, 'Cara', `Greeting ${n}`));
+    const add = (/** @type {object[]} */ ...contents) => chats.addFirstMessages({ tree: t, contents, actor: { user: actor.user } });
+    const first = await add(g(1), g(2), { ...g(9), mes: '   ' });
+    const [g1, g2] = first.node_ids;
+    assert.deepEqual(first, { ok: true, node_ids: [g1, g2, null], added: 2, total: 2 });
+    const second = await add(g(2), g(3));
+    assert.deepEqual(second, { ok: true, node_ids: [g2, second.node_ids[1]], added: 1, total: 3 });
     assert.equal(await chats.pointer(actor.session), null);
     const before = await store.chatQuery('nextIds', {});
-    await chats.addFirstMessages({ tree: t, treeSpeaker: ivy, contents: [g(1)], actor: { user: actor.user } });
+    await add(g(1));
     assert.deepEqual(await store.chatQuery('nextIds', {}), before);
 
-    await chats.goTo({ tree: t, node_id: new1.node_ids[1], actor });
-    await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: null, contents: [g(5)], actor });
-
-    const r = n => ({ name: 'Ivy', is_user: false, send_date: `2025-10-10T11:0${n}:00.000Z`, mes: `Reply ${n}`, extra: { n } });
-    const [o0] = (await tree.appendMessages(directories, owner, old1.node_ids[1], [r(0)])).node_ids;
-    await new Promise(resolve => setTimeout(resolve, 5));
-    const oldReplies = await tree.addAlternatives(directories, owner, o0, [r(1), r(2)]);
-    const [n0] = (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: new1.node_ids[1], contents: [r(0)], actor })).node_ids;
-    const newReplies = (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: new1.node_ids[1], contents: [r(1)], actor: { user: actor.user } })).node_ids
-        .concat((await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: new1.node_ids[1], contents: [r(2)], actor: { user: actor.user } })).node_ids);
-    names.set(o0, 'r0');
-    names.set(n0, 'r0');
-    nameAll(oldReplies.node_ids, newReplies, ['r1', 'r2']);
-    for (const [range, at] of [[{}, 1], [{ offset: 1, limit: 1 }, 2], [{ limit: 0 }, 0]]) {
-        const o = await tree.getAlternatives(directories, at === 0 ? o0 : oldReplies.node_ids[at - 1], range);
-        const n = await chats.swipes({ node_id: at === 0 ? n0 : newReplies[at - 1], ...range });
-        assert.deepEqual(mapped(n), mapped(o), JSON.stringify(range));
-    }
-    assert.deepEqual((await chats.swipes({ node_id: new1.node_ids[0] })).swipes.map(a => a.mes), ['Greeting 1', 'Greeting 2', 'Greeting 3', 'Greeting 5']);
-    assert.equal(await chats.swipes({ node_id: 'no such message' }), null);
-
-    await store.close();
+    await send(null, ['Greeting 5']);
+    assert.deepEqual((await chats.swipes({ node_id: /** @type {string} */ (g1) }))?.swipes.map(x => x.mes), ['Greeting 1', 'Greeting 2', 'Greeting 3', 'Greeting 5']);
+    assert.deepEqual(await visible(), ['Greeting 5']);
 });
 
-test('links greetings to card greetings, picks current', async () => {
-    const store = await engine.Store.open(path.join(root, 'engine-current-first-message'));
-    const chats = await ChatEngine.open(store, { ...ivyPeople, greetingModel: storedGreetingModel(store) });
-    const t = ivy.id;
-    const g = n => ({ name: 'Ivy', is_user: false, is_system: false, send_date: `2025-10-10T10:0${n}:00.000Z`, mes: `Greeting ${n}`, extra: {} });
-    const cardOf = (texts, ids, defaultId, defaultEpoch = 0) => ({ greetings: texts.map((text, i) => ({ id: ids[i], text })), defaultId, defaultEpoch });
-    const card = cardOf(['Greeting 1', 'Greeting 2', 'Greeting 3'], [5, 7, 9], 7);
-    const displayedGreeting = async (c = card, who = actor) => {
-        await storeCardGreetings(store, ivy, c);
-        const o = await chats.firstMessageSwipes({ tree: t, actor: who });
-        return o.swipes[o.default_index - o.offset]?.mes ?? null;
+test('swipes come in pages', async () => {
+    const { id, send } = await fresh();
+    await send(null, ['g', 'r0']);
+    await send('g', ['r1']);
+    await send('g', ['r2']);
+    const page = async (/** @type {string} */ of, range = {}) => {
+        const found = await chats.swipes({ node_id: of, ...range });
+        return found && [found.selected, found.total, found.swipes.map(x => [x.node_id, x.mes])];
     };
+    const all = ['r0', 'r1', 'r2'].map(mes => [id[mes], mes]);
+    assert.deepEqual(await page(id.r1), [1, 3, all]);
+    assert.deepEqual(await page(id.r2, { offset: 1, limit: 1 }), [2, 3, [all[1]]]);
+    assert.deepEqual(await page(id.r0, { limit: 0 }), [0, 3, []]);
+    assert.equal(await page('no such message'), null);
+});
 
-    await storeCardGreetings(store, ivy, cardOf([], [], null));
-    assert.deepEqual(await chats.firstMessageSwipes({ tree: t, actor }), {
-        has_saved_chats: false, total: 0, stored: 0, default_index: 0, offset: 0, swipes: [],
-    });
-    assert.equal(await displayedGreeting(), 'Greeting 2');
-    assert.equal(await displayedGreeting(cardOf(['Greeting 1', 'Greeting 2', 'Greeting 3'], [5, 7, 9], null)), 'Greeting 1');
+/** A chat with a character of its own, whose greetings are 5, 7 and 9, the default 7. */
+async function greeted() {
+    const name = `Greeter ${newSessionKey()}`;
+    const texts = { 5: 'Greeting 1', 7: 'Greeting 2', 9: 'Greeting 3' };
+    const listed = (/** @type {Record<number, string>} */ of) => Object.entries(of).map(([id, text]) => ({ id: Number(id), text }));
+    const card = await library.character(name, listed(texts), 7);
+    const chat = await fresh([card]);
+    const contents = (/** @type {number | null} */ id, /** @type {string} */ mes) => says(card, name, mes, id === null ? {} : { greeting_id: id });
+    return {
+        ...chat, card, texts, contents,
+        write: (/** @type {Record<number, string>} */ of, /** @type {number | null} */ defaultId) => setGreetings(card, listed(of), defaultId),
+        choose: (/** @type {number} */ id) => chats.useCardGreeting({ tree: chat.t, greeting: { card, id }, actor: chat.actor }),
+        add: async (/** @type {number | null} */ id, /** @type {string} */ mes, p = {}) => (await chats.addFirstMessages({ tree: chat.t, contents: [contents(id, mes)], actor: { user: chat.actor.user }, ...p })).node_ids[0],
+        listed: async () => (await chat.firstMessages()).swipes.map(x => x.mes),
+    };
+}
 
-    await chats.chooseCardGreeting({ tree: t, greeting: { card: t, id: 9 }, actor });
-    const [session] = await store.chatQuery('ids', { space: 1, keys: [actor.session] });
-    assert.deepEqual(await chats.cardChoice(t, { session, user: null }), { card: t, id: 9, epoch: 0 });
-    assert.equal(await displayedGreeting(), 'Greeting 3');
-    assert.equal(await displayedGreeting(card, { user: actor.user }), 'Greeting 3', 'a viewer with no session sees the user\'s choice');
-    assert.equal(await displayedGreeting(cardOf(['Greeting 3, edited', 'Greeting 1'], [9, 5], 5)), 'Greeting 3, edited');
-    assert.equal(await displayedGreeting(cardOf(['Greeting 1', 'Greeting 2'], [5, 7], 7)), 'Greeting 2');
-    assert.equal(await displayedGreeting(cardOf(['Greeting 1', 'Greeting 2', 'Greeting 3'], [5, 7, 9], 5, 1)), 'Greeting 1', 'greeting choice holds until default changes');
+test('a chosen greeting stays shown while its card has it, until the default is another', async () => {
+    const { t, actor, texts, write, choose, shown } = await greeted();
+    const { 9: third, ...others } = texts;
+    assert.equal(await shown(), 'Greeting 2');
+    await choose(9);
+    assert.deepEqual([await shown(), await shown({ user: actor.user })], ['Greeting 3', 'Greeting 3'], 'also for this user without a tab');
+    await write({ ...others, 9: `${third}, edited` }, 7);
+    assert.equal(await shown(), 'Greeting 3, edited');
+    await write(others, 7);
+    assert.equal(await shown(), 'Greeting 2');
+    await write({ ...others, 9: third }, 5);
+    assert.equal(await shown(), 'Greeting 1');
 
-    await storeCardGreetings(store, ivy, card);
-    await chats.chooseCardGreeting({ tree: t, greeting: { card: t, id: 9 }, actor });
-    assert.equal(await displayedGreeting(), 'Greeting 3');
+    await choose(9);
+    assert.equal(await shown(), 'Greeting 3');
     await chats.goTo({ tree: t, node_id: null, actor });
-    assert.equal(await chats.cardChoice(t, { session, user: null }), null);
-    assert.equal(await displayedGreeting(), 'Greeting 2');
-
-    const [said] = (await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: null, contents: [{ name: 'You', is_user: true, is_system: false, send_date: '2025-10-10T10:09:00.000Z', mes: 'hello', extra: {} }], actor })).node_ids;
-    const landed = await chats.firstMessageSwipes({ tree: t, actor });
-    assert.deepEqual(landed.swipes.map(a => a.mes), ['Greeting 1', 'Greeting 2', 'Greeting 3', 'hello']);
-    assert.equal(landed.stored, 1);
-    assert.equal(landed.swipes[landed.default_index].node_id, said);
-    assert.deepEqual(landed.swipes.slice(0, 3).map(a => a.extra.greeting_id), [5, 7, 9]);
-
-    const from = (/** @type {number} */ id, /** @type {string} */ mes) => ({ ...g(0), mes, extra: { greeting_id: id } });
-    for (const content of [from(9, 'Greeting 3, edited in the chat'), from(5, 'Greeting 1'), from(7, 'Greeting 2, said again'), from(4, 'From a deleted greeting')]) {
-        await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: null, contents: [content], actor: { user: actor.user } });
-    }
-    const grouped = await chats.firstMessageSwipes({ tree: t, actor: { user: actor.user }, range: { limit: 20 } });
-    assert.deepEqual(grouped.swipes.map(a => a.mes), [
-        'Greeting 1', 'Greeting 2, said again', 'Greeting 2', 'Greeting 3, edited in the chat', 'Greeting 3', 'hello', 'From a deleted greeting',
-    ], 'greeting after its openings');
-    assert.deepEqual(grouped.swipes.map(a => a.node_id === null), [false, false, true, false, true, false, false]);
-    const ones = grouped.swipes.filter(a => a.mes === 'Greeting 1');
-    assert.equal(ones.length, 1, 'stored opening with greeting text: listed once');
-    assert.equal(typeof ones[0].extra.greeting_hash, 'number');
-    assert.equal(grouped.swipes.find(a => a.mes === 'Greeting 3, edited in the chat').extra.greeting_hash, undefined);
-
-    await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: null, contents: [from(9, 'Greeting 3, edited again')], actor: { user: actor.user } });
-    const edited = await chats.firstMessageSwipes({ tree: t, actor: { user: actor.user }, range: { limit: 20 } });
-    const origin = edited.swipes.find(a => a.mes === 'Greeting 3, edited in the chat').node_id;
-    await chats.addFirstMessages({ tree: t, treeSpeaker: ivy, contents: [from(9, 'Greeting 3, a copy of the first edit')], insertAt: { from: origin }, actor: { user: actor.user } });
-    const kept = await chats.firstMessageSwipes({ tree: t, actor: { user: actor.user }, range: { limit: 20 } });
-    assert.deepEqual(kept.swipes.map(a => a.mes).slice(3, 7), [
-        'Greeting 3, edited in the chat', 'Greeting 3, a copy of the first edit', 'Greeting 3, edited again', 'Greeting 3',
-    ], 'greeting edits before greeting; versions after source');
-    for (let offset = 0; offset < kept.total; offset++) {
-        const part = await chats.firstMessageSwipes({ tree: t, actor: { user: actor.user }, range: { offset, limit: 3 } });
-        assert.deepEqual(part.swipes, kept.swipes.slice(offset, offset + 3), `the page from ${offset}`);
-    }
-    const copy = kept.swipes.find(a => a.mes === 'Greeting 3, a copy of the first edit');
-    const [here] = await store.chatQuery('ranks', { ids: [(await chats.messageIds([copy.node_id]))[0]] });
-    assert.deepEqual([Number(here.group), Number(here.rank), Number(here.total)], [10, 2, 3]);
-
-    const texts = async () => (await chats.firstMessageSwipes({ tree: t, actor: { user: actor.user }, range: { offset: 0, limit: 20 } })).swipes.map(a => a.mes);
-    const holder = kept.swipes[0].node_id;
-    for (const [n, expected] of [[1, ['Greeting 1, edit 1', 'Greeting 1']], [2, ['Greeting 1, edit 1', 'Greeting 1, edit 2', 'Greeting 1']]]) {
-        await chats.appendMessages({ tree: t, treeSpeaker: ivy, after: null, contents: [from(5, `Greeting 1, edit ${n}`)], actor: { user: actor.user } });
-        assert.deepEqual((await texts()).slice(0, n + 1), expected, 'greeting edits before holding opening');
-    }
-    await chats.addFirstMessages({ tree: t, treeSpeaker: ivy, contents: [from(5, 'Greeting 1, edit 3')], insertAt: { from: holder }, actor: { user: actor.user } });
-    assert.deepEqual((await texts()).slice(0, 4), ['Greeting 1, edit 1', 'Greeting 1, edit 2', 'Greeting 1, edit 3', 'Greeting 1']);
-
-    const before = await texts();
-    const edited1 = (await chats.firstMessageSwipes({ tree: t, actor: { user: actor.user }, range: { offset: 0, limit: 1 } })).swipes[0];
-    const edit = async (/** @type {string} */ node_id, /** @type {string} */ mes) => (await chats.editMessages({ tree: t, treeSpeaker: ivy, edits: [{ node_id, content: from(5, mes) }], actor })).rejected;
-    assert.deepEqual(await edit(edited1.node_id, 'Greeting 1, edit 1, retold'), []);
-    assert.deepEqual(await texts(), ['Greeting 1, edit 1, retold', ...before.slice(1)], 'opening text edit keeps place');
-    assert.deepEqual(await edit(holder, 'Greeting 1, retold'), []);
-    assert.deepEqual((await texts()).slice(0, 5), ['Greeting 1, edit 1, retold', 'Greeting 1, edit 2', 'Greeting 1, edit 3', 'Greeting 1, retold', 'Greeting 1'],
-        'the opening that held the greeting keeps its place, and the greeting is offered after it');
-
-    await store.close();
+    assert.equal(await chats.cardChoice(t, { session: await library.sessionId(actor), user: null }), null);
+    assert.equal(await shown(), 'Greeting 1');
+    await write(texts, null);
+    assert.equal(await shown(), 'Greeting 1', 'without a default, the first');
+    await write({}, null);
+    assert.deepEqual(await chats.firstMessageSwipes({ tree: t, actor }), { has_saved_chats: false, total: 0, stored: 0, default_index: 0, offset: 0, swipes: [] });
+    assert.deepEqual(await choose(9), { ok: false, reason: 'no such greeting' });
 });
 
-test('session without place keeps view on added opening', async () => {
-    const store = await engine.Store.open(path.join(root, 'engine-keep-shown'));
-    await storeCardGreetings(store, ivy, { greetings: [{ id: 0, text: 'Greeting 1' }], defaultId: 0 });
-    const chats = await ChatEngine.open(store, { ...ivyPeople, greetingModel: storedGreetingModel(store) });
-    const t = ivy.id;
-    const shown = async (/** @type {any} */ who) => {
-        const o = await chats.firstMessageSwipes({ tree: t, actor: who });
-        return o.swipes[o.default_index - o.offset]?.mes ?? null;
+test('stored openings are listed with the greeting they come from', async () => {
+    const { t, add, contents, listed, firstMessages, actor } = await greeted();
+    const said = (await chats.appendMessages({ tree: t, after: null, contents: [userSays(you, 'You', 'hello')], actor })).node_ids[0];
+    const landed = await firstMessages();
+    assert.deepEqual(landed.swipes.map(x => [x.mes, x.extra.greeting_id]), [['Greeting 1', 5], ['Greeting 2', 7], ['Greeting 3', 9], ['hello', undefined]]);
+    assert.deepEqual([landed.stored, landed.swipes[landed.default_index].node_id], [1, said]);
+
+    const holder = /** @type {string} */ (await add(5, 'Greeting 1'));
+    const edited = await add(9, 'Greeting 3, edited in the chat');
+    await add(7, 'Greeting 2, said again');
+    await add(4, 'From a deleted greeting');
+    const { swipes } = await firstMessages();
+    assert.deepEqual(swipes.map(x => [x.mes, x.node_id === null]), [
+        ['Greeting 1', false], ['Greeting 2, said again', false], ['Greeting 2', true], ['Greeting 3, edited in the chat', false], ['Greeting 3', true],
+        ['hello', false], ['From a deleted greeting', false],
+    ]);
+    assert.deepEqual([typeof swipes[0].extra.greeting_hash, swipes[3].extra.greeting_hash], ['number', undefined]);
+
+    await add(9, 'Greeting 3, edited again');
+    const copy = /** @type {string} */ (await add(9, 'Greeting 3, a copy', { insertAt: { from: edited } }));
+    assert.deepEqual((await listed()).slice(3, 7), ['Greeting 3, edited in the chat', 'Greeting 3, a copy', 'Greeting 3, edited again', 'Greeting 3']);
+    const [{ rank, total }] = await store.chatQuery('ranks', { ids: await chats.messageIds([copy]) });
+    assert.deepEqual([Number(rank), Number(total)], [2, 3]);
+    const all = await firstMessages();
+    for (let offset = 0; offset < all.total; offset++) assert.deepEqual((await firstMessages({ offset, limit: 3 })).swipes, all.swipes.slice(offset, offset + 3));
+
+    await add(5, 'Greeting 1, edit 1');
+    await add(5, 'Greeting 1, edit 2');
+    await add(5, 'Greeting 1, edit 3', { insertAt: { from: holder } });
+    const edits = ['Greeting 1, edit 1', 'Greeting 1, edit 2', 'Greeting 1, edit 3'];
+    const before = await listed();
+    assert.deepEqual(before.slice(0, 4), [...edits, 'Greeting 1'], 'the greeting itself stays last');
+    const edit = async (/** @type {string} */ node_id, /** @type {string} */ mes) => assert.deepEqual((await chats.editMessages({ tree: t, edits: [{ node_id, content: contents(5, mes) }], actor })).rejected, []);
+    await edit(/** @type {string} */ ((await firstMessages()).swipes[0].node_id), 'Greeting 1, retold');
+    assert.deepEqual(await listed(), ['Greeting 1, retold', ...before.slice(1)]);
+    await edit(holder, 'Greeting 1, also retold');
+    assert.deepEqual((await listed()).slice(0, 5), ['Greeting 1, retold', ...edits.slice(1), 'Greeting 1, also retold', 'Greeting 1']);
+});
+
+test('a tab that hasn\'t gone anywhere keeps showing its greeting as an opening is added', async () => {
+    const { add, shown, actor } = await greeted();
+    assert.equal(await shown(), 'Greeting 2');
+    await add(5, 'Another greeting.', { keep: actor.session });
+    assert.equal(await shown(), 'Greeting 2');
+    assert.equal(await shown({ user: 'someone else', session: newSessionKey() }), 'Another greeting.');
+});
+
+test('swipes go where they are put', async () => {
+    const { t, id, actor, send } = await fresh();
+    await send(null, ['g', 'A']);
+    await send('g', ['B', 'x']);
+    await send('g', ['C']);
+    const swipes = async () => library.texts(await under(t, id.g));
+    const put = async (/** @type {string} */ mes, /** @type {any} */ insertAt) => {
+        [id[mes]] = (await chats.appendMessages({ tree: t, after: id.g, contents: [says(cara, 'Cara', mes)], insertAt, actor })).node_ids;
     };
-    const other = { user: 'someone else', session: newSessionKey() };
-    assert.equal(await shown(actor), 'Greeting 1');
-    const opening = { name: 'Ivy', is_user: false, is_system: false, mes: 'Another greeting.', extra: { greeting_id: 0 } };
-    await chats.addFirstMessages({ tree: t, treeSpeaker: ivy, contents: [opening], actor: { user: actor.user }, keep: actor.session });
-    assert.equal(await shown(actor), 'Greeting 1');
-    assert.equal(await shown(other), 'Another greeting.', 'session without place: last opening');
-    await store.close();
+    assert.deepEqual(await swipes(), ['A', 'B', 'C']);
+    await put('A2', { from: id.A });
+    await put('A3', { from: id.A });
+    assert.deepEqual(await swipes(), ['A', 'A2', 'A3', 'B', 'C']);
+    const window = await chats.swipes({ node_id: id.A2, offset: 2, limit: 2 });
+    assert.deepEqual([window?.selected, window?.total, window?.swipes.map(x => x.mes)], [1, 5, ['A3', 'B']]);
+    await put('A2b', { from: id.A2 });
+    await put('A4', { from: id.A });
+    assert.deepEqual(await swipes(), ['A', 'A2', 'A2b', 'A3', 'A4', 'B', 'C']);
+    await put('first', { first: true });
+    assert.deepEqual((await swipes()).slice(0, 2), ['first', 'A']);
+
+    const place = (/** @type {string} */ mes, /** @type {string} */ after) => chats.placeMessage({ tree: t, node_id: id[mes], insertAt: { after: id[after] }, actor });
+    assert.deepEqual(await place('C', 'A'), { ok: true });
+    assert.deepEqual(await swipes(), ['first', 'A', 'C', 'A2', 'A2b', 'A3', 'A4', 'B']);
+    assert.deepEqual(await place('A3', 'g'), { ok: false, reason: 'not an alternative of it' });
+    const { ok, node_id } = /** @type {any} */ (await chats.graftMessage({ tree: t, after: id.g, before: id.B, content: userSays(you, 'You', '(an aside)'), actor }));
+    assert.equal(ok, true);
+    assert.deepEqual(await swipes(), ['first', 'A', 'C', 'A2', 'A2b', 'A3', 'A4', '(an aside)'], 'it has the place of what it is before');
+    assert.deepEqual([await under(t, node_id), await under(t, id.B)], [[id.B], [id.x]]);
 });
 
-test('places swipes, grafts and moves as requested', async () => {
-    const store = await engine.Store.open(path.join(root, 'engine-places'));
-    const chats = await ChatEngine.open(store, people);
-    const t = cara.id;
-    const say = (/** @type {string} */ mes) => ({ ...bot1, mes });
-    const [g] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: null, contents: [greeting], actor })).node_ids;
-    const [a] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: g, contents: [say('A')], actor })).node_ids;
-    const [b] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: g, contents: [say('B')], actor })).node_ids;
-    const [c] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: g, contents: [say('C')], actor })).node_ids;
-    const texts = async (/** @type {string} */ of) => (await chats.swipes({ node_id: of })).swipes.map(x => x.mes);
-    assert.deepEqual(await texts(a), ['A', 'B', 'C'], 'new replies last');
-
-    const version = async (/** @type {string} */ of, /** @type {string} */ mes) => (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: g, contents: [say(mes)], insertAt: { from: of }, actor })).node_ids[0];
-    const a2 = await version(a, 'A, edited');
-    assert.deepEqual(await texts(a), ['A', 'A, edited', 'B', 'C']);
-    const a3 = await version(a, 'A, edited again');
-    assert.deepEqual(await texts(a), ['A', 'A, edited', 'A, edited again', 'B', 'C'], 'versions oldest first after source');
-    const window = await chats.swipes({ node_id: a2, offset: 2, limit: 2 });
-    assert.deepEqual([window.selected, window.total, window.swipes.map(x => x.mes)], [1, 5, ['A, edited again', 'B']]);
-    await version(a2, 'A, edited twice');
-    await version(a, 'A, edited a third time');
-    const versions = ['A, edited', 'A, edited twice', 'A, edited again', 'A, edited a third time'];
-    assert.deepEqual(await texts(a), ['A', ...versions, 'B', 'C'], 'version after sibling versions of its source');
-
-    await chats.appendMessages({ tree: t, treeSpeaker: cara, after: g, contents: [say('first')], insertAt: { first: true }, actor });
-    assert.deepEqual((await texts(a)).slice(0, 2), ['first', 'A']);
-
-    assert.deepEqual(await chats.placeMessage({ tree: t, node_id: c, insertAt: { after: a }, actor }), { ok: true });
-    assert.deepEqual(await texts(a), ['first', 'A', 'C', ...versions, 'B']);
-    assert.deepEqual(await chats.placeMessage({ tree: t, node_id: a3, insertAt: { after: g }, actor }), { ok: false, reason: 'not an alternative of it' });
-
-    const [x] = (await chats.appendMessages({ tree: t, treeSpeaker: cara, after: b, contents: [user2], actor })).node_ids;
-    const grafted = await chats.graftMessage({ tree: t, treeSpeaker: cara, after: g, before: b, content: inserted, actor });
-    assert.equal(grafted.ok, true);
-    assert.deepEqual(await texts(a), ['first', 'A', 'C', ...versions, inserted.mes], 'graft takes B\'s place');
-    assert.deepEqual(await texts(b), ['B']);
-    assert.deepEqual(await texts(x), [user2.mes]);
-
-    await store.close();
-});
-
-oracles.push(await oldStoreOracle('chat-engine/itemization', 'itemization-store.js', () => directories, { files: false }));
-const itemizations = oracles[1].store;
-const groupPeople = {
-    speakers: async ids => new Map(ids.flatMap(id => [cara, ivy].filter(c => c.id === id).map(c => [id, c]))),
-    byAvatar: async avatars => new Map(avatars.flatMap(a => [cara, ivy].filter(c => c.avatar === a).map(c => [a, c]))),
-};
-groupPeople.owners = fakeOwners(groupPeople);
-
-testAgainstOld('returns a group\'s send keys and itemizations as the old store does', async () => {
-    const owner = 'group-native';
-    const store = await engine.Store.open(path.join(root, 'engine-group'));
-    const chats = await ChatEngine.open(store, groupPeople);
-    let clock = 1_760_090_000_000;
-    chats.now = () => (clock += 1000);
-    const t = 3n;
-    const speak = (c, mes) => ({ name: c.name, is_user: false, is_system: false, send_date: '2025-10-10T10:00:00.000Z', mes, extra: {}, original_avatar: c.avatar, force_avatar: `/thumbnail?type=avatar&file=${encodeURIComponent(c.avatar)}` });
-    const you = { name: 'You', is_user: true, is_system: false, send_date: '2025-10-10T10:01:00.000Z', mes: 'Hello both.', extra: {} };
-    const [og] = (await tree.addOpeningAlternatives(directories, owner, [speak(cara, 'Hi from Cara.')])).node_ids;
-    const [ng] = (await chats.addFirstMessages({ tree: t, treeSpeaker: null, contents: [speak(cara, 'Hi from Cara.')], actor: { user: actor.user } })).node_ids;
-    const rest = [you, speak(ivy, 'Hi from Ivy.'), speak(cara, 'Cara again.')];
-    const oldIds = (await tree.appendMessages(directories, owner, og, rest, { sendKeys: ['s1', null, null] })).node_ids;
-    const newIds = (await chats.appendMessages({ tree: t, treeSpeaker: null, after: ng, contents: rest, sendKeys: ['s1', null, null], actor })).node_ids;
-    const names = new Map([[og, 'g'], [ng, 'g'], ...oldIds.map((id, i) => [id, `m${i}`]), ...newIds.map((id, i) => [id, `m${i}`])]);
-    const mapped = value => JSON.parse(JSON.stringify(value), (_, v) => (typeof v === 'string' ? names.get(v) ?? v : v));
-
-    assert.deepEqual(await chats.storedSendKeys(t, ['s1', 'nope', 3]), await tree.storedSendKeys(directories, owner, ['s1', 'nope', 3]));
-
-    const entry = n => ({ mesId: n, rawPrompt: n === 1 ? 'the prompt' : undefined, total: n * 10 });
-    for (const i of [1, 2]) {
-        assert.equal(await chats.recordItemization({ node_id: newIds[i], entry: entry(i) }), await itemizations.recordItemization(directories, oldIds[i], entry(i)));
-    }
-    assert.equal(await chats.recordItemization({ node_id: newIds[2], entry: entry(2) }), 'unchanged');
-    assert.equal(await chats.recordItemization({ node_id: 'no such message', entry: entry(2) }), 'no-message');
-    assert.deepEqual(mapped(await chats.readItemization({ node_id: newIds[2] })), mapped(await itemizations.readItemization(directories, oldIds[2])));
-    assert.equal(await chats.readItemization({ node_id: newIds[0] }), null);
-    assert.equal((await chats.load({ tree: t, at: newIds[2] })).messages[2].extra[tree.ITEMIZED_PROMPT_FLAG], true);
+test('keeps the prompt a message was made from', async () => {
+    const { t, id, send } = await fresh([cara, ivy]);
+    await send(null, ['Hi from Cara.', userSays(you, 'You', 'Hello both.'), says(ivy, 'Ivy', 'Hi from Ivy.'), 'Cara again.']);
+    const [hello, first, second] = ['Hello both.', 'Hi from Ivy.', 'Cara again.'].map(mes => id[mes]);
+    const entry = (/** @type {number} */ n) => ({ ...(n === 1 ? { rawPrompt: 'the prompt' } : {}), total: n * 10 });
+    const record = (/** @type {string} */ node_id, /** @type {number} */ n) => chats.recordItemization({ node_id, entry: { mesId: n, ...entry(n) } });
+    assert.deepEqual([await record(first, 1), await record(second, 2), await record(second, 2), await record('no such message', 2)], ['written', 'written', 'unchanged', 'no-message']);
+    assert.deepEqual(await chats.readItemization({ node_id: second }), { entry: entry(2), previous_node_id: first });
+    assert.equal(await chats.readItemization({ node_id: hello }), null);
+    const flags = async () => /** @type {any} */ (await chats.load({ tree: t, at: second })).messages.map((/** @type {any} */ m) => m.extra[ITEMIZED_PROMPT_FLAG] === true);
+    assert.deepEqual(await flags(), [false, false, true, true]);
     assert.equal(await chats.clearItemizations({ batch: 1, pause: 0 }), 2);
-    assert.equal(await chats.readItemization({ node_id: newIds[1] }), null);
-    assert.equal(await chats.readItemization({ node_id: newIds[2] }), null);
-    await store.close();
+    assert.deepEqual([await chats.readItemization({ node_id: first }), await chats.readItemization({ node_id: second }), await flags()], [null, null, Array(4).fill(false)]);
 });
 
-testAgainstOld('gives every message a UUID and ignores decimal ids', async () => {
-    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-    const dir = path.join(root, 'engine-uuid');
-    let store = await engine.Store.open(dir);
-    let chats = await ChatEngine.open(store, people);
-    const t = cara.id;
-    const first = await chats.appendMessages({ tree: t, treeSpeaker: cara, after: null, contents: [greeting], actor: { user: actor.user } });
-    const second = await chats.appendMessages({ tree: t, treeSpeaker: cara, after: first.node_ids[0], contents: [user1, bot1], actor });
-    const ids = [...first.node_ids, ...second.node_ids];
-    for (const id of ids) assert.match(id, uuid);
-    assert.equal(new Set(ids).size, 3);
-    const resolved = await chats.messageIds(ids);
-    assert.ok(resolved.every(r => typeof r === 'bigint'));
-    assert.deepEqual(await chats.messageIds(resolved.map(String)), resolved.map(() => null));
-    assert.deepEqual((await chats.load({ tree: t, at: resolved.map(String)[2], session: actor.session })), null);
-    const displayedGreeting = await chats.load({ tree: t, at: ids[2], session: actor.session });
-    assert.deepEqual(displayedGreeting.messages.map(m => m.node_id), ids);
-    assert.equal(displayedGreeting.node_id, ids[2]);
-    await store.close();
-    store = await engine.Store.open(dir);
-    chats = await ChatEngine.open(store, people);
-    assert.deepEqual(await chats.messageIds(ids), resolved);
-    assert.deepEqual((await chats.load({ tree: t, at: ids[2], session: actor.session })).messages.map(m => m.node_id), ids);
-    await store.close();
+test('messages are known by UUIDs, which stay when the library is opened again', async () => {
+    const own = await chatLibrary('chat-engine-test-reopened-');
+    const character = await own.character('Cara');
+    const { t, id, send } = await own.chat([character], mes => says(character, 'Cara', mes), newTab());
+    await send(null, ['one', 'two', 'three']);
+    const nodes = [id.one, id.two, id.three];
+    for (const node of nodes) assert.match(node, UUID);
+    assert.equal(new Set(nodes).size, 3);
+    const stored = await own.chats.messageIds(nodes);
+    assert.deepEqual(await own.chats.messageIds(stored.map(String)), [null, null, null], 'the store\'s own numbers name nothing');
+    assert.equal(await own.chats.load({ tree: t, at: String(stored[2]) }), null);
+    await own.lib.close();
+
+    const again = await openChatLibrary(own.dir);
+    try {
+        assert.deepEqual(await again.chats.messageIds(nodes), stored);
+        assert.deepEqual((await again.chats.load({ tree: t, at: id.three }))?.messages.map(m => m.node_id), nodes);
+    } finally {
+        await again.lib.close();
+        fs.rmSync(own.dir, { recursive: true, force: true });
+    }
 });
