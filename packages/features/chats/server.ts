@@ -1,7 +1,8 @@
-import { actions, LINE_VIEW, queries } from './protocol.ts';
+import { actions, EDITS_VIEW, LINE_VIEW, queries } from './protocol.ts';
 import type {
     Actions,
     ChatOf,
+    EditsView,
     Held,
     Info,
     Lines,
@@ -16,6 +17,7 @@ import type {
 import * as v from 'valibot';
 import { defineFeature, sessionState } from '@st/server-ui';
 import type { ActionResult, QueryContext, ViewContext } from '@st/server-ui';
+import type { WriteOutcome } from '@st/protocol/documents';
 
 type Near = Messages & { near: ({ before: Message[] | null; after: Message[] | null } | null)[] };
 
@@ -23,6 +25,8 @@ type Near = Messages & { near: ({ before: Message[] | null; after: Message[] | n
 export type Reads = {
     // The last `limit` messages of the tab's line.
     line(context: ViewContext, limit: number): Promise<LineView>;
+    // The unfinished edits of messages in the tab's history, by message.
+    edits(context: ViewContext): Promise<Record<string, string>>;
     read(context: QueryContext, asked: Queries['messages.read']): Promise<Part | null>;
     near(context: QueryContext, asked: Queries['messages.near']): Promise<Near | null>;
     held(context: QueryContext, asked: Queries['chats.held']): Promise<Held[] | null>;
@@ -49,15 +53,21 @@ export type Ports = Reads & Changes;
 
 export const PART = 30;
 
-// How much of the line the tab shows, while it is in that chat.
-const shownPart = v.object({ history: v.string(), parts: v.pipe(v.number(), v.integer(), v.minValue(1)) });
+// While the tab is in that chat: how much of the line it shows, and `EditsView`'s `includes` and `box`.
+const shownPart = v.object({
+    history: v.string(),
+    parts: v.pipe(v.number(), v.integer(), v.minValue(1)),
+    includes: v.optional(v.record(v.string(), v.string()), {}),
+    box: v.optional(v.nullable(v.string()), null),
+});
 
 export function chatsFeature(ports: Ports) {
     const state = sessionState<v.InferOutput<typeof shownPart>>('chats', shownPart);
-    const partsOf = (context: ViewContext) => {
-        const shown = state.get(context.session);
-        return shown && shown.history === context.chat?.tree ? shown.parts : 1;
+    const shownIn = (session: string, history: string | undefined) => {
+        const shown = state.get(session);
+        return shown && shown.history === history ? shown : { parts: 1, includes: {}, box: null };
     };
+    const partsOf = (context: ViewContext) => shownIn(context.session, context.chat?.tree).parts;
     const answered = (written: Written): ActionResult =>
         'refused' in written
             ? { rejected: written.refused }
@@ -66,11 +76,35 @@ export function chatsFeature(ports: Ports) {
         <P>(run: (context: ViewContext, payload: P) => Promise<Written>) =>
         async (context: ViewContext, payload: P) =>
             answered(await run(context, payload));
+    const edits = async (context: ViewContext): Promise<EditsView> => {
+        if (!context.chat) return null;
+        const history = context.chat.tree;
+        const { includes, box } = shownIn(context.session, history);
+        return { history, edits: await ports.edits(context), includes, box };
+    };
+    const editsWrite =
+        <P>(run: (context: ViewContext, payload: P) => Promise<Written>) =>
+        async (context: ViewContext, payload: P): Promise<ActionResult> => {
+            const result = await write(run)(context, payload);
+            return 'rejected' in result
+                ? { ...result, changed: [EDITS_VIEW] }
+                : { ...result, own: [LINE_VIEW, EDITS_VIEW] };
+        };
+    // Notes a write of the tab's text, so its editor can tell what the view's text has of its own.
+    const noteWrite = (context: ViewContext, history: string, of: { message: string } | null, change: string) => {
+        if (context.chat?.tree !== history) return;
+        const now = shownIn(context.session, history);
+        state.set(context.session, {
+            ...now,
+            history,
+            ...(of === null ? { box: change } : { includes: { ...now.includes, [of.message]: change } }),
+        });
+    };
 
     return defineFeature({
         schemas: actions,
-        views: { [LINE_VIEW]: (context) => ports.line(context, partsOf(context) * PART) },
-        followChat: [LINE_VIEW],
+        views: { [LINE_VIEW]: (context) => ports.line(context, partsOf(context) * PART), [EDITS_VIEW]: edits },
+        followChat: [LINE_VIEW, EDITS_VIEW],
         state,
         querySchemas: queries,
         queries: {
@@ -83,11 +117,18 @@ export function chatsFeature(ports: Ports) {
             'chats.info': ports.info,
             'chats.lines': ports.lines,
         },
-        saves: { 'chats.draft': 'steps' },
+        saves: {
+            'chats.draft': 'steps',
+            'messages.draftEdit': 'steps',
+            'messages.finishEdit': 'steps',
+            'messages.dropEdit': 'steps',
+        },
         actions: {
             'chats.more': async (context) => {
                 if (!context.chat) return { rejected: 'Open a chat first.' };
-                state.set(context.session, { history: context.chat.tree, parts: partsOf(context) + 1 });
+                const history = context.chat.tree;
+                const now = shownIn(context.session, history);
+                state.set(context.session, { ...now, history, parts: now.parts + 1 });
                 return { changed: [LINE_VIEW] };
             },
             'chats.start': write(ports.chatStart),
@@ -102,11 +143,24 @@ export function chatsFeature(ports: Ports) {
             'chats.bookmark': write(ports.chatBookmark),
             'chats.renameBookmark': write(ports.chatRenameBookmark),
             'chats.deleteBookmark': write(ports.chatDeleteBookmark),
-            'chats.draft': write(ports.chatDraft),
+            'chats.draft': editsWrite(async (context, payload) => {
+                const written = await ports.chatDraft(context, payload);
+                if (!('refused' in written) && payload.change !== undefined)
+                    noteWrite(context, payload.history, null, payload.change);
+                return written;
+            }),
             'chats.step': write(ports.chatStep),
             'messages.add': write(ports.messageAdd),
             'messages.addSwipe': write(ports.messageAddSwipe),
             'messages.edit': write(ports.messageEdit),
+            'messages.draftEdit': editsWrite(async (context, payload) => {
+                const written = await ports.messageDraftEdit(context, payload);
+                if ('outcome' in written && 'stored' in (written.outcome as WriteOutcome))
+                    noteWrite(context, payload.history, payload, payload.change);
+                return written;
+            }),
+            'messages.finishEdit': editsWrite(ports.messageFinishEdit),
+            'messages.dropEdit': editsWrite(ports.messageDropEdit),
             'messages.speaker': write(ports.messageSpeaker),
             'messages.delete': write(ports.messageDelete),
             'messages.show': write(ports.messageShow),

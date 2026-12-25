@@ -10,6 +10,7 @@ import { FIELD, HISTORY_PICTURE_FIELD, TYPE } from './library-codes.js';
 import { draftWithMacros, sentMacroValues } from './message-macros.js';
 import { authorshipOfStored } from './message-authorship.js';
 import { countInChat } from './message-count-service.js';
+import { messageEdits } from './message-edits.js';
 import { pointOfTab } from './message-writer.js';
 import { presentAt } from './present.js';
 import { idIn } from './settings-reads.js';
@@ -152,6 +153,11 @@ export function chatReads({ nameStylesFor }) {
                 draft: draft ? { owner: draft.owner, text: draft.text, ...(draft.macro_values ? { macros: draft.macro_values } : {}) } : null,
                 ...shown,
             };
+        },
+
+        async edits(context) {
+            const chat = await tabChat(context);
+            return chat ? Object.fromEntries(Object.entries(await messageEdits(chat)).map(([message, { text }]) => [message, text])) : {};
         },
 
         async read(context, { history, at, before, limit }) {

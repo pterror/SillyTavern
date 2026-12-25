@@ -1,11 +1,15 @@
 import * as v from 'valibot';
 import type { ActionSchemas } from '@st/protocol';
-import { draftChange } from '@st/protocol/documents';
+import { documentWrite, draftChange } from '@st/protocol/documents';
 import type { NameStyles } from '@st/protocol/name-styles';
 import type { Data } from '@st/protocol/text';
+import { voice } from '@st/protocol/voice';
+import type { Voice } from '@st/protocol/voice';
 
 // The end of the line the tab is at (`LineView`), with what stands beside it.
 export const LINE_VIEW = 'chats.line';
+// Edits of the history's messages that aren't finished (`EditsView`).
+export const EDITS_VIEW = 'chats.edits';
 
 const id = v.pipe(v.string(), v.regex(/^[1-9]\d*$/));
 const nodeId = v.pipe(v.string(), v.minLength(1));
@@ -100,8 +104,9 @@ export const actions = {
     }),
     'chats.renameBookmark': v.object({ history: id, bookmark: id, name: v.pipe(v.string(), v.trim(), v.minLength(1)) }),
     'chats.deleteBookmark': v.object({ history: id, bookmark: id }),
-    // Outcome: the draft as merged with what other tabs typed.
-    'chats.draft': v.object({ history: id, ...draft.entries }),
+    // Outcome: the draft as merged with what other tabs typed. `change`: the page's id for the newest edit in it,
+    // which `EditsView.box` then reports.
+    'chats.draft': v.object({ history: id, ...draft.entries, change: v.optional(v.pipe(v.string(), v.minLength(1))) }),
     // One step back or forward through where the tab has been, in this chat or another.
     'chats.step': v.object({ back: v.boolean() }),
 
@@ -125,6 +130,12 @@ export const actions = {
         edits: v.pipe(v.array(v.object({ message: nodeId, ...patch.entries })), v.minLength(1)),
         finished: v.optional(v.boolean(), true),
     }),
+    // What is typed into an unfinished edit, begun by its first write. Outcome: a `WriteOutcome`
+    // (@st/protocol/documents).
+    'messages.draftEdit': v.object({ history: id, message: nodeId, ...documentWrite }),
+    // Changes the message to the edit's text, as `messages.edit`.
+    'messages.finishEdit': v.object({ history: id, message: nodeId }),
+    'messages.dropEdit': v.object({ history: id, message: nodeId }),
     // Says who speaks in these messages.
     'messages.speaker': v.object({ history: id, messages: v.pipe(v.array(nodeId), v.minLength(1)), speaker }),
     // `range`: takes the messages from `message` to `last` out of the tab's line, `everywhere` out of every line, with
@@ -257,3 +268,25 @@ export type LineView = {
     present: Present[];
     draft: Draft | null;
 } & Messages | null;
+
+// `edits`: the unfinished edits' texts, by message. `includes`: by message, the newest of this tab's own writes that
+// its edit has; `box`: the newest the unsent text (`LineView.draft`) has.
+export type EditsView = {
+    history: string;
+    edits: Record<string, string>;
+    includes: Record<string, string>;
+    box: string | null;
+} | null;
+
+/**
+ * How the root's reader and editor draw a message or the unsent text (public/scripts/chat-text/message-drawing.js).
+ * `chat`: names the place its chat is drawn, whose messages share their styles. `generated`: the parts `[from, to)` a
+ * model wrote, whose macros stay as written; `to` null is the text's end, however long it grows.
+ */
+export type MessageVoice = {
+    chat: string;
+    part: 'text' | 'reasoning';
+    generated: (readonly [number, number | null])[];
+    macros: Pick<MacroValues[number], 'values' | 'about'> | null;
+};
+export const messageVoice = (of: MessageVoice): Voice => voice(of);

@@ -121,7 +121,9 @@ pub const TAB_STATE: u64 = 44;
 pub const PRESET: u64 = 45;
 // What a reply was requested with, keyed by its hash (src/prompt-settings.js).
 pub const PROMPT_SETTINGS: u64 = 46;
-pub const LAST_TYPE: u64 = PROMPT_SETTINGS;
+// Unfinished edits of a history's messages, keyed by its id (src/message-edits.js).
+pub const MESSAGE_EDITS: u64 = 47;
+pub const LAST_TYPE: u64 = MESSAGE_EDITS;
 
 pub fn has_history(kind: u64) -> bool {
     matches!(kind, books::ENTRY | books::PLACE) || (FIRST_SETTINGS_TYPE..=LAST_SETTINGS_TYPE).contains(&kind) || kind == PRESET

@@ -3,7 +3,7 @@ import { afterAll, test } from 'bun:test';
 
 import * as v from 'valibot';
 import { chatsFeature } from '@st/chats/server';
-import { LINE_VIEW, actions, queries } from '@st/chats/protocol';
+import { EDITS_VIEW, LINE_VIEW, actions, queries } from '@st/chats/protocol';
 import { emptyUser } from '../tests/converted-user.fixture.js';
 import { chatChanges } from './chats-changes.js';
 import { chatReads } from './chats-reads.js';
@@ -56,6 +56,7 @@ function tab() {
         /** @param {keyof typeof queries} type @param {object} payload */
         ask: async (type, payload) => /** @type {any} */ (feature.queries[type].run(context, v.parse(/** @type {any} */ (queries[type]), payload))),
         line: async () => /** @type {any} */ (await /** @type {any} */ (feature.views[LINE_VIEW])(context)),
+        edits: async () => /** @type {any} */ (await /** @type {any} */ (feature.views[EDITS_VIEW])(context)),
         async texts() {
             const line = await this.line();
             return line.messages.map((/** @type {any} */ m) => m.text).reverse();
@@ -245,6 +246,40 @@ test('sending takes what was sent out of the draft and leaves what was typed sin
     await t.act('messages.add', { history, after: first, draft: { ...typed, changes: [] }, messages: [{ text: 'Go' }] });
     const [message] = await chats.messageIds([first]);
     assert.equal(await chats.draftOf({ message }), ' on');
+});
+
+test('an unfinished edit shows in every tab and changes the message once finished', async () => {
+    const [t, other] = [tab(), tab()];
+    await t.act('chats.start', only(cat));
+    const { history } = t;
+    const { messages: [message] } = await t.act('messages.add', { history, after: null, messages: [{ text: 'one two three' }] });
+    await other.act('chats.open', { history });
+    const textNow = async () => (await t.line()).messages.find((/** @type {any} */ m) => m.message === message).text;
+    const edited = (/** @type {number} */ from, /** @type {string} */ deleted, /** @type {string} */ insert) => [{ from, to: from + deleted.length, insert, deleted }];
+
+    const typed = { history, message, text: 'ONE two three', changes: edited(0, 'one', 'ONE'), change: 'page/1' };
+    assert.deepEqual(await t.act('messages.draftEdit', typed), { stored: 'ONE two three' });
+    assert.equal(await textNow(), 'one two three');
+    assert.deepEqual(await t.edits(), { history, edits: { [message]: 'ONE two three' }, includes: { [message]: 'page/1' }, box: null });
+    assert.deepEqual((await other.edits()).edits, { [message]: 'ONE two three' });
+
+    const apart = { history, message, text: 'one two THREE', changes: edited(8, 'three', 'THREE'), change: 'other/1' };
+    assert.deepEqual(await other.act('messages.draftEdit', apart), { stored: 'ONE two THREE' });
+    const clashing = { history, message, text: 'uno two three', changes: edited(0, 'one', 'uno'), change: 'other/2' };
+    assert.deepEqual(await other.act('messages.draftEdit', clashing), { stale: 'ONE two THREE' });
+
+    await other.act('messages.edit', { history, edits: [{ message, text: 'one 2 three' }] });
+    await t.act('messages.finishEdit', { history, message });
+    assert.equal(await textNow(), 'ONE 2 THREE');
+    assert.deepEqual((await other.edits()).edits, {});
+    await assert.rejects(t.act('messages.finishEdit', { history, message }), /finished or dropped/);
+
+    await t.act('messages.draftEdit', { history, message, text: '', changes: edited(0, 'ONE 2 THREE', ''), change: 'page/2' });
+    await assert.rejects(t.act('messages.finishEdit', { history, message }), /can’t be emptied/);
+    assert.deepEqual((await t.edits()).edits, { [message]: '' });
+    await t.act('messages.dropEdit', { history, message });
+    assert.deepEqual((await t.edits()).edits, {});
+    assert.equal(await textNow(), 'ONE 2 THREE');
 });
 
 test('bookmarks, lines, and the steps of a tab', async () => {
