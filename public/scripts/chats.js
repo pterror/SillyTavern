@@ -399,7 +399,7 @@ class StylesPreference {
         fetch('/api/characters/allow-global-styles', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({ avatar: this.avatarId, allowed }),
+            body: JSON.stringify({ character: charactersStore.get(this.avatarId)?.id, allowed }),
         }).catch(err => console.error('Failed to save global styles preference:', err));
     }
 }

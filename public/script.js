@@ -4265,11 +4265,11 @@ export async function openCharacterSource(character) {
 }
 
 /**
- * Replaces the character's card from a file or URL, keeping its avatar key. Reopens the chat if it is this character's.
- * @param {string} avatar
+ * Replaces the character's card from a file or URL.
+ * @param {string} character its id
  */
-export async function replaceCharacter(avatar) {
-    let onlineUrl = getCharacterSource(charactersStore.get(avatar));
+export async function replaceCharacter(character) {
+    let onlineUrl = getCharacterSource(charactersStore.get(character));
 
     const POPUP_RESULT_URL = POPUP_RESULT.CUSTOM1, POPUP_RESULT_FILE = POPUP_RESULT.CUSTOM2;
     const result = await Popup.show.confirm(t`Replace Character`,
@@ -4290,12 +4290,6 @@ export async function replaceCharacter(avatar) {
             defaultResult: onlineUrl ? POPUP_RESULT_URL : POPUP_RESULT_FILE,
         });
 
-    async function postReplace() {
-        if (selected_group || getCurrentCharacter()?.avatar !== avatar) return;
-        await clearChat({ clearData: true });
-        await openCharacterConversation();
-    }
-
     switch (result) {
         case POPUP_RESULT_FILE: {
             async function uploadReplacementCard(e) {
@@ -4305,10 +4299,7 @@ export async function replaceCharacter(avatar) {
                 }
 
                 try {
-                    const data = new Map();
-                    data.set(file, avatar);
-                    await processDroppedFiles([file], data);
-                    await postReplace();
+                    await processDroppedFiles([file], { over: new Map([[file, character]]) });
                 } catch {
                     toastr.error('Failed to replace the character card.', 'Something went wrong');
                 }
@@ -4325,8 +4316,7 @@ export async function replaceCharacter(avatar) {
                 break;
             }
             onlineUrl = inputUrl;
-            await importFromExternalUrl(onlineUrl, { preserveFileName: avatar });
-            await postReplace();
+            await importFromExternalUrl(onlineUrl, { over: character });
             break;
         }
     }
@@ -6181,7 +6171,7 @@ export function select_rm_info(type, charId, previousCharId = null) {
         const group = type === 'group_create';
         await revealInCharactersPage(entity => (group
             ? entity?.type === 'group' && String(entity.item?.id) === String(charId)
-            : entity?.type === 'character' && entity.item?.avatar?.startsWith(charId)), { session });
+            : entity?.type === 'character' && String(entity.item?.id) === charId), { session });
     }, 250);
 
     if (previousCharId && charactersStore.has(previousCharId)) {
@@ -8257,12 +8247,11 @@ const characterImportExtensions = new Set(['json', 'png', 'webp', 'jpg', 'jpeg',
  * Imports supported files dropped into the app window. Up to `IMPORTS_IN_FLIGHT` uploads run at once in batch mode;
  * results are applied to charactersStore in file order; the server brings each card's tags in.
  * @param {File[]} files Array of files to process
- * @param {Map<File, string>} [data] Extra data to pass to the import function
  * @param {object} [options]
+ * @param {Map<File, string>} [options.over] id of the character a file's card replaces the card of
  * @param {Map<File, string>} [options.sourceUrls] source URL or id per file, included in import errors
- * @returns {Promise<string[]>} Avatar filenames of the characters actually imported (skips duplicates), in import order
  */
-export async function processDroppedFiles(files, data = new Map(), { sourceUrls = new Map() } = {}) {
+export async function processDroppedFiles(files, { over = new Map(), sourceUrls = new Map() } = {}) {
     const importable = files.filter(file => {
         const extension = file.name.split('.').pop().toLowerCase();
         if (characterImportExtensions.has(extension)) {
@@ -8281,7 +8270,8 @@ export async function processDroppedFiles(files, data = new Map(), { sourceUrls 
         await beginMetadataBatchImport();
     }
 
-    const avatarFileNames = [];
+    /** @type {string | null} */
+    let lastImported = null;
     let duplicateCount = 0;
     let droppedGreetings = 0;
     let cardsWithDroppedGreetings = 0;
@@ -8292,8 +8282,7 @@ export async function processDroppedFiles(files, data = new Map(), { sourceUrls 
     const start = (/** @type {number} */ i) => {
         if (i >= importable.length) return;
         const file = importable[i];
-        const preservedName = data instanceof Map && data.get(file);
-        started[i] = importCharacter(file, { preserveFileName: preservedName, sourceUrl: sourceUrls.get(file) });
+        started[i] = importCharacter(file, { over: over.get(file), sourceUrl: sourceUrls.get(file) });
         started[i].catch(() => {});
     };
 
@@ -8312,19 +8301,19 @@ export async function processDroppedFiles(files, data = new Map(), { sourceUrls 
                 continue;
             }
 
-            applyImportedCharacter(result.character);
-            avatarFileNames.push(result.avatarFileName);
+            applyImportedCharacter(result.card);
+            lastImported = result.character;
             if (result.droppedGreetings > 0) {
                 droppedGreetings += result.droppedGreetings;
                 cardsWithDroppedGreetings++;
             }
 
             mergeServerTagDefinitions(result.tagDefinitions, result.tagNameStyles);
-            await assignOpenFolderTags(result.avatarFileName, charactersPageList()?.filter);
-            const tagsAdded = Array.isArray(result.character?.tag_ids) && result.character.tag_ids.length > 0;
+            await assignOpenFolderTags(result.character, charactersPageList()?.filter);
+            const tagsAdded = Array.isArray(result.card.tag_ids) && result.card.tag_ids.length > 0;
 
-            const charName = result.character?.name || characterBasename(result.avatarFileName);
-            const toastMessage = result.replaced
+            const charName = result.card.name || characterBasename(result.card.avatar);
+            const toastMessage = over.has(importable[i])
                 ? (tagsAdded ? t`Replaced character '${charName}' (tags imported)` : t`Replaced character '${charName}'`)
                 : (tagsAdded ? t`Imported character '${charName}' (tags imported)` : t`Imported character '${charName}'`);
             toastr.success(toastMessage);
@@ -8335,9 +8324,7 @@ export async function processDroppedFiles(files, data = new Map(), { sourceUrls 
         }
     }
 
-    if (avatarFileNames.length > 0) {
-        selectImportedChar(avatarFileNames[avatarFileNames.length - 1]);
-    }
+    if (lastImported !== null) select_rm_info('char_import_no_toast', lastImported);
 
     if (droppedGreetings > 0) {
         toastr.info(cardsWithDroppedGreetings > 1
@@ -8350,8 +8337,6 @@ export async function processDroppedFiles(files, data = new Map(), { sourceUrls 
     if (duplicateCount > 0) {
         toastr.info(t`Skipped ${duplicateCount} duplicate character(s) already in your library.`, t`Import`);
     }
-
-    return avatarFileNames;
 }
 
 async function beginMetadataBatchImport() {
@@ -8383,48 +8368,22 @@ async function endMetadataBatchImport() {
 }
 
 function applyImportedCharacter(character) {
-    if (!character?.avatar) {
-        return;
-    }
     character.shallow = false;
-    if (charactersStore.has(character.avatar)) {
-        charactersStore.update(character.avatar, character);
+    if (charactersStore.has(character.id)) {
+        charactersStore.update(character.id, character);
     } else {
         cacheCharacter(character);
     }
 }
 
 /**
- * @param {string} avatar
- * @returns {Promise<boolean>}
- */
-async function characterExistsOnServer(avatar) {
-    if (charactersStore.has(avatar)) return true;
-    const { checkCharactersExistOrNull } = await import('./scripts/character-existence-check.js');
-    const result = await checkCharactersExistOrNull([avatar]);
-    return result?.[avatar] === true;
-}
-
-/**
- * Selects the given imported char
- * @param {string} charId char to select
- */
-function selectImportedChar(charId) {
-    let oldSelectedChar = null;
-    if (getSelectionState().type === 'character') {
-        oldSelectedChar = getCurrentCharacter().avatar;
-    }
-    select_rm_info('char_import_no_toast', charId, oldSelectedChar);
-}
-
-/**
  * @param {File} file File to import
  * @param {object} [options] - Options
- * @param {string} [options.preserveFileName] Whether to preserve original file name
+ * @param {string} [options.over] id of the character whose card it replaces
  * @param {string} [options.sourceUrl] source URL or id, included in import errors
- * @returns {Promise<{ avatarFileName: string, replaced: boolean, character: object, droppedGreetings: number } | { duplicate: true } | undefined>} undefined for an unsupported extension or a hard failure (already toasted); `{ duplicate: true }` for exact byte-identical dedup.
+ * @returns {Promise<{ duplicate?: false, character: string, card: Record<string, any>, droppedGreetings: number, tagDefinitions: object[], tagNameStyles: any } | { duplicate: true } | undefined>} undefined for an unsupported extension or a hard failure (already toasted); `{ duplicate: true }` for exact byte-identical dedup.
  */
-async function importCharacter(file, { preserveFileName = '', sourceUrl = '' } = {}) {
+async function importCharacter(file, { over = '', sourceUrl = '' } = {}) {
     if (is_send_press) {
         toastr.error(t`Cannot import characters while generating. Stop the request and try again.`, t`Import aborted`);
         throw new Error('Cannot import character while generating');
@@ -8435,15 +8394,11 @@ async function importCharacter(file, { preserveFileName = '', sourceUrl = '' } =
         return;
     }
 
-    const exists = preserveFileName ? await characterExistsOnServer(preserveFileName) : false;
-
-    const format = ext[1].toLowerCase();
-    $('#character_import_file_type').val(format);
     const formData = new FormData();
     formData.append('avatar', file);
-    formData.append('file_type', format);
+    formData.append('file_type', ext[1].toLowerCase());
     formData.append('user_name', name1);
-    if (preserveFileName) formData.append('preserved_name', preserveFileName);
+    if (over) formData.append('over', over);
     if (sourceUrl) formData.append('source_url', sourceUrl);
 
     try {
@@ -8467,20 +8422,17 @@ async function importCharacter(file, { preserveFileName = '', sourceUrl = '' } =
             return { duplicate: true };
         }
 
-        if (data.file_name !== undefined) {
-            const avatarFileName = data.avatar;
-            if (Array.isArray(data.extra_books)) {
-                takeAuxBooks(data.file_name, data.extra_books);
-                toastr.success(t`Imported the lorebooks this character links to`);
-            }
-
-            return {
-                avatarFileName, replaced: exists, character: data.character,
-                droppedGreetings: Array.isArray(data.dropped_greetings) ? data.dropped_greetings.length : 0,
-                tagDefinitions: Array.isArray(data.tagDefinitions) ? data.tagDefinitions : [],
-                tagNameStyles: data.tag_name_styles,
-            };
+        if (Array.isArray(data.extra_books)) {
+            takeAuxBooks(characterBasename(data.card.avatar), data.extra_books);
+            toastr.success(t`Imported the lorebooks this character links to`);
         }
+
+        return {
+            character: data.character, card: data.card,
+            droppedGreetings: Array.isArray(data.dropped_greetings) ? data.dropped_greetings.length : 0,
+            tagDefinitions: Array.isArray(data.tagDefinitions) ? data.tagDefinitions : [],
+            tagNameStyles: data.tag_name_styles,
+        };
     } catch (error) {
         console.error('Error importing character', error);
         toastr.error(`Failed to import "${file.name}": ${error.message}`, t`Could not import character`);

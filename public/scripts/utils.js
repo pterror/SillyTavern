@@ -1120,10 +1120,10 @@ export async function findCharAsync({ name = null, allowAvatar = true, insensiti
  * Imports content from an external URL.
  * @param {string} url URL or UUID of the content to import.
  * @param {Object} [options={}] Options object.
- * @param {string|null} [options.preserveFileName=null] Optional file name to use for the imported content.
+ * @param {string|null} [options.over=null] id of the character whose card an imported one replaces
  * @returns {Promise<void>} A promise that resolves when the import is complete.
  */
-export async function importFromExternalUrl(url, { preserveFileName = null } = {}) {
+export async function importFromExternalUrl(url, { over = null } = {}) {
     let request;
 
     if (isValidUrl(url)) {
@@ -1152,18 +1152,12 @@ export async function importFromExternalUrl(url, { preserveFileName = null } = {
 
     const data = await request.blob();
     const customContentType = request.headers.get('X-Custom-Content-Type');
-    let fileName = request.headers.get('Content-Disposition').split('filename=')[1].replace(/"/g, '');
+    const fileName = request.headers.get('Content-Disposition').split('filename=')[1].replace(/"/g, '');
     const file = new File([data], fileName, { type: data.type });
-
-    const extraData = new Map();
-    if (preserveFileName) {
-        fileName = preserveFileName;
-        extraData.set(file, preserveFileName);
-    }
 
     switch (customContentType) {
         case 'character':
-            await processDroppedFiles([file], extraData, { sourceUrls: new Map([[file, url]]) });
+            await processDroppedFiles([file], { over: new Map(over === null ? [] : [[file, over]]), sourceUrls: new Map([[file, url]]) });
             break;
         case 'lorebook':
             importWorld(file);
