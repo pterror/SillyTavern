@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { spoken } from './converted-user.fixture.js';
 
 const png = (/** @type {number} */ n) => Buffer.from(`PNG-${n % 3}`);
 
@@ -24,111 +25,91 @@ const msg = (name, isUser, mes, more = {}) => ({ name, is_user: isUser, is_syste
 export async function buildStandardUser({ directories, store, handle = 'u' }) {
     const { lib, chats } = store;
     const { defaultSessionKey, MODE } = await import('../src/chat-engine.js');
+    const { lorebookKey, lorebookValue } = await import('../src/held.js');
+    const { FIELD } = await import('../src/library-codes.js');
 
     await lib.books.write('Lore A', { name: 'Lore A', entries: { 0: entry(0, 'alpha'), 7: entry(7, 'lone \ud800 surrogate') } });
     await lib.books.write('Lore V2', { name: 'Lore V2', entries: { 3: entry(3, 'from a sidecar') }, extensions: { x: 1 } });
     await lib.books.write('Lore V1', { name: 'Lore V1', entries: { 1: entry(1, 'from the old sidecar') } });
 
+    /** @type {Map<string, bigint>} */
+    const ids = new Map();
     const card = async (/** @type {string} */ avatar, /** @type {object} */ c, /** @type {number} */ n) => {
         fs.writeFileSync(path.join(directories.characters, avatar), png(n));
-        await lib.writeCard(directories, avatar, JSON.stringify(c));
+        ids.set(avatar, (await lib.writeCard({ avatar }, JSON.stringify(c))).id);
     };
     const book = { name: 'own', entries: [{ id: 1, keys: ['a'], content: 'embedded', extensions: { group: 'x' } }, { id: 2, keys: [], content: 'second' }] };
     await card('Alice.png', { name: 'Alice', description: 'A traveller.', spec: 'chara_card_v2', spec_version: '2.0', fav: true, create_date: '2024-1-2 @03h04m05s678ms', data: { name: 'Alice', description: 'A traveller.', tags: ['fantasy'], alternate_greetings: ['Hi!', 'Hello there.'], extensions: { fav: true, world: 'Lore A', depth_prompt: { depth: 4 } }, character_book: book } }, 0);
     await card('Bob.png', { name: 'Bob', description: 'A V1 card.', first_mes: 'Bob here.', tags: 'a, b', create_date: 'garbage', creatorcomment: 'old' }, 1);
     await card('Cara.png', { spec: 'chara_card_v3', spec_version: '3.0', data: { name: 'Cara \udc00', description: 'lone surrogate', first_mes: 'Greetings.', alternate_greetings: ['Second greeting.'], group_only_greetings: ['g'], extensions: { fav: false, world: 'Lore/Missing?' } } }, 2);
-    await lib.setFav(0, 'Bob.png', true);
-    const { convertedFileKey } = await import('../src/library-codes.js');
-    for (const avatar of ['Alice.png', 'Bob.png', 'Cara.png']) {
-        const st = fs.statSync(path.join(directories.characters, avatar));
-        await lib.store.commit([{ kind: 'metaValue', key: convertedFileKey(avatar), json: JSON.stringify([st.size, st.mtimeMs]) }]);
-    }
-
-    const groupId = '1700000000001';
-    await lib.writeGroup({ id: groupId, name: 'Party', members: ['Alice.png', 'Bob.png'], disabled_members: [], avatar_url: '', allow_self_responses: false, activation_strategy: 0, generation_mode: 0, chat_id: 'Party chat', chats: ['Party chat', 'Dropped empty', 'Dropped twin'], fav: true, past_metadata: {} });
-    const damagedId = '1700000000002';
-    await lib.writeGroup({ id: damagedId, name: 'Damaged', members: ['Alice.png'], chats: ['c1'], chat_id: 'c1' });
-
+    await lib.setFav(ids.get('Bob.png'), true);
     await lib.tags.create({ id: 'tag-red', name: 'Red', color: '#f00', sort_order: 2 });
     await lib.tags.create({ id: 'tag-blue', name: 'Blue', folder_type: 'OPEN', sort_order: 0.5 });
     await lib.tags.create({ id: 'tag-old', name: 'Old' });
-    for (const [who, tag] of [['Alice.png', 'tag-red'], ['Bob.png', 'tag-old'], ['Bob.png', 'tag-blue'], ['Cara.png', 'tag-old'], ['Alice.png', 'tag-undefined'], [groupId, 'tag-blue']]) {
-        await lib.tags.assign(who, tag);
+    for (const [who, tag] of [['Alice.png', 'tag-red'], ['Bob.png', 'tag-old'], ['Bob.png', 'tag-blue'], ['Cara.png', 'tag-old'], ['Alice.png', 'tag-undefined']]) {
+        await lib.tags.assign(ids.get(who), tag);
     }
     await lib.tags.delete('tag-old', 'tag-red');
 
-    const header = (/** @type {object} */ chatMetadata) => ({ user_name: 'You', character_name: 'x', chat_metadata: chatMetadata });
-    /** @param {{ avatar?: string, group?: string }} owner */
-    const treeOf = async owner => {
-        const [tree] = await store.people.trees([owner]);
-        const treeSpeaker = owner.avatar ? (await store.people.byAvatar([owner.avatar])).get(owner.avatar) ?? null : null;
-        const session = defaultSessionKey(handle, tree);
-        return { tree, treeSpeaker, actor: { user: handle, session } };
+    /** @param {...string} avatars who is present from the start */
+    const begin = async (...avatars) => {
+        const people = avatars.map(avatar => ({ character: /** @type {bigint} */ (ids.get(avatar)) }));
+        const { tree } = await chats.start({ people, actor: { user: handle, session: null } });
+        return { tree, avatars, actor: { user: handle, session: defaultSessionKey(handle, tree) } };
     };
     const ok = (/** @type {any} */ r) => {
         if (r && r.ok === false) throw new Error(`buildStandardUser: ${r.reason}`);
         return r;
     };
     /**
-     * @param {{ tree: bigint, treeSpeaker: any, actor: { user: string, session: string } }} who
-     * @param {any[]} chat
+     * @param {{ tree: bigint, avatars: string[], actor: { user: string, session: string } }} who
+     * @param {any[]} messages
      */
-    const storeConversation = async (who, chat) => {
-        const imported = ok(await chats.importChat({ ...who, name: null, messages: chat.slice(1), metadata: chat[0]?.chat_metadata, bookmark: false }));
-        ok(await chats.goTo({ ...who, node_id: imported.node_ids[imported.node_ids.length - 1] ?? null }));
-        return { assigned_node_ids: imported.node_ids.map((/** @type {string} */ node_id, /** @type {number} */ index) => ({ index, node_id })) };
+    const storeConversation = async ({ tree, avatars, actor }, messages) => {
+        const line = (await spoken(store, { avatars }, messages)).map(({ swipes, swipe_id: selected = 0, ...message }) => ({
+            contents: (swipes ?? [message.mes]).map((/** @type {string} */ mes) => ({ ...message, mes })), selected,
+        }));
+        const { node_ids: made } = ok(await chats.importChat({ tree, name: null, messages: line, actor, bookmark: false }));
+        ok(await chats.goTo({ tree, node_id: made.at(-1) ?? null, actor }));
+        return made;
     };
+    /** @param {{ avatars: string[] }} who @param {any[]} messages */
+    const said = ({ avatars }, ...messages) => spoken(store, { avatars }, messages);
 
-    const alice = await treeOf({ avatar: 'Alice.png' });
-    const saved = await storeConversation(alice, [
-        header({}),
-        msg('Alice', false, 'Hi!', { original_avatar: 'Alice.png' }),
+    const alice = await begin('Alice.png');
+    const { tree, actor } = alice;
+    const line = await storeConversation(alice, [
+        msg('Alice', false, 'Hi!'),
         msg('You', true, 'Hello.', { extra: { token_count: 3 } }),
-        { ...msg('Alice', false, 'How are you?'), swipes: ['How are you?', 'What brings you?'], swipe_id: 1, swipe_info: [{}, {}] },
+        { ...msg('Alice', false, 'How are you?'), swipes: ['How are you?', 'What brings you?'], swipe_id: 1 },
         msg('You', true, 'Fine \ud800 thanks.'),
     ]);
-    const ids = saved.assigned_node_ids.map((/** @type {any} */ a) => a.node_id);
-    ok(await chats.mergeMetadata({ ...alice, at: ids[0], set: { note_prompt: 'Be brief.', world_info: 'Lore A' }, unset: [] }));
-    const sent = ok(await chats.appendMessages({ ...alice, after: ids[3], contents: [msg('Alice', false, 'Good to hear.'), msg('You', true, 'Bye.')], sendKeys: [null, '0190a1b2-0000-7000-8000-0000000000aa'] })).node_ids;
-    ok(await chats.appendMessages({ ...alice, after: ids[2], contents: [msg('You', true, 'Another way.')] }));
-    ok(await chats.mergeMetadata({ ...alice, at: ids[1], set: { note_prompt: 'Fork note.' }, unset: ['world_info'] }));
-    ok(await chats.mergeMetadata({ ...alice, at: sent[0], set: { note_prompt: 'Deeper.' }, unset: ['world_info'] }));
-    await chats.recordItemization({ node_id: ids[2], entry: { api: 'textgenerationwebui', rawPrompt: 'the prompt', total: 3, parts: [{ part: 'chat_history', tokens: 3 }] } });
-    const [start] = ok(await chats.addFirstMessages({ ...alice, contents: [msg('Alice', false, 'Unnamed chat start.')] })).node_ids;
-    ok(await chats.mergeMetadata({ ...alice, at: start, set: { unnamed: true }, unset: [] }));
-    ok(await chats.goTo({ ...alice, node_id: ids[3] }));
-    ok(await chats.goTo({ ...alice, node_id: sent[1] }));
+    const { id: lore } = /** @type {{ id: bigint }} */ (await lib.books.find('Lore A'));
+    ok(await chats.hold({ tree, at: line[0], set: { 'note:author': { text: 'Be brief.' }, [lorebookKey(lore)]: lorebookValue(lore) }, actor }));
+    const sent = ok(await chats.appendMessages({ tree, after: line[3], contents: await said(alice, msg('Alice', false, 'Good to hear.'), msg('You', true, 'Bye.')), sendKeys: [null, '0190a1b2-0000-7000-8000-0000000000aa'], actor })).node_ids;
+    ok(await chats.appendMessages({ tree, after: line[2], contents: await said(alice, msg('You', true, 'Another way.')), actor }));
+    ok(await chats.hold({ tree, at: line[1], set: { 'note:author': { text: 'Fork note.' } }, unset: [lorebookKey(lore)], actor }));
+    ok(await chats.hold({ tree, at: sent[0], set: { 'note:author': { text: 'Deeper.' } }, unset: [lorebookKey(lore)], actor }));
+    await chats.recordItemization({ node_id: line[2], entry: { api: 'textgenerationwebui', rawPrompt: 'the prompt', total: 3, parts: [{ part: 'chat_history', tokens: 3 }] } });
+    const [start] = ok(await chats.addFirstMessages({ tree, contents: await said(alice, msg('Alice', false, 'Unnamed chat start.')), actor })).node_ids;
+    ok(await chats.hold({ tree, at: start, set: { unnamed: true }, actor }));
+    ok(await chats.goTo({ tree, node_id: line[3], actor }));
+    ok(await chats.goTo({ tree, node_id: sent[1], actor }));
     for (const name of ['Alice - 2024-05-01@10h00m00s', 'Alice - 2024-05-01@10h00m00s - Branch #1', 'Odd name', 'Odd name']) {
-        ok(await chats.createBookmark({ ...alice, node_id: sent[1], name, suggested: true }));
+        ok(await chats.createBookmark({ tree, node_id: sent[1], name, suggested: true, actor }));
     }
 
-    const bob = await treeOf({ avatar: 'Bob.png' });
-    const bobChat = await storeConversation(bob, [header({}), msg('Bob', false, 'Bob here.'), msg('You', true, 'Hi Bob.')]);
-    const bobEnd = bobChat.assigned_node_ids[bobChat.assigned_node_ids.length - 1].node_id;
-    ok(await chats.createBookmark({ ...bob, node_id: bobEnd, name: 'Bob - Checkpoint #1', mode: MODE.pinned }));
-    ok(await chats.chooseCardGreeting({ ...bob, greeting: { card: bob.tree, id: 0 } }));
+    const bob = await begin('Bob.png');
+    const bobLine = await storeConversation(bob, [msg('Bob', false, 'Bob here.'), msg('You', true, 'Hi Bob.')]);
+    ok(await chats.createBookmark({ tree: bob.tree, node_id: bobLine[1], name: 'Bob - Checkpoint #1', mode: MODE.pinned, actor: bob.actor }));
+    ok(await chats.chooseCardGreeting({ tree: bob.tree, greeting: { card: /** @type {bigint} */ (ids.get('Bob.png')), id: 0 }, actor: bob.actor }));
 
-    const party = await treeOf({ group: groupId });
-    const partyChat = await storeConversation(party, [
-        header({}),
-        msg('Alice', false, 'Group hello.', { original_avatar: 'Alice.png', force_avatar: '/thumbnail?type=avatar&file=Alice.png' }),
-        msg('You', true, 'Hey all.'),
-    ]);
-    ok(await chats.mergeMetadata({ ...party, at: partyChat.assigned_node_ids[0].node_id, set: { note_prompt: 'Group note.' }, unset: [] }));
-    const partyEnd = partyChat.assigned_node_ids[partyChat.assigned_node_ids.length - 1].node_id;
-    ok(await chats.createBookmark({ ...party, node_id: null, name: 'Dropped empty' }));
-    ok(await chats.mergeMetadata({ ...party, at: null, set: { note_prompt: 'Empty one.' }, unset: [] }));
-    ok(await chats.createBookmark({ ...party, node_id: partyEnd, name: 'Party chat' }));
-    ok(await chats.createBookmark({ ...party, node_id: partyEnd, name: 'Dropped twin' }));
-
-    const damaged = await treeOf({ group: damagedId });
-    ok(await chats.addFirstMessages({ ...damaged, contents: [{ name: 'Alice', is_user: false, mes: 'm2b', send_date: 'd2', extra: {} }] }));
-    const c1 = await storeConversation(damaged, [
-        header({}),
-        { name: 'Alice', is_user: false, mes: 'm1b', send_date: 'd1', extra: {}, swipes: ['m1a', 'm1b'], swipe_id: 1 },
-        { name: 'Alice', is_user: false, mes: 'm2a', send_date: 'd2', extra: {}, swipes: ['m2a', 'm2b'], swipe_id: 0 },
-        { name: 'You', is_user: true, mes: 'm3', send_date: 'd3', extra: {}, swipes: ['m3'], swipe_id: 0 },
-    ]);
-    ok(await chats.createBookmark({ ...damaged, node_id: c1.assigned_node_ids[c1.assigned_node_ids.length - 1].node_id, name: 'c1' }));
+    const party = await begin('Alice.png', 'Bob.png');
+    await lib.store.commit([{ kind: 'textValue', entity: party.tree, field: FIELD.name, text: 'Party' }]);
+    await lib.setFav(party.tree, true);
+    await lib.tags.assign(party.tree, 'tag-blue');
+    const partyLine = await storeConversation(party, [msg('Alice', false, 'Group hello.'), msg('You', true, 'Hey all.')]);
+    ok(await chats.hold({ tree: party.tree, at: partyLine[0], set: { 'note:author': { text: 'Group note.' } }, actor: party.actor }));
+    ok(await chats.createBookmark({ tree: party.tree, node_id: null, name: 'Start', actor: party.actor }));
+    for (const name of ['Party chat', 'Party twin']) ok(await chats.createBookmark({ tree: party.tree, node_id: partyLine[1], name, actor: party.actor }));
 }
-
