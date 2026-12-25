@@ -7,8 +7,6 @@ import type { Data } from '@st/protocol/text';
 import { voice } from '@st/protocol/voice';
 import type { Voice } from '@st/protocol/voice';
 
-// The end of the line the tab is at (`LineView`), with what stands beside it.
-export const LINE_VIEW = 'chats.line';
 // The whole line the tab is at, newest messages first (`MessagesView`).
 export const MESSAGES_VIEW = 'chats.messages';
 // The unsent text at the end of that line (`BoxView`).
@@ -97,8 +95,6 @@ export const actions = {
     }),
     // To the recycle bin.
     'chats.delete': v.object({ history: id }),
-    // Shows more of the line above what `LineView` has.
-    'chats.more': v.object({}),
     // Outcome: the bookmark. Without `name`, the first free numbered one.
     'chats.bookmark': v.object({
         history: id,
@@ -108,7 +104,7 @@ export const actions = {
     'chats.renameBookmark': v.object({ history: id, bookmark: id, name: v.pipe(v.string(), v.trim(), v.minLength(1)) }),
     'chats.deleteBookmark': v.object({ history: id, bookmark: id }),
     // Outcome: the draft as merged with what other tabs typed. `change`: the page's id for the newest edit in it,
-    // which `EditsView.box` then reports.
+    // which `BoxView.includes` then reports.
     'chats.draft': v.object({ history: id, ...draft.entries, change: v.optional(v.pipe(v.string(), v.minLength(1))) }),
     // One step back or forward through where the tab has been, in this chat or another.
     'chats.step': v.object({ back: v.boolean() }),
@@ -268,18 +264,6 @@ export type Draft = {
     macros?: { values: Record<string, string | null>; about?: unknown };
 };
 
-// The end of the tab's line, the last message first. At a start `at` is null and the only message is the greeting
-// shown, if someone there has one. `more`: there are messages above these.
-export type LineView =
-    | ({
-          history: string;
-          at: string | null;
-          more: boolean;
-          present: Present[];
-          draft: Draft | null;
-      } & Messages)
-    | null;
-
 // A message as a device keeps it. `name`: only if it isn't what `speakers` calls the speaker now, so that renaming a
 // character changes no message.
 export type KeptMessage = Omit<Message, 'name'> & { name?: Data };
@@ -314,12 +298,11 @@ export type MessagesView = {
 export type BoxView = (Draft & { history: string; includes: string | null }) | null;
 
 // `edits`: the unfinished edits' texts, by message. `includes`: by message, the newest of this tab's own writes that
-// its edit has; `box`: the newest the unsent text (`LineView.draft`) has.
+// its edit has.
 export type EditsView = {
     history: string;
     edits: Record<string, string>;
     includes: Record<string, string>;
-    box: string | null;
 } | null;
 
 /**

@@ -88,36 +88,6 @@ export function chatReads({ nameStylesFor }) {
     }
 
     return {
-        async line(context, limit) {
-            const chat = await tabChat(context);
-            if (!chat) return null;
-            const { store: { chats, lib }, tree, session } = chat;
-            const actor = session.reader();
-            const at = await chats.landingOf(tree, actor);
-            /** @type {Record<string, any>[]} */
-            let messages = [];
-            let more = false;
-            if (at === null) {
-                const { swipes: [greeting], default_index: index, total } = await chats.firstMessageSwipes({ tree, actor, range: { limit: 1 } });
-                if (greeting) messages = [{ ...greeting, sibling_index: index, sibling_count: total }];
-            } else {
-                const read = /** @type {NonNullable<Awaited<ReturnType<typeof part>>>} */ (await part(chat, at, undefined, limit));
-                messages = read.messages;
-                more = read.next !== null;
-            }
-            const point = /** @type {Point} */ (await pointNamed(chat, at));
-            const [shown, present, draft] = await Promise.all([
-                drawn(context.user, chat, messages, point),
-                presentAt(lib, point, { shown: true }),
-                endDraft(chat).then(typed => draftWithMacros(chat, typed)),
-            ]);
-            return {
-                history: String(tree), at, more, present: presentOf(present.people),
-                draft: draft ? { owner: draft.owner, text: draft.text, ...(draft.macro_values ? { macros: draft.macro_values } : {}) } : null,
-                ...shown,
-            };
-        },
-
         messages: (context, before) => tabLine(context, before, nameStylesFor),
 
         async box(context) {

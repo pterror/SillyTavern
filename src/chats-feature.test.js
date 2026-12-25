@@ -3,7 +3,7 @@ import { afterAll, test } from 'bun:test';
 
 import * as v from 'valibot';
 import { chatsFeature } from '@st/chats/server';
-import { EDITS_VIEW, LINE_VIEW, actions, queries } from '@st/chats/protocol';
+import { BOX_VIEW, EDITS_VIEW, MESSAGES_VIEW, actions, queries } from '@st/chats/protocol';
 import { emptyUser } from '../tests/converted-user.fixture.js';
 import { chatChanges } from './chats-changes.js';
 import { chatReads } from './chats-reads.js';
@@ -38,6 +38,18 @@ async function character(name, greetings = []) {
     return String((await lib.writeCard({ avatar: `${name}.png` }, JSON.stringify(card))).id);
 }
 
+/**
+ * A view's value with its kept entities (`packages/server-ui/src/kept.ts`) read.
+ * @param {any} value
+ * @returns {any}
+ */
+function plain(value) {
+    if (Array.isArray(value)) return value.map(plain);
+    if (value === null || typeof value !== 'object') return value;
+    if (typeof value.read === 'function') return plain(value.read());
+    return Object.fromEntries(Object.entries(value).map(([name, field]) => [name, plain(field)]));
+}
+
 /** A tab: its actions answer the outcome, or throw what the user is told. */
 function tab() {
     const session = crypto.randomUUID();
@@ -56,7 +68,16 @@ function tab() {
         },
         /** @param {keyof typeof queries} type @param {object} payload */
         ask: async (type, payload) => /** @type {any} */ (feature.queries[type].run(context, v.parse(/** @type {any} */ (queries[type]), payload))),
-        line: async () => /** @type {any} */ (await /** @type {any} */ (feature.views[LINE_VIEW])(context)),
+        /** The whole line, the last message first, with the unsent text as `draft`. */
+        async line() {
+            /** @type {any} */
+            let line;
+            for await (const part of /** @type {any} */ (feature.views[MESSAGES_VIEW])(context)) line = plain(part);
+            const messages = [...line.blocks.flatMap((/** @type {any} */ block) => block.messages), ...line.end]
+                .map(message => ({ ...message, name: message.name ?? line.speakers[message.speaker].name }));
+            return { ...line, messages: messages.reverse(), draft: await this.box() };
+        },
+        box: async () => /** @type {any} */ (await /** @type {any} */ (feature.views[BOX_VIEW])(context)),
         edits: async () => /** @type {any} */ (await /** @type {any} */ (feature.views[EDITS_VIEW])(context)),
         async texts() {
             const line = await this.line();
@@ -273,13 +294,7 @@ test('a long line is read in parts from its end', async () => {
     await t.act('chats.start', only(cat));
     const { history } = t;
     const { messages: ids } = await t.act('messages.add', { history, after: null, messages: Array.from({ length: 70 }, (_, i) => ({ text: `part ${i}` })) });
-    const line = await t.line();
-    assert.deepEqual([line.messages.length, line.messages[0].text, line.more], [30, 'part 69', true]);
-    await t.act('chats.more');
-    await t.act('chats.more');
-    const all = await t.line();
-    assert.deepEqual([all.messages.length, all.more], [70, false]);
-    const part = await t.ask('messages.read', { history, at: ids[69], before: line.messages[29].message, limit: 2 });
+    const part = await t.ask('messages.read', { history, at: ids[69], before: ids[40], limit: 2 });
     assert.deepEqual([part.messages.map((/** @type {any} */ m) => m.text), part.next], [['part 39', 'part 38'], ids[38]]);
 });
 
@@ -309,7 +324,7 @@ test('an unfinished edit shows in every tab and changes the message once finishe
     const typed = { history, message, text: 'ONE two three', changes: edited(0, 'one', 'ONE'), change: 'page/1' };
     assert.deepEqual(await t.act('messages.draftEdit', typed), { stored: 'ONE two three' });
     assert.equal(await textNow(), 'one two three');
-    assert.deepEqual(await t.edits(), { history, edits: { [message]: 'ONE two three' }, includes: { [message]: 'page/1' }, box: null });
+    assert.deepEqual(await t.edits(), { history, edits: { [message]: 'ONE two three' }, includes: { [message]: 'page/1' } });
     assert.deepEqual((await other.edits()).edits, { [message]: 'ONE two three' });
 
     const apart = { history, message, text: 'one two THREE', changes: edited(8, 'three', 'THREE'), change: 'other/1' };
