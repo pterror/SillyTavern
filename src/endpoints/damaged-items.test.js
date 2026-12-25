@@ -158,12 +158,11 @@ test('a damaged character goes to the bin, comes back and is erased', async () =
 
 test('a damaged entry and a damaged lorebook go to the bin, come back and are erased', async () => {
     const { books } = store.lib;
-    const lore = damageable('lore');
-    await importWorldInfoFromRaw(directories, lore, JSON.stringify({ entries: {
+    await importWorldInfoFromRaw(directories, 'Marsh', JSON.stringify({ description: damageable('lore'), entries: {
         0: { uid: 0, key: ['fen'], comment: 'Fen', content: damageable('fen') },
         1: { uid: 1, key: ['moor'], comment: 'Moor', content: 'Whole.' },
     } }));
-    const { id: book } = await books.find(lore);
+    const { id: book } = await books.find('Marsh');
     const [fen, moor] = await books.listed(book);
     for (const mark of ['lore', 'fen']) assert.ok(damageText(user, mark) > 0);
     const bin = async () => (await listBin(store, { limit: 10 })).map(({ thing, kind }) => [String(Object.values(thing)[0]), kind]);
