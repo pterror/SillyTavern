@@ -374,8 +374,9 @@ function swipeEntry(nodeId, o, itemized) {
 
 /**
  * `item`: what went to the recycle bin; null when nothing did. `copied`: node ids of messages that had to be copied, to
- * those of their copies.
- * @typedef {{ ok: true, item: BinThing | null, copied?: Record<string, string> } | { ok: false, reason: string }} EditOutcome
+ * those of their copies. `moved`: the message that took the place of what was cut, and the one it was under.
+ * @typedef {{ ok: true, item: BinThing | null, copied?: Record<string, string>, moved?: { message: string, under: string } }
+ *   | { ok: false, reason: string }} EditOutcome
  */
 
 /**
@@ -2241,20 +2242,22 @@ export class ChatEngine {
     }
 
     /**
-     * @param {{ roots: bigint[], records?: object[], copies?: [bigint, bigint][] }} plan `roots`: first messages of the lines
-     *   that go to the recycle bin, as one item
+     * @param {{ roots: bigint[], records?: object[], copies?: [bigint, bigint][], moved?: { message: bigint, under: bigint } | null }} plan
+     *   `roots`: first messages of the lines that go to the recycle bin, as one item
      * @param {{ user: bigint, session: bigint | null }} who
      * @param {object[]} keys
      * @returns {Promise<EditOutcome>}
      */
-    async applyEdit({ roots, records: before = [], copies = [] }, who, keys) {
+    async applyEdit({ roots, records: before = [], copies = [], moved = null }, who, keys) {
         const actorPart = { user: who.user, ...(who.session === null ? {} : { session: who.session }) };
         const time = this.now();
         const [first] = roots;
         const item = first === undefined ? null : { message: /** @type {string} */ ((await this.externalIds([first]))[0]) };
+        // Read before the commit: one in the recycle bin has no node id.
+        const [message, under] = moved ? /** @type {string[]} */ (await this.externalIds([moved.message, moved.under])) : [];
         const binned = roots.map(message => ({ kind: 'binned', message, ...(message === first ? {} : { withMessage: first }), ...actorPart, time }));
         if (before.length || binned.length) await this.store.commit([...keys, ...before, ...binned]);
-        return { ok: true, item, ...(copies.length ? { copied: await this.copiedIds(copies) } : {}) };
+        return { ok: true, item, ...(copies.length ? { copied: await this.copiedIds(copies) } : {}), ...(moved ? { moved: { message, under } } : {}) };
     }
 
     /**
@@ -2439,7 +2442,29 @@ export class ChatEngine {
                 records.push(newEnd === null ? { kind: 'pointerRoot', session, user, tree: p.tree, time: this.now() } : { kind: 'pointerMove', session, user, target: newEnd });
             }
             await placing.finish();
-            return { roots, records, copies };
+            return { roots, records, copies, moved: k <= end && !placing.gone(path[k]) ? { message: path[k], under: path[k - 1] } : null };
+        });
+    }
+
+    /**
+     * Undoes the move a cut made (`EditOutcome.moved`): `message` goes back under `under`, and the session's line takes it
+     * from there.
+     * @param {EditRequest & { message: string, under: string }} p
+     */
+    putBack(p) {
+        return this.edit(p, async ({ user, session }) => {
+            const [message, under] = await Promise.all([this.messageOf(p.tree, p.message), this.messageOf(p.tree, p.under)]);
+            if (!message || !under) return { ok: false, reason: 'unknown node' };
+            if (message.parent === under.id) return { roots: [] };
+            const above = await this.store.chatQuery('path', { tree: p.tree, at: under.id });
+            if (above.includes(message.id)) return { ok: false, reason: 'not adjacent' };
+            /** @type {object[]} */
+            const records = [];
+            const placing = new Placement(this, p.tree, { user, session }, records);
+            const at = await placing.move(message.id, under.id);
+            if (session !== null) records.push(this.moveTo(session, user, under.id, at)[0]);
+            await placing.finish();
+            return { roots: [], records };
         });
     }
 

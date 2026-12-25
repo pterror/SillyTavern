@@ -1,6 +1,7 @@
 /**
  * What pages do to messages (`packages/features/chats`).
  */
+import { SPACE } from './actor-ids.js';
 import { storedForm } from './chat-engine.js';
 import { draftOwnerOf } from './chat-drafts.js';
 import { NO_CHARACTER, NO_MESSAGE, refusedFor, said } from './chat-refusals.js';
@@ -140,7 +141,8 @@ export async function setSpeaker(chat, { messages, speaker }) {
  * @param {Actions['messages.delete']} payload
  * @returns {Promise<Written>} outcome: what holds them in the recycle bin
  */
-export async function deleteMessages({ store: { chats }, tree, session }, { message, what, last = message }) {
+export async function deleteMessages({ store, tree, session }, { message, what, last = message }) {
+    const { chats } = store;
     const actor = session.actor();
     const one = { tree, node_id: message, actor };
     const several = { tree, first: message, last, actor };
@@ -152,7 +154,21 @@ export async function deleteMessages({ store: { chats }, tree, session }, { mess
         range: () => chats.cutFromPath(several),
         everywhere: () => chats.cutEverywhere(several),
     }[what]();
-    return deleted.ok ? { outcome: { binned: deleted.item } } : refusedFor(deleted.reason);
+    return deleted.ok
+        ? { outcome: { binned: await binThing(store, deleted.item), moved: deleted.moved ?? null } }
+        : refusedFor(deleted.reason);
+}
+
+/**
+ * @param {ChatContext['store']} store
+ * @param {import('./chat-engine.js').BinThing | null} item
+ * @returns {Promise<import('@st/bin/protocol').Thing | null>} by the id the bin knows it by, which for a message is the
+ *   store's own, not the `node_id` pages know it by
+ */
+async function binThing({ lib }, item) {
+    if (item === null || 'entity' in item) return item;
+    const [id] = await lib.store.chatQuery('ids', { space: SPACE.message, keys: [item.message] });
+    return { message: String(id) };
 }
 
 /**

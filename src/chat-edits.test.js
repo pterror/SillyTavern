@@ -165,13 +165,27 @@ test('a cut from one line copies what other lines still have', async () => {
 test('a cut that no other line has goes to the recycle bin without what followed it', async () => {
     const { t, id, send, visible, replies, deleted } = await fresh();
     await send(null, ['g', 'u1', 'b1', 'u2', 'b2']);
-    assert.deepEqual(await chats.cutFromPath({ tree: t, first: id.u1, last: id.b1, actor: a }), deleted('u1'));
+    assert.deepEqual(await chats.cutFromPath({ tree: t, first: id.u1, last: id.b1, actor: a }), { ...deleted('u1'), moved: { message: id.u2, under: id.b1 } });
     assert.deepEqual(await visible(a), ['g', 'u2', 'b2']);
     assert.deepEqual(await chats.cutFromPath({ tree: t, first: id.b2, last: id.b2, actor: a }), deleted('b2'));
     assert.deepEqual(await visible(a), ['g', 'u2']);
     await restore({ message: id.u1 });
     assert.deepEqual((await replies('g')).sort(), ['u1', 'u2']);
     assert.deepEqual([await replies('u1'), await replies('b1')], [['b1'], []]);
+});
+
+test('what a cut moved up is put back where it was, but never below itself', async () => {
+    const { t, id, send, visible, replies } = await fresh();
+    await send(null, ['g', 'u1', 'b1', 'u2', 'b2']);
+    await chats.goTo({ tree: t, node_id: id.b1, actor: b });
+    await send('b1', ['u2x'], b);
+    const cut = /** @type {any} */ (await chats.cutFromPath({ tree: t, first: id.b1, last: id.b1, actor: a }));
+    assert.deepEqual([cut.item, cut.moved], [null, { message: id.u2, under: id.b1 }]);
+    assert.deepEqual(await visible(a), ['g', 'u1', 'u2', 'b2']);
+    assert.equal((await chats.putBack({ tree: t, ...cut.moved, actor: a })).ok, true);
+    assert.deepEqual([await visible(a), await visible(b)], [['g', 'u1', 'b1', 'u2', 'b2'], ['g', 'u1', 'b1', 'u2x']]);
+    assert.deepEqual(await replies('u1'), ['b1']);
+    assert.equal((await chats.putBack({ tree: t, message: id.u1, under: id.b2, actor: a })).ok, false);
 });
 
 test('a cut everywhere closes the gap in every line', async () => {

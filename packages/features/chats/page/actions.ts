@@ -4,6 +4,7 @@ import type { Text } from '@st/protocol/text';
 import type { Actions, Message, Reached } from '../protocol.ts';
 import { done } from './model.ts';
 import type { ChatPage } from './model.ts';
+import type { Deleted } from './ports.ts';
 import type { Row } from './rows.ts';
 
 /** Where in the chat's tab the keyboard is: the text box, a message's editor, or neither. */
@@ -48,11 +49,9 @@ async function remove(page: ChatPage, message: Message, what: Actions['messages.
     const { history } = line;
     const at = line.at();
     const outcome = await done(client.send('messages.delete', { history, message: message.message, what }));
-    const { binned } = outcome as { binned: unknown };
     page.select(message.message!, false);
-    if (binned === null) return;
     page.offerUndo(about, async () => {
-        await done(ports.restore(client, binned));
+        await done(ports.undoDelete(client, history, outcome as Deleted));
         await done(client.send('chats.open', { history, at }));
         page.dropUndo();
     });

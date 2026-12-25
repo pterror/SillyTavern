@@ -35,12 +35,15 @@ export type Replies = {
     readonly dismiss: (reply: string) => Promise<ActionResult>;
 };
 
+/** What `messages.delete` answers: what went to the recycle bin, and what took its place. */
+export type Deleted = { readonly binned: unknown; readonly moved: unknown };
+
 /** What the chat page gets from the composition root: other features, and what app code may not reach. */
 export type ChatPorts = {
     /** The replies of the chat a tab is in. */
     readonly replies: (client: AppClient) => Replies;
-    /** Takes what was deleted (`binned` of a deletion's outcome) back out of the recycle bin. */
-    readonly restore: (client: AppClient, binned: unknown) => Promise<ActionResult>;
+    /** Undoes a `messages.delete` in the history, given its outcome. */
+    readonly undoDelete: (client: AppClient, history: string, deleted: Deleted) => Promise<ActionResult>;
     /** Draws the lorebook entries `messages` brought up, looking through what `replies` were asked with. */
     readonly brought: (client: AppClient, of: () => { messages: string[]; replies: string[] }) => View;
     /** Starts a chat with these characters, in the tab the user is in. Rejects with a Text if it can't. */

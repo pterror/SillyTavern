@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterAll, test } from 'bun:test';
 
 import * as v from 'valibot';
+import { actions as binActions } from '@st/bin/protocol';
 import { chatsFeature } from '@st/chats/server';
 import { EDITS_VIEW, LINE_VIEW, actions, queries } from '@st/chats/protocol';
 import { emptyUser } from '../tests/converted-user.fixture.js';
@@ -9,6 +10,7 @@ import { chatChanges } from './chats-changes.js';
 import { chatReads } from './chats-reads.js';
 import { applyGreetingsModelToCard } from './greeting-list.js';
 import { TYPE } from './library-codes.js';
+import { binPorts } from './library-ports.js';
 import { openSettingsDocument } from './settings-document.js';
 
 const user = await emptyUser('st-chats-feature-test-');
@@ -266,6 +268,29 @@ test('deleted messages go to the recycle bin, and the tab stays in the chat', as
     await t.act('messages.delete', { history, message: ids[0], what: 'below' });
     assert.deepEqual(await t.texts(), ['delete a']);
     await assert.rejects(t.act('messages.delete', { history, message: ids[1], what: 'swipe' }), /message is gone/);
+});
+
+test('a deletion is undone from its outcome, wherever in the line it was', async () => {
+    const t = tab();
+    await t.act('chats.start', only(cat));
+    const { history } = t;
+    const texts = ['a', 'b', 'c', 'd'].map(text => `undo ${text}`);
+    const { messages: ids } = await t.act('messages.add', { history, after: null, messages: texts.map(text => ({ text })) });
+    const undo = (/** @type {any} */ { binned, moved }) => binPorts.undoMessages(
+        { handle: 'u', directories }, t.session, v.parse(binActions['bin.undoMessages'], { history, binned, moved }));
+
+    for (const [first, last, left] of /** @type {[number, number, string[]][]} */ ([
+        [1, 2, ['undo a', 'undo d']],
+        [0, 0, texts.slice(1)],
+        [3, 3, texts.slice(0, 3)],
+    ])) {
+        const deleted = await t.act('messages.delete', { history, message: ids[first], what: 'range', last: ids[last] });
+        assert.deepEqual(await t.texts(), left);
+        assert.equal(await undo(deleted), 'ok');
+        await t.act('chats.open', { history, at: ids[3] });
+        assert.deepEqual(await t.texts(), texts);
+        assert.equal(await undo(deleted), 'gone');
+    }
 });
 
 test('a long line is read in parts from its end', async () => {

@@ -25,6 +25,13 @@ export const binPorts = {
     list: async (user, page) => listBin(await storeOf(user), page),
     contents: async (user, thing, { after, limit }) => insideBin(await storeOf(user), thingOf(thing), { after: after && thingOf(after), limit }),
     restore: async (user, thing) => restoreFromBin(await storeOf(user), thingOf(thing)),
+    async undoMessages(user, actsFor, { history, binned, moved }) {
+        const store = await storeOf(user);
+        const restored = binned === null ? 'ok' : await restoreFromBin(store, thingOf(binned));
+        if (restored !== 'ok' || moved === null) return restored;
+        const back = await store.chats.putBack({ tree: BigInt(history), ...moved, actor: { user: user.handle, session: actsFor } });
+        return back.ok ? 'ok' : 'apart';
+    },
     empty: async (user, thing) => emptyFromBin(await storeOf(user), directoriesOf(user), thingOf(thing)),
     emptyAll: async user => emptyBin(await storeOf(user), directoriesOf(user)),
 };

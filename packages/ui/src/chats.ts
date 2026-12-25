@@ -73,7 +73,7 @@ export function chatPorts(options: {
                 dismiss: (round) => client.send('replies.dismiss', { round }),
             };
         },
-        restore: (client, binned) => client.send('bin.restore', { thing: binned }),
+        undoDelete: (client, history, { binned, moved }) => client.send('bin.undoMessages', { history, binned, moved }),
         brought: (client, of) =>
             viewOf(Brought, {
                 client,
