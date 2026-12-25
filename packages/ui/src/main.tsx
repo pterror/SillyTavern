@@ -77,8 +77,9 @@ export type { PageConnection, Refusal } from '@st/page/connection';
 export { SERVER_OWNED } from '@st/settings/drawer';
 export { TRIGGER_MARK_CLASS, TRIGGER_MARK_EARLIER_CLASS } from '@st/protocol/name-styles';
 import { createWindow } from '@st/page/client';
-import { ERASED_VIEW } from '@st/bin/protocol';
-import type { ErasedView } from '@st/bin/protocol';
+import { Bin } from '@st/bin/page';
+import { ERASED_VIEW, PAGE as BIN_PAGE } from '@st/bin/protocol';
+import type { ErasedView, Item as BinItem } from '@st/bin/protocol';
 import { openDeviceStorage } from '@st/page/device-storage';
 import { createCommands } from '@st/page/commands';
 import type { BindingStorage, Command } from '@st/page/commands';
@@ -291,6 +292,7 @@ const RAIL_PAGES = [
     RECENT_HISTORY_PAGE.id,
     USAGE_STATS_PAGE.id,
     NAME_STYLES_PAGE.id,
+    BIN_PAGE.id,
     HELP_PAGE.id,
 ];
 
@@ -779,6 +781,21 @@ export function start(options: StartOptions) {
         label: options.t('Usage stats'),
         icon: 'stats',
         body: () => toElement(viewOf(UsageStats, {})),
+    };
+    pages[BIN_PAGE.id] = {
+        label: options.t('Recycle bin'),
+        icon: 'delete',
+        body: () =>
+            toElement(
+                viewOf(Bin, {
+                    list: async (page) => {
+                        const found = await options.chats.query('bin.list', page);
+                        if (!found.ok) throw new Error(found.error);
+                        return found.value as BinItem[];
+                    },
+                    restored: () => options.characterDeletion.back(),
+                }),
+            ),
     };
     listenToUsageStatsButtons(
         options.containers.usageStats,

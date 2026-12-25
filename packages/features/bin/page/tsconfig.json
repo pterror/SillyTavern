@@ -1,0 +1,6 @@
+{
+    "extends": "../../../kit/tsconfig.app.json",
+    "include": ["**/*.ts", "**/*.tsx"],
+    // The tests mount from outside, with their own tsconfig.
+    "exclude": ["test"]
+}
