@@ -115,6 +115,9 @@ import { applyTokens } from '@st/settings/tokens';
 import { Swipes, swipesCompat } from '@st/swipes/page';
 import type { OpenedList, OldPage } from '@st/swipes/page';
 import { LIST_VIEW as SWIPES_LIST_VIEW } from '@st/swipes/protocol';
+import { Chat } from '@st/chats/page';
+import { chatCommands, chatOpening, chatPages, chatPorts } from './chats.ts';
+import type { OldChats } from './chats.ts';
 import { createSeen } from './swipes-seen.ts';
 import { Activations } from '@st/activations/page';
 import { repliesCompat } from '@st/replies/old-page';
@@ -205,19 +208,16 @@ export type StartOptions = {
     act: PageConnection['act'];
     // Home session; identifies the window, and the empty-tab launcher draws in it.
     home: () => string;
-    // Session old code acts for: the chat tab's, or `home` while there is no chat tab.
+    // Session old code acts for: the last active chat tab's, or `home` while there is no chat tab.
     oldSession: () => string;
     t: (text: string | Text, key?: string) => string;
     quietPrompt: (prompt: string) => Promise<string>;
-    // Id of the history the old page shows.
-    currentChat: () => string | null;
     swipes: OldPage;
     activations: ActivationsOldPage;
     replies: RepliesOldPage;
     usageStats: UsageStatsOldPage;
-    recentHistory: Omit<RecentHistoryOldPage, 'go' | 'animatedThumbnails'> & {
-        // Draws the history of that id in the chat tab. Resolves to an error message, or null.
-        show(history: string): Promise<string | null>;
+    chats: OldChats;
+    recentHistory: {
         // A message's date in the user's date format.
         date(value: string | number): string;
         // Tells the user the Recent history page did not open, and why.
@@ -264,15 +264,12 @@ export type StartOptions = {
         tgCfg: HTMLElement;
         usageStats: UsageStatsButtons;
         // `main` gets class `tab-shows-<kind>` for the active tab's kind; tab groups draw in `tabStrip`. `home` and
-        // `pageTabs` are the old launcher and page-tab hosts, now hidden. `chat`: the old chat body, moved into the
-        // group holding the chat tab.
+        // `pageTabs` are the old launcher and page-tab hosts, and `chat` the old chat, all hidden.
         main: HTMLElement;
         tabStrip: HTMLElement;
         home: HTMLElement;
         pageTabs: HTMLElement;
         chat: HTMLElement;
-        // Chat menu button, left of the chat box.
-        optionsButton: HTMLElement;
     };
 };
 
@@ -321,7 +318,7 @@ export function start(options: StartOptions) {
     const nameStyleSheet = documentNameStyleSheet(document);
     const pageWindow = createWindow({ act: options.act, home: options.home, nameStyleSheet });
     // Client for surfaces drawn in old code's containers; follows `oldSession`.
-    const client = pageWindow.follow(options.oldSession, options.currentChat);
+    const client = pageWindow.follow(options.oldSession);
     // Loads the trigger-mark CSS rules every chat uses.
     client.view(RENDERED_VIEW);
     // Before the tokens are applied: it registers the ones applyTokens reads.
@@ -684,12 +681,10 @@ export function start(options: StartOptions) {
                 }),
             ),
     };
-    // The background follows the active tab. The chat tab uses `client`, which follows the chat tab's session.
+    // The background follows the active tab.
     const activeClient = () => {
-        const active = tabs.active();
-        if (!active) return pageWindow.home;
-        if (active.session === null) return pageWindow.home;
-        return active.kind === 'chat' ? client : pageWindow.client(active.session);
+        const session = tabs.active()?.session ?? null;
+        return session === null ? pageWindow.home : pageWindow.client(session);
     };
     mountIn(backgroundLayer, () => <BackgroundLayer element={backgroundLayer} client={activeClient} />, windowTab);
     mount(backgroundAnimation, () => <AnimationOption />);
@@ -924,22 +919,28 @@ export function start(options: StartOptions) {
         body: () => toElement(viewOf(Help, {})),
     };
 
-    // `from`: the tab opening the chat.
-    const openChat = async (history: string, at: string | null, where: Where, from: string | null) => {
-        const rejected = await tabs.open(history, { at, preview: where === 'here', from });
-        return rejected ?? (await options.recentHistory.show(history));
-    };
-    const startChat = async (character: string, from: string | null) => {
-        const started = await pageWindow.home.send('chats.start', { people: [{ character }] });
-        if (!started.ok) return started.error;
-        return openChat((started.outcome as { history: string }).history, null, 'here', from);
-    };
+    const opening = chatOpening({ home: pageWindow.home, old: options.chats, shown });
     const recentHistoryOld = (from: () => string | null): RecentHistoryOldPage => ({
-        lineDeleted: (chat) => {
-            options.recentHistory.lineDeleted(chat);
-        },
         animatedThumbnails: backgrounds.animatedThumbnails,
-        go: (chat, nodeId, where) => openChat(chat.history, nodeId, where, from()),
+        go: (chat, nodeId, where) =>
+            tabs.open(chat.history, { at: nodeId, preview: where === 'here', new: where === 'newTab', from: from() }),
+    });
+
+    const activeTab = () => tabs.active()?.id ?? null;
+    const drawnChats = chatPages(activeTab);
+    const ChatTab = () => {
+        const { id } = useTab();
+        const ports = chatPorts({
+            old: options.chats,
+            tab: id,
+            start: opening.start,
+            animated: backgrounds.animatedThumbnails,
+            openEntryAt: (book, entry) => void worldbuilding.openEntryAt(book, entry),
+        });
+        return toElement(viewOf(Chat, { ports, attach: drawnChats.attach(id) }));
+    };
+    commands.register(chatCommands({ active: drawnChats.active, activeTab, old: options.chats, t: options.t }), {
+        capture: true,
     });
 
     pages[RECENT_HISTORY_PAGE.id] = {
@@ -955,22 +956,8 @@ export function start(options: StartOptions) {
             if ('error' in opened) options.recentHistory.failed(opened.error);
         });
     };
-    commands.register([
-        {
-            // Chat menu entry for the Recent history page; same target as `page.open.recentHistory`.
-            id: 'history.recent',
-            label: options.t('Recent history'),
-            category: options.t('Chat'),
-            icon: 'fa-clock-rotate-left',
-            hidden: true,
-            menus: [{ menu: 'main', group: '2-chat', order: 2 }],
-            run: () => {
-                openRecentHistory(tabs.openPageFromShown);
-            },
-        },
-    ]);
 
-    const { main, tabStrip, home, pageTabs } = options.containers;
+    const { main, tabStrip, home, pageTabs, chat } = options.containers;
     const tabsView = tabsModel({ client: pageWindow.home, old: options.tabs, pages, t: options.t });
     commands.register(tabsView.commands());
     commands.register(tabsView.pageCommands());
@@ -989,26 +976,6 @@ export function start(options: StartOptions) {
             />
         ),
         windowTab,
-    );
-    // The chat menu is built from commands placed in it; the old `#options` menu stays hidden and its links are run by
-    // those commands.
-    // Pressing the button closes an open menu like any outside press; `menuWasOpen` stops the click reopening it.
-    let menuWasOpen = false;
-    options.containers.optionsButton.addEventListener(
-        'pointerdown',
-        () => {
-            menuWasOpen = surfaces.menuOpen();
-        },
-        { capture: true },
-    );
-    options.containers.optionsButton.addEventListener(
-        'click',
-        (event) => {
-            event.stopImmediatePropagation();
-            if (!menuWasOpen) surfaces.openMenuOf(options.containers.optionsButton, 'main');
-            menuWasOpen = false;
-        },
-        { capture: true },
     );
     // `pageWindow` that also notifies the old page of each released session.
     const releasing: typeof pageWindow = {
@@ -1050,7 +1017,8 @@ export function start(options: StartOptions) {
                         return toElement(
                             viewOf(Launcher, {
                                 old: recentHistoryOld(from),
-                                start: (character) => startChat(character, from()),
+                                lastPoint: (character) => opening.lastPoint(character, from()),
+                                start: (character) => opening.start([{ character }], from()),
                                 openPage: async (page, where) => {
                                     const opened = await openFrom(page, where === 'newTab' ? { new: true } : {});
                                     return 'error' in opened ? opened.error : null;
@@ -1059,19 +1027,21 @@ export function start(options: StartOptions) {
                             }),
                         );
                     }}
-                    chat={options.containers.chat}
-                    chatHome={main}
+                    chat={ChatTab}
                     inSight={(shown) =>
-                        tabDialogs.inSight(new Set(shown.map((tab) => (tab.kind === 'chat' ? oldDialogs : tab.id))))
+                        tabDialogs.inSight(
+                            new Set(shown.flatMap((tab) => (tab.kind === 'chat' ? [tab.id, oldDialogs] : [tab.id]))),
+                        )
                     }
                 />
             );
         },
         windowTab,
     );
-    // `Layout` draws the launcher and page-tab bodies in the tab groups instead.
+    // `Layout` draws the tabs' bodies in the tab groups instead.
     home.hidden = true;
     pageTabs.hidden = true;
+    chat.hidden = true;
 
     return {
         receive: (push: ViewPush) => {
@@ -1079,7 +1049,7 @@ export function start(options: StartOptions) {
         },
         reconnected: () => pageWindow.reconnected(),
         // Call when `oldSession()` changes; old-page surfaces switch to the new session's views.
-        oldSessionMoved: () => client.sessionMoved(options.currentChat()),
+        oldSessionMoved: () => client.sessionMoved(),
         tabs: {
             open: tabs.open,
             // Opens `page` from the active tab. Resolves to its tab's session, or an error.

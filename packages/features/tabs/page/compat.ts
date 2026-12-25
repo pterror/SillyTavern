@@ -21,11 +21,14 @@ export function pageOpener(window: PageWindow, shown: () => void): PageOpener {
     };
 }
 
-// Tab access for legacy code, whose requests act for the chat tab's session. `shown`
+// Tab access for legacy code, whose requests act for the session of the last active chat tab. `shown`
 // runs once a tab it opened is active and rendered.
 export function tabsCompat(window: PageWindow, openPage: PageOpener, shown: () => void) {
     const view = window.home.view<ListView>(VIEW);
-    const chatTab = (): Tab | null => view()?.tabs.find((tab) => tab.kind === 'chat') ?? null;
+    const chatTab = (): Tab | null => {
+        const list = view();
+        return list?.tabs.find((tab) => tab.id === list.lastChat) ?? null;
+    };
     const active = (): Tab | null => {
         const list = view();
         return list?.tabs.find((tab) => tab.id === list.active) ?? null;
@@ -37,12 +40,18 @@ export function tabsCompat(window: PageWindow, openPage: PageOpener, shown: () =
         // `tabs.open`; `from` null or omitted: from the focused group's active tab. Resolves to the error, or null.
         open: async (
             history: string,
-            { at, preview, from }: { at?: string | null; preview?: boolean; from?: string | null } = {},
+            {
+                at,
+                preview,
+                new: separate,
+                from,
+            }: { at?: string | null; preview?: boolean; new?: boolean; from?: string | null } = {},
         ): Promise<string | null> => {
             const opened = await window.home.send('tabs.open', {
                 history,
                 ...(at === undefined ? {} : { at }),
                 ...(preview === undefined ? {} : { preview }),
+                ...(separate === undefined ? {} : { new: separate }),
                 ...(from === undefined || from === null ? {} : { from }),
             });
             if (!opened.ok) return opened.error;

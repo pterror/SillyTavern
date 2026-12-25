@@ -44,7 +44,6 @@ import {
     extraBooksOf,
     worldNames,
     openCharacterBook,
-    openChatLore,
 } from './scripts/world-links.js';
 import { character_world_link } from './scripts/character-world-link.js';
 import { cacheGroup } from './scripts/group-store.js';
@@ -107,7 +106,6 @@ import {
 } from './scripts/nai-settings.js';
 
 import {
-    createNewBookmark,
     initBookmarks,
     showBookmarksButtons,
 } from './scripts/bookmarks.js';
@@ -193,7 +191,7 @@ import {
 import { SERVER_OWNED, attachActions, onceStarted, registerCommands } from './scripts/new-ui-page.js';
 import { loader } from './scripts/action-loader.js';
 import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
-import { embedMessageFile, hideChatMessageRange, hasPendingFileAttachment, populateFileAttachment, isExternalMediaAllowed, isExternalMediaAllowedWith, creatorNotesStyleScope, warnExternalMediaBlocked, initChatUtilities, addDOMPurifyHooks, initMessageMediaVolume, showMediaLightbox, openExternalMediaOverridesDialog } from './scripts/chats.js';
+import { hasPendingFileAttachment, populateFileAttachment, isExternalMediaAllowed, isExternalMediaAllowedWith, creatorNotesStyleScope, warnExternalMediaBlocked, initChatUtilities, addDOMPurifyHooks, initMessageMediaVolume, showMediaLightbox } from './scripts/chats.js';
 import { arriveChatBox, chatBoxFollowEnd, chatBoxLeft, chatBoxMoveRejected, chatBoxText, focusChatBox, dropChatBoxChat, giveBackChatBoxText, initChatBox, moveChatBox, takeChatBoxPush, takeChatBoxText, writeChatBox } from './scripts/chat-box.js';
 import { endOwnerOf } from './scripts/chat-box-draft-owner.js';
 import { chatBoxSetup } from './scripts/message-text.js';
@@ -237,7 +235,7 @@ import { refreshViewState, takeViewState } from './scripts/view-state.js';
 import { PAGE_SETTINGS } from './scripts/page-setting-names.js';
 import { initDevices } from './scripts/devices.js';
 import { initFailedSends, keepFailedSend, recordSend, localSendKeys, clearStoredSends } from './scripts/failed-sends.js';
-import { hasItemizedPrompt, initItemizedPrompts, itemizedPrompts, showMessageItemization } from './scripts/itemized-prompts.js';
+import { hasItemizedPrompt, initItemizedPrompts, itemizedPrompts } from './scripts/itemized-prompts.js';
 import { getSystemMessageByType, initSystemMessages, sendSystemMessage, system_message_types } from './scripts/system-messages.js';
 import { event_types, eventSource } from './scripts/events.js';
 import { token, setToken, getRequestHeaders, setMacroContextHeader } from './scripts/request-headers.js';
@@ -335,7 +333,7 @@ export {
     isReplyGenerating,
 };
 import { compressRequest, setRequestCompressionConfig } from './scripts/request-compression.js';
-import { swipesOldPage, canJumpToSwipeForMessage, canOpenSwipePickerForMessage, initSwipePicker, openSwipes } from './scripts/swipes.js';
+import { swipesOldPage, canJumpToSwipeForMessage, canOpenSwipePickerForMessage, initSwipePicker } from './scripts/swipes.js';
 import { initRunningRounds, repliesOldPage } from './scripts/running-rounds.js';
 import { activationsOldPage, initLoreMarks, loreMarks, updateLoreMark } from './scripts/activations.js';
 import { chatLinkOverlay, takeChatLinks } from './scripts/chat-links.js';
@@ -1424,11 +1422,6 @@ async function firstLoadInit() {
         characterFields: characterFieldsUi(),
         groupLists: groupListsUi(() => { selected_button = 'characters'; select_rm_characters(); }),
         quietPrompt: prompt => generateQuietPrompt({ quietPrompt: prompt }),
-        currentChat: () => {
-            if (selected_group != null) return { group: String(selected_group) };
-            const avatar = getCurrentCharacter()?.avatar;
-            return typeof avatar === 'string' && avatar !== '' && chat.length > 0 ? { avatar } : null;
-        },
         swipes: swipesOldPage,
         activations: activationsOldPage,
         replies: repliesOldPage,
@@ -1450,15 +1443,6 @@ async function firstLoadInit() {
         },
     });
     registerPageCommands({
-        canOpenSwipes: canOpenSwipePickerForMessage,
-        openSwipes,
-        bookmark: createNewBookmark,
-        setIncluded: (mesId, include) => hideChatMessageRange(mesId, mesId, include),
-        attachFile: embedMessageFile,
-        hasPrompt: hasItemizedPrompt,
-        showPrompt: showMessageItemization,
-        openChatLore,
-        openChatMedia: openExternalMediaOverridesDialog,
         testMessage: testApiConnection,
         authorizeOpenRouter,
         browseFeatherlessModels,

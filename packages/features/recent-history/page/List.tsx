@@ -10,11 +10,8 @@ import type { Data, Text } from '@st/protocol/text';
 import type { Entry, ListView, Message } from '../protocol.ts';
 
 export type OldPage = {
-    // Shows the chat at `nodeId` in the chat tab; `where` `newTab`: kept there, not as a preview tab (a window holds one
-    // chat tab). Returns a failure reason, or null.
+    // Shows the chat at `nodeId`; `where` `newTab`: in a tab of its own. Returns a failure reason, or null.
     go(chat: Chat, nodeId: string, where: Where): Promise<string | null>;
-    // Called after a line of `chat` is deleted from recent history; the chat tab redraws it if shown.
-    lineDeleted(chat: Chat): void;
     // Resolved animated-thumbnails setting.
     animatedThumbnails(): boolean;
 };

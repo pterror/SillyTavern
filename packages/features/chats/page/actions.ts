@@ -300,19 +300,26 @@ export const chatAction = (id: string): ChatAction => {
     return found;
 };
 
-/** The row an action from a key or the palette is about. */
-export const rowFor = (page: ChatPage, { about }: ChatAction): Row | null => (about === 'chat' ? null : page.inUse());
+const rowFor = (page: ChatPage, { about }: ChatAction): Row | null => (about === 'chat' ? null : page.inUse());
 
-/** Runs `action` for its key with the keyboard at `place`; false when the key isn't the action's there. */
-export function runByKey(page: ChatPage, action: ChatAction, place: Place): boolean {
+/** Whether `action` can be done now by a key or the palette: on the message in use, or on the chat. */
+export const appliesHere = (page: ChatPage, action: ChatAction): boolean => action.applies(page, rowFor(page, action));
+
+/** Runs `action` where `appliesHere` says it can be; what goes wrong shows at the message, or for the chat. */
+export function runHere(page: ChatPage, action: ChatAction, place: Place = 'page'): void {
     const row = rowFor(page, action);
-    const isKeyed = action.keysIn?.(page, place) ?? place === 'page';
-    if (!isKeyed || !action.applies(page, row)) return false;
     page.attempt(row?.key ?? null, async () => {
         await action.run(page, row);
         // The editor the keyboard was in has closed.
         if (place === 'edit') page.boxFocus.focus();
     });
+}
+
+/** Runs `action` for its key with the keyboard at `place`; false when the key isn't the action's there. */
+export function runByKey(page: ChatPage, action: ChatAction, place: Place): boolean {
+    const isKeyed = action.keysIn?.(page, place) ?? place === 'page';
+    if (!isKeyed || !appliesHere(page, action)) return false;
+    runHere(page, action, place);
     return true;
 }
 

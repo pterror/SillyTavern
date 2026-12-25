@@ -21,10 +21,8 @@ type Props = {
     openPage: PageOpener;
     // Rendered by a group whose active tab is empty, or that has none; `from`: that empty tab, or null.
     launcher: (from: () => string | null) => JSX.Element;
-    // `chat`: the legacy chat body, shown only in the chat tab. `chatHome`: where it is parked while no drawn group
-    // holds the chat tab.
-    chat: HTMLElement;
-    chatHome: HTMLElement;
+    // Draws a chat tab's body.
+    chat: () => JSX.Element;
     // Called with the visible tabs whenever they change: each drawn group's active tab.
     inSight: (tabs: readonly Tab[]) => void;
 };
@@ -66,19 +64,6 @@ export function Layout(props: Props) {
     };
 
     createEffect(
-        () => {
-            const tab = view()?.tabs.find((each) => each.kind === 'chat');
-            return { slot: tab ? slotOf(tab) : undefined, shown: tab !== undefined && visible(tab) };
-        },
-        ({ slot, shown }) => {
-            // Append only when the parent changes: re-appending detaches it, and the browser then sends no `mouseout`
-            // for the element under the pointer, so a hover over the chat would never end.
-            const place = slot ?? props.chatHome;
-            if (props.chat.parentElement !== place) place.append(props.chat);
-            props.chat.hidden = !shown;
-        },
-    );
-    createEffect(
         () => view()?.tabs.filter((tab) => visible(tab) && slotOf(tab) !== undefined) ?? [],
         (tabs) => props.inSight(tabs),
     );
@@ -87,12 +72,6 @@ export function Layout(props: Props) {
         const now = view()?.tabs.find((each) => each.id === tab.id);
         if (now) props.model.keep(now);
     };
-    const chatTyped = () => {
-        const tab = view()?.tabs.find((each) => each.kind === 'chat');
-        if (tab) props.model.keep(tab);
-    };
-    props.chat.addEventListener('input', chatTyped);
-    onCleanup(() => props.chat.removeEventListener('input', chatTyped));
 
     const common = { model: props.model, animated: props.animated };
     // Pointer input in an unfocused group activates its tab, focusing the group.
@@ -302,6 +281,7 @@ export function Layout(props: Props) {
                     <PageTabs
                         tabs={() => list().tabs}
                         pages={props.pages}
+                        chat={props.chat}
                         window={props.window}
                         openPage={props.openPage}
                         slot={slotOf}

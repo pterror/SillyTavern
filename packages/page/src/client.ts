@@ -20,9 +20,8 @@ export type Client = {
     // Resolves once every key's newest value is answered, resending any the server rejected. True if all were taken.
     flush(): Promise<boolean>;
     view<T>(key: string): Accessor<T | undefined>;
-    // Call after `session()` changes: reopens every view in the new session. `chat`, a history's id, is sent first as
-    // `chat.open` or `chat.close`; if undefined, the server keeps its current chat.
-    sessionMoved: (chat?: string | null) => Promise<void>;
+    // Call after `session()` changes: reopens every view in the new session.
+    sessionMoved: () => Promise<void>;
     reread: (key: string) => Promise<void>;
     // Read version of the view; 0 until first read.
     version: (key: string) => number;
@@ -35,9 +34,8 @@ export type PageWindow = {
     client(session: string): Client;
     // Forgets the client of `session` (e.g. its tab closed); it is left out of later `window.sync` calls.
     release(session: string): void;
-    // Client whose session is re-read from `session()` on every request. `chat()`, a history's id, is sent with
-    // `window.sync`.
-    follow(session: () => string, chat: () => string | null): Client;
+    // Client whose session is re-read from `session()` on every request.
+    follow(session: () => string): Client;
     receive(push: ViewPush): void;
     // Call when connected to a server that knows nothing about the window. Sends `window.sync` (held hashes and open
     // views) before it returns, and resolves once the server has pushed what is missing.
@@ -288,19 +286,17 @@ export function createWindow({ act, home, nameStyleSheet }: WindowOptions): Page
     type Shown = {
         session: () => string;
         keys: Set<string>;
-        chat: (() => string | null) | null;
         moved: () => void;
     };
     const clients: Shown[] = [];
     const shownBy = new WeakMap<Client, Shown>();
 
     const sync = async () => {
-        const sessions: Record<string, { views: string[]; chat?: string | null }> = {};
+        const sessions: Record<string, { views: string[] }> = {};
         for (const each of clients) {
             const session = each.session();
             const into = (sessions[session] ??= { views: [] });
             into.views = [...new Set([...into.views, ...each.keys])];
-            if (each.chat) into.chat = each.chat();
         }
         const held: Record<string, string> = {};
         for (const [key, hash] of hashes) if (hash !== null) held[key] = hash;
@@ -313,9 +309,9 @@ export function createWindow({ act, home, nameStyleSheet }: WindowOptions): Page
         }
     };
 
-    const makeClient = (session: () => string, chat: (() => string | null) | null): Client => {
+    const makeClient = (session: () => string): Client => {
         const [moves, setMoves] = createSignal(0);
-        const mine: Shown = { session, keys: new Set(), chat, moved: () => setMoves((count) => count + 1) };
+        const mine: Shown = { session, keys: new Set(), moved: () => setMoves((count) => count + 1) };
         // `session()` is not reactive; reading `moves()` here reruns view accessors after `moved()`.
         const rootOf = (key: string) => {
             moves();
@@ -381,10 +377,8 @@ export function createWindow({ act, home, nameStyleSheet }: WindowOptions): Page
                 }
                 return () => (store[rootOf(key)] as { value?: T } | undefined)?.value;
             },
-            async sessionMoved(shownChat) {
+            async sessionMoved() {
                 mine.moved();
-                if (shownChat === null) await post(session(), 'chat.close', {});
-                else if (shownChat !== undefined) await post(session(), 'chat.open', { history: shownChat });
                 await Promise.all([...mine.keys].map(open));
             },
             reread: open,
@@ -394,7 +388,7 @@ export function createWindow({ act, home, nameStyleSheet }: WindowOptions): Page
         return client;
     };
 
-    const homeClient = makeClient(home, null);
+    const homeClient = makeClient(home);
     const others = new Map<string, Client>();
     return {
         home: homeClient,
@@ -402,7 +396,7 @@ export function createWindow({ act, home, nameStyleSheet }: WindowOptions): Page
             if (session === home()) return homeClient;
             let found = others.get(session);
             if (!found) {
-                found = makeClient(() => session, null);
+                found = makeClient(() => session);
                 others.set(session, found);
             }
             return found;
@@ -413,7 +407,7 @@ export function createWindow({ act, home, nameStyleSheet }: WindowOptions): Page
             others.delete(session);
             clients.splice(clients.indexOf(shownBy.get(found)!), 1);
         },
-        follow: (session, chat) => makeClient(session, chat),
+        follow: makeClient,
         receive,
         async reconnected() {
             for (const each of clients) each.moved();

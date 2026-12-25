@@ -78,7 +78,6 @@ function mount(first: ListView) {
                                 went.push([to.history, nodeId]);
                                 return null;
                             },
-                            lineDeleted: () => {},
                             animatedThumbnails: () => false,
                         },
                     }),

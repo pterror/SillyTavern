@@ -190,10 +190,7 @@ test('a window that missed a push tells the server what it holds and is brought 
 test("a view's version is reactive, and a following client shows the session it follows", async () => {
     const { page, home } = await connected();
     let session = home;
-    const follower = page.follow(
-        () => session,
-        () => null,
-    );
+    const follower = page.follow(() => session);
     const view = createRoot(() => follower.view<{ note: string }>('list'));
     const version = createRoot(() => createMemo(() => follower.version('list')));
     await settled();

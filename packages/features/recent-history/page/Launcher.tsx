@@ -20,13 +20,14 @@ const PAGE_OPEN = 'page.open.';
 
 type Asking = { kind: 'rename'; line: Line } | { kind: 'delete'; line: Line };
 
-// Empty-tab launcher, in the window's own session: new chat picker, key hints, the pages (`page.open.*` commands), and
-// recent history of all chats with pins. Picking a chat or a page opens it in the tab, or beside it (`Where`), through
-// `start` (a new chat with the character of that id), `old.go` and `openPage`, which open from the launcher's own tab
-// (the active one may be another group's) and resolve to the failure, or null. `openHistory` opens the Recent history
-// page there.
+// Empty-tab launcher, in the window's own session: pickers for a character to go on or start anew with, key hints, the
+// pages (`page.open.*` commands), and recent history of all chats with pins. Picking a chat or a page opens it in the
+// tab, or beside it (`Where`), through `lastPoint` and `start` (the last point and a new chat with the character of that
+// id), `old.go` and `openPage`, which open from the launcher's own tab (the active one may be another group's) and
+// resolve to the failure, or null. `openHistory` opens the Recent history page there.
 export function Launcher(props: {
     old: OldPage;
+    lastPoint: (character: string) => Promise<string | null>;
     start: (character: string) => Promise<string | null>;
     openPage: (page: string, where: Where) => Promise<string | null>;
     openHistory: () => void;
@@ -72,8 +73,8 @@ export function Launcher(props: {
         const rejected = await props.openPage(command.slice(PAGE_OPEN.length), where);
         if (rejected !== null) throw text`${rejected as Data}`;
     };
-    const start = async (character: string) => {
-        const rejected = await props.start(character);
+    const opening = (open: (character: string) => Promise<string | null>) => async (character: string) => {
+        const rejected = await open(character);
         if (rejected !== null) throw text`${rejected as Data}`;
     };
     const place = (line: Line) => ({ history: line.chat.history, at: line.message.nodeId });
@@ -107,7 +108,14 @@ export function Launcher(props: {
 
     return (
         <Stack>
-            <NewChat onPick={start} />
+            <CharacterPicker
+                label={text`Go to the last point with a character…`}
+                onPick={opening((character) => props.lastPoint(character))}
+            />
+            <CharacterPicker
+                label={text`New chat with a character…`}
+                onPick={opening((character) => props.start(character))}
+            />
             <Show when={hints().length > 0}>
                 <Facts facts={hints()} />
             </Show>
@@ -158,10 +166,8 @@ export function Launcher(props: {
                                     icon="delete"
                                     tone="danger"
                                     onPress={async () => {
-                                        const line = now().line;
-                                        await send('messages.delete', { ...lineEnd(line), what: 'line' });
+                                        await send('messages.delete', { ...lineEnd(now().line), what: 'line' });
                                         setAsking(null);
-                                        props.old.lineDeleted(line.chat);
                                     }}
                                 />,
                                 <Button
@@ -209,7 +215,7 @@ function RenameLine(props: { line: Line; onDone: () => void; rename: (name: stri
 }
 
 // Characters, searched by the server as typed. `onPick` gets the chosen one's id.
-function NewChat(props: { onPick: (character: string) => Promise<void> }) {
+function CharacterPicker(props: { label: Text; onPick: (character: string) => Promise<void> }) {
     const { client } = useTab();
     const found = client.view<FoundView>(FOUND_VIEW);
     const source = {
@@ -222,7 +228,8 @@ function NewChat(props: { onPick: (character: string) => Promise<void> }) {
     };
     return (
         <Picker
-            label={text`New chat with a character…`}
+            label={props.label}
+            placeholder={props.label}
             options={source}
             value={null}
             onChange={async (id) => {

@@ -1,14 +1,15 @@
 import { start } from '/ui/entry.js';
 import { newUi, newUiStarted, setNewUi } from './new-ui-page.js';
 import { act, attachNewPage, followChatTab, homeSession, sessionHeaderValue } from './tab-session.js';
-import { translate } from './i18n.js';
+import { t, translate } from './i18n.js';
 import { isText, textString } from '../../packages/protocol/src/text.js';
 import { recentHistoryOldPage } from './recent-history.js';
 import { attributeMessagesToPersona } from './personas.js';
 import { adjustCrop } from './popup.js';
-import { ensureImageFormatSupported } from './utils.js';
+import { copyText, ensureImageFormatSupported } from './utils.js';
 import { countWithConnection } from './tokenizers.js';
-import { clearOpenChat, mayLeaveChat, openChatOwner, uncoverSheld } from '../script.js';
+import { getRequestHeaders, uncoverSheld } from '../script.js';
+import { shouldSendOnEnter } from './RossAscends-mods.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { forgetViewSession } from './view-state.js';
 import { charactersPage } from './characters-page.js';
@@ -24,18 +25,27 @@ let oldSession = null;
 
 /** @type {import('/ui/entry.js').StartOptions['tabs']} */
 const tabsOldPage = {
-    mayClose: () => mayLeaveChat(),
     failed: message => toastr.warning(message),
     shown: uncoverSheld,
-    chatTabChanged(session) {
+    chatTabChanged() {
         const now = sessionHeaderValue();
         if (now === oldSession) return;
         oldSession = now;
-        if (session === null && openChatOwner()) void clearOpenChat();
         if (newUiStarted()) void newUi().oldSessionMoved();
     },
     released: session => forgetViewSession(session),
 };
+
+/** @type {import('/ui/entry.js').StartOptions['chats']['query']} */
+async function query(type, payload) {
+    try {
+        const response = await fetch(`/api/ui/${type}`, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(payload) });
+        return await response.json();
+    } catch (error) {
+        console.error(`query ${type} failed:`, error);
+        return { ok: false, error: t`The server couldn't be reached.` };
+    }
+}
 
 /**
  * One-time migration of OLD_PINS_KEY pins to the server; the key is removed once the server accepts them.
@@ -62,9 +72,9 @@ function takeOldPins(started) {
 }
 
 /**
- * @param {{ messages: ReturnType<typeof import('./chat-text/message-drawing.js').messageDrawing>, presets: import('/ui/entry.js').StartOptions['presets'], quietPrompt: (prompt: string) => Promise<string>, currentChat: () => ({ avatar: string } | { group: string } | null), alternatives: import('/ui/entry.js').StartOptions['swipes'], activations: import('/ui/entry.js').StartOptions['activations'], replies: import('/ui/entry.js').StartOptions['replies'], worldbuilding: import('/ui/entry.js').StartOptions['worldbuilding'], groupLists: import('/ui/entry.js').StartOptions['groupLists'], characterTags: import('/ui/entry.js').StartOptions['characterTags'], tagManager: import('/ui/entry.js').StartOptions['tagManager'], characterFields: import('/ui/entry.js').StartOptions['characterFields'], currentCharacter: () => string | null }} options
+ * @param {{ messages: ReturnType<typeof import('./chat-text/message-drawing.js').messageDrawing>, presets: import('/ui/entry.js').StartOptions['presets'], quietPrompt: (prompt: string) => Promise<string>,alternatives: import('/ui/entry.js').StartOptions['swipes'], activations: import('/ui/entry.js').StartOptions['activations'], replies: import('/ui/entry.js').StartOptions['replies'], worldbuilding: import('/ui/entry.js').StartOptions['worldbuilding'], groupLists: import('/ui/entry.js').StartOptions['groupLists'], characterTags: import('/ui/entry.js').StartOptions['characterTags'], tagManager: import('/ui/entry.js').StartOptions['tagManager'], characterFields: import('/ui/entry.js').StartOptions['characterFields'], currentCharacter: () => string | null }} options
  */
-export function startNewUi({ messages, quietPrompt, currentChat, swipes, activations, replies, worldbuilding, currentCharacter, presets, groupLists, characterTags, tagManager, characterFields }) {
+export function startNewUi({ messages, quietPrompt, swipes, activations, replies, worldbuilding, currentCharacter, presets, groupLists, characterTags, tagManager, characterFields }) {
     if (newUiStarted()) return newUi();
     const element = (/** @type {string} */ id) => {
         const found = document.getElementById(id);
@@ -90,7 +100,7 @@ export function startNewUi({ messages, quietPrompt, currentChat, swipes, activat
         characterEditor: characterEditorPage,
         t: (text, key) => (isText(text) ? textString(text, { translate: (textKey) => translate(textKey) }) : translate(text, key ?? null)),
         quietPrompt,
-        currentChat,
+        chats: { query, copy: copyText, sendsOnEnter: shouldSendOnEnter, suggesting: messages.suggesting },
         swipes,
         userText(host, voice) {
             const message = messageVoiceOf(voice);
@@ -133,7 +143,6 @@ export function startNewUi({ messages, quietPrompt, currentChat, swipes, activat
             home: element('home_tab'),
             pageTabs: element('page_tabs'),
             chat: element('chat_tab'),
-            optionsButton: element('options_button'),
         },
     });
     oldSession = sessionHeaderValue();
