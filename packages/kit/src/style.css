@@ -908,6 +908,11 @@
         min-block-size: 0;
     }
 
+    /* The unseen tooltips of the last row's buttons would make it scroll, and focus there would move it all up. */
+    [data-kit='stack']:has(> [data-kit='feed'][data-follows]) {
+        overflow: clip;
+    }
+
     [data-kit='feed'] [data-part='heading'] {
         display: flex;
         flex-wrap: wrap;
