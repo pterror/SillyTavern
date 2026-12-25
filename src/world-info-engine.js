@@ -2734,6 +2734,44 @@ export class WorldInfoEngine {
     }
 
     /**
+     * A lorebook as a card's `character_book`.
+     * @param {bigint} id
+     * @returns {Promise<Record<string, unknown> | undefined>} undefined if it is gone
+     */
+    async cardBook(id) {
+        const s = await this.stored(id, false);
+        return s.entity ? this.assemble(s, false) : undefined;
+    }
+
+    /**
+     * Makes a new lorebook of a card's `character_book`.
+     * @param {Record<string, unknown>} book
+     * @param {string} name the first free one like it is used
+     * @param {(id: bigint, records: object[]) => Promise<void>} commit has to commit `records`, with what belongs with them
+     * @param {Actor | null} [actor]
+     * @returns {Promise<{ book: bigint, name: string, unreachableLoops: UnreachableLoop[] }>}
+     */
+    async addCardBook(book, name, commit, actor = null) {
+        const data = { ...book, entries: (await import('./world-info/candidate-resolution.js')).convertCharacterBook(/** @type {any} */ (book)).entries };
+        for (let n = 1; ; n++) {
+            const free = n === 1 ? name : `${name} ${n}`;
+            const key = bookKey(free);
+            const made = await this.lane([key], async () => {
+                const [found] = await this.lib.ids(TYPE.book, [key]);
+                if (found !== null && (await this.exists(free))) return null;
+                const id = found ?? this.lib.nextId++;
+                /** @type {object[]} */
+                const keyed = [];
+                const records = await this.bookRecords(id, found === null ? null : await this.stored(found, true), { ...data, name: free }, { world: true }, await this.stamper(actor, keyed));
+                if (found === null) records.unshift({ kind: 'entityCreate', entity: id, type: TYPE.book, key, added: Date.now() });
+                await commit(id, [...keyed, ...records]);
+                return { book: id, name: free, unreachableLoops: await this.unreachableLoops(id, records) };
+            });
+            if (made) return made;
+        }
+    }
+
+    /**
      * @param {bigint} owner
      * @param {string} slot
      */

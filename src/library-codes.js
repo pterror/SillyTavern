@@ -61,9 +61,14 @@ export const LISTS_FIELD = '\u0001lists';
 export const LISTS = Object.freeze({ characters: 'characters', personas: 'personas' });
 
 /**
- * @param {string} name
+ * Whether a character's `field` is the app's own: card writes preserve it and cards never carry it.
+ * @param {number | string} field
  */
-export const convertedFileKey = name => `converted.characters.${name}`;
+export const isOwnField = field => typeof field === 'string'
+    && (field.startsWith(STATEMENT_PREFIX) || [NAME_STYLE_FIELD, TAG_USES_FIELD, TAG_ORDER_FIELD, LISTS_FIELD].includes(field));
+
+// History field, text: the image the user gave it, as the `TYPE.userImage` key of a file under `user/images`.
+export const HISTORY_PICTURE_FIELD = 50;
 
 export const KEPT_ITEMIZATION_FILES = 'itemized prompts.kept';
 
