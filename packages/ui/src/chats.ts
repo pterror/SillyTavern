@@ -110,12 +110,12 @@ export function chatOpening(options: { home: Client; old: OldChats; open: TabsCo
         shown();
         return null;
     };
-    /** Goes to the last point with a character; without one, starts a chat. */
+    /** Goes to the last point with a character, with only them if there is one; without any, to their start. */
     const lastPoint = async (character: string, how: OpenedHow = {}): Promise<string | null> => {
-        const found = await old.query('states.of', { character, limit: 1 });
+        const found = await old.query('states.last', { character });
         if (!found.ok) return found.error;
-        const [last] = (found.value as { states: Listed[] }).states;
-        if (last === undefined) return start([{ character }], how);
+        const last = found.value as Listed | null;
+        if (last === null) return start([{ character }], how);
         return open(last.history, { ...how, at: last.at });
     };
     /** Imports the messages of files the user chooses, and goes to the end of the last. */

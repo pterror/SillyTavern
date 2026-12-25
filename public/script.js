@@ -9852,10 +9852,6 @@ jQuery(async function () {
         create: event => openNewCharacter(event),
         import: () => $('#character_import_file').trigger('click'),
         externalImport: importFromExternalUrls,
-        newGroup() {
-            selected_button = 'group_chats';
-            select_group_chats(null, false);
-        },
         tags: onViewTagsListClick,
     });
 

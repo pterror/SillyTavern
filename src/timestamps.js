@@ -30,3 +30,18 @@ export function parseTimestamp(timestamp) {
     const parsed = Date.parse(timestamp);
     return Number.isFinite(parsed) ? parsed : 0;
 }
+
+// Before any chat with a character could have been kept; what gives an earlier date isn't one, like a time in seconds.
+const EARLIEST_SENT = Date.UTC(2020, 0, 1);
+const DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * @param {unknown} sendDate a message's `send_date`
+ * @param {number} now
+ * @returns {number|null} when the message was sent; null where that can't be read or can't be so
+ */
+export function sentAt(sendDate, now) {
+    const time = parseTimestamp(sendDate);
+    // A day ahead, since some forms of the date leave out the time zone.
+    return time >= EARLIEST_SENT && time <= now + DAY ? time : null;
+}

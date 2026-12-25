@@ -18,6 +18,8 @@ export type OldPage = {
     openGreetings(character: string, name: Data): void;
     // Opens the character's usage stats in that page's tab. Resolves to why it didn't, or null.
     openUsageStats(character: string): Promise<string | null>;
+    // Opens everything the character is or was in. Resolves to why it didn't, or null.
+    openHistory(character: string): Promise<string | null>;
     // Pins the character in the legacy page while its editor is open; call the returned function to release it. `ready`:
     // told once that page has read it, which `picture` needs.
     hold(character: string, ready: () => void): () => void;

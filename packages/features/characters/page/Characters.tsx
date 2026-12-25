@@ -20,7 +20,7 @@ export type Hosts = {
 export type Mounted = { shown(): void; toggleGrid(): void; dispose(): void };
 
 // Header buttons; `OldPage.run` performs them.
-export type Action = 'create' | 'import' | 'externalImport' | 'newGroup' | 'tags';
+export type Action = 'create' | 'import' | 'externalImport' | 'tags';
 
 export type OldPage = {
     // Draws a list bound to the session's view settings (`character_list/…`) into `hosts`. `root` receives the bulk
@@ -38,7 +38,6 @@ const ACTIONS: { action: Action; icon: string; label: string }[] = [
     { action: 'create', icon: 'fa-user-plus', label: 'Create New Character' },
     { action: 'import', icon: 'fa-file-import', label: 'Import Character from File' },
     { action: 'externalImport', icon: 'fa-cloud-arrow-down', label: 'Import content from external URL' },
-    { action: 'newGroup', icon: 'fa-users-gear', label: 'Create New Chat Group' },
     { action: 'tags', icon: 'fa-tags', label: 'View all tags' },
 ];
 

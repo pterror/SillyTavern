@@ -23,7 +23,8 @@ export type Message = {
     text: Data;
     name: Data;
     role: 'user' | 'assistant' | 'system';
-    date: string | number | null;
+    // Unix time in ms.
+    date: number | null;
 };
 
 export type Bookmark = { id: string; name: Data };
@@ -46,9 +47,12 @@ export type Ends = { states: State[]; more: boolean };
 // `of`: the tab's choice. Defaults to `line` if the tab acted for is somewhere, else `all`; always `all` when not acting
 // on a chat tab. `pinned`: only with `all`; the account's pinned states, most recently pinned first, excluded from
 // `entries`. `ends`: those of each expanded group, by entry id. `bound`: the tab acts for a chat tab. `chatOpen`: that
-// tab is somewhere.
+// tab is somewhere. `search`: only lines whose text or bookmark's name has it, each an entry of its own; in `all`, whole
+// words only. `character`: with `all`, only what they are or were in. Neither goes with `pinned`.
 export type ListView = {
     of: Of;
+    search: string;
+    character: Character | null;
     pinned: State[];
     entries: Entry[];
     ends: Record<string, Ends>;
@@ -67,7 +71,12 @@ const place = v.object({ history: entityId, at: v.nullable(messageId) });
 export type Place = v.InferOutput<typeof place>;
 
 export const actions = {
-    'recentHistory.open': v.object({ of: v.picklist(OF) }),
+    // `character` null: everybody's. What is left out stays as it is.
+    'recentHistory.open': v.object({
+        of: v.optional(v.picklist(OF)),
+        search: v.optional(v.string()),
+        character: v.optional(v.nullable(entityId)),
+    }),
     'recentHistory.more': v.object({}),
     'recentHistory.expand': v.object({ id: entryId, open: v.boolean() }),
     'recentHistory.moreEnds': v.object({ id: entryId }),

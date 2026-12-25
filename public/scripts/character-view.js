@@ -5,7 +5,6 @@
  * @property {{ include: string[], exclude: string[], mode?: 'and'|'or' }} tags
  * @property {boolean|undefined} fav
  * @property {Record<string, { min?: number, max?: number }>} [ranges]
- * @property {boolean|undefined} group
  * @property {CharacterViewSort} sort
  * @property {string} folderCase 'none', or the id of the closed folder shown
  */
@@ -37,8 +36,6 @@ export const SEARCH_FIELDS = Object.freeze({
     example: Object.freeze([]),
     notes: Object.freeze([]),
     creator: Object.freeze(['from', 'by', 'author']),
-    member: Object.freeze(['members']),
-    id: Object.freeze([]),
 });
 
 /** @type {Map<string, string>} */
@@ -108,7 +105,6 @@ export function viewToQueryState(view, { includeGroups = false } = {}) {
         randomSeed: view.sort.field === 'random' ? view.sort.seed : undefined,
         sortTie: view.sort.field === 'search' ? view.sort.tie : undefined,
         includeGroups,
-        group: view.group,
         folder: view.folderCase,
     };
 }
@@ -168,7 +164,6 @@ function viewKey(view) {
         mode: tagMode(view.tags),
         ranges: cleanRanges(view.ranges) ?? null,
         fav: view.fav ?? null,
-        group: view.group ?? null,
         sort: view.sort,
         folderCase: view.folderCase,
     };

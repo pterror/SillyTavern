@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import path from 'node:path';
-import { CommandLineParser } from './src/command-line.js';
+import { PACKAGES_PROBLEM, configuredPort, isPackageMissing, serveProblem } from './src/start-problem.js';
 import { serverDirectory } from './src/server-directory.js';
 
 console.log(`Node version: ${process.version}. Running in ${process.env.NODE_ENV} environment. Server directory: ${serverDirectory}`);
@@ -14,7 +14,20 @@ if (!process.features.typescript) {
 // seconds per socket when the resolver doesn't answer; @reflink/reflink calls it when it first loads.
 process.report.excludeNetwork = true;
 
+/**
+ * Shows on the page that packages are missing, if that is what `error` says, and throws it otherwise.
+ * @param {Error} error
+ * @returns {Promise<never>}
+ */
+function stopWithoutPackages(error) {
+    if (!isPackageMissing(error)) throw error;
+    console.error(`${PACKAGES_PROBLEM.title}: ${error.message}\n${PACKAGES_PROBLEM.steps.slice(1).join('\n')}`);
+    serveProblem({ ...PACKAGES_PROBLEM, details: error.message }, configuredPort(process.argv));
+    return new Promise(() => {});
+}
+
 // config.yaml will be set when parsing command line arguments
+const { CommandLineParser } = await import('./src/command-line.js').catch(stopWithoutPackages);
 const cliArgs = new CommandLineParser().parse(process.argv);
 // Absolute, as the chdir below would read a relative one: an account's `directories.root` is then the same string as
 // the resolved root its store reports (`onUserStoreOpened`), so what keys a folder by its path string (model lists,
@@ -24,7 +37,7 @@ globalThis.COMMAND_LINE_ARGS = cliArgs;
 process.chdir(serverDirectory);
 
 try {
-    await import('./src/server-main.js');
+    await import('./src/server-main.js').catch(stopWithoutPackages);
 } catch (error) {
     console.error('A critical error has occurred while starting the server:', error);
 }

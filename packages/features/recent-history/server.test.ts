@@ -2,7 +2,7 @@ import { expect, test } from 'vite-plus/test';
 import { FOUND_VIEW, VIEW } from './protocol.ts';
 import type { Entry, FoundView, ListView, Of, State } from './protocol.ts';
 import { ENDS_PAGE, PAGE, PREVIEW, previewOf, recentHistoryFeature } from './server.ts';
-import type { Ports } from './server.ts';
+import type { Asked, Ports } from './server.ts';
 import type { ActionContext, ActionResult, User } from '@st/server-ui';
 import type { Chat } from '@st/protocol';
 import { data } from '@st/protocol/test-data';
@@ -31,23 +31,27 @@ const listed = (n: number, others = 0): Entry => ({
 /** `others`: of the second entry. */
 function stand(total: number, others = 0) {
     const reads: { of: Of; before: string | null }[] = [];
+    const asked: Asked[] = [];
     const pins = new Set<string>();
     const all = Array.from({ length: total }, (_, i) => listed(i, i === 1 ? others : 0));
     const ports: Ports = {
-        entries: async (context, of, before, limit) => {
+        entries: async (context, what, before, limit) => {
+            const { of } = what;
+            asked.push(what);
             reads.push({ of, before });
             if (of === 'line' && context.chat === null) return null;
             const from = before === null ? 0 : Number(before);
             const to = Math.min(all.length, from + limit);
             return { entries: all.slice(from, to), next: to < all.length ? String(to) : null };
         },
-        ends: async (_context, entry, before, limit) => {
+        ends: async (_context, entry, _character, before, limit) => {
             expect(entry).toBe('g1');
             const from = before === null ? 0 : Number(before);
             const to = Math.min(others + 1, from + limit);
             const states = Array.from({ length: to - from }, (_, i) => state(from + i === 0 ? 1 : 1000 + from + i));
             return { states, next: to <= others ? String(to) : null };
         },
+        character: async (_user, id) => ({ id, name: data('Ivy') }),
         pinned: async () => [...pins].reverse().map((nodeId) => state(Number(nodeId.slice(1)))),
         pin: async (_context, place, pinned) => {
             if (place.at === null || place.at === 'gone') return 'There is no such message.';
@@ -73,7 +77,7 @@ function stand(total: number, others = 0) {
     const last = async (somewhere: boolean | null = true) =>
         feature.views[VIEW]!(context(somewhere)) as Promise<ListView>;
     const found = async () => feature.views[FOUND_VIEW]!(context(true)) as Promise<FoundView>;
-    return { act, last, found, reads, pins };
+    return { act, last, found, reads, asked, pins };
 }
 
 test('fetches entries a page at a time in order', async () => {
@@ -173,4 +177,21 @@ test('a row shows the start of a long message, cut at a word, and a short one wh
     expect(cut.length).toBeGreaterThan(PREVIEW - 'word '.length);
     const unbroken = 'x'.repeat(PREVIEW - 1) + '😀'.repeat(4);
     expect(previewOf(data(unbroken))).toBe(`${'x'.repeat(PREVIEW - 1)}…`);
+});
+
+test('a search and a character narrow the list, without pins, and stay when switching between here and everything', async () => {
+    const { act, last, asked, pins } = stand(3);
+    await act('recentHistory.open', { of: 'all' });
+    pins.add('n1');
+    await act('recentHistory.open', { search: ' ferry ', character: '1' });
+    const view = await last();
+    expect(asked.at(-1)).toEqual({ of: 'all', search: 'ferry', character: '1' });
+    expect(view).toMatchObject({ search: ' ferry ', character: { id: '1', name: 'Ivy' }, pinned: [] });
+    expect(view.entries).toHaveLength(3);
+    await act('recentHistory.open', { of: 'line' });
+    expect((await last()).character).toBeNull();
+    expect(asked.at(-1)).toEqual({ of: 'line', search: 'ferry', character: null });
+    await act('recentHistory.open', { of: 'all', search: '' });
+    await last();
+    expect(asked.at(-1)).toEqual({ of: 'all', search: '', character: '1' });
 });

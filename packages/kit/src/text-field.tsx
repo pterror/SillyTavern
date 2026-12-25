@@ -56,7 +56,8 @@ export function TextField(props: TextFieldProps): JSX.Element {
                             return kind() === 'secret' ? 'off' : null;
                         },
                         get placeholder() {
-                            return props.placeholder === undefined ? null : string(props.placeholder);
+                            const shown = props.placeholder ?? (kind() === 'search' ? props.label : undefined);
+                            return shown === undefined ? null : string(shown);
                         },
                         get label() {
                             return control.name() ?? null;

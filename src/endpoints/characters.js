@@ -1743,7 +1743,7 @@ async function runQuery(request, body) {
         sortField: relevance ? tie?.field : sort.field,
         sortOrder: relevance ? tie?.order : sort.order,
         seed: relevance ? tieSeed : seed,
-        personas: !lists.includes('characters') && lists.includes('personas'),
+        within,
     });
 
     const result = leadEndsPage && !includeTotal && !includeHidden ? { rows: [], hashRows: [] } : await lib.query({

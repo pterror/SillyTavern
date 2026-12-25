@@ -26,7 +26,6 @@ const row = (id: string, name: string): Row => ({
     filename: '',
     position: 0,
     count: '',
-    members: [],
     tags: [],
 });
 function mount() {
@@ -81,7 +80,7 @@ test('updates rows from a new response without losing bulk selection', async () 
 
 test('sends intents for row activation and keyboard selection', async () => {
     const s = mount();
-    await s.show([row('a.png', 'First'), { ...row('group', 'Group'), type: 'group' }]);
+    await s.show([row('a.png', 'First'), { ...row('folder', 'Folder'), type: 'folder' }]);
     const first = s.host.querySelector<HTMLElement>('[data-avatar="a.png"]')!;
     first.click();
     await vi.waitFor(() => expect(s.actionPorts.activate).toHaveBeenCalledWith('character', 'a.png', false));
@@ -95,7 +94,7 @@ test('sends intents for row activation and keyboard selection', async () => {
     expect(s.actionPorts.activate).toHaveBeenLastCalledWith('character', 'a.png', true);
     s.actions.show({ selecting: true, selected: ['a.png'], count: 1, approximate: false, all: false });
     s.actionPorts.activate.mockClear();
-    s.host.querySelector<HTMLElement>('.group_select')!.click();
+    s.host.querySelector<HTMLElement>('.bogus_folder_select')!.click();
     expect(s.actionPorts.activate).not.toHaveBeenCalled();
     first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true }));
     expect(s.actionPorts.toggle).toHaveBeenCalledWith('a.png', 0, true);
@@ -105,25 +104,18 @@ test('sends intents for row activation and keyboard selection', async () => {
     expect(s.actionPorts.toggle).toHaveBeenLastCalledWith('a.png', 0, false);
 });
 
-test('shows a damaged character and group in their place, offering nothing', async () => {
+test('shows a damaged character in its place, offering nothing', async () => {
     const s = mount();
     await s.show([
         row('a.png', 'First'),
         { ...row('b.png', 'Second'), description: '', damaged: true },
-        { ...row('g', 'Group'), type: 'group', damaged: true },
         row('c.png', 'Third'),
     ]);
     const rows = [...s.host.querySelectorAll<HTMLElement>('.entity_block')];
-    expect(rows.map((one) => one.querySelector('.ch_name')?.textContent)).toEqual([
-        'First',
-        'Second',
-        'Group',
-        'Third',
-    ]);
+    expect(rows.map((one) => one.querySelector('.ch_name')?.textContent)).toEqual(['First', 'Second', 'Third']);
     expect(rows[1]!.querySelector('.ch_description')?.textContent).toBe("This character is damaged and can't be read.");
-    expect(rows[2]!.querySelector('.ch_description')?.textContent).toBe("This group is damaged and can't be read.");
     expect(rows[1]!.querySelector('img')).toBeNull();
-    for (const damaged of rows.slice(1, 3)) {
+    for (const damaged of rows.slice(1, 2)) {
         damaged.click();
         damaged.dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true }));
         damaged.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
@@ -132,7 +124,7 @@ test('shows a damaged character and group in their place, offering nothing', asy
     expect(s.actionPorts.activate).not.toHaveBeenCalled();
     expect(s.actionPorts.mode).not.toHaveBeenCalled();
     s.actions.show({ selecting: true, selected: ['a.png'], count: 1, approximate: false, all: false });
-    expect(rows.map((one) => one.querySelector('input[type=checkbox]') !== null)).toEqual([true, false, false, true]);
+    expect(rows.map((one) => one.querySelector('input[type=checkbox]') !== null)).toEqual([true, false, true]);
     rows[1]!.click();
     expect(s.actionPorts.toggle).not.toHaveBeenCalled();
 });
@@ -224,33 +216,21 @@ test('shows the chosen creator subtitle even when the card has no version', asyn
     expect(subtitle.textContent).toBe('v2');
 });
 
-test('draws a folder with members as a group collage, and keeps the icon for an empty folder', async () => {
+test('draws a folder as a collage of its characters, and an empty one as an icon', async () => {
     const s = mount();
     const folder = (entity: string, images?: string[]): Row => ({
         ...row(entity, entity),
         id: `folder:${entity}`,
         type: 'folder',
         image: '',
-        ...(images ? { groupAvatar: { images, custom: false } } : {}),
+        ...(images ? { collage: images } : {}),
     });
-    await s.show([
-        folder('filled', ['/a.png', '/b.png']),
-        folder('empty'),
-        {
-            ...row('g', 'Group'),
-            id: 'group:g',
-            type: 'group',
-            image: '',
-            groupAvatar: { images: ['/a.png', '/b.png'], custom: false },
-        },
-    ]);
+    await s.show([folder('filled', ['/a.png', '/b.png']), folder('empty')]);
     const avatarOf = (selector: string) => s.host.querySelector(selector)!.querySelector('.avatar')!;
-    for (const selector of ['[data-folder-case="filled"]', '[data-grid="g"]']) {
-        const avatar = avatarOf(selector);
-        expect(avatar.className).toBe('avatar avatar_collage collage_2');
-        expect([...avatar.querySelectorAll('img')].map((img) => img.getAttribute('src'))).toEqual(['/a.png', '/b.png']);
-        expect(avatar.querySelector('.bogus_folder_icon')).toBeNull();
-    }
+    const avatar = avatarOf('[data-folder-case="filled"]');
+    expect(avatar.className).toBe('avatar avatar_collage collage_2');
+    expect([...avatar.querySelectorAll('img')].map((img) => img.getAttribute('src'))).toEqual(['/a.png', '/b.png']);
+    expect(avatar.querySelector('.bogus_folder_icon')).toBeNull();
     expect(avatarOf('[data-folder-case="empty"]').querySelector('.bogus_folder_icon.fa-folder-closed')).not.toBeNull();
     expect(avatarOf('[data-folder-case="empty"]').querySelector('img')).toBeNull();
 });

@@ -95,6 +95,7 @@ function mount(
         fieldTab: () => ({ get: () => fieldTab, set: () => {}, watch: () => () => {}, refresh: async () => {} }),
         openGreetings: vi.fn(),
         openUsageStats: async () => null,
+        openHistory: async () => null,
         hold: () => () => {},
         cardCounts: () => new Promise((done) => asked.push(() => done(counted()))),
         contextSize: () => 8192,

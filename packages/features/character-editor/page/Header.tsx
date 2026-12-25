@@ -109,10 +109,12 @@ export function Header(props: {
     const now = () => card()?.card;
     const linked = () => worldOf(now());
     const picture = () => (props.shot, actions.picture(props.editing.character));
-    const stats = async () => {
-        const error = await props.editing.old.openUsageStats(props.editing.character);
+    const opening = (open: (character: string) => Promise<string | null>) => async () => {
+        const error = await open(props.editing.character);
         if (error !== null) throw text`Not opened: ${error as Data}`;
     };
+    const stats = opening((character) => props.editing.old.openUsageStats(character));
+    const history = opening((character) => props.editing.old.openHistory(character));
     return (
         <Row>
             <Avatar label={text`Image`} of={picture()} animated={props.editing.old.animated()} />
@@ -163,6 +165,12 @@ export function Header(props: {
                             const name = linked();
                             if (name !== null) actions.openWorld(name);
                         }}
+                    />
+                    <Button
+                        label={text`Show everything with this character`}
+                        icon="history"
+                        iconOnly
+                        onPress={history}
                     />
                     <Button label={text`Usage stats`} icon="stats" iconOnly onPress={stats} />
                 </Row>

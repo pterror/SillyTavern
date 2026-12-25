@@ -1,6 +1,7 @@
 import { Show, createEffect, createMemo, createSignal } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Combobox } from '@pterror/interact-solid/2/combobox';
+import { comboboxBindings } from '@pterror/interact-widgets';
 import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 import { Button } from './button.tsx';
@@ -22,6 +23,26 @@ type Loaded =
     | { readonly state: 'ready'; readonly options: readonly PickerOption[] };
 
 const ROW_HEIGHT = 32;
+// As a list button's: a click on the field shows the options too, not only typing or a key.
+const BINDINGS = [
+    {
+        ...comboboxBindings,
+        bindings: [
+            {
+                anyModifiers: false,
+                command: 'show',
+                id: 'click',
+                keys: [],
+                mouse: ['Click:up'],
+                pad: [],
+                typing: false,
+                unless: ['open'],
+                when: [],
+            },
+            ...comboboxBindings.bindings,
+        ],
+    },
+] as const;
 // The id of the option standing for what is typed; no option's id holds a NUL.
 const TYPED = '\u0000typed';
 // What the person typed, and a value no option has, are theirs: drawn as data, never translated.
@@ -171,6 +192,7 @@ export function Picker(props: PickerProps): JSX.Element {
             </Show>
             <span data-part="entry" onKeyDown={removeLast}>
                 <Combobox
+                    bindings={BINDINGS}
                     {...{
                         get items() {
                             return items();

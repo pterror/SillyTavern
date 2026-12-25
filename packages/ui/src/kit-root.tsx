@@ -3,6 +3,7 @@ import { KitProvider, SyntaxProvider } from '@st/kit/host';
 import type { Kit, Syntaxes } from '@st/kit/host';
 import kitStyle from '@st/kit/style.css?inline';
 import type { Commands } from '@st/page/commands';
+import { PersonaPicker } from '@st/personas/page';
 import type { Text } from '@st/protocol/text';
 import { fromWire } from '@st/protocol/text-wire';
 import { EditorsProvider, TokenPreviewProvider } from '@st/settings/page';
@@ -15,7 +16,7 @@ import type { TokenPreview } from '@st/settings/tokens';
 // TODO: each syntax's highlighting and suggestions (prompt macros first); until then they edit as plain text.
 const SYNTAXES: Syntaxes = { prompt: {}, json: {}, css: {}, yaml: {}, grammar: {}, tokens: {} };
 
-// No editor is on the kit yet, so the settings they edit aren't on the settings pages.
+// Those without one on the kit aren't on the settings pages.
 const EDITORS: Editors = {
     prompts: null,
     'prompt-order': null,
@@ -27,6 +28,7 @@ const EDITORS: Editors = {
     toolbar: null,
     'macro-colors': null,
     'auto-continue': null,
+    'pick:personas': PersonaPicker,
 };
 
 /** The kit's context from old code's translator and command registry. */

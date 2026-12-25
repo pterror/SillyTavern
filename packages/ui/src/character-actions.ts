@@ -8,49 +8,69 @@ import type { chatOpening } from './chats.ts';
 
 export type OpenedHow = { from?: string | null; preview?: boolean; new?: boolean };
 
-/** Something one can do with a character, named by its id wherever it is offered. */
+/** Something one can do with characters, named by its id wherever it is offered. */
 export type CharacterAction = {
     readonly id: string;
+    /** With one character. */
     readonly label: Text;
     readonly icon: IconName;
-    /** `character`: its id. Resolves to the failure, or null. */
-    readonly run: (character: string, how?: OpenedHow) => Promise<string | null>;
+    /** `characters`: their ids, in order; only the first is used unless `several`. Resolves to the failure, or null. */
+    readonly run: (characters: readonly string[], how?: OpenedHow) => Promise<string | null>;
+    readonly several: boolean;
 };
 
 export function characterActions(
     opening: ReturnType<typeof chatOpening>,
-    remove: (character: string) => Promise<string | null>,
+    history: (character: string, how?: OpenedHow) => Promise<string | null>,
+    remove: (characters: string[]) => Promise<string | null>,
 ) {
     const all = [
         {
             id: 'character.lastPoint',
             label: text`Go to the last point with this character`,
             icon: 'history',
-            run: opening.lastPoint,
+            several: false,
+            run: ([character], how) => opening.lastPoint(character!, how),
         },
         {
-            id: 'character.newChat',
+            id: 'character.history',
+            label: text`Show everything with this character`,
+            icon: 'search',
+            several: false,
+            run: ([character], how) => history(character!, how),
+        },
+        {
+            id: 'states.begin',
             label: text`Start with this character`,
             icon: 'add',
-            run: (character, how) => opening.start([{ character }], how),
+            several: true,
+            run: (characters, how) =>
+                opening.start(
+                    characters.map((character) => ({ character })),
+                    how,
+                ),
         },
         {
             id: 'character.importMessages',
             label: text`Import messages with this character…`,
             icon: 'page',
-            run: (character, how) => opening.importMessages({ character }, how),
+            several: false,
+            run: ([character], how) => opening.importMessages({ character: character! }, how),
         },
         {
             id: 'character.delete',
             label: text`Delete this character`,
             icon: 'delete',
-            run: remove,
+            several: true,
+            run: (characters) => remove([...characters]),
         },
     ] as const satisfies readonly CharacterAction[];
     return {
         all: all as readonly CharacterAction[],
-        run(id: (typeof all)[number]['id'], character: string, how?: OpenedHow) {
-            return all.find((action) => action.id === id)!.run(character, how);
+        /** `characters`: an id, or several where the action takes several. */
+        run(id: (typeof all)[number]['id'], characters: string | readonly string[], how?: OpenedHow) {
+            const ids = typeof characters === 'string' ? [characters] : characters;
+            return all.find((action) => action.id === id)!.run(ids, how);
         },
     };
 }
@@ -83,7 +103,7 @@ export function characterCommands(options: {
         run: () => {
             const character = inUse();
             if (character === null) return false;
-            void run(character).then((failure) => {
+            void run([character]).then((failure) => {
                 if (failure !== null) failed(failure);
             });
             return true;

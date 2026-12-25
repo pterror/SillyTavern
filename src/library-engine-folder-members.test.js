@@ -49,6 +49,8 @@ test('folder members are the folder\'s first characters in the list\'s sort, rea
     ]);
     assert.deepEqual(rows[0].members.map(m => m.id), rows[0].members.map(m => String(ids.get(m.avatar))));
 
+    assert.deepEqual(rows.map(r => r.count), [5, 3, 3, 0, 0]);
+
     const desc = [{ id: 'late', name: 'late' }];
     await lib.withFolderMembers(desc, { sortField: 'name', sortOrder: 'desc' });
     assert.deepEqual(desc[0].members.map(m => m.avatar), ['Zed.png', 'Yan.png', 'Xia.png', 'Wu.png']);

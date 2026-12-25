@@ -709,7 +709,6 @@ function makeGroupList(kind) {
         label: members ? t`a group's members` : t`the characters to add to a group`,
         // Sorted so reordering members doesn't change the query.
         scope: () => (members ? { ids: [...editorMembers()].sort() } : { excludeIds: [...editorMembers()] }),
-        groups: false,
         folders: !members,
         sorts: members ? [MEMBER_ORDER] : [],
         nameStyles: CANDIDATE_NAME_STYLES,

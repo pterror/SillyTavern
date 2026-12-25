@@ -21,8 +21,8 @@ const SCAN_BATCH = 200;
 const COUNT_CAP = 20_000;
 
 /**
- * `members`: the folder's first characters in the list's sort (`LibraryEngine.withFolderMembers`), for a collage.
- * @typedef {{ id: string, name: string, thing?: string, count: number, countApprox: boolean, open?: true, members?: { id: string, avatar: string, thumbnail: string | null, thumbnail_still?: string }[] }} FolderRow
+ * `LibraryEngine.withFolderMembers` adds `count`, `countApprox` and `members`, the folder's first characters in the list's sort, for a collage.
+ * @typedef {{ id: string, name: string, thing?: string, count?: number, countApprox?: boolean, open?: true, members?: { id: string, avatar: string, thumbnail: string | null, thumbnail_still?: string }[] }} FolderRow
  * @typedef {{ id: string, name: string, thing: string }} ShownFolder the folder a folder case lists
  */
 
@@ -44,7 +44,6 @@ async function scanFolders(lib, { order, after, skip, take }) {
         const tagPage = await lib.tags.query({
             sort: order,
             folders: true,
-            counts: take > rows.length,
             pageSize: Math.min(rowsNeeded, SCAN_BATCH),
             cursor,
         });
@@ -58,8 +57,6 @@ async function scanFolders(lib, { order, after, skip, take }) {
                 id: String(row.id),
                 name: String(row.name ?? ''),
                 ...(row.thing === undefined ? {} : { thing: String(row.thing) }),
-                count: Number(tagPage.counts?.[row.id] ?? 0),
-                countApprox: Boolean(tagPage.approximate?.includes(row.id)),
                 ...(row.folder_type === 'OPEN' ? { open: /** @type {const} */ (true) } : {}),
             });
         }

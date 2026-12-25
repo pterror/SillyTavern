@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 
 import { textEdit } from './text-edit.js';
+import { sentAt } from './timestamps.js';
 import { baseOf, draftAfterSend, mergeDraft } from './draft-merge.js';
 import { META, TOP, appendSpeaker, decodeMessage, encodeMessage, messageRecords, speakerIdOf, withoutSpeakerFlags } from './chat-codec.js';
 import { linkedLorebook, startOf } from './held.js';
@@ -3144,7 +3145,9 @@ export class ChatEngine {
                     const content = await authoredContent(null, parent === null ? asStart(given) : given, null);
                     const under = parent;
                     const { id: sid } = await placing.add(under, await this.identityOf(content, produced), async () => {
-                        const time = now + written++;
+                        // Lists go by this time, so it is when the message was sent, where that is known.
+                        const time = sentAt(content.send_date, now) ?? now + written;
+                        written++;
                         const id = await this.newMessageRecords(records, tree, under, content, {
                             time,
                             session: null,
@@ -3704,14 +3707,20 @@ export class ChatEngine {
      * @param {string} p.search
      * @param {string} [p.after] previous page's `next`
      * @param {number} p.limit about how many
+     * @param {bigint} [p.character] only what they are or were in
      * @param {boolean} [p.bookmarksOnly]
      * @returns {Promise<{ rows: ListRow[], next: string | null }>} a page can be empty and have a next one
      */
-    async searchAll({ search, after, limit, bookmarksOnly = false }) {
+    async searchAll({ search, after, limit, character, bookmarksOnly = false }) {
         const clauses = searchClauses(search);
         const [place, within] = after === undefined ? [] : after.split('/');
         /** @type {ListRow[]} */
         const rows = [];
+        const isWanted = async (/** @type {{ message: bigint | null }} */ { message: at }, /** @type {bigint} */ tree) => {
+            if (character === undefined) return true;
+            const { characters } = await this.store.chatQuery('who', { tree, ...(at === null ? {} : { at }) });
+            return characters.some((/** @type {{ character: bigint }} */ each) => each.character === character);
+        };
         const searchIn = async (/** @type {bigint} */ tree, /** @type {bigint[] | null} */ from) => {
             const page = await this.store.chatSearchList({
                 tree,
@@ -3720,22 +3729,40 @@ export class ChatEngine {
                 bookmarksOnly,
                 ...(from === null ? {} : { after: from }),
             });
-            rows.push(...(await this.foundRows(tree, page.hits)));
+            const wanted = await Promise.all(page.hits.map((/** @type {any} */ hit) => isWanted(hit, tree)));
+            rows.push(...(await this.foundRows(tree, page.hits.filter((/** @type {any} */ _, /** @type {number} */ i) => wanted[i]))));
             return page.more ? listCursor(page.next) : null;
         };
-        let before = place === undefined ? null : cursorOf(place);
-        if (before !== null && within) {
-            const next = await searchIn(before[1], cursorOf(within));
+        const reached = place === undefined ? null : cursorOf(place);
+        if (reached !== null && within) {
+            const next = await searchIn(reached[1], cursorOf(within));
             if (next !== null) return { rows, next: `${place}/${next}` };
         }
+        // A character's list can't say which row of a history is its first one there, so it is read from its beginning.
+        /** @type {Set<bigint>} */
+        const seen = new Set();
+        const isFirst = async (/** @type {EngineRow} */ { tree, cursor }) => {
+            if (character !== undefined) {
+                if (seen.has(tree)) return false;
+                seen.add(tree);
+                return reached === null || isAfter(cursor, reached);
+            }
+            const [latest] = await this.store.chatQuery('ends', { tree, limit: 1 });
+            return listCursor(latest?.cursor ?? []) === listCursor(cursor);
+        };
+        let before = character === undefined ? reached : null;
         for (let searched = 0; searched < SEARCHED_AT_ONCE && rows.length < limit;) {
             const page = /** @type {EngineRow[]} */ (
-                await this.store.chatQuery('ends', { limit: 64, ...(before === null ? {} : { before }) })
+                await this.store.chatQuery('ends', {
+                    limit: 64,
+                    ...(character === undefined ? {} : { character }),
+                    ...(before === null ? {} : { before }),
+                })
             );
-            for (const { tree, cursor } of page) {
+            for (const row of page) {
+                const { tree, cursor } = row;
                 before = cursor;
-                const [latest] = await this.store.chatQuery('ends', { tree, limit: 1 });
-                if (listCursor(latest?.cursor ?? []) !== listCursor(cursor)) continue;
+                if (!(await isFirst(row))) continue;
                 searched++;
                 const next = await searchIn(tree, null);
                 if (next !== null) return { rows, next: `${listCursor(cursor)}/${next}` };
@@ -4163,6 +4190,16 @@ export class ChatEngine {
 const SEARCHED_AT_ONCE = 500;
 
 const listCursor = (/** @type {bigint[]} */ key) => key.join(':');
+
+/**
+ * Whether row `key` comes after row `other` in a list.
+ * @param {bigint[]} key
+ * @param {bigint[]} other
+ */
+const isAfter = (key, other) => {
+    const at = key.findIndex((part, i) => part !== other[i]);
+    return at >= 0 && key[at] < other[at];
+};
 
 /**
  * @param {string} text from `listCursor`

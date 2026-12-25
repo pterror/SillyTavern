@@ -43,13 +43,12 @@ export {
 
 /** `SavedTagFilters` field holding each actionable filter's state. */
 const ACTIONABLE_FILTER_FIELDS = Object.freeze({
-    GROUP: 'groups',
     FAV: 'favorites',
 });
 
 /**
  * A list's tag filters as stored in its `tag_filters` view setting.
- * @typedef {{ selected: string[], excluded: string[], favorites?: 'SELECTED' | 'EXCLUDED', groups?: 'SELECTED' | 'EXCLUDED' }} SavedTagFilters
+ * @typedef {{ selected: string[], excluded: string[], favorites?: 'SELECTED' | 'EXCLUDED' }} SavedTagFilters
  */
 
 /**
@@ -161,7 +160,6 @@ export const tag_sort_mode = {
 
 const ACTIONABLE_TAGS = {
     FAV: { id: '1', sort_order: 1, name: 'Show only favorites', icon: 'fa-solid fa-star', class: 'filterByFavorites' },
-    GROUP: { id: '0', sort_order: 2, name: 'Show only groups', icon: 'fa-solid fa-users', class: 'filterByGroups' },
     VIEW: { id: '2', sort_order: 4, name: 'Manage tags', icon: 'fa-solid fa-gear', class: 'manageTags' },
     HINT: { id: '3', sort_order: 5, name: 'Show Tag List', icon: 'fa-solid fa-tags', class: 'showTagList' },
     UNFILTER: { id: '5', sort_order: 6, name: 'Clear all filters', icon: 'fa-solid fa-filter-circle-xmark', class: 'clearAllFilters' },
@@ -177,7 +175,6 @@ function getTagIdToFilterType() {
     if (TAG_ID_TO_FILTER_TYPE === null) {
         TAG_ID_TO_FILTER_TYPE = new Map([
             [ACTIONABLE_TAGS.FAV.id, FILTER_TYPES.FAV],
-            [ACTIONABLE_TAGS.GROUP.id, FILTER_TYPES.GROUP],
         ]);
     }
     return TAG_ID_TO_FILTER_TYPE;
@@ -2141,7 +2138,6 @@ function loadFilterStatesForContext(filterHelper) {
     if (!store) return;
     const saved = savedTagFilters(store);
     if (saved.favorites) filterHelper.setFilterData(FILTER_TYPES.FAV, saved.favorites, true);
-    if (saved.groups) filterHelper.setFilterData(FILTER_TYPES.GROUP, saved.groups, true);
 
     const tagFilterData = filterHelper.getFilterData(FILTER_TYPES.TAG);
     for (const id of saved.selected) if (!tagFilterData.selected.includes(id)) tagFilterData.selected.push(id);
@@ -2445,7 +2441,7 @@ export function printListTagFilters(list) {
     const ui = list.ui();
     if (!ui) return;
     showTagBar(ui.controls, list.filter, {
-        actions: Object.values(ACTIONABLE_TAGS).filter(tag => list.groups || tag !== ACTIONABLE_TAGS.GROUP),
+        actions: Object.values(ACTIONABLE_TAGS),
         visible: list.tagBarShown(), expanded: list.tagBar.expanded, folders: getOpenBogusFolders(list.filter),
     });
 }
@@ -2463,7 +2459,7 @@ function showTagBar(controls, filterHelper, { actions, visible, expanded, folder
     const tail = usedTagBar.failedAt || savedFilterTagFetch.failedAt ? 'failed'
         : (moreToRead || (!expanded && used.length > USED_TAG_BAR_FIRST)) ? 'more' : null;
     const actionTags = [...actions, ...Object.values(InListActionable)];
-    const filtering = [ACTIONABLE_TAGS.FAV, ACTIONABLE_TAGS.GROUP];
+    const filtering = [ACTIONABLE_TAGS.FAV];
     controls.showTags({
         tags: [...actionTags, ...tagsToDisplay].map(tag => ({ id: String(tag.id), name: String(tag.name), thing: tag.thing,
             icon: tag.icon ?? '', className: tag.class ?? '', title: tag.title ?? '', action: actionTags.includes(tag),
@@ -2507,12 +2503,11 @@ export function characterTagFilterUi(list) {
             } else if (id === ACTIONABLE_TAGS.UNFILTER.id) {
                 saveTagFilters(store(), { selected: [], excluded: [] });
                 const tagMode = list.getView().tags.mode;
-                list.setView({ text: '', conditions: [], tags: { include: [], exclude: [], mode: tagMode }, fav: undefined, group: undefined });
-            } else if (id === ACTIONABLE_TAGS.FAV.id || id === ACTIONABLE_TAGS.GROUP.id) {
-                const [type, field] = id === ACTIONABLE_TAGS.FAV.id ? [FILTER_TYPES.FAV, ACTIONABLE_FILTER_FIELDS.FAV] : [FILTER_TYPES.GROUP, ACTIONABLE_FILTER_FIELDS.GROUP];
-                const state = nextFilterState(helper.getFilterData(type));
-                saveActionableFilterState(store(), field, state);
-                list.setFilterFromUser(type, state);
+                list.setView({ text: '', conditions: [], tags: { include: [], exclude: [], mode: tagMode }, fav: undefined });
+            } else if (id === ACTIONABLE_TAGS.FAV.id) {
+                const state = nextFilterState(helper.getFilterData(FILTER_TYPES.FAV));
+                saveActionableFilterState(store(), ACTIONABLE_FILTER_FIELDS.FAV, state);
+                list.setFilterFromUser(FILTER_TYPES.FAV, state);
             } else {
                 const data = helper.getFilterData(FILTER_TYPES.TAG);
                 const state = nextFilterState(determineTagFilterState(helper, { id }, false));

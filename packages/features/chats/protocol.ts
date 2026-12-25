@@ -203,6 +203,8 @@ export const queries = {
     'chats.who': v.object(place),
     // The ends of lines the character is or was in, or played, the last used first; `before` as given back as `next`.
     'states.of': v.object({ character: id, before: v.optional(v.string()), limit: limit(200) }),
+    // Of those ends, the last used where only the character is present, else the last used of all; null without any.
+    'states.last': v.object({ character: id }),
     // In the order asked for.
     'states.info': v.object({
         states: v.pipe(v.array(v.object(place)), v.maxLength(200)),

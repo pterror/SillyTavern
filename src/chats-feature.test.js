@@ -242,7 +242,7 @@ async function begun(/** @type {string} */ id, /** @type {string} */ text) {
 
 const recent = async () => {
     const context = /** @type {any} */ ({ user: { handle: 'u', directories }, chat: null });
-    return /** @type {any} */ (await recentHistoryPorts.entries(context, 'all', null, 100)).entries;
+    return /** @type {any} */ (await recentHistoryPorts.entries(context, { of: 'all', search: '', character: null }, null, 100)).entries;
 };
 
 test('a setting or note given to a start others began from is only for the line one is on, unless it is said to be for all', async () => {
@@ -403,6 +403,28 @@ test('a start with a note or unsent text is listed, and is where going to the ch
     assert.ok(
         (await recent()).some((/** @type {any} */ e) => e.chat.history === t.history && e.message.nodeId === null),
     );
+});
+
+test('going to a character leads to the last line with only them, else to the last one', async () => {
+    const [ivy, max] = [await character('Ivy'), await character('Moe')];
+    const t = tab();
+    const said = async (/** @type {string | null} */ after, /** @type {string} */ text) =>
+        (await t.act('messages.add', { history: t.history, after, messages: [{ text }] })).messages[0];
+    const last = async (/** @type {string} */ of) => (await t.ask('states.last', { character: of }))?.at;
+    assert.equal(await last(ivy), undefined);
+    await t.act('chats.start', { people: [{ character: ivy }, { character: max }] });
+    const both = await said(null, 'Hello both');
+    assert.equal(await last(ivy), both);
+    await t.act('chats.start', only(ivy));
+    const first = await said(null, 'Only you');
+    const alone = await said(first, 'Still');
+    await said(first, 'Another way');
+    const joined = await said(first, 'And now Max');
+    await t.act('chats.join', { history: t.history, at: joined, character: max });
+    await said(joined, 'Hello');
+    assert.notEqual(await last(ivy), alone);
+    assert.equal((await t.ask('chats.present', { history: t.history, at: await last(ivy) })).length, 1);
+    assert.equal(await last(max), (await t.ask('states.of', { character: max, limit: 1 })).states[0].at);
 });
 
 test('lists have the ends, grouped by where they split, wherever tabs are, and agree', async () => {

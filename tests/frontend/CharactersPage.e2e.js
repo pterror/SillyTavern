@@ -133,7 +133,7 @@ test.describe('Characters page', () => {
         await expect(rightTabs(page)).toHaveCount(1);
         await expect(rightTabs(page).first()).toContainText('Characters');
         // characters.* header commands are available while the page is shown.
-        const ids = ['create', 'import', 'externalImport', 'newGroup', 'tags', 'search', 'grid'].map(id => `characters.${id}`);
+        const ids = ['create', 'import', 'externalImport', 'tags', 'search', 'grid'].map(id => `characters.${id}`);
         expect(await page.evaluate(async (ids) => {
             const { newUi } = await import('/scripts/new-ui-page.js');
             const available = new Set(newUi().commands.available().map(command => command.id));

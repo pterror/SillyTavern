@@ -54,7 +54,7 @@ const splitText = (entry: Entry): Text | null => {
 
 /**
  * Pinned states, then entries, in a treegrid: an entry with other endings expands into them, loaded in pages. Opening a
- * row goes there; more entries load as the end comes into view. `actions`: a row's actions besides opening
+ * row goes there; more of both load as their end comes into view. `actions`: a row's actions besides opening
  * it.
  */
 export function History(props: {
@@ -113,10 +113,20 @@ export function History(props: {
             ...(ends.more ? [`more:${entry.id}`] : []),
         ];
     };
+    const askingFor = new Set<string>();
+    const moreOf = async ({ id }: Entry) => {
+        if (askingFor.has(id)) return;
+        askingFor.add(id);
+        try {
+            await send('recentHistory.moreEnds', { id });
+        } finally {
+            askingFor.delete(id);
+        }
+    };
     const row = (id: string): TreeRow => {
         const at = shown().rows.get(id);
         if (at === undefined) return { title: text`` };
-        if ('more' in at) return { title: text`Show more` };
+        if ('more' in at) return { title: text`Show more`, onSeen: () => void moreOf(at.more) };
         const { line, entry } = at;
         const { chat, message } = line;
         const title =
@@ -166,7 +176,7 @@ export function History(props: {
                 const at = shown().rows.get(id);
                 if (at === undefined) return;
                 if ('more' in at) {
-                    await send('recentHistory.moreEnds', { id: at.more.id });
+                    await moreOf(at.more);
                     return;
                 }
                 const rejected = await props.old.go(at.line.chat, at.line.message.nodeId, where);

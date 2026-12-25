@@ -182,7 +182,10 @@ export type CheckboxProps = {
     disabled?: boolean | undefined;
     onChange: OnChange<boolean>;
 };
-/** `onConfirm`: Enter in the field, once what it holds is committed (a search's "go to the first match"). */
+/**
+ * `onConfirm`: Enter in the field, once what it holds is committed (a search's "go to the first match").
+ * `placeholder`: of a `search` it defaults to the label.
+ */
 export type TextFieldProps = {
     label?: Text | undefined;
     kind?: 'text' | 'search' | 'secret' | undefined;
@@ -352,6 +355,8 @@ export type StatusProps = {
     tone: StatusTone;
     text: Text;
     action?: { label: Text; onPress: () => PromiseLike<unknown> | void } | undefined;
+    /** For what is only offered for a while: called 30 s after it was drawn, not while the pointer or focus is on it. */
+    onExpire?: (() => void) | undefined;
 };
 export type HelpProps = { about: Text; text: Text };
 export type NoteProps = { text: Text };
@@ -415,7 +420,8 @@ export type PictureGridProps = {
 /**
  * A row of a `TreeGrid`: `title` names it; `picture` (an `Avatar`) before it, `meta` (a `DateTime`) at its end, and
  * `text` a line under it, clamped. `current`: marked as what is shown now. `children`: given, the row is a branch of
- * those rows (as loaded so far), shown while it is expanded.
+ * those rows (as loaded so far), shown while it is expanded. `onSeen` runs when the row comes into view, and again when
+ * the rows change while it is.
  */
 export type TreeRow = {
     readonly title: Text;
@@ -424,6 +430,7 @@ export type TreeRow = {
     readonly text?: Text | undefined;
     readonly current?: boolean | undefined;
     readonly children?: readonly string[] | undefined;
+    readonly onSeen?: (() => void) | undefined;
 };
 /**
  * Rows in a tree, each a row of cells (interact's treegrid), only those near the view drawn. A press or Enter on a

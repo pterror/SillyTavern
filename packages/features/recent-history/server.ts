@@ -1,26 +1,32 @@
 import { actions, FOUND_VIEW, OF, VIEW } from './protocol.ts';
 import type { Character, Ends, Entry, FoundView, ListView, Message, Of, Place, State } from './protocol.ts';
 import * as v from 'valibot';
+import { entityId } from '@st/protocol';
 import { defineFeature, entity, sessionState } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
 import type { Data } from '@st/protocol/text';
 
+// `search`: '' for none. `character`: its id, null with `line`.
+export type Asked = { of: Of; search: string; character: string | null };
+
 export type Ports = {
     // One page of entries, latest first; `before` is the previous page's `next`. null when `of` is `line` and the tab is
-    // nowhere.
+    // nowhere. With `search` a page can repeat an entry.
     entries(
         context: ViewContext,
-        of: Of,
+        asked: Asked,
         before: string | null,
         limit: number,
     ): Promise<{ entries: Entry[]; next: string | null } | null>;
-    // One page of an entry's ends, latest first, including the shown one.
+    // One page of an entry's ends, latest first, including the shown one; of those `character` is or was in, if given.
     ends(
         context: ViewContext,
         entry: string,
+        character: string | null,
         before: string | null,
         limit: number,
     ): Promise<{ states: State[]; next: string | null }>;
+    character(user: User, id: string): Promise<Character | null>;
     // The account's pinned states, most recently pinned first, without those that are deleted or in the recycle bin.
     pinned(context: ViewContext): Promise<State[]>;
     // Returns a refusal reason, or null on success.
@@ -58,6 +64,8 @@ const pageCount = v.pipe(v.number(), v.integer(), v.minValue(1));
 // query; null while closed.
 const tabState = v.object({
     of: v.nullable(v.picklist(OF)),
+    search: v.optional(v.string(), ''),
+    character: v.optional(v.nullable(entityId), null),
     pages: pageCount,
     expanded: v.record(v.string(), pageCount),
     finding: v.nullable(v.object({ query: v.string() })),
@@ -65,7 +73,7 @@ const tabState = v.object({
 
 type History = v.InferOutput<typeof tabState>;
 
-const fresh = (of: Of | null): History => ({ of, pages: 1, expanded: {}, finding: null });
+const fresh: History = { of: null, search: '', character: null, pages: 1, expanded: {}, finding: null };
 
 // A page acting on a chat tab has `actsFor` set to that tab's session. The window's own session (an empty tab's
 // launcher) and pages acting on no chat tab act for themselves and have no chat.
@@ -76,18 +84,23 @@ const ofIn = (history: History, context: ViewContext): Of =>
 
 export function recentHistoryFeature(ports: Ports) {
     const histories = sessionState('recentHistory', tabState);
-    const historyOf = ({ session }: ViewContext): History => histories.get(session) ?? fresh(null);
+    const historyOf = ({ session }: ViewContext): History => histories.get(session) ?? fresh;
     const change = (context: ViewContext, edit: (history: History) => History) => {
         histories.set(context.session, edit(historyOf(context)));
     };
 
     // Entries and pins are entities, so the window holds each once and updates send only changed ones.
 
-    const endsOf = async (context: ViewContext, entry: Entry, pages: number): Promise<Ends> => {
+    const endsOf = async (
+        context: ViewContext,
+        entry: Entry,
+        character: string | null,
+        pages: number,
+    ): Promise<Ends> => {
         const states: State[] = [];
         let before: string | null = null;
         for (let page = 0; page < pages; page++) {
-            const read = await ports.ends(context, entry.id, before, ENDS_PAGE);
+            const read = await ports.ends(context, entry.id, character, before, ENDS_PAGE);
             states.push(...read.states.filter((each) => stateId(each) !== stateId(entry)).map(previewed));
             before = read.next;
             if (before === null) break;
@@ -99,27 +112,42 @@ export function recentHistoryFeature(ports: Ports) {
         const history = historyOf(context);
         const chatOpen = context.chat !== null;
         const of = ofIn(history, context);
-        const pinned = (of === 'all' ? await ports.pinned(context) : []).map((each) =>
-            entity(`recentHistory.pinned:${stateId(each)}`, previewed(each)),
-        );
+        const search = history.search.trim();
+        const id = of === 'all' ? history.character : null;
+        const isWhole = of === 'all' && search === '' && id === null;
+        const [character, pins] = await Promise.all([
+            id === null ? null : ports.character(context.user, id),
+            isWhole ? ports.pinned(context) : [],
+        ]);
+        const pinned = pins.map((each) => entity(`recentHistory.pinned:${stateId(each)}`, previewed(each)));
         const pinnedIds = new Set(pinned.map(stateId));
-        const entries: Entry[] = [];
+        const entries = new Map<string, Entry>();
         const ends: Record<string, Ends> = {};
         let before: string | null = null;
         for (let page = 0; page < history.pages; page++) {
-            const entryPage = await ports.entries(context, of, before, PAGE);
+            const entryPage = await ports.entries(context, { of, search, character: id }, before, PAGE);
             if (entryPage === null) break;
             for (const entry of entryPage.entries) {
                 // One with others stays, or they couldn't be reached.
                 if (entry.others === 0 && pinnedIds.has(stateId(entry))) continue;
-                entries.push(entity(`recentHistory.entry:${entry.id}`, previewed(entry)));
+                entries.set(entry.id, entity(`recentHistory.entry:${entry.id}`, previewed(entry)));
                 const pages = entry.others === 0 ? undefined : history.expanded[entry.id];
-                if (pages !== undefined) ends[entry.id] = await endsOf(context, entry, pages);
+                if (pages !== undefined) ends[entry.id] = await endsOf(context, entry, id, pages);
             }
             before = entryPage.next;
             if (before === null) break;
         }
-        return { of, pinned, entries, ends, more: before !== null, bound: boundIn(context), chatOpen };
+        return {
+            of,
+            search: history.search,
+            character: id === null ? null : (character ?? { id, name: '' as Data }),
+            pinned,
+            entries: [...entries.values()],
+            ends,
+            more: before !== null,
+            bound: boundIn(context),
+            chatOpen,
+        };
     };
 
     const readFound = async (context: ViewContext): Promise<FoundView> => {
@@ -136,14 +164,15 @@ export function recentHistoryFeature(ports: Ports) {
         views: { [VIEW]: readList, [FOUND_VIEW]: readFound },
         state: histories,
         actions: {
-            'recentHistory.open': async (context, { of }) => {
-                if (of === 'line' && !boundIn(context))
+            'recentHistory.open': async (context, asked) => {
+                if (asked.of === 'line' && !boundIn(context))
                     return { rejected: 'This page is for no tab with messages.', changed: [VIEW] };
-                change(context, (before) =>
-                    ofIn(before, context) === of
-                        ? { ...before, of, pages: 1 }
-                        : { ...fresh(of), finding: before.finding },
-                );
+                change(context, (before) => {
+                    const { of = ofIn(before, context), search = before.search, character = before.character } = asked;
+                    const isSame =
+                        of === ofIn(before, context) && search === before.search && character === before.character;
+                    return { ...before, of, search, character, pages: 1, expanded: isSame ? before.expanded : {} };
+                });
                 return { changed: [VIEW], opensViews: [VIEW] };
             },
             'recentHistory.more': async (context) => {

@@ -8,7 +8,6 @@ function view(overrides = {}) {
         conditions: [],
         tags: { include: [], exclude: [] },
         fav: undefined,
-        group: undefined,
         sort: { field: 'name', order: 'asc' },
         folderCase: 'none',
         ...overrides,
@@ -20,7 +19,6 @@ describe('character-view.js', () => {
         expect(canonicalSearchField('by')).toBe('creator');
         expect(canonicalSearchField('Author')).toBe('creator');
         expect(canonicalSearchField('desc')).toBe('description');
-        expect(canonicalSearchField('members')).toBe('member');
         expect(canonicalSearchField('http')).toBeNull();
     });
 
@@ -57,7 +55,6 @@ describe('character-view.js', () => {
             conditions: [{ field: 'creator', op: 'contains', value: 'alice' }],
             tags: { include: ['t1'], exclude: ['t2'] },
             fav: true,
-            group: false,
             sort: { field: 'date_added', order: 'desc' },
         }), { includeGroups: true });
         expect(state).toEqual({
@@ -71,7 +68,6 @@ describe('character-view.js', () => {
             sortOrder: 'desc',
             randomSeed: undefined,
             includeGroups: true,
-            group: false,
             folder: 'none',
         });
         expect(viewToQueryState(view({ sort: { field: 'random', order: 'asc', seed: 42 } })).randomSeed).toBe(42);

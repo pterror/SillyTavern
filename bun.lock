@@ -453,6 +453,7 @@
       "name": "@st/kit",
       "dependencies": {
         "@pterror/interact-solid": "catalog:",
+        "@pterror/interact-widgets": "catalog:",
         "@solidjs/web": "2.0.0",
         "@st/protocol": "workspace:*",
         "solid-js": "2.0.0",

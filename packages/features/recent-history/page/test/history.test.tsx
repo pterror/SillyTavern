@@ -103,6 +103,8 @@ function mount(first: ListView) {
 
 const LIST: ListView = {
     of: 'line',
+    search: '',
+    character: null,
     pinned: [],
     entries: [entry('a', 'now here'), entry('b', 'branched', 1)],
     ends: {},

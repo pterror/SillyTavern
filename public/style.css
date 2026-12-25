@@ -3015,10 +3015,6 @@ input[type=search]:focus::-webkit-search-cancel-button {
     display: none;
 }
 
-.ch_avatar_url {
-    font-style: italic;
-}
-
 .bogus_folder_select .avatar,
 .character_select .avatar {
     align-self: center;
@@ -3039,9 +3035,8 @@ input[type=search]:focus::-webkit-search-cancel-button {
     align-items: flex-start;
 }
 
-/*applies to both groups and solos chars in the char list*/
-.characters-page-rows .character_select_container,
-.characters-page-rows .group_select_container {
+
+.characters-page-rows .character_select_container {
     position: relative;
 }
 

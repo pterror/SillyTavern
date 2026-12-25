@@ -153,7 +153,7 @@ export const characterEditorPage = {
         get defaultImage() { return default_avatar; },
         create: made => createNewCharacter(made),
         async talk(character) {
-            const failure = await newUi().characterActions('character.newChat', character);
+            const failure = await newUi().characterActions('states.begin', character);
             if (failure !== null) toastr.error(failure);
         },
     },

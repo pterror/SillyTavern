@@ -34,15 +34,28 @@ function writeDist(distDir, name, data) {
     fs.renameSync(tmp, path.join(distDir, name));
 }
 
+/** So many builds besides the one in use stay, so that going back to an earlier version needs no network or cargo. */
+const KEPT_BUILDS = 5;
+
 /**
+ * Marks `file` as used now, and removes the builds used longest ago.
  * @param {string} distDir
- * @param {string} key
+ * @param {string} file
  */
-function removeOtherHashes(distDir, key) {
-    for (const name of fs.readdirSync(distDir)) {
-        const match = /^st-engine-([0-9a-f]{16})-/.exec(name);
-        if (match && match[1] !== key) fs.rmSync(path.join(distDir, name));
+function keepLatest(distDir, file) {
+    try {
+        fs.utimesSync(file, new Date(), new Date());
+    } catch (error) {
+        // The app's folder may be read-only.
+        if (!['EROFS', 'EACCES', 'EPERM'].includes(error.code)) throw error;
+        return;
     }
+    fs.readdirSync(distDir)
+        .filter(name => /^st-engine-[0-9a-f]{16}-/.test(name) && name !== path.basename(file))
+        .map(name => ({ name, used: fs.statSync(path.join(distDir, name)).mtimeMs }))
+        .sort((a, b) => b.used - a.used)
+        .slice(KEPT_BUILDS)
+        .forEach(({ name }) => fs.rmSync(path.join(distDir, name)));
 }
 
 /**
@@ -58,7 +71,7 @@ export async function ensureEngine({ platform = currentPlatform(), releaseBase =
     const name = libraryFileName(key, platform);
     const existing = path.join(distDir, name);
     if (fs.existsSync(existing)) {
-        removeOtherHashes(distDir, key);
+        keepLatest(distDir, existing);
         return existing;
     }
     const url = `${releaseBase}/engine-${key}/${name}`;
@@ -71,7 +84,7 @@ export async function ensureEngine({ platform = currentPlatform(), releaseBase =
     if (data) {
         writeDist(distDir, name, data);
         console.log(`Downloaded the engine for source hash ${key}: ${name}`);
-        removeOtherHashes(distDir, key);
+        keepLatest(distDir, existing);
         return existing;
     }
     const noRelease = `The engine for source hash ${key} has no release yet (engine-${key})`;
@@ -84,7 +97,7 @@ export async function ensureEngine({ platform = currentPlatform(), releaseBase =
         throw new EngineFetchError(`${noRelease}, and building it here failed (${why}). Install cargo and run \`bun engine/build.js\`, or retry once CI has finished building it.`, { cause: error });
     }
     console.log(`Built the engine for source hash ${key}: ${path.basename(file)}`);
-    removeOtherHashes(distDir, key);
+    keepLatest(distDir, existing);
     return file;
 }
 
