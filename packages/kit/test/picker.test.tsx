@@ -33,6 +33,14 @@ function picker(source: Parameters<typeof Picker>[0]['options']) {
 
 const drawnOptions = (host: Element) => host.querySelectorAll('[role=option]').length;
 
+const click = (element: Element) => {
+    if (element.matches('input, [role=combobox]')) (element as HTMLElement).focus();
+    for (const phase of ['pointerdown', 'pointerup'])
+        element.dispatchEvent(
+            new PointerEvent(phase, { bubbles: true, composed: true, cancelable: true, button: 0, pointerId: 1 }),
+        );
+};
+
 test('Picker searches what is typed and chooses by keyboard', async () => {
     const p = picker(options(30));
     expect(nameOf(p.field())).toBe('Model');
@@ -41,6 +49,20 @@ test('Picker searches what is typed and chooses by keyboard', async () => {
     press(p.field(), 'ArrowDown');
     press(p.field(), 'Enter');
     await vi.waitFor(() => expect(p.value()).toBe('m17'));
+});
+
+test('a click on the field shows the options, and another one leaves them', async () => {
+    const p = picker(options(10));
+    const isOpen = () => p.field().getAttribute('aria-expanded') === 'true';
+    expect(isOpen()).toBe(false);
+    click(p.field());
+    await vi.waitFor(() => expect(isOpen()).toBe(true));
+    click(p.field());
+    await Promise.resolve();
+    expect(isOpen()).toBe(true);
+    click(p.host.querySelectorAll('[role=option]')[3]!);
+    await vi.waitFor(() => expect(p.value()).toBe('m3'));
+    expect(isOpen()).toBe(false);
 });
 
 test('a Picker with 10 000 options draws a window of them, as one with 10 draws all', async () => {
