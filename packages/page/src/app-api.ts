@@ -13,6 +13,17 @@ export type AppClient = {
     /** Resolves once the window has applied the push carrying the action's result. `file`: sent with the action. */
     send(type: string, payload: unknown, file?: Upload): Promise<ActionResult>;
     view<T>(key: string): Accessor<T | undefined>;
+    /**
+     * As `view`, of a view that shows one of many groups at a time: what it shows of `group` stays on the device, and is
+     * there at once the next time. `stateOf`: whether a value is of that group and has all of it.
+     */
+    keptView: <T>(key: string, group: string, stateOf: (value: T) => 'other' | 'part' | 'whole') => KeptView<T>;
+};
+
+/** `now`: as the server has it, maybe of another group. `before`: the last whole value of the group on this device. */
+export type KeptView<T> = {
+    readonly now: Accessor<T | undefined>;
+    readonly before: Accessor<T | undefined>;
 };
 
 /** The page tab a surface is in. */
