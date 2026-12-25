@@ -977,8 +977,7 @@ export class ChatEngine {
         for (let after; ;) {
             const items = await this.store.chatQuery('bin', { limit: 500, ...(after === undefined ? {} : { after }) });
             for (const { thing, count } of items) {
-                const { history, ...item } = thing;
-                lines.push(thing, ...(count > 1 ? await this.store.chatQuery('binContents', { ...item, limit: count }) : []));
+                lines.push(thing, ...(count > 1 ? await this.store.chatQuery('binContents', { ...thing, limit: count }) : []));
             }
             if (items.length < 500) break;
             after = items[items.length - 1].cursor;
