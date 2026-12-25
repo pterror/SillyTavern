@@ -1244,6 +1244,20 @@ export class ChatEngine {
     }
 
     /**
+     * Goes to where the tab was last in the history, else to where it was used last. A tab that is there stays.
+     * @param {bigint} tree
+     * @param {Actor & { session: string }} actor
+     * @returns {Promise<{ ok: boolean, reason?: string }>}
+     */
+    async goBackTo(tree, actor) {
+        if ((await this.pointer(actor.session))?.tree === tree) return { ok: true };
+        const lands = await this.landingOf(tree, actor);
+        if (lands !== null) return this.goTo({ tree, node_id: lands, actor });
+        const chosen = await this.cardChoice(tree, await this.knownActorIds(actor));
+        return this.chooseCardGreeting({ tree, greeting: chosen && { card: chosen.card, id: chosen.id }, epoch: chosen?.epoch ?? 0, actor });
+    }
+
+    /**
      * @param {bigint} tree
      * @param {Actor} actor
      * @returns {Promise<string | null>}

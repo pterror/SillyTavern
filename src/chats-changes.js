@@ -24,22 +24,6 @@ import { userStore } from './user-stores.js';
 const storeOf = ({ user }) => userStore(/** @type {any} */ (user.directories), user.handle);
 
 /**
- * Goes to where the tab was last in the chat, else to where it was used last.
- * @param {ChatContext} chat
- * @param {string} actsFor
- * @returns {Promise<{ ok: boolean, reason?: string }>}
- */
-async function goBackTo({ store: { chats }, tree, session }, actsFor) {
-    if ((await chats.pointer(actsFor))?.tree === tree) return { ok: true };
-    const actor = session.actor();
-    const lands = await chats.landingOf(tree, actor);
-    if (lands !== null) return chats.goTo({ tree, node_id: lands, actor });
-    const ids = await chats.knownActorIds(actor);
-    const chosen = await chats.cardChoice(tree, ids);
-    return chats.chooseCardGreeting({ tree, greeting: chosen && { card: chosen.card, id: chosen.id }, epoch: chosen?.epoch ?? 0, actor });
-}
-
-/**
  * @param {ChatContext} chat
  * @param {import('@st/chats/protocol').Actions['chats.describe']} payload
  * @returns {Promise<Written>}
@@ -109,9 +93,10 @@ export function chatChanges({ shows, historyDeleted }) {
             return begin(context, { people: [...chosen.values()], set: asked.set });
         }),
 
-        chatOpen: moving(inChat(async (chat, { at }, { actsFor }) => said(at === undefined
-            ? await goBackTo(chat, actsFor)
-            : await chat.store.chats.goTo({ tree: chat.tree, node_id: at, actor: chat.session.actor() })))),
+        chatOpen: moving(inChat(async ({ store: { chats }, tree, session }, { at }) => {
+            const actor = session.actor();
+            return said(at === undefined ? await chats.goBackTo(tree, actor) : await chats.goTo({ tree, node_id: at, actor }));
+        })),
 
         chatHold: moving(inChat(async (chat, { at, set, unset }, context) => {
             const asked = await heldAsked(chat.store.lib, set, unset);

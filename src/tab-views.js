@@ -1,4 +1,3 @@
-import { resolveSettingsFor } from './settings-reads.js';
 import { singlesOf } from './settings-cascade.js';
 import { read } from '../packages/features/settings/setting.js';
 import { GREETING } from './settings.js';
@@ -18,15 +17,6 @@ function selectedGreetingOf(value) {
     const v = /** @type {any} */ (value);
     if (!v || !Number.isInteger(v.id) || !Number.isSafeInteger(v.order)) return null;
     return { id: v.id, order: v.order, ...(typeof v.session === 'string' ? { session: v.session } : {}) };
-}
-
-/**
- * @param {import('./users.js').UserDirectoryList} directories
- * @param {import('./settings-reads.js').SettingsContext} settingsContext tab context including the character places
- * @returns {number | null} greeting id
- */
-export function selectedGreeting(directories, settingsContext) {
-    return selectedGreetingOf(read(GREETING, resolveSettingsFor(directories, settingsContext, [GREETING.name]))?.value)?.id ?? null;
 }
 
 /**

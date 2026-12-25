@@ -5,7 +5,7 @@ import { afterAll, test } from 'bun:test';
 import express from 'express';
 
 import { emptyUser, writeLibraryCard } from '../../tests/converted-user.fixture.js';
-import { emptyBin, listBin } from '../bin.js';
+import { deleteCharacters, emptyBin, listBin } from '../bin.js';
 import { newSessionKey } from '../chat-engine.js';
 import { write } from '../character-card-parser.js';
 import { TYPE } from '../library-codes.js';
@@ -45,7 +45,7 @@ const scan = async () => {
 
 test('a deleted character is in the bin, and its picture is not taken for a new card', async () => {
     const ann = await make('Ann');
-    assert.equal((await post('delete', { avatar_url: 'Ann.png' })).status, 200);
+    await deleteCharacters(store, directories, [ann], { actor: { user: 'u', session: null } });
     assert.deepEqual((await listBin(store, { limit: 5 })).map(item => item.thing), [{ entity: String(ann) }]);
     fs.writeFileSync(path.join(directories.characters, 'Dropped.png'), write(image, cardOf('Dropped')));
     await scan();
@@ -60,9 +60,9 @@ test('a deleted character is in the bin, and its picture is not taken for a new 
     assert.equal(fs.existsSync(path.join(directories.characters, 'Ann.png')), true);
 });
 
-test('a favorite is switched for the character with the image file', async () => {
+test('a favorite is switched for the character named', async () => {
     const bea = await make('Bea');
-    assert.deepEqual(await (await post('fav', { avatar: 'Bea.png', toggle: true })).json(), { fav: true });
+    assert.deepEqual(await (await post('fav', { id: String(bea), toggle: true })).json(), { fav: true });
     assert.equal((await lib.character(bea))?.fav, true);
-    assert.equal((await post('fav', { avatar: 'Nobody.png', fav: true })).status, 404);
+    assert.equal((await post('fav', { id: '99999', fav: true })).status, 404);
 });

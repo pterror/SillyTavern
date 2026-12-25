@@ -57,13 +57,8 @@ export const tabPorts = {
         const tree = await historyNamed(lib, history);
         if (tree === null) return NO_CHAT;
         const actor = { user: user.handle, session };
-        const refusal = (/** @type {{ ok: boolean, reason?: string }} */ went) => (went.ok ? null : refusedFor(went.reason).refused);
-        if (at !== undefined) return refusal(await chats.goTo({ tree, node_id: at, actor }));
-        if ((await chats.pointer(session))?.tree === tree) return null;
-        const lands = await chats.landingOf(tree, actor);
-        if (lands !== null) return refusal(await chats.goTo({ tree, node_id: lands, actor }));
-        const chosen = await chats.cardChoice(tree, await chats.knownActorIds(actor));
-        return refusal(await chats.chooseCardGreeting({ tree, greeting: chosen && { card: chosen.card, id: chosen.id }, epoch: chosen?.epoch ?? 0, actor }));
+        const went = at === undefined ? await chats.goBackTo(tree, actor) : await chats.goTo({ tree, node_id: at, actor });
+        return went.ok ? null : refusedFor(went.reason).refused;
     },
     async deleteSession(user, session) {
         const store = await storeOf(user);

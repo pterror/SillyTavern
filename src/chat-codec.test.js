@@ -18,11 +18,11 @@ const speakers = new Map([[7n, alice], [8n, bot]]);
 
 /** Each with its speaker: a character here, one that isn't in the library anymore, nobody, or unknown. */
 const corpus = [
-    [{ name: 'User', is_user: true, is_system: false, send_date: new Date(t - 30).toISOString(), mes: 'Hi there', extra: { isSmallSys: false }, force_avatar: '/thumbnail?type=persona&file=user.png' }, 90n],
+    [{ name: 'User', is_user: true, is_system: false, send_date: new Date(t - 30).toISOString(), mes: 'Hi there', extra: { isSmallSys: false } }, 90n],
     [{ name: 'Bot', is_user: false, mes: 'Hello', extra: {}, send_date: t, gen_started: t - 1000, gen_finished: t }, bot.id],
     [{ extra: { api: 'openai', model: 'gpt', reasoning: '', reasoning_duration: null, reasoning_signature: null }, name: 'Bot', is_user: false, send_date: 'October 10, 2025 3:04pm', mes: 'x', title: '', gen_started: '2025-10-10T15:04:00.000Z', gen_finished: '2025-10-10T15:04:05.123Z' }, bot.id],
     [{ mes: 5, is_user: 'yes', name: null, extra: [1, 2], zzz: { a: 1 }, is_system: 0, '\u0001weird': 1, send_date: 0, is_name: 'n' }, 'unknown'],
-    [{ name: 'Alice', is_user: false, send_date: t, mes: 'hi', extra: { gen_id: 123, tokens: [1] }, force_avatar: '/thumbnail?type=avatar&file=alice.png', original_avatar: 'alice.png' }, alice.id],
+    [{ name: 'Alice', is_user: false, send_date: t, mes: 'hi', extra: { gen_id: 123, tokens: [1] } }, alice.id],
     [{ name: 'Old name', is_user: false, is_system: false, send_date: new Date(t).toISOString(), mes: 'renamed since', extra: {} }, alice.id],
     [{ mes: 'a\ud800b 😀', name: 'X', extra: { b: 1, a: 2, '\u0002x': 3, '\u0001y': [] } }, 'unknown'],
     [{}, 'nobody'],

@@ -198,7 +198,6 @@ async function run() {
         data: { name: 'Rex', description: 'Rex is a {{char}}.', first_mes: 'Hi, I am Rex.' },
     });
 
-    const ownerId = avatar.replace(/\.png$/, '');
     const branchName = 'main-chat';
     await saveBranch(user.store, { avatar }, branchName, [
         { chat_metadata: {} },

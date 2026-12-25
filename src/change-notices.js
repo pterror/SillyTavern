@@ -29,7 +29,7 @@ export async function startNotices({ store, send }) {
             // A switched use changes no tag feed; the tabs showing that character reread its uses.
             const switched = [...new Set(records.flatMap(r => (r.field === TAG_USES_FIELD ? [r.entity] : [])))];
             if (switched.length > 0) {
-                const ids = (await lib.store.libraryKeys(switched)).flatMap((/** @type {any} */ k) => (k?.type === TYPE.character ? [k.key] : []));
+                const ids = (await lib.store.libraryKeys(switched)).flatMap((/** @type {any} */ k, /** @type {number} */ i) => (k?.type === TYPE.character ? [String(switched[i])] : []));
                 if (ids.length > 0) send({ type: 'tag-uses', ids });
             }
             entityEnd = nextEntity;
@@ -38,7 +38,7 @@ export async function startNotices({ store, send }) {
             console.error('[notices] failed to send change:', err);
         }
     });
-    const onGreetingEdited = (/** @type {any} */ { avatar, edit, base_revision, revision }) => send({ type: 'greeting-edit', avatar, edit, base_revision, revision });
+    const onGreetingEdited = (/** @type {any} */ { card, edit, base_revision, revision }) => send({ type: 'greeting-edit', character: String(card), edit, base_revision, revision });
     const onTagChanges = () => tagsChanged();
     const onTagOrderSettled = () => send({ type: 'tag-order-settled' });
     const onTagMoveFailed = (/** @type {object} */ payload, /** @type {{ delivered?: boolean }} */ ack) => {

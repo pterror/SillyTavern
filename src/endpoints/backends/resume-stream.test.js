@@ -149,7 +149,6 @@ async function run() {
         description: 'Rex is a {{char}}.',
         data: { name: 'Rex', description: 'Rex is a {{char}}.', first_mes: 'Hi, I am Rex.' },
     });
-    const ownerId = avatar;
 
     const branchBefore = await newBranch(avatar);
 

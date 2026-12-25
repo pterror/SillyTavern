@@ -10,8 +10,6 @@ export const TOP = Object.freeze({
     extra: 7,
     gen_started: 8,
     gen_finished: 9,
-    force_avatar: 12,
-    original_avatar: 13,
     title: 14,
     persona: 15,
 });
@@ -63,9 +61,9 @@ const EXTRA_BY_CODE = new Map(Object.entries(EXTRA).map(([k, c]) => [c, k]));
 const F = Object.freeze({ isUser: 0, sendDate: 2, order: 4, isSystem: 6, mes: 8, extra: 10, name: 12, isName: 14, nobody: 18, unknown: 19 });
 
 const ORDERS = Object.freeze([
-    ['name', 'is_user', 'is_system', 'send_date', 'mes', 'extra', 'force_avatar', 'original_avatar'],
-    ['name', 'is_user', 'mes', 'extra', 'send_date', 'gen_started', 'gen_finished', 'force_avatar', 'original_avatar'],
-    ['extra', 'name', 'is_user', 'send_date', 'mes', 'title', 'gen_started', 'gen_finished', 'force_avatar', 'original_avatar'],
+    ['name', 'is_user', 'is_system', 'send_date', 'mes', 'extra'],
+    ['name', 'is_user', 'mes', 'extra', 'send_date', 'gen_started', 'gen_finished'],
+    ['extra', 'name', 'is_user', 'send_date', 'mes', 'title', 'gen_started', 'gen_finished'],
 ]);
 
 const EXTRA_ORDER = Object.keys(EXTRA);
