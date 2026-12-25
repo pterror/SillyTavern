@@ -59,12 +59,6 @@ const UPSTREAM_SELECTIONS = Object.freeze([
 /** Former selection paths; not settings, so a save ignores them. */
 const FORMER_SELECTIONS = Object.freeze([...UPSTREAM_SELECTIONS.map(([, path]) => path), 'connection_profile', 'oai_settings.bias_preset_selected']);
 
-/**
- * Removed settings whose statements remain in already-converted stores until the one-off conversion moves them
- * (`chat/bias_preset_selected` is now a preset switch). A page save leaves them untouched.
- */
-export const UNCONVERTED_SETTINGS = Object.freeze(['chat/bias_preset_selected']);
-
 /** Former preset list paths, now presets; a save ignores them. */
 const FORMER_CATALOGS = Object.freeze(['oai_settings.bias_presets']);
 
@@ -924,7 +918,7 @@ export function modelOf(own, { presets, newKey, statements: before = [], keepsUn
         level: 'user',
         statements: changed(kept, {
             set: Object.fromEntries(Object.entries(values).filter(([id, value]) => !Object.hasOwn(had, id) || !same(id, had[id], value))),
-            delete: Object.keys(had).filter(id => !Object.hasOwn(values, id) && !(schemaOf(id)?.view === true && pagePathsOf(id).length === 0) && !UNCONVERTED_SETTINGS.includes(id)),
+            delete: Object.keys(had).filter(id => !Object.hasOwn(values, id) && !(schemaOf(id)?.view === true && pagePathsOf(id).length === 0)),
         }),
     });
     const fromUpstream = { personas: personas.personas, connected: personas.connected };
