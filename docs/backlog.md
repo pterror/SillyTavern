@@ -23,3 +23,4 @@ Fixing something on an old page that step 3 replaces is not a task.
 - Server logging: short and structured, nothing logged on success.
 - Leftovers to delete, each after asking: the moving UI codes, one-off scripts, uncalled routes and unused exports, bundled presets never edited, finished worktrees, old backups.
 - Out-of-the-box support for llama.cpp, Ollama and the like. The user, December 26: "we should probably have ootb support for llama.cpp, ollama etc eventually". How far it goes, the same day: "zero setup no matter their existing setup". And: "keep in mind users might not want the vram and/or disk usage". On what Claude proposed for it: "zero. control. its so fuckign garbage". None of the proposals was right; nothing beyond these words is settled.
+  What was wrong with the proposals, in the user's words: "why the hell do we not manage ollama. why hide the mechanisms and have them play roulette on whether ollama or llama.cpp or vllm etc is running it".
