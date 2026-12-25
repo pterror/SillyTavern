@@ -637,7 +637,8 @@ fn finished(commits: &[Vec<Record>], at_once: bool, seed: u64) -> StoreResult<BT
     let mut step = || {
         let depths = rng.below(2) == 0;
         s.derive_now(move |v, o| {
-            let _ = if depths { sessions::depth_step(v, o)? } else { prune::step(v, o)? || hidden_lines::step(v, o)? };
+            let p = &mut Default::default();
+            let _ = if depths { sessions::depth_step(v, o, p)? } else { prune::step(v, o, p)? || hidden_lines::step(v, o, p)? };
             Ok(())
         })
         .unwrap();

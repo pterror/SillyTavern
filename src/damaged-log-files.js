@@ -30,10 +30,15 @@ export function repairedFileLine({ file, blocks, written }, kind = 'record log f
         : `${found} The data can still be read, but the repair couldn't be saved to the disk, which may be failing.`;
 }
 
+/** @param {{ what: string, why: string }} failed one of the engine's `failedSteps` */
+export function failedStepLine({ what, why }) {
+    return `background work failed: ${what}: ${why}. It is tried again when the server next starts.`;
+}
+
 /**
  * Logs a line for each damaged file of a store's record log and runs, once, and for each repaired one, again when more
  * of it is repaired: those known now, and later ones as the engine finds them, which it does in the background and as
- * data is read.
+ * data is read. Logs each piece of the engine's background work that failed once, too.
  * @param {any} store
  * @param {string} handle
  * @param {{ everyMs?: number }} [o]
@@ -44,14 +49,15 @@ export function logDamagedFiles(store, handle, { everyMs = LOOK_EVERY_MS } = {})
     /** @type {Map<string, string>} */
     const repairs = new Map();
     const look = () => {
-        const { damagedLogFiles, repairedLogFiles, damagedRunFiles, repairedRunFiles } = store.stats();
+        const { damagedLogFiles, repairedLogFiles, damagedRunFiles, repairedRunFiles, failedSteps } = store.stats();
         const damaged = [
             ...damagedLogFiles.map(d => [d.file, damagedFileLine(d)]),
             ...damagedRunFiles.map(d => [d.file, damagedRunLine(d)]),
+            ...failedSteps.map(failed => [failedStepLine(failed), failedStepLine(failed)]),
         ];
-        for (const [file, line] of damaged) {
-            if (logged.has(file)) continue;
-            logged.add(file);
+        for (const [what, line] of damaged) {
+            if (logged.has(what)) continue;
+            logged.add(what);
             console.error(`[user-stores] ${handle}: ${line}`);
         }
         const repaired = [

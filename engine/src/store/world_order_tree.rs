@@ -165,6 +165,19 @@ impl<'v, 'w> LayeredWrites<'v, 'w> {
         read(&self.view.with_layer(&self.written_so_far))
     }
 
+    /// Runs `step`, which sees what was written so far.
+    pub fn run<T>(
+        &mut self,
+        step: impl FnOnce(&View, &mut Out) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        let mut step_out = Out::default();
+        let done = self.with_view(|view| step(view, &mut step_out))?;
+        for (stored_key, value) in step_out.entries {
+            self.write_through(stored_key, value);
+        }
+        Ok(done)
+    }
+
     pub fn finish(self, out: &mut Out) {
         out.entries.extend(self.out.entries);
     }

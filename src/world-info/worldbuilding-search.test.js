@@ -28,9 +28,9 @@ test('parses the search syntax with world fields as labels', () => {
 test('shows results, chips and found entries over the store', async () => {
     const entries = {
         1: { uid: 1, key: ['Saltmarrow'], comment: '', content: 'a city by the sea', displayIndex: 0, extensions: { names: ['Saltmarrow'] } },
-        2: { uid: 2, key: ['docks'], comment: 'The Docks', content: 'lamp oil and nets', displayIndex: 1, extensions: { relations: [{ kind: IN, target: 1, position: 'a' }] } },
-        3: { uid: 3, key: ['street'], comment: 'Lamp Street', content: 'the lamps', displayIndex: 2, extensions: { relations: [{ kind: IN, target: 1, position: 'b' }] } },
-        4: { uid: 4, key: ['old lamp'], comment: '', content: 'an old lamp', displayIndex: 3, extensions: { relations: [{ kind: IN, target: 2, position: 'a' }] } },
+        2: { uid: 2, key: ['docks'], comment: 'The Docks', content: 'lamp oil and nets', displayIndex: 1, extensions: { relations: [{ kind: IN, target: 1 }] } },
+        3: { uid: 3, key: ['street'], comment: 'Lamp Street', content: 'the lamps', displayIndex: 2, extensions: { relations: [{ kind: IN, target: 1 }] } },
+        4: { uid: 4, key: ['old lamp'], comment: '', content: 'an old lamp', displayIndex: 3, extensions: { relations: [{ kind: IN, target: 2 }] } },
         5: { uid: 5, key: ['far'], comment: 'Far Lamp', content: 'a lamp far away', displayIndex: 4 },
     };
     await lib.books.write('Search', { relationKinds: [{ id: IN, name: 'in' }], entries });

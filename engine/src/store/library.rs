@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::StoreError;
+use super::background::Picking;
 use super::books;
 use super::derive::{Deriver, Loc, Out, View};
 use super::kinds::{
@@ -1676,13 +1677,10 @@ impl Deriver for TagMerge {
 
 pub const FOLD_SLICE: usize = 256;
 
-pub fn fold_step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
-    let fp = key::of(key::FOLD);
-    let Some((fk, _)) = view.scan(&fp, &key::prefix_end(&fp), 1)?.into_iter().next() else {
+pub fn fold_step(view: &View, out: &mut Out, picking: &mut Picking) -> Result<bool, StoreError> {
+    let Some((tag, fk, _)) = picking.pick_first(view, key::FOLD, "merging tag")? else {
         return Ok(false);
     };
-    let mut at = fp.len();
-    let tag = get_u64(&fk, &mut at).ok_or_else(|| entry_err("bad fold key"))?;
     let target = resolve_tag(view, tag)?;
     let start = key::id(key::MEMBER, tag);
     let carriers = view.scan(&start, &key::prefix_end(&start), FOLD_SLICE)?;

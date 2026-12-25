@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use st_engine::log::format::{Record, Value, kind_by_name};
 use st_engine::store::chat::{FOLLOWING, KEYED_SESSION, KEYED_USER};
 use st_engine::store::library::HISTORY;
-use st_engine::store::{Store, StoreConfig, chat_query, sessions};
+use st_engine::store::{Reads, Store, StoreConfig, chat_query, sessions};
 
 const SESSIONS: u64 = 64;
 const PER_TREE: u64 = 200;
@@ -390,10 +390,10 @@ fn swipes(
     ids: &[u64],
     replies: &[u64],
 ) -> Result<(), st_engine::store::StoreError> {
-    chat_query::children(v, None, tree, None, 500)?;
+    chat_query::children(v, None, tree, 0, None, None, 500)?;
     for (i, m) in ids.iter().enumerate() {
         if i + 1 < ids.len() && replies[i] > 1 {
-            chat_query::children(v, Some(*m), tree, None, 500)?;
+            chat_query::children(v, Some(*m), tree, 0, None, None, 500)?;
         }
     }
     Ok(())
@@ -465,7 +465,7 @@ fn reads(s: &Store, l: &Load) {
                 s.chat_query(|v| {
                     let mut parent = None;
                     for m in &ids {
-                        chat_query::children(v, parent, tree, None, 500)?;
+                        chat_query::children(v, parent, tree, 0, None, None, 500)?;
                         parent = Some(*m);
                     }
                     Ok(())

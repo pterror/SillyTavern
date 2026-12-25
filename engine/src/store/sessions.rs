@@ -1,5 +1,6 @@
 
 use super::StoreError;
+use super::background::Picking;
 use super::chat::{self, message_loc, parent_of, require_message};
 use super::order::{self, List};
 use super::derive::{Loc, Out, Steps, View};
@@ -1544,12 +1545,15 @@ pub(super) fn walk_next(view: &View, m: u64, root: u64) -> Result<Option<u64>, S
     after_subtree(view, m, root)
 }
 
-pub fn depth_step(view: &View, out: &mut Out) -> Result<bool, StoreError> {
-    let pp = key::of(DEPTH_PENDING);
-    let Some((pk, v)) = view.scan(&pp, &key::prefix_end(&pp), 1)?.into_iter().next() else {
+pub fn depth_step(view: &View, out: &mut Out, picking: &mut Picking) -> Result<bool, StoreError> {
+    let tree_of = |k: &[u8]| get_u64(k, &mut key::of(DEPTH_PENDING).len());
+    let waits = |k: &[u8], _: &[u8]| tree_of(k).is_some_and(|tree| picking.is_tree_held(DEPTH_PENDING, tree));
+    let Some((pk, v)) = picking.first(view, DEPTH_PENDING, waits)? else {
         return Ok(false);
     };
-    let mut at = pp.len();
+    let of = tree_of(&pk);
+    picking.pick(&pk, of, of.map_or("counting depths".into(), |tree| format!("counting the depths of chat {tree}")));
+    let mut at = key::of(DEPTH_PENDING).len();
     let mut part = || get_u64(&pk, &mut at).ok_or_else(|| bad("depth pending key"));
     let (tree, root) = (part()?, unptr(part()?));
     let mut steps = Steps::new(view);

@@ -4,7 +4,7 @@ use std::time::Duration;
 use st_engine::log::format::{Record, Value, kind_by_name};
 use st_engine::store::library::HISTORY;
 use st_engine::store::chat::{KEYED_SESSION, KEYED_USER, PINNED};
-use st_engine::store::{Store, StoreConfig, prune, sessions};
+use st_engine::store::{Reads, Store, StoreConfig, prune, sessions};
 
 const WORDS: [&str; 8] = [
     "the", "dragon", "quiet", "knight", "river", "smile", "ancient", "letter",

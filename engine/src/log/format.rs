@@ -403,6 +403,22 @@ pub static KINDS: &[Kind] = &[
         ],
         internal: false,
     },
+    // Where the relation of `kind` from `place` goes in the list of those to `target`: first, after that of `after`, or
+    // last if neither is given.
+    Kind {
+        name: "relationPlace",
+        base: 1840,
+        slots: &[
+            req("place", Ty::Id(Space::Entity)),
+            req("relationKind", Ty::UInt),
+            req("target", Ty::Id(Space::Entity)),
+            opt("after", Ty::Id(Space::Entity)),
+            req("first", Ty::Bit),
+            opt("session", Ty::Id(Space::Position)),
+            opt("user", Ty::Id(Space::User)),
+        ],
+        internal: false,
+    },
     Kind {
         name: "forkSelection",
         base: 7,

@@ -7,6 +7,7 @@ import { WorldbuildingJobs } from './world-info/worldbuilding-jobs.js';
 import { SHARED_NAME_STYLE_ID, SHARED_NAME_STYLE_NAME_AT_MOST, storedNameStyle } from '@st/name-styles/name-style';
 import { filterClauses } from './world-info/worldbuilding-search.js';
 import { entityAsOf, mergeEntry, unmerged } from './world-info/entry-merge.js';
+import { isRelationOrder, relationListsAfter, relationOrderForFile, relationPlaces } from './world-info/relation-order.js';
 import { SPACE } from './actor-ids.js';
 import { wellFormed } from './well-formed.js';
 
@@ -54,7 +55,8 @@ export const MAX_UID = 1_000_000;
  */
 
 /**
- * @typedef {{ rewrites: { entity: bigint, before: string | null, json: string }[], more: boolean }} RelationRewrites
+ * `places`: relations to put last in the lists of the kind merged into, in turn, once `rewrites` are written.
+ * @typedef {{ rewrites: { entity: bigint, before: string | null, json: string }[], places: { entity: bigint, target: bigint }[], more: boolean }} RelationRewrites
  */
 
 export { RELATION_CHANGES_PER_STEP };
@@ -194,6 +196,7 @@ const ownKeyOfField = (/** @type {string} */ field) => (field.startsWith(KEY_ESC
 
 const RELATIONS_FIELD = `${EXTENSION_MARK}relations`;
 const RELATION_KINDS = 'relationKinds';
+const RELATION_ORDER = 'relationOrder';
 const RELATION_KIND_FIELD = `${EXTENSION_MARK}relationKind:`;
 const RELATION_KIND_MERGE_FIELD = `${EXTENSION_MARK}relationKindMergingInto:`;
 const NAMES_FIELD = `${EXTENSION_MARK}names`;
@@ -708,6 +711,7 @@ function bookValues(book) {
             continue;
         }
         if (k === 'fonts' && isFontList(book[k])) continue;
+        if (k === RELATION_ORDER && isRelationOrder(book[k])) continue;
         const kinds = k === RELATION_KINDS ? relationKindsOf(book[k]) : null;
         if (kinds) {
             for (const { id, name, mergingInto } of kinds) {
@@ -729,6 +733,7 @@ function bookValues(book) {
  * @property {bigint} id
  * @property {import('./entity-values.js').StoredEntity | null} entity
  * @property {Listed[]} entries in list order
+ * @property {import('./world-info/relation-order.js').RelationList[]} relationOrders of two relations or more
  */
 
 /**
@@ -862,7 +867,24 @@ export class WorldInfoEngine {
      */
     async stored(id) {
         const [entity] = await this.lib.entities([id]);
-        return { id, entity, entries: await this.listed(id) };
+        return { id, entity, entries: await this.listed(id), relationOrders: await this.relationOrders(id) };
+    }
+
+    /**
+     * @param {bigint} book
+     * @returns {Promise<import('./world-info/relation-order.js').RelationList[]>}
+     */
+    async relationOrders(book) {
+        /** @type {import('./world-info/relation-order.js').RelationList[]} */
+        const lists = [];
+        /** @type {{ kind: number, target: bigint } | null} */
+        let after = null;
+        do {
+            const page = await this.store.worldQuery('worldbuildingRelationOrders', { book, limit: 10_000, ...(after ? { afterKind: after.kind, afterTarget: after.target } : {}) });
+            pushAll(lists, page.lists);
+            after = page.next;
+        } while (after);
+        return lists;
     }
 
     /**
@@ -1067,9 +1089,14 @@ export class WorldInfoEngine {
         pushAll(records, await this.removeRecords(id, [...stored.values()].filter(x => !placeOfKey.has(x.key)), 'takeOut', stamp, null));
         const positions = placeEntries(incoming.map(([key]) => key), new Map([...stored].map(([key, x]) => [key, x.position])));
         const writes = historyWrites(stamp);
+        /** @type {{ id: bigint, before: unknown, after: unknown }[]} */
+        const related = [];
         for (const [key, next] of incoming) {
             const place = /** @type {bigint} */ (placeOfKey.get(key));
             const had = stored.get(key);
+            const before = storedRelationsOf(had?.own ?? null);
+            const relations = relationsToStore(next, targets, before);
+            related.push({ id: place, before, after: relations });
             const displayIndex = displayIndexOf(next);
             const position = /** @type {number} */ (positions.get(key) ?? had?.position);
             if (!had) {
@@ -1078,7 +1105,16 @@ export class WorldInfoEngine {
             }
             pushAll(records, valueRecords(had.entity.id, had.entity, entryValues(next), writes));
             if (position !== had.position || displayIndex !== had.displayIndex) pushAll(records, placeRecords(place, { entry: had.entity.id, position, displayIndex }, had.own, writes));
-            pushAll(records, relationRecords(place, relationsToStore(next, targets, storedRelationsOf(had.own)), had.own, writes));
+            pushAll(records, relationRecords(place, relations, had.own, writes));
+        }
+        const order = data[RELATION_ORDER];
+        if (isRelationOrder(order) && order.length > 0) {
+            const placeOf = (/** @type {string | number} */ uid) => placeOfKey.get(String(uid));
+            const lists = relationListsAfter(s?.relationOrders ?? [], related);
+            for (const { kind, target, entries } of order) {
+                const list = lists.find(one => one.kind === kind && one.target === placeOf(target));
+                if (list) pushAll(records, relationPlaces(list, entries.map(placeOf).filter(place => place !== undefined)));
+            }
         }
         return records;
     }
@@ -2226,31 +2262,35 @@ export class WorldInfoEngine {
         /** @type {{ merges: { book: bigint, kind: number, into: number }[], mergeRecordsDue: { book: bigint, kind: number }[], nameSuggestions: { book: bigint }[], bulkJobs: { book: bigint, job: number }[] }} */
         const pending = await this.store.worldQuery('worldbuildingPendingJobs', {});
         for (const merge of pending.merges) {
-            const done = await this.inWorld(merge.book, async () => {
+            const done = await this.jobs.attempt(merge.book, `merging relation kind ${merge.kind}`, () => this.inWorld(merge.book, async () => {
                 /** @type {RelationRewrites} */
                 const chunk = await this.store.worldQuery('worldbuildingKindMergeRewrites', { book: merge.book, kind: merge.kind, into: merge.into, limit: RELATION_CHANGES_PER_STEP });
                 if (chunk.rewrites.length > 0) {
-                    await this.store.commit(await this.rewriteRecords(RELATIONS_FIELD, chunk.rewrites, await this.stamper(null, [])));
+                    await this.store.commit([
+                        ...(await this.rewriteRecords(RELATIONS_FIELD, chunk.rewrites, await this.stamper(null, []))),
+                        ...chunk.places.map(({ entity, target }) => ({ kind: 'relationPlace', place: entity, relationKind: merge.into, target, first: false })),
+                    ]);
                     return { book: merge.book, changedSources: chunk.rewrites.map(rewrite => rewrite.entity), touched: /** @type {const} */ ('relations') };
                 }
                 await this.store.commit([{ kind: 'valueDelete', entity: merge.book, field: relationKindField(merge.kind) }]);
                 return { book: merge.book, changedSources: [], touched: /** @type {const} */ ('relations') };
-            });
+            }));
             if (done !== 'missing') return done;
         }
         for (const due of pending.mergeRecordsDue) {
-            const done = await this.inWorld(due.book, async () => {
+            const done = await this.jobs.attempt(due.book, `ending the merge of relation kind ${due.kind}`, () => this.inWorld(due.book, async () => {
                 await this.store.commit([{ kind: 'valueDelete', entity: due.book, field: relationKindMergeField(due.kind) }]);
                 return { book: due.book, changedSources: [], touched: /** @type {const} */ ('relations') };
-            });
+            }));
             if (done !== 'missing') return done;
         }
         for (const suggestion of pending.nameSuggestions) {
-            const done = await this.nameSuggestionStep(suggestion.book);
+            const done = await this.jobs.attempt(suggestion.book, 'marking names', () => this.nameSuggestionStep(suggestion.book));
             if (done !== 'missing') return done;
         }
         for (const bulk of pending.bulkJobs) {
-            const done = await this.bulkStep(bulk.book, bulk.job);
+            // Bulk jobs of one book work on what those before them left.
+            const done = await this.jobs.attempt(bulk.book, 'changing entries in bulk', () => this.bulkStep(bulk.book, bulk.job));
             if (done !== 'missing') return done;
         }
         return null;
@@ -2290,18 +2330,30 @@ export class WorldInfoEngine {
         return this.inWorld(book, async () => {
             /** @type {{ before: string | null, json: string } | null} */
             let edited = null;
+            /** @type {Map<string, object>} */
+            const placed = new Map();
             for (const one of edits) {
-                /** @type {{ rejected: string } | { before: string | null, json: string }} */
+                /** @type {{ rejected: string } | { before: string | null, json: string, place: { target: bigint, after: bigint | null, first: boolean } | null }} */
                 const next = await this.store.worldQuery('worldbuildingRelationEdit', { book, ...one, ...(edited ? { over: edited.json } : {}) });
                 if ('rejected' in next) return { rejected: next.rejected };
                 edited = next;
+                if (one.change === 'remove' || one.change === 'move') placed.delete(`${one.kind}:${one.target}`);
+                if (next.place) {
+                    const { target, after, first } = next.place;
+                    placed.set(`${one.kind}:${target}`, { kind: 'relationPlace', place: edit.entry, relationKind: one.kind, target, first, ...(after === null ? {} : { after }) });
+                }
             }
-            if (edited && edited.json !== edited.before) {
+            const changed = edited !== null && edited.json !== edited.before;
+            if (edited && (changed || placed.size > 0)) {
                 /** @type {object[]} */
                 const records = [];
-                const writes = historyWrites(await this.stamper(actor, records));
-                const [place] = await this.lib.entities([edit.entry], OWN_VALUES);
-                pushAll(records, basedOn(place, writes.json(edit.entry, RELATIONS_FIELD, edited.json, edited.before ?? undefined)));
+                const stamp = await this.stamper(actor, records);
+                if (changed) {
+                    const [place] = await this.lib.entities([edit.entry], OWN_VALUES);
+                    pushAll(records, basedOn(place, historyWrites(stamp).json(edit.entry, RELATIONS_FIELD, edited.json, edited.before ?? undefined)));
+                }
+                const { user, session } = stamp();
+                for (const record of placed.values()) records.push({ ...record, ...(user === undefined ? {} : { user }), ...(session === undefined ? {} : { session }) });
                 await this.store.commit(records);
             }
             return { unreachableLoops: await this.unreachableLoops(book, [], [edit.entry], loopCheckLimit) };
@@ -2406,6 +2458,11 @@ function assembleBook(s) {
     /** @type {Record<string, unknown>} */
     const entries = {};
     const keyOfPlace = new Map(s.entries.map(x => [String(x.place), x.key]));
+    const relationOrder = relationOrderForFile(s.relationOrders, place => {
+        const key = keyOfPlace.get(String(place));
+        return key === undefined ? undefined : keyForFile(key);
+    });
+    if (relationOrder.length > 0) found.set(RELATION_ORDER, relationOrder);
     for (const x of s.entries) setOwn(entries, x.key, entryAsWorld(x, keyOfPlace));
     found.set('entries', entries);
     /** @type {Record<string, unknown>} */
