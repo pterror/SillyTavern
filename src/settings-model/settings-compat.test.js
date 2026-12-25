@@ -252,7 +252,7 @@ function roundTrip(settings, list) {
 function lost(settings, back) {
     return lostLeaves(inOurForms(settings), back)
         .map(l => `${l.path.join('.')}: ${JSON.stringify(l.before)?.slice(0, 80)} → ${JSON.stringify(l.after)?.slice(0, 80)}`)
-        .filter(l => !UNKNOWN_SHIPPED.some(path => l.startsWith(`${path}:`)) && !BIAS_PATHS.some(path => l.startsWith(path)));
+        .filter(l => !UNKNOWN_SHIPPED.some(path => l.startsWith(`${path}:`)) && ![...BIAS_PATHS, ...PERSONA_PATHS].some(path => l.startsWith(path)));
 }
 
 /**
@@ -275,6 +275,9 @@ function inOurForms(settings) {
 
 // Imported as presets and a switch; see test 'imports bias_presets as chat/logit_bias presets'.
 const BIAS_PATHS = ['oai_settings.bias_presets.', 'oai_settings.bias_preset_selected:'];
+
+// Imported as characters, by `importPersonas`.
+const PERSONA_PATHS = ['username:', 'power_user.personas', 'power_user.persona_descriptions', 'power_user.persona_data'];
 
 // Shipped keys that map to no setting; an import drops them.
 const UNKNOWN_SHIPPED = ['api_server', 'preset_settings', 'textgenerationwebui_settings.rep_pen_size'];
