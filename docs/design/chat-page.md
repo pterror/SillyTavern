@@ -3,6 +3,16 @@
 How the first version of the new chat page works. The model is in [data.md](data.md), the connection in
 [client-server.md](client-server.md), tabs in [tabs.md](tabs.md).
 
+## Built so far
+
+The server's side, except the blocks under [Reading](#reading): `replies.start` and `replies.running`, unfinished edits,
+any number of chat tabs in a window, and the lorebook entries several selected messages brought up. On the page: drawing
+and editing a message without the old page's globals, and a feed that stays at its end. **The page itself isn't built**:
+`model.ts`, the actions and what draws a chat tab are still to write, and chat tabs still show the old page.
+
+Until there are blocks, `chats.line` holds the newest 30 messages, and each `chats.more` adds 30. Every change to the
+draft or the line reads all of what is loaded again.
+
 ## Settled with the user
 
 - A chat isn't a thing of its own. There are points in a history; a chat is the line from a point back to the start.
@@ -61,7 +71,8 @@ Keeping chats on the device and changes made offline fit in there later without 
 
 ## Actions
 
-Registered in the command registry with `chat.` and `message.` ids, named by what they do. An action on a message acts
+Registered in the command registry with `chat.` and `message.` ids, named by what they do. What the old page could do
+already keeps its id, since the keys a user chose are stored by id. An action on a message acts
 on the message focus is in, else the newest. It takes the chat tab it acts in from the tab in use. The buttons on a
 message and at the text box are lists of command ids, held in one place, so choosing them can become a setting.
 
@@ -71,9 +82,10 @@ message and at the text box are lists of command ids, held in one place, so choo
 | `character.newChat` | starts a new chat with a character |
 | `chat.send` | sends the unsent text and asks for a reply; without text, asks for a reply |
 | `chat.stop` | stops the replies in this chat |
-| `message.regenerate`, `message.continue` | another reply in place of the last one; more of the last one |
-| `message.previousSwipe`, `message.nextSwipe` | moves between the versions at that place; past the last one of a reply, asks for another |
-| `message.edit`, `message.finishEdit`, `message.discardEdit` | starts, applies and drops an edit |
+| `chat.regenerate`, `chat.continue` | another reply in place of the last one; more of the last one |
+| `chat.swipeLeft`, `chat.swipeRight` | moves between the versions at that place; past the last one of a reply, asks for another |
+| `message.edit`, `message.acceptEdit` | starts and applies an edit |
+| `message.leaveEdit`, `message.dropEdit` | closes an edit and keeps it unfinished; throws it away |
 | `message.delete` | deletes a message, with Undo |
 | `message.select` | selects or unselects a message |
 
