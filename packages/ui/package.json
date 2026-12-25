@@ -9,6 +9,7 @@
         "@st/character-browser": "workspace:*",
         "@st/character-editor": "workspace:*",
         "@st/characters": "workspace:*",
+        "@st/chats": "workspace:*",
         "@st/help": "workspace:*",
         "@st/kit": "workspace:*",
         "@st/name-styles": "workspace:*",

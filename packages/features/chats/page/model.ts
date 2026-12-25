@@ -1,0 +1,198 @@
+import { createEffect, createMemo, createSignal } from 'solid-js';
+import { focusable } from '@st/kit';
+import type { ActionResult, AppClient } from '@st/page/app';
+import { isText, text } from '@st/protocol/text';
+import type { Data, Text } from '@st/protocol/text';
+import type { Draft } from '../protocol.ts';
+import { chatBox } from './box.ts';
+import { messageEdits } from './edits.ts';
+import { chatLine } from './line.ts';
+import type { ChatPorts, ReplyAsked } from './ports.ts';
+import { rowMaker } from './rows.ts';
+import type { Row } from './rows.ts';
+import { chatVoices } from './voices.ts';
+
+// The most replies whose lorebook entries are looked through for the messages selected.
+const MOST_REPLIES = 50;
+
+const refusal = (error: string): Text => text`${error as Data}`;
+const textOf = (error: unknown): Text => (isText(error) ? error : text`${String(error) as Data}`);
+
+/** Resolves once the server did it, with its outcome; rejects with its refusal as a Text. */
+export async function done(answer: Promise<ActionResult>): Promise<unknown> {
+    const result = await answer;
+    if (!result.ok) throw refusal(result.error);
+    return result.outcome;
+}
+
+/** The chat one tab shows, and what can be done there. Every part of the page and every action is given this. */
+export function chatPage(options: {
+    client: AppClient;
+    ports: ChatPorts;
+    history: string;
+    /** The tab's id. */
+    tab: string;
+    track: (run: Promise<void>) => void;
+}) {
+    const { client, ports, history } = options;
+    const page = ports.newId();
+    const line = chatLine(client, history);
+    const replies = ports.replies(client);
+    const voices = chatVoices(line, options.tab);
+
+    // `at`: the end it goes under; once the message is stored, the line ends elsewhere.
+    const [sending, setSending] = createSignal<{ text: Data; at: string | null } | null>(null);
+    const unstored = () => {
+        const message = sending();
+        return message !== null && message.at === line.at() ? message.text : null;
+    };
+    const makeRows = rowMaker();
+    const rows = createMemo((): readonly Row[] =>
+        line.isLoaded()
+            ? makeRows({
+                  at: line.at(),
+                  messages: line.messages(),
+                  isWhole: line.isWhole(),
+                  replies: replies.running(),
+                  sending: unstored(),
+              })
+            : [],
+    );
+    const byKey = createMemo(() => new Map(rows().map((row) => [row.key, row])));
+
+    // The messages that replies this tab asked for were to replace.
+    const replaced = new Set<string>();
+    createEffect(
+        () => replies.running().flatMap(({ here, after }) => (here && after !== null ? [after] : [])),
+        (messages) => {
+            for (const message of messages) replaced.add(message);
+        },
+    );
+    const follows = (before: Draft['owner']) => {
+        if ('message' in before)
+            return (
+                replaced.has(before.message) || line.messages().some((message) => message.message === before.message)
+            );
+        // A first message under the start comes with the greeting it answers, and perhaps a reply.
+        return line.isWhole() && line.messages().length <= 3;
+    };
+    const box = chatBox({ client, unsent: line.unsent, follows, page, track: options.track });
+    const boxFocus = focusable();
+
+    const edits = messageEdits({
+        client,
+        line,
+        textOf: (id) => line.messages().find((message) => message.message === id)?.text,
+        page,
+        track: options.track,
+    });
+
+    const [focused, setFocused] = createSignal<string | null>(null);
+    const [revealed, setRevealed] = createSignal<{ id: string } | null>(null);
+    const [selected, setSelected] = createSignal<ReadonlySet<string>>(new Set<string>());
+    const [failures, setFailures] = createSignal<ReadonlyMap<string | null, Text>>(new Map());
+    const [undo, setUndo] = createSignal<{ about: Text; run: () => Promise<void> } | null>(null);
+
+    /** `key`: the row it concerns, or null for the whole chat. */
+    const setFailure = (key: string | null, why: Text | null) => {
+        setFailures((now) => {
+            const next = new Map(now);
+            if (why === null) next.delete(key);
+            else next.set(key, why);
+            return next;
+        });
+    };
+    const selectedHere = () => line.messages().filter(({ message }) => message !== null && selected().has(message));
+
+    const ask = (asked: Pick<ReplyAsked, 'type' | 'message'> & { at?: string }) => {
+        const at = asked.at ?? line.at();
+        const greeting = at === null ? line.messages()[0]?.greeting : undefined;
+        return replies.start({ ...asked, history, at, ...(greeting ? { greeting } : {}) });
+    };
+    const isWriting = () => replies.running().some((reply) => reply.error === null);
+
+    return {
+        client,
+        ports,
+        line,
+        voices,
+        rows,
+        row: (key: string) => byKey().get(key),
+        box,
+        boxFocus,
+        edits,
+        /** The row an action from a key or the palette is about: the one focus is in, else the newest. */
+        inUse: (): Row | null => byKey().get(focused() ?? '') ?? rows().at(-1) ?? null,
+        setFocused,
+        revealed,
+        reveal(key: string) {
+            setRevealed({ id: key });
+        },
+        failure: (key: string | null) => failures().get(key) ?? null,
+        setFailure,
+        /** Runs what has no control of its own to show its failure at. */
+        attempt(key: string | null, run: () => PromiseLike<unknown> | void) {
+            setFailure(key, null);
+            void (async () => {
+                try {
+                    await run();
+                } catch (error) {
+                    setFailure(key, textOf(error));
+                }
+            })();
+        },
+        isSelected: (message: string) => selected().has(message),
+        select(message: string, isIn: boolean) {
+            setSelected((now) => new Set([...[...now].filter((id) => id !== message), ...(isIn ? [message] : [])]));
+        },
+        clearSelection() {
+            setSelected(new Set<string>());
+        },
+        /** The messages selected, and the replies whose prompts may have had what they brought up. */
+        selection: () => {
+            const chosen = selectedHere();
+            const first = line.messages().indexOf(chosen[0]!);
+            return {
+                messages: chosen.map(({ message }) => message!),
+                replies: line
+                    .messages()
+                    .slice(Math.max(0, first))
+                    .filter(({ activated, message }) => activated && message !== null)
+                    .slice(0, MOST_REPLIES)
+                    .map(({ message }) => message!),
+            };
+        },
+        undo,
+        offerUndo(about: Text, run: () => Promise<void>) {
+            setUndo({ about, run });
+        },
+        dropUndo() {
+            setUndo(null);
+        },
+        isWriting,
+        ask,
+        async send() {
+            if (box.text().trim() === '') {
+                await done(ask({ type: 'normal' }));
+                return;
+            }
+            const answer = box.sent(({ text: typed, owner, changes }) => {
+                setSending({ text: typed as Data, at: line.at() });
+                return ask({
+                    type: 'normal',
+                    message: { text: typed, sendKey: ports.newId(), draft: { owner, text: typed, changes } },
+                }).finally(() => setSending(null));
+            });
+            const newest = rows().at(-1);
+            if (newest) setRevealed({ id: newest.key });
+            await done(answer);
+        },
+        async stop() {
+            const running = replies.running().filter((reply) => reply.error === null);
+            await Promise.all(running.map(({ id }) => done(replies.stop(id))));
+        },
+        dismiss: (reply: string) => done(replies.dismiss(reply)),
+    };
+}
+
+export type ChatPage = ReturnType<typeof chatPage>;
