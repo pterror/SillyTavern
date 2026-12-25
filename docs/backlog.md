@@ -4,14 +4,17 @@ The goal is to get rid of the old UI, of loading whole things, and of upstream's
 
 1. The engine without napi: done.
 2. The new data ([data.md](design/data.md)): in progress.
-3. Every page rebuilt on it, loading only what it shows, with the old code deleted along with it. What each page needs, and what comes later, is in [pages.md](design/pages.md).
+3. The importers as modules: one per format, file ↔ stored things, and nothing else knows a foreign format. The first piece of the modules design (`git show 362049b6f:docs/design/modules.md`), which the user called "nicely general but not the everything app i wanted". Its other pieces (backends, conditions, books, text transforms, commands, settings) are each pulled out when their area is reworked, never as a project of their own. The order is Claude's choice ("up to u").
+4. Every page rebuilt on the new data, loading only what it shows, with the old code deleted along with it. What each page needs, and what comes later, is in [pages.md](design/pages.md).
 
-Fixing something on an old page that step 3 replaces is not a task.
+The four drawers left in the top bar come first in step 4, with the bar.
+
+Fixing something on an old page that step 4 replaces is not a task.
 
 ## Now: the new data
 
-- Engine: histories and the recycle bin (`feat/engine-histories`), entries in several lorebooks (`feat/engine-lorebooks`). The recycle bin test for chats fails now and then.
-- Conversion: the report, then the writing half. Only it reads earlier forms; the app's code for them goes (`settings-document.js`, `adoptCardTags`).
+- The prompt layout stored once for every connection (`prompt-model.md`), then the conversion updated to it, tried once more on made-up data, and run by the user.
+- Only the conversion reads earlier forms; the app's code for them goes (`settings-document.js`, `adoptCardTags`).
 - Server on the new data. Along with it: a card's own lorebook can be renamed; identical prompt breakdown settings are stored once; a stricter check of text edits; why a lorebook with 19 entries showed none (perhaps card entries without `enabled`).
 - The new chat page.
 - `prompt-model.md`, `worldbuilding.md` and the tests in line with `data.md`.
