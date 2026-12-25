@@ -86,6 +86,7 @@ function mount(first: ListView) {
                             },
                             animatedThumbnails: () => false,
                         },
+                        importMessages: async () => null,
                     }),
                 )}
             </TabProvider>

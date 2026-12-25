@@ -9,9 +9,8 @@ import { adjustCrop } from './popup.js';
 import { knownUserHandle } from './user.js';
 import { copyText, ensureImageFormatSupported } from './utils.js';
 import { countWithConnection } from './tokenizers.js';
-import { getRequestHeaders, uncoverSheld } from '../script.js';
+import { getRequestHeaders, name1, uncoverSheld } from '../script.js';
 import { shouldSendOnEnter } from './RossAscends-mods.js';
-import { accountStorage } from './util/AccountStorage.js';
 import { forgetViewSession } from './view-state.js';
 import { charactersPage } from './characters-page.js';
 import { characterDeletionOldPage } from './character-deletion.js';
@@ -20,9 +19,6 @@ import { messageVoiceOf } from './chat-text/message-drawing.js';
 import { characterEditorPage } from './character-editor-page.js';
 import { attachmentRefusal, storeAttachment } from './chats.js';
 import { sendGeneration, wholeReplyOf } from './generation-request.js';
-
-/** Legacy accountStorage key for welcome-screen pins, from before the server stored them. */
-const OLD_PINS_KEY = 'pinnedChats';
 
 /** @type {string | null} Last `sessionHeaderValue()` seen by `chatTabChanged`. */
 let oldSession = null;
@@ -82,28 +78,22 @@ async function generated(body) {
     }
 }
 
-/**
- * One-time migration of OLD_PINS_KEY pins to the server; the key is removed once the server accepts them.
- * @param {ReturnType<typeof start>} started
- */
-function takeOldPins(started) {
-    const kept = accountStorage.getItem(OLD_PINS_KEY);
-    if (kept === null) return;
-    /** @type {{ chat: { avatar: string } | { group: string }, nodeId: string }[]} */
-    const pins = [];
+/** @type {import('/ui/entry.js').StartOptions['chats']['importFile']} */
+async function importFile(file, into) {
+    const form = new FormData();
+    for (const [field, id] of Object.entries(into)) form.set(field, id);
+    form.set('file_type', file.name.split('.').at(-1)?.toLowerCase() ?? '');
+    form.set('user_name', name1);
+    form.set('avatar', file);
     try {
-        for (const pin of Object.values(JSON.parse(kept) ?? {})) {
-            if (typeof pin?.node_id !== 'string') continue;
-            if (typeof pin.group === 'string' && pin.group !== '') pins.push({ chat: { group: pin.group }, nodeId: pin.node_id });
-            else if (typeof pin.avatar === 'string' && pin.avatar !== '') pins.push({ chat: { avatar: pin.avatar }, nodeId: pin.node_id });
-        }
+        const response = await fetch('/api/chats/import', { method: 'POST', headers: getRequestHeaders({ omitContentType: true }), body: form });
+        const value = await response.json().catch(() => null);
+        if (response.ok) return { ok: true, value };
+        return { ok: false, error: value?.error ?? t`The server answered with an error (${response.status}).` };
     } catch (error) {
-        console.warn('takeOldPins: unparseable pinnedChats, dropping', error);
+        console.error('importFile failed:', error);
+        return { ok: false, error: t`The server couldn't be reached.` };
     }
-    void started.takePins(pins).then(taken => {
-        if (taken.ok) accountStorage.removeItem(OLD_PINS_KEY);
-        else console.error('takeOldPins: server rejected pins:', taken.error);
-    });
 }
 
 /**
@@ -136,7 +126,7 @@ export function startNewUi({ messages, quietPrompt, swipes, activations, replies
         characterEditor: characterEditorPage,
         t: (text, key) => (isText(text) ? textString(text, { translate: (textKey) => translate(textKey) }) : translate(text, key ?? null)),
         quietPrompt,
-        chats: { query, post, attach, generated, copy: copyText, sendsOnEnter: shouldSendOnEnter, suggesting: messages.suggesting },
+        chats: { query, post, importFile, attach, generated, copy: copyText, sendsOnEnter: shouldSendOnEnter, suggesting: messages.suggesting },
         swipes,
         userText(host, voice) {
             const message = messageVoiceOf(voice);
@@ -185,7 +175,6 @@ export function startNewUi({ messages, quietPrompt, swipes, activations, replies
     oldSession = sessionHeaderValue();
     followChatTab(() => started.tabs.chatSession());
     setNewUi(started);
-    takeOldPins(started);
     characterFields.ready();
     const page = started;
     attachNewPage({ views: push => page.receive(push), connected: () => void page.reconnected() });

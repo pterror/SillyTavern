@@ -64,7 +64,7 @@ import type {
 } from '@st/character-browser/page';
 import { localStorageOrNull, presetsCompat, recentStore } from '@st/presets/drawer';
 import { PagePresets, PresetList } from '@st/presets/page';
-import { toElement, viewOf } from '@st/kit/host';
+import { iconClass, toElement, viewOf } from '@st/kit/host';
 import type { View, Where } from '@st/kit';
 import type { Kit } from '@st/kit/host';
 import { KitRoot, addKitStyle, kitOf } from './kit-root.tsx';
@@ -940,6 +940,7 @@ export function start(options: StartOptions) {
             old: recentHistoryOld(from),
             lastPoint: (character) => characters.run('character.lastPoint', character, { from: from() }),
             start: (character) => characters.run('character.newChat', character, { from: from() }),
+            importMessages: (character) => characters.run('character.importMessages', character, { from: from() }),
             openPage: async (page, where) => {
                 const opened = await openFrom(page, where === 'newTab' ? { new: true } : {});
                 return 'error' in opened ? opened.error : null;
@@ -977,7 +978,13 @@ export function start(options: StartOptions) {
         icon: 'history',
         body: () => {
             const { id } = useTab();
-            return toElement(viewOf(RecentHistory, { old: recentHistoryOld(() => id) }));
+            return toElement(
+                viewOf(RecentHistory, {
+                    old: recentHistoryOld(() => id),
+                    importMessages: (character) =>
+                        characters.run('character.importMessages', character, { from: id, new: true }),
+                }),
+            );
         },
     };
     const openRecentHistory = (open: Tab['openPage']) => {
@@ -985,6 +992,18 @@ export function start(options: StartOptions) {
             if ('error' in opened) options.recentHistory.failed(opened.error);
         });
     };
+
+    // Where nobody is in use to import with, the page asks whom.
+    commands.register([
+        {
+            id: 'messages.import',
+            label: options.t('Import messages…'),
+            category: options.t('Messages'),
+            icon: iconClass('page'),
+            when: () => characterInUse(drawnChats.active()) === null,
+            run: () => openRecentHistory(tabs.openPage),
+        },
+    ]);
 
     const { main, tabStrip, home, pageTabs, chat } = options.containers;
     const tabsView = tabsModel({ client: pageWindow.home, old: options.tabs, pages, t: options.t });

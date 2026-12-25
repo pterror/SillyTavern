@@ -20,15 +20,16 @@ const PAGE_OPEN = 'page.open.';
 
 type Asking = { kind: 'rename'; line: Line } | { kind: 'delete'; line: Line };
 
-// Empty-tab launcher, in the window's own session: pickers for a character to go on or start anew with, key hints, the
-// pages (`page.open.*` commands), and the recent history with its pins. Picking a line or a page opens it in the tab, or
-// beside it (`Where`), through `lastPoint` and `start` (where the character of that id was last, and their start),
-// `old.go` and `openPage`, which open from the launcher's own tab (the active one may be another group's) and
+// Empty-tab launcher, in the window's own session: pickers for a character to go on or start anew with, or to import
+// messages with, key hints, the pages (`page.open.*` commands), and the recent history with its pins. Picking a line or a
+// page opens it in the tab, or beside it (`Where`), through `lastPoint` and `start` (where the character of that id was
+// last, and their start), `importMessages` (the end of what was imported), `old.go` and `openPage`, which open from the launcher's own tab (the active one may be another group's) and
 // resolve to the failure, or null. `openHistory` opens the Recent history page there.
 export function Launcher(props: {
     old: OldPage;
     lastPoint: (character: string) => Promise<string | null>;
     start: (character: string) => Promise<string | null>;
+    importMessages: (character: string) => Promise<string | null>;
     openPage: (page: string, where: Where) => Promise<string | null>;
     openHistory: () => void;
 }) {
@@ -117,6 +118,10 @@ export function Launcher(props: {
             <CharacterPicker
                 label={text`Start with a character…`}
                 onPick={opening((character) => props.start(character))}
+            />
+            <CharacterPicker
+                label={text`Import messages with a character…`}
+                onPick={opening((character) => props.importMessages(character))}
             />
             <Show when={hints().length > 0}>
                 <Facts facts={hints()} />
@@ -211,7 +216,7 @@ function RenameLine(props: { line: Line; onDone: () => void; rename: (name: stri
 }
 
 // Characters, searched by the server as typed. `onPick` gets the chosen one's id.
-function CharacterPicker(props: { label: Text; onPick: (character: string) => Promise<void> }) {
+export function CharacterPicker(props: { label: Text; onPick: (character: string) => Promise<void> }) {
     const { client } = useTab();
     const found = client.view<FoundView>(FOUND_VIEW);
     const source = {
