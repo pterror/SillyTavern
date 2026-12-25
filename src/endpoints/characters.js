@@ -1316,7 +1316,7 @@ async function deleteTogether(request, characters, { keepPictures }) {
             left = left.filter(id => !missing.has(id));
             continue;
         }
-        for (const history of deleted.histories) await tabs.treeDeleted(uiUser(request), String(history)).catch(error => console.error('[characters/delete] failed to close chat tabs:', error));
+        await tabs.historiesDeleted(uiUser(request), deleted.histories.map(String)).catch(error => console.error('[characters/delete] failed to close chat tabs:', error));
         break;
     }
     return gone;

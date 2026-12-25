@@ -18,6 +18,7 @@ import { LINE_VIEW } from '@st/chats/protocol';
 import { chatsFeature } from '@st/chats/server';
 import { chatChanges } from './chats-changes.js';
 import { chatReads } from './chats-reads.js';
+import { historyNamed } from './chats-shown.js';
 import { tabChat } from './chat-request.js';
 import { MESSAGE_COUNTS_EVENT } from './message-count-service.js';
 import { pointOfTab } from './message-writer.js';
@@ -841,16 +842,14 @@ export const tabs = tabsFeature(tabPorts, [
 ]);
 
 const characters = charactersFeature(characterPorts({
-    async historiesDeleted(user, histories) {
-        for (const history of histories) await tabs.treeDeleted(user, history);
-    },
+    historiesDeleted: (user, histories) => tabs.historiesDeleted(user, histories),
 }));
 
 const chats = chatsFeature({
     ...chatReads({ nameStylesFor: nameStyles.nameStylesFor }),
     ...chatChanges({
         shows: (context, tree) => ui.showChat(context.user, context.session, context.device, { tree }),
-        historyDeleted: (user, history) => tabs.treeDeleted(user, history),
+        historyDeleted: (user, history) => tabs.historiesDeleted(user, [history]),
     }),
 });
 
@@ -889,10 +888,9 @@ export const ui = createUi([backgrounds, settings, personas.feature, presetsFeat
     },
     userOf: request => (request.user ? uiUser(request) : null),
     refusalOf: (user, error) => damageMessage(directoriesOf(user), error, 'Nothing was changed.'),
-    async chatOf(user, owner) {
-        const store = await userStore(directoriesOf(user), user.handle);
-        const [tree] = await store.people.trees([owner]);
-        return tree === null || tree === undefined ? null : { tree: String(tree) };
+    async chatOf(user, history) {
+        const tree = await historyNamed(await libOf(user), history);
+        return tree === null ? null : { tree: String(tree) };
     },
 });
 
