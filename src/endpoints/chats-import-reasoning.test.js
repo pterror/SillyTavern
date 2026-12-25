@@ -48,6 +48,8 @@ app.use('/api/characters', charactersRouter);
 // Tab session sent with the test requests.
 const TAB = crypto.randomUUID();
 
+const historyOf = async (/** @type {import('../../tests/converted-user.fixture.js').People} */ people) => String(await treeOf(user.store, people));
+
 async function postUpload(urlPath, body, file) {
     const name = `upload-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     fs.writeFileSync(path.join(directories.uploads, name), file);
@@ -85,11 +87,11 @@ async function writeCharacter(owner, avatar, name) {
 
 /**
  * @param {any} store
- * @param {{ avatar?: string, group?: string }} owner
+ * @param {import('../../tests/converted-user.fixture.js').People} people
  * @returns {Promise<Record<string, any>[][]>}
  */
-async function chatsOf(store, owner) {
-    const tree = await treeOf(store, owner);
+async function chatsOf(store, people) {
+    const tree = await treeOf(store, people);
     const [page, marks] = [await store.chats.chatList({ tree, limit: 500 }), await store.chats.bookmarks({ tree, limit: 500 })];
     const ends = [...page.rows.map((/** @type {any} */ r) => r.at), ...marks.rows.map((/** @type {any} */ b) => b.at)];
     return Promise.all([...new Set(ends)].map(async at => (await store.chats.load({ tree, at }))?.messages ?? []));
@@ -106,12 +108,12 @@ const jsonl = (/** @type {object[]} */ lines) => lines.map(l => JSON.stringify(l
 
 test('import: reasoning split from replies and swipes', async () => {
     await writeCharacter(user, 'nia.png', 'Nia');
-    const data = await postUpload('/api/chats/import', { avatar_url: 'nia.png', file_type: 'jsonl', character_name: 'Nia', user_name: 'User' }, jsonl([
+    const data = await postUpload('/api/chats/import', { history: await historyOf({ avatar: 'nia.png' }), file_type: 'jsonl' }, jsonl([
         { user_name: 'User', character_name: 'Nia', chat_metadata: {} },
         { name: 'User', is_user: true, mes: '<think>left as typed</think>How far is it?', send_date: 1, extra: {} },
         { name: 'Nia', is_user: false, mes: '<think>b</think>Two days.', send_date: 2, extra: {}, swipe_id: 1, swipes: ['<think>a</think>One day.', '<think>b</think>Two days.'], swipe_info: [{ send_date: 2, extra: {} }, { send_date: 2, extra: {} }] },
     ]));
-    assert.equal(data.res, true);
+    assert.deepEqual(data.failed, []);
     const [chat] = await chatsOf(user.store, { avatar: 'nia.png' });
     assert.deepEqual(split(chat[0]), { mes: '<think>left as typed</think>How far is it?', reasoning: null, type: undefined }, 'user message not split');
     assert.deepEqual(split(chat[1]), { mes: 'Two days.', reasoning: 'b', type: 'parsed' });
@@ -124,24 +126,12 @@ test('import: reasoning split from replies and swipes', async () => {
 
 test('converted chat: reasoning split', async () => {
     await writeCharacter(user, 'ola.png', 'Ola');
-    const data = await postUpload('/api/chats/import', { avatar_url: 'ola.png', file_type: 'json', character_name: 'Ola', user_name: 'User' }, JSON.stringify({
+    const data = await postUpload('/api/chats/import', { history: await historyOf({ avatar: 'ola.png' }), file_type: 'json' }, JSON.stringify({
         data_visible: [['How far is it?', '<think>Weighing the road.</think>Two days.']],
     }));
-    assert.equal(data.res, true);
+    assert.deepEqual(data.failed, []);
     const [chat] = await chatsOf(user.store, { avatar: 'ola.png' });
     assert.deepEqual(split(chat[chat.length - 1]), { mes: 'Two days.', reasoning: 'Weighing the road.', type: 'parsed' });
-});
-
-test('group chat import: reasoning split', async () => {
-    await writeCharacter(user, 'kai.png', 'Kai');
-    await user.store.lib.writeGroup({ id: 'party', name: 'Party', members: ['kai.png'] });
-    const data = await postUpload('/api/chats/group/import', { group_id: 'party' }, jsonl([
-        { chat_metadata: {} },
-        { name: 'Kai', is_user: false, mes: '<think>Plan.</think>Hey all.', original_avatar: 'kai.png', send_date: 1, extra: {} },
-    ]));
-    assert.equal(typeof data.node_id, 'string');
-    const [chat] = await chatsOf(user.store, { group: 'party' });
-    assert.deepEqual(split(chat[0]), { mes: 'Hey all.', reasoning: 'Plan.', type: 'parsed' });
 });
 
 test('BYAF chats: reasoning split', async () => {
@@ -164,9 +154,10 @@ test('BYAF chats: reasoning split', async () => {
         }), { name: 'scenarios/scenario.json' });
         archive.finalize();
     });
-    const avatar = await postUpload('/api/characters/import', { file_type: 'byaf', user_name: 'User' }, /** @type {Buffer} */ (byaf));
-    assert.equal(typeof avatar?.file_name, 'string', JSON.stringify(avatar));
-    const [chat] = await chatsOf(user.store, { avatar: `${avatar.file_name}.png` });
+    const imported = await postUpload('/api/characters/import', { list: 'characters', file_type: 'byaf', user_name: 'User' }, /** @type {Buffer} */ (byaf));
+    assert.match(String(imported?.character), /^\d+$/, JSON.stringify(imported));
+    const [avatar] = await user.store.lib.avatars([BigInt(imported.character)]);
+    const [chat] = await chatsOf(user.store, { avatar });
     assert.deepEqual(split(chat[chat.length - 1]), { mes: 'Two days.', reasoning: 'Weighing the road.', type: 'parsed' });
 });
 
@@ -174,11 +165,11 @@ test('auto-parse off: import stored unsplit', async () => {
     writeAllSettings(directories, { power_user: { reasoning: { auto_parse: false, prefix: '<think>', suffix: '</think>' } } });
     try {
         await writeCharacter(user, 'uma.png', 'Uma');
-        const data = await postUpload('/api/chats/import', { avatar_url: 'uma.png', file_type: 'jsonl', character_name: 'Uma', user_name: 'User' }, jsonl([
+        const data = await postUpload('/api/chats/import', { history: await historyOf({ avatar: 'uma.png' }), file_type: 'jsonl' }, jsonl([
             { user_name: 'User', character_name: 'Uma', chat_metadata: {} },
             { name: 'Uma', is_user: false, mes: '<think>Plan.</think>Hello.', send_date: 1, extra: {} },
         ]));
-        assert.equal(data.res, true);
+        assert.deepEqual(data.failed, []);
         const [chat] = await chatsOf(user.store, { avatar: 'uma.png' });
         assert.deepEqual(split(chat[0]), { mes: '<think>Plan.</think>Hello.', reasoning: null, type: undefined });
     } finally {

@@ -43,6 +43,7 @@ import { requireSessionHeader, sessionHeaderOf } from '../request-session.js';
 import { VIEW_LISTS } from '../saved-views.js';
 import { idIn, idsIn, settingsContextOf } from '../settings-reads.js';
 import { pageNameStyles, tabs, uiUser } from '../ui-wiring.js';
+import { readReasoningFormat, splitImportedReasoning } from '../reply-reasoning.js';
 import { importUpstreamChat } from '../upstream-chat.js';
 import { tagNameStyles } from './tags.js';
 import { CANDIDATE_NAME_STYLES, LIST_NAME_STYLES } from '../../public/scripts/name-scopes.js';
@@ -545,11 +546,12 @@ async function importFromByaf(uploadPath, context) {
         if (Array.isArray(byafData.scenarios) && byafData.scenarios.length > 0) {
             const store = await requestStore(request);
             const actor = { user: store.handle, session: sessionHeaderOf(request) ?? null };
+            const reasoning = readReasoningFormat(request.user.directories, await settingsContextOf(request.user.directories, { character }));
             for (const scenario of byafData.scenarios) {
                 const chatName = sanitize(`${scenario.title || card.name} - ${humanizedDateTime()} imported`, { replacement: sanitizeSafeCharacterReplacements });
                 const chatText = ByafParser.getChatFromScenario(scenario, request.body.user_name, card.name, byafData.chatBackgrounds);
                 const [header, ...messages] = chatText.split('\n').map(line => tryParse(line)).filter(x => x);
-                const saved = await importUpstreamChat(store, { people: [{ character }], header, messages, name: chatName, actor });
+                const saved = await importUpstreamChat(store, { people: [{ character }], header, messages: splitImportedReasoning(messages, reasoning), name: chatName, actor });
                 if (!saved.ok) throw new Error(`Couldn't import chat "${chatName}" from the BYAF file.`);
             }
         }

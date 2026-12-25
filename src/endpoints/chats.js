@@ -24,12 +24,14 @@ const textOr = (/** @type {unknown} */ given, /** @type {string} */ otherwise) =
 /**
  * Adds the chats of the uploaded file to `history`, each as a line from its start. `file_type`: `jsonl` for upstream's
  * and Chub's, `json` for other programs'. `user_name`, `character_name`: what messages without a name are called by.
- * Answers `{ ends, failed }`: the last message of each line, and why any others weren't stored.
+ * Answers `{ ends, failed }`: the last message of each line, and why any others weren't stored. The tab goes to the last
+ * line, by way of the others, since a history lists the lines that tabs were at.
  */
 router.post('/import', async function (request, response) {
     if (!request.file) return response.sendStatus(400);
     const upload = path.join(request.file.destination, request.file.filename);
     try {
+        const text = await fs.promises.readFile(upload, 'utf8').finally(() => fs.promises.rm(upload, { force: true }));
         const { history, file_type: type, user_name: user, character_name: character } = request.body ?? {};
         const chat = await chatContext(request, history);
         if (!chat) return response.status(404).send({ error: 'That chat is gone.' });
@@ -37,7 +39,7 @@ router.post('/import', async function (request, response) {
 
         const { store, tree, directories, session } = chat;
         const { people } = await presentAt(store.lib, { tree, at: null });
-        const read = readForeignChats(await fs.promises.readFile(upload, 'utf8'), type, {
+        const read = readForeignChats(text, type, {
             user: textOr(user, 'User'), character: textOr(character, people.length === 1 ? people[0].name : 'Character'),
         });
         if ('error' in read) return response.status(400).send(read);
@@ -47,16 +49,20 @@ router.post('/import', async function (request, response) {
         const failed = [];
         for (const { header, messages } of read) {
             const imported = await importUpstreamChat(store, { tree, header, messages: splitImportedReasoning(messages, format), name: null, actor: session.actor() });
-            if (imported.ok) ends.push(imported.node_ids.at(-1) ?? null);
-            else failed.push(imported.reason);
+            if (!imported.ok) {
+                failed.push(imported.reason);
+                continue;
+            }
+            const end = imported.node_ids.at(-1);
+            if (end === undefined) continue;
+            await store.chats.goTo({ tree, node_id: end, actor: session.actor() });
+            ends.push(end);
         }
         return response.send({ ends, failed });
     } catch (error) {
         if (error instanceof SyntaxError) return response.status(400).send({ error: 'Not a chat file.' });
         console.error('Chat import failed:', error);
         return response.sendStatus(500);
-    } finally {
-        await fs.promises.rm(upload, { force: true });
     }
 });
 
