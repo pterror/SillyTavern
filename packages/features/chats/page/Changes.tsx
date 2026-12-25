@@ -1,138 +1,29 @@
 /** @jsxImportSource @st/kit */
-import { createSignal, untrack } from 'solid-js';
-import {
-    Button,
-    Field,
-    For,
-    Note,
-    NumberField,
-    Popover,
-    Row,
-    Section,
-    Select,
-    Show,
-    Stack,
-    Switch,
-    TextEditor,
-} from '@st/kit';
+import { createMemo, untrack } from 'solid-js';
+import { Button, Dialog, For, Note, Picker, Popover, Row, Section, Show, Stack } from '@st/kit';
 import type { View } from '@st/kit';
 import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
-import { OUTSIDE_MEDIA } from '../protocol.ts';
-import type { CHANGES_SHOWN } from '../protocol.ts';
+import { LOREBOOK, PRESENT } from '../protocol.ts';
+import { PLAIN, kindOf, nameOf } from './kinds.tsx';
 import type { ChatPage } from './model.ts';
+import type { Named } from './ports.ts';
 
-/** How one kind of thing that states hold is shown wherever a state changes it. `value`: undefined when it ends there. */
-type Kind = {
-    readonly title: (value: unknown, above: unknown) => Text;
-    /** Controls for its value, changing it as they are used; without them it can only be taken away. */
-    readonly controls?: (props: { value: () => unknown; set: (value: unknown, about: Text) => Promise<void> }) => View;
+const toldOf = (page: ChatPage, id: string) => {
+    const { changes } = page;
+    const { key } = changes.placeOf(id);
+    const [value, above] = [changes.valueOf(id), changes.above(id)];
+    return { key, value, above, name: nameOf(page, key, changes.about(key), value ?? above) };
 };
-
-// A note as `src/notes.js` keeps it; what it leaves out is as in DEFAULTS there.
-type NoteHeld = {
-    text: string;
-    position: 'before' | 'after' | 'chat' | 'none';
-    depth: number;
-    role: 'system' | 'user' | 'assistant';
-    scan: boolean;
-    every: number;
-    off?: boolean;
+const titleOf = (page: ChatPage, id: string): Text => {
+    const told = toldOf(page, id);
+    return kindOf(told.key).title(told);
 };
-const DEFAULTS: NoteHeld = { text: '', position: 'after', depth: 4, role: 'system', scan: false, every: 1 };
-export const NEW_NOTE: Partial<NoteHeld> = { position: 'chat' };
-
-const POSITIONS = [
-    { value: 'chat', label: text`Among the messages` },
-    { value: 'before', label: text`Before the main prompt` },
-    { value: 'after', label: text`After the main prompt` },
-    { value: 'none', label: text`Not sent, only looked through for lorebook keys` },
-];
-const ROLES = [
-    { value: 'system', label: text`System` },
-    { value: 'user', label: text`User` },
-    { value: 'assistant', label: text`Assistant` },
-];
-
-const TITLE_LENGTH = 60;
-const firstLineOf = (note: unknown): Data => {
-    const [first = ''] = ((note as Partial<NoteHeld> | undefined)?.text ?? '').trim().split('\n');
-    return (first.length > TITLE_LENGTH ? `${first.slice(0, TITLE_LENGTH)}…` : first) as Data;
+const applyingOf = (page: ChatPage, id: string): Text => {
+    const told = toldOf(page, id);
+    const { applying, title } = kindOf(told.key);
+    return (applying ?? title)(told);
 };
-const noteTitle = (value: unknown, above: unknown): Text => {
-    if (value === undefined) return text`Note ends here: ${firstLineOf(above)}`;
-    const first = firstLineOf(value);
-    if (first === '') return text`New note`;
-    return (value as Partial<NoteHeld>).off === true ? text`Note, turned off: ${first}` : text`Note: ${first}`;
-};
-
-function NoteControls(props: { value: () => unknown; set: (value: unknown, about: Text) => Promise<void> }): View {
-    const [isMoreOpen, setMoreOpen] = createSignal(false);
-    const held = () => props.value() as Partial<NoteHeld>;
-    const note = (): NoteHeld => ({ ...DEFAULTS, ...held() });
-    const set = (change: Partial<NoteHeld>) => props.set({ ...held(), ...change }, text`The note was changed.`);
-    return (
-        <>
-            <TextEditor
-                label={text`Text`}
-                value={note().text}
-                syntax="prompt"
-                placeholder={text`Goes into every prompt from here on`}
-                onChange={(value) => set({ text: value })}
-            />
-            <Section
-                title={text`Place in the prompt`}
-                collapsible
-                open={isMoreOpen()}
-                onOpenChange={(open) => void setMoreOpen(open)}
-            >
-                <Field label={text`Where`}>
-                    <Select
-                        value={note().position}
-                        options={POSITIONS}
-                        onChange={(value) => set({ position: value as NoteHeld['position'] })}
-                    />
-                </Field>
-                <Show when={note().position === 'chat'}>
-                    <Field label={text`Messages below it`}>
-                        <NumberField value={note().depth} min={0} onChange={(value) => set({ depth: value })} />
-                    </Field>
-                    <Field label={text`Said by`}>
-                        <Select
-                            value={note().role}
-                            options={ROLES}
-                            onChange={(value) => set({ role: value as NoteHeld['role'] })}
-                        />
-                    </Field>
-                </Show>
-                <Field label={text`Sent with every how many of your messages`}>
-                    <NumberField value={note().every} min={1} onChange={(value) => set({ every: value })} />
-                </Field>
-                <Field label={text`Brings up lorebook entries`}>
-                    <Switch value={note().scan} onChange={(value) => set({ scan: value })} />
-                </Field>
-                <Field label={text`In use`}>
-                    <Switch value={note().off !== true} onChange={(value) => set({ off: !value })} />
-                </Field>
-            </Section>
-        </>
-    );
-}
-
-const KINDS: Record<(typeof CHANGES_SHOWN)[number], Kind> = {
-    'note:': { title: noteTitle, controls: NoteControls },
-    [OUTSIDE_MEDIA]: {
-        title: (value) =>
-            value === true
-                ? text`Pictures from other sites are shown`
-                : text`Pictures from other sites don’t show from here on`,
-    },
-};
-const kindOf = (key: string): Kind | undefined =>
-    Object.entries(KINDS).find(([beginning]) => key.startsWith(beginning))?.[1];
-
-const titleOf = (page: ChatPage, id: string): Text =>
-    kindOf(page.changes.placeOf(id).key)?.title(page.changes.valueOf(id), page.changes.above(id)) ?? text``;
 
 /** What the state `at` changes: its message, or null for the start. Each is opened and changed in place. */
 export function Changes(props: { page: ChatPage; at: string | null }): View {
@@ -142,9 +33,9 @@ export function Changes(props: { page: ChatPage; at: string | null }): View {
 function OneChange(props: { page: ChatPage; id: string }): View {
     const [page, id] = untrack(() => [props.page, props.id] as const);
     const { changes } = page;
-    const Controls = kindOf(changes.placeOf(id).key)?.controls;
+    const Controls = kindOf(changes.placeOf(id).key).controls;
     const set = (value: unknown, about: Text) => changes.set(changes.placeOf(id), value, about);
-    const isHeld = () => changes.valueOf(id) !== undefined;
+    const isHeld = createMemo(() => changes.valueOf(id) !== undefined);
     return (
         <Section
             title={titleOf(page, id)}
@@ -152,7 +43,9 @@ function OneChange(props: { page: ChatPage; id: string }): View {
             open={changes.isOpen(id)}
             onOpenChange={(open) => changes.setOpen(id, open)}
         >
-            <Show when={isHeld()}>{Controls && <Controls value={() => changes.valueOf(id)} set={set} />}</Show>
+            <Show when={isHeld()}>
+                {Controls && <Controls page={page} id={id} value={() => changes.valueOf(id)} set={set} />}
+            </Show>
             <Row>
                 <Show
                     when={isHeld()}
@@ -176,10 +69,14 @@ function OneChange(props: { page: ChatPage; id: string }): View {
     );
 }
 
-/** The list of what applies at the end of the line, each leading to the state that says it. */
-export function Applying(props: { page: ChatPage; onClose: () => void }): View {
-    const page = untrack(() => props.page);
+/** What applies from the state `at` on, each leading to the state that says it, or changed from `at` on. */
+export function Applying(props: { page: ChatPage; at: string | null; onClose: () => void }): View {
+    const [page, here] = untrack(() => [props.page, props.at] as const);
     const { changes } = page;
+    const change = (id: string) => {
+        page.begin(here, changes.placeOf(id).key, changes.valueOf(id));
+        props.onClose();
+    };
     const rowOf = (at: string | null) => page.rows().find(({ message }) => message !== null && message.message === at);
     const go = (id: string) => {
         const { at } = changes.placeOf(id);
@@ -197,15 +94,115 @@ export function Applying(props: { page: ChatPage; onClose: () => void }): View {
     return (
         <Popover title={text`What applies here`} onClose={props.onClose}>
             <Stack>
-                <For each={changes.applying()} fallback={<Note text={text`Nothing is set on this line.`} />}>
+                <For each={changes.applying(here)} fallback={<Note text={text`Nothing is set on this line.`} />}>
                     {(id) => (
                         <Row>
-                            <Button label={titleOf(page, id)} onPress={() => go(id)} />
+                            <Button label={applyingOf(page, id)} onPress={() => go(id)} />
                             <Note text={sinceOf(id)} />
+                            <Show when={changes.placeOf(id).at !== here}>
+                                <Button label={text`Change from here on`} icon="edit" onPress={() => change(id)} />
+                            </Show>
                         </Row>
                     )}
                 </For>
             </Stack>
         </Popover>
+    );
+}
+
+/** Chooses what the state `at` is to hold from there on: somebody present, a lorebook, or another text or number. */
+export function Adding(props: {
+    page: ChatPage;
+    at: string | null;
+    what: 'person' | 'lorebook' | 'other';
+    onClose: () => void;
+}): View {
+    const [page, at, what] = untrack(() => [props.page, props.at, props.what] as const);
+    const { changes, ports } = page;
+    const add = async (key: string, value: unknown, name: Data, about: Text) => {
+        if (changes.valueAt(at, key) !== undefined) throw text`${name} is here already.`;
+        changes.named(key, name);
+        await changes.set({ at, key }, value, about);
+        props.onClose();
+    };
+    const others = () => Object.entries(PLAIN).filter(([key]) => changes.valueAt(at, key) === undefined);
+    // The names of those offered, by id.
+    const offered = new Map<string, Data>();
+    const optionsOf = (things: readonly Named[]) => {
+        for (const { id, name } of things) offered.set(id, name);
+        return things.map(({ id, name }) => ({ id, label: text`${name}` }));
+    };
+    switch (what) {
+        case 'person': {
+            const find = ports.characters(page.client);
+            return (
+                <Dialog title={text`Add somebody from here on`} onClose={props.onClose}>
+                    <Picker
+                        label={text`Character`}
+                        options={{ search: async (query) => optionsOf(await find(query)) }}
+                        value={null}
+                        onChange={(id) => {
+                            const name = offered.get(id)!;
+                            return add(`${PRESENT}${id}`, {}, name, text`${name} is here from there on.`);
+                        }}
+                    />
+                </Dialog>
+            );
+        }
+        case 'lorebook':
+            return (
+                <Dialog title={text`Use a lorebook from here on`} onClose={props.onClose}>
+                    <Picker
+                        label={text`Lorebook`}
+                        options={optionsOf(ports.lorebooks())}
+                        value={null}
+                        onChange={(id) => {
+                            const name = offered.get(id)!;
+                            return add(`${LOREBOOK}${id}`, true, name, text`${name} is in use from there on.`);
+                        }}
+                    />
+                </Dialog>
+            );
+        case 'other':
+            return (
+                <Dialog title={text`Set something from here on`} onClose={props.onClose}>
+                    <Stack>
+                        <For each={others()}>
+                            {([key, { label, fresh }]) => (
+                                <Button
+                                    label={label}
+                                    onPress={() => {
+                                        page.begin(at, key, fresh);
+                                        props.onClose();
+                                    }}
+                                />
+                            )}
+                        </For>
+                    </Stack>
+                </Dialog>
+            );
+    }
+}
+
+/** Those present, muted or not, each to be the one who replies next. */
+export function Choosing(props: { page: ChatPage; onClose: () => void }): View {
+    const page = untrack(() => props.page);
+    return (
+        <Dialog title={text`Who replies?`} onClose={props.onClose}>
+            <Stack>
+                <For each={page.line.present()}>
+                    {({ id, name, muted }) => (
+                        <Button
+                            label={muted ? text`${name}, muted` : text`${name}`}
+                            look={id}
+                            onPress={() => {
+                                props.onClose();
+                                page.attempt(null, () => page.send({ speaker: id }));
+                            }}
+                        />
+                    )}
+                </For>
+            </Stack>
+        </Dialog>
     );
 }

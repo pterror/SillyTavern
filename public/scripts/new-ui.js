@@ -17,6 +17,7 @@ import { messageVoiceOf } from './chat-text/message-drawing.js';
 import { characterEditorPage } from './character-editor-page.js';
 import { attachmentRefusal, storeAttachment } from './chats.js';
 import { sendGeneration, wholeReplyOf } from './generation-request.js';
+import { schemaOf } from './setting-schemas.js';
 
 /** @type {string | null} Last `sessionHeaderValue()` seen by `chatTabChanged`. */
 let oldSession = null;
@@ -124,7 +125,10 @@ export function startNewUi({ messages, quietPrompt, swipes, activations, replies
         characterEditor: characterEditorPage,
         t: (text, key) => (isText(text) ? textString(text, { translate: (textKey) => translate(textKey) }) : translate(text, key ?? null)),
         quietPrompt,
-        chats: { query, post, importFile, attach, generated, copy: copyText, sendsOnEnter: shouldSendOnEnter, suggesting: messages.suggesting },
+        chats: {
+            query, post, importFile, attach, generated, copy: copyText, sendsOnEnter: shouldSendOnEnter, suggesting: messages.suggesting,
+            settingLabel: setting => schemaOf(setting)?.label ?? null,
+        },
         swipes,
         userText(host, voice) {
             const message = messageVoiceOf(voice);

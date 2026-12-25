@@ -5,13 +5,13 @@ import type { View } from '@st/kit';
 import { useTab } from '@st/page/app';
 import { text } from '@st/protocol/text';
 import { Attachments } from './Attachments.tsx';
-import { Applying, Changes } from './Changes.tsx';
+import { Adding, Applying, Changes, Choosing } from './Changes.tsx';
 import { ActionButtons, ActionMenu, MessageBody, MessageTitle } from './Message.tsx';
 import { Prompt } from './Prompt.tsx';
 import { Question } from './Question.tsx';
 import { PLACED, remove } from './actions.ts';
 import { shownHistory } from './line.ts';
-import { chatPage, done } from './model.ts';
+import { chatPage, done, undoOffer } from './model.ts';
 import type { ChatPage, Opened } from './model.ts';
 import type { ChatPorts } from './ports.ts';
 
@@ -22,6 +22,7 @@ import type { ChatPorts } from './ports.ts';
 export function Chat(props: { ports: ChatPorts; attach: (page: ChatPage) => () => void; nowhere: () => View }): View {
     const { client } = useTab();
     const history = createMemo(() => shownHistory(client));
+    const undo = undoOffer();
     return (
         // Drawn anew for another history, so nothing typed or running here is taken to it.
         <For
@@ -32,15 +33,27 @@ export function Chat(props: { ports: ChatPorts; attach: (page: ChatPage) => () =
                 </Show>
             }
         >
-            {(shown) => <History history={shown} ports={props.ports} attach={props.attach} />}
+            {(shown) => <History history={shown} undo={undo} ports={props.ports} attach={props.attach} />}
         </For>
     );
 }
 
-function History(props: { history: string; ports: ChatPorts; attach: (page: ChatPage) => () => void }): View {
+function History(props: {
+    history: string;
+    undo: ReturnType<typeof undoOffer>;
+    ports: ChatPorts;
+    attach: (page: ChatPage) => () => void;
+}): View {
     const tab = useTab();
     const page = untrack(() =>
-        chatPage({ client: tab.client, history: props.history, ports: props.ports, tab: tab.id, track: tab.holdClose }),
+        chatPage({
+            client: tab.client,
+            history: props.history,
+            undo: props.undo,
+            ports: props.ports,
+            tab: tab.id,
+            track: tab.holdClose,
+        }),
     );
     onCleanup(untrack(() => props.attach(page)));
     const newest = () => page.rows().at(-1) ?? null;
@@ -98,6 +111,15 @@ function History(props: { history: string; ports: ChatPorts; attach: (page: Chat
                     />
                 )}
             </Show>
+            <Show when={page.heldBack()}>
+                {(why) => (
+                    <Status
+                        tone="warning"
+                        text={why()}
+                        action={{ label: text`Send as written`, onPress: () => page.send() }}
+                    />
+                )}
+            </Show>
             <Row>
                 <Attachments attached={page.attached()} onRemove={page.unattach} small />
             </Row>
@@ -131,7 +153,11 @@ function OpenedDialog(props: { page: ChatPage; opened: Opened }): View {
     const { history } = line;
     switch (opened.is) {
         case 'applying':
-            return <Applying page={page} onClose={page.close} />;
+            return <Applying page={page} at={opened.at} onClose={page.close} />;
+        case 'adding':
+            return <Adding page={page} at={opened.at} what={opened.what} onClose={page.close} />;
+        case 'choosing':
+            return <Choosing page={page} onClose={page.close} />;
         case 'prompt':
             return <Prompt page={page} title={opened.title} load={opened.load} onClose={page.close} />;
         case 'versions':

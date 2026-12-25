@@ -1,8 +1,8 @@
 import { createMemo, createSignal, untrack } from 'solid-js';
 import type { ActionResult, AppClient } from '@st/page/app';
-import type { Text } from '@st/protocol/text';
-import { OUTSIDE_MEDIA } from '../protocol.ts';
-import type { Change, Message } from '../protocol.ts';
+import type { Data, Text } from '@st/protocol/text';
+import { OUTSIDE_MEDIA, PRESENT } from '../protocol.ts';
+import type { About, Change, Changed, Message } from '../protocol.ts';
 import type { ChatLine } from './line.ts';
 import type { StateQuestions, Way } from './questions.ts';
 
@@ -26,7 +26,7 @@ export function lineChanges(options: {
     client: AppClient;
     line: ChatLine;
     done: (answer: Promise<ActionResult>) => Promise<unknown>;
-    offerUndo: (about: Text, run: () => Promise<unknown>) => void;
+    offerUndo: (about: Text, run: () => Promise<unknown>, history?: string) => void;
     questions: StateQuestions;
 }) {
     const { client, line, done } = options;
@@ -36,15 +36,55 @@ export function lineChanges(options: {
     // Not stored before the user says which lines they are for.
     const [undecided, setUndecided] = createSignal<ReadonlyMap<string, { readonly value: unknown }>>(new Map());
     const [opened, setOpened] = createSignal<ReadonlySet<string>>(new Set());
+    const [names, setNames] = createSignal<ReadonlyMap<string, Data>>(new Map());
 
-    /** What applies under the key just before the state. */
-    const valueAbove = ({ at, key }: Place): unknown => {
-        const all = (line.changes() ?? []).filter((change) => change.key === key);
-        return all[all.findIndex((change) => change.at === at) - 1]?.value;
+    // Of a state above those loaded yet, only that it is below the start is known.
+    const depthOf = (at: string | null) => {
+        if (at === null) return -1;
+        const index = line.messages().findIndex(({ message }) => message === at);
+        return index === -1 ? -0.5 : index;
     };
-    const hold = ({ at, key }: Place, value: unknown, way: Way) => {
+    /** What applies from the state on: by key, the change that says so. */
+    const heldAt = (at: string | null): Change[] => {
+        const depth = depthOf(at);
+        const reached = (line.changes() ?? []).filter((change) => depthOf(change.at) <= depth);
+        const last = new Map(reached.map((change) => [change.key, change]));
+        return [...last.values()].filter(({ value }) => value !== undefined);
+    };
+    const valueAt = (at: string | null, key: string): unknown => heldAt(at).find((change) => change.key === key)?.value;
+    /** What applies under the key just before the state. */
+    const valueAbove = (place: Place): unknown => {
+        const all = (line.changes() ?? []).filter((change) => change.key === place.key);
+        const own = all.findIndex((change) => change.at === place.at);
+        return own === -1 ? valueAt(place.at, place.key) : all[own - 1]?.value;
+    };
+    /** Everyone present there, in order. */
+    const presentAt = (at: string | null) =>
+        heldAt(at)
+            .filter(({ key }) => key.startsWith(PRESENT))
+            .map(({ key, value }) => ({ key, order: (value as { order: number }).order }))
+            .toSorted((a, b) => a.order - b.order);
+    /**
+     * What stores the value at the state. Who comes before somebody is read off now; `order` may be any number, as only
+     * which others have a lower one counts.
+     */
+    const holding = ({ at: here, key }: Place, value: unknown) => {
+        if (key.startsWith(PRESENT)) {
+            const character = key.slice(PRESENT.length);
+            if (value === undefined)
+                return (where: { history: string; at: string | null } & Way) =>
+                    client.send('chats.leave', { ...where, character });
+            const { order, muted = false } = value as { order?: number; muted?: boolean };
+            const place =
+                order === undefined
+                    ? {}
+                    : { place: presentAt(here).filter((other) => other.key !== key && other.order < order).length };
+            return (where: { history: string; at: string | null } & Way) =>
+                client.send('chats.join', { ...where, character, muted, ...place });
+        }
         const change = value === undefined ? { unset: [key] } : { set: { [key]: value } };
-        return client.send('chats.hold', { history: line.history, at, ...change, ...way });
+        return (where: { history: string; at: string | null } & Way) =>
+            client.send('chats.hold', { ...where, ...change });
     };
     /** Tells which message stands where `at` does now: a change to one line only puts another there. */
     const stays = (at: string | null) => {
@@ -57,10 +97,6 @@ export function lineChanges(options: {
         setOpened((now) => new Set([...[...now].filter((each) => each !== id), ...(isOpen ? [id] : [])]));
     };
 
-    const applying = createMemo((): readonly string[] => {
-        const last = new Map((line.changes() ?? []).map((change) => [change.key, change]));
-        return [...last.values()].filter(({ value }) => value !== undefined).map(idOf);
-    });
     const outsideFrom = createMemo(() => {
         const own = (line.changes() ?? []).filter(({ key }) => key === OUTSIDE_MEDIA);
         if (own.length === 0) return null;
@@ -88,8 +124,19 @@ export function lineChanges(options: {
             return byPlace().has(id) ? byPlace().get(id)!.value : begun().get(id);
         },
         above: (id: string) => valueAbove(placeOf(id)),
-        /** By id, what applies at the end of the line, wherever it was set. */
-        applying,
+        /** What applies under the key from the state on; undefined for nothing. */
+        valueAt,
+        presentAt,
+        about: (key: string): About | undefined => {
+            const name = names().get(key);
+            return line.about(key) ?? (name === undefined ? undefined : { name, isGone: false });
+        },
+        /** Tells what a key is about before anything is stored under it. */
+        named(key: string, name: Data) {
+            setNames((now) => new Map(now).set(key, name));
+        },
+        /** By id, what applies from the state on, wherever it was set. */
+        applying: (at: string | null): readonly string[] => heldAt(at).map(idOf),
         isOpen: (id: string) => opened().has(id),
         setOpen,
         /** Shows a new one, open, which is stored with the first change to it. */
@@ -106,10 +153,12 @@ export function lineChanges(options: {
             const id = idOf(place);
             const isStored = untrack(byPlace).has(id);
             const before = untrack(() => (isStored ? byPlace().get(id)!.value : valueAbove(place)));
-            if (!isStored && value === undefined) {
+            if (!isStored && value === undefined && before === undefined) {
                 setBegun((now) => without(now, id));
                 return;
             }
+            const { history } = line;
+            const [send, takeBack] = untrack(() => [holding(place, value), holding(place, before)] as const);
             const stateNow = stays(place.at);
             const own = { value };
             const dropped = () => {
@@ -120,13 +169,17 @@ export function lineChanges(options: {
             try {
                 await options.questions.change({
                     at: place.at,
-                    send: (way) => hold(place, value, way),
-                    made() {
+                    send: (way) => send({ history, at: place.at, ...way }),
+                    made(outcome: Changed) {
                         const now = { at: stateNow(), key: place.key };
                         dropped();
                         setBegun((all) => without(all, id));
                         if (untrack(opened).has(id)) setOpen(idOf(now), true);
-                        options.offerUndo(about, () => done(hold(now, before, { how: 'inPlace' })));
+                        // A change at a start may have taken the tab, and no other line, to another start.
+                        const { history: there = history } = outcome;
+                        const how = there === history ? 'inPlace' : 'beside';
+                        const undo = () => done(takeBack({ history: there, at: now.at, how }));
+                        options.offerUndo(about, undo, there);
                     },
                     dropped,
                 });

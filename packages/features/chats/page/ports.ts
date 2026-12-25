@@ -25,6 +25,8 @@ export type ReplyAsked = {
     type: 'normal' | 'regenerate' | 'swipe' | 'continue';
     at: string | null;
     greeting?: Greeting;
+    /** Who replies; left out, whoever the settings choose. */
+    speaker?: string;
     message?: {
         text: string;
         sendKey: string;
@@ -63,7 +65,13 @@ export type Replies = {
     readonly start: (asked: ReplyAsked) => Promise<ActionResult>;
     readonly stop: (reply: string) => Promise<ActionResult>;
     readonly dismiss: (reply: string) => Promise<ActionResult>;
+    /** Whether replies go on by themselves on the line the tab is on. */
+    readonly automatic: () => boolean;
+    readonly setAutomatic: (on: boolean) => Promise<ActionResult>;
 };
+
+/** A thing in the library. */
+export type Named = { readonly id: string; readonly name: Data };
 
 /** What `messages.delete` answers: what went to the recycle bin, and what else a cut did. */
 export type Deleted = { readonly binned: unknown; readonly cut: unknown };
@@ -88,6 +96,13 @@ export type ChatPorts = {
         /** The one a reply was written with. Rejects with a Text. */
         readonly of: (message: string) => Promise<PromptShown>;
     };
+    /** Finds characters, the most fitting first. Call it as what offers them is drawn. */
+    readonly characters: (client: AppClient) => (query: string) => Promise<readonly Named[]>;
+    readonly lorebooks: () => readonly Named[];
+    /** Opens the character's page. Rejects with a Text. */
+    readonly editCharacter: (character: string) => Promise<void>;
+    /** What a setting is called; null for one that isn't known. */
+    readonly settingLabel: (setting: string) => Text | null;
     readonly copy: (text: string) => Promise<void>;
     readonly animated: () => boolean;
     readonly newId: () => string;

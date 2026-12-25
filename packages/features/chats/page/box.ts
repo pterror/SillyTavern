@@ -217,6 +217,22 @@ export function chatBox(options: {
                 ? ({ ok: false, error: 'The text box isn’t ready.' } as const)
                 : saveFiles(at, { add, remove });
         },
+        /** Takes the text out of the box. */
+        async clear(): Promise<ActionResult> {
+            const from = place;
+            if (from === null || isMoving) return { ok: false, error: 'The text box is busy.' };
+            const { text, changes } = held();
+            isMoving = true;
+            const change = newestEdit();
+            take({ ...from, text: '' }, change);
+            const saved = await save(from, {
+                text: '',
+                changes: [...changes, { from: 0, to: text.length, insert: '', deleted: text }],
+                ...(change === null ? {} : { change }),
+            });
+            settled();
+            return saved;
+        },
         /** Puts `added` after what the box holds. */
         async add(added: string): Promise<ActionResult> {
             const from = place;

@@ -1,14 +1,13 @@
 /**
  * What pages read of chats (`packages/features/chats`): parts of lines, what points hold, who is and was there.
  */
-import { CHANGES_SHOWN } from '@st/chats/protocol';
 import { endDraft } from './chat-drafts.js';
 import { messageOf, presentOf, tabLine } from './chat-lines.js';
 import { chatLinks } from './chat-links.js';
 import { pointOfReply, tabChat } from './chat-request.js';
 import { heldValue } from './chat-engine.js';
-import { linkedLorebook } from './held.js';
-import { TYPE } from './library-codes.js';
+import { FACT, LOREBOOK, PRESENT, TIMED, linkedLorebook, statementKey } from './held.js';
+import { ENTRY_TITLE_FIELD, FIELD, TYPE } from './library-codes.js';
 import { draftWithMacros, sentMacroValues } from './message-macros.js';
 import { countInChat } from './message-count-service.js';
 import { pointOfTab } from './message-writer.js';
@@ -109,7 +108,13 @@ export function chatReads({ nameStylesFor }) {
 
         async changes(context) {
             const chat = await tabChat(context);
-            return chat && { history: String(chat.tree), changes: await lineChanges(chat) };
+            if (!chat) return null;
+            const changes = await lineChanges(chat);
+            const about = await thingsOf(chat.store.lib, [...new Set(changes.flatMap(({ key, value }) => {
+                const persona = key === PERSONA_KEY ? /** @type {any} */ (value)?.value : null;
+                return typeof persona === 'string' ? [key, `${PRESENT}${persona}`] : [key];
+            }))]);
+            return { history: String(chat.tree), changes, about };
         },
 
         async read(context, { history, at, before, limit }) {
@@ -139,7 +144,7 @@ export function chatReads({ nameStylesFor }) {
             const saying = [...new Set(stated.map(each => each.message).filter(id => id !== null))];
             const names = new Map((await chats.externalIds(saying)).map((name, i) => [saying[i], name]));
             return stated.map(({ field, json, message }) => ({
-                key: field, value: linkedLorebook(json) === null ? heldValue(/** @type {string} */ (json)) : true,
+                key: field, value: shownValue(/** @type {string} */ (json)),
                 at: message === null ? null : names.get(message) ?? null,
             }));
         },
@@ -246,8 +251,44 @@ export function chatReads({ nameStylesFor }) {
     };
 }
 
+/** @param {string} json as stored */
+const shownValue = json => (linkedLorebook(json) === null ? heldValue(json) : true);
+
+const PERSONA_KEY = statementKey({ set: { key: 'name', equals: 'persona' }, aspect: 'value', value: null });
+
 /**
- * What the states of the tab's line hold differently from what comes before them, under `CHANGES_SHOWN`.
+ * @param {string} key a held key
+ * @returns {bigint | null} the id of the thing it is about
+ */
+function thingOf(key) {
+    const prefix = [PRESENT, LOREBOOK, FACT, TIMED].find(each => key.startsWith(each));
+    if (prefix === undefined) return null;
+    const parts = key.slice(prefix.length).split(':');
+    return idIn(prefix === TIMED ? parts[1] : parts[0]);
+}
+
+/**
+ * @param {import('./library-engine.js').LibraryEngine} lib
+ * @param {string[]} keys held keys
+ * @returns {Promise<Record<string, import('@st/chats/protocol').About>>}
+ */
+async function thingsOf(lib, keys) {
+    const about = keys.flatMap(key => {
+        const id = thingOf(key);
+        return id === null ? [] : [{ key, id }];
+    });
+    if (!about.length) return {};
+    const things = await lib.entities(about.map(({ id }) => id), { fields: [FIELD.name, ENTRY_TITLE_FIELD], lists: [] });
+    return Object.fromEntries(about.map(({ key }, i) => {
+        const thing = things[i];
+        const field = thing?.type === TYPE.entry ? ENTRY_TITLE_FIELD : FIELD.name;
+        const name = thing?.damaged ? null : thing?.values.find(value => value.field === field)?.text ?? null;
+        return [key, { name: /** @type {any} */ (name), isGone: !thing || Boolean(thing.binned) }];
+    }));
+}
+
+/**
+ * What the states of the tab's line hold differently from what comes before them.
  * @param {ChatContext} chat
  * @returns {Promise<import('@st/chats/protocol').Change[]>} of each key in the line's order
  */
@@ -260,8 +301,8 @@ async function lineChanges(chat) {
         const { swipes: [greeting] } = await chats.firstMessageSwipes({ tree, actor, range: { limit: 1 } });
         if (greeting?.node_id != null) [at] = await chats.messageIds([greeting.node_id]);
     }
-    const stated = /** @type {import('./held.js').Stated[]} */ ((await Promise.all(CHANGES_SHOWN.map(prefix =>
-        lib.store.chatQuery('stated', { tree, ...(at === null ? {} : { at }), prefix, every: true })))).flat());
+    const stated = /** @type {import('./held.js').Stated[]} */ (
+        await lib.store.chatQuery('stated', { tree, ...(at === null ? {} : { at }), prefix: '', every: true }));
     const names = new Map();
     const saying = [...new Set(stated.flatMap(each => each.message ?? []))];
     for (const [i, name] of (await chats.externalIds(saying)).entries()) names.set(saying[i], name);
@@ -273,7 +314,7 @@ async function lineChanges(chat) {
         return last.reverse().flatMap(({ json, message }) => {
             if (json === before) return [];
             before = json;
-            return [{ at: message === null ? null : names.get(message), key, ...(json === null ? {} : { value: heldValue(json) }) }];
+            return [{ at: message === null ? null : names.get(message), key, ...(json === null ? {} : { value: shownValue(json) }) }];
         });
     });
 }

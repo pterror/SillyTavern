@@ -38,6 +38,8 @@ const start = v.object({
     // A message, or null for the start, where `greeting` is the one shown.
     at: v.nullable(messageId),
     greeting: v.optional(greeting),
+    // Who replies, muted or not; left out, whoever the settings choose.
+    speaker: v.optional(entityId),
     // What the user says first. A `sendKey` stored before isn't stored again. `draft`: what of it was typed, which
     // leaves the draft as the message is stored.
     message: v.optional(

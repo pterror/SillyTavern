@@ -5,8 +5,9 @@ import type { Fact, MenuAction, PickerOption, Where } from '@st/kit';
 import { useCommands, useTab } from '@st/page/app';
 import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
-import { FOUND_VIEW, VIEW } from '../protocol.ts';
-import type { FoundView, ListView } from '../protocol.ts';
+import { VIEW } from '../protocol.ts';
+import type { ListView } from '../protocol.ts';
+import { characterFinder } from './find.ts';
 import { History } from './List.tsx';
 import type { Line, OldPage } from './List.tsx';
 
@@ -218,14 +219,10 @@ function RenameLine(props: { line: Line; onDone: () => void; rename: (name: stri
 // Characters, searched by the server as typed. `onPick` gets the chosen one's id.
 export function CharacterPicker(props: { label: Text; onPick: (character: string) => Promise<void> }) {
     const { client } = useTab();
-    const found = client.view<FoundView>(FOUND_VIEW);
+    const find = characterFinder(client);
     const source = {
-        search: async (query: string): Promise<readonly PickerOption[]> => {
-            await client.send('recentHistory.find', { query });
-            const now = found();
-            if (now === undefined || now === null || now.query !== query) return [];
-            return now.characters.map(({ id, name }) => ({ id, label: text`${name}` }));
-        },
+        search: async (query: string): Promise<readonly PickerOption[]> =>
+            (await find(query)).map(({ id, name }) => ({ id, label: text`${name}` })),
     };
     return (
         <Picker

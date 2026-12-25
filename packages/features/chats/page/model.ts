@@ -36,15 +36,25 @@ export async function done(answer: Promise<ActionResult>): Promise<unknown> {
 /** A dialog of the chat's. */
 export type Opened =
     | { readonly is: 'versions'; readonly message: Message; readonly isFirst: boolean }
-    /** What applies at the end of the line. */
-    | { readonly is: 'applying' }
+    /** What applies from the state `at` on. */
+    | { readonly is: 'applying'; readonly at: string | null }
+    /** What the state `at` is to hold from there on. */
+    | { readonly is: 'adding'; readonly at: string | null; readonly what: 'person' | 'lorebook' | 'other' }
+    /** Who replies next. */
+    | { readonly is: 'choosing' }
     | { readonly is: 'prompt'; readonly title: Text; readonly load: () => Promise<PromptShown> };
+
+/** `history`: the one the tab is in once it was done. */
+type UndoOffer = { readonly about: Text; readonly history: string; readonly run: () => Promise<void> };
+/** What a tab can take back, kept while a change at a start takes it to another. */
+export const undoOffer = () => createSignal<UndoOffer | null>(null);
 
 /** The chat one tab shows, and what can be done there. Every part of the page and every action is given this. */
 export function chatPage(options: {
     client: AppClient;
     ports: ChatPorts;
     history: string;
+    undo: ReturnType<typeof undoOffer>;
     /** The tab's id. */
     tab: string;
     track: (run: Promise<void>) => void;
@@ -61,11 +71,13 @@ export function chatPage(options: {
             return all.running().filter((reply) => placeOf(shown, reply) !== null);
         }),
     };
-    const [undo, setUndo] = createSignal<{ about: Text; run: () => Promise<void> } | null>(null);
-    /** `run`: takes back what was done; the offer goes once it did. */
-    const offerUndo = (about: Text, run: () => Promise<unknown>) => {
+    const [offer, setUndo] = options.undo;
+    const undo = () => (offer()?.history === history ? offer() : null);
+    /** `run`: takes back what was done; the offer goes once it did. `now`: the history it took the tab to. */
+    const offerUndo = (about: Text, run: () => Promise<unknown>, now = history) => {
         const offered = {
             about,
+            history: now,
             async run() {
                 await run();
                 setUndo((now) => (now === offered ? null : now));
@@ -161,7 +173,8 @@ export function chatPage(options: {
         const { message = null, greeting } = line.messages().at(-1) ?? {};
         return { history, at: message, ...(message === null && greeting ? { greeting } : {}) };
     };
-    const ask = (asked: Pick<ReplyAsked, 'type' | 'message'>) => replies.start({ ...asked, ...where() });
+    const [heldBack, setHeldBack] = createSignal<{ typed: string; why: Text } | null>(null);
+    const ask = (asked: Pick<ReplyAsked, 'type' | 'message' | 'speaker'>) => replies.start({ ...asked, ...where() });
 
     const [opened, setOpened] = createSignal<Opened | null>(null);
     const [forUserFailure, setForUserFailure] = createSignal<Text | null>(null);
@@ -264,15 +277,33 @@ export function chatPage(options: {
         dropForUserFailure() {
             setForUserFailure(null);
         },
-        async send() {
+        /** Why what the box holds wasn't sent, until it is changed or sent. */
+        heldBack: (): Text | null => {
+            const held = heldBack();
+            return held !== null && held.typed === box.text() ? held.why : null;
+        },
+        /** Leaves what the box holds there, and says why. */
+        holdBack(why: Text) {
+            setHeldBack({ typed: box.text(), why });
+        },
+        /** Shows a new change of the state `at` under `key`, open, to be stored with the first change to it. */
+        begin(at: string | null, key: string, value: unknown) {
+            changes.begin({ at, key }, value);
+            const row = rows().find(({ message }) => message !== null && message.message === at);
+            if (row) setRevealed({ id: row.key });
+        },
+        /** Sends what the box holds, as it is, and asks for a reply. `speaker`: who replies. */
+        async send({ speaker }: Pick<ReplyAsked, 'speaker'> = {}) {
+            const by = speaker === undefined ? {} : { speaker };
             if (box.text().trim() === '' && attached().length === 0) {
-                await done(ask({ type: 'normal' }));
+                await done(ask({ type: 'normal', ...by }));
                 return;
             }
             const answer = box.sent(({ text: typed, owner, changes: typing, files }) => {
                 setSending({ text: typed as Data, at: line.at() });
                 return ask({
                     type: 'normal',
+                    ...by,
                     message: {
                         text: typed,
                         sendKey: ports.newId(),
@@ -290,6 +321,8 @@ export function chatPage(options: {
             await Promise.all(running.map(({ id }) => done(replies.stop(id))));
         },
         dismiss: (reply: string) => done(replies.dismiss(reply)),
+        isAutomatic: () => replies.automatic(),
+        setAutomatic: (on: boolean) => done(replies.setAutomatic(on)),
     };
 }
 

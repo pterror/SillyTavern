@@ -18,8 +18,13 @@ export const CHANGES_VIEW = 'chats.changes';
 
 // Held while pictures, videos and sounds of other sites load in the messages.
 export const OUTSIDE_MEDIA = 'outsideMedia';
-// Beginnings of the held keys whose changes `ChangesView` has.
-export const CHANGES_SHOWN = ['note:', OUTSIDE_MEDIA] as const;
+// Beginnings of the keys that are about a thing in the library, as src/held.js writes them: `present:<character>`,
+// `lorebook:<lorebook>`, `timed:<effect>:<entry>`, `fact:<thing>:<name>`. Settings are `stmt:…`.
+export const PRESENT = 'present:';
+export const LOREBOOK = 'lorebook:';
+export const TIMED = 'timed:';
+export const FACT = 'fact:';
+export const STATEMENT = 'stmt:';
 
 const id = v.pipe(v.string(), v.regex(/^[1-9]\d*$/));
 const nodeId = v.pipe(v.string(), v.minLength(1));
@@ -91,8 +96,14 @@ export const actions = {
     'chats.open': v.object(point),
     // Changes what a state holds from there on. Outcome of these and of `states.describe`: `Changed`.
     'chats.hold': v.object({ ...point, how, set: v.optional(held, {}), unset: v.optional(v.array(key), []) }),
-    // The three that change who is present. `join` puts the character last.
-    'chats.join': v.object({ ...point, how, character: id, muted: v.optional(v.boolean(), false) }),
+    // The three that change who is present. `join`: `place` is how many come before the character; left out, all others do.
+    'chats.join': v.object({
+        ...point,
+        how,
+        character: id,
+        muted: v.optional(v.boolean(), false),
+        place: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
+    }),
     'chats.leave': v.object({ ...point, how, character: id }),
     'chats.arrange': v.object({ ...point, how, people }),
     // Starts or ends an effect of an entry at the point, by the entry's own id, for as long as its settings say.
@@ -349,9 +360,13 @@ export type EditsView = {
 } | null;
 
 // What a state holds that what comes before it doesn't. `at`: its message; null for the start. Without `value`, it holds
-// nothing under the key any more.
+// nothing under the key any more. The value of a lorebook in use is `true`, as `chats.hold` takes it.
 export type Change = { at: string | null; key: string; value?: unknown };
-export type ChangesView = { history: string; changes: Change[] } | null;
+// The thing in the library a key is about. `isGone`: it was deleted, and has no effect; `name` is null if it is unknown.
+export type About = { name: Data | null; isGone: boolean };
+// `changes`: those of each key in the line's order. `about`: by key, where the key names a thing;
+// a persona that is set is under the `PRESENT` key it would have.
+export type ChangesView = { history: string; changes: Change[]; about: Record<string, About> } | null;
 
 /**
  * How the root's reader and editor draw a message or the unsent text (public/scripts/chat-text/message-drawing.js).

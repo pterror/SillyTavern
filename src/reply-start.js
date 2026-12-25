@@ -7,7 +7,7 @@ import { startRound } from './rounds.js';
  * @param {import('@st/replies/protocol').Start} payload
  * @param {import('./rounds.js').Generate} generate
  */
-export function startReply({ user, actsFor, device }, { history, type, at, greeting, message }, generate) {
+export function startReply({ user, actsFor, device }, { history, type, at, greeting, speaker, message }, generate) {
     const headers = new Map([[SESSION_HEADER, actsFor], [DEVICE_HEADER, device ?? undefined]]);
     const { text, sendKey, draft, extra } = message ?? {};
     return startRound({
@@ -16,6 +16,7 @@ export function startReply({ user, actsFor, device }, { history, type, at, greet
         body: {
             type, history, node_id: at,
             ...(greeting ? { greeting } : {}),
+            ...(speaker === undefined ? {} : { speaker }),
             ...(message ? { message: { text, extra }, message_ref: sendKey } : {}),
             ...(draft ? { draft_sent: { ...draft.owner, text: draft.text, changes: draft.changes } } : {}),
         },

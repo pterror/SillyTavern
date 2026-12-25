@@ -1,6 +1,6 @@
 import type { AppClient } from '@st/page/app';
 import { BOX_VIEW, CHANGES_VIEW, EDITS_VIEW } from '../protocol.ts';
-import type { BoxView, Change, ChangesView, EditsView } from '../protocol.ts';
+import type { About, BoxView, Change, ChangesView, EditsView } from '../protocol.ts';
 import { chatMessages } from './messages.ts';
 
 /**
@@ -34,6 +34,8 @@ export function chatLine(client: AppClient, history: string) {
             if (view === undefined) return null;
             return view?.history === history ? view.changes : NONE;
         },
+        /** What a held key is about, if it is about a thing in the library. */
+        about: (key: string): About | undefined => changesView()?.about[key],
     };
 }
 

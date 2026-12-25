@@ -994,6 +994,8 @@ export function start(options: StartOptions) {
             old: options.chats,
             animated: backgrounds.animatedThumbnails,
             openEntryAt: (book, entry) => void worldbuilding.openEntryAt(book, entry),
+            lorebooks: () => worldbuilding.worlds()?.map((world) => ({ id: world.id, name: world.name as Data })) ?? [],
+            editCharacter: openCharacterEditor,
             swipes: { old: options.swipes, seen: seenSwipes },
         });
         return toElement(viewOf(Chat, { ports, attach: drawnChats.attach(id), nowhere: () => launcher(() => id) }));
