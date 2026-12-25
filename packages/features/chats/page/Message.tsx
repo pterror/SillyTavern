@@ -23,6 +23,7 @@ import { text } from '@st/protocol/text';
 import type { Data } from '@st/protocol/text';
 import type { Message } from '../protocol.ts';
 import { Attachments } from './Attachments.tsx';
+import { Changes } from './Changes.tsx';
 import { PLACED, chatAction } from './actions.ts';
 import { attachedTo } from './attachments.ts';
 import type { Attached } from './attachments.ts';
@@ -135,11 +136,11 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
     const page = untrack(() => props.page);
     const row = () => props.row;
     const message = () => row().message;
-    const id = () => message()?.message ?? null;
+    const isStored = () => message()?.message != null;
     const running = () => (row().reply !== null && row().reply!.error === null ? row().reply : null);
     const continued = () => (running()?.type === 'continue' ? message() : null);
-    const isEditing = () => id() !== null && running() === null && page.edits.isOpen(id()!);
-    const unfinished = () => (id() === null || isEditing() ? undefined : page.line.edit(id()!));
+    const isEditing = () => message() !== null && running() === null && page.edits.isOpen(message()!);
+    const unfinished = () => (message() === null || isEditing() ? undefined : page.edits.unfinished(message()!));
 
     const source = (): Data => {
         const reply = running();
@@ -174,17 +175,20 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
 
     const canEdit = () => message() !== null && running() === null;
     const edit = (at: number) => {
-        page.attempt(row().key, () => page.edit(row(), at));
+        page.edits.open(message()!, at);
     };
     return (
         <>
+            <Show when={row().number === 1}>
+                <Changes page={page} at={null} />
+            </Show>
             <Show when={reasoning() !== ''}>
                 <Section title={text`Reasoning`} collapsible>
                     <UserText source={reasoning()} voice={reasoningVoice()} />
                 </Section>
             </Show>
             <For
-                each={isEditing() ? [id()!] : []}
+                each={isEditing() ? [page.edits.keyOf(message()!)] : []}
                 fallback={<UserText source={source()} voice={voice()} onPress={canEdit() ? edit : undefined} />}
             >
                 {(editing) => (
@@ -204,8 +208,12 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
             <Attachments
                 attached={running() === null ? attached() : []}
                 quiet={!row().isNewest}
-                onRemove={id() === null ? undefined : takeOff}
+                outside={message() !== null && page.changes.loadsOutside(message()!)}
+                onRemove={isStored() ? takeOff : undefined}
             />
+            <Show when={running() === null}>
+                <ActionButtons page={page} ids={PLACED.outside} row={row} />
+            </Show>
             <Show when={running()?.text === null && reasoning() === ''}>
                 <Status tone="busy" text={text`Waiting for the reply…`} />
             </Show>
@@ -257,6 +265,9 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
                         </Push>
                     </Show>
                 </Line>
+            </Show>
+            <Show when={isStored()}>
+                <Changes page={page} at={message()!.message} />
             </Show>
         </>
     );

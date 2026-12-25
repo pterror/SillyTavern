@@ -8,9 +8,10 @@ const isId = (speaker: string) => /^\d+$/.test(speaker);
 
 /**
  * How the texts of a chat are drawn, `place` naming where the chat is shown. Two voices that draw alike are equal by
- * `sameVoice`, as each call makes a new one.
+ * `sameVoice`, as each call makes a new one. `loadsOutside`: whether what other sites hold loads in the message, or
+ * without one at the end of the line.
  */
-export function chatVoices(line: ChatLine, place: string) {
+export function chatVoices(line: ChatLine, place: string, loadsOutside: (message?: Message) => boolean) {
     const presentWith = (avatar: string | undefined) => {
         const avatars = line.present().map((person) => person.avatar);
         return avatar === undefined || avatars.includes(avatar) ? avatars : [...avatars, avatar];
@@ -36,6 +37,7 @@ export function chatVoices(line: ChatLine, place: string) {
             drawn({
                 part,
                 present: presentWith(line.speaker(message.speaker)?.avatar),
+                outside: loadsOutside(message),
                 generated: message.authorship?.generated ?? [],
                 macros: macrosOf(message),
             }),
@@ -44,6 +46,7 @@ export function chatVoices(line: ChatLine, place: string) {
             drawn({
                 part,
                 present: presentWith(reply.speaker?.avatar),
+                outside: loadsOutside(),
                 generated:
                     continued === null
                         ? [[0, null]]
@@ -51,7 +54,13 @@ export function chatVoices(line: ChatLine, place: string) {
                 macros: continued === null ? null : macrosOf(continued),
             }),
         unsent: () =>
-            drawn({ part: 'text', present: presentWith(undefined), generated: [], macros: line.draftMacros() }),
+            drawn({
+                part: 'text',
+                present: presentWith(undefined),
+                outside: loadsOutside(),
+                generated: [],
+                macros: line.draftMacros(),
+            }),
     };
 }
 

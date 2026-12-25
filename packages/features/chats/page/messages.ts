@@ -1,9 +1,30 @@
 import { createMemo } from 'solid-js';
 import type { AppClient } from '@st/page/app';
 import { BOX_VIEW, MESSAGES_VIEW } from '../protocol.ts';
-import type { BoxView, Draft, KeptMessage, MacroValues, Message, MessagesView, Notes } from '../protocol.ts';
+import type {
+    BoxView,
+    Draft,
+    KeptMessage,
+    MacroValues,
+    Message,
+    MessagesView,
+    Notes,
+    WaitingFile,
+} from '../protocol.ts';
 
 type Shown = NonNullable<MessagesView>;
+
+/**
+ * The unsent text and files of the end the tab is at. `includes`: the newest of this tab's own writes that the text
+ * has.
+ */
+export type Unsent = {
+    history: string;
+    owner: Draft['owner'];
+    text: string;
+    files: readonly WaitingFile[];
+    includes: string | null;
+};
 
 type Line = {
     /** The first of the line first. */
@@ -162,12 +183,15 @@ export function chatMessages(client: AppClient, history: string) {
             const notes = line().notes.get(message);
             return notes?.of.links?.[notes.at] ?? [];
         },
-        /** The unsent text. `includes`: the newest of this tab's own writes that it has. */
-        unsent: (): { history: string; owner: Draft['owner']; text: string; includes: string | null } | null => {
+        unsent: (): Unsent | null => {
             const draft = unsent();
             if (draft === null) return null;
-            const owner = JSON.parse(JSON.stringify(draft.owner)) as Draft['owner'];
-            return { history, owner, text: draft.text, includes: draft.includes };
+            // Copied out of the view, whose objects change in place.
+            const { owner, files } = JSON.parse(JSON.stringify({ owner: draft.owner, files: draft.files })) as Pick<
+                Unsent,
+                'owner' | 'files'
+            >;
+            return { history, owner, text: draft.text, files, includes: draft.includes };
         },
         draftMacros: () => unsent()?.macros ?? null,
     };

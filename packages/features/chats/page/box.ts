@@ -4,25 +4,27 @@ import type { DocumentEdits, TextDocument } from '@st/kit';
 import type { ActionResult, AppClient } from '@st/page/app';
 import { fieldWriter } from '@st/page/shared-document';
 import type { DraftChange, WriteOutcome } from '@st/protocol/documents';
-import type { Draft } from '../protocol.ts';
-import type { Unsent } from './line.ts';
+import type { Draft, WaitingFile } from '../protocol.ts';
+import type { Unsent } from './messages.ts';
 
 const isSamePlace = (a: Unsent, b: Unsent) =>
     a.history === b.history && JSON.stringify(a.owner) === JSON.stringify(b.owner);
 
 /** What the box held as it was sent: `changes` lead to `text` from the text the server has. */
-export type Taken = { text: string; owner: Draft['owner']; changes: DraftChange[] };
+export type Taken = { text: string; owner: Draft['owner']; changes: DraftChange[]; files: readonly WaitingFile[] };
 
 /**
- * The text box: one editor for as long as the page shows, over the unsent text of whichever end the tab is at. That text
- * is kept under the end, so when the line gets longer (`follows`) it is taken along; at any other end the box shows what
- * was typed there.
+ * The text box: one editor for as long as the page shows, over the unsent text of whichever end the tab is at, and the
+ * files waiting there. Both are kept under the end, so when the line gets longer (`follows`) they are taken along; at
+ * any other end the box shows what was put there.
  */
 export function chatBox(options: {
     client: AppClient;
     unsent: Accessor<Unsent | null>;
     /** Whether the end now comes after `before`, or in place of it. */
     follows: (before: Draft['owner']) => boolean;
+    /** The user deleted all of the text. */
+    emptied?: () => void;
     /** Prefix for this page's edit ids (`fieldWriter`'s `page`). */
     page: string;
     track?: (run: Promise<void>) => void;
@@ -37,6 +39,14 @@ export function chatBox(options: {
     let isMoving = false;
     let typedMeanwhile = false;
     const [shown, setShown] = createSignal('');
+    // `shown`, which only changes with the next flush.
+    let latestShown = '';
+    const show = () => {
+        latestShown = editor?.shown() ?? '';
+        setShown(latestShown);
+    };
+    // Addresses of the files being sent.
+    const [sending, setSending] = createSignal<ReadonlySet<string>>(new Set());
     const isStillAt = (at: Unsent) => !isMoving && place !== null && isSamePlace(at, place);
 
     const writer = fieldWriter({
@@ -66,6 +76,13 @@ export function chatBox(options: {
     });
     const save = (at: Unsent, payload: { text: string; changes: readonly DraftChange[]; change?: string }) =>
         client.send('chats.draft', { history: at.history, owner: at.owner, ...payload });
+    const saveFiles = (at: Unsent, { add, remove }: { add: readonly WaitingFile[]; remove: readonly string[] }) =>
+        client.send('chats.waitingFiles', {
+            history: at.history,
+            owner: at.owner,
+            add: [...add],
+            remove: [...remove],
+        });
 
     const document: TextDocument = {
         ...writer.document,
@@ -83,8 +100,10 @@ export function chatBox(options: {
             editor = null;
         },
         edited() {
-            setShown(editor?.shown() ?? '');
+            const before = latestShown;
+            show();
             writer.document.edited();
+            if (before !== '' && latestShown === '') options.emptied?.();
         },
     };
 
@@ -95,13 +114,13 @@ export function chatBox(options: {
     const held = (): Taken => {
         const at = place!;
         const { text, changes } = editor?.unincluded() ?? { text: at.text, changes: [] };
-        return { text: editor?.shown() ?? text, owner: at.owner, changes: [...changes] };
+        return { text: editor?.shown() ?? text, owner: at.owner, changes: [...changes], files: at.files };
     };
     // The editor takes the text in a microtask after the writer's listeners run.
     const noteShown = () =>
         void Promise.resolve()
             .then(() => {})
-            .then(() => setShown(editor?.shown() ?? ''));
+            .then(show);
     // The editor takes `next` with what it holds after the edit `has` laid over it.
     const take = (next: Unsent | null, has: string | null) => {
         place = next;
@@ -123,6 +142,13 @@ export function chatBox(options: {
         isMoving = true;
         const change = newestEdit();
         take({ ...to, text: `${to.text}${text}` }, change);
+        await Promise.all([
+            text === '' ? null : carryText(from, to, text, change),
+            from.files.length === 0 ? null : carryFiles(from, to),
+        ]);
+        settled();
+    };
+    const carryText = async (from: Unsent, to: Unsent, text: string, change: string | null) => {
         const kept = await save(to, {
             text: `${to.text}${text}`,
             changes: [{ from: to.text.length, to: to.text.length, insert: text, deleted: '' }],
@@ -133,7 +159,10 @@ export function chatBox(options: {
                 text: '',
                 changes: [{ from: 0, to: from.text.length, insert: '', deleted: from.text }],
             });
-        settled();
+    };
+    const carryFiles = async (from: Unsent, to: Unsent) => {
+        const kept = await saveFiles(to, { add: from.files, remove: [] });
+        if (kept.ok) await saveFiles(from, { add: [], remove: from.files.map(({ entry }) => entry.url) });
     };
     const leave = (from: Unsent, to: Unsent | null) => {
         const { text, changes } = held();
@@ -145,7 +174,12 @@ export function chatBox(options: {
         if (isMoving) return;
         const from = place;
         if (from === null || (now !== null && isSamePlace(from, now))) take(now, included);
-        else if (now !== null && now.history === from.history && options.follows(from.owner) && held().text !== '')
+        else if (
+            now !== null &&
+            now.history === from.history &&
+            options.follows(from.owner) &&
+            (held().text !== '' || from.files.length > 0)
+        )
             void carry(from, now);
         else leave(from, now);
     }
@@ -156,24 +190,32 @@ export function chatBox(options: {
     return {
         document,
         text: shown,
+        /** The files that wait to be sent with it. */
+        files: (): readonly WaitingFile[] => (unsent()?.files ?? []).filter(({ entry }) => !sending().has(entry.url)),
         /** Empties the box and sends what it held with `send`; the text comes back unless it was stored. */
-        async sent(
-            send: (taken: Taken) => Promise<ActionResult>,
-            onStored: () => void = () => {},
-        ): Promise<ActionResult> {
+        async sent(send: (taken: Taken) => Promise<ActionResult>): Promise<ActionResult> {
             const from = place;
             if (from === null || isMoving) return { ok: true };
             const taken = held();
             isMoving = true;
-            take({ ...from, text: '' }, newestEdit());
+            // The server takes the files away as it stores the message.
+            take({ ...from, text: '', files: [] }, newestEdit());
+            setSending(new Set(taken.files.map(({ entry }) => entry.url)));
             const answer = await send(taken);
             const now = untrack(unsent);
             // A message that is stored is the end, or above it.
             const isStored = now === null || !isSamePlace(from, now);
-            if (isStored) onStored();
-            else if (taken.changes.length > 0) await save(from, taken);
+            if (!isStored && taken.changes.length > 0) await save(from, taken);
+            setSending(new Set<string>());
             settled();
             return answer;
+        },
+        /** Adds files to what waits here and takes others off, by address. */
+        async changeFiles({ add = [], remove = [] }: { add?: readonly WaitingFile[]; remove?: readonly string[] }) {
+            const at = place ?? untrack(unsent);
+            return at === null
+                ? ({ ok: false, error: 'The text box isn’t ready.' } as const)
+                : saveFiles(at, { add, remove });
         },
         /** Puts `added` after what the box holds. */
         async add(added: string): Promise<ActionResult> {

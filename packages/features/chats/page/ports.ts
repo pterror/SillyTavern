@@ -2,7 +2,7 @@ import type { ChosenFile, View } from '@st/kit';
 import type { DraftChange } from '@st/protocol/documents';
 import type { Data, Text } from '@st/protocol/text';
 import type { ActionResult, AppClient } from '@st/page/app';
-import type { Draft, Greeting, Held, Reached } from '../protocol.ts';
+import type { Draft, Greeting, Reached } from '../protocol.ts';
 import type { Attached } from './attachments.ts';
 
 /** A reply being written in the chat, or one that ended without a reply (`error`), as @st/replies tells of it. */
@@ -45,31 +45,6 @@ export type PromptShown = {
     readonly parts: readonly { readonly part: string; readonly tokens: number }[];
 };
 
-/**
- * What a change to what a state holds applies to: `following`, everything that follows the state, or `beside`, only the
- * line shown, through a new state beside the old one.
- */
-export type Reach = 'following' | 'beside';
-
-export type NotesPort = {
-    /** What applies at the state under the keys that start with `prefix`. Rejects with a Text. */
-    readonly read: (history: string, at: string | null, prefix: string) => Promise<readonly Held[]>;
-    /** How many other lines go through the state; null if that isn't known. */
-    readonly others: (history: string, at: string | null) => Promise<number | null>;
-    /** What can be chosen, the usual one first. */
-    readonly reaches: readonly [Reach, ...Reach[]];
-    readonly change: (
-        client: AppClient,
-        change: {
-            history: string;
-            at: string | null;
-            reach: Reach;
-            set?: Record<string, unknown>;
-            unset?: string[];
-        },
-    ) => Promise<ActionResult>;
-};
-
 /** The versions of a message, or with `message` null those of the greeting at the start. */
 export type VersionsOf = {
     readonly message: string | null;
@@ -101,7 +76,6 @@ export type ChatPorts = {
     readonly brought: (client: AppClient, of: () => { messages: string[]; replies: string[] }) => View;
     /** Starts a chat with these characters, in the tab the user is in. Rejects with a Text if it can't. */
     readonly startChat: (people: readonly { character: string; muted: boolean }[]) => Promise<void>;
-    readonly notes: NotesPort;
     /** Draws the list of a message's versions. */
     readonly versions: (client: AppClient, of: VersionsOf) => View;
     /** Stores a file to be attached. Rejects with a Text if it can't be. */

@@ -5,8 +5,8 @@ import type { View } from '@st/kit';
 import { useTab } from '@st/page/app';
 import { text } from '@st/protocol/text';
 import { Attachments } from './Attachments.tsx';
+import { Applying, Changes } from './Changes.tsx';
 import { ActionButtons, ActionMenu, MessageBody, MessageTitle } from './Message.tsx';
-import { Notes } from './Notes.tsx';
 import { Prompt } from './Prompt.tsx';
 import { PLACED } from './actions.ts';
 import { shownHistory } from './line.ts';
@@ -57,6 +57,7 @@ function History(props: { history: string; ports: ChatPorts; attach: (page: Chat
             />
             <Show when={page.rows().length === 0 && page.line.isWhole()}>
                 <Note text={text`Nothing here yet.`} />
+                <Changes page={page} at={null} />
             </Show>
             <Show when={isAnySelected()}>
                 <Row>
@@ -127,8 +128,8 @@ function OpenedDialog(props: { page: ChatPage; opened: Opened }): View {
     const { client, ports, line } = page;
     const { history } = line;
     switch (opened.is) {
-        case 'notes':
-            return <Notes page={page} at={opened.at} onClose={page.close} />;
+        case 'applying':
+            return <Applying page={page} onClose={page.close} />;
         case 'prompt':
             return <Prompt page={page} title={opened.title} load={opened.load} onClose={page.close} />;
         case 'versions':

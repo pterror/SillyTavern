@@ -2,7 +2,10 @@ import { chooseFiles } from '@st/kit';
 import type { IconName, Tone } from '@st/kit';
 import { text } from '@st/protocol/text';
 import type { Text } from '@st/protocol/text';
+import { OUTSIDE_MEDIA } from '../protocol.ts';
 import type { Actions, Message, Reached } from '../protocol.ts';
+import { hasOutside } from './attachments.ts';
+import { NEW_NOTE } from './Changes.tsx';
 import { done } from './model.ts';
 import type { ChatPage } from './model.ts';
 import type { Deleted } from './ports.ts';
@@ -62,70 +65,71 @@ async function remove(page: ChatPage, message: Message, what: Actions['messages.
     });
 }
 
-/** An action on a stored message. */
-const onStored = (
-    action: Omit<ChatAction, 'about' | 'applies' | 'run'> & {
-        applies?: (page: ChatPage, message: Message & { message: string }) => boolean;
-        run: (page: ChatPage, message: Message & { message: string }) => PromiseLike<unknown> | void;
-    },
-): ChatAction => {
-    const storedOf = (row: Row | null) =>
-        row?.message?.message == null ? null : (row.message as Message & { message: string });
-    return {
-        ...action,
-        about: 'message',
-        applies: (page, row) => {
-            const message = storedOf(row);
-            return message !== null && (action.applies?.(page, message) ?? true);
-        },
-        run: (page, row) => {
-            const message = storedOf(row);
-            return message === null ? undefined : action.run(page, message);
-        },
-    };
+type Stored = Message & { message: string };
+type On<M> = Omit<ChatAction, 'about' | 'applies' | 'run'> & {
+    applies?: (page: ChatPage, message: M) => boolean;
+    run: (page: ChatPage, message: M) => PromiseLike<unknown> | void;
 };
+
+const actionOn = <M extends Message>(action: On<M>, of: (row: Row | null) => M | null): ChatAction => ({
+    ...action,
+    about: 'message',
+    applies: (page, row) => {
+        const message = of(row);
+        return message !== null && (action.applies?.(page, message) ?? true);
+    },
+    run: (page, row) => {
+        const message = of(row);
+        return message === null ? undefined : action.run(page, message);
+    },
+});
+/** An action on a message, a card's greeting that isn't stored too. */
+const onMessage = (action: On<Message>) => actionOn(action, (row) => row?.message ?? null);
+/** An action on a stored message. */
+const onStored = (action: On<Stored>) =>
+    actionOn(action, (row) => (row?.message?.message == null ? null : (row.message as Stored)));
 
 const isOwn = (message: Message) => message.role === 'user';
 
 const lastRow = (page: ChatPage, isIt: (message: Message) => boolean) =>
     page.rows().findLast(({ message }) => message !== null && isIt(message));
 
-const editRow = async (page: ChatPage, row: Row | null | undefined) => {
-    if (row == null) return;
-    await page.edit(row);
+const editRow = (page: ChatPage, row: Row | null | undefined) => {
+    if (row?.message == null) return;
+    page.edits.open(row.message);
     page.reveal(row.key);
 };
 
 export const CHAT_ACTIONS: readonly ChatAction[] = [
     // The order is that of the actions a key shared by several is offered to.
-    onStored({
+    onMessage({
         id: 'message.acceptEdit',
         label: text`Save`,
         name: text`Save the message edit`,
         icon: 'check',
         keys: ['$mod+Enter'],
         keysIn: (_page, place) => place === 'edit',
-        applies: (page, { message }) => page.edits.isOpen(message),
-        run: (page, { message }) => done(page.edits.finish(message)),
+        applies: (page, message) => page.edits.isOpen(message),
+        run: (page, message) => done(page.edits.finish(message)),
     }),
-    onStored({
+    onMessage({
         id: 'message.leaveEdit',
         label: text`Close`,
         name: text`Close the message edit`,
         icon: 'close',
         keys: ['Escape'],
         keysIn: (_page, place) => place === 'edit',
-        applies: (page, { message }) => page.edits.isOpen(message),
-        run: (page, { message }) => page.edits.close(message),
+        applies: (page, message) => page.edits.isOpen(message),
+        run: (page, message) => page.edits.close(message),
     }),
-    onStored({
+    onMessage({
         id: 'message.dropEdit',
         label: text`Discard`,
         name: text`Discard the message edit`,
         icon: 'undo',
         tone: 'danger',
-        applies: (page, { message }) => page.edits.isOpen(message) || page.line.edit(message) !== undefined,
-        run: (page, { message }) => done(page.edits.drop(message)),
+        applies: (page, message) => page.edits.isOpen(message) || page.edits.unfinished(message) !== undefined,
+        run: (page, message) => done(page.edits.drop(message)),
     }),
     {
         id: 'chat.send',
@@ -201,8 +205,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         about: 'message',
         label: text`Edit`,
         icon: 'edit',
-        applies: (page, row) =>
-            row?.message != null && (row.message.message === null || !page.edits.isOpen(row.message.message)),
+        applies: (page, row) => row?.message != null && !page.edits.isOpen(row.message),
         run: editRow,
     },
     {
@@ -304,14 +307,24 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
             if (added.length > 0) await page.reattach(message, (now) => [...now, ...added]);
         },
     }),
-    {
+    onMessage({
         id: 'message.notes',
-        about: 'message',
-        label: text`Notes from here on`,
-        icon: 'edit',
-        applies: (_page, row) => row?.message != null,
-        run: (page, row) => page.open({ is: 'notes', at: row!.message!.message }),
-    },
+        label: text`Add a note from here on`,
+        icon: 'add',
+        run: (page, { message }) => addNote(page, message),
+    }),
+    onMessage({
+        id: 'message.showOutside',
+        label: text`Show pictures from other sites from here on`,
+        icon: 'image',
+        applies: (page, message) => hasOutside(message) && !page.changes.loadsOutside(message),
+        run: (page, { message }) =>
+            page.changes.set(
+                { at: message, key: OUTSIDE_MEDIA },
+                true,
+                text`Pictures from other sites show from there on.`,
+            ),
+    }),
     onStored({
         id: 'message.prompt',
         label: text`Prompt it was written with`,
@@ -346,10 +359,19 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     {
         id: 'chat.notes',
         about: 'chat',
-        label: text`Notes`,
-        icon: 'edit',
+        label: text`Add a note`,
+        name: text`Add a note at the end`,
+        icon: 'add',
         applies: (page) => page.line.isLoaded(),
-        run: (page) => page.open({ is: 'notes', at: page.where().at }),
+        run: (page) => addNote(page, page.where().at),
+    },
+    {
+        id: 'chat.applying',
+        about: 'chat',
+        label: text`What applies here`,
+        icon: 'info',
+        applies: (page) => page.line.isLoaded(),
+        run: (page) => page.open({ is: 'applying' }),
     },
     {
         id: 'chat.prompt',
@@ -382,6 +404,12 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         run: (page) => page.reveal(page.rows().at(-1)!.key),
     },
 ];
+
+function addNote(page: ChatPage, at: string | null) {
+    page.changes.begin({ at, key: `note:${page.ports.newId()}` }, NEW_NOTE);
+    const row = page.rows().find(({ message }) => message !== null && message.message === at);
+    if (row) page.reveal(row.key);
+}
 
 function setHidden(page: ChatPage, message: string, hidden: boolean) {
     return done(page.client.send('messages.edit', { history: page.line.history, edits: [{ message, hidden }] }));
@@ -432,6 +460,7 @@ export const PLACED = {
         'message.dropEdit',
         'message.deleteFrom',
     ],
+    outside: ['message.showOutside'],
     reply: ['chat.continue', 'chat.regenerate'],
     versionBefore: ['chat.swipeLeft'],
     versionAfter: ['chat.swipeRight'],
@@ -442,6 +471,7 @@ export const PLACED = {
         'chat.attach',
         'chat.impersonate',
         'chat.notes',
+        'chat.applying',
         'chat.prompt',
         'chat.regenerate',
         'chat.continue',

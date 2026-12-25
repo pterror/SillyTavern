@@ -1122,7 +1122,7 @@ export function start(options: StartOptions) {
             create: (event?: Event) => newCharacter({ permanent: heldOpen(event) }),
         },
         characterActions: characters.run,
-        personas: personasCompat(client),
+        personas: personasCompat(client, options.chats.post),
         presets,
         characterLists: {
             // Mounts in page-tab `session`, or the old page's session if omitted. Call the result's `dispose` to unmount.

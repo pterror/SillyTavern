@@ -117,11 +117,11 @@ test('another chat of the tab shows nothing', () => {
     const { shown, set } = line();
     set((draft) => {
         draft.now = view({ history: '2', end: [draft.all['a']!] });
-        draft.box = { history: '2', owner: { root: true }, text: 'typed', includes: null };
+        draft.box = { history: '2', owner: { root: true }, text: 'typed', files: [], includes: null };
     });
     expect([shown.isLoaded(), shown.messages(), shown.unsent()]).toEqual([false, [], null]);
     set((draft) => {
-        draft.box = { history: '1', owner: { root: true }, text: 'typed', includes: 'p/1' };
+        draft.box = { history: '1', owner: { root: true }, text: 'typed', files: [], includes: 'p/1' };
     });
-    expect(shown.unsent()).toEqual({ history: '1', owner: { root: true }, text: 'typed', includes: 'p/1' });
+    expect(shown.unsent()).toMatchObject({ history: '1', owner: { root: true }, text: 'typed', includes: 'p/1' });
 });

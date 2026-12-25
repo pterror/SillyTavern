@@ -8,8 +8,8 @@ import type { Client } from '@st/page/client';
 import { TabProvider } from '@st/page/context';
 import { data } from '@st/protocol/test-data';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
-import { BOX_VIEW, EDITS_VIEW } from '../../protocol.ts';
-import type { BoxView, EditsView, KeptMessage, MessagesView } from '../../protocol.ts';
+import { BOX_VIEW, CHANGES_VIEW, EDITS_VIEW } from '../../protocol.ts';
+import type { BoxView, Change, ChangesView, EditsView, KeptMessage, MessagesView } from '../../protocol.ts';
 import { CHAT_ACTIONS, Chat } from '../index.ts';
 import type { ChatPage, ChatPorts, RunningReply } from '../index.ts';
 import { PLACED } from '../actions.ts';
@@ -52,11 +52,15 @@ const LINE: NonNullable<MessagesView> = {
 
 function mount(
     line: NonNullable<MessagesView>,
-    options: { edits?: Record<string, string>; replies?: RunningReply[] } = {},
+    options: { edits?: Record<string, string>; replies?: RunningReply[]; changes?: Change[] } = {},
 ) {
     const [shown] = createSignal(line);
-    const [box] = createSignal<BoxView>({ history: '1', owner: { message: 'c' }, text: '', includes: null });
-    const [edits] = createSignal<EditsView>({ history: '1', edits: options.edits ?? {}, includes: {} });
+    const views: Record<string, () => unknown> = {
+        [BOX_VIEW]: () =>
+            ({ history: '1', owner: { message: 'c' }, text: '', files: [], includes: null }) satisfies BoxView,
+        [EDITS_VIEW]: () => ({ history: '1', edits: options.edits ?? {}, includes: {} }) satisfies EditsView,
+        [CHANGES_VIEW]: () => ({ history: '1', changes: options.changes ?? [] }) satisfies ChangesView,
+    };
     const [running] = createSignal<readonly RunningReply[]>(options.replies ?? []);
     const did: [string, unknown][] = [];
     const answer = async (type: string, payload: unknown): Promise<ActionResult> => {
@@ -65,8 +69,7 @@ function mount(
     };
     const client: Client = {
         send: answer,
-        view: <T,>(key: string) =>
-            (key === BOX_VIEW ? box : key === EDITS_VIEW ? edits : () => undefined) as unknown as () => T | undefined,
+        view: <T,>(key: string) => (views[key] ?? (() => undefined)) as unknown as () => T | undefined,
         keptView: <T,>() => ({ now: shown as unknown as () => T | undefined, before: () => undefined }),
         write: () => {},
         flush: async () => true,
@@ -84,12 +87,6 @@ function mount(
         undoDelete: (_client, history, deleted) => answer('undoDelete', { history, deleted }),
         brought: () => null as never,
         startChat: async () => {},
-        notes: {
-            read: async () => [],
-            others: async () => null,
-            reaches: ['following'],
-            change: (_client, change) => answer('notes', change),
-        },
         versions: () => null as never,
         attach: async () => ({ list: 'files', entry: { url: '/user/files/a.txt', name: 'a.txt' } }),
         writeForUser: async () => 'written',
@@ -171,8 +168,16 @@ test('shows the messages in order, with what can be done at each', () => {
 });
 
 test('every action on a message has a control at the message', () => {
-    const { reply, versionBefore, versionAfter, message: buttonsOf, messageMenu, edit } = PLACED;
-    const placed: string[] = [...reply, ...versionBefore, ...versionAfter, ...buttonsOf, ...messageMenu, ...edit];
+    const { reply, versionBefore, versionAfter, message: buttonsOf, messageMenu, edit, outside } = PLACED;
+    const placed: string[] = [
+        ...reply,
+        ...versionBefore,
+        ...versionAfter,
+        ...buttonsOf,
+        ...messageMenu,
+        ...edit,
+        ...outside,
+    ];
     const missing = CHAT_ACTIONS.filter(({ id, about }) => about === 'message' && !placed.includes(id));
     expect(missing.map(({ id }) => id)).toEqual([]);
 });
@@ -253,24 +258,64 @@ test('closing an edit keeps it and says so at the message; discarding it is its 
     await vi.waitFor(() => expect(article(1).textContent).toContain('This message has an unfinished edit.'));
     expect(did.filter(([type]) => type.startsWith('messages.'))).toEqual([]);
 
-    page().edits.open('b', 0);
+    page().edits.open(page().rows()[1]!.message!, 0);
     flush();
     use(article(1), 'Discard');
-    await vi.waitFor(() => expect(did).toContainEqual(['messages.dropEdit', { history: '1', message: 'b' }]));
+    await vi.waitFor(() => expect(did).toContainEqual(['messages.dropEdit', { history: '1', of: { message: 'b' } }]));
 });
 
-test('editing a greeting nobody has replied to stores it as the first message', async () => {
+test('a greeting nobody has replied to is edited like any message, and stored only once it is changed', async () => {
     const greeting = { speaker: '7', id: 0 };
-    const { did, article } = mount({
+    const line = {
         ...LINE,
         at: null,
         end: [message('unused', 'Hello.', { message: null, greeting, count: 2 })],
         notes: { blocks: [], end: { tokens: [3] } },
-    });
-    use(article(0), 'Edit');
+    };
+    const unchanged = mount(line);
+    use(unchanged.article(0), 'Edit');
+    await vi.waitFor(() => expect(buttons(unchanged.article(0))).toEqual(['Save', 'Close', 'Discard']));
+    use(unchanged.article(0), 'Save');
+    await vi.waitFor(() => expect(buttons(unchanged.article(0))).toContain('Edit'));
+    expect(unchanged.did).toEqual([]);
+
+    const changed = mount(line, { edits: { 'greeting/7/0': 'Hello there.' } });
+    use(changed.article(0), 'Go on editing');
+    await vi.waitFor(() => theOne(changed.article(0), 'button', 'Save'));
+    use(changed.article(0), 'Save');
     await vi.waitFor(() =>
-        expect(did).toContainEqual(['messages.add', { history: '1', after: null, greeting, messages: [] }]),
+        expect(changed.did).toContainEqual(['messages.finishEdit', { history: '1', of: { greeting } }]),
     );
+});
+
+test('a note shows where it was set, and is taken back from there on, with Undo', async () => {
+    const note = { text: 'It rains.' };
+    const { did, article, host } = mount(LINE, { changes: [{ at: 'b', key: 'note:n', value: note }] });
+    expect(buttons(article(0)).concat(buttons(article(2)))).not.toContain('Note: It rains.');
+    use(article(1), 'Note: It rains.');
+    use(article(1), 'Remove from here on');
+    await vi.waitFor(() => theOne(host, 'button', 'Undo'));
+    expect(did).toEqual([['chats.hold', { history: '1', at: 'b', unset: ['note:n'] }]]);
+    use(host, 'Undo');
+    await vi.waitFor(() =>
+        expect(did.at(-1)).toEqual(['chats.hold', { history: '1', at: 'b', set: { 'note:n': note } }]),
+    );
+});
+
+test('a picture of another site is fetched only when asked for, or where the line says so', async () => {
+    const media = [{ type: 'image', url: 'https://pictures.test/a.png' }];
+    const line = { ...LINE, end: [message('a', 'Look.', { extra: { media } }), ...LINE.end.slice(1)] };
+    const { article, did } = mount(line);
+    expect(article(0).querySelector('img[src*="pictures.test"]')).toBeNull();
+    use(article(0), 'Show pictures from other sites from here on');
+    await vi.waitFor(() =>
+        expect(did).toEqual([['chats.hold', { history: '1', at: 'a', set: { outsideMedia: true } }]]),
+    );
+    use(article(0), 'Show what is at pictures.test');
+    await vi.waitFor(() => expect(article(0).querySelector('img[src*="pictures.test"]')).not.toBeNull());
+
+    const shown = mount(line, { changes: [{ at: 'a', key: 'outsideMedia', value: true }] });
+    expect(shown.article(0).querySelector('img[src*="pictures.test"]')).not.toBeNull();
 });
 
 test('what a failed action says shows at the message it was for', async () => {

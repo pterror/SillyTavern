@@ -12,7 +12,7 @@ export function Media(props: MediaProps): JSX.Element {
             <Switch>
                 <Match when={props.kind === 'image'}>
                     <a href={props.url} target="_blank" rel="noopener noreferrer" title={label()}>
-                        <img src={props.url} alt={label()} loading="lazy" />
+                        <img src={props.url} alt={label()} loading="lazy" referrerpolicy="no-referrer" />
                     </a>
                 </Match>
                 <Match when={props.kind === 'video'}>

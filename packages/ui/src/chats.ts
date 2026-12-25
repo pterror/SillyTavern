@@ -2,7 +2,7 @@ import { iconClass, viewOf } from '@st/kit/host';
 import { Brought } from '@st/activations/page';
 import { CHAT_ACTIONS, appliesHere, runByKey, runHere } from '@st/chats/page';
 import type { Attached, ChatAction, ChatPage, ChatPorts, Place, PromptShown, Where } from '@st/chats/page';
-import type { ChatOf, Held } from '@st/chats/protocol';
+import type { ChatOf } from '@st/chats/protocol';
 import type { Client } from '@st/page/client';
 import type { Command } from '@st/page/commands';
 import { text } from '@st/protocol/text';
@@ -120,13 +120,6 @@ export function chatPorts(options: {
         return result.value as T;
     };
     return {
-        notes: {
-            read: (history, at, prefix) => answered<Held[]>(old.query('chats.held', { history, at, prefix })),
-            // `chats.hold` changes the state in place, and nothing says yet how many lines go through one.
-            others: async () => null,
-            reaches: ['following'],
-            change: (client, { reach: _inPlace, ...change }) => client.send('chats.hold', change),
-        },
         versions: (client, { message, by, cannotShow, show, remove, onClose }) =>
             viewOf(Swipes, {
                 client,

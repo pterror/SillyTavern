@@ -7,11 +7,18 @@ import { DOMPurify, css } from '../../lib.js';
 
 /**
  * @typedef {object} PolicyOptions
- * @property {() => boolean} mediaAllowed whether cross-origin media may load
+ * @property {(address?: string) => boolean} mediaAllowed whether cross-origin media may load; `address`: this one, as an
+ *   attribute of an element has it
  * @property {() => boolean} autoplay whether the `autoplay` attribute is kept
  * @property {string} styleScope selector prefixed to every rule in a `<style>` element; '' for none
  * @property {() => void} [blocked] called when cross-origin media is hidden
+ * @property {(addresses: string[]) => Record<string, string>} [asks] the attributes of a button drawn in place of a
+ *   picture, video or sound that may not load
  */
+
+/** An attribute for the button of `asks`, which chat text can't write. */
+export const OUTSIDE = 'data-outside';
+const ASKED_FOR = new Set(['img', 'video', 'audio']);
 
 const ELEMENTS = new Set([
     'a', 'abbr', 'acronym', 'address', 'area', 'article', 'aside', 'audio', 'b', 'bdi', 'bdo', 'big', 'blink',
@@ -115,16 +122,22 @@ export function chatHtmlPolicy(options) {
             const style = scopedStyle(content ?? '', options);
             return style === undefined ? undefined : { name, attributes: {}, content: style };
         }
-        const allowMedia = options.mediaAllowed();
+        const refused = MEDIA.has(name)
+            ? Object.entries(attributes).filter(([attribute, value]) =>
+                MEDIA_URLS.includes(attribute) && loadsExternal(attribute, value) && !options.mediaAllowed(value)
+                && DOMPurify.isValidAttribute(name, attribute, value))
+            : [];
+        if (refused.length > 0) {
+            options.blocked?.();
+            return options.asks && ASKED_FOR.has(name)
+                ? { name: 'button', attributes: { type: 'button', ...options.asks(refused.map(([, value]) => value)) } }
+                : { name, attributes: { hidden: '' } };
+        }
         /** @type {Record<string, string>} */
         const kept = {};
         for (const [attribute, value] of Object.entries(attributes)) {
-            if (attribute === 'markdown' || (attribute === 'autoplay' && !options.autoplay())) continue;
+            if (attribute === 'markdown' || attribute === OUTSIDE || (attribute === 'autoplay' && !options.autoplay())) continue;
             if (!DOMPurify.isValidAttribute(name, attribute, value)) continue;
-            if (MEDIA.has(name) && MEDIA_URLS.includes(attribute) && !allowMedia && loadsExternal(attribute, value)) {
-                options.blocked?.();
-                return { name, attributes: { hidden: '' } };
-            }
             kept[attribute] = attribute === 'class' ? prefixedClasses(value) : value;
         }
         if (OPENS_PAGES.has(name)) {

@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal } from 'solid-js';
+import { createEffect, createMemo, createSignal, untrack } from 'solid-js';
 import { focusable } from '@st/kit';
 import type { ChosenFile } from '@st/kit';
 import type { ActionResult, AppClient } from '@st/page/app';
@@ -8,6 +8,7 @@ import type { Draft, Message } from '../protocol.ts';
 import { attachedTo, extraOf, newExtraOf } from './attachments.ts';
 import type { Attached } from './attachments.ts';
 import { chatBox } from './box.ts';
+import { lineChanges } from './changes.ts';
 import { messageEdits } from './edits.ts';
 import { chatLine } from './line.ts';
 import type { ChatPorts, PromptShown, ReplyAsked, Where } from './ports.ts';
@@ -34,8 +35,8 @@ export async function done(answer: Promise<ActionResult>): Promise<unknown> {
 /** A dialog of the chat's. */
 export type Opened =
     | { readonly is: 'versions'; readonly message: Message; readonly isFirst: boolean }
-    /** `at`: the state whose notes they are; null for the start. */
-    | { readonly is: 'notes'; readonly at: string | null }
+    /** What applies at the end of the line. */
+    | { readonly is: 'applying' }
     | { readonly is: 'prompt'; readonly title: Text; readonly load: () => Promise<PromptShown> };
 
 /** The chat one tab shows, and what can be done there. Every part of the page and every action is given this. */
@@ -59,7 +60,20 @@ export function chatPage(options: {
             return all.running().filter((reply) => placeOf(shown, reply) !== null);
         }),
     };
-    const voices = chatVoices(line, options.tab);
+    const [undo, setUndo] = createSignal<{ about: Text; run: () => Promise<void> } | null>(null);
+    /** `run`: takes back what was done; the offer goes once it did. */
+    const offerUndo = (about: Text, run: () => Promise<unknown>) => {
+        const offered = {
+            about,
+            async run() {
+                await run();
+                setUndo((now) => (now === offered ? null : now));
+            },
+        };
+        setUndo(offered);
+    };
+    const changes = lineChanges({ client, line, done, offerUndo });
+    const voices = chatVoices(line, options.tab, changes.loadsOutside);
 
     // `at`: the end it goes under; once the message is stored, the line ends elsewhere.
     const [sending, setSending] = createSignal<{ text: Data; at: string | null } | null>(null);
@@ -98,22 +112,31 @@ export function chatPage(options: {
         // A first message under the start comes with the greeting it answers, and perhaps a reply.
         return line.isWhole() && line.messages().length <= 3;
     };
-    const box = chatBox({ client, unsent: line.unsent, follows, page, track: options.track });
-    const boxFocus = focusable();
-
-    const edits = messageEdits({
+    const box = chatBox({
         client,
-        line,
-        textOf: (id) => line.messages().find((message) => message.message === id)?.text,
+        unsent: line.unsent,
+        follows,
         page,
         track: options.track,
+        emptied() {
+            const files = untrack(attached);
+            if (files.length === 0) return;
+            void unattach(files).catch((error: unknown) => setFailure(null, textOf(error)));
+            offerUndo(text`The files were taken off with the text.`, () => done(box.changeFiles({ add: files })));
+        },
     });
+    const boxFocus = focusable();
+    // The same objects while the files are the same, so that they aren't drawn anew.
+    const attached = createMemo(box.files, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+    const unattach = (files: readonly Attached[]) =>
+        done(box.changeFiles({ remove: files.map(({ entry }) => entry.url) }));
+
+    const edits = messageEdits({ client, line, page, track: options.track });
 
     const [focused, setFocused] = createSignal<string | null>(null);
     const [revealed, setRevealed] = createSignal<{ id: string } | null>(null);
     const [selected, setSelected] = createSignal<ReadonlySet<string>>(new Set<string>());
     const [failures, setFailures] = createSignal<ReadonlyMap<string | null, Text>>(new Map());
-    const [undo, setUndo] = createSignal<{ about: Text; run: () => Promise<void> } | null>(null);
 
     /** `key`: the row it concerns, or null for the whole chat. */
     const setFailure = (key: string | null, why: Text | null) => {
@@ -133,8 +156,6 @@ export function chatPage(options: {
     };
     const ask = (asked: Pick<ReplyAsked, 'type' | 'message'>) => replies.start({ ...asked, ...where() });
 
-    // Sent with the next message.
-    const [attached, setAttached] = createSignal<readonly Attached[]>([]);
     const [opened, setOpened] = createSignal<Opened | null>(null);
     const [forUserFailure, setForUserFailure] = createSignal<Text | null>(null);
     const isWriting = () => replies.running().some((reply) => reply.error === null);
@@ -156,23 +177,7 @@ export function chatPage(options: {
         reveal(key: string) {
             setRevealed({ id: key });
         },
-        /**
-         * Opens an editor on the row's message, its caret at `caret` or the end. A greeting is a card's until something
-         * is stored under it; to be edited here it is stored first, so the card keeps its own.
-         */
-        async edit(row: Row, caret?: number) {
-            const { message } = row;
-            if (message === null) return;
-            const { greeting, text: written } = message;
-            let id = message.message;
-            if (id === null && greeting !== undefined) {
-                const stored = await done(
-                    client.send('messages.add', { history, after: null, greeting, messages: [] }),
-                );
-                id = (stored as { greeting: string }).greeting;
-            }
-            if (id !== null) edits.open(id, caret ?? (line.edit(id) ?? written).length);
-        },
+        changes,
         failure: (key: string | null) => failures().get(key) ?? null,
         setFailure,
         /** Runs what has no control of its own to show its failure at. */
@@ -208,9 +213,7 @@ export function chatPage(options: {
             };
         },
         undo,
-        offerUndo(about: Text, run: () => Promise<void>) {
-            setUndo({ about, run });
-        },
+        offerUndo,
         dropUndo() {
             setUndo(null);
         },
@@ -231,13 +234,10 @@ export function chatPage(options: {
         async attach(files: readonly ChosenFile[]) {
             for (const file of files) {
                 // oxlint-disable-next-line no-await-in-loop -- in the order chosen
-                const one = await ports.attach(file);
-                setAttached((now) => [...now, one]);
+                await done(box.changeFiles({ add: [await ports.attach(file)] }));
             }
         },
-        unattach(one: Attached) {
-            setAttached((now) => now.filter((each) => each !== one));
-        },
+        unattach: (one: Attached) => unattach([one]),
         /** Makes `next` of what is attached to a stored message all that is. */
         reattach: (message: Message & { message: string }, next: (now: Attached[]) => Attached[]) =>
             done(
@@ -261,26 +261,22 @@ export function chatPage(options: {
             setForUserFailure(null);
         },
         async send() {
-            const files = attached();
-            if (box.text().trim() === '' && files.length === 0) {
+            if (box.text().trim() === '' && attached().length === 0) {
                 await done(ask({ type: 'normal' }));
                 return;
             }
-            const answer = box.sent(
-                ({ text: typed, owner, changes }) => {
-                    setSending({ text: typed as Data, at: line.at() });
-                    return ask({
-                        type: 'normal',
-                        message: {
-                            text: typed,
-                            sendKey: ports.newId(),
-                            draft: { owner, text: typed, changes },
-                            ...(files.length > 0 ? { extra: newExtraOf(files) } : {}),
-                        },
-                    }).finally(() => setSending(null));
-                },
-                () => setAttached((now) => now.filter((each) => !files.includes(each))),
-            );
+            const answer = box.sent(({ text: typed, owner, changes: typing, files }) => {
+                setSending({ text: typed as Data, at: line.at() });
+                return ask({
+                    type: 'normal',
+                    message: {
+                        text: typed,
+                        sendKey: ports.newId(),
+                        draft: { owner, text: typed, changes: typing },
+                        ...(files.length > 0 ? { extra: newExtraOf(files) } : {}),
+                    },
+                }).finally(() => setSending(null));
+            });
             const newest = rows().at(-1);
             if (newest) setRevealed({ id: newest.key });
             await done(answer);

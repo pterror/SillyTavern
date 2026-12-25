@@ -668,7 +668,7 @@ export type RelativeTimeProps = { at: number };
 export type DateTimeProps = { at: number | string };
 export type BadgeProps = { text: Text; of?: string | undefined };
 export type LinkProps = { label: Text; url: string };
-/** `url`: on this server; what other sites hold isn't loaded unasked, so it is given as a `Link`. */
+/** `url`: loaded as it is drawn; what other sites hold is given only once the user asked for it, until then a `Link`. */
 export type MediaProps = { kind: 'image' | 'video' | 'audio'; url: string; label: Text; small?: boolean | undefined };
 
 export declare const Stack: (props: Children) => View;

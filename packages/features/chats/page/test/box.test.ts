@@ -3,7 +3,7 @@ import { createRoot, createSignal, flush } from 'solid-js';
 import type { ActionResult, AppClient } from '@st/page/app';
 import type { DraftChange } from '@st/protocol/documents';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
-import type { Actions, Draft } from '../../protocol.ts';
+import type { Actions, Draft, WaitingFile } from '../../protocol.ts';
 import { chatBox } from '../box.ts';
 import type { Taken } from '../box.ts';
 
@@ -13,6 +13,8 @@ afterEach(() => {
 });
 
 const under = (message: string): Draft['owner'] => ({ message });
+const fileAt = (url: string): WaitingFile => ({ list: 'files', entry: { url } });
+const urlOf = ({ entry }: WaitingFile) => entry.url;
 
 // A server that keeps unsent text by its owner and shows a write before it answers it.
 // `afterWrite`: what happens there between the two.
@@ -25,30 +27,43 @@ function setup(
 ) {
     let includes: string | null = null;
     const kept = new Map(Object.entries(options.kept ?? {}));
+    const files = new Map<string, string[]>();
     const keyOf = (owner: Draft['owner']) => ('message' in owner ? owner.message : JSON.stringify(owner));
     const [at, setAt] = createSignal('a');
     const [version, setVersion] = createSignal(0);
     const client = {
         async send(type: string, payload: unknown): Promise<ActionResult> {
-            if (type !== 'chats.draft') throw new Error(`Unexpected ${type}`);
-            const { owner, text, change } = payload as Actions['chats.draft'];
-            kept.set(keyOf(owner), text);
-            includes = change ?? includes;
-            options.afterWrite?.(kept);
+            let outcome: unknown;
+            if (type === 'chats.waitingFiles') {
+                const { owner, add, remove } = payload as Actions['chats.waitingFiles'];
+                const now = files.get(keyOf(owner)) ?? [];
+                files.set(keyOf(owner), [...now.filter((each) => !remove.includes(each)), ...add.map(urlOf)]);
+            } else {
+                const { owner, text, change } = payload as Actions['chats.draft'];
+                kept.set(keyOf(owner), text);
+                includes = change ?? includes;
+                options.afterWrite?.(kept);
+                outcome = { owner, text };
+            }
             setVersion((now) => now + 1);
             flush();
             for (let i = 0; i < 5; i++) await Promise.resolve();
-            return { ok: true, outcome: { owner, text } };
+            return { ok: true, outcome };
         },
     } as unknown as AppClient;
+    let timesEmptied = 0;
     const { box, dispose } = createRoot((end) => ({
         box: chatBox({
             client,
             unsent: () => {
                 version();
-                return { history: '1', owner: under(at()), text: kept.get(at()) ?? '', includes };
+                const waiting = (files.get(at()) ?? []).map(fileAt);
+                return { history: '1', owner: under(at()), text: kept.get(at()) ?? '', files: waiting, includes };
             },
             follows: options.follows ?? (() => false),
+            emptied: () => {
+                timesEmptied++;
+            },
             page: 'p',
         }),
         dispose: end,
@@ -83,7 +98,13 @@ function setup(
     return {
         box,
         kept,
+        files,
         shown,
+        waiting: () => box.files().map(urlOf),
+        timesEmptied: () => timesEmptied,
+        clear() {
+            made.view.dispatch({ changes: { from: 0, to: made.view.state.doc.length } });
+        },
         type(insert: string) {
             made.view.dispatch({ changes: { from: made.view.state.doc.length, insert } });
         },
@@ -170,6 +191,40 @@ test('what is typed while a message is being sent stays, under the message', asy
     });
     await isKept('b', 'And');
     expect(shown()).toBe('And');
+});
+
+test('waiting files go along when the line gets longer', async () => {
+    const { box, files, go, waiting } = setup({ follows: () => true });
+    await box.changeFiles({ add: [fileAt('one'), fileAt('two')] });
+    go('b');
+    await vi.waitFor(() => expect(waiting()).toEqual(['one', 'two']));
+    await vi.waitFor(() => expect(files.get('a')).toEqual([]));
+});
+
+test('files are out of the box while they are sent, and back if they weren’t', async () => {
+    const { box, waiting } = setup();
+    await box.changeFiles({ add: [fileAt('one')] });
+    let during: string[] = [];
+    await box.sent(async ({ files }) => {
+        expect(files.map(urlOf)).toEqual(['one']);
+        flush();
+        during = waiting();
+        return { ok: false, error: 'No model' };
+    });
+    flush();
+    expect(during).toEqual([]);
+    expect(waiting()).toEqual(['one']);
+});
+
+test('only the user deleting the text empties the box', async () => {
+    const { box, type, clear, isKept, isShown, timesEmptied } = setup();
+    type('Hi');
+    await isKept('a', 'Hi');
+    await box.sent(async () => ({ ok: false, error: 'No model' }));
+    await isShown('Hi');
+    expect(timesEmptied()).toBe(0);
+    clear();
+    expect(timesEmptied()).toBe(1);
 });
 
 test('a message that is not stored comes back to the box', async () => {
