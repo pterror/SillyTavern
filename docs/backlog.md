@@ -22,4 +22,4 @@ Fixing something on an old page that step 3 replaces is not a task.
 - Six `instruct/*` sequences had Alpaca-style values with a Gemma model on December 21: find out what set them, if the user did not.
 - Server logging: short and structured, nothing logged on success.
 - Leftovers to delete, each after asking: the moving UI codes, one-off scripts, uncalled routes and unused exports, bundled presets never edited, finished worktrees, old backups.
-- Out-of-the-box support for llama.cpp, Ollama and the like. The user, December 26: "we should probably have ootb support for llama.cpp, ollama etc eventually". How far it goes, the same day: "zero setup no matter their existing setup". And: "keep in mind users might not want the vram and/or disk usage".
+- Out-of-the-box support for llama.cpp, Ollama and the like. The user, December 26: "we should probably have ootb support for llama.cpp, ollama etc eventually". How far it goes, the same day: "zero setup no matter their existing setup". And: "keep in mind users might not want the vram and/or disk usage". On a line that only states what a model takes, and on the app deciding by itself: "zero. control."
