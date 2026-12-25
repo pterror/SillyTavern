@@ -6,7 +6,6 @@ import { sync as writeFileAtomicSync } from 'write-file-atomic';
 
 import { downloadChubLorebook, isLinkedLorebookFetchAllowed } from './endpoints/content-manager.js';
 import { importWorldInfoFromRaw } from './endpoints/worldinfo.js';
-import { TYPE } from './library-codes.js';
 import { userStore } from './user-stores.js';
 
 /**
@@ -122,11 +121,11 @@ export function importRisuSprites(directories, data, avatarFileName = null) {
  * is written.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./settings-reads.js').SettingsContext} settingsContext resolves whether linked lorebooks are fetched
- * @param {string} avatar
+ * @param {bigint} character
  * @param {any} card
  * @returns {Promise<string[]>} the character's extra books afterward, or [] if none was imported
  */
-export async function importChubRelatedLorebooks(directories, settingsContext, avatar, card) {
+export async function importChubRelatedLorebooks(directories, settingsContext, character, card) {
     if (!isLinkedLorebookFetchAllowed(directories, settingsContext)) return [];
     /** @type {string[]} */
     const paths = (card?.data?.extensions?.chub?.related_lorebooks ?? []).map((/** @type {any} */ entry) => entry?.path).filter(Boolean);
@@ -142,8 +141,6 @@ export async function importChubRelatedLorebooks(directories, settingsContext, a
     }
     if (books.length === 0) return [];
     const { lib } = await userStore(directories);
-    const [character] = await lib.ids(TYPE.character, [avatar]);
-    if (character === null) return [];
     await lib.extraLinks(character, 'add', books);
     return lib.extraBookNames(character);
 }

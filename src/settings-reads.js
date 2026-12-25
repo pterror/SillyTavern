@@ -61,6 +61,15 @@ export function resolveSettingsFor(directories, context, names) {
 export const idIn = value => (typeof value === 'string' && /^[1-9]\d*$/.test(value) ? BigInt(value) : null);
 
 /**
+ * @param {unknown} value
+ * @returns {bigint[] | null} the entity ids it lists; null unless it is a list of ids
+ */
+export function idsIn(value) {
+    const ids = Array.isArray(value) ? value.map(idIn) : [null];
+    return ids.includes(null) ? null : /** @type {bigint[]} */ (ids);
+}
+
+/**
  * Resolved `connection/secret` for the context, or null.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {SettingsContext} context

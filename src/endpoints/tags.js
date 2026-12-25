@@ -1,5 +1,6 @@
 import express from 'express';
 
+import { idIn, idsIn } from '../settings-reads.js';
 import { requestStore } from '../user-stores.js';
 import { TAG_REORDER_MODES, TAG_SORTS } from '../library-engine-tags.js';
 import { writeBackpressured } from '../util.js';
@@ -370,37 +371,33 @@ router.post('/assignment-changes', async (request, response) => {
 
 const FOR_MAX_IDS = 500;
 
-router.post('/for', async (request, response) => {
+/**
+ * Reads the body's `ids` of characters and histories; 400 if they aren't ids or are too many.
+ * @type {import('express').RequestHandler}
+ */
+function requireIds(request, response, next) {
+    const ids = idsIn(request.body?.ids);
+    if (ids === null) response.status(400).send({ error: 'ids must be an array of ids' });
+    else if (new Set(ids).size > FOR_MAX_IDS) response.status(400).send({ error: `at most ${FOR_MAX_IDS} distinct ids per request` });
+    else {
+        response.locals.ids = [...new Set(ids)];
+        next();
+    }
+}
+
+/** Tags of the characters and histories `ids`: `{ [id]: tag ids }`. */
+router.post('/for', requireIds, async (request, response) => {
     try {
-        const { ids } = request.body;
-        if (!Array.isArray(ids) || !ids.every(id => typeof id === 'string')) {
-            return response.status(400).send({ error: 'ids must be an array of strings' });
-        }
-        const uniqueIds = [...new Set(ids)];
-        if (uniqueIds.length > FOR_MAX_IDS) {
-            return response.status(400).send({ error: `at most ${FOR_MAX_IDS} distinct ids per request` });
-        }
-
-        const result = await (await requestStore(request)).lib.tags.tagIdsFor(uniqueIds);
-
-        response.send(result);
+        response.send(await (await requestStore(request)).lib.tags.tagIdsFor(response.locals.ids));
     } catch (err) {
         console.error('Could not resolve tags for entities', err);
         response.sendStatus(500);
     }
 });
 
-router.post('/uses', async (request, response) => {
+router.post('/uses', requireIds, async (request, response) => {
     try {
-        const { ids } = request.body;
-        if (!Array.isArray(ids) || !ids.every(id => typeof id === 'string')) {
-            return response.status(400).send({ error: 'ids must be an array of strings' });
-        }
-        const uniqueIds = [...new Set(ids)];
-        if (uniqueIds.length > FOR_MAX_IDS) {
-            return response.status(400).send({ error: `at most ${FOR_MAX_IDS} distinct ids per request` });
-        }
-        response.send(await (await requestStore(request)).lib.tags.useOverrides(uniqueIds));
+        response.send(await (await requestStore(request)).lib.tags.useOverrides(response.locals.ids));
     } catch (err) {
         console.error('Could not read tag uses', err);
         response.sendStatus(500);
@@ -409,9 +406,10 @@ router.post('/uses', async (request, response) => {
 
 router.post('/use', async (request, response) => {
     try {
-        const { id, tagId, public: isPublic } = request.body;
-        if (typeof id !== 'string' || !id || typeof tagId !== 'string' || !tagId || typeof isPublic !== 'boolean') {
-            return response.status(400).send({ error: 'id and tagId are required non-empty strings, public a boolean' });
+        const { tagId, public: isPublic } = request.body;
+        const id = idIn(request.body.id);
+        if (id === null || typeof tagId !== 'string' || !tagId || typeof isPublic !== 'boolean') {
+            return response.status(400).send({ error: 'id takes the id of a character, tagId a tag\'s, public a boolean' });
         }
         const result = await (await requestStore(request)).lib.tags.setUse(id, tagId, isPublic);
         if (result !== 'ok') return response.status(404).send({ error: result });
@@ -424,14 +422,15 @@ router.post('/use', async (request, response) => {
 
 router.post('/assign', async (request, response) => {
     try {
-        const { id, tagId } = request.body;
-        if (typeof id !== 'string' || !id || typeof tagId !== 'string' || !tagId) {
-            return response.status(400).send({ error: 'id and tagId are required non-empty strings' });
+        const { tagId } = request.body;
+        const id = idIn(request.body.id);
+        if (id === null || typeof tagId !== 'string' || !tagId) {
+            return response.status(400).send({ error: 'id takes the id of a character or history, tagId a tag\'s' });
         }
 
         const assignment = await (await requestStore(request)).lib.tags.assign(id, tagId);
         if (assignment.result === 'not_found') {
-            return response.status(404).send({ error: 'Character or group not found' });
+            return response.status(404).send({ error: 'Character or history not found' });
         }
 
         response.send({ result: 'ok', assigned: assignment.assigned, reason: assignment.reason, defined: assignment.defined });
@@ -443,9 +442,10 @@ router.post('/assign', async (request, response) => {
 
 router.post('/unassign', async (request, response) => {
     try {
-        const { id, tagId } = request.body;
-        if (typeof id !== 'string' || !id || typeof tagId !== 'string' || !tagId) {
-            return response.status(400).send({ error: 'id and tagId are required non-empty strings' });
+        const { tagId } = request.body;
+        const id = idIn(request.body.id);
+        if (id === null || typeof tagId !== 'string' || !tagId) {
+            return response.status(400).send({ error: 'id takes the id of a character or history, tagId a tag\'s' });
         }
 
         const removal = await (await requestStore(request)).lib.tags.unassign(id, tagId);
