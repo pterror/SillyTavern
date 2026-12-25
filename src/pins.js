@@ -1,13 +1,12 @@
 import { TYPE } from './library-codes.js';
 import { entitiesOf, readJson, writeJson } from './json-entities.js';
 
-/** Field holding `{ owner, pinned }` on the pin entity, keyed by the message's node id. */
+/** Field holding `{ pinned }` on the pin entity, keyed by the message's node id. */
 const PIN_FIELD = 'pin';
 
 /**
  * @typedef {import('./library-engine.js').LibraryEngine} LibraryEngine
- * @typedef {import('@st/protocol').ChatOwner} ChatOwner
- * @typedef {{ nodeId: string, owner: ChatOwner, pinned: number }} Pin `pinned`: epoch ms
+ * @typedef {{ nodeId: string, pinned: number }} Pin `pinned`: epoch ms
  */
 
 /**
@@ -16,27 +15,21 @@ const PIN_FIELD = 'pin';
  * @returns {Promise<Pin[]>}
  */
 export async function pins(lib) {
-    const entities = await lib.entities((await entitiesOf(lib, TYPE.pin)).map(e => e.id));
-    /** @type {Pin[]} */
-    const all = [];
-    for (const entity of entities) {
+    const ids = (await entitiesOf(lib, TYPE.pin)).map(e => e.id);
+    const entities = ids.length ? await lib.entities(ids) : [];
+    return entities.flatMap(entity => {
         const json = entity?.values.find(v => v.field === PIN_FIELD)?.json;
-        if (!entity || json === undefined) continue;
-        const { owner, pinned } = JSON.parse(json);
-        all.push({ nodeId: entity.key, owner, pinned });
-    }
-    return all.sort((a, b) => b.pinned - a.pinned);
+        return entity && json !== undefined ? [{ nodeId: entity.key, pinned: JSON.parse(json).pinned }] : [];
+    }).sort((a, b) => b.pinned - a.pinned);
 }
 
 /**
  * Re-pinning keeps the original `pinned` time.
  * @param {LibraryEngine} lib
  * @param {string} nodeId
- * @param {ChatOwner} owner
  */
-export async function pin(lib, nodeId, owner) {
-    const before = await readJson(lib, TYPE.pin, nodeId, PIN_FIELD);
-    await writeJson(lib, TYPE.pin, nodeId, PIN_FIELD, { owner, pinned: before?.pinned ?? Date.now() });
+export async function pin(lib, nodeId) {
+    if (await readJson(lib, TYPE.pin, nodeId, PIN_FIELD) === null) await writeJson(lib, TYPE.pin, nodeId, PIN_FIELD, { pinned: Date.now() });
 }
 
 /**

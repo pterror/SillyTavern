@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 import { uiWindow } from '../tests/util/ui-window.js';
-
+import { says, userSays } from './chat-test-library.js';
 
 const { ui } = await import('./ui-wiring.js');
 const stores = await import('./user-stores.js');
@@ -37,20 +37,20 @@ async function act(type, payload, session = PAGE) {
     return structuredClone(shown.view(VIEW, PAGE));
 }
 
-const card = (/** @type {string} */ name) => JSON.stringify({ name, spec: 'chara_card_v2', spec_version: '2.0', data: { name, first_mes: '' } });
-const said = (/** @type {string} */ mes) => ({ name: mes.startsWith('u') ? 'You' : 'Rex', is_user: mes.startsWith('u'), mes, extra: {} });
+const card = (/** @type {string} */ name) => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name, description: '', personality: '', scenario: '', mes_example: '', first_mes: '', tags: [], extensions: {} } });
 
 try {
     let store = await stores.userStore(directories, 'default-user');
-    await store.lib.writeCard(directories, 'rex.png', card('Rex'));
-    await store.lib.writeCard(directories, 'amy.png', card('Amy'));
-    const [rex, amy] = await store.people.trees([{ avatar: 'rex.png' }, { avatar: 'amy.png' }]);
-    const rexSpeaker = (await store.people.byAvatar(['rex.png'])).get('rex.png');
     const me = { user: 'default-user', session: SESSION };
+    const rexId = (await store.lib.writeCard({ avatar: 'rex.png' }, card('Rex'))).id;
+    const amyId = (await store.lib.writeCard({ avatar: 'amy.png' }, card('Amy'))).id;
+    const chatWith = async (/** @type {bigint} */ character) => (await store.chats.start({ people: [{ character }], actor: me })).tree;
+    const [rex, amy] = [await chatWith(rexId), await chatWith(amyId)];
+    const said = (/** @type {string} */ mes) => (mes.startsWith('u') ? userSays('nobody', 'You', mes) : says(rexId, 'Rex', mes));
     /** @type {Record<string, string>} */
     const id = {};
     const send = async (/** @type {string | null} */ after, /** @type {string[]} */ texts, actor = me, tree = rex) => {
-        const made = await store.chats.appendMessages({ tree, treeSpeaker: rexSpeaker, after: after === null ? null : id[after], contents: texts.map(said), actor });
+        const made = await store.chats.appendMessages({ tree, after: after === null ? null : id[after], contents: texts.map(said), actor });
         texts.forEach((text, i) => (id[text] = made.node_ids[i]));
     };
     const go = (/** @type {string} */ to) => store.chats.goTo({ tree: rex, node_id: id[to], actor: me });
@@ -64,13 +64,13 @@ try {
     await send('u1', ['r5']);
     await send(null, ['a'], { user: 'default-user', session: OTHER }, amy);
 
-    await act('chat.open', { avatar: 'rex.png' }, SESSION);
+    await act('chat.open', { history: String(rex) }, SESSION);
     const entriesOf = (/** @type {any} */ view) => view.entries.map((/** @type {any} */ e) => [e.message.text, e.split, e.others]);
 
     const one = await act('recentHistory.open', { of: 'chat' });
     assert.equal(one.of, 'chat');
     assert.deepEqual(entriesOf(one), [['r5', null, 0], ['r3', { number: 1 }, 1]], 'tab position first, then lines left at message 1, excluding last-message swipes');
-    assert.deepEqual(one.entries[0].chat, { owner: { avatar: 'rex.png' }, name: 'Rex', avatar: { images: [{ url: 'img/ai4.png', still: null }], collage: false } });
+    assert.deepEqual(one.entries[0].chat, { history: String(rex), name: null, people: [{ id: String(rexId), name: 'Rex' }], picture: { images: [{ url: 'img/ai4.png', still: null }], collage: false } });
     assert.equal(one.entries[0].message.nodeId, id.r5);
     assert.equal(one.more, false);
 
@@ -78,14 +78,14 @@ try {
     assert.deepEqual(expanded.leaves[expanded.entries[1].id].messages.map((/** @type {any} */ m) => m.text), ['r4']);
 
     const all = await act('recentHistory.open', { of: 'all' });
-    assert.deepEqual(all.entries.map((/** @type {any} */ e) => [e.chat.owner, e.message.text]), [
-        [{ avatar: 'amy.png' }, 'a'],
-        [{ avatar: 'rex.png' }, 'r5'],
-        [{ avatar: 'rex.png' }, 'r3'],
+    assert.deepEqual(all.entries.map((/** @type {any} */ e) => [e.chat.history, e.message.text]), [
+        [String(amy), 'a'],
+        [String(rex), 'r5'],
+        [String(rex), 'r3'],
     ]);
 
     {
-        const rexNow = () => shown?.view(VIEW, PAGE).entries.find((/** @type {any} */ e) => e.split === null && e.chat.owner.avatar === 'rex.png').message.text;
+        const rexNow = () => shown?.view(VIEW, PAGE).entries.find((/** @type {any} */ e) => e.split === null && e.chat.history === String(rex)).message.text;
         await go('r4');
         while (rexNow() !== 'r4') await shown?.pushed();
     }

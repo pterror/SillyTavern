@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import type { Data } from './text.js';
 
 // A window holds keyed entities, each a record of fields. A session's view is the entity `rootKey(session, view)`
 // with one field, `value`. A field value is a record (diffed per field), a list of entities (diffed by key), or
@@ -66,20 +67,26 @@ export type QueryValueOrError = { ok: true; value: unknown } | { ok: false; erro
 
 export type ActionSchemas = Record<string, v.GenericSchema>;
 
-export const chatOwner = v.union([
-    v.object({ avatar: v.pipe(v.string(), v.minLength(1)) }),
-    v.object({ group: v.pipe(v.string(), v.minLength(1)) }),
-]);
-
-export type ChatOwner = v.InferOutput<typeof chatOwner>;
+// The id of a character, a history or another entity, in decimal.
+export const entityId = v.pipe(v.string(), v.regex(/^[1-9]\d*$/));
+// The node id of a message.
+export const messageId = v.pipe(v.string(), v.minLength(1));
 
 // `url`: thumbnail URL as stored. `still`: first-frame thumbnail of an animated image, shown instead when the
 // animated-thumbnails setting is off.
 export type Thumbnail = { url: string; still: string | null };
 
-// Character or group avatar as the character list draws it: one image, or (`collage`) a group's collage of its first
-// members' images. Empty `images` for a group with neither.
+// Picture of a character or chat: one image, or (`collage`) several people's images sharing its box. Empty `images`:
+// it has none.
 export type Avatar = { images: Thumbnail[]; collage: boolean };
+
+// What a list or tab shows of a chat at a point of it. `history`: the history's id. `name`: the history's own, if it has
+// one. `people`: who is present at the point, in order. `picture`: the history's own, else that of those people.
+export type Chat = { history: string; name: Data | null; people: { id: string; name: Data }[]; picture: Avatar };
+
+// What a chat is called: its own name, else those of the people there. null: it has neither.
+export const chatName = ({ name, people }: Pick<Chat, 'name' | 'people'>): Data | null =>
+    name ?? (people.length === 0 ? null : (people.map((person) => person.name).join(', ') as Data));
 
 // A page a feature shows in its own tab. `actsOnChat`: its views read the chat of the tab they
 // act for (the last chat tab the user was in, or the page's target).
@@ -88,15 +95,15 @@ export type PageSpec = { id: string; actsOnChat: boolean };
 export const viewActions = {
     'view.open': v.object({ key: v.string() }),
     'view.close': v.object({ key: v.string() }),
-    'chat.open': chatOwner,
+    'chat.open': v.object({ history: entityId }),
     'chat.close': v.object({}),
     // Sent by a window on a new connection: hashes of held entities, and per session its open views and, if given,
-    // the chat the old page shows (null: none).
+    // the history the old page shows (null: none).
     'window.sync': v.object({
         held: v.record(v.string(), v.string()),
         sessions: v.record(
             v.string(),
-            v.object({ views: v.array(v.string()), chat: v.optional(v.nullable(chatOwner)) }),
+            v.object({ views: v.array(v.string()), chat: v.optional(v.nullable(entityId)) }),
         ),
     }),
 } satisfies ActionSchemas;

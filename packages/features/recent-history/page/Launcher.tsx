@@ -6,7 +6,7 @@ import { useCommands, useTab } from '@st/page/app';
 import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 import { FOUND_VIEW, VIEW } from '../protocol.ts';
-import type { FoundView, Kind, ListView, Named } from '../protocol.ts';
+import type { FoundView, ListView } from '../protocol.ts';
 import { History } from './List.tsx';
 import type { Line, OldPage } from './List.tsx';
 
@@ -20,12 +20,14 @@ const PAGE_OPEN = 'page.open.';
 
 type Asking = { kind: 'rename'; line: Line } | { kind: 'delete'; line: Line };
 
-// Empty-tab launcher, in the window's own session: new chat pickers, key hints, the pages (`page.open.*` commands), and
+// Empty-tab launcher, in the window's own session: new chat picker, key hints, the pages (`page.open.*` commands), and
 // recent history of all chats with pins. Picking a chat or a page opens it in the tab, or beside it (`Where`), through
-// `old.go` and `openPage`, which open from the launcher's own tab (the active one may be another group's); `openPage`
-// resolves to the failure, or null. `openHistory` opens the Recent history page there.
+// `start` (a new chat with the character of that id), `old.go` and `openPage`, which open from the launcher's own tab
+// (the active one may be another group's) and resolve to the failure, or null. `openHistory` opens the Recent history
+// page there.
 export function Launcher(props: {
     old: OldPage;
+    start: (character: string) => Promise<string | null>;
     openPage: (page: string, where: Where) => Promise<string | null>;
     openHistory: () => void;
 }) {
@@ -70,11 +72,11 @@ export function Launcher(props: {
         const rejected = await props.openPage(command.slice(PAGE_OPEN.length), where);
         if (rejected !== null) throw text`${rejected as Data}`;
     };
-    const go = async (chat: Named) => {
-        const rejected = await props.old.go(chat, null, 'here');
+    const start = async (character: string) => {
+        const rejected = await props.start(character);
         if (rejected !== null) throw text`${rejected as Data}`;
     };
-    const place = (line: Line) => ({ chat: line.chat.owner, nodeId: line.message.nodeId });
+    const place = (line: Line) => ({ history: line.chat.history, at: line.message.nodeId });
     const actions = (line: Line): readonly MenuAction[] => [
         {
             label: line.pinned ? text`Unpin` : text`Pin`,
@@ -100,7 +102,7 @@ export function Launcher(props: {
 
     return (
         <Stack>
-            <NewChat onGo={go} />
+            <NewChat onPick={start} />
             <Show when={hints().length > 0}>
                 <Facts facts={hints()} />
             </Show>
@@ -201,42 +203,26 @@ function RenameLine(props: { line: Line; onDone: () => void; rename: (name: stri
     );
 }
 
-const GROUP_LABELS: Record<Kind, Text> = {
-    character: text`Characters`,
-    group: text`Groups`,
-};
-
-// One picker over characters and groups, under a heading each, searched by the server as typed; choosing one opens a
-// new chat with it.
-function NewChat(props: { onGo: (chat: Named) => Promise<void> }) {
+// Characters, searched by the server as typed. `onPick` gets the chosen one's id.
+function NewChat(props: { onPick: (character: string) => Promise<void> }) {
     const { client } = useTab();
     const found = client.view<FoundView>(FOUND_VIEW);
-    const listed = new Map<string, Named>();
-    const idOf = (chat: Named) => JSON.stringify(chat.owner);
-    const kindOf = (chat: Named): Kind => ('group' in chat.owner ? 'group' : 'character');
     const source = {
         search: async (query: string): Promise<readonly PickerOption[]> => {
             await client.send('recentHistory.find', { query });
             const now = found();
             if (now === undefined || now === null || now.query !== query) return [];
-            for (const chat of now.chats) listed.set(idOf(chat), chat);
-            return now.chats.map((chat) => ({
-                id: idOf(chat),
-                label: text`${chat.name}`,
-                group: GROUP_LABELS[kindOf(chat)],
-            }));
+            return now.characters.map(({ id, name }) => ({ id, label: text`${name}` }));
         },
     };
     return (
         <Picker
-            label={text`New chat with a character/group…`}
+            label={text`New chat with a character…`}
             options={source}
             value={null}
             onChange={async (id) => {
-                const chat = listed.get(id);
-                if (chat === undefined) return;
                 void client.send('recentHistory.find', { query: null });
-                await props.onGo(chat);
+                await props.onPick(id);
             }}
         />
     );

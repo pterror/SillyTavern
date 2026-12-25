@@ -1,5 +1,5 @@
 import { actions, VIEW } from './protocol.ts';
-import type { Go, GridView, GroupView, ListView, Tab, Title } from './protocol.ts';
+import type { GridView, GroupView, ListView, Tab } from './protocol.ts';
 import {
     activate,
     activeOf,
@@ -27,18 +27,16 @@ import {
 import type { ChatTab, ContentTab, Grid, Group, PageTab, SessionTab, Stored, StoredTab } from './layout.ts';
 import { defineFeature, entity } from '@st/server-ui';
 import type { ActionResult, Reading, Subject, User, Visited } from '@st/server-ui';
-import type { ChatOwner, PageSpec } from '@st/protocol';
+import type { Chat, PageSpec } from '@st/protocol';
 
 export type { Stored, StoredTab } from './layout.ts';
-export { fromFlat, fromRegions } from './stored.ts';
-export type { FlatForm, RegionsForm } from './stored.ts';
 
 export type Ports = {
     readWindow(user: User, home: string): Promise<Stored | null>;
     writeWindow(user: User, home: string, window: Stored): Promise<void>;
     // Home session of each window.
     windows(user: User): Promise<string[]>;
-    // Home session of the last used window; in a store from before windows, the session of the last used tab.
+    // Session used last: a window's home, or another tab's.
     lastUsed(user: User): Promise<string | null>;
     used(user: User, home: string): Promise<void>;
     newSession(): string;
@@ -48,15 +46,16 @@ export type Ports = {
     copyTabStatements(user: User, from: string, to: string): Promise<void>;
     // Copies the feature states (`@st/server-ui` `SessionStore`) of `from` to `to`.
     copyTabState(user: User, from: string, to: string): Promise<void>;
-    // Returns the rejection reason, or null on success. `go` null: enter the tree as `tabs.open` does with no `go`.
-    goTo(user: User, session: string, chat: ChatOwner, go: Go | null): Promise<string | null>;
+    // Takes the session to a point of the history; `at` as in `tabs.open`. Returns the rejection reason, or null on
+    // success.
+    goTo(user: User, session: string, history: string, at: string | null | undefined): Promise<string | null>;
     // Deletes the session and its feature states.
     deleteSession(user: User, session: string): Promise<void>;
     named(user: User, session: string): Promise<boolean>;
-    // Tree containing the session, or null.
-    treeOf(user: User, session: string): Promise<string | null>;
-    // Name and image of the tree's character or group; null if the tree has no owner.
-    chatOf(user: User, tree: string): Promise<Title>;
+    // Id of the history the session is in, even one in the recycle bin; null if it is in none.
+    historyOf(user: User, session: string): Promise<string | null>;
+    // The chat at the point the session is at; null if it is in none, or in one in the recycle bin.
+    chatOf(user: User, session: string): Promise<Chat | null>;
     // A store reading that records what it visits (`@st/server-ui` `UiOptions.reading`).
     reading(): Reading;
 };
@@ -68,7 +67,7 @@ export type Page = PageSpec & { subject?: Subject };
 export type Started = { home: string; chat: string | null };
 
 // Name of the layout tab a new window starts with; stored, so not translated.
-export const FIRST_LAYOUT = 'Layout';
+const FIRST_LAYOUT = 'Layout';
 
 const newId = (): string => crypto.randomUUID();
 
@@ -175,11 +174,11 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
         const has = (id: string | null) => findTab(window, id) !== null;
         for (const tab of contentTabs(window)) if (tab.kind === 'page' && !has(tab.target)) tab.target = null;
         if (!has(window.lastChat)) window.lastChat = null;
-        for (const [page, session] of Object.entries(window.closed ?? {})) {
+        for (const [page, session] of Object.entries(window.closed)) {
             const copy = ports.newSession();
             await ports.copyTabStatements(user, session, copy);
             await ports.copyTabState(user, session, copy);
-            window.closed![page] = copy;
+            window.closed[page] = copy;
         }
         await write(user, home, window);
         return { home, window };
@@ -242,8 +241,8 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
         for (const each of contentTabs(window)) if (each.kind === 'page' && each.target === tab.id) each.target = null;
         if (tab.kind === 'new') return;
         if (tab.kind !== 'page' || !keep) return dropSession(user, tab.session);
-        const before = window.closed?.[tab.page];
-        window.closed = { ...window.closed, [tab.page]: tab.session };
+        const before = window.closed[tab.page];
+        window.closed[tab.page] = tab.session;
         if (before !== undefined && before !== tab.session) await dropSession(user, before);
     };
 
@@ -354,12 +353,11 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
                 preview: false,
                 layout: { name: tab.name, grid: gridView(tab.grid) },
             });
-        const tree = tab.kind === 'chat' ? await ports.treeOf(user, tab.session) : null;
         const subject = await subjectOf(user, tab);
         return entity(`tabs.tab:${tab.kind === 'new' ? `new:${tab.id}` : tab.session}`, {
             ...common,
             session: tab.kind === 'new' ? null : tab.session,
-            title: tree === null ? null : await ports.chatOf(user, tree),
+            title: isChat(tab) ? await ports.chatOf(user, tab.session) : null,
             subject: subject === null || subject === 'gone' || subject.name === '' ? null : subject.name,
             page: tab.kind === 'page' ? tab.page : null,
             actsOn: actsOnOf(window, tab, tab.kind === 'page' ? pageSpecs.get(tab.page) : undefined)?.id ?? null,
@@ -403,7 +401,7 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
         },
         views: { [VIEW]: readList },
         actions: {
-            'tabs.open': ({ user, session }, { chat, go, preview, from }) =>
+            'tabs.open': ({ user, session }, { history, at: point, preview, from }) =>
                 change(user, session, async (window) => {
                     const at = from === undefined ? null : findTab(window, from);
                     if (from !== undefined && !(at && isContent(at.tab))) return NO_TAB;
@@ -413,7 +411,7 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
                     const tab: ChatTab = kept ?? { id: newId(), kind: 'chat', session: ports.newSession() };
                     if (!kept) await ports.copyTabStatements(user, statementsFrom(session, shown), tab.session);
                     // Before changing the window, so a rejection doesn't delete a replaced preview tab's session.
-                    const rejected = await ports.goTo(user, tab.session, chat, go ?? null);
+                    const rejected = await ports.goTo(user, tab.session, history, point);
                     if (rejected !== null) return rejected;
                     if (!kept) {
                         if (preview === true) await placePreview(user, window, group, tab, shown);
@@ -471,7 +469,7 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
                             // A new tab of the same page copies the opener's statements; else it starts as the page's
                             // tab closed last was, with its statements and feature states; with neither, it inherits
                             // from lower levels.
-                            const closed = window.closed?.[page];
+                            const closed = window.closed[page];
                             if (opener?.tab.kind === 'page' && opener.tab.page === page) {
                                 await ports.copyTabStatements(user, opener.tab.session, tab.session);
                             } else if (closed !== undefined) {
@@ -690,16 +688,17 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
         closeUser(user: User): void {
             checks.delete(user.handle);
         },
-        // Closes every chat tab in `tree` in all the user's windows; for when the tree, or its character or group, is
-        // deleted.
-        async treeDeleted(user: User, tree: string): Promise<void> {
+        // Closes every chat tab in these histories in all the user's windows; for when they are deleted.
+        async historiesDeleted(user: User, histories: readonly string[]): Promise<void> {
+            if (histories.length === 0) return;
+            const deleted = new Set<string | null>(histories);
             for (const home of await ports.windows(user)) {
                 await serialized(user, home, async () => {
                     const window = await ports.readWindow(user, home);
                     if (!window) return;
                     let closed = false;
                     for (const tab of contentTabs(window)) {
-                        if (tab.kind !== 'chat' || (await ports.treeOf(user, tab.session)) !== tree) continue;
+                        if (!isChat(tab) || !deleted.has(await ports.historyOf(user, tab.session))) continue;
                         await close(user, window, tab.id);
                         closed = true;
                     }

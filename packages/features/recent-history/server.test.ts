@@ -4,7 +4,7 @@ import type { FoundView, ListView, Message, Of } from './protocol.ts';
 import { PAGE, LEAVES_PAGE, PREVIEW, previewOf, recentHistoryFeature } from './server.ts';
 import type { Listed, Ports } from './server.ts';
 import type { ActionContext, ActionResult, User } from '@st/server-ui';
-import type { Avatar, ChatOwner } from '@st/protocol';
+import type { Chat } from '@st/protocol';
 import { data } from '@st/protocol/test-data';
 
 const message = (n: number): Message => ({
@@ -15,12 +15,18 @@ const message = (n: number): Message => ({
     date: n,
 });
 
-const avatar: Avatar = { images: [{ url: '/thumbnail/ivy', still: null }], collage: false };
+const chat: Chat = {
+    history: '7',
+    name: null,
+    people: [{ id: '1', name: data('Ivy') }],
+    picture: { images: [{ url: '/thumbnail/ivy', still: null }], collage: false },
+};
+const at = (nodeId: string) => ({ history: '7', at: nodeId });
 
 const listed = (n: number, leaves = 0): Listed => ({
     id: leaves === 0 ? `at:${n}` : `group:${n}`,
     group: leaves === 0 ? null : `g${n}`,
-    chat: { owner: { avatar: 'ivy.png' }, name: data('Ivy - 1'), avatar },
+    chat,
     message: message(n),
     label: null,
     split: leaves === 0 ? null : { number: 3 },
@@ -29,7 +35,7 @@ const listed = (n: number, leaves = 0): Listed => ({
 
 function stand(total: number, groupLeaves = 0) {
     const historyQueries: { of: Of; before: string | null }[] = [];
-    const pins = new Map<string, ChatOwner>();
+    const pins = new Set<string>();
     const done: string[] = [];
     const all = Array.from({ length: total }, (_, i) => listed(i, i === 1 ? groupLeaves : 0));
     const ports: Ports = {
@@ -51,27 +57,27 @@ function stand(total: number, groupLeaves = 0) {
             return { leaves, next: to < count ? String(to) : null };
         },
         pinned: async () =>
-            [...pins].reverse().map(([nodeId, owner]) => ({
-                chat: { owner, name: data('Ivy - 1'), avatar },
+            [...pins].reverse().map((nodeId) => ({
+                chat,
                 message: message(Number(nodeId.slice(1))),
                 label: null,
             })),
-        pin: async (_context, chat, nodeId, pinned) => {
-            pins.delete(nodeId);
-            if (pinned) pins.set(nodeId, chat);
-        },
-        rename: async (context, chat, nodeId, name) => {
-            if (nodeId === 'gone') return 'unknown node';
-            done.push(`rename ${context.session} ${JSON.stringify(chat)} ${nodeId} ${name}`);
+        pin: async (_context, place, pinned) => {
+            if (place.at === 'gone') return 'There is no such message.';
+            pins.delete(place.at);
+            if (pinned) pins.add(place.at);
             return null;
         },
-        deleteLine: async (context, chat, nodeId) => {
-            done.push(`delete ${context.session} ${JSON.stringify(chat)} ${nodeId}`);
+        rename: async (context, place, name) => {
+            if (place.at === 'gone') return 'There is no such message.';
+            done.push(`rename ${context.session} ${place.history} ${place.at} ${name}`);
             return null;
         },
-        find: async (_user, kind, query, limit) => [
-            { owner: kind === 'group' ? { group: 'g' } : { avatar: 'ivy.png' }, name: data(`${query} ${limit}`) },
-        ],
+        deleteLine: async (context, place) => {
+            done.push(`delete ${context.session} ${place.history} ${place.at}`);
+            return null;
+        },
+        find: async (_user, query, limit) => [{ id: '1', name: data(`${query} ${limit}`) }],
     };
     const { feature } = recentHistoryFeature(ports);
     const user: User = { handle: 'u', directories: { root: '/u' } };
@@ -178,64 +184,44 @@ const rejection = (result: ActionResult) => ('rejected' in result ? result.rejec
 test('lists pinned messages first, leaving them out of the entries, with all chats only', async () => {
     const { act, last, pins } = stand(4);
     await act('recentHistory.open', { of: 'all' });
-    expect(
-        rejection(await act('recentHistory.pin', { chat: { avatar: 'ivy.png' }, nodeId: 'n2', pinned: true })),
-    ).toBeNull();
-    await act('recentHistory.pin', { chat: { avatar: 'ivy.png' }, nodeId: 'n0', pinned: true });
+    expect(rejection(await act('recentHistory.pin', { ...at('n2'), pinned: true }))).toBeNull();
+    expect(rejection(await act('recentHistory.pin', { ...at('gone'), pinned: true }))).toBe(
+        'There is no such message.',
+    );
+    await act('recentHistory.pin', { ...at('n0'), pinned: true });
     const view = await last();
     expect(view.pinned.map((p) => p.message.nodeId)).toEqual(['n0', 'n2']);
     expect(view.entries.map((e) => e.message.nodeId)).toEqual(['n1', 'n3']);
-    expect([view.pinned[0]!.chat.avatar, view.entries[0]!.chat.avatar]).toEqual([avatar, avatar]);
+    expect([view.pinned[0]!.chat, view.entries[0]!.chat]).toEqual([chat, chat]);
 
-    await act('recentHistory.pin', { chat: { avatar: 'ivy.png' }, nodeId: 'n0', pinned: false });
-    expect([...pins.keys()]).toEqual(['n2']);
+    await act('recentHistory.pin', { ...at('n0'), pinned: false });
+    expect([...pins]).toEqual(['n2']);
     expect((await last()).entries.map((e) => e.message.nodeId)).toEqual(['n0', 'n1', 'n3']);
 
     await act('recentHistory.open', { of: 'chat' });
-    const chat = await last();
-    expect(chat.pinned).toEqual([]);
-    expect(chat.entries).toHaveLength(4);
-});
-
-test('takes the pins the page kept, in order', async () => {
-    const { act, pins } = stand(4);
-    const pinned = [
-        { chat: { avatar: 'ivy.png' }, nodeId: 'n3' },
-        { chat: { group: 'g' }, nodeId: 'n1' },
-    ];
-    expect(rejection(await act('recentHistory.takePins', { pins: pinned }))).toBeNull();
-    expect([...pins]).toEqual([
-        ['n3', { avatar: 'ivy.png' }],
-        ['n1', { group: 'g' }],
-    ]);
+    const ofChat = await last();
+    expect(ofChat.pinned).toEqual([]);
+    expect(ofChat.entries).toHaveLength(4);
 });
 
 test('renames and deletes the line ending at a message as the tab', async () => {
     const { act, done } = stand(2);
-    expect(
-        rejection(await act('recentHistory.rename', { chat: { avatar: 'ivy.png' }, nodeId: 'n1', name: 'Kept' })),
-    ).toBeNull();
-    expect(
-        rejection(await act('recentHistory.rename', { chat: { avatar: 'ivy.png' }, nodeId: 'gone', name: 'x' })),
-    ).toBe('unknown node');
-    expect(rejection(await act('recentHistory.delete', { chat: { group: 'g' }, nodeId: 'n0' }))).toBeNull();
-    expect(done).toEqual(['rename s {"avatar":"ivy.png"} n1 Kept', 'delete s {"group":"g"} n0']);
+    expect(rejection(await act('recentHistory.rename', { ...at('n1'), name: 'Kept' }))).toBeNull();
+    expect(rejection(await act('recentHistory.rename', { ...at('gone'), name: 'x' }))).toBe(
+        'There is no such message.',
+    );
+    expect(rejection(await act('recentHistory.delete', at('n0')))).toBeNull();
+    expect(done).toEqual(['rename s 7 n1 Kept', 'delete s 7 n0']);
 });
 
-test('finds characters, then groups, for a new chat until the picker closes', async () => {
+test('finds characters for a new chat until the picker closes', async () => {
     const { act, found } = stand(0);
     expect(await found()).toBeNull();
     expect(await act('recentHistory.find', { query: 'gr' })).toEqual({
         changed: [FOUND_VIEW],
         opensViews: [FOUND_VIEW],
     });
-    expect(await found()).toEqual({
-        query: 'gr',
-        chats: [
-            { owner: { avatar: 'ivy.png' }, name: 'gr 20' },
-            { owner: { group: 'g' }, name: 'gr 20' },
-        ],
-    });
+    expect(await found()).toEqual({ query: 'gr', characters: [{ id: '1', name: 'gr 20' }] });
     await act('recentHistory.find', { query: null });
     expect(await found()).toBeNull();
 });

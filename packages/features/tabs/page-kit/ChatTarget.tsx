@@ -1,6 +1,7 @@
 /** @jsxImportSource @st/kit */
 import { Picker, Show } from '@st/kit';
 import type { View } from '@st/kit';
+import { chatName } from '@st/protocol';
 import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 import { useTab } from '@st/page/app';
@@ -11,8 +12,10 @@ import type { ListView, Tab } from '../protocol.ts';
 // The option for following the last active chat tab.
 const LAST = '';
 
-const nameOf = (tab: Tab | undefined): Text =>
-    tab?.title?.name === undefined ? text`New chat` : text`${tab.title.name}`;
+const nameOf = (tab: Tab): Text => {
+    const name = tab.title && chatName(tab.title);
+    return name === null ? text`New chat` : text`${name}`;
+};
 
 /**
  * Picks the chat tab the enclosing page tab acts on: a specific chat tab, or the last active one. `home`: the client

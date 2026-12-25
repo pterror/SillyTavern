@@ -87,7 +87,7 @@ const ui = createUi([feature], {
     refusalOf: async (_user, error) =>
         error instanceof Error && error.message === 'damaged' ? "It is damaged and can't be read." : null,
     userOf: (request) => (request.get('X-User') === 'bob' ? bob : alice),
-    chatOf: async (_user, owner) => ('avatar' in owner ? { tree: `c:${owner.avatar}` } : { tree: `g:${owner.group}` }),
+    chatOf: async (_user, history) => (history === '404' ? null : { tree: history }),
     reading: (): Reading => {
         const before = storeReads;
         return {
@@ -324,21 +324,24 @@ test("marks the chat's views when the chat changes", async () => {
     const window = await windowOf();
     await send(window.home, 'view.open', { key: 'count' });
     window.pushes.length = 0;
-    expect((await send(window.home, 'chat.open', { avatar: 'x.png' })).ok).toBe(true);
-    expect(changesOf(window.pushes)).toMatchObject([{ f: { value: { r: { chat: { s: 'c:x.png' } } } } }]);
+    expect((await send(window.home, 'chat.open', { history: '5' })).ok).toBe(true);
+    expect(changesOf(window.pushes)).toMatchObject([{ f: { value: { r: { chat: { s: '5' } } } } }]);
     window.pushes.length = 0;
     ui.showChat(alice, window.home, null, { tree: '7' });
     await settled();
     expect(changesOf(window.pushes)).toMatchObject([{ f: { value: { r: { chat: { s: '7' } } } } }]);
+    await send(window.home, 'chat.open', { history: '404' });
+    expect(changesOf(window.pushes).at(-1)).toMatchObject({ f: { value: { r: { chat: { s: null } } } } });
+    expect((await send(window.home, 'chat.open', { history: 'x.png' })).ok).toBe(false);
 });
 
 test('a tab acting for another reads its chat, and follows it', async () => {
     const window = await windowOf();
     const page = newSession();
     window.connection.attach(page, window.home);
-    await send(window.home, 'chat.open', { avatar: 'x.png' });
+    await send(window.home, 'chat.open', { history: '5' });
     await send(page, 'view.open', { key: 'count' });
-    expect(changesOf(window.pushes).at(-1)).toMatchObject({ v: { value: { chat: 'c:x.png' } } });
+    expect(changesOf(window.pushes).at(-1)).toMatchObject({ v: { value: { chat: '5' } } });
     window.pushes.length = 0;
     ui.showChat(alice, window.home, null, { tree: '7' });
     await settled();

@@ -65,11 +65,11 @@ import type {
 import { localStorageOrNull, presetsCompat, recentStore } from '@st/presets/drawer';
 import { PagePresets, PresetList } from '@st/presets/page';
 import { toElement, viewOf } from '@st/kit/host';
-import type { View } from '@st/kit';
+import type { View, Where } from '@st/kit';
 import type { Kit } from '@st/kit/host';
 import { KitRoot, addKitStyle, kitOf } from './kit-root.tsx';
 import { PAGE as PRESETS_PAGE } from '@st/presets/protocol';
-import type { ChatOwner, ViewPush } from '@st/protocol';
+import type { ViewPush } from '@st/protocol';
 
 export type { ViewPush } from '@st/protocol';
 export { openConnection } from '@st/page/connection';
@@ -209,14 +209,15 @@ export type StartOptions = {
     oldSession: () => string;
     t: (text: string | Text, key?: string) => string;
     quietPrompt: (prompt: string) => Promise<string>;
-    currentChat: () => ChatOwner | null;
+    // Id of the history the old page shows.
+    currentChat: () => string | null;
     swipes: OldPage;
     activations: ActivationsOldPage;
     replies: RepliesOldPage;
     usageStats: UsageStatsOldPage;
     recentHistory: Omit<RecentHistoryOldPage, 'go' | 'animatedThumbnails'> & {
-        // Draws `chat` in the chat tab. Resolves to an error message, or null.
-        show(chat: ChatOwner): Promise<string | null>;
+        // Draws the history of that id in the chat tab. Resolves to an error message, or null.
+        show(history: string): Promise<string | null>;
         // A message's date in the user's date format.
         date(value: string | number): string;
         // Tells the user the Recent history page did not open, and why.
@@ -924,16 +925,21 @@ export function start(options: StartOptions) {
     };
 
     // `from`: the tab opening the chat.
+    const openChat = async (history: string, at: string | null, where: Where, from: string | null) => {
+        const rejected = await tabs.open(history, { at, preview: where === 'here', from });
+        return rejected ?? (await options.recentHistory.show(history));
+    };
+    const startChat = async (character: string, from: string | null) => {
+        const started = await pageWindow.home.send('chats.start', { people: [{ character }] });
+        if (!started.ok) return started.error;
+        return openChat((started.outcome as { history: string }).history, null, 'here', from);
+    };
     const recentHistoryOld = (from: () => string | null): RecentHistoryOldPage => ({
         lineDeleted: (chat) => {
             options.recentHistory.lineDeleted(chat);
         },
         animatedThumbnails: backgrounds.animatedThumbnails,
-        async go(chat, nodeId, where) {
-            const go = nodeId === null ? { opening: true as const } : { message: nodeId };
-            const rejected = await tabs.open(chat.owner, { go, preview: where === 'here', from: from() });
-            return rejected ?? (await options.recentHistory.show(chat.owner));
-        },
+        go: (chat, nodeId, where) => openChat(chat.history, nodeId, where, from()),
     });
 
     pages[RECENT_HISTORY_PAGE.id] = {
@@ -1044,6 +1050,7 @@ export function start(options: StartOptions) {
                         return toElement(
                             viewOf(Launcher, {
                                 old: recentHistoryOld(from),
+                                start: (character) => startChat(character, from()),
                                 openPage: async (page, where) => {
                                     const opened = await openFrom(page, where === 'newTab' ? { new: true } : {});
                                     return 'error' in opened ? opened.error : null;
@@ -1091,8 +1098,6 @@ export function start(options: StartOptions) {
             chatSession: (): string | null | undefined =>
                 tabs.view() === undefined ? undefined : (tabs.chatTab()?.session ?? null),
         },
-        takePins: (pins: { chat: ChatOwner; nodeId: string }[]) =>
-            pageWindow.home.send('recentHistory.takePins', { pins }),
         commands: {
             register: commands.register,
             all: commands.all,

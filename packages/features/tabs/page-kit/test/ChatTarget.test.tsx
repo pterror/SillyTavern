@@ -35,7 +35,15 @@ function mount(answer: { ok: true } | { ok: false; error: string } = { ok: true 
     const list = {
         tabs: [
             tab('c1', {
-                title: { owner: { avatar: 'a.png' }, name: data('Alice'), avatar: { kind: 'none' } as never },
+                title: {
+                    history: '7',
+                    name: null,
+                    people: [
+                        { id: '1', name: data('Alice') },
+                        { id: '2', name: data('Bob') },
+                    ],
+                    picture: { images: [], collage: false },
+                },
             }),
             tab('c2', {}),
             tab('settings', { kind: 'page', page: 'settings-response', session: 's' }),
@@ -83,8 +91,8 @@ test('offers the last chat tab or a chosen one, and sends the choice', async () 
     press(picker, 'ArrowDown');
     await vi.waitFor(() =>
         expect([...host.querySelectorAll('[role=option]')].map((option) => option.textContent)).toEqual([
-            'Last chat tab (Alice)',
-            'Alice',
+            'Last chat tab (Alice, Bob)',
+            'Alice, Bob',
             'New chat',
         ]),
     );

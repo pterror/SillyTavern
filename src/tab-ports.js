@@ -1,12 +1,11 @@
 import { userStore } from './user-stores.js';
 import { newSessionKey } from './chat-engine.js';
-import { copyTabStatements } from './settings-places.js';
+import { copyTabStatements, pointOfSession } from './settings-places.js';
 import { schemaOf } from '../public/scripts/setting-schemas.js';
-import { useTab } from './tab-use.js';
-import { startSource } from './tab-start.js';
+import { lastUsedTab, useTab } from './tab-use.js';
 import { readWindow, windowHomes, writeWindow } from './windows.js';
-import { ownerOfTree } from './tree-owner.js';
-import { avatarsOf } from './owner-avatars.js';
+import { NO_CHAT, refusedFor } from './chat-refusals.js';
+import { chatsShown, historyNamed } from './chats-shown.js';
 import { copyTabStates, deleteTabStates } from './tab-states.js';
 import { openReading } from '../engine/reads.js';
 
@@ -14,6 +13,17 @@ import { openReading } from '../engine/reads.js';
 
 /** @param {User} user */
 const storeOf = user => userStore(/** @type {any} */ (user.directories), user.handle);
+
+/**
+ * @param {User} user
+ * @param {string} session
+ * @returns {Promise<{ name: string | null, tree: bigint | null } | null>} null for one the store doesn't know
+ */
+async function sessionOf(user, session) {
+    const { chats } = await storeOf(user);
+    const id = await chats.sessionId(session);
+    return id === null ? null : (await chats.store.chatQuery('sessions', { ids: [id] }))[0];
+}
 
 /**
  * A tab opened from another copies every statement except single-setting ones whose schema says `copied: false`.
@@ -29,7 +39,7 @@ export const tabPorts = {
     readWindow: async (user, home) => readWindow((await storeOf(user)).lib, home),
     writeWindow: async (user, home, window) => writeWindow((await storeOf(user)).lib, home, window),
     windows: async user => windowHomes((await storeOf(user)).lib),
-    lastUsed: async user => startSource((await storeOf(user)).lib),
+    lastUsed: async user => lastUsedTab((await storeOf(user)).lib),
     used: async (user, home) => useTab((await storeOf(user)).lib, home),
     newSession: () => newSessionKey(),
     async forkSession(user, from) {
@@ -42,50 +52,33 @@ export const tabPorts = {
     async copyTabState(user, from, to) {
         await copyTabStates((await storeOf(user)).lib, from, to);
     },
-    async goTo(user, session, chat, go) {
-        const store = await storeOf(user);
-        const [tree] = await store.people.trees([chat]);
-        if (tree === null || tree === undefined) return 'There is no such chat.';
+    async goTo(user, session, history, at) {
+        const { lib, chats } = await storeOf(user);
+        const tree = await historyNamed(lib, history);
+        if (tree === null) return NO_CHAT;
         const actor = { user: user.handle, session };
-        let nodeId = null;
-        if (go === null) {
-            if ((await store.chats.pointer(session))?.tree === tree) return null;
-            nodeId = await store.chats.landingOf(tree, actor);
-            if (nodeId === null) {
-                // Landing on a tree's opening: restore the opening last chosen there.
-                const { session: sid, user: uid } = await store.chats.knownActorIds(actor);
-                const chosen = await store.chats.cardChoice(tree, { session: sid, user: uid });
-                const went = await store.chats.chooseCardGreeting({ tree, greeting: chosen && { card: chosen.card, id: chosen.id }, epoch: chosen?.epoch ?? 0, actor });
-                return went.ok ? null : 'Couldn’t open that greeting.';
-            }
-        } else if ('message' in go) {
-            nodeId = go.message;
-        }
-        const went = await store.chats.goTo({ tree, node_id: nodeId, actor });
-        return went.ok ? null : went.reason ?? 'Couldn’t open that message.';
+        const refusal = (/** @type {{ ok: boolean, reason?: string }} */ went) => (went.ok ? null : refusedFor(went.reason).refused);
+        if (at !== undefined) return refusal(await chats.goTo({ tree, node_id: at, actor }));
+        if ((await chats.pointer(session))?.tree === tree) return null;
+        const lands = await chats.landingOf(tree, actor);
+        if (lands !== null) return refusal(await chats.goTo({ tree, node_id: lands, actor }));
+        const chosen = await chats.cardChoice(tree, await chats.knownActorIds(actor));
+        return refusal(await chats.chooseCardGreeting({ tree, greeting: chosen && { card: chosen.card, id: chosen.id }, epoch: chosen?.epoch ?? 0, actor }));
     },
     async deleteSession(user, session) {
         const store = await storeOf(user);
         await store.chats.deleteSession(session);
         await deleteTabStates(store.lib, session);
     },
-    async named(user, session) {
-        const { chats } = await storeOf(user);
-        const sid = await chats.sessionId(session);
-        if (sid === null) return false;
-        const [stored] = await chats.store.chatQuery('sessions', { ids: [sid] });
-        return typeof stored?.name === 'string';
+    named: async (user, session) => typeof (await sessionOf(user, session))?.name === 'string',
+    async historyOf(user, session) {
+        const tree = (await sessionOf(user, session))?.tree ?? null;
+        return tree === null ? null : String(tree);
     },
-    async treeOf(user, session) {
-        const here = await (await storeOf(user)).chats.pointer(session);
-        return here ? String(here.tree) : null;
-    },
-    async chatOf(user, tree) {
-        const store = await storeOf(user);
-        const owner = await ownerOfTree(store, BigInt(tree));
-        if (!owner) return null;
-        const [names, [avatar]] = await Promise.all([store.people.owners([BigInt(tree)]), avatarsOf(store.lib, [owner])]);
-        return { owner, name: names.get(BigInt(tree))?.name ?? '', avatar };
+    async chatOf(user, session) {
+        const { lib, chats } = await storeOf(user);
+        const point = await pointOfSession(chats, session);
+        return point && (await chatsShown(lib, [point]))[0];
     },
     reading: () => openReading(),
 };

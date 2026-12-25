@@ -1,7 +1,6 @@
 import * as v from 'valibot';
-import { chatOwner } from '@st/protocol';
-import type { ActionSchemas, Avatar, ChatOwner } from '@st/protocol';
-import type { Data } from '@st/protocol/text';
+import { entityId, messageId } from '@st/protocol';
+import type { ActionSchemas, Chat } from '@st/protocol';
 
 export const VIEW = 'tabs.list';
 
@@ -12,19 +11,17 @@ export type Kind = 'new' | 'chat' | 'page' | 'layout';
 // TODO: add streaming, finished-while-hidden and failed states.
 export type Status = 'idle';
 
-// Character or group owning the tree of a chat tab's session, with its image; null if the session is in no tree.
-export type Title = { owner: ChatOwner; name: Data; avatar: Avatar } | null;
-
-// `session`: null for an empty tab and a layout tab. `title`: chat tabs only. `page`: page id, as its feature defines
-// it. `subject`: name of what a page edits; null for non-page tabs and pages that edit nothing. `actsOn`: for a page
-// acting on a chat, the user-picked `target`, else the last active chat tab; null otherwise. `pinned`: survives
+// `session`: null for an empty tab and a layout tab. `title`: the chat a chat tab shows, at the point it is at; null if it
+// shows none, and for other tabs. `page`: page id, as its feature defines it. `subject`: name of what a page edits; null
+// for non-page tabs and pages that edit nothing. `actsOn`: for a page acting on a chat, the user-picked `target`, else
+// the last active chat tab; null otherwise. `pinned`: survives
 // `tabs.closeMany`; doesn't change position or rendering. `preview`: the group's preview tab, replaced by the next
 // plain open. `group`: id of the group whose strip holds it. `layout`: layout tabs only.
 export type Tab = {
     id: string;
     kind: Kind;
     session: string | null;
-    title: Title;
+    title: Chat | null;
     subject: string | null;
     status: Status;
     page: string | null;
@@ -63,20 +60,17 @@ const id = v.pipe(v.string(), v.minLength(1));
 const index = v.pipe(v.number(), v.integer(), v.minValue(0));
 const name = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100));
 
-// `message`: go to that message; `opening`: go to the tree's opening. Omitted: a tab already in the tree stays put;
-// otherwise it goes where the tree's chat opens.
-export const go = v.union([v.object({ message: id }), v.object({ opening: v.literal(true) })]);
-export type Go = v.InferOutput<typeof go>;
-
 export const actions = {
     // Shows the chat in the window's chat tab, creating it in the focused group if missing. If the focused group shows
-    // an empty tab, the chat tab replaces it. `preview`: true for a plain open (a new chat tab replaces the group's
-    // preview tab); false for an open with a modifier (the chat tab becomes permanent); omitted, an existing chat tab
-    // is unchanged and a new one is permanent. `from`: the opening content tab, in place of the focused group's active
-    // one (a launcher in an unfocused group). A window has one chat tab until chats render per tab.
+    // an empty tab, the chat tab replaces it. `at`: a message, or null for the history's start; omitted, a tab already
+    // in the history stays put, and another goes where it was last in it, else where it was used last. `preview`: true
+    // for a plain open (a new chat tab replaces the group's preview tab); false for an open with a modifier (the chat
+    // tab becomes permanent); omitted, an existing chat tab is unchanged and a new one is permanent. `from`: the
+    // opening content tab, in place of the focused group's active one (a launcher in an unfocused group). A window has
+    // one chat tab until chats render per tab.
     'tabs.open': v.object({
-        chat: chatOwner,
-        go: v.optional(go),
+        history: entityId,
+        at: v.optional(v.nullable(messageId)),
         preview: v.optional(v.boolean()),
         from: v.optional(id),
     }),
