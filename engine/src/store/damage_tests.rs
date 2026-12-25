@@ -981,3 +981,175 @@ fn a_bulk_load_has_a_protected_run() {
     drop(s);
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Where the log has the values of `e`.
+fn records_of(s: &Store, e: u64) -> Vec<u64> {
+    let of = |structure: u64| {
+        let p = key::id(structure, e);
+        s.scan(&p, &key::prefix_end(&p), usize::MAX).unwrap()
+    };
+    let mut out = vec![library::parse_host(&of(key::ENTITY)[0].1).unwrap().0.pos];
+    for (_, v) in of(key::HEAD) {
+        out.push(match Cur::parse(&v).unwrap() {
+            Cur::Text(h) | Cur::Json(h) => h.full.pos,
+            Cur::Whole(l) => l.pos,
+        });
+    }
+    for structure in [key::HASH, key::FAV, key::DATA_SIZE, key::CREATE_DATE, key::ITEM_AT] {
+        for (_, v) in of(structure) {
+            // Before the location `ITEM_AT` has the position in the list.
+            let l = if structure == key::ITEM_AT { library::parse_position(&v).unwrap().1 } else { super::kinds::parse_loc(&v).unwrap() };
+            out.push(l.pos);
+        }
+    }
+    out
+}
+
+fn found(s: &Store, word: &str) -> Vec<u64> {
+    let filter = library_query::Filter { characters: true, personas: true, histories: true, ..Default::default() };
+    let q = library_query::Query {
+        filter,
+        sort: library_query::Sort::Key { sort: library::BY_NAME, desc: false },
+        offset: 0,
+        limit: 10,
+        cursor: None,
+        count: true,
+        cap: 1000,
+    };
+    let clause = crate::search::query::Clause { text: word.as_bytes().to_vec(), fields: None, negate: false, quoted: false };
+    let ordered = library_search::Ordered::Relevance { after: None, weights: None };
+    s.library_search(&q, &[clause], ordered).unwrap().ids
+}
+
+#[test]
+fn a_lorebook_whose_name_is_damaged_goes_to_the_bin_comes_back_and_is_renamed() {
+    use super::bin::Thing;
+    use super::bin_tests::{binned, restored};
+    const LORE: u64 = 700;
+    let dir = temp_dir("bin-lorebook");
+    let s = open(&dir, SMALL);
+    let made = rec("entityCreate", vec![Value::Id(LORE), Value::UInt(books::BOOK), Value::Text(b"700".to_vec()), Value::F64(1.0)]);
+    s.commit_wait_current(vec![made, set_text(LORE, b"Lore".to_vec())]).unwrap();
+    for e in 21..=40 {
+        s.commit_wait_current(vec![create(e), set_text(e, card_text(e))]).unwrap();
+    }
+    let listed = |s: &Store| {
+        let p = key::of(books::BOOKS);
+        s.scan(&p, &key::prefix_end(&p), usize::MAX).unwrap()
+    };
+    let before = listed(&s);
+    let positions = records_of(&s, LORE);
+    s.close();
+    unprotect(&s);
+    for pos in positions {
+        flip(&s.log().file_path(file_of(pos)), offset_of(pos) + 3, 1);
+    }
+    s.log().forget_records();
+    drop(s);
+
+    let s = open(&dir, SMALL);
+    let item = Thing::Entity(LORE);
+    s.commit_wait_current(vec![binned(item, None, 7)]).unwrap();
+    assert_eq!(listed(&s), vec![]);
+    s.commit_wait_current(vec![restored(item)]).unwrap();
+    assert_eq!(listed(&s), before);
+    s.commit_wait_current(vec![set_text(LORE, b"Lamps".to_vec())]).unwrap();
+    let after = listed(&s);
+    assert_eq!(after.len(), 1);
+    assert_ne!(after, before);
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_damaged_character_goes_to_the_bin_comes_back_and_is_erased() {
+    use super::bin::Thing;
+    use super::bin_tests::{assert_same, binned, emptied, entries, restored, settle};
+    const LORE: u64 = 700;
+    const TAG: u64 = 701;
+    const DESCRIPTION: FieldRef = FieldRef::Code(10);
+    let set = |e: u64, f: FieldRef, t: Vec<u8>| rec("textValue", vec![Value::Sel(0, e), Value::Field(f), Value::Text(t), Value::Absent, Value::Absent]);
+    let made = |e: u64, kind: u64, k: &str| rec("entityCreate", vec![Value::Id(e), Value::UInt(kind), Value::Text(k.into()), Value::F64(1.0)]);
+    let dir = temp_dir("bin");
+    let s = open(&dir, SMALL);
+    s.commit_wait_current(vec![made(LORE, books::BOOK, "700"), made(TAG, library::TAG, "tag"), made(CHAT, library::HISTORY, "chat")]).unwrap();
+    for e in 1..=20 {
+        let mut card = vec![
+            create(e),
+            set_text(e, format!("name{e}").into_bytes()),
+            set(e, DESCRIPTION, format!("word{e} {}", "x".repeat(300)).into_bytes()),
+            rec("cardHash", vec![Value::Id(e), Value::UInt(1), Value::Bytes(vec![e as u8; 32])]),
+            rec("fav", vec![Value::Id(e), Value::Bit(true)]),
+            rec("tagAssign", vec![Value::Id(e), Value::Id(TAG), Value::Bit(true)]),
+        ];
+        card.extend(super::books_tests::link(e, 0, 1, LORE));
+        s.commit_wait_current(card).unwrap();
+    }
+    let mut said = message(1);
+    said.values[chat::APPEND_SPEAKER] = Value::Id(10);
+    s.commit_wait_current(vec![rec("keyMap", vec![Value::Sel(chat::KEYED_USER, 1), Value::Bytes(b"u".to_vec())]), said]).unwrap();
+    for e in 21..=40 {
+        s.commit_wait_current(vec![create(e), set_text(e, card_text(e))]).unwrap();
+    }
+    assert_eq!(found(&s, "word10"), [10]);
+    // Deleting it writes its type and key again. The number in a link is a random slot.
+    let comparable = |s: &Store| {
+        let mut all = entries(s);
+        all.retain(|k, _| !k.starts_with(&key::id(key::ENTITY, 10)));
+        for (_, v) in all.iter_mut().filter(|(k, _)| k.starts_with(&key::of(books::LINKED))) {
+            *v = books::linked_bytes(books::parse_linked(v).unwrap().0, None);
+        }
+        all
+    };
+    let before = comparable(&s);
+    let positions = records_of(&s, 10);
+    s.close();
+    unprotect(&s);
+    for pos in positions {
+        flip(&s.log().file_path(file_of(pos)), offset_of(pos) + 3, 1);
+    }
+    s.log().forget_records();
+    drop(s);
+
+    let s = open(&dir, SMALL);
+    assert!(matches!(s.library_entities_with(&[10], None).unwrap()[0], BatchItem::Damaged { id: 10, .. }));
+    let item = Thing::Entity(10);
+    s.commit_wait_current(vec![binned(item, None, 7)]).unwrap();
+    assert_eq!(found(&s, "word10"), Vec::<u64>::new());
+    assert_eq!(s.library_ids(&[(0, b"card-10".to_vec())]).unwrap(), [None]);
+    assert_eq!(s.library_by_hash(1, &[10; 32], 5).unwrap(), Vec::<u64>::new());
+    s.derived(|v| {
+        assert_eq!(library::counter(v, &library::count_key(&library::Scope::All, library::Listed::Character, true))?, 19);
+        assert!(!books::links_any(v, 10, &[library::uvarint(LORE)])?);
+        Ok(())
+    })
+    .unwrap();
+
+    s.commit_wait_current(vec![restored(item)]).unwrap();
+    assert_same(&before, &comparable(&s), "after restoring");
+    assert_eq!(found(&s, "word10"), [10]);
+
+    s.commit_wait_current(vec![binned(item, None, 8)]).unwrap();
+    s.commit_wait_current(vec![emptied(item)]).unwrap();
+    settle(&s);
+    assert_eq!(found(&s, "word10"), Vec::<u64>::new());
+    s.derived(|v| {
+        assert_eq!(library::entity_info(v, 10)?, None);
+        let super::chat_query::Js::Arr(erased) = who::erased_js(v, &[10])? else { unreachable!() };
+        assert!(matches!(&erased[0], super::chat_query::Js::Obj(o) if o[0].1 == super::chat_query::Js::Text(b"card-10".to_vec())), "{erased:?}");
+        for structure in [key::HEAD, key::HASH, key::FAV, key::ITEM, key::ITEM_AT, unreadable::LEFT] {
+            let p = key::id(structure, 10);
+            assert_eq!(v.scan(&p, &key::prefix_end(&p), 9)?, vec![], "{structure}");
+        }
+        Ok(())
+    })
+    .unwrap();
+    drop(s);
+    let s = open(&dir, SMALL);
+    assert_eq!(found(&s, "word10"), Vec::<u64>::new());
+    // In the block of a damaged value
+    assert_eq!(found(&s, "word11"), [11]);
+    assert_eq!(found(&s, "word15"), [15]);
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}

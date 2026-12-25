@@ -1852,8 +1852,8 @@ pub fn page_with<'a>(
 pub struct LibraryCheck(pub Filter);
 
 impl LibraryCheck {
-    pub fn needed(f: &Filter) -> bool {
-        !(f.characters && f.personas && f.histories)
+    pub fn needed(view: &View, f: &Filter) -> Result<bool, StoreError> {
+        Ok(!(f.characters && f.personas && f.histories)
             || f.fav.is_some()
             || f.world.is_some()
             || !f.ranges.is_empty()
@@ -1862,6 +1862,7 @@ impl LibraryCheck {
             || !f.no_tags.is_empty()
             || f.ids.is_some()
             || !f.not_ids.is_empty()
+            || super::unreadable::any_found(view)?)
     }
 }
 
@@ -1869,12 +1870,20 @@ impl DocCheck for LibraryCheck {
     fn begin<'v>(&self, view: &'v View<'v>) -> Result<CheckFn<'v>, StoreError> {
         let mut chk = Checker::new(view, &self.0)?;
         let wants_fav = self.0.fav.is_some();
+        let hidden_found = super::unreadable::any_found(view)?;
         Ok(Box::new(move |e| {
-            let Some(listed) = library::listed_of(view, e)? else {
+            if hidden_found && super::bin::is_hidden(view, e)? {
                 return Ok(false);
-            };
-            let fav = wants_fav && library::fav_of(view, e)?;
-            chk.passes(e, listed, fav)
+            }
+            let passes = super::damage::readable(view.log, || {
+                let Some(listed) = library::listed_of(view, e)? else {
+                    return Ok(false);
+                };
+                let fav = wants_fav && library::fav_of(view, e)?;
+                chk.passes(e, listed, fav)
+            })?;
+            // Found though it can't be told whether the filter is for it, so that it can be seen and deleted.
+            Ok(passes.unwrap_or(true))
         }))
     }
 }

@@ -312,19 +312,18 @@ describe('accountCache', () => {
 });
 
 describe('importImageFiles', () => {
-    test('imports backgrounds and persona images with folderIds; a second run imports nothing', async () => {
+    test('imports backgrounds with folderIds; a second run imports nothing', async () => {
         fs.writeFileSync(path.join(user.directories.backgrounds, 'room.png'), png);
-        fs.writeFileSync(path.join(user.directories.avatars, 'user-default.png'), png);
         fs.writeFileSync(path.join(user.directories.backgrounds, 'notes.txt'), 'not an image');
         const meta = path.join(user.root, 'image-metadata', 'images', 'backgrounds');
         fs.mkdirSync(meta, { recursive: true });
         fs.writeFileSync(path.join(meta, 'room.png.json'), JSON.stringify({ folderIds: ['f1'] }));
 
         const report = await images.importImageFiles(user.store.lib, user.directories);
-        expect(report).toEqual({ backgrounds: 1, personas: 1, userImages: 0, failed: [] });
+        expect(report).toEqual({ backgrounds: 1, userImages: 0, failed: [] });
         const [room] = (await images.imagesOf(user.store.lib, codes.TYPE.background)).map(images.backgroundOf);
         expect(room).toMatchObject({ file: 'room.png', folders: ['f1'], animated: false, thumbnail: urls.stillUrl(identity.stillHash(png), 'bg') });
-        expect(await images.importImageFiles(user.store.lib, user.directories)).toEqual({ backgrounds: 0, personas: 0, userImages: 0, failed: [] });
+        expect(await images.importImageFiles(user.store.lib, user.directories)).toEqual({ backgrounds: 0, userImages: 0, failed: [] });
     });
 });
 

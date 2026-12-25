@@ -1,5 +1,5 @@
 // Readers for pre-preset (54a149325) store records and set-aside upstream settings, used by
-// convert-settings-statements.mjs, restore-theme-choices.mjs and restore-theme-colors.mjs. `FORMER_TYPES` entities: sampler preset `<api>:<name>` (prompts, prompt orders and logit
+// restore-theme-colors.mjs. `FORMER_TYPES` entities: sampler preset `<api>:<name>` (prompts, prompt orders and logit
 // bias as part entities), template `<kind>:<name>`, theme `<name>`. Choices referenced them by entity id (`b:<section>`
 // at the user, owner `bundles`) or by key (tab/device/world `bundles`, chat `bundle:<section>`). Connection profiles,
 // per-source connections and model-template bindings were entities too.

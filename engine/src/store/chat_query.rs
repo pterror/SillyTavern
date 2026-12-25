@@ -446,27 +446,6 @@ pub fn root_greeting(view: &View, tree: u64, s: Option<u64>, u: Option<u64>) -> 
     })
 }
 
-fn order_page(list: Vec<(u64, u64)>) -> Js {
-    Js::Arr(
-        list.into_iter()
-            .map(|(pos, s)| Js::Obj(vec![("position", Js::Big(pos)), ("session", Js::Big(s))]))
-            .collect(),
-    )
-}
-
-pub fn recent(view: &View, before: Option<u64>, limit: usize) -> Result<Js, StoreError> {
-    Ok(order_page(sessions::recent(view, before, limit)?))
-}
-
-pub fn in_tree(
-    view: &View,
-    tree: u64,
-    before: Option<u64>,
-    limit: usize,
-) -> Result<Js, StoreError> {
-    Ok(order_page(sessions::in_tree(view, tree, before, limit)?))
-}
-
 pub fn message_count(view: &View, tree: u64, at: Option<u64>) -> Result<Js, StoreError> {
     let (n, estimate) = sessions::message_count(view, tree, at)?;
     Ok(Js::Obj(vec![
@@ -917,12 +896,8 @@ pub fn entity_changes(view: &View, after: u64, limit: usize) -> Result<Js, Store
         let deleted_entity = if v.is_empty() {
             Js::Null
         } else {
-            let mut i = 0;
-            let kind = crate::log::format::get_uvarint(&v, &mut i).map_err(|_| bad())?;
-            Js::Obj(vec![
-                ("kind", Js::Num(kind as f64)),
-                ("key", Js::Text(v[i..].to_vec())),
-            ])
+            let (kind, k) = super::kinds::deleted_entity(&v)?;
+            Js::Obj(vec![("kind", Js::Num(kind as f64)), ("key", Js::Text(k))])
         };
         entries.push(Js::Obj(vec![
             ("pos", Js::Big(pos)),

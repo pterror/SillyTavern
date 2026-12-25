@@ -1,4 +1,4 @@
-// Migration helpers for convert-settings-statements.mjs and convert-logit-bias-and-last-opened.mjs.
+// Migration helpers for logit bias lists and the last-opened book, used by the conversion.
 // Before 337ba42b0, a logit bias list was a `TYPE.biasList` entity keyed by name with `TYPE.biasEntry` parts in list 0,
 // chosen by `chat/bias_preset_selected`. Now each list is a preset stating only `chat/logit_bias`, switched on where
 // it was chosen. Before a353618c0, the editor's last-opened book was book-choice slot 2 at the user; now it is the

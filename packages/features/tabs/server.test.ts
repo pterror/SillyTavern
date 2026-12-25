@@ -68,6 +68,11 @@ function stand() {
             histories.set(session, history);
             return null;
         },
+        startChat: async (_user, session, { people }) => {
+            if (people.some(({ character }) => character === '404')) return 'That character is gone.';
+            histories.set(session, `9${people.map(({ character }) => character).join('')}`);
+            return null;
+        },
         deleteSession: async (_user, session) => {
             deleted.push(session);
             histories.delete(session);
@@ -224,6 +229,13 @@ test('opens, adds, activates, moves and closes tabs, down to none', async () => 
     expect(moved.tabs[0]!.session).toBe(chat.session);
     expect(moved.tabs[0]!.title).toEqual(chatIn('12'));
     expect(rejected(await act(home, 'tabs.open', { history: '12', at: 'gone' }))).toBe('There is no such message.');
+
+    const started = (character: string) =>
+        act(home, 'tabs.startChat', { people: [{ character, muted: false }], hold: {} });
+    expect(rejected(await started('3'))).toBeNull();
+    const { tabs: withNew } = await list(home);
+    expect(withNew.map((tab) => [tab.session, tab.title])).toEqual([[chat.session, chatIn('93')]]);
+    expect(rejected(await started('404'))).toBe('That character is gone.');
 
     expect(rejected(await act(home, 'tabs.new', {}))).toBeNull();
     const added = await list(home);

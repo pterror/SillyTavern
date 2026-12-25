@@ -1,11 +1,13 @@
 use super::StoreError;
-use super::damage::BatchItem;
+use super::damage::{BatchItem, readable};
 use super::derive::{Deriver, Loc, Out, View};
 use super::kinds::{dead, id, key, loc_bytes, parse_loc, text_value, version, whole_json};
 use super::library::{self, entity_info, uvarint};
 use super::library_query;
 use super::bin::is_hidden;
 use super::places::Place;
+use super::unreadable;
+use crate::keyspace::Entries;
 use crate::keyspace::val::{get_u64, put_bytes, put_u64};
 use crate::log::format::{FieldRef, Record, get_uvarint, put_uvarint};
 
@@ -127,11 +129,8 @@ pub fn name_changed(view: &View, out: &mut Out, e: u64, new: Option<&[u8]>) -> R
     if !matches!(entity_info(view, e)?, Some((BOOK, _, _))) || is_hidden(view, e)? {
         return Ok(());
     }
-    let (old, new) = (stored_name(view, e)?, new.unwrap_or_default());
-    if old != new {
-        out.del(book_name_key(&old, e));
-        out.put(book_name_key(new, e), vec![u8::from(is_defined(view, e)?)]);
-    }
+    unlisted(view, out, e)?;
+    out.put(book_name_key(new.unwrap_or_default(), e), vec![u8::from(is_defined(view, e)?)]);
     Ok(())
 }
 
@@ -160,10 +159,17 @@ pub fn field_written(
     Ok(())
 }
 
-/// The lorebook goes into the recycle bin.
-pub fn unlisted(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError> {
-    out.del(book_name_key(&stored_name(view, e)?, e));
-    Ok(())
+/// Takes lorebook `e` out of `BOOKS`. Gives its entry there if its name can't be read.
+pub fn unlisted(view: &View, out: &mut Out, e: u64) -> Result<Entries, StoreError> {
+    if let Some(name) = readable(view.log, || stored_name(view, e))? {
+        out.del(book_name_key(&name, e));
+        return Ok(Vec::new());
+    }
+    let entries = unreadable::book_entries(view, e)?;
+    for (k, _) in &entries {
+        out.del(k.clone());
+    }
+    Ok(entries)
 }
 
 /// The lorebook comes back from the recycle bin.
@@ -581,11 +587,15 @@ pub fn linker_shown(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError
 }
 
 pub fn linker_deleted(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError> {
-    for (_, b) in links_of(view, e)? {
-        out.del(key::ids(LINKED, b, e));
+    unlinked(out, e, links_of(view, e)?.into_iter().map(|(_, b)| key::ids(LINKED, b, e)));
+    Ok(())
+}
+
+pub fn unlinked(out: &mut Out, e: u64, linked: impl Iterator<Item = Vec<u8>>) {
+    for k in linked {
+        out.del(k);
     }
     out.del(key::id(MULTI_LINK, e));
-    Ok(())
 }
 
 fn forward_bytes(into: u64, l: Loc) -> Vec<u8> {

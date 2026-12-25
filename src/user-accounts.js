@@ -1,5 +1,6 @@
 import path from 'node:path';
 
+import { removeLeftFiles } from './bin.js';
 import { dropStoppedRuns, startDroppedWatch, stopDroppedWatch } from './endpoints/characters.js';
 import { cancelAutoSave } from './endpoints/settings.js';
 import { forgetCacheSizes } from './endpoints/thumbnails.js';
@@ -27,6 +28,7 @@ export function resumeAccounts(directoriesList) {
         const userDirectories = /** @type {import('./users.js').UserDirectoryList} */ (directories);
         await openSettingsDocument(userDirectories, path.basename(userDirectories.root));
         await dropStoppedRuns(store.lib);
+        await removeLeftFiles(store, userDirectories);
         importing.get(directories.root)?.(startDroppedWatch(userDirectories).first
             .then(() => resumeUpstreamImport(store, userDirectories))
             .catch(err => console.error(color.red('[upstream-import] import failed:'), err)));

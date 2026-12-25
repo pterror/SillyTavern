@@ -88,6 +88,14 @@ pub fn greeting_changed(
     Ok(())
 }
 
+pub fn card_gone(view: &View, out: &mut Out, card: u64) -> Result<(), StoreError> {
+    let p = key::id(GREETING_TEXT, card);
+    for (k, _) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
+        out.del(k);
+    }
+    Ok(())
+}
+
 pub fn matching_greetings(view: &View, card: u64, text: &[u8]) -> Result<Vec<u64>, StoreError> {
     let p = text_prefix(GREETING_TEXT, card, text);
     let mut found = Vec::new();

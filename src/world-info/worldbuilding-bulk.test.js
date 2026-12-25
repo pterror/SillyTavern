@@ -195,6 +195,25 @@ test('fills empty titles from keys', async () => {
     assert.equal(stored[3].comment, '');
 });
 
+test('undoes a move of more entries than one step takes, also while it runs', async () => {
+    const count = RELATION_CHANGES_PER_STEP * 2 + 5;
+    const from = await write('Moved from', Array.from({ length: count }, (_, i) => entry(i, `entry ${i}`)));
+    const to = await write('Moved to', [entry(0, 'own')]);
+    const actor = { user: 'u', session: 'move-tab' };
+    const counts = async () => [Object.keys(await entriesOf('Moved from')).length, Object.keys(await entriesOf('Moved to')).length];
+    for (const wait of [true, false]) {
+        const set = await lib.books.newDeleteSet();
+        await lib.books.startBulk(from.book, { selected: { world: true }, except: [] }, { moveToWorld: String(to.book) }, LOOPS, actor, set);
+        if (wait) {
+            await lib.books.jobs.settled();
+            assert.deepEqual(await counts(), [0, count + 1]);
+        }
+        await lib.books.restoreSet(from.book, set, actor);
+        await lib.books.jobs.settled();
+        assert.deepEqual(await counts(), [count, 1]);
+    }
+});
+
 test('restores exactly what a delete took on undo', async () => {
     const count = RELATION_CHANGES_PER_STEP + 5;
     const shelf = await write('Undo', Array.from({ length: count + 3 }, (_, i) => entry(i, `entry ${i}`)));

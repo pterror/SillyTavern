@@ -315,6 +315,13 @@ function swipeEntry(nodeId, o, itemized) {
  */
 
 /**
+ * @typedef {object} Start
+ * @property {{ character: bigint, muted?: boolean }[]} people in order
+ * @property {Record<string, unknown>} [set] what the start holds besides them
+ * @property {Actor} actor
+ */
+
+/**
  * @typedef {object} Actor
  * @property {string} user
  * @property {string | null} [session]
@@ -1872,29 +1879,6 @@ export class ChatEngine {
     }
 
     /**
-     * Merges each line that comes back from the recycle bin into an equal message that is at its place now
-     * (`Placement.merge`).
-     * @param {bigint} tree
-     * @param {bigint[]} lines first messages; what they are below isn't in the bin, or the store refuses the records
-     * @returns {Promise<object[]>} records to commit after those that restore the lines
-     */
-    async mergeRestored(tree, lines) {
-        /** @type {object[]} */
-        const records = [];
-        const placing = new Placement(this, tree, { user: undefined, session: null }, records);
-        const places = new Map((await this.store.chatQuery('messages', { ids: lines, binned: true })).map((/** @type {any} */ m) => [m.id, m.parent]));
-        const keys = await this.identities(lines);
-        for (const [i, line] of lines.entries()) {
-            const parent = places.get(line);
-            const same = await placing.match(parent, keys[i], line);
-            if (same === null) placing.placed.set(line, { parent, key: keys[i] });
-            else await placing.merge(line, same);
-        }
-        await placing.finish();
-        return records;
-    }
-
-    /**
      * Merges `s`, edited to match `same`, into it (`Placement.merge`). If `same` is an unstored card greeting, it is
      * stored first when `s` has children, also in the recycle bin, or bookmarks; otherwise `s` is deleted and the session shows the greeting.
      * Afterward the session shows `same` with the line it showed below `s`.
@@ -2655,30 +2639,6 @@ export class ChatEngine {
     }
 
     /**
-     * Removes message `at`'s own statements for `keys`, so inherited values apply again.
-     * @param {object} p
-     * @param {bigint} p.tree
-     * @param {string} p.at message node id
-     * @param {string[]} p.keys
-     * @param {Actor} p.actor
-     * @returns {Promise<{ ok: true } | { ok: false, reason: 'unknown message' }>}
-     */
-    revertStatements({ tree, at, keys, actor }) {
-        return this.serialized(tree, async () => {
-            const message = (await this.messageOf(tree, at))?.id;
-            if (message === undefined) return { ok: false, reason: 'unknown message' };
-            const taken = (await this.store.chatQuery('activeChanges', { message })).filter((/** @type {{ key: unknown }} */ c) => typeof c.key === 'string' && keys.includes(c.key));
-            if (taken.length === 0) return { ok: true };
-            const records = [];
-            const { user, session } = await this.actorIds(actor, records);
-            const time = this.now();
-            for (const c of taken) records.push({ kind: 'stateRevert', id: this.next.change++, reverts: c.id, time, author: AUTHOR.user, user, ...(session === null ? {} : { session }) });
-            await this.store.commit(records);
-            return { ok: true };
-        });
-    }
-
-    /**
      * Changes what a point holds from there on. A lorebook link is given as `lorebookValue` makes it.
      * @param {object} p
      * @param {bigint} p.tree
@@ -2718,31 +2678,59 @@ export class ChatEngine {
     }
 
     /**
-     * A history whose start holds exactly this: the last used one, else a new one.
-     * @param {object} p
-     * @param {{ character: bigint, muted?: boolean }[]} p.people in order
-     * @param {Record<string, unknown>} [p.set] what the start holds besides them
-     * @param {Actor} p.actor
+     * A history whose start holds exactly this and that nothing describes: the last used one, else a new one.
+     * @param {Start} start
      * @returns {Promise<{ tree: bigint, made: boolean }>}
      */
-    start({ people, set = {}, actor }) {
-        const state = [...startOf(people), ...Object.entries(set).filter(([, value]) => value !== undefined).map(([key, value]) => ({ key, value: heldText(value) }))];
-        // The lane is one for all starts, so that two tabs that begin the same chat at once get the same history.
+    start(start) {
+        return this.serialized(STARTS, () => this.startNow(start));
+    }
+
+    /**
+     * `start`, and puts the actor's tab there.
+     * @param {Start} start
+     * @returns {Promise<bigint>} the history
+     */
+    begin(start) {
         return this.serialized(STARTS, async () => {
-            const found = /** @type {bigint | null} */ (await this.store.chatQuery('matchingStart', { state }));
-            if (found !== null) return { tree: found, made: false };
-            const tree = this.people.newId();
-            const time = this.now();
-            /** @type {object[]} */
-            const records = [];
-            const { user, session } = await this.actorIds(actor, records);
-            records.push({ kind: 'entityCreate', entity: tree, type: TYPE.history, key: String(tree), added: time });
-            for (const { key, value } of state) {
-                records.push({ kind: 'stateChange', id: this.next.change++, tree, time, author: AUTHOR.user, key, value, user, ...(session === null ? {} : { session }) });
-            }
-            await this.store.commit(records);
-            return { tree, made: true };
+            const { tree } = await this.startNow(start);
+            await this.goTo({ tree, node_id: null, actor: start.actor });
+            return tree;
         });
+    }
+
+    /**
+     * `start` for callers in the lane of `STARTS`. It is one for all starts, so that two tabs that begin the same chat
+     * at once get the same history.
+     * @param {Start} start
+     * @returns {Promise<{ tree: bigint, made: boolean }>}
+     */
+    async startNow({ people, set = {}, actor }) {
+        const state = [...startOf(people), ...Object.entries(set).filter(([, value]) => value !== undefined).map(([key, value]) => ({ key, value: heldText(value) }))];
+        const found = /** @type {bigint | null} */ (await this.store.chatQuery('matchingStart', { state }));
+        if (found !== null) return { tree: found, made: false };
+        const tree = this.people.newId();
+        const time = this.now();
+        /** @type {object[]} */
+        const records = [];
+        const { user, session } = await this.actorIds(actor, records);
+        records.push({ kind: 'entityCreate', entity: tree, type: TYPE.history, key: String(tree), added: time });
+        for (const { key, value } of state) {
+            records.push({ kind: 'stateChange', id: this.next.change++, tree, time, author: AUTHOR.user, key, value, user, ...(session === null ? {} : { session }) });
+        }
+        await this.store.commit(records);
+        return { tree, made: true };
+    }
+
+    /**
+     * Erases a history if nobody wrote in it, no tab is there and nothing describes it.
+     * @param {bigint} tree
+     * @returns {Promise<void>}
+     */
+    eraseUnused(tree) {
+        return this.serialized(STARTS, () => this.serialized(tree, async () => {
+            if (await this.store.chatQuery('unused', { tree })) await this.store.commit([{ kind: 'entityDelete', entity: tree }]);
+        }));
     }
 
     /**

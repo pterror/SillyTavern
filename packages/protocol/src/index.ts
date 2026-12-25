@@ -72,6 +72,14 @@ export const entityId = v.pipe(v.string(), v.regex(/^[1-9]\d*$/));
 // The node id of a message.
 export const messageId = v.pipe(v.string(), v.minLength(1));
 
+// What the start of a chat holds: who is present, in order, and other items by key, as in `src/held.js`; a lorebook is
+// turned on with `lorebook:<id>` true.
+export const chatStart = v.object({
+    people: v.array(v.object({ character: entityId, muted: v.optional(v.boolean(), false) })),
+    hold: v.optional(v.record(v.pipe(v.string(), v.minLength(1)), v.unknown()), {}),
+});
+export type ChatStart = v.InferOutput<typeof chatStart>;
+
 // `url`: thumbnail URL as stored. `still`: first-frame thumbnail of an animated image, shown instead when the
 // animated-thumbnails setting is off.
 export type Thumbnail = { url: string; still: string | null };

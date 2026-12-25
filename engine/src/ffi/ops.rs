@@ -619,10 +619,6 @@ fn on_snapshot(op: &str, args: &Args) -> Result<Option<TreeQuery>> {
             let book = args.number(0, "book")?;
             Box::new(move |s| Ok(s.world_book(book)?.map_or(Js::Null, values::book_with_entries)))
         }
-        "worldBookExists" => {
-            let book = args.number(0, "book")?;
-            Box::new(move |s| s.world_book_exists(book).map(Js::Bool))
-        }
         "pairsMode" => Box::new(|s| s.pairs_mode().map(|m| Js::Num(m as u32 as f64))),
         "fav" => {
             let e = args.number(0, "entity")?;

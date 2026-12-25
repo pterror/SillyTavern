@@ -70,12 +70,12 @@ test.each(/** @type {const} */ ([
     expect([await contentsOf(at.from), await orderOf(at.from)]).toEqual([['c0', 'c1', 'c2', 'c3'], FILE.relationOrder]);
 });
 
-test('entries moved to another world leave their relations; undoing puts them back in order and leaves them there too', async () => {
+test('entries moved to another world leave their relations; undoing puts them back in order', async () => {
     const { outcome } = await bulk([1, 3], { moveToWorld: at.to });
     expect([await contentsOf(at.from), await contentsOf(at.to), await orderOf(at.to)]).toEqual([['c0', 'c2'], ['c1', 'c3'], undefined]);
     await act('worldbuilding.undoDelete', { book: at.from, set: outcome.deleted.set });
     await lib.books.jobs.settled();
-    expect([await contentsOf(at.from), await orderOf(at.from), await contentsOf(at.to)]).toEqual([['c0', 'c1', 'c2', 'c3'], FILE.relationOrder, ['c1', 'c3']]);
+    expect([await contentsOf(at.from), await orderOf(at.from), await contentsOf(at.to)]).toEqual([['c0', 'c1', 'c2', 'c3'], FILE.relationOrder, []]);
 });
 
 test('entries put in another world too keep their relations and order here', async () => {

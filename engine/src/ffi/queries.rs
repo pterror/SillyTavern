@@ -596,10 +596,6 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
             let (tree, ses, user) = (req_integer(a, "tree")?, opt_integer(a, "session")?, opt_integer(a, "user")?);
             Box::new(move |s| s.chat_query(|v| cr::root_greeting(v, tree, ses, user)))
         }
-        "recent" => {
-            let (before, limit) = (opt_integer(a, "before")?, limit(a)?);
-            Box::new(move |s| s.chat_query(|v| cr::recent(v, before, limit)))
-        }
         "libraryNamed" => {
             let limit = limit(a)?;
             let on = |list: &str| a.get::<bool>(list).map(|v| v.unwrap_or(false));
@@ -654,19 +650,18 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
                 s.chat_query(|v| cr::entity_changes(v, after, limit))
             })
         }
-        "inTree" => {
-            let (tree, before, limit) = (
-                req_integer(a, "tree")?,
-                opt_integer(a, "before")?,
-                limit(a)?,
-            );
-            Box::new(move |s| {
-                s.chat_query(|v| cr::in_tree(v, tree, before, limit))
-            })
-        }
         "messageCount" => {
             let (tree, at) = (req_integer(a, "tree")?, opt_integer(a, "at")?);
             Box::new(move |s| s.chat_query(|v| cr::message_count(v, tree, at)))
+        }
+        "filesNamed" => {
+            let (histories, messages) = (integers(a, "histories")?, integers(a, "messages")?);
+            Box::new(move |s| s.chat_query(|v| crate::store::message_files::named(v, &histories, &messages)))
+        }
+        "filesStillNamed" => {
+            let files: Vec<Vec<u8>> =
+                a.get::<Vec<&Arg>>("files")?.unwrap_or_default().into_iter().map(|f| string("file", f)).collect::<Result<_>>()?;
+            Box::new(move |s| s.chat_query(|v| crate::store::message_files::still_named(v, &files)))
         }
         "within" => {
             let (message, at) = (req_integer(a, "message")?, req_integer(a, "at")?);
@@ -771,6 +766,10 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
                 wanted.push((f, string("value", value)?));
             }
             Box::new(move |s| s.chat_query(|v| cr::matching_start(v, &wanted)))
+        }
+        "unused" => {
+            let tree = req_integer(a, "tree")?;
+            Box::new(move |s| s.chat_query(|v| crate::store::who::unused(v, tree).map(Js::Bool)))
         }
         "bin" => {
             let (after, limit) = (opt_buffer(a, "after")?, limit(a)?);

@@ -28,6 +28,7 @@ pub mod library_search;
 pub mod local_import;
 pub mod lock;
 pub mod matching;
+pub mod message_files;
 pub mod name_suggestion;
 pub mod openings;
 pub mod order;
@@ -42,6 +43,7 @@ pub mod sessions;
 pub mod state;
 pub mod stats;
 pub mod tags;
+pub mod unreadable;
 pub mod visits;
 pub mod recent_history;
 pub mod token_cache;
@@ -1235,10 +1237,6 @@ pub trait Reads {
 
     fn world_book(&self, book: u64) -> StoreResult<Option<books::BookWithEntries>> {
         self.derived(|v| books::world_book(v, book))
-    }
-
-    fn world_book_exists(&self, book: u64) -> StoreResult<bool> {
-        self.derived(|v| books::world_book_exists(v, book))
     }
 
     fn library_ids(&self, keys: &[(u64, Vec<u8>)]) -> StoreResult<Vec<Option<u64>>> {

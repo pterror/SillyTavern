@@ -386,14 +386,6 @@ export class Snapshot {
         return this.#port.now(this.#storeNumber, this.#number(), 'worldBook', [book]);
     }
 
-    /**
-     * @param {bigint} book
-     * @returns {boolean}
-     */
-    worldBookExistsSync(book) {
-        return this.#port.now(this.#storeNumber, this.#number(), 'worldBookExists', [book]);
-    }
-
     release() {
         const pinned = this.#pinned;
         if (!pinned || pinned.released) return;
@@ -420,7 +412,7 @@ const PROMISED = [
 ];
 
 /** Names of all reads of a snapshot. */
-export const READS = [...PROMISED, 'worldBookSync', 'worldBookExistsSync'];
+export const READS = [...PROMISED, 'worldBookSync'];
 
 for (const name of PROMISED) {
     Object.defineProperty(Snapshot.prototype, name, {

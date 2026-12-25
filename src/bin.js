@@ -7,8 +7,11 @@ import path from 'node:path';
 
 import { TOP } from './chat-codec.js';
 import { avatarFile, inAvatarLane } from './character-avatars.js';
+import { deletedPicture, deletedPictures, isDeletedPicture, picturesRecord } from './deleted-pictures.js';
 import { ENTRY_TITLE_FIELD, FIELD, TYPE } from './library-codes.js';
 import { presentIds } from './present.js';
+import { CROP_FIELDS } from './thumbnail-urls.js';
+import { filesLeftBy, removeUnusedFiles } from './unused-files.js';
 import { uuidv7 } from './util.js';
 
 /** @typedef {import('./user-stores.js').UserStore} UserStore */
@@ -21,19 +24,6 @@ const ENTRY_CONTENT_FIELD = 104;
 const START_LENGTH = 200;
 const PAGE = 500;
 const LANE = -2;
-
-/**
- * JSON `{ [avatar]: DeletedPicture }`: the image files of deleted characters. They stay in the characters' directory, where
- * a file no character has is otherwise a card the user put there.
- */
-const PICTURES_META = 'deleted_pictures';
-
-/**
- * @typedef {object} DeletedPicture
- * @property {string} id the character's
- * @property {boolean} keep chats that stay go on showing it
- * @property {[size: number, mtimeMs: number]} file as it was when the character was deleted
- */
 
 /** @type {Readonly<Record<number, Kind>>} */
 const KINDS = Object.freeze({ [TYPE.character]: 'character', [TYPE.history]: 'history', [TYPE.book]: 'lorebook', [TYPE.entry]: 'entry' });
@@ -49,21 +39,55 @@ const inLane = ({ lib }, write) => lib.serialized(LANE, 'bin', write);
 
 /**
  * @param {LibraryEngine} lib
- * @returns {Promise<Record<string, DeletedPicture>>}
+ * @param {bigint[]} ids
+ * @returns {Promise<(bigint | null)[]>} null for those that aren't characters outside the bin
  */
-export async function deletedPictures(lib) {
-    const [json] = await lib.store.meta([PICTURES_META]);
-    return typeof json === 'string' ? JSON.parse(json) : {};
+async function deletable(lib, ids) {
+    const found = await lib.entities(ids, { fields: [], lists: [] });
+    return Promise.all(ids.map(async (id, i) => {
+        const e = found[i];
+        if (!e) return null;
+        const there = e.damaged ? await lib.store.chatQuery('binContents', { entity: id, limit: 1 }) === null : !e.binned && e.type === TYPE.character;
+        return there ? id : null;
+    }));
 }
 
-const picturesRecord = (/** @type {Record<string, DeletedPicture>} */ pictures) => ({ kind: 'metaValue', key: PICTURES_META, json: JSON.stringify(pictures) });
+/**
+ * @param {LibraryEngine} lib
+ * @param {(bigint | null)[]} ids
+ * @returns {Promise<({ type: number, key: string } | null)[]>} null for one that doesn't exist or whose key can't be read
+ */
+async function readableKeys(lib, ids) {
+    const present = ids.filter(id => id !== null);
+    const found = present.length > 0 ? await lib.store.libraryKeys(present) : [];
+    const keys = new Map(present.map((id, i) => [id, found[i]]));
+    return ids.map((id) => {
+        const k = id === null ? null : keys.get(id);
+        return k && !k.damaged ? k : null;
+    });
+}
 
 /**
- * @param {DeletedPicture | undefined} picture
- * @param {{ size: number, mtimeMs: number }} file
- * @returns {boolean} whether `file` is that picture and not a card put there since
+ * Adds the images of deleted characters to `pictures`.
+ * @param {LibraryEngine} lib
+ * @param {{ characters: string }} directories
+ * @param {bigint[]} characters
+ * @param {{ pictures: Record<string, import('./deleted-pictures.js').DeletedPicture>, keep: boolean }} o
+ * @returns {Promise<bigint[]>} those whose file name can't be read
  */
-export const isDeletedPicture = (picture, { size, mtimeMs }) => picture !== undefined && picture.file[0] === size && picture.file[1] === mtimeMs;
+async function addPictures(lib, directories, characters, { pictures, keep }) {
+    const [found, keys] = await Promise.all([lib.entities(characters, { fields: [...CROP_FIELDS], lists: [] }), readableKeys(lib, characters)]);
+    const unknown = [];
+    for (const [i, id] of characters.entries()) {
+        const key = keys[i]?.key;
+        if (key === undefined) unknown.push(id);
+        else {
+            const picture = await deletedPicture(/** @type {any} */ (found[i]), avatarFile(directories, key), keep);
+            if (picture) pictures[key] = picture;
+        }
+    }
+    return unknown;
+}
 
 /**
  * Deletes characters with the chats that only they are in; what the user played there doesn't count.
@@ -78,7 +102,7 @@ export function deleteCharacters(store, directories, characters, { keepPictures 
     const { lib, chats } = store;
     const deleted = [...new Set(characters)];
     return inLane(store, async () => {
-        const found = await Promise.all(deleted.map(id => lib.character(id, { fields: [], lists: [] })));
+        const found = await deletable(lib, deleted);
         const missing = deleted.filter((_, i) => found[i] === null);
         if (missing.length > 0) return { missing };
         /** @type {{ histories: bigint[], lines: bigint[] }[]} */
@@ -94,11 +118,14 @@ export function deleteCharacters(store, directories, characters, { keepPictures 
                 ...along[i].histories.map(entity => ({ kind: 'binned', entity, withEntity: id, ...stamp })),
                 ...along[i].lines.map(message => ({ kind: 'binned', message, withEntity: id, ...stamp })),
             );
-            const avatar = /** @type {{ key: string }} */ (found[i]).key;
-            const file = await fs.promises.stat(avatarFile(directories, avatar)).catch(() => null);
-            if (file) pictures[avatar] = { id: String(id), keep: keepPictures, file: [file.size, file.mtimeMs] };
         }
+        const unknown = await addPictures(lib, directories, deleted, { pictures, keep: keepPictures });
         await lib.store.commit([...records, picturesRecord(pictures)]);
+        if (unknown.length > 0) {
+            // Deleting stored their file names again.
+            await addPictures(lib, directories, unknown, { pictures, keep: keepPictures });
+            await lib.store.commit([picturesRecord(pictures)]);
+        }
         return { histories: along.flatMap(each => each.histories) };
     });
 }
@@ -106,15 +133,17 @@ export function deleteCharacters(store, directories, characters, { keepPictures 
 /**
  * @param {UserStore} store
  * @param {Thing[]} things in the bin or not
- * @returns {Promise<{ kind: Kind, name: string | null, people: string[], start: string }[]>} `name`: null for one without; `people`: names
- *   of those present where a history or line starts; `start`: how a line's or entry's text starts
+ * @returns {Promise<{ kind: Kind, name: string | null, people: string[], start: string }[]>} `name`: null for one without or
+ *   that can't be read; `people`: names of those present where a history or line starts; `start`: how a line's or entry's
+ *   text starts
  */
 async function described({ lib }, things) {
     const messages = things.flatMap(thing => ('message' in thing ? [thing.message] : []));
     const lines = new Map((messages.length > 0 ? await lib.store.chatQuery('messages', { ids: messages, binned: true }) : []).map((/** @type {any} */ m, /** @type {number} */ i) => [messages[i], m]));
     const ownOf = (/** @type {Thing} */ thing) => ('entity' in thing ? thing.entity : lines.get(thing.message)?.owner ?? null);
-    const entities = await lib.entities(things.map(ownOf), { fields: [FIELD.name, ENTRY_TITLE_FIELD, ENTRY_CONTENT_FIELD], lists: [] });
-    const held = await Promise.all(things.map(async (thing, i) => (entities[i]?.type === TYPE.history
+    const owners = things.map(ownOf);
+    const [entities, keys] = await Promise.all([lib.entities(owners, { fields: [FIELD.name, ENTRY_TITLE_FIELD, ENTRY_CONTENT_FIELD], lists: [] }), readableKeys(lib, owners)]);
+    const held = await Promise.all(things.map(async (thing, i) => (keys[i]?.type === TYPE.history
         ? presentIds(lib.store, { tree: /** @type {bigint} */ (ownOf(thing)), at: 'entity' in thing ? null : lines.get(thing.message)?.parent ?? null })
         : [])));
     const ids = [...new Set(held.flat().map(person => person.id))];
@@ -123,13 +152,16 @@ async function described({ lib }, things) {
     const names = new Map(ids.map((id, i) => [id, textOf(people[i], FIELD.name) ?? erased[i]?.name ?? null]));
     return things.map((thing, i) => {
         const e = entities[i];
-        const own = /** @type {Kind | undefined} */ (e && KINDS[e.type]);
+        const own = keys[i] && KINDS[keys[i].type];
         const line = 'message' in thing ? lines.get(thing.message) : undefined;
+        const text = line
+            ? (line.damaged ? null : line.texts.find((/** @type {any} */ t) => t.field === TOP.mes)?.text)
+            : own === 'entry' ? textOf(e, ENTRY_CONTENT_FIELD) : null;
         return {
             kind: line ? 'line' : own ?? 'entry',
             name: textOf(e, own === 'entry' ? ENTRY_TITLE_FIELD : FIELD.name) || null,
             people: held[i].flatMap(person => names.get(person.id) ?? []),
-            start: startOf(line ? line.texts.find((/** @type {any} */ t) => t.field === TOP.mes)?.text ?? '' : own === 'entry' ? textOf(e, ENTRY_CONTENT_FIELD) ?? '' : ''),
+            start: startOf(text ?? ''),
         };
     });
 }
@@ -137,9 +169,9 @@ async function described({ lib }, things) {
 /**
  * @param {import('./entity-values.js').StoredEntity | null} e
  * @param {number} field
- * @returns {string | null}
+ * @returns {string | null} null for a damaged one
  */
-const textOf = (e, field) => e?.values.find(v => v.field === field)?.text ?? null;
+const textOf = (e, field) => (e?.damaged ? null : e?.values.find(v => v.field === field)?.text ?? null);
 
 /**
  * @param {UserStore} store
@@ -220,7 +252,7 @@ async function rekeyed(lib, entities) {
         avatars.push(k.key);
         if (taken === null) continue;
         const [entity] = await lib.entities([entities[i]], { fields: [], lists: [] });
-        records.push({ kind: 'entityUpdate', entity: entities[i], type: k.type, key: `${uuidv7()}.png`, added: entity?.added ?? 0 });
+        records.push({ kind: 'entityUpdate', entity: entities[i], type: k.type, key: `${uuidv7()}.png`, added: entity && !entity.damaged ? entity.added : 0 });
     }
     return { records, avatars };
 }
@@ -241,43 +273,33 @@ async function* linesOf(store) {
 /**
  * @param {UserStore} store
  * @param {bigint[]} messages first messages of lines in the bin
- * @returns {Promise<{ message: bigint, history: bigint, damaged: boolean }[] | null>} null if what one of them was in is in the
- *   bin too: the store refuses to restore it before that
+ * @returns {Promise<boolean>} whether what one of them was in is in the bin too: the store refuses to restore it before that
  */
-async function restorable({ lib, chats }, messages) {
-    if (messages.length === 0) return [];
+async function insideAnother({ lib, chats }, messages) {
+    if (messages.length === 0) return false;
     /** @type {any[]} */
     const lines = await lib.store.chatQuery('messages', { ids: messages, binned: true });
-    const histories = await lib.entities(lines.map(line => line.owner), { fields: [], lists: [] });
-    if (histories.some(history => !history || history.binned)) return null;
-    const above = await chats.stored(lines.flatMap(line => (line.parent === null ? [] : [line.parent])));
-    if (lines.some(line => line.parent !== null && !above.has(line.parent))) return null;
-    return lines.map(line => ({ message: line.id, history: line.owner, damaged: Boolean(line.damaged) }));
+    const [histories, above] = await Promise.all([
+        lib.entities(lines.map(line => line.owner), { fields: [], lists: [] }),
+        chats.stored(lines.flatMap(line => (line.parent === null ? [] : [line.parent]))),
+    ]);
+    return histories.some(history => !history || (!history.damaged && history.binned)) || lines.some(line => line.parent !== null && !above.has(line.parent));
 }
 
 /**
- * @template T
- * @param {UserStore} store
- * @param {bigint[]} histories
- * @param {() => Promise<T>} write runs while nothing else writes to them
- * @returns {Promise<T>}
- */
-const inHistories = ({ chats }, histories, write) => histories.reduce((/** @type {() => Promise<T>} */ inner, history) => () => chats.serialized(history, inner), write)();
-
-/**
- * A line that has an equal message at its place now is merged into that one, as an edit that makes two swipes equal does.
+ * Everything comes back as it was, also a line that has an equal message beside it now.
  * @param {UserStore} store
  * @param {Thing} item
  * @returns {Promise<'ok' | 'gone' | 'inside'>} `gone`: it isn't in the bin; `inside`: what it or a line that went along
  *   was in is there too, and has to come back first
  */
 export function restoreFromBin(store, item) {
-    const { lib, chats } = store;
+    const { lib } = store;
     return inLane(store, async () => {
         if (await lib.store.chatQuery('binContents', { ...item, limit: 1 }) === null) return 'gone';
         const entities = 'entity' in item ? [item.entity] : [];
-        const [own] = await lib.entities(entities, { fields: [], lists: [] });
-        if (own?.type === TYPE.book) return await lib.books.undelete(own.id) === 'missing' ? 'gone' : 'ok';
+        const [own] = await readableKeys(lib, entities);
+        if (own?.type === TYPE.book) return await lib.books.undelete(entities[0]) === 'missing' ? 'gone' : 'ok';
         const messages = 'message' in item ? [item.message] : [];
         for await (const things of along(store, item)) {
             for (const thing of things) {
@@ -285,21 +307,13 @@ export function restoreFromBin(store, item) {
                 else messages.push(thing.message);
             }
         }
-        const histories = [...new Set((await restorable(store, messages))?.map(line => line.history))];
-        return inHistories(store, histories, async () => {
-            const lines = await restorable(store, messages);
-            if (lines === null) return 'inside';
-            const { records, avatars } = await rekeyed(lib, entities);
-            const pictures = await deletedPictures(lib);
-            const back = avatars.filter(avatar => entities.some(id => String(id) === pictures[avatar]?.id));
-            for (const avatar of back) delete pictures[avatar];
-            const merges = [];
-            for (const history of histories) {
-                merges.push(...await chats.mergeRestored(history, lines.filter(line => line.history === history && !line.damaged).map(line => line.message)));
-            }
-            await lib.store.commit([...records, { kind: 'binRestored', ...item }, ...merges, ...(back.length > 0 ? [picturesRecord(pictures)] : [])]);
-            return 'ok';
-        });
+        if (await insideAnother(store, messages)) return 'inside';
+        const { records, avatars } = await rekeyed(lib, entities);
+        const pictures = await deletedPictures(lib);
+        const back = avatars.filter(avatar => entities.some(id => String(id) === pictures[avatar]?.id));
+        for (const avatar of back) delete pictures[avatar];
+        await lib.store.commit([...records, { kind: 'binRestored', ...item }, ...(back.length > 0 ? [picturesRecord(pictures)] : [])]);
+        return 'ok';
     });
 }
 
@@ -307,7 +321,8 @@ export function restoreFromBin(store, item) {
  * The items to delete for good with `item`, in the order it takes: lines deleted earlier from what is in it go first.
  * @param {UserStore} store
  * @param {Thing} item
- * @returns {Promise<Thing[]>}
+ * @returns {Promise<{ items: Thing[], histories: bigint[], messages: bigint[] }>} `histories`, `messages`: what is erased then,
+ *   other ids among the histories, and lines by their first messages
  */
 async function withEarlierLines(store, item) {
     const histories = new Set('entity' in item ? [item.entity] : []);
@@ -326,26 +341,57 @@ async function withEarlierLines(store, item) {
         for (const message of lines) earlier ||= await store.lib.store.chatQuery('within', { message, at });
         if (earlier) first.push({ message: at });
     }
-    return [...first.reverse(), item];
+    return { items: [...first.reverse(), item], histories: [...histories], messages: lines };
 }
 
 /**
- * Deletes for good, with the image files of the characters among it that no chat shows any more.
+ * Deletes for good, but leaves the files to `removeLeftFiles`.
  * @param {UserStore} store
- * @param {{ characters: string }} directories
+ * @param {Thing} item
+ * @returns {Promise<boolean>} false if it isn't in the bin
+ */
+async function erase(store, item) {
+    const { lib, chats } = store;
+    if (await lib.store.chatQuery('binContents', { ...item, limit: 1 }) === null) return false;
+    const { items, histories, messages } = await withEarlierLines(store, item);
+    await lib.store.commit([
+        ...await filesLeftBy(lib, { histories, messages }),
+        ...items.map(each => ({ kind: 'binEmptied', ...each, time: chats.now() })),
+    ]);
+    return true;
+}
+
+/**
+ * Deletes for good, with the images of characters that no chat shows any more and the files of messages that nothing uses
+ * any more.
+ * @param {UserStore} store
+ * @param {import('./users.js').UserDirectoryList} directories
  * @param {Thing} item
  * @returns {Promise<boolean>} false if it isn't in the bin
  */
 export function emptyFromBin(store, directories, item) {
-    const { lib, chats } = store;
     return inLane(store, async () => {
-        if (await lib.store.chatQuery('binContents', { ...item, limit: 1 }) === null) return false;
-        const items = await withEarlierLines(store, item);
-        await lib.store.commit(items.map(each => ({ kind: 'binEmptied', ...each, time: chats.now() })));
-        await removePictures(store, directories);
+        if (!await erase(store, item)) return false;
+        await removeFiles(store, directories);
         return true;
     });
 }
+
+/**
+ * @param {UserStore} store
+ * @param {import('./users.js').UserDirectoryList} directories
+ */
+async function removeFiles(store, directories) {
+    await removePictures(store, directories);
+    await removeUnusedFiles(store.lib, directories);
+}
+
+/**
+ * Deletes the files of what was deleted for good; needed at startup only if the server stopped in between.
+ * @param {UserStore} store
+ * @param {import('./users.js').UserDirectoryList} directories
+ */
+export const removeLeftFiles = (store, directories) => inLane(store, () => removeFiles(store, directories));
 
 /**
  * @param {UserStore} store
@@ -374,7 +420,7 @@ async function removePictures({ lib }, directories) {
 
 /**
  * @param {UserStore} store
- * @param {{ characters: string }} directories
+ * @param {import('./users.js').UserDirectoryList} directories
  */
 export async function emptyBin(store, directories) {
     // Oldest first, since a line deleted earlier from inside another goes before it. What is deleted meanwhile stays.
@@ -386,5 +432,6 @@ export async function emptyBin(store, directories) {
         if (page.length < PAGE) break;
         after = page[page.length - 1].cursor;
     }
-    for (const item of items.reverse()) await emptyFromBin(store, directories, item);
+    for (const item of items.reverse()) await inLane(store, () => erase(store, item));
+    await removeLeftFiles(store, directories);
 }

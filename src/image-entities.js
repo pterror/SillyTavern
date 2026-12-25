@@ -119,16 +119,6 @@ async function writeCroppedImage(lib, type, key, image, crop) {
 
 /**
  * @param {LibraryEngine} lib
- * @param {string} file
- * @param {Buffer} image
- * @param {import('./thumbnail-urls.js').Crop | null} [crop]
- */
-export function writePersonaImage(lib, file, image, crop) {
-    return writeCroppedImage(lib, TYPE.personaImage, file, image, crop);
-}
-
-/**
- * @param {LibraryEngine} lib
  * @param {string} relative
  * @param {Buffer} image
  * @param {import('./thumbnail-urls.js').Crop | null} [crop]
@@ -261,33 +251,22 @@ export function backgroundOf(e) {
 /**
  * @param {LibraryEngine} lib
  * @param {import('./users.js').UserDirectoryList} directories
- * @returns {Promise<{ backgrounds: number, personas: number, userImages: number, failed: { file: string, why: string }[] }>}
+ * @returns {Promise<{ backgrounds: number, userImages: number, failed: { file: string, why: string }[] }>}
  */
 export async function importImageFiles(lib, directories) {
-    const report = { backgrounds: 0, personas: 0, userImages: 0, failed: /** @type {{ file: string, why: string }[]} */ ([]) };
+    const report = { backgrounds: 0, userImages: 0, failed: /** @type {{ file: string, why: string }[]} */ ([]) };
     const folderIds = storedFolderIds(directories.root);
-    const kinds = /** @type {const} */ ([
-        [directories.backgrounds, TYPE.background, 'backgrounds'],
-        [directories.avatars, TYPE.personaImage, 'personas'],
-    ]);
-    for (const [dir, type, counted] of kinds) {
-        const files = fs.existsSync(dir) ? getImages(dir) : [];
-        const present = await lib.ids(type, files);
-        for (const [i, file] of files.entries()) {
-            if (present[i] !== null) continue;
-            const where = path.join(dir, file);
-            try {
-                const image = await fs.promises.readFile(where);
-                if (type === TYPE.background) {
-                    const stat = await fs.promises.stat(where);
-                    await writeBackground(lib, file, image, { added: Math.floor(stat.birthtimeMs || stat.mtimeMs), folders: folderIds.get(file) ?? [] });
-                } else {
-                    await writePersonaImage(lib, file, image);
-                }
-                report[counted]++;
-            } catch (error) {
-                report.failed.push({ file: path.relative(directories.root, where), why: error instanceof Error ? error.message : String(error) });
-            }
+    const backgrounds = fs.existsSync(directories.backgrounds) ? getImages(directories.backgrounds) : [];
+    const stored = await lib.ids(TYPE.background, backgrounds);
+    for (const [i, file] of backgrounds.entries()) {
+        if (stored[i] !== null) continue;
+        const where = path.join(directories.backgrounds, file);
+        try {
+            const [image, stat] = [await fs.promises.readFile(where), await fs.promises.stat(where)];
+            await writeBackground(lib, file, image, { added: Math.floor(stat.birthtimeMs || stat.mtimeMs), folders: folderIds.get(file) ?? [] });
+            report.backgrounds++;
+        } catch (error) {
+            report.failed.push({ file: path.relative(directories.root, where), why: error instanceof Error ? error.message : String(error) });
         }
     }
     const userImages = userImageFiles(directories);

@@ -1055,6 +1055,21 @@ pub fn json_strings_of_list(json: &[u8]) -> Option<Vec<Vec<u8>>> {
     )
 }
 
+/// The strings anywhere in `json`, without the names of members; none if it doesn't parse.
+pub(super) fn json_strings(json: &[u8]) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut left = Vec::from_iter(Parser { bytes: json, offset: 0 }.value(0));
+    while let Some(value) = left.pop() {
+        match value {
+            Json::Str(text) => out.push(text),
+            Json::Arr(items) => left.extend(items),
+            Json::Obj(members) => left.extend(members.into_iter().map(|(_, value)| value)),
+            Json::Null | Json::Bool(_) | Json::Num(_) => {}
+        }
+    }
+    out
+}
+
 pub fn parse_relations_field(json: &[u8]) -> RelationSet {
     let mut set = RelationSet::new();
     for item in items_of(json).unwrap_or_default() {

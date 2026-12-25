@@ -5,9 +5,10 @@ use super::background::Picking;
 use super::books;
 use super::derive::{Deriver, Loc, Out, View};
 use super::kinds::{
-    Cur, Owner, bytes, dead, drop_text, drop_text_of, drop_text_unsearched, field, id, key,
+    Cur, Owner, bytes, dead, drop_text, drop_text_of, drop_text_records, field, id, key,
     loc_bytes, parse_loc, text_value, version, whole_json,
 };
+use super::message_files;
 use super::searched;
 use super::tags;
 use crate::keyspace::val::{Val, counter_value, get_bytes, get_u64, put_bytes, put_u64};
@@ -102,12 +103,11 @@ pub const RANGE: u64 = 10;
 pub const FIRST_SETTINGS_TYPE: u64 = 11;
 pub const LAST_SETTINGS_TYPE: u64 = 34;
 pub const BACKGROUND: u64 = 35;
-pub const PERSONA_IMAGE: u64 = 36;
 pub const USER_IMAGE: u64 = 37;
 pub const TAB_VIEW: u64 = 38;
 // Name styles: a user's theme and shared styles, and a bookmark's style.
 pub const NAME_STYLE: u64 = 39;
-// Session a new tab without one starts from (src/tab-start.js).
+// Session a new tab without one starts from (src/tab-use.js).
 pub const TAB_USE: u64 = 40;
 // Account avatar as uploaded (src/account-avatar.js).
 pub const ACCOUNT_IMAGE: u64 = 41;
@@ -194,6 +194,27 @@ pub struct State {
 }
 
 impl State {
+    pub fn empty(listed: Listed, fav: bool) -> State {
+        State { listed, fav, name: Vec::new(), nums: [None; 5], tags: Vec::new(), worlds: Vec::new() }
+    }
+
+    /// The reverse of `sort_key`.
+    pub fn set_sort_key(&mut self, sort: u64, k: &[u8]) -> Option<()> {
+        if sort == BY_NAME {
+            self.name = get_bytes(k, &mut 0)?;
+        } else {
+            self.nums[(sort - 1) as usize] = match k {
+                [0] => None,
+                [1, b @ ..] => {
+                    let b = u64::from_be_bytes(b.try_into().ok()?);
+                    Some(f64::from_bits(if b >> 63 == 1 { b & !(1 << 63) } else { !b }))
+                }
+                _ => return None,
+            };
+        }
+        Some(())
+    }
+
     pub fn scopes(&self) -> Vec<Scope> {
         let mut s = vec![Scope::All];
         s.extend(self.tags.iter().map(|t| Scope::Tag(*t)));
@@ -759,6 +780,7 @@ pub fn text_changed(
     super::openings::card_text_written(view, out, e, f, new)?;
     if let Some(v) = new {
         super::book_stats::value_changed(view, out, e, f, false, Some(v))?;
+        message_files::text_written(out, message_files::Text::Entity(e, f), v);
     }
     match f {
         FieldRef::Code(NAME) => {
@@ -876,6 +898,20 @@ impl Deriver for EntityCreate {
     }
 }
 
+/// The record at `at` has the type, key and time of `e` from now on.
+fn told_again(view: &View, out: &mut Out, e: u64, at: Loc) -> Result<(), StoreError> {
+    let ek = key::id(key::ENTITY, e);
+    if let Some(b) = view.get(&ek)? {
+        dead(out, parse_host(&b)?.0);
+    }
+    let n = match current(view, out, &ek)? {
+        Some(b) => parse_host(&b)?.1,
+        None => None,
+    };
+    out.put(ek, host_bytes(at, n));
+    version(view, out, e, at)
+}
+
 pub struct EntityUpdate;
 
 impl Deriver for EntityUpdate {
@@ -885,7 +921,10 @@ impl Deriver for EntityUpdate {
             Value::F64(t) => t,
             _ => unreachable!("checked by Record::new"),
         };
-        let Some((old_kind, old_k, old_added)) = entity_info(view, e)? else {
+        let Some(old) = super::damage::readable(view.log, || entity_info(view, e))? else {
+            return told_again(view, out, e, at);
+        };
+        let Some((old_kind, old_k, old_added)) = old else {
             return Err(StoreError::Rejected(format!("no entity {e}")));
         };
         if kind != old_kind {
@@ -916,16 +955,7 @@ impl Deriver for EntityUpdate {
         if old != new {
             reposition(view, out, e, old.as_ref(), new.as_ref())?;
         }
-        let ek = key::id(key::ENTITY, e);
-        if let Some(b) = view.get(&ek)? {
-            dead(out, parse_host(&b)?.0);
-        }
-        let n = match current(view, out, &ek)? {
-            Some(b) => parse_host(&b)?.1,
-            None => None,
-        };
-        out.put(ek, host_bytes(at, n));
-        version(view, out, e, at)?;
+        told_again(view, out, e, at)?;
         if kind == TAG {
             tags::touched(view, out, e, at)?;
         }
@@ -1006,17 +1036,21 @@ fn drop_pointers(
     Ok(found)
 }
 
-/// The records that delete `e`. A character's name is kept first, for the chats that stay. An entry goes with all its
-/// places, each by a record of its own, so that each record stays until the history it erases is gone.
-pub fn deletions(view: &View, e: u64) -> Result<Vec<Record>, StoreError> {
-    let mut all = match entity_info(view, e)? {
-        Some((books::ENTRY, _, _)) => super::places::holder_places(view, e)?,
+/// The records that delete `e` of type and key `info`. A character's name is kept first, for the chats that stay. An
+/// entry goes with all its places, each by a record of its own, so that each record stays until the history it erases
+/// is gone.
+pub fn deletions(view: &View, e: u64, info: Option<(u64, Vec<u8>)>) -> Result<Vec<Record>, StoreError> {
+    let mut all = match info {
+        Some((books::ENTRY, _)) => super::places::holder_places(view, e)?,
         _ => Vec::new(),
     };
     all.push(e);
     let kind = crate::log::format::kind_by_name("entityDelete").expect("a kind");
     let delete = |e: u64| Record::new(kind, vec![Value::Id(e)]).map_err(|e| StoreError::Rejected(e.to_string()));
-    let mut out = Vec::from_iter(super::who::erased_by_deletion(view, e)?);
+    let mut out = Vec::new();
+    if let Some((CHARACTER, k)) = info {
+        out.extend(super::who::erased_by_deletion(view, e, k)?);
+    }
     for e in all {
         out.push(delete(e)?);
     }
@@ -1060,7 +1094,8 @@ impl Deriver for EntityDelete {
     }
 
     fn expand(&self, rec: Record, view: &View) -> Result<Vec<Record>, StoreError> {
-        deletions(view, id(&rec, 0))
+        let e = id(&rec, 0);
+        deletions(view, e, entity_info(view, e)?.map(|(kind, k, _)| (kind, k)))
     }
 
     fn is_live(&self, rec: &Record, pos: u64, view: &View) -> Result<bool, StoreError> {
@@ -1094,11 +1129,14 @@ fn delete_entity(
     super::greeting_index::identity_changed(out, e, true);
     if kind == CHARACTER {
         super::openings::card_gone(view, out, e)?;
+        super::greeting_index::card_gone(view, out, e)?;
     }
     if kind == TAG {
         tags::tag_deleted(view, out, e, k, at)?;
     }
-    if !hidden {
+    if hidden {
+        super::unreadable::erased(out, e);
+    } else {
         searched::entity_deleted(view, out, e, kind, k)?;
     }
     super::book_stats::entity_deleted(view, out, e, kind)?;
@@ -1106,9 +1144,10 @@ fn delete_entity(
     super::local_import::entity_deleted(view, out, e)?;
     super::choices::owner_deleted(view, out, e)?;
     super::drafts::entity_deleted(view, out, e)?;
+    message_files::entity_deleted(view, out, e)?;
     books::touched(view, out, e, at)?;
     match kind {
-        CHARACTER => books::linker_deleted(view, out, e)?,
+        CHARACTER => super::unreadable::links_erased(view, out, e)?,
         books::BOOK => books::book_deleted(view, out, e)?,
         _ => {}
     }
@@ -1137,7 +1176,7 @@ fn delete_entity(
         let f = field_after(&hk, key::HEAD)?;
         match Cur::parse(&v)? {
             Cur::Text(_) => {
-                drop_text_unsearched(view, out, e, &f)?;
+                drop_text_records(view, out, Owner::Entity(e), &f)?;
             }
             Cur::Json(h) => {
                 for n in 1..=h.edits() {
@@ -1172,8 +1211,10 @@ fn delete_entity(
     let hp = key::id(key::HASH, e);
     for (hk, v) in view.scan(&hp, &key::prefix_end(&hp), usize::MAX)? {
         let l = parse_loc(&v)?;
-        let (r, _) = view.record(l.pos)?;
-        if let Value::Bytes(h) = &r.values[2] {
+        if !hidden
+            && let (r, _) = view.record(l.pos)?
+            && let Value::Bytes(h) = &r.values[2]
+        {
             let mut ik = hash_index_prefix(id(&r, 1), h);
             put_u64(&mut ik, e);
             out.del(ik);
@@ -1193,7 +1234,7 @@ fn delete_entity(
     Ok(())
 }
 
-fn field_of_key(k: &[u8], entity_end: usize) -> Result<FieldRef, StoreError> {
+pub(super) fn field_of_key(k: &[u8], entity_end: usize) -> Result<FieldRef, StoreError> {
     let mut at = entity_end;
     let bad = || entry_err("bad field key");
     get_u64(k, &mut at).ok_or_else(bad)?;
@@ -1233,7 +1274,9 @@ impl Deriver for JsonValue {
                 drop_text_of(view, out, h, f)?;
                 super::chat::drop_time(view, out, m, f)?;
                 let k = h.value_key(f);
-                match view.get(&k)? {
+                let had = view.get(&k)?;
+                super::message_files::value_written(view, out, m, f, had.is_some(), Some(bytes(rec, 2)))?;
+                match had {
                     Some(b) => dead(out, parse_loc(&b)?),
                     None => super::chat::shape_add(out, m, super::chat::SHAPE_EXTRA),
                 }
@@ -1253,6 +1296,7 @@ impl Deriver for JsonValue {
         }
         super::openings::card_value_written(view, out, e, f, Some(bytes(rec, 2)))?;
         super::book_stats::value_changed(view, out, e, f, true, Some(bytes(rec, 2)))?;
+        message_files::text_written(out, message_files::Text::Entity(e, f), bytes(rec, 2));
         drop_json(view, out, e, f)?;
         out.put(h.value_key(f), Cur::Whole(at).bytes());
         version(view, out, e, at)?;
@@ -1315,6 +1359,7 @@ pub fn drop_json_of(view: &View, out: &mut Out, h: Owner, f: &FieldRef) -> Resul
         },
         Owner::Message(m) => {
             if let Some(b) = view.get(&k)? {
+                super::message_files::value_written(view, out, m, f, true, None)?;
                 dead(out, parse_loc(&b)?);
                 out.del(k);
                 super::chat::shape_add(out, m, -super::chat::SHAPE_EXTRA);

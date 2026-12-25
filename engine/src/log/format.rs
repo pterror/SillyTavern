@@ -1019,6 +1019,7 @@ pub static KINDS: &[Kind] = &[
             req("entry", Ty::Id(Space::Entity)),
             req("book", Ty::Id(Space::Entity)),
             req("set", Ty::UInt),
+            opt("into", Ty::Id(Space::Entity)),
         ],
         internal: false,
     },

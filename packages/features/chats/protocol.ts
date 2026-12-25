@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { chatStart } from '@st/protocol';
 import type { ActionSchemas } from '@st/protocol';
 import { draftChange } from '@st/protocol/documents';
 import type { NameStyles } from '@st/protocol/name-styles';
@@ -16,10 +17,8 @@ const limit = (most: number) => v.pipe(v.number(), v.integer(), v.minValue(1), v
 const point = { history: id, at: v.optional(v.nullable(nodeId)) };
 // A query isn't asked by a tab, so it always names its point.
 const place = { history: id, at: v.nullable(nodeId) };
-const person = v.object({ character: id, muted: v.optional(v.boolean(), false) });
-const people = v.array(person);
-// Values as in docs of `src/held.js`; a lorebook is turned on with `lorebook:<id>` true.
-const held = v.record(key, v.unknown());
+const { people } = chatStart.entries;
+const held = chatStart.entries.hold.wrapped;
 
 // A greeting of someone present at the start, which no message stands for yet.
 const greeting = v.object({ speaker: id, id: v.pipe(v.number(), v.integer(), v.minValue(0)) });
@@ -63,7 +62,7 @@ export const FIELDS = ['name', 'picture', 'favorite', 'tags', 'present'] as cons
 
 export const actions = {
     // Goes to the start with exactly these people, in this order, and these held items; made if there is none.
-    'chats.start': v.object({ people, hold: v.optional(held, {}) }),
+    'chats.start': chatStart,
     // `at` left out: where the tab was last in it, else where it was used last.
     'chats.open': v.object(point),
     // Changes what a point holds from there on. While the tab is at that start and chats were begun there, it goes to
@@ -222,7 +221,13 @@ export type Part = Messages & { next: string | null };
 export type Present = { id: string; avatar: string; name: Data; muted: boolean };
 export type Who = { id: string; avatar: string; name: Data; played: boolean; present: boolean };
 export type Held = { key: string; value: unknown; at: string | null };
-export type ChatOf = { history: string; at: string | null; bookmark: Data | null; played: boolean; last: number | null };
+export type ChatOf = {
+    history: string;
+    at: string | null;
+    bookmark: Data | null;
+    played: boolean;
+    last: number | null;
+};
 export type Info = {
     name?: Data | null;
     picture?: string | null;
@@ -250,10 +255,12 @@ export type Draft = {
 
 // The end of the tab's line, the last message first. At a start `at` is null and the only message is the greeting
 // shown, if someone there has one. `more`: there are messages above these.
-export type LineView = {
-    history: string;
-    at: string | null;
-    more: boolean;
-    present: Present[];
-    draft: Draft | null;
-} & Messages | null;
+export type LineView =
+    | ({
+          history: string;
+          at: string | null;
+          more: boolean;
+          present: Present[];
+          draft: Draft | null;
+      } & Messages)
+    | null;

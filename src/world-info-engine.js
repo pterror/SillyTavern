@@ -9,7 +9,7 @@ import { filterClauses } from './world-info/worldbuilding-search.js';
 import { entityAsOf, mergeEntry, unmerged } from './world-info/entry-merge.js';
 import { isRelationOrder, relationListsAfter, relationOrderForFile, relationPlaces } from './world-info/relation-order.js';
 import { SPACE } from './actor-ids.js';
-import { DamagedItem } from './damaged.js';
+import { DamagedItem, readableOf } from './damaged.js';
 import { wellFormed } from './well-formed.js';
 
 // The index of a key is its field code, so none can go: `uid` and `displayIndex` belong to an entry's place in a lorebook.
@@ -1247,13 +1247,11 @@ export class WorldInfoEngine {
      * @returns {Promise<{ choosers: import('./settings-documents.js').BookChooser[] } | 'missing'>}
      */
     async undelete(book) {
-        const [entity] = await this.lib.entities([book]);
-        if (!entity || entity.type !== TYPE.book) return 'missing';
-        const name = nameInBook(entity);
-        const done = await this.nameLane(name, async () => {
-            const [now] = await this.lib.entities([book], { fields: [], lists: [] });
-            if (!now?.binned) return 'missing';
-            await this.store.commit([{ kind: 'binRestored', entity: book }, ...await this.placeholderRecords(name, book)]);
+        const { type, name } = await readableOf(this.store, book);
+        if (type !== TYPE.book) return 'missing';
+        const done = await this.nameLane(name ?? '', async () => {
+            if (await this.store.chatQuery('binContents', { entity: book, limit: 1 }) === null) return 'missing';
+            await this.store.commit([{ kind: 'binRestored', entity: book }, ...await this.placeholderRecords(name ?? '', book)]);
             return { choosers: await this.choosers(book) };
         });
         if (done !== 'missing') this.jobs.start(book);
@@ -1634,7 +1632,7 @@ export class WorldInfoEngine {
             const sources = takeOut ? await this.sourcesOf(book, [from]) : [];
             const put = this.putInRecords(toBook, from.entity, String(numbers.freeKey), numbers, 0, historyWrites(stamp));
             pushAll(records, put.records);
-            if (takeOut) pushAll(records, movedOutRecords(book, [from], stamp, set));
+            if (takeOut) pushAll(records, movedOutRecords(book, [from], stamp, set, new Map([[place, put.place]])));
             await this.store.commit(records);
             if (takeOut) this.jobs.start(book);
             return { entry: put.place, unreachableLoops: await this.unreachableLoops(book, [], sources) };
@@ -1642,7 +1640,7 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Undoes `putIn`: takes the entry out of `toBook` again, and for a move first puts it back where it was.
+     * Undoes `putIn`: takes the entry out of `toBook` again, and for a move puts it back where it was.
      * @param {bigint} toBook
      * @param {bigint} place in `toBook`
      * @param {{ book: bigint, set: bigint } | null} from where it was moved from, and the delete id of that
@@ -1651,10 +1649,9 @@ export class WorldInfoEngine {
      *   the lorebook a moved entry went back to, else in `toBook`
      */
     async undoPutIn(toBook, place, from, actor) {
-        const back = from ? await this.restoreSet(from.book, from.set, actor) : null;
-        if (back !== null && (typeof back === 'string' || 'rejected' in back)) return back;
-        const out = await this.removeEntry(toBook, place, 'takeOut', actor);
-        return typeof out === 'string' ? out : { unreachableLoops: (back ?? out).unreachableLoops };
+        const done = from ? await this.restoreSet(from.book, from.set, actor) : await this.removeEntry(toBook, place, 'takeOut', actor);
+        if (typeof done === 'string' || 'rejected' in done) return done;
+        return 'restored' in done && done.restored === 0 ? 'no entry' : { unreachableLoops: done.unreachableLoops };
     }
 
     /**
@@ -1755,14 +1752,14 @@ export class WorldInfoEngine {
     }
 
     /**
-     * Restores the entries deleted or taken out under `set`, stopping that delete first if still running. The first chunk runs in
-     * this request, the rest as a job.
+     * Restores the entries deleted, taken out or moved away under `set`, stopping that first if still running. Moved ones are
+     * taken out of where they went. The first chunk runs in this request, the rest as a job.
      * @param {bigint} book
      * @param {bigint} set
      * @param {Actor} actor
      * @returns {Promise<{ restored: number, unreachableLoops: UnreachableLoop[] } | 'missing' | { rejected: string }>}
      */
-    restoreSet(book, set, actor) {
+    async restoreSet(book, set, actor) {
         return this.inWorld(book, async () => {
             const [bookEntity] = await this.lib.entities([book]);
             const jobs = bulkJobFields(bookEntity?.values ?? []);
@@ -1780,12 +1777,34 @@ export class WorldInfoEngine {
             if ('rejected' in step) return step;
             if (step.more) this.jobs.start(book);
             return { restored: step.restored, unreachableLoops: step.unreachableLoops };
-        });
+        }, await this.movedInto(book, set));
+    }
+
+    /**
+     * @param {bigint} book
+     * @param {bigint} set
+     * @returns {Promise<bigint[]>} the lorebooks that the next chunk of restoring `set` takes entries out of
+     */
+    async movedInto(book, set) {
+        const gone = await this.nextDeletedIn(book, set);
+        const ids = gone.flatMap(({ into }) => into ?? []);
+        /** @type {({ book: bigint } | null)[]} */
+        const places = ids.length ? await this.store.worldQuery('places', { ids }) : [];
+        return [...new Set(places.flatMap(place => place?.book ?? []))];
+    }
+
+    /**
+     * @param {bigint} book
+     * @param {bigint} set
+     * @returns {Promise<{ place: bigint, into: bigint | null }[]>} `into`: the place that moving it made in another lorebook
+     */
+    nextDeletedIn(book, set) {
+        return this.store.worldQuery('deletedIn', { book, set, limit: RELATION_CHANGES_PER_STEP });
     }
 
     /**
      * One chunk of a restore job: one commit per entry, then the job fields, written if more is left, else deleted
-     * (if `stored`). Must run in the book's lane.
+     * (if `stored`). Must run in the lanes of the book and of those `movedInto` gives.
      * @param {bigint} book
      * @param {number} job
      * @param {BulkJob} state
@@ -1794,17 +1813,24 @@ export class WorldInfoEngine {
      */
     async restoreChunk(book, job, state, stored) {
         const set = BigInt(/** @type {{ restoreSet: string }} */ (state.action).restoreSet);
-        /** @type {bigint[]} */
-        const ids = await this.store.worldQuery('deletedIn', { book, set, limit: RELATION_CHANGES_PER_STEP });
+        const [gone, targets] = [await this.nextDeletedIn(book, set), await this.movedInto(book, set)];
         const back = [];
+        const moved = [];
         /** @type {{ rejected: string } | null} */
         let rejected = null;
-        for (const id of ids) {
-            const done = await this.restoreOne(book, id, state.actor);
-            if (done === 'ok') back.push(id);
-            else if (done !== 'no entry') rejected = done;
+        for (const { place, into } of gone) {
+            const done = await this.restoreOne(book, place, state.actor);
+            if (done === 'ok') {
+                back.push(place);
+                if (into !== null) moved.push(into);
+            } else if (done !== 'no entry') {
+                rejected = done;
+            }
         }
-        const more = ids.length === RELATION_CHANGES_PER_STEP && back.length > 0;
+        for (const target of targets) {
+            await this.removeInLane(target, [...(await this.listedAt(target, moved)).values()], 'takeOut', state.actor, null);
+        }
+        const more = gone.length === RELATION_CHANGES_PER_STEP && back.length > 0;
         const fields = [`${BULK_JOB_FIELD}${job}`, `${BULK_JOB_CURSOR_FIELD}${job}`];
         if (more) {
             await this.store.commit([
@@ -1893,11 +1919,12 @@ export class WorldInfoEngine {
      * Runs `write` in the book's lane. It is 'missing' if the book is gone, in the bin, or only a name that a card links.
      * @param {bigint} book
      * @param {() => Promise<T>} write
+     * @param {bigint[]} [others] books whose lanes it needs too
      * @returns {Promise<T | 'missing'>}
      * @template T
      */
-    inWorld(book, write) {
-        return this.lane([book], async () => (await this.nameOf(book) === null ? 'missing' : write()));
+    inWorld(book, write, others = []) {
+        return this.lane([book, ...others], async () => (await this.nameOf(book) === null ? 'missing' : write()));
     }
 
     /**
@@ -2115,7 +2142,7 @@ export class WorldInfoEngine {
             return 'ended' in step
                 ? { book, changedSources: [], touched: 'entries' }
                 : { book, changedSources: step.changedSources, ...(step.unreachableLoops ? { unreachableLoops: step.unreachableLoops } : {}), touched: 'entries' };
-        });
+        }, pending && 'restoreSet' in pending.state.action ? await this.movedInto(book, BigInt(pending.state.action.restoreSet)) : []);
     }
 
     /**
@@ -2270,9 +2297,13 @@ export class WorldInfoEngine {
         const records = [];
         const stamp = await this.stamper(state.actor, records);
         const writes = historyWrites(stamp);
-        missing.forEach((x, i) => pushAll(records, this.putInRecords(toBook, x.entity, keys[i], numbers, i, writes).records));
+        const made = new Map(missing.map((x, i) => {
+            const put = this.putInRecords(toBook, x.entity, keys[i], numbers, i, writes);
+            pushAll(records, put.records);
+            return [x.place, put.place];
+        }));
         const sources = moving ? await this.sourcesOf(book, listed) : [];
-        if (moving) pushAll(records, movedOutRecords(book, listed, stamp, state.set === undefined ? null : BigInt(state.set)));
+        if (moving) pushAll(records, movedOutRecords(book, listed, stamp, state.set === undefined ? null : BigInt(state.set), made));
         await this.store.commit([...records, ...also]);
         if (moving && listed.length > 0) this.jobs.start(book);
         return { more, unreachableLoops: await this.unreachableLoops(book, [], sources) };
@@ -2424,21 +2455,16 @@ export const newBookRecords = (book, name) => [
 ];
 
 /**
- * @param {import('./entity-values.js').StoredEntity} book
- * @returns {string}
- */
-export const nameInBook = book => book.values.find(value => value.field === FIELD.name)?.text ?? '';
-
-/**
  * Records that take entries out of `book` that another lorebook has by the end of the commit.
  * @param {bigint} book
  * @param {Listed[]} listed
  * @param {() => import('./entity-values.js').Stamp} stamp
  * @param {bigint | null} set
+ * @param {Map<bigint, bigint>} made by place, the one the move makes in the other lorebook, unless it had the entry
  */
-const movedOutRecords = (book, listed, stamp, set) => listed.flatMap(({ place }) => [
+const movedOutRecords = (book, listed, stamp, set, made) => listed.flatMap(({ place }) => [
     { kind: 'histEntityDelete', entity: place, ...stamp() },
-    ...(set === null ? [] : [{ kind: 'deletedIn', entry: place, book, set }]),
+    ...(set === null ? [] : [{ kind: 'deletedIn', entry: place, book, set, ...(made.has(place) ? { into: made.get(place) } : {}) }]),
 ]);
 
 /**

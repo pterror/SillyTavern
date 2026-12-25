@@ -26,12 +26,13 @@ export type Message = {
 
 // Either a message a tab is at now (`split` null), or a group of line ends that branched off at one message, shown as
 // the latest of them. `chat`: as it is at the message. `split`: that branch message's number in the chat, or
-// `{ start: true }` for the chat's start. `others`: number of other line ends in the group. `label`: bookmark name at
-// the message, if any.
+// `{ start: true }` for the chat's start. `others`: number of other line ends in the group. `bookmark`: id of the
+// first bookmark at the message, if any; `label`: its name.
 export type Entry = {
     id: string;
     chat: Chat;
     message: Message;
+    bookmark: string | null;
     label: Data | null;
     split: { number: number } | { start: true } | null;
     others: number;
@@ -40,8 +41,8 @@ export type Entry = {
 // A group's line ends other than the shown one, as far as paged in; `more`: more pages exist.
 export type Leaves = { messages: Message[]; more: boolean };
 
-// Shown above all entries. `chat`, `label`: as in `Entry`.
-export type Pinned = { chat: Chat; message: Message; label: Data | null };
+// Shown above all entries. `chat`, `bookmark`, `label`: as in `Entry`.
+export type Pinned = { chat: Chat; message: Message; bookmark: string | null; label: Data | null };
 
 // `of`: the tab's choice. Defaults to `chat` if the tab acted for shows a chat, else `all`; always `all` when not acting
 // on a chat tab. `pinned`: only with `all`; the account's pinned messages, most recently pinned first, excluded from
@@ -72,10 +73,6 @@ export const actions = {
     'recentHistory.expand': v.object({ id: entryId, open: v.boolean() }),
     'recentHistory.moreLeaves': v.object({ id: entryId }),
     'recentHistory.pin': v.object({ ...place.entries, pinned: v.boolean() }),
-    // Renames the bookmark at the message, or creates one.
-    'recentHistory.rename': v.object({ ...place.entries, name: v.pipe(v.string(), v.trim(), v.minLength(1)) }),
-    // Moves the messages only the line ending at the message holds to the recycle bin.
-    'recentHistory.delete': place,
     // `query` null closes the picker.
     'recentHistory.find': v.object({ query: v.nullable(v.string()) }),
 } satisfies ActionSchemas;

@@ -8,6 +8,7 @@ import { emptyUser } from '../tests/converted-user.fixture.js';
 import { chatChanges } from './chats-changes.js';
 import { chatReads } from './chats-reads.js';
 import { applyGreetingsModelToCard } from './greeting-list.js';
+import { TYPE } from './library-codes.js';
 import { openSettingsDocument } from './settings-document.js';
 
 const user = await emptyUser('st-chats-feature-test-');
@@ -104,9 +105,57 @@ test('who joins at a start brings the tab to the start with them, along with wha
     const line = await t.line();
     assert.deepEqual(line.present.map((/** @type {any} */ p) => p.id), [cat, ann]);
     assert.equal(line.draft.text, 'Hey');
-    await t.act('chats.leave', { history: t.history, character: ann });
-    assert.equal(t.history, alone);
-    assert.equal((await t.line()).draft.text, 'Hey');
+    const both = t.history;
+    await t.act('chats.leave', { history: both, character: ann });
+    const after = await t.line();
+    assert.deepEqual([after.present.map((/** @type {any} */ p) => p.id), after.draft.text], [[cat], 'Hey']);
+    assert.deepEqual((await lib.entities([BigInt(both)], { fields: [], lists: [] })), [null], 'the start nobody used is gone');
+});
+
+test('a start left stays while something uses it', async () => {
+    const eli = await character('Eli');
+    const left = async (/** @type {(t: ReturnType<typeof tab>) => Promise<unknown>} */ use) => {
+        const t = tab();
+        await t.act('chats.start', only(eli));
+        const { history } = t;
+        await use(t);
+        await t.act('chats.join', { history, character: bob });
+        assert.notEqual(t.history, history);
+        return history;
+    };
+    const there = async (/** @type {string} */ history) => (await lib.entities([BigInt(history)], { fields: [], lists: [] }))[0] !== null;
+    assert.equal(await there(await left(async () => {})), false);
+    const other = tab();
+    const shared = await left(() => other.act('chats.start', only(eli)));
+    assert.equal(await there(shared), true);
+    const named = await left(t => t.act('chats.describe', { history: t.history, name: 'Mine' }));
+    assert.equal(await there(named), true);
+});
+
+test('a new chat isn\'t in a history that has a name, a picture, tags or the favorite mark', async () => {
+    const fia = await character('Fia');
+    const tag = lib.nextId++;
+    await lib.store.commit([{ kind: 'entityCreate', entity: tag, type: TYPE.tag, key: 'old-group', added: 0 }]);
+    const begun = async () => {
+        const t = tab();
+        await t.act('chats.start', only(fia));
+        return t;
+    };
+    const seen = new Set();
+    for (const as of [{ name: 'Old group' }, { picture: 'user/images/group.png' }, { favorite: true }, null]) {
+        const t = await begun();
+        const { history } = t;
+        assert.equal(seen.has(history), false);
+        seen.add(history);
+        if (as) await t.act('chats.describe', { history, ...as });
+        else await lib.store.commit([{ kind: 'tagAssign', entity: BigInt(history), tag, assigned: true }]);
+    }
+    const plain = await begun();
+    assert.equal(seen.has(plain.history), false);
+
+    await plain.act('chats.describe', { history: plain.history, name: 'Mine', favorite: true });
+    await plain.act('chats.describe', { history: plain.history, name: null, favorite: false });
+    assert.equal((await begun()).history, plain.history, 'no longer described');
 });
 
 test('who joins, leaves or is muted at a message does so from there on', async () => {

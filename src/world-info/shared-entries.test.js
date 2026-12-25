@@ -125,6 +125,16 @@ describe('many entries at once', () => {
         expect([await contentsOf(coast.book), await contentsOf(trade.book)]).toEqual([['Old.', 'Long.'], ['Old.', 'Tarred.', 'Long.']]);
     });
 
+    test('moved, and moved back, except what was there before', async () => {
+        const set = await books.newDeleteSet();
+        await books.startBulk(coast.book, all, { moveToWorld: String(trade.book) }, 100, actor, set);
+        await books.jobs.settled();
+        expect([await contentsOf(coast.book), await contentsOf(trade.book)]).toEqual([[], ['Old.', 'Tarred.', 'Long.']]);
+        await books.restoreSet(coast.book, set, actor);
+        await books.jobs.settled();
+        expect([await contentsOf(coast.book), await contentsOf(trade.book)]).toEqual([['Old.', 'Long.'], ['Old.', 'Tarred.']]);
+    });
+
     test('taken out, and brought back', async () => {
         const set = await books.newDeleteSet();
         await books.startBulk(coast.book, all, { takeOut: true }, 100, actor, set);

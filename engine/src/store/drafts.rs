@@ -186,11 +186,22 @@ pub fn message_deleted(view: &View, out: &mut Out, m: u64) -> Result<(), StoreEr
     drop_draft(view, out, Owner::Message(m))
 }
 
-/// Drops the drafts at history `e`'s start and after each greeting there.
-pub fn entity_deleted(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError> {
+/// Of the drafts at history `e`'s start and after each greeting there.
+fn start_prefix(e: u64) -> Vec<u8> {
     let mut p = key::of(DRAFT);
     put_u64(&mut p, 0);
     put_u64(&mut p, e);
+    p
+}
+
+pub fn any_at_start(view: &View, e: u64) -> Result<bool, StoreError> {
+    let p = start_prefix(e);
+    Ok(!view.scan(&p, &key::prefix_end(&p), 1)?.is_empty())
+}
+
+/// Drops the drafts at history `e`'s start and after each greeting there.
+pub fn entity_deleted(view: &View, out: &mut Out, e: u64) -> Result<(), StoreError> {
+    let p = start_prefix(e);
     for (k, _) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
         let mut at = p.len();
         let g = crate::keyspace::val::get_u64(&k, &mut at)

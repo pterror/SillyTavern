@@ -1017,3 +1017,109 @@ pub(super) fn with_histories(s: Store, ids: impl IntoIterator<Item = u64>) -> St
     }
     s
 }
+
+#[test]
+fn files_that_messages_name_are_known_until_the_messages_are_erased() {
+    files_are_known(false);
+    files_are_known(true);
+}
+
+fn files_are_known(bulk: bool) {
+    use crate::log::format::FieldRef;
+    use super::message_files;
+    let media = |m: u64, urls: &[&str]| {
+        let list = urls.iter().map(|u| format!("{{\"url\":\"{u}\",\"type\":\"image\"}}")).collect::<Vec<_>>().join(",");
+        rec(
+            "jsonValue",
+            vec![
+                Value::Sel(1, m),
+                Value::Field(FieldRef::Key(b"media".to_vec())),
+                Value::Text(format!("[{list}]").into_bytes()),
+                Value::Absent,
+                Value::Absent,
+            ],
+        )
+    };
+    let text = |m: u64, t: &str| {
+        let field = Value::Field(FieldRef::Code(chat::MES));
+        rec("textValue", vec![Value::Sel(1, m), field, Value::Text(t.into()), Value::Absent, Value::Absent])
+    };
+    let texts = |j: Js| match j {
+        Js::Arr(a) => a.into_iter().map(|f| if let Js::Text(t) = f { String::from_utf8(t).unwrap() } else { panic!("{f:?}") }).collect::<Vec<_>>(),
+        _ => panic!("{j:?}"),
+    };
+    let (a, b, c) = ("user/images/Name 1/a.png", "user/files/b.txt", "user/images/c.png");
+    let all = [a, b, c].map(|f| f.as_bytes().to_vec());
+    let dir = temp_dir("files");
+    let s = Store::open_in(&dir, StoreConfig::default(), pool()).unwrap();
+    s.commit_wait(library()).unwrap();
+    s.commit_wait(vec![create(60, HISTORY, "other")]).unwrap();
+    let said = vec![
+        append(1, None, TREE, 1, false, None),
+        media(1, &["user/images/Name%201/a.png", "https://example.com/user/images/x.png", "user/files/"]),
+        append(2, Some(1), TREE, 1, false, None),
+        media(2, &["/user/files/b.txt", "/user/images/Name 1/a.png"]),
+        append(3, Some(1), TREE, 1, false, None),
+        append(4, None, 60, 1, false, None),
+        media(4, &["/user/images/c.png", "/user/images/old.png"]),
+        media(4, &["/user/images/c.png", "/user/files/b.txt"]),
+    ];
+    if bulk {
+        let mut l = s.loader_in(None).unwrap();
+        l.add(said).unwrap();
+        l.finish().unwrap();
+        settle(&s);
+    } else {
+        s.commit_wait(said).unwrap();
+    }
+    let in_store = |histories: &[u64], messages: &[u64]| texts(s.derived(|v| message_files::named(v, histories, messages)).unwrap());
+    let still = || texts(s.derived(|v| message_files::still_named(v, &all)).unwrap());
+    assert_eq!(in_store(&[TREE], &[]), [b, a]);
+    assert_eq!(in_store(&[60], &[]), [b, c]);
+    assert_eq!(in_store(&[], &[2]), [b, a]);
+    assert_eq!(in_store(&[], &[3]), Vec::<&str>::new());
+
+    s.commit_wait(vec![binned(Thing::Line(2), None, 7)]).unwrap();
+    settle(&s);
+    assert_eq!(still(), [a, b, c], "a line in the bin still uses its files");
+    assert_eq!(in_store(&[], &[2]), [b, a]);
+    hold_background(&s, true);
+    s.commit_wait(vec![emptied(Thing::Line(2))]).unwrap();
+    assert_eq!(still(), [a, b, c]);
+    s.commit_wait(vec![binned(Thing::Entity(60), None, 8)]).unwrap();
+    s.commit_wait(vec![emptied(Thing::Entity(60))]).unwrap();
+    assert_eq!(still(), [a], "before the messages are erased");
+    hold_background(&s, false);
+    settle(&s);
+    assert_eq!(still(), [a]);
+    assert_eq!(in_store(&[60], &[]), Vec::<&str>::new());
+    s.commit_wait(vec![rec(
+        "valueDelete",
+        vec![Value::Sel(1, 1), Value::Field(FieldRef::Key(b"media".to_vec())), Value::Absent, Value::Absent],
+    )])
+    .unwrap();
+    assert_eq!(still(), Vec::<&str>::new());
+
+    let change = rec(
+        "stateChange",
+        vec![
+            Value::Id(900),
+            Value::Sel(0, TREE),
+            Value::Time(5),
+            Value::UInt(0),
+            Value::Absent,
+            Value::Absent,
+            Value::Field(FieldRef::Key(b"note".to_vec())),
+            Value::Text(br#""see /user/files/b.txt.""#.to_vec()),
+            Value::Absent,
+            Value::Absent,
+        ],
+    );
+    s.commit_wait(vec![named(2, "![](user/images/Name%201/a.png)"), change]).unwrap();
+    s.commit_wait(vec![append(5, Some(3), TREE, 1, false, None), text(5, "<img src=\"/user/images/c.png\">")]).unwrap();
+    assert_eq!(still(), [a, b, c], "in a card, a point's state and a message's text");
+    s.commit_wait(vec![named(2, "Two"), text(5, "no image")]).unwrap();
+    assert_eq!(still(), [b], "texts changed since");
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}

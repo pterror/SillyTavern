@@ -28,6 +28,7 @@ const listed = (n: number, leaves = 0): Listed => ({
     group: leaves === 0 ? null : `g${n}`,
     chat,
     message: message(n),
+    bookmark: null,
     label: null,
     split: leaves === 0 ? null : { number: 3 },
     leaves,
@@ -36,7 +37,6 @@ const listed = (n: number, leaves = 0): Listed => ({
 function stand(total: number, groupLeaves = 0) {
     const historyQueries: { of: Of; before: string | null }[] = [];
     const pins = new Set<string>();
-    const done: string[] = [];
     const all = Array.from({ length: total }, (_, i) => listed(i, i === 1 ? groupLeaves : 0));
     const ports: Ports = {
         entries: async (context, of, before, limit) => {
@@ -60,21 +60,13 @@ function stand(total: number, groupLeaves = 0) {
             [...pins].reverse().map((nodeId) => ({
                 chat,
                 message: message(Number(nodeId.slice(1))),
+                bookmark: null,
                 label: null,
             })),
         pin: async (_context, place, pinned) => {
             if (place.at === 'gone') return 'There is no such message.';
             pins.delete(place.at);
             if (pinned) pins.add(place.at);
-            return null;
-        },
-        rename: async (context, place, name) => {
-            if (place.at === 'gone') return 'There is no such message.';
-            done.push(`rename ${context.session} ${place.history} ${place.at} ${name}`);
-            return null;
-        },
-        deleteLine: async (context, place) => {
-            done.push(`delete ${context.session} ${place.history} ${place.at}`);
             return null;
         },
         find: async (_user, query, limit) => [{ id: '1', name: data(`${query} ${limit}`) }],
@@ -94,7 +86,7 @@ function stand(total: number, groupLeaves = 0) {
         feature.actions[type]!(context(chat), payload);
     const last = async (chat: boolean | null = true) => feature.views[VIEW]!(context(chat)) as Promise<ListView>;
     const found = async () => feature.views[FOUND_VIEW]!(context(true)) as Promise<FoundView>;
-    return { act, last, found, historyQueries, pins, done };
+    return { act, last, found, historyQueries, pins };
 }
 
 test('fetches entries a page at a time in order', async () => {
@@ -202,16 +194,6 @@ test('lists pinned messages first, leaving them out of the entries, with all cha
     const ofChat = await last();
     expect(ofChat.pinned).toEqual([]);
     expect(ofChat.entries).toHaveLength(4);
-});
-
-test('renames and deletes the line ending at a message as the tab', async () => {
-    const { act, done } = stand(2);
-    expect(rejection(await act('recentHistory.rename', { ...at('n1'), name: 'Kept' }))).toBeNull();
-    expect(rejection(await act('recentHistory.rename', { ...at('gone'), name: 'x' }))).toBe(
-        'There is no such message.',
-    );
-    expect(rejection(await act('recentHistory.delete', at('n0')))).toBeNull();
-    expect(done).toEqual(['rename s 7 n1 Kept', 'delete s 7 n0']);
 });
 
 test('finds characters for a new chat until the picker closes', async () => {

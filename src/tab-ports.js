@@ -6,6 +6,7 @@ import { lastUsedTab, useTab } from './tab-use.js';
 import { readWindow, windowHomes, writeWindow } from './windows.js';
 import { NO_CHAT, refusedFor } from './chat-refusals.js';
 import { chatsShown, historyNamed } from './chats-shown.js';
+import { beginAsked } from './point-changes.js';
 import { copyTabStates, deleteTabStates } from './tab-states.js';
 import { openReading } from '../engine/reads.js';
 
@@ -59,6 +60,10 @@ export const tabPorts = {
         const actor = { user: user.handle, session };
         const went = at === undefined ? await chats.goBackTo(tree, actor) : await chats.goTo({ tree, node_id: at, actor });
         return went.ok ? null : refusedFor(went.reason).refused;
+    },
+    async startChat(user, session, start) {
+        const begun = await beginAsked({ user, actsFor: session }, start);
+        return 'refused' in begun ? begun.refused : null;
     },
     async deleteSession(user, session) {
         const store = await storeOf(user);
