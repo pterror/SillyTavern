@@ -58,7 +58,7 @@ test.beforeEach(async ({ page }) => {
     await testSetup.awaitST({ page });
     mira = JSON.parse(await createCharacter(page, 'Mira', GREETING)).character;
     await connectLlamaCpp(page, mock.url, { streaming: true });
-    await pick(page, /New chat with/, 'Mira');
+    await pick(page, /Start with/, 'Mira');
     await expect(chatOf(page).last).toContainText(GREETING);
 });
 
@@ -172,9 +172,17 @@ test('a long chat can be scrolled up from its end, and stays there while a reply
         const { newUi } = await import('/scripts/new-ui-page.js');
         // @ts-ignore
         const headers = stTest.context().getRequestHeaders();
-        const answer = await fetch('/api/ui/chats.of', { method: 'POST', headers, body: JSON.stringify({ character, limit: 1 }) });
-        const [{ history, at }] = (await answer.json()).value.chats;
-        const lines = Array.from({ length: 80 }, (_, i) => ({ text: Array(i % 7 + 1).fill(`Line ${i}.`).join('\n\n') }));
+        const answer = await fetch('/api/ui/states.of', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ character, limit: 1 }),
+        });
+        const [{ history, at }] = (await answer.json()).value.states;
+        const lines = Array.from({ length: 80 }, (_, i) => ({
+            text: Array((i % 7) + 1)
+                .fill(`Line ${i}.`)
+                .join('\n\n'),
+        }));
         const added = await act(newUi().tabs.chatSession(), 'messages.add', { history, after: at, messages: lines });
         if (!added.ok) throw new Error(added.error);
     }, mira);
@@ -201,7 +209,7 @@ test('each tab is in its own chat, and the last point with a character is found 
     await page.keyboard.type('Unsent to Mira');
 
     await newTabButton(page).click();
-    await pick(page, /New chat with/, 'Oren');
+    await pick(page, /Start with/, 'Oren');
     await expect(messages).toHaveCount(1);
     await expect(messages.last()).toContainText('Oren nods.');
     await expect(box).toHaveText('Write a message');

@@ -66,10 +66,13 @@ export async function buildStandardUser({ directories, store, handle = 'u' }) {
      * @param {any[]} messages
      */
     const storeConversation = async ({ tree, avatars, actor }, messages) => {
-        const line = (await spoken(store, { avatars }, messages)).map(({ swipes, swipe_id: selected = 0, ...message }) => ({
-            contents: (swipes ?? [message.mes]).map((/** @type {string} */ mes) => ({ ...message, mes })), selected,
-        }));
-        const { node_ids: made } = ok(await chats.importChat({ tree, name: null, messages: line, actor, bookmark: false }));
+        const line = (await spoken(store, { avatars }, messages)).map(
+            ({ swipes, swipe_id: selected = 0, ...message }) => ({
+                contents: (swipes ?? [message.mes]).map((/** @type {string} */ mes) => ({ ...message, mes })),
+                selected,
+            }),
+        );
+        const { node_ids: made } = ok(await chats.importLine({ tree, name: null, messages: line, actor }));
         ok(await chats.goTo({ tree, node_id: made.at(-1) ?? null, actor }));
         return made;
     };
@@ -95,8 +98,13 @@ export async function buildStandardUser({ directories, store, handle = 'u' }) {
     ok(await chats.hold({ tree, at: start, set: { unnamed: true }, actor }));
     ok(await chats.goTo({ tree, node_id: line[3], actor }));
     ok(await chats.goTo({ tree, node_id: sent[1], actor }));
-    for (const name of ['Alice - 2024-05-01@10h00m00s', 'Alice - 2024-05-01@10h00m00s - Branch #1', 'Odd name', 'Odd name']) {
-        ok(await chats.createBookmark({ tree, node_id: sent[1], name, suggested: true, actor }));
+    for (const name of [
+        'Alice - 2024-05-01@10h00m00s',
+        'Alice - 2024-05-01@10h00m00s - Branch #1',
+        'Odd name',
+        'Odd name',
+    ]) {
+        ok(await chats.createBookmark({ tree, node_id: sent[1], name, actor }));
     }
 
     const bob = await begin('Bob.png');

@@ -10,7 +10,7 @@ const levels: PresentLevel[] = [
     { level: 'user', name: null },
     { level: 'preset:placed', name: data('Placed'), on: true },
     { level: 'device', name: data('Firefox') },
-    { level: 'chat', name: null },
+    { level: 'here', name: null },
 ];
 
 test('makes a stop of each level but presets, each standing for the presets just broader than it', () => {
@@ -19,11 +19,11 @@ test('makes a stop of each level but presets, each standing for the presets just
         ['default'],
         ['preset:off', 'preset:gemma', 'user'],
         ['preset:placed', 'device'],
-        ['chat'],
+        ['here'],
     ]);
     expect(stopIndexOf(stops, 'preset:placed')).toBe(2);
     expect(stopsOf([...levels, { level: 'preset:last', name: null, on: true }]).at(-1)?.segment).toEqual([
-        'chat',
+        'here',
         'preset:last',
     ]);
 });
@@ -31,7 +31,7 @@ test('makes a stop of each level but presets, each standing for the presets just
 test("selects from a stop's broadest level to a stop's own level, either order", () => {
     const stops = stopsOf(levels);
     expect(rangeOfStops(stops, 0, 1)).toEqual({ from: 'default', to: 'user' });
-    expect(rangeOfStops(stops, 3, 1)).toEqual({ from: 'preset:off', to: 'chat' });
+    expect(rangeOfStops(stops, 3, 1)).toEqual({ from: 'preset:off', to: 'here' });
     expect(rangeOfStops(stops, 0, 9)).toBeNull();
 });
 
@@ -42,7 +42,7 @@ test('moves a narrow end on a preset to the stop standing for it', () => {
 
 test("shows a preset's value at the level switching it on, through presets switching presets", () => {
     const switches = { 'preset:gemma': 'user', 'preset:inner': 'preset:gemma', 'preset:a': 'preset:b' } as const;
-    expect(shownSourceOf('chat', switches)).toEqual({ level: 'chat', preset: null });
+    expect(shownSourceOf('here', switches)).toEqual({ level: 'here', preset: null });
     expect(shownSourceOf('preset:gemma', switches)).toEqual({ level: 'user', preset: 'preset:gemma' });
     expect(shownSourceOf('preset:inner', switches)).toEqual({ level: 'user', preset: 'preset:inner' });
     expect(shownSourceOf('preset:a', { ...switches, 'preset:b': 'preset:a' })).toEqual({

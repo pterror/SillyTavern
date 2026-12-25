@@ -182,7 +182,7 @@ test('a deleted message comes back by Undo, with the tab where it was', async ()
     const { host, did, article } = mount(LINE);
     use(article(1), 'Delete');
     await vi.waitFor(() => theOne(host, 'button', 'Undo'));
-    expect(did).toContainEqual(['messages.delete', { history: '1', message: 'b', what: 'range' }]);
+    expect(did).toContainEqual(['messages.delete', { history: '1', message: 'b', what: 'range', how: 'beside' }]);
     use(host, 'Undo');
     await vi.waitFor(() => expect(byRole(host, 'button', 'Undo')).toEqual([]));
     expect(did.slice(-2)).toEqual([

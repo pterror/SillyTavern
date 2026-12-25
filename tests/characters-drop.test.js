@@ -56,7 +56,7 @@ async function cardPng(name) {
 /** @param {string[]} avatars */
 const toBin = async avatar => {
     const id = BigInt(await (await import('./converted-user.fixture.js')).characterIn(user.store, avatar));
-    await (await import('../src/bin.js')).deleteCharacters(user.store, user.directories, [id], { actor: { user: 'u', session: null } });
+    await (await import('../src/bin.js')).deleteCharacters(user.store, user.directories, [id], { along: {}, actor: { user: 'u', session: null } });
 };
 
 const present = async avatars => (await user.store.lib.ids(codes.TYPE.character, avatars)).map(id => id !== null);

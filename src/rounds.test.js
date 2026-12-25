@@ -416,38 +416,66 @@ test('automatic replies go on by themselves until the user stops one', async () 
     const session = newSessionKey();
     await seedMessages(store, owner, null, [{ name: 'Tester', is_user: true, mes: 'Talk.', send_date: 1, extra: {} }], { session });
     const tree = /** @type {bigint} */ (await treeOf(store, owner));
-    startAutomatic({ user: { handle: 'u', directories: /** @type {any} */ (directories) }, session, device: null, tree }, generateTurn, () => assert.fail('it was stopped, not ended'));
+    startAutomatic(
+        { user: { handle: 'u', directories: /** @type {any} */ (directories) }, session, device: null, tree, at: null },
+        generateTurn,
+        () => assert.fail('it was stopped, not ended'),
+    );
     (await nextAsked()).answer('Ada speaks.');
     (await nextAsked()).answer('Bo speaks.');
     (await nextAsked()).answer('Ada again.');
     await nextAsked();
     const [round] = runningRounds('u');
     assert.equal(round.session, session);
-    assert.equal(isAutomatic(session, tree), true);
+    assert.equal(await isAutomatic(store.chats, session), true);
     await stopRound(round.id, 'u');
     await round.done;
-    assert.equal(isAutomatic(session, tree), false);
-    assert.deepEqual((await sessionPath(store, owner, session)).map(message => message.mes), ['Talk.', 'Ada speaks.', 'Bo speaks.', 'Ada again.']);
+    assert.equal(await isAutomatic(store.chats, session), false);
+    assert.deepEqual(
+        (await sessionPath(store, owner, session)).map((message) => message.mes),
+        ['Talk.', 'Ada speaks.', 'Bo speaks.', 'Ada again.'],
+    );
 });
 
 test('automatic replies end after one fails, and wait while the tab is elsewhere', async () => {
     const owner = await newChat({ members: ['Ada', 'Bo'], delay: 0 });
     const session = newSessionKey();
-    await seedMessages(store, owner, null, [{ name: 'Tester', is_user: true, mes: 'Talk.', send_date: 1, extra: {} }], { session });
+    const [talk] = await seedMessages(
+        store,
+        owner,
+        null,
+        [{ name: 'Tester', is_user: true, mes: 'Talk.', send_date: 1, extra: {} }],
+        { session },
+    );
     const tree = /** @type {bigint} */ (await treeOf(store, owner));
-    const automatic = { user: { handle: 'u', directories: /** @type {any} */ (directories) }, session, device: null, tree };
+    const automatic = {
+        user: { handle: 'u', directories: /** @type {any} */ (directories) },
+        session,
+        device: null,
+        tree,
+        at: (await store.chats.messageIds([talk]))[0],
+    };
     let asks = 0;
     await new Promise(resolve => startAutomatic(automatic, async (_request, response) => {
         asks++;
         response.status(500).send({ error: { message: 'No.' } });
     }, () => resolve(undefined)));
     assert.equal(asks, 1);
-    assert.equal(isAutomatic(session, tree), false);
+    assert.equal(await isAutomatic(store.chats, session), false);
 
-    const elsewhere = await newChat();
-    await seedMessages(store, elsewhere, null, [{ name: 'Tester', is_user: true, mes: 'Here.', send_date: 1, extra: {} }], { session });
-    startAutomatic(automatic, async () => void asks++, () => {});
-    await new Promise(resolve => setTimeout(resolve, 1500));
+    await seedMessages(
+        store,
+        owner,
+        null,
+        [{ name: 'Tester', is_user: true, mes: 'Another line from the same start.', send_date: 1, extra: {} }],
+        { session },
+    );
+    startAutomatic(
+        automatic,
+        async () => void asks++,
+        () => {},
+    );
+    await new Promise((resolve) => setTimeout(resolve, 1500));
     stopAutomatic(session);
     assert.equal(asks, 1);
 });

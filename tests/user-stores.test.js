@@ -122,7 +122,7 @@ describe('userStore', () => {
         const actor = { user: 'u', session: null };
         expect((await s.chats.hold({ tree, at: null, set: { unnamed: true }, actor })).ok).toBe(true);
         expect((await s.chats.stateAt({ tree, at: null })).state).toMatchObject({ unnamed: true });
-        expect(await s.chats.deleteTree({ tree, actor })).toEqual({ ok: true, item: { entity: party.id } });
+        expect(await s.chats.deleteStart({ tree, actor })).toEqual({ ok: true, item: { entity: party.id } });
         expect((await listed({ histories: true })).map((/** @type {any} */ r) => r.id)).not.toContain(party.id);
         expect((await s.lib.changes(after.seq, 1000)).changes).toContainEqual({ id: party.id, type: 'history', op: 'delete' });
         await stores.resumeStoreWork([{ root }]);

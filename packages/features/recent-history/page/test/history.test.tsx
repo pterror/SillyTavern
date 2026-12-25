@@ -8,7 +8,7 @@ import { TabProvider } from '@st/page/context';
 import type { Chat } from '@st/protocol';
 import { data } from '@st/protocol/test-data';
 import { VIEW } from '../../protocol.ts';
-import type { Entry, ListView, Message } from '../../protocol.ts';
+import type { Entry, ListView, Message, Of } from '../../protocol.ts';
 import { RecentHistory } from '../RecentHistory.tsx';
 
 const cleanups: (() => void)[] = [];
@@ -33,8 +33,8 @@ const entry = (id: string, said: string, others = 0): Entry => ({
     id,
     chat,
     message: message(`n-${id}`, said),
-    bookmark: null,
-    label: null,
+    bookmarks: [],
+    current: id === 'a',
     split: others === 0 ? null : { number: 3 },
     others,
 });
@@ -46,8 +46,13 @@ function mount(first: ListView) {
         send: async (type, payload) => {
             sent.push({ type, payload });
             if (type === 'recentHistory.expand')
-                setView({ ...view(), leaves: { b: { messages: [message('n-b2', 'other end')], more: false } } });
-            if (type === 'recentHistory.open') setView({ ...view(), of: (payload as { of: 'chat' | 'all' }).of });
+                setView({
+                    ...view(),
+                    ends: {
+                        b: { states: [{ chat, message: message('n-b2', 'other end'), bookmarks: [] }], more: false },
+                    },
+                });
+            if (type === 'recentHistory.open') setView({ ...view(), of: (payload as { of: Of }).of });
             return { ok: true };
         },
         view: <T,>(key: string) => (key === VIEW ? view : () => undefined) as unknown as () => T | undefined,
@@ -58,7 +63,7 @@ function mount(first: ListView) {
         reread: async () => {},
         version: () => 0,
     };
-    const went: [string, string][] = [];
+    const went: [string, string | null][] = [];
     const host = document.createElement('div');
     document.body.append(host);
     const dispose = render(
@@ -96,19 +101,19 @@ function mount(first: ListView) {
 }
 
 const LIST: ListView = {
-    of: 'chat',
+    of: 'line',
     pinned: [],
     entries: [entry('a', 'now here'), entry('b', 'branched', 1)],
-    leaves: {},
+    ends: {},
     more: false,
     bound: true,
     chatOpen: true,
 };
 
-test('lists the chat’s lines in a treegrid under This chat / All chats tabs, the current one marked Now', () => {
+test('lists where one can go on from here, the current state marked Now', () => {
     const { host } = mount(LIST);
-    expect(byRole(host, 'tab').map(nameOf)).toEqual(['This chat', 'All chats']);
-    const grid = theOne(host, 'treegrid', 'This chat');
+    expect(byRole(host, 'tab').map(nameOf)).toEqual(['From here', 'Everything']);
+    const grid = theOne(host, 'treegrid', 'From here');
     const rows = byRole(grid, 'row');
     expect(rows.map((row) => row.querySelector('[data-part=title]')?.textContent)).toEqual([
         'Now',
@@ -120,7 +125,7 @@ test('lists the chat’s lines in a treegrid under This chat / All chats tabs, t
 
 test('opens a line by Enter, and expands an entry into its other endings by Right', async () => {
     const { host, sent, went } = mount(LIST);
-    const grid = theOne(host, 'treegrid', 'This chat');
+    const grid = theOne(host, 'treegrid', 'From here');
     grid.focus();
     press(grid, 'ArrowDown');
     press(grid, 'Enter');
@@ -132,10 +137,10 @@ test('opens a line by Enter, and expands an entry into its other endings by Righ
     await vi.waitFor(() => expect(byRole(grid, 'row').at(-1)!.textContent).toContain('other end'));
 });
 
-test('switches to All chats, naming each line’s chat', async () => {
+test('switches to everything, saying who is there in each', async () => {
     const { host, sent } = mount(LIST);
-    press(theOne(host, 'tab', 'This chat'), 'ArrowRight');
+    press(theOne(host, 'tab', 'From here'), 'ArrowRight');
     await vi.waitFor(() => expect(sent).toContainEqual({ type: 'recentHistory.open', payload: { of: 'all' } }));
-    const grid = await vi.waitFor(() => theOne(host, 'treegrid', 'All chats'));
+    const grid = await vi.waitFor(() => theOne(host, 'treegrid', 'Everything'));
     expect(byRole(grid, 'row')[0]!.querySelector('[data-part=title]')?.textContent).toBe('Ivy · Now');
 });

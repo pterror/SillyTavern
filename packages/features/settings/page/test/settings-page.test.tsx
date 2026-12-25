@@ -59,7 +59,7 @@ function viewOfSettings(over: Partial<SettingsView> = {}): SettingsView {
             { level: 'preset:p1', name: data('Warm'), on: true },
             { level: 'user', name: null },
             { level: 'device', name: data('Firefox on Linux') },
-            { level: 'chat', name: null },
+            { level: 'here', name: null },
             { level: 'tab', name: null },
         ],
         range: { from: 'default', to: 'user' },
