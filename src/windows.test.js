@@ -123,7 +123,7 @@ test('closing chat tab deletes its session; places stay in recent history', asyn
     await open(home);
     const chat = (await list(home)).tabs.find(tab => tab.kind === 'chat');
     await send(chat.session, ['kept']);
-    const entries = async () => (await recentHistoryPorts.entries(context(home), 'all', null, 50))?.entries.map(e => e.message.text);
+    const entries = async () => (await recentHistoryPorts.entries(context(home), { of: 'all', search: '', character: null }, null, 50))?.entries.map(e => e.message.text);
     assert.deepEqual(await entries(), ['kept']);
 
     assert.equal('rejected' in await act(home, 'tabs.close', { id: chat.id }), false);
