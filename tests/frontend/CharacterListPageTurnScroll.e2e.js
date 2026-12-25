@@ -55,7 +55,12 @@ test('characters page: a page turn from one end of .characters-page-rows scrolls
     await expect.poll(() => firstName(page)).not.toBe(second);
     await expect.poll(async () => { const s = await scroll(page); return s.top === s.max; }).toBe(true);
 
-    await scrollTo(page, 50);
+    // While the page is still being laid out, the list undoes scrolls.
+    await expect.poll(async () => {
+        const before = (await scroll(page)).top;
+        await scrollTo(page, 50);
+        return before;
+    }).toBe(50);
     const first = await firstName(page);
     await page.locator('.characters-page-pagination .paginationjs-next').click();
     await expect.poll(() => firstName(page)).not.toBe(first);
