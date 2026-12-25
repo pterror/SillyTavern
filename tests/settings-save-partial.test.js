@@ -65,24 +65,6 @@ function readSettingsFile() {
 }
 
 describe('POST /api/settings/save-partial', () => {
-    test('returns text_counts for the shown texts, the saved sysprompt included', async () => {
-        const { textCountKey } = await import('../public/scripts/text-count-key.js');
-        const connection = { main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'ooba', server_urls: { ooba: '' } } };
-        const countsAfterSave = async (/** @type {Record<string, any>} */ keys) => {
-            const response = await postPartialSave(keys);
-            expect(response.status).toBe(200);
-            return (await response.json()).text_counts.counts;
-        };
-        writeSettingsFile({ ...connection });
-        const defaults = Object.keys(await countsAfterSave({ power_user: { tokenizer: 'gpt2', sysprompt: { content: '' } } }));
-        writeSettingsFile({ ...connection, power_user: { tokenizer: 'gpt2', sysprompt: { content: 'Be brief.' } } });
-
-        const counts = await countsAfterSave({ power_user: { tokenizer: 'gpt2', sysprompt: { content: 'Be very brief.' } } });
-
-        expect(Object.keys(counts).sort()).toEqual([...defaults, textCountKey('Be very brief.')].sort());
-        expect(Object.values(counts).every(count => Number.isInteger(count) && count > 0)).toBe(true);
-    });
-
     test('merges the sent keys into existing content, leaving other keys untouched', async () => {
         writeSettingsFile({ power_user: { theme: 'dark' }, extension_settings: { foo: 1 }, unrelated: 'kept' });
 
@@ -276,5 +258,31 @@ describe('POST /api/settings/save-partial dotted-path keys', () => {
         expect(readSettingsFile()).toEqual({
             power_user: { theme: 'dark', font_scale: 2, shadow_width: 5 },
         });
+    });
+});
+
+// Last: with a store, the settings are in it and no longer in files.
+describe('POST /api/settings/save-partial with a store', () => {
+    test('returns text_counts for the shown texts, the saved sysprompt included', async () => {
+        const { textCountKey } = await import('../public/scripts/text-count-key.js');
+        // The persona's description is counted, which is in the library.
+        const stores = await import('../src/user-stores.js');
+        const engineBinding = (await import('../engine/load.js')).loadEngine().binding;
+        stores.setStoreEngine(() => engineBinding);
+        const connection = { main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'ooba', server_urls: { ooba: '' } } };
+        const countsAfterSave = async (/** @type {Record<string, any>} */ keys) => {
+            const response = await postPartialSave(keys);
+            expect(response.status).toBe(200);
+            return (await response.json()).text_counts.counts;
+        };
+        writeSettingsFile({ ...connection });
+        const defaults = Object.keys(await countsAfterSave({ power_user: { tokenizer: 'gpt2', sysprompt: { content: '' } } }));
+        writeSettingsFile({ ...connection, power_user: { tokenizer: 'gpt2', sysprompt: { content: 'Be brief.' } } });
+
+        const counts = await countsAfterSave({ power_user: { tokenizer: 'gpt2', sysprompt: { content: 'Be very brief.' } } });
+
+        expect(Object.keys(counts).sort()).toEqual([...defaults, textCountKey('Be very brief.')].sort());
+        expect(Object.values(counts).every(count => Number.isInteger(count) && count > 0)).toBe(true);
+        await stores.closeUserStores();
     });
 });

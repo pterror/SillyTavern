@@ -901,7 +901,10 @@
                                     </div>
                                 </div>
                                 <div class="range-block m-b-1">
-                                    <div id="completion_prompt_manager"></div>
+                                    <div id="prompt_layout_open" class="menu_button menu_button_icon">
+                                        <i class="fa-solid fa-list-ol"></i>
+                                        <span data-i18n="Prompts">Prompts</span>
+                                    </div>
                                 </div>
                             </div><!-- end of OpenAI settings-->
                         </div>
@@ -954,38 +957,6 @@
                                 </div>
                             </h4>
                             <div>
-                                <div data-cc-null>
-                                    <small data-i18n="Story String">Story String</small>
-                                </div>
-                                <div class="flex-container flexFlowColumn" data-cc-null>
-                                    <div id="context_story_string_position_block">
-                                        <label for="context_story_string_position">
-                                            <small data-i18n="Position:">Position:</small>
-                                        </label>
-                                        <select id="context_story_string_position" class="text_pole">
-                                            <option value="in_prompt" data-i18n="Default (top of context)">Default (top of context)</option>
-                                            <option value="in_chat" data-i18n="In-chat @ Depth">In-chat @ Depth</option>
-                                        </select>
-                                    </div>
-                                    <div id="context_story_string_inject_settings" class="flex-container">
-                                        <div class="flex1">
-                                            <label for="context_story_string_depth">
-                                                <small data-i18n="Depth:">Depth:</small>
-                                            </label>
-                                            <input type="number" id="context_story_string_depth" class="text_pole" min="0" max="">
-                                        </div>
-                                        <div class="flex1">
-                                            <label for="context_story_string_role">
-                                                <small data-i18n="Role:">Role:</small>
-                                            </label>
-                                            <select id="context_story_string_role" class="text_pole">
-                                                <option data-i18n="System" value="system">System</option>
-                                                <option data-i18n="User" value="user">User</option>
-                                                <option data-i18n="Assistant" value="assistant">Assistant</option>
-                                            </select>
-                                        </div>
-                                    </div>
-                                </div>
                                 <div class="flex-container" data-cc-null>
                                     <div class="flex1">
                                         <label for="context_example_separator">

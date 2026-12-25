@@ -11,7 +11,7 @@ const { exampleBlocks } = await import('../example-blocks.js');
 const { notesInPrompt } = await import('../notes.js');
 const { substituteNames } = await import('../name-substitution.js');
 const { filledChat } = await import('../message-scope.js');
-const { promptsWithDefaults, promptOrderWithDefault, withSystemPrompt } = await import('../../public/scripts/prompt-manager-defaults.js');
+const { PROMPT_LAYOUT } = await import('../../public/scripts/settings.js');
 
 const chat = [
     { name: 'Aria', mes: 'Hello there!', is_user: false },
@@ -33,8 +33,8 @@ const page = {
 const lore = { before: ['Before lore one.', 'Before lore two.'], after: ['After lore.'], anBefore: ['Top of note.'], anAfter: ['Bottom of note.'], depth: [{ depth: 1, role: 0, entries: ['Depth lore.'] }] };
 // Upstream's default chat completion main prompt; the expected outputs below assume it.
 const SYSTEM_PROMPT = { enabled: true, content: 'Write {{char}}\'s next reply in a fictional chat between {{group}} and {{user}}.', post_history: '' };
-const defaultPrompts = () => withSystemPrompt(structuredClone(promptsWithDefaults(undefined)), SYSTEM_PROMPT);
-const defaultOrder = () => structuredClone(promptOrderWithDefault(undefined));
+/** @type {import('@st/settings/prompt-layout').LayoutSection[]} */
+const LAYOUT = PROMPT_LAYOUT.schema.default;
 
 /**
  * @param {Record<string, any>} c
@@ -56,9 +56,9 @@ function input(c) {
     });
     return {
         charDescription: 'Aria is a ranger.', charPersonality: 'brave', scenario: 'Dawn.',
-        systemPromptOverride: '', jailbreakPromptOverride: '', personaDescription: '', personaDescriptionPosition: 0,
+        sysprompt: SYSTEM_PROMPT, personaDescription: '',
         worldInfoBeforeEntries: c.lore ? lore.before : [], worldInfoAfterEntries: c.lore ? lore.after : [], entries,
-        wiFormat: '{{worldInfo}}', bias: '', type, cyclePrompt: c.cyclePrompt ?? '',
+        bias: '', type, cyclePrompt: c.cyclePrompt ?? '',
         messages: buildChatCompletionMessages(chatForMessages, { severalPresent, name1: 'User', namesBehavior, currentApi: 'openai', currentModel: 'gpt' }),
         messageExamples: buildChatCompletionMessageExamples(
             exampleBlocks('<START>\nUser: Hi.\nAria: Welcome.\n<START>\nUser: Who?\nAria: Aria.', [], { macroContext }),
@@ -68,7 +68,7 @@ function input(c) {
         tokenHandler: new TokenHandler(async (m) => JSON.stringify(m).length), maxContext: c.maxContext ?? 100000, maxTokens: 300,
         squashSystemMessages: Boolean(c.squash),
         groupNudgePrompt: '[Write the next reply only as {{char}}.]', impersonationPrompt: '',
-        prompts: c.prompts ?? defaultPrompts(), promptOrder: defaultOrder(), macroContext,
+        layout: c.layout ?? LAYOUT, macroContext,
         mainApi: 'openai', settings: c.settings ?? { chat_completion_source: 'openai' }, model: 'gpt',
         canUseToolsOverride: c.tools, includeSignatureOverride: c.tools ? false : undefined,
         continuePrefill: Boolean(c.continuePrefill), namesInCompletion: namesBehavior === 'completion',
@@ -85,15 +85,15 @@ const CASES = {
     'continue prefill claude': { type: 'continue', chat: chatEndsAssistant, cyclePrompt: 'x', continuePrefill: true },
     'note in chat with lore': { note: 'chat', lore: true },
     'absolute prompts': {
-        prompts: [...defaultPrompts(),
-            { identifier: 'abs1', name: 'A1', role: 'system', content: 'Absolute one.', injection_position: 'absolute', injection_depth: 1, injection_order: 100, system_prompt: false },
-            { identifier: 'abs2', name: 'A2', role: 'user', content: 'Absolute two.', injection_position: 'absolute', injection_depth: 1, injection_order: 50, system_prompt: false },
-            { identifier: 'abs3', name: 'A3', role: 'system', content: 'Absolute three.', injection_position: 'absolute', injection_depth: 0, injection_order: 200, system_prompt: false },
-            { identifier: 'rel1', name: 'R1', role: 'user', content: 'Relative for {{char}}.', system_prompt: false, injection_trigger: ['normal'] }],
-        order: (o) => { o.push({ identifier: 'abs1', enabled: true }, { identifier: 'abs2', enabled: true }, { identifier: 'abs3', enabled: true }); o.splice(2, 0, { identifier: 'rel1', enabled: true }); },
+        layout: [...LAYOUT.slice(0, 4),
+            { id: 'rel1', name: 'R1', role: 'user', text: 'Relative for {{char}}.', when: { types: ['normal'] } },
+            ...LAYOUT.slice(4),
+            { id: 'abs1', name: 'A1', text: 'Absolute one.', parent: 'chat_history', at: { fromEnd: 1 } },
+            { id: 'abs2', name: 'A2', role: 'user', text: 'Absolute two.', parent: 'chat_history', at: { fromEnd: 1 }, order: 50 },
+            { id: 'abs3', name: 'A3', text: 'Absolute three.', parent: 'chat_history', at: { fromEnd: 0 }, order: 200 }],
         page,
     },
-    'absolute main': { prompts: defaultPrompts().map(p => p.identifier === 'system_prompt' ? { ...p, injection_position: 'absolute', injection_depth: 2, injection_order: 100 } : p), page },
+    'absolute main': { layout: LAYOUT.map((section, i) => (i < 3 ? { ...section, parent: 'chat_history', at: { fromEnd: 2 } } : section)), page },
     'tool calls': {
         chat: [...chat.slice(0, 3), { name: 'Aria', mes: 'calling', is_user: false, is_system: true, extra: { tool_invocations: [{ id: 't1', name: 'look', parameters: '{}', result: 'Seen.' }, { id: 't2', name: 'listen', parameters: '{}', result: '' }] } }, chat[3]],
         settings: { chat_completion_source: 'openai', function_calling: true }, tools: true,
@@ -247,7 +247,7 @@ const EXPECTED = {
         ['assistant', 'Hello there!'],
         ['user', 'Tell me about Aria.'],
         ['assistant', 'Page at two as assistant.'],
-        ['system', 'Summary text.\nPage before.\nPage before two.\nWrite Aria\'s next reply in a fictional chat between Aria and User.\nPage after.\nVector memory.'],
+        ['system', 'Page before two.\nPage before.\nSummary text.\nWrite Aria\'s next reply in a fictional chat between Aria and User.\nVector memory.\nPage after.'],
         ['assistant', 'They are old and quiet.'],
         ['user', 'Page at one as user.'],
         ['user', 'Any danger?'],
@@ -348,18 +348,9 @@ function compact(messages) {
     return messages.map(({ role, content, ...rest }) => (Object.keys(rest).length ? [role, content ?? null, rest] : [role, content ?? null]));
 }
 
-/**
- * @param {Record<string, any>} c
- */
-function withOrder(c) {
-    const built = input(c);
-    if (c.order) c.order(built.promptOrder);
-    return built;
-}
-
 for (const [name, c] of Object.entries(CASES)) {
     test(`builds the chat completion prompt for ${name}`, async () => {
-        assert.deepEqual(compact((await buildChatCompletionPrompt(withOrder(c))).chat), EXPECTED[name]);
+        assert.deepEqual(compact((await buildChatCompletionPrompt(input(c))).chat), EXPECTED[name]);
     });
 }
 
@@ -381,7 +372,7 @@ test('fills history before example dialogue over the budget', async () => {
 test('itemizes each part once in prompt order', async () => {
     const { itemize } = await buildChatCompletionPrompt(input({ note: 'chat', lore: true }));
     const itemized = await /** @type {any} */ (itemize)();
-    assert.deepEqual(itemized.parts.map(p => p.part), ['main', 'world_info', 'description', 'personality', 'scenario', 'chat_start', 'examples', 'chat_history', 'injections']);
+    assert.deepEqual(itemized.parts.map(p => p.part), ['system_prompt', 'world_info', 'description', 'personality', 'scenario', 'chat_start', 'examples', 'chat_history', 'injections']);
     assert.equal(itemized.messages_count, 4);
     assert.equal(itemized.examples_count, 2);
     assert.equal(itemized.total, itemized.parts.reduce((sum, p) => sum + p.tokens, 0));

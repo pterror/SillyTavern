@@ -131,8 +131,7 @@ export type Source =
 
 // Settings whose value only a dedicated editor can change.
 export type Editor =
-    | 'prompts'
-    | 'prompt-order'
+    | 'prompt-layout'
     | 'sampler-order'
     | 'sampler-select'
     | 'logit-bias'

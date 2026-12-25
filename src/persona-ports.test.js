@@ -3,10 +3,9 @@ import { afterAll, test } from 'bun:test';
 
 import { emptyUser } from '../tests/converted-user.fixture.js';
 import { PERSONA_DESCRIPTION_DEPTH, PERSONA_DESCRIPTION_POSITION } from '../packages/features/personas/settings.js';
-import { personaIn, personaOf } from './persona-records.js';
+import { personaOf } from './persona-records.js';
 import { personaPorts } from './persona-ports.js';
 import { deleteCharacters } from './bin.js';
-import { singles } from './settings-cascade.js';
 import { openSettingsDocument } from './settings-document.js';
 import { writePlace } from './settings-places.js';
 
@@ -46,12 +45,9 @@ test('personas backed up are restored elsewhere once, with what they state', asy
     assert.equal(await ports.restore(as(other, 'o'), { name: 'no backup' }), null);
 });
 
-test('the character the user plays is found by what the tab states', async () => {
+test('a persona is read until it is gone', async () => {
     assert.deepEqual(await personaOf(lib, ann), { id: ann, name: 'Ann', avatar: 'Ann.png', description: 'Ann, described' });
     assert.equal(await personaOf(lib, 99999n), null);
-    const played = { places: [{ level: 'tab', statements: singles({ persona: String(ann) }) }] };
-    assert.equal((await personaIn(user.directories, played))?.id, ann);
     await deleteCharacters(user.store, user.directories, [ann], { actor: { user: 'u' } });
     assert.equal(await personaOf(lib, ann), null);
-    assert.equal(await personaIn(user.directories, played), null);
 });

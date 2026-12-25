@@ -67,11 +67,11 @@ export type PresetsView = {
 };
 
 // Upstream file kinds handled here: the parts of a master import/export file (instruct, context, system prompt and
-// reasoning templates, text completion preset), plus a theme.
-export const UPSTREAM_KINDS = ['instruct', 'context', 'sysprompt', 'reasoning', 'preset', 'theme'] as const;
+// reasoning templates, text completion preset), a theme and a chat completion preset.
+export const UPSTREAM_KINDS = ['instruct', 'context', 'sysprompt', 'reasoning', 'preset', 'theme', 'openai'] as const;
 export type UpstreamKind = (typeof UPSTREAM_KINDS)[number];
-// The kinds that are only imported: chat completion, NovelAI and KoboldAI presets.
-export const IMPORT_KINDS = [...UPSTREAM_KINDS, 'openai', 'novel', 'kobold'] as const;
+// The kinds that are only imported: NovelAI and KoboldAI presets.
+export const IMPORT_KINDS = [...UPSTREAM_KINDS, 'novel', 'kobold'] as const;
 export type ImportKind = (typeof IMPORT_KINDS)[number];
 
 const name = v.pipe(v.string(), v.trim(), v.minLength(1));
@@ -93,7 +93,8 @@ export const actions = {
         file: v.record(v.string(), v.unknown()),
         on: v.optional(v.boolean()),
     }),
-    // Outcome: one upstream file per kind, with settings as the tab's range resolves them (`exportedFiles`).
+    // Outcome: one upstream file per kind, with settings as the tab's range resolves them (`exportedFiles`), and what
+    // the files can't say (`importWarnings`).
     'presets.upstream.export': v.object({ kinds: v.array(v.picklist(UPSTREAM_KINDS)) }),
 } satisfies ActionSchemas;
 

@@ -500,17 +500,10 @@ test('LevelSettings draws what a level states, changed and removed there, and ad
     );
 });
 
-test('says what the context template in use has no place for', () => {
-    const TEXT = {
-        main: 'textgenerationwebui',
-        source: '',
-        textgen: 'llamacpp',
-        backend: 'llamacpp',
-        mode: '',
-    } as const;
-    const shown = (view: SettingsView) => mount('formatting', view).host.textContent;
-    const said = shown(viewOfSettings({ api: TEXT, withoutPlace: ['world_info_before'] }));
-    expect(said).toContain('has no place for these');
+test('says what the prompt layout in use never sends', () => {
+    const shown = (view: SettingsView) => mount('prompts', view).host.textContent;
+    const said = shown(viewOfSettings({ withoutPlace: ['world_info_before'] }));
+    expect(said).toContain('never sent');
     expect(said).toContain('Lorebook entries before the character');
-    expect(shown(viewOfSettings({ api: TEXT }))).not.toContain('has no place for these');
+    expect(shown(viewOfSettings())).not.toContain('never sent');
 });

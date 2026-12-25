@@ -608,14 +608,6 @@ export const CHAT_IMPERSONATION_PROMPT = setting('chat/impersonation_prompt', {
     help: text`Sent when you ask the model to write your message.`,
     default: '[Write your next reply from the point of view of {{user}}, using the chat history so far as a guideline for the writing style of {{user}}. Don\'t write as {{char}} or system. Don\'t describe actions of {{char}}.]',
 });
-export const CHAT_WI_FORMAT = setting('chat/wi_format', {
-    label: text`Lorebook entries`,
-    control: prompt(),
-    tags: ['prompts', 'utility-prompts'],
-    mode: 'chat',
-    help: text`Wraps the active lorebook entries. {{worldInfo}} marks where they go.`,
-    default: '{{worldInfo}}',
-});
 export const CHAT_GROUP_NUDGE_PROMPT = setting('chat/group_nudge_prompt', {
     label: text`Group nudge`,
     control: prompt(),
@@ -1529,48 +1521,33 @@ export const CHAT_LOGIT_BIAS = setting('chat/logit_bias', {
     help: text`Makes chosen words more or less likely.`,
     default: [],
 });
-export const CHAT_PROMPTS = setting('chat/prompts', {
+// What a prompt is made of and in which order, for every API: packages/features/settings/prompt-layout.ts.
+export const PROMPT_LAYOUT = setting('prompt/layout', {
     label: text`Prompts`,
-    control: editor('prompts'),
+    control: editor('prompt-layout'),
     tags: ['prompts', 'prompt-list'],
-    mode: 'chat',
+    help: text`Sent in this order, whatever the connection.`,
     default: [
-        // Content comes from sysprompt/content and sysprompt/post_history (shared with text completion); these
-        // markers only set their position.
-        { name: 'System Prompt', system_prompt: true, role: 'system', identifier: 'system_prompt', marker: true },
-        { name: 'Auxiliary Prompt', system_prompt: true, role: 'system', content: '', identifier: 'auxiliary_prompt' },
-        { identifier: 'chat_examples', name: 'Chat Examples', system_prompt: true, marker: true },
+        { id: 'extension_prompts_before' },
+        { id: 'system_prompt' },
+        { id: 'extension_prompts_after' },
+        { id: 'world_info_before' },
+        { id: 'persona_description' },
+        { id: 'char_description' },
+        { id: 'char_personality' },
+        { id: 'scenario' },
         {
-            name: 'Post-History Instructions',
-            system_prompt: true,
-            role: 'system',
-            identifier: 'post_history_instructions',
-            marker: true,
+            id: 'enhance_definitions',
+            name: 'Enhance definitions',
+            text: 'If you have more knowledge of {{char}}, add to the character\'s lore and personality to enhance them but keep the Character Sheet\'s definitions absolute.',
+            enabled: false,
         },
-        { identifier: 'chat_history', name: 'Chat History', system_prompt: true, marker: true },
-        { identifier: 'world_info_after', name: 'World Info (after)', system_prompt: true, marker: true },
-        { identifier: 'world_info_before', name: 'World Info (before)', system_prompt: true, marker: true },
-        {
-            identifier: 'enhance_definitions',
-            role: 'system',
-            name: 'Enhance Definitions',
-            content:
-                'If you have more knowledge of {{char}}, add to the character\'s lore and personality to enhance them but keep the Character Sheet\'s definitions absolute.',
-            system_prompt: true,
-            marker: false,
-        },
-        { identifier: 'char_description', name: 'Char Description', system_prompt: true, marker: true },
-        { identifier: 'char_personality', name: 'Char Personality', system_prompt: true, marker: true },
-        { identifier: 'scenario', name: 'Scenario', system_prompt: true, marker: true },
-        { identifier: 'persona_description', name: 'Persona Description', system_prompt: true, marker: true },
+        { id: 'auxiliary_prompt', name: 'Auxiliary prompt', text: '' },
+        { id: 'world_info_after' },
+        { id: 'chat_examples' },
+        { id: 'chat_history' },
+        { id: 'post_history_instructions' },
     ],
-});
-export const CHAT_PROMPT_ORDER = setting('chat/prompt_order', {
-    label: text`Prompt order`,
-    control: editor('prompt-order'),
-    tags: ['prompts', 'prompt-list'],
-    mode: 'chat',
-    default: [],
 });
 export const TEXT_SAMPLER_ORDER = setting('text/sampler_order', {
     label: text`Sampler order`,
@@ -2208,127 +2185,6 @@ export const CONTEXT_SINGLE_LINE = setting('context/single_line', {
     control: toggle(),
     tags: ['formatting', 'context-template'],
     default: false,
-});
-export const CONTEXT_STORY_STRING_POSITION = setting('context/story_string_position', {
-    label: text`Story string position`,
-    control: choice([
-        option('in_prompt', text`At the top`),
-        option('in_chat', text`In the chat, at a depth`),
-    ]),
-    tags: ['formatting', 'context-template'],
-    default: 'in_prompt',
-});
-export const CONTEXT_STORY_STRING_DEPTH = setting('context/story_string_depth', {
-    label: text`Story string depth`,
-    control: number(0),
-    tags: ['formatting', 'context-template'],
-    unit: text`messages`,
-    default: 1,
-});
-export const CONTEXT_STORY_STRING_ROLE = setting('context/story_string_role', {
-    label: text`Story string role`,
-    control: choice([
-        option('system', text`System`),
-        option('user', text`User`),
-        option('assistant', text`Assistant`),
-    ]),
-    tags: ['formatting', 'context-template'],
-    default: 'system',
-});
-export const CONTEXT_PROMPTS = setting('context/prompts', {
-    label: text`Story string parts`,
-    control: editor('prompts'),
-    tags: ['formatting', 'context-template'],
-    default: [
-        {
-            identifier: 'extension_prompts_before',
-            name: 'Extension Prompts (before)',
-            marker: true,
-            prefix: '',
-            suffix: '\n',
-            when: { not: { empty: 'extension_prompts_before' } },
-        },
-        {
-            identifier: 'system_prompt',
-            name: 'System Prompt',
-            marker: true,
-            prefix: '',
-            suffix: '\n',
-            when: { not: { empty: 'system_prompt' } },
-        },
-        {
-            identifier: 'world_info_before',
-            name: 'World Info (before)',
-            marker: true,
-            prefix: '',
-            suffix: '\n',
-            when: { not: { empty: 'world_info_before' } },
-        },
-        {
-            identifier: 'char_description',
-            name: 'Char Description',
-            marker: true,
-            prefix: '',
-            suffix: '\n',
-            when: { not: { empty: 'char_description' } },
-        },
-        {
-            identifier: 'char_personality',
-            name: 'Char Personality',
-            marker: true,
-            prefix: '{{char}}\'s personality: ',
-            suffix: '\n',
-            when: { not: { empty: 'char_personality' } },
-        },
-        {
-            identifier: 'scenario',
-            name: 'Scenario',
-            marker: true,
-            prefix: 'Scenario: ',
-            suffix: '\n',
-            when: { not: { empty: 'scenario' } },
-        },
-        {
-            identifier: 'world_info_after',
-            name: 'World Info (after)',
-            marker: true,
-            prefix: '',
-            suffix: '\n',
-            when: { not: { empty: 'world_info_after' } },
-        },
-        {
-            identifier: 'persona_description',
-            name: 'Persona Description',
-            marker: true,
-            prefix: '',
-            suffix: '\n',
-            when: { not: { empty: 'persona_description' } },
-        },
-        {
-            identifier: 'extension_prompts_after',
-            name: 'Extension Prompts (after)',
-            marker: true,
-            prefix: '',
-            suffix: '\n',
-            when: { not: { empty: 'extension_prompts_after' } },
-        },
-    ],
-});
-export const CONTEXT_PROMPT_ORDER = setting('context/prompt_order', {
-    label: text`Story string order`,
-    control: editor('prompt-order'),
-    tags: ['formatting', 'context-template'],
-    default: [
-        { identifier: 'extension_prompts_before', enabled: true },
-        { identifier: 'system_prompt', enabled: true },
-        { identifier: 'world_info_before', enabled: true },
-        { identifier: 'char_description', enabled: true },
-        { identifier: 'char_personality', enabled: true },
-        { identifier: 'scenario', enabled: true },
-        { identifier: 'world_info_after', enabled: true },
-        { identifier: 'persona_description', enabled: true },
-        { identifier: 'extension_prompts_after', enabled: true },
-    ],
 });
 export const SYSPROMPT_CONTENT = setting('sysprompt/content', {
     label: text`System prompt`,

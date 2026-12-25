@@ -59,7 +59,10 @@ function world() {
             all = [...all.filter((p) => p.name !== name), preset(name, { ...file })];
             return { warnings: name === 'Lossy' ? ['part left out'] : [] };
         },
-        exportUpstream: async (_scope, kinds) => Object.fromEntries(kinds.map((kind) => [kind, { name: 'A' }])),
+        exportUpstream: async (_scope, kinds) => ({
+            files: Object.fromEntries(kinds.map((kind) => [kind, { name: 'A' }])),
+            warnings: ['a loss'],
+        }),
         isToken: (name) => name.startsWith('theme/'),
     };
     const feature = presetsFeature(ports);
@@ -147,7 +150,7 @@ test('exports the kinds asked for and changes nothing', async () => {
     const w = world();
     expect(await w.act('presets.upstream.export', { kinds: ['instruct', 'preset'] })).toEqual({
         changed: [],
-        outcome: { files: { instruct: { name: 'A' }, preset: { name: 'A' } } },
+        outcome: { files: { instruct: { name: 'A' }, preset: { name: 'A' } }, warnings: ['a loss'] },
     });
 });
 

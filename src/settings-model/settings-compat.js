@@ -7,11 +7,12 @@ import { THEME_FIELDS } from '../../public/scripts/theme-fields.js';
 import { ANY_SETTING, PRESET_LEVEL, changed, orderIdOf, readAlong, resolveField, singleOf, singles, singlesOf } from '../settings-cascade.js';
 import { pagePathsOf, schemaOf, settingAtPage, settingNames } from '../../public/scripts/setting-schemas.js';
 import { sectionsOf } from './upstream-files.js';
-import { CONVERTED_SETTINGS, choiceByName, valueFromUpstream } from '../../public/scripts/upstream-values.js';
+import { CONVERTED_SETTINGS, valueFromUpstream } from '../../public/scripts/upstream-values.js';
 import { sameColor } from '../../public/scripts/css-color.js';
 import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
 import { BIAS_SUFFIX, holdsSection, presetDraft, presetOf, presetsIn, sectionFile, switchStatement } from './presets.js';
-import { contextWithStoryPrompts, unconvertedWarnings, withoutUnchosenStory } from './story-string.js';
+import { storyWarnings } from './story-string.js';
+import { layoutOfContext, layoutOfMessages } from './upstream-layout.js';
 import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defaults.js';
 import { CONNECTION_TYPES, connectionOfPage, connectionPage, hasModes, modeOf, modelPathOf, secretKeyOfType, typeOfPickers } from '../../public/scripts/connection-settings.js';
 import { capabilitiesFromUpstream, capabilitiesToUpstream } from './capabilities.js';
@@ -20,9 +21,9 @@ import { tokenizerOf } from '../tokenizer-ids.js';
 import { personasFromUpstream } from './personas.js';
 import { regexPresetsFromUpstream, regexScriptsFromUpstream, regexScriptsToUpstream } from './regex.js';
 import { dataBankFromUpstream, dataBankToUpstream } from './user-data.js';
-import { FOLDED_CC_KEYS, foldUpstreamPrompts, foldedPrompts } from './merged-prompts.js';
+import { FOLDED_CC_KEYS, foldUpstreamPrompts } from './merged-prompts.js';
 import { WORLD_INFO_LAST_OPENED } from '../world-info/settings.js';
-import { CHAT_LOGIT_BIAS } from '../../public/scripts/settings.js';
+import { CHAT_LOGIT_BIAS, PROMPT_LAYOUT } from '../../public/scripts/settings.js';
 import {
     CONNECTION_BYPASS_STATUS_CHECK, CONNECTION_MINIMAX_ENDPOINT, CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_OPENROUTER_ALLOW_FALLBACKS,
     CONNECTION_OPENROUTER_PROVIDERS, CONNECTION_OPENROUTER_QUANTIZATIONS, CONNECTION_POLLINATIONS_ENDPOINT, CONNECTION_PROMPT_POST_PROCESSING,
@@ -198,7 +199,7 @@ function drop(object, path) {
 export function same(id, a, b) {
     if (a === b) return true;
     if (schemaOf(id)?.control?.kind === 'color' && typeof a === 'string' && typeof b === 'string') return sameColor(a, b);
-    return JSON.stringify(choiceByName(id, a)) === JSON.stringify(choiceByName(id, b));
+    return JSON.stringify(valueFromUpstream(id, a)) === JSON.stringify(valueFromUpstream(id, b));
 }
 
 /**
@@ -547,6 +548,51 @@ function textServerPresets(urls, backend, presets, newKey) {
 }
 
 /**
+ * Upstream has a prompt list for chat completion ('messages') and a story string for text completion ('text'). This one
+ * becomes the layout in use; the other, if it differs and somebody chose it, a preset that is switched off.
+ * @type {'messages' | 'text'}
+ */
+export const LAYOUT_IN_USE = 'messages';
+const LAYOUT_NAMES = Object.freeze({ messages: 'Prompts of chat completion', text: 'Prompts of text completion' });
+const LAYOUT_PATHS = Object.freeze([
+    'oai_settings.prompts', 'oai_settings.prompt_order', 'oai_settings.wi_format',
+    ...['story_string', 'story_string_position', 'story_string_depth', 'story_string_role', 'prompts', 'prompt_order'].map(key => `power_user.context.${key}`),
+]);
+
+/**
+ * Moves upstream's two prompt lists to the layout. Mutates `settings`.
+ * @param {Record<string, any>} settings
+ * @param {Presets} presets
+ * @param {(hint: string) => string} newKey
+ * @param {'messages' | 'text'} [inUse]
+ * @returns {{ drafts: EntityDraft[], warnings: string[] }}
+ */
+export function foldLayouts(settings, presets, newKey, inUse = LAYOUT_IN_USE) {
+    const oai = at(settings, 'oai_settings');
+    const context = at(settings, 'power_user.context');
+    const story = context && typeof context === 'object' ? layoutOfContext(context) : { layout: null, lost: [] };
+    const layouts = {
+        messages: ['prompts', 'prompt_order', 'wi_format'].some(key => Object.hasOwn(oai ?? {}, key)) ? layoutOfMessages(oai) : null,
+        text: story.layout,
+    };
+    for (const path of LAYOUT_PATHS) drop(settings, path);
+    const layout = layouts[inUse] ?? schemaOf(PROMPT_LAYOUT.name)?.default;
+    settings.prompt_layout = structuredClone(layout);
+
+    const other = inUse === 'messages' ? 'text' : 'messages';
+    const held = [layout, schemaOf(PROMPT_LAYOUT.name)?.default, ...presets.keys().map(key => presets.values(key)?.[PROMPT_LAYOUT.name])];
+    const unused = layouts[other];
+    /** @type {EntityDraft[]} */
+    const drafts = [];
+    if (unused !== null && !held.some(each => canonicalSame(each, unused))) {
+        let name = LAYOUT_NAMES[other];
+        for (let n = 2; presets.has(name); n++) name = `${LAYOUT_NAMES[other]} ${n}`;
+        drafts.push(presetDraft(newKey(`preset:layout:${other}`), name, singles({ [PROMPT_LAYOUT.name]: unused })));
+    }
+    return { drafts, warnings: storyWarnings('power_user.context', story.lost) };
+}
+
+/**
  * Imports upstream settings: migrates old shapes, turns connection profiles and other choices into presets, then
  * calls `modelOf`. For upstream data only.
  * @param {Record<string, any>} upstream
@@ -584,8 +630,10 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
         }
     }
 
-    // Before CONVERTED_SETTINGS: foldUpstreamPrompts reads prompts by upstream's identifiers.
     warnings.push(...foldUpstreamPrompts(settings));
+    const layouts = foldLayouts(settings, presets, newKey);
+    entities.push(...layouts.drafts);
+    warnings.push(...layouts.warnings);
 
     for (const setting of CONVERTED_SETTINGS) {
         for (const path of pagePathsOf(setting)) {
@@ -607,13 +655,6 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
     } else {
         delete instruct.enabled;
         put(settings, 'power_user.instruct', templateOfFile(instruct));
-    }
-
-    const context = at(settings, 'power_user.context');
-    if (context && typeof context === 'object') {
-        const converted = contextWithStoryPrompts(withoutUnchosenStory(context));
-        settings.power_user.context = converted.context;
-        warnings.push(...unconvertedWarnings('power_user.context', converted.unconverted));
     }
 
     // Old settings stored custom reasoning delimiters without a template name. Convert here, not in the page's
@@ -1116,7 +1157,7 @@ export const DOCUMENTED_LOSSES = Object.freeze({
     'background.animation': 'becomes background/animated_thumbnails',
     'power_user.wi_last_editor_book': 'becomes world_info/last_opened',
     'power_user.single_line': 'becomes context/single_line',
-    'power_user.context.story_string': 'becomes context/prompts and context/prompt_order',
+    ...Object.fromEntries(LAYOUT_PATHS.map(path => [path, 'becomes prompt/layout'])),
     'power_user.always_force_name2': 'becomes instruct/name_reply when instruct mode was off',
     'power_user.instruct.enabled': 'becomes Plain template when instruct mode was off',
     'power_user.instruct.system_same_as_user': 'system sequence and suffix left unstated (fall back to user\'s)',
@@ -1150,9 +1191,7 @@ export function lostLeaves(settings, back) {
             return;
         }
         const after = keys.reduce((v, key) => (v && typeof v === 'object' ? v[key] : undefined), /** @type {any} */ (back));
-        // `main`/`jailbreak` prompt texts move to system prompt settings.
-        const kept = dotted === 'oai_settings.prompts' ? foldedPrompts(value).prompts : value;
-        if (!canonicalSame(after, kept)) lost.push({ path: keys, before: value, after });
+        if (!canonicalSame(after, value)) lost.push({ path: keys, before: value, after });
     };
     walk(settings, []);
     return lost;

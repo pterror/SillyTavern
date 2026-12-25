@@ -39,8 +39,10 @@ export function presetsCompat(client: Client) {
         /** Resolves to warnings for parts that couldn't be imported. */
         importUpstream: async (kind: UpstreamKind, name: string, file: Record<string, unknown>) =>
             importWarnings(await send('presets.upstream.import', { kind, name, file })),
-        exportUpstream: async (kinds: UpstreamKind[]) =>
-            exportedFiles(await send('presets.upstream.export', { kinds })),
+        exportUpstream: async (kinds: UpstreamKind[]) => {
+            const outcome = await send('presets.upstream.export', { kinds });
+            return { files: exportedFiles(outcome), warnings: importWarnings(outcome) };
+        },
     };
 }
 

@@ -197,7 +197,12 @@ test('export: resolved values per kind, upstream keys, named by supplying preset
     await settingsStore.writeSettingsKeys(directories, { 'power_user.context.chat_start': '<chat>', amount_gen: 222, max_context: 4444 });
     await presetPorts.importUpstream(user, 'reasoning', 'Reasons', { prefix: '<r>', suffix: '</r>', separator: '\n' });
     assert.equal(await presetPorts.applyPreset(tabScope(user), 'Reasons', true), null);
-    const exported = await presetPorts.exportUpstream(tabScope(user), ['context', 'preset', 'reasoning']);
+    const { files: exported, warnings: notSaid } = await presetPorts.exportUpstream(tabScope(user), ['context', 'preset', 'reasoning', 'openai']);
+    assert.deepEqual(notSaid, []);
+    assert.equal(typeof exported.context?.story_string, 'string');
+    const completions = /** @type {any} */ (exported.openai);
+    assert.equal(completions.prompt_order[0].order[0].identifier, 'main');
+    assert.equal(typeof completions.prompts.find((/** @type {any} */ prompt) => prompt.identifier === 'main').content, 'string');
     assert.deepEqual([exported.reasoning?.name, exported.reasoning?.prefix], ['Reasons', '<r>']);
     assert.equal(exported.context?.chat_start, '<chat>', 'context export has resolved values');
     assert.ok(typeof exported.context?.name === 'string');
@@ -209,7 +214,7 @@ test('export: resolved values per kind, upstream keys, named by supplying preset
 
     assert.deepEqual(await presetPorts.importUpstream(user, 'theme', 'Mine', { name: 'Mine', main_text_color: 'rgb(1, 2, 3)' }), { warnings: [] });
     assert.equal(await presetPorts.applyPreset(tabScope(user), 'Mine', true), null);
-    const { theme } = await presetPorts.exportUpstream(tabScope(user), ['theme']);
+    const { files: { theme } } = await presetPorts.exportUpstream(tabScope(user), ['theme']);
     assert.deepEqual([theme?.name, theme?.main_text_color], ['Mine', 'rgb(1, 2, 3)'], 'theme export');
 });
 
@@ -224,7 +229,7 @@ test('heldOf: returns preset-changed values outside the panel fields', async () 
     assert.equal(await document.switchAt({}, { from: 'default', to: 'user' }, 'look', true), null);
     const held = heldOf(document.view({}).settings);
     assert.equal(held.theme.main_text_color, 'rgb(4, 5, 6)');
-    assert.ok(Array.isArray(held.completions.oai_settings.prompts), 'oai_settings.prompts included');
+    assert.ok(Object.hasOwn(held.completions.oai_settings, 'impersonation_prompt'), 'oai_settings included');
     assert.equal(Object.hasOwn(held.completions.oai_settings, 'chat_completion_source'), false, 'connection excluded');
     assert.equal(Object.hasOwn(held.completions.textgenerationwebui_settings, 'server_urls'), false);
     assert.equal(typeof held.hashes['power_user.main_text_color'], 'number');

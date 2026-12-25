@@ -6,11 +6,14 @@ import { idIn, settingsContextOf, settingsWriteContextOf } from './settings-read
 import { changed, singleOf, singlesOf } from './settings-cascade.js';
 import { connectionAt, templateOf } from './settings-held.js';
 import { THEME_FIELDS } from '../public/scripts/theme-fields.js';
-import { schemaOf, settingAtPage } from '../public/scripts/setting-schemas.js';
+import { pagePathsOf, schemaOf, settingAtPage } from '../public/scripts/setting-schemas.js';
 import { presetGroupOf } from '@st/presets/protocol';
 import { bundledPresetPorts } from './bundled-preset-ports.js';
 import { valueToUpstream } from '../public/scripts/upstream-values.js';
-import { sectionsOf } from './settings-model/upstream-files.js';
+import { storyOfLayout } from './settings-model/upstream-layout.js';
+import { UPSTREAM_FILES, sectionsOf } from './settings-model/upstream-files.js';
+import { FOLDED_SETTINGS } from './settings-model/merged-prompts.js';
+import { sectionFile } from './settings-model/presets.js';
 
 /**
  * @param {string} name
@@ -32,7 +35,7 @@ const SECTION_OF = Object.freeze({
 /** File name when no preset supplies the values; matches upstream's master export labels. */
 const KIND_LABELS = Object.freeze({
     instruct: 'Instruct Template', context: 'Context Template', sysprompt: 'System Prompt', reasoning: 'Reasoning Formatting',
-    preset: 'Text Completion Preset', theme: 'Theme',
+    preset: 'Text Completion Preset', theme: 'Theme', openai: 'Chat Completion Preset',
 });
 
 /** @param {import('@st/presets/server').Scope} scope */
@@ -58,7 +61,7 @@ const upstreamAt = (path, value) => {
  * Builds an upstream-format file of `kind` from resolved `settings`, plus the settings path of each field.
  * @param {Record<string, any>} settings
  * @param {UpstreamKind} kind
- * @returns {{ file: Record<string, unknown>, paths: string[] }}
+ * @returns {{ file: Record<string, unknown>, paths: string[], lost?: string[] }} `lost`: what the file can't say, for people
  */
 function upstreamFileOf(settings, kind) {
     if (kind === 'preset') {
@@ -81,10 +84,22 @@ function upstreamFileOf(settings, kind) {
     if (kind === 'theme') {
         return { file: Object.fromEntries(THEME_FIELDS.map(field => [field, structuredClone(upstreamAt(`power_user.${field}`, settings.power_user?.[field]))])), paths: THEME_FIELDS.map(field => `power_user.${field}`) };
     }
+    if (kind === 'openai') {
+        const names = [...Object.values(UPSTREAM_FILES['preset.openai']), ...FOLDED_SETTINGS];
+        const pages = names.map(name => /** @type {const} */ ([name, pagePathsOf(name)[0]]));
+        const values = Object.fromEntries(pages.map(([name, page]) => [name, structuredClone(page.split('.').reduce((/** @type {any} */ at, key) => at?.[key], settings))]).filter(([, value]) => value !== undefined));
+        /** @type {string[]} */
+        const lost = [];
+        const file = sectionFile('preset.openai', values, what => lost.push(what));
+        return { file, paths: pages.map(([, page]) => page), lost };
+    }
     const file = templateOf(settings, kind);
     for (const key of PRESET_EXCLUDED_KEYS) delete file[key];
     for (const key of Object.keys(file)) file[key] = upstreamAt(`power_user.${kind}.${key}`, file[key]);
-    return { file, paths: Object.keys(file).map(key => `power_user.${kind}.${key}`) };
+    const paths = Object.keys(file).map(key => `power_user.${kind}.${key}`);
+    if (kind !== 'context') return { file, paths };
+    const story = storyOfLayout(settings.prompt_layout);
+    return { file: { ...file, ...story.file }, paths, lost: story.lost };
 }
 
 /** @type {Omit<import('@st/presets/server').Ports, 'scopeOf'>} */
@@ -146,10 +161,14 @@ export const presetPorts = {
         const document = documentOf(scope.user);
         const context = await settingsContextOf(/** @type {any} */ (scope.user.directories), { character: idIn(scope.character), tab: scope });
         const { settings } = document.view(context, scope.range);
-        return Object.fromEntries(kinds.map(kind => {
-            const { file, paths } = upstreamFileOf(settings, kind);
+        /** @type {string[]} */
+        const warnings = [];
+        const files = Object.fromEntries(kinds.map(kind => {
+            const { file, paths, lost = [] } = upstreamFileOf(settings, kind);
+            warnings.push(...lost.map(what => `${KIND_LABELS[kind]}: ${what}`));
             const [name] = document.presetsGiving(context, scope.range, paths);
             return [kind, { ...file, name: name ?? KIND_LABELS[kind] }];
         }));
+        return { files, warnings };
     },
 };

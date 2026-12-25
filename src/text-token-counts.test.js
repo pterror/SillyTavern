@@ -17,7 +17,7 @@ const settings = (/** @type {Record<string, any>} */ extra = {}) => ({
         tokenizer: 'gpt2', theme: 'Dark',
         instruct: { input_sequence: '### Input:' },
     },
-    oai_settings: { prompts: [{ identifier: 'system_prompt', name: 'Main', content: 'Write the next reply.' }] },
+    prompt_layout: [{ id: 'own', name: 'Own', text: 'Write the next reply.' }],
     ...extra,
 });
 

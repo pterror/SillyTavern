@@ -3,12 +3,7 @@ import {
     is_send_press,
     saveSettingsDebounced,
 } from '../script.js';
-import { buildPrompt } from './generation.js';
 import { event_types, eventSource } from './events.js';
-
-import {
-    PromptManager,
-} from './PromptManager.js';
 
 import { markCharacterEditorCountsStale } from './power-user.js';
 import { bindChosenSecret } from './secrets.js';
@@ -25,16 +20,11 @@ import { callGenericPopup, Popup, POPUP_TYPE } from './popup.js';
 import { t } from './i18n.js';
 import { ToolManager } from './tool-calling.js';
 import { main_api } from './generation-params.js';
-import { GLOBAL_PROMPT_ORDER_ID } from './prompt-manager-defaults.js';
 import { SERVER_OWNED, newUi, newUiStarted } from './new-ui-page.js';
 import { strictContainer } from './strict-settings.js';
 import { CHAT_LOGIT_BIAS, CONNECTION_MODEL } from './settings.js';
 import { PAGE_PATHS } from './upstream-paths.js';
 import {
-    default_main_prompt,
-    default_nsfw_prompt,
-    default_jailbreak_prompt,
-    default_enhance_definitions_prompt,
     openrouter_website_model,
     chat_completion_sources,
     custom_prompt_post_processing_types,
@@ -48,7 +38,6 @@ export {
     custom_prompt_post_processing_types,
     oai_settings,
     loadOpenAISettings,
-    setupChatCompletionPromptManager,
 };
 
 
@@ -57,64 +46,6 @@ export let model_list = [];
 
 const oai_settings = strictContainer('oai_settings', structuredClone(default_settings));
 
-
-/** @type {import('./PromptManager.js').PromptManager} */
-export let promptManager = null;
-
-/**
- * @param openAiSettings
- * @returns {PromptManager|null}
- */
-function setupChatCompletionPromptManager(openAiSettings) {
-    if (promptManager) {
-        promptManager.render(false);
-        return promptManager;
-    }
-
-    promptManager = new PromptManager();
-
-    const configuration = {
-        prefix: 'completion_',
-        containerIdentifier: 'completion_prompt_manager',
-        listIdentifier: 'completion_prompt_manager_list',
-        toggleDisabled: [],
-        sortableDelay: getSortableDelay(),
-        defaultPrompts: {
-            system_prompt: default_main_prompt,
-            auxiliary_prompt: default_nsfw_prompt,
-            post_history_instructions: default_jailbreak_prompt,
-            enhance_definitions: default_enhance_definitions_prompt,
-        },
-        promptOrder: {
-            strategy: 'global',
-            dummyId: GLOBAL_PROMPT_ORDER_ID,
-        },
-    };
-
-    promptManager.saveServiceSettings = () => {
-        saveSettingsDebounced('oai_settings');
-        return new Promise((resolve) => eventSource.once(event_types.SETTINGS_UPDATED, resolve));
-    };
-
-    promptManager.tryGenerate = async () => {
-        try {
-            const built = await buildPrompt();
-            if (built) promptManager.setBuiltPrompt(built);
-        } catch (error) {
-            promptManager.setBuiltPrompt(null, String(error?.message ?? error));
-        }
-    };
-
-    eventSource.on(event_types.GENERATION_PROMPT, summary => {
-        promptManager.setBuiltPrompt(summary);
-        promptManager.render(false);
-    });
-
-    promptManager.init(configuration, openAiSettings);
-    promptManager.render(false);
-
-    return promptManager;
-}
 
 /**
  * @param {ChatCompletionSettings} settings
@@ -858,7 +789,6 @@ export function bindChatCompletionSettings(settings) {
         calculateOpenRouterCost();
         calculateElectronHubCost();
         calculateChutesCost();
-        if (promptManager?.activeCharacter) promptManager.renderDebounced();
     });
     settings.watch(paths('enable_web_search'), () => calculateOpenRouterCost());
     settings.watch(paths('tool_call_recurse_limit'), () => { ToolManager.RECURSE_LIMIT = oai_settings.tool_call_recurse_limit; });

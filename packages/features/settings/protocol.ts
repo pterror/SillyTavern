@@ -3,7 +3,7 @@ import type { ActionSchemas, PageSpec } from '@st/protocol';
 import { textString } from '@st/protocol/text';
 import type { Data } from '@st/protocol/text';
 import { DRAWER_FIELDS, PAGE_PATHS, PAGE_TAGS, PLACES, SETTINGS, TAGS } from './settings-index.js';
-import type { StoryPlace } from './story-places.ts';
+import type { LayoutPlace } from './prompt-layout.ts';
 
 import type {
     Backend,
@@ -175,6 +175,12 @@ export function fieldOfSetting(setting: string): Field | undefined {
     }
     return generic.get(setting);
 }
+
+// Whether pages can read and write the setting: colors, lists and those with an editor of their own have no field.
+export const isEditable = (setting: string): boolean => {
+    const data = SETTINGS[setting];
+    return fieldOfSetting(setting) !== undefined || (data !== undefined && isShown(data));
+};
 
 const onPage = new Map<string, Field | null>();
 
@@ -386,8 +392,8 @@ export type SettingsView = {
     // the connection type, '' for none.
     api: { main: string; source: string; textgen: string; backend: Backend | ''; mode: Mode | '' };
     samplerSelects: Record<string, SamplerSelect>;
-    // What the context template in use, over every level, leaves out of text completion prompts; [] for chat completion.
-    withoutPlace: StoryPlace[];
+    // What the prompt layout in use, over every level, leaves out.
+    withoutPlace: LayoutPlace[];
     held: HeldSettings;
 };
 

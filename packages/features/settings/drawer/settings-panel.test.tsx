@@ -256,9 +256,12 @@ test('updates dependent fields from their source value', () => {
 
 test('sets the default from the restore button', () => {
     const { host, sent } = mount(viewOf(), () => <CcUtility />);
-    host.querySelector<HTMLElement>('#wi_format_restore')?.click();
+    host.querySelector<HTMLElement>('#impersonation_prompt_restore')?.click();
     flushSync();
-    expect(sent.at(-1)).toEqual({ type: 'settings.reset', payload: { setting: 'chat/wi_format', level: 'user' } });
+    expect(sent.at(-1)).toEqual({
+        type: 'settings.reset',
+        payload: { setting: 'chat/impersonation_prompt', level: 'user' },
+    });
 });
 
 test('sends the range from the slider, which has a stop for each level the tab has but no preset', () => {

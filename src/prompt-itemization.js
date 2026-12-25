@@ -5,18 +5,11 @@ export const ITEMIZED_PROMPT_FLAG = 'has_itemized_prompt';
 
 /**
  * Counts for the prompt that was actually sent. Never includes prompt text or sampler settings.
- * @param {{ itemize: () => Promise<any>, promptManagerParts?: () => { parts: { identifier: string, tokens: number }[], overridden: string[] } }} built
+ * @param {{ itemize: () => Promise<any> }} built
  */
 export async function promptSummaryOf(built) {
     const { total, tokenizer } = await built.itemize();
-    const manager = built.promptManagerParts?.();
-    return {
-        itemization: { total, tokenizer },
-        prompt_manager: manager ? {
-            parts: manager.parts.map(({ identifier, tokens }) => ({ identifier, tokens })),
-            overridden: manager.overridden,
-        } : null,
-    };
+    return { itemization: { total, tokenizer } };
 }
 
 /**
@@ -32,8 +25,8 @@ export async function promptSummaryOf(built) {
  * @property {number} examples_count
  * @property {number} total
  * @property {PromptPart[]} parts in order of first appearance; none empty
- * @property {LeftOutPart[]} [left_out] what would have been sent, but the context template has no place for; absent if
- *   nothing
+ * @property {LeftOutPart[]} [left_out] what would have been sent, but the prompt layout lacks or has switched off; absent
+ *   if nothing
  */
 
 /**

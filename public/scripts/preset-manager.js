@@ -10,10 +10,10 @@ import { download, parseJsonFile } from './utils.js';
 // same name (overwriting an existing one) and applies it at the top of the tab's settings range. Export writes each
 // kind's resolved settings, named after the preset that supplies them.
 
-/** @typedef {'instruct' | 'context' | 'sysprompt' | 'reasoning' | 'preset' | 'theme'} UpstreamKind */
+/** @typedef {'instruct' | 'context' | 'sysprompt' | 'reasoning' | 'preset' | 'theme' | 'openai'} UpstreamKind */
 
 const isPossiblyInstructData = data => data && ['name', 'input_sequence', 'output_sequence'].every(prop => Object.keys(data).includes(prop));
-const isPossiblyContextData = data => data && Object.hasOwn(data, 'name') && (Object.hasOwn(data, 'story_string') || Object.hasOwn(data, 'prompt_order'));
+const isPossiblyContextData = data => data && Object.hasOwn(data, 'name') && Object.hasOwn(data, 'story_string');
 const isPossiblySystemPromptData = data => data && ['name', 'content'].every(prop => Object.keys(data).includes(prop));
 const isPossiblyTextCompletionData = data => data && ['temp', 'top_k', 'top_p', 'rep_pen'].every(prop => Object.keys(data).includes(prop));
 const isPossiblyReasoningData = data => data && ['name', 'prefix', 'suffix', 'separator'].every(prop => Object.keys(data).includes(prop));
@@ -122,7 +122,7 @@ async function performMasterImport(data, fileName) {
  */
 async function performMasterExport() {
     const kinds = /** @type {UpstreamKind[]} */ (Object.keys(masterSections).filter(key => key !== 'srw'));
-    const files = await newUi().presets.exportUpstream(kinds);
+    const { files, warnings } = await newUi().presets.exportUpstream(kinds);
     const sectionNames = Object.fromEntries(Object.entries(masterSections).map(([key, section]) => [key, {
         key, name: section.name, checked: !['preset', 'srw'].includes(key), named: key !== 'srw', fileName: String(files[key]?.name ?? ''),
     }]));
@@ -148,6 +148,8 @@ async function performMasterExport() {
         const name = String(html.find(`input[data-name-for="${section}"]`).val() ?? '').trim();
         data[section] = { ...file, name: name || file.name };
     }
+    const lost = warnings.filter(warning => confirmedSections.some(section => warning.startsWith(`${masterSections[section].name}: `)));
+    if (lost.length) toastr.warning(lost.join('\n'), t`Not in the file`, { timeOut: 0, extendedTimeOut: 0, closeButton: true });
     return JSON.stringify(data, null, 4);
 }
 

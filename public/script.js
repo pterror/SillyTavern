@@ -87,7 +87,6 @@ import {
 } from './scripts/power-user.js';
 
 import {
-    setupChatCompletionPromptManager,
     loadOpenAISettings,
     oai_settings,
     getChatCompletionModel,
@@ -162,7 +161,6 @@ import { browseFeatherlessModels } from './scripts/connection-extras/featherless
 import { downloadOllamaModel } from './scripts/connection-extras/ollama-download.js';
 import { downloadTabbyModel } from './scripts/connection-extras/tabby-download.js';
 import { initAuthorsNote } from './scripts/authors-note.js';
-import { registerPromptManagerMigration } from './scripts/PromptManager.js';
 import { initLogprobs, saveLogprobsForActiveMessage } from './scripts/logprobs.js';
 import { openRightMenu, closeRightMenu } from './scripts/right-menu-state.js';
 import { initCfg } from './scripts/cfg-scale.js';
@@ -1303,7 +1301,6 @@ async function firstLoadInit() {
         overlayContent: initLoaderOverlay,
     });
 
-    registerPromptManagerMigration();
     initDomHandlers();
     initStandaloneMode();
     addDOMPurifyHooks();
@@ -4797,7 +4794,6 @@ function changeMainAPI(api = main_api) {
     $('body').toggleClass('chat-completion-selected', selectedVal === 'openai');
 
     setMainApi(selectedVal);
-    setupChatCompletionPromptManager(oai_settings);
     markCharacterEditorCountsStale();
 }
 
@@ -8624,6 +8620,11 @@ jQuery(async function () {
     $('#API-status-top').on('click', async () => {
         // The Connection page's id, pageIdOf('connection') in @st/settings/protocol.
         const opened = await newUi().tabs.openPage('settings-connection');
+        if ('error' in opened) toastr.error(opened.error);
+    });
+
+    $('#prompt_layout_open').on('click', async () => {
+        const opened = await newUi().tabs.openPage('settings-prompts');
         if ('error' in opened) toastr.error(opened.error);
     });
 

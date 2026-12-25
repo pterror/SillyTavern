@@ -8,6 +8,7 @@ import { write as writeCard } from './character-card-parser.js';
 import './fetch-patch.js';
 import { Jimp, JimpMime } from './jimp.js';
 import { test } from 'bun:test';
+import { PROMPT_LAYOUT } from '../public/scripts/settings.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -130,7 +131,6 @@ function buildSettingsFixture() {
             openai_max_context: 8192,
             openai_max_tokens: 512,
             squash_system_messages: true,
-            wi_format: '{{worldInfo}}',
             new_chat_prompt: '[Start a new Chat]',
             new_group_chat_prompt: '[Start a new group chat. Group members: {{group}}]',
             new_example_chat_prompt: '[Example Chat]',
@@ -138,18 +138,6 @@ function buildSettingsFixture() {
             continue_nudge_prompt: '[Continue your last message.]',
             impersonation_prompt: '[Write the next reply as {{user}}.]',
             assistant_prefill: '',
-            prompts: [
-                { identifier: 'system_prompt', name: 'Main Prompt', role: 'system', content: 'You are {{char}}.', system_prompt: true },
-                { identifier: 'world_info_before', name: 'World Info (before)', role: 'system', content: '', system_prompt: true },
-                { identifier: 'char_description', name: 'Char Description', role: 'system', content: '', system_prompt: true },
-                { identifier: 'char_personality', name: 'Char Personality', role: 'system', content: '', system_prompt: true },
-                { identifier: 'scenario', name: 'Scenario', role: 'system', content: '', system_prompt: true },
-                { identifier: 'world_info_after', name: 'World Info (after)', role: 'system', content: '', system_prompt: true },
-                { identifier: 'chat_examples', name: 'Chat Examples', role: 'system', content: '', system_prompt: true },
-                { identifier: 'chat_history', name: 'Chat History', role: 'system', content: '', system_prompt: true },
-                { identifier: 'post_history_instructions', name: 'Post-History Instructions', role: 'system', content: '', system_prompt: true },
-            ],
-            prompt_order: [],
         },
     };
 }
@@ -318,15 +306,10 @@ async function run() {
     assert.equal(input.maxTokens, 512, 'maxTokens from oai_settings.openai_max_tokens');
     assert.equal(input.squashSystemMessages, true);
     assert.equal(input.personaDescription, 'A curious {{user}}.', 'the description of whom the tab plays');
-    assert.equal(input.personaDescriptionPosition, 0);
-    assert.equal(input.wiFormat, '{{worldInfo}}');
-    const savedIds = buildSettingsFixture().oai_settings.prompts.map(p => p.identifier);
-    assert.deepEqual(input.prompts.map(p => p.identifier).slice(0, savedIds.length), savedIds, 'saved prompts first');
-    assert.ok(input.prompts.some(p => p.identifier === 'persona_description'), 'missing default prompts appended');
-    assert.ok(input.promptOrder.some(entry => entry.identifier === 'persona_description'), 'default promptOrder when none saved');
+    assert.deepEqual(input.layout, PROMPT_LAYOUT.schema.default);
 
     assert.equal(input.charDescription, 'Rex is a Rex.', 'charDescription from getCharacterCardFields(), macros substituted');
-    assert.equal(input.systemPromptOverride, '', 'systemPromptOverride from fields.system');
+    assert.equal(input.cardSystemPrompt, '', 'cardSystemPrompt from fields.system');
 
     assert.equal(input.worldInfoCandidates.length, 2, 'worldInfoCandidates from globalSelect lorebook (wi1, wi2)');
     assert.equal(input.worldInfoCandidates[0].content, 'The ancient tower looms over the village.');

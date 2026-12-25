@@ -8,7 +8,7 @@ const META: Record<string, GroupMeta> = {
     'chat/logit_bias': { tags: ['response', 'request'], files: [] },
     'instruct/wrap': { tags: ['formatting', 'instruct'], files: ['template.instruct'] },
     'sysprompt/enabled': { tags: ['prompts', 'system-prompt'], files: ['template.sysprompt'] },
-    'chat/prompts': { tags: ['prompts', 'prompt-list'], files: ['preset.openai'] },
+    'prompt/layout': { tags: ['prompts', 'prompt-list'], files: ['preset.openai'] },
     'chat/impersonation_prompt': { tags: ['prompts', 'utility-prompts'], files: ['preset.openai'] },
     'connection/model': { connection: 'model', tags: ['connection', 'service'], files: [] },
     'theme/main_text_color': { tags: ['appearance', 'colors'], files: ['theme'] },
@@ -24,7 +24,7 @@ test('groups a setting by what its metadata says it is', () => {
         'chat/logit_bias': 'sampling',
         'instruct/wrap': 'template',
         'sysprompt/enabled': 'template',
-        'chat/prompts': 'prompt',
+        'prompt/layout': 'prompt',
         'chat/impersonation_prompt': 'prompt',
         'connection/model': 'connection',
         'theme/main_text_color': 'theme',
@@ -36,6 +36,6 @@ test('groups a setting by what its metadata says it is', () => {
 test('groups a preset by its settings, mixed when they differ or there are none', () => {
     expect(presetGroupOf(['text/temp', 'chat/temperature'], metaOf)).toBe('sampling');
     expect(presetGroupOf(['instruct/wrap', 'sysprompt/enabled'], metaOf)).toBe('template');
-    expect(presetGroupOf(['chat/temperature', 'chat/prompts'], metaOf)).toBe('mixed');
+    expect(presetGroupOf(['chat/temperature', 'prompt/layout'], metaOf)).toBe('mixed');
     expect(presetGroupOf([], metaOf)).toBe('mixed');
 });

@@ -20,8 +20,6 @@ import {
     CHAT_OPENAI_MAX_CONTEXT,
     CHAT_OPENAI_MAX_TOKENS,
     CHAT_PRESENCE_PENALTY,
-    CHAT_PROMPTS,
-    CHAT_PROMPT_ORDER,
     CHAT_REASONING_EFFORT,
     CHAT_REPETITION_PENALTY,
     CHAT_REQUEST_IMAGES,
@@ -42,7 +40,6 @@ import {
     CHAT_TOP_P,
     CHAT_USE_SYSPROMPT,
     CHAT_VERBOSITY,
-    CHAT_WI_FORMAT,
     CONNECTION_AZURE_OPENAI_API_VERSION,
     CONNECTION_AZURE_OPENAI_DEPLOYMENT_NAME,
     CONNECTION_BYPASS_STATUS_CHECK,
@@ -70,10 +67,7 @@ import {
     CONNECTION_ZAI_ENDPOINT,
 } from './settings.js';
 
-export const default_main_prompt = 'Write {{char}}\'s next reply in a fictional chat between {{group}} and {{user}}.';
-export const default_nsfw_prompt = '';
-export const default_jailbreak_prompt = '';
-export const default_enhance_definitions_prompt = 'If you have more knowledge of {{char}}, add to the character\'s lore and personality to enhance them but keep the Character Sheet\'s definitions absolute.';
+
 export const openrouter_website_model = 'OR_Website';
 export const chat_completion_sources = {
     OPENAI: 'openai',
@@ -238,11 +232,8 @@ export const settingsToUpdate = {
     new_group_chat_prompt: ['#newgroupchat_prompt_textarea', keyOf(CHAT_NEW_GROUP_CHAT_PROMPT), false, false],
     continue_nudge_prompt: ['#continue_nudge_prompt_textarea', keyOf(CHAT_CONTINUE_NUDGE_PROMPT), false, false],
     reverse_proxy: ['', keyOf(CONNECTION_URL, 'reverse_proxy'), false, true],
-    wi_format: ['#wi_format_textarea', keyOf(CHAT_WI_FORMAT), false, false],
     group_nudge_prompt: ['#group_nudge_prompt_textarea', keyOf(CHAT_GROUP_NUDGE_PROMPT), false, false],
     stream_openai: ['#stream_toggle', keyOf(CHAT_STREAM_OPENAI), true, false],
-    prompts: ['', keyOf(CHAT_PROMPTS), false, false],
-    prompt_order: ['', keyOf(CHAT_PROMPT_ORDER), false, false],
     show_external_models: ['', keyOf(CHAT_SHOW_EXTERNAL_MODELS), true, true],
     assistant_impersonation: ['#claude_assistant_impersonation', keyOf(CHAT_ASSISTANT_IMPERSONATION), false, false],
     use_sysprompt: ['#use_sysprompt', keyOf(CHAT_USE_SYSPROMPT), true, false],

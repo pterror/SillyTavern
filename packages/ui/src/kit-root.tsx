@@ -6,7 +6,7 @@ import type { Commands } from '@st/page/commands';
 import { PersonaPicker } from '@st/personas/page';
 import type { Text } from '@st/protocol/text';
 import { fromWire } from '@st/protocol/text-wire';
-import { EditorsProvider, TokenPreviewProvider } from '@st/settings/page';
+import { EditorsProvider, LayoutEditor, TokenPreviewProvider } from '@st/settings/page';
 import type { Editors } from '@st/settings/page';
 import type { TokenPreview } from '@st/settings/tokens';
 
@@ -18,8 +18,7 @@ const SYNTAXES: Syntaxes = { prompt: {}, json: {}, css: {}, yaml: {}, grammar: {
 
 // Those without one on the kit aren't on the settings pages.
 const EDITORS: Editors = {
-    prompts: null,
-    'prompt-order': null,
+    'prompt-layout': LayoutEditor,
     'sampler-order': null,
     'sampler-select': null,
     'logit-bias': null,

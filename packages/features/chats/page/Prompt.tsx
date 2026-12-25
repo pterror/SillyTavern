@@ -85,7 +85,7 @@ export function Prompt(props: {
                             <Section title={text`Left out`}>
                                 <Status
                                     tone="warning"
-                                    text={text`Not sent, because the context template has no place for it.`}
+                                    text={text`Not sent, because it is switched off in the prompts.`}
                                 />
                                 <Facts
                                     facts={prompt().leftOut.map(({ part, count }) => ({

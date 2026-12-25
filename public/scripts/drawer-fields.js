@@ -34,7 +34,6 @@ export const DRAWER_FIELDS = Object.freeze({
     'chat/min_p': { element: 'min_p_openai', counter: 'min_p_counter_openai' },
     'chat/top_a': { element: 'top_a_openai', counter: 'top_a_counter_openai' },
     'chat/impersonation_prompt': { element: 'impersonation_prompt_textarea', inputName: 'impersonation_prompt', restore: 'impersonation_prompt_restore', group: 'utility_prompts' },
-    'chat/wi_format': { element: 'wi_format_textarea', restore: 'wi_format_restore', group: 'utility_prompts' },
     'chat/group_nudge_prompt': { element: 'group_nudge_prompt_textarea', restore: 'group_nudge_prompt_restore', group: 'utility_prompts' },
     'chat/new_group_chat_prompt': { element: 'newgroupchat_prompt_textarea', inputName: 'new_group_chat', restore: 'newgroupchat_prompt_restore', group: 'utility_prompts' },
     'chat/continue_nudge_prompt': { element: 'continue_nudge_prompt_textarea', inputName: 'continue_nudge', restore: 'continue_nudge_prompt_restore', group: 'utility_prompts' },

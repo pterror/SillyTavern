@@ -5,7 +5,7 @@ import sanitize from 'sanitize-filename';
 import { settingsDocumentOf } from './settings-documents.js';
 import { deleteBundleFile, listBundleFiles, readBundleFile, writeBundleFile } from './bundle-files.js';
 import { CC_BIAS_KEY, SECTIONS, biasPresetNamed, biasSwitches, holdsSection, inSection, instructFile, isBiasPreset, sectionFile, sectionStatements, withBiasChoice } from './settings-model/presets.js';
-import { contextWithStoryPrompts, unconvertedWarnings } from './settings-model/story-string.js';
+import { storyWarnings } from './settings-model/story-string.js';
 import { changed, singleOf, singlesOf } from './settings-cascade.js';
 
 // Serves section presets in upstream's file format, built from the settings document; falls back to the files
@@ -90,16 +90,15 @@ export async function writeBundle(directories, group, name, content, warnings = 
     if (!document) return writeBundleFile(directories, group, name, content);
     const safe = safeName(name);
     if (!safe || !content || typeof content !== 'object' || !managed(group)) return undefined;
-    let file = /** @type {Record<string, any>} */ (content);
-    if (group === 'template.context') {
-        const { context, unconverted } = contextWithStoryPrompts(file);
-        warnings.push(...unconvertedWarnings(`context template ${JSON.stringify(safe)}`, unconverted));
-        file = context;
-    }
-    if (group === 'template.instruct') file = instructFile(file);
+    const given = /** @type {Record<string, any>} */ (content);
+    const file = group === 'template.instruct' ? instructFile(given) : given;
     const presets = document.presets();
     const preset = presets.find(p => p.name === safe);
-    let statements = changed(withoutSection(preset?.statements ?? [], group), { set: sectionStatements(group, file, key => warnings.push(`unknown setting ${JSON.stringify(key)}; skipped`)) });
+    const set = sectionStatements(
+        group, file, key => warnings.push(`unknown setting ${JSON.stringify(key)}; skipped`),
+        lost => warnings.push(...storyWarnings(`context template ${JSON.stringify(safe)}`, [lost])),
+    );
+    let statements = changed(withoutSection(preset?.statements ?? [], group), { set });
     if (group === 'preset.openai') {
         const bias = presets.filter(isBiasPreset).map(p => p.key);
         statements = withBiasChoice(statements, file, name => biasPresetNamed(presets, name), bias, name => warnings.push(`no logit bias preset ${JSON.stringify(name)}; choice skipped`));

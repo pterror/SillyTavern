@@ -13,7 +13,9 @@ const { lib, lorebook, close } = await lorebookLibrary('chat-links-');
 afterAll(close);
 
 /** @type {Record<string, any>} */
-const settings = { world_info_settings: { world_info: { globalSelect: [] } }, persona: '' };
+const settings = { world_info_settings: { world_info: { globalSelect: [] } } };
+/** @type {bigint | null} */
+let played = null;
 /** @type {((store: any) => void)[]} */
 const opened = [];
 const texts = { a: 'Ilse Varro lit the Lantern.', b: 'Rowan rode out of Vale past the lamp.' };
@@ -32,6 +34,7 @@ lib.store.commit = async (/** @type {object[]} */ records) => {
 };
 mock.module('./user-stores.js', () => ({ onUserStoreOpened: (/** @type {any} */ listener) => opened.push(listener), userStore: async () => store }));
 mock.module('./settings-reads.js', () => ({ readSettingsFor: () => settings, settingsContextOf: async () => ({}) }));
+mock.module('./played.js', () => ({ playedAt: async () => ({ id: played }) }));
 
 const { chatLinks, chatLorebooks, chatReadsBook, linksOfTexts, lorebookChange } = await import('./chat-links.js');
 opened.forEach(listener => listener(store));
@@ -76,9 +79,9 @@ describe('lorebooks a chat reads', () => {
     test('have those of the character the user plays', async () => {
         const plays = lib.nextId++;
         await lib.store.commit([{ kind: 'entityCreate', entity: plays, type: TYPE.character, key: 'me.png', added: 0 }, ...linkListRecords(plays, [], [elsewhere.book])]);
-        settings.persona = String(plays);
+        played = plays;
         expect(await chatLorebooks(directories, /** @type {any} */ (store), start)).toContain(elsewhere.book);
-        settings.persona = '';
+        played = null;
     });
 });
 

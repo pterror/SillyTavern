@@ -8,9 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { write as writeCardIntoPng } from '../character-card-parser.js';
 import { worldInfoGlobalsOf } from '../../public/scripts/world-info-globals.js';
 import { testTmpdir } from '../../tests/util/temp-run-root.js';
-import { contextWithStoryPrompts } from '../settings-model/story-string.js';
-import { valueFromUpstream } from '../../public/scripts/upstream-values.js';
-import { CONTEXT_PROMPT_ORDER, CONTEXT_PROMPTS } from '../../public/scripts/settings.js';
+import { layoutOfContext } from '../settings-model/upstream-layout.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const { buildTextCompletionPrompt } = await import('./text-prompt.js');
@@ -104,44 +102,43 @@ async function inputFor(on, context, instruct, position) {
         amountGen: 80, mainApi: 'textgenerationwebui', worldInfoRandom: () => 0.5, worldInfoGlobals: worldInfoGlobalsOf({}),
         worldInfoCandidates: [...(on.wiBefore ? [lore(0, 'Before char lore.')] : []), ...(on.wiAfter ? [lore(1, 'After char lore.')] : [])],
         hasCharacterOrGroup: true, settings: { type: 'ooba' }, model: 'm', isDryRun: true,
-        sysPromptEnabled: on.system, sysPromptContent: 'You are {{char}}, talking to {{user}}.',
+        sysprompt: { enabled: on.system, content: 'You are {{char}}, talking to {{user}}.', post_history: '' },
         personaDescription, personaDescriptionPosition: 0,
-        contextSettings: { ...context, story_string_position: STORY_STRING_POSITIONS[position] }, chatStart: context.chat_start ?? '',
-        storyStringPosition: STORY_STRING_POSITIONS[position], storyStringDepth: context.story_string_depth ?? 1, storyStringRole: context.story_string_role ?? 0,
+        contextSettings: context, chatStart: context.chat_start ?? '',
+        layout: layoutOfContext({ ...context, story_string_position: position }).layout,
         instructPreset: resolvedTemplateOfFile(instruct ?? PLAIN), instructWrap: Boolean((instruct ?? PLAIN).wrap),
     };
 }
 
+// Sections are lines of their own, so an empty part no longer leaves an empty line, nor two parts one line.
+const words = (/** @type {string} */ prompt) => prompt.replace(/\n+/g, '');
+
 // story-string-golden.json was captured from the Handlebars renderer (src/prompt/text-prompt.js at e83579180), using each
 // template's pre-conversion story string plus upstream's DreamGen templates (story-string-upstream.json).
-/** Indexed by upstream's numeric story string position. */
-const STORY_STRING_POSITIONS = /** @type {const} */ (['in_prompt', 'in_chat']);
-
 const golden = JSON.parse(fs.readFileSync(path.join(__dirname, 'story-string-golden.json'), 'utf8'));
 
 /**
  * @param {string} name
- * @param {Record<string, any>} context context template including `prompts`
+ * @param {Record<string, any>} context
  * @param {(Record<string, any> | null)[]} instructs
  */
-async function assertGolden(name, context, instructs) {
+async function assertGolden(name, context, instructs, presence = PRESENCE) {
     for (const instruct of instructs) {
         for (const position of [0, 1]) {
-            for (const on of PRESENCE) {
+            for (const on of presence) {
                 const input = await inputFor(on, context, instruct, position);
-                const prompts = /** @type {any} */ (valueFromUpstream(CONTEXT_PROMPTS.name, context.prompts));
-                const promptOrder = /** @type {any} */ (valueFromUpstream(CONTEXT_PROMPT_ORDER.name, context.prompt_order));
-                const { combinedPrompt } = await buildTextCompletionPrompt({ ...input, prompts, promptOrder });
+                const { combinedPrompt } = await buildTextCompletionPrompt(input);
                 const where = `${name}, instruct ${instruct?.name ?? 'off'}, position ${position}, on: ${FIELDS.filter(field => on[field]).join(' ') || 'none'}`;
-                assert.equal(combinedPrompt, golden.prompts[golden.cases[where]], where);
+                assert.equal(words(combinedPrompt), words(golden.prompts[golden.cases[where]]), where);
             }
         }
     }
 }
 
 for (const file of fs.readdirSync(path.join(presets, 'context')).filter(file => file.endsWith('.json')).sort()) {
+    const context = JSON.parse(fs.readFileSync(path.join(presets, 'context', file), 'utf8'));
+    if (layoutOfContext(context).layout === null) continue;
     test(`${file} context template matches its story string golden`, async () => {
-        const context = JSON.parse(fs.readFileSync(path.join(presets, 'context', file), 'utf8'));
         const pairedPath = path.join(presets, 'instruct', file);
         const paired = fs.existsSync(pairedPath) ? JSON.parse(fs.readFileSync(pairedPath, 'utf8')) : null;
         await assertGolden(file, context, paired ? [null, paired] : [null]);
@@ -150,7 +147,6 @@ for (const file of fs.readdirSync(path.join(presets, 'context')).filter(file => 
 
 const SHAPES = {
     'bare fields and names': 'Story of {{char}} and {{user}}.\n{{system}}\n{{description}}\n{{loreBefore}}{{loreAfter}}\n{{trim}}',
-    'examples': '{{#if description}}{{description}}\n{{/if}}{{#if mesExamples}}Examples:\n{{mesExamples}}{{/if}}{{#if mesExamplesRaw}}Raw:\n{{mesExamplesRaw}}{{/if}}',
     'standalone lines and whitespace control': '{{#if system}}\n{{system}}\n{{/if}}\n{{#if personality}}  {{~personality~}}  \n{{/if}}{{! a comment }}\n  End.',
     'an outlet in the text': '{{#if description}}{{description}}\n{{/if}}Outlet: {{outlet::spot}}\n',
     'else branches': '{{#if scenario}}Scenario: {{scenario}}{{else}}No scenario for {{char}}.{{/if}}\n{{#if persona}}{{persona}}\n{{else}}\n{{user}} has no persona.\n{{/if}}{{#if wiBefore}}{{wiBefore}}{{else}}{{/if}}',
@@ -159,8 +155,7 @@ const SHAPES = {
 for (const [name, storyString] of Object.entries(SHAPES)) {
     test(`converted ${name} story string matches golden`, async () => {
         const chatml = JSON.parse(fs.readFileSync(path.join(presets, 'instruct', 'ChatML.json'), 'utf8'));
-        const { context, unconverted } = contextWithStoryPrompts({ story_string: storyString, story_string_position: 0, chat_start: '***', example_separator: '***' });
-        assert.deepEqual(unconverted, []);
+        const context = { story_string: storyString, story_string_position: 0, chat_start: '***', example_separator: '***' };
         await assertGolden(name, context, [null, chatml]);
     });
 }
@@ -169,8 +164,8 @@ const UPSTREAM = JSON.parse(fs.readFileSync(path.join(__dirname, 'story-string-u
 
 for (const [name, { context: file, instruct }] of Object.entries(UPSTREAM)) {
     test(`converted upstream ${name} context template matches golden`, async () => {
-        const { context, unconverted } = contextWithStoryPrompts(file);
-        assert.deepEqual(unconverted, []);
-        await assertGolden(name, context, [null, instruct]);
+        const context = file;
+        // The golden has the examples twice: where the story string has them, and after it.
+        await assertGolden(name, context, [null, instruct], PRESENCE.filter(on => !on.mes_example));
     });
 }

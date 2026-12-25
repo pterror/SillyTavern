@@ -84,82 +84,29 @@ test.describe('settings actions', () => {
         }
     });
 
-    test('settings.switch applies a preset\'s prompts, prompt_order and logit_bias on, reverts them off', async ({ page }) => {
-        const shown = () => page.evaluate(() => {
-            // @ts-ignore
-            const { chatCompletionSettings, textCompletionSettings } = stTest.context();
-            const order = chatCompletionSettings.prompt_order;
-            return {
-                main: chatCompletionSettings.prompts.find(prompt => prompt.identifier === 'system_prompt')?.content,
-                quickEdit: /** @type {HTMLTextAreaElement | null} */ (document.getElementById('main_prompt_quick_edit_textarea'))?.value,
-                listed: [...document.querySelectorAll('#completion_prompt_manager_list [data-pm-identifier]')].map(item => item.getAttribute('data-pm-identifier')),
-                ordered: order.map(entry => entry.identifier),
-                bias: textCompletionSettings.logit_bias.map(entry => entry.text),
+    test('settings.switch applies a preset\'s prompt layout and logit_bias on, reverts them off', async ({ page }) => {
+        await act(page, 'view.open', { key: 'settings' });
+        const shown = async () => ({
+            layout: /** @type {{ id: string }[]} */ ((await shownSettings(page))?.values['prompt/layout'] ?? []).map(section => section.id),
+            ...await page.evaluate(() => ({
+                // @ts-ignore
+                bias: stTest.context().textCompletionSettings.logit_bias.map(entry => entry.text),
                 biasShown: [...document.querySelectorAll('#textgenerationwebui_api-settings .logit_bias_list input.logit_bias_text')].map(input => /** @type {HTMLInputElement} */ (input).value),
-            };
+            })),
         });
-        // #completion_prompt_manager_list renders only with main_api openai and the AI config drawer open.
-        await page.evaluate(async () => {
-            // @ts-ignore
-            const headers = stTest.context().getRequestHeaders();
-            const response = await fetch('/api/settings/save-partial', { method: 'POST', headers, body: JSON.stringify({ keys: { main_api: 'openai' } }) });
-            if (!response.ok) throw new Error(`save-partial (main_api) failed: ${response.status}`);
-        });
-        await page.reload();
-        await testSetup.awaitST({ page });
-        await page.locator('#ai-config-button .drawer-toggle').click();
-        await expect(page.locator('#completion_prompt_manager_list [data-pm-identifier]').first()).toBeVisible();
+        await expect.poll(async () => (await shown()).layout.length).toBeGreaterThan(0);
         const before = await shown();
-        const { settings, keys } = await page.evaluate(async () => {
-            const { settingAtPage } = await import('/scripts/setting-schemas.js');
-            // @ts-ignore
-            const { chatCompletionSettings } = stTest.context();
-            const prompts = structuredClone(chatCompletionSettings.prompts);
-            prompts.find(prompt => prompt.identifier === 'system_prompt').content = 'From the preset.';
-            const promptOrder = structuredClone(chatCompletionSettings.prompt_order).reverse();
-            const logitBias = [{ id: 'b1', text: 'lantern', value: -5 }];
-            return {
-                settings: {
-                    [settingAtPage('oai_settings.prompts')]: prompts,
-                    [settingAtPage('oai_settings.prompt_order')]: promptOrder,
-                    [settingAtPage('textgenerationwebui_settings.logit_bias')]: logitBias,
-                    // #main_prompt_quick_edit_textarea edits sysprompt.content, which both modes read.
-                    'sysprompt/content': 'From the preset.',
-                },
-                keys: { 'oai_settings.prompts': prompts, 'oai_settings.prompt_order': promptOrder, 'textgenerationwebui_settings.logit_bias': logitBias, 'power_user.sysprompt.content': 'From the preset.' },
-            };
-        });
+        const layout = [...(await shownSettings(page)).values['prompt/layout']].reverse();
+        const settings = { 'prompt/layout': layout, 'text/logit_bias': [{ id: 'b1', text: 'lantern', value: -5 }] };
         expect((await act(page, 'presets.all.import', { name: 'Prompts', settings, overwrite: false })).ok).toBe(true);
         expect((await act(page, 'presets.all.switchOn', { name: 'Prompts' })).ok).toBe(true);
-        // The user level also sets these keys and overrides the preset. A save-partial of values equal to the preset's,
-        // bypassing the page, drops those user-level overrides.
-        await page.evaluate(async (keys) => {
-            // @ts-ignore
-            const headers = stTest.context().getRequestHeaders();
-            const response = await fetch('/api/settings/save-partial', { method: 'POST', headers, body: JSON.stringify({ keys }) });
-            if (!response.ok) throw new Error(`save-partial failed: ${response.status}`);
-        }, keys);
-        const fromPreset = {
-            main: 'From the preset.',
-            quickEdit: 'From the preset.',
-            ordered: [...before.ordered].reverse(),
-            bias: ['lantern'],
-            biasShown: ['lantern'],
-        };
-        await expect.poll(shown).toMatchObject(fromPreset);
-        await expect.poll(async () => (await shown()).listed).toEqual(fromPreset.ordered.filter(identifier => before.listed.includes(identifier)));
+        const fromPreset = { layout: layout.map(section => section.id), bias: ['lantern'], biasShown: ['lantern'] };
+        await expect.poll(shown).toEqual(fromPreset);
 
-        await act(page, 'view.open', { key: 'settings' });
-        await expect.poll(async () => (await shownSettings(page))?.levels.some(({ name }) => name === 'Prompts')).toBe(true);
         const level = (await shownSettings(page)).levels.find(({ name }) => name === 'Prompts').level;
         expect((await act(page, 'settings.switch', { level, on: false })).ok).toBe(true);
-        await expect.poll(async () => (await shown()).main).toBe(before.main);
-        const off = await shown();
-        expect(off).toMatchObject({ quickEdit: before.quickEdit, ordered: before.ordered, bias: before.bias, biasShown: before.biasShown });
-        await expect.poll(async () => (await shown()).listed).toEqual(before.listed);
-
+        await expect.poll(shown).toEqual(before);
         expect((await act(page, 'settings.switch', { level, on: true })).ok).toBe(true);
-        await expect.poll(shown).toMatchObject(fromPreset);
-        await expect.poll(async () => (await shown()).listed).toEqual(fromPreset.ordered.filter(identifier => before.listed.includes(identifier)));
+        await expect.poll(shown).toEqual(fromPreset);
     });
 });

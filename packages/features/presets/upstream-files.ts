@@ -7,22 +7,20 @@ const isFile = (value: unknown): value is File => typeof value === 'object' && v
 const every = (file: File, ...keys: string[]) => keys.every((key) => Object.hasOwn(file, key));
 const some = (file: File, ...keys: string[]) => keys.some((key) => Object.hasOwn(file, key));
 
-// Upstream's files don't say what they are, so their keys tell. In order: a chat completion preset has `prompts` and
-// `prompt_order` as a context template may, and KoboldAI's sampler keys are also those of text completion but for
-// `typical`, which that names `typical_p`.
+// Upstream's files don't say what they are, so their keys tell. In order: this app's context templates have `prompts` as
+// a chat completion preset does, and KoboldAI's sampler keys are also those of text completion but for `typical`, which
+// that names `typical_p`.
 const TELLS: readonly (readonly [ImportKind, (file: File) => boolean])[] = [
     ['instruct', (file) => every(file, 'input_sequence', 'output_sequence')],
     [
         'context',
         (file) =>
-            some(file, 'story_string') ||
-            (every(file, 'prompts', 'prompt_order') && some(file, 'chat_start', 'example_separator')),
+            some(file, 'story_string') || (some(file, 'prompts') && some(file, 'chat_start', 'example_separator')),
     ],
     [
         'openai',
         (file) =>
-            some(file, 'chat_completion_source', 'openai_max_context', 'openai_max_tokens') ||
-            every(file, 'prompts', 'prompt_order'),
+            some(file, 'chat_completion_source', 'openai_max_context', 'openai_max_tokens') || some(file, 'prompts'),
     ],
     ['reasoning', (file) => every(file, 'prefix', 'suffix', 'separator')],
     ['theme', (file) => some(file, 'main_text_color', 'blur_tint_color')],
@@ -45,6 +43,8 @@ const nameOf = (file: File, otherwise: string): string => {
 /** The presets in the parsed JSON of an upstream file named `fileName`; [] if it is none. */
 export function upstreamPartsOf(data: unknown, fileName: string): UpstreamPart[] {
     if (!isFile(data)) return [];
+    // What the prompt manager exports: `{ version, type, data: { prompts, prompt_order } }`.
+    if (isFile(data['data']) && some(data['data'], 'prompts')) return upstreamPartsOf(data['data'], fileName);
     const otherwise = fileName.replace(/\.(json|settings)$/i, '').trim() || 'Imported';
     const kind = kindOf(data);
     if (kind !== undefined) return [{ kind, name: nameOf(data, otherwise), file: data }];

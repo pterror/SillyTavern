@@ -7,12 +7,16 @@ import type { ActionContext, ActionResult, User, ViewContext } from '@st/server-
 export type Range = { from: string; to: string };
 
 export type Ports = {
-    // The `persona` setting resolved for the tab within `range` (null: all levels), with the level that sets it.
+    // Whom the user plays in the tab, with the level that says so (`FROM_MESSAGE`: none does, a message of theirs does).
+    // With `range`, only what the `persona` setting is there.
     inUse: {
         read(context: ViewContext, range: Range | null): Promise<{ character: string | null; level: string | null }>;
         // Writes where the settings panels would write within `range`; undefined unsets. Returns a refusal reason, or
         // null on success.
         write(context: ViewContext, range: Range, character: string | undefined): Promise<string | null>;
+        // Has the user play `character` from here on: written like `write`, and in the open chat too where that alone
+        // wouldn't change whom they play there. Undefined: takes back what is stated.
+        play(context: ViewContext, range: Range, character: string | undefined): Promise<string | null>;
     };
     // Name of a character in the library, whichever list it is in; null if it is gone.
     nameOf(user: User, character: string): Promise<string | null>;
@@ -60,7 +64,7 @@ export function personasFeature(ports: Ports) {
     const state = async (context: ActionContext, character: string | undefined): Promise<ActionResult> => {
         const range = await ports.range(context);
         if (range.to === 'default') return { rejected: 'Defaults can’t be changed.' };
-        const refused = await ports.inUse.write(context, range, character);
+        const refused = await ports.inUse.play(context, range, character);
         return refused === null ? changed : { rejected: refused };
     };
 

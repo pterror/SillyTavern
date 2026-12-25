@@ -49,9 +49,10 @@ import { PAGE as CHARACTERS_PAGE } from '@st/characters/protocol';
 import { PAGE as HELP_PAGE } from '@st/help/protocol';
 import { PAGE as TAGS_PAGE } from '@st/tags/protocol';
 import { PAGE as NAME_STYLES_PAGE, RENDERED_VIEW as NAME_STYLES_RENDERED_VIEW } from '@st/name-styles/protocol';
-import { IN_USE_SETTING as PERSONA_IN_USE, IN_USE_VIEW as PERSONA_IN_USE_VIEW, PAGE as PERSONAS_PAGE } from '@st/personas/protocol';
+import { FROM_MESSAGE, IN_USE_SETTING as PERSONA_IN_USE, IN_USE_VIEW as PERSONA_IN_USE_VIEW, PAGE as PERSONAS_PAGE } from '@st/personas/protocol';
 import { personasFeature } from '@st/personas/server';
 import { personaPorts } from './persona-ports.js';
+import { playedAt } from './played.js';
 import { PAGE as RECENT_HISTORY_PAGE } from '@st/recent-history/protocol';
 import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
 import { PAGE as WORLDBUILDING_PAGE } from '@st/worldbuilding/protocol';
@@ -695,7 +696,7 @@ const worldbuildingPorts = {
     async chatReadsWorld(context, book) {
         if (!context.chat) return false;
         const store = await userStore(directoriesOf(context.user), context.user.handle);
-        return chatReadsBook(directoriesOf(context.user), store, BigInt(context.chat.tree), { user: context.user.handle, session: context.actsFor }, BigInt(book));
+        return chatReadsBook(directoriesOf(context.user), store, BigInt(context.chat.tree), { user: context.user.handle, session: context.actsFor }, BigInt(book), context.device);
     },
     async triggeredBy(context, reply, entries) {
         if (!context.chat) return entries.map(() => null);
@@ -857,15 +858,31 @@ const presetScopeOf = async context => ({
 const backgrounds = backgroundsFeature(backgroundPorts);
 const worldbuilding = worldbuildingFeature(worldbuildingPorts);
 const help = helpFeature();
+
+const playedByTab = (/** @type {import('@st/server-ui').ViewContext} */ context) => playedAt(directoriesOf(context.user), { tab: context });
+/** @type {import('@st/personas/server').Ports['inUse']['write']} */
+const writePersona = async (context, range, character) =>
+    settingsPorts.write(context, await settingsPorts.characterOf(context), /** @type {import('@st/settings/protocol').LevelRange} */ (range), [[PERSONA_IN_USE, character]]);
+
 const personas = personasFeature(personaPorts({
     inUse: {
         async read(context, range) {
-            const { values, valueSources } = await settingsPorts.view(context, await settingsPorts.characterOf(context), /** @type {import('@st/settings/protocol').LevelRange} */ (range ?? FULL_RANGE));
+            if (range === null) {
+                const { id, from, level, gone } = await playedByTab(context);
+                const character = id ?? gone;
+                return { character: character === null ? null : String(character), level: from === 'message' ? FROM_MESSAGE : level };
+            }
+            const { values, valueSources } = await settingsPorts.view(context, await settingsPorts.characterOf(context), /** @type {import('@st/settings/protocol').LevelRange} */ (range));
             const inUse = idIn(values[PERSONA_IN_USE]);
             return inUse === null ? { character: null, level: null } : { character: String(inUse), level: valueSources[PERSONA_IN_USE] ?? null };
         },
-        async write(context, range, character) {
-            return settingsPorts.write(context, await settingsPorts.characterOf(context), /** @type {import('@st/settings/protocol').LevelRange} */ (range), [[PERSONA_IN_USE, character]]);
+        write: writePersona,
+        async play(context, range, character) {
+            const refused = await writePersona(context, range, character);
+            if (refused !== null || character === undefined) return refused;
+            const { id, from, level } = await playedByTab(context);
+            const isSaidInChat = from === 'message' || level === 'here' || level === 'bookmarks';
+            return isSaidInChat && String(id) !== character ? writePersona(context, { from: 'default', to: 'here' }, character) : null;
         },
     },
     range: context => settings.tabRange(context),

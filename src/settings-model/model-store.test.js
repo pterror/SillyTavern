@@ -36,7 +36,7 @@ async function open(name) {
 
 const json = value => JSON.parse(JSON.stringify(value));
 
-test('round-trips a chat completion preset with prompts and orders', async () => {
+test('round-trips a chat completion preset', async () => {
     const lib = await open('preset');
     const file = JSON.parse(fs.readFileSync(path.join(CONTENT, 'presets/openai/Default.json'), 'utf8'));
     /** @type {string[]} */
@@ -54,8 +54,8 @@ test('round-trips a chat completion preset with prompts and orders', async () =>
     delete file.bias_preset_selected;
     // FOLDED_CC_KEYS are stated only where they differ from upstream's default.
     for (const [key, { shipped }] of Object.entries(FOLDED_CC_KEYS)) if (file[key] === shipped) delete file[key];
-    // Upstream's prompt manager reads only the global order (character_id 100001).
-    file.prompt_order = file.prompt_order.filter((/** @type {{ character_id: number }} */ order) => order.character_id === 100001);
+    // The default layout isn't stated.
+    for (const key of ['prompts', 'prompt_order', 'wi_format']) delete file[key];
     await writeDrafts(lib, [preset]);
     const read = await readDraft(lib, TYPE.preset, 'p1');
     assert.deepEqual(read, json(preset));
@@ -71,10 +71,10 @@ test('keeps text and JSON values apart', async () => {
 
 test('replaces only what changed on rewrite', async () => {
     const lib = await open('rewrite');
-    const prompts = [{ identifier: 'a', content: 'A' }, { identifier: 'b', content: 'B' }, { identifier: 'c', content: 'C' }];
-    const first = presetDraft('P', 'P', singles({ 'chat/temperature': 1, 'chat/prompts': prompts, 'chat/top_p': 1 }));
+    const prompts = [{ id: 'a', text: 'A' }, { id: 'b', text: 'B' }, { id: 'c', text: 'C' }];
+    const first = presetDraft('P', 'P', singles({ 'chat/temperature': 1, 'prompt/layout': prompts, 'chat/top_p': 1 }));
     await writeDrafts(lib, [first]);
-    const second = presetDraft('P', 'P', singles({ 'chat/temperature': 0.5, 'chat/prompts': [prompts[2], { identifier: 'a', content: 'A2' }] }));
+    const second = presetDraft('P', 'P', singles({ 'chat/temperature': 0.5, 'prompt/layout': [prompts[2], { id: 'a', text: 'A2' }] }));
     await writeDrafts(lib, [second]);
     assert.deepEqual(await readDraft(lib, TYPE.preset, 'P'), json(second));
 });

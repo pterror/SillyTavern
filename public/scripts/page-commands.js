@@ -6,6 +6,7 @@ import { formatTextarea } from './input-md-formatting.js';
 import { t } from './i18n.js';
 import { newUi } from './new-ui-page.js';
 import { markdownHotkeys } from './power-user.js';
+import { download } from './utils.js';
 
 /** @typedef {import('/ui/entry.js').Command} Command */
 
@@ -107,6 +108,14 @@ function connectionCommands(actions) {
     ];
 }
 
+/** Writes the tab's chat completion settings as SillyTavern's preset file, saying what the file can't hold. */
+async function exportChatCompletionPreset() {
+    const { files, warnings } = await newUi().presets.exportUpstream(['openai']);
+    const { name, ...file } = files.openai ?? {};
+    download(JSON.stringify(file, null, 4), `${name || t`Prompts`}.json`, 'application/json');
+    if (warnings.length) toastr.warning(warnings.join('\n'), t`Not in the file`, { timeOut: 0, extendedTimeOut: 0, closeButton: true });
+}
+
 /** @returns {HTMLTextAreaElement | null} focused textarea with the `mdHotkeys` class */
 function focusedTextarea() {
     const at = document.activeElement;
@@ -169,6 +178,14 @@ export function registerPageCommands(actions) {
     const commands = newUi().commands;
     const editing = t`Editing`;
     const panels = t`Panels`;
+    commands.register([{
+        id: 'prompts.exportChatCompletion',
+        label: t`Export for SillyTavern`,
+        category: t`Prompts`,
+        icon: 'fa-file-export',
+        page: { tag: 'prompts' },
+        run: () => void exportChatCompletionPreset(),
+    }]);
     commands.register([...formatCommands(), ...editorCommands()], { capture: true });
     // Captured before the editor's own handler for Enter
     commands.register([
