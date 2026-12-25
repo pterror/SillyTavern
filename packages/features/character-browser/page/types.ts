@@ -1,11 +1,10 @@
 import type { TagChip } from '@st/page/tags';
-import type { Named } from '@st/page/name';
 
 /** Snapshot of the repository's latest server answer; not a second character store. */
 export type Row = {
     id: string;
     entity: string;
-    type: 'character' | 'group' | 'folder';
+    type: 'character' | 'folder';
     name: string;
     thing: string;
     /** Its content can't be read; `name` is empty if that can't be read either. */
@@ -21,9 +20,9 @@ export type Row = {
     count: string;
     /** A folder whose characters are listed outside it too. */
     open?: boolean;
-    members: Named[];
     tags: TagChip[];
-    groupAvatar?: { images: string[]; custom: boolean };
+    /** Pictures of a folder's first characters. */
+    collage?: string[];
     member?: { disabled: boolean; queue: number; existingGroup: boolean };
 };
 // `folder`: the folder the list shows; absent outside a folder.

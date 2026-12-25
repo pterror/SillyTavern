@@ -21,7 +21,6 @@ const view: FilterView = {
     conditions: [],
     tags: { include: [], exclude: [], mode: 'and' },
     fav: undefined,
-    group: undefined,
     sort: { field: 'name', order: 'asc' },
     folderCase: 'none',
 };

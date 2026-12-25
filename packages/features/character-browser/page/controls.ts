@@ -9,7 +9,6 @@ export type FilterView = {
     conditions: Condition[];
     tags: { include: string[]; exclude: string[]; mode?: 'and' | 'or' };
     fav: boolean | undefined;
-    group: boolean | undefined;
     ranges?: Record<string, Bound> | undefined;
     sort: {
         field: string;

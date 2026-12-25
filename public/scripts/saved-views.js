@@ -118,7 +118,6 @@ export function createSavedViews(deps) {
                 mode: view?.tags?.mode === 'or' ? 'or' : 'and',
             },
             fav: typeof view?.fav === 'boolean' ? view.fav : undefined,
-            group: typeof view?.group === 'boolean' ? view.group : undefined,
             ranges: view?.ranges && typeof view.ranges === 'object' ? view.ranges : undefined,
             sort: view?.sort && typeof view.sort === 'object' ? view.sort : current.sort,
             folderCase: typeof view?.folderCase === 'string' && view.folderCase ? view.folderCase : 'none',

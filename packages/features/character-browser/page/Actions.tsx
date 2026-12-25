@@ -5,7 +5,7 @@ import { useUi } from '@st/page/context';
 import { elementId } from './controls.ts';
 import type { Row } from './types.ts';
 
-export type BulkAction = 'favorite' | 'tag' | 'duplicate' | 'persona' | 'delete';
+export type BulkAction = 'begin' | 'favorite' | 'tag' | 'duplicate' | 'persona' | 'delete';
 // A list-specific bulk action, replacing the default `BulkAction` set; `BulkControls` translates `label`.
 export type BulkItem = { id: string; label: string; icon: string };
 export type ActionView = { selecting: boolean; selected: string[]; count: number; approximate: boolean; all: boolean };
@@ -57,6 +57,7 @@ export type MenuRow = { character: string; leave(): void };
 export type RowActions = { state: CharacterActions; old: ActionPorts; menu(anchor: Anchor, row?: MenuRow): void };
 
 const BULK_ACTIONS: readonly { id: BulkAction; label: string }[] = [
+    { id: 'begin', label: 'Start with these characters' },
     { id: 'favorite', label: 'Favorite' },
     { id: 'tag', label: 'Tag' },
     { id: 'duplicate', label: 'Duplicate' },
@@ -80,7 +81,8 @@ export function actionMenu(
         label: t(label),
         category: t('Characters'),
         ...(id === 'delete' && !items ? { className: 'danger-button' } : {}),
-        when: () => applies() && !state.busy() && state.view().count > 0,
+        // With one, its row's own menu has it.
+        when: () => applies() && !state.busy() && state.view().count > (id === 'begin' ? 1 : 0),
         run: () => {
             void state.run(() => old.bulk(id));
         },

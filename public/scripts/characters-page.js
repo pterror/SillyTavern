@@ -1,4 +1,4 @@
-import { characterToEntity, createCharacterList, groupToEntity } from './character-list.js';
+import { characterToEntity, createCharacterList } from './character-list.js';
 import { viewHandle } from './view-state.js';
 import { buildAvatarList } from '../script.js';
 import { flashHighlight } from './utils.js';
@@ -34,7 +34,7 @@ const mounted = new Map();
 const waiting = new Map();
 
 /**
- * Session whose header button started an action whose result gets revealed (import, new group). Cleared by
+ * Session whose header button started an action whose result gets revealed (import). Cleared by
  * takeCharactersPageStart() or when the tab is disposed.
  * @type {string | null}
  */
@@ -45,7 +45,7 @@ let usedLast = null;
 
 /**
  * @param {HTMLElement} host
- * @param {Array<{ type: 'character' | 'group', item: any }>} favs
+ * @param {Array<{ item: any }>} favs
  */
 function showFavs(host, favs) {
     if (favs.length === 0) {
@@ -54,7 +54,7 @@ function showFavs(host, favs) {
         $(host).empty().append(empty);
         return;
     }
-    const entities = favs.map(({ type, item }) => (type === 'group' ? groupToEntity(item) : characterToEntity(item)));
+    const entities = favs.map(({ item }) => characterToEntity(item));
     buildAvatarList($(host), entities, { interactable: true, highlightFavs: false });
 }
 

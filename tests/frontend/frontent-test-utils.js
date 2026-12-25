@@ -101,7 +101,7 @@ export function charactersPage(page) {
 }
 
 /**
- * The visible Characters page's `[data-action]` header button (create, import, externalImport, newGroup, tags, search,
+ * The visible Characters page's `[data-action]` header button (create, import, externalImport, tags, search,
  * grid).
  * @param {import('@playwright/test').Page} page
  * @param {string} action

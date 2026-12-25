@@ -6,18 +6,17 @@ import { normalizeFav } from './hash-utils.js';
 
 /**
  * @typedef FilterType The filter type possible for this filter helper
- * @type {'search'|'tag'|'fav'|'group'|'persona_search'}
+ * @type {'search'|'tag'|'fav'|'persona_search'}
  */
 
 /**
  * The filter types
- * @type {{ SEARCH: 'search', TAG: 'tag', FAV: 'fav', GROUP: 'group' }}
+ * @type {{ SEARCH: 'search', TAG: 'tag', FAV: 'fav' }}
  */
 export const FILTER_TYPES = {
     SEARCH: 'search',
     TAG: 'tag',
     FAV: 'fav',
-    GROUP: 'group',
 };
 
 /**
@@ -137,7 +136,6 @@ export class FilterHelper {
     filterFunctions = {
         [FILTER_TYPES.SEARCH]: this.searchFilter.bind(this),
         [FILTER_TYPES.FAV]: this.favFilter.bind(this),
-        [FILTER_TYPES.GROUP]: this.groupFilter.bind(this),
         [FILTER_TYPES.TAG]: this.tagFilter.bind(this),
     };
 
@@ -148,7 +146,6 @@ export class FilterHelper {
     filterData = {
         [FILTER_TYPES.SEARCH]: '',
         [FILTER_TYPES.FAV]: false,
-        [FILTER_TYPES.GROUP]: false,
         [FILTER_TYPES.TAG]: { excluded: [], selected: [] },
     };
 
@@ -208,18 +205,6 @@ export class FilterHelper {
         const isFav = entity => normalizeFav(entity.item.fav);
 
         return this.filterDataByState(data, state, isFav, { includeFolders: true });
-    }
-
-    /**
-     * Applies a group type filter to the data.
-     * @param {any[]} data The data to filter.
-     * @returns {any[]} The filtered data.
-     */
-    groupFilter(data) {
-        const state = this.filterData[FILTER_TYPES.GROUP];
-        const isGroup = entity => entity.type === 'group';
-
-        return this.filterDataByState(data, state, isGroup, { includeFolders: true });
     }
 
     /**

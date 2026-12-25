@@ -140,9 +140,7 @@ export function FolderLocation(props: {
 
 function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
     const { t } = useUi();
-    // A folder with members shows their collage as a group does; one without keeps the folder icon.
-    const collage = () =>
-        props.row.type === 'group' || (props.row.type === 'folder' && (props.row.groupAvatar?.images.length ?? 0) > 0);
+    const collage = () => props.row.collage ?? [];
     const selected = () => props.actions?.state.selected(props.row.entity) === true;
     const choosing = () => props.actions?.state.view().selecting === true;
     // `permanent`: Ctrl, Alt, Cmd or middle button.
@@ -171,7 +169,6 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                 'entity_block flex-container wide100p alignitemsflexstart name-style-scope',
                 {
                     character_select: props.row.type === 'character',
-                    group_select: props.row.type === 'group',
                     bogus_folder_select: props.row.type === 'folder',
                     is_fav: props.row.favorite,
                     character_selected: selected(),
@@ -180,8 +177,6 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
             ]}
 
             data-avatar={props.row.type === 'character' ? props.row.entity : undefined}
-            data-grid={props.row.type === 'group' ? props.row.entity : undefined}
-            data-id={props.row.type === 'group' ? props.row.entity : undefined}
             data-folder-case={props.row.type === 'folder' ? props.row.entity : undefined}
             data-search-result-id={props.row.id}
             data-list-position={props.row.position}
@@ -239,7 +234,7 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
             }
             aria-label={
                 props.row.type === 'folder'
-                    ? `${t('Folder')} ${props.row.name}, ${props.row.count} ${t('characters and groups')}`
+                    ? `${t('Folder')} ${props.row.name}, ${props.row.count} ${t('characters')}`
                     : props.row.name
             }
         >
@@ -258,13 +253,9 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                 class={
                     props.row.damaged
                         ? 'missing-avatar fa-solid fa-user-slash'
-                        : !collage()
+                        : collage().length === 0
                           ? 'avatar'
-                          : props.row.groupAvatar?.images.length === 0
-                            ? 'missing-avatar fa-solid fa-user-slash'
-                            : props.row.groupAvatar?.custom === true
-                              ? 'avatar'
-                              : `avatar avatar_collage collage_${props.row.groupAvatar?.images.length ?? 0}`
+                          : `avatar avatar_collage collage_${collage().length}`
                 }
                 title={
                     props.row.type === 'character' ? `${props.row.name}\nFile: ${props.row.filename}` : props.row.name
@@ -273,30 +264,20 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                 <Show when={props.row.type === 'character' && !props.row.damaged}>
                     <img src={props.row.image} alt={props.row.name} loading="lazy" />
                 </Show>
-                <Show when={collage()}>
-                    <For each={props.row.groupAvatar?.images ?? []}>
-                        {(image, index) => (
-                            <img class={`img_${index() + 1}`} src={image} alt={props.row.name} loading="lazy" />
-                        )}
-                    </For>
-                </Show>
-                <Show when={props.row.type === 'folder' && !collage()}>
+                <For each={collage()}>
+                    {(image, index) => (
+                        <img class={`img_${index() + 1}`} src={image} alt={props.row.name} loading="lazy" />
+                    )}
+                </For>
+                <Show when={props.row.type === 'folder' && collage().length === 0}>
                     <i
                         class={`bogus_folder_icon fa-solid fa-xl ${props.row.open === true ? 'fa-folder-open' : 'fa-folder-closed'}`}
                         aria-hidden="true"
                     />
                 </Show>
             </div>
-            <div
-                class={[
-                    'flex-container wide100pLess70px',
-                    {
-                        character_select_container: props.row.type !== 'group',
-                        group_select_container: props.row.type === 'group',
-                    },
-                ]}
-            >
-                <div class={['wide100p character_name_block', { group_name_block: props.row.type === 'group' }]}>
+            <div class="flex-container wide100pLess70px character_select_container">
+                <div class="wide100p character_name_block">
                     <span class="ch_name" title={props.row.name}>
                         <Show when={props.row.thing !== ''} fallback={props.row.name}>
                             <Name named={{ thing: props.row.thing, text: props.row.name, labelKind: 'name' }} />
@@ -317,60 +298,20 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                         >
                             {props.row.auxiliary === 'creator' ? props.row.creator : props.row.version}
                         </small>
-                        <small class="ch_additional_info ch_avatar_url">{props.row.filename}</small>
                     </Show>
-                    <Show when={props.row.type !== 'character' && !props.row.damaged}>
-                        <small
-                            class={[
-                                'ch_additional_info',
-                                {
-                                    group_select_counter: props.row.type === 'group',
-                                    bogus_folder_counter: props.row.type === 'folder',
-                                },
-                            ]}
-                        >
-                            {props.row.count}
-                        </small>
+                    <Show when={props.row.type === 'folder'}>
+                        <small class="ch_additional_info bogus_folder_counter">{props.row.count}</small>
                     </Show>
                 </div>
-                <Show when={props.row.type === 'group' && !props.row.damaged}>
-                    <small class="character_name_block_sub_line">{t('in this group')}</small>
-                </Show>
-                <Show when={props.row.type !== 'folder'}>
-                    <i
-                        class={
-                            props.row.type === 'character'
-                                ? 'ch_fav_icon fa-solid fa-star'
-                                : 'group_fav_icon fa-solid fa-star'
-                        }
-                        style={{ display: 'none' }}
-                        aria-hidden="true"
-                    />
+                <Show when={props.row.type === 'character'}>
+                    <i class="ch_fav_icon fa-solid fa-star" style={{ display: 'none' }} aria-hidden="true" />
                     <input class="ch_fav" value={String(props.row.favorite)} hidden />
                     <Show when={props.row.damaged}>
-                        <div class="ch_description">
-                            {props.row.type === 'group'
-                                ? t("This group is damaged and can't be read.")
-                                : t("This character is damaged and can't be read.")}
-                        </div>
+                        <div class="ch_description">{t("This character is damaged and can't be read.")}</div>
                     </Show>
-                    <Show when={props.row.type === 'character' && !props.row.damaged}>
+                    <Show when={!props.row.damaged}>
                         <div class={['ch_description', { displayNone: props.row.description === '' }]}>
                             {props.row.description}
-                        </div>
-                    </Show>
-                    <Show when={props.row.type === 'group' && !props.row.damaged}>
-                        <div class="group_select_block_list ch_description">
-                            <For each={props.row.members}>
-                                {(member, index) => (
-                                    <>
-                                        {index() > 0 ? ', ' : ''}
-                                        <Show when={member.thing !== ''} fallback={member.text}>
-                                            <Name named={member} />
-                                        </Show>
-                                    </>
-                                )}
-                            </For>
                         </div>
                     </Show>
                     <InlineTags tags={props.row.tags} />

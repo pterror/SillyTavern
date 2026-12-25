@@ -1,7 +1,4 @@
-import { openGroupById } from './group-chats.js';
 import { characters, charactersStore, this_avatar } from './character-store.js';
-import { getGroupAvatarView } from './group-chats.js';
-import { groupsStore, cacheGroup } from './group-store.js';
 import { auxiliaryField } from './power-user.js';
 import { normalizeFav } from './hash-utils.js';
 import { debounce, delay } from './utils.js';
@@ -38,7 +35,7 @@ const FIND_PAGE_CHUNK_SIZE = 1000;
 /** Which of `newUi().characterActions` a click on a character is. Nothing else relies on it. */
 const CHARACTER_CLICK = 'character.lastPoint';
 
-const fieldLabels = { name: 'Name', tag: 'Tag name', creator: 'Creator', description: 'Description', personality: 'Personality', scenario: 'Scenario', greeting: 'Greeting', alternate: 'Other greetings', example: 'Example messages', notes: 'Creator\'s notes', member: 'Group member', id: 'Group id' };
+const fieldLabels = { name: 'Name', tag: 'Tag name', creator: 'Creator', description: 'Description', personality: 'Personality', scenario: 'Scenario', greeting: 'Greeting', alternate: 'Other greetings', example: 'Example messages', notes: 'Creator\'s notes' };
 const rangeLabels = { create_date: 'Created', date_last_chat: 'Last chat', chat_size: 'Chat history size', data_size: 'Card length' };
 
 /**
@@ -60,9 +57,9 @@ function characterSorts() {
 
 /**
  * @typedef {object} Entity
- * @property {Character|Group|import('./scripts/tags.js').Tag|import('./query-hashes-binary.js').LeadRow|*} item
+ * @property {Character|import('./scripts/tags.js').Tag|import('./query-hashes-binary.js').LeadRow|*} item
  * @property {string|number} id
- * @property {'character'|'group'|'tag'|'folder'} type
+ * @property {'character'|'tag'|'folder'} type
  * @property {Entity[]?} [entities=null]
  * @property {number|string?} [hidden=null]
  * @property {number|string?} [total=null]
@@ -105,12 +102,11 @@ function characterSorts() {
  * @property {string} [label] noun used in messages ("the characters to add to a group"); default: the character list
  * @property {() => Pick<import('./character-repository.js').CharacterQueryFilter, 'ids' | 'excludeIds'>} [scope]
  *   restricts the query; read on every query. Default: the whole library.
- * @property {boolean} [groups] include groups and the group filter; default true
  * @property {boolean} [folders] lead with folder rows and list a closed folder's characters only inside it; default
  *   true. Without them every character in scope is a row.
  * @property {ListSort[]} [sorts] client-side sorts, offered before the built-in ones
  * @property {string} [nameStyles] name style key; default LIST_NAME_STYLES
- * @property {false | ListBulkAction[]} [bulk] replaces the default bulk actions (favorite, tag, duplicate, persona,
+ * @property {false | ListBulkAction[]} [bulk] replaces the default bulk actions (begin, favorite, tag, duplicate, persona,
  *   delete); false disables bulk selection
  * @property {'browser' | 'group'} [rows] row template: character browser, or group editor rows with `rowAction`
  * @property {(entity: Entity) => Record<string, unknown>} [rowFields] extra row fields beyond the character's own
@@ -175,7 +171,6 @@ function arraysHaveSameMembers(a, b) {
  */
 function isUncachedRow(entity) {
     if (entity.type === 'character') return !charactersStore.has(String(entity.id));
-    if (entity.type === 'group') return !groupsStore.has(String(entity.id));
     return false;
 }
 
@@ -209,7 +204,7 @@ function isApproxTotal(total) {
 
 /** Default bulk action id -> BulkEditOverlay method name. */
 const BULK_HANDLERS = Object.freeze({
-    favorite: 'handleContextMenuFavorite', tag: 'handleContextMenuTag', duplicate: 'handleContextMenuDuplicate',
+    begin: 'handleContextMenuBegin', favorite: 'handleContextMenuFavorite', tag: 'handleContextMenuTag', duplicate: 'handleContextMenuDuplicate',
     persona: 'handleContextMenuPersona', delete: 'handleContextMenuDelete',
 });
 
@@ -222,7 +217,7 @@ const listsShowing = new WeakSet();
  * @param {CharacterListOptions} options
  */
 export function createCharacterList({
-    view, idPrefix = '', showing, showFavs, showGrid, label, scope, groups = true, folders = true,
+    view, idPrefix = '', showing, showFavs, showGrid, label, scope, folders = true,
     sorts: listSorts = [], nameStyles = LIST_NAME_STYLES, bulk: ownBulk, rows: rowsKind = 'browser',
     rowFields, rowAction, pageSizes, searchLabel,
 }) {
@@ -453,7 +448,7 @@ export function createCharacterList({
     }
 
     /**
-     * Saves the FilterHelper-held parts of the view (search, tag, favorites and group filters) to view settings. The
+     * Saves the FilterHelper-held parts of the view (search, tag and favorites filters) to view settings. The
      * other parts are saved as they change.
      * @param {import('./character-view.js').CharacterView} current
      */
@@ -464,9 +459,8 @@ export function createCharacterList({
             selected: [...current.tags.include],
             excluded: [...current.tags.exclude],
             ...(current.fav === undefined ? {} : { favorites: current.fav ? 'SELECTED' : 'EXCLUDED' }),
-            ...(current.group === undefined ? {} : { groups: current.group ? 'SELECTED' : 'EXCLUDED' }),
         };
-        const any = filters.selected.length || filters.excluded.length || current.fav !== undefined || current.group !== undefined;
+        const any = filters.selected.length || filters.excluded.length || current.fav !== undefined;
         view.set('tag_filters', any ? filters : undefined);
     }
 
@@ -486,7 +480,6 @@ export function createCharacterList({
         filter.setFilterData(FILTER_TYPES.TAG, { selected: ids(kept?.selected), excluded: ids(kept?.excluded) }, true);
         const tri = (/** @type {unknown} */ state) => (state === 'SELECTED' || state === 'EXCLUDED' ? state : FILTER_STATES.UNDEFINED.key);
         filter.setFilterData(FILTER_TYPES.FAV, tri(kept?.favorites), true);
-        filter.setFilterData(FILTER_TYPES.GROUP, groups ? tri(kept?.groups) : FILTER_STATES.UNDEFINED.key, true);
     }
 
     /** @returns {import('./character-view.js').CharacterView} */
@@ -511,7 +504,6 @@ export function createCharacterList({
             },
             ranges: readRanges(),
             fav: triStateToBoolean(filter.getFilterData(FILTER_TYPES.FAV)),
-            group: groups ? triStateToBoolean(filter.getFilterData(FILTER_TYPES.GROUP)) : undefined,
             sort,
             folderCase: readFolderCase(),
         };
@@ -535,7 +527,6 @@ export function createCharacterList({
         writeRanges(next.ranges);
         writeFolderCase(next.folderCase);
         filter.setFilterData(FILTER_TYPES.FAV, booleanToTriState(next.fav), true);
-        filter.setFilterData(FILTER_TYPES.GROUP, booleanToTriState(groups ? next.group : undefined), true);
         if (JSON.stringify(current.sort) !== JSON.stringify(next.sort)) {
             searchSortSelected = next.sort.field === 'search';
             if (!searchSortSelected) {
@@ -561,8 +552,8 @@ export function createCharacterList({
     }
 
     /**
-     * Builds the query for `shown`. Groups are excluded with `group: false` rather than by omitting `includeGroups`,
-     * which folder rows need. For a client-side sort, the server sorts by name and the ListSort is returned as `order`.
+     * Builds the query for `shown`. For a client-side sort, the server sorts by name and the ListSort is returned as
+     * `order`.
      * @param {import('./character-view.js').CharacterView} shown
      * @returns {{ filter: import('./character-repository.js').CharacterQueryFilter,
      *   sort: import('./character-repository.js').CharacterQuerySort | undefined, order?: ListSort }}
@@ -573,7 +564,6 @@ export function createCharacterList({
         const byName = { field: 'name', order: 'asc' };
         const query = buildCharacterQuery({
             ...state,
-            ...(groups ? {} : { group: false }),
             ...(folders ? {} : { folder: undefined }),
             ...(order ? { sortField: byName.field, sortOrder: byName.order } : {}),
             ...(state.sortTie && browserSort(state.sortTie.field) ? { sortTie: byName } : {}),
@@ -647,7 +637,7 @@ export function createCharacterList({
         return true;
     }
 
-    /** @returns {Map<string, string[]>} tag ids of rendered rows not in charactersStore/groupsStore, by id */
+    /** @returns {Map<string, string[]>} tag ids of rendered rows not in charactersStore, by id */
     function uncachedRowTagIds() {
         /** @type {Map<string, string[]>} */
         const found = new Map();
@@ -666,10 +656,10 @@ export function createCharacterList({
     function setUncachedRowTagIds(key, tagIds, fetchStamp) {
         let changed = false;
         renderedPageEntities = renderedPageEntities.map((entity) => {
-            if ((entity.type !== 'character' && entity.type !== 'group') || String(entity.id) !== key) return entity;
+            if (entity.type !== 'character' || String(entity.id) !== key) return entity;
             const item = { ...entity.item, tag_ids: [...tagIds], tagFetchStamp: fetchStamp };
             changed = true;
-            return entity.type === 'group' ? groupToEntity(item) : characterToEntity(item);
+            return characterToEntity(item);
         });
         if (changed) void drawRows();
     }
@@ -867,30 +857,27 @@ export function createCharacterList({
 
     function browserRow(entity, index) {
         const item = entity.item;
-        const group = entity.type === 'group';
         const folder = entity.type === 'folder';
-        const members = group ? (item.members ?? []).map(id => charactersStore.get(id)).filter(Boolean) : [];
         const name = String(item.name ?? '');
-        const resident = group ? groupsStore.get(String(entity.id)) : charactersStore.get(String(entity.id));
-        const current = group || isFetchedTagIdsCurrent(String(entity.id), item.tagFetchStamp);
+        const resident = charactersStore.get(String(entity.id));
+        const current = isFetchedTagIdsCurrent(String(entity.id), item.tagFetchStamp);
         const ids = current && Array.isArray(item.tag_ids) ? item.tag_ids : resident?.tag_ids ?? [];
-        if (!folder && !group && current && resident && !arraysHaveSameMembers(resident.tag_ids, ids)) {
+        if (!folder && current && resident && !arraysHaveSameMembers(resident.tag_ids, ids)) {
             charactersStore.update(String(entity.id), { tag_ids: ids });
             heldTagIdsRead(String(entity.id), item.tagFetchStamp);
         }
         return {
             id: `${entity.type}:${entity.id}`, entity: String(entity.id), type: entity.type,
-            name, thing: String(folder ? item.thing ?? '' : entity.id), image: folder || group || item.damaged ? '' : characterThumbnail(item),
+            name, thing: String(folder ? item.thing ?? '' : entity.id), image: folder || item.damaged ? '' : characterThumbnail(item),
             ...(item.damaged ? { damaged: true } : {}),
             favorite: normalizeFav(item.fav),
             description: String(item.data?.creator_notes ?? ''), version: String(item.data?.character_version ?? ''),
             creator: String(item.data?.creator ?? ''), auxiliary: auxiliaryField(),
-            filename: !folder && !group ? item.avatar : '',
+            filename: folder ? '' : item.avatar,
             position: listPageContext.pageOffset + index,
             ...(folder && item.open === true ? { open: true } : {}),
-            count: folder ? `${item.countApprox ? '~' : ''}${item.count ?? 0}` : group ? `${members.length} ${members.length === 1 ? t`character` : t`characters`}` : '',
-            tags: folder ? [] : inlineTagView(ids, filter), groupAvatar: group || (folder && (item.members ?? []).length > 0) ? getGroupAvatarView(item) : undefined,
-            members: members.map(member => ({ thing: member.id, text: member.name, labelKind: 'name' })),
+            count: folder ? `${item.countApprox ? '~' : ''}${item.count ?? 0}` : '',
+            tags: folder ? [] : inlineTagView(ids, filter), ...(folder ? { collage: (item.members ?? []).map(characterThumbnail) } : {}),
             ...rowFields?.(entity),
         };
     }
@@ -1042,14 +1029,8 @@ export function createCharacterList({
                 toggle: (id, position, shift) => bulk().toggleCharacter(id, position, shift),
                 async activate(type, id, permanent = false) {
                     if (type === 'folder') { setView({ folderCase: id }); return; }
-                    if (type === 'group') {
-                        const item = renderedPageEntities.find(row => row.type === 'group' && String(row.id) === id)?.item;
-                        if (item) cacheGroup(item);
-                        await openGroupById(id, { preview: !permanent });
-                    } else {
-                        const failure = await newUi().characterActions(CHARACTER_CLICK, id, { preview: !permanent });
-                        if (failure !== null) toastr.error(failure);
-                    }
+                    const failure = await newUi().characterActions(CHARACTER_CLICK, id, { preview: !permanent });
+                    if (failure !== null) toastr.error(failure);
                 },
                 async bulk(action) {
                     const own = ownBulk ? ownBulk.find(each => each.id === action) : undefined;
@@ -1110,7 +1091,6 @@ export function createCharacterList({
         filter,
         idPrefix,
         label,
-        groups,
         /** null until mounted */
         ui: listUi,
         rowsElement,
@@ -1338,14 +1318,6 @@ export function characterToEntity(character) {
 }
 
 /**
- * @param {Group} group
- * @returns {Entity}
- */
-export function groupToEntity(group) {
-    return { item: group, id: group.id, type: 'group' };
-}
-
-/**
  * @param {import('./scripts/tags.js').Tag} tag
  * @returns {Entity}
  */
@@ -1399,7 +1371,7 @@ export async function queryWithSortFallback(filter, sort, request) {
 function queryRowToEntity(row) {
     const { type, item } = normalizeQueryRow(row);
     if (type === 'folder') return { item, id: /** @type {any} */ (item).id, type: 'folder' };
-    return type === 'group' ? groupToEntity(item) : characterToEntity(item);
+    return characterToEntity(item);
 }
 
 /**

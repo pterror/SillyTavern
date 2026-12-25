@@ -41,7 +41,7 @@ function FolderRow(props: { row: Row; actions?: RowActions | undefined }) {
             data-list-position={props.row.position}
             role="button"
             tabindex={0}
-            aria-label={`${t('Folder')} ${props.row.name}, ${props.row.count} ${t('characters and groups')}`}
+            aria-label={`${t('Folder')} ${props.row.name}, ${props.row.count} ${t('characters')}`}
             onClick={open}
             onKeyDown={(event) => {
                 if (event.key !== 'Enter' && event.key !== ' ') return;

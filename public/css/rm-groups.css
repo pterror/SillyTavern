@@ -6,10 +6,6 @@
     align-items: center;
 }
 
-#rm_group_chats_block .tag.filterByGroups {
-    display: none;
-}
-
 #rm_button_group_chats h2 {
     margin-top: auto;
     margin-bottom: auto;

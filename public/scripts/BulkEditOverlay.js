@@ -7,6 +7,7 @@ import { loader } from './action-loader.js';
 import { characterRepository } from './character-repository.js';
 import { listAsPersonas } from './personas.js';
 import { bulkTagInputUi, compareTagsForSort, readTagsForIds, rereadResidentEntityTagIds, tagsStore } from './tags.js';
+import { newUi } from './new-ui-page.js';
 import { t } from './i18n.js';
 import { escapeHtml } from './utils.js';
 import { emptySelection, isSelected, setOne, setRange, setAll, isEverything, isEmpty, countSelection, selectionToWire } from './bulk-selection.js';
@@ -507,6 +508,22 @@ class BulkEditOverlay {
             void reportBulkProblems(t`Favorite`, result);
         });
         await getCharacters({ keepListPosition: true });
+        this.browseState();
+    };
+
+    /**
+     * Goes to the start with every selected character.
+     *
+     * @returns {Promise<void>}
+     */
+    handleContextMenuBegin = async () => {
+        await this.#withPrepared(async (prepared) => {
+            /** @type {string[]} */
+            const all = [];
+            for await (const ids of preparedIds(prepared.selection)) all.push(...ids);
+            const failure = await newUi().characterActions('states.begin', all);
+            if (failure !== null) toastr.error(failure);
+        });
         this.browseState();
     };
 
