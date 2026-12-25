@@ -23,8 +23,6 @@ let codes;
 let thumbnails;
 /** @type {typeof import('../src/persona-ports.js').savePersonaImage} */
 let savePersonaImage;
-/** @type {typeof import('../src/avatar-refs.js')} */
-let refs;
 /** @type {Buffer} */
 let png;
 
@@ -124,7 +122,6 @@ beforeAll(async () => {
     images = await import('../src/image-entities.js');
     codes = await import('../src/library-codes.js');
     thumbnails = await import('../src/endpoints/thumbnails.js');
-    refs = await import('../src/avatar-refs.js');
     ({ savePersonaImage } = await import('../src/persona-ports.js'));
     png = await solidPng(200, 40, 40);
 
@@ -341,81 +338,6 @@ describe('importImageFiles', () => {
         const [room] = (await images.imagesOf(user.store.lib, codes.TYPE.background)).map(images.backgroundOf);
         expect(room).toMatchObject({ file: 'room.png', folders: ['f1'], animated: false, thumbnail: urls.stillUrl(identity.stillHash(png), 'bg') });
         expect(await images.importImageFiles(user.store.lib, user.directories)).toEqual({ backgrounds: 0, personas: 0, userImages: 0, failed: [] });
-    });
-});
-
-describe('force_avatar', () => {
-    const ref = '/thumbnail?type=avatar&file=Bob%20B.png';
-
-    /** @param {Record<string, any>} message */
-    async function importOne(message) {
-        await seedCharacter('Alice.png', png);
-        const [tree] = await user.store.people.trees([{ avatar: 'Alice.png' }]);
-        const speaker = (await user.store.people.byAvatar(['Alice.png'])).get('Alice.png') ?? null;
-        const imported = await user.store.chats.importChat({
-            tree, treeSpeaker: speaker, name: 'upstream', messages: [message],
-            actor: { user: 'u', session: (await import('../src/chat-engine.js')).newSessionKey() },
-        });
-        expect(imported.ok).toBe(true);
-        const raw = async () => [...(await user.store.chats.stored(await user.store.chats.messageIds(imported.node_ids))).values()];
-        const readBack = async () => {
-            const [stored] = await raw();
-            const [message] = await user.store.chats.decoded([stored]);
-            return { ...message, node_id: (await user.store.chats.externalIds([stored.id]))[0] };
-        };
-        const rawText = async () => JSON.stringify(await raw(), (_k, v) => (typeof v === 'bigint' ? String(v) : v));
-        return { tree, speaker, readBack, rawText };
-    }
-
-    test('keeps the stored ref and resolves force_avatar_url to the current thumbnail', async () => {
-        await seedCharacter('Bob B.png', png);
-        const { readBack } = await importOne({ name: 'Bob', is_user: false, mes: 'hi', send_date: 1, force_avatar: ref, extra: {} });
-        expect(await readBack()).toMatchObject({ force_avatar: ref, force_avatar_url: urls.stillUrl(identity.stillHash(png), 'avatar') });
-        const next = await solidPng(5, 200, 5);
-        await seedCharacter('Bob B.png', next);
-        expect(await readBack()).toMatchObject({ force_avatar: ref, force_avatar_url: urls.stillUrl(identity.stillHash(next), 'avatar') });
-    });
-
-    test('resolveAvatars falls back to default images for missing refs', async () => {
-        const resolvedMessages = await refs.resolveAvatars(user.store.lib.store, [{ force_avatar: '/thumbnail?type=avatar&file=Gone.png' }, { force_avatar: '/thumbnail?type=persona&file=gone.png' }, { force_avatar: 'img/five.png' }]);
-        expect(resolvedMessages.map(m => [m.force_avatar, m.force_avatar_url])).toEqual([
-            ['/thumbnail?type=avatar&file=Gone.png', 'img/ai4.png'],
-            ['/thumbnail?type=persona&file=gone.png', 'img/user-default.png'],
-            ['img/five.png', undefined],
-        ]);
-    });
-
-    test('editMessages keeps the stored ref byte for byte', async () => {
-        await seedCharacter('Bob B.png', png);
-        const { tree, speaker, readBack, rawText } = await importOne({ name: 'Bob', is_user: false, mes: 'hi', send_date: 1, force_avatar: ref, extra: {} });
-        const storedMessage = await readBack();
-        const edited = await user.store.chats.editMessages({
-            tree, treeSpeaker: speaker, edits: [{ node_id: storedMessage.node_id, content: { ...storedMessage, mes: 'hello' } }],
-            actor: { user: 'u', session: (await import('../src/chat-engine.js')).newSessionKey() },
-        });
-        expect(edited).toMatchObject({ ok: true, applied: 1, rejected: [] });
-        const after = await readBack();
-        expect(after.mes).toBe('hello');
-        expect(after.force_avatar).toBe(ref);
-        const stored = await rawText();
-        expect(stored.includes(ref)).toBe(true);
-        expect(stored.includes('force_avatar_url')).toBe(false);
-        expect(stored.includes('/thumbnail/')).toBe(false);
-    });
-
-    test('rejects a thumbnail URL sent as force_avatar', async () => {
-        await seedCharacter('Bob B.png', png);
-        const { readBack, rawText } = await importOne({ name: 'Bob', is_user: false, mes: 'hi', send_date: 1, force_avatar: ref, extra: {} });
-        const storedMessage = await readBack();
-        const tab = { 'X-ST-Session': crypto.randomUUID() };
-        const edit = (/** @type {Record<string, any>} */ content) => post('/api/chats/message/edit', { avatar_url: 'Alice.png', node_id: storedMessage.node_id, content }, tab);
-        expect((await edit({ ...storedMessage, mes: 'changed', force_avatar: storedMessage.force_avatar_url })).ok).toBe(false);
-        expect((await edit({ ...storedMessage, mes: 'changed', force_avatar: urls.animatedUrl('b'.repeat(64), 'avatar') })).ok).toBe(false);
-        expect((await readBack()).mes).toBe('hi');
-        expect((await edit({ ...storedMessage, mes: 'changed' })).status).toBe(200);
-        expect(await readBack()).toMatchObject({ mes: 'changed', force_avatar: ref });
-        expect((await rawText()).includes('/thumbnail/')).toBe(false);
-        expect(() => refs.withoutResolvedAvatar({ force_avatar: storedMessage.force_avatar_url })).toThrow(refs.ResolvedAvatarError);
     });
 });
 

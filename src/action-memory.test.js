@@ -117,11 +117,11 @@ test('an action that writes files is remembered before it starts, and not repeat
     const id = newId();
     let release = () => {};
     const held = new Promise(resolve => release = () => resolve(undefined));
-    const doing = duringAction(store, { id, type: 'personas.create', saves: 'files' }, () => held);
+    const doing = duringAction(store, { id, type: 'personas.restore', saves: 'files' }, () => held);
     while (!actionsOf(store).find(id)) await new Promise(resolve => setTimeout(resolve, 5));
     await store.commit([]).catch(() => {});
     const next = await afterKill();
-    const answer = await next.connection.act({ id, session, type: 'personas.create', payload: { name: 'Cut' }, again: true });
+    const answer = await next.connection.act({ id, session, type: 'personas.restore', payload: { backup: {} }, again: true });
     assert.deepEqual(answer, { ok: false, error: 'The server stopped during this change. It may be incomplete.', at: null });
     release();
     await doing;

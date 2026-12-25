@@ -20,7 +20,6 @@ import { FIELD, HASH, HISTORY_PICTURE_FIELD, LISTS, LISTS_FIELD, NAME_STYLE_FIEL
 import { assignThumbnails, cropOf, thumbnailsOf } from './thumbnail-urls.js';
 import { imageThumbnails } from './image-entities.js';
 import { committing } from './action-memory.js';
-import { avatarRefString } from './avatar-refs.js';
 import { readableOf } from './damaged.js';
 import { bookKey } from './world-info-keys.js';
 import { wellFormed } from './well-formed.js';
@@ -1608,7 +1607,6 @@ export class LibraryEngine {
             const row = { shallow: true, id: String(e.id), avatar: e.key };
             if (values.name !== undefined) row.name = values.name;
             assignThumbnails(row, thumbnailsOf(e, 'avatar'));
-            row.avatar_ref = avatarRefString(TYPE.character, e.key);
             row.lists = listsOf(e);
             row.fav = e.fav;
             row.date_added = e.added;

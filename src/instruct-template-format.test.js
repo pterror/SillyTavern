@@ -17,40 +17,40 @@ const preset = {
 };
 
 assert.equal(
-    formatInstructModeChat('Alice', 'hi there', true, false, false, undefined, 'Alice', 'Bob', undefined, preset),
+    formatInstructModeChat('Alice', 'hi there', true, false, false, false, 'Alice', 'Bob', undefined, preset),
     '<|im_start|>user\nAlice: hi there<|im_end|>\n',
 );
 
 assert.equal(
-    formatInstructModeChat('Bob', 'hello!', false, false, false, undefined, 'Alice', 'Bob', undefined, preset),
+    formatInstructModeChat('Bob', 'hello!', false, false, false, false, 'Alice', 'Bob', undefined, preset),
     '<|im_start|>assistant\nBob: hello!<|im_end|>\n',
 );
 
 assert.equal(
-    formatInstructModeChat('System', 'A narrator note', false, true, false, undefined, 'Alice', 'Bob', undefined, preset),
+    formatInstructModeChat('System', 'A narrator note', false, true, false, false, 'Alice', 'Bob', undefined, preset),
     '<|im_start|>system\nA narrator note<|im_end|>\n',
 );
 
 {
     const forcePreset = { ...preset, names_behavior: 'force' };
     assert.equal(
-        formatInstructModeChat('Alice', 'solo, no name expected', true, false, false, undefined, 'Alice', 'Bob', undefined, forcePreset),
+        formatInstructModeChat('Alice', 'solo, no name expected', true, false, false, false, 'Alice', 'Bob', undefined, forcePreset),
         '<|im_start|>user\nsolo, no name expected<|im_end|>\n',
     );
     assert.equal(
-        formatInstructModeChat('Carol', 'group message, name expected', false, false, true, undefined, 'Alice', 'Bob', undefined, forcePreset),
+        formatInstructModeChat('Carol', 'group message, name expected', false, false, true, false, 'Alice', 'Bob', undefined, forcePreset),
         '<|im_start|>assistant\nCarol: group message, name expected<|im_end|>\n',
     );
     assert.equal(
-        formatInstructModeChat('Dave', 'forced avatar message', false, false, false, 'some-avatar.png', 'Alice', 'Bob', undefined, forcePreset),
-        '<|im_start|>assistant\nDave: forced avatar message<|im_end|>\n',
+        formatInstructModeChat('Dave', 'message by another', false, false, false, true, 'Alice', 'Bob', undefined, forcePreset),
+        '<|im_start|>assistant\nDave: message by another<|im_end|>\n',
     );
 }
 
 {
     const macroPreset = { ...preset, input_sequence: '### {{name}}:\n', names_behavior: 'none' };
     assert.equal(
-        formatInstructModeChat('Alice', 'hi', true, false, false, undefined, 'Alice', 'Bob', undefined, macroPreset),
+        formatInstructModeChat('Alice', 'hi', true, false, false, false, 'Alice', 'Bob', undefined, macroPreset),
         '### Alice:\nhi<|im_end|>\n',
     );
 }
@@ -58,7 +58,7 @@ assert.equal(
 {
     const seqPreset = { ...preset, first_input_sequence: '<FIRST_USER>', input_sequence: '<USER>' };
     assert.equal(
-        formatInstructModeChat('Alice', 'hi', true, false, false, undefined, 'Alice', 'Bob', force_output_sequence.FIRST, seqPreset),
+        formatInstructModeChat('Alice', 'hi', true, false, false, false, 'Alice', 'Bob', force_output_sequence.FIRST, seqPreset),
         '<FIRST_USER>Alice: hi<|im_end|>\n',
     );
 }
@@ -160,7 +160,7 @@ console.log('instruct-template-format.test.js: all assertions passed');
         ...notSet, first_input_sequence: '', last_input_sequence: '',
         first_output_sequence: '', last_output_sequence: '', last_system_sequence: '',
     };
-    const chat = (/** @type {any} */ p, /** @type {boolean} */ isUser, /** @type {number} */ force) => formatInstructModeChat('X', 'm', isUser, false, false, undefined, 'U', 'A', force, p);
+    const chat = (/** @type {any} */ p, /** @type {boolean} */ isUser, /** @type {number} */ force) => formatInstructModeChat('X', 'm', isUser, false, false, false, 'U', 'A', force, p);
     const prompt = (/** @type {any} */ p, /** @type {boolean} */ isImpersonate, /** @type {boolean} */ isQuiet) => formatInstructModePrompt('X', isImpersonate, '', 'U', 'A', isQuiet, false, false, p);
 
     assert.equal(chat(notSet, true, force_output_sequence.FIRST), '[U]m<|im_end|>\n');

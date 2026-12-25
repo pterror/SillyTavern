@@ -103,7 +103,7 @@ async function newChat({ members = people, muted = [], choosing = 'list', delay 
         people: members.map(name => ({ character: ids[name], muted: muted.includes(name) })),
         set: { ...said('replies/choosing', choosing), ...said('replies/automatic_delay', delay) }, actor: { user: 'u', session: null },
     });
-    return { tree, avatars: members.map(name => `${name}.png`) };
+    return { tree: String(tree), avatars: members.map(name => `${name}.png`) };
 }
 /** @param {import('../tests/converted-user.fixture.js').People} chat */
 const at = async chat => ({ history: String(await treeOf(store, chat)) });

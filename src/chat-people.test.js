@@ -1,43 +1,19 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
-import { testTmpdir } from '../tests/util/temp-run-root.js';
-import { testEngine } from '../tests/util/test-engines.js';
+import { chatLibrary, says } from './chat-test-library.js';
 
-const { LibraryEngine } = await import('./library-engine.js');
-const { ChatEngine } = await import('./chat-engine.js');
-const { libraryPeople } = await import('./chat-people.js');
+const library = await chatLibrary('chat-people-test-');
+afterAll(library.close);
+const { lib, chats } = library;
 
-const root = fs.mkdtempSync(path.join(testTmpdir(), 'chat-people-test-'));
-afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
-
-const card = name => JSON.stringify({ name, description: '', personality: '', scenario: '', first_mes: 'Hello.', mes_example: '', spec: 'chara_card_v2', spec_version: '2.0', data: { name, description: '', personality: '', scenario: '', first_mes: 'Hello.', mes_example: '', creator_notes: '', system_prompt: '', post_history_instructions: '', alternate_greetings: [], tags: [], creator: '', character_version: '', extensions: {} } });
-
-const engine = testEngine();
-
-test('resolves speakers and trees from the library', async () => {
-    const store = await engine.Store.open(path.join(root, 'store'));
-    const lib = new LibraryEngine(store, await store.libraryNextId());
-    await lib.writeCard({}, 'cara.png', card('Cara'));
-    await lib.writeGroup({ id: 'g1', name: 'Group', members: ['cara.png'] });
-    const people = libraryPeople(lib);
-    const [tree, group, none] = await people.trees([{ avatar: 'cara.png' }, { group: 'g1' }, { avatar: 'nobody.png' }]);
-    assert.equal(none, null);
-    assert.notEqual(tree, group);
-    assert.deepEqual([...(await people.byAvatar(['cara.png', 'nobody.png'])).keys()], ['cara.png']);
-    assert.equal((await people.speakers([group])).size, 0, 'group: no speakers');
-
-    const chats = await ChatEngine.open(store, people);
-    const actor = { user: 'tester', session: '0190a1b2-0000-7000-8000-0000000000aa' };
-    const speaker = (await people.byAvatar(['cara.png'])).get('cara.png');
-    const said = { name: 'Cara', is_user: false, send_date: 1, mes: 'Hi.', extra: {}, original_avatar: 'cara.png' };
-    const [inTree] = (await chats.appendMessages({ tree, treeSpeaker: speaker, after: null, contents: [said], actor })).node_ids;
-    const [inGroup] = (await chats.appendMessages({ tree: group, treeSpeaker: null, after: null, contents: [said], actor })).node_ids;
-    await lib.writeCard({}, 'cara.png', card('Cara Prime'));
-    for (const [t, at] of [[tree, inTree], [group, inGroup]]) {
-        assert.equal((await chats.load({ tree: t, at })).messages[0].name, 'Cara Prime');
-    }
-    await store.close();
+test('messages have the name their speaker has now, and keep the last one of a deleted speaker', async () => {
+    const cara = await library.character('Cara');
+    const tree = await library.history([cara]);
+    const { node_ids: [at] } = await chats.appendMessages({ tree, after: null, contents: [says(cara, 'Cara', 'Hi.')], actor: { user: 'tester', session: '0190a1b2-0000-7000-8000-0000000000aa' } });
+    const nameNow = async () => /** @type {any} */ (await chats.load({ tree, at })).messages[0].name;
+    await lib.writeCard(cara, JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Cara Prime', extensions: {} } }));
+    assert.equal(await nameNow(), 'Cara Prime');
+    await lib.store.commit([{ kind: 'entityDelete', entity: cara }]);
+    assert.deepEqual([(await chats.people.speakers([cara])).get(cara)?.name, await chats.people.greeters(tree)], ['Cara Prime', []]);
 });

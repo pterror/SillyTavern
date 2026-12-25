@@ -33,7 +33,7 @@ lib.store.commit = async (/** @type {object[]} */ records) => {
 mock.module('./user-stores.js', () => ({ onUserStoreOpened: (/** @type {any} */ listener) => opened.push(listener), userStore: async () => store }));
 mock.module('./settings-reads.js', () => ({ readSettingsFor: () => settings, settingsContextOf: async () => ({}) }));
 
-const { CHAT_LINKS_EVENT, chatLinks, chatLinksSettled, chatLorebooks, chatReadsBook, linksOfTexts, lorebookChange } = await import('./chat-links.js');
+const { chatLinks, chatLorebooks, chatReadsBook, linksOfTexts, lorebookChange } = await import('./chat-links.js');
 opened.forEach(listener => listener(store));
 
 const named = (/** @type {string[]} */ names, /** @type {string[]} */ keys = []) => ({ key: [...names, ...keys], content: '', extensions: { names } });
@@ -53,7 +53,7 @@ await lib.store.commit([
 
 const directories = /** @type {any} */ ({ root: '/nowhere' });
 const start = { tree, at: null };
-const chat = /** @type {any} */ ({ store, tree, session: { header: 's', user: 'u', reader: () => ({ user: 'u', session: 's' }) } });
+const chat = /** @type {any} */ ({ directories, store, tree });
 const messages = [{ node_id: 'a', mes: texts.a }, { node_id: 'b', mes: texts.b }];
 
 describe('lorebooks a chat reads', () => {
@@ -85,13 +85,13 @@ describe('links in messages', () => {
     const [ilse, lantern, vale] = [harbour.places[0], harbour.places[1], everywhere.places[0]].map(String);
 
     test('go from an entry\'s name to it, not from its other keys', async () => {
-        const links = await chatLinks(directories, chat, messages);
-        expect(links?.messages).toEqual({
+        const links = await chatLinks(chat, messages, start);
+        expect(links.messages).toEqual({
             a: { of: getStringHash(texts.a), links: [[0, 10, ilse], [15, 26, lantern]], complete: true },
             b: { of: getStringHash(texts.b), links: [[18, 22, vale]], complete: true },
         });
-        expect(links?.entries[ilse]).toEqual({ world: String(harbour.book), picture: null });
-        expect(Object.keys(links?.entries ?? {}).sort()).toEqual([ilse, lantern, vale].sort());
+        expect(links.entries[ilse]).toEqual({ world: String(harbour.book), picture: null });
+        expect(Object.keys(links.entries).sort()).toEqual([ilse, lantern, vale].sort());
     });
 
     test('of several texts share one bound on reads', async () => {
@@ -107,24 +107,13 @@ describe('links in messages', () => {
         expect([Object.keys(whole), whole.b.complete]).toEqual([['b'], true]);
     });
 
-    const pushedAfter = async (/** @type {() => Promise<unknown>} */ act) => {
-        await chatLinks(directories, chat, messages, { adding: false });
-        await chatLinksSettled();
-        const pushed = new Promise(resolve => store.events.once(CHAT_LINKS_EVENT, resolve));
-        await act();
-        return /** @type {any} */ (await pushed).links;
-    };
-
-    test('are sent again when an entry gets another name', async () => {
-        const links = await pushedAfter(() => lib.books.editEntryById(harbour.book, harbour.places[0], entry => ({ ...entry, ...named(['Ilse'], ['Ilse Varro']) })));
-        expect(links.messages.a.links[0]).toEqual([0, 4, ilse]);
-    });
-
-    test('are sent again when an entry is deleted, and when a lorebook is put into use', async () => {
-        const links = await pushedAfter(() => lib.books.removeEntry(harbour.book, harbour.places[0], 'delete'));
-        expect(links.messages.a.links).toEqual([[15, 26, lantern]]);
+    test('follow a changed name, a deleted entry and a lorebook put into use', async () => {
+        await lib.books.editEntryById(harbour.book, harbour.places[0], entry => ({ ...entry, ...named(['Ilse'], ['Ilse Varro']) }));
+        expect((await chatLinks(chat, messages, start)).messages.a.links[0]).toEqual([0, 4, ilse]);
+        await lib.books.removeEntry(harbour.book, harbour.places[0], 'delete');
+        expect((await chatLinks(chat, messages, start)).messages.a.links).toEqual([[15, 26, lantern]]);
         const { key, value } = lorebookChange(elsewhere.book, true);
-        const more = await pushedAfter(() => lib.store.commit([state(key, value)]));
-        expect(more.messages.b.links[0]).toEqual([0, 5, String(elsewhere.places[0])]);
+        await lib.store.commit([state(key, value)]);
+        expect((await chatLinks(chat, messages, start)).messages.b.links[0]).toEqual([0, 5, String(elsewhere.places[0])]);
     });
 });

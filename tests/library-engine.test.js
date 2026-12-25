@@ -277,9 +277,8 @@ describe('LibraryEngine', () => {
         const ents = await library.entities(await library.ids(lib.TYPE.character, avatars));
         const rows = await library.listRows(/** @type {any[]} */ (ents));
         for (const [i, avatar] of avatars.entries()) {
-            const { thumbnail, avatar_ref: ref, ...row } = rows[i];
+            const { thumbnail, ...row } = rows[i];
             expect(thumbnail).toBeNull();
-            expect(ref).toBe(`/thumbnail?type=avatar&file=${encodeURIComponent(avatar)}`);
             expect(withoutNotesPrefix(row, entries[i].card)).toEqual(old[avatar]);
         }
         const narrow = await library.entities(ents.map(e => e?.id ?? null), lib.listRowValues());
@@ -470,9 +469,8 @@ describe('LibraryEngine', () => {
         const old = await metadataDb.getShallowByIds(directories, avatars);
         const rows = await library.listRows(/** @type {any[]} */ (await library.entities(await library.ids(lib.TYPE.character, avatars))));
         for (const [i, avatar] of avatars.entries()) {
-            const { thumbnail, avatar_ref: ref, ...row } = rows[i];
+            const { thumbnail, ...row } = rows[i];
             expect(thumbnail).toBeNull();
-            expect(ref).toBe(`/thumbnail?type=avatar&file=${encodeURIComponent(avatar)}`);
             expect(withoutNotesPrefix(row, entries[i].card)).toEqual(old[avatar]);
         }
         expect(await library.ids(lib.TYPE.character, [a.avatar])).toEqual([null]);

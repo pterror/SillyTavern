@@ -8,15 +8,27 @@ import { test } from 'bun:test';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const { definitionsOf } = await import('./character-card-fields.js');
-const { presentIn } = await import('./present.js');
+const { DEFINITIONS, presentAt } = await import('./present.js');
 
+const { TYPE } = await import('./library-codes.js');
 const { convertedUser, writeLibraryCard } = await import('../tests/converted-user.fixture.js');
 
 const user = await convertedUser('st-character-card-fields-test-');
 globalThis.DATA_ROOT = user.dataRoot;
 
 const { lib } = user.store;
-const definitions = async ({ avatar = null, groupId = null, ...options }) => definitionsOf(lib, await presentIn(lib, { avatar, groupId }), options);
+const idOf = async (/** @type {string} */ avatar) => /** @type {bigint} */ ((await lib.ids(TYPE.character, [avatar]))[0]);
+/**
+ * @param {string[]} avatars
+ * @param {string[]} [muted]
+ * @returns {Promise<import('./held.js').Point>}
+ */
+async function chatWith(avatars, muted = []) {
+    const people = await Promise.all(avatars.map(async avatar => ({ character: await idOf(avatar), muted: muted.includes(avatar) })));
+    return { tree: (await user.store.chats.start({ people, actor: { user: 'u', session: null } })).tree, at: null };
+}
+const definitions = async ({ avatar = null, point = null, of = DEFINITIONS.speaker, prefix = '', suffix = '', ...options }) => (
+    definitionsOf(lib, await presentAt(lib, point ?? (avatar === null ? null : await chatWith([avatar])), { speaker: avatar === null ? null : await idOf(avatar) }), { of, prefix, suffix }, options));
 const cardFields = async (options) => (await definitions(options)).fields;
 
 const baseImage = fs.readFileSync(path.join(__dirname, '..', 'public', 'img', 'ai4.png'));
@@ -67,13 +79,9 @@ async function writeCharacter(avatar, overrides = {}) {
     return avatar;
 }
 
-async function writeGroup(id, group) {
-    await user.store.lib.writeGroup({ id, ...group });
-}
-
 async function run() {
     {
-        const avatar = await writeCharacter('Alice.png', {
+        const avatar = await writeCharacter('Alicia.png', {
             description: 'Alice is {{char}}.',
             personality: 'Cheerful',
             scenario: 'A cozy cafe',
@@ -116,7 +124,7 @@ async function run() {
     }
 
     {
-        const avatar = await writeCharacter('Bob.png', {
+        const avatar = await writeCharacter('Bobby.png', {
             data: {
                 name: 'Bob',
                 system_prompt: 'You are Bob.',
@@ -224,17 +232,11 @@ async function run() {
             data: { name: 'MemberDisabled' },
         });
 
-        await writeGroup('group-append', {
-            generation_mode: 1,
-            members: [memberA, memberB, memberDisabled],
-            disabled_members: [memberDisabled],
-            generation_mode_join_prefix: '[<FIELDNAME> of {{char}}]\n',
-            generation_mode_join_suffix: '\n[/<FIELDNAME>]',
-        });
+        const appended = { of: DEFINITIONS.unmuted, point: await chatWith([memberA, memberB, memberDisabled], [memberDisabled]), prefix: '[<FIELDNAME> of {{char}}]\n', suffix: '\n[/<FIELDNAME>]' };
 
         const fields = await cardFields({
             avatar: memberA,
-            groupId: 'group-append',
+            ...appended,
             chatMetadata: {},
         });
 
@@ -259,31 +261,25 @@ async function run() {
 
         const fieldsAsDisabled = await cardFields({
             avatar: memberDisabled,
-            groupId: 'group-append',
+            ...appended,
         });
         assert.ok(fieldsAsDisabled.description.includes('Disabled description'), 'disabled member is included when it is the current avatar');
 
-        await writeGroup('group-append-disabled', {
-            generation_mode: 2,
-            members: [memberA, memberDisabled],
-            disabled_members: [memberDisabled],
-        });
         const fieldsAppendDisabled = await cardFields({
             avatar: memberA,
-            groupId: 'group-append-disabled',
+            of: DEFINITIONS.everyone, point: await chatWith([memberA, memberDisabled], [memberDisabled]),
         });
         assert.ok(fieldsAppendDisabled.description.includes('Disabled description'), 'APPEND_DISABLED mode always includes disabled members');
 
         const fieldsOverride = await cardFields({
             avatar: memberA,
-            groupId: 'group-append',
+            ...appended,
             chatMetadata: { scenario: 'Group chat scenario override', mes_example: 'Group chat example override' },
         });
         assert.equal(fieldsOverride.scenario, 'Group chat scenario override');
         assert.equal(fieldsOverride.mesExamples, 'Group chat example override');
 
-        await writeGroup('group-swap', { generation_mode: 0, members: [memberA, memberB] });
-        const fieldsSwap = await cardFields({ avatar: memberA, groupId: 'group-swap' });
+        const fieldsSwap = await cardFields({ avatar: memberA, point: await chatWith([memberA, memberB]) });
         assert.equal(fieldsSwap.description, 'A description');
     }
 
@@ -310,13 +306,9 @@ async function run() {
             },
         });
 
-        await writeGroup('group-depth-prompts', {
-            generation_mode: 1,
-            members: [memberNoPrompt, memberWithPrompt, memberDisabledCurrent, memberDisabledOther],
-            disabled_members: [memberDisabledCurrent, memberDisabledOther],
-        });
+        const point = await chatWith([memberNoPrompt, memberWithPrompt, memberDisabledCurrent, memberDisabledOther], [memberDisabledCurrent, memberDisabledOther]);
 
-        const depthPrompts = (await definitions({ groupId: 'group-depth-prompts', avatar: memberDisabledCurrent })).depthPrompts;
+        const depthPrompts = (await definitions({ of: DEFINITIONS.unmuted, point, avatar: memberDisabledCurrent })).depthPrompts;
         assert.equal(depthPrompts.length, 2, 'no-prompt member excluded, disabled-and-not-current member excluded');
         const byText = depthPrompts.map(p => p.text);
         assert.ok(byText.includes('Depth note for DepthMemberWith'), 'enabled member with a depth_prompt is included, macro-substituted');
@@ -331,19 +323,12 @@ async function run() {
         assert.equal(disabledCurrentEntry.depth, 4, 'no explicit depth -> DEPTH_PROMPT_DEPTH_DEFAULT (4)');
         assert.equal(disabledCurrentEntry.role, 0, 'no explicit role -> SYSTEM (0)');
 
-        await writeGroup('group-depth-prompts-swap', {
-            generation_mode: 0,
-            members: [memberWithPrompt, memberNoPrompt],
-        });
-        const swapPrompts = (await definitions({ groupId: 'group-depth-prompts-swap', avatar: memberWithPrompt })).depthPrompts;
-        assert.deepEqual(swapPrompts, [], 'SWAP-mode group returns no depth prompts at all');
+        const swapPrompts = (await definitions({ point: await chatWith([memberWithPrompt, memberNoPrompt]), avatar: memberWithPrompt })).depthPrompts;
+        assert.deepEqual(swapPrompts, [], 'only the speaker\'s definitions: no depth prompts of those present');
 
         assert.deepEqual((await definitions({ avatar: memberWithPrompt })).depthPrompts, [], 'one person present: their note is among the fields');
-        await assert.rejects(definitions({ groupId: 'no-such-group', avatar: memberWithPrompt }), /Group not found/);
-        await assert.rejects(definitions({ avatar: 'no-such-character.png' }), /Character not found/);
-
-        await writeGroup('group-of-one', { generation_mode: 1, members: [memberWithPrompt], generation_mode_join_prefix: '<', generation_mode_join_suffix: '>' });
-        assert.deepEqual(await definitions({ groupId: 'group-of-one', avatar: memberWithPrompt }), await definitions({ avatar: memberWithPrompt }), 'one person present is the same, whoever holds the chat');
+        await assert.rejects(presentAt(lib, null, { speaker: 999999n }), /Character not found/);
+        assert.deepEqual(await definitions({ of: DEFINITIONS.unmuted, prefix: '<', suffix: '>', avatar: memberWithPrompt }), await definitions({ avatar: memberWithPrompt }), 'one person present: nothing is joined');
     }
 
     console.log('character-card-fields.test.js: all assertions passed');

@@ -425,7 +425,7 @@ export async function buildTextCompletionPrompt(input) {
             : { id: 'guidance', parent: 'history', at: { fromEndRendered: depth }, order: 0, text: `${positivePrompt.value}\n`, part: 'injections' });
     }
     const addUserAlignment = Boolean(instructUserAlignmentMessage);
-    const historyState = { format: 'text', items: coreChat, continued: isContinue };
+    const historyState = { format: 'text', items: coreChat, speaker, continued: isContinue };
     const examplesState = { format: 'text', blocks: stripExamples ? [] : formattedExampleBlocks };
     let collected = await collectSections(sections, { type }, { history: historyState, examples: examplesState });
     if (addUserAlignment && !firstChatItemIsUser(collected)) {
@@ -440,7 +440,7 @@ export async function buildTextCompletionPrompt(input) {
     const formatContext = { severalPresent, name1, name2, instructPreset, macroContext };
     const formatMessage = (/** @type {Section} */ section, inner, variant) => {
         const item = {
-            name: section.name, mes: inner, is_user: section.role === 'user', force_avatar: section.data?.forceAvatar,
+            name: section.name, mes: inner, is_user: section.role === 'user', byAnother: section.data?.byAnother === true,
             extra: { type: section.role === 'system' ? 'narrator' : null, ignore: section.data?.ignore === true },
         };
         if (variant.continued) {

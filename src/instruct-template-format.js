@@ -88,7 +88,7 @@ export function resolvedTemplateOfFile(file) {
  * @param {boolean} isUser
  * @param {boolean} isNarrator
  * @param {boolean} severalPresent
- * @param {string|undefined} forceAvatar
+ * @param {boolean} byAnother someone other than who replies wrote it
  * @param {string} name1
  * @param {string} name2
  * @param {number|undefined} forceOutputSequence
@@ -96,11 +96,11 @@ export function resolvedTemplateOfFile(file) {
  * @param {import('./name-substitution.js').NameContext} [macroContext]
  * @returns {string}
  */
-export function formatInstructModeChat(name, mes, isUser, isNarrator, severalPresent, forceAvatar, name1, name2, forceOutputSequence, instructPreset, macroContext = {}) {
+export function formatInstructModeChat(name, mes, isUser, isNarrator, severalPresent, byAnother, name1, name2, forceOutputSequence, instructPreset, macroContext = {}) {
     const instruct = structuredClone(instructPreset);
     let includeNames = isNarrator ? false : instruct.names_behavior === names_behavior_types.ALWAYS;
 
-    if (!isNarrator && instruct.names_behavior === names_behavior_types.FORCE && ((severalPresent && name !== name1) || (forceAvatar && name !== name1))) {
+    if (!isNarrator && instruct.names_behavior === names_behavior_types.FORCE && name !== name1 && (severalPresent || byAnother)) {
         includeNames = true;
     }
 

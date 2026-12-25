@@ -19,7 +19,6 @@ export function toShallow(character) {
         avatar: character.avatar,
         thing: character.thing,
         thumbnail: character.thumbnail,
-        avatar_ref: character.avatar_ref,
         chat: character.chat,
         fav: character.fav,
         date_added: character.date_added,

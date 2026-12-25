@@ -29,8 +29,8 @@ const T0 = Date.parse('2026-09-01T10:00:00.000Z');
 
 async function seed() {
     const store = await stores.userStore(directories, 'default-user');
-    await store.lib.writeCard(directories, 'rex.png', JSON.stringify({ name: 'Rex', spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Rex' } }));
-    await store.lib.writeCard(directories, 'nobody.png', JSON.stringify({ name: 'Nobody', spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Nobody' } }));
+    const { id: rexId } = await store.lib.writeCard({ avatar: 'rex.png' }, JSON.stringify({ name: 'Rex', spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Rex' } }));
+    const { id: nobodyId } = await store.lib.writeCard({ avatar: 'nobody.png' }, JSON.stringify({ name: 'Nobody', spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Nobody' } }));
     const ids = await seedMessages(store, { avatar: 'rex.png' }, null, [
         { name: 'Rex', is_user: false, mes: 'Welcome back.', send_date: T0, extra: {} },
         { name: 'User', is_user: true, mes: 'Hi there Rex', send_date: T0 + 1000, extra: {} },
@@ -41,11 +41,11 @@ async function seed() {
         { name: 'User', is_user: true, mes: 'Same', send_date: T0 + 6000, extra: {} },
         { name: 'Rex', is_user: false, mes: 'Indeed', send_date: T0 + 7000, extra: {} },
     ]);
-    return { store, ids };
+    return { store, ids, rex: String(rexId), nobody: String(nobodyId) };
 }
 
 async function run() {
-    const { store, ids } = await seed();
+    const { store, ids, rex: rexId, nobody: nobodyId } = await seed();
     let window = await uiWindow(ui, { handle: 'default-user', directories }, SESSION);
     try {
         {
@@ -65,22 +65,22 @@ async function run() {
         }
 
         {
-            const rex = await showStats(window, { of: 'character', avatar: 'rex.png' });
-            assert.equal(rex.avatar, 'rex.png');
+            const rex = await showStats(window, { of: 'character', character: rexId });
+            assert.equal(rex.character, rexId);
             assert.equal(rex.counts.characterWords, 7);
-            const nobody = await showStats(window, { of: 'character', avatar: 'nobody.png' });
+            const nobody = await showStats(window, { of: 'character', character: nobodyId });
             assert.equal(nobody.counts.userMessages, 0, 'character without messages: zeros');
             assert.equal(nobody.counts.firstChat, null);
-            const missing = await showStats(window, { of: 'character', avatar: 'missing.png' });
+            const missing = await showStats(window, { of: 'character', character: '999999' });
             assert.equal(missing.counts.characterMessages, 0, 'unstored character: zeros');
         }
 
         {
-            await showStats(window, { of: 'character', avatar: 'rex.png' });
+            await showStats(window, { of: 'character', character: rexId });
             await seedMessages(store, { avatar: 'rex.png' }, ids.at(-1), [
-                { name: 'User', is_user: true, mes: 'One more thing', send_date: T0 + 8000, extra: {} },
+                { name: 'Rex', is_user: false, mes: 'One more thing', send_date: T0 + 8000, extra: {} },
             ]);
-            while (window.view(VIEW).counts.userMessages !== 3) await window.pushed();
+            while (window.view(VIEW).counts.characterMessages !== 3) await window.pushed();
         }
 
         {
@@ -95,11 +95,11 @@ async function run() {
         }
 
         {
-            await showStats(window, { of: 'character', avatar: 'rex.png' });
+            await showStats(window, { of: 'character', character: rexId });
             await window.close();
             window = await uiWindow(ui, { handle: 'default-user', directories }, SESSION);
             await window.act('view.open', { key: VIEW });
-            assert.equal(window.view(VIEW).avatar, 'rex.png', 'tab shows its last stats after server forgot them');
+            assert.equal(window.view(VIEW).character, rexId, 'tab shows its last stats after server forgot them');
         }
     } finally {
         await window.close();

@@ -46,7 +46,7 @@ export function rawPrompt(api, { prompt, systemPrompt = '', prefill = '', instru
         return {
             role: message.role,
             content: templated
-                ? formatInstructModeChat(name, content, message.role === 'user', message.role === 'system', severalPresent, undefined, name1, name2, undefined, preset, macroContext)
+                ? formatInstructModeChat(name, content, message.role === 'user', message.role === 'system', severalPresent, false, name1, name2, undefined, preset, macroContext)
                 : content,
         };
     });
