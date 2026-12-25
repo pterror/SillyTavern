@@ -9,7 +9,7 @@ import { worldInfoGlobalsOf } from '../../public/scripts/world-info-globals.js';
 import { GENERATION_TYPE_TRIGGERS } from '../../public/scripts/constants.js';
 import { MENTION_CHECKS_PER_REQUEST, MENTIONS_PER_PAGE, TEXT_LINK_READS_PER_REQUEST, TRIGGERS } from '@st/worldbuilding/protocol';
 import { TYPE } from '../library-codes.js';
-import { lorebookLibrary } from './test-lorebooks.js';
+import { lorebookLibrary, readBook } from './test-lorebooks.js';
 
 const { lib, placesOf, close } = await lorebookLibrary('st-worldbuilding-entries-test-');
 afterAll(close);
@@ -23,7 +23,6 @@ const who = { user: uiUser, session: 's' };
  */
 async function write(name, world) {
     const written = await lib.books.create(name, world);
-    if (written === 'taken') throw new Error(`${name} is taken`);
     const places = await placesOf(written.book);
     return { book: written.book, place: (/** @type {number} */ uid) => String(places.get(uid)) };
 }
@@ -172,11 +171,11 @@ test('edits, deletes, restores and moves entries over the store', async () => {
     assert.deepEqual(await edit(B, first, { change: 'setKeyAs', key: 'nope', as: 'name' }), { rejected: 'That entry has no such key.' });
     assert.equal(await edit(String(other), first, { change: 'text', text: '' }), 'no entry');
     assert.equal(await edit(B, first, { change: 'text', text: 'Varro keeps the lamp.' }), 'ok');
-    assert.equal((await lib.books.read('Entries')).entries[1].content, 'Varro keeps the lamp.');
+    assert.equal((await readBook(lib.books, 'Entries')).entries[1].content, 'Varro keeps the lamp.');
 
     const made = await ports.createEntry(who, B, { after: first, name: 'Saltmarrow', relation: { kind: String(IN), target: second } }, 100);
     assert.ok(typeof made === 'object' && 'entry' in made);
-    const written = (await lib.books.read('Entries')).entries;
+    const written = (await readBook(lib.books, 'Entries')).entries;
     const newest = /** @type {any} */ (Object.values(written).find((/** @type {any} */ e) => e.key[0] === 'Saltmarrow'));
     assert.equal(newest.displayIndex, 0.5, 'after first entry, before second');
     assert.deepEqual(newest.extensions.names, ['Saltmarrow']);

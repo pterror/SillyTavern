@@ -53,7 +53,8 @@ function keys() {
 
 const card = name => JSON.stringify({ name, description: '', personality: '', scenario: '', first_mes: 'Hi.', mes_example: '', spec: 'chara_card_v2', spec_version: '2.0', data: { name, description: '', personality: '', scenario: '', first_mes: 'Hi.', mes_example: '', creator_notes: '', system_prompt: '', post_history_instructions: '', alternate_greetings: [], tags: [], creator: '', character_version: '', extensions: {} } });
 
-function everything() {
+/** @param {string[]} [selected] */
+function everything(selected = []) {
     const settings = structuredClone(SHIPPED);
     const record = { description: 'd', position: 0, depth: 2, role: 0, lorebook: 'Ann lore', title: '', connections: [{ type: 'character', id: 'Bob.png' }] };
     Object.assign(settings.power_user, {
@@ -64,7 +65,7 @@ function everything() {
         servers: [{ label: 'kobold', url: 'http://127.0.0.1:5001', lastConnection: 5 }],
         model_templates_mappings: { 'm.gguf': { instruct: 'ChatML', context: 'ChatML' } },
     });
-    settings.world_info_settings.world_info = { globalSelect: ['Shared lore', 'Ann lore'] };
+    settings.world_info_settings.world_info = { globalSelect: selected };
     settings.user_avatar = 'a.png';
     settings.username = 'Ann';
     settings.proxies = [{ name: 'None', url: '', password: '' }, { name: 'P', url: 'http://p', password: 'x' }];
@@ -91,8 +92,8 @@ test('round-trips a user model through the store', async () => {
     const lib = await LibraryEngine.open(loadEngine().binding, path.join(root, 'everything'));
     opened.push(lib);
     const { id: bob } = await lib.writeCard({ avatar: 'Bob.png' }, card('Bob'));
-    for (const name of ['Ann lore', 'Shared lore']) await lib.books.write(name, { entries: {} });
-    const settings = everything();
+    const books = await Promise.all(['Shared lore', 'Ann lore'].map(async name => String((await lib.books.create(name, { entries: {} })).book)));
+    const settings = everything(books);
     const model = imported(settings);
     const { warnings } = await writeUserModel(lib, 'default-user', model);
     assert.deepEqual(warnings, []);
@@ -120,28 +121,28 @@ test('keeps the data bank files of a missing character with a warning', async ()
 test('keeps chosen books by id', async () => {
     const lib = await LibraryEngine.open(loadEngine().binding, path.join(root, 'choices'));
     opened.push(lib);
-    await lib.books.write('Shared lore', { entries: {} });
-    const model = imported(everything());
+    const { book: shared } = await lib.books.create('Shared lore', { entries: {} });
+    const model = imported(everything([String(shared), '999999']));
     const { warnings, selected } = await writeUserModel(lib, 'default-user', model);
     assert.deepEqual(warnings.filter(w => w.includes('lore')), [
-        'world_info_settings.world_info.globalSelect names "Ann lore", which is no lorebook; left out',
+        'world_info_settings.world_info.globalSelect names "999999", which is no lorebook; left out',
     ]);
-    assert.deepEqual(selected, ['Shared lore']);
+    assert.deepEqual(selected, [String(shared)]);
     const [user] = await lib.ids(TYPE.user, ['default-user']);
     const stored = (await lib.entities([user]))[0]?.values.find(v => v.field === 'o:world_info_settings.world_info');
     assert.equal(stored, undefined, 'selection is not a user setting');
 
-    assert.equal(await lib.books.rename('Shared lore', 'Renamed lore'), 'ok');
-    await lib.books.write('Ann lore', { entries: {} });
+    assert.equal(await lib.books.rename(shared, 'Renamed lore'), 'ok');
+    const { book: other } = await lib.books.create('Renamed lore', { entries: {} });
     const back = /** @type {any} */ (await readUserModel(lib, 'default-user'));
-    assert.deepEqual(singlesOf(back.user)['world_info/books'], { globalSelect: ['Renamed lore'] });
+    assert.deepEqual(singlesOf(back.user)['world_info/books'], { globalSelect: [String(shared)] });
     const next = structuredClone(back);
-    next.user.statements = changed(next.user.statements, { set: { 'world_info/books': { globalSelect: ['Ann lore', 'Renamed lore', 'Ann lore'] } } });
+    next.user.statements = changed(next.user.statements, { set: { 'world_info/books': { globalSelect: [other, shared, other].map(String) } } });
     const again = await writeUserModel(lib, 'default-user', next, { previous: back });
     assert.deepEqual(again.warnings, []);
-    assert.deepEqual(again.selected, ['Ann lore', 'Renamed lore']);
+    assert.deepEqual(again.selected, [other, shared].map(String));
     const userModel = /** @type {any} */ (await readUserModel(lib, 'default-user'));
-    assert.deepEqual(singlesOf(userModel.user)['world_info/books'], { globalSelect: ['Ann lore', 'Renamed lore'] });
+    assert.deepEqual(singlesOf(userModel.user)['world_info/books'], { globalSelect: [other, shared].map(String) });
 });
 
 /**

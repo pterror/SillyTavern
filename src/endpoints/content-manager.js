@@ -132,7 +132,7 @@ async function seedContent(contentIndex, contentLogPath, resolveTarget, forceCat
         const isCharacter = contentItem.type === CONTENT_TYPES.CHARACTER && !!directories;
         const inStore = isWorld || isCharacter;
         const lib = inStore ? (await userStore(/** @type {any} */ (directories))).lib : null;
-        const exists = isWorld ? await lib.books.exists(path.parse(basePath).name)
+        const exists = isWorld ? await lib.books.find(path.parse(basePath).name) !== null
             : isCharacter ? (await lib.ids(TYPE.character, [basePath]))[0] !== null
                 : contentItem.type === CONTENT_TYPES.SETTINGS && directories ? hasSettings(directories)
                     : fs.existsSync(targetPath);

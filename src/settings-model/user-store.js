@@ -2,7 +2,6 @@ import { STATEMENT_PREFIX, TYPE } from '../library-codes.js';
 import { basedOn, historyWrites } from '../entity-values.js';
 import { changing } from '../../engine/changes.js';
 import { canonicalStringify } from '../../public/scripts/hash-utils.js';
-import { bookKey } from '../world-info-keys.js';
 import { draft } from './entity-draft.js';
 import { USER_LISTS } from './refs.js';
 import { FOLLOWS_TEXT_GENERATION } from './capabilities.js';
@@ -32,11 +31,11 @@ const DATA_BANK_FIELD = `${STATEMENT_PREFIX}dataBank`;
  */
 
 /** @param {UserModel} model */
-const selectedIn = model => selectionOf(singlesOf(model.user)[SELECTION_FIELD])?.names ?? [];
+export const selectedIn = model => selectionOf(singlesOf(model.user)[SELECTION_FIELD])?.books ?? [];
 
 /**
  * @param {UserModel} model
- * @param {string[]} [selected] keys of the lorebooks selected everywhere
+ * @param {string[]} [selected] ids of the lorebooks selected everywhere
  * @returns {UserModel}
  */
 export function withSelected(model, selected) {
@@ -97,7 +96,7 @@ const dataBanksOf = statements => new Map((statements.dataBank?.characters ?? []
  */
 export function userDraftOf(handle, model, characters) {
     const { user, statements } = model;
-    // Selected book names are stored as choices (book-choices.js); the selection's other options stay a statement.
+    // Selected books are stored as choices (book-choices.js); the selection's other options stay a statement.
     const stated = user.statements.flatMap((statement) => {
         const selection = singleOf(statement) === SELECTION_FIELD ? selectionOf(statement.value) : null;
         if (!selection) return [statement];
@@ -158,8 +157,8 @@ export async function writeUserModel(lib, handle, model, { actor = null, previou
     const written = previous ? model.entities.filter(d => before.get(id(d)) !== canonicalStringify(d)) : model.entities;
     const kept = new Set(model.entities.map(id));
     const gone = (previous?.entities ?? []).filter(d => !kept.has(id(d)));
-    const names = selectedIn(model);
-    const selecting = previous ? JSON.stringify(selectedIn(previous)) !== JSON.stringify(names) : names.length > 0;
+    const books = selectedIn(model);
+    const selecting = previous ? JSON.stringify(selectedIn(previous)) !== JSON.stringify(books) : books.length > 0;
     /** @type {bigint | undefined} */
     let userId;
     await writeDrafts(lib, [...written, user], {
@@ -181,23 +180,24 @@ export async function writeUserModel(lib, handle, model, { actor = null, previou
                 if (json === was) continue;
                 records.push(...basedOn(stored, json === undefined ? writes.delete(owner, DATA_BANK_FIELD) : writes.json(owner, DATA_BANK_FIELD, json, was)));
             }
-            if (selecting && userId !== undefined) records.push(chooseRecord(userId, CHOICE.selected, names));
+            if (selecting && userId !== undefined) records.push(chooseRecord(userId, CHOICE.selected, books.filter(book => /^\d+$/.test(book))));
             return records;
         },
     });
     const result = { warnings, kept: orphans.map(o => o.key) };
     if (!selecting || userId === undefined) return result;
     const selected = await selectedOf(lib, userId);
-    for (const name of names) {
-        if (!selected.includes(bookKey(name))) warnings.push(`world_info_settings.world_info.globalSelect names ${JSON.stringify(name)}, which is no lorebook; left out`);
-    }
+    for (const book of books) if (!selected.includes(book)) warnings.push(noSuchSelected(book));
     return { ...result, selected };
 }
+
+/** @param {string} book */
+export const noSuchSelected = book => `world_info_settings.world_info.globalSelect names ${JSON.stringify(book)}, which is no lorebook; left out`;
 
 /**
  * @param {import('../library-engine.js').LibraryEngine} lib
  * @param {bigint} user
- * @returns {Promise<string[]>} keys of the lorebooks the user has selected everywhere
+ * @returns {Promise<string[]>} ids of the lorebooks the user has selected everywhere
  */
 export async function selectedOf(lib, user) {
     return (await readChoices(lib, [user])).get(user)?.get(CHOICE.selected) ?? [];

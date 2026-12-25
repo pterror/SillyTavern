@@ -53,12 +53,16 @@ async function atBranch(people, name) {
     return { ...await ctxOf(people, name), nodeId: (await loadBranch(user.store, people, name)).branch.leaf_id };
 }
 
+/** @type {string[]} the lorebooks buildSettingsFixture() selects */
+let selectedBooks = [];
+
+/** @returns {Promise<string>} its id */
 async function writeLorebook(name, entries) {
     const entriesObj = {};
     for (const entry of entries) {
         entriesObj[String(entry.uid)] = entry;
     }
-    await importWorldInfoFromRaw(directories, name, JSON.stringify({ entries: entriesObj }));
+    return String((await importWorldInfoFromRaw(directories, name, JSON.stringify({ entries: entriesObj }))).book);
 }
 
 const baseImage = fs.readFileSync(path.join(__dirname, '..', 'public', 'img', 'ai4.png'));
@@ -114,7 +118,7 @@ function buildSettingsFixture() {
         },
         world_info_settings: {
             world_info: {
-                globalSelect: ['TestLore'],
+                globalSelect: selectedBooks,
                 charLore: [],
             },
             world_info_character_strategy: 'character_first',
@@ -273,11 +277,11 @@ async function run() {
     await historyMacrosAsTheirWritersWroteThem();
     await gemmaModelCountsWithGemma();
     await storedCountsSkipTextOnlyMessages();
-    writeAllSettings(directories, buildSettingsFixture());
+
     const WI_DEPTH_TEST_DEPTH = 3;
     const WI_DEPTH_TEST_ROLE = extension_prompt_roles.SYSTEM;
     const WI_DEPTH_TEST_CONTENT = 'A secret passed down at this exact depth.';
-    await writeLorebook('TestLore', [
+    const testLore = await writeLorebook('TestLore', [
         { uid: 'wi1', key: ['traveler'], keysecondary: [], comment: '', content: 'The ancient tower looms over the village.', constant: false, selective: false, order: 10, position: 0, disable: false },
         {
             uid: 'wi2', key: ['nice to meet'], keysecondary: [], comment: '', content: WI_DEPTH_TEST_CONTENT,
@@ -285,6 +289,8 @@ async function run() {
             position: world_info_position.atDepth, depth: WI_DEPTH_TEST_DEPTH, role: WI_DEPTH_TEST_ROLE,
         },
     ]);
+    selectedBooks = [testLore];
+    writeAllSettings(directories, buildSettingsFixture());
     const avatar = await writeCharacter('Rex.png', {
         name: 'Rex',
         description: 'Rex is a {{char}}.',
@@ -325,8 +331,7 @@ async function run() {
     assert.equal(input.worldInfoCandidates.length, 2, 'worldInfoCandidates from globalSelect lorebook (wi1, wi2)');
     assert.equal(input.worldInfoCandidates[0].content, 'The ancient tower looms over the village.');
 
-    const [testLore] = await user.store.lib.ids(TYPE.book, ['TestLore']);
-    const refOf = (/** @type {number} */ i) => ({ book: String(testLore), entry: String(input.worldInfoCandidates[i].id) });
+    const refOf = (/** @type {number} */ i) => ({ book: testLore, entry: String(input.worldInfoCandidates[i].id) });
     const storedMessages = (await loadBranch(user.store, { avatar }, branchName)).messages;
     const storedNodes = storedMessages.map(m => m.node_id);
     const { getStringHash } = await import('../public/scripts/hash-utils.js');
@@ -565,13 +570,13 @@ async function run() {
     }
 
     {
-        await writeLorebook('FlagLore', [
+        const flagLore = await writeLorebook('FlagLore', [
             { uid: 'f1', key: ['TRAVELER'], keysecondary: [], comment: '', content: 'Upper case key content.', constant: false, selective: false, order: 10, position: 0, disable: false },
             { uid: 'f2', key: ['travel'], keysecondary: [], comment: '', content: 'Part of a word content.', constant: false, selective: false, order: 11, position: 0, disable: false },
         ]);
         const worldInfoWith = async (worldInfoFlags) => {
             const settings = buildSettingsFixture();
-            settings.world_info_settings.world_info.globalSelect = ['FlagLore'];
+            settings.world_info_settings.world_info.globalSelect = [flagLore];
             Object.assign(settings.world_info_settings, worldInfoFlags);
             writeAllSettings(directories, settings);
             const resolved = await resolveChatCompletionGenerationInput(directories, {

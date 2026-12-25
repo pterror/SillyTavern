@@ -3,7 +3,7 @@ import { afterAll, test } from 'bun:test';
 
 import { SELECTION_WALK_STEPS as WALK } from '@st/worldbuilding/protocol';
 
-const { lorebookLibrary } = await import('./test-lorebooks.js');
+const { lorebookLibrary, readBook, writeBook } = await import('./test-lorebooks.js');
 const { RELATION_CHANGES_PER_STEP } = await import('../world-info-engine.js');
 const { lib, placesOf, close } = await lorebookLibrary('st-worldbuilding-bulk-test-');
 
@@ -21,13 +21,13 @@ const entry = (uid, content, relations) => ({
 });
 
 const write = async (name, entries) => {
-    await lib.books.write(name, { relationKinds: KINDS, entries: Object.fromEntries(entries.map(e => [e.uid, e])) });
+    await writeBook(lib.books, name, { relationKinds: KINDS, entries: Object.fromEntries(entries.map(e => [e.uid, e])) });
     const { id: book } = await lib.books.find(name);
     const ids = await placesOf(book);
     return { book, id: (/** @type {number} */ uid) => String(ids.get(uid)) };
 };
 
-const entriesOf = async name => (await lib.books.read(name)).entries;
+const entriesOf = async name => (await readBook(lib.books, name)).entries;
 
 const targetsOf = (stored, uid) => (stored[uid]?.extensions?.relations ?? []).map(relation => `${relation.kind}:${relation.target}`).sort();
 
@@ -54,7 +54,7 @@ test('sets over a filter in one chunk then a job', async () => {
     assert.equal(stored[3].order, undefined, 'exception unchanged');
     assert.equal(stored[count - 1].order, undefined);
     assert.equal(stored[count].order, undefined, 'unmatched entry unchanged');
-    assert.equal(Object.keys(await lib.books.read('Lamps')).some(field => field.includes('bulkJob')), false, 'job not in world file');
+    assert.equal(Object.keys(await readBook(lib.books, 'Lamps')).some(field => field.includes('bulkJob')), false, 'job not in world file');
 });
 
 test('deletes the whole world except exceptions', async () => {
@@ -131,8 +131,8 @@ test('reports loops from job steps and resumes on store open', async () => {
         { kind: 'textValue', entity: resumed.book, field: '\u0001bulkJobCursor:4', text: JSON.stringify({ cursor: null, done: 0 }) },
     ]);
     assert.deepEqual(await lib.books.bulkJobs(resumed.book), [{ job: 4, action: { set: { order: 3 } }, done: 0 }]);
-    const worldFile = await lib.books.read('Resumed');
-    await lib.books.write('Resumed', worldFile);
+    const worldFile = await readBook(lib.books, 'Resumed');
+    await writeBook(lib.books, 'Resumed', worldFile);
     assert.equal((await lib.books.bulkJobs(resumed.book)).length, 1, 'whole-world save keeps running job');
     await lib.books.jobs.resume();
     await lib.books.jobs.settled();

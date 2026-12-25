@@ -13,7 +13,7 @@ const { lib, lorebook, close } = await lorebookLibrary('chat-links-');
 afterAll(close);
 
 /** @type {Record<string, any>} */
-const settings = { world_info_settings: { world_info: { globalSelect: ['Everywhere', 'Plain'] } }, persona: '' };
+const settings = { world_info_settings: { world_info: { globalSelect: [] } }, persona: '' };
 /** @type {((store: any) => void)[]} */
 const opened = [];
 const texts = { a: 'Ilse Varro lit the Lantern.', b: 'Rowan rode out of Vale past the lamp.' };
@@ -41,6 +41,7 @@ const harbour = await lorebook('Harbour', [named(['Ilse Varro']), named(['the La
 const everywhere = await lorebook('Everywhere', [named(['Vale'])]);
 const plain = await lorebook('Plain', [named([], ['Ilse'])]);
 const elsewhere = await lorebook('Elsewhere', [named(['Rowan'])]);
+settings.world_info_settings.world_info.globalSelect = [everywhere.book, plain.book].map(String);
 
 const [alice, tree] = [lib.nextId++, lib.nextId++];
 let change = 1_000_000n;

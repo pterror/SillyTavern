@@ -74,7 +74,7 @@ test('a change can depend on what is held as it is written', async () => {
 test('a point can link lorebooks', async () => {
     const { t, at, id, send, hold, stateAt } = await open();
     const [one, other] = [lib.nextId++, lib.nextId++];
-    await store.commit([one, other].map(entity => ({ kind: 'entityCreate', entity, type: TYPE.book, key: `book-${entity}`, added: 0 })));
+    await store.commit([one, other].map(entity => ({ kind: 'entityCreate', entity, type: TYPE.book, key: String(entity), added: 0 })));
     await send('Hello!', ['one']);
     await hold(null, { [lorebookKey(one)]: lorebookValue(one) });
     await hold(at, { [lorebookKey(other)]: lorebookValue(other) });

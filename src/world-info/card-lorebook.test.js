@@ -20,7 +20,7 @@ const card = (content, description = 'Keeps the lamp.') => ({
         character_book: { name: 'Lamp', extensions: {}, entries: [{ id: 0, keys: ['lamp'], content, extensions: {}, enabled: true, insertion_order: 1 }] },
     },
 });
-const contents = async (/** @type {bigint} */ book) => Object.values(/** @type {any} */ (await lib.books.readById(book)).entries).map(entry => entry.content);
+const contents = async (/** @type {bigint} */ book) => Object.values(/** @type {any} */ (await lib.books.read(book)).entries).map(entry => entry.content);
 
 test('a card written over a character links its lorebook in place of the old one, which is kept', async () => {
     const { id } = await lib.writeCard({ avatar: 'ilse.png' }, JSON.stringify(card('Old.')));

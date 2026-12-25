@@ -86,8 +86,7 @@ describe('characters and histories', () => {
     });
 
     test('nothing else takes a tag', async () => {
-        await user.store.lib.books.write('Lore', { name: 'Lore', entries: {} });
-        const { id: book } = /** @type {{ id: bigint }} */ (await user.store.lib.books.find('Lore'));
+        const { book } = await user.store.lib.books.create('Lore', { name: 'Lore', entries: {} });
         expect([await assign('99999', 'tag1'), await assign(String(book), 'tag1')]).toEqual([404, 404]);
     });
 });

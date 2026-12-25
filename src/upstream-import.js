@@ -13,6 +13,7 @@ import { connectImported } from './persona-import.js';
 import { importGroup } from './upstream-groups.js';
 import { importImageFiles } from './image-entities.js';
 import { settingsContextOf } from './settings-reads.js';
+import { linkedBooks } from './character-links.js';
 import { getAtPath } from '../public/scripts/hash-utils.js';
 
 export const UPSTREAM_META = 'upstream_import_pending';
@@ -72,15 +73,16 @@ async function importCharLore(store, report) {
             report.notImported.push({ file: CHAR_LORE_SOURCE, why: `not a character's extra books: ${JSON.stringify(entry)}` });
             continue;
         }
+        const [character] = await store.lib.ids(TYPE.character, [`${entry.name}.png`]);
+        const own = linkedBooks(character === null ? null : await store.lib.character(character));
         /** @type {bigint[]} */
         const known = [];
         for (const book of entry.extraBooks) {
-            const found = typeof book === 'string' ? await store.lib.books.find(book) : null;
-            if (found?.defined) known.push(found.id);
+            const found = typeof book === 'string' ? await store.lib.books.find(book, own) : null;
+            if (found) known.push(found.id);
             else report.notImported.push({ file: CHAR_LORE_SOURCE, why: `${entry.name}: no book named ${JSON.stringify(book)}` });
         }
         if (known.length === 0) continue;
-        const [character] = await store.lib.ids(TYPE.character, [`${entry.name}.png`]);
         if (character === null || await store.lib.extraLinks(character, 'add', known) === null) {
             report.notImported.push({ file: CHAR_LORE_SOURCE, why: `no character with the avatar ${entry.name}.png` });
         }
@@ -289,10 +291,10 @@ async function importWorlds(store, directories, report, actor, paced) {
             const content = JSON.parse(await fs.promises.readFile(file, 'utf8'));
             if (!content || typeof content !== 'object' || !('entries' in content)) {
                 report.notImported.push({ file: where, why: 'not a World Info book (no entries)' });
-            } else if (await store.lib.books.exists(name)) {
+            } else if (await store.lib.books.find(name) !== null) {
                 report.present.push({ file: where, why: `a book named "${name}" is in the store already` });
             } else {
-                await store.lib.books.write(name, content, actor);
+                await store.lib.books.create(name, content, actor);
                 report.imported.worlds++;
             }
         } catch (err) {

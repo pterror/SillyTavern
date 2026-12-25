@@ -44,7 +44,7 @@ test('the same chat begun twice at once is one history', async () => {
 
 test('a start holds lorebooks and settings, and a lorebook counts for whether it is equal', async () => {
     const [book, other] = [lib.nextId++, lib.nextId++];
-    await store.commit([book, other].map(entity => ({ kind: 'entityCreate', entity, type: TYPE.book, key: `book-${entity}`, added: 0 })));
+    await store.commit([book, other].map(entity => ({ kind: 'entityCreate', entity, type: TYPE.book, key: String(entity), added: 0 })));
     const mark = own();
     const withBook = (/** @type {bigint} */ id) => ({ ...mark, [lorebookKey('main')]: lorebookValue(id), scenario: undefined });
     const { tree } = await start([{ character: cara }], withBook(book));

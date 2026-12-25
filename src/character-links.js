@@ -38,6 +38,12 @@ export function characterLinks(stored) {
 }
 
 /**
+ * @param {StoredEntity | null} stored
+ * @returns {bigint[]} the main one first
+ */
+export const linkedBooks = stored => storedLinks(stored).map(link => link.book);
+
+/**
  * @param {bigint | null} main
  * @param {bigint[]} extras
  * @returns {(bigint | null)[]}

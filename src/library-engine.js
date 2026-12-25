@@ -15,7 +15,7 @@ import {
 } from './entity-values.js';
 import { GREETING_LIST, collapseGreetings, greetingModelOf, greetingRecords, greetingTextsOf, hasSameGreetings, matchedGreetings } from './greeting-items.js';
 import { SPACE, actorIds } from './actor-ids.js';
-import { LINKS, characterLinks, linkList, linkListRecords } from './character-links.js';
+import { LINKS, characterLinks, linkList, linkListRecords, linkedBooks } from './character-links.js';
 import { FIELD, HASH, HISTORY_PICTURE_FIELD, LISTS, LISTS_FIELD, NAME_STYLE_FIELD, NAME_HISTORY, TAG_KEY_PREFIX, TYPE, isOwnField, renameItem, renamesOf } from './library-codes.js';
 import { assignThumbnails, cropOf, thumbnailsOf } from './thumbnail-urls.js';
 import { imageThumbnails } from './image-entities.js';
@@ -24,7 +24,7 @@ import { readableOf } from './damaged.js';
 import { bookKey } from './world-info-keys.js';
 import { wellFormed } from './well-formed.js';
 import { LIBRARY_LABELS, cursorWeights, cursorWeightsOf, searchClauses } from './search-clauses.js';
-import { WorldInfoEngine, isEntryList } from './world-info-engine.js';
+import { WorldInfoEngine, isEntryList, newBookRecords } from './world-info-engine.js';
 import { wrote } from '../engine/reads.js';
 import { changing } from '../engine/changes.js';
 import { groupDigestTagIdsHash, normalizeFav, normalizeTagIds, tagNameKey } from '../public/scripts/hash-utils.js';
@@ -333,7 +333,7 @@ export function cardParts(entity) {
         if (name === 'tags') texts.forEach((text, position) => parts.tags.push({ position, name: text }));
         else if (name === 'alternate_greetings' || name === 'group_only_greetings') texts.forEach((text, position) => parts.greetings.push({ list: name, position, text }));
     }
-    if (parts.columns.world === undefined && entity.link?.key) parts.columns.world = entity.link.key;
+    if (parts.columns.world === undefined && entity.link?.name) parts.columns.world = entity.link.name;
     parts.columns.fav = entity.fav;
     return parts;
 }
@@ -654,8 +654,8 @@ export class LibraryEngine {
             if (history.length > 0) next.lists.set(NAME_HISTORY, history);
             if (storedLists.has(LIST.links)) next.lists.set(LIST.links, storedLists.get(LIST.links));
             const world = next.values.get(FIELD.world)?.text;
-            const linkKey = world ? bookKey(world) : '';
-            if (book || (linkKey && world === linkKey)) next.values.delete(FIELD.world);
+            const linkName = world ? bookKey(world) : '';
+            if (book || (linkName && world === linkName)) next.values.delete(FIELD.world);
             const written = greetingTextsOf(parts);
             const model = greetings ?? matchedGreetings(greetingModelOf(stored), written);
             if (model.greetings.length !== written.texts.length || model.greetings.some((g, i) => g.text !== written.texts[i]) || (model.defaultId === null) !== (written.defaultIndex === null)) {
@@ -677,7 +677,7 @@ export class LibraryEngine {
                 [HASH.avatarIdentity, avatarIdentityHash],
                 [HASH.animated, animatedHash],
                 // Of a card whose lorebook isn't at hand it is worked out when it is asked for (`refreshIdentityHash`).
-                [HASH.identity, book || !linkKey ? computeContentIdentityHash(card) : records.length > 0 ? null : undefined],
+                [HASH.identity, book || !linkName ? computeContentIdentityHash(card) : records.length > 0 ? null : undefined],
             ];
             for (const [which, hex] of hashes) {
                 const had = stored?.hashes.find(h => h.which === which)?.hash.toString('hex') ?? null;
@@ -702,10 +702,10 @@ export class LibraryEngine {
                 return { id, records: records.length, unreachableLoops, dropped };
             }
             const commitLinked = async () => {
-                pushAll(records, await this.linkRecords(id, stored, linkKey));
+                pushAll(records, await this.linkRecords(id, stored, linkName));
                 await commit();
             };
-            if (linkKey) await this.serialized(TYPE.book, linkKey, commitLinked);
+            if (linkName) await this.books.nameLane(linkName, commitLinked);
             else await commitLinked();
             return { id, records: records.length, unreachableLoops: [], dropped };
         };
@@ -713,19 +713,20 @@ export class LibraryEngine {
     }
 
     /**
+     * Records that make the lorebook a card names its character's main one. If there is none, a placeholder holds the link.
      * @param {bigint} id
      * @param {StoredEntity | null} stored
-     * @param {string} key
+     * @param {string} name
      * @returns {Promise<object[]>}
      */
-    async linkRecords(id, stored, key) {
-        if (!key) return mainLinkRecords(id, stored, null);
-        if (stored?.link?.key === key) return [];
+    async linkRecords(id, stored, name) {
+        if (!name) return mainLinkRecords(id, stored, null);
+        if (stored?.link?.name === name) return [];
         const records = [];
-        let [book] = await this.ids(TYPE.book, [key]);
+        let book = (await this.books.find(name, linkedBooks(stored)))?.id ?? await this.books.placeholder(name);
         if (book === null) {
             book = this.nextId++;
-            records.push({ kind: 'entityCreate', entity: book, type: TYPE.book, key, added: Date.now() });
+            records.push(...newBookRecords(book, name));
         }
         pushAll(records, mainLinkRecords(id, stored, book));
         return records;
@@ -738,36 +739,22 @@ export class LibraryEngine {
     async bookNames(books) {
         const distinct = [...new Set(books)];
         const found = distinct.length ? await this.store.worldQuery('resolved', { ids: distinct }) : [];
-        return new Map(distinct.map((b, i) => [b, found[i]?.key ?? null]));
+        return new Map(distinct.map((b, i) => [b, found[i]?.name ?? null]));
     }
 
     /**
-     * Distinct names of `extras`, excluding any that resolve to `main`.
-     * @param {bigint | null} main
-     * @param {bigint[]} extras
-     * @returns {Promise<string[]>}
-     */
-    async extraNames(main, extras) {
-        const names = await this.bookNames(main === null ? extras : [main, ...extras]);
-        const seen = new Set(main === null ? [] : [names.get(main)]);
-        /** @type {string[]} */
-        const out = [];
-        for (const b of extras) {
-            const name = names.get(b);
-            if (typeof name !== 'string' || seen.has(name)) continue;
-            seen.add(name);
-            out.push(name);
-        }
-        return out;
-    }
-
-    /**
+     * The names of the lorebooks `e` links to beside its main one.
      * @param {StoredEntity} e
      * @returns {Promise<string[]>}
      */
-    extraBooksOf(e) {
+    async extraBooksOf(e) {
         const { main, extras } = characterLinks(e);
-        return this.extraNames(main, extras);
+        if (extras.length === 0) return [];
+        /** @type {({ id: bigint, name: string } | null)[]} */
+        const found = await this.store.worldQuery('resolved', { ids: main === null ? extras : [main, ...extras] });
+        const mainBook = main === null ? null : found.shift();
+        const books = new Map(found.flatMap(book => (book && book.id !== mainBook?.id ? [[book.id, book.name]] : [])));
+        return [...books.values()];
     }
 
     /**
@@ -834,11 +821,12 @@ export class LibraryEngine {
             const stored = await this.character(id);
             if (!stored) return null;
             const { items, main, extras } = characterLinks(stored);
-            const ids = [...new Set(books)];
-            const names = await this.bookNames(ids);
-            const known = ids.filter(b => names.get(b) !== null);
-            const rest = op === 'remove' ? extras.filter(b => !ids.includes(b)) : op === 'set' ? known : [...extras, ...known];
-            const after = linkList(main, rest);
+            /** @type {({ id: bigint } | null)[]} */
+            const found = await this.store.worldQuery('resolved', { ids: [...books, ...extras] });
+            const known = found.slice(0, books.length).flatMap(book => (book ? [book.id] : []));
+            const linked = extras.map((book, i) => found[books.length + i]?.id ?? book);
+            const rest = op === 'remove' ? linked.filter(book => !known.includes(book) && !books.includes(book)) : op === 'set' ? known : [...linked, ...known];
+            const after = linkList(main, rest.filter(book => book !== stored.link?.book));
             const records = linkListRecords(id, items, after);
             if (records.length > 0) await this.store.commit(records);
             return /** @type {bigint[]} */ (after.slice(1));
@@ -855,7 +843,7 @@ export class LibraryEngine {
         return this.inLane(id, async () => {
             const stored = await this.character(id);
             if (!stored) return false;
-            if (characterLinks(stored).main === book) return true;
+            if ((stored.link?.book ?? null) === book) return true;
             const records = mainLinkRecords(id, stored, book);
             if (stored.values.some(v => v.field === FIELD.world)) records.push({ kind: 'valueDelete', entity: id, field: FIELD.world });
             await this.store.commit([...records, ...staleIdentity(stored)]);
@@ -1318,8 +1306,8 @@ export class LibraryEngine {
         return entities.map(e => {
             if (!e) return null;
             const named = e.values.find(v => v.field === FIELD.world);
-            const world = named === undefined ? e.link?.key ?? undefined : named.text !== undefined ? named.text : JSON.parse(/** @type {string} */ (named.json));
-            return { world, book: characterLinks(e).main };
+            const world = named === undefined ? e.link?.name ?? undefined : named.text !== undefined ? named.text : JSON.parse(/** @type {string} */ (named.json));
+            return { world, book: e.link?.book ?? null };
         });
     }
 
@@ -1744,7 +1732,7 @@ export class LibraryEngine {
             else q.allTags = found.length === include.length ? found : [0n];
         }
         if (exclude.length > 0) q.noTags = known(exclude);
-        if (world !== undefined) q.world = (await this.bookNames([world])).get(world) ?? '';
+        if (world !== undefined) q.world = world;
         if (Array.isArray(ids)) q.ids = ids;
         if (Array.isArray(excludeIds) && excludeIds.length > 0) q.notIds = excludeIds;
         if (ranges) {

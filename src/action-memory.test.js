@@ -4,7 +4,6 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, spyOn, test } from 'bun:test';
 
 const { emptyUser } = await import('../tests/converted-user.fixture.js');
-const { TYPE } = await import('./library-codes.js');
 const { userStore } = await import('./user-stores.js');
 const { ui } = await import('./ui-wiring.js');
 const { actionsOf, duringAction, KEPT_MS, watchSaves } = await import('./action-memory.js');
@@ -42,8 +41,7 @@ const worlds = async (/** @type {any} */ lib) => (await lib.books.list()).map((/
 
 async function newBook(/** @type {string} */ name) {
     const { lib } = user.store;
-    await lib.books.write(name, { entries: {} });
-    return String((await lib.ids(TYPE.book, [name]))[0]);
+    return String((await lib.books.create(name, { entries: {} })).book);
 }
 
 test('an action sent again after the server was killed is not done twice', async () => {

@@ -36,13 +36,13 @@ let at;
 let made = 0;
 beforeEach(async () => {
     made++;
-    const from = /** @type {{ book: bigint }} */ (await lib.books.create(`From ${made}`, FILE));
-    const to = /** @type {{ book: bigint }} */ (await lib.books.create(`To ${made}`, { entries: {} }));
+    const from = await lib.books.create(`From ${made}`, FILE);
+    const to = await lib.books.create(`To ${made}`, { entries: {} });
     at = { from: String(from.book), to: String(to.book), uids: await placesOf(from.book) };
     await act('worldbuilding.navigate', { to: { kind: 'world', book: at.from, groupBy: null, around: null }, overview: { layout: { regionsByNestingLevel: [{ columns: 1, rows: 1 }], cardTextCharacters: 10 }, ahead: 1 } });
 });
 
-const worldOf = async (/** @type {string} */ book) => /** @type {any} */ (await lib.books.readById(BigInt(book)));
+const worldOf = async (/** @type {string} */ book) => /** @type {any} */ (await lib.books.read(BigInt(book)));
 const contentsOf = async (/** @type {string} */ book) => Object.values((await worldOf(book)).entries).map((/** @type {any} */ entry) => entry.content);
 const orderOf = async (/** @type {string} */ book) => (await worldOf(book)).relationOrder;
 
@@ -101,7 +101,7 @@ test('entries put in one of the world go last among its relations, in the order 
 
 test('a running action names the world it puts entries in', async () => {
     const many = Object.fromEntries(Array.from({ length: 2500 }, (_, uid) => [uid, { uid, key: [], content: 'x' }]));
-    await lib.books.write(`From ${made}`, { entries: many });
+    await lib.books.replace(BigInt(at.from), { entries: many });
     await act('worldbuilding.selectAllMatching', { book: at.from });
     const action = { putIn: at.to };
     await act('worldbuilding.bulk', { book: at.from, action, loopCheckLimit: 100 });

@@ -1,5 +1,4 @@
 import { SELECTION_COUNT_LIMIT } from '@st/worldbuilding/protocol';
-import { worldKey } from './worldbuilding-worlds.js';
 
 /**
  * The entry or lorebook that a bulk action puts entries in.
@@ -11,7 +10,7 @@ import { worldKey } from './worldbuilding-worlds.js';
 async function targetOf(lib, book, action) {
     const world = 'moveToWorld' in action ? action.moveToWorld : 'putIn' in action ? action.putIn : null;
     if (world !== null) {
-        const name = await worldKey(lib, BigInt(world));
+        const name = await lib.books.nameOf(BigInt(world));
         return name === null ? null : { thing: world, text: name, labelKind: 'name' };
     }
     const entry = 'moveTo' in action ? action.moveTo.target : 'alsoPutIn' in action ? action.alsoPutIn.target : null;

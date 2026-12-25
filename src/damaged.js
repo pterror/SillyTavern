@@ -57,7 +57,7 @@ const KINDS = new Map([
 export async function readableOf(store, id) {
     const [found] = await store.libraryKeys([id]);
     const { type, key } = found && !found.damaged ? found : { type: null, key: null };
-    const field = type === TYPE.entry ? ENTRY_TITLE_FIELD : type === TYPE.book ? 'name' : FIELD.name;
+    const field = type === TYPE.entry ? ENTRY_TITLE_FIELD : FIELD.name;
     const [named] = await store.libraryEntities([id], { fields: [field], lists: [] });
     const value = named && !named.damaged ? named.values.find((/** @type {any} */ v) => v.field === field) : undefined;
     const text = value?.json === undefined ? value?.text : JSON.parse(value.json);
@@ -74,12 +74,12 @@ async function refusalFor(store, { kind, id }) {
     const { type, key, name } = await readableOf(store, id);
     const noun = KINDS.get(type) ?? 'saved item';
     if (type === TYPE.entry) {
-        /** @type {{ key: string }[][]} */
+        /** @type {{ name: string }[][]} */
         const [holders] = await store.worldQuery('entryPlaces', { entries: [id] });
-        const where = holders.map(({ key: book }) => `"${book}"`).join(', ');
+        const where = holders.map(({ name: book }) => `"${book}"`).join(', ');
         return new DamagedRefusal(`The ${noun} ${name === null ? id : `"${name}"`}${where === '' ? '' : ` in ${where}`}`);
     }
-    const shown = name ?? (type === TYPE.character || type === TYPE.book ? key : null);
+    const shown = name ?? (type === TYPE.character ? key : null);
     return new DamagedRefusal(shown === null ? `The ${noun} with id ${id}` : `The ${noun} "${shown}"`);
 }
 

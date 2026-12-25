@@ -11,6 +11,7 @@ import { notesOfUpstream, upstreamOfNotes } from './notes.js';
 import { presentIds } from './present.js';
 import { singles, singlesOf } from './settings-cascade.js';
 import { idIn } from './settings-reads.js';
+import { linkedBy } from './world-info/lorebooks-at.js';
 
 /**
  * @typedef {import('./user-stores.js').UserStore} UserStore
@@ -93,15 +94,17 @@ async function speakersOf({ lib, people }, tree, messages, persona) {
 
 /**
  * @param {UserStore} store
+ * @param {bigint} tree
  * @param {unknown} given `chat_metadata`
  * @returns {Promise<{ set: Record<string, unknown>, persona: bigint | null }>} what the chat's end holds
  */
-async function heldOfMetadata({ lib }, given) {
+async function heldOfMetadata({ lib }, tree, given) {
     const { custom_background: css, persona: avatar, world_info: lorebook, ...others } = /** @type {Record<string, any>} */ (given && typeof given === 'object' ? given : {});
     for (const key of DROPPED) delete others[key];
     const { metadata, notes } = notesOfUpstream(others);
     const [persona] = typeof avatar === 'string' && avatar !== '' ? await lib.ids(TYPE.character, [avatar]) : [null];
-    const book = typeof lorebook === 'string' && lorebook !== '' ? await lib.books.find(lorebook) : null;
+    const own = async () => (await linkedBy(lib, (await presentIds(lib.store, { tree, at: null })).map(({ id }) => id))).flat();
+    const book = typeof lorebook === 'string' && lorebook !== '' ? await lib.books.find(lorebook, await own()) : null;
     const statements = singles({ [BACKGROUND_NAME.name]: backgroundOfCss(css) ?? undefined, [PERSONA.name]: persona === null ? undefined : String(persona) });
     return {
         persona,
@@ -109,7 +112,7 @@ async function heldOfMetadata({ lib }, given) {
             ...metadata,
             ...Object.fromEntries(Object.entries(notes).map(([id, note]) => [`${NOTE}${id}`, note])),
             ...Object.fromEntries(statements.map(statement => [statementKey(statement), statement])),
-            ...(book?.defined ? { [lorebookKey(book.id)]: lorebookValue(book.id) } : {}),
+            ...(book ? { [lorebookKey(book.id)]: lorebookValue(book.id) } : {}),
         },
     };
 }
@@ -128,7 +131,7 @@ async function heldOfMetadata({ lib }, given) {
  */
 export async function importUpstreamChat(store, { tree: given, people = [], header, messages, name, actor }) {
     const tree = given ?? (await store.chats.start({ people, actor })).tree;
-    const { set, persona } = await heldOfMetadata(store, header?.chat_metadata);
+    const { set, persona } = await heldOfMetadata(store, tree, header?.chat_metadata);
     const speakerOf = await speakersOf(store, tree, messages, persona);
     const line = messages.map((message) => {
         const { alternatives, selected } = alternativesOf(message);

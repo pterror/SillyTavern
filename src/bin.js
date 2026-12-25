@@ -127,7 +127,7 @@ async function described({ lib }, things) {
         const line = 'message' in thing ? lines.get(thing.message) : undefined;
         return {
             kind: line ? 'line' : own ?? 'entry',
-            name: own === 'lorebook' ? e?.key ?? null : (own === 'entry' ? textOf(e, ENTRY_TITLE_FIELD) : textOf(e, FIELD.name)) || null,
+            name: textOf(e, own === 'entry' ? ENTRY_TITLE_FIELD : FIELD.name) || null,
             people: held[i].flatMap(person => names.get(person.id) ?? []),
             start: startOf(line ? line.texts.find((/** @type {any} */ t) => t.field === TOP.mes)?.text ?? '' : own === 'entry' ? textOf(e, ENTRY_CONTENT_FIELD) ?? '' : ''),
         };
@@ -204,7 +204,7 @@ export async function insideBin(store, item, { after = null, limit }) {
 }
 
 /**
- * New keys for the characters and lorebooks of an item whose file name or name another took meanwhile.
+ * New keys for the characters of an item whose file name another took meanwhile.
  * @param {LibraryEngine} lib
  * @param {bigint[]} entities
  */
@@ -215,19 +215,12 @@ async function rekeyed(lib, entities) {
     /** @type {string[]} */
     const avatars = [];
     for (const [i, k] of keys.entries()) {
-        if (!k || (k.type !== TYPE.character && k.type !== TYPE.book)) continue;
+        if (k?.type !== TYPE.character) continue;
         const [taken] = await lib.ids(k.type, [k.key]);
-        if (k.type === TYPE.character) avatars.push(k.key);
+        avatars.push(k.key);
         if (taken === null) continue;
-        let key = `${uuidv7()}.png`;
-        if (k.type === TYPE.book) {
-            for (let n = 2; ; n++) {
-                key = `${k.key} (${n})`;
-                if ((await lib.ids(TYPE.book, [key]))[0] === null) break;
-            }
-        }
         const [entity] = await lib.entities([entities[i]], { fields: [], lists: [] });
-        records.push({ kind: 'entityUpdate', entity: entities[i], type: k.type, key, added: entity?.added ?? 0 });
+        records.push({ kind: 'entityUpdate', entity: entities[i], type: k.type, key: `${uuidv7()}.png`, added: entity?.added ?? 0 });
     }
     return { records, avatars };
 }
@@ -283,6 +276,8 @@ export function restoreFromBin(store, item) {
     return inLane(store, async () => {
         if (await lib.store.chatQuery('binContents', { ...item, limit: 1 }) === null) return 'gone';
         const entities = 'entity' in item ? [item.entity] : [];
+        const [own] = await lib.entities(entities, { fields: [], lists: [] });
+        if (own?.type === TYPE.book) return await lib.books.undelete(own.id) === 'missing' ? 'gone' : 'ok';
         const messages = 'message' in item ? [item.message] : [];
         for await (const things of along(store, item)) {
             for (const thing of things) {

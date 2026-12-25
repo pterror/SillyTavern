@@ -90,7 +90,7 @@ test('imports groups, books and chats once with every swipe', async () => {
     assert.deepEqual((await store.chats.swipes({ node_id: chat[2].node_id }))?.swipes.map(a => a.mes), ['first', 'second', 'third']);
     assert.deepEqual((await chatNamed({ group: GROUP_ID }, 'Party chat')).map(m => m.mes), ['Hey all.', 'Hey.']);
 
-    const book = await store.lib.books.read('Lore');
+    const book = /** @type {any} */ (await store.lib.books.read(/** @type {any} */ (await store.lib.books.find('Lore')).id));
     const entry = Object.values(book.entries)[0];
     assert.deepEqual([entry.key, entry.keysecondary, entry.comment, entry.content, entry.depth], [['dragon'], ['red'], 'Dragons', 'Dragons are red.', 4]);
 
@@ -185,8 +185,8 @@ test('imports old upstream group chat metadata into its chats', async () => {
 });
 
 test('imports upstream extra books after the characters', async () => {
-    await store.lib.books.write('Extra', { entries: {} });
-    await store.lib.books.write('Main', { entries: {} });
+    await store.lib.books.create('Extra', { entries: {} });
+    await store.lib.books.create('Main', { entries: {} });
     await writeCharacter('loose.png', 'Loose', { world: '' });
     await writeCharacter('anchored.png', 'Anchored', { world: 'Main' });
     await saveUpstreamCharLore(store.lib, {

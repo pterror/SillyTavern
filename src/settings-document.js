@@ -13,7 +13,8 @@ import { ANY_SETTING, MODEL_LEVEL, PRESET_LEVEL, StaleStatements, changed, cover
 import { getAtPath, setAtPath } from '../public/scripts/hash-utils.js';
 import { SECTION_LABELS, biasPresetNamed, presetDraft, presetOf, presetsFromFiles, presetsIn, switchStatement } from './settings-model/presets.js';
 import { writeDrafts } from './settings-model/model-store.js';
-import { readUserModel, selectedOf, withSelected, writeUserModel } from './settings-model/user-store.js';
+import { noSuchSelected, readUserModel, selectedIn, selectedOf, withSelected, writeUserModel } from './settings-model/user-store.js';
+import { WORLD_INFO_LAST_OPENED } from './world-info/settings.js';
 import { connectPersonas, importPersonas } from './persona-import.js';
 import { saveUpstreamCharLore, importUpstreamWorlds, upstreamImportPending } from './upstream-import.js';
 import { keyOf } from './settings-model/keys.js';
@@ -255,19 +256,44 @@ export function upstreamModel(upstream, directories, { newKey, newSecret, active
 }
 
 /**
- * Makes characters of the personas in `made`, which then names them by id.
+ * Upstream's settings name lorebooks; the user's have their ids.
+ * @param {import('./library-engine.js').LibraryEngine} lib
+ * @param {import('./settings-model/settings-compat.js').UserModel} made
+ * @returns {Promise<{ model: import('./settings-model/settings-compat.js').UserModel, warnings: string[] }>}
+ */
+async function withLorebookIds(lib, made) {
+    /** @type {string[]} */
+    const warnings = [];
+    /** @type {string[]} */
+    const selected = [];
+    for (const name of selectedIn(made)) {
+        const book = await lib.books.find(name);
+        if (book) selected.push(String(book.id));
+        else warnings.push(noSuchSelected(name));
+    }
+    const model = withSelected(made, [...new Set(selected)]);
+    const lastOpened = singlesOf(made.user)[WORLD_INFO_LAST_OPENED.name];
+    if (typeof lastOpened !== 'string') return { model, warnings };
+    const book = await lib.books.find(lastOpened);
+    const change = book ? { set: { [WORLD_INFO_LAST_OPENED.name]: String(book.id) } } : { delete: [WORLD_INFO_LAST_OPENED.name] };
+    return { model: { ...model, user: { ...model.user, statements: changed(model.user.statements, change) } }, warnings };
+}
+
+/**
+ * Makes `made`, from upstream's settings, name things by id: its personas, which become characters, and lorebooks.
  * @param {import('./user-stores.js').UserStore} store
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./settings-model/settings-compat.js').UserModel} made
  * @param {{ later: boolean }} options as for `connectPersonas`
  * @returns {Promise<{ model: import('./settings-model/settings-compat.js').UserModel, warnings: string[] }>}
  */
-async function takePersonas(store, directories, { fromUpstream, ...made }, options) {
+async function namedById(store, directories, { fromUpstream, ...made }, options) {
     const { ids, warnings } = await importPersonas(store, directories, fromUpstream?.personas ?? []);
     warnings.push(...await connectPersonas(store, fromUpstream?.connected ?? [], ids, options));
     const played = ids.get(/** @type {string} */ (singlesOf(made.user).persona));
     const change = played === undefined ? { delete: ['persona'] } : { set: { persona: String(played) } };
-    return { model: { ...made, user: { ...made.user, statements: changed(made.user.statements, change) } }, warnings };
+    const named = await withLorebookIds(store.lib, { ...made, user: { ...made.user, statements: changed(made.user.statements, change) } });
+    return { model: named.model, warnings: [...warnings, ...named.warnings] };
 }
 
 /**
@@ -289,7 +315,7 @@ async function open(directories, handle) {
         }
         await lib.tags.importSettingsTags(directories);
         const { made, warnings } = upstreamModel(upstream, directories, { newKey, newSecret: (key, value, label) => writeSecret(directories, key, value, label), activeSecret: key => upstreamActiveSecret(directories, key) });
-        const taken = await takePersonas(store, directories, made, { later: true });
+        const taken = await namedById(store, directories, made, { later: true });
         const written = await writeUserModel(lib, handle, taken.model);
         for (const warning of [...warnings, ...taken.warnings, ...written.warnings]) console.warn(`[settings] ${handle}: ${warning}`);
         model = await readUserModel(lib, handle);
@@ -828,7 +854,7 @@ async function open(directories, handle) {
                 let nextModel = upstream ? importLinkingBundled(nextSettings, { presets, newKey, newSecret: (key, value, label) => writeSecret(directories, key, value, label), activeSecret: key => upstreamActiveSecret(directories, key) }) : modelOf(nextSettings, { presets, newKey, statements: current.user.statements });
                 nextModel.entities.push(...current.entities.filter(e => e.type === TYPE.preset && !nextModel.entities.some(d => d.type === e.type && d.key === e.key)));
                 if (upstream) {
-                    const taken = await takePersonas(store, directories, nextModel, { later: false });
+                    const taken = await namedById(store, directories, nextModel, { later: false });
                     for (const warning of taken.warnings) console.warn(`[settings] ${handle}: ${warning}`);
                     nextModel = taken.model;
                 }
