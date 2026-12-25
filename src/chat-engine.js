@@ -315,6 +315,13 @@ function swipeEntry(nodeId, o, itemized) {
  */
 
 /**
+ * @typedef {object} Start
+ * @property {{ character: bigint, muted?: boolean }[]} people in order
+ * @property {Record<string, unknown>} [set] what the start holds besides them
+ * @property {Actor} actor
+ */
+
+/**
  * @typedef {object} Actor
  * @property {string} user
  * @property {string | null} [session]
@@ -2695,31 +2702,59 @@ export class ChatEngine {
     }
 
     /**
-     * A history whose start holds exactly this: the last used one, else a new one.
-     * @param {object} p
-     * @param {{ character: bigint, muted?: boolean }[]} p.people in order
-     * @param {Record<string, unknown>} [p.set] what the start holds besides them
-     * @param {Actor} p.actor
+     * A history whose start holds exactly this and that nothing describes: the last used one, else a new one.
+     * @param {Start} start
      * @returns {Promise<{ tree: bigint, made: boolean }>}
      */
-    start({ people, set = {}, actor }) {
-        const state = [...startOf(people), ...Object.entries(set).filter(([, value]) => value !== undefined).map(([key, value]) => ({ key, value: heldText(value) }))];
-        // The lane is one for all starts, so that two tabs that begin the same chat at once get the same history.
+    start(start) {
+        return this.serialized(STARTS, () => this.startNow(start));
+    }
+
+    /**
+     * `start`, and puts the actor's tab there.
+     * @param {Start} start
+     * @returns {Promise<bigint>} the history
+     */
+    begin(start) {
         return this.serialized(STARTS, async () => {
-            const found = /** @type {bigint | null} */ (await this.store.chatQuery('matchingStart', { state }));
-            if (found !== null) return { tree: found, made: false };
-            const tree = this.people.newId();
-            const time = this.now();
-            /** @type {object[]} */
-            const records = [];
-            const { user, session } = await this.actorIds(actor, records);
-            records.push({ kind: 'entityCreate', entity: tree, type: TYPE.history, key: String(tree), added: time });
-            for (const { key, value } of state) {
-                records.push({ kind: 'stateChange', id: this.next.change++, tree, time, author: AUTHOR.user, key, value, user, ...(session === null ? {} : { session }) });
-            }
-            await this.store.commit(records);
-            return { tree, made: true };
+            const { tree } = await this.startNow(start);
+            await this.goTo({ tree, node_id: null, actor: start.actor });
+            return tree;
         });
+    }
+
+    /**
+     * `start` for callers in the lane of `STARTS`. It is one for all starts, so that two tabs that begin the same chat
+     * at once get the same history.
+     * @param {Start} start
+     * @returns {Promise<{ tree: bigint, made: boolean }>}
+     */
+    async startNow({ people, set = {}, actor }) {
+        const state = [...startOf(people), ...Object.entries(set).filter(([, value]) => value !== undefined).map(([key, value]) => ({ key, value: heldText(value) }))];
+        const found = /** @type {bigint | null} */ (await this.store.chatQuery('matchingStart', { state }));
+        if (found !== null) return { tree: found, made: false };
+        const tree = this.people.newId();
+        const time = this.now();
+        /** @type {object[]} */
+        const records = [];
+        const { user, session } = await this.actorIds(actor, records);
+        records.push({ kind: 'entityCreate', entity: tree, type: TYPE.history, key: String(tree), added: time });
+        for (const { key, value } of state) {
+            records.push({ kind: 'stateChange', id: this.next.change++, tree, time, author: AUTHOR.user, key, value, user, ...(session === null ? {} : { session }) });
+        }
+        await this.store.commit(records);
+        return { tree, made: true };
+    }
+
+    /**
+     * Erases a history if nobody wrote in it, no tab is there and nothing describes it.
+     * @param {bigint} tree
+     * @returns {Promise<void>}
+     */
+    eraseUnused(tree) {
+        return this.serialized(STARTS, () => this.serialized(tree, async () => {
+            if (await this.store.chatQuery('unused', { tree })) await this.store.commit([{ kind: 'entityDelete', entity: tree }]);
+        }));
     }
 
     /**

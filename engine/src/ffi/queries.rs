@@ -784,6 +784,10 @@ pub fn chat_query(op: &str, a: &Obj) -> Result<TreeQuery> {
             }
             Box::new(move |s| s.chat_query(|v| cr::matching_start(v, &wanted)))
         }
+        "unused" => {
+            let tree = req_integer(a, "tree")?;
+            Box::new(move |s| s.chat_query(|v| crate::store::who::unused(v, tree).map(Js::Bool)))
+        }
         "bin" => {
             let (after, limit) = (opt_buffer(a, "after")?, limit(a)?);
             Box::new(move |s| s.chat_query(|v| crate::store::bin::page(v, after.as_deref(), limit)))

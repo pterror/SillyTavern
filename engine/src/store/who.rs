@@ -354,14 +354,36 @@ pub fn history_deleted(view: &View, out: &mut Out, tree: u64) -> Result<(), Stor
     Ok(())
 }
 
-/// The history whose start holds exactly `wanted` (values as stored); of several, the one last used.
+/// Whether history `tree` has a name, a picture, tags or the favorite mark.
+fn described(view: &View, tree: u64) -> Result<bool, StoreError> {
+    let p = key::id(key::HEAD, tree);
+    Ok(!view.scan(&p, &key::prefix_end(&p), 1)?.is_empty()
+        || library::fav_of(view, tree)?
+        || !library::tags_of(view, tree)?.is_empty())
+}
+
+/// Whether erasing history `tree` loses nothing but what its start holds: nobody wrote in it, not even a draft, no tab
+/// is there, and nothing describes it. False for one in the bin or that isn't there.
+pub fn unused(view: &View, tree: u64) -> Result<bool, StoreError> {
+    Ok(library::entity_info(view, tree)?.is_some_and(|(kind, ..)| kind == library::HISTORY)
+        && !bin::is_hidden(view, tree)?
+        && order::root_groups(view, tree)?.is_empty()
+        && hidden_lines::lines_in(view, tree)?.is_empty()
+        && chat::root_bookmarks(view, tree)?.is_empty()
+        && sessions::pointers_in(view, tree)?.is_empty()
+        && !super::drafts::any_at_start(view, tree)?
+        && !described(view, tree)?)
+}
+
+/// The history whose start holds exactly `wanted` (values as stored); of several, the one last used. Those with a name,
+/// picture, tags or favorite mark aren't looked at, since a new chat there would have them too.
 pub fn matching_start(view: &View, wanted: &[(FieldRef, Vec<u8>)]) -> Result<Option<u64>, StoreError> {
     let sum = wanted.iter().fold(0u64, |h, (f, json)| h.wrapping_add(hash(f, json)));
     let p = key::id(START, sum);
     let mut best = None;
     for (k, _) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
         let tree = get_u64(&k, &mut p.len()).ok_or_else(|| bad("start key"))?;
-        if bin::is_hidden(view, tree)? {
+        if bin::is_hidden(view, tree)? || described(view, tree)? {
             continue;
         }
         let held = state::state_at(view, tree, None)?;

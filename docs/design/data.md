@@ -23,9 +23,11 @@ follows; several may follow the same one, and those are alternatives. A chat is 
 - **The start has no text.** It holds who is there before anything is said. The greetings are the alternatives right after
   it: those of everyone present, used or not. Chats begun from the same greeting part ways after it.
 - **A new chat** uses the start of an existing history when everything the start holds is equal, else it makes a new one.
-  If several are equal, it uses the one last used.
+  If several are equal, it uses the one last used. A history with a name, a picture, tags or the favorite mark isn't used,
+  because the new chat would show them.
 - **Bringing someone in** changes the point one is at, so it holds on that branch from there on. Changing the people at an
-  empty start is choosing another start.
+  empty start is choosing another start. The one left is erased if nothing was written there, no tab is there and
+  nothing describes it.
 - **A history can have a name, a picture, tags and a favorite mark,** as anything in the library can. They describe it.
   They don't apply to anything in it.
 

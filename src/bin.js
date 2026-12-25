@@ -301,7 +301,7 @@ async function insideAnother({ lib, chats }, messages) {
  *   was in is there too, and has to come back first
  */
 export function restoreFromBin(store, item) {
-    const { lib, chats } = store;
+    const { lib } = store;
     return inLane(store, async () => {
         if (await lib.store.chatQuery('binContents', { ...item, limit: 1 }) === null) return 'gone';
         const entities = 'entity' in item ? [item.entity] : [];
