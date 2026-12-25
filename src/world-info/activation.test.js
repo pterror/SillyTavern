@@ -5,7 +5,7 @@ import { parseDecorators } from './decorators.js';
 const countTokens = async (text) => Math.ceil(text.length / 4);
 
 {
-    const entries = [{ uid: '1', world: 'w', key: ['dragon'], content: 'Dragons breathe fire.' }];
+    const entries = [{ id: '1', key: ['dragon'], content: 'Dragons breathe fire.' }];
     const { activatedEntries, content } = await activateWorldInfoEntries(entries, ['a dragon appears'], {
         maxContext: 4000, budgetPercent: 100, depth: 1, countTokens,
     });
@@ -14,7 +14,7 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
 }
 
 {
-    const entries = [{ uid: '1', world: 'w', key: ['griffin'], content: 'Griffins fly.' }];
+    const entries = [{ id: '1', key: ['griffin'], content: 'Griffins fly.' }];
     const { activatedEntries } = await activateWorldInfoEntries(entries, ['a dragon appears'], {
         maxContext: 4000, budgetPercent: 100, depth: 1, countTokens,
     });
@@ -22,7 +22,7 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
 }
 
 {
-    const entries = [{ uid: '1', world: 'w', key: [], constant: true, content: 'Always here.' }];
+    const entries = [{ id: '1', key: [], constant: true, content: 'Always here.' }];
     const { activatedEntries } = await activateWorldInfoEntries(entries, ['nothing relevant'], {
         maxContext: 4000, budgetPercent: 100, depth: 1, countTokens,
     });
@@ -31,20 +31,20 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
 
 {
     const entries = [
-        { uid: '1', world: 'w', key: ['dragon'], content: 'The dragon guards a cave.' },
-        { uid: '2', world: 'w', key: ['cave'], content: 'The cave is dark.' },
+        { id: '1', key: ['dragon'], content: 'The dragon guards a cave.' },
+        { id: '2', key: ['cave'], content: 'The cave is dark.' },
     ];
     const { activatedEntries } = await activateWorldInfoEntries(entries, ['a dragon appears'], {
         maxContext: 4000, budgetPercent: 100, depth: 1, recursive: true, countTokens,
     });
     assert.equal(activatedEntries.length, 2, 'both the directly-matched and recursively-matched entry activate');
-    assert.ok(activatedEntries.some(e => e.uid === '2'));
+    assert.ok(activatedEntries.some(e => e.id === '2'));
 }
 
 {
     const entries = [
-        { uid: '1', world: 'w', key: ['dragon'], content: 'The dragon guards a cave.' },
-        { uid: '2', world: 'w', key: ['cave'], content: 'The cave is dark.' },
+        { id: '1', key: ['dragon'], content: 'The dragon guards a cave.' },
+        { id: '2', key: ['cave'], content: 'The cave is dark.' },
     ];
     const { activatedEntries } = await activateWorldInfoEntries(entries, ['a dragon appears'], {
         maxContext: 4000, budgetPercent: 100, depth: 1, recursive: false, countTokens,
@@ -54,8 +54,8 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
 
 {
     const entries = [
-        { uid: '1', world: 'w', key: ['dragon'], content: 'The dragon guards a cave.', preventRecursion: true },
-        { uid: '2', world: 'w', key: ['cave'], content: 'The cave is dark.' },
+        { id: '1', key: ['dragon'], content: 'The dragon guards a cave.', preventRecursion: true },
+        { id: '2', key: ['cave'], content: 'The cave is dark.' },
     ];
     const { activatedEntries } = await activateWorldInfoEntries(entries, ['a dragon appears'], {
         maxContext: 4000, budgetPercent: 100, depth: 1, recursive: true, countTokens,
@@ -65,8 +65,8 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
 
 {
     const entries = [
-        { uid: '1', world: 'w', key: ['dragon'], content: 'x'.repeat(400) },
-        { uid: '2', world: 'w', key: ['dragon'], content: 'y'.repeat(400) },
+        { id: '1', key: ['dragon'], content: 'x'.repeat(400) },
+        { id: '2', key: ['dragon'], content: 'y'.repeat(400) },
     ];
     const { activatedEntries } = await activateWorldInfoEntries(entries, ['a dragon appears'], {
         maxContext: 4000, budgetPercent: 1, countTokens, depth: 1,
@@ -76,17 +76,17 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
 
 {
     const entries = [
-        { uid: '1', world: 'w', key: ['dragon'], content: 'x'.repeat(4000) },
-        { uid: '2', world: 'w', key: ['dragon'], content: 'important', ignoreBudget: true },
+        { id: '1', key: ['dragon'], content: 'x'.repeat(4000) },
+        { id: '2', key: ['dragon'], content: 'important', ignoreBudget: true },
     ];
     const { activatedEntries } = await activateWorldInfoEntries(entries, ['a dragon appears'], {
         maxContext: 4000, budgetPercent: 1, countTokens, depth: 1,
     });
-    assert.ok(activatedEntries.some(e => e.uid === '2'), 'ignoreBudget entry activates despite overflow');
+    assert.ok(activatedEntries.some(e => e.id === '2'), 'ignoreBudget entry activates despite overflow');
 }
 
 {
-    const entries = [{ uid: '1', world: 'w', key: ['dragon'], content: 'Maybe here.', useProbability: true, probability: 10 }];
+    const entries = [{ id: '1', key: ['dragon'], content: 'Maybe here.', useProbability: true, probability: 10 }];
     const failing = await activateWorldInfoEntries(entries, ['a dragon appears'], {
         maxContext: 4000, budgetPercent: 100, depth: 1, countTokens, random: () => 0.9,
     });
@@ -99,7 +99,7 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
 }
 
 {
-    const entries = [{ uid: '1', world: 'w', key: ['dragon'], content: 'hidden', disable: true }];
+    const entries = [{ id: '1', key: ['dragon'], content: 'hidden', disable: true }];
     const { activatedEntries } = await activateWorldInfoEntries(entries, ['a dragon appears'], {
         maxContext: 4000, budgetPercent: 100, depth: 1, countTokens,
     });
@@ -107,7 +107,7 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
 }
 
 {
-    const entries = [{ uid: '1', world: 'w', key: ['dragon'], content: 'x'.repeat(2000) }];
+    const entries = [{ id: '1', key: ['dragon'], content: 'x'.repeat(2000) }];
     const { activatedEntries } = await activateWorldInfoEntries(entries, ['a dragon appears'], {
         maxContext: 100000, budgetPercent: 100, budgetCap: 10, countTokens, depth: 1,
     });
@@ -115,68 +115,84 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
 }
 
 {
-    const entries = [{ uid: '1', world: 'w', key: ['dragon'], content: 'Dragon lore.', sticky: 3 }];
-    const chatMetadata = {};
+    const entries = [{ id: '1', key: ['dragon'], content: 'Dragon lore.', sticky: 3 }];
 
     const first = await activateWorldInfoEntries(entries, ['a dragon appears'], {
-        maxContext: 4000, budgetPercent: 100, depth: 1, countTokens, chatMetadata,
+        maxContext: 4000, budgetPercent: 100, depth: 1, countTokens,
     });
     assert.equal(first.activatedEntries.length, 1);
 
     const second = await activateWorldInfoEntries(entries, ['something unrelated', 'a dragon appears'], {
-        maxContext: 4000, budgetPercent: 100, depth: 1, countTokens, chatMetadata,
+        maxContext: 4000, budgetPercent: 100, depth: 1, countTokens, timedEffects: first.timedEffects,
     });
     assert.equal(second.activatedEntries.length, 1, 'sticky keeps the entry active without a new key match');
 }
 
 {
-    const entries = [{ uid: '1', world: 'w', key: ['dragon'], content: 'Dragon lore.', sticky: 1, cooldown: 5 }];
-    const chatMetadata = {};
+    const entries = [{ id: '1', key: ['dragon'], content: 'Dragon lore.', sticky: 1, cooldown: 5 }];
 
-    await activateWorldInfoEntries(entries, ['a dragon appears'], {
-        maxContext: 4000, budgetPercent: 100, depth: 1, countTokens, chatMetadata,
+    const { timedEffects } = await activateWorldInfoEntries(entries, ['a dragon appears'], {
+        maxContext: 4000, budgetPercent: 100, depth: 1, countTokens,
     });
     const afterSticky = await activateWorldInfoEntries(entries, ['dragon again', 'a dragon appears'], {
-        maxContext: 4000, budgetPercent: 100, depth: 1, countTokens, chatMetadata,
+        maxContext: 4000, budgetPercent: 100, depth: 1, countTokens, timedEffects,
     });
     assert.equal(afterSticky.activatedEntries.length, 0, 'entry is on cooldown, suppressed despite matching key');
-    assert.ok(chatMetadata.timedWorldInfo.cooldown['w.1'], 'cooldown recorded on sticky expiry');
+    assert.deepEqual([[...afterSticky.timedEffects.sticky.keys()], [...afterSticky.timedEffects.cooldown.keys()]], [[], ['1']]);
+    assert.deepEqual([[...timedEffects.sticky.keys()], [...timedEffects.cooldown.keys()]], [['1'], ['1']], 'what the point before holds is not changed');
 }
 
 {
-    const entries = [{ uid: '1', world: 'w', key: ['dragon'], content: 'Dragon lore.', delay: 10 }];
+    const entries = [{ id: '1', key: ['dragon'], content: 'Dragon lore.', delay: 10 }];
     const { activatedEntries } = await activateWorldInfoEntries(entries, ['a dragon appears'], {
-        maxContext: 4000, budgetPercent: 100, depth: 1, countTokens, chatMetadata: {},
+        maxContext: 4000, budgetPercent: 100, depth: 1, countTokens,
     });
     assert.equal(activatedEntries.length, 0, 'suppressed by delay regardless of key match');
 }
 
 {
-    const entries = [{ uid: '1', world: 'w', key: ['dragon'], content: 'Dragon lore.', sticky: 3 }];
-    const chatMetadata = {};
-    await activateWorldInfoEntries(entries, ['a dragon appears'], {
-        maxContext: 4000, budgetPercent: 100, depth: 1, countTokens, chatMetadata, isDryRun: true,
+    const entries = [{ id: '1', key: ['dragon'], content: 'Dragon lore.', sticky: 3 }];
+    const first = await activateWorldInfoEntries(entries, ['a dragon appears'], {
+        maxContext: 4000, budgetPercent: 100, depth: 1, countTokens, isDryRun: true,
     });
-    const second = await activateWorldInfoEntries(entries, ['unrelated', 'a dragon appears'], {
-        maxContext: 4000, budgetPercent: 100, depth: 1, countTokens, chatMetadata, isDryRun: true,
-    });
-    assert.equal(second.activatedEntries.length, 0, 'dry run never persists sticky, so no carryover (depth:1 only scans the most recent message, "unrelated")');
+    assert.equal(first.activatedEntries.length, 1);
+    assert.deepEqual(first.timedEffects, { sticky: new Map(), cooldown: new Map() }, 'a dry run starts nothing');
 }
 
 {
     const entries = [
-        { uid: '1', world: 'w', key: ['dragon'], content: 'Version A.', group: 'lore', order: 1 },
-        { uid: '2', world: 'w', key: ['dragon'], content: 'Version B.', group: 'lore', order: 5, groupOverride: true },
+        { id: '1', key: ['dragon'], sticky: 3 },
+        { id: '2', key: ['griffin'] },
+        { id: '3', key: ['dragon'], content: 'Given.' },
+        { id: '4', key: ['cave'] },
+    ];
+    /** @type {string[][]} */
+    const read = [];
+    const { content } = await activateWorldInfoEntries(entries, ['a dragon appears'], {
+        maxContext: 4000, budgetPercent: 100, depth: 1, recursive: true, countTokens,
+        textsOf: async (/** @type {{ id: string }[]} */ wanted) => {
+            read.push(wanted.map(({ id }) => id));
+            return wanted.map(({ id }) => (id === '1' ? 'In a cave.' : `Text ${id}.`));
+        },
+    });
+    assert.equal(content, 'In a cave.\nGiven.\nText 4.');
+    assert.deepEqual(read, [['1'], ['4']], 'only texts of entries that come up are read');
+}
+
+{
+    const entries = [
+        { id: '1', key: ['dragon'], content: 'Version A.', group: 'lore', order: 1 },
+        { id: '2', key: ['dragon'], content: 'Version B.', group: 'lore', order: 5, groupOverride: true },
     ];
     const { activatedEntries } = await activateWorldInfoEntries(entries, ['a dragon appears'], {
         maxContext: 4000, budgetPercent: 100, depth: 1, countTokens,
     });
     assert.equal(activatedEntries.length, 1, 'only one entry from the group activates');
-    assert.equal(activatedEntries[0].uid, '2', 'the groupOverride entry wins');
+    assert.equal(activatedEntries[0].id, '2', 'the groupOverride entry wins');
 }
 
 {
-    const entries = [{ uid: '1', world: 'w', key: ['dragon'], content: 'Dragon lore.', characterFilter: { names: ['other.png'], isExclude: false } }];
+    const entries = [{ id: '1', key: ['dragon'], content: 'Dragon lore.', characterFilter: { names: ['other.png'], isExclude: false } }];
     const { activatedEntries } = await activateWorldInfoEntries(entries, ['a dragon appears'], {
         maxContext: 4000, budgetPercent: 100, depth: 1, countTokens,
         entryFilterContext: { characterFilename: 'alice.png' },
@@ -185,7 +201,7 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
 }
 
 {
-    const entries = [{ uid: '1', world: 'w', key: ['dragon'], content: 'Dragon lore.', triggers: ['impersonate'] }];
+    const entries = [{ id: '1', key: ['dragon'], content: 'Dragon lore.', triggers: ['impersonate'] }];
     const suppressed = await activateWorldInfoEntries(entries, ['a dragon appears'], {
         maxContext: 4000, budgetPercent: 100, depth: 1, countTokens, entryFilterContext: { trigger: 'normal' },
     });
@@ -201,8 +217,8 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
     let calls = 0;
     const countingCountTokens = async (text) => { calls++; return Math.ceil(text.length / 4); };
     const entries = [
-        { uid: '1', world: 'w', key: ['dragon'], content: 'x'.repeat(4000) + ' cave' },
-        { uid: '2', world: 'w', key: ['cave'], content: 'Cave lore.' },
+        { id: '1', key: ['dragon'], content: 'x'.repeat(4000) + ' cave' },
+        { id: '2', key: ['cave'], content: 'Cave lore.' },
     ];
     const { activatedEntries } = await activateWorldInfoEntries(entries, ['a dragon appears'], {
         maxContext: 4000, budgetPercent: 1, countTokens: countingCountTokens, depth: 1, recursive: true,
@@ -214,7 +230,7 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
 
 {
     const [decorators, content] = parseDecorators('@@activate\nThis lore has no matching key.');
-    const entries = [{ uid: '1', world: 'w', key: ['nonexistent-keyword'], content, decorators }];
+    const entries = [{ id: '1', key: ['nonexistent-keyword'], content, decorators }];
     const { activatedEntries } = await activateWorldInfoEntries(entries, ['nothing relevant here'], {
         maxContext: 4000, budgetPercent: 100, depth: 1, countTokens,
     });
@@ -224,7 +240,7 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
 
 {
     const [decorators, content] = parseDecorators('@@dont_activate\nDragon lore that would normally match.');
-    const entries = [{ uid: '1', world: 'w', key: ['dragon'], content, decorators }];
+    const entries = [{ id: '1', key: ['dragon'], content, decorators }];
     const { activatedEntries } = await activateWorldInfoEntries(entries, ['a dragon appears'], {
         maxContext: 4000, budgetPercent: 100, depth: 1, countTokens,
     });
@@ -232,7 +248,7 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
 }
 
 {
-    const entries = [{ uid: '1', world: 'w', key: ['unicorn'], content: 'Unicorns are rare.' }];
+    const entries = [{ id: '1', key: ['unicorn'], content: 'Unicorns are rare.' }];
     const { activatedEntries } = await activateWorldInfoEntries(entries, ['nothing relevant here'], {
         maxContext: 4000, budgetPercent: 100, depth: 1, countTokens,
         additionalScanInjects: ['a unicorn was mentioned in the quiet prompt'],
@@ -241,7 +257,7 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
 }
 
 {
-    const entries = [{ uid: '1', world: 'w', key: ['unicorn'], content: 'Unicorns are rare.' }];
+    const entries = [{ id: '1', key: ['unicorn'], content: 'Unicorns are rare.' }];
     const { activatedEntries } = await activateWorldInfoEntries(entries, ['nothing relevant here'], {
         maxContext: 4000, budgetPercent: 100, depth: 1, countTokens,
         additionalScanInjects: ['', null, undefined],
