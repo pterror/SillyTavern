@@ -180,7 +180,7 @@ export function CharacterList(props: { ports: ListPorts }) {
                 return;
             }
             if (!next || !isOther) {
-                place.show();
+                place.drawn();
                 return;
             }
             const { to, top } = next;

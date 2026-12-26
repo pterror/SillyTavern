@@ -29,6 +29,10 @@ function placeRow(list: HTMLElement, place: Place): HTMLElement | undefined {
     );
 }
 
+// Where the row is in the rows, however far they are scrolled.
+const topInList = (list: HTMLElement, row: HTMLElement) =>
+    list.scrollTop + row.getBoundingClientRect().top - viewTop(list);
+
 // Not limited to where the list can scroll.
 function placeScrollTop(list: HTMLElement, row: HTMLElement, { offset, height }: Place): number {
     const box = row.getBoundingClientRect();
@@ -42,6 +46,8 @@ function placeScrollTop(list: HTMLElement, row: HTMLElement, { offset, height }:
  */
 export function createPlace(list: HTMLElement, shown: () => boolean, store: (place: Place | null) => void) {
     let place: Place | null = null;
+    // `topInList` of the place's row when it was last scrolled to or from.
+    let at: number | null = null;
     const storing = onceQuiet(() => {
         store(place);
     }, STORE_AFTER_MS);
@@ -53,10 +59,13 @@ export function createPlace(list: HTMLElement, shown: () => boolean, store: (pla
     const isShown = () => !isAway && list.clientHeight > 0 && shown();
     const forget = () => {
         place = null;
+        at = null;
         storing.drop();
     };
     const set = (to: Place | null) => {
         place = to;
+        const row = to && placeRow(list, to);
+        at = row ? topInList(list, row) : null;
         storing.ask();
     };
     const settle = () => {
@@ -77,9 +86,22 @@ export function createPlace(list: HTMLElement, shown: () => boolean, store: (pla
             return;
         }
         list.scrollTop = placeScrollTop(list, row, place);
+        at = topInList(list, row);
         const position = Number(row.dataset['listPosition']);
         if (row.dataset['searchResultId'] !== place.row) set(placeInView(list));
-        else if (position !== place.position) set({ ...place, position });
+        else if (position !== place.position) {
+            // At once: the server looks where it was for if the row goes.
+            set({ ...place, position });
+            storing.now();
+        }
+    };
+    /** Scrolls back to the place if the rows moved it. To scroll at all would end a scroll that is still going on. */
+    const backIfMoved = (): boolean => {
+        const row = place && isShown() ? placeRow(list, place) : undefined;
+        const isWhere = row !== undefined && at !== null && Math.abs(topInList(list, row) - at) < 1;
+        if (settling === 0 && isWhere && row.dataset['searchResultId'] === place?.row) return false;
+        show();
+        return true;
     };
     const onScroll = () => {
         if (!isShown()) return;
@@ -98,19 +120,37 @@ export function createPlace(list: HTMLElement, shown: () => boolean, store: (pla
         const now = placeInView(list);
         if (now) set(now);
     };
-    const resizes = new ResizeObserver(() => {
-        show();
+    // An observer tells of each element once when it starts to observe it.
+    const observed = new WeakSet<Element>();
+    const resizes = new ResizeObserver((entries) => {
+        const resized = entries.filter(({ target }) => {
+            if (!target.isConnected) resizes.unobserve(target);
+            const isNew = !observed.has(target);
+            observed.add(target);
+            return target === list || (!isNew && target.isConnected);
+        });
+        if (resized.some(({ target }) => target === list)) show();
+        else if (resized.length === 0 || !backIfMoved()) return;
         settle();
     });
     resizes.observe(list);
+    const watchRows = () => {
+        for (const row of rowsOf(list)) if (!observed.has(row)) resizes.observe(row);
+    };
     list.addEventListener('scroll', onScroll, { passive: true });
     list.style.overflowAnchor = 'none';
 
     return {
-        show,
+        /** Rows were drawn, or drawn anew. */
+        drawn() {
+            watchRows();
+            backIfMoved();
+        },
         /** Starts from where the list was left. */
         resume(from: Place | null) {
             place = from;
+            at = null;
+            watchRows();
             show();
             settle();
         },
@@ -118,6 +158,7 @@ export function createPlace(list: HTMLElement, shown: () => boolean, store: (pla
         scrollTo(top: number) {
             isAway = false;
             forget();
+            watchRows();
             list.scrollTop = top;
             settle();
         },

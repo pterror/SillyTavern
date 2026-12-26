@@ -334,13 +334,14 @@ export function createListModel(options: {
             await done(client.send('characterList.save', name === undefined ? {} : { name }));
             const next = waiting();
             if (next) go(next.id);
+            else if (name !== undefined) close();
         },
         discard() {
             const next = waiting();
             if (next) go(next.id);
             else leaving('top', act({ what: 'discard' }));
         },
-        keep: () => void setWaiting(null),
+        keep: close,
         async rename(view, name) {
             await done(client.send('characterList.renameSaved', { view, name }));
         },
