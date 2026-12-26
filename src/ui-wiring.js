@@ -977,6 +977,8 @@ export const ui = createUi([backgrounds, settings, personas.feature, presetsFeat
         },
     },
     acting: act => reading(act),
+    // A reply being written stands where its message will.
+    together: [[MESSAGES_VIEW, RUNNING_VIEW]],
     // One reading (`engine/reads.js`) per view read, spanning all its parts.
     reading() {
         const one = openReading();

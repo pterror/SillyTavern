@@ -77,6 +77,14 @@ test('a reply written on another line of the chat is not shown', () => {
     expect(rows.every((row) => row.reply === null)).toBe(true);
 });
 
+test('a reply under the start gives its place to the message it is stored as', () => {
+    const make = rowMaker();
+    const writing = make(shown([], { replies: [reply('normal', null)] }));
+    const stored = make(shown(['a'], { replies: [reply('normal', null)] }));
+    expect(writing.map((row) => row.reply?.text)).toEqual(['so far']);
+    expect(stored.map((row) => [row.key, row.message?.message, row.reply])).toEqual([[writing[0]!.key, 'a', null]]);
+});
+
 test('messages are numbered once the line is known up to its start', () => {
     const make = rowMaker();
     expect(make(shown(['b', 'c'], { isWhole: false })).map((row) => row.number)).toEqual([null, null]);
