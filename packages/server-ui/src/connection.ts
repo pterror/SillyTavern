@@ -21,9 +21,8 @@ export type Visitor = {
     allowed(): Promise<boolean>;
 };
 
-// `notice`: sends the page a message that is neither an answer nor a view. `end`: closes the window, e.g. because the
-// account is closed.
-export type Page = PageEnd & { notice(message: object): void; end(): void };
+// `end`: closes the window, e.g. because the account is closed.
+export type Page = PageEnd & { end(): void };
 
 export type OpenedWindow = { connection: Connection; close(): void };
 
@@ -216,8 +215,8 @@ export function createConnections({ open, uploads }: ConnectionsOptions): Connec
             state.ended = true;
             if (window) refuse(window, code);
         };
-        const push = (message: object, lane: 'answers' | 'notices' | 'queries', confirmed?: () => void) => {
-            if (lane !== 'queries' && link.keptBytes('answers') + link.keptBytes('notices') > MAX_WAITING_BYTES) {
+        const push = (message: object, lane: 'answers' | 'queries', confirmed?: () => void) => {
+            if (lane === 'answers' && link.keptBytes('answers') > MAX_WAITING_BYTES) {
                 console.warn('[ui] a page is too far behind; it starts over');
                 end(CLOSE.slow);
                 return;
@@ -271,9 +270,6 @@ export function createConnections({ open, uploads }: ConnectionsOptions): Connec
         };
         const opened = await open(visitor, hello, {
             ...page,
-            notice: (message) => {
-                push(message, 'notices');
-            },
             end: () => {
                 end(CLOSE.login);
             },

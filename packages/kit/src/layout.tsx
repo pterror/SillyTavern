@@ -211,14 +211,14 @@ export function Form(props: FormProps): JSX.Element {
             data-kit="form"
             ref={(element) => {
                 form = element;
-                // Capturing, since the field's own handling may stop Enter; the submission waits for the field to
-                // commit what was typed.
+                // Capturing, since the field's own handling may stop Enter. The submission waits for the field to commit
+                // what was typed; a microtask would run before the field's listener, on a key really pressed.
                 element.addEventListener(
                     'keydown',
                     (event) => {
                         const target = event.target as HTMLElement;
                         if (event.key !== 'Enter' || target.tagName !== 'INPUT' || event.isComposing) return;
-                        queueMicrotask(submit);
+                        setTimeout(submit);
                     },
                     true,
                 );

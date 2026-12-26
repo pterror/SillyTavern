@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Buffer } from 'node:buffer';
 import { TYPE } from '../src/library-codes.js';
+import { characterActions } from './character-actions.fixture.js';
 import { testTmpdir } from './util/temp-run-root.js';
 
 const fixtureRoot = fs.mkdtempSync(path.join(testTmpdir(), 'st-stored-bytes-server-'));
@@ -25,33 +26,14 @@ let avatars;
 let contentManager;
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
-/** @type {import('node:http').Server} */
-let server;
-let baseUrl = '';
 
 beforeAll(async () => {
     cardParser = await import('../src/character-card-parser.js');
     avatars = await import('../src/character-avatars.js');
     contentManager = await import('../src/endpoints/content-manager.js');
-    const { router } = await import('../src/endpoints/characters.js');
-
-    const express = (await import('express')).default;
-    const multer = (await import('multer')).default;
-    const app = express();
-    app.use(multer({ dest: fs.mkdtempSync(path.join(testTmpdir(), 'st-stored-bytes-uploads-')) }).single('avatar'));
-    app.use(express.json());
-    app.use((req, _res, next) => {
-        req.user = user.user;
-        next();
-    });
-    app.use('/api/characters', router);
-    server = app.listen(0, '127.0.0.1');
-    await new Promise(resolve => server.once('listening', resolve));
-    baseUrl = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`;
 });
 
 afterAll(async () => {
-    await new Promise(resolve => server.close(resolve));
     fs.rmSync(fixtureRoot, { recursive: true, force: true });
 });
 
@@ -68,14 +50,9 @@ async function storedFile(avatar) {
 }
 
 describe('stored avatar bytes', () => {
-    test('/create keeps the bytes of an uploaded PNG card', async () => {
+    test('a new character keeps the bytes of an uploaded PNG card', async () => {
         const uploaded = cardParser.write(BLANK_PNG, JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'Other', data: { name: 'Other' } }));
-        const form = new FormData();
-        form.set('ch_name', 'Made');
-        form.set('avatar', new Blob([uploaded], { type: 'image/png' }), 'made.png');
-        const response = await fetch(`${baseUrl}/api/characters/create`, { method: 'POST', body: form });
-        expect(response.ok).toBe(true);
-        const { character, avatar } = await response.json();
+        const { character, avatar } = await (await characterActions(user)).make('Made', { image: { bytes: uploaded, name: 'made.png' } });
         expect((await storedFile(avatar)).equals(uploaded)).toBe(true);
         expect((await user.store.lib.cards([BigInt(character)]))[0].name).toBe('Made');
     });

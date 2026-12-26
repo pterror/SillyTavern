@@ -5,7 +5,7 @@ import { afterAll, test } from 'bun:test';
 
 import { characterBrowserFeature } from '@st/character-browser/server';
 import { charactersFeature } from '@st/characters/server';
-import { emptyUser, writeLibraryCard } from '../tests/converted-user.fixture.js';
+import { emptyUser, writeCardWithImage, writeLibraryCard } from '../tests/converted-user.fixture.js';
 import { characterListPorts } from './character-list-ports.js';
 import { openSettingsDocument } from './settings-document.js';
 import { settingsDocumentOf } from './settings-documents.js';
@@ -235,6 +235,37 @@ test('a character’s picture is replaced, cropped and removed', async () => {
     assert.notDeepEqual(await pictureOf(), changed);
     assert.equal(typeof (await act('characters.picture', { character: id, crop: null })).rejected, 'string');
     assert.equal(typeof (await act('characters.crop', { character: '99999', crop: null })).rejected, 'string');
+});
+
+test('a character says where it is from, and has the lorebooks and the styles chosen for it', async () => {
+    const source = 'https://chub.ai/characters/someone/pat';
+    const { id: made } = await writeCardWithImage(user, 'Pat.png', JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Pat', description: '{{char}} sails', extensions: { chub: { full_path: 'someone/pat' } } } }), PNG);
+    const id = String(made);
+    const details = async (/** @type {string} */ character) => /** @type {any} */ (await characters.queries['characters.details'].run(/** @type {any} */ ({ user: context.user, tab: 's' }), { character }));
+    const first = await details(id);
+    assert.deepEqual([first.source, first.globalStyles, first.crop], [source, false, null]);
+    assert.equal(typeof first.picture, 'string');
+    await assert.rejects(details('99999'));
+
+    await act('characters.globalStyles', { character: id, allowed: true });
+    assert.equal((await details(id)).globalStyles, true);
+    await act('characters.globalStyles', { character: id, allowed: false });
+    assert.equal((await details(id)).globalStyles, false);
+
+    const [main, other] = await Promise.all(['Sea', 'Land'].map(async name => String((await lib.books.create(name, { entries: {} })).book)));
+    await act('characters.lorebook', { character: id, lorebook: main });
+    await act('characters.lorebooks', { character: id, lorebooks: [main, other] });
+    const linked = async () => [((await lib.cards([BigInt(id)]))[0]).data.extensions.world, await lib.extraBookNames(BigInt(id))];
+    assert.deepEqual(await linked(), ['Sea', ['Land']]);
+    await act('characters.lorebook', { character: id, lorebook: null });
+    assert.deepEqual((await linked())[1], ['Land']);
+    assert.ok(!(await linked())[0]);
+    assert.equal(typeof (await act('characters.lorebook', { character: id, lorebook: '99999' })).rejected, 'string');
+
+    assert.equal((await act('characters.putInPersonas', { character: id })).outcome.done, 'asks');
+    assert.equal((await act('characters.putInPersonas', { character: id, swap: false })).outcome.done, 'put');
+    assert.equal((await act('characters.putInPersonas', { character: id, swap: false })).outcome.done, 'already');
+    assert.deepEqual(listsOf(/** @type {any} */ (await lib.character(BigInt(id)))), ['characters', 'personas']);
 });
 
 test('rows show the creator or the version, and their tags in the order chosen', async () => {

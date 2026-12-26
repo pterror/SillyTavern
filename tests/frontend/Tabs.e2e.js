@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures.js';
 import {
+    act,
     beginWith,
     characterRows,
     chatBox,
@@ -87,12 +88,7 @@ test.describe('tabs', () => {
         await expect(row).toHaveAttribute('src', String(before));
         await expect(tabs(page).nth(1).locator('[data-icon=start]')).toHaveCount(1);
 
-        const status = await page.evaluate(async (character) => {
-            const headers = window['stTest'].context().getRequestHeaders();
-            const response = await fetch('/api/characters/crop', { method: 'POST', headers, body: JSON.stringify({ character, crop: { x: 0, y: 0, width: 100, height: 150 } }) });
-            return response.status;
-        }, character);
-        expect(status).toBe(200);
+        await act(page, 'characters.crop', { character, crop: { x: 0, y: 0, width: 100, height: 150 } });
         await expect(image).toHaveAttribute('src', /\.0-0-100-150\.webp$/, { timeout: 10000 });
         await expect(row).toHaveAttribute('src', /\.0-0-100-150\.webp$/, { timeout: 10000 });
     });

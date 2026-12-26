@@ -74,28 +74,42 @@ export function ImportUrls(props: { answer: (sources: string[] | null) => void }
 }
 
 /**
- * Asks how characters go in Personas whose descriptions name {{char}} or {{user}}, as that of `name`. The answer is
- * whether they go in as copies with the two swapped; null: none goes in.
+ * Asks how characters go in Personas whose descriptions name {{char}} or {{user}}, as that of `name`. `only`: there is
+ * no other. The answer is whether they go in as copies with the two swapped; null: none goes in.
  */
-export function SwapQuestion(props: { name: string; answer: (swap: boolean | null) => void }): View {
+export function SwapQuestion(props: { name: string; only?: boolean; answer: (swap: boolean | null) => void }): View {
     const close = () => {
         props.answer(null);
     };
     const name = () => props.name as Data;
     return (
         <Dialog
-            title={text`Put in Personas`}
+            title={props.only === true ? text`Put ${name()} in Personas` : text`Put in Personas`}
             onClose={close}
             actions={
                 <>
-                    <Button label={text`Put in copies with the two swapped`} onPress={() => props.answer(true)} />
-                    <Button label={text`Put them in as they are`} onPress={() => props.answer(false)} />
+                    <Button
+                        label={
+                            props.only === true
+                                ? text`Put in a copy with the two swapped`
+                                : text`Put in copies with the two swapped`
+                        }
+                        onPress={() => props.answer(true)}
+                    />
+                    <Button
+                        label={props.only === true ? text`Put it in as it is` : text`Put them in as they are`}
+                        onPress={() => props.answer(false)}
+                    />
                     <Button label={text`Cancel`} onPress={close} />
                 </>
             }
         >
             <Note
-                text={text`Some descriptions, as that of ${name()}, say {{char}} or {{user}}. When you play ${name()}, {{user}} is ${name()} and {{char}} is whom you talk to.`}
+                text={
+                    props.only === true
+                        ? text`The description says {{char}} or {{user}}. When you play ${name()}, {{user}} is ${name()} and {{char}} is whom you talk to.`
+                        : text`Some descriptions, as that of ${name()}, say {{char}} or {{user}}. When you play ${name()}, {{user}} is ${name()} and {{char}} is whom you talk to.`
+                }
             />
         </Dialog>
     );

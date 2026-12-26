@@ -90,7 +90,7 @@ async function importFile(file, type, { name = `ghost.${type}`, over, lists, sou
 async function imported(file, type, o) {
     const done = await importFile(file, type, o);
     if (done === 'gone' || 'duplicateOf' in done) throw new Error(`not imported: ${JSON.stringify(done, (_, value) => (typeof value === 'bigint' ? String(value) : value))}`);
-    return { id: String(done.character), avatar: /** @type {string} */ (done.card.avatar), card: done.card, dropped: done.dropped };
+    return { id: String(done.character), avatar: String((await user.store.lib.avatars([done.character]))[0]), card: done.card, dropped: done.dropped };
 }
 
 const jsonCard = (overrides = {}) => JSON.stringify({ name: 'Ghost', description: 'A test character', ...overrides });
@@ -112,7 +112,7 @@ describe('importCard', () => {
     test('returns the character and its card', async () => {
         const { id, card } = await imported(jsonCard(), 'json');
         expect(id).toMatch(/^\d+$/);
-        expect(card).toMatchObject({ id, name: 'Ghost' });
+        expect(card.name).toBe('Ghost');
     });
 
     test('puts the character in the list named', async () => {

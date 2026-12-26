@@ -20,7 +20,6 @@ import { router as novelAiRouter } from './endpoints/novelai.js';
 import { router as filesRouter } from './endpoints/files.js';
 import { router as charactersRouter } from './endpoints/characters.js';
 import { router as chatsRouter } from './endpoints/chats.js';
-import { router as worldInfoRouter } from './endpoints/worldinfo.js';
 import { router as settingsRouter } from './endpoints/settings.js';
 import { ui, markSettingsWrites, rememberKoboldFlavors, rememberModelLists } from './ui-wiring.js';
 import { connectionRouter, upgradeThrough } from './ui-connection.js';
@@ -70,7 +69,6 @@ export function setupPrivateEndpoints(app) {
     app.use('/api/files', filesRouter);
     app.use('/api/characters', charactersRouter);
     app.use('/api/chats', chatsRouter);
-    app.use('/api/worldinfo', worldInfoRouter);
     app.use(CONNECTION_PATH, connectionRouter);
     app.use('/api/ui', ui.router);
     app.use('/api/settings', settingsRouter);

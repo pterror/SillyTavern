@@ -6,17 +6,8 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
 }
 
-const CHANGE_DEBOUNCE_TIMEOUT_MS = 6000;
-
 /** @param {string} term @param {number} count */
 const numbered = (term, count) => Array.from({ length: count }, (_, i) => `${term} ${String(i).padStart(2, '0')}`);
-
-async function awaitAppReady(page) {
-    await page.evaluate(() => new Promise(resolve => {
-        const { eventSource, eventTypes } = window['stTest'].context();
-        eventSource.once(eventTypes.APP_READY, resolve);
-    }));
-}
 
 /** @param {import('@playwright/test').Page} page */
 const rows = page => charactersPage(page).locator('.characters-page-rows .character_select');
@@ -30,11 +21,8 @@ const nav = page => charactersPage(page).locator('.J-paginationjs-nav');
  * @param {string} description
  */
 async function changeDescription(page, character, description) {
-    await page.evaluate(async ({ character, description }) => {
-        const headers = window['stTest'].context().getRequestHeaders();
-        const response = await fetch('/api/characters/merge-attributes', { method: 'POST', headers, body: JSON.stringify({ character, description, data: { description } }) });
-        if (!response.ok) throw new Error(`merge-attributes failed: ${response.status}`);
-    }, { character, description });
+    const text = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Edited', description, extensions: {} } });
+    await act(page, 'characters.import', { over: character, tags: [] }, undefined, { name: 'edited.json', text });
 }
 
 test('a character comes into and leaves a search as it changes', async ({ page }) => {
@@ -140,14 +128,11 @@ test.describe('connection lost', () => {
     test('tries again with growing pauses, says so after 10s, and reads what it missed', async ({ page }) => {
         test.setTimeout(90000);
         const between = await betweenConnection(page);
-        let changes = 0;
-        page.on('request', request => {
-            if (new URL(request.url()).pathname === '/api/characters/changes') changes++;
-        });
         await testSetup.awaitST({ page });
-        await awaitAppReady(page);
+        const other = await page.context().newPage();
+        await testSetup.awaitST({ page: other });
+        await setList(page, { search: 'Missed' });
         await page.route(`**${CONNECTION}?*`, route => route.abort());
-        const changesBefore = changes;
         const from = between.attempts.length;
         between.down = true;
         const lostAt = Date.now();
@@ -158,11 +143,12 @@ test.describe('connection lost', () => {
         await expect.poll(() => between.attempts.length - from, { timeout: 30000 }).toBeGreaterThanOrEqual(5);
         const gaps = between.attempts.slice(from + 1, from + 5).map((at, i) => at - between.attempts[from + i]);
         gaps.slice(1).forEach((gap, i) => expect(gap).toBeGreaterThan(gaps[i]));
-        expect(changes).toBe(changesBefore);
+        await createCharacters(other, ['Missed']);
+        await expect(rows(page)).toHaveCount(0);
 
         between.down = false;
         await expect(waitingNotice(page)).toHaveCount(0, { timeout: 40000 });
-        await expect.poll(() => changes, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBeGreaterThan(changesBefore);
+        await expect(rows(page)).toHaveCount(1);
     });
 
     test('names the setting a proxy needs when only WebSocket connections are refused', async ({ page }) => {
@@ -208,7 +194,7 @@ test.describe('connection lost', () => {
         });
         expect(answer.ok).toBe(true);
         expect(lost).toHaveLength(1);
-        const names = await page.evaluate(async () => (await import('/scripts/world-links.js')).worlds().map(world => world.name));
+        const names = await page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().worldbuilding.worlds().map(world => world.name));
         expect(names.filter(name => name.startsWith('Once'))).toEqual(['Once']);
     });
 });

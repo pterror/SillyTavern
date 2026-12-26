@@ -43,10 +43,12 @@ function world(characters: Record<string, string>, levels: Record<string, string
             state.changes.push([character, place]);
             return null;
         },
-        make: async (_user, name) => {
+        make: async (_user, name, picture) => {
+            if (picture?.name === 'broken.png') return { refused: 'broken' };
             characters['7'] = name;
             return '7';
         },
+        tokens: async (_user, _tab, character) => characters[character]?.length ?? null,
         list: async () => Object.values(characters).map((name) => ({ name }) as Persona),
         sortOrder: async () => state.sortOrder,
         username: async () => 'Me',
@@ -65,7 +67,10 @@ function world(characters: Record<string, string>, levels: Record<string, string
         upload: null,
     };
     const inUse = () => feature.views['personas.inUse']!(context) as Promise<InUseView>;
-    const act = (type: string, payload: unknown): Promise<ActionResult> => feature.actions[type]!(context, payload);
+    const act = (type: string, payload: unknown, picture?: string): Promise<ActionResult> => {
+        const upload = picture === undefined ? null : { path: picture, name: picture, type: 'image/png', size: 1 };
+        return feature.actions[type]!({ ...context, upload }, payload);
+    };
     const names = async () => {
         const { personas } = (await feature.views['personas']!(context)) as PersonasView;
         return personas.map(({ name }) => name);
@@ -141,4 +146,12 @@ test('backs up with whom the user plays by default, and plays the restored one',
     expect(await w.act('personas.restore', { backup: 'something else' })).toMatchObject({
         rejected: expect.any(String),
     });
+});
+
+test('a new persona is made with its picture, or not at all if that can’t be read', async () => {
+    const w = world(PEOPLE);
+    expect(await w.act('personas.create', { name: 'Cy' }, 'broken.png')).toEqual({ rejected: 'broken' });
+    expect(await w.names()).toEqual(['Ann', 'Bea']);
+    expect(await w.act('personas.create', { name: 'Cy' }, 'cy.png')).toMatchObject({ outcome: { character: '7' } });
+    expect(await w.names()).toEqual(['Ann', 'Bea', 'Cy']);
 });

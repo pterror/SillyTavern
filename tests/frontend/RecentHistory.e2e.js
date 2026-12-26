@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { chatBox, goToLine, messagesIn, seraphina, storedCharacter, testSetup, windowTabs } from './frontent-test-utils.js';
+import { chatBox, goToLine, messagesIn, seraphina, testSetup, windowTabs } from './frontent-test-utils.js';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -34,6 +34,7 @@ const rows = page => history(page).getByRole('treegrid').getByRole('row');
 test.describe('recentHistory page', () => {
     test('opens from the rail and the command palette and jumps to an entry', async ({ page }) => {
         await leaveALine(page);
+        const picture = await messagesIn(page).first().locator('.mesAvatarWrapper img').first().getAttribute('src');
 
         await page.locator('#rail').getByRole('button', { name: 'Recent history', exact: true }).click();
         await expect(history(page)).toBeVisible();
@@ -42,8 +43,7 @@ test.describe('recentHistory page', () => {
         await expect(rows(page).first()).toContainText('other one');
         await expect(rows(page).first()).toContainText('Now');
         await expect(rows(page).first()).toContainText('+1 other ending');
-        const listed = (await storedCharacter(page, await seraphina(page))).thumbnail;
-        await expect(rows(page).nth(0).locator('[data-kit=avatar] img')).toHaveAttribute('src', listed);
+        await expect(rows(page).nth(0).locator('[data-kit=avatar] img')).toHaveAttribute('src', String(picture));
 
         await tabs(page).filter({ hasText: /^Seraphina$/ }).click();
         await expect(history(page)).toHaveCount(0);

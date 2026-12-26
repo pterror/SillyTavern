@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeAll, afterAll, beforeEach, jest } from 'bun:test';
+import { describe, test, expect, beforeAll, afterAll, beforeEach } from 'bun:test';
 
 /** @type {typeof import('../src/endpoints/worldinfo.js')} */
 let worldinfo;
@@ -24,7 +24,6 @@ beforeAll(async () => {
         req.user = user.user;
         next();
     });
-    app.use('/api/worldinfo', worldinfo.router);
     // Loaded by its own tests only, since it needs most of the server.
     app.use('/api/settings', async (req, res, next) => (await import('../src/endpoints/settings.js')).router(req, res, next));
     server = app.listen(0, '127.0.0.1');
@@ -51,60 +50,39 @@ async function postJson(urlPath, body) {
     });
 }
 
-/**
- * @param {{ name: string, data: object }} book
- */
-async function saveBook({ name, data }) {
-    return worldinfo.importWorldInfoFromRaw(directories, name, JSON.stringify(data));
-}
+test('characters.lorebooks sets a character\'s other lorebooks without writing settings', async () => {
+    const { lib } = await stores.userStore(directories, 'u');
+    const { characterLinks } = await import('../src/character-links.js');
+    const { readAllSettingsAsJson } = await import('../src/settings-store.js');
+    const { act } = await (await import('./character-actions.fixture.js')).characterActions(user);
+    const data = { name: 'Extra', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [] };
+    const card = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', ...data, data: { ...data, extensions: { world: 'First' } } });
+    const [first, x, y] = await Promise.all(['First', 'X', 'Y'].map(async name => String((await lib.books.create(name, { entries: {} })).book)));
+    const { id } = await lib.writeCard({ avatar: 'wi-extra.png' }, card);
+    const settingsBefore = readAllSettingsAsJson(directories);
+    const set = (/** @type {string[]} */ lorebooks, character = String(id)) => act('characters.lorebooks', { character, lorebooks });
 
-describe('POST /api/worldinfo/additional-books', () => {
-    /**
-     * @param {string} name
-     * @param {object} entries
-     * @param {object} [extra]
-     */
-    async function writeBook(name, entries, extra = {}) {
-        expect(await saveBook({ name, data: { entries, ...extra } })).toMatchObject({ name });
-    }
+    expect(await set([x, y])).toEqual({ changed: [] });
+    expect(await lib.extraBookNames(id)).toEqual(['X', 'Y']);
+    expect(await set([x, first])).toEqual({ changed: [] });
+    expect(await lib.extraBookNames(id)).toEqual(['X']);
+    expect(/** @type {any} */ ((await lib.cards([id]))[0]).data.extensions.world).toBe('First');
 
-    test('add, remove and set extra books without writing settings', async () => {
-        const { lib } = await stores.userStore(directories, 'u');
-        const { characterLinks } = await import('../src/character-links.js');
-        const { readAllSettingsAsJson } = await import('../src/settings-store.js');
-        const data = { name: 'Extra', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [] };
-        const card = (/** @type {string} */ world) => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', ...data, data: { ...data, extensions: { world } } });
-        for (const name of ['First', 'X', 'Y']) await writeBook(name, {});
-        const { id } = await lib.writeCard({ avatar: 'wi-extra.png' }, card('First'));
-        const settingsBefore = readAllSettingsAsJson(directories);
-        const op = async (/** @type {object} */ body) => postJson('/api/worldinfo/additional-books', { character: String(id), ...body });
+    expect((await set(['999999'])).rejected).toBeString();
+    expect((await set([y], '999999')).rejected).toBeString();
+    expect(await lib.extraBookNames(id)).toEqual(['X']);
+    expect(readAllSettingsAsJson(directories)).toBe(settingsBefore);
 
-        expect(await (await op({ op: 'add', books: ['X', 'Y', 'X'] })).json()).toEqual({ result: 'ok', extraBooks: ['X', 'Y'] });
-        expect(await (await op({ op: 'remove', books: ['X'] })).json()).toEqual({ result: 'ok', extraBooks: ['Y'] });
-        expect(await (await op({ op: 'set', books: ['X', 'First'] })).json()).toEqual({ result: 'ok', extraBooks: ['X'] });
-        expect(await lib.extraBookNames(id)).toEqual(['X']);
-        expect(/** @type {any} */ ((await lib.cards([id]))[0]).data.extensions.world).toBe('First');
-
-        const unknownBook = await op({ op: 'add', books: ['Nope'] });
-        expect(unknownBook.status).toBe(404);
-        expect((await unknownBook.json()).unknownBooks).toEqual(['Nope']);
-        const unknownCharacter = await postJson('/api/worldinfo/additional-books', { character: '999999', op: 'add', books: ['Y'] });
-        expect(unknownCharacter.status).toBe(404);
-        expect(await lib.extraBookNames(id)).toEqual(['X']);
-        expect(readAllSettingsAsJson(directories)).toBe(settingsBefore);
-        const [link] = characterLinks(await lib.character(id)).extras;
-        await writeBook('X', {});
-        await op({ op: 'set', books: ['X'] });
-        expect(characterLinks(await lib.character(id)).extras).toEqual([link]);
-        expect((await op({ op: 'add', books: [] })).status).toBe(400);
-        expect(await (await op({ op: 'remove', books: [] })).json()).toEqual({ result: 'ok', extraBooks: ['X'] });
-        expect(await (await op({ op: 'set', books: [] })).json()).toEqual({ result: 'ok', extraBooks: [] });
-    });
-
+    const [link] = characterLinks(await lib.character(id)).extras;
+    await worldinfo.importWorldInfoFromRaw(directories, 'X', JSON.stringify({ entries: {} }));
+    await set([x]);
+    expect(characterLinks(await lib.character(id)).extras).toEqual([link]);
+    await set([]);
+    expect(await lib.extraBookNames(id)).toEqual([]);
 });
 
 describe('/api/settings: world_info_settings.world_info', () => {
-    test('serves charLore without keyHashes; ignores client writes', async () => {
+    test('serves globalSelect without charLore and keyHashes; ignores client writes', async () => {
         const { lib } = await stores.userStore(directories, 'u');
         const { readSettingsAtPaths, writeSettingsKeys } = await import('../src/settings-store.js');
         const data = { name: 'Lore', description: '', personality: '', scenario: '', first_mes: '', mes_example: '', tags: [] };
@@ -118,25 +96,18 @@ describe('/api/settings: world_info_settings.world_info', () => {
 
         const got = await (await postJson('/api/settings/get', {})).json();
         const settings = JSON.parse(got.settings);
-        expect(settings.world_info_settings.world_info.charLore).toContainEqual({ name: 'wi-lore', extraBooks: ['Q', 'R'] });
-        expect(settings.world_info_settings.world_info.globalSelect).toEqual(selected);
+        expect(settings.world_info_settings.world_info).toEqual({ globalSelect: selected });
         expect(got.keyHashes['world_info_settings.world_info']).toBeUndefined();
-        expect(got.keyHashes['world_info_settings.world_info.charLore']).toBeUndefined();
 
-        const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
         const settled = () => new Promise(resolve => setTimeout(resolve, 200));
-        try {
-            const other = { globalSelect: [String(q)], charLore: [{ name: 'wi-lore', extraBooks: ['P'] }] };
-            expect((await postJson('/api/settings/save-partial', { keys: { 'world_info_settings.world_info': other } })).status).toBe(200);
-            expect((await postJson('/api/settings/save-partial', { keys: { world_info_settings: { world_info: other } } })).status).toBe(200);
-            await settled();
-            expect(readSettingsAtPaths(directories, ['world_info_settings.world_info'])['world_info_settings.world_info']).toEqual({ globalSelect: selected });
-            expect((await postJson('/api/settings/save', { ...settings, world_info_settings: { world_info: other } })).status).toBe(200);
-            await settled();
-            expect(readSettingsAtPaths(directories, ['world_info_settings.world_info'])['world_info_settings.world_info']).toEqual({ globalSelect: selected });
-            expect(await lib.extraBookNames(id)).toEqual(['Q', 'R']);
-        } finally {
-            warn.mockRestore();
-        }
+        const other = { globalSelect: [String(q)], charLore: [{ name: 'wi-lore', extraBooks: ['P'] }] };
+        expect((await postJson('/api/settings/save-partial', { keys: { 'world_info_settings.world_info': other } })).status).toBe(200);
+        expect((await postJson('/api/settings/save-partial', { keys: { world_info_settings: { world_info: other } } })).status).toBe(200);
+        await settled();
+        expect(readSettingsAtPaths(directories, ['world_info_settings.world_info'])['world_info_settings.world_info']).toEqual({ globalSelect: selected });
+        expect((await postJson('/api/settings/save', { ...settings, world_info_settings: { world_info: other } })).status).toBe(200);
+        await settled();
+        expect(readSettingsAtPaths(directories, ['world_info_settings.world_info'])['world_info_settings.world_info']).toEqual({ globalSelect: selected });
+        expect(await lib.extraBookNames(id)).toEqual(['Q', 'R']);
     });
 });

@@ -121,13 +121,14 @@ export async function openCharactersPage(page) {
  * @param {string} type
  * @param {object} payload
  * @param {string} [session] the window's if left out
+ * @param {{ name: string, text: string }} [file]
  * @returns {Promise<any>} the outcome
  */
-export async function act(page, type, payload, session) {
-    const answer = await page.evaluate(async ({ type, payload, session }) => {
+export async function act(page, type, payload, session, file) {
+    const answer = await page.evaluate(async ({ type, payload, session, file }) => {
         const { connected } = await import('/scripts/request-headers.js');
-        return connected.session.act(session ?? connected.session.home(), type, payload);
-    }, { type, payload, session });
+        return connected.session.act(session ?? connected.session.home(), type, payload, file && new File([file.text], file.name));
+    }, { type, payload, session, file });
     expect(answer).toMatchObject({ ok: true });
     return answer.outcome;
 }
@@ -166,11 +167,22 @@ export async function setList(page, { search, fav, tags, sort, size, page: turnT
  * @returns {Promise<any>} the setting `character_list/${key}` in the tab of the Characters page
  */
 export async function storedListSetting(page, key) {
-    const session = await listSession(page);
+    return settingIn(page, `character_list/${key}`, await listSession(page));
+}
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name
+ * @param {string} [session] the last tab with messages if left out
+ * @returns {Promise<any>} what the server says the setting comes to in the tab
+ */
+export async function settingIn(page, name, session) {
     return page.evaluate(async ({ name, session }) => {
-        const { resolveSettings } = await import('/scripts/settings-state.js');
-        return (await resolveSettings({ names: [name], session }))[name]?.value ?? null;
-    }, { name: `character_list/${key}`, session });
+        const { getRequestHeaders } = await import('/scripts/request-headers.js');
+        const headers = { ...getRequestHeaders(), ...(session === undefined ? {} : { 'X-ST-Session': session }) };
+        const response = await fetch('/api/settings/resolve', { method: 'POST', headers, body: JSON.stringify({ names: [name] }) });
+        return (await response.json()).values[name]?.value ?? null;
+    }, { name, session });
 }
 
 /**
@@ -188,29 +200,23 @@ export async function createTag(page, name, { on = [], ...is } = {}) {
 }
 
 /**
- * Creates characters over the API, without telling the page's own code.
+ * Imports characters, without the page's own code knowing.
  * @param {import('@playwright/test').Page} page
  * @param {string[]} names
- * @param {{ greetings?: string[], fields?: Record<string, string> }} [options] `fields`: others of the form
- *   /api/characters/create takes
+ * @param {{ greetings?: string[], fields?: Record<string, unknown> }} [options] `fields`: others of the card's `data`
  * @returns {Promise<string[]>} their ids
  */
-export function createCharacters(page, names, { greetings = [], fields = {} } = {}) {
-    return page.evaluate(async ({ names, greetings, fields }) => {
-        const headers = window['stTest'].context().getRequestHeaders({ omitContentType: true });
-        const ids = [];
-        for (const name of names) {
-            const form = new FormData();
-            form.set('ch_name', name);
-            form.set('first_mes', greetings[0] ?? '');
-            for (const text of greetings.slice(1)) form.append('alternate_greetings', text);
-            for (const [field, value] of Object.entries(fields)) form.set(field, value);
-            const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
-            if (!response.ok) throw new Error(`create failed: ${response.status}`);
-            ids.push((await response.json()).character);
-        }
-        return ids;
-    }, { names, greetings, fields });
+export async function createCharacters(page, names, { greetings = [], fields = {} } = {}) {
+    const ids = [];
+    for (const name of names) {
+        const text = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: {
+            name, description: '', personality: '', scenario: '', mes_example: '', creator_notes: '', system_prompt: '',
+            post_history_instructions: '', creator: '', character_version: '', tags: [], extensions: {},
+            first_mes: greetings[0] ?? '', alternate_greetings: greetings.slice(1), ...fields,
+        } });
+        ids.push((await act(page, 'characters.import', { tags: [] }, undefined, { name: `${name}.json`, text })).character);
+    }
+    return ids;
 }
 
 /**
@@ -229,23 +235,24 @@ export async function deleteCharacters(page, characters) {
 /**
  * @param {import('@playwright/test').Page} page
  * @param {string} character id
- * @returns {Promise<any>} the card, from /api/characters/get
+ * @returns {Promise<any>} its card as exported; null if there is none
  */
 export function storedCharacter(page, character) {
     return page.evaluate(async (character) => {
         const headers = window['stTest'].context().getRequestHeaders();
-        const response = await fetch('/api/characters/get', { method: 'POST', headers, body: JSON.stringify({ character }) });
-        return response.json();
+        const response = await fetch('/api/characters/export', { method: 'POST', headers, body: JSON.stringify({ character, format: 'json' }) });
+        return response.ok ? response.json() : null;
     }, character);
 }
 
 /**
- * @param {import('@playwright/test').Page} page
- * @param {string} character id
- * @returns {Promise<boolean>}
+ * @param {import('@playwright/test').Page} page the Characters page, which lists the favorites afterwards
+ * @param {string} search
+ * @returns {Promise<(string | null)[]>} the ids of the favorites found, in its order
  */
-export async function isFavorite(page, character) {
-    return String((await storedCharacter(page, character)).fav) === 'true';
+export async function favorites(page, search) {
+    await setList(page, { search, fav: true });
+    return characterRows(page).locator('.character_select').evaluateAll(rows => rows.map(row => row.getAttribute('data-avatar')));
 }
 
 /** The character editor, if its tab is in use. @param {import('@playwright/test').Page} page */
@@ -406,11 +413,12 @@ export function storedLine(page, character) {
 export function characterNamed(page, name) {
     return page.evaluate(async (name) => {
         const headers = window['stTest'].context().getRequestHeaders();
-        const post = async (/** @type {string} */ route, /** @type {object} */ body) => (await fetch(`/api/characters/${route}`, { method: 'POST', headers, body: JSON.stringify(body) })).json();
-        const { changes } = await post('changes', { sinceSeq: 0 });
-        for (const { id, op, type } of changes) {
-            if (op === 'upsert' && type === 'character' && (await post('get', { character: id })).name === name) return id;
+        // Ids count up from 1 over everything stored, and a new account has few things.
+        for (let id = 1; id <= 2000; id++) {
+            const response = await fetch('/api/characters/export', { method: 'POST', headers, body: JSON.stringify({ character: String(id), format: 'json' }) });
+            if (response.ok && (await response.json()).data.name === name) return String(id);
         }
+        throw new Error(`no character named ${name}`);
     }, name);
 }
 
@@ -591,8 +599,9 @@ export async function createPersona(page, name) {
     return inPersonasPage(page, async (personas) => {
         await personas.getByRole('button', { name: 'New persona', exact: true }).click();
         const dialog = page.getByRole('dialog', { name: 'New persona', exact: true });
-        await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
-        await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+        const field = dialog.getByRole('textbox', { name: 'Name', exact: true });
+        await field.fill(name);
+        await field.press('Enter');
         const cell = personaGrid(personas).locator('[data-item]').filter({ has: page.locator('[data-part=title]', { hasText: new RegExp(`^${name}$`) }) });
         await expect(cell).toHaveCount(1);
         return /** @type {string} */ (await cell.getAttribute('data-item'));

@@ -2,7 +2,6 @@ import { eventSource, event_types } from './events.js';
 import { Bowser } from '../lib.js';
 
 import { online_status } from '../script.js';
-import { setActiveCharacter } from './app-selection-state.js';
 
 import {
     send_on_enter_options,
@@ -83,8 +82,4 @@ function RA_checkOnlineStatus() {
 export function initRossMods() {
     checkStatusDebounced();
     eventSource.on(event_types.ONLINE_STATUS_CHANGED, () => checkStatusDebounced());
-
-    $(document).on('click', '.character_select', function () {
-        setActiveCharacter($(this).attr('data-avatar'));
-    });
 }

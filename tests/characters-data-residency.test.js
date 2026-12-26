@@ -1,38 +1,22 @@
-/* global BigInt */
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
 import fs from 'node:fs';
-import path from 'node:path';
-import { testTmpdir } from './util/temp-run-root.js';
+import * as cardParser from '../src/character-card-parser.js';
+import { avatarFile } from '../src/character-avatars.js';
+import { characterActions } from './character-actions.fixture.js';
+import { emptyUser } from './converted-user.fixture.js';
 
-/** @type {typeof import('../src/character-card-parser.js')} */
-let cardParser;
-/** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
+/** @type {Awaited<ReturnType<typeof emptyUser>>} */
 let user;
-/** @type {typeof import('../src/character-avatars.js')} */
-let avatars;
-/** @type {import('express').Router} */
-let router;
+/** @type {Awaited<ReturnType<typeof characterActions>>} */
+let characters;
 /** @type {import('node:http').Server} */
 let server;
 let baseUrl;
 
-/** @type {import('../src/users.js').UserDirectoryList} */
-let directories;
-
-const originalCwd = process.cwd();
-
 beforeAll(async () => {
-
-    ({ router } = await import('../src/endpoints/characters.js'));
-    cardParser = await import('../src/character-card-parser.js');
-    avatars = await import('../src/character-avatars.js');
-
-    process.chdir(path.resolve(originalCwd, '..'));
-
+    const { router } = await import('../src/endpoints/characters.js');
     const express = (await import('express')).default;
-    const multer = (await import('multer')).default;
     const app = express();
-    app.use(multer({ dest: fs.mkdtempSync(path.join(testTmpdir(), 'st-residency-test-uploads-')) }).single('avatar'));
     app.use(express.json());
     app.use((req, res, next) => {
         req.user = user.user;
@@ -44,170 +28,66 @@ beforeAll(async () => {
     baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
 
-afterAll(async () => {
-    await new Promise(resolve => server.close(resolve));
-    process.chdir(originalCwd);
-});
+afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
-    user = await (await import('./converted-user.fixture.js')).emptyUser('st-residency-test-');
-    ({ directories } = user);
-    globalThis.DATA_ROOT = user.dataRoot;
+    user = await emptyUser('st-residency-test-');
+    characters = await characterActions(user);
 });
 
 afterEach(() => user.close());
 
-const post = (route, body) => fetch(`${baseUrl}/api/characters/${route}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-});
+const image = { bytes: fs.readFileSync(new URL('../public/img/ai4.png', import.meta.url)), name: 'avatar.png' };
+const makeAlice = () => characters.make('Alice', { description: 'original', image });
+const fileOf = (/** @type {string} */ avatar) => avatarFile(user.directories, avatar);
+const NO_CARD = 'PNG metadata does not contain any';
 
-/**
- * @param {Record<string, string>} fields
- * @returns {Promise<{ character: string, avatar: string }>}
- */
-async function createWithImage(fields) {
-    const form = new FormData();
-    for (const [key, value] of Object.entries(fields)) form.set(key, value);
-    form.set('avatar', new Blob([fs.readFileSync('public/img/ai4.png')], { type: 'image/png' }), 'avatar.png');
-    return (await fetch(`${baseUrl}/api/characters/create`, { method: 'POST', body: form })).json();
+function fileStamp(avatar) {
+    const { mtimeMs, size } = fs.statSync(fileOf(avatar));
+    return { mtimeMs, size };
 }
 
-const create = async (/** @type {Record<string, string>} */ fields) => (await post('create', fields)).json();
-
-async function imageFile(avatar) {
-    const file = avatars.avatarFile(directories, avatar);
-    return fs.existsSync(file) ? file : null;
+async function exported(character, format) {
+    const response = await fetch(`${baseUrl}/api/characters/export`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ character, format }),
+    });
+    expect(response.status).toBe(200);
+    return Buffer.from(await response.arrayBuffer());
 }
 
-/** @returns {Promise<{ mtimeMs: number, size: number }>} */
-async function fileStamp(avatar) {
-    const s = fs.statSync(/** @type {string} */ (await imageFile(avatar)));
-    return { mtimeMs: s.mtimeMs, size: s.size };
-}
+describe('edits of the card', () => {
+    test('are in the store and leave the picture\'s file alone', async () => {
+        const { character, avatar } = await makeAlice();
+        const before = fileStamp(avatar);
 
-async function chunkOnDisk(avatar) {
-    return JSON.parse(await cardParser.parse(/** @type {string} */ (await imageFile(avatar)), 'png'));
-}
+        await characters.describe(character, 'v2');
+        await characters.describe(character, 'v3');
+        await characters.act('characters.rename', { character, name: 'Alicia', pastMessages: false });
 
-/** @param {string} character id */
-async function cardJsonOf(character) {
-    const [card] = await user.store.lib.cards([BigInt(character)]);
-    return card === null || card === undefined ? null : JSON.stringify(card);
-}
-
-describe('/merge-attributes and /rename metadata-only edits', () => {
-    test('stores a text-only /merge-attributes in the db and keeps the file unchanged', async () => {
-        const { character: alice, avatar } = await createWithImage({ ch_name: 'Alice', description: 'original' });
-
-        expect(JSON.parse(await cardJsonOf(alice)).data.description).toBe('original');
-        const before = await fileStamp(avatar);
-
-        expect((await post('merge-attributes', { character: alice, data: { description: 'EDITED' } })).status).toBe(200);
-
-        expect(await fileStamp(avatar)).toEqual(before);
-
-        await expect(chunkOnDisk(avatar)).rejects.toThrow('PNG metadata does not contain any');
-        const parked = await cardJsonOf(alice);
-        expect(parked).not.toBeNull();
-        expect(JSON.parse(parked).data.description).toBe('EDITED');
+        expect(fileStamp(avatar)).toEqual(before);
+        await expect(cardParser.parse(fileOf(avatar), 'png')).rejects.toThrow(NO_CARD);
+        const card = await characters.card(character);
+        expect([card.name, card.data.name, card.data.description]).toEqual(['Alicia', 'Alicia', 'v3']);
     });
 
-    test('/get returns the edited content, not the stale chunk', async () => {
-        const { character: alice } = await create({ ch_name: 'Alice', description: 'original' });
-        await post('merge-attributes', { character: alice, data: { description: 'EDITED' } });
+    test('are in a PNG and a JSON export, which leave the file alone', async () => {
+        const { character, avatar } = await makeAlice();
+        await characters.describe(character, 'EDITED');
+        const before = fileStamp(avatar);
 
-        const got = await (await post('get', { character: alice })).json();
-        expect(got.data.description).toBe('EDITED');
-
-        const [listRow] = await user.store.lib.cards([BigInt(alice)]);
-        expect(listRow.name).toBe('Alice');
+        expect(JSON.parse(cardParser.read(await exported(character, 'png'))).data.description).toBe('EDITED');
+        expect(JSON.parse(String(await exported(character, 'json'))).data.description).toBe('EDITED');
+        expect(fileStamp(avatar)).toEqual(before);
     });
 
-    test('replaces the stored copy on each edit', async () => {
-        const { character: alice, avatar } = await createWithImage({ ch_name: 'Alice', description: 'v1' });
-        const before = await fileStamp(avatar);
+    test('are in a duplicate, whose picture has no card', async () => {
+        const { character } = await makeAlice();
+        await characters.describe(character, 'EDITED');
 
-        await post('merge-attributes', { character: alice, data: { description: 'v2' } });
-        await post('merge-attributes', { character: alice, data: { description: 'v3' } });
-
-        expect(await fileStamp(avatar)).toEqual(before);
-        const parked = JSON.parse(await cardJsonOf(alice));
-        expect(parked.data.description).toBe('v3');
-    });
-
-    test('treats a rename as a metadata-only edit', async () => {
-        const { character: alice, avatar } = await createWithImage({ ch_name: 'Alice', description: 'desc' });
-        const before = await fileStamp(avatar);
-
-        expect((await post('rename', { character: alice, new_name: 'Alicia' })).status).toBe(204);
-
-        expect(await fileStamp(avatar)).toEqual(before);
-        expect(JSON.parse(await cardJsonOf(alice)).name).toBe('Alicia');
-        const [row] = await user.store.lib.cards([BigInt(alice)]);
-        expect(row.name).toBe('Alicia');
-    });
-});
-
-describe('POST /api/characters/export after /merge-attributes', () => {
-    test('exports a PNG with the edited content', async () => {
-        const { character: alice, avatar } = await createWithImage({ ch_name: 'Alice', description: 'original' });
-        await post('merge-attributes', { character: alice, data: { description: 'EDITED' } });
-
-        await expect(chunkOnDisk(avatar)).rejects.toThrow('PNG metadata does not contain any');
-
-        const response = await post('export', { character: alice, format: 'png' });
-        expect(response.status).toBe(200);
-        const exported = Buffer.from(await response.arrayBuffer());
-
-        const embedded = JSON.parse(cardParser.read(exported));
-        expect(embedded.data.description).toBe('EDITED');
-    });
-
-    test('does not change the stored file', async () => {
-        const { character: alice, avatar } = await createWithImage({ ch_name: 'Alice', description: 'original' });
-        await post('merge-attributes', { character: alice, data: { description: 'EDITED' } });
-        const before = await fileStamp(avatar);
-
-        await post('export', { character: alice, format: 'png' });
-        await post('export', { character: alice, format: 'png' });
-
-        expect(await fileStamp(avatar)).toEqual(before);
-        expect(await cardJsonOf(alice)).not.toBeNull();
-    });
-
-    test('exports JSON with the edited content', async () => {
-        const { character: alice } = await create({ ch_name: 'Alice', description: 'original' });
-        await post('merge-attributes', { character: alice, data: { description: 'EDITED' } });
-
-        const response = await post('export', { character: alice, format: 'json' });
-        expect(response.status).toBe(200);
-        expect((await response.json()).data.description).toBe('EDITED');
-    });
-});
-
-describe('POST /api/characters/duplicate after /merge-attributes', () => {
-    test('copies the image and stores the edited content in the row', async () => {
-        const { character: alice } = await createWithImage({ ch_name: 'Alice', description: 'original' });
-        await post('merge-attributes', { character: alice, data: { description: 'EDITED' } });
-
-        const response = await post('duplicate', { character: alice });
-        expect(response.status).toBe(200);
-        const { character } = await response.json();
-        const [newAvatar] = await user.store.lib.avatars([BigInt(character)]);
-
-        await expect(chunkOnDisk(newAvatar)).rejects.toThrow('PNG metadata does not contain any');
-        expect(JSON.parse(await cardJsonOf(character)).data.description).toBe('EDITED');
-    });
-});
-
-describe('POST /api/characters/get without a PNG file', () => {
-    test('returns the stored card without reading the PNG', async () => {
-        const { character: alice, avatar } = await createWithImage({ ch_name: 'Alice', description: 'from-db' });
-        fs.rmSync(/** @type {string} */ (await imageFile(avatar)), { force: true });
-
-        const card = await (await post('get', { character: alice })).json();
-        expect(card.data.description).toBe('from-db');
+        const { outcome } = await characters.act('characters.duplicate', { character });
+        await expect(cardParser.parse(fileOf((await characters.row(outcome.character)).avatar), 'png')).rejects.toThrow(NO_CARD);
+        expect((await characters.card(outcome.character)).data.description).toBe('EDITED');
     });
 });

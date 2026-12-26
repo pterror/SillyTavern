@@ -12,6 +12,7 @@ import { text } from '@st/protocol/text';
 import * as Kit from '../src/index.ts';
 import { NameSample, StyleSample } from '../src/name-sample.tsx';
 import { PictureCrop } from '../src/picture-crop.tsx';
+import { ShapedCrop } from '../src/shaped-crop.tsx';
 import { toElement } from '../src/host.ts';
 import { deferred, mount, nameOf, press, settle, view } from './mount.tsx';
 
@@ -131,4 +132,35 @@ test('PictureCrop moves its frame by keyboard, keeping quick moves while each is
     await vi.waitFor(() => expect(sent).toHaveLength(3));
     expect(sent.map((each) => Math.round(each.next.x * 100))).toEqual([51, 52, 60]);
     expect(sent[2]!.next.y).toBe(0.1);
+});
+
+test('ShapedCrop keeps its shape and stays in the picture, moved and resized by keyboard', () => {
+    const [crop, setCrop] = createSignal<Crop | null>(null);
+    const m = mounted(() => (
+        <ShapedCrop label={text`Picture`} image="/a.png" ratio={2 / 3} value={crop()} onChange={setCrop} />
+    ));
+    expect(m.host.querySelector('[data-part=frame]')).toBeNull();
+    const image = m.host.querySelector('img')!;
+    Object.defineProperties(image, { naturalWidth: { value: 400 }, naturalHeight: { value: 300 } });
+    image.dispatchEvent(new Event('load'));
+    m.translate({});
+    const frame = m.host.querySelector('[data-part=frame]') as HTMLElement;
+    expect(nameOf(frame)).toBe('Picture');
+    expect([frame.style.left, frame.style.width, frame.style.height]).toEqual(['25%', '50%', '100%']);
+    expect(crop()).toBeNull();
+    press(frame, 'ArrowLeft', { shiftKey: true });
+    m.translate({});
+    expect(crop()).toEqual({ x: 60, y: 0, width: 200, height: 300 });
+    for (let i = 0; i < 9; i++) {
+        press(frame, 'ArrowLeft', { shiftKey: true });
+        m.translate({});
+    }
+    expect(crop()).toMatchObject({ x: 0, width: 200 });
+    press(frame, '-', { shiftKey: true });
+    m.translate({});
+    expect(crop()).toEqual({ x: 10, y: 15, width: 180, height: 270 });
+    press(frame, '+', { shiftKey: true });
+    press(frame, '+', { shiftKey: true });
+    m.translate({});
+    expect(crop()).toMatchObject({ width: 200, height: 300 });
 });

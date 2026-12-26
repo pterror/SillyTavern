@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { charactersPage, createCharacters, isFavorite, setList, testSetup } from './frontent-test-utils.js';
+import { charactersPage, createCharacters, favorites, setList, storedCharacter, testSetup } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -46,11 +46,7 @@ test.describe('bulk edit', () => {
 
         await charactersPage(page).locator('[id$=-bulkDeleteButton]').click();
         await expect(rows(page)).toHaveCount(0);
-        expect(await page.evaluate(async (ids) => {
-            const headers = window['stTest'].context().getRequestHeaders();
-            const statuses = await Promise.all(ids.map(character => fetch('/api/characters/get', { method: 'POST', headers, body: JSON.stringify({ character }) })));
-            return statuses.filter(({ ok }) => ok).length;
-        }, characters)).toBe(0);
+        for (const character of characters) expect(await storedCharacter(page, character)).toBeNull();
     });
 
     test('favorites a shift-click range across pages', async ({ page }) => {
@@ -67,8 +63,8 @@ test.describe('bulk edit', () => {
         await page.getByRole('button', { name: 'Actions for selected characters', exact: true }).click();
         await page.getByRole('menuitem', { name: 'Favorite', exact: true }).click();
 
-        await expect.poll(() => Promise.all(characters.map(character => isFavorite(page, character))))
-            .toEqual(characters.map((_, i) => i >= 1 && i <= 10));
+        await setList(page, { size: 25 });
+        await expect.poll(() => favorites(page, 'BulkRange')).toEqual(characters.slice(1, 11));
     });
 
     test('clears the selection on another search', async ({ page }) => {

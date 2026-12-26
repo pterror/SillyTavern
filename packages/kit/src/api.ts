@@ -597,6 +597,17 @@ export type PictureCropProps = {
     disabled?: boolean | undefined;
     onChange: OnChange<PictureCropValue>;
 };
+/**
+ * `image`: the picture's URL, drawn whole. `ratio`: of the part's width to its height. `value`: the part to show, in the
+ * picture's pixels; null: the largest of that shape in its middle. `onChange` is called while it is dragged, too.
+ */
+export type ShapedCropProps = {
+    label?: Text | undefined;
+    image: string;
+    ratio: number;
+    value: PictureCropValue | null;
+    onChange: (value: PictureCropValue) => void;
+};
 declare const MARKDOWN: unique symbol;
 /**
  * Markdown written in code, from `markdown`: its static parts are markdown; its holes are words in it, a Text
@@ -765,6 +776,7 @@ export declare const StyleSample: (props: StyleSampleProps) => View;
 export declare const KeyHighlight: (props: KeyHighlightProps) => View;
 export declare const Card: (props: CardProps) => View;
 export declare const PictureCrop: (props: PictureCropProps) => View;
+export declare const ShapedCrop: (props: ShapedCropProps) => View;
 export declare const UserText: (props: UserTextProps) => View;
 export declare const UserTextEditor: (props: UserTextEditorProps) => View;
 export declare const Avatar: (props: AvatarProps) => View;

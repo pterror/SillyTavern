@@ -1,9 +1,5 @@
 import { registerPageCommands } from './scripts/page-commands.js';
 import { isMobile, initRossMods } from './scripts/RossAscends-mods.js';
-import { charactersStore, retainCachedCharacters } from './scripts/character-store.js';
-import {
-    characterSaved, getCharacterSource, getOneCharacter, startLibraryChangesAt, syncCharacters,
-} from './scripts/character-sync.js';
 import {
     kai_settings,
     loadKoboldSettings,
@@ -20,13 +16,6 @@ import {
     textGenFromServer,
     applyTextgenStatus,
 } from './scripts/textgen-settings.js';
-
-import {
-    initWorldLinks,
-    sendAuxBooksOp,
-    takeCharLore,
-} from './scripts/world-links.js';
-
 
 import {
     loadPowerUserSettings,
@@ -62,15 +51,11 @@ import {
 import {
     debounce,
     delay,
-    isValidUrl,
-    ensureImageFormatSupported,
     copyText,
-    escapeHtml,
-    getStringHash,
     cancelDebounce,
 } from './scripts/utils.js';
 import { getAtPath, seedKeyHashes, setAtPath, settingsWithoutCharLore } from './scripts/hash-utils.js';
-import { debounce_timeout, UNSET_VALUE } from './scripts/constants.js';
+import { debounce_timeout } from './scripts/constants.js';
 
 import { extension_settings } from './scripts/extension-settings.js';
 import { authorizeOpenRouter, checkOpenRouterAuth, readSecretState } from './scripts/secrets.js';
@@ -80,8 +65,6 @@ import { downloadTabbyModel } from './scripts/connection-extras/tabby-download.j
 import { instructFromServer } from './scripts/instruct-mode.js';
 import { initLocales, t } from './scripts/i18n.js';
 import { countWithConnection, followTokenizerConnection, initTokenizers } from './scripts/tokenizers.js';
-import { user_avatar, initPersonas } from './scripts/personas.js';
-import { displayedThumbnail } from './scripts/displayed-thumbnail.js';
 import { startNewUi, newUi, newUiStarted } from './scripts/new-ui.js';
 import { SERVER_OWNED, attachActions, onceStarted } from './scripts/new-ui-page.js';
 import { loader } from './scripts/action-loader.js';
@@ -89,10 +72,9 @@ import { initChatUtilities, addDOMPurifyHooks } from './scripts/chats.js';
 import { initTextBoxes } from './scripts/text-box-editor.js';
 import { initPresetManager } from './scripts/preset-manager.js';
 import { currentUser, setUserControls } from './scripts/user.js';
-import { POPUP_RESULT, POPUP_TYPE, Popup, adjustCrop, callGenericPopup, fixToastrForDialogs, followNotices, raiseToasts } from './scripts/popup.js';
+import { POPUP_TYPE, callGenericPopup, fixToastrForDialogs, followNotices, raiseToasts } from './scripts/popup.js';
 import { initMacroColorsEditor } from './scripts/macro-colors-editor.js';
 import { storedSetting } from './scripts/applied-controls.js';
-import { renderTemplateAsync } from './scripts/templates.js';
 import { assetUrl, fetchAsset } from './scripts/asset-url.js';
 import { initKeyboard } from './scripts/keyboard.js';
 import { initDynamicStyles } from './scripts/dynamic-styles.js';
@@ -108,12 +90,11 @@ import { PAGE_SETTINGS } from './scripts/page-setting-names.js';
 import { initDevices } from './scripts/devices.js';
 import { event_types, eventSource } from './scripts/events.js';
 import { connect } from '/ui/entry.js';
-import { connected, getRequestHeaders, setConnected, setMacroContextHeader } from './scripts/request-headers.js';
+import { connected, getRequestHeaders, setConnected } from './scripts/request-headers.js';
 import { watchTabUse } from './scripts/tab-use.js';
 import { generatedText } from './scripts/generation-request.js';
-import { active_character, active_group, name1, setActiveCharacterAndGroupFromSettings } from './scripts/app-selection-state.js';
 import { amount_gen, max_context, main_api, setAmountGen, setMaxContext, setMainApi } from './scripts/generation-params.js';
-export { getRequestHeaders, name1 };
+export { getRequestHeaders };
 import { initAccessibility } from './scripts/a11y.js';
 import { initDomHandlers } from './scripts/dom-handlers.js';
 import { setSettingsCarrier } from './scripts/settings-carrier.js';
@@ -183,217 +164,8 @@ let firstRun = false;
 let settingsReady = false;
 export let displayVersion = 'SillyTavern';
 
-export const default_avatar = 'img/ai4.png';
-export const default_user_avatar = 'img/user-default.png';
 let dialogueResolve = null;
 let dialogueCloseStop = false;
-
-/** @type {Object<string, {v1?: string, v2: string, transform?: string}>} */
-const FORM_TO_CARD = {
-    '#character_name_pole': { v1: 'name', v2: 'data.name' },
-    '#description_textarea': { v1: 'description', v2: 'data.description' },
-    '#personality_textarea': { v1: 'personality', v2: 'data.personality' },
-    '#scenario_pole': { v1: 'scenario', v2: 'data.scenario' },
-    '#mes_example_textarea': { v1: 'mes_example', v2: 'data.mes_example' },
-    '#creator_notes_textarea': { v1: 'creatorcomment', v2: 'data.creator_notes' },
-    '#system_prompt_textarea': { v2: 'data.system_prompt' },
-    '#post_history_instructions_textarea': { v2: 'data.post_history_instructions' },
-    '#creator_textarea': { v2: 'data.creator' },
-    '#character_version_textarea': { v2: 'data.character_version' },
-    '#talkativeness_slider': { v1: 'talkativeness', v2: 'data.extensions.talkativeness', transform: 'number' },
-    '#depth_prompt_prompt': { v2: 'data.extensions.depth_prompt.prompt' },
-    '#depth_prompt_depth': { v2: 'data.extensions.depth_prompt.depth', transform: 'int' },
-    '#depth_prompt_role': { v2: 'data.extensions.depth_prompt.role' },
-    '#character_world': { v2: 'data.extensions.world' },
-    '#character_book_json': { v2: 'data.character_book', transform: 'json' },
-};
-
-
-/**
- * @param {object} character
- * @param {string} v2Path
- * @returns {number}
- */
-function hashCharacterFieldValue(character, v2Path) {
-    const value = getAtPath(character, v2Path);
-    return getStringHash(JSON.stringify(value !== undefined ? value : null));
-}
-
-
-/**
- * @param {object} character
- * @param {string} formId
- * @returns {{hash: number|undefined}}
- */
-export function characterFieldBaseline(character, formId) {
-    const mapping = FORM_TO_CARD[formId];
-    if (!mapping) {
-        throw new Error(`characterFieldBaseline: ${formId} is not a character card field`);
-    }
-    return { hash: hashCharacterFieldValue(character, mapping.v2) };
-}
-
-/**
- * @param {string} formId
- * @param {{transform?: string}} mapping
- * @param {string} value
- * @returns {{ok: true, value: any}|{ok: false}}
- */
-function characterFieldValueToCardValue(formId, mapping, value) {
-    if (mapping.transform === 'number') {
-        return { ok: true, value: Number(value) || 0 };
-    }
-    if (mapping.transform === 'int') {
-        const n = Number(value);
-        return { ok: true, value: !isNaN(n) ? n : 4 };
-    }
-    if (mapping.transform === 'json') {
-        if (!value) {
-            return { ok: true, value: UNSET_VALUE };
-        }
-        try {
-            return { ok: true, value: JSON.parse(value) };
-        } catch (err) {
-            console.error(`saveCharacterField: failed to parse JSON for ${formId}, not saving it`, err);
-            return { ok: false };
-        }
-    }
-    return { ok: true, value };
-}
-
-
-/** @type {Map<string, {tail: Promise<boolean>, hash: number|undefined}>} */
-const characterFieldSaveChains = new Map();
-
-/**
- * @param {string} id
- * @param {string} formId
- */
-function characterFieldSaveKey(id, formId) {
-    return `${id}\n${formId}`;
-}
-
-retainCachedCharacters(() => {
-    const ids = [...characterFieldSaveChains.keys()].map(key => key.split('\n')[0]);
-    return ids;
-});
-
-/**
- * @param {string} id the character's
- * @param {string} formId
- * @param {string} value
- * @param {{hash: number|undefined}} baseline
- * @returns {Promise<boolean>}
- */
-export function saveCharacterField(id, formId, value, baseline) {
-    const mapping = FORM_TO_CARD[formId];
-    if (!mapping) {
-        throw new Error(`saveCharacterField: ${formId} is not a character card field`);
-    }
-    if (!id) {
-        throw new Error(`saveCharacterField: no character to save ${formId} to`);
-    }
-
-    const key = characterFieldSaveKey(id, formId);
-    let chain = characterFieldSaveChains.get(key);
-    if (!chain) {
-        chain = { tail: Promise.resolve(true), hash: baseline.hash };
-        characterFieldSaveChains.set(key, chain);
-    }
-
-    const run = async () => {
-        const converted = characterFieldValueToCardValue(formId, mapping, value);
-        if (!converted.ok) {
-            return false;
-        }
-
-        const mergeData = { character: id };
-        if (mapping.v1) setAtPath(mergeData, mapping.v1, converted.value);
-        setAtPath(mergeData, mapping.v2, converted.value);
-        mergeData._loadedFieldHashes = { [mapping.v2]: chain.hash };
-
-        try {
-            const fetchResult = await fetch('/api/characters/merge-attributes', {
-                method: 'POST',
-                headers: getRequestHeaders(),
-                body: JSON.stringify(mergeData),
-            });
-
-            let savedHash;
-
-            if (fetchResult.status === 409) {
-                let errorData;
-                try { errorData = await fetchResult.json(); } catch { /* ignore parse errors */ }
-                if (errorData?.error !== 'conflict') {
-                    throw new Error('Field save refused');
-                }
-                const fieldName = mapping.v2.replace(/^data\.extensions\.depth_prompt\./, 'Depth Prompt ')
-                    .replace(/^data\.extensions\./, '')
-                    .replace(/^data\./, '')
-                    .replace(/_/g, ' ');
-                const characterName = escapeHtml(String(charactersStore.get(id)?.name ?? id));
-
-                const confirmOverwrite = await callGenericPopup(
-                    t`<h3>Character edited in another session</h3>
-                      <p>The following fields of <strong>${characterName}</strong> were changed by another session:</p>
-                      <p><strong>${fieldName}</strong></p>
-                      <p>Overwrite with your version, or discard your changes?</p>`,
-                    POPUP_TYPE.CONFIRM,
-                    '',
-                    { okButton: t`Overwrite with mine`, cancelButton: t`Discard my changes` },
-                );
-                if (confirmOverwrite !== POPUP_RESULT.AFFIRMATIVE) {
-                    window.location.reload();
-                    return false;
-                }
-                delete mergeData._loadedFieldHashes;
-                const retryResult = await fetch('/api/characters/merge-attributes', {
-                    method: 'POST',
-                    headers: getRequestHeaders(),
-                    body: JSON.stringify(mergeData),
-                });
-                if (!retryResult.ok) {
-                    throw new Error('Force save after conflict failed');
-                }
-            } else if (!fetchResult.ok) {
-                throw new Error('Fetch result is not ok');
-            } else {
-                try {
-                    const payload = await fetchResult.json();
-                    savedHash = payload?.hashes?.[mapping.v2];
-                } catch { /* non-JSON body: chain.hash falls back to hashCharacterFieldValue */ }
-            }
-
-            await getOneCharacter(id);
-            const character = charactersStore.get(id);
-
-            chain.hash = Number.isFinite(savedHash) ? savedHash : hashCharacterFieldValue(character, mapping.v2);
-            baseline.hash = chain.hash;
-
-            await characterSaved(character);
-            return true;
-        } catch (error) {
-            console.error(`Failed to save ${formId} for ${id}`, error);
-            const fieldName = mapping.v2.replace(/^data\.extensions\.depth_prompt\./, 'Depth Prompt ')
-                .replace(/^data\.extensions\./, '')
-                .replace(/^data\./, '')
-                .replace(/_/g, ' ');
-            const characterName = String(charactersStore.get(id)?.name ?? id);
-            toastr.error(t`${fieldName} of ${characterName} was not saved. What you typed is still in the field, and is kept if you reload.`, t`Not saved`, { timeOut: 0, extendedTimeOut: 0 });
-            return false;
-        }
-    };
-
-    const tail = chain.tail.then(run);
-    chain.tail = tail;
-    tail.finally(() => {
-        if (characterFieldSaveChains.get(key)?.tail === tail) {
-            characterFieldSaveChains.delete(key);
-        }
-    });
-    return tail;
-}
-
 
 /** @type {debounce_timeout} The debounce timeout used for chat/settings save. debounce_timeout.long: 1.000 ms */
 const DEFAULT_SAVE_EDIT_TIMEOUT = debounce_timeout.relaxed;
@@ -420,22 +192,6 @@ export function saveSettingsDebounced(...keys) {
     scheduleSettingsSave(noteSettingsKeys(keys));
 }
 
-const syncCharactersSoon = debounce(() => syncCharacters(), 2000);
-
-/**
- * What the server tells old code of changes: heard from the start on, and done once what they change is loaded.
- * @param {Promise<void>} loaded
- */
-function takeNotices(loaded) {
-    connected.session.listen({
-        // A notice without a type: characters changed.
-        receive: message => {
-            if (message.type === undefined) void loaded.then(() => syncCharactersSoon());
-        },
-        fresh: () => void loaded.then(() => syncCharactersSoon()),
-    });
-}
-
 async function getClientVersion() {
     try {
         const response = await fetch('/version');
@@ -452,9 +208,6 @@ async function getClientVersion() {
     }
 }
 
-const talkativeness_default = 0.5;
-const depth_prompt_depth_default = 4;
-const depth_prompt_role_default = 'system';
 //animation right menu
 const ANIMATION_DURATION_DEFAULT = 125;
 let animation_duration = ANIMATION_DURATION_DEFAULT;
@@ -532,8 +285,6 @@ async function firstLoadInit() {
     initLocales(connected.translation);
     followNotices();
     watchTabUse();
-    const loaded = Promise.withResolvers();
-    takeNotices(loaded.promise);
 
     const initLoaderOverlay = loader.createOverlay();
     initLoaderOverlay.classList.add('splash-screen');
@@ -600,7 +351,6 @@ async function firstLoadInit() {
     initDomHandlers();
     initStandaloneMode();
     addDOMPurifyHooks();
-    setMacroContextHeader(() => ({ persona: user_avatar }));
     applyBrowserFixes();
 
     setStage('Loading client info');
@@ -666,18 +416,12 @@ async function firstLoadInit() {
     initKeyboard();
     initDynamicStyles();
 
-    const charactersSynced = syncCharacters();
-
-    loaded.resolve();
-
     setStage('Loading assets');
     bindChatCompletionSettings(newUi().settings);
     bindTextGenSettings(newUi().settings);
     followTokenizerConnection(newUi().settings);
     bindSharedSettings(newUi().settings);
     await initTokenizers();
-    await initPersonas();
-    initWorldLinks();
     initRossMods();
     initAutosizeTextareas();
     initSettingsSearch();
@@ -699,7 +443,6 @@ async function firstLoadInit() {
 
     await initLoaderHandle.hide();
     await fixViewport();
-    await charactersSynced;
     await eventSource.emit(event_types.APP_READY);
 }
 
@@ -797,42 +540,6 @@ export async function generateRaw(prompt) {
     return message;
 }
 
-/**
- * Duplicates a character.
- * @param {object} options
- * @param {string} options.character - Id of the character to duplicate.
- * @param {boolean} [options.silent=false] - Whether to skip the confirmation popup
- * @returns {Promise<string>} The id of the duplicate, or empty string if cancelled/failed
- */
-export async function duplicateCharacter({ character, silent = false }) {
-    // Show confirmation unless silent
-    if (!silent) {
-        const confirmMessage = $(await renderTemplateAsync('duplicateConfirm'));
-        const confirm = await callGenericPopup(confirmMessage, POPUP_TYPE.CONFIRM);
-
-        if (!confirm) {
-            console.log('User cancelled duplication');
-            return '';
-        }
-    }
-
-    const response = await fetch('/api/characters/duplicate', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ character }),
-    });
-
-    if (!response.ok) {
-        toastr.error(t`Failed to duplicate character`);
-        return '';
-    }
-
-    toastr.success(t`Character Duplicated`);
-    const data = await response.json();
-
-    return data.character;
-}
-
 function getGeneratingApi() {
     switch (main_api) {
         case 'openai':
@@ -855,217 +562,6 @@ export function setOnlineStatus(value) {
     if (previousStatus !== online_status) {
         eventSource.emitAndWait(event_types.ONLINE_STATUS_CHANGED, online_status);
     }
-}
-
-/**
- * @param {Character | undefined} character
- */
-export async function openCharacterSource(character) {
-    const source = getCharacterSource(character);
-    if (!source || !isValidUrl(source)) {
-        toastr.info('This character doesn\'t seem to have a source.');
-        return;
-    }
-    const url = new URL(source);
-    const confirm = await Popup.show.confirm('Open Source', `<span>Do you want to open the link to ${url.hostname} in a new tab?</span><var>${url}</var>`);
-    if (confirm) window.open(source, '_blank');
-}
-
-/**
- * Replaces the character's card from a file or URL.
- * @param {string} character its id
- */
-export async function replaceCharacter(character) {
-    const onlineUrl = getCharacterSource(charactersStore.get(character));
-
-    const POPUP_RESULT_URL = POPUP_RESULT.CUSTOM1, POPUP_RESULT_FILE = POPUP_RESULT.CUSTOM2;
-    const result = await Popup.show.confirm(t`Replace Character`,
-        `<p>${t`Choose a new character card to replace this character with.`}</p>` +
-        `<p>${t`You can also replace this character with the one from the online source.`}${onlineUrl ? `<br />This character was downloaded from: <var>${onlineUrl}</var>` : ''}</p>` +
-        `<p>${t`All chats, assets and group memberships will be preserved, but local changes to the character data will be lost.`}<br />${t`Proceed?`}</p>`,
-        {
-            okButton: false,
-            customButtons: [{
-                text: t`Replace with URL`,
-                result: POPUP_RESULT_URL,
-                classes: ['popup-button-ok'],
-            }, {
-                text: t`Replace with File`,
-                result: POPUP_RESULT_FILE,
-                classes: ['popup-button-ok'],
-            }],
-            defaultResult: onlineUrl ? POPUP_RESULT_URL : POPUP_RESULT_FILE,
-        });
-
-    switch (result) {
-        case POPUP_RESULT_FILE: {
-            await newUi().characterLists.replaceFromFile(character);
-            break;
-        }
-        case POPUP_RESULT_URL: {
-            const inputUrl = await Popup.show.input(t`Replace Character from URL`,
-                `<p>${t`Enter the URL of the character card to replace this character with.`}</p>` +
-                (onlineUrl ? `<p>${t`This character was downloaded from: <var>${onlineUrl}</var>`}</p>` : ''),
-                onlineUrl);
-            if (!inputUrl) {
-                break;
-            }
-            const failure = await newUi().characterLists.replaceFromUrl(character, inputUrl);
-            if (failure !== null) toastr.error(failure);
-            break;
-        }
-    }
-}
-
-/**
- * Renames the character via `/api/characters/rename`. Sprites need no change: their folder is keyed by avatar, which
- * a rename keeps.
- *
- * If no name is provided, a popup prompts for a new name. If the new name matches the current name,
- * the renaming process is aborted.
- *
- * @param {string?} name - The new name for the character. If not provided, a popup will prompt for it.
- * @param {object} options
- * @param {boolean} [options.silent=false] - If true, suppresses popups and warnings.
- * @param {boolean?} [options.renameChats=null] - false keeps the old name on existing messages.
- * @param {string} options.character - Id of a cached character.
- * @returns {Promise<boolean>} - Returns true if the character was successfully renamed, false otherwise.
- */
-
-export async function renameCharacter(name, { silent = false, renameChats = null, character: id }) {
-    if (!name && silent) {
-        toastr.warning(t`No character name provided.`, t`Rename Character`);
-        return false;
-    }
-    const oldName = charactersStore.get(id)?.name ?? '';
-    const newValue = name || await callGenericPopup('<h3>' + t`New name:` + '</h3>', POPUP_TYPE.INPUT, oldName);
-
-    if (!newValue) {
-        toastr.warning(t`No character name provided.`, t`Rename Character`);
-        return false;
-    }
-    if (newValue === oldName) {
-        return false;
-    }
-
-    const renamePastChats = renameChats ?? true;
-    const body = JSON.stringify({ character: id, new_name: newValue, rename_past_chats: renamePastChats });
-    const response = await fetch('/api/characters/rename', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body,
-    });
-
-    try {
-        if (!response.ok) throw new Error('Could not rename the character');
-        if (!await getOneCharacter(id)) throw new Error('renameCharacter: getOneCharacter failed');
-        const character = charactersStore.get(id);
-        if (!character) throw new Error('Newly renamed character was lost?');
-        await characterSaved(character);
-    } catch (error) {
-        // Reloading to prevent data corruption
-        if (!silent) await Popup.show.text(t`Rename Character`, t`Something went wrong. The page will be reloaded.`);
-        else toastr.error(t`Something went wrong. The page will be reloaded.`, t`Rename Character`);
-
-        console.log('Renaming character error:', error);
-        location.reload();
-        return false;
-    }
-
-    return true;
-}
-
-
-/**
- * Saves `file` as the avatar, uncropped, and swaps every `<img>` showing the old thumbnail.
- * @param {string} id of a cached character
- * @param {File} file
- * @returns {Promise<boolean>} whether it was saved
- */
-export async function uploadCharacterAvatar(id, file) {
-    const before = characterThumbnail(id);
-    if (!await saveCharacterAvatar(id, file)) return false;
-    await fetch(characterImage(id), { method: 'GET', cache: 'reload' });
-    replaceDisplayedImage(before, characterThumbnail(id));
-    return true;
-}
-
-/** @param {string} id of a cached character */
-const characterImage = id => `/characters/${encodeURIComponent(charactersStore.get(id)?.avatar ?? '')}`;
-
-/**
- * @param {string} id of a cached character
- */
-export async function removeCharacterAvatar(id) {
-    if (!charactersStore.get(id)?.thumbnail) return;
-    const confirmed = await Popup.show.confirm(t`Remove the character's avatar?`, t`It will show the default image until you upload a new one.`);
-    if (!confirmed) return;
-    const before = characterThumbnail(id);
-    const response = await fetch('/api/characters/remove-avatar', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ character: id }),
-    });
-    if (!response.ok) {
-        toastr.error(t`The avatar was not removed.`);
-        return;
-    }
-    await getOneCharacter(id);
-    await characterSaved(charactersStore.get(id));
-    await fetch(characterImage(id), { method: 'GET', cache: 'reload' });
-    replaceDisplayedImage(before, characterThumbnail(id));
-}
-
-/**
- * @param {string} id of a cached character
- */
-export async function adjustCharacterCrop(id) {
-    const character = charactersStore.get(id);
-    if (!character) return;
-    const chosen = await adjustCrop(characterImage(id), character.data?.extensions?.avatar_crop ?? null);
-    if (!chosen) return;
-    const before = characterThumbnail(id);
-    const response = await fetch('/api/characters/crop', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ character: id, crop: chosen.crop }),
-    });
-    if (!response.ok) {
-        toastr.error(t`The crop was not saved.`);
-        return;
-    }
-    await getOneCharacter(id);
-    replaceDisplayedImage(before, characterThumbnail(id));
-}
-
-/**
- * @param {string} before
- * @param {string} after
- */
-export function replaceDisplayedImage(before, after) {
-    if (before === after) return;
-    for (const img of document.querySelectorAll('img')) {
-        if (img.getAttribute('src') === before) img.setAttribute('src', after);
-    }
-}
-
-/**
- * @param {string | { id?: string, thumbnail?: string | null, thumbnail_still?: string | null } | undefined | null} character itself or its id
- * @returns {{ thumbnail: string, thumbnail_still: string | undefined }}
- */
-function characterThumbnails(character) {
-    const id = typeof character === 'string' ? character : character?.id;
-    const own = typeof character === 'object' && character?.thumbnail ? character : id ? charactersStore.get(id) : undefined;
-    return { thumbnail: own?.thumbnail ?? default_avatar, thumbnail_still: own?.thumbnail ? own?.thumbnail_still ?? undefined : undefined };
-}
-
-/**
- * @param {string | { id?: string, thumbnail?: string | null, thumbnail_still?: string | null } | undefined | null} character itself or its id
- * @returns {string}
- */
-export function characterThumbnail(character) {
-    const { thumbnail, thumbnail_still } = characterThumbnails(character);
-    return displayedThumbnail(thumbnail, thumbnail_still) ?? default_avatar;
 }
 
 ////////// OPTIMZED MAIN API CHANGE FUNCTION ////////////
@@ -1159,7 +655,7 @@ function changeMainAPI(api = main_api) {
 async function doOnboarding() {
     const template = $('#onboarding_template .onboarding');
     template.find('.external_import_button').on('click', () => void newUi().characterLists.importFromUrls());
-    let userName = await callGenericPopup(template, POPUP_TYPE.INPUT, currentUser?.name || name1, { wider: true, cancelButton: false });
+    let userName = await callGenericPopup(template, POPUP_TYPE.INPUT, currentUser?.name || 'User', { wider: true, cancelButton: false });
 
     if (userName) {
         userName = String(userName).replace('\n', ' ');
@@ -1232,7 +728,6 @@ async function getSettings(initLoaderHandle = null, onStageChange = null, { forc
     let data;
     try {
         data = await fetchRawSettings({ force });
-        startLibraryChangesAt(Number(data?.libraryChangesSeq));
     } catch (error) {
         reloadLoop();
         toastr.error(t`Settings could not be loaded after multiple attempts. Please try again later.`);
@@ -1294,13 +789,6 @@ async function applySettings(data, initLoaderHandle = null, onStageChange = null
 
         setMainApi(settings.main_api);
         changeMainAPI();
-
-        //Load User's Name and Avatar
-
-        //Load the active character and group
-        setActiveCharacterAndGroupFromSettings(settings.active_character, settings.active_group);
-
-        takeCharLore(settings.world_info_settings ?? settings);
 
         Object.assign(extension_settings, settings.extension_settings ?? {});
 
@@ -1376,8 +864,9 @@ async function runSettingsSave({ full }) {
 function settingsPayload() {
     return {
         firstRun: firstRun,
-        active_character: active_character,
-        active_group: active_group,
+        // Unused, but a full save clears stored settings that the payload lacks.
+        active_character: settings?.active_character,
+        active_group: settings?.active_group,
         amount_gen: amount_gen,
         max_context: max_context,
         main_api: main_api,
@@ -1583,7 +1072,7 @@ function returnPendingSettingsChanges(changes) {
 
 /**
  * Handles the receipt for applied settings changes, from a save or a request that carried them.
- * @param {{ keyHashes?: Record<string, number>, settingsHash?: number, text_counts?: any, card_token_counts?: any }} saveReceipt
+ * @param {{ keyHashes?: Record<string, number>, settingsHash?: number, text_counts?: any }} saveReceipt
  * @param {Record<string, any>} sent by key, as sent
  */
 async function noteSettingsChangesSaved(saveReceipt, sent) {
@@ -1778,139 +1267,6 @@ function closeOtherDrawers(content) {
     return closed;
 }
 
-const GREETING_DEFAULT_POSITION_KEY = 'greeting_default_position';
-
-
-/**
- * @param {import('../src/greeting-list.js').GreetingsModel} model
- * @returns {{firstMes: string, alternateGreetings: string[], greetingDefaultPosition: number|null}}
- */
-function greetingsModelToCardFields({ greetings, defaultIndex }) {
-    if (defaultIndex === null || defaultIndex === undefined) {
-        return { firstMes: '', alternateGreetings: greetings.slice(), greetingDefaultPosition: null };
-    }
-    const clampedIndex = Math.max(0, Math.min(defaultIndex, greetings.length - 1));
-    const firstMes = greetings[clampedIndex] ?? '';
-    const alternateGreetings = greetings.filter((_, i) => i !== clampedIndex);
-    return { firstMes, alternateGreetings, greetingDefaultPosition: clampedIndex };
-}
-
-
-/**
- * @param {string|null} header
- */
-function warnUnassignedCreateTags(header) {
-    if (!header) return;
-    let ids = [];
-    try {
-        ids = JSON.parse(header);
-    } catch {
-        return;
-    }
-    if (!Array.isArray(ids) || ids.length === 0) return;
-    toastr.warning(t`The character was created without ${ids.length} of its tags, which are gone.`, t`Tags not added`);
-}
-
-
-/**
- * Creates a character from the editor page's `MadeCharacter` (packages/features/character-editor/page/ports.ts) and
- * links its extra books. Toasts on failure and on tags the server couldn't assign.
- * @param {import('@st/character-editor/page').MadeCharacter} made
- * @returns {Promise<string | null>} its id; null on failure
- */
-export async function createNewCharacter(made) {
-    if (!settingsReady) {
-        console.warn('Settings not ready, aborting character creation.');
-        return null;
-    }
-    const name = made.name.trim();
-    if (name.length === 0) {
-        toastr.error(t`Name is required`);
-        return null;
-    }
-    const { firstMes, alternateGreetings, greetingDefaultPosition } = greetingsModelToCardFields({ greetings: made.greetings, defaultIndex: made.defaultAt });
-    const formData = new FormData();
-    formData.set('ch_name', name);
-    for (const [field, value] of Object.entries(made.text)) {
-        formData.set(field === 'depth_prompt' ? 'depth_prompt_prompt' : field, value);
-    }
-    formData.set('first_mes', firstMes);
-    for (const value of alternateGreetings) formData.append('alternate_greetings', value);
-    for (const tagId of made.tags) formData.append('tag_ids', tagId);
-    formData.set('tag_uses', JSON.stringify(Object.fromEntries(Object.entries(made.tagUses).filter(([id]) => made.tags.includes(id)))));
-    formData.set('talkativeness', String(made.values.talkativeness ?? talkativeness_default));
-    formData.set('depth_prompt_depth', String(made.values.depth_prompt_depth ?? depth_prompt_depth_default));
-    formData.set('depth_prompt_role', String(made.values.depth_prompt_role ?? depth_prompt_role_default));
-    formData.set('world', made.world ?? '');
-    formData.set('fav', String(made.fav));
-    formData.set('extensions', JSON.stringify(greetingDefaultPosition === null ? {} : { [GREETING_DEFAULT_POSITION_KEY]: greetingDefaultPosition }));
-    if (made.image !== null) {
-        const blob = await (await fetch(made.image)).blob();
-        const file = new File([blob], `avatar.${blob.type.split('/')[1] || 'png'}`, { type: blob.type });
-        formData.set('avatar', await ensureImageFormatSupported(file));
-    }
-    const crop = made.image !== null && made.crop ? `?crop=${encodeURIComponent(JSON.stringify(made.crop))}` : '';
-    try {
-        const response = await fetch(`/api/characters/create${crop}`, {
-            method: 'POST',
-            headers: getRequestHeaders({ omitContentType: true }),
-            body: formData,
-            cache: 'no-cache',
-        });
-        if (!response.ok) throw new Error(`/api/characters/create responded ${response.status}`);
-        const { character, avatar } = await response.json();
-        if (made.extraBooks.length > 0) await sendAuxBooksOp({ id: character, avatar }, 'set', made.extraBooks);
-        warnUnassignedCreateTags(response.headers.get('X-Unassigned-Tag-Ids'));
-        return character;
-    } catch (error) {
-        console.error('Error creating character', error);
-        toastr.error(t`Failed to create character`);
-        return null;
-    }
-}
-
-/**
- * @param {string} id the character's
- * @param {File} file
- * @returns {Promise<boolean>}
- */
-async function saveCharacterAvatar(id, file) {
-    try {
-        const avatarFormData = new FormData();
-        avatarFormData.append('avatar', await ensureImageFormatSupported(file));
-        avatarFormData.append('character', id);
-
-        const avatarFetchResult = await fetch('/api/characters/edit-avatar', {
-            method: 'POST',
-            headers: getRequestHeaders({ omitContentType: true }),
-            body: avatarFormData,
-            cache: 'no-cache',
-        });
-
-        if (!avatarFetchResult.ok) {
-            toastr.error(t`Failed to upload the new avatar image.`, t`Avatar not saved`);
-            return false;
-        }
-
-        await getOneCharacter(id);
-        await characterSaved(charactersStore.get(id));
-        return true;
-    } catch (error) {
-        console.error('Failed to save the avatar image', error);
-        toastr.error(t`Something went wrong while saving the avatar, or the image file provided was in an invalid format. Double check that the image is not a webp.`);
-        return false;
-    }
-}
-
-/**
- * Deletes characters, after asking what goes along if they are or were in any states, and offers Undo. Says why if it fails.
- * @param {string[]} ids
- */
-export async function deleteCharacters(ids) {
-    const failure = await newUi().deleteCharacters(ids);
-    if (failure !== null) toastr.error(failure, t`Nothing was deleted`);
-}
-
 /**
  * Event handler to open a navbar drawer when a drawer open button is clicked.
  * Handles click events on .drawer-opener elements.
@@ -2008,12 +1364,6 @@ jQuery(async function () {
         const opened = await newUi().tabs.openPage('settings-prompts');
         if ('error' in opened) toastr.error(opened.error);
     });
-
-    $(document).on('click', '.character_select:not([data-search-result-id])', async function () {
-        const failure = await newUi().characterActions('character.lastPoint', $(this).attr('data-avatar'));
-        if (failure !== null) toastr.error(failure);
-    });
-
 
     attachActions(document.getElementById('dialogue_popup_input'), {
         confirm: () => {

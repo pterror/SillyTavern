@@ -24,7 +24,8 @@ export type Position = (typeof POSITIONS)[number];
 export const ROLES = ['system', 'user', 'assistant'] as const;
 export type Role = (typeof ROLES)[number];
 
-// `character`: id. `lorebook`: name of the main one, '' for none. `thumbnail`: a URL, null without a picture.
+export type Lorebook = { id: string; name: Data };
+// `character`: id. `lorebook`: the main one it links to. `thumbnail`: a URL, null without a picture.
 // `elsewhere`: it is in Characters too.
 export type Persona = {
     character: string;
@@ -34,7 +35,7 @@ export type Persona = {
     position: Position;
     depth: number;
     role: Role;
-    lorebook: Data;
+    lorebook: Lorebook | null;
     thumbnail: string | null;
     elsewhere: boolean;
 };
@@ -55,12 +56,18 @@ export type InUseView = {
 // In upstream's format; `default_persona` is whom the user-level setting names.
 export type Backup = { fileName: string; json: string };
 
+export type Made = { character: string };
+
 // `made`: ids of the characters made. `skipped`: names of personas that were there already, by their image file.
 export type Restored = { made: string[]; skipped: string[]; warnings: string[] };
 
 const character = v.pipe(v.string(), v.regex(/^[1-9]\d*$/));
 
+const name = v.pipe(v.string(), v.trim(), v.nonEmpty());
+
 export const actions = {
+    // The upload is its picture, if there is one. Outcome: `Made`.
+    'personas.create': v.object({ name }),
     // At the range's top level, else the next level down that can hold it. Any character of the library.
     'personas.use': v.object({ character }),
     // At the range's top level.
@@ -75,9 +82,17 @@ export const actions = {
         role: v.optional(v.picklist(ROLES)),
     }),
     // Renames whom the user plays; for a user who plays nobody, makes a persona of that name to play.
-    'personas.nameUser': v.object({ name: v.pipe(v.string(), v.trim(), v.nonEmpty()) }),
+    'personas.nameUser': v.object({ name }),
     // Outcome: a `Backup` of the Personas list.
     'personas.backup': v.object({}),
     // Outcome: `Restored`.
     'personas.restore': v.object({ backup: v.unknown() }),
 } satisfies ActionSchemas;
+
+export const queries = {
+    // `Tokens` of the character's description, by the tokenizer of the connection the tab uses.
+    'personas.tokens': v.object({ character }),
+} satisfies ActionSchemas;
+
+// An estimate without a connection to count with.
+export type Tokens = { count: number };

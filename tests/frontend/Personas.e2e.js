@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { createPersona, editPersona, personaAction, personaCell, personaGrid, personasPage, testSetup, windowTabs } from './frontent-test-utils.js';
+import { createPersona, editPersona, personaAction, personaCell, personaGrid, personasPage, settingIn, testSetup, windowTabs } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 const tabs = windowTabs;
@@ -36,11 +36,8 @@ async function use(page, avatar) {
 /** @param {import('@playwright/test').Page} page */
 const nameField = page => personasPage(page).getByRole('textbox', { name: 'Name', exact: true });
 
-/**
- * name1: the user name the chat tab sends as.
- * @param {import('@playwright/test').Page} page
- */
-const sentAs = page => page.evaluate(async () => (await import('/scripts/app-selection-state.js')).name1);
+/** @param {import('@playwright/test').Page} page @returns the id of whom the tab's messages are sent as */
+const sentAs = page => settingIn(page, 'persona');
 
 /**
  * Moves the page's upper level thumb to `level`, one of the stops of its level range.
@@ -79,7 +76,7 @@ async function retype(field, typed) {
 test.describe('personas page', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('Edit opens a persona without using it; a press on its cell uses it and sets name1', async ({ page }) => {
+    test('Edit opens a persona without using it; a press on its cell sends as it', async ({ page }) => {
         await openSeraphina(page);
         const ann = await createPersona(page, 'Ann');
         await openPersonas(page);
@@ -89,7 +86,7 @@ test.describe('personas page', () => {
         await expect(cell(page, ann)).not.toHaveAttribute('aria-current', 'true');
         await use(page, ann);
         await expect(nameField(page)).toHaveValue('Ann');
-        await expect.poll(() => sentAs(page)).toBe('Ann');
+        await expect.poll(() => sentAs(page)).toBe(ann);
     });
 
     test('a press sets the persona at the top level; Unset persona reverts to the level below', async ({ page }) => {
@@ -102,11 +99,11 @@ test.describe('personas page', () => {
         await topHandleAt(page, 'here');
         await use(page, cy);
         await expect(personasPage(page).getByText(/is in use, stated at/)).toContainText('From here on');
-        await expect.poll(() => sentAs(page)).toBe('Cy');
+        await expect.poll(() => sentAs(page)).toBe(cy);
 
         await personasPage(page).getByRole('button', { name: 'Unset persona', exact: true }).click();
         await expect(cell(page, bo)).toHaveAttribute('aria-current', 'true');
-        await expect.poll(() => sentAs(page)).toBe('Bo');
+        await expect.poll(() => sentAs(page)).toBe(bo);
     });
 
     test('keeps an edited description and the open persona across reload', async ({ page }) => {

@@ -3,15 +3,17 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { importChubRelatedLorebooks } from './card-import-extras.js';
+import { SOURCE_KEYS, cardSource } from './card-source.js';
 import { createJobs } from './character-jobs.js';
 import { damageMessage } from './damaged.js';
 import { downloadContent } from './endpoints/content-manager.js';
-import { duplicateOneCharacter, importCard, mergeCharacterUpdate, pictureCharacter, readCardContent, renameCharacter, requestOf } from './endpoints/characters.js';
+import { duplicateOneCharacter, importCard, pictureCharacter, readCardContent, renameCharacter, requestOf } from './endpoints/characters.js';
 import { importWorldInfoFromRaw } from './endpoints/worldinfo.js';
-import { LISTS } from './library-codes.js';
 import { listsOf } from './library-engine.js';
-import { settingsContextOf } from './settings-reads.js';
-import { normalizeCrop } from './thumbnail-urls.js';
+import { FIELD, HASH, LISTS, LISTS_FIELD } from './library-codes.js';
+import { resolveSettingsFor, settingsContextOf } from './settings-reads.js';
+import { cropOf, hashHex, normalizeCrop } from './thumbnail-urls.js';
+import { ALWAYS_ALLOW_CUSTOM_CSS } from '../public/scripts/settings.js';
 import { userStore } from './user-stores.js';
 
 /** @typedef {import('@st/server-ui').User} User */
@@ -51,6 +53,27 @@ const hasRoles = (/** @type {string} */ description) => description.search(ROLES
 const swappedRoles = (/** @type {string} */ description) => description.replace(ROLES, (_, role) => (role.toLowerCase() === 'char' ? '{{user}}' : '{{char}}'));
 
 /**
+ * @param {{ user: User, lib: LibraryEngine, character: bigint, swap: boolean }} o one that isn't there. `swap`: puts a
+ *   copy there, with {{char}} and {{user}} swapped in its description, if it names them
+ * @returns {Promise<string | null>} why not
+ */
+async function putInPersonas({ user, lib, character, swap }) {
+    const entity = await lib.character(character, { fields: [LISTS_FIELD], lists: [] });
+    if (!entity) return 'It is gone.';
+    const description = swap ? await descriptionOf(user, character) : '';
+    if (!hasRoles(description)) {
+        await lib.setLists(character, [...listsOf(entity), LISTS.personas]);
+        return null;
+    }
+    const copied = await duplicateOneCharacter(asked(user), character);
+    if (!copied.ok) return copied.error;
+    const swapped = swappedRoles(description);
+    await lib.editCardField(copied.character, 'description', () => ({ value: swapped }), { user: user.handle, session: null });
+    await lib.setLists(copied.character, [LISTS.personas]);
+    return null;
+}
+
+/**
  * What is done to each character of a bulk edit; null once it is, else why not.
  * @type {Record<import('@st/character-browser/protocol').BulkAction, (o: { user: User, lib: LibraryEngine, character: bigint, tags: string[], swap: boolean, job: import('@st/characters/protocol').Job }) => Promise<string | null>>}
  */
@@ -64,25 +87,12 @@ const EDITS = {
         return copied.ok ? null : copied.error;
     },
     async persona({ user, lib, character, swap, job }) {
-        const entity = await lib.character(character);
-        if (!entity) return 'It is gone.';
-        const lists = listsOf(entity);
-        if (lists.includes(LISTS.personas)) {
+        const entity = await lib.character(character, { fields: [LISTS_FIELD], lists: [] });
+        if (entity && listsOf(entity).includes(LISTS.personas)) {
             job.already++;
             return null;
         }
-        const description = swap ? await descriptionOf(user, character) : '';
-        if (!hasRoles(description)) {
-            await lib.setLists(character, [...lists, LISTS.personas]);
-            return null;
-        }
-        const copied = await duplicateOneCharacter(asked(user), character);
-        if (!copied.ok) return copied.error;
-        const swapped = swappedRoles(description);
-        const merged = await mergeCharacterUpdate(copied.character, { description: swapped, data: { description: swapped } }, asked(user));
-        if (!merged.ok) return merged.error ?? 'Its copy could not be changed.';
-        await lib.setLists(copied.character, [LISTS.personas]);
-        return null;
+        return putInPersonas({ user, lib, character, swap });
     },
     async tagAdd({ lib, character, tags }) {
         for (const tag of tags) {
@@ -191,13 +201,60 @@ export function characterWork({ jobsChanged, userNameOf }) {
         }
     };
 
+    /**
+     * Runs `link` once each of `books` is known to be a lorebook.
+     * @param {User} user
+     * @param {string[]} books
+     * @param {(lib: LibraryEngine, books: bigint[]) => Promise<boolean>} link
+     */
+    const linking = async (user, books, link) => {
+        const lib = await libOf(user);
+        const ids = books.map(BigInt);
+        const names = await lib.bookNames(ids);
+        if (ids.some(id => names.get(id) === null)) return { refused: 'That lorebook is gone.' };
+        return link(lib, ids);
+    };
+
     /** @type {Omit<import('@st/characters/server').Ports, 'delete' | 'linked' | 'list'>} */
     const ports = {
+        async details(user, tab, character) {
+            const directories = directoriesOf(user);
+            const lib = await libOf(user);
+            const id = BigInt(character);
+            const [entity, [found]] = await Promise.all([lib.character(id), lib.cardsWith([id], SOURCE_KEYS)]);
+            if (!entity || !found) return null;
+            const chosen = entity.values.find(v => v.field === FIELD.allow_global_styles)?.json;
+            const { name } = ALWAYS_ALLOW_CUSTOM_CSS;
+            const isAllowed = chosen === undefined
+                ? resolveSettingsFor(directories, await settingsContextOf(directories, { tab }), [name])[name]?.value
+                : JSON.parse(chosen);
+            const hash = hashHex(entity, HASH.avatarIdentity);
+            return {
+                source: cardSource(found.card),
+                globalStyles: isAllowed === true,
+                // The hash keeps the browser from showing a picture it had before.
+                picture: hash === null ? null : `/characters/${encodeURIComponent(entity.key)}?picture=${hash}`,
+                crop: cropOf(entity),
+            };
+        },
+        async putInPersonas(user, character, swap) {
+            const lib = await libOf(user);
+            const id = BigInt(character);
+            const entity = await lib.character(id);
+            if (!entity) return 'gone';
+            if (listsOf(entity).includes(LISTS.personas)) return { done: 'already' };
+            if (swap === undefined && hasRoles(await descriptionOf(user, id))) return { done: 'asks', name: /** @type {any} */ (await nameOf(lib, id)) };
+            const reason = await putInPersonas({ user, lib, character: id, swap: swap === true });
+            return reason === null ? { done: 'put' } : { refused: reason };
+        },
+        lorebook: (user, character, lorebook) => linking(user, lorebook === null ? [] : [lorebook], (lib, [book = null]) => lib.linkBook(BigInt(character), book)),
+        lorebooks: (user, character, lorebooks) => linking(user, lorebooks, async (lib, books) => await lib.extraLinks(BigInt(character), 'set', books) !== null),
+        globalStyles: async (user, character, allowed) => (await libOf(user)).setAllowGlobalStyles(BigInt(character), allowed),
         favorite: async (user, character, favorite) => await (await libOf(user)).setFav(BigInt(character), favorite) !== null,
         rename: (user, character, name, pastChats) => renameCharacter(asked(user), BigInt(character), name, { pastChats }),
-        async picture(user, character, { image, crop }) {
+        async picture(user, character, { image, name, crop }) {
             try {
-                return await pictureCharacter(asked(user), BigInt(character), { image, crop: normalizeCrop(crop) });
+                return await pictureCharacter(asked(user), BigInt(character), { image, name, crop: normalizeCrop(crop) });
             } catch (error) {
                 if (error instanceof Error && error.name === 'ImageReadError') return { refused: error.message };
                 throw error;

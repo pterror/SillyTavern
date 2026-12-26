@@ -41,15 +41,18 @@ async function serveCard(card) {
  * Opens the editor of a new character and presses `button` in the dialog of Replace / Update.
  * @param {import('@playwright/test').Page} page
  * @param {'Replace with File' | 'Replace with URL'} button
+ * @param {string} [url]
  * @returns {Promise<string>} the character's id
  */
-async function replaceNew(page, button) {
+async function replaceNew(page, button, url) {
     await testSetup.awaitST({ page });
     const [character] = await createCharacters(page, ['Replaceable'], { greetings: ['Start A', 'Start B'] });
     await page.evaluate(async id => (await import('/scripts/new-ui-page.js')).newUi().characterEditor.open(id), character);
     await page.locator('.page-tab[data-page="character"]:not([hidden])').getByRole('button', { name: 'More…', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Replace / Update', exact: true }).click();
-    await page.locator('dialog[open] .popup-button-ok', { hasText: button }).click();
+    const dialog = page.getByRole('dialog', { name: 'Replace Character', exact: true });
+    if (url !== undefined) await dialog.getByRole('textbox', { name: 'URL of the character card', exact: true }).fill(url);
+    await dialog.getByRole('button', { name: button, exact: true }).click();
     return character;
 }
 
@@ -70,9 +73,7 @@ test('replaces a character with a file, keeping one of each greeting', async ({ 
 test('replaces a character with what a URL leads to', async ({ page }) => {
     const served = await serveCard(pngCard(['Hello']));
     try {
-        const character = await replaceNew(page, 'Replace with URL');
-        await page.locator('dialog[open] .popup-input').fill(served.url);
-        await page.locator('dialog[open] .popup-button-ok').click();
+        const character = await replaceNew(page, 'Replace with URL', served.url);
         await expect.poll(() => nowHolds(page, character)).toEqual(['Replacement', 'Replaced.', 'Hello']);
     } finally {
         await served.close();

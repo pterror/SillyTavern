@@ -103,11 +103,11 @@ test('a page that comes back gets what it missed, once, in the window it had', a
     await passes();
     first.lose();
     opened[0]!.page.push(views(2));
-    opened[0]!.page.notice({ type: 'tags-changed' });
+    opened[0]!.page.push(views(3));
     await passes(60_000);
     const { state } = await page.connect();
     expect(state.welcome).toMatchObject({ held: false, resumed: true });
-    expect(page.got).toEqual([views(1), views(2), { type: 'tags-changed' }]);
+    expect(page.got).toEqual([views(1), views(2), views(3)]);
     expect(opened).toHaveLength(1);
 });
 
@@ -213,13 +213,29 @@ test('closes on a message it cannot read, and on a page that never says hello', 
     expect(code).toBe(CLOSE.invalid);
 });
 
+// Actions are answered with `outcome` once the function they add to the returned list is called.
+function held(outcome: (sent: Sent) => string) {
+    const answers: (() => void)[] = [];
+    act = (sent) =>
+        new Promise((resolve) => {
+            answers.push(() => {
+                resolve({ ok: true, outcome: outcome(sent), at: null });
+            });
+        });
+    return answers;
+}
+
 test('starts a window over when too much waits for its page', async () => {
     const page = pageOf();
     const { state } = await page.connect();
+    const answers = held(() => 'x'.repeat(100_000));
+    for (let i = 0; i < 100; i++) page.send({ id: String(i) });
+    await passes();
     state.silent = true;
     let sent = 0;
     while (!opened[0]!.closed && sent < 100) {
-        opened[0]!.page.notice({ type: 'state', text: 'x'.repeat(100_000) });
+        answers[sent]!();
+        await passes();
         sent++;
     }
     expect(sent).toBeLessThan(15);
@@ -249,10 +265,14 @@ test('a file reaches its action whole and is removed afterwards', async () => {
 test('a big answer to a query is only waited for', async () => {
     const page = pageOf();
     const { state } = await page.connect();
-    act = async () => ({ ok: true, outcome: 'x'.repeat(3_000_000), at: null });
-    state.silent = true;
+    const answers = held(({ type }) => (type === 'ask' ? 'x'.repeat(3_000_000) : 'x'));
     page.send({ id: 'prompt', type: 'ask' });
-    await passes(10);
-    opened[0]!.page.notice({ type: 'state', text: 'x' });
+    page.send({ id: 'small' });
+    await passes();
+    state.silent = true;
+    for (const answer of answers) {
+        answer();
+        await passes(10);
+    }
     expect(opened[0]!.closed).toBe(false);
 });

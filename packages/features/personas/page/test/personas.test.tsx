@@ -2,7 +2,7 @@ import { render } from '@solidjs/web';
 import { createSignal, flush } from 'solid-js';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { toElement, viewOf } from '@st/kit/host';
-import { byRole, nameOf, press, theOne } from '@st/kit/testing';
+import { byRole, nameOf, press, theOne, type } from '@st/kit/testing';
 import type { Client } from '@st/page/client';
 import { TabProvider } from '@st/page/context';
 import { data } from '@st/protocol/test-data';
@@ -22,7 +22,7 @@ const persona = (character: string, name: string): Persona => ({
     position: 'prompt',
     depth: 2,
     role: 'system',
-    lorebook: data(''),
+    lorebook: null,
     thumbnail: null,
     elsewhere: false,
 });
@@ -37,8 +37,9 @@ function mount() {
     const sent: { type: string; payload: unknown }[] = [];
     const client: Client = {
         send: async (type, payload) => {
+            if (type === 'personas.tokens') return { ok: true, outcome: { count: 7 } };
             sent.push({ type, payload });
-            return { ok: true };
+            return { ok: true, ...(type === 'personas.create' ? { outcome: { character: '3' } } : {}) };
         },
         view: <T,>(name: string) => createSignal(views[name])[0] as unknown as () => T | undefined,
         write: () => {},
@@ -65,10 +66,6 @@ function mount() {
             >
                 {toElement(
                     viewOf(Personas, {
-                        old: {
-                            create: async () => ({ character: '4' }),
-                            countTokens: async () => 7,
-                        },
                         characters: {
                             rename: nothing,
                             duplicate: nothing,
@@ -82,7 +79,7 @@ function mount() {
                         levels: null,
                         thumbnailSize: null,
                         sortOrder: null,
-                        worlds: () => [data('Atlas')],
+                        worlds: () => [{ id: '20', name: data('Atlas') }],
                         openWorld: vi.fn(),
                         openUsageStats: async () => null,
                     }),
@@ -132,4 +129,18 @@ test('deletes the picked personas together', async () => {
     );
     press(theOne(host, 'button', 'Delete…'), 'Enter');
     await vi.waitFor(() => expect(remove).toHaveBeenCalledWith(['1', '2']));
+});
+
+test('Enter in the name of a new persona makes it and opens it; without a name it says so', async () => {
+    const { host, sent, names } = mount();
+    press(theOne(host, 'button', 'New persona'), 'Enter');
+    const dialog = await vi.waitFor(() => theOne(document.body, 'dialog', 'New persona'));
+    const name = theOne(dialog, 'textbox', 'Name') as HTMLInputElement;
+    press(name, 'Enter');
+    await vi.waitFor(() => expect(dialog.textContent).toContain('Give it a name.'));
+    type(name, ' Cy ');
+    press(name, 'Enter');
+    await vi.waitFor(() => expect(sent).toEqual([{ type: 'personas.create', payload: { name: 'Cy' } }]));
+    await vi.waitFor(() => expect(names()).toEqual(['Cy']));
+    expect(byRole(document.body, 'dialog', 'New persona')).toEqual([]);
 });

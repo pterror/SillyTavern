@@ -8,7 +8,7 @@ import type { AvatarProps } from './api.ts';
 // The images a collage shares its box among, at most (style.css lays out two to four).
 const COLLAGE = 4;
 
-// Its still frame while animated thumbnails are off; as `public/scripts/displayed-thumbnail.js` picks.
+// Its still frame while animated thumbnails are off.
 const shown = (thumbnail: Thumbnail, animated: boolean): string =>
     !animated && thumbnail.still !== null ? thumbnail.still : thumbnail.url;
 

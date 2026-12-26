@@ -1,10 +1,9 @@
 /* global BigInt */
-import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
+import { describe, test, expect, beforeAll, beforeEach, afterEach } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { characterActions } from './character-actions.fixture.js';
 
-/** @type {import('express').Router} */
-let router;
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
 /** @type {typeof import('./converted-user.fixture.js')} */
@@ -12,50 +11,33 @@ let fixture;
 let TYPE;
 /** @type {typeof import('../src/character-card-parser.js')} */
 let cardParser;
-/** @type {import('node:http').Server} */
-let server;
-let baseUrl;
+/** @type {Awaited<ReturnType<typeof characterActions>>} */
+let actions;
 
 /** @type {import('../src/users.js').UserDirectoryList} */
 let directories;
 
 beforeAll(async () => {
-
-    ({ router } = await import('../src/endpoints/characters.js'));
     fixture = await import('./converted-user.fixture.js');
     ({ TYPE } = await import('../src/library-codes.js'));
     cardParser = await import('../src/character-card-parser.js');
-
-    const express = (await import('express')).default;
-    const app = express();
-    app.use(express.json());
-    app.use((req, res, next) => {
-        req.user = user.user;
-        next();
-    });
-    app.use('/api/characters', router);
-    server = app.listen(0, '127.0.0.1');
-    await new Promise(resolve => server.once('listening', resolve));
-    baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
-
-afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
     user = await fixture.emptyUser('st-characters-rename-test-');
     ({ directories } = user);
-    globalThis.DATA_ROOT = user.dataRoot;
+    actions = await characterActions(user);
 });
 
 afterEach(() => user.close());
 
-async function postJson(urlPath, body) {
-    const response = await fetch(`${baseUrl}${urlPath}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-    });
-    return response;
+/**
+ * @param {string} avatar
+ * @param {string} name
+ * @param {boolean} pastMessages
+ */
+async function rename(avatar, name, pastMessages) {
+    expect(await actions.act('characters.rename', { character: await fixture.characterIn(user.store, avatar), name, pastMessages })).toEqual({ changed: [] });
 }
 
 /**
@@ -82,7 +64,7 @@ async function seedCharacterWithFile(avatar, overrides = {}) {
     await fixture.writeCardWithImage(user, avatar, JSON.stringify(card), buffer);
 }
 
-describe('POST /api/characters/rename', () => {
+describe('characters.rename', () => {
 
     test('never changes date_added', async () => {
         const avatar = '11ee9c30-3aaa-7000-8000-000000000004.png';
@@ -90,23 +72,15 @@ describe('POST /api/characters/rename', () => {
         const before = await user.store.lib.character(BigInt(await fixture.characterIn(user.store, avatar)));
 
         await new Promise(resolve => setTimeout(resolve, 5));
-        await postJson('/api/characters/rename', { character: await fixture.characterIn(user.store, avatar), new_name: 'Renamed Again' });
+        await rename(avatar, 'Renamed Again', false);
 
         const after = await user.store.lib.character(BigInt(await fixture.characterIn(user.store, avatar)));
         expect(after.added).toBe(before.added);
     });
 
-    test('returns 400 when the character or new_name is missing', async () => {
-        const r1 = await postJson('/api/characters/rename', { new_name: 'X' });
-        expect(r1.status).toBe(400);
-        const r2 = await postJson('/api/characters/rename', { character: '1' });
-        expect(r2.status).toBe(400);
-    });
-
     describe('past chat names', () => {
         const avatar = '11ee9c30-3aaa-7000-8000-000000000010.png';
         const wait = () => new Promise(resolve => setTimeout(resolve, 5));
-        const rename = async (name, pastChats) => postJson('/api/characters/rename', { character: await fixture.characterIn(user.store, avatar), new_name: name, rename_past_chats: pastChats });
         const storedCard = async () => (await user.store.lib.cards(await user.store.lib.ids(TYPE.character, [avatar])))[0];
         const say = async (text, after, time) => {
             const chats = user.store.chats;
@@ -130,7 +104,7 @@ describe('POST /api/characters/rename', () => {
 
         test('keeps the old name on older messages after No', async () => {
             const a = await say('a', null, Date.now() - 10000);
-            expect((await rename('Second', false)).status).toBe(204);
+            await rename(avatar, 'Second', false);
             await wait();
             const b = await say('b', a);
             expect(await messagesAt(b)).toEqual(['First', 'Second']);
@@ -141,7 +115,7 @@ describe('POST /api/characters/rename', () => {
 
         test('shows the new name everywhere after Yes', async () => {
             const a = await say('a', null, Date.now() - 10000);
-            expect((await rename('Second', true)).status).toBe(204);
+            await rename(avatar, 'Second', true);
             await wait();
             const b = await say('b', a);
             expect(await messagesAt(b)).toEqual(['Second', 'Second']);
@@ -149,22 +123,22 @@ describe('POST /api/characters/rename', () => {
 
         test('shows the newest name everywhere after chained renames', async () => {
             const a = await say('a', null, Date.now() - 10000);
-            await rename('Second', false);
+            await rename(avatar, 'Second', false);
             await wait();
             const b = await say('b', a);
             await wait();
-            await rename('Third', false);
+            await rename(avatar, 'Third', false);
             await wait();
             const c = await say('c', b);
             expect(await messagesAt(c)).toEqual(['First', 'Second', 'Third']);
             await wait();
-            await rename('Fourth', true);
+            await rename(avatar, 'Fourth', true);
             expect(await messagesAt(c)).toEqual(['Fourth', 'Fourth', 'Fourth']);
         });
 
         test('survives a card edit and a reopen', async () => {
             const a = await say('a', null, Date.now() - 10000);
-            await rename('Second', false);
+            await rename(avatar, 'Second', false);
             await wait();
             const b = await say('b', a);
             const character = await fixture.characterIn(user.store, avatar);
@@ -181,9 +155,9 @@ describe('POST /api/characters/rename', () => {
             const { NAME_HISTORY, renamesOf } = await import('../src/library-codes.js');
             const { storedValues } = await import('../src/entity-values.js');
             const stored = async () => storedValues(await user.store.lib.character(BigInt(await fixture.characterIn(user.store, avatar))));
-            await rename('Second', false);
+            await rename(avatar, 'Second', false);
             await wait();
-            await rename('Third', false);
+            await rename(avatar, 'Third', false);
             const stores = await import('../src/user-stores.js');
             await stores.closeUserStores();
             user.store = await stores.userStore(directories, 'u');

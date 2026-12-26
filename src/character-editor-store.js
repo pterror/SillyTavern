@@ -1,9 +1,18 @@
+import fs from 'node:fs';
+
 import { CARD_FIELDS, cardFieldValue } from './library-engine.js';
+import { PNG_SIGNATURE, cardImage } from './card-image.js';
+import { SOURCE_KEYS, cardSource } from './card-source.js';
+import { charaFormatData, omitFavField } from './character-card-normalize.js';
+import { nativeCardMime } from './character-card-parser.js';
+import { GREETING_DEFAULT_POSITION_KEY, greetingsModelToCardFields } from './greeting-list.js';
 import { FIELD } from './library-codes.js';
 import { idIn } from './settings-reads.js';
 import { baseOf, mergeApart } from './draft-merge.js';
 import { greetingOperation, hashGreetingText } from './greeting-ops.js';
 import { readTabAside, writeTabAside } from './tab-states.js';
+import { thumbnailsOf } from './thumbnail-urls.js';
+import { setAtPath } from '../public/scripts/hash-utils.js';
 import { greetingOfKey } from '@st/character-editor/protocol';
 
 /**
@@ -30,11 +39,52 @@ import { greetingOfKey } from '@st/character-editor/protocol';
 const NEW_IMAGE = 'characterEditor.image';
 
 /**
+ * What of the editor isn't in the character's own record.
+ * @typedef {object} ElsewherePorts
+ * @property {(user: User, o: { card: string, fav: boolean, image: Buffer | null, crop: import('@st/character-editor/protocol').Crop | null }) =>
+ *   Promise<bigint | { refused: string }>} makeCharacter `makeCharacter` in src/endpoints/characters.js
+ * @property {(user: User, tab: import('@st/server-ui').ViewContext | null, character: bigint) =>
+ *   Promise<import('@st/character-editor/protocol').Counts>} counts
+ * @property {Ports['shownTab']} shownTab
+ * @property {Ports['showTab']} showTab
+ */
+
+/**
+ * @param {import('@st/character-editor/server').NewCharacter} made
+ * @returns {string} its card, as JSON
+ */
+function cardOf(made) {
+    const { greetings, defaultId, values } = made;
+    const defaultAt = greetings.findIndex(({ id }) => id === defaultId);
+    const { firstMes, alternateGreetings, greetingDefaultPosition } = greetingsModelToCardFields({
+        greetings: greetings.map(({ text }) => text),
+        defaultIndex: defaultAt < 0 ? null : defaultAt,
+    });
+    const { depth_prompt, ...fields } = values;
+    const card = charaFormatData({
+        ...fields,
+        ch_name: made.name,
+        depth_prompt_prompt: depth_prompt,
+        first_mes: firstMes,
+        alternate_greetings: alternateGreetings,
+        world: made.world ?? '',
+    });
+    if (typeof values.talkativeness === 'number') {
+        card.talkativeness = values.talkativeness;
+        setAtPath(card, 'data.extensions.talkativeness', values.talkativeness);
+    }
+    if (greetingDefaultPosition !== null) setAtPath(card, `data.extensions.${GREETING_DEFAULT_POSITION_KEY}`, greetingDefaultPosition);
+    card.create_date = new Date().toISOString();
+    omitFavField(card);
+    return JSON.stringify(card);
+}
+
+/**
  * Ports for `@st/character-editor/server` backed by the user's store.
- * @param {{ libOf: (user: User) => Promise<LibraryEngine>, greetings: GreetingPorts }} options
+ * @param {{ libOf: (user: User) => Promise<LibraryEngine>, greetings: GreetingPorts, elsewhere: ElsewherePorts }} options
  * @returns {Ports}
  */
-export function characterEditorPorts({ libOf, greetings }) {
+export function characterEditorPorts({ libOf, greetings, elsewhere }) {
     const optional = (/** @type {bigint | null} */ id) => (id === null ? null : String(id));
     return {
         async readCard(user, character) {
@@ -45,9 +95,19 @@ export function characterEditorPorts({ libOf, greetings }) {
             const values = Object.fromEntries(Object.entries(CARD_FIELDS).map(([field, spec]) =>
                 [field, cardFieldValue(spec, entity.values.find(v => v.field === spec.code))]));
             const name = entity.values.find(v => v.field === FIELD.name)?.text ?? '';
-            const [linked] = await lib.cardWorlds([entity.id]);
-            const lorebook = linked?.book ? { id: String(linked.book), name: linked.world } : null;
-            return { avatar: entity.key, name, values: /** @type {any} */ (values), fav: Boolean(entity.fav), lorebook };
+            const [[linked], extraBooks, [source]] = await Promise.all([
+                lib.cardWorlds([entity.id]), lib.extraLinksOf(entity), lib.cardsWith([entity.id], SOURCE_KEYS),
+            ]);
+            const { thumbnail, thumbnail_still: still } = thumbnailsOf(entity, 'avatar');
+            return {
+                picture: thumbnail === null ? null : { images: [{ url: thumbnail, still }], collage: false },
+                name,
+                values: /** @type {any} */ (values),
+                fav: Boolean(entity.fav),
+                lorebook: linked?.book ? { id: String(linked.book), name: String(linked.world) } : null,
+                extraBooks: extraBooks.map(book => ({ id: String(book.id), name: book.name })),
+                hasSource: cardSource(source?.card) !== null,
+            };
         },
         async edit(who, character, part, decide) {
             const lib = await libOf(who.user);
@@ -94,5 +154,45 @@ export function characterEditorPorts({ libOf, greetings }) {
         hashGreeting: hashGreetingText,
         readImage: async (user, session) => /** @type {string | null} */ (await readTabAside(await libOf(user), session, NEW_IMAGE)),
         writeImage: async (user, session, image) => writeTabAside(await libOf(user), session, NEW_IMAGE, image),
+        async imageOf({ path, name }) {
+            const bytes = await fs.promises.readFile(path);
+            const given = bytes.subarray(0, 8).equals(PNG_SIGNATURE) ? 'image/png' : nativeCardMime(bytes);
+            try {
+                const image = given ? bytes : await cardImage(bytes);
+                return `data:${given ?? 'image/png'};base64,${image.toString('base64')}`;
+            } catch (error) {
+                console.warn('[character editor] unreadable image:', error);
+                return { refused: `${name} can't be read as an image.` };
+            }
+        },
+        async create({ user }, made, image) {
+            const lib = await libOf(user);
+            const character = await elsewhere.makeCharacter(user, {
+                card: cardOf(made),
+                fav: made.fav,
+                image: image === null ? null : Buffer.from(image.slice(image.indexOf(',') + 1), 'base64'),
+                crop: made.crop,
+            });
+            if (typeof character !== 'bigint') return character;
+            const missing = { tags: 0, lorebooks: /** @type {any[]} */ ([]) };
+            for (const tag of made.tags) {
+                const { assigned } = await lib.tags.assign(character, tag);
+                const isPublic = made.tagUses?.[tag];
+                if (assigned === null) missing.tags++;
+                else if (isPublic !== undefined) await lib.tags.setUse(character, assigned, isPublic);
+            }
+            const found = await Promise.all(made.extraBooks.map(book => lib.books.find(book)));
+            const books = found.flatMap(book => (book ? [book.id] : []));
+            if (books.length > 0) await lib.extraLinks(character, 'set', books);
+            const isMainMissing = made.world !== null && !(await lib.cardWorlds([character]))[0]?.book;
+            missing.lorebooks = [...(isMainMissing ? [made.world] : []), ...made.extraBooks.filter((_, i) => found[i] === null)];
+            return { character: String(character), missing };
+        },
+        async counts(user, tab, character) {
+            const id = BigInt(character);
+            return await (await libOf(user)).character(id, { fields: [], lists: [] }) === null ? null : elsewhere.counts(user, tab, id);
+        },
+        shownTab: elsewhere.shownTab,
+        showTab: elsewhere.showTab,
     };
 }

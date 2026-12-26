@@ -8,7 +8,7 @@ import { deviceHeaderOf, sessionHeaderOf } from '../request-session.js';
 import { baseChatReplace, substituteNames } from '../name-substitution.js';
 import { idIn, readSettingsFor, settingsContextOf } from '../settings-reads.js';
 import { userStore } from '../user-stores.js';
-import { nameMacroOf, nameMacrosIn } from '../../public/scripts/name-macros.js';
+import { nameMacroOf } from '../../public/scripts/name-macros.js';
 
 /** @typedef {import('@st/protocol/voice').PersonAbout} PersonAbout */
 
@@ -125,16 +125,4 @@ function macroValues({ names, about }, macros) {
  */
 export async function macroValuesIn(directories, place, scope, macros) {
     return macros.length ? macroValues(await scopeNamesOf(directories, place, scope), macros) : { values: [], about: {} };
-}
-
-/**
- * @param {any} request
- * @param {Parameters<typeof previewNames>[1]} scope
- * @param {string[]} texts
- * @returns {Promise<string[]>} `texts` with name macros substituted
- */
-export async function withNamesFilled(request, scope, texts) {
-    if (!texts.some(text => nameMacrosIn(text).length)) return texts;
-    const { names } = await previewNames(request, scope);
-    return texts.map(text => substituteNames(text, names));
 }

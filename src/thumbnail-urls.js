@@ -74,12 +74,12 @@ export function hashHex(entity, which) {
 }
 
 /**
- * @param {{ values?: { field: string, json?: string }[], damaged?: object } | null | undefined} entity
+ * @param {{ values?: { field: string | number, json?: string }[], damaged?: object } | null | undefined} entity
  * @returns {Crop | null} null for a damaged entity
  */
 export function cropOf(entity) {
     if (entity?.damaged) return null;
-    const value = entity?.values?.find(v => CROP_FIELDS.includes(v.field) && v.json !== undefined);
+    const value = entity?.values?.find(v => CROP_FIELDS.includes(String(v.field)) && v.json !== undefined);
     if (!value?.json) return null;
     try {
         return normalizeCrop(JSON.parse(value.json));
@@ -115,7 +115,7 @@ export function animatedUrl(hex, kind, crop = null) {
 }
 
 /**
- * @param {{ hashes?: { which: number, hash: Buffer }[], values?: { field: string, json?: string }[] } | null | undefined} entity
+ * @param {{ hashes?: { which: number, hash: Buffer }[], values?: { field: string | number, json?: string }[] } | null | undefined} entity
  * @param {ThumbnailKind} kind
  * @param {Crop | null} [crop]
  * @param {string} [route]

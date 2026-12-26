@@ -1,6 +1,7 @@
 import * as v from 'valibot';
-import { defineFeature, entity, sessionState } from '@st/server-ui';
-import type { ActionContext, ActionResult, User, ViewContext } from '@st/server-ui';
+import { Refused, defineFeature, entity, sessionState } from '@st/server-ui';
+import type { ActionContext, ActionResult, Upload, User, ViewContext } from '@st/server-ui';
+import type { Avatar } from '@st/protocol';
 import { openEdit, sharedDocuments, textStepOf } from '@st/server-ui/documents';
 import type { DocumentPorts, ReverseReason, RuleRefusal, Written } from '@st/server-ui/documents';
 import type { DocumentCancel, DocumentWrite } from '@st/protocol/documents';
@@ -13,17 +14,21 @@ import {
     GREETINGS_VIEW,
     IMAGE_VIEW,
     NEW_CHARACTER,
+    TAB_VIEW,
     TEXT_FIELDS,
     VALUE_FIELDS,
     actions,
     greetingKey,
     greetingOfKey,
+    queries,
     subjectKey as keyOf,
 } from './protocol.ts';
 import type {
     Card,
     CardValue,
     CardView,
+    Counts,
+    Created,
     DraftChange,
     EditCanceled,
     EditsView,
@@ -32,9 +37,11 @@ import type {
     GreetingOutcome,
     GreetingsView,
     ImageView,
+    Lorebook,
     Part,
     SetOutcome,
     StepOutcome,
+    TabView,
     ValueField,
     WriteOutcome,
 } from './protocol.ts';
@@ -43,16 +50,18 @@ import type { NewCharacter } from './new-character.ts';
 
 export type Who = { user: User; session: string };
 
-// A character as the editor reads it from the store. Text field values are strings; `avatar`, `fav` and
-// `lorebook` as in `Card`.
+// A character as the editor reads it from the store. Text field values are strings; the others as in `Card`.
 export type CardRecord = {
-    avatar: string | null;
+    picture: Avatar | null;
     name: string;
     values: Record<(typeof FIELDS)[number], CardValue>;
     fav: boolean;
     lorebook: { id: string; name: string } | null;
+    extraBooks: { id: string; name: string }[];
+    hasSource: boolean;
 };
 
+export type { NewCharacter } from './new-character.ts';
 export type { Written } from '@st/server-ui/documents';
 export { STEPS_KEPT, TYPING_RUN } from '@st/server-ui/documents';
 
@@ -113,6 +122,15 @@ export type Ports = {
     // change rewrites that state whole.
     readImage(user: User, session: string): Promise<string | null>;
     writeImage(user: User, session: string, image: string | null): Promise<void>;
+    // The uploaded image as a data URL, in a format a character's picture can have.
+    imageOf(upload: Upload): Promise<string | { refused: string }>;
+    // Makes a character of it. `image`: a data URL.
+    create(context: ActionContext, made: NewCharacter, image: string | null): Promise<Created | { refused: string }>;
+    // Null if the character doesn't exist.
+    counts(user: User, tab: ViewContext | null, character: string): Promise<Counts | null>;
+    // The view setting `char_info/tab` as resolved for the tab.
+    shownTab(context: ViewContext): Promise<string | null>;
+    showTab(context: ActionContext, tab: string): Promise<void>;
 };
 
 // Ports for the character a tab edits; implemented by the store, or by `newCharacterPorts` for a new character.
@@ -163,6 +181,7 @@ type EditorState = v.InferOutput<typeof editorState>;
 const NOTHING_OPEN = 'This tab edits no character.';
 const NOT_NEW = 'This tab edits no new character.';
 const GONE = 'The character is gone.';
+const NAME_NEEDED = 'Name is required';
 const GREETING_GONE = 'The greeting is gone.';
 const MALFORMED = 'The changes don’t fit the text.';
 const NOTHING_TO_UNDO = 'Nothing to undo.';
@@ -234,10 +253,12 @@ export function characterEditorFeature(ports: Ports) {
         return {
             card: entity(`${CARD_VIEW}:${character === NEW_CHARACTER ? `new:${session}` : character}`, {
                 character,
-                avatar: record.avatar,
+                picture: record.picture,
                 name: record.name as Data,
                 fav: record.fav,
-                lorebook: record.lorebook && { id: record.lorebook.id, name: record.lorebook.name as Data },
+                lorebook: record.lorebook as Lorebook | null,
+                extraBooks: record.extraBooks as Lorebook[],
+                hasSource: record.hasSource,
                 text: text as Card['text'],
                 values: values as Card['values'],
                 new: made && {
@@ -542,12 +563,20 @@ export function characterEditorFeature(ports: Ports) {
             return { changed: [CARD_VIEW] };
         });
 
-    const allViews = [CARD_VIEW, EDITS_VIEW, GREETINGS_VIEW, IMAGE_VIEW];
+    const readTab = async (context: ViewContext): Promise<TabView> => ({ tab: await ports.shownTab(context) });
+
+    const allViews = [CARD_VIEW, EDITS_VIEW, GREETINGS_VIEW, IMAGE_VIEW, TAB_VIEW];
     // Resets the tab to `subject`, clearing undo/redo and `includes`; deletes a previous new character's image.
     const start = async (context: ActionContext, subject: EditorState['subject']) => {
         const had = newOf(context.session) !== null;
         state.set(context.session, { subject, undo: [], redo: [], includes: {} });
         if (had) await ports.writeImage(context.user, context.session, null);
+    };
+    const setImage = async (context: ActionContext, image: string | null): Promise<ActionResult> => {
+        if (newOf(context.session) === null) return { rejected: NOT_NEW, changed: [] };
+        await ports.writeImage(context.user, context.session, image);
+        updateNew(context.session, (now) => ({ ...now, crop: null }));
+        return { changed: [IMAGE_VIEW, CARD_VIEW] };
     };
 
     const feature = defineFeature({
@@ -556,6 +585,8 @@ export function characterEditorFeature(ports: Ports) {
             'characterEditor.open': 'steps',
             'characterEditor.new': 'steps',
             'characterEditor.newImage': 'steps',
+            'characterEditor.removeNewImage': 'steps',
+            'characterEditor.create': 'files',
             'characterEditor.write': 'steps',
             'characterEditor.set': 'steps',
             'characterEditor.undo': 'steps',
@@ -572,6 +603,15 @@ export function characterEditorFeature(ports: Ports) {
             [EDITS_VIEW]: readEdits,
             [GREETINGS_VIEW]: readGreetings,
             [IMAGE_VIEW]: readImage,
+            [TAB_VIEW]: readTab,
+        },
+        querySchemas: queries,
+        queries: {
+            'characterEditor.counts': async ({ user, tab }, { character }) => {
+                const counts = await ports.counts(user, tab, character);
+                if (counts === null) throw new Refused(GONE);
+                return counts;
+            },
         },
         state,
         subject: async (user, session) => {
@@ -600,12 +640,26 @@ export function characterEditorFeature(ports: Ports) {
                     return { changed: allViews, opensViews: allViews };
                 }),
             'characterEditor.newParts': setParts,
-            'characterEditor.newImage': (context, { image }) =>
+            'characterEditor.newImage': (context) =>
                 inLane(context.session, async (): Promise<ActionResult> => {
-                    if (newOf(context.session) === null) return { rejected: NOT_NEW, changed: [] };
-                    await ports.writeImage(context.user, context.session, image);
-                    updateNew(context.session, (now) => ({ ...now, crop: null }));
-                    return { changed: [IMAGE_VIEW, CARD_VIEW] };
+                    if (!context.upload) return { rejected: 'Choose an image.', changed: [] };
+                    const image = await ports.imageOf(context.upload);
+                    return typeof image === 'string'
+                        ? setImage(context, image)
+                        : { rejected: image.refused, changed: [] };
+                }),
+            'characterEditor.removeNewImage': (context) => inLane(context.session, () => setImage(context, null)),
+            'characterEditor.create': (context) =>
+                inLane(context.session, async (): Promise<ActionResult> => {
+                    const made = newOf(context.session);
+                    if (made === null) return { rejected: NOT_NEW, changed: [] };
+                    const name = made.name.trim();
+                    if (name === '') return { rejected: NAME_NEEDED, changed: [] };
+                    const image = await ports.readImage(context.user, context.session);
+                    const outcome = await ports.create(context, { ...made, name }, image);
+                    if ('refused' in outcome) return { rejected: outcome.refused, changed: [] };
+                    await start(context, { character: outcome.character });
+                    return { changed: allViews, opensViews: allViews, outcome };
                 }),
             'characterEditor.write': (context, { field, ...payload }) => write(context, field, payload),
             'characterEditor.set': set,
@@ -661,6 +715,12 @@ export function characterEditorFeature(ports: Ports) {
                         changed: [EDITS_VIEW, ...ownState(open, [GREETINGS_VIEW])],
                         own: [GREETINGS_VIEW, EDITS_VIEW],
                     };
+                }),
+            // In the tab's lane, so the tab chosen last is stored last.
+            'characterEditor.showTab': (context, { tab }) =>
+                inLane(context.session, async (): Promise<ActionResult> => {
+                    await ports.showTab(context, tab);
+                    return { changed: [TAB_VIEW] };
                 }),
             // In the tab's lane so `ports.showGreeting` sees the tab's latest move before storing this one.
             'characterEditor.showGreeting': (context, { id, hash, order }) =>

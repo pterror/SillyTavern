@@ -282,11 +282,7 @@ export function Worldbuilding(props: Props) {
             setHeight(element.clientHeight);
             element.scrollTo({ top: 0 });
             setGoing(true);
-            void (
-                'import' in target
-                    ? act('worldbuilding.importWorld', { overview: overviewWindow() }, target.import)
-                    : navigate(target)
-            ).finally(() => setGoing(false));
+            void navigate(target).finally(() => setGoing(false));
         },
     );
     createEffect(

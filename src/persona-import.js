@@ -151,7 +151,8 @@ export async function connectImported(store) {
  * The record of each character, as a persona of upstream.
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @param {bigint[]} ids
- * @returns {Promise<{ id: bigint, avatar: string, record: PersonaRecord }[]>} without those that are gone
+ * @returns {Promise<{ id: bigint, avatar: string, record: PersonaRecord, book: bigint | null }[]>} without those that
+ *   are gone. `book`: the lorebook that `record` names
  */
 export async function personaRecordsOf(lib, ids) {
     const [cards, links, entities] = await Promise.all([lib.cards(ids), lib.cardWorlds(ids), lib.entities(ids, { fields: [PLACE_FIELD], lists: [] })]);
@@ -160,6 +161,6 @@ export async function personaRecordsOf(lib, ids) {
         if (!entity || !cards[i]) return [];
         const json = entity.values.find(v => v.field === PLACE_FIELD)?.json;
         const lorebook = links[i]?.world;
-        return [{ id, avatar: entity.key, record: recordOfCharacter(cards[i], json === undefined ? [] : JSON.parse(json), typeof lorebook === 'string' ? lorebook : '') }];
+        return [{ id, avatar: entity.key, record: recordOfCharacter(cards[i], json === undefined ? [] : JSON.parse(json), typeof lorebook === 'string' ? lorebook : ''), book: links[i]?.book ?? null }];
     });
 }

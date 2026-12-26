@@ -1,69 +1,17 @@
-/* global BigInt */
-import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
-import fs from 'node:fs';
-import path from 'node:path';
-import { testTmpdir } from './util/temp-run-root.js';
+import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
+import { emptyUser } from './converted-user.fixture.js';
 
 const HIGH_BMP = 'tag\uE000';
 const ASTRAL = 'tag\u{10000}';
 const JS_SORTED = [ASTRAL, HIGH_BMP];
 
-/** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
+/** @type {Awaited<ReturnType<typeof emptyUser>>} */
 let user;
-/** @type {typeof import('./converted-user.fixture.js')} */
-let fixture;
-/** @type {import('node:http').Server} */
-let server;
-let baseUrl;
-const originalCwd = process.cwd();
-
-/** @type {import('../src/users.js').UserDirectoryList} */
-let directories;
-
-beforeAll(async () => {
-
-    fixture = await import('./converted-user.fixture.js');
-    const { router: charactersRouter } = await import('../src/endpoints/characters.js');
-
-    process.chdir(path.resolve(originalCwd, '..'));
-
-    const express = (await import('express')).default;
-    const multer = (await import('multer')).default;
-    const app = express();
-    app.use(multer({ dest: fs.mkdtempSync(path.join(testTmpdir(), 'st-tag-ids-normalize-uploads-')) }).single('avatar'));
-    app.use(express.json());
-    app.use((req, res, next) => {
-        req.user = { directories, profile: { handle: `test-user-${path.basename(directories.root)}` } };
-        next();
-    });
-    app.use('/api/characters', charactersRouter);
-    server = app.listen(0, '127.0.0.1');
-    await new Promise(resolve => server.once('listening', resolve));
-    baseUrl = `http://127.0.0.1:${server.address().port}`;
-});
-
-afterAll(async () => {
-    await new Promise(resolve => server.close(resolve));
-    process.chdir(originalCwd);
-});
-
 beforeEach(async () => {
-    user = await fixture.emptyUser('st-tag-ids-normalize-test-');
-    directories = user.directories;
-    globalThis.DATA_ROOT = user.dataRoot;
+    user = await emptyUser('st-tag-ids-normalize-test-');
 });
 
 afterEach(() => user.close());
-
-async function postJson(urlPath, body) {
-    const response = await fetch(`${baseUrl}${urlPath}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-    });
-    expect(response.status).toBe(200);
-    return response.json();
-}
 
 /** @param {string} name */
 function card(name) {
@@ -109,20 +57,5 @@ describe('list row tag_ids', () => {
         const bob = await writeBob();
         await assignTags(bob, [HIGH_BMP, ASTRAL]);
         expect((await readListRow(bob)).tag_ids).toEqual(JS_SORTED);
-    });
-});
-
-describe('a whole character', () => {
-    test('sorts tag_ids from /get', async () => {
-        const created = await fetch(`${baseUrl}/api/characters/create`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ch_name: 'Zorkmid', file_name: 'Zorkmid', description: 'd' }),
-        });
-        const { character } = await created.json();
-        await assignTags(BigInt(character), [HIGH_BMP, ASTRAL]);
-
-        const got = await postJson('/api/characters/get', { character });
-        expect(got.tag_ids).toEqual(JS_SORTED);
     });
 });

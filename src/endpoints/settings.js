@@ -22,7 +22,6 @@ import {
 import { requestStore, storeRoute, userStore } from '../user-stores.js';
 import { settingsDocumentOf } from '../settings-documents.js';
 import { openSettingsDocument } from '../settings-document.js';
-import { cardTokenCounts } from '../card-token-counts.js';
 import { shownTextCounts } from '../text-token-counts.js';
 import { idIn, settingsContextOf, stateSettingFor } from '../settings-reads.js';
 import { deviceHeaderOf, deviceIdOf, sessionHeaderOf } from '../request-session.js';
@@ -30,7 +29,6 @@ import { LEVELS } from '../settings-cascade.js';
 import { changeDevice, deviceSeen, listDevices, registerDevice } from '../settings-places.js';
 import { VIEW_SETTINGS } from '../../public/scripts/setting-schemas.js';
 import { PAGE_SETTINGS } from '../../public/scripts/page-setting-names.js';
-import { wholeCharacter } from './characters.js';
 
 const ENABLE_ACCOUNTS = !!getConfigValue('enableUserAccounts', false, 'boolean');
 const ENABLE_REQUEST_COMPRESSION = !!getConfigValue('performance.requestCompression.enabled', false, 'boolean');
@@ -84,8 +82,8 @@ export function cancelAutoSave(handle) {
 }
 
 /**
- * Adds upstream's `world_info.charLore`, derived from character links (lib.charLore()), for the page and backups. It
- * is not stored and not part of the settings hashes.
+ * Adds upstream's `world_info.charLore`, derived from character links (lib.charLore()), for backups. It is
+ * not stored.
  * @param {import('../library-engine.js').LibraryEngine} lib
  * @param {Record<string, any>} settings
  * @returns {Promise<Record<string, any>>}
@@ -97,24 +95,6 @@ export async function withCharLore(lib, settings) {
     const wis = isPlainObject(settings[top]) ? settings[top] : {};
     const worldInfo = isPlainObject(wis[mid]) ? wis[mid] : {};
     return { ...settings, [top]: { ...wis, [mid]: { ...worldInfo, [last]: charLore } } };
-}
-
-/**
- * Warns when a save's `charLore` differs from the stored character links. It is ignored: links change only through
- * `/api/worldinfo/additional-books`.
- * @param {import('express').Request} request
- * @param {unknown} charLore from the save; undefined if absent
- */
-async function reportIgnoredCharLore(request, charLore) {
-    if (charLore === undefined) return;
-    try {
-        const { lib } = await requestStore(request);
-        if (await lib.charLoreDiffers(charLore)) {
-            console.warn('[settings] ignored world_info.charLore in save: differs from character links (use /api/worldinfo/additional-books)');
-        }
-    } catch (err) {
-        console.error('[settings] cannot compare charLore with character links:', err);
-    }
 }
 
 /**
@@ -276,19 +256,15 @@ function checkSettingsConflict(request, at) {
 }
 
 /**
- * Token counts, under the saved settings, of the page's text boxes and the card of the context's character.
+ * Token counts, under the saved settings, of the page's text boxes.
  * @param {import('express').Request} request
  * @param {SavedIn | null} at
- * @returns {Promise<{ text_counts?: import('../text-token-counts.js').TextCounts, card_token_counts?: object }>}
+ * @returns {Promise<{ text_counts?: import('../text-token-counts.js').TextCounts }>}
  */
 async function shownCountsOf(request, at) {
     try {
-        const context = at?.context ?? {};
-        const counts = await shownTextCounts(request.user.directories, context);
-        const character = context.character ?? null;
-        const card = character === null ? null : await wholeCharacter(request, character);
-        const cardCounts = character !== null && card ? await cardTokenCounts(request, { character, card }) : null;
-        return { ...(counts ? { text_counts: counts } : {}), ...(cardCounts ? { card_token_counts: cardCounts } : {}) };
+        const counts = await shownTextCounts(request.user.directories, at?.context ?? {});
+        return counts ? { text_counts: counts } : {};
     } catch (error) {
         console.error('Could not count the shown texts:', error);
         return {};
@@ -311,7 +287,6 @@ router.post('/save', async function (request, response) {
         const body = withServerOwned(request.body, settingsSavedOver(at, directories));
         if (at) await at.document.saveIn(at.context, at.range, /** @type {any} */ (settingsWithoutCharLore('', body).value));
         else await writeNamedSettings(directories, body);
-        void reportIgnoredCharLore(request, settingsWithoutCharLore('', request.body).charLore);
         triggerAutoSave(request.user.profile.handle, request.user.directories);
         const stored = settingsSavedOver(at, directories);
         const keyHashes = {};
@@ -328,7 +303,7 @@ router.post('/save', async function (request, response) {
  * @param {import('express').Request} request
  * @param {unknown} sent new values by settings key or path
  * @param {unknown} expectedHashes prior value hashes, by the same keys
- * @returns {Promise<{ status: 200, body: { result: 'ok', settingsHash: number, keyHashes: Record<string, number>, text_counts?: object, card_token_counts?: object } } | { status: 400 | 409, body: Record<string, unknown> }>}
+ * @returns {Promise<{ status: 200, body: { result: 'ok', settingsHash: number, keyHashes: Record<string, number>, text_counts?: object } } | { status: 400 | 409, body: Record<string, unknown> }>}
  */
 export async function applySettingsChanges(request, sent, expectedHashes) {
     const directories = request.user.directories;
@@ -376,9 +351,6 @@ export async function applySettingsChanges(request, sent, expectedHashes) {
         console.error('Could not write partial settings update', err);
         return { status: 400, body: { result: 'error', error: err.message } };
     }
-    const carried = Object.entries(keys).map(([key, value]) => settingsWithoutCharLore(key, value).charLore).find(x => x !== undefined);
-    void reportIgnoredCharLore(request, carried);
-
     triggerAutoSave(request.user.profile.handle, request.user.directories);
     const stored = settingsSavedOver(at, directories);
     const keyHashes = {};
@@ -442,14 +414,13 @@ router.post('/get', storeRoute('reading settings', async (request, response) => 
     }
 
     const { directories } = request.user;
-    const world_names = (await (await requestStore(request)).lib.books.list()).map(book => book.file_id);
 
     const keyHashes = {};
     seedKeyHashes(keyHashes, pageSettings(JSON.parse(settings)));
     const { lib } = await requestStore(request);
     const device = deviceHeaderOf(request);
     if (device) deviceSeen(lib, device, request.get('User-Agent') ?? '').catch(error => console.error('Could not mark the device seen:', error));
-    const filled = JSON.stringify(await withCharLore(lib, sentToPage(JSON.parse(settings))), null, 4);
+    const filled = JSON.stringify(sentToPage(JSON.parse(settings)), null, 4);
     const document = settingsDocumentOf(directories);
     const view = document ? document.resolve((await settingsContextOf(directories, { request })).places ?? [], [...PAGE_SETTINGS], VIEW_SETTINGS) : {};
     const counts = await shownTextCounts(directories, {}).catch((error) => {
@@ -462,8 +433,6 @@ router.post('/get', storeRoute('reading settings', async (request, response) => 
         view,
         settingsHash: pageSettingsHash(JSON.parse(settings)),
         keyHashes,
-        libraryChangesSeq: await lib.changesEnd(),
-        world_names,
         ...(counts ? { text_counts: counts } : {}),
         enable_accounts: ENABLE_ACCOUNTS,
         request_compression: {

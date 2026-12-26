@@ -9,7 +9,6 @@ import { createConnections } from '@st/server-ui/connection';
 import { PIECE_BYTES } from '@st/protocol/wire';
 import { outsideReadings } from '../engine/reads.js';
 import { PRESENCE_PING_INTERVAL_MS, touchBrowserPresence } from './browser-presence.js';
-import { startNotices } from './change-notices.js';
 import { UPLOADS_DIRECTORY } from './constants.js';
 import { claimTabSession } from './session-presence.js';
 import { tabs, ui, uiUser } from './ui-wiring.js';
@@ -94,8 +93,6 @@ async function openWindow({ user }, { session: home, tab, device }, page) {
     };
     try {
         const store = await userStore(directories, handle);
-        const notices = await startNotices({ store, send: page.notice });
-        undo.push(notices.close);
         const connection = ui.connect(user, home, device, page);
         undo.push(connection.close);
         const { events } = store;

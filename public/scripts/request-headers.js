@@ -13,23 +13,10 @@ export function actingSession() {
     return newUiStarted() ? newUi().acting() : connected.session.lastChat() ?? connected.session.home();
 }
 
-/** @type {() => Record<string, unknown> | null} */
-let pageMacroContext = () => null;
-
-/**
- * @param {() => Record<string, unknown> | null} getPageContext page values that macros read; sent on every request as
- *   `X-ST-Page-Macro-Context` so the server expands macros the same way the page does
- */
-export function setMacroContextHeader(getPageContext) {
-    pageMacroContext = getPageContext;
-}
-
 export function getRequestHeaders({ omitContentType = false } = {}) {
-    const pageContext = pageMacroContext();
     const headers = {
         'Content-Type': 'application/json',
         ...connected.session.headers(actingSession()),
-        ...(pageContext ? { 'X-ST-Page-Macro-Context': encodeURIComponent(JSON.stringify(pageContext)) } : {}),
     };
 
     if (omitContentType) {

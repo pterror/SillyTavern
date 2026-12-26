@@ -5,6 +5,7 @@ import process from 'node:process';
 import { writeHistory } from './converted-user.fixture.js';
 import { NamedThings } from './tag-store-reads.js';
 import { newSessionKey } from '../src/chat-engine.js';
+import { characterActions } from './character-actions.fixture.js';
 import { testTmpdir } from './util/temp-run-root.js';
 
 const originalCwd = process.cwd();
@@ -31,9 +32,7 @@ beforeAll(async () => {
     ({ TAG_USES_FIELD } = await import('../src/library-codes.js'));
     process.chdir(path.resolve(originalCwd, '..'));
     const express = (await import('express')).default;
-    const multer = (await import('multer')).default;
     const app = express();
-    app.use(multer({ dest: fs.mkdtempSync(path.join(testTmpdir(), 'st-tag-uses-uploads-')) }).single('avatar'));
     app.use(express.json());
     app.use((req, _res, next) => {
         req.user = user.user;
@@ -80,6 +79,12 @@ async function makeTags(ids) {
 /** @param {string} avatar @param {string[]} ids */
 async function assign(avatar, ids) {
     for (const id of ids) expect((await lib().tags.assign(things.id(avatar), id)).result).toBe('ok');
+}
+
+/** @param {string} name @param {string} copy */
+async function duplicateAs(name, copy) {
+    const { outcome } = await (await characterActions(user)).act('characters.duplicate', { character: idOf(name) });
+    things.set(copy, outcome.character);
 }
 
 /** @param {string} avatar */
@@ -217,9 +222,7 @@ describe('import and export', () => {
         await writeCharacter('c.png');
         await assign('c.png', ['a']);
         await lib().tags.setUse(things.id('c.png'), 'a', false);
-        const response = await post('/api/characters/duplicate', { character: idOf('c.png') });
-        expect(response.status).toBe(200);
-        things.set('copy', (await response.json()).character);
+        await duplicateAs('c.png', 'copy');
         expect(await overrides('copy')).toEqual({ copy: { a: false } });
     });
 });
@@ -239,7 +242,7 @@ describe('assignment order', () => {
         await makeTags(['a', 'b']);
         await writeCharacter('c.png');
         await assign('c.png', ['b', 'a']);
-        things.set('copy', (await (await post('/api/characters/duplicate', { character: idOf('c.png') })).json()).character);
+        await duplicateAs('c.png', 'copy');
         expect(await exportedTags('copy')).toEqual(['Tag b', 'Tag a']);
     });
 });
@@ -304,21 +307,5 @@ describe('backup and restore', () => {
         expect(await overrides('c.png')).toEqual({ 'c.png': { a: true } });
         await lib().tags.restore({ tags: [], tagMap: {}, tagUses: { 'c.png': { a: false } }, overwrite: true });
         expect(await overrides('c.png')).toEqual({ 'c.png': {} });
-    });
-});
-
-describe('create', () => {
-    test('a new character takes its draft\'s switched uses (tag_uses)', async () => {
-        await makeTags(['a', 'b']);
-        const form = new FormData();
-        form.append('ch_name', 'Drafted');
-        form.append('tag_ids', 'a');
-        form.append('tag_ids', 'b');
-        form.append('tag_uses', JSON.stringify({ a: false }));
-        const response = await fetch(`${baseUrl}/api/characters/create`, { method: 'POST', body: form });
-        expect(response.status).toBe(200);
-        things.set('Drafted', (await response.json()).character);
-        expect(await overrides('Drafted')).toEqual({ Drafted: { a: false } });
-        expect(await exportedTags('Drafted')).toEqual(['Tag b']);
     });
 });

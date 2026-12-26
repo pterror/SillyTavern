@@ -1,4 +1,4 @@
-import { characterBasename, characterImageExtensions } from '../public/scripts/character-filename.js';
+import { characterBasename } from '../public/scripts/character-filename.js';
 import { CARD_COLUMNS, assembleCard, splitCard } from './character-card-storage.js';
 import { withV2FieldsOnTop } from './character-card-normalize.js';
 import { computeContentIdentityHash } from './card-identity-hash.js';
@@ -772,12 +772,21 @@ export class LibraryEngine {
      * @returns {Promise<string[]>}
      */
     async extraBooksOf(e) {
+        return (await this.extraLinksOf(e)).map(({ name }) => name);
+    }
+
+    /**
+     * The lorebooks `e` links to beside its main one.
+     * @param {StoredEntity} e
+     * @returns {Promise<{ id: bigint, name: string }[]>}
+     */
+    async extraLinksOf(e) {
         const { main, extras } = characterLinks(e);
         if (extras.length === 0) return [];
         /** @type {({ id: bigint, name: string } | null)[]} */
         const found = await this.store.worldQuery('resolved', { ids: main === null ? extras : [main, ...extras] });
         const mainBook = main === null ? null : found.shift();
-        const books = new Map(found.flatMap(book => (book && book.id !== mainBook?.id ? [[book.id, book.name]] : [])));
+        const books = new Map(found.flatMap(book => (book && book.id !== mainBook?.id ? [[book.id, { id: book.id, name: book.name }]] : [])));
         return [...books.values()];
     }
 
@@ -808,29 +817,6 @@ export class LibraryEngine {
             after = page.ids[page.ids.length - 1];
         }
         return out;
-    }
-
-    /**
-     * @param {unknown} charLore
-     * @returns {Promise<boolean>}
-     */
-    async charLoreDiffers(charLore) {
-        if (!Array.isArray(charLore)) return true;
-        for (let i = 0; i < charLore.length; i += 256) {
-            const batch = charLore.slice(i, i + 256);
-            const shaped = batch.every(x => x && typeof x.name === 'string' && Array.isArray(x.extraBooks) && x.extraBooks.every(b => typeof b === 'string'));
-            if (!shaped) return true;
-            const candidates = await this.ids(TYPE.character, batch.flatMap(x => characterImageExtensions.map(ext => `${x.name}.${ext}`)));
-            const count = characterImageExtensions.length;
-            const ids = batch.map((_, n) => candidates.slice(n * count, (n + 1) * count).find(id => id !== null) ?? null);
-            const entities = await this.entities(ids, { fields: [], lists: [LIST.links] });
-            for (const [n, e] of entities.entries()) {
-                if (!e) return true;
-                const extra = await this.extraBooksOf(e);
-                if (JSON.stringify(extra) !== JSON.stringify(batch[n].extraBooks)) return true;
-            }
-        }
-        return false;
     }
 
     /**
@@ -934,70 +920,6 @@ export class LibraryEngine {
             f.countApprox = !totals[i].totalExact;
         });
         return folders;
-    }
-
-    /**
-     * @param {number} sinceSeq
-     * @param {number} limit
-     * @param {{ revisions?: boolean }} [options]
-     * @returns {Promise<{ seq: number, changes: FeedChange[], truncated: false, hasMore: boolean }>}
-     */
-    async changes(sinceSeq, limit, { revisions = false } = {}) {
-        const page = await this.store.chatQuery('entityChanges', { after: BigInt(Math.max(0, Math.trunc(sinceSeq))), limit });
-        const changes = await this.feedOf(page.entries, { revisions });
-        const last = page.entries.length ? Number(page.entries[page.entries.length - 1].pos) : null;
-        return { seq: last ?? Math.max(Math.trunc(sinceSeq), Number(page.end)), changes, truncated: false, hasMore: page.more };
-    }
-
-    /**
-     * Whether the feed has changes in `(from, to]`.
-     * @param {number} from
-     * @param {number} to
-     */
-    async feedChanged(from, to) {
-        let after = BigInt(from);
-        for (;;) {
-            const page = await this.store.chatQuery('entityChanges', { after, limit: 256 });
-            const entries = page.entries.filter((/** @type {any} */ e) => Number(e.pos) <= to);
-            if ((await this.feedOf(entries)).length > 0) return true;
-            if (!page.more || entries.length < page.entries.length || entries.length === 0) return false;
-            after = entries[entries.length - 1].pos;
-        }
-    }
-
-    /**
-     * Characters and histories among change feed entries, each once, in its latest state. One that goes to the bin is a
-     * `delete`.
-     * @typedef {{ id: string, type: 'character' | 'history', op: 'upsert' | 'delete', revision?: string }} FeedChange
-     * @param {{ pos: bigint, id: bigint, deletedEntity: { kind: number, key: string } | null }[]} entries
-     * @param {{ revisions?: boolean }} [options]
-     * @returns {Promise<FeedChange[]>}
-     */
-    async feedOf(entries, { revisions = false } = {}) {
-        const live = entries.filter(e => e.deletedEntity === null);
-        const keys = live.length ? await this.store.libraryKeys(live.map(e => e.id)) : [];
-        const typeOf = new Map(live.map((e, i) => [e.id, keys[i]?.type]));
-        /** @type {Map<bigint, FeedChange>} */
-        const feed = new Map();
-        for (const { pos, id, deletedEntity } of entries) {
-            const type = /** @type {FeedChange['type'] | undefined} */ (LISTED_TYPES.get(deletedEntity ? deletedEntity.kind : typeOf.get(id)));
-            if (type === undefined) continue;
-            feed.delete(id);
-            feed.set(id, {
-                id: String(id),
-                type,
-                op: deletedEntity ? 'delete' : 'upsert',
-                ...(revisions && !deletedEntity ? { revision: String(pos) } : {}),
-            });
-        }
-        return [...feed.values()];
-    }
-
-    /**
-     * @returns {Promise<number>}
-     */
-    async changesEnd() {
-        return Number((await this.store.chatQuery('entityChanges', { after: 0n, limit: 0 })).end);
     }
 
     /**
@@ -1251,9 +1173,8 @@ export class LibraryEngine {
             if (same !== undefined) {
                 const defaultId = JSON.parse(e.values.find(value => value.field === FIELD.first_mes_item)?.json ?? '0');
                 const duplicate = same === FIELD.first_mes ? defaultId : (same - 1024) / 8;
-                return { ok: false, status: 409, reason: 'same as another greeting', sameId: duplicate, revision: String(e.version) };
+                return { ok: false, status: 409, reason: 'same as another greeting', sameId: duplicate };
             }
-            const baseRevision = String(e.version);
             if (old !== text) {
                 /** @type {object[]} */
                 const records = basedOn(e, [
@@ -1265,7 +1186,7 @@ export class LibraryEngine {
                 Object.assign(records, { greetingEdit: true });
                 await this.store.commit(records);
             }
-            return { ok: true, card: id, edit: { id: greetingId, text, hash: hashGreetingText(text) }, baseRevision, revision: String(await this.store.version(id)), changed: old !== text };
+            return { ok: true, card: id, edit: { id: greetingId, text, hash: hashGreetingText(text) }, changed: old !== text };
         });
     }
 
@@ -1438,9 +1359,8 @@ export class LibraryEngine {
      * @param {(current: string) => { value: string } | { refused: R }} edit
      * @param {import('./world-info-engine.js').Actor | null} actor
      * @returns {Promise<'missing' | 'gone' | { refused: R } | { blank: true } | { same: number }
-     *   | CardFieldWritten & { card: bigint, baseRevision: string, revision: string }>}
-     *   `gone`: no such greeting. `same`: id of the greeting that already has the text. Otherwise as `editCardField`,
-     *   plus the revisions before and after the write.
+     *   | CardFieldWritten & { card: bigint }>}
+     *   `gone`: no such greeting. `same`: id of the greeting that already has the text. Otherwise as `editCardField`.
      */
     writeGreeting(id, greetingId, edit, actor) {
         const { store } = this;
@@ -1455,11 +1375,10 @@ export class LibraryEngine {
             const decided = edit(current);
             if ('refused' in decided) return decided;
             const text = decided.value;
-            const baseRevision = String(stored.version);
             const { changes: [last] } = await store.worldQuery('history', { entity: id, field, limit: 1 });
             if (text === current) {
                 const previous = last?.id ?? null;
-                return { change: null, previous, value: current, card: id, baseRevision, revision: baseRevision };
+                return { change: null, previous, value: current, card: id };
             }
             if (text === '') return { blank: true };
             const same = (await store.chatQuery('greetingsMatchingText', { card: id, text })).find(f => f !== field);
@@ -1484,13 +1403,11 @@ export class LibraryEngine {
             const record = ends ? writes.edit(id, field, textEdit(current, text)) : writes.text(id, field, text);
             const size = stored.dataSize === undefined ? [] : [{ kind: 'dataSize', entity: id, size: stored.dataSize + text.length - current.length }];
             const records = [...keyed, ...basedOn(stored, [record, ...size, ...staleIdentity(stored)])];
-            // Chat views learn of the edit from the caller's `greeting-edited` event.
             Object.assign(records, { greetingEdit: true });
             await store.commit(records);
-            const revision = String(await store.version(id));
             return ends
-                ? { change, previous: last?.id ?? null, value: text, card: id, baseRevision, revision }
-                : { change, previous: null, value: text, before: current, card: id, baseRevision, revision };
+                ? { change, previous: last?.id ?? null, value: text, card: id }
+                : { change, previous: null, value: text, before: current, card: id };
         });
     }
 
