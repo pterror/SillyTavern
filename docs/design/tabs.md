@@ -14,8 +14,9 @@ What a tab shows (in discussion, December 26; not built):
 - A constant is a program too: "the editor's associated character is arguably a program that is a constant" (user);
   "program as in it's a programming language, they're closer to expressions" (user). So an input takes an expression, of
   which a constant is the simplest. A program is composed of them.
-- "an ast, PLEASE no dsls" (user): an expression is stored and edited as a tree of plain data, for example
-  `{ latch: { get: 'speaking', of: { get: 'here' } } }`, and refers to things by id. There is no text syntax to parse;
+- "an ast, PLEASE no dsls" (user): an expression is stored and edited as a tree of plain data, a union
+  discriminated by `type` (not externally tagged, user), and refers to things by id:
+  `{ type: 'latch', of: { type: 'get', of: { type: 'here' }, field: 'speaking' } }`. There is no text syntax to parse;
   macros people type or import become such trees at the edge (Claude).
 - A chat tab's point in the story is an input as well. SillyTavern opens characters into the one tab by default; Ctrl+click
   must not update that tab (user). So the signal is the plain click, not what is selected (Claude).
