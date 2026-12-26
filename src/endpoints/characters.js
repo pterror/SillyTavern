@@ -198,11 +198,14 @@ export async function readCharacterData(inputFile, inputFormat = 'png', precompu
  * Card JSON from the library store. For a file not yet imported, use readCharacterData().
  * @param {import('../users.js').UserDirectoryList} directories
  * @param {bigint} character
+ * @param {{ whole?: boolean }} [o] `whole`: with its main lorebook as `character_book`, as it is exported. Without it,
+ *   the card can be written back.
  * @returns {Promise<string|undefined>} undefined if not found
  */
-export async function readCardContent(directories, character) {
+export async function readCardContent(directories, character, { whole = false } = {}) {
     const { lib } = await userStore(directories);
-    const [card] = await lib.character(character, { fields: [], lists: [] }) === null ? [null] : await lib.cards([character]);
+    const read = () => (whole ? lib.wholeCards([character]) : lib.cards([character]));
+    const [card] = await lib.character(character, { fields: [], lists: [] }) === null ? [null] : await read();
     return card === null ? undefined : JSON.stringify(withV2FieldsOnTop(card));
 }
 
@@ -216,7 +219,7 @@ export async function materializeCard(directories, character, format = 'png') {
     const { lib } = await userStore(directories);
     const [avatar] = await lib.avatars([character]);
     const file = avatar === null ? null : await avatarPathOf(lib, directories, avatar);
-    const cardJson = await readCardContent(directories, character);
+    const cardJson = await readCardContent(directories, character, { whole: true });
     if (file === null || cardJson === undefined) return null;
     return { buffer: writeInFormat(await cardImage(await fsPromises.readFile(file), format), cardJson), cardJson };
 }
@@ -1237,7 +1240,7 @@ router.post('/export', requireCharacter, async function (request, response) {
                 return response.send(mutatedBuffer);
             }
             case 'json': {
-                const json = await readCardContent(request.user.directories, character);
+                const json = await readCardContent(request.user.directories, character, { whole: true });
                 if (json === undefined) return response.sendStatus(404);
                 try {
                     const jsonObject = getCharaCardV2(JSON.parse(json));
