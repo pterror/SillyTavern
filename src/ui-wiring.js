@@ -969,7 +969,7 @@ const pageOf = (spec, feature) => (feature.subject ? { ...spec, subject: feature
 const tags = tagsFeature(tagPorts({ nameStylesOf: nameStyles.nameStylesOf, sortWritten: user => ui.changed(user, LIST_SETTING_VIEWS) }));
 watchTagMoves(user => ui.changed(user, [TAGS_VIEW]));
 
-const work = characterWork({
+export const characterJobs = characterWork({
     jobsChanged: user => ui.changed(user, [JOBS_VIEW]),
     async userNameOf(context) {
         const { id } = await playedByTab(context);
@@ -978,7 +978,7 @@ const work = characterWork({
     },
 });
 
-const characterBrowser = characterBrowserFeature(characterListPorts({ nameStylesOf: nameStyles.nameStylesOf, run: work.run, namesRoles: work.namesRoles }));
+const characterBrowser = characterBrowserFeature(characterListPorts({ nameStylesOf: nameStyles.nameStylesOf, run: characterJobs.run, namesRoles: characterJobs.namesRoles }));
 
 export const tabs = tabsFeature({
     ...tabPorts,
@@ -1010,7 +1010,7 @@ export const tabs = tabsFeature({
 
 const characters = charactersFeature({
     ...characterPorts({ historiesDeleted: (user, histories) => tabs.historiesDeleted(user, histories) }),
-    ...work.ports,
+    ...characterJobs.ports,
 });
 
 const chats = chatsFeature({

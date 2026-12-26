@@ -14,6 +14,8 @@ const SHOWN_EVERY_MS = 300;
 export function createJobs(changed) {
     /** @type {Map<string, Map<string, Job>>} */
     const jobs = new Map();
+    /** The ones running, by user. @type {Map<string, Set<Promise<void>>>} */
+    const running = new Map();
     const run = crypto.randomUUID();
     const showing = new Set();
     const showSoon = (/** @type {User} */ user) => {
@@ -37,6 +39,14 @@ export function createJobs(changed) {
             if (mine?.get(id)?.state !== 'running') mine?.delete(id);
         },
         /**
+         * Ends and forgets the user's jobs, each after the item it is at.
+         * @param {User} user
+         */
+        async close(user) {
+            jobs.delete(user.handle);
+            await Promise.all(running.get(user.handle) ?? []);
+        },
+        /**
          * Does `one` to each of `todo`, in order.
          * @template T
          * @param {User} user
@@ -53,10 +63,12 @@ export function createJobs(changed) {
             const job = { id, kind, total: todo.length, done: 0, failed: 0, failures: [], state: 'running', imported: 0, replaced: false, last: null, already: 0, droppedGreetings: 0, lorebooks: 0 };
             const mine = jobs.get(user.handle) ?? new Map();
             jobs.set(user.handle, mine.set(id, job));
-            void (async () => {
+            const isClosed = () => jobs.get(user.handle) !== mine;
+            const work = (async () => {
                 try {
                     for (const each of todo) {
                         const failed = await one(each, job);
+                        if (isClosed()) return;
                         job.done++;
                         if (failed) {
                             job.failed++;
@@ -64,6 +76,7 @@ export function createJobs(changed) {
                         }
                         showSoon(user);
                         await new Promise(resolve => setImmediate(resolve));
+                        if (isClosed()) return;
                     }
                     job.state = 'done';
                 } catch (error) {
@@ -73,6 +86,12 @@ export function createJobs(changed) {
                 if (!kept(job)) mine.delete(id);
                 changed(user);
             })();
+            const all = running.get(user.handle) ?? new Set();
+            running.set(user.handle, all.add(work));
+            void work.finally(() => {
+                all.delete(work);
+                if (all.size === 0 && running.get(user.handle) === all) running.delete(user.handle);
+            });
             return id;
         },
     };

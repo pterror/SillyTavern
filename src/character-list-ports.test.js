@@ -255,3 +255,11 @@ test('rows show the creator or the version, and their tags in the order chosen',
     assert.equal((await view('characterList.rows', tab)).auxiliary, 'creator');
     assert.deepEqual(await tagsOfBea(), ['aaa', 'calm', 'loud']);
 });
+
+test('an account that is closed leaves no jobs to one of the same name', async () => {
+    const other = contextOf('closed');
+    await act('characters.download', { sources: ['https://nowhere.invalid/x', 'https://nowhere.invalid/y'], tags: [] }, other);
+    assert.equal(Object.keys(work.ports.jobs.read(other.user).jobs).length, 1);
+    await work.closeUser(other.user);
+    assert.deepEqual(work.ports.jobs.read(other.user).jobs, {});
+});

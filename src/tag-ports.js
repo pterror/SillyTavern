@@ -84,6 +84,8 @@ const FAILED_MOVES_KEPT = 20;
 export function watchTagMoves(changed) {
     onUserStoreOpened(({ lib, root, handle }) => {
         const user = /** @type {User} */ (/** @type {any} */ ({ handle, directories: { root } }));
+        // Another account may have had the name.
+        failedMoves.delete(handle);
         lib.tags.on('tag-move-failed', (/** @type {import('./library-engine-tags.js').TagMoveFailed} */ { tagId, tagName, anchorId, anchorName, rejectedId, reason }) => {
             const why = reason === 'no-room' ? 'there was no room left in the order there'
                 : `${rejectedId === tagId ? 'it' : 'that tag'} ${WHY[reason] ?? reason}`;

@@ -225,6 +225,8 @@ export function characterWork({ jobsChanged, userNameOf }) {
     };
 
     return {
+        /** Ends the jobs of an account that is closed. */
+        closeUser: jobs.close,
         ports,
         /**
          * Edits characters one after another, in a job.

@@ -9,7 +9,7 @@ import { openSettingsDocument } from './settings-document.js';
 import { setSettingsDocument } from './settings-documents.js';
 import { expectUpstreamImport, resumeUpstreamImport, upstreamImportSettled } from './upstream-import.js';
 import { admitUserStore, closeUserStore, resumeStoreWork } from './user-stores.js';
-import { tabs, ui } from './ui-wiring.js';
+import { characterJobs, tabs, ui } from './ui-wiring.js';
 import { color } from './util.js';
 
 /**
@@ -45,6 +45,7 @@ export async function closeAccount(handle, directories) {
     cancelAutoSave(handle);
     await stopDroppedWatch(directories);
     await upstreamImportSettled(directories);
+    await characterJobs.closeUser({ handle, directories: /** @type {any} */ (directories) });
     await closeUserStore(directories);
     ui.closeUser({ handle, directories: /** @type {any} */ (directories) });
     tabs.closeUser({ handle, directories: /** @type {any} */ (directories) });
