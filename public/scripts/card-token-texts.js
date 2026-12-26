@@ -19,22 +19,6 @@ const TOKEN_COUNTED_FIELDS = {
     '#creator_notes_textarea': character => String(character.data?.creator_notes || character.creatorcomment || ''),
 };
 
-/**
- * @param {string} formId
- * @returns {boolean}
- */
-export function isTokenCountedCardField(formId) {
-    return Object.hasOwn(TOKEN_COUNTED_FIELDS, formId);
-}
-
-/**
- * @param {Record<string, any>} character
- * @param {string} formId One for which isTokenCountedCardField() is true
- * @returns {string}
- */
-export function tokenCountedCardFieldValue(character, formId) {
-    return TOKEN_COUNTED_FIELDS[formId](character);
-}
 
 /**
  * Texts the editor token-counts: every TOKEN_COUNTED_FIELDS value, then every greeting, since the editor can show any of them.

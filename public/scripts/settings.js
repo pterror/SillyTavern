@@ -2499,12 +2499,8 @@ export const AUX_FIELD = setting('aux_field', {
     help: text`Shown under each character’s name.`,
     default: 'character_version',
 });
-export const CHAR_INFO_FULLSCREEN = setting('charInfoFullscreen', {
-    label: text`Full-screen character panel`,
-    control: toggle(),
-    tags: ['appearance', 'layout'],
-    default: false,
-});
+// Read by nothing here; kept for SillyTavern's settings files.
+export const CHAR_INFO_FULLSCREEN = setting('charInfoFullscreen', { default: false });
 export const CHAT_TRUNCATION = setting('chat_truncation', {
     label: text`Messages loaded`,
     control: range(0, 1000, 5),

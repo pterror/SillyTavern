@@ -1,8 +1,5 @@
 import {
-    getCurrentCharacter,
-    getSelectionState,
     saveSettingsDebounced,
-    menu_type,
 } from '../script.js';
 import {
     characterLists, characterListOf, printCharactersDebounced, getUncachedRowTagIds, setUncachedRowTagIds,
@@ -25,7 +22,7 @@ import { contentHashOf } from './hash-utils.js';
 import { dropOldTagsCache } from './tags-cache.js';
 import { mergedTagTarget, displayedTagIds, deletedAndMergedTags, takeInMergedTags } from './tag-merges.js';
 import { beginLocalTagChange, heldTagIdsRead, isFetchedTagIdsCurrent, tagFetchStamp } from './tag-fetch-stamps.js';
-import { newUi, newUiStarted } from './new-ui-page.js';
+import { newUi } from './new-ui-page.js';
 import { addNameStyles } from './names.js';
 import { TAG_NAME_STYLES } from './name-scopes.js';
 
@@ -441,7 +438,6 @@ function unassignTagLocally(key, tagId) {
  */
 function redrawTagsOfKey(key, tagId) {
     redrawAfterTagChange([tagId], new Set([key]));
-    if (selected_group && getTagKey() === key) applyTagsOnGroupSelect();
     applyTagsOnCharacterSelect();
     applyCharacterTagsToMessageDivs();
 }
@@ -533,6 +529,21 @@ function assignTagToKey(key, tagId) {
 }
 
 /**
+ * Runs `worker` over `items` in fixed-size chunks, awaiting each chunk before starting the next.
+ * @template T
+ * @param {T[]} items
+ * @param {(item: T) => Promise<any>} worker
+ * @param {number} [chunkSize=8]
+ * @returns {Promise<void>}
+ */
+async function runWithConcurrency(items, worker, chunkSize = 8) {
+    for (let i = 0; i < items.length; i += chunkSize) {
+        const chunk = items.slice(i, i + chunkSize);
+        await Promise.all(chunk.map(worker));
+    }
+}
+
+/**
  * @param {string} key
  * @param {string} tagId
  * @returns {boolean}
@@ -542,6 +553,7 @@ function unassignTagFromKey(key, tagId) {
     if (change) queueUnassignSave(key, tagId)();
     return change;
 }
+
 
 function setKeyTagIds(key, tagIds) {
     const ids = resolveTagIdsArray(key);
@@ -561,18 +573,7 @@ function setKeyTagIds(key, tagIds) {
     runWithConcurrency(tasks, task => task());
 }
 
-function removeKeyTagIds(key) {
-    const ids = resolveTagIdsArray(key);
-    if (!ids) return;
-    const removedIds = [...ids];
-    ids.length = 0;
-    invalidateCharactersFuseIndex();
-    invalidateGroupsFuseIndex();
-    runWithConcurrency(removedIds.map(tagId => queueUnassignSave(key, tagId)), task => task());
-}
-
 onAnyEntityStoreChange(store => {
-    if (store === groupsStore) publishGroupTags();
     if (store === charactersStore) publishCharacterTags();
     if (store === tagsStore) return;
     scheduleTagSweep();
@@ -666,8 +667,6 @@ function tagIdsInUse() {
         const data = helper.getFilterData(FILTER_TYPES.TAG);
         for (const id of [...(data?.selected ?? []), ...(data?.excluded ?? [])]) ids.add(id);
     }
-    for (const id of groupDraftTagIds()) ids.add(id);
-    for (const id of characterTagDraft) ids.add(id);
     for (const id of tagIdsBeingCreated) ids.add(id);
     for (const tagIds of uncachedRowsOnScreen().values()) for (const id of tagIds) ids.add(id);
     return ids;
@@ -746,7 +745,6 @@ function rebuildTagStores() {
     tagsStore = new TagStore(tags);
 
     tagsStore.onChange(() => {
-        publishGroupTags();
         publishCharacterTags();
         invalidateTagsFuseIndex();
         invalidateCharactersFuseIndex();
@@ -963,7 +961,6 @@ async function fetchTags(path, body) {
 const TAG_FIELD_REDRAWS = {
     /** @param {Tag} tag */
     name: (tag) => {
-        publishGroupTags();
         publishCharacterTags();
         $(`.tag[id="${tag.id}"] .tag_name`).filter((_, el) => !el.closest('[data-assigned-tags], [data-solid-tags]')).text(tag.name);
         publishViewTagList(viewTagList);
@@ -1151,19 +1148,9 @@ async function dropTagsLocally(drops) {
         $(`.tag[id="${id}"]`).filter((_, el) => !el.closest('[data-assigned-tags], [data-solid-tags]')).remove();
         if (viewTagList) viewTagList.rows = viewTagList.rows.filter(row => row.id !== id);
     }
-    groupTagDraft = [...new Set(groupTagDraft.flatMap(id => {
-        const drop = drops.find(drop => drop.id === id);
-        return drop ? drop.replaceWithId ? [drop.replaceWithId] : [] : [id];
-    }))];
-    characterTagDraft = [...new Set(characterTagDraft.flatMap(id => {
-        const drop = drops.find(drop => drop.id === id);
-        return drop ? drop.replaceWithId ? [drop.replaceWithId] : [] : [id];
-    }))];
-    characterTagDraftUses = switchesAfterDrops(characterTagDraftUses, drops);
     // The server carries a merged-away tag's switches onto its target (LibraryTags.tagState); read them again.
     forgetTagUses(null);
     publishCharacterTags();
-    publishGroupTags();
     publishViewTagList(viewTagList);
     refreshUsedTagBars();
     if (reachesFolderEntries) onFolderListChanged();
@@ -1291,7 +1278,6 @@ async function rereadResidentEntityTagIds(onlyKeys) {
             invalidateGroupsFuseIndex();
             redrawAfterTagChange([...changedTagIds], changedKeys);
             refreshUsedTagBars();
-            if (selected_group && changedKeys.has(String(getTagKey()))) applyTagsOnGroupSelect();
             applyTagsOnCharacterSelect();
             applyCharacterTagsToMessageDivs();
         }
@@ -1378,20 +1364,6 @@ async function deleteTagOnServer(id, mergeInto) {
     }
 }
 
-/**
- * Runs `worker` over `items` in fixed-size chunks, awaiting each chunk before starting the next.
- * @template T
- * @param {T[]} items
- * @param {(item: T) => Promise<any>} worker
- * @param {number} [chunkSize=8]
- * @returns {Promise<void>}
- */
-async function runWithConcurrency(items, worker, chunkSize = 8) {
-    for (let i = 0; i < items.length; i += chunkSize) {
-        const chunk = items.slice(i, i + chunkSize);
-        await Promise.all(chunk.map(worker));
-    }
-}
 
 /**
  * Patches the row on completion because this races a concurrent `/api/characters/query` re-render: a non-resident
@@ -1674,21 +1646,6 @@ function getTagsList(key, sort = true, residencyFallbackTagIds = undefined) {
 
 
 /**
- * Gets the current tag key based on the currently selected character or group
- */
-function getTagKey() {
-    if (selected_group && menu_type === 'group_edit') {
-        return selected_group;
-    }
-
-    if (getSelectionState().type === 'character' && menu_type === 'character_edit') {
-        return getCurrentCharacter().id;
-    }
-
-    return null;
-}
-
-/**
  * Gets the tag key for any provided entity/id/key. If a valid tag key is provided, it just returns this.
  * Robust method to find a valid tag key for any entity.
  *
@@ -1729,7 +1686,7 @@ export function addTagsToEntity(tag, entityId) {
 
     // Add tags to the map
     entityIds.forEach((id) => {
-        const key = id !== null && id !== undefined ? getTagKeyForEntity(id) : getTagKey();
+        const key = getTagKeyForEntity(id);
         if (!key) return;
         affectedKeys.add(key);
         tags.forEach((tag) => {
@@ -2025,7 +1982,6 @@ function redrawTagsOnScreen() {
     const uncachedRows = uncachedRowsOnScreen();
     updateEntityRowTags([...keys].filter(key => !uncachedRows.has(key)));
     redrawUncachedRows();
-    if (selected_group) applyTagsOnGroupSelect();
     applyTagsOnCharacterSelect();
     applyCharacterTagsToMessageDivs();
 }
@@ -2424,7 +2380,7 @@ function withSavedFilterTags(listedTags, filterHelper) {
 }
 
 /**
- * Redraws the tag bar of every character list, including the group editor's.
+ * Redraws the tag bar of every character list.
  * @param {number} [_type] unused; kept for callers passing a tag_filter_type
  */
 function printTagFilters(_type = tag_filter_type.character) {
@@ -2652,22 +2608,6 @@ function switchedTo(switches, tagId, isPublic) {
     return next;
 }
 
-/**
- * A draft's switches after tags `drops` went: a merged-away tag's switch moves to its target unless the draft has one
- * for the target, as the server does for stored characters.
- * @param {Record<string, boolean>} switches
- * @param {{ id: string, replaceWithId?: string }[]} drops
- */
-function switchesAfterDrops(switches, drops) {
-    const next = { ...switches };
-    for (const { id, replaceWithId } of drops) {
-        if (!Object.hasOwn(next, id)) continue;
-        const value = next[id];
-        delete next[id];
-        if (replaceWithId && !Object.hasOwn(next, replaceWithId)) next[replaceWithId] = value;
-    }
-    return next;
-}
 
 /**
  * A tag as a character's tag list shows it.
@@ -2691,89 +2631,12 @@ export function onTagUsesChanged(ids) {
     forgetTagUses(ids);
     publishCharacterTags();
 }
-
-let characterTagKey = null;
-let characterTagDraft = [];
-/** @type {Record<string, boolean>} the drawer's new character's switched uses, by tag id */
-let characterTagDraftUses = {};
-let characterTagEpoch = 0;
-let characterTagsExpanded = false;
-/** @type {Set<() => void>} redraw callbacks of `characterTagsOf` lists, called when the character panel's list redraws */
+/** @type {Set<() => void>} redraw callbacks of `characterTagsOf` lists */
 const characterTagLists = new Set();
 
-export function selectCharacterTags(id, reset = false) {
-    if (id !== characterTagKey || reset) {
-        characterTagKey = id;
-        characterTagDraft = [];
-        characterTagDraftUses = {};
-        characterTagsExpanded = false;
-        characterTagEpoch++;
-    }
-    publishCharacterTags();
-}
-
-export function characterTagIds() {
-    return (characterTagKey ? resolveTagIdsArray(characterTagKey) ?? [] : characterTagDraft).slice();
-}
-
-/** The drawer's new character's switched uses of its tags, by tag id: `tag_uses` of /api/characters/create. */
-export function characterTagDraftSwitches() {
-    return Object.fromEntries(Object.entries(characterTagDraftUses).filter(([id]) => characterTagDraft.includes(id)));
-}
-
-function publishCharacterTags() {
-    for (const publish of characterTagLists) publish();
-    if (!newUiStarted()) return;
-    const all = cachedTagsForIds(characterTagIds()).sort(compareTagsForSort);
-    const visible = characterTagsExpanded ? all : all.slice(0, 50);
-    const key = characterTagKey;
-    if (key) readTagUses(key, publishCharacterTags);
-    newUi().characterTags.show({
-        tags: visible.map(tag => assignedTagView(tag, key ?? characterTagDraftUses)), skipped: all.length - visible.length, expandable: true,
-    }, characterTagEpoch);
-}
-
-export function characterTagsUi() {
-    return {
-        inputHost: document.getElementById('character-tag-input'),
-        input: {
-            search: term => findTagSuggestions(term, characterTagIds()),
-            async choose(name) {
-                const epoch = characterTagEpoch, key = characterTagKey;
-                const [tag] = await createNewTags([name]);
-                if (!tag || epoch !== characterTagEpoch) return;
-                if (key) {
-                    if (assignTagToKey(key, tag.id)) redrawAfterTagChange([tag.id], new Set([key]));
-                    applyCharacterTagsToMessageDivs();
-                } else if (!characterTagDraft.includes(tag.id)) characterTagDraft.push(tag.id);
-                publishCharacterTags();
-            },
-            manage: () => onViewTagsListClick(),
-        },
-        tags: {
-            remove(id) {
-                if (characterTagKey) {
-                    if (unassignTagFromKey(characterTagKey, id)) redrawAfterTagChange([id], new Set([characterTagKey]));
-                    applyCharacterTagsToMessageDivs();
-                } else {
-                    characterTagDraft = characterTagDraft.filter(each => each !== id);
-                    delete characterTagDraftUses[id];
-                }
-                publishCharacterTags();
-            },
-            async use(id, isPublic) {
-                if (characterTagKey) return setTagUse(characterTagKey, id, isPublic);
-                characterTagDraftUses = switchedTo(characterTagDraftUses, id, isPublic);
-                publishCharacterTags();
-            },
-            expand() { characterTagsExpanded = true; publishCharacterTags(); },
-            activate() {},
-        },
-    };
-}
 
 /**
- * Tag list for character `avatar`, rendered outside the panel (the character editor page). Calls `show` now and after
+ * Tag list for character `avatar`, for the character editor page. Calls `show` now and after
  * each change, until `stop`.
  * @param {string} avatar
  * @param {(view: { tags: object[], skipped: number, expandable: boolean }) => void} show
@@ -2866,80 +2729,23 @@ export function newCharacterTagsOf(read, write, show, readUses, writeUses) {
     };
 }
 
-export function applyTagsOnCharacterSelect() {
-    publishCharacterTags();
+/** @param {string} id */
+export function characterTagIds(id) {
+    return (resolveTagIdsArray(id) ?? []).slice();
 }
 
-let groupTagKey = null;
-let groupTagDraft = [];
-let groupTagEpoch = 0;
-let groupTagsExpanded = false;
-
-export function selectGroupTags(id) {
-    groupTagKey = id;
-    groupTagDraft = [];
-    groupTagsExpanded = false;
-    groupTagEpoch++;
-    publishGroupTags();
-}
-
-export function groupDraftTagIds() {
-    return groupTagDraft.slice();
+function publishCharacterTags() {
+    for (const publish of characterTagLists) publish();
 }
 
 export function saveGroupDraftTags(id, ids) {
     setKeyTagIds(id, ids);
 }
 
-function groupTagIds() {
-    return groupTagKey ? (resolveTagIdsArray(groupTagKey) ?? []) : groupTagDraft;
+export function applyTagsOnCharacterSelect() {
+    publishCharacterTags();
 }
 
-function publishGroupTags() {
-    if (!newUiStarted()) return;
-    const all = cachedTagsForIds(groupTagIds()).sort(compareTagsForSort);
-    const visible = groupTagsExpanded ? all : all.slice(0, 50);
-    newUi().groupLists.tags.show({
-        tags: visible.map(tag => ({ id: tag.id, name: tag.name, thing: tag.thing,
-            className: tag.class ?? '', title: tag.title ?? '', icon: tag.icon ?? '',
-            removable: true, inactive: false, actionable: false,
-        })),
-        skipped: all.length - visible.length,
-        expandable: true,
-    });
-}
-
-export function groupEditorTagsUi() {
-    return {
-        input: {
-            search: term => findTagSuggestions(term, groupTagIds()),
-            async choose(name) {
-                const epoch = groupTagEpoch, key = groupTagKey;
-                const [tag] = await createNewTags([name]);
-                if (!tag || epoch !== groupTagEpoch) return;
-                if (key) {
-                    if (assignTagToKey(key, tag.id)) redrawAfterTagChange([tag.id], new Set([key]));
-                } else if (!groupTagDraft.includes(tag.id)) groupTagDraft.push(tag.id);
-                publishGroupTags();
-            },
-            manage: () => onViewTagsListClick(),
-        },
-        tags: {
-            remove(id) {
-                if (groupTagKey) {
-                    if (unassignTagFromKey(groupTagKey, id)) redrawAfterTagChange([id], new Set([groupTagKey]));
-                } else groupTagDraft = groupTagDraft.filter(each => each !== id);
-                publishGroupTags();
-            },
-            expand() { groupTagsExpanded = true; publishGroupTags(); },
-            activate() {},
-        },
-    };
-}
-
-export function applyTagsOnGroupSelect() {
-    publishGroupTags();
-}
 
 /**
  * Data ports for the bulk edit dialog's tag input; never reads its rendered chips.
@@ -3158,7 +2964,6 @@ function takeInServerTagDefinitions(serverTags) {
     }
     tagsStore.reindex();
     if (anyChanged) {
-        publishGroupTags();
         publishCharacterTags();
         invalidateTagsFuseIndex();
         invalidateCharactersFuseIndex();
@@ -3623,15 +3428,6 @@ async function renameTag(id, name) {
     await showOwnTagInViewList(id);
 }
 
-/**
- * Clears all tags assigned to a given entity key (e.g. the character/group was deleted, so there's nothing
- * left to keep them assigned to).
- * Exported so other modules (group-chats.js, script.js) don't need to reach into `removeKeyTagIds()` directly.
- * @param {string} key - entity key (character avatar or group id)
- */
-export function removeEntityTags(key) {
-    removeKeyTagIds(key);
-}
 
 const VIEW_TAG_PAGE_SIZE = 100;
 const VIEW_TAG_MAX_PAGE_SIZE = 500;
@@ -3864,7 +3660,6 @@ function reloadViewTagList() {
 }
 
 function refreshViewTagList() {
-    publishGroupTags();
     return askForViewTags('refresh');
 }
 
@@ -4058,7 +3853,7 @@ export function initTags() {
             delete this.dataset.titleFromName;
         }
     });
-    eventSource.makeFirst(event_types.CHAT_CHANGED, () => selected_group ? applyTagsOnGroupSelect() : applyTagsOnCharacterSelect());
+    eventSource.makeFirst(event_types.CHAT_CHANGED, () => { if (!selected_group) applyTagsOnCharacterSelect(); });
 
     restoreSavedTagFilters();
 }

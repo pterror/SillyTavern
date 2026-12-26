@@ -5,7 +5,6 @@ import {
 } from '../script.js';
 import { event_types, eventSource } from './events.js';
 
-import { markCharacterEditorCountsStale } from './power-user.js';
 import { bindChosenSecret } from './secrets.js';
 import { textgenerationwebui_settings } from './textgen-settings.js';
 
@@ -795,7 +794,6 @@ export function bindChatCompletionSettings(settings) {
     settings.watch(paths('media_inlining', 'function_calling', 'custom_prompt_post_processing'), () => updateFeatureSupportFlags());
     settings.watch(paths('chat_completion_source'), () => {
         model_list = [];
-        markCharacterEditorCountsStale();
         updateFeatureSupportFlags();
         eventSource.emit(event_types.CHATCOMPLETION_SOURCE_CHANGED, oai_settings.chat_completion_source);
     });

@@ -1,16 +1,13 @@
-import { create_save, getCurrentChatDetails, menu_type, saveCharacterField } from '../script.js';
+import { getCurrentChatDetails } from '../script.js';
 import { chat_metadata } from './chat-state.js';
 import { characterBasename } from './character-filename.js';
-import { charactersStore } from './character-store.js';
-import { character_world_link, resolveCharacterWorldLink } from './character-world-link.js';
-import { eventSource, event_types } from './events.js';
 import { t } from './i18n.js';
 import { saveMetadata } from './metadata-store.js';
 import { newUi, newUiStarted } from './new-ui-page.js';
 import { callGenericPopup, POPUP_TYPE } from './popup.js';
 import { getRequestHeaders } from './request-headers.js';
 import { renderTemplateAsync } from './templates.js';
-import { addLongPressEvent, normalizeArray } from './utils.js';
+import { normalizeArray } from './utils.js';
 
 /**
  * Character, chat and persona world links for the old page. The world list and world editing belong to the
@@ -129,94 +126,6 @@ export async function sendAuxBooksOp({ id, avatar }, op, books) {
     }
 }
 
-/**
- * @param {Character | undefined} character
- * @param {string[]} books
- */
-export async function charSetAuxWorlds(character, books) {
-    const list = Array.isArray(books) ? books : [];
-    if (menu_type === 'create') {
-        create_save.extra_books = normalizeArray(list);
-        return;
-    }
-    if (!character) return;
-    await sendAuxBooksOp(character, 'set', list);
-}
-
-/**
- * @param {string} name A world's name, or '' for none.
- */
-export async function charUpdatePrimaryWorld(name) {
-    $('#character_world').val(name);
-    if (menu_type == 'create') {
-        create_save.world = name;
-        updateCharacterWorldButton();
-        return;
-    }
-    await saveCharacterField(String($('#avatar_url_pole').val()), '#character_world', name);
-    updateCharacterWorldButton();
-}
-
-/**
- * @param {{data?: {extensions?: {world?: string}, character_book?: object}}|null|undefined} character
- * @returns {string}
- */
-export function getCharacterWorldLink(character) {
-    return resolveCharacterWorldLink(character, worldKnown);
-}
-
-let worldButtonTitle = null;
-
-/**
- * @param {string|null} missingName
- */
-function setWorldButtonMissing(missingName) {
-    const button = $('#world_button');
-    button.toggleClass('warning', missingName !== null);
-    if (missingName !== null) {
-        worldButtonTitle ??= button.attr('title') ?? null;
-        button.attr('title', t`Linked lorebook "${missingName}" not found`);
-    } else if (worldButtonTitle !== null && button.attr('title') !== worldButtonTitle) {
-        button.attr('title', worldButtonTitle);
-    }
-}
-
-/**
- * @param {{shallow?: boolean, data?: {extensions?: {world?: string}, character_book?: object}}|null|undefined} character
- */
-function showCharacterWorldLink(character) {
-    const worldLink = getCharacterWorldLink(character);
-    const worldSet = worldLink === character_world_link.FILE || worldLink === character_world_link.EMBEDDED;
-    $('#set_character_world, #world_button').toggleClass('world_set', worldSet);
-    const missing = worldLink === character_world_link.MISSING && character?.shallow !== true;
-    setWorldButtonMissing(missing ? character.data.extensions.world : null);
-}
-
-/**
- * Updates `#world_button` for the character's world and shows `#edit_embedded_lore` when the card embeds a lorebook.
- * @param {string|undefined} avatar
- */
-export function setWorldInfoButtonClass(avatar) {
-    const character = avatar === undefined ? undefined : charactersStore.get(avatar);
-    $('#edit_embedded_lore').toggle(Boolean(character?.data?.character_book));
-    if (avatar !== undefined) showCharacterWorldLink(character);
-}
-
-export function updateCharacterWorldButton() {
-    if (menu_type == 'create') {
-        $('#edit_embedded_lore').hide();
-        showCharacterWorldLink({ data: { extensions: { world: create_save.world } } });
-        return;
-    }
-    const avatar = $('#set_character_world').data('avatar');
-    if (avatar === undefined || avatar === null) return;
-    setWorldInfoButtonClass(avatar);
-}
-
-function showChatWorld() {
-    const name = chat_metadata[METADATA_KEY];
-    if (newUiStarted()) newUi().groupLists.editor.showLore(String(name ?? ''));
-}
 
 /**
  * @param {string} name A world's name, or '' for none.
@@ -224,7 +133,6 @@ function showChatWorld() {
 export async function setChatWorld(name) {
     if (name) chat_metadata[METADATA_KEY] = name;
     else delete chat_metadata[METADATA_KEY];
-    showChatWorld();
     await saveMetadata();
 }
 
@@ -268,11 +176,6 @@ function followWorld(from, to) {
         if (to) chat_metadata[METADATA_KEY] = to;
         else delete chat_metadata[METADATA_KEY];
     }
-    if (menu_type == 'create') {
-        if (create_save.world === from) create_save.world = to;
-        if (Array.isArray(create_save.extra_books)) create_save.extra_books = renamed(create_save.extra_books);
-    }
-    if ($('#character_world').val() === from) $('#character_world').val(to);
     charLore = charLore.map(e => ({ ...e, extraBooks: renamed(e.extraBooks) })).filter(e => e.extraBooks.length);
 }
 
@@ -288,31 +191,9 @@ function takeWorlds() {
         if (next !== name) followWorld(name, next);
     }
     namesById = now;
-    updateCharacterWorldButton();
-    showChatWorld();
 }
 
 export function initWorldLinks() {
-    charactersStore.onChange((change) => {
-        if (change.op === 'reset' || (change.op === 'updated' && change.id === $('#set_character_world').data('avatar'))) {
-            updateCharacterWorldButton();
-        }
-    });
     page()?.watchWorlds(takeWorlds);
     takeWorlds();
-    eventSource.on(event_types.CHAT_CHANGED, showChatWorld);
-
-    $('#world_button').on('click', function (event) {
-        const openSetWorldMenu = () => $('#char-management-dropdown').val($('#set_character_world').val()).trigger('change');
-        const avatar = $('#set_character_world').data('avatar');
-        const worldName = avatar === null || avatar === undefined ? undefined : charactersStore.get(avatar)?.data?.extensions?.world;
-        if (worldName && worldNames().includes(worldName) && !event.shiftKey && !event.altKey) {
-            openWorld(worldName);
-        } else {
-            openSetWorldMenu();
-        }
-    });
-    addLongPressEvent('#world_button', function () {
-        $(this).trigger($.Event('click', { shiftKey: true }));
-    });
 }

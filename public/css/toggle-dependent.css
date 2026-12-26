@@ -4,10 +4,6 @@
     --big-avatar-border-factor: 5;
 }
 
-#char-info-panel {
-    padding: 5px;
-}
-
 @media not screen and (max-width: 1000px) {
     /* A top or bottom drawer bar spans the chat column. --drawerContainer* are the drawer bar's offsets from the
        window's sides, so drawers from any drawer bar center between the drawer bars. */
@@ -40,7 +36,7 @@
         right: 0;
     }
 
-    body.drawerBarBottom #top-settings-holder > .drawer > .drawer-content:not(.fillLeft, .fillRight) {
+    body.drawerBarBottom #top-settings-holder > .drawer > .drawer-content:not(.fillLeft) {
         --drawerContainerTop: calc(100dvh - var(--topBarBlockSize));
     }
 
@@ -109,12 +105,12 @@
         overflow: hidden;
     }
 
-    body.drawerBarLeft #top-settings-holder > .drawer > .drawer-content:not(.fillLeft, .fillRight) {
+    body.drawerBarLeft #top-settings-holder > .drawer > .drawer-content:not(.fillLeft) {
         --drawerContainerLeft: var(--railWidth);
         --drawerContainerRight: calc(100dvw - var(--drawerBarLeft));
     }
 
-    body.drawerBarRight #top-settings-holder > .drawer > .drawer-content:not(.fillLeft, .fillRight) {
+    body.drawerBarRight #top-settings-holder > .drawer > .drawer-content:not(.fillLeft) {
         --drawerContainerLeft: calc(100dvw - var(--topBarBlockSize));
         --drawerContainerRight: 0px;
     }
@@ -132,27 +128,6 @@ body.square-avatars .avatar img {
 body.rounded-avatars .avatar,
 body.rounded-avatars .avatar img {
     border-radius: var(--avatar-base-border-radius-rounded) !important;
-}
-
-
-#char-info-panel.charInfoFullscreen[data-active-menu="rm_ch_create_block"].fillRight {
-    left: var(--drawerBarLeft);
-    right: var(--drawerBarRight);
-    width: min(var(--besideDrawerBarWidth), var(--sheldWidth));
-    max-width: min(var(--besideDrawerBarWidth), var(--sheldWidth));
-    margin: 0 auto;
-    top: var(--drawerBarTop);
-}
-
-#char-info-panel.charInfoFullscreen[data-active-menu="rm_ch_create_block"].fillRight.openDrawer {
-    height: calc(100vh - var(--drawerBarTop) - var(--drawerBarBottom));
-    height: calc(100dvh - var(--drawerBarTop) - var(--drawerBarBottom));
-    max-height: calc(100vh - var(--drawerBarTop) - var(--drawerBarBottom));
-    max-height: calc(100dvh - var(--drawerBarTop) - var(--drawerBarBottom));
-
-    @starting-style {
-        height: 0;
-    }
 }
 
 .characters-page.grid .characters-page-rows {

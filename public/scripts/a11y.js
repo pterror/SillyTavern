@@ -21,8 +21,6 @@ const listSelectors = [
     '.options-content',
     '.list-group',
     '.characters-page-rows',
-    '#rm_group_members',
-    '#rm_group_add_members',
     '.recentChatList',
     '#userList',
 ].join(', ');
@@ -31,8 +29,6 @@ const listItemSelectors = [
     '.options-content .list-group-item',
     '.list-group .list-group-item',
     '.characters-page-rows .entity_block',
-    '#rm_group_members .group_member',
-    '#rm_group_add_members .group_member',
     '.recentChatList .recentChat',
     '#userList .userSelect',
 ].join(', ');

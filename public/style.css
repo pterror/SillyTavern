@@ -1472,17 +1472,6 @@ body.hideAllSwipeButtons :is(.swipe_left, .swipe_right),
     gap: 5px;
 }
 
-.add_avatar {
-    border: var(--avatar-base-border-radius) solid var(--SmartThemeBodyColor);
-    margin: var(--avatar-base-border-radius);
-    cursor: pointer;
-    transition: filter var(--animation-duration) ease-in-out;
-}
-
-.add_avatar:hover {
-    filter: drop-shadow(0px 0px 5px var(--SmartThemeQuoteColor));
-}
-
 .avatar {
     width: var(--avatar-base-width);
     height: var(--avatar-base-height);
@@ -1882,65 +1871,8 @@ input[type="range"].macro-colors-hue {
     overflow-y: auto;
 }
 
-.creator_notes_preview_content {
-    width: 100%;
-    color: var(--SmartThemeBodyColor);
-    font-size: var(--mainFontSize);
-    font-family: var(--mainFontFamily);
-}
-
-.char_info_tab_panel .field_edit_textarea,
-.char_info_tab_panel.field_editing .field_preview {
-    display: none !important;
-}
-
-/* Field headers keep the same layout in read and edit states, so toggling edit doesn't shift anything: the edit button
- * and the confirm/cancel buttons share one grid cell, and elements hidden while editing keep their space. */
-.field_edit_states {
-    display: inline-grid;
-}
-
-.field_edit_state {
-    grid-area: 1 / 1;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-}
-
-.field_edit_state[inert],
-.field_edit_state[inert] > *,
-.char_info_tab_panel.field_editing .field_edit_nav,
-.char_info_tab_panel.field_editing .field_edit_nav * {
-    visibility: hidden;
-    transition: none;
-}
-
-.field_draft_notice {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    margin-bottom: 4px;
-    padding: 4px 6px;
-    border: 1px solid var(--SmartThemeBorderColor);
-    border-radius: 5px;
-    font-size: calc(var(--mainFontSize) * 0.9);
-}
-
-:where(.character-field-controls) button {
-    background: transparent;
-    border: 0;
-    color: inherit;
-    font-size: inherit;
-    padding: 0;
-}
-
 .field_preview.field_preview_empty {
     opacity: 0.5;
-}
-
-:where(#char-info-panel) img:where(:not(.avatar img)) {
-    max-width: 100%;
 }
 
 .editorLayer {
@@ -2248,16 +2180,6 @@ input[type="range"].macro-colors-hue {
     font-style: italic;
 }
 
-.char_info_tab_panel_placeholder {
-    opacity: 0.7;
-    padding: 10px 5px;
-}
-
-.char_info_tab_panel_placeholder .menu_button {
-    margin-top: 5px;
-    width: fit-content;
-}
-
 input,
 select,
 button {
@@ -2335,18 +2257,6 @@ textarea::placeholder {
     white-space: nowrap;
 }
 
-@media screen and (max-width: 1000px) {
-    #form_create textarea {
-        flex-grow: 1;
-    }
-}
-
-@media screen and (min-width: 1001px) {
-    #greeting_field {
-        resize: none;
-    }
-}
-
 #character_name_pole {
     margin-bottom: 0;
 }
@@ -2417,28 +2327,6 @@ input[type="file"] {
     display: none;
 }
 
-#right-nav-panel-tabs {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    overflow: hidden;
-    width: 100%;
-}
-
-#rm_PinAndTabs {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 10px;
-    padding-right: 5px;
-}
-
-#chartokenwarning.menu_button {
-    font-size: unset;
-    height: fit-content;
-    aspect-ratio: unset;
-}
-
 /* ##################################################################### */
 /*                      Right Panel's Upper Tabs                         */
 /* ##################################################################### */
@@ -2457,12 +2345,6 @@ input[type="file"] {
 .right_menu_button.active,
 .right_menu_button:hover {
     filter: brightness(150%);
-}
-
-#charInfoFullscreenToggle {
-    font-size: 24px;
-    display: inline;
-    padding: 1px;
 }
 
 #rm_button_selected_ch {
@@ -2488,12 +2370,6 @@ input[type="file"] {
 
 #rm_button_selected_ch h2:empty {
     display: none;
-}
-
-#rm_button_selected_ch .character_rename_input {
-    width: 100%;
-    margin: 0;
-    font-size: inherit;
 }
 
 .selected-right-tab {
@@ -2535,12 +2411,6 @@ input[type="file"] {
 
 .characters-page-rows .entity_block.useless {
     opacity: 0.25;
-}
-
-#rm_ch_create_block {
-    display: none;
-    overflow-y: auto;
-    height: 100%;
 }
 
 #floatingPrompt,
@@ -2586,13 +2456,6 @@ input[type="file"] {
 #extension_floating_counter {
     font-weight: 600;
     color: var(--SmartThemeQuoteColor);
-}
-
-.extension_token_counter {
-    font-size: calc(var(--mainFontSize) * 0.875);
-    width: 100%;
-    text-align: right;
-    margin-bottom: 5px;
 }
 
 .floating_prompt_settings textarea {
@@ -2710,11 +2573,6 @@ select option[disabled]:not(:checked) {
     color: var(--fullred);
 }
 
-.fav_on {
-    color: var(--golden) !important;
-}
-
-.world_set,
 .toggleEnabled {
     color: var(--active) !important;
 }
@@ -2723,20 +2581,8 @@ select option[disabled]:not(:checked) {
     color: var(--fullred);
 }
 
-.displayBlock {
-    display: block !important;
-}
-
 .displayNone {
     display: none !important;
-}
-
-#GroupFavDelOkBack .menu_button {
-    margin: 0;
-    height: fit-content;
-    padding: 5px;
-    border-radius: 5px;
-    aspect-ratio: 1 / 1;
 }
 
 .search_pill {
@@ -3078,33 +2924,6 @@ input[type=search]:focus::-webkit-search-cancel-button {
     height: 100%;
 }
 
-
-#form_create {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    overflow-y: auto;
-    padding: 0 2px;
-}
-
-#charInfoTabs {
-    height: fit-content;
-}
-
-.avatar_div {
-    display: flex;
-    width: 100%;
-    flex-wrap: wrap;
-    margin-top: 0px;
-    align-items: center;
-}
-
-#avatar-and-name-block {
-    justify-content: space-between;
-    display: flex;
-    flex-wrap: wrap;
-}
-
 .ch_fav_icon {
     filter: drop-shadow(1px 1px 2px black);
     color: var(--golden);
@@ -3114,23 +2933,6 @@ input[type=search]:focus::-webkit-search-cancel-button {
     padding-right: 54px;
     margin-top: 3px;
     position: relative;
-}
-
-.group_member .queue_position:not(:empty)::before {
-    content: "#";
-}
-
-.group_member .queue_position {
-    margin-right: 0.75rem;
-    font-size: calc(var(--mainFontSize) * 0.9);
-}
-
-.group_member.is_queued {
-    outline: 2px solid var(--golden);
-}
-
-.group_member.is_active {
-    outline: 2px solid var(--active);
 }
 
 .character_select.is_fav .avatar,
@@ -3146,10 +2948,6 @@ input[type=search]:focus::-webkit-search-cancel-button {
     color: var(--golden);
 }
 
-.avatar.is_active {
-    outline: 2px solid var(--active);
-}
-
 #fav_chara_wrap {
     display: flex;
     margin: 5px 0px;
@@ -3159,14 +2957,6 @@ input[type=search]:focus::-webkit-search-cancel-button {
     border: none;
     font-size: var(--mainFontSize);
     display: flex;
-}
-
-#name_div {
-    width: 100%;
-}
-
-#create_button {
-    display: none;
 }
 
 .suggested_replies {
@@ -3217,98 +3007,6 @@ grammarly-extension {
     z-index: 35;
 }
 
-.avatar_div .avatar {
-    /*     margin-left: 4px;
-    margin-right: 10px;
-    height: 70px;
-    width: 70px; */
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    align-self: center !important;
-    width: 100%;
-    height: 100%;
-    /* Avoids cutting off the box shadow on the avatar*/
-    margin: 10px;
-}
-
-#avatar_controls {
-    height: 100%;
-    width: 100%;
-    flex-grow: 1;
-    justify-content: flex-end;
-    flex-flow: column;
-    padding: 5px 5px 10px 0;
-}
-
-.greeting-pager {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    margin-left: 5px;
-}
-
-.greeting-pager-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    padding: 1px 4px;
-    filter: brightness(75%);
-    transition: all var(--animation-duration-3x) ease-in-out;
-}
-
-.greeting-pager-btn:hover {
-    filter: brightness(150%);
-}
-
-.greeting-pager-btn.disabled {
-    filter: brightness(50%) grayscale(1);
-    opacity: 0.5;
-    cursor: inherit;
-    pointer-events: none;
-}
-
-.greeting-pager-input {
-    background-color: var(--black30a);
-    color: var(--SmartThemeBodyColor);
-    border: 1px solid var(--SmartThemeBorderColor);
-    border-radius: 5px;
-    font-family: var(--mainFontFamily);
-    width: calc(var(--greeting-pager-digits, 1) * 1ch + 2.5em);
-    text-align: center;
-    padding: 1px 2px;
-    margin: 0;
-}
-
-.greeting-pager-total {
-    opacity: 0.8;
-}
-
-.greeting_same_note {
-    margin-top: 4px;
-    font-size: calc(var(--mainFontSize) * 0.9);
-}
-
-
-.buttons_block {
-    display: flex;
-    flex: 1;
-    gap: 5px;
-    align-items: center;
-    justify-content: end;
-    flex-wrap: wrap;
-}
-
-.buttons_block .menu_button {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    padding: 5px;
-    margin: 0;
-    filter: grayscale(0.5);
-}
-
 .danger-button,
 .menu_button.danger-button,
 #bulk_tag_popup_reset,
@@ -3329,25 +3027,6 @@ grammarly-extension {
 
 .redWarningBG:hover {
     background-color: var(--danger-bg-hover) !important;
-}
-
-#result_info {
-    font-size: calc(var(--mainFontSize) * 0.9);
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 1px 3px;
-}
-
-#result_info_text {
-    display: flex;
-    flex-direction: column;
-    line-height: 0.9;
-    text-align: right;
-}
-
-#result_info .right_menu_button {
-    padding: 4px;
 }
 
 .token_count_basis:not(:empty) {
@@ -4021,15 +3700,6 @@ input[type="range"]::-webkit-slider-thumb {
     white-space: nowrap;
 }
 
-#chartokenwarning a {
-    color: var(--SmartThemeBodyColor);
-}
-
-#char-management-dropdown {
-    height: auto;
-    margin-bottom: 0;
-}
-
 #tagInput {
     height: 26px;
     margin-bottom: 0;
@@ -4364,12 +4034,6 @@ h5 {
 
 #personality_textarea {
     width: 100%;
-}
-
-#mes_example_div {
-    height: 100%;
-    display: flex;
-    flex-grow: 1;
 }
 
 #scenario_pole {
@@ -4707,11 +4371,6 @@ body .ui-widget-content li:hover {
     opacity: 1;
 }
 
-#group_avatar_preview .missing-avatar {
-    display: inline;
-    vertical-align: middle;
-}
-
 body.big-avatars .group_select .missing-avatar {
     display: flex;
     justify-content: center;
@@ -4743,52 +4402,8 @@ body.big-avatars .missing-avatar {
     font-weight: bolder;
 }
 
-.slider_hint {
-    display: flex;
-    flex-direction: row;
-    align-items: baseline;
-    justify-content: space-between;
-    width: 100%;
-    position: relative;
-}
-
 #talkativeness_expander {
     flex: 1;
-}
-
-#talkativeness_div input[type="range"] {
-    width: 100%;
-}
-
-#talkativeness_div[popover] {
-    inset: auto;
-    margin: 0;
-    width: min(20rem, calc(100vw - 1rem));
-    padding: 5px 10px 10px;
-    color: var(--SmartThemeBodyColor);
-    background-color: var(--SmartThemeBlurTintColor);
-    border: 1px solid var(--SmartThemeBorderColor);
-    border-radius: 10px;
-}
-
-#talkativeness_button.talkativeness_anchor {
-    anchor-name: --talkativeness-anchor;
-}
-
-#talkativeness_div[popover].talkativeness_anchored {
-    position-anchor: --talkativeness-anchor;
-    top: anchor(bottom);
-    right: anchor(right);
-}
-
-.slider_hint span {
-    font-size: calc(var(--mainFontSize) - .25rem);
-}
-
-.slider_hint span:nth-child(2) {
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
 }
 
 /* The kit's own margins are in a layer, which any rule here would win over. */
@@ -4827,13 +4442,6 @@ a {
 
 a:hover {
     filter: brightness(1.25);
-}
-
-#export_format_popup {
-    display: none;
-    margin: 0;
-    padding: 0;
-    color: inherit;
 }
 
 #options {
@@ -4902,10 +4510,6 @@ a:hover {
     height: 0;
     width: 0;
     z-index: 3001;
-}
-
-#hidden-divs {
-    display: none;
 }
 
 /* Message images/video */
@@ -5239,8 +4843,8 @@ a:hover {
 
 }
 
-body:has(.drawer-content.maximized) #top-settings-holder:has(.drawer-content.openDrawer:not(.fillLeft):not(.fillRight)),
-body:has(.drawer-content.open) #top-settings-holder:has(.drawer-content.openDrawer:not(.fillLeft):not(.fillRight)) {
+body:has(.drawer-content.maximized) #top-settings-holder:has(.drawer-content.openDrawer:not(.fillLeft)),
+body:has(.drawer-content.open) #top-settings-holder:has(.drawer-content.openDrawer:not(.fillLeft)) {
     z-index: 4005;
 }
 
@@ -5316,10 +4920,6 @@ body:has(.drawer-content.open) #top-settings-holder:has(.drawer-content.openDraw
     transition: opacity 0.2s ease-in-out;
 }
 
-.tab-title.tab-empty {
-    opacity: 0.5;
-}
-
 .drawer25pWidth {
     flex-basis: calc((var(--sheldWidth) / 4) - 16px);
 }
@@ -5380,21 +4980,18 @@ body:has(.drawer-content.open) #top-settings-holder:has(.drawer-content.openDraw
 }
 
 /*to prevent draggables from being made too small to see*/
-.fillRight,
 .fillLeft,
 #floatingPrompt {
     min-width: 100px !important;
     position: fixed;
 }
 
-.fillRight.openDrawer,
 .fillLeft.openDrawer,
 #floatingPrompt {
     min-height: 100px !important;
 }
 
-.fillLeft,
-.fillRight {
+.fillLeft {
     width: var(--sidePanelWidth);
     max-height: 100vh;
     max-height: 100dvh;
@@ -5413,14 +5010,7 @@ body:has(.drawer-content.open) #top-settings-holder:has(.drawer-content.openDraw
     right: auto;
 }
 
-.fillRight {
-    right: var(--drawerBarRight);
-    left: auto;
-    z-index: 3000;
-}
-
-.fillLeft.openDrawer,
-.fillRight.openDrawer {
+.fillLeft.openDrawer {
     display: flex;
     height: 100%;
 
@@ -5592,11 +5182,6 @@ body:has(.drawer-content.open) #top-settings-holder:has(.drawer-content.openDraw
     display: none;
 }
 
-#rm_group_add_members a,
-#rm_group_members a {
-    color: var(--SmartThemeBodyColor);
-}
-
 .draggable {
     min-width: 100px;
     min-height: 100px;
@@ -5660,37 +5245,12 @@ body:has(.drawer-content.open) #top-settings-holder:has(.drawer-content.openDraw
     /* Firefox */
 }
 
-#groupMemberListPopoutClose {
-    height: 15px;
-    aspect-ratio: 1 / 1;
-    font-size: 20px;
-    opacity: 0.5;
-    transition: all var(--animation-duration-2x);
-}
-
 /* #groupMemberListPopout,
 #summaryExtensionPopout {
     aspect-ratio: unset;
     background-color: var(--SmartThemeBlurTintColor);
     overflow: auto;
 } */
-
-#groupMemberListPopout {
-    padding: 0;
-    height: 50%;
-}
-
-#groupMemberListPopout .st-group-member-popout {
-    height: 100%;
-}
-
-#groupMemberListPopout .rm_group_members {
-    /*     background-color: var(--SmartThemeBlurTintColor); */
-    margin: 0;
-    padding: 0;
-    padding-top: 20px;
-
-}
 
 
 
@@ -6042,11 +5602,6 @@ body:has(.drawer-content.open) #top-settings-holder:has(.drawer-content.openDraw
 @keyframes field_edit_attention {
     0%, 100% { transform: scale(1); filter: none; }
     30%, 70% { transform: scale(1.35); filter: drop-shadow(0 0 4px var(--SmartThemeQuoteColor)); }
-}
-
-.char_info_tab_panel.field_edit_attention .field_edit_done,
-.char_info_tab_panel.field_edit_attention .field_edit_cancel {
-    animation: field_edit_attention 0.8s ease-in-out;
 }
 
 :is(.chat-editor, .chat-box-editor) .cm-editor .cm-panels {

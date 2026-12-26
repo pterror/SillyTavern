@@ -73,7 +73,7 @@ type TabSpec = { tab: string; label: Text } & (
     | { field: null }
 );
 
-// Field tabs, keyed by `char_info/tab` values, matching the legacy character panel.
+// Field tabs, keyed by `char_info/tab` values.
 const TABS: TabSpec[] = [
     {
         tab: 'creatorNotes',
@@ -137,7 +137,7 @@ const TABS: TabSpec[] = [
 ];
 const DEFAULT_TAB = 'creatorNotes';
 
-// Text fields drawn in the details section, matching the legacy character panel's inputs.
+// Text fields drawn in the details section.
 const DETAIL_FIELDS: { field: TextField; label: Text; placeholder: Text }[] = [
     { field: 'creator', label: text`Created by`, placeholder: text`(Botmaker's name / Contact Info)` },
     {

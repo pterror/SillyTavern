@@ -84,16 +84,12 @@ mock.module('../public/script.js', () => ({
     system_message_types: {},
     online_status: '',
     talkativeness_default: 50,
-    selectRightMenuWithAnimation: jest.fn(),
     dropLastMessage: jest.fn(),
     showSwipeButtons: jest.fn(),
     hideSwipeButtons: jest.fn(),
     updateChatMetadata: jest.fn(),
     characterAvatar: jest.fn(() => ({})),
     characterThumbnail: jest.fn(),
-    setMenuType: jest.fn(),
-    menu_type: '',
-    select_selected_character: jest.fn(),
     cancelTtsPlay: jest.fn(),
     displayPastChats: jest.fn(),
     sendMessageAsUser: jest.fn(),
@@ -101,7 +97,6 @@ mock.module('../public/script.js', () => ({
     saveMetadata: jest.fn(),
     deactivateSendButtons: jest.fn(),
     activateSendButtons: jest.fn(),
-    setCharacterSettingsOverrides: jest.fn(),
     system_avatar: '',
     baseChatReplace: jest.fn(),
     createLazyFields: jest.fn(),
@@ -115,22 +110,15 @@ mock.module('../public/script.js', () => ({
 }));
 
 mock.module('../public/scripts/tags.js', () => ({
-    groupEditorTagsUi: jest.fn(), selectGroupTags: jest.fn(), groupDraftTagIds: () => [], saveGroupDraftTags: jest.fn(),
     groupTagFilterUi: () => ({ tagAction: jest.fn(), moreTags: jest.fn(), visible: jest.fn() }),
     inlineTagView: () => [],
     createTagMapFromList: jest.fn(),
     applyTagsOnCharacterSelect: jest.fn(),
-    applyTagsOnGroupSelect: jest.fn(),
     printTagFilters: jest.fn(),
     tag_filter_type: {},
-    removeEntityTags: jest.fn(),
     tagsStore: {},
     cachedTagsForIds: () => [],
     compareTagsForSort: jest.fn(),
-}));
-
-mock.module('../public/scripts/character-field-editor.js', () => ({
-    blockWhileFieldEditing: jest.fn(),
 }));
 
 mock.module('../public/scripts/character-list.js', () => ({
@@ -193,9 +181,7 @@ mock.module('../public/scripts/filters.js', () => ({
     },
 }));
 
-mock.module('../public/scripts/world-links.js', () => ({ setChatWorld: jest.fn(), openWorld: jest.fn() }));
 mock.module('../public/scripts/chats.js', () => ({
-    groupMediaPreference: () => 'global', setGroupMediaPreference: jest.fn(),
     isExternalMediaAllowed: jest.fn(),
 }));
 

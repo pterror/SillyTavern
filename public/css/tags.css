@@ -2,23 +2,6 @@
     min-width: 0;
 }
 
-#tags_div {
-    display: flex;
-    align-items: center;
-    min-width: 0;
-}
-
-#tags_div > h4 {
-    margin: 0;
-    flex-shrink: 0;
-}
-
-#tags_div > .tag_controls {
-    flex: 1;
-    min-width: 0;
-    margin: 0 10px;
-}
-
 .tag_controls {
     display: flex;
     flex-direction: row;

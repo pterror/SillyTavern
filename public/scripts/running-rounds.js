@@ -7,7 +7,6 @@ import { chat } from './chat-state.js';
 import { eventSource, event_types } from './events.js';
 import { joinRound } from './generation.js';
 import { wasBegunHere } from './generation-stop.js';
-import { showSpeaking } from './group-chats.js';
 import { newUi } from './new-ui-page.js';
 
 /** @typedef {import('@st/replies/protocol').RunningRound} RunningRound */
@@ -42,10 +41,8 @@ function follow() {
 
 /** @type {import('@st/replies/old-page').OldPage} */
 export const repliesOldPage = {
-    running({ rounds, automatic }) {
+    running({ rounds }) {
         running = rounds;
-        const shown = rounds.find(round => round.here) ?? rounds[0];
-        showSpeaking(shown ? [...(shown.speaker ? [shown.speaker.avatar] : []), ...shown.waiting] : [], automatic);
         follow();
     },
 };

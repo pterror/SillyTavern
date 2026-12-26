@@ -1,5 +1,4 @@
 import { recheckConnection } from '../script.js';
-import { fieldEditOpen, handleFieldEditKey } from './character-field-editor.js';
 import { loadedChatEditor } from './chat-text/editors.js';
 import { EDITOR_KEYS, FORMAT_KEYS, formatCommandId } from './chat-text/format-keys.js';
 import { formatTextarea } from './input-md-formatting.js';
@@ -176,7 +175,6 @@ function editorCommands() {
  */
 export function registerPageCommands(actions) {
     const commands = newUi().commands;
-    const editing = t`Editing`;
     const panels = t`Panels`;
     commands.register([{
         id: 'prompts.exportChatCompletion',
@@ -187,28 +185,7 @@ export function registerPageCommands(actions) {
         run: () => void exportChatCompletionPreset(),
     }]);
     commands.register([...formatCommands(), ...editorCommands()], { capture: true });
-    // Captured before the editor's own handler for Enter
     commands.register([
-        {
-            id: 'characterField.save',
-            label: t`Save the character field`,
-            category: editing,
-            keys: ['$mod+Enter'],
-            typing: true,
-            when: fieldEditOpen,
-            run: () => handleFieldEditKey('confirm'),
-        },
-    ], { capture: true });
-    commands.register([
-        {
-            id: 'characterField.leave',
-            label: t`Stop editing the character field`,
-            category: editing,
-            keys: ['Escape'],
-            typing: true,
-            when: fieldEditOpen,
-            run: () => handleFieldEditKey('escape'),
-        },
         {
             id: 'panel.close',
             label: t`Close the top panel`,

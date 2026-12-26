@@ -11,7 +11,7 @@ import { horde_settings } from './horde.js';
 import { showTokenizerWarnings } from './tokenizer-notices.js';
 import { getRequestHeaders } from './request-headers.js';
 import { currentChatOwner, takeMessageCounts } from './chat-store.js';
-import { countUnder, shownCard, shownTexts, takeTextCounts } from './text-counts.js';
+import { countUnder, shownTexts, takeTextCounts } from './text-counts.js';
 import { TOKENIZER_CHOICES } from './tokenizer-choices.js';
 import { OFFICIAL_TOKENIZER_IDS } from './official-tokenizers.js';
 import { PAGE_PATHS } from './upstream-paths.js';
@@ -362,7 +362,7 @@ let refreshedKey = null;
 
 /**
  * Asks the server for the tokenizer the current settings select. If its `counts_key` differs from `refreshedKey`, the
- * response carries recounts of everything displayed (chat messages, card fields, `shownTexts()` including drafts), and
+ * response carries recounts of everything displayed (chat messages, `shownTexts()` including drafts), and
  * `countUnder` hides counts from the previous tokenizer.
  */
 async function refreshCurrentTokenizer() {
@@ -372,11 +372,9 @@ async function refreshCurrentTokenizer() {
     }
     const stateKey = JSON.stringify(state);
     const owner = currentChatOwner();
-    const card = shownCard()?.avatar() ?? null;
     const data = await postCurrent('tokenizer', {
         state,
         ...(owner ? { displayed_chat: owner } : {}),
-        ...(card ? { displayed_card: card } : {}),
         shown_texts: shownTexts(),
         counts_key: refreshedKey,
     }, true, getRequestHeaders());
@@ -384,7 +382,6 @@ async function refreshCurrentTokenizer() {
     rememberTokenizer(stateKey, data?.tokenizer);
     if (typeof data?.counts_key === 'string') countUnder(data.counts_key);
     if (data?.text_counts) takeTextCounts({ ...data.text_counts, tokenizer: data.tokenizer });
-    if (data?.card_token_counts) shownCard()?.take({ ...data.card_token_counts, tokenizer: data.tokenizer });
     takeMessageCounts(data?.message_counts);
 }
 

@@ -104,26 +104,18 @@ async function importFile(file, into) {
 }
 
 /**
- * @param {{ messages: ReturnType<typeof import('./chat-text/message-drawing.js').messageDrawing>, settingsStored: () => Promise<void>, presets:import('/ui/entry.js').StartOptions['presets'], swipes: import('/ui/entry.js').StartOptions['swipes'], activations: import('/ui/entry.js').StartOptions['activations'], replies: import('/ui/entry.js').StartOptions['replies'], worldbuilding: import('/ui/entry.js').StartOptions['worldbuilding'], groupLists: import('/ui/entry.js').StartOptions['groupLists'], characterTags: import('/ui/entry.js').StartOptions['characterTags'], tagManager: import('/ui/entry.js').StartOptions['tagManager'], characterFields: import('/ui/entry.js').StartOptions['characterFields'], currentCharacter: () => string | null }} options
+ * @param {{ messages: ReturnType<typeof import('./chat-text/message-drawing.js').messageDrawing>, settingsStored: () => Promise<void>, presets:import('/ui/entry.js').StartOptions['presets'], swipes: import('/ui/entry.js').StartOptions['swipes'], activations: import('/ui/entry.js').StartOptions['activations'], replies: import('/ui/entry.js').StartOptions['replies'], worldbuilding: import('/ui/entry.js').StartOptions['worldbuilding'], tagManager: import('/ui/entry.js').StartOptions['tagManager'] }} options
  */
-export function startNewUi({ messages, settingsStored, swipes, activations, replies, worldbuilding, currentCharacter, presets, groupLists, characterTags, tagManager, characterFields }) {
+export function startNewUi({ messages, settingsStored, swipes, activations, replies, worldbuilding, presets, tagManager }) {
     if (newUiStarted()) return newUi();
     const element = (/** @type {string} */ id) => {
         const found = document.getElementById(id);
         if (!found) throw new Error(`startNewUi: missing container #${id}`);
         return found;
     };
-    const one = (/** @type {string} */ selector) => {
-        const found = document.querySelector(selector);
-        if (!(found instanceof HTMLElement)) throw new Error(`startNewUi: missing element ${selector}`);
-        return found;
-    };
     const started = start({
         presets,
-        characterTags,
         tagManager,
-        characterFields,
-        groupLists,
         act,
         home: homeSession,
         account: knownUserHandle(),
@@ -152,10 +144,6 @@ export function startNewUi({ messages, settingsStored, swipes, activations, repl
         activations,
         replies,
         worldbuilding,
-        usageStats: {
-            currentCharacter,
-            failed: message => toastr.error(message),
-        },
         recentHistory: recentHistoryOldPage,
         characterDeletion: characterDeletionOldPage,
         personas: {
@@ -183,7 +171,6 @@ export function startNewUi({ messages, settingsStored, swipes, activations, repl
             tgTop: element('tg_top_fields'),
             tgSamplers: element('tg_sampler_fields'),
             tgCfg: element('tg_cfg_fields'),
-            usageStats: { character: one('.rm_stats_button') },
             main: element('sheld'),
             tabStrip: element('tab_strip'),
             home: element('home_tab'),
@@ -194,7 +181,6 @@ export function startNewUi({ messages, settingsStored, swipes, activations, repl
     oldSession = sessionHeaderValue();
     followChatTab(() => started.tabs.chatSession());
     setNewUi(started);
-    characterFields.ready();
     const page = started;
     attachNewPage({ views: push => page.receive(push), connected: () => void page.reconnected() });
     return started;

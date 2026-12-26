@@ -6,7 +6,7 @@ import {
     Popper,
 } from './lib.js';
 
-import { getMessageTimeStamp, dragElement, isMobile, initRossMods, countCharTokensWhenVisible, onCharacterEditorMaybeVisible, takeCardCounts, keepCardCountsBeforeGreetingEdit, takeGreetingTokenCount } from './scripts/RossAscends-mods.js';
+import { getMessageTimeStamp, dragElement, isMobile, initRossMods } from './scripts/RossAscends-mods.js';
 import { characters, charactersStore, this_avatar, setCharacterId, cacheCharacter, retainCachedCharacters } from './scripts/character-store.js';
 import {
     getOneCharacter, getCharacterSource, startLibraryChangesAt, getCharacters, showCharacterSyncFailedToast,
@@ -32,20 +32,11 @@ import {
 } from './scripts/textgen-settings.js';
 
 import {
-    setWorldInfoButtonClass,
-    updateCharacterWorldButton,
-    getCharacterWorldLink,
     initWorldLinks,
-    charUpdatePrimaryWorld,
-    charSetAuxWorlds,
     sendAuxBooksOp,
     takeAuxBooks,
     takeCharLore,
-    extraBooksOf,
-    worldNames,
-    openCharacterBook,
 } from './scripts/world-links.js';
-import { character_world_link } from './scripts/character-world-link.js';
 import { cacheGroup } from './scripts/group-store.js';
 
 import {
@@ -53,14 +44,12 @@ import {
     groupsStore,
     selected_group,
     resetSelectedGroup,
-    select_group_chats,
     createNewGroupChat,
     getGroupAvatar,
     importGroupChat,
     openGroupById,
     openGroupConversation,
     showOpenedGroupChat,
-    groupListsUi,
 } from './scripts/group-chats.js';
 
 import {
@@ -70,7 +59,6 @@ import {
     switchMaxContextSize,
     registerDebugFunction,
     resetMovableStyles,
-    markCharacterEditorCountsStale,
     applyPowerUserSettings,
     mediaAutoplay,
     mediaVolume,
@@ -137,7 +125,6 @@ import {
     uuidv4,
 } from './scripts/utils.js';
 import { getAtPath, seedKeyHashes, setAtPath, settingsWithoutCharLore, normalizeFav } from './scripts/hash-utils.js';
-import { tokenCountedCardFieldValue, isTokenCountedCardField } from './scripts/card-token-texts.js';
 import { chatOpenAsks, takeChatOpenParts } from './scripts/chat-open-parts.js';
 import { debounce_timeout, MEDIA_DISPLAY, MEDIA_TYPE, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE, UNSET_VALUE } from './scripts/constants.js';
 
@@ -153,8 +140,7 @@ import {
     applyCharacterTagsToMessageDivs,
     onTagsChanged,
     onEntityTagsChanged,
-    onTagUsesChanged,
-    characterTagsUi, tagManagerUi, selectCharacterTags, characterTagIds, characterTagDraftSwitches, onViewTagsListClick,
+    onTagUsesChanged, tagManagerUi, onViewTagsListClick,
 } from './scripts/tags.js';
 import { authorizeOpenRouter, checkOpenRouterAuth, readSecretState } from './scripts/secrets.js';
 import { browseFeatherlessModels } from './scripts/connection-extras/featherless-browser.js';
@@ -162,7 +148,6 @@ import { downloadOllamaModel } from './scripts/connection-extras/ollama-download
 import { downloadTabbyModel } from './scripts/connection-extras/tabby-download.js';
 import { initAuthorsNote } from './scripts/authors-note.js';
 import { initLogprobs, saveLogprobsForActiveMessage } from './scripts/logprobs.js';
-import { openRightMenu, closeRightMenu } from './scripts/right-menu-state.js';
 import { initCfg } from './scripts/cfg-scale.js';
 import { instructFromServer } from './scripts/instruct-mode.js';
 import { initLocales, t } from './scripts/i18n.js';
@@ -182,10 +167,10 @@ import { startNewUi, newUi, newUiStarted } from './scripts/new-ui.js';
 import {
     charactersPageList, revealInCharactersPage, setCharactersPageActions, showCharactersPage, takeCharactersPageStart,
 } from './scripts/characters-page.js';
-import { SERVER_OWNED, attachActions, onceStarted, registerCommands } from './scripts/new-ui-page.js';
+import { SERVER_OWNED, attachActions, onceStarted } from './scripts/new-ui-page.js';
 import { loader } from './scripts/action-loader.js';
 import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
-import { hasPendingFileAttachment, populateFileAttachment, isExternalMediaAllowed, isExternalMediaAllowedWith, creatorNotesStyleScope, warnExternalMediaBlocked, initChatUtilities, addDOMPurifyHooks, initMessageMediaVolume, showMediaLightbox } from './scripts/chats.js';
+import { hasPendingFileAttachment, populateFileAttachment, isExternalMediaAllowed, isExternalMediaAllowedWith, warnExternalMediaBlocked, initChatUtilities, addDOMPurifyHooks, initMessageMediaVolume, showMediaLightbox } from './scripts/chats.js';
 import { arriveChatBox, chatBoxFollowEnd, chatBoxLeft, chatBoxMoveRejected, chatBoxText, focusChatBox, dropChatBoxChat, giveBackChatBoxText, initChatBox, moveChatBox, takeChatBoxPush, takeChatBoxText, writeChatBox } from './scripts/chat-box.js';
 import { endOwnerOf } from './scripts/chat-box-draft-owner.js';
 import { chatBoxSetup } from './scripts/message-text.js';
@@ -193,14 +178,6 @@ import { messageDrawing } from './scripts/chat-text/message-drawing.js';
 import { initChatEditors, loadChatEditor } from './scripts/chat-text/editors.js';
 import { initTextBoxes, promptTextPorts } from './scripts/text-box-editor.js';
 import { readerSelection, textSettingsChanged } from './scripts/chat-text/surface.js';
-import {
-    beginEdit, blockFieldEditStart, blockWhileFieldEditing, discardFieldEdit, initCharacterFieldEditor,
-    characterFieldsUi,
-    setFieldValue,
-} from './scripts/character-field-editor.js';
-import { initCharInfoTabDimming, refreshCharInfoTabDimming } from './scripts/char-info-tab-dimming.js';
-import { initCharInfoTab, showCharInfoTab } from './scripts/char-info-tab.js';
-import { pagerSelection, selectedGreetingIndex } from './scripts/greeting-pager-selection.js';
 import { initPresetManager } from './scripts/preset-manager.js';
 import { initMacroTooltips } from './scripts/macro-tooltip.js';
 import { setCharacterAvatarUrl } from './scripts/macro-pill.js';
@@ -439,23 +416,7 @@ let optionsPopper = Popper.createPopper(document.getElementById('options_button'
     placement: 'top-start',
     strategy: 'fixed',
 });
-let exportPopper = Popper.createPopper(document.getElementById('export_button'), document.getElementById('export_format_popup'), {
-    placement: 'left',
-    strategy: 'fixed',
-});
-let isExportPopupOpen = false;
 
-/**
- * @param {boolean} open
- */
-function showExportPopup(open) {
-    isExportPopupOpen = open;
-    const popup = document.getElementById('export_format_popup');
-    if (open && !popup.matches(':popover-open')) popup.showPopover({ source: document.getElementById('export_button') });
-    $(popup).toggle(open);
-    if (!open && popup.matches(':popover-open')) popup.hidePopover();
-    exportPopper.update();
-}
 
 // Saved here for performance reasons
 const messageTemplate = $('#message_template .mes');
@@ -484,31 +445,6 @@ const FORM_TO_CARD = {
     '#character_book_json': { v2: 'data.character_book', transform: 'json' },
 };
 
-/**
- * @param {object} character
- * @param {string} formId
- * @returns {string}
- */
-function characterFormValue(character, formId) {
-    if (isTokenCountedCardField(formId)) return tokenCountedCardFieldValue(character, formId);
-    const data = character.data;
-    switch (formId) {
-        case '#creator_notes_textarea': return String(data?.creator_notes || character.creatorcomment || '');
-        case '#creator_textarea': return String(data?.creator ?? '');
-        case '#character_version_textarea': return String(data?.character_version || '');
-        case '#talkativeness_slider': return String(character.talkativeness || talkativeness_default);
-        case '#depth_prompt_depth': return String(data?.extensions?.depth_prompt?.depth ?? depth_prompt_depth_default);
-        case '#depth_prompt_role': return String(data?.extensions?.depth_prompt?.role ?? depth_prompt_role_default);
-        case '#character_world': return String(data?.extensions?.world || '');
-        case '#character_book_json': return data?.character_book ? JSON.stringify(data.character_book) : '';
-        default: throw new Error(`characterFormValue: ${formId} is not a character card field`);
-    }
-}
-
-/** @type {Map<string, number>} */
-const _loadedCharacterFieldHashes = new Map();
-/** @type {string|null} */
-let _loadedCharacterFieldHashesId = null;
 
 /**
  * @param {object} character
@@ -520,16 +456,6 @@ function hashCharacterFieldValue(character, v2Path) {
     return getStringHash(JSON.stringify(value !== undefined ? value : null));
 }
 
-/**
- * @param {object} character
- */
-function snapshotLoadedCharacterFieldHashes(character) {
-    _loadedCharacterFieldHashes.clear();
-    _loadedCharacterFieldHashesId = character?.id ?? null;
-    for (const mapping of Object.values(FORM_TO_CARD)) {
-        _loadedCharacterFieldHashes.set(mapping.v2, hashCharacterFieldValue(character, mapping.v2));
-    }
-}
 
 /**
  * @param {object} character
@@ -572,8 +498,6 @@ function characterFieldValueToCardValue(formId, mapping, value) {
     return { ok: true, value };
 }
 
-/** @type {Map<string, {timer: ReturnType<typeof setTimeout>, id: string, formId: string, value: string}>} */
-const pendingCharacterFieldSaves = new Map();
 
 /** @type {Map<string, {tail: Promise<boolean>, hash: number|undefined}>} */
 const characterFieldSaveChains = new Map();
@@ -587,8 +511,7 @@ function characterFieldSaveKey(id, formId) {
 }
 
 retainCachedCharacters(() => {
-    const ids = [...characterFieldSaveChains.keys(), ...pendingCharacterFieldSaves.keys()].map(key => key.split('\n')[0]);
-    if (_loadedCharacterFieldHashesId) ids.push(_loadedCharacterFieldHashesId);
+    const ids = [...characterFieldSaveChains.keys()].map(key => key.split('\n')[0]);
     return ids;
 });
 
@@ -596,10 +519,10 @@ retainCachedCharacters(() => {
  * @param {string} id the character's
  * @param {string} formId
  * @param {string} value
- * @param {{hash: number|undefined}} [baseline]
+ * @param {{hash: number|undefined}} baseline
  * @returns {Promise<boolean>}
  */
-export function saveCharacterField(id, formId, value, baseline = undefined) {
+export function saveCharacterField(id, formId, value, baseline) {
     const mapping = FORM_TO_CARD[formId];
     if (!mapping) {
         throw new Error(`saveCharacterField: ${formId} is not a character card field`);
@@ -611,16 +534,7 @@ export function saveCharacterField(id, formId, value, baseline = undefined) {
     const key = characterFieldSaveKey(id, formId);
     let chain = characterFieldSaveChains.get(key);
     if (!chain) {
-        let hash;
-        if (baseline) {
-            hash = baseline.hash;
-        } else {
-            if (_loadedCharacterFieldHashesId !== id) {
-                throw new Error(`saveCharacterField: ${id} is not the character loaded in the editor`);
-            }
-            hash = _loadedCharacterFieldHashes.get(mapping.v2);
-        }
-        chain = { tail: Promise.resolve(true), hash };
+        chain = { tail: Promise.resolve(true), hash: baseline.hash };
         characterFieldSaveChains.set(key, chain);
     }
 
@@ -645,8 +559,6 @@ export function saveCharacterField(id, formId, value, baseline = undefined) {
             });
 
             let savedHash;
-            /** @type {any} */
-            let savedCounts = null;
 
             if (fetchResult.status === 409) {
                 let errorData;
@@ -688,22 +600,15 @@ export function saveCharacterField(id, formId, value, baseline = undefined) {
                 try {
                     const payload = await fetchResult.json();
                     savedHash = payload?.hashes?.[mapping.v2];
-                    savedCounts = payload?.card_token_counts ?? null;
                     if (displayedMacros) replaceMacroValues(payload?.macro_values);
                 } catch { /* non-JSON body: chain.hash falls back to hashCharacterFieldValue */ }
             }
 
             await getOneCharacter(id);
             const character = charactersStore.get(id);
-            takeCardCounts(savedCounts);
 
             chain.hash = Number.isFinite(savedHash) ? savedHash : hashCharacterFieldValue(character, mapping.v2);
-            if (_loadedCharacterFieldHashesId === id) {
-                _loadedCharacterFieldHashes.set(mapping.v2, chain.hash);
-            }
-            if (baseline) {
-                baseline.hash = chain.hash;
-            }
+            baseline.hash = chain.hash;
 
             await characterSaved(character);
             return true;
@@ -729,123 +634,8 @@ export function saveCharacterField(id, formId, value, baseline = undefined) {
     return tail;
 }
 
-/**
- * @param {string} id
- * @param {string} formId
- * @param {string} value
- */
-function saveCharacterFieldDebounced(id, formId, value) {
-    if (!id) return;
-    const key = characterFieldSaveKey(id, formId);
-    const pending = pendingCharacterFieldSaves.get(key);
-    if (pending) {
-        clearTimeout(pending.timer);
-    }
-    const timer = setTimeout(() => {
-        pendingCharacterFieldSaves.delete(key);
-        void saveCharacterField(id, formId, value);
-    }, DEFAULT_SAVE_EDIT_TIMEOUT);
-    pendingCharacterFieldSaves.set(key, { timer, id, formId, value });
-}
-
-/**
- * @returns {Promise<void>}
- */
-async function flushCharacterFieldSaves() {
-    const pending = [...pendingCharacterFieldSaves.values()];
-    pendingCharacterFieldSaves.clear();
-    for (const save of pending) {
-        clearTimeout(save.timer);
-        saveCharacterField(save.id, save.formId, save.value);
-    }
-    await Promise.all([...characterFieldSaveChains.values()].map(chain => chain.tail));
-}
-
-/** @returns {string} */
-function getEditorCharacterId() {
-    return String($('#avatar_url_pole').val() ?? '');
-}
-
-/**
- * @param {string} formId
- * @param {keyof typeof create_save} createSaveKey
- * @param {string} value
- * @returns {Promise<boolean>}
- */
-async function saveTextField(formId, createSaveKey, value) {
-    if (menu_type === 'create') {
-        create_save[createSaveKey] = value;
-        return true;
-    }
-    return await saveCharacterField(getEditorCharacterId(), formId, value);
-}
-
-/**
- * @param {string} value
- * @returns {Promise<boolean>}
- */
-function saveCreatorNotesField(value) {
-    return saveTextField('#creator_notes_textarea', 'creator_notes', value);
-}
-
-/**
- * @param {string} value
- * @returns {Promise<boolean>}
- */
-function saveDescriptionField(value) {
-    return saveTextField('#description_textarea', 'description', value);
-}
-
-/**
- * @param {string} value
- * @returns {Promise<boolean>}
- */
-export function saveSystemPromptField(value) {
-    return saveTextField('#system_prompt_textarea', 'system_prompt', value);
-}
-
-/**
- * @param {string} value
- * @returns {Promise<boolean>}
- */
-function savePostHistoryInstructionsField(value) {
-    return saveTextField('#post_history_instructions_textarea', 'post_history_instructions', value);
-}
-
-/**
- * @param {string} value
- * @returns {Promise<boolean>}
- */
-function savePersonalityField(value) {
-    return saveTextField('#personality_textarea', 'personality', value);
-}
-
-/**
- * @param {string} value
- * @returns {Promise<boolean>}
- */
-function saveScenarioField(value) {
-    return saveTextField('#scenario_pole', 'scenario', value);
-}
-
-/**
- * @param {string} value
- * @returns {Promise<boolean>}
- */
-function saveCharacterNoteField(value) {
-    return saveTextField('#depth_prompt_prompt', 'depth_prompt_prompt', value);
-}
-
-/**
- * @param {string} value
- * @returns {Promise<boolean>}
- */
-function saveExampleMessagesField(value) {
-    return saveTextField('#mes_example_textarea', 'mes_example', value);
-}
 
 let is_delete_mode = false;
-let fav_ch_checked = false;
 let scrollLock = false;
 export let abortStatusCheck = new AbortController();
 /** @type {debounce_timeout} The debounce timeout used for chat/settings save. debounce_timeout.long: 1.000 ms */
@@ -1077,45 +867,6 @@ export const talkativeness_default = 0.5;
 const depth_prompt_depth_default = 4;
 const depth_prompt_role_default = 'system';
 export const per_page_default = 50;
-
-/**
- * The type of the right menu
- * @typedef {'characters' | 'character_edit' | 'create' | 'group_edit' | 'group_create' | '' } MenuType
- */
-
-/**
- * The type of the right menu that is currently open
- * @type {MenuType}
- */
-export let menu_type = '';
-
-let selected_button = ''; //which button pressed
-
-//create pole save
-export let create_save = {
-    name: '',
-    description: '',
-    creator_notes: '',
-    post_history_instructions: '',
-    character_version: '',
-    system_prompt: '',
-    creator: '',
-    personality: '',
-    first_message: '',
-    /** @type {FileList|null} */
-    avatar: null,
-    scenario: '',
-    mes_example: '',
-    world: '',
-    talkativeness: talkativeness_default,
-    alternate_greetings: [],
-    depth_prompt_prompt: '',
-    depth_prompt_depth: depth_prompt_depth_default,
-    depth_prompt_role: depth_prompt_role_default,
-    extensions: {},
-    extra_books: [],
-};
-
 //animation right menu
 export const ANIMATION_DURATION_DEFAULT = 125;
 export let animation_duration = ANIMATION_DURATION_DEFAULT;
@@ -1331,31 +1082,6 @@ async function firstLoadInit() {
     setStage('Loading locales');
     await initLocales();
     initChatUtilities();
-    initCharacterFieldEditor({
-        macroScope: () => (menu_type === 'create' ? {} : { ...openChatMacroScope(), avatar_url: getEditorCharacterId() }),
-        notesStyleScope: displayedIn => creatorNotesStyleScope(menu_type === 'create' ? '' : getCurrentCharacter()?.id, displayedIn),
-        autoSavesEdits,
-        t,
-        macroPerson: macroName => macroPerson(macroName, { avatar: menu_type === 'create' ? '' : getEditorCharacterId(), name: String($('#character_name_pole').val() ?? '') }),
-        autoSaveTimeout: DEFAULT_SAVE_EDIT_TIMEOUT,
-        saveCreatorNotesField,
-        saveDescriptionField,
-        saveGreetingField,
-        saveSystemPromptField,
-        savePostHistoryInstructionsField,
-        savePersonalityField,
-        saveScenarioField,
-        saveCharacterNoteField,
-        saveExampleMessagesField,
-        confirmDiscard: (title, text) => newUi().characterFields.confirmDiscard(title, text),
-        onEdited: (id) => {
-            countCharTokensWhenVisible();
-            if (id === 'greeting_field') clearSameGreeting();
-        },
-        onEditStart: id => { if (id === 'greeting_field') beginGreetingPagerEdit(); },
-        onEditEnd: id => { if (id === 'greeting_field') endGreetingPagerEdit(); },
-        editorKey: () => (menu_type === 'create' ? '' : getEditorCharacterId()),
-    });
     setSettingsCarrier({
         take: takePendingSettingsChanges,
         saved: noteSettingsChangesSaved,
@@ -1385,8 +1111,6 @@ async function firstLoadInit() {
         t,
         showPopup: content => callGenericPopup(content, POPUP_TYPE.TEXT, '', { wide: true, allowVerticalScrolling: true }),
     }, document.getElementById('macro_colors_button'));
-    initCharInfoTab();
-    initCharInfoTabDimming(() => greetingPagerState.greetings.some((greeting, i) => i !== greetingPagerState.index && greeting !== ''));
     initOpenAI();
     initTextGenSettings();
     initKoboldSettings();
@@ -1412,10 +1136,7 @@ async function firstLoadInit() {
             inlineName: (thing, picture) => newUi().names.inline(thing, picture),
             t,
         }),
-        characterTags: characterTagsUi(),
         tagManager: tagManagerUi(),
-        characterFields: characterFieldsUi(),
-        groupLists: groupListsUi(() => { selected_button = 'characters'; select_rm_characters(); }),
         settingsStored,
         swipes: swipesOldPage,
         activations: activationsOldPage,
@@ -1424,7 +1145,6 @@ async function firstLoadInit() {
             notify: worldbuildingNotice,
             text: (overlays, label) => promptTextPorts({ overlays, label, editorClass: '' }),
         },
-        currentCharacter: () => getCurrentCharacter()?.id ?? null,
     });
     followConnectionStatus();
     newUi().settings.followHeld(held => {
@@ -1588,12 +1308,12 @@ export function setAnimationDuration(ms = null) {
 
 /**
  * @param {string} avatar
- * @param {{ switchMenu?: boolean, toastMissing?: boolean, inTab?: boolean, preview?: boolean }} [options] `inTab`:
+ * @param {{ toastMissing?: boolean, inTab?: boolean, preview?: boolean }} [options] `inTab`:
  *   skip `openInChatTab` because the tab already points at this chat; `preview` is passed to `openInChatTab`
  * @returns {Promise<boolean>} false when the character doesn't exist
  */
 export async function selectCharacterByAvatar(
-    avatar, { switchMenu = true, toastMissing = true, inTab = false, preview = undefined } = {},
+    avatar, { toastMissing = true, inTab = false, preview = undefined } = {},
 ) {
     if (selected_group && is_send_press) {
         return true;
@@ -1603,10 +1323,6 @@ export async function selectCharacterByAvatar(
     }
 
     if (selected_group || String(this_avatar) !== String(avatar)) {
-        //if clicked on a different character from what was currently selected
-        if (blockWhileFieldEditing()) {
-            return true;
-        }
         if (is_send_press) {
             toastr.info(t`Please wait until the current generation finishes before switching characters.`, t`Generation in progress...`);
             return true;
@@ -1638,15 +1354,10 @@ export async function selectCharacterByAvatar(
         await clearChat({ clearData: true });
         cancelTtsPlay();
         this_edit_mes_id = undefined;
-        selected_button = 'character_edit';
         setCharacterId(entity);
         setChatMetadata({});
         _resetMetadataSaveSnapshot();
         await openCharacterConversation({ opened });
-    } else {
-        //if clicked on character that was already selected
-        switchMenu && (selected_button = 'character_edit');
-        select_selected_character(avatar, { switchMenu });
     }
     return true;
 }
@@ -4143,15 +3854,6 @@ export function resetChatState() {
     _resetMetadataSaveSnapshot();
 }
 
-/**
- *
- * @param {'characters' | 'character_edit' | 'create' | 'group_edit' | 'group_create'} value
- */
-export function setMenuType(value) {
-    menu_type = value;
-    // Allow custom CSS to see which menu type is active
-    document.getElementById('char-info-panel').dataset.menuType = menu_type;
-}
 
 export function setCharacterName(value) {
     name2 = value;
@@ -4178,30 +3880,6 @@ export function setSendButtonState(value) {
     is_send_press = value;
 }
 
-/**
- * Replaces the character info heading with an input: Enter or blur calls renameCharacter(), Escape cancels.
- */
-function beginInlineCharacterRename() {
-    if (getSelectionState().type !== 'character' || blockWhileFieldEditing()) return;
-    const heading = $('#rm_button_selected_ch h2');
-    if (heading.find('input').length) return;
-    const current = getCurrentCharacter().name;
-    const input = $('<input type="text" class="text_pole character_rename_input" autocomplete="off">').val(current);
-    input.attr('aria-label', t`Character name`);
-    heading.empty().append(input);
-    input.trigger('focus').trigger('select');
-    let done = false;
-    const finish = async (/** @type {boolean} */ rename) => {
-        if (done) return;
-        done = true;
-        const value = String(input.val() ?? '').trim();
-        heading.text(current);
-        if (rename && value && value !== current) await renameCharacter(value);
-    };
-    attachActions(input.get(0), { confirm: () => void finish(true), cancel: () => void finish(false) });
-    input.on('blur', () => void finish(true));
-    input.on('click dblclick mousedown', event => event.stopPropagation());
-}
 
 /**
  * @param {Character | undefined} character
@@ -4291,9 +3969,6 @@ export async function replaceCharacter(character) {
  */
 
 export async function renameCharacter(name = null, { silent = false, renameChats = null, character: chosen = null } = {}) {
-    if (chosen === null && blockWhileFieldEditing()) {
-        return false;
-    }
     if (!name && silent) {
         toastr.warning(t`No character name provided.`, t`Rename Character`);
         return false;
@@ -4330,9 +4005,6 @@ export async function renameCharacter(name = null, { silent = false, renameChats
         if (!character) throw new Error('Newly renamed character was lost?');
         if (getSelectionState().type === 'character' && getCurrentCharacter()?.id === id) {
             setCharacterName(character.name);
-            drawName($('#rm_button_selected_ch').children('h2'), character.id, character.name);
-            $('#character_name_pole').val(characterFormValue(character, '#character_name_pole'));
-            $('#chat_import_character_name').val(character.name);
             macroScopesChanged();
             if (renamePastChats) await showOpenLineAgain();
         }
@@ -4350,28 +4022,6 @@ export async function renameCharacter(name = null, { silent = false, renameChats
     return true;
 }
 
-/**
- * Uploads the input's avatar file uncropped; in the create form, only previews it.
- * @param {HTMLInputElement} input - The input element containing the avatar file.
- * @returns {Promise<void>}
- */
-async function read_avatar_load(input) {
-    if (input.files && input.files[0]) {
-        if (selected_button == 'create') {
-            create_save.avatar = input.files;
-        }
-
-        const file = input.files[0];
-        if (menu_type == 'create') {
-            $('#avatar_load_preview').attr('src', await getBase64Async(file));
-            return;
-        }
-
-        const avatarKey = getEditorCharacterId();
-        if (!await uploadCharacterAvatar(avatarKey, file)) return;
-        $('#avatar_remove_button').toggle(Boolean(charactersStore.get(avatarKey)?.thumbnail));
-    }
-}
 
 /**
  * Saves `file` as the avatar, uncropped, and swaps every `<img>` showing the old thumbnail.
@@ -4391,10 +4041,10 @@ export async function uploadCharacterAvatar(id, file) {
 const characterImage = id => `/characters/${encodeURIComponent(charactersStore.get(id)?.avatar ?? '')}`;
 
 /**
- * @param {string} [id] of a cached character; defaults to the editor's
+ * @param {string} id of a cached character
  */
-export async function removeCharacterAvatar(id = getEditorCharacterId()) {
-    if ((id === getEditorCharacterId() && menu_type == 'create') || !charactersStore.get(id)?.thumbnail) return;
+export async function removeCharacterAvatar(id) {
+    if (!charactersStore.get(id)?.thumbnail) return;
     const confirmed = await Popup.show.confirm(t`Remove the character's avatar?`, t`It will show the default image until you upload a new one.`);
     if (!confirmed) return;
     const before = characterThumbnail(id);
@@ -4411,15 +4061,14 @@ export async function removeCharacterAvatar(id = getEditorCharacterId()) {
     await characterSaved(charactersStore.get(id));
     await fetch(characterImage(id), { method: 'GET', cache: 'reload' });
     replaceDisplayedImage(before, characterThumbnail(id));
-    if (getEditorCharacterId() === id) $('#avatar_remove_button').toggle(Boolean(charactersStore.get(id)?.thumbnail));
 }
 
 /**
- * @param {string} [id] of a cached character; defaults to the editor's
+ * @param {string} id of a cached character
  */
-export async function adjustCharacterCrop(id = getEditorCharacterId()) {
+export async function adjustCharacterCrop(id) {
     const character = charactersStore.get(id);
-    if ((id === getEditorCharacterId() && menu_type == 'create') || !character) return;
+    if (!character) return;
     const chosen = await adjustCrop(characterImage(id), character.data?.extensions?.avatar_crop ?? null);
     if (!chosen) return;
     const before = characterThumbnail(id);
@@ -4638,7 +4287,6 @@ export function takeOpenedChat(body, openedChat) {
     chatBoxLeft(openedChat.left);
     arriveChatBox(chatBoxChatOf(body), openedChat.draft);
     if (openedChat.group) cacheGroup(openedChat.group);
-    if (body.avatar_url) takeSelectedGreeting(String(body.avatar_url), openedChat.greeting_selected ?? null);
     takeChatOpenParts(openedChat.parts);
     if (openedChat.nameStyles) setNameStyles(CHAT_NAME_STYLES, openedChat.nameStyles);
     takeMacroValues(body.group_id ? { group_id: body.group_id } : { avatar_url: body.avatar_url }, openedChat.macro_values);
@@ -4698,7 +4346,6 @@ async function getChatResult({ firstMessage = null } = {}) {
     name2 = character.name;
     await takeFirstMessage({ avatar_url: character.avatar }, firstMessage, { render: false });
     await printMessages();
-    select_selected_character(character.avatar);
 
     await eventSource.emit(event_types.CHAT_CHANGED);
 
@@ -4795,7 +4442,6 @@ function changeMainAPI(api = main_api) {
     $('body').toggleClass('chat-completion-selected', selectedVal === 'openai');
 
     setMainApi(selectedVal);
-    markCharacterEditorCountsStale();
 }
 
 async function doOnboarding() {
@@ -4892,7 +4538,6 @@ async function applySettings(data, initLoaderHandle = null, onStageChange = null
 
         accountStorage.init(settings?.accountStorage);
         takeViewState(data.view);
-        showCharInfoTab();
         await setUserControls(data.enable_accounts);
         setRequestCompressionConfig(data.request_compression);
 
@@ -4951,8 +4596,6 @@ async function applySettings(data, initLoaderHandle = null, onStageChange = null
         setActiveCharacterAndGroupFromSettings(settings.active_character, settings.active_group);
 
         takeCharLore(settings.world_info_settings ?? settings);
-
-        selected_button = settings.selected_button;
 
         initMacroTooltips();
         setCharacterAvatarUrl(avatar => characterThumbnail(avatar));
@@ -5255,7 +4898,6 @@ export async function noteSettingsChangesSaved(saveReceipt, sent) {
         knownServerSettingsHash = saveReceipt.settingsHash;
     }
     takeTextCounts(saveReceipt.text_counts);
-    takeCardCounts(saveReceipt.card_token_counts);
     await eventSource.emit(event_types.SETTINGS_UPDATED);
 }
 
@@ -5349,7 +4991,6 @@ async function performSave({ full }) {
                 knownServerSettingsHash = saveResponse.settingsHash;
             }
             takeTextCounts(saveResponse.text_counts);
-            takeCardCounts(saveResponse.card_token_counts);
             await eventSource.emit(event_types.SETTINGS_UPDATED);
         } catch (error) {
             console.error('Error saving settings:', error);
@@ -5579,10 +5220,6 @@ export async function messageEdit(editMessageId, selection) {
     const messageElement = chatElement.find(`.mes[mesid="${editMessageId}"]`);
     if (messageElement.length === 0) {
         console.warn(`Message element with id ${editMessageId} not found in DOM.`);
-        return;
-    }
-
-    if (blockWhileFieldEditing()) {
         return;
     }
 
@@ -5986,7 +5623,6 @@ function onDrawersChanged() {
 }
 
 function onDrawerVisibilityChanged() {
-    onCharacterEditorMaybeVisible();
     onCharacterListsMaybeVisible();
 }
 
@@ -6051,65 +5687,6 @@ function closeOtherDrawers(content) {
     return closed;
 }
 
-/**
- * @param {Element} content
- */
-function bringOpenDrawerForward(content) {
-    closeOtherDrawers(content);
-    frontDrawer(content.id);
-}
-
-function ensureDrawerOpen(drawerId) {
-    const drawer = document.getElementById(drawerId);
-    const content = drawer?.querySelector('.drawer-content');
-    if (!content) return;
-    if (content.classList.contains('openDrawer')) {
-        bringOpenDrawerForward(content);
-        return;
-    }
-    closeOtherDrawers(content);
-    content.classList.replace('closedDrawer', 'openDrawer');
-    drawer.querySelector('.drawer-icon')?.classList.replace('closedIcon', 'openIcon');
-    frontDrawer(content.id);
-}
-
-/**
- * @param {string} selectedMenuId
- */
-export function selectRightMenuWithAnimation(selectedMenuId) {
-    const displayModes = {
-        'rm_group_chats_block': 'flex',
-    };
-    const normalizedId = selectedMenuId ? selectedMenuId.replace('#', '') : null;
-    $('#result_info').toggle(normalizedId === 'rm_ch_create_block');
-    const targetMenu = normalizedId ? document.getElementById(normalizedId) : null;
-    const targetPanel = targetMenu?.closest('#char-info-panel');
-    if (targetPanel) {
-        targetPanel.setAttribute('data-active-menu', normalizedId || '');
-    }
-    const charInfoMenus = ['rm_ch_create_block', 'rm_group_chats_block'];
-    if (charInfoMenus.includes(normalizedId)) {
-        ensureDrawerOpen('charInfoHolder');
-    }
-    const panelSelector = targetPanel ? '#char-info-panel .right_menu' : null;
-    panelSelector && document.querySelectorAll(panelSelector).forEach((menu) => {
-        $(menu).css('display', 'none');
-
-        if (normalizedId && normalizedId === menu.id) {
-            openRightMenu(normalizedId);
-            const mode = displayModes[menu.id] ?? 'block';
-            $(menu).css('display', mode);
-            $(menu).css('opacity', 0.0);
-            $(menu).transition({
-                opacity: 1.0,
-                duration: animation_duration,
-                easing: animation_easing,
-                complete: function () { },
-            });
-        }
-    });
-    onCharacterEditorMaybeVisible();
-}
 
 export function select_rm_info(type, charId, previousCharId = null) {
     if (!type) {
@@ -6134,163 +5711,6 @@ export function select_rm_info(type, charId, previousCharId = null) {
     }
 }
 
-/**
- * Selects the right menu for displaying the character editor.
- * @param {string} avatar The character's avatar
- * @param {object} [param1] Options for the switch
- * @param {boolean} [param1.switchMenu=true] Whether to switch the menu
- */
-export function select_selected_character(avatar, { switchMenu = true } = {}) {
-    const character = charactersStore.get(avatar);
-    if (character == null) {
-        throw new TypeError(`select_selected_character: no character found for ${JSON.stringify(avatar)}`);
-    }
-    select_rm_create({ switchMenu, show: false, resetTags: false });
-    selectCharacterTags(character.avatar);
-    switchMenu && setMenuType('character_edit');
-    $('#delete_button').css('display', 'flex');
-    $('#export_button').css('display', 'flex');
-
-    //create text poles
-    $('#rm_button_back').css('display', 'none');
-    $('#create_button').attr('value', 'Save');              // what is the use case for this?
-    $('#dupe_button').show();
-    $('#avatar_crop_button').show();
-    $('#avatar_remove_button').toggle(Boolean(character.thumbnail));
-    $('#create_button_label').css('display', 'none');
-    $('#char_connections_button').show();
-
-    // Don't update the navbar name if we're peeking the group member defs
-    if (!selected_group) {
-        drawName($('#rm_button_selected_ch').children('h2'), character.thing, character.name);
-    }
-
-    $('#add_avatar_button').val('');
-    $('#avatar_url_pole').val(character.avatar);
-
-    $('#character_name_pole').val(characterFormValue(character, '#character_name_pole'));
-    setFieldValue('description_textarea', characterFormValue(character, '#description_textarea'));
-    $('#character_world').val(characterFormValue(character, '#character_world'));
-    setFieldValue('creator_notes_textarea', characterFormValue(character, '#creator_notes_textarea'));
-    $('#character_version_textarea').val(characterFormValue(character, '#character_version_textarea'));
-    setFieldValue('system_prompt_textarea', characterFormValue(character, '#system_prompt_textarea'));
-    setFieldValue('post_history_instructions_textarea', characterFormValue(character, '#post_history_instructions_textarea'));
-    $('#creator_textarea').val(characterFormValue(character, '#creator_textarea'));
-    $('#character_version_textarea').val(characterFormValue(character, '#character_version_textarea'));
-    setFieldValue('personality_textarea', characterFormValue(character, '#personality_textarea'));
-    setGreetingPagerGreetings(character.avatar, pagerCardOf(character));
-    setFieldValue('scenario_pole', characterFormValue(character, '#scenario_pole'));
-    setFieldValue('depth_prompt_prompt', characterFormValue(character, '#depth_prompt_prompt'));
-    $('#depth_prompt_depth').val(characterFormValue(character, '#depth_prompt_depth'));
-    $('#depth_prompt_role').val(characterFormValue(character, '#depth_prompt_role'));
-    $('#talkativeness_slider').val(characterFormValue(character, '#talkativeness_slider'));
-    setFieldValue('mes_example_textarea', characterFormValue(character, '#mes_example_textarea'));
-    refreshCharInfoTabDimming();
-    $('#avatar_url_pole').val(character.avatar);
-    $('#chat_import_avatar_url').val(character.avatar);
-    $('#chat_import_character_name').val(character.name);
-    $('#character_book_json').val(characterFormValue(character, '#character_book_json'));
-
-    updateFavButtonState(normalizeFav(character.fav));
-
-    const avatarUrl = characterThumbnail(character);
-    $('#avatar_load_preview').attr('src', avatarUrl);
-    setGreetingsButton(character?.avatar ?? null);
-    $('#set_character_world').data('avatar', character?.avatar ?? null);
-    setWorldInfoButtonClass(avatar);
-
-    $('#name_div').removeClass('displayBlock');
-    $('#name_div').addClass('displayNone');
-
-    $('#form_create').attr('actiontype', 'editcharacter');
-
-    snapshotLoadedCharacterFieldHashes(character);
-    $('#creators_note_styles_button').show();
-
-    // Update some stuff about the char management dropdown
-    $('#char-management-dropdown option').not('[value="default"]').prop('disabled', false);
-    $('#character_source').attr('disabled', !getCharacterSource(character) ? '' : null);
-
-    switchMenu && selectRightMenuWithAnimation('rm_ch_create_block');
-
-    eventSource.emit(event_types.CHARACTER_EDITOR_OPENED);
-}
-
-/**
- * Selects the right menu for creating a new character.
- * @param {object} [options] Options for the switch
- * @param {boolean} [options.switchMenu=true] Whether to switch the menu
- * @param {boolean} [options.show=true] false when the caller fills and shows the editor itself
- * @param {boolean} [options.resetTags=true] false keeps the tags already selected
- */
-function select_rm_create({ switchMenu = true, show = true, resetTags = true } = {}) {
-    if (resetTags) selectCharacterTags(null, true);
-    void flushCharacterFieldSaves();
-    switchMenu && setMenuType('create');
-
-    //console.log('select_rm_Create() -- selected button: '+selected_button);
-    if (selected_button == 'create' && create_save.avatar) {
-        const addAvatarInput = /** @type {HTMLInputElement} */ ($('#add_avatar_button').get(0));
-        addAvatarInput.files = create_save.avatar;
-        read_avatar_load(addAvatarInput);
-    }
-
-    switchMenu && show && selectRightMenuWithAnimation('rm_ch_create_block');
-
-    $('#delete_button_div').css('display', 'none');
-    $('#delete_button').css('display', 'none');
-    $('#export_button').css('display', 'none');
-    $('#create_button_label').css('display', '');
-    $('#create_button').attr('value', 'Create');
-    $('#dupe_button').hide();
-    $('#avatar_crop_button').hide();
-    $('#avatar_remove_button').hide();
-    $('#char_connections_button').hide();
-
-    //create text poles
-    $('#rm_button_back').css('display', '');
-    $('#character_name_pole').val(create_save.name);
-    setFieldValue('description_textarea', create_save.description);
-    $('#character_world').val(create_save.world);
-    setFieldValue('creator_notes_textarea', create_save.creator_notes);
-    setFieldValue('post_history_instructions_textarea', create_save.post_history_instructions);
-    setFieldValue('system_prompt_textarea', create_save.system_prompt);
-    $('#creator_textarea').val(create_save.creator);
-    $('#character_version_textarea').val(create_save.character_version);
-    setFieldValue('personality_textarea', create_save.personality);
-    if (show) {
-        const greetingModel = cardToGreetingsModel({ first_mes: create_save.first_message, data: { alternate_greetings: create_save.alternate_greetings, extensions: create_save.extensions } });
-        setGreetingPagerGreetings(null, unsavedPagerCard(greetingModel.greetings, greetingModel.defaultIndex));
-    }
-    $('#talkativeness_slider').val(create_save.talkativeness);
-    setFieldValue('scenario_pole', create_save.scenario);
-    setFieldValue('depth_prompt_prompt', create_save.depth_prompt_prompt);
-    $('#depth_prompt_depth').val(create_save.depth_prompt_depth);
-    $('#depth_prompt_role').val(create_save.depth_prompt_role);
-    setFieldValue('mes_example_textarea', create_save.mes_example);
-    refreshCharInfoTabDimming();
-    autosizeTextareas(document.getElementById('form_create'));
-    $('#character_book_json').val('');
-    $('#avatar_div').css('display', 'flex');
-    $('#avatar_load_preview').attr('src', default_avatar);
-    $('#name_div').removeClass('displayNone');
-    $('#name_div').addClass('displayBlock');
-    setGreetingsButton(null);
-    $('#set_character_world').data('avatar', null);
-    updateCharacterWorldButton();
-    updateFavButtonState(false);
-
-    $('#form_create').attr('actiontype', 'createcharacter');
-    _loadedCharacterFieldHashes.clear();
-    _loadedCharacterFieldHashesId = null;
-    $('#creators_note_styles_button').hide();
-    $('#char-management-dropdown option').not('[value="default"], #set_character_world').prop('disabled', true);
-}
-
-function select_rm_characters() {
-    setMenuType('characters');
-    void showCharactersPage();
-}
 
 /**
  * Adds or updates the metadata for the currently active chat.
@@ -6304,44 +5724,6 @@ export function updateChatMetadata(newValues, reset) {
     }
 }
 
-
-/**
- * Updates the state of the favorite button based on the provided state.
- * @param {boolean} state Whether the favorite button should be on or off.
- */
-function updateFavButtonState(state) {
-    // Update global state of the flag
-    // TODO: This is bad and needs to be refactored.
-    fav_ch_checked = state;
-    $('#fav_checkbox').prop('checked', state);
-    $('#favorite_button').toggleClass('fav_on', state);
-    $('#favorite_button').toggleClass('fav_off', !state);
-}
-
-export async function setCharacterSettingsOverrides() {
-    const selection = getSelectionState();
-    if (selection.type !== 'group' && (selection.type !== 'character' || !getCurrentCharacter())) {
-        console.warn('setCharacterSettingsOverrides() -- no selected group or character');
-        return;
-    }
-
-    const metadata = chat_metadata;
-    const initial = {
-        scenario: metadata.scenario || '', examples: metadata.mes_example || '', system_prompt: metadata.system_prompt || '',
-    };
-    const scope = openChatMacroScope();
-    const placeholders = { scenario: t`Type Scenario here...`, examples: t`Type Example Messages here...`, system_prompt: t`Type System Prompt here...` };
-    const changes = await newUi().chatOverrides(initial, Boolean(selected_group), (field, expanded) => promptTextPorts({
-        scope: () => scope, placeholder: placeholders[field], editorClass: expanded
-            ? 'expanded_editor_text macro_preview_content mes_text' : 'text_box_editor macro_preview_content mes_text',
-    }));
-    if (!changes || chat_metadata !== metadata) return;
-    if (Object.keys(initial).every(key => initial[key] === changes[key])) return;
-    metadata.scenario = changes.scenario;
-    metadata.mes_example = changes.examples;
-    metadata.system_prompt = changes.system_prompt;
-    await saveMetadata();
-}
 
 /**
  * Update the swipe counter for mesId.
@@ -6731,120 +6113,12 @@ export function cancelTtsPlay() {
     }
 }
 
-async function openCharacterWorldPopup() {
-    const avatar = $('#set_character_world').data('avatar');
-    if (menu_type != 'create' && avatar === undefined) {
-        console.error('Does not have an Id for this character in world select menu.');
-        return;
-    }
-
-    const worldCharacter = charactersStore.get(avatar);
-
-    // TODO: Maybe make this utility function not use the window context?
-    const fileName = worldCharacter ? characterBasename(worldCharacter.avatar) : undefined;
-    const charName = (menu_type == 'create' ? create_save.name : worldCharacter?.data?.name) || 'Nameless';
-    const worldId = (menu_type == 'create' ? create_save.world : worldCharacter?.data?.extensions?.world) || '';
-    const linksEmbeddedBook = menu_type != 'create' && getCharacterWorldLink(worldCharacter) === character_world_link.EMBEDDED;
-    const embeddedBookValue = 'embedded';
-    const names = worldNames();
-    const linksUnlistedName = worldId !== '' && !linksEmbeddedBook && !names.includes(worldId);
-    const unlistedNameValue = 'unlisted';
-    const template = $('#character_world_template .character_world').clone();
-    drawName(template.find('.character_name'), menu_type == 'create' ? undefined : worldCharacter?.id, charName);
-
-    // --- Event Handlers ---
-    async function handlePrimaryWorldSelect() {
-        const selectedValue = $(this).val();
-        if ((linksEmbeddedBook && selectedValue === embeddedBookValue) || (linksUnlistedName && selectedValue === unlistedNameValue)) {
-            await charUpdatePrimaryWorld(worldId);
-            return;
-        }
-        const worldIndex = selectedValue !== '' ? Number(selectedValue) : NaN;
-        const name = !isNaN(worldIndex) ? names[worldIndex] : '';
-        await charUpdatePrimaryWorld(name);
-    }
-
-    function handleExtrasWorldSelect(evt) {
-        const el = evt?.currentTarget ?? this;
-        const selectedValues = $(el).val();
-        const selected = Array.isArray(selectedValues) ? selectedValues : [];
-        const nextList = selected.map(i => names[i]).filter(Boolean);
-        charSetAuxWorlds(worldCharacter, nextList);
-    }
-
-    // --- Populate Dropdowns ---
-    // Append to primary dropdown.
-    const primarySelect = template.find('.character_world_info_selector');
-    if (linksEmbeddedBook) {
-        primarySelect.append(new Option(t`${worldId} (Embedded Lore)`, embeddedBookValue, true, true));
-    }
-    if (linksUnlistedName) {
-        const label = worldCharacter?.shallow === true ? worldId : t`${worldId} (not found)`;
-        primarySelect.append(new Option(label, unlistedNameValue, true, true));
-    }
-    names.forEach((item, i) => {
-        primarySelect.append(new Option(item, String(i), item === worldId, item === worldId));
-    });
-
-    // Append to extras dropdown.
-    const extrasSelect = template.find('.character_extra_world_info_selector');
-    const extraBooks = menu_type == 'create' ? create_save.extra_books : extraBooksOf(fileName);
-    names.forEach((item, i) => {
-        const array = extraBooks;
-        const isSelected = !!array?.includes(item);
-        extrasSelect.append(new Option(item, String(i), isSelected, isSelected));
-    });
-
-    const popup = new Popup(template, POPUP_TYPE.TEXT, '', {
-        onOpen: function (popup) {
-            const popupDialog = $(popup.dlg);
-
-            primarySelect.on('change', handlePrimaryWorldSelect);
-            extrasSelect.on('change', handleExtrasWorldSelect);
-
-            if (!isMobile()) {
-                extrasSelect.select2({
-                    width: '100%',
-                    placeholder: t`No auxiliary Lorebooks set. Click here to select.`,
-                    allowClear: true,
-                    closeOnSelect: false,
-                    dropdownParent: popupDialog,
-                });
-            }
-        },
-    });
-
-    await popup.show();
-}
 
 const GREETING_DEFAULT_POSITION_KEY = 'greeting_default_position';
 
-/** @typedef {{greetings: string[], defaultIndex: number|null}} GreetingsModel */
 
 /**
- * @param {{first_mes?: string, data?: {alternate_greetings?: string[], extensions?: Record<string, any>}}} card
- * @returns {GreetingsModel}
- */
-export function cardToGreetingsModel(card) {
-    const firstMes = card?.first_mes ?? '';
-    const altGreetings = Array.isArray(card?.data?.alternate_greetings) ? card.data.alternate_greetings : [];
-
-    if (firstMes === '') {
-        return { greetings: altGreetings.slice(), defaultIndex: null };
-    }
-
-    const recordedPosition = card?.data?.extensions?.[GREETING_DEFAULT_POSITION_KEY];
-    if (Number.isInteger(recordedPosition) && recordedPosition >= 0 && recordedPosition <= altGreetings.length) {
-        const greetings = altGreetings.slice();
-        greetings.splice(recordedPosition, 0, firstMes);
-        return { greetings, defaultIndex: recordedPosition };
-    }
-
-    return { greetings: [firstMes, ...altGreetings], defaultIndex: 0 };
-}
-
-/**
- * @param {GreetingsModel} model
+ * @param {import('../src/greeting-list.js').GreetingsModel} model
  * @returns {{firstMes: string, alternateGreetings: string[], greetingDefaultPosition: number|null}}
  */
 function greetingsModelToCardFields({ greetings, defaultIndex }) {
@@ -6865,52 +6139,6 @@ function hashGreetingText(text) {
     return getStringHash(JSON.stringify(text));
 }
 
-/**
- * @typedef {object} GreetingOpResult
- * @property {true} ok
- * @property {string[]} greetings
- * @property {number[]} ids `ids[k]` is the id of `greetings[k]`
- * @property {number[]} hashes
- * @property {number|null} defaultPosition
- * @property {number} [id] id of the greeting the operation added or changed
- * @property {string} [baseRevision]
- * @property {string} [revision]
- * @property {{ id: number, text: string, hash: number }} [edit]
- * @property {any} firstMessage the response; carries the tree's first-message state when the server sent it
- */
-
-/**
- * @param {string} opName
- * @param {object} body
- * @returns {Promise<GreetingOpResult|{ok: false, status?: number, reason?: string, same?: { position: number, id: number, snapshot?: any }}>}
- */
-async function postGreetingOp(opName, body) {
-    try {
-        const response = await fetch(`/api/characters/greetings/${opName}`, {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify(body),
-        });
-        let payload = null;
-        try { payload = await response.json(); } catch { /* no body, or not JSON */ }
-        if (response.ok && payload?.ok) {
-            takeCardCounts(payload.card_token_counts);
-            const snapshot = (payload.edit || payload.delta) ? await greetingEditSnapshot(body.avatar_url, payload) : payload;
-            return { ok: true, greetings: snapshot.greetings, ids: snapshot.ids, hashes: snapshot.hashes, defaultPosition: snapshot.default_position, id: payload.edit?.id ?? payload.id, revision: snapshot.revision, baseRevision: snapshot.delta ? payload.base_revision : undefined, edit: payload.edit, firstMessage: snapshot.first_message_state ?? payload };
-        }
-        let same;
-        if (Number.isInteger(payload?.same_id)) {
-            const card = charactersStore.get(body.avatar_url)?.card_greetings;
-            const snapshot = payload.revision && card?.revision !== payload.revision ? await readGreetingSnapshot(body.avatar_url) : null;
-            const position = payload.same_position ?? (snapshot?.ids ?? card?.ids ?? []).indexOf(payload.same_id);
-            same = { position, id: payload.same_id, snapshot };
-        }
-        return { ok: false, status: response.status, reason: payload?.reason, same };
-    } catch (error) {
-        console.error(`Greeting op "${opName}" request failed`, error);
-        return { ok: false, reason: 'network error' };
-    }
-}
 
 /** @param {string} avatar @param {any} payload */
 async function greetingEditSnapshot(avatar, payload) {
@@ -6978,6 +6206,20 @@ function applyGreetingsModelToCharacter(character, model) {
 }
 
 /**
+ * @typedef {object} GreetingOpResult
+ * @property {true} ok
+ * @property {string[]} greetings
+ * @property {number[]} ids `ids[k]` is the id of `greetings[k]`
+ * @property {number[]} hashes
+ * @property {number|null} defaultPosition
+ * @property {number} [id] id of the greeting the operation added or changed
+ * @property {string} [baseRevision]
+ * @property {string} [revision]
+ * @property {{ id: number, text: string, hash: number }} [edit]
+ * @property {any} firstMessage the response; carries the tree's first-message state when the server sent it
+ */
+
+/**
  * @param {object} character
  * @param {GreetingOpResult} result
  */
@@ -6988,16 +6230,11 @@ async function applyGreetingOpSuccess(character, result) {
     }
     if (result.baseRevision && character.card_revision === result.baseRevision) character.card_revision = result.revision;
     if (result.edit) {
-        keepCardCountsBeforeGreetingEdit(character.avatar);
         const before = character.card_greetings?.texts[character.card_greetings.ids.indexOf(result.edit.id)];
         if (before !== undefined && Number.isFinite(character.data_size)) character.data_size += result.edit.text.length - before.length;
     }
     applyGreetingsModelToCharacter(character, { greetings: result.greetings, defaultIndex: result.defaultPosition });
     character.card_greetings = { ids: result.ids.slice(), texts: result.greetings.slice(), default_index: result.defaultPosition, revision: result.revision, hashes: result.hashes.slice() };
-    if (greetingPagerState.owner === character.avatar) {
-        setGreetingPagerGreetings(character.avatar, { greetings: result.greetings, ids: result.ids, defaultIndex: result.defaultPosition, hashes: result.hashes });
-        if (!greetingPagerEdit) keepSelectedGreeting();
-    }
     run.character = character;
     if (result.firstMessage?.greeting_edit) {
         if (!await takeGreetingFirstMessageEdit(result.firstMessage.greeting_edit)) {
@@ -7009,7 +6246,7 @@ async function applyGreetingOpSuccess(character, result) {
     if (result.edit) void fetch('/api/characters/greetings/count', {
         method: 'POST', headers: getRequestHeaders(),
         body: JSON.stringify({ avatar_url: character.avatar, greeting_id: result.edit.id, expected_hash: result.edit.hash, first_message_owner: currentChatOwner() }),
-    }).then(response => response.ok ? response.json() : null).then(greetingCount => { takeGreetingTokenCount(greetingCount); takeMessageCounts(greetingCount?.message_counts); }).catch(error => console.warn('applyGreetingOpSuccess: greeting count failed:', error));
+    }).then(response => response.ok ? response.json() : null).then(greetingCount => takeMessageCounts(greetingCount?.message_counts)).catch(error => console.warn('applyGreetingOpSuccess: greeting count failed:', error));
     refreshFirstMessageActions(chatElement.children('.mes[mesid="0"]'), 0);
 }
 
@@ -7081,209 +6318,6 @@ function queueGreetingSave(avatar, save) {
     return run.then(result => fired.then(() => result), error => fired.then(() => { throw error; }));
 }
 
-/**
- * Greeting pager model. `ids[k]` is the card id of `greetings[k]`, undefined while unsaved (create form, or a greeting
- * being added); `hashes[k]` hashes its saved text.
- */
-const greetingPagerState = {
-    /** @type {string|null} */
-    owner: null,
-    greetings: [''],
-    /** @type {(number|undefined)[]} */
-    ids: [undefined],
-    /** @type {boolean[]} */
-    defaults: [true],
-    /** @type {number[]} */
-    hashes: [],
-    committed: [false],
-    index: 0,
-};
-
-/**
- * @typedef {object} PagerCard
- * @property {string[]} greetings
- * @property {(number|undefined)[]} ids
- * @property {number|null} defaultIndex
- * @property {number[]} hashes
- */
-
-/**
- * @param {{ avatar: string, card_greetings?: { ids: number[], texts: string[], default_index: number|null } }} character
- *   full (non-shallow) character from the server
- * @returns {PagerCard}
- */
-function pagerCardOf(character) {
-    const card = character.card_greetings;
-    if (!card || !Array.isArray(card.ids) || !Array.isArray(card.texts) || card.ids.length !== card.texts.length) {
-        throw new TypeError(`pagerCardOf: ${character.avatar} has no card_greetings`);
-    }
-    return { greetings: card.texts, ids: card.ids, defaultIndex: card.default_index ?? null, hashes: card.texts.map(hashGreetingText) };
-}
-
-/**
- * @param {string[]} greetings
- * @param {number|null} defaultIndex
- * @returns {PagerCard} for the create form, whose greetings have no ids yet
- */
-function unsavedPagerCard(greetings, defaultIndex) {
-    return { greetings, ids: greetings.map(() => undefined), defaultIndex, hashes: greetings.map(hashGreetingText) };
-}
-
-function pagerDefaultIndex() {
-    const at = greetingPagerState.defaults.indexOf(true);
-    return at < 0 ? null : at;
-}
-
-/**
- * @typedef {object} GreetingPagerEdit
- * @property {number} position pager index of the edited (or new) greeting
- * @property {number|undefined} id undefined until a new greeting is saved
- * @property {boolean} committed
- * @property {number|undefined} hash
- * @property {{owner: string|null, card: PagerCard}|null} pending
- */
-
-/** @type {GreetingPagerEdit|null} */
-let greetingPagerEdit = null;
-
-function beginGreetingPagerEdit() {
-    const { index, ids, committed, hashes } = greetingPagerState;
-    greetingPagerEdit = { position: index, id: ids[index], committed: committed[index] !== false, hash: hashes[index], pending: null };
-}
-
-function endGreetingPagerEdit() {
-    clearSameGreeting();
-    const edit = greetingPagerEdit;
-    greetingPagerEdit = null;
-    if (!edit) return;
-    if (!edit.pending) {
-        if (!edit.committed && greetingPagerState.greetings.length > 1 && String($('#greeting_field').val() ?? '') === '') {
-            dropUncommittedPagerSlot(edit.position);
-        }
-        return;
-    }
-    const { owner, card } = edit.pending;
-    setGreetingPagerGreetings(owner, card, {
-        owner: greetingPagerState.owner,
-        index: edit.position,
-        id: edit.committed ? edit.id : undefined,
-    });
-    keepSelectedGreeting();
-}
-
-/**
- * @param {number} position
- */
-function dropUncommittedPagerSlot(position) {
-    const { greetings, ids, committed, defaults } = greetingPagerState;
-    greetings.splice(position, 1);
-    ids.splice(position, 1);
-    committed.splice(position, 1);
-    defaults.splice(position, 1);
-    greetingPagerState.index = Math.min(greetingPagerState.index, greetings.length - 1);
-    if (menu_type === 'create') {
-        const fields = greetingsModelToCardFields({ greetings, defaultIndex: pagerDefaultIndex() });
-        create_save.first_message = fields.firstMes;
-        create_save.alternate_greetings = stripEmptyAlternateGreetings(fields.alternateGreetings, 'greeting pager slot dropped (create mode)');
-        if (!create_save.extensions) create_save.extensions = {};
-        create_save.extensions[GREETING_DEFAULT_POSITION_KEY] = fields.greetingDefaultPosition;
-    }
-    renderGreetingPager();
-    keepSelectedGreeting();
-}
-
-/**
- * @param {string|null} owner a character's avatar, or null for the create form
- * @param {PagerCard} card
- * @param {import('./scripts/greeting-pager-selection.js').GreetingSelection} [selected]
- */
-function setGreetingPagerGreetings(owner, card, selected) {
-    const { greetings, ids, defaultIndex, hashes } = card;
-    if (greetingPagerEdit) {
-        greetingPagerEdit.pending = { owner, card: { greetings: greetings.slice(), ids: ids.slice(), defaultIndex, hashes: hashes.slice() } };
-        return;
-    }
-    const { index } = greetingPagerState;
-    const selection = selected ?? pagerSelection({ owner: greetingPagerState.owner, index, id: greetingPagerState.ids[index] }, owner, owner === null ? undefined : selectedGreetings.get(owner));
-    greetingPagerState.owner = owner;
-    greetingPagerState.greetings = greetings.length > 0 ? greetings.slice() : [''];
-    greetingPagerState.ids = greetings.length > 0 ? ids.slice() : [undefined];
-    greetingPagerState.defaults = greetings.length > 0 ? greetings.map((_, i) => i === defaultIndex) : [true];
-    greetingPagerState.hashes = greetings.length > 0 ? hashes.slice() : [];
-    greetingPagerState.committed = greetings.length > 0 ? greetingPagerState.greetings.map(() => true) : [false];
-    greetingPagerState.index = selectedGreetingIndex(selection, owner, greetingPagerState.ids, greetingPagerState.greetings.length);
-    renderGreetingPager();
-}
-
-function renderGreetingPager() {
-    const { greetings, index } = greetingPagerState;
-    setFieldValue('greeting_field', greetings[index] ?? '');
-    autosizeTextareas(document.getElementById('greeting_field'));
-    $('.greeting-pager-input').attr('max', greetings.length).val(index + 1).css('--greeting-pager-digits', String(String(greetings.length).length));
-    $('.greeting-pager-total').text(`/${greetings.length}`);
-    $('.greeting-pager-delete').toggleClass('disabled', greetings.length === 1 && greetings[0] === '');
-    refreshUseInChat();
-    countCharTokensWhenVisible();
-}
-
-/**
- * Open chat the pager's selected greeting can be used in: the pager character's own chat, or a group chat it belongs to.
- * @returns {{ avatar_url: string } | { group_id: string } | null}
- */
-function chatForSelectedGreeting() {
-    const { owner, index, ids, hashes } = greetingPagerState;
-    if (owner === null || getCurrentCharacter()?.avatar !== owner || !Number.isInteger(ids[index]) || !Number.isFinite(hashes[index])) return null;
-    if (!selected_group) return { avatar_url: owner };
-    return groupsStore.get(selected_group)?.members?.includes(owner) ? { group_id: selected_group } : null;
-}
-
-function refreshUseInChat() {
-    const usable = chatForSelectedGreeting() !== null;
-    $('.greeting-pager-use').toggleClass('disabled', !usable).attr('aria-disabled', String(!usable));
-}
-
-async function useSelectedGreetingInChat() {
-    const owner = chatForSelectedGreeting();
-    if (owner === null || blockWhileFieldEditing()) return;
-    if (is_send_press) {
-        toastr.warning(t`Wait for the reply to finish first.`);
-        return;
-    }
-    const { index, ids, hashes } = greetingPagerState;
-    const avatar = /** @type {string} */ (greetingPagerState.owner);
-    let greetingSwitch = null;
-    try {
-        const response = await fetch('/api/chats/first-message/use-greeting', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ avatar_url: avatar, ...owner, greeting_id: ids[index], expected_hash: hashes[index], ...chatOpenAsk(owner) }),
-        });
-        greetingSwitch = response.ok ? await response.json() : null;
-    } catch (error) {
-        console.error('useSelectedGreetingInChat failed:', error);
-    }
-    if (!greetingSwitch?.opened) {
-        chatOpenRejected(owner);
-        toastr.error(t`The greeting could not be used in the chat. Reopen the character to see its current greetings.`, t`Greeting not used`);
-        return;
-    }
-    if ('group_id' in owner) {
-        if (selected_group !== owner.group_id) {
-            chatOpenRejected(owner);
-            return;
-        }
-        await showOpenedGroupChat(owner.group_id, takeOpenedChat(owner, greetingSwitch.opened));
-        return;
-    }
-    if (selected_group || getCurrentCharacter()?.avatar !== avatar) {
-        chatOpenRejected(owner);
-        return;
-    }
-    await clearChat({ clearData: true });
-    setChatMetadata({});
-    _resetMetadataSaveSnapshot();
-    await openCharacterConversation({ opened: takeOpenedChat(owner, greetingSwitch.opened) });
-}
 
 /**
  * The card greeting `chat[0]` came from, per the server's first-message state; null once the text differs from the
@@ -7332,232 +6366,6 @@ export async function showFirstMessageInCharacterInfo(mesId, event) {
     toastr.error(t`This opening's greeting could not be shown. It may have changed meanwhile.`, t`Greeting not shown`);
 }
 
-/**
- * @param {number} newIndex
- */
-function navigateGreetingPager(newIndex) {
-    const { greetings, index } = greetingPagerState;
-    greetings[index] = String($('#greeting_field').val());
-    const nextIndex = ((newIndex % greetings.length) + greetings.length) % greetings.length;
-    greetingPagerState.index = nextIndex;
-    renderGreetingPager();
-    keepSelectedGreeting();
-}
-
-/** Persists the pager's selected greeting via `/api/characters/greetings/select`. */
-function keepSelectedGreeting() {
-    const { owner, index, ids, hashes } = greetingPagerState;
-    const id = ids[index];
-    const hash = hashes[index];
-    if (owner === null || id === undefined || !Number.isFinite(hash) || selectedGreetings.get(owner)?.id === id) return;
-    selectedGreetings.set(owner, { id });
-    void fetch('/api/characters/greetings/select', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        keepalive: true,
-        body: JSON.stringify({ avatar_url: owner, greeting_id: id, expected_hash: hash, order: nextGreetingSelectionOrder() }),
-    }).then(response => {
-        if (!response.ok) console.warn('keepSelectedGreeting: /api/characters/greetings/select responded', response.status);
-    }, error => console.warn('keepSelectedGreeting: /api/characters/greetings/select failed:', error));
-}
-
-/** @type {Map<string, { id: number }>} */
-const selectedGreetings = new Map();
-
-let lastGreetingSelectionOrder = 0;
-
-/**
- * @returns {number} monotonic order for greeting selections, also across reloads (seeded from `Date.now()`); the
- *   server keeps the highest, whatever order requests arrive in
- */
-function nextGreetingSelectionOrder() {
-    lastGreetingSelectionOrder = Math.max(lastGreetingSelectionOrder + 1, Date.now());
-    return lastGreetingSelectionOrder;
-}
-
-/**
- * Shows the "Same as greeting N" note under the greeting field; the field stays open and unsaved.
- * @param {number} position card index of the duplicate
- * @param {number} [id] the duplicate's id; undefined on the create form
- * @param {any} [snapshot] current greeting list, when the duplicate was added in another session
- */
-function showSameGreeting(position, id, snapshot = null) {
-    const link = $('<a href="#" class="greeting_same_link"></a>').text(String(position + 1)).data({ position, id, snapshot });
-    $('#greeting_same_note').empty().append(document.createTextNode(`${t`Same as greeting`} `), link).removeClass('displayNone');
-}
-
-function clearSameGreeting() {
-    $('#greeting_same_note').empty().addClass('displayNone');
-}
-
-/**
- * @param {string} avatar
- * @param {{ id: number } | null} shown
- */
-function takeSelectedGreeting(avatar, greeting) {
-    if (greeting && Number.isInteger(greeting.id)) selectedGreetings.set(avatar, { id: greeting.id });
-    else selectedGreetings.delete(avatar);
-}
-
-/**
- * @param {string} avatar
- * @param {object} character
- * @param {number|undefined} id
- * @param {number|undefined} expectedHash
- * @param {string} text
- * @returns {Promise<{position: number, hash: number}|null>} the greeting's new pager index and saved hash
- */
-async function saveGreetingPagerEdit(avatar, character, id, expectedHash, text) {
-    if (id === undefined || !Number.isFinite(expectedHash)) return null;
-
-    const result = await postGreetingOp('edit', { avatar_url: avatar, greeting_id: id, expected_hash: expectedHash, text });
-    if (result.ok) {
-        await applyGreetingOpSuccess(character, result);
-        const landed = result.ids.indexOf(id);
-        return landed < 0 ? null : { position: landed, hash: result.hashes[landed] };
-    }
-    if (result.same !== undefined) {
-        showSameGreeting(result.same.position, result.same.id, result.same.snapshot);
-        return null;
-    }
-    console.error('Greeting save failed', { avatar, id, status: result.status, reason: result.reason });
-    if (result.status === 409) {
-        toastr.error(t`This character was changed in another session, so this greeting change was not saved. Reopen the character to see the current version.`, t`Greeting not saved`);
-        return null;
-    }
-    toastr.error(t`Failed to save the greeting. Your edit is still shown here, but it was not saved.`, t`Greeting not saved`);
-    return null;
-}
-
-/**
- * @param {string} value
- * @param {{ confirmed?: boolean }} [options]
- * @returns {Promise<boolean>}
- */
-async function commitGreetingFieldValue(value, { confirmed = false } = {}) {
-    const { index } = greetingPagerState;
-    if (menu_type === 'create') {
-        const same = value === '' ? -1 : greetingPagerState.greetings.findIndex((greeting, i) => i !== index && greeting === value);
-        if (same >= 0) {
-            showSameGreeting(same);
-            return false;
-        }
-        greetingPagerState.greetings[index] = value;
-        const fields = greetingsModelToCardFields({ greetings: greetingPagerState.greetings, defaultIndex: pagerDefaultIndex() });
-        create_save.first_message = fields.firstMes;
-        create_save.alternate_greetings = stripEmptyAlternateGreetings(fields.alternateGreetings, 'greeting pager create-mode input');
-        return true;
-    }
-    greetingPagerState.greetings[index] = value;
-    const avatar = $('.open_alternate_greetings').data('avatar');
-    const character = avatar ? charactersStore.get(avatar) : null;
-    if (!character) return false;
-    return await queueGreetingSave(avatar, async () => {
-        const edit = greetingPagerEdit;
-        const target = edit ?? { position: index, id: greetingPagerState.ids[index], committed: greetingPagerState.committed[index] !== false, hash: greetingPagerState.hashes[index] };
-        if (target.committed && value === '') {
-            if (!confirmed || !Number.isInteger(target.id) || !Number.isFinite(target.hash)) return false;
-            const removed = await postGreetingOp('delete', { avatar_url: avatar, greeting_id: target.id, expected_hash: target.hash });
-            if (removed.ok) {
-                await applyGreetingOpSuccess(character, removed);
-                if (edit && greetingPagerEdit === edit) {
-                    edit.committed = false;
-                    edit.id = undefined;
-                    edit.hash = undefined;
-                }
-                return true;
-            }
-            console.error('Greeting delete failed', { avatar, id: target.id, status: removed.status, reason: removed.reason });
-            toastr.error(removed.status === 409
-                ? t`This character was changed in another session, so the greeting was not deleted. Reopen the character to see the current version.`
-                : t`Failed to delete the greeting.`, t`Greeting not deleted`);
-            return false;
-        }
-        if (target.committed) {
-            const landed = await saveGreetingPagerEdit(avatar, character, target.id, target.hash, value);
-            if (!landed) return false;
-            if (edit && greetingPagerEdit === edit) {
-                edit.position = landed.position;
-                edit.hash = landed.hash;
-            }
-            return true;
-        }
-        if (value === '') return confirmed;
-        const expectedLength = greetingPagerState.hashes.length;
-        const result = await postGreetingOp('add', { avatar_url: avatar, position: target.position, expected_length: expectedLength, text: value });
-        if (result.ok) {
-            await applyGreetingOpSuccess(character, result);
-            const added = result.id === undefined ? -1 : result.ids.indexOf(result.id);
-            if (edit && greetingPagerEdit === edit && added >= 0) {
-                edit.committed = true;
-                edit.id = result.id;
-                edit.position = added;
-                edit.hash = result.hashes[added];
-            }
-            return true;
-        }
-        if (result.same !== undefined) {
-            showSameGreeting(result.same.position, result.same.id);
-            return false;
-        }
-        console.error('Greeting add failed', { avatar, position: target.position, status: result.status, reason: result.reason });
-        toastr.error(t`Failed to save the new greeting. It's still shown here - confirm it again to retry.`, t`Greeting not saved`);
-        return false;
-    });
-}
-
-async function deleteGreetingPagerGreeting() {
-    const { greetings, ids, committed, index, defaults, hashes } = greetingPagerState;
-    if (greetings.length === 1 && greetings[0] === '') return;
-    const id = ids[index];
-    const expectedHash = hashes[index];
-    if (committed[index] === false && menu_type !== 'create') {
-        dropUncommittedPagerSlot(index);
-        return;
-    }
-
-    const label = defaults[index] ? 'the default greeting' : 'this greeting';
-    const confirm = await callGenericPopup(t`Are you sure you want to delete ${label}?`, POPUP_TYPE.CONFIRM);
-    if (!confirm) return;
-
-    if (menu_type === 'create') {
-        const remaining = greetings.filter((_, i) => i !== index);
-        const kept = defaults.filter((_, i) => i !== index).indexOf(true);
-        const remainingDefault = kept < 0 ? null : kept;
-        const fields = greetingsModelToCardFields({ greetings: remaining, defaultIndex: remainingDefault });
-        create_save.first_message = fields.firstMes;
-        create_save.alternate_greetings = stripEmptyAlternateGreetings(fields.alternateGreetings, 'greeting pager delete (create mode)');
-        if (!create_save.extensions) create_save.extensions = {};
-        create_save.extensions[GREETING_DEFAULT_POSITION_KEY] = fields.greetingDefaultPosition;
-        setGreetingPagerGreetings(null, unsavedPagerCard(remaining, remainingDefault));
-        return;
-    }
-
-    const avatar = $('.open_alternate_greetings').data('avatar');
-    const character = avatar ? charactersStore.get(avatar) : null;
-    if (!character) return;
-    if (!Number.isInteger(id) || !Number.isFinite(expectedHash)) return;
-    await queueGreetingSave(avatar, async () => {
-        const result = await postGreetingOp('delete', { avatar_url: avatar, greeting_id: id, expected_hash: expectedHash });
-        if (result.ok) {
-            await applyGreetingOpSuccess(character, result);
-            return;
-        }
-        console.error('Greeting delete failed', { avatar, id, status: result.status, reason: result.reason });
-        toastr.error(result.status === 409
-            ? t`This character was changed in another session, so the greeting was not deleted. Reopen the character to see the current version.`
-            : t`Failed to delete the greeting.`, t`Greeting not deleted`);
-    });
-}
-
-/**
- * @param {string} value
- * @param {{ confirmed?: boolean }} [options]
- * @returns {Promise<boolean>}
- */
-export async function saveGreetingField(value, { confirmed = false } = {}) {
-    return await commitGreetingFieldValue(value, { confirmed });
-}
 
 /**
  * @param {string[]} alternateGreetings
@@ -7572,27 +6380,6 @@ function stripEmptyAlternateGreetings(alternateGreetings, context) {
     return filtered;
 }
 
-/**
- * @param {string|null} avatar
- */
-function setGreetingsButton(avatar) {
-    $('.open_alternate_greetings')
-        .data('avatar', avatar)
-        .toggleClass('disabled', !avatar)
-        .attr('aria-disabled', String(!avatar));
-}
-
-function openGreetingsList() {
-    if (blockWhileFieldEditing()) {
-        return;
-    }
-    const avatar = $('.open_alternate_greetings').data('avatar');
-    if (!avatar) {
-        toastr.info(t`The character isn't saved yet: its greetings are edited here, with the greeting field, until it is.`);
-        return;
-    }
-    newUi().swipes.openGreetings(avatar, charactersStore.get(avatar)?.name ?? '');
-}
 
 /**
  * @param {string} avatar
@@ -7613,46 +6400,6 @@ export function applyServerGreetings(avatar, card, firstMessage) {
     }));
 }
 
-/**
- * @param {string} [jsonData]
- * @returns {Promise<FormData>}
- */
-async function createSaveToFormData(jsonData) {
-    const formData = new FormData();
-    formData.set('ch_name', create_save.name);
-    formData.set('description', create_save.description);
-    formData.set('personality', create_save.personality);
-    formData.set('scenario', create_save.scenario);
-    formData.set('first_mes', create_save.first_message);
-    for (const value of stripEmptyAlternateGreetings(create_save.alternate_greetings, 'create character')) {
-        formData.append('alternate_greetings', value);
-    }
-    formData.set('mes_example', create_save.mes_example);
-    formData.set('creator_notes', create_save.creator_notes);
-    formData.set('system_prompt', create_save.system_prompt);
-    formData.set('post_history_instructions', create_save.post_history_instructions);
-    formData.set('creator', create_save.creator);
-    formData.set('character_version', create_save.character_version);
-    for (const tagId of characterTagIds()) {
-        if (tagId) formData.append('tag_ids', tagId);
-    }
-    formData.set('tag_uses', JSON.stringify(characterTagDraftSwitches()));
-    formData.set('talkativeness', String(create_save.talkativeness));
-    formData.set('world', create_save.world);
-    formData.set('depth_prompt_prompt', create_save.depth_prompt_prompt);
-    formData.set('depth_prompt_depth', String(create_save.depth_prompt_depth));
-    formData.set('depth_prompt_role', create_save.depth_prompt_role);
-    formData.set('fav', String(fav_ch_checked));
-    formData.set('extensions', JSON.stringify(create_save.extensions));
-    if (jsonData !== undefined) {
-        formData.set('json_data', jsonData);
-    }
-    const avatarFile = create_save.avatar?.[0];
-    if (avatarFile) {
-        formData.set('avatar', await ensureImageFormatSupported(avatarFile));
-    }
-    return formData;
-}
 
 /**
  * @param {string|null} header
@@ -7670,92 +6417,6 @@ function warnUnassignedCreateTags(header) {
     toastr.warning(t`The character was created without these tags:` + ` ${names.join(', ')}`, t`Tags not added`);
 }
 
-/**
- * @param {object} [options]
- * @param {string} [options.jsonData]
- */
-async function createCharacterFromCreateSave({ jsonData } = {}) {
-    if (blockWhileFieldEditing()) {
-        return;
-    }
-    if (!settingsReady) {
-        console.warn('Settings not ready, aborting character creation.');
-        return;
-    }
-
-    $('#rm_info_avatar').html('');
-    const newCharacterName = create_save.name;
-    const headers = getRequestHeaders({ omitContentType: true });
-
-    if (newCharacterName.length === 0) {
-        toastr.error(t`Name is required`);
-        return;
-    }
-    if (is_send_press) {
-        toastr.error(t`Cannot create characters while generating. Stop the request and try again.`, t`Creation aborted`);
-        return;
-    }
-    try {
-        const fetchResult = await fetch('/api/characters/create', {
-            method: 'POST',
-            headers: headers,
-            body: await createSaveToFormData(jsonData),
-            cache: 'no-cache',
-        });
-
-        if (!fetchResult.ok) {
-            throw new Error('Fetch result is not ok');
-        }
-
-        const { character: createdId, avatar: createdAvatar } = await fetchResult.json();
-
-        const fields = [
-            { id: '#character_name_pole', callback: value => create_save.name = value },
-            { id: '#description_textarea', callback: value => create_save.description = value },
-            { id: '#creator_notes_textarea', callback: value => create_save.creator_notes = value },
-            { id: '#character_version_textarea', callback: value => create_save.character_version = value },
-            { id: '#post_history_instructions_textarea', callback: value => create_save.post_history_instructions = value },
-            { id: '#system_prompt_textarea', callback: value => create_save.system_prompt = value },
-            { id: '#creator_textarea', callback: value => create_save.creator = value },
-            { id: '#personality_textarea', callback: value => create_save.personality = value },
-            { id: '#_alternate_greetings_fake', callback: value => create_save.alternate_greetings = value, defaultValue: [] },
-            { id: '#talkativeness_slider', callback: value => create_save.talkativeness = value, defaultValue: talkativeness_default },
-            { id: '#scenario_pole', callback: value => create_save.scenario = value },
-            { id: '#depth_prompt_prompt', callback: value => create_save.depth_prompt_prompt = value },
-            { id: '#depth_prompt_depth', callback: value => create_save.depth_prompt_depth = value, defaultValue: depth_prompt_depth_default },
-            { id: '#depth_prompt_role', callback: value => create_save.depth_prompt_role = value, defaultValue: depth_prompt_role_default },
-            { id: '#mes_example_textarea', callback: value => create_save.mes_example = value },
-            { id: '#character_world', callback: value => create_save.world = value },
-            { id: '#_character_extensions_fake', callback: value => create_save.extensions = {} },
-        ];
-
-        fields.forEach(field => {
-            const fieldValue = field.defaultValue !== undefined ? field.defaultValue : '';
-            $(field.id).val(fieldValue);
-            field.callback && field.callback(fieldValue);
-        });
-        create_save.first_message = '';
-        setGreetingPagerGreetings(null, { greetings: [''], ids: [undefined], defaultIndex: 0, hashes: [] });
-
-        if (Array.isArray(create_save.extra_books) && create_save.extra_books.length > 0) {
-            await sendAuxBooksOp({ id: createdId, avatar: createdAvatar }, 'set', create_save.extra_books);
-        }
-        create_save.extra_books = [];
-
-        create_save.avatar = null;
-
-        $('#add_avatar_button').replaceWith(
-            $('#add_avatar_button').val('').clone(true),
-        );
-
-        warnUnassignedCreateTags(fetchResult.headers.get('X-Unassigned-Tag-Ids'));
-
-        await selectCharacterByAvatar(createdId);
-    } catch (error) {
-        console.error('Error creating character', error);
-        toastr.error(t`Failed to create character`);
-    }
-}
 
 /**
  * @param {Event} [event] Ctrl, Alt, Cmd or middle click opens the editor in a new tab
@@ -8417,7 +7078,7 @@ async function importFromURL(items, files) {
 
 export async function doNewChat({ deleteCurrentChat = false } = {}) {
     //Make a new chat for selected character
-    if (getSelectionState().type === 'none' || menu_type == 'create') {
+    if (getSelectionState().type === 'none') {
         return;
     }
 
@@ -8452,11 +7113,10 @@ export async function nameOpenLine(name) {
 }
 
 /**
- * False while a field is being edited or a reply is generating; shows its own notice.
+ * False while a reply is generating; shows its own notice.
  * @returns {boolean}
  */
 export function mayLeaveChat() {
-    if (blockWhileFieldEditing()) return false;
     if (is_send_press) {
         toastr.info(t`Please stop the message generation first.`);
         return false;
@@ -8477,10 +7137,7 @@ export async function clearOpenChat() {
     this_edit_mes_id = undefined;
     setChatMetadata({});
     _resetMetadataSaveSnapshot();
-    selected_button = 'characters';
-    $('#rm_button_selected_ch').children('h2').text('');
-    closeRightMenu('rm_ch_create_block');
-    select_rm_characters();
+    void showCharactersPage();
     await eventSource.emit(event_types.CHAT_CHANGED);
 }
 
@@ -8501,8 +7158,6 @@ export async function deleteCharacters(ids) {
 export async function removeCharacterFromUI(removedCharacters = []) {
     const open = openChatOwner();
     if (open && 'avatar_url' in open && removedCharacters.some(({ id }) => id === open.avatar_url)) await clearOpenChat();
-    closeRightMenu('rm_ch_create_block');
-    $(document.getElementById('rm_button_selected_ch')).children('h2').text('');
     const knownRemovals = removedCharacters.length > 0;
     await getCharacters({ silent: knownRemovals, skipPrint: knownRemovals });
     for (const { id, entity } of removedCharacters) {
@@ -8538,11 +7193,6 @@ export async function doNavbarIconClick() {
     const drawerWasOpenAlready = $(this).parent().find('.drawer-content').hasClass('openDrawer');
     const targetDrawerID = $(this).parent().find('.drawer-content').attr('id');
     if (!drawerWasOpenAlready) {
-        // With nothing selected, character info means a new character, which lives on the editor page.
-        if (targetDrawerID === 'char-info-panel' && getSelectionState().type === 'none') {
-            await openNewCharacter();
-            return;
-        }
         const closedCount = closeOtherDrawers(drawer[0]);
         if (closedCount && animation_duration) {
             await delay(animation_duration);
@@ -8608,11 +7258,6 @@ API Settings: ${JSON.stringify(getSettingsContents[getSettingsContents.main_api 
 
 // MARK: DOM Handlers Start
 jQuery(async function () {
-    setTimeout(function () {
-        $('#groupControlsToggle').trigger('click');
-        $('#groupCurrentMemberListToggle .inline-drawer-icon').trigger('click');
-    }, 200);
-
     $('#API-status-top').on('click', async () => {
         // The Connection page's id, pageIdOf('connection') in @st/settings/protocol.
         const opened = await newUi().tabs.openPage('settings-connection');
@@ -8652,27 +7297,6 @@ jQuery(async function () {
         await requestTextareaSend('button');
     });
 
-    //menu buttons setup
-
-    $('#rm_button_back').on('click', function () {
-        if (blockWhileFieldEditing()) {
-            return;
-        }
-        selected_button = 'characters';
-        select_rm_characters();
-    });
-    $('#rm_button_selected_ch').on('click', function () {
-        if (!selected_group && menu_type === 'character_edit') {
-            beginInlineCharacterRename();
-            return;
-        }
-        if (selected_group) {
-            select_group_chats(selected_group, false);
-        } else {
-            selected_button = 'character_edit';
-            select_selected_character(getCurrentCharacter()?.avatar);
-        }
-    });
 
     $(document).on('click', '.character_select:not([data-search-result-id])', async function () {
         const failure = await newUi().characterActions('character.lastPoint', $(this).attr('data-avatar'));
@@ -8797,237 +7421,13 @@ jQuery(async function () {
         }
     });
 
-    $('#add_avatar_button').on('change', function () {
-        const inputElement = /** @type {HTMLInputElement} */ (this);
-        read_avatar_load(inputElement);
-    });
-
-    $('#form_create').on('submit', () => {
-        if ($('#form_create').attr('actiontype') === 'createcharacter') {
-            createCharacterFromCreateSave();
-        }
-    });
-
-    $('#delete_button').on('click', async function () {
-        if (!getCurrentCharacter()) {
-            toastr.warning('No character selected.');
-            return;
-        }
-
-        await deleteCharacters([getCurrentCharacter().id]);
-    });
-
-    //////// OPTIMIZED ALL CHAR CREATION/EDITING TEXTAREA LISTENERS ///////////////
-
-    $('#character_name_pole').on('input', function () {
-        if (menu_type == 'create') {
-            create_save.name = String($('#character_name_pole').val());
-        }
-    });
-
-    const elementsToUpdate = {
-        '#character_version_textarea': function () { create_save.character_version = String($('#character_version_textarea').val()); },
-        '#creator_textarea': function () { create_save.creator = String($('#creator_textarea').val()); },
-        '#talkativeness_slider': function () { create_save.talkativeness = Number($('#talkativeness_slider').val()); },
-        '#depth_prompt_depth': function () { create_save.depth_prompt_depth = Number($('#depth_prompt_depth').val()); },
-        '#depth_prompt_role': function () { create_save.depth_prompt_role = String($('#depth_prompt_role').val()); },
-    };
-
-    Object.keys(elementsToUpdate).forEach(function (id) {
-        $(id).on('input', function () {
-            if (menu_type == 'create') {
-                elementsToUpdate[id]();
-            } else {
-                saveCharacterFieldDebounced(getEditorCharacterId(), id, String($(id).val()));
-            }
-        });
-    });
-
-    $('.greeting-pager-prev').on('click', function () {
-        navigateGreetingPager(greetingPagerState.index - 1);
-    });
-
-    $('.greeting-pager-next').on('click', function () {
-        navigateGreetingPager(greetingPagerState.index + 1);
-    });
-
-    $('.greeting-pager-add').on('click', function () {
-        if (blockFieldEditStart()) {
-            return;
-        }
-        const { greetings, ids, committed, defaults, index } = greetingPagerState;
-        greetings[index] = String($('#greeting_field').val());
-        if (committed[index] === false && greetings[index] === '') {
-            beginEdit('greeting_field');
-            return;
-        }
-        const newIndex = greetings.length;
-        greetings.push('');
-        ids[newIndex] = undefined;
-        committed[newIndex] = false;
-        defaults[newIndex] = false;
-        greetingPagerState.index = newIndex;
-        renderGreetingPager();
-        beginEdit('greeting_field');
-    });
-
-    $('.greeting-pager-delete').on('click', function () {
-        if (blockWhileFieldEditing()) {
-            return;
-        }
-        void deleteGreetingPagerGreeting();
-    });
-
-    function jumpGreetingPager() {
-        const requested = parseInt(String($('.greeting-pager-input').val()), 10);
-        if (Number.isNaN(requested) || requested - 1 === greetingPagerState.index) {
-            renderGreetingPager();
-            return;
-        }
-        navigateGreetingPager(requested - 1);
-    }
-
-    for (const pagerInput of $('.greeting-pager-input')) attachActions(pagerInput, { confirm: jumpGreetingPager });
-
-    $('.greeting-pager-input').on('blur', function () {
-        jumpGreetingPager();
-    });
-
-    // A number input fires `change` at once for steps (arrow keys, spinner, wheel), but for typed digits only on Enter or blur
-    $('.greeting-pager-input').on('change', function () {
-        if (blockWhileFieldEditing()) {
-            renderGreetingPager();
-            return;
-        }
-        jumpGreetingPager();
-    });
-
-    $('#greeting_same_note').on('click', '.greeting_same_link', function (event) {
-        event.preventDefault();
-        const id = $(this).data('id');
-        if (!discardFieldEdit('greeting_field')) return;
-        const snapshot = $(this).data('snapshot');
-        const character = charactersStore.get(greetingPagerState.owner);
-        if (snapshot && character) {
-            keepCardCountsBeforeGreetingEdit(character.avatar);
-            applyGreetingsModelToCharacter(character, { greetings: snapshot.greetings, defaultIndex: snapshot.default_position });
-            character.card_greetings = { texts: snapshot.greetings, ids: snapshot.ids, hashes: snapshot.hashes, default_index: snapshot.default_position, revision: snapshot.revision };
-            setGreetingPagerGreetings(character.avatar, { greetings: snapshot.greetings, ids: snapshot.ids, hashes: snapshot.hashes, defaultIndex: snapshot.default_position });
-        }
-        const position = Number.isInteger(id) ? greetingPagerState.ids.indexOf(id) : Number($(this).data('position'));
-        if (position >= 0) navigateGreetingPager(position);
-    });
-
-    $('#greeting_field').on('input', clearSameGreeting);
-
-    $('.greeting-pager-use').on('click', () => void useSelectedGreetingInChat());
 
     $(document).on('click', '.mes_show_greeting', function (event) {
         void showFirstMessageInCharacterInfo(messageIdOf(this), event.originalEvent);
     });
-
-    eventSource.on(event_types.CHAT_CHANGED, refreshUseInChat);
-    eventSource.on(event_types.CHAT_CHANGED, () => refreshViewState().then(showCharInfoTab, error => console.error('refreshViewState failed:', error)));
+    eventSource.on(event_types.CHAT_CHANGED, () => refreshViewState().catch(error => console.error('refreshViewState failed:', error)));
     eventSource.on(event_types.CHAT_CHANGED, macroScopesChanged);
 
-
-    $('#favorite_button').on('click', async function () {
-        const newState = !fav_ch_checked;
-        updateFavButtonState(newState);
-        if (menu_type == 'create') {
-            return;
-        }
-        const character = getCurrentCharacter();
-        if (!character?.avatar) return;
-        try {
-            const response = await fetch('/api/characters/fav', {
-                method: 'POST',
-                headers: getRequestHeaders(),
-                body: JSON.stringify({ id: character.id, fav: newState }),
-            });
-            if (!response.ok) throw new Error(String(response.status));
-            character.fav = newState;
-            if (character.data?.extensions) character.data.extensions.fav = newState;
-            await characterSaved(character);
-        } catch (error) {
-            console.error('Failed to update favorite status', error);
-            toastr.error(t`Failed to update favorite status.`);
-            updateFavButtonState(!newState);
-        }
-    });
-
-    {
-        const talkativenessButton = document.getElementById('talkativeness_button');
-        const talkativenessPopover = document.getElementById('talkativeness_div');
-        const useCssAnchor = CSS.supports('anchor-name: --x');
-
-        if (useCssAnchor) {
-            talkativenessButton.classList.add('talkativeness_anchor');
-            talkativenessPopover.classList.add('talkativeness_anchored');
-        }
-
-        const positionTalkativenessPopover = () => {
-            const rect = talkativenessButton.getBoundingClientRect();
-            talkativenessPopover.style.top = `${rect.bottom}px`;
-            talkativenessPopover.style.right = `${document.documentElement.clientWidth - rect.right}px`;
-        };
-
-        let wasOpenAtPointerDown = false;
-        talkativenessButton.addEventListener('pointerdown', () => {
-            wasOpenAtPointerDown = talkativenessPopover.matches(':popover-open');
-        });
-        talkativenessButton.addEventListener('click', () => {
-            if (wasOpenAtPointerDown) talkativenessPopover.hidePopover();
-            else talkativenessPopover.showPopover({ source: talkativenessButton });
-            wasOpenAtPointerDown = false;
-        });
-
-        talkativenessPopover.addEventListener('beforetoggle', (/** @type {ToggleEvent} */ e) => {
-            if (useCssAnchor) return;
-            if (e.newState === 'open') {
-                positionTalkativenessPopover();
-                window.addEventListener('resize', positionTalkativenessPopover);
-                window.addEventListener('scroll', positionTalkativenessPopover, true);
-            } else {
-                window.removeEventListener('resize', positionTalkativenessPopover);
-                window.removeEventListener('scroll', positionTalkativenessPopover, true);
-            }
-        });
-
-        // capture: true so Escape closes the popover before the enclosing drawer's own Escape handler runs
-        registerCommands(() => [{
-            id: 'character.closeTalkativeness',
-            label: t`Close talkativeness`,
-            category: t`Panels`,
-            keys: ['Escape'],
-            typing: true,
-            when: () => talkativenessPopover.matches(':popover-open'),
-            run: () => talkativenessPopover.hidePopover(),
-        }], { capture: true, everywhere: true });
-    }
-
-    const nameHeading = document.querySelector('#rm_button_selected_ch h2');
-    const currentThing = () => {
-        const selection = getSelectionState();
-        if (selection.type === 'group') return groupsStore.get(selection.groupId)?.thing;
-        const avatar = getCurrentCharacter()?.avatar;
-        return avatar ? charactersStore.get(avatar)?.thing : undefined;
-    };
-    const showRenameButton = () => {
-        const named = Boolean(nameHeading?.textContent);
-        $('#character_rename_inline').toggle(named && getSelectionState().type === 'character');
-        $('#character_name_style_inline').toggle(named && Boolean(currentThing()));
-    };
-    // eslint-disable-next-line no-restricted-syntax -- legacy code sets this heading from many places, so watch the DOM
-    if (nameHeading) new MutationObserver(showRenameButton).observe(nameHeading, { childList: true, characterData: true, subtree: true });
-    eventSource.on(event_types.CHAT_CHANGED, showRenameButton);
-    $(document).on('click', '#character_rename_inline', () => beginInlineCharacterRename());
-    $(document).on('click', '#character_name_style_inline', async () => {
-        const thing = currentThing();
-        if (!thing) return;
-        const rejected = await newUi().nameStyles.open(thing);
-        if (rejected) toastr.error(rejected);
-    });
 
     $(document).on('click', '.renameChatButton', async function (e) {
         e.stopPropagation();
@@ -9476,41 +7876,6 @@ jQuery(async function () {
         // Clear the file input value to allow re-uploading the same file
         e.target.value = '';
     });
-
-    $('#export_button').on('click', function () {
-        showExportPopup(!isExportPopupOpen);
-    });
-
-    $(document).on('click', '.export_format', async function () {
-        const format = $(this).data('format');
-
-        if (!format) {
-            return;
-        }
-
-        showExportPopup(false);
-
-        await flushCharacterFieldSaves();
-        const body = { format, character: getCurrentCharacter().id };
-
-        const response = await fetch('/api/characters/export', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify(body),
-        });
-
-        if (response.ok) {
-            const filename = characterBasename(getCurrentCharacter().avatar) + `.${format}`;
-            const blob = await response.blob();
-            const a = document.createElement('a');
-            a.href = URL.createObjectURL(blob);
-            a.setAttribute('download', filename);
-            document.body.appendChild(a);
-            a.click();
-            URL.revokeObjectURL(a.href);
-            document.body.removeChild(a);
-        }
-    });
     //**************************CHAT IMPORT EXPORT*************************//
     $('#chat_import_button').on('click', function () {
         $('#chat_import_file').trigger('click');
@@ -9543,6 +7908,11 @@ jQuery(async function () {
             formData.set('file_type', format);
             formData.set('avatar', file);
             formData.set('user_name', name1);
+            if (!selected_group) {
+                const character = getCurrentCharacter();
+                formData.set('avatar_url', character?.avatar ?? '');
+                formData.set('character_name', character?.name ?? '');
+            }
 
             const importFn = selected_group ? importGroupChat : importCharacterChat;
             const result = await importFn(formData, { refresh: false });
@@ -9558,13 +7928,6 @@ jQuery(async function () {
     });
 
 
-    $('#dupe_button').on('click', async function () {
-        await duplicateCharacter();
-    });
-
-    $('#avatar_crop_button').on('click', () => adjustCharacterCrop());
-    $('#avatar_remove_button').on('click', () => removeCharacterAvatar());
-
     $(document).on('click', '.mes_stop', function () {
         stopGeneration();
     });
@@ -9576,14 +7939,8 @@ jQuery(async function () {
     $('html').on('touchstart mousedown', async function (e) {
         const clickTarget = $(e.target);
 
-        if (isExportPopupOpen
-            && clickTarget.closest('#export_button').length == 0
-            && clickTarget.closest('#export_format_popup').length == 0) {
-            showExportPopup(false);
-        }
 
         const forbiddenTargets = [
-            '#avatar-and-name-block',
             '#shadow_popup',
             '.popup',
             '.editorLayer',
@@ -9723,36 +8080,6 @@ jQuery(async function () {
         showMediaLightbox(url, image.alt || '');
     });
 
-    $(document).on('click', '.open_alternate_greetings', openGreetingsList);
-    /* $('#set_character_world').on('click', openCharacterWorldPopup); */
-
-
-    $('#char-management-dropdown').on('change', async (e) => {
-        const targetElement = /** @type {HTMLSelectElement} */ (e.target);
-        const target = $(targetElement.selectedOptions).attr('id');
-        try {
-            switch (target) {
-                case 'set_character_world':
-                    await openCharacterWorldPopup();
-                    break;
-                case 'edit_embedded_lore': {
-                    const thing = charactersStore.get($('#set_character_world').data('avatar'))?.thing;
-                    if (thing) openCharacterBook(thing);
-                    break;
-                }
-                case 'character_source':
-                    await openCharacterSource(getCurrentCharacter());
-                    break;
-                case 'replace_update':
-                    await replaceCharacter(getCurrentCharacter().id);
-                    break;
-                default:
-                    await eventSource.emit(event_types.CHARACTER_MANAGEMENT_DROPDOWN, target);
-            }
-        } finally {
-            $('#char-management-dropdown').prop('selectedIndex', 0);
-        }
-    });
 
     $(window).on('beforeunload', () => {
         cancelTtsPlay();
@@ -9861,24 +8188,6 @@ jQuery(async function () {
     initOverlayClip();
     initWidgetPopovers();
 
-    $('#charInfoFullscreenToggle').on('click', () => {
-        const panel = document.getElementById('char-info-panel');
-        if (panel) {
-            power_user.charInfoFullscreen = !power_user.charInfoFullscreen;
-            panel.classList.toggle('charInfoFullscreen', power_user.charInfoFullscreen);
-            const btn = document.getElementById('charInfoFullscreenToggle');
-            if (btn) {
-                btn.classList.toggle('fa-expand', !power_user.charInfoFullscreen);
-                btn.classList.toggle('fa-compress', power_user.charInfoFullscreen);
-            }
-            if (panel.classList.contains('openDrawer')) bringOpenDrawerForward(panel);
-            saveSettingsDebounced('power_user.charInfoFullscreen');
-        }
-    });
-
-    $('#hideCharPanelAvatarButton').on('click', () => {
-        $('#avatar-and-name-block').slideToggle();
-    });
 
     $(document).on('click', '#show_more_messages', async function (event) {
         event.stopPropagation();
