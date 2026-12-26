@@ -1,6 +1,10 @@
 # Tabs
 
-- Arrangements are layout tabs the user makes, so switching arrangement is switching tab; there are no built-in modes.
+- The window is one split area: panes, each with its own strip of tabs. Dragging a tab to an edge of a pane splits it
+  there, as in VS Code. (user: "yes window itself splits")
+- A tab can hold such a split area too ("tabs can hold 'just' a window too no?", user). So an arrangement to keep and
+  switch to is a tab whose content is another window; there is no separate layout kind of tab, and no built-in modes.
+  Not built: today only a layout tab can be split, from the tab's menu.
 - A layout is a grid, not a tree of splits: a line shared by several groups moves them all, as in a spreadsheet.
 - One connection per window, carrying every tab's actions and pushes. Not one per tab: they would each hold what they
   share, and a window's changes would no longer arrive in one order.
