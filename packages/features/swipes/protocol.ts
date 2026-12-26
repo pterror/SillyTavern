@@ -2,7 +2,7 @@ import * as v from 'valibot';
 import type { ActionSchemas } from '@st/protocol';
 import { documentCancel, documentWrite } from '@st/protocol/documents';
 import { voice } from '@st/protocol/voice';
-import type { Voice } from '@st/protocol/voice';
+import type { NameValues, Voice } from '@st/protocol/voice';
 import type { Data } from '@st/protocol/text';
 
 export const LIST_VIEW = 'swipes.list';
@@ -38,39 +38,19 @@ export type Item = {
      * null when the chat doesn't offer this greeting.
      */
     inChat: { nodeId: string | null } | null;
-    /** Name macro values used by the text. */
-    macros: MacroValues | null;
+    /** What the names in the text stand for; null where it has none. */
+    macros: NameValues | null;
     /** Authorship for macro expansion; null when all macros expand from the list's scope. */
     authorship: Authorship | null;
 };
 
-/**
- * How the root's user-text reader reads a swipe (`userTextReader` in public/scripts/message-text.js): as `name` in
- * `role`, with its macro values and authorship. `card`: the character whose greetings the list shows, whose scope its
- * macros expand in; null for a chat's list.
- */
-export type SwipeVoice = Pick<Item, 'name' | 'role' | 'macros' | 'authorship'> & { card: string | null };
-export const swipeVoice = (item: Item, card: string | null): Voice =>
-    voice({
-        name: item.name,
-        role: item.role,
-        macros: item.macros,
-        authorship: item.authorship,
-        card,
-    } satisfies SwipeVoice);
-/**
- * How the root's user-text editor edits a card greeting: as the character editor's greetings (`CardVoice` in
- * @st/character-editor/protocol), macros substituted for `card`.
- */
-export const greetingVoice = (card: string): Voice => voice({ card, kind: 'greeting' });
+/** A swipe, or a greeting of a list. */
+export const swipeVoice = ({ macros, authorship }: Item): Voice =>
+    voice({ reads: 'message', names: macros, generated: authorship?.generated });
 
-type MemberAbout = { avatar: string; name: string; about: string };
-
-/** `values`: name macro values by macro source. `about`: what mentions of the persona and character resolve to. */
-export type MacroValues = {
-    values: Record<string, string | null>;
-    about?: { user?: string; char?: string | MemberAbout[]; group?: MemberAbout[] };
-};
+/** A greeting on a card, while it is edited. */
+export const greetingVoice = (card: string): Voice =>
+    voice({ reads: 'message', scope: { character: card, speaker: null, persona: null, user: null } });
 
 /**
  * `persona`: persona used for name macros (null: the chat's current one). `generated`: `[from, to)` ranges of

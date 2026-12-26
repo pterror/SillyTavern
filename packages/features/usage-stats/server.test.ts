@@ -100,14 +100,15 @@ test('responds to a stats request like a show without a tab', async () => {
     const { feature } = stand();
     const user: User = { handle: 'u', directories: { root: '/u' } };
     const statsQuery = feature.queries['usageStats.get']!;
+    const asking = { user, tab: null, signal: new AbortController().signal };
     expect(v.safeParse(statsQuery.schema, { of: 'all' }).success).toBe(true);
     expect(v.safeParse(statsQuery.schema, { of: 'character' }).success).toBe(false);
-    expect(await statsQuery.run({ user }, { of: 'all' })).toMatchObject({
+    expect(await statsQuery.run(asking, { of: 'all' })).toMatchObject({
         of: 'all',
         counts: { userMessages: 3, characterMessages: 3 },
         oldStatsFile: 'stats.pre-derived.json',
     });
-    expect(await statsQuery.run({ user }, { of: 'character', character: '7' })).toMatchObject({
+    expect(await statsQuery.run(asking, { of: 'character', character: '7' })).toMatchObject({
         of: 'character',
         character: '7',
         counts: { userMessages: 1 },

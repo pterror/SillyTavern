@@ -641,7 +641,7 @@ export type DocumentEdits = {
 /**
  * A text saved as it is typed, which others may change meanwhile. The editor shows `read()` and rebases its own edits
  * onto it when `watch` tells of a change; it is `attach`ed while drawn, and calls `edited` after each edit, for the
- * document to save what `DocumentEdits` holds. `undo` and `redo` are the document's (kept by the server); the
+ * document to save what `DocumentEdits` holds. `undo` and `redo` are the document's (kept by the server), left out where only the editor has a history; the
  * editor's own keys for them call these. `failure`: why the newest edits weren't saved, shown at the editor.
  */
 export type TextDocument = {
@@ -650,8 +650,8 @@ export type TextDocument = {
     readonly attach: (editor: DocumentEdits) => void;
     readonly detach: () => void;
     readonly edited: () => void;
-    readonly undo: () => void;
-    readonly redo: () => void;
+    readonly undo?: (() => void) | undefined;
+    readonly redo?: (() => void) | undefined;
     readonly failure?: Accessor<Text | null> | undefined;
 };
 /**

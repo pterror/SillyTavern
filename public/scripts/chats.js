@@ -8,7 +8,6 @@ import { copyText } from './utils.js';
 import { POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
 import { renderTemplateAsync } from './templates.js';
 import { t } from './i18n.js';
-import { accountStorage } from './util/AccountStorage.js';
 
 class StylesPreference {
     /**
@@ -241,24 +240,6 @@ export function addDOMPurifyHooks() {
             node.setAttribute('rel', 'noopener');
         }
     });
-}
-
-/**
- * Shows a one-time toast that external media was blocked.
- */
-export function warnExternalMediaBlocked() {
-    const warningShownKey = 'mediaWarningShown:null';
-    if (accountStorage.getItem(warningShownKey) !== null) return;
-    const warningToast = toastr.warning(
-        t`Use the 'Ext. Media' button to allow it. Click on this message to dismiss.`,
-        t`External media has been blocked`,
-        {
-            timeOut: 0,
-            preventDuplicates: true,
-            onclick: () => toastr.clear(warningToast),
-        },
-    );
-    accountStorage.setItem(warningShownKey, 'true');
 }
 
 export function initChatUtilities() {

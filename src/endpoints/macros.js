@@ -1,32 +1,21 @@
-import express from 'express';
-
 import { chatContext, pointOfReply } from '../chat-request.js';
+import { peopleShown } from '../chats-shown.js';
 import { personaNames, scopedContext } from '../message-scope.js';
 import { pointOfTab } from '../message-writer.js';
 import { playedAt } from '../played.js';
 import { presentAt } from '../present.js';
-import { deviceHeaderOf, requireSessionHeader, sessionHeaderOf } from '../request-session.js';
+import { deviceHeaderOf, sessionHeaderOf } from '../request-session.js';
 import { baseChatReplace, substituteNames } from '../name-substitution.js';
 import { idIn, readSettingsFor, settingsContextOf } from '../settings-reads.js';
-import { storeRoute, userStore } from '../user-stores.js';
-import { carriedSettings } from './settings.js';
+import { userStore } from '../user-stores.js';
 import { nameMacroOf, nameMacrosIn } from '../../public/scripts/name-macros.js';
 
-export const router = express.Router();
-router.use(requireSessionHeader);
-
-const MAX_MACROS = 1000;
-const MAX_MACRO_LENGTH = 100_000;
+/** @typedef {import('@st/protocol/voice').PersonAbout} PersonAbout */
 
 /**
- * @typedef {{ avatar: string, name: string, about: string }} CharacterAboutCard
- */
-
-/**
- * Descriptions shown in a name macro's pill. `user`: of the character the user plays. `group`: the card of each person
- * present. `char`: `characterAbout` of the named character, or all those cards where `{{char}}` is everyone present.
- * `avatars`: of the characters that `user` and `char` describe.
- * @typedef {{ user?: string, char?: string | CharacterAboutCard[], group?: CharacterAboutCard[], avatars?: { user?: string, char?: string } }} MentionAbout
+ * Whom name macros mean, as shown at them: `about` of a character is `characterAbout`, of the one the user plays the
+ * card's description. `char`: all present where `{{char}}` is everyone there.
+ * @typedef {NonNullable<import('@st/protocol/voice').NameValues['about']>} MentionAbout
  */
 
 /**
@@ -93,14 +82,17 @@ export async function scopeNamesOf(directories, { chat = null, point: named, cha
     const [user, ...cards] = await lib.cardsWith([played, ...shown.map(person => person.id)], ['creator_notes', 'description'], { shown: true });
     const abouts = new Map(shown.map((person, i) => [person.id, baseChatReplace(characterAbout(cards[i]?.card), { ...names, name2: person.name || undefined }) ?? '']));
     const mentioned = present.people.find(person => person.name === names.name2) ?? present.speaker;
-    const members = present.people.map(({ id, avatar, name }) => ({ avatar, name, about: abouts.get(id) ?? '' }));
+    const pictures = await peopleShown(lib, [...new Set([...present.people.map(person => person.id), ...(mentioned ? [mentioned.id] : []), ...(played === null ? [] : [played])])]);
+    const pictureOf = (/** @type {bigint | null | undefined} */ id) => (id == null ? null : pictures.get(id)?.picture ?? null);
+    /** @type {PersonAbout[]} */
+    const members = present.people.map(({ id, name }) => ({ picture: pictureOf(id), name, about: abouts.get(id) ?? '' }));
     return {
         names,
         about: {
             user: baseChatReplace(user?.card.data?.description?.trim(), { ...names, name2: mentioned?.name || undefined }) ?? '',
             char: present.speaker === null && scope.speaker === null ? members : mentioned ? abouts.get(mentioned.id) ?? '' : '',
             group: members,
-            avatars: { user: personas[String(played)]?.avatar, char: mentioned?.avatar },
+            pictures: { user: pictureOf(played), char: pictureOf(mentioned?.id) },
         },
     };
 }
@@ -119,7 +111,7 @@ function macroValues({ names, about }, macros) {
             ...(named.includes('user') ? { user: about.user } : {}),
             ...(named.includes('char') ? { char: about.char } : {}),
             ...(named.includes('group') ? { group: about.group } : {}),
-            ...(named.includes('user') || named.includes('char') ? { avatars: about.avatars } : {}),
+            ...(named.includes('user') || named.includes('char') ? { pictures: about.pictures } : {}),
         },
     };
 }
@@ -146,11 +138,3 @@ export async function withNamesFilled(request, scope, texts) {
     const { names } = await previewNames(request, scope);
     return texts.map(text => substituteNames(text, names));
 }
-
-router.post('/values', carriedSettings('macros weren\'t filled in'), storeRoute('filling in macros', async (request, response) => {
-    const macros = request.body?.macros;
-    if (!Array.isArray(macros) || macros.length > MAX_MACROS || !macros.every(m => typeof m === 'string' && m.length <= MAX_MACRO_LENGTH)) {
-        return response.status(400).send({ error: `macros must be a list of at most ${MAX_MACROS} texts` });
-    }
-    return response.send(macroValues(await previewNames(request), macros));
-}));

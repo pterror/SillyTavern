@@ -11,7 +11,7 @@ import { UNSAFE_EXTENSIONS } from '../constants.js';
  * @param {string} inputFilename Input filename
  * @returns {{error: boolean, message?: string}} Whether validation failed, and why if so
  */
-function validateFileName(inputFilename) {
+export function validateFileName(inputFilename) {
     if (!/^[a-zA-Z0-9_\-.]+$/.test(inputFilename)) {
         return {
             error: true,

@@ -166,8 +166,6 @@ export function chatBox<About = void>(options: {
             }
             return { ok: true, outcome: { stored: text } };
         },
-        undo: () => {},
-        redo: () => {},
         track(run) {
             written = run;
             void run.then(() => {

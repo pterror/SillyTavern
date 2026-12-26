@@ -12,7 +12,7 @@
 @import url(css/backgrounds.css);
 @import url(css/settings-panel.css);
 @import url(css/radio-tabs.css);
-@import url(css/activations.css);
+@import url(css/texts.css);
 @import url(css/characters-page.css);
 
 @property --drawerContainerTop {
@@ -147,7 +147,7 @@
     /* Side panel width: what the chat column leaves on each side, so a side panel doesn't cover the drawer bar above the
        chat column */
     --sidePanelWidth: max(100px, calc((var(--besideDrawerBarWidth) - var(--chatColumnWidth)) / 2));
-    /* Height of the pinned formatting bar (chat-text/format-bar.js), 0 when not shown */
+    /* Height of the pinned formatting bar (packages/features/texts/page/format-bar.ts), 0 when not shown */
     --formatBarHeight: 0px;
     /* Chat column: --sheldWidth capped at the width between the drawer bars, centered there */
     --chatColumnWidth: min(var(--sheldWidth), var(--besideDrawerBarWidth));
@@ -3014,7 +3014,7 @@ input[type="range"]::-webkit-slider-thumb {
     text-align: end;
 }
 
-/* Formatting bar (chat-text/format-bar.js): next to the selection with a mouse, pinned above the keyboard on touch.
+/* Formatting bar (packages/features/texts/page/format-bar.ts): next to the selection with a mouse, pinned above the keyboard on touch.
  * Positioned by inline left, top and bottom styles. */
 .format-bar {
     position: fixed;

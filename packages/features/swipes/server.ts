@@ -1,22 +1,13 @@
 import * as v from 'valibot';
 import { actions, COUNTS_VIEW, EDITS_VIEW, LIST_VIEW, MATCHES_VIEW, VIEWS, greetingPart } from './protocol.ts';
-import type {
-    AddOutcome,
-    CardView,
-    EditsView,
-    GreetingOp,
-    Item,
-    ListView,
-    Target,
-    Authorship,
-    MacroValues,
-} from './protocol.ts';
+import type { AddOutcome, CardView, EditsView, GreetingOp, Item, ListView, Target, Authorship } from './protocol.ts';
 import { contextKey, defineFeature, entity, patch, sessionState } from '@st/server-ui';
 import type { ActionContext, ActionResult, User, ViewContext } from '@st/server-ui';
 import { openEdit, sharedDocuments, textStepOf } from '@st/server-ui/documents';
 import type { DocumentPorts, History, ReverseReason } from '@st/server-ui/documents';
 import type { DraftChange } from '@st/protocol/documents';
 import type { Data } from '@st/protocol/text';
+import type { NameValues } from '@st/protocol/voice';
 
 export type Swipe = {
     /** Node id; for an unstored card greeting, the id the page assigns. */
@@ -30,7 +21,7 @@ export type Swipe = {
     isSystem: boolean;
     date: number | null;
     /** Name macro values used by the text. */
-    macros?: MacroValues;
+    macros?: NameValues;
     authorship?: Authorship | null;
 };
 

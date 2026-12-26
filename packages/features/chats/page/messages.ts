@@ -8,10 +8,10 @@ import type {
     MacroValues,
     Message,
     MessagesView,
-    NamedEntry,
     Notes,
     WaitingFile,
 } from '../protocol.ts';
+import type { NameValues, NamedEntry } from '@st/protocol/voice';
 import { isSameList, keyed } from './keyed.ts';
 
 type Shown = NonNullable<MessagesView>;
@@ -225,10 +225,10 @@ export function chatMessages(client: AppClient, history: string) {
         isWhole: () => line().isWhole,
         present: () => newest()?.present ?? [],
         speaker,
-        /** What the name macros of a text stand for; null while that isn't known. */
-        macros: (scope: MacroScope): Pick<MacroValues[number], 'values' | 'about'> | null => {
+        /** What the names in a text stand for; null while that isn't known. */
+        macros: (scope: MacroScope): NameValues | null => {
             const known = macrosIn(scopeKey(scope));
-            return known === undefined ? null : (JSON.parse(known) as Pick<MacroValues[number], 'values' | 'about'>);
+            return known === undefined ? null : (JSON.parse(known) as NameValues);
         },
         /** null while they are counted. */
         tokens: (message: Message): number | null => {

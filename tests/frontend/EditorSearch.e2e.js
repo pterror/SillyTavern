@@ -71,8 +71,8 @@ test.describe('chat-editor find and replace', () => {
     test('.live-presets saves ticked presets as a list; Run applies them in order', async ({ page }) => {
         await editDescription(page,'She *smiled* — b');
         await page.evaluate(async () => {
-            const { getRequestHeaders } = await import('/scripts/request-headers.js');
-            await fetch('/api/editor-presets/save-preset', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name: 'b to x', find: 'b', flags: 'g', replace: 'x' }) });
+            const { actingSession, connected } = await import('/scripts/request-headers.js');
+            await connected.session.act(actingSession(), 'texts.savePreset', { name: 'b to x', find: 'b', flags: 'g', replace: 'x' });
         });
         await openPresets(page);
         const userRow = panel(page).locator('.live-presets-row', { hasText: 'b to x' });

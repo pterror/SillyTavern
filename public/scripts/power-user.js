@@ -5,7 +5,6 @@ import {
     setAnimationDuration,
 } from '../script.js';
 import { printCharactersDebounced, refreshCharacterSearchControls } from './character-list.js';
-import { textSettingsChanged } from './chat-text/surface.js';
 import { characters } from './character-store.js';
 import { isMobile } from './RossAscends-mods.js';
 import { initAppliedControls } from './applied-controls.js';
@@ -37,7 +36,6 @@ const AUTO_SAVE_EDITS = 'auto_save_msg_edits';
 const CONFIRM_DELETE = 'confirm_message_delete';
 const ALWAYS_ALLOW_CARD_CSS = 'always_allow_custom_css';
 const MARKDOWN_HOTKEYS = 'enable_md_hotkeys';
-const EDITOR_TOOLBAR = 'editor_toolbar';
 const CONTINUE_ON_SEND = 'continue_on_send';
 
 /** Settings paths covered by PAGE_SETTINGS or APPLIED_KEYS; these are read from the server, not from `power_user`. */
@@ -231,18 +229,6 @@ export async function loadPowerUserSettings(settings) {
     await loadSystemPrompts();
     loadMaxContextUnlocked();
     loadCharListState();
-    toggleMDHotkeyIconDisplay();
-}
-
-function toggleMDHotkeyIconDisplay() {
-    if (markdownHotkeys()) {
-        $('.mdhotkey_location').each(function () {
-            $(this).parent().children('.mdhotkey_icon').remove();
-            $(this).parent().append('<i class="fa-brands fa-markdown mdhotkey_icon" title="Enable hotkeys for inserting markdown format characters in certain text input boxes. Help lists them under Hotkeys." data-i18n="[title]Enable hotkeys for inserting markdown format characters in certain text input boxes. Help lists them under Hotkeys."></i>');
-        });
-    } else {
-        $('.mdhotkey_icon').remove();
-    }
 }
 
 function loadCharListState() {
@@ -469,17 +455,6 @@ export function auxiliaryField() {
     return String(viewState(AUX_FIELD, 'character_version') || 'character_version');
 }
 
-/** @returns {string[]} `editor_toolbar`: command ids shown on the editor toolbar */
-export function editorToolbar() {
-    const buttons = viewState(EDITOR_TOOLBAR, []);
-    return Array.isArray(buttons) ? buttons.map(String) : [];
-}
-
-/** @returns {boolean} `enable_md_hotkeys` */
-export function markdownHotkeys() {
-    return pageBoolean(MARKDOWN_HOTKEYS, false);
-}
-
 /** @returns {boolean} `always_allow_custom_css` */
 export function alwaysAllowsCardStyles() {
     return pageBoolean(ALWAYS_ALLOW_CARD_CSS, false);
@@ -574,7 +549,6 @@ jQuery(() => {
     // Settings that go to settings.json
     $('#markdown_escape_strings').on('input', function () {
         power_user.markdown_escape_strings = String($(this).val());
-        textSettingsChanged();
         saveSettingsDebounced('power_user.markdown_escape_strings');
     });
 
@@ -707,8 +681,6 @@ jQuery(() => {
 
 
     bindPageControl(MARKDOWN_HOTKEYS, '#enable_md_hotkeys', false);
-    $('#enable_md_hotkeys').on('input', toggleMDHotkeyIconDisplay);
-    watchViewState(MARKDOWN_HOTKEYS, toggleMDHotkeyIconDisplay);
 
     initKeySettings();
 
@@ -731,7 +703,6 @@ jQuery(() => {
 
     $('#encode_tags').on('input', async function () {
         power_user.encode_tags = !!$(this).prop('checked');
-        textSettingsChanged();
         saveSettingsDebounced('power_user.encode_tags');
     });
 

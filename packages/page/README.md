@@ -8,8 +8,8 @@ Shared page components. Each takes values and actions from the owning feature or
 - Reader and editor ports each get their own host element and return a cleanup function. Unmounting detaches the
   editor from further value updates.
 
-`public/scripts/text-box-editor.js` supplies the macro reader and CodeMirror widgets. Its textarea adapter keeps the
-existing settings/form APIs working:
+`packages/features/texts` supplies the reader and the editor. The textarea adapter of
+`public/scripts/text-box-editor.js` keeps the existing settings/form APIs working:
 
 - Writing the `value` property or firing a native `input` event publishes the value; reading `value` returns the
   current value.

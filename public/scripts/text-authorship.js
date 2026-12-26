@@ -78,7 +78,6 @@ function overlapsSpans(spans, from, to) {
 /**
  * @typedef {object} MacroAuthorship
  * @property {Spans} generated model-written ranges; name macros there render literally
- * @property {true} [allLiteral] every name macro renders literally, edited or not (used for reasoning text)
  */
 
 /**
@@ -91,16 +90,6 @@ export function macroAuthorshipOf(message) {
 }
 
 /**
- * @param {unknown} authorship
- * @returns {MacroAuthorship | null} the validated authorship a view received, or null
- */
-export function macroAuthorshipFrom(authorship) {
-    if (!authorship || typeof authorship !== 'object') return null;
-    const spans = validSpans(/** @type {Record<string, unknown>} */ (authorship).generated, Number.MAX_SAFE_INTEGER) ?? [];
-    return spans.length ? { generated: spans } : null;
-}
-
-/**
  * Name macros in `text` that a view fills from scope: all except those inside generated spans.
  * @param {string} text
  * @param {MacroAuthorship | null} authorship
@@ -110,20 +99,6 @@ export function scopedMacroSources(text, authorship) {
     return nameMacroSpans(text)
         .filter(({ start, end }) => !overlapsSpans(authorship?.generated ?? [], start, end))
         .map(({ start, end }) => text.slice(start, end));
-}
-
-/**
- * @typedef {object} AuthorshipLookup
- * @property {(from: number, to: number) => boolean} literal whether name macros in the range render literally
- */
-
-/**
- * @param {MacroAuthorship | null} authorship
- * @returns {AuthorshipLookup | undefined} undefined when every name macro is filled from scope
- */
-export function authorshipLookup(authorship) {
-    if (!authorship) return undefined;
-    return { literal: (from, to) => authorship.allLiteral === true || overlapsSpans(authorship.generated, from, to) };
 }
 
 /**

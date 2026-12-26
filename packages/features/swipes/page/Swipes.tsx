@@ -138,7 +138,6 @@ function List(props: {
     const target = props.openedList.target;
     const key = keyOf(target);
     const greetingsList = 'greetings' in target;
-    const valuesCard = 'greetings' in target ? target.greetings : null;
     const mesId = props.openedList.mesId;
 
     const isOurs = (list: ListView | undefined) => !!list?.target && keyOf(list.target) === key;
@@ -606,7 +605,7 @@ function List(props: {
                     fallback={
                         <UserText
                             source={item.text as Data}
-                            voice={swipeVoice(item, valuesCard)}
+                            voice={swipeVoice(item)}
                             marks={marks()}
                             onPress={isCardRow(item) ? (at) => edit(item, at) : undefined}
                         />

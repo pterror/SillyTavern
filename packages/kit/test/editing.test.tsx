@@ -153,7 +153,7 @@ test('UserTextEditor gives the root’s editor its document, worded label and vo
         latest: () => undefined,
     };
     const stop = vi.fn();
-    const spoken = voice({ card: 'rogue.png' });
+    const spoken = voice({ reads: 'notes' });
     const m = mounted(
         () =>
             toElement(

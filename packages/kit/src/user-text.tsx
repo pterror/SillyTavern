@@ -1,4 +1,4 @@
-import { createEffect, onCleanup, untrack } from 'solid-js';
+import { createEffect, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { isText } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
@@ -46,8 +46,8 @@ export function sourceOf(source: Data | Markdown, word: (hole: Text | number) =>
 
 /**
  * Markdown drawn for reading, as chat draws a message: by the root's reader (`Kit.userText`), so chat's grammar,
- * rules and HTML policy apply; without one, the source as it is. A new voice, or a change of `Kit.userTextBy`, draws it with a new reader; a new source
- * or new marks reuse the reader.
+ * rules and HTML policy apply; without one, the source as it is. The reader draws again only what a change of the source,
+ * the marks or the voice changes.
  */
 export function UserText(props: UserTextProps): JSX.Element {
     const kit = useKit();
@@ -61,24 +61,13 @@ export function UserText(props: UserTextProps): JSX.Element {
                 {source()}
             </div>
         );
-    let host: HTMLElement | undefined;
     let drawn: UserTextReader | undefined;
-    const shown = () => ({ source: source(), marks: props.marks ?? [] });
     createEffect(
-        () => ({ voice: props.voice, by: kit.userTextBy?.() }),
-        ({ voice }) => {
-            if (host === undefined) return;
-            drawn?.stop();
-            host.replaceChildren();
-            drawn = reader(host, voice);
-            const now = untrack(shown);
-            drawn.show(now.source, now.marks);
+        () => ({ source: source(), marks: props.marks ?? [], voice: props.voice }),
+        (now) => {
+            drawn?.show(now.source, now.marks, now.voice);
         },
-        { defer: true },
     );
-    createEffect(shown, (now) => {
-        drawn?.show(now.source, now.marks);
-    });
     onCleanup(() => drawn?.stop());
     return (
         <div
@@ -90,11 +79,7 @@ export function UserText(props: UserTextProps): JSX.Element {
                 if (at !== null) props.onPress(at);
             }}
             ref={(element) => {
-                host = element;
-                drawn = reader(
-                    element,
-                    untrack(() => props.voice),
-                );
+                drawn = reader(element);
             }}
         />
     );

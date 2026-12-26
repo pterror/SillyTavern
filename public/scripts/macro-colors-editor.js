@@ -1,7 +1,5 @@
 import { DEFAULT_MACRO_COLORS, MACRO_COLOR_SCHEMES, macroColorsOf, macroHues } from '/ui/entry.js';
-import { macroPill, registeredMacros } from './macro-pill.js';
-
-const MACRO_CATEGORY_ORDER = ['names'];
+import { newUi } from './new-ui-page.js';
 
 /** @typedef {ReturnType<typeof macroColorsOf>} MacroColors */
 
@@ -48,8 +46,6 @@ async function openMacroColorsEditor() {
         split: t`Split complementary`,
         triadic: t`Triadic`,
     };
-    /** @type {Record<string, string>} */
-    const categoryLabels = { names: t`Names` };
 
     const scheme = /** @type {HTMLSelectElement} */ (el('select', { class: 'text_pole', 'aria-label': t`Color scheme` },
         MACRO_COLOR_SCHEMES.map(value => el('option', { value }, [schemeLabels[value] ?? value]))));
@@ -70,13 +66,7 @@ async function openMacroColorsEditor() {
     chroma.addEventListener('input', () => update(colors => { colors.chroma = Number(chroma.value); }));
     reset.addEventListener('click', () => update(colors => Object.assign(colors, structuredClone({ ...DEFAULT_MACRO_COLORS, overrides: {} }))));
 
-    const macros = registeredMacros().sort((a, b) => a.name.localeCompare(b.name));
-    /** @type {Map<string, { name: string, category: string | undefined }[]>} */
-    const byCategory = new Map(MACRO_CATEGORY_ORDER.map(category => [category, []]));
-    for (const macro of macros) {
-        const category = MACRO_CATEGORY_ORDER.includes(macro.category ?? '') ? macro.category : 'uncategorized';
-        byCategory.get(/** @type {string} */ (category))?.push(macro);
-    }
+    const macros = [...newUi().texts.macros].sort();
 
     function drawRows() {
         const colors = getColors();
@@ -85,23 +75,18 @@ async function openMacroColorsEditor() {
         seed.value = String(colors.seed);
         chroma.value = String(colors.chroma);
         list.replaceChildren();
-        for (const [category, members] of byCategory) {
-            if (members.length === 0) continue;
-            list.append(el('h4', {}, [categoryLabels[category] ?? category]));
-            for (const { name } of members) {
-                const key = name.toLowerCase();
-                const own = colors.overrides[key];
-                const pill = macroPill({ source: `{{${name}}}`, name, category, value: name }, { t });
-                const hue = /** @type {HTMLInputElement} */ (el('input', { type: 'range', class: 'macro-colors-hue', min: '0', max: '359', step: '1', 'aria-label': t`Hue of ${name}` }));
-                hue.value = String(Math.round(hues.get(key) ?? 0));
-                hue.addEventListener('input', () => update(c => { c.overrides[key] = { hue: Number(hue.value) }; }));
-                const color = /** @type {HTMLInputElement} */ (el('input', { type: 'color', 'aria-label': t`Color of ${name}` }));
-                color.addEventListener('input', () => update(c => { c.overrides[key] = { color: color.value }; }));
-                const clear = el('button', { type: 'button', class: 'menu_button fa-solid fa-rotate-left', title: t`Back to the scheme's color`, 'aria-label': t`Back to the scheme's color` });
-                if (!own) clear.setAttribute('disabled', '');
-                clear.addEventListener('click', () => update(c => { delete c.overrides[key]; }));
-                list.append(el('div', { class: 'macro-colors-row' }, [pill, hue, color, clear]));
-            }
+        for (const name of macros) {
+            const own = colors.overrides[name];
+            const pill = newUi().texts.pill({ source: `{{${name}}}`, name, named: { value: name, people: [], isGroup: false } });
+            const hue = /** @type {HTMLInputElement} */ (el('input', { type: 'range', class: 'macro-colors-hue', min: '0', max: '359', step: '1', 'aria-label': t`Hue of ${name}` }));
+            hue.value = String(Math.round(hues.get(name) ?? 0));
+            hue.addEventListener('input', () => update(c => { c.overrides[name] = { hue: Number(hue.value) }; }));
+            const color = /** @type {HTMLInputElement} */ (el('input', { type: 'color', 'aria-label': t`Color of ${name}` }));
+            color.addEventListener('input', () => update(c => { c.overrides[name] = { color: color.value }; }));
+            const clear = el('button', { type: 'button', class: 'menu_button fa-solid fa-rotate-left', title: t`Back to the scheme's color`, 'aria-label': t`Back to the scheme's color` });
+            if (!own) clear.setAttribute('disabled', '');
+            clear.addEventListener('click', () => update(c => { delete c.overrides[name]; }));
+            list.append(el('div', { class: 'macro-colors-row' }, [pill, hue, color, clear]));
         }
         requestAnimationFrame(showCurrentColors);
     }

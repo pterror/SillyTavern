@@ -1,0 +1,12 @@
+{
+    "extends": "../../../../tsconfig.base.json",
+    "compilerOptions": {
+        "module": "esnext",
+        "moduleResolution": "bundler",
+        "allowImportingTsExtensions": true,
+        "lib": ["es2023", "dom", "dom.iterable"],
+        "jsx": "preserve",
+        "jsxImportSource": "@solidjs/web"
+    },
+    "include": ["*.ts", "*.tsx"]
+}

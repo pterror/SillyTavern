@@ -8,8 +8,6 @@ import { getRequestHeaders, uncoverSheld } from '../script.js';
 import { forgetViewSession } from './view-state.js';
 import { charactersPage } from './characters-page.js';
 import { characterDeletionOldPage } from './character-deletion.js';
-import { userTextEditor, userTextReader } from './message-text.js';
-import { messageVoiceOf } from './chat-text/message-drawing.js';
 import { characterEditorPage } from './character-editor-page.js';
 
 /** @type {import('/ui/entry.js').StartOptions['tabs']} */
@@ -18,20 +16,10 @@ const tabsOldPage = {
     released: session => forgetViewSession(session),
 };
 
-/** @type {import('./chat-text/message-drawing.js').NameValues} */
-async function nameValues({ history, at, speaker, persona, user }, sources) {
-    const response = await fetch('/api/macros/values', {
-        method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ history, node_id: at, speaker, persona, user, macros: sources }),
-    }).catch(() => null);
-    if (!response?.ok) return null;
-    const { values, about } = await response.json();
-    return { values: Object.fromEntries(sources.map((source, i) => [source, values[i]])), about };
-}
-
 /**
- * @param {{ messages: ReturnType<typeof import('./chat-text/message-drawing.js').messageDrawing>, settingsStored: () => Promise<void>, presets:import('/ui/entry.js').StartOptions['presets'], worldbuilding: import('/ui/entry.js').StartOptions['worldbuilding'], tagManager: import('/ui/entry.js').StartOptions['tagManager'] }} options
+ * @param {{ settingsStored: () => Promise<void>, presets:import('/ui/entry.js').StartOptions['presets'], tagManager: import('/ui/entry.js').StartOptions['tagManager'] }} options
  */
-export function startNewUi({ messages, settingsStored, worldbuilding, presets, tagManager }) {
+export function startNewUi({ settingsStored, presets, tagManager }) {
     if (newUiStarted()) return newUi();
     const element = (/** @type {string} */ id) => {
         const found = document.getElementById(id);
@@ -45,15 +33,6 @@ export function startNewUi({ messages, settingsStored, worldbuilding, presets, t
         characters: charactersPage,
         characterEditor: characterEditorPage,
         chats: { settingsStored },
-        userText(host, voice, showing) {
-            const message = messageVoiceOf(voice);
-            return message ? messages.reader(host, message, showing) : userTextReader(host, voice, showing);
-        },
-        userTextEditor(host, editing, showing) {
-            const message = messageVoiceOf(editing.voice);
-            return message ? messages.editor(host, editing, message, nameValues, showing) : userTextEditor(host, editing, showing);
-        },
-        worldbuilding,
         characterDeletion: characterDeletionOldPage,
         personas: {
             async create(name, image) {

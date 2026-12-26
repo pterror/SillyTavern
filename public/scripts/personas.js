@@ -7,7 +7,6 @@ import { escapeHtml } from './utils.js';
 import { POPUP_RESULT, POPUP_TYPE, callGenericPopup } from './popup.js';
 import { t } from './i18n.js';
 import { newUi, onceStarted } from './new-ui-page.js';
-import { personaInUseChanged } from './macro-values.js';
 
 /** Id of the character the user plays in this tab (`personas.inUse`), '' for none; user messages are sent as it. */
 export let user_avatar = '';
@@ -34,7 +33,6 @@ async function takeInUse(inUse) {
     if (id !== user_avatar || name !== name1) {
         user_avatar = id;
         setName1Raw(name);
-        personaInUseChanged();
     }
     const before = personaThumbnail(id);
     const row = id === '' ? undefined : await characterRepository.get(id);

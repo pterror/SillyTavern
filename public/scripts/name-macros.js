@@ -43,16 +43,6 @@ export function substituteNames(text, names) {
 }
 
 /**
- * @param {string} text
- * @param {(source: string) => string | null | undefined} valueOf Value by macro source; null or undefined leaves the
- *   macro unchanged.
- * @returns {string}
- */
-export function withNameValues(text, valueOf) {
-    return text.replace(NAME_MACRO, source => valueOf(source) ?? source);
-}
-
-/**
  * For a card's system prompt or post-history instructions overriding the global one: replaces the first `{{original}}`
  * with `original` and removes the rest.
  * @param {string} text

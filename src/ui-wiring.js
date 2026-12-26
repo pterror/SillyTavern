@@ -7,6 +7,8 @@ import { userImageFile, userImageUrl } from './user-image-path.js';
 import { Refused, createUi } from '@st/server-ui';
 import { OPTION_FIELDS, backgroundsFeature } from '@st/backgrounds/server';
 import { isApplied, settingsFeature } from '@st/settings/server';
+import { NAMES_VIEW } from '@st/texts/protocol';
+import { textsFeature } from '@st/texts/server';
 import { FULL_RANGE, LIVE_VIEW, PLACES, SETTINGS_PAGES, APPLIED_VIEW, VIEW } from '@st/settings/protocol';
 import { presetsFeature } from '@st/presets/server';
 import { PAGE as PRESETS_PAGE, VIEW as PRESETS_VIEW } from '@st/presets/protocol';
@@ -72,6 +74,7 @@ import { worldbuildingViewPorts } from './world-info/worldbuilding-views.js';
 import { triggeringKeys } from './world-info/activation-record.js';
 import { activationRecordOf, resolvedActivations } from './world-info/activation-references.js';
 import { countWithConnection } from './connection-counts.js';
+import { textsPorts } from './texts-ports.js';
 import { matchDefaultsOf } from './world-info/key-matching.js';
 import { WORLD_INFO_GLOBAL_DEFAULTS, worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
 import { idIn, readSettingsFor, settingsContextOf, settingsWriteContextOf } from './settings-reads.js';
@@ -289,7 +292,8 @@ const WORLD_LIST_VIEWS = ['worldbuilding.worlds', 'worldbuilding.world'];
 
 /** Settings routes outside the UI actions, with the views their writes change. @type {[RegExp, string[]][]} */
 const OLD_WRITES = [
-    [/^\/api\/settings\/(save|save-partial)$/, [...SETTINGS_VIEWS, ...WORLD_LIST_VIEWS]],
+    [/^\/api\/settings\/(save|save-partial)$/, [...SETTINGS_VIEWS, ...WORLD_LIST_VIEWS, NAMES_VIEW]],
+    [/^\/api\/settings\/state$/, SETTINGS_VIEWS],
 ];
 
 /**
@@ -1006,7 +1010,7 @@ async function showTabsChat(context) {
 /** @param {unknown} error e.g. the account was closed */
 const notRemembered = error => console.warn('[actions] an action is not remembered:', error);
 
-export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isApplied }), chats, swipesFeature(swipesPorts), activationsFeature(activationsPorts), repliesFeature(repliesPorts, [MESSAGES_VIEW, BOX_VIEW]), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature, characters, binFeature(binPorts)], {
+export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isApplied }), chats, swipesFeature(swipesPorts), activationsFeature(activationsPorts), repliesFeature(repliesPorts, [MESSAGES_VIEW, BOX_VIEW]), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature, characters, binFeature(binPorts), textsFeature(textsPorts)], {
     sessionStore: {
         read: async (user, session) => readTabStates(await libOf(user), session),
         write: async (user, session, name, value) => writeTabState(await libOf(user), session, name, value),
