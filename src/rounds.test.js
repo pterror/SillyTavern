@@ -396,7 +396,7 @@ test('a reply asked for over the connection: the message is stored first, and wh
     const { mes, extra } = /** @type {any} */ (round.current.written)();
     assert.deepEqual([mes, extra.reasoning], ['Hi', 'Who is it?']);
     written.resolve(undefined);
-    await round.asking();
+    await round.accepting();
     assert.deepEqual((await sessionPath(store, owner, session)).map(message => message.mes), ['Hello.']);
     (await nextAsked()).answer('Ada speaks.');
     await round.done;
@@ -404,12 +404,40 @@ test('a reply asked for over the connection: the message is stored first, and wh
     assert.deepEqual((await sessionPath(store, owner, session)).map(message => message.mes), ['Hello.', 'Ada speaks.']);
 });
 
+test('the message is stored and accepted before anything the reply needs, and stays when that fails', async () => {
+    const owner = await newChat({ members: ['Ada'] });
+    const session = newSessionKey();
+    const { history } = await at(owner);
+    const context = { user: { handle: 'u', directories: /** @type {any} */ (directories) }, session, actsFor: session, device: null, chat: null };
+    const model = Promise.withResolvers();
+    const round = startReply(context, { history, type: 'normal', at: null, message: { text: 'Hello.', sendKey: randomUUID() } }, async (_request, response) => {
+        await model.promise;
+        response.status(400).send({ error: { message: 'No prompt.' } });
+    });
+    await round.accepting();
+    const [sent, ...others] = await sessionPath(store, owner, session);
+    assert.deepEqual([sent.mes, others], ['Hello.', []]);
+    assert.equal(round.current.after, sent.node_id);
+    assert.equal(round.over, false);
+    model.resolve(undefined);
+    await round.done;
+    assert.equal(round.error, 'No prompt.');
+    dismissFailure(round);
+
+    const [unattributed] = await seedMessages(store, owner, sent.node_id, [{ name: 'Ada', is_user: false, mes: 'By the deleted.', speaker: '999999', send_date: 1, extra: {} }], { session });
+    const refused = startReply(context, { history, type: 'normal', at: unattributed, speaker: '999999', message: { text: 'Who are you?', sendKey: randomUUID() } }, generateTurn);
+    await refused.done;
+    assert.match(refused.error ?? '', /not found/);
+    assert.equal((await sessionPath(store, owner, session)).at(-1)?.mes, 'Who are you?');
+    dismissFailure(refused);
+});
+
 test('a reply that fails says why until it is dismissed', async () => {
     const owner = await newChat({ members: ['Ada'] });
     const session = newSessionKey();
     const context = { user: { handle: 'u', directories: /** @type {any} */ (directories) }, session, actsFor: session, device: null, chat: null };
     const round = startReply(context, { history: (await at(owner)).history, type: 'normal', at: null }, async (_request, response) => void response.status(500).send({ error: { message: 'Out of memory.' } }));
-    await round.asking();
+    await round.done;
     assert.deepEqual(failedRounds('u').filter(each => each === round).map(each => each.error), ['Out of memory.']);
     dismissFailure(round);
     assert.ok(!failedRounds('u').includes(round));

@@ -336,7 +336,7 @@ async function run() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     ...await inChat(avatar), speaker: '999999',
-                    node_id: null, type: 'normal', message: { text: 'Hello?' },
+                    node_id: null, type: 'normal',
                     trusted_workers: false, models: [],
                 }),
             });

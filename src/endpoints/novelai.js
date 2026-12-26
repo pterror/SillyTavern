@@ -299,7 +299,6 @@ export const generateNovel = withGenerationStop(async function (req, res) {
         secretId = built.secretId;
 
         pendingAssistantPersist = await pendingReplyOf(req, res, turn, built, { mainApi: 'novel', model: built.params?.model ?? null }, warnings);
-        if (!pendingAssistantPersist) return;
 
         req.body = built.params;
     }

@@ -477,7 +477,7 @@ async function roundsAt({ user, actsFor }, rounds) {
 /** @type {import('@st/replies/server').Ports} */
 const repliesPorts = {
     running: async (context) =>
-        (await roundsAt(context, [...failedRounds(context.user.handle), ...runningRounds(context.user.handle)])).map(
+        (await roundsAt(context, [...failedRounds(context.user.handle), ...runningRounds(context.user.handle).filter(({ accepted }) => accepted)])).map(
             (round) => {
                 const { current } = round;
                 const written = current.written?.();
@@ -501,7 +501,7 @@ const repliesPorts = {
         if (!chat) return null;
         for (const failed of await roundsAt(context, failedRounds(context.user.handle))) dismissFailure(failed);
         const round = startReply(context, payload, generateTurn);
-        await round.asking();
+        await round.accepting();
         return round.id;
     },
     dismiss(user, id) {

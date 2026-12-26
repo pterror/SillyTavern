@@ -3064,7 +3064,6 @@ export const generateChatCompletion = withGenerationStop(async function (request
             response.locals.promptSummary = await promptSummaryOf(built);
 
             pendingAssistantPersist = await pendingReplyOf(request, response, turn, built, { mainApi: 'openai', source: built.source, model: built.params?.model ?? null }, warnings);
-            if (!pendingAssistantPersist) return;
             if (turn.isStored && built.enabledClientToolNames.size > 0) {
                 toolHandOff = {
                     chat,

@@ -154,7 +154,6 @@ export const generateKobold = withGenerationStop(async function (request, respon
         tokenCountRows = built.tokenCountRows;
 
         pendingAssistantPersist = await pendingReplyOf(request, response_generate, turn, built, { mainApi: 'kobold', model: lookupBackendModel({ api: 'kobold', url: built.params?.api_server ?? '' }) }, warnings);
-        if (!pendingAssistantPersist) return;
 
         request.body = built.params;
     }

@@ -6,8 +6,8 @@ import type { ActionContext, User, ViewContext } from '@st/server-ui';
 export type Ports = {
     // Those for the line the tab is on, in the order they started, with those that failed.
     running(context: ViewContext): Promise<(Omit<RunningRound, 'here'> & { session: string | null })[]>;
-    // Resolves to the round's id once the user's message is stored and the reply is asked for; null without such a
-    // history. Failures that show in the chat are dismissed.
+    // Resolves to the round's id once the user's message is stored; null without such a history. Failures that show in the
+    // chat are dismissed.
     start(context: ActionContext, payload: Start): Promise<string | null>;
     // false when no such round failed.
     dismiss(user: User, round: string): boolean;

@@ -9,7 +9,7 @@ import { linkSources, linksIn } from './chat-links.js';
 import { tabChat } from './chat-request.js';
 import { peopleShown } from './chats-shown.js';
 import { authorshipOfStored } from './message-authorship.js';
-import { MESSAGE_COUNTS_EVENT, countingOf, countsOf } from './message-count-service.js';
+import { MESSAGE_COUNTS_EVENT, countsOf, lastCountingOf } from './message-count-service.js';
 import { greetingKey } from './message-counts.js';
 import { macrosIn, scopeMacroValues } from './message-macros.js';
 import { presentAt } from './present.js';
@@ -254,7 +254,7 @@ export async function* tabLine(context, before, nameStylesFor) {
     const actor = chat.session.reader();
     const lands = await chats.landingId(tree, actor);
     const point = { tree, at: lands };
-    const [counting, links, present] = await Promise.all([countingOf(chat), linkSources(chat, point), presentAt(lib, point, { shown: true })]);
+    const [counting, links, present] = await Promise.all([lastCountingOf(chat), linkSources(chat, point), presentAt(lib, point, { shown: true })]);
     const sources = { counting, links, key: contextKey([counting?.key ?? null, links.books.map(String), links.defaults]) };
 
     /**

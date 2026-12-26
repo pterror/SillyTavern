@@ -1,3 +1,4 @@
+import { outsideReadings } from '../engine/reads.js';
 import { getStringHash } from '../public/scripts/hash-utils.js';
 import { countingKey, tokenizerStateFor } from './connection-counts.js';
 import { openTokenizer } from './endpoints/tokenizers-current.js';
@@ -38,19 +39,29 @@ export function countingWith(counter, api, key, write) {
 
 export { countingKey } from './connection-counts.js';
 
+/** @typedef {NonNullable<ReturnType<typeof tokenizerStateFor>>} TokenizerState */
+
 /**
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./settings-reads.js').SettingsContext} settingsContext
- * @returns {Promise<Counting | null>}
+ * @returns {TokenizerState | null} null without a connection
  */
-async function openCounting(directories, settingsContext) {
-    let state;
+function stateOf(directories, settingsContext) {
     try {
-        state = tokenizerStateFor(directories, settingsContext);
+        return tokenizerStateFor(directories, settingsContext) ?? null;
     } catch (error) {
         console.warn('No connection to count with:', error?.message ?? error);
         return null;
     }
+}
+
+/**
+ * @param {TokenizerState | null} state
+ * @param {import('./users.js').UserDirectoryList} directories
+ * @param {import('./settings-reads.js').SettingsContext} settingsContext
+ * @returns {Promise<Counting | null>}
+ */
+async function openCounting(state, directories, settingsContext) {
     if (!state) return null;
     const opened = await openTokenizer(state, directories, { settingsContext });
     return countingWith(await opened.storedCounter(), state.api, await countingKey(state, opened), opened.writeTokenCounts);
@@ -158,11 +169,45 @@ export async function countsOf(store, counting, texts) {
 }
 
 /**
- * How the tab the chat is shown in counts; null without a tokenizer.
+ * How the tab the chat is shown in counts; null without a tokenizer. The model's server may be asked first, which can
+ * take as long as it likes to answer.
  * @param {import('./chat-request.js').ChatContext} chat
  * @returns {Promise<Counting | null>}
  */
-export const countingOf = async chat => openCounting(chat.directories, await chatSettings(chat));
+export async function countingOf(chat) {
+    const settingsContext = await chatSettings(chat);
+    return openCounting(stateOf(chat.directories, settingsContext), chat.directories, settingsContext);
+}
+
+/** @type {WeakMap<object, Map<string, { counting: Counting | null, isOpening: boolean }>>} by store and connection */
+const lastCountings = new WeakMap();
+
+/**
+ * `countingOf` as it last was, without waiting for the model's server; null before it answered. It is asked again each
+ * time, and `MESSAGE_COUNTS_EVENT` tells when what it says makes a difference.
+ * @param {import('./chat-request.js').ChatContext} chat
+ * @returns {Promise<Counting | null>}
+ */
+export async function lastCountingOf(chat) {
+    const { directories, store } = chat;
+    const settingsContext = await chatSettings(chat);
+    const state = stateOf(directories, settingsContext);
+    if (!state) return null;
+    const known = lastCountings.get(store.lib.store) ?? new Map();
+    lastCountings.set(store.lib.store, known);
+    const key = JSON.stringify(state);
+    const last = known.get(key) ?? { counting: null, isOpening: false };
+    known.set(key, last);
+    const { counting } = last;
+    if (!last.isOpening) {
+        last.isOpening = true;
+        outsideReadings(() => openCounting(state, directories, settingsContext)).then(opened => {
+            last.counting = opened;
+            if (opened?.key !== counting?.key) store.events.emit(MESSAGE_COUNTS_EVENT, []);
+        }).catch(error => console.warn('Could not open the tokenizer to count with:', error)).finally(() => { last.isOpening = false; });
+    }
+    return counting;
+}
 
 /**
  * @param {import('./user-stores.js').UserStore} store

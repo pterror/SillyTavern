@@ -71,24 +71,6 @@ export function buildActivationRecord(trace, { messages, injects }) {
 }
 
 /**
- * @param {ActivationRecord} record
- * @param {string} nodeId
- * @returns {ActivationRecord}
- */
-export function withSentMessage(record, nodeId) {
-    return {
-        ...record,
-        entries: record.entries.map(e => ({
-            ...e,
-            keys: e.keys.map(k => ({
-                ...k,
-                in: k.in.map(s => ('sent' in s ? { node: nodeId, spans: s.spans, of: s.of } : s)),
-            })),
-        })),
-    };
-}
-
-/**
  * @param {ActivationRecord | null | undefined} before
  * @param {ActivationRecord} after
  * @returns {ActivationRecord}

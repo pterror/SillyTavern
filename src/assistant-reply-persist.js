@@ -3,7 +3,7 @@ import { appendUnderStart } from './pending-first-message.js';
 import { isGenerationDiscarded, recordGenerationPersisted, trackGenerationPersist } from './generation-stop.js';
 import { extractReasoningFromData, extractReasoningSignatureFromData, finishReply, finishUnstoredReply } from './reply-reasoning.js';
 import { storeReplyImages } from './reply-images.js';
-import { mergeRecords, withSentMessage } from './world-info/activation-record.js';
+import { mergeRecords } from './world-info/activation-record.js';
 import { tokenCountText } from '../public/scripts/token-count-text.js';
 import { countInChat } from './message-count-service.js';
 import { getStringHash } from '../public/scripts/hash-utils.js';
@@ -412,8 +412,7 @@ async function generatedBy(pending) {
 function activationsOf(pending) {
     const record = pending.activations;
     if (!record) return null;
-    const own = typeof pending.sentNodeId === 'string' ? withSentMessage(record, pending.sentNodeId) : record;
-    return pending.isContinue ? mergeRecords(pending.anchorContent?.extra?.activations, own) : own;
+    return pending.isContinue ? mergeRecords(pending.anchorContent?.extra?.activations, record) : record;
 }
 
 /**

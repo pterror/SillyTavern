@@ -1408,7 +1408,7 @@ async function run() {
             type: 'normal', message: { text: 'This should be rejected.' }, stream: false,
         });
         assert.equal(status, 400, 'missing node_id: 400');
-        assert.match(data.message, /node_id is required/, 'error names node_id');
+        assert.match(data.error.message, /node_id is required/, 'error names node_id');
     }
 
     {
