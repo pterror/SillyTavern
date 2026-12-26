@@ -461,10 +461,10 @@ async function whyNobody({ lib, people }, point, present, { choosing }) {
 /**
  * @param {import('./library-engine.js').LibraryEngine} lib
  * @param {import('./present.js').Person[]} people
- * @returns {Promise<Map<bigint, number>>}
+ * @returns {Promise<Map<bigint, number>>} without those whose card is damaged or states none
  */
 async function talkativenessOf(lib, people) {
-    const cards = await lib.cardsWith(people.map(person => person.id), ['extensions.talkativeness']);
+    const cards = await lib.cardsWith(people.map(person => person.id), ['extensions.talkativeness'], { shown: true });
     const stated = cards.map(each => parseFloat(each?.card.data?.extensions?.talkativeness));
     return new Map(people.flatMap((person, i) => (Number.isNaN(stated[i]) ? [] : [[person.id, stated[i]]])));
 }

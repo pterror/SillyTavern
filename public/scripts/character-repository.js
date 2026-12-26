@@ -491,6 +491,17 @@ export class CharacterRepository {
     }
 
     /**
+     * @param {CharacterQueryFilter} filter
+     * @param {CharacterQuerySort|undefined} sort
+     * @param {{ type: string, id: string }} row
+     * @returns {Promise<number | null>} where the row is in the list, from 0; null if it isn't in it
+     */
+    async position(filter, sort, row) {
+        const query = normalizedQueryRequest(filter, sort, 1, 1, []);
+        return (await postJson('/api/characters/position', { filter: query.filter, sort: query.sort, row })).position;
+    }
+
+    /**
      * @param {string} owner
      * @param {CharacterQueryFilter} filter
      * @param {CharacterQuerySort|undefined} sort

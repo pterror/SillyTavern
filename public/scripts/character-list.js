@@ -31,7 +31,7 @@ export const DEFAULT_PRINT_TIMEOUT = debounce_timeout.quick;
 /** @type {('rows'|'total')[]} */
 const PAGE_WANT = ['rows', 'total'];
 const HOTSWAP_FAVS_LIMIT = 25;
-const FIND_PAGE_CHUNK_SIZE = 1000;
+const SORTED_CHUNK_SIZE = 1000;
 /** Which of `newUi().characterActions` a click on a character is. Nothing else relies on it. */
 const CHARACTER_CLICK = 'character.lastPoint';
 
@@ -763,7 +763,7 @@ export function createCharacterList({
             if (scroll === 'place' && listPlace) {
                 const { row } = listPlace;
                 if (follow && !renderedPageEntities.some(entity => rowKey(entity) === row)) {
-                    const found = await findPage(entity => rowKey(entity) === row, size);
+                    const found = await findPage(row, size);
                     if (request !== listRequest) return;
                     if (found > 0 && found !== page) {
                         await loadPage(found, size, { keepScroll: true, follow: false });
@@ -825,14 +825,14 @@ export function createCharacterList({
         const rows = [];
         let folder;
         for (let chunk = 1; ; chunk++) {
-            const result = await characterRepository.query(query.filter, sort, chunk, FIND_PAGE_CHUNK_SIZE, ['rows'], {
+            const result = await characterRepository.query(query.filter, sort, chunk, SORTED_CHUNK_SIZE, ['rows'], {
                 draws: nameStyles,
             });
             if (result.nameStyles) addNameStyles(nameStyles, result.nameStyles);
             folder ??= result.folder;
             const answered = result.rows ?? [];
             rows.push(...answered);
-            if (answered.length < FIND_PAGE_CHUNK_SIZE) break;
+            if (answered.length < SORTED_CHUNK_SIZE) break;
         }
         const order = /** @type {ListSort} */ (query.order);
         const entities = rows.map(row => ({ row, entity: queryRowToEntity(row) }));
@@ -896,42 +896,34 @@ export function createCharacterList({
     }
 
     /**
-     * @param {(entity: Entity) => boolean} isEntity
+     * @param {string} key a `rowKey`
      * @param {number} size
-     * @returns {Promise<number>} 1-based page of the first match, or -1
+     * @returns {Promise<number>} 1-based page the row is on, or -1
      */
-    async function findPage(isEntity, size) {
+    async function findPage(key, size) {
         const query = listQuery(getView());
         if (query.order) {
             const { rows } = await browserSortedRows(query, query.sort);
-            const index = rows.findIndex(row => isEntity(queryRowToEntity(row)));
+            const index = rows.findIndex(row => rowKey(queryRowToEntity(row)) === key);
             return index === -1 ? -1 : Math.floor(index / size) + 1;
         }
-        const { filter: queryFilter, sort: requestedSort } = query;
-        let sort = requestedSort;
-        for (let chunk = 1; ; chunk++) {
-            const sortedPage = await queryWithSortFallback(queryFilter, sort,
-                trySort => characterRepository.query(queryFilter, trySort, chunk, FIND_PAGE_CHUNK_SIZE, ['rows']));
-            sort = sortedPage.sort;
-            const rows = sortedPage.result.rows ?? [];
-            const index = rows.findIndex(row => isEntity(queryRowToEntity(row)));
-            if (index !== -1) return Math.floor(((chunk - 1) * FIND_PAGE_CHUNK_SIZE + index) / size) + 1;
-            if (rows.length < FIND_PAGE_CHUNK_SIZE) return -1;
-        }
+        const [, type, id] = /** @type {RegExpExecArray} */ (/^([^:]*):(.*)$/s.exec(key));
+        const { result: position } = await queryWithSortFallback(query.filter, query.sort,
+            trySort => characterRepository.position(query.filter, trySort, { type, id }));
+        return position === null ? -1 : Math.floor(position / size) + 1;
     }
 
     /**
-     * Loads the page of the first row matching `isEntity`, scrolls it into view and makes it the place.
-     * @param {(entity: Entity) => boolean} isEntity
-     * @returns {Promise<HTMLElement | null>} null if no row matches or it isn't rendered
+     * Loads the page of a row, scrolls it into view and makes it the place.
+     * @param {string} key a `rowKey`
+     * @returns {Promise<HTMLElement | null>} null if the list doesn't have the row or it isn't rendered
      */
-    async function reveal(isEntity) {
-        const page = await findPage(isEntity, listPageSize);
+    async function reveal(key) {
+        const page = await findPage(key, listPageSize);
         if (page === -1 || disposed) return null;
         await loadPage(page, listPageSize, { keepScroll: true, follow: false });
         const rows = rowsElement();
-        const entity = renderedPageEntities.find(isEntity);
-        const row = entity && rows?.querySelector(`[data-search-result-id="${CSS.escape(rowKey(entity))}"]`);
+        const row = rows?.querySelector(`[data-search-result-id="${CSS.escape(key)}"]`);
         if (!(row instanceof HTMLElement) || !rows) return null;
         row.scrollIntoView({ block: 'nearest' });
         if (listShowsRows(rows)) setListPlace(placeInView(rows));
@@ -1197,6 +1189,8 @@ export function createCharacterList({
         },
         dispose() {
             disposed = true;
+            // Ends what still waits for an answer.
+            listRequest++;
             lists.delete(list);
             window.removeEventListener('pagehide', onPageHide);
             flushPendingSearch();

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterAll, test } from 'bun:test';
+import { afterAll, spyOn, test } from 'bun:test';
 
 import express from 'express';
 import { chatsFeature } from '@st/chats/server';
@@ -124,6 +124,26 @@ test('character list gives a damaged character in its place among the others', a
     const { status, body } = await post('characters/batch', { ids: [ada, bo, cy], full: true });
     assert.equal(status, 200);
     assert.deepEqual(body.map(c => [c.name, c.damaged ?? false]), [['Ada', false], ['Bo', true], ['Cy', false]]);
+});
+
+test('a card that can\'t be put together is shown as damaged among the others, and named where it is needed', async () => {
+    const ivy = await writeCharacter('Ivy.png', 'Ivy');
+    const [ivyId, adaId] = [BigInt(ivy), BigInt(ada)];
+    await store.lib.store.commit([{ kind: 'valueDelete', entity: ivyId, field: 'name:data' }]);
+    const logged = spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+        const shown = (/** @type {any[]} */ rows) => rows.map(row => row.item ?? row).map(row => [row.id, row.name, row.damaged ?? false]);
+        const wanted = [[ada, 'Ada', false], [ivy, 'Ivy', true]];
+        const listed = await post('characters/query', { filter: { ids: [ada, ivy] }, sort: { field: 'name', order: 'asc' } });
+        assert.deepEqual(shown(listed.body.rows), wanted);
+        assert.deepEqual(shown((await post('characters/batch', { ids: [ada, ivy] })).body), wanted);
+        assert.deepEqual(shown((await post('characters/batch', { ids: [ada, ivy], full: true })).body), wanted);
+        assert.deepEqual((await store.lib.cardsWith([adaId, ivyId], ['description'], { shown: true })).map(card => card?.card.data.name ?? null), ['Ada', null]);
+        refused(await post('characters/get', { character: ivy }), 'The character "Ivy" is damaged and can\'t be read.');
+        for (const resolve of Object.values(inputs)) await assert.rejects(resolve(await asked({ avatar: 'Ivy.png' })), { id: ivyId, name: 'BrokenCard' });
+    } finally {
+        logged.mockRestore();
+    }
 });
 
 test('a damaged character can\'t be opened, edited, renamed, exported or duplicated', async () => {

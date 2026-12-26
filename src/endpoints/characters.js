@@ -1613,6 +1613,7 @@ const QUERY_SORT_FIELDS = new Set(['name', 'date_added', 'date_last_chat', 'chat
 
 const DEFAULT_QUERY_PAGE_SIZE = 500;
 const MAX_QUERY_PAGE_SIZE = 2000;
+const POSITION_PAGE_SIZE = 20_000;
 
 /** @typedef {{ status: number, body: object } | { hashes: Parameters<typeof serializeQueryHashesBinary>[0] }} QueryReply */
 
@@ -1639,9 +1640,10 @@ async function queryVersion(lib) {
  * `personas` and `histories`; `filter.folder` leads it with folders. Characters, histories and lorebooks are named by id.
  * @param {import('express').Request} request
  * @param {object} body
+ * @param {{ onlyIds?: boolean }} [o] `onlyIds`: for `positionOf`, a body of `folderIds`, `ids` and `cursor`
  * @returns {Promise<QueryReply>}
  */
-async function runQuery(request, body) {
+async function runQuery(request, body, { onlyIds = false } = {}) {
     const filter = { ...(body.filter ?? {}) };
     const sort = body.sort ?? {};
     const include = Array.isArray(body.include) ? body.include : ['rows', 'total'];
@@ -1718,7 +1720,7 @@ async function runQuery(request, body) {
 
     const page = Number.isFinite(Number(body.page)) && Number(body.page) >= 1 ? Math.trunc(Number(body.page)) : 1;
     const pageSize = Number.isFinite(Number(body.pageSize)) && Number(body.pageSize) > 0
-        ? Math.min(Math.trunc(Number(body.pageSize)), MAX_QUERY_PAGE_SIZE)
+        ? Math.min(Math.trunc(Number(body.pageSize)), onlyIds ? POSITION_PAGE_SIZE : MAX_QUERY_PAGE_SIZE)
         : DEFAULT_QUERY_PAGE_SIZE;
 
     const { seq, token } = await queryVersion(lib);
@@ -1738,8 +1740,8 @@ async function runQuery(request, body) {
     }
     const leadEndsPage = lead.entities.limit === 0;
     const relevance = sort.field === 'search';
-    const folder = folderCase === undefined || folderCase === 'none' ? undefined : await shownFolder(lib, folderCase);
-    await lib.withFolderMembers(lead.rows, {
+    const folder = onlyIds || folderCase === undefined || folderCase === 'none' ? undefined : await shownFolder(lib, folderCase);
+    if (!onlyIds) await lib.withFolderMembers(lead.rows, {
         sortField: relevance ? tie?.field : sort.field,
         sortOrder: relevance ? tie?.order : sort.order,
         seed: relevance ? tieSeed : seed,
@@ -1762,6 +1764,7 @@ async function runQuery(request, body) {
         limit: lead.entities.limit,
         cursor: lead.entities.cursor,
         includeRows: includeRows && !leadEndsPage,
+        includeIds: onlyIds,
         includeTotal,
         includeHashes: includeHashes && !leadEndsPage,
         includeHidden,
@@ -1769,6 +1772,12 @@ async function runQuery(request, body) {
     });
     if (result === 'invalid-cursor') {
         return queryReply(400, { error: true, reason: 'invalid-cursor', message: 'Cursor is for a different sort; retry without it.' });
+    }
+
+    if (onlyIds) {
+        const { cursor } = /** @type {{ cursor?: string }} */ (leadEndsPage ? lead : result);
+        const { ids = [] } = /** @type {{ ids?: string[] }} */ (result);
+        return queryReply(200, { folderIds: lead.rows.map(row => row.id), ids, ...(cursor === undefined ? {} : { cursor }) });
     }
 
     const listed = /** @type {{ id: string }[]} */ ((includeHashes ? result.hashRows : result.rows) ?? []);
@@ -1828,6 +1837,55 @@ async function handleQuery(request, response) {
 }
 
 router.post('/query', (request, response) => withSearchTiming(response, () => handleQuery(request, response)));
+
+/**
+ * Where `row` is in the list of `query`, from 0; null if it isn't in it.
+ * @param {import('express').Request} request
+ * @param {{ filter: Record<string, any>, sort?: object }} query as for `runQuery`
+ * @param {{ type: string, id: string }} row
+ * @returns {Promise<{ position: number | null } | { refused: any }>} `refused`: `runQuery`'s reply to a query it doesn't take
+ */
+async function positionOf(request, { filter, sort }, row) {
+    const isFolder = row.type === 'folder';
+    const ask = async (/** @type {object} */ body) => {
+        const reply = /** @type {any} */ (await runQuery(request, { sort, include: [], pageSize: POSITION_PAGE_SIZE, ...body }, { onlyIds: true }));
+        return reply.status === 200 ? { ...reply.body, refused: null } : { refused: reply };
+    };
+    if (!isFolder && idIn(row.id) === null) return { position: null };
+    if (!isFolder) {
+        // Asked alone first, so that the list isn't gone through for a row it doesn't have.
+        const ids = Array.isArray(filter.ids) && !filter.ids.map(String).includes(row.id) ? [] : [row.id];
+        const alone = await ask({ filter: { ...filter, ids } });
+        if (alone.refused) return alone;
+        if (!alone.ids.includes(row.id)) return { position: null };
+    }
+    let before = 0;
+    /** @type {string | undefined} */
+    let cursor;
+    do {
+        const page = await ask({ filter, cursor });
+        if (page.refused) return page;
+        const at = (isFolder ? page.folderIds : page.ids).indexOf(row.id);
+        if (at !== -1) return { position: before + (isFolder ? 0 : page.folderIds.length) + at };
+        if (isFolder && page.ids.length > 0) break;
+        before += page.folderIds.length + page.ids.length;
+        cursor = page.cursor;
+    } while (cursor !== undefined);
+    return { position: null };
+}
+
+/** Where `row`, `{ type, id }`, is in the list `/query` gives for `filter` and `sort`: `{ position }`, null if nowhere. */
+router.post('/position', async function (request, response) {
+    try {
+        const { filter, sort, row } = request.body ?? {};
+        if (typeof row?.type !== 'string' || typeof row.id !== 'string') return response.sendStatus(400);
+        const found = await positionOf(request, { filter: filter ?? {}, sort }, row);
+        return 'refused' in found ? response.status(found.refused.status).send(found.refused.body) : response.send(found);
+    } catch (err) {
+        console.error('[characters/position] Lookup failed:', err);
+        return response.status(500).send({ error: true });
+    }
+});
 
 /** Which of the characters and histories `ids` are in the library: `{ [id]: boolean }`. */
 router.post('/exists', async function (request, response) {

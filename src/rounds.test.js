@@ -163,6 +163,20 @@ test('a round goes on, each speaker after the last, when the page that asked is 
     assert.deepEqual(runningRounds('u'), []);
 });
 
+test('a card that can\'t be put together doesn\'t keep the others from replying', async () => {
+    const { id } = await store.lib.writeCard({ avatar: 'Dee.png' }, JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Dee', extensions: { talkativeness: '0' } } }));
+    await store.lib.store.commit([{ kind: 'valueDelete', entity: id, field: 'name:data' }]);
+    ids.Dee = id;
+    const chat = await newChat({ members: ['Ada', 'Dee'], choosing: 'natural' });
+    const round = randomUUID();
+    const request = generate({ ...await at(chat), ...wrote('Ada, are you there?') }, { session: newSessionKey(), id: round });
+    const first = await nextAsked();
+    assert.equal(speakerIn(first.prompt), 'Ada');
+    stopRound(round, 'u');
+    first.answer('');
+    await request.catch(() => null);
+});
+
 test('the page reads each turn as it starts, and is told when there is none', async () => {
     const chat = await newChat({ members: ['Ada', 'Bo'] });
     const session = newSessionKey();

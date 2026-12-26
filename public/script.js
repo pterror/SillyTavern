@@ -6123,14 +6123,9 @@ export function select_rm_info(type, charId, previousCharId = null) {
     // Set a timeout so multiple flashes don't overlap
     clearTimeout(importFlashTimeout);
     importFlashTimeout = setTimeout(async function () {
-        if (!reveals) {
-            await showCharactersPage();
-            return;
-        }
-        const group = type === 'group_create';
-        await revealInCharactersPage(entity => (group
-            ? entity?.type === 'group' && String(entity.item?.id) === String(charId)
-            : entity?.type === 'character' && String(entity.id) === String(charId)), { session });
+        // Groups have no row in the list.
+        if (!reveals || type === 'group_create') await showCharactersPage({ session });
+        else await revealInCharactersPage(String(charId), { session });
     }, 250);
 
     if (previousCharId && charactersStore.has(previousCharId)) {

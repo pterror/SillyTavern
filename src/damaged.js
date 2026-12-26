@@ -23,6 +23,20 @@ export function idOfDamaged(key) {
     return found ? BigInt(found[1]) : null;
 }
 
+/** A character whose stored values make no card. */
+export class BrokenCard extends DamagedItem {
+    /**
+     * @param {bigint} id
+     * @param {unknown} cause
+     */
+    constructor(id, cause) {
+        super({ id, damaged: { file: '', offset: 0 } }, 'entity');
+        this.name = 'BrokenCard';
+        this.message = `The card of character ${id} can't be put together: ${/** @type {any} */ (cause)?.message ?? cause}`;
+        this.cause = cause;
+    }
+}
+
 export const DAMAGED_MESSAGE = 'This message is damaged and can\'t be read.';
 
 /** A request refused because something it needs is damaged. The message is for the user. */

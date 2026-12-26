@@ -175,22 +175,23 @@ export async function showCharactersPage({ session = null } = {}) {
 }
 
 /**
- * Scrolls to and flashes the first row matching `isEntity` in a Characters tab (see showCharactersPage). Clears the
+ * Scrolls to and flashes a character's row in a Characters tab (see showCharactersPage). Clears the
  * search if it filters the row out.
- * @param {(entity: import('./character-list.js').Entity) => boolean} isEntity
+ * @param {string} id
  * @param {{ session?: string | null }} [where]
- * @returns {Promise<boolean>} false if no row matched
+ * @returns {Promise<boolean>} false if the list doesn't have it
  */
-export async function revealInCharactersPage(isEntity, where = {}) {
+export async function revealInCharactersPage(id, where = {}) {
     const shown = await showCharactersPage(where);
     if (!shown) return false;
-    let row = await shown.list.reveal(isEntity);
+    const key = `character:${id}`;
+    let row = await shown.list.reveal(key);
     const view = shown.list.getView();
     if (!row && (view.text !== '' || view.conditions.length > 0)) {
         shown.list.setView({ text: '', conditions: [] });
         // Print immediately: a delayed print landing after reveal() would jump back to the first page.
         await shown.list.print(false);
-        row = await shown.list.reveal(isEntity);
+        row = await shown.list.reveal(key);
     }
     if (!row) return false;
     flashHighlight($(row), 5000);
