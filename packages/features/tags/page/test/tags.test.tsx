@@ -145,6 +145,20 @@ test('TagManager lists tags with their looks, counts and states, and edits the c
     await vi.waitFor(() => expect(sent).toContainEqual(['tags.edit', { id: 'fantasy', personal: true }]));
 });
 
+test('TagManager searches for just what is typed, also while a search runs', async () => {
+    const { host, sent } = stand(manager, { [VIEW]: managed({ rows: [row('A')] }) });
+    const field = theOne(host, 'searchbox', 'Search tags');
+    type(field, 'ro');
+    type(field, 'rog');
+    type(field, 'rogue');
+    await vi.waitFor(() =>
+        expect(sent.filter(([each]) => each === 'tags.search')).toEqual([
+            ['tags.search', { search: 'ro' }],
+            ['tags.search', { search: 'rogue' }],
+        ]),
+    );
+});
+
 test('TagManager moves a tag by Alt+Arrow, and reads on at the end of the list only while more follow', async () => {
     const rows = ['A', 'B', 'C'].map((name) => row(name));
     const { host, sent, show } = stand(manager, { [VIEW]: managed({ rows, more: 'yes' }) });

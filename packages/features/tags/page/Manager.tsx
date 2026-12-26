@@ -184,20 +184,28 @@ export function TagManager(props: { openNameStyle: (thing: string) => Promise<un
     const byId = createMemo(() => new Map(rows().map((row) => [row.id, row])));
     const row = () => byId().get(chosen() ?? '');
 
-    // What is typed while a search runs takes its place.
+    // What is typed while a search runs is searched for next. Kept beside `typed`, which reads as before until the
+    // next flush.
+    let wanted: string | null = null;
     let isSearching = false;
-    const searchOn = async () => {
+    const searchFor = async (typedNow: string) => {
+        setTyped(typedNow);
+        wanted = typedNow;
+        if (isSearching) return;
         isSearching = true;
         try {
-            for (let search = typed(); search !== null; search = typed()) {
+            while (wanted !== null) {
+                const search: string = wanted;
+                wanted = null;
+                // oxlint-disable-next-line no-await-in-loop -- one after the other
                 await send('tags.search', { search });
-                if (typed() === search) setTyped(null);
             }
         } catch (why) {
-            setTyped(null);
+            wanted = null;
             notices.failed(why as Text);
         } finally {
             isSearching = false;
+            setTyped(null);
         }
     };
     const readOn = async () => {
@@ -316,10 +324,7 @@ export function TagManager(props: { openNameStyle: (thing: string) => Promise<un
                             label={text`Search tags`}
                             kind="search"
                             value={typed() ?? view()?.search ?? ''}
-                            onChange={(value) => {
-                                setTyped(value);
-                                if (!isSearching) void searchOn();
-                            }}
+                            onChange={(value) => void searchFor(value)}
                         />
                         <Select
                             label={text`Order`}
