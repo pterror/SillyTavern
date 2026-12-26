@@ -140,6 +140,7 @@ pub(super) fn settle(s: &Store) {
                 ("hiding and restoring", hidden_lines::any_pending(v)?),
                 ("deleting lines", prune::any_pending(v)?),
                 ("depths", sessions::any_pending(v)?),
+                ("listing starts", super::ends::any_to_list(v)?),
                 ("erasing histories of edits", history::any_purge_pending(v)?),
                 ("erasing lorebooks", places::any_erasing(v)?),
             ]
@@ -151,6 +152,7 @@ pub(super) fn settle(s: &Store) {
     };
     s.inner.kick(Queue::Clearing);
     s.inner.kick(Queue::Depths);
+    s.inner.kick(Queue::Starts);
     let started = std::time::Instant::now();
     loop {
         let left = pending();
@@ -186,9 +188,10 @@ pub(super) fn hold_background(s: &Store, hold: bool) {
 }
 
 /// Every derived entry, except those that say when something last changed, what the log no longer needs, where tabs are and were,
-/// which chats a character has, or which random slot an entity has.
+/// which chats a character has, which random slot an entity has, or how far `ends::list_step` has come.
 pub(super) fn entries(s: &Store) -> BTreeMap<Vec<u8>, Vec<u8>> {
-    const LEFT_OUT: [u64; 15] = [
+    const LEFT_OUT: [u64; 16] = [
+        super::ends::STARTS_FROM,
         key::CLEAN,
         key::DEAD,
         key::RAND,

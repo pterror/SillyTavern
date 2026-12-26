@@ -5,7 +5,7 @@ import type { DraftChange } from '@st/protocol/documents';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import type { Actions, Draft, WaitingFile } from '../../protocol.ts';
 import { chatBox } from '../box.ts';
-import type { Taken } from '../box.ts';
+import type { Sent } from '../box.ts';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -19,6 +19,14 @@ const urlOf = ({ entry }: WaitingFile) => entry.url;
 const applied = (text: string, changes: readonly DraftChange[]) =>
     changes.toReversed().reduce((now, { from, to, insert }) => now.slice(0, from) + insert + now.slice(to), text);
 
+function later<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((settle) => {
+        resolve = settle;
+    });
+    return { promise, resolve };
+}
+
 // A server that keeps unsent text by its owner and shows a write before it answers it.
 // `afterWrite`: what happens there between the two.
 function setup(
@@ -26,6 +34,9 @@ function setup(
         follows?: (before: Draft['owner']) => boolean;
         kept?: Record<string, string>;
         afterWrite?: (kept: Map<string, string>) => void;
+        // What an answer to a write waits for.
+        answers?: () => Promise<void>;
+        refusesWrites?: () => boolean;
     } = {},
 ) {
     let includes: string | null = null;
@@ -36,6 +47,7 @@ function setup(
     const [version, setVersion] = createSignal(0);
     const client = {
         async send(type: string, payload: unknown): Promise<ActionResult> {
+            if (options.refusesWrites?.() === true) return { ok: false, error: 'internal' };
             let outcome: unknown;
             if (type === 'chats.waitingFiles') {
                 const { owner, add, remove } = payload as Actions['chats.waitingFiles'];
@@ -53,6 +65,7 @@ function setup(
             setVersion((now) => now + 1);
             flush();
             for (let i = 0; i < 5; i++) await Promise.resolve();
+            await options.answers?.();
             return { ok: true, outcome };
         },
     } as unknown as AppClient;
@@ -186,14 +199,14 @@ test('a message that is stored leaves the box empty', async () => {
     const { box, type, go, kept, isKept, isShown } = setup({ follows: () => true });
     type('Hi');
     await isKept('a', 'Hi');
-    let sent: Taken | undefined;
+    let sent: Sent | undefined;
     await box.sent(async (taken) => {
         sent = taken;
         kept.set('a', '');
         go('b');
         return { ok: true };
     });
-    expect(sent).toMatchObject({ text: 'Hi', owner: under('a') });
+    expect(sent).toMatchObject({ text: 'Hi', draft: { owner: under('a') } });
     await isShown('');
     expect(kept.get('b') ?? '').toBe('');
 });
@@ -254,4 +267,82 @@ test('a message that is not stored comes back to the box', async () => {
     expect(answer.ok).toBe(false);
     await isShown('Hi');
     await isKept('a', 'Hi');
+});
+
+test('the box empties at once while the server still has to answer a write', async () => {
+    const answering = later<void>();
+    const { box, type, isKept, isShown } = setup({ answers: () => answering.promise });
+    type('Hi');
+    await isKept('a', 'Hi');
+    const sending = later<ActionResult>();
+    const done = box.sent(() => sending.promise);
+    await isShown('');
+    answering.resolve();
+    sending.resolve({ ok: false, error: 'No model' });
+    await done;
+    await isShown('Hi');
+});
+
+test('a message sent while the one before it is on its way goes after it', async () => {
+    const { box, type, go, kept, clear, isKept, isShown } = setup({ follows: () => true });
+    type('First');
+    await isKept('a', 'First');
+    const answer = later<void>();
+    const first = box.sent(async () => {
+        await answer.promise;
+        kept.set('a', '');
+        go('b');
+        return { ok: true };
+    });
+    await isShown('');
+    type('Never mind');
+    clear();
+    type('Second');
+    const sent: Sent[] = [];
+    const second = box.sent(async (what) => {
+        sent.push(what);
+        go('c');
+        return { ok: true };
+    });
+    await isShown('');
+    type('Third');
+    expect(sent).toEqual([]);
+    answer.resolve();
+    expect(await first).toEqual({ ok: true });
+    expect(await second).toEqual({ ok: true });
+    expect(sent).toMatchObject([{ text: 'Second', draft: null }]);
+    await isShown('Third');
+    await isKept('c', 'Third');
+});
+
+test('a message whose predecessor is not stored comes back with it', async () => {
+    const { box, type, isKept, isShown } = setup();
+    type('First');
+    await isKept('a', 'First');
+    const answer = later<ActionResult>();
+    const first = box.sent(() => answer.promise);
+    await isShown('');
+    type('Second');
+    let isSent = false;
+    const second = box.sent(async () => {
+        isSent = true;
+        return { ok: true };
+    });
+    await isShown('');
+    answer.resolve({ ok: false, error: 'No model' });
+    expect((await first).ok).toBe(false);
+    expect((await second).ok).toBe(false);
+    expect(isSent).toBe(false);
+    await vi.waitFor(() => expect(box.text().split('\n').toSorted()).toEqual(['First', 'Second']));
+});
+
+test('text the server cannot take back stays in the box', async () => {
+    let refuses = false;
+    const { box, type, isKept, isShown } = setup({ refusesWrites: () => refuses, afterWrite: () => {} });
+    type('Hi');
+    await isKept('a', 'Hi');
+    refuses = true;
+    type('!');
+    await box.sent(async () => ({ ok: false, error: 'internal' }));
+    await isShown('Hi!');
 });

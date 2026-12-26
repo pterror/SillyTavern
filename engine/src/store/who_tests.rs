@@ -767,3 +767,47 @@ fn background_work_that_is_late_ends_the_same() {
 fn the_indexes_survive_faults() {
     check_faults("whofault", commits, super::bin_tests::entries, check);
 }
+
+/// A store from before the lists of starts gets them once opened, and answers the same before that.
+#[test]
+fn a_store_without_lists_of_starts_gets_them() {
+    for seed in crate::keyspace::exec::sim_seeds(10) {
+        let dir = temp_dir("starts");
+        let pool = Pool::simulated(16 << 10, 64 << 10, 2, 2, seed);
+        let s = Store::open_in(&dir, SMALL, pool).unwrap();
+        for c in commits(seed) {
+            s.commit_wait(c).unwrap();
+        }
+        settle(&s);
+        let wanted = super::bin_tests::entries(&s);
+        hold_background(&s, true);
+        s.derive_now(|v, o| {
+            use super::ends::{START_LINES, START_LISTED, START_ORDER, START_WAITING, STARTS_FROM};
+            for list in [
+                START_LISTED,
+                START_ORDER,
+                START_LINES,
+                STARTS_FROM,
+                START_WAITING,
+            ] {
+                let p = key::of(list);
+                for (k, _) in v.scan(&p, &key::prefix_end(&p), usize::MAX)? {
+                    o.del(k);
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+        check(&s, &format!("seed {seed}, without the lists"));
+        hold_background(&s, false);
+        settle(&s);
+        check(&s, &format!("seed {seed}, with the lists"));
+        assert_same(
+            &wanted,
+            &super::bin_tests::entries(&s),
+            &format!("seed {seed}"),
+        );
+        drop(s);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}

@@ -179,6 +179,28 @@ fn large_edits_rewrite_draft_whole() {
 }
 
 #[test]
+fn a_greeting_of_a_late_character_takes_a_draft() {
+    let dir = temp_dir("late");
+    let s = open(&dir);
+    let group = crate::store::openings::group_of(1 << 22, 0).unwrap();
+    assert!(group > crate::log::format::MAX_SAFE);
+    let at = Owner::Greeting(10, group);
+    s.commit_wait_current(vec![history(10), value(at, "a draft")])
+        .unwrap();
+    assert_eq!(read(&s, at).as_deref(), Some("a draft"));
+    drop(s);
+    let s = Store::open_in(
+        &dir,
+        StoreConfig::default(),
+        Pool::new(16 << 20, 16 << 20, 4, 1, 2, 2),
+    )
+    .unwrap();
+    assert_eq!(read(&s, at).as_deref(), Some("a draft"));
+    drop(s);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn draft_needs_and_follows_its_parent() {
     let dir = temp_dir("goes");
     let s = open(&dir);

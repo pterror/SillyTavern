@@ -183,6 +183,8 @@ pub const SPACES: usize = 7;
 pub enum Ty {
     Bit,
     UInt,
+    /// `store::openings::group_of` a greeting, which is past `MAX_SAFE` for a character from 2^21 on. Encoded as a `UInt`.
+    Group,
     Int,
     F64,
     Id(Space),
@@ -376,7 +378,7 @@ pub static KINDS: &[Kind] = &[
         base: 1800,
         slots: &[
             req("at", Ty::Sel(HANG)),
-            opt("group", Ty::UInt),
+            opt("group", Ty::Group),
             req("text", Ty::Text),
             opt("session", Ty::Id(Space::Position)),
             opt("user", Ty::Id(Space::User)),
@@ -388,7 +390,7 @@ pub static KINDS: &[Kind] = &[
         base: 1816,
         slots: &[
             req("at", Ty::Sel(HANG)),
-            opt("group", Ty::UInt),
+            opt("group", Ty::Group),
             req("offset", Ty::UInt),
             req("removed", Ty::UInt),
             req("text", Ty::Text),
@@ -768,7 +770,7 @@ pub static KINDS: &[Kind] = &[
             req("message", Ty::Id(Space::Message)),
             opt("after", Ty::Id(Space::Message)),
             req("first", Ty::Bit),
-            opt("group", Ty::UInt),
+            opt("group", Ty::Group),
             opt("session", Ty::Id(Space::Position)),
             opt("user", Ty::Id(Space::User)),
             opt("from", Ty::Id(Space::Message)),
@@ -1153,6 +1155,7 @@ pub fn check_value(slot: &Slot, value: &Value) -> Result<(), String> {
         (_, Value::Absent) => slot.optional,
         (Ty::Bit, Value::Bit(_)) => true,
         (Ty::UInt, Value::UInt(v)) => *v <= MAX_SAFE,
+        (Ty::Group, Value::UInt(_)) => true,
         (Ty::Int, Value::Int(v)) | (Ty::Time, Value::Time(v)) => v.unsigned_abs() <= MAX_SAFE,
         (Ty::F64, Value::F64(_)) => true,
         (Ty::Id(_), Value::Id(v)) => *v <= MAX_ID,
@@ -1282,7 +1285,7 @@ pub fn skip_body(
             continue;
         }
         match slot.ty {
-            Ty::UInt | Ty::Int | Ty::Id(_) | Ty::Sel(_) | Ty::Time => {
+            Ty::UInt | Ty::Group | Ty::Int | Ty::Id(_) | Ty::Sel(_) | Ty::Time => {
                 get_uvarint(buf, at)?;
             }
             Ty::F64 => {
@@ -1353,7 +1356,7 @@ pub fn advance_body(
                     .checked_add(d)
                     .ok_or_else(|| FormatError::Invalid("time overflows".into()))?;
             }
-            Ty::UInt | Ty::Int => {
+            Ty::UInt | Ty::Group | Ty::Int => {
                 get_uvarint(buf, at)?;
             }
             Ty::F64 => {
@@ -1407,7 +1410,7 @@ pub fn decode_body(
             continue;
         }
         let v = match slot.ty {
-            Ty::UInt => Value::UInt(get_uvarint(buf, at)?),
+            Ty::UInt | Ty::Group => Value::UInt(get_uvarint(buf, at)?),
             Ty::Int => Value::Int(unzigzag(get_uvarint(buf, at)?)),
             Ty::F64 => Value::F64(f64::from_le_bytes(
                 get_slice(buf, at, 8)?.try_into().unwrap(),

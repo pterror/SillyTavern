@@ -38,8 +38,8 @@ export function fieldWriter(options: {
     // While a write is out, the views may have its text before they say that they include it, and the editor would lay
     // the same edits over it again; by the write's answer they have both.
     let isSending = false;
-    const heard = () => {
-        if (!isSending) for (const listener of listeners) listener();
+    const heard = (always = false) => {
+        if (always || !isSending) for (const listener of listeners) listener();
         return Promise.resolve().then(() => undefined);
     };
 
@@ -150,6 +150,9 @@ export function fieldWriter(options: {
         document,
         // Call when the views change, to update the editor.
         heard: () => void heard(),
+        // Call when the page itself puts another text there: the editor shows it at once, also while a write is out.
+        // `read` must give the edits that text includes.
+        replaced: () => void heard(true),
     };
 }
 

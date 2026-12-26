@@ -53,7 +53,7 @@ fn add(set: &mut Set, c: u64, played: bool) {
     *only &= played;
 }
 
-fn codes(set: &Set) -> impl Iterator<Item = u64> + '_ {
+pub fn codes(set: &Set) -> impl Iterator<Item = u64> + '_ {
     set.iter().map(|(c, played)| c * 2 + u64::from(*played))
 }
 
@@ -238,11 +238,11 @@ fn key3(structure: u64, a: u64, b: u64, c: u64) -> Vec<u8> {
     k
 }
 
-fn row_of(view: &View, k: &[u8]) -> Result<Vec<u64>, StoreError> {
+pub fn row_of(view: &View, k: &[u8]) -> Result<Vec<u64>, StoreError> {
     view.get(k)?.map_or(Ok(Vec::new()), |b| all_varints(&b))
 }
 
-fn put_row(out: &mut Out, k: Vec<u8>, row: &[u64]) {
+pub fn put_row(out: &mut Out, k: Vec<u8>, row: &[u64]) {
     if row.is_empty() {
         out.del(k);
     } else {
@@ -366,7 +366,15 @@ fn start_changed(steps: &mut Steps, tree: u64) -> Result<(), StoreError> {
     if !changed {
         return Ok(());
     }
-    steps.run(|v, o| sessions::walk_from(v, o, tree, None))
+    steps.run(|v, o| {
+        let below = !order::root_groups(v, tree)?.is_empty()
+            || !hidden_lines::lines_in(v, tree)?.is_empty();
+        if below {
+            sessions::walk_from(v, o, tree, None)
+        } else {
+            Ok(())
+        }
+    })
 }
 
 fn hash(f: &FieldRef, json: &[u8]) -> u64 {
@@ -460,6 +468,8 @@ struct Touched {
     starts: BTreeSet<u64>,
     /// Keys of starts, encoded, whose statement may differ
     stated: Vec<(u64, FieldRef)>,
+    /// Histories whose start may be listed otherwise in `ends`; other entities may be among them
+    listed: BTreeSet<u64>,
 }
 
 impl Touched {
@@ -471,6 +481,7 @@ impl Touched {
             }
             Hang::Message(_) => {}
             Hang::Tree(_) => {
+                self.listed.insert(tree);
                 if present {
                     self.starts.insert(tree);
                 }
@@ -509,6 +520,23 @@ impl Touched {
                         t.ends.message(m);
                     }
                 }
+                ends::EMPTY => {
+                    t.listed
+                        .insert(get_u64(k, &mut at).ok_or_else(|| bad("history key"))?);
+                }
+                // A bulk load has other entities' too, and the starts it made wait to be listed.
+                key::ENTITY | key::HEAD | key::FAV | key::MEMBER_OF | key::ROOT_BOOKMARKS
+                    if !view.is_bulk() =>
+                {
+                    t.listed
+                        .insert(get_u64(k, &mut at).ok_or_else(|| bad("entity key"))?);
+                }
+                bin::HIDDEN => {
+                    if let bin::Thing::Entity(e) = bin::Thing::get(k, &mut at)? {
+                        t.listed.insert(e);
+                    }
+                }
+                super::drafts::DRAFT => t.listed.extend(super::drafts::start_of(k)?),
                 _ => {}
             }
         }
@@ -521,6 +549,7 @@ impl Touched {
             && self.messages.is_empty()
             && self.starts.is_empty()
             && self.stated.is_empty()
+            && self.listed.is_empty()
     }
 }
 
@@ -560,6 +589,9 @@ pub fn after(view: &View, rec: Option<(&Record, Loc)>, out: &mut Out) -> Result<
     }
     for m in &touched.resized {
         steps.run(|v, o| recount(v, o, *m, true))?;
+    }
+    for tree in touched.listed.iter().chain(touched.ends.starts()) {
+        steps.run(|v, o| ends::start_changed(v, o, *tree))?;
     }
     let mut own = Out::default();
     steps.finish(&mut own);

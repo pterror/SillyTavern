@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use super::derive::{Out, View};
 use super::kinds::key;
 use super::{Inner, Job, StoreError, StoreResult};
-use super::{carriers, hidden_lines, history, library, places, prune, relations, sessions};
+use super::{carriers, ends, hidden_lines, history, library, places, prune, relations, sessions};
 use crate::keyspace::val::get_u64;
 
 /// Steps of one queue run one after another. The queues don't wait for each other.
@@ -23,6 +23,8 @@ pub enum Queue {
     Clearing,
     Moves,
     Reside,
+    /// Starts to put in the lists of `ends`
+    Starts,
     /// Steps of this one run when the server asks for them.
     Relations,
 }
@@ -40,6 +42,7 @@ impl Queue {
                 || places::erase_step(view, out, picking)?),
             Queue::Moves => carriers::move_step(view, out, picking),
             Queue::Reside => carriers::reside_step(view, out, picking),
+            Queue::Starts => ends::list_step(view, out, picking),
             Queue::Relations => unreachable!("the server runs these"),
         }
     }
@@ -67,6 +70,8 @@ struct Held {
 pub struct Picking {
     held: Arc<Held>,
     piece: Option<Piece>,
+    /// Where `next` goes on. Finished pieces leave markers that a scan from the front would read each time.
+    from: Option<Vec<u8>>,
 }
 
 impl Picking {
@@ -84,9 +89,51 @@ impl Picking {
         self.held.trees.contains(&(structure, tree))
     }
 
+    /// The chats or characters where a piece of `structure` failed.
+    pub fn trees_held(&self, structure: u64) -> HashSet<u64> {
+        self.held
+            .trees
+            .iter()
+            .filter(|(s, _)| *s == structure)
+            .map(|(_, tree)| *tree)
+            .collect()
+    }
+
     pub fn held_under(&self, structure: u64) -> impl Iterator<Item = &Vec<u8>> {
         let prefix = key::of(structure);
         self.held.keys.iter().filter(move |key| key.starts_with(&prefix))
+    }
+
+    /// Up to `limit` entries of `structure` that aren't held, after those of the last call; once it is through, those
+    /// put before them since. `waits` as in `first`. For queues that work on one structure only.
+    pub fn next(
+        &mut self,
+        view: &View,
+        structure: u64,
+        limit: usize,
+        waits: impl Fn(&[u8], &[u8]) -> bool,
+    ) -> StoreResult<Vec<(Vec<u8>, Vec<u8>)>> {
+        let start = key::of(structure);
+        let end = key::prefix_end(&start);
+        loop {
+            let from = self.from.take();
+            let whole = from.is_none();
+            let mut at = from.unwrap_or_else(|| start.clone());
+            loop {
+                let mut found = view.scan(&at, &end, limit)?;
+                let Some((last, _)) = found.last() else { break };
+                at.clone_from(last);
+                at.push(0);
+                found.retain(|(key, value)| !self.is_held(key) && !waits(key, value));
+                if !found.is_empty() {
+                    self.from = Some(at);
+                    return Ok(found);
+                }
+            }
+            if whole {
+                return Ok(Vec::new());
+            }
+        }
     }
 
     /// The first entry of `structure` that isn't held. `waits`, given key and value: whether it waits for one that is.
@@ -141,6 +188,8 @@ struct State {
     #[cfg(test)]
     paused: bool,
     held: Arc<Held>,
+    /// `Picking::from` after the last step
+    from: Option<Vec<u8>>,
 }
 
 #[derive(Default)]
@@ -163,9 +212,11 @@ impl Background {
     }
 
     pub fn picking(&self, queue: Queue) -> Picking {
+        let state = self.queue(queue);
         Picking {
-            held: self.queue(queue).held.clone(),
+            held: state.held.clone(),
             piece: None,
+            from: state.from.clone(),
         }
     }
 
@@ -262,6 +313,7 @@ impl Inner {
                     let paused = false;
                     state.running = !paused && (go_on || state.again);
                     state.again = false;
+                    state.from = picked.lock().unwrap().from.take();
                     state.running
                 };
                 if again {

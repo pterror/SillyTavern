@@ -213,6 +213,16 @@ fn start_prefix(e: u64) -> Vec<u8> {
     p
 }
 
+/// The history whose start, or a greeting there, has the draft with the key `k`.
+pub fn start_of(k: &[u8]) -> Result<Option<u64>, StoreError> {
+    let mut at = key::of(DRAFT).len();
+    let mut next = || {
+        crate::keyspace::val::get_u64(k, &mut at)
+            .ok_or_else(|| StoreError::Entry("a draft key doesn't decode".into()))
+    };
+    Ok(if next()? == 0 { Some(next()?) } else { None })
+}
+
 pub fn any_at_start(view: &View, e: u64) -> Result<bool, StoreError> {
     let p = start_prefix(e);
     Ok(!view.scan(&p, &key::prefix_end(&p), 1)?.is_empty())

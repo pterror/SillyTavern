@@ -20,7 +20,8 @@ export type Shown = {
     messages: readonly Message[];
     isWhole: boolean;
     replies: readonly RunningReply[];
-    sending: Data | null;
+    /** Messages of the user's that aren't stored yet, the first sent first. */
+    sending: readonly Data[];
 };
 
 const REPLACING = new Set(['swipe', 'regenerate', 'continue']);
@@ -64,7 +65,7 @@ function placesOf(shown: Shown): Place[] {
         places.push({ message: messages[replacing.above] ?? null, reply: replacing.reply, sending: null });
         return places;
     }
-    if (sending !== null) places.push({ message: null, reply: null, sending });
+    for (const each of sending) places.push({ message: null, reply: null, sending: each });
     for (const { reply, isUnder } of placed) if (isUnder) places.push({ message: null, reply, sending: null });
     return places;
 }

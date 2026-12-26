@@ -94,12 +94,12 @@ export function chatPage(options: {
     const changes = lineChanges({ client, line, done, offerUndo, questions });
     const voices = chatVoices(line, options.tab, changes.loadsOutside);
 
-    // `at`: the end it goes under; once the message is stored, the line ends elsewhere.
-    const [sending, setSending] = createSignal<{ text: Data; at: string | null } | null>(null);
-    const unstored = () => {
-        const message = sending();
-        return message !== null && message.at === line.at() ? message.text : null;
-    };
+    // `at`: the end it goes under; once the message is stored, the line ends elsewhere. `null` while it waits for the
+    // one before it.
+    type Sending = { text: Data; at: { end: string | null } | null };
+    const [sending, setSending] = createSignal<readonly Sending[]>([]);
+    const unstored = () =>
+        sending().flatMap(({ text: typed, at }) => (at === null || at.end === line.at() ? [typed] : []));
     const makeRows = rowMaker();
     const rows = createMemo((): readonly Row[] =>
         line.isLoaded()
@@ -299,19 +299,25 @@ export function chatPage(options: {
                 await done(ask({ type: 'normal', ...by }));
                 return;
             }
-            const answer = box.sent(({ text: typed, owner, changes: typing, files }) => {
-                setSending({ text: typed as Data, at: line.at() });
+            const waiting: Sending = { text: box.text() as Data, at: null };
+            setSending((now) => [...now, waiting]);
+            let shown = waiting;
+            const answer = box.sent(({ text: typed, draft, files }) => {
+                const next = { text: typed as Data, at: { end: line.at() } };
+                setSending((now) => now.map((each) => (each === shown ? next : each)));
+                shown = next;
                 return ask({
                     type: 'normal',
                     ...by,
                     message: {
                         text: typed,
                         sendKey: ports.newId(),
-                        draft: { owner, text: typed, changes: typing },
+                        ...(draft === null ? {} : { draft }),
                         ...(files.length > 0 ? { extra: newExtraOf(files) } : {}),
                     },
-                }).finally(() => setSending(null));
+                });
             });
+            void answer.finally(() => setSending((now) => now.filter((each) => each !== shown)));
             const newest = rows().at(-1);
             if (newest) setRevealed({ id: newest.key });
             await done(answer);

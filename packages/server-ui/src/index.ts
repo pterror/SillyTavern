@@ -220,7 +220,8 @@ type Tab = {
 };
 
 // A view shown in a window. `last`: see `ViewReader`. `kept` and `reach`: the kept entities its last read named, and the others it reached, including
-// its root. `visited`: that read's dependencies. `started` numbers reads as they start; a part from a read older than
+// its root. `visited`: that read's dependencies. `running`: the reads that haven't ended, later parts included. `turn`:
+// settles once the reads asked for so far have pushed their first part. `started` numbers reads as they start; a part from a read older than
 // `applied` is dropped.
 type Shown = {
     tab: Tab;
@@ -230,11 +231,15 @@ type Shown = {
     kept: Map<string, Kept>;
     reach: Set<string>;
     visited: Visited | null;
-    reading: number;
+    running: Set<Running>;
+    turn: Promise<void>;
     started: number;
     applied: number;
     told: boolean;
 };
+
+// `missed`: the changes since it started, which it may have read around.
+type Running = { started: number; of: Reading | null; missed: unknown[] };
 
 // `held`: the page's entities by key; `refs`: number of shown views reaching each. Pushes are diffed against `held` and
 // update it in `seq` order, which is also the stream's delivery order, so `held` mirrors the page.
@@ -257,7 +262,8 @@ type Window = {
     shown: Map<string, Shown>;
     dirty: Set<string>;
     tabs: Set<Tab>;
-    chain: Promise<unknown>;
+    // How often it was synced
+    syncs: number;
     scheduled: boolean;
     // Running actions from this window. While > 0, scheduling is deferred: their answers' flush reads the marked views,
     // own views first.
@@ -498,6 +504,13 @@ export function createUi(
         return true;
     };
 
+    // Whether what a read has read so far changed since. A newer read has the changes, or misses them itself.
+    const hasMissed = (shown: Shown, { started, of, missed }: Running) => {
+        if (started < shown.started || missed.length === 0) return false;
+        const visited = of?.visited();
+        return visited === undefined || missed.some((changes) => visited.meets(changes));
+    };
+
     const read = async (window: Window, root: string): Promise<void> => {
         const shown = window.shown.get(root);
         if (!shown || !shown.tab.open.has(shown.key) || !window.tabs.has(shown.tab)) return;
@@ -507,9 +520,14 @@ export function createUi(
         const started = ++shown.started;
         const one = reading?.() ?? null;
         const within = <T>(run: () => T): T => (one ? one.run(run) : run());
-        shown.reading++;
+        const running: Running = { started, of: one, missed: [] };
+        shown.running.add(running);
         const finish = () => {
-            shown.reading--;
+            if (hasMissed(shown, running)) {
+                window.dirty.add(root);
+                schedule(window);
+            }
+            shown.running.delete(running);
             one?.end();
         };
         const { tab } = shown;
@@ -566,31 +584,35 @@ export function createUi(
         return;
     };
 
-    // Rereads the window's dirty views, `first` before the rest. Resolves with the `seq` after which the page shows
-    // `first`, as soon as that push is sent.
-    const flush = (window: Window, first: string[] = []): Promise<number> =>
-        new Promise((resolve) => {
-            window.chain = window.chain.then(async () => {
-                if (window.synced) await window.page.room?.();
-                if (!window.synced || window.closed) {
-                    resolve(window.seq);
-                    return;
+    // Reads the views that are dirty once their turn comes, each apart from the others: a slow one holds up only itself.
+    // Resolves once their first parts are pushed.
+    const readDirty = async (window: Window, roots: Iterable<string>): Promise<void> => {
+        const turns = [...roots].map((root) => {
+            const shown = window.shown.get(root);
+            if (!shown) return undefined;
+            return (shown.turn = shown.turn.then(async () => {
+                await window.page.room?.();
+                if (!window.synced || window.closed || window.shown.get(root) !== shown) return;
+                if ([...shown.running].some((running) => hasMissed(shown, running))) window.dirty.add(root);
+                if (!window.dirty.delete(root)) return;
+                try {
+                    await read(window, root);
+                } catch (error) {
+                    console.error(`[ui] failed to read view ${root}:`, error);
                 }
-                const own = new Set(first.filter((root) => window.dirty.has(root)));
-                const order = [...own, ...[...window.dirty].filter((root) => !own.has(root))];
-                window.dirty.clear();
-                for (const root of order) {
-                    if (!own.has(root)) resolve(window.seq);
-                    await window.page.room?.();
-                    try {
-                        await read(window, root);
-                    } catch (error) {
-                        console.error(`[ui] failed to read view ${root}:`, error);
-                    }
-                }
-                resolve(window.seq);
-            });
+            }));
         });
+        await Promise.all(turns);
+    };
+
+    // Rereads the window's dirty views, `first` before the rest. Resolves with the `seq` after which the page shows
+    // `first`.
+    const flush = async (window: Window, first: string[] = []): Promise<number> => {
+        await readDirty(window, first);
+        const { seq } = window;
+        if (window.synced) void readDirty(window, window.dirty);
+        return seq;
+    };
 
     const schedule = (window: Window) => {
         if (window.scheduled || window.closed || window.acting > 0) return;
@@ -612,7 +634,8 @@ export function createUi(
                 kept: new Map(),
                 reach: new Set(),
                 visited: null,
-                reading: 0,
+                running: new Set(),
+                turn: Promise.resolve(),
                 started: 0,
                 applied: 0,
                 told: false,
@@ -660,10 +683,11 @@ export function createUi(
     const answerAt = async (window: Window | null, first: string[]) =>
         window && window.synced ? { conn: window.id, seq: await flush(window, first) } : null;
 
-    // Resets the window to the page's reported state, rereads all its views, then drops held entities nothing reaches.
+    // Resets the window to the page's reported state. Resolves to a call that rereads all its views, then drops held
+    // entities nothing reaches.
     const sync = async (window: Window, payload: v.InferOutput<(typeof viewActions)['window.sync']>) => {
         const { user } = window;
-        await window.chain;
+        const nth = ++window.syncs;
         window.shown.clear();
         window.refs.clear();
         window.dirty.clear();
@@ -680,12 +704,13 @@ export function createUi(
         }
         window.synced = true;
         for (const shownTab of window.tabs) for (const key of shownTab.open) mark(window, shownTab, key);
-        await flush(window);
-        await (window.chain = window.chain.then(() => {
+        return async () => {
+            await readDirty(window, window.dirty);
+            if (window.closed || window.syncs !== nth) return;
             const drop = [...window.held.keys()].filter((key) => !window.refs.has(key));
             for (const key of drop) window.held.delete(key);
             if (drop.length > 0) send(window, [], drop, {});
-        }));
+        };
     };
 
     const seqAt = (window: Window) => (window.synced ? { conn: window.id, seq: window.seq } : null);
@@ -698,11 +723,13 @@ export function createUi(
             if (!parsed.success) return refused('invalid window.sync payload');
             const syncing = sync(window, parsed.output);
             window.syncing = syncing;
+            let readAll;
             try {
-                await syncing;
+                readAll = await syncing;
             } finally {
                 if (window.syncing === syncing) window.syncing = null;
             }
+            await readAll();
             return { ok: true, at: seqAt(window) };
         }
         if (window.syncing) await window.syncing;
@@ -929,7 +956,7 @@ export function createUi(
                 shown: new Map(),
                 dirty: new Set(),
                 tabs: new Set(),
-                chain: Promise.resolve(),
+                syncs: 0,
                 scheduled: false,
                 acting: 0,
             };
@@ -989,7 +1016,8 @@ export function createUi(
         storeChanged(user, changes) {
             for (const window of windowsOf(user)) {
                 for (const shown of window.shown.values()) {
-                    if (shown.reading > 0 || shown.visited?.meets(changes) === true) window.dirty.add(shown.root);
+                    if (shown.visited?.meets(changes) === true) window.dirty.add(shown.root);
+                    for (const { missed } of shown.running) missed.push(changes);
                 }
                 schedule(window);
             }

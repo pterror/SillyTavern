@@ -1528,37 +1528,58 @@ pub(super) fn walk_next(view: &View, m: u64, root: u64) -> Result<Option<u64>, S
 }
 
 pub fn depth_step(view: &View, out: &mut Out, picking: &mut Picking) -> Result<bool, StoreError> {
+    let mut steps = Steps::new(view);
+    let mut left = DEPTH_SLICE;
+    let mut any = false;
+    while left > 0 && depth_piece(&mut steps, picking, &mut left)? {
+        any = true;
+    }
+    steps.finish(out);
+    Ok(any)
+}
+
+/// Goes on with a piece, for up to `left` messages. False if there is none.
+fn depth_piece(
+    steps: &mut Steps,
+    picking: &mut Picking,
+    left: &mut usize,
+) -> Result<bool, StoreError> {
     let tree_of = |k: &[u8]| get_u64(k, &mut key::of(DEPTH_PENDING).len());
-    let waits = |k: &[u8], _: &[u8]| tree_of(k).is_some_and(|tree| picking.is_tree_held(DEPTH_PENDING, tree));
-    let Some((pk, v)) = picking.first(view, DEPTH_PENDING, waits)? else {
+    let held = picking.trees_held(DEPTH_PENDING);
+    let waits = |k: &[u8], _: &[u8]| tree_of(k).is_some_and(|tree| held.contains(&tree));
+    let Some((pk, v)) = steps
+        .run(|view, _| picking.next(view, DEPTH_PENDING, 1, waits))?
+        .pop()
+    else {
         return Ok(false);
     };
+    *left -= 1;
     let of = tree_of(&pk);
     picking.pick(&pk, of, of.map_or("counting depths".into(), |tree| format!("counting the depths of chat {tree}")));
     let mut at = key::of(DEPTH_PENDING).len();
     let mut part = || get_u64(&pk, &mut at).ok_or_else(|| bad("depth pending key"));
     let (tree, root) = (part()?, unptr(part()?));
-    let mut steps = Steps::new(view);
     let mut next = unptr(parse_varints::<1>(&v)?[0]);
     if let Some(n) = next
-        && message_loc(view, n)?.is_none()
+        && steps.run(|v, _| message_loc(v, n))?.is_none()
     {
         next = match root {
-            Some(r) => message_loc(view, r)?.map(|_| r),
+            Some(r) => steps.run(|v, _| message_loc(v, r))?.map(|_| r),
             None => None,
         };
     }
     if next.is_none() && root.is_none() {
         // Those whose parent the walk comes to are found there too, but openings in the bin have none.
-        for h in super::hidden_lines::lines_in(view, tree)? {
+        for h in steps.run(|v, _| super::hidden_lines::lines_in(v, tree))? {
             steps.run(|v, o| walk_from(v, o, tree, Some(h)))?;
         }
-        next = super::hidden_lines::next_opening(view, tree, None)?;
+        next = steps.run(|v, _| super::hidden_lines::next_opening(v, tree, None))?;
     }
-    for _ in 0..DEPTH_SLICE {
+    while *left > 0 {
         let Some(n) = next else { break };
+        *left -= 1;
         steps.run(|v, o| super::who::refresh(v, o, tree, n))?;
-        super::who::set_changed(&mut steps, n)?;
+        super::who::set_changed(steps, n)?;
         next = steps.run(|v, o| {
             for h in super::hidden_lines::below(v, n)? {
                 walk_from(v, o, tree, Some(h))?;
@@ -1579,7 +1600,6 @@ pub fn depth_step(view: &View, out: &mut Out, picking: &mut Picking) -> Result<b
         }
         Ok(())
     })?;
-    steps.finish(out);
     Ok(true)
 }
 

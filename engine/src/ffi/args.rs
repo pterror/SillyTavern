@@ -108,7 +108,7 @@ fn slot_value(slot: &Slot, v: Option<&Arg>) -> Result<Value> {
     };
     Ok(match slot.ty {
         Ty::Bit => Value::Bit(bool::of(name, v)?),
-        Ty::UInt => Value::UInt(integer(name, v)?),
+        Ty::UInt | Ty::Group => Value::UInt(integer(name, v)?),
         Ty::Id(_) => Value::Id(integer(name, v)?),
         Ty::Sel(_) => unreachable!("read by selected"),
         Ty::Int => Value::Int(signed(name, v)?),
