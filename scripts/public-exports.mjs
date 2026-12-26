@@ -8,9 +8,6 @@ import * as espree from 'espree';
 
 import { cacheArgument, fileCache, noFileCache } from './file-cache.mjs';
 
-/** Allowed unused exports: a typedef-only module needs one export to be a module. */
-const ALLOWED_UNUSED = new Set(['public/scripts/char-data.js\tdefault']);
-
 const SKIPPED_DIRECTORIES = new Set(['node_modules', 'lib', '.git', 'data', 'dist', 'backups', '.claude']);
 
 /**
@@ -277,7 +274,7 @@ export function unusedPublicExports(root, analysis = analyze(root)) {
         if (used.has('*')) continue;
         for (const name of names) {
             const key = `${path.relative(root, file).split(path.sep).join('/')}\t${name}`;
-            if (!used.has(name) && !ALLOWED_UNUSED.has(key)) unused.push(key);
+            if (!used.has(name)) unused.push(key);
         }
     }
     return unused.sort();

@@ -14,8 +14,25 @@ declare global {
     type ChatCompletionSettings = typeof oai_settings;
     type TextCompletionSettings = typeof textgenerationwebui_settings;
     type MessageTimestamp = string | number | Date;
-    type Character = import('./scripts/char-data').v1CharData;
     type ChatMessageExtra = BaseMessageExtra & Partial<ReasoningMessageExtra> & Record<string, any>;
+
+    /** A character as the server lists it, with its card once that is read. */
+    interface Character {
+        name: string;
+        /** File name of the picture; the character's key in the page. */
+        avatar: string;
+        /** The character's id. */
+        thing?: string;
+        fav: boolean | string;
+        tags: string[];
+        talkativeness: number;
+        create_date: string;
+        /** The card is not read yet: its texts are missing. */
+        shallow?: boolean;
+        /** Card fields as the card file has them. */
+        data: Record<string, any>;
+        [key: string]: any;
+    }
 
     interface Group {
         id: string;
