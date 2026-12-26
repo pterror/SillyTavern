@@ -227,11 +227,11 @@ export const SAMPLER_NAMES: readonly string[] = [
 export const VIEW = 'settings';
 // What the settings at the tab's range give from outside: `LiveView`.
 export const LIVE_VIEW = 'settings.live';
-// The custom properties the settings declaring a `token` set, resolved across all the tab's levels: `TokensView`.
-export const TOKENS_VIEW = 'settings.tokens';
+// The settings the page itself puts into effect (`isApplied` in applied.ts), resolved across all the tab's levels.
+export const APPLIED_VIEW = 'settings.applied';
 
-// By custom property, its value; a property whose setting resolves to nothing is left out.
-export type TokensView = Record<string, string>;
+// By setting name, defaults included; a setting that resolves to nothing is left out.
+export type AppliedView = Record<string, unknown>;
 
 /** The custom property `schema` declares as its `token`, and what it is set to for `value`; null leaves it unset. */
 export function tokenOf(schema: SettingData, value: unknown): { property: `--${string}`; value: string } | null {
@@ -341,7 +341,7 @@ export type HeldSettings = {
 export type Statement = { set: Predicate; aspect: string; value: unknown };
 
 // Place id to predicate over setting metadata (settings-index.js).
-export { PLACES };
+export { PLACES, SETTINGS };
 
 export function isPredicate(value: unknown): value is Predicate {
     if (typeof value === 'boolean') return true;

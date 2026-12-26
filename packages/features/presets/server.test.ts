@@ -63,7 +63,7 @@ function world() {
             files: Object.fromEntries(kinds.map((kind) => [kind, { name: 'A' }])),
             warnings: ['a loss'],
         }),
-        isToken: (name) => name.startsWith('theme/'),
+        isApplied: (name) => name.startsWith('theme/'),
     };
     const feature = presetsFeature(ports);
     const context: ActionContext = {
@@ -157,7 +157,7 @@ test('exports the kinds asked for and changes nothing', async () => {
 test('marks the token settings’ view changed only when the preset changed or switched on holds a token setting', async () => {
     const w = world();
     const changed = { changed: ['presets', 'settings'] };
-    const tokens = { changed: ['presets', 'settings', 'settings.tokens'] };
+    const applied = { changed: ['presets', 'settings', 'settings.applied'] };
     expect(await w.act('presets.all.switchOn', { name: 'A' })).toEqual(changed);
     expect(
         await w.act('presets.all.import', {
@@ -165,10 +165,10 @@ test('marks the token settings’ view changed only when the preset changed or s
             settings: { 'theme/thumbnail_size': 200 },
             overwrite: false,
         }),
-    ).toEqual(tokens);
-    expect(await w.act('presets.all.switchOn', { name: 'Look' })).toEqual(tokens);
+    ).toEqual(applied);
+    expect(await w.act('presets.all.switchOn', { name: 'Look' })).toEqual(applied);
     expect(await w.act('presets.all.rename', { name: 'Look', to: 'Big' })).toEqual(changed);
-    expect(await w.act('presets.all.import', { name: 'Big', settings: { x: 2 }, overwrite: true })).toEqual(tokens);
+    expect(await w.act('presets.all.import', { name: 'Big', settings: { x: 2 }, overwrite: true })).toEqual(applied);
     expect(await w.act('presets.all.delete', { name: 'Big' })).toEqual(changed);
     expect(await w.act('presets.all.delete', { name: 'A' })).toEqual(changed);
 });

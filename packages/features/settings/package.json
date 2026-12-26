@@ -7,6 +7,7 @@
         "./server": "./server.ts",
         "./model-limits": "./model-limits.ts",
         "./prompt-layout": "./prompt-layout.ts",
+        "./applied": "./applied.ts",
         "./tokens": "./tokens.ts",
         "./drawer": "./drawer/index.ts",
         "./page": "./page/index.ts"
