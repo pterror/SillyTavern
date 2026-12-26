@@ -65,7 +65,8 @@ import { PagePresets, PresetList } from '@st/presets/page';
 import { iconClass, toElement, viewOf } from '@st/kit/host';
 import type { View, Where } from '@st/kit';
 import type { Kit } from '@st/kit/host';
-import { KitRoot, addKitStyle, kitOf } from './kit-root.tsx';
+import { KitRoot, addKitStyle, editorOf, kitOf } from './kit-root.tsx';
+import { settingFinder } from './setting-finder.ts';
 import { PAGE as PRESETS_PAGE } from '@st/presets/protocol';
 import type { ViewPush } from '@st/protocol';
 
@@ -112,6 +113,7 @@ import {
 } from '@st/settings/drawer';
 import type { Support } from '@st/settings/drawer';
 import { LevelSettings, NamedSetting, PageLevels, SettingsPage } from '@st/settings/page';
+import type { Sought } from '@st/settings/page';
 import { PAGE_TAGS, TAGS, pageIdOf, placeOfPage } from '@st/settings/protocol';
 import { applyTokens } from '@st/settings/tokens';
 import { Swipes, swipesCompat } from '@st/swipes/page';
@@ -350,7 +352,22 @@ export function start(options: StartOptions) {
     const backgrounds = backgroundsCompat(client);
     const commands = createCommands();
     const focusActions = createFocusActions(commands, options.t);
-    const surfaces = commandSurfaces({ commands, focusActions, t: options.t });
+    const [soughtSetting, setSoughtSetting] = createSignal<(Sought & { session: string }) | null>(null);
+    const surfaces = commandSurfaces({
+        commands,
+        focusActions,
+        t: options.t,
+        found: settingFinder({
+            client,
+            editorOf,
+            t: options.t,
+            open: (page, setting) =>
+                void tabs.openPageFromShown(page).then((opened) => {
+                    if ('error' in opened) options.usageStats.failed(opened.error);
+                    else setSoughtSetting({ session: opened.session, setting });
+                }),
+        }),
+    });
     const ui: Ui = { client, commands, focusActions, t: options.t };
     const lang = document.documentElement.lang;
     const kit = kitOf(commands, options.t, lang === '' ? 'en' : lang, {
@@ -746,14 +763,20 @@ export function start(options: StartOptions) {
         pages[pageIdOf(tag)] = {
             label: options.t(TAGS[tag]),
             icon: 'settings',
-            body: () =>
-                toElement(
+            body: () => {
+                const { session } = useTab();
+                return toElement(
                     viewOf(SettingsPage, {
                         tag,
                         chat: viewOf(ChatTarget, { home: pageWindow.home }),
                         presets: viewOf(PagePresets, { place: placeOfPage(tag), recent: recentPresets }),
+                        get sought() {
+                            const sought = soughtSetting();
+                            return sought?.session === session() ? sought : null;
+                        },
                     }),
-                ),
+                );
+            },
         };
     mount(ccContext, () => <CcContext />);
     mount(ccSamplers, () => <CcSamplers />);

@@ -27,6 +27,8 @@ export type SurfaceOptions = {
     commands: Commands;
     focusActions: FocusActions;
     t: (text: string) => string;
+    /** More rows for the palette, asked for each time it opens and listed after the commands once something is typed */
+    found?: () => readonly Command[];
 };
 
 // Defined in public/style.css
@@ -157,14 +159,27 @@ function drawRow(element: Element, command: Command, startsGroup: boolean) {
 }
 
 /** Palette, context menu and cheatsheet, plus the commands that open the palette and cheatsheet */
-export function commandSurfaces({ commands, focusActions, t }: SurfaceOptions) {
+export function commandSurfaces({ commands, focusActions, t, found = () => [] }: SurfaceOptions) {
     const strings = keyStrings(t);
     let groupStarts = new Set<string>();
     const paletteElement = surface('commandPalette');
+    let onlyFound: ReadonlySet<string> = new Set();
     const commandPalette = palette<Command>({
         hoverDelay: 0,
-        commands: () =>
-            commands.available().filter((command) => command.id !== 'palette.open' && command.hidden !== true),
+        commands: () => {
+            const more = found();
+            onlyFound = new Set(more.map((command) => command.id));
+            return [
+                ...commands.available().filter((command) => command.id !== 'palette.open' && command.hidden !== true),
+                ...more,
+            ];
+        },
+        matches: (command, typed) => {
+            const words = typed.trim().toLocaleLowerCase();
+            if (words === '') return !onlyFound.has(command.id);
+            const label = command.label.toLocaleLowerCase();
+            return words.split(/\s+/u).every((word) => label.includes(word));
+        },
         describe: partsOf(strings),
         decorate: (command, row) => {
             drawRow(row, command, false);
