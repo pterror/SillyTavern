@@ -1,9 +1,11 @@
 import { connectPersonas, importPersonas, personaRecordsOf } from './persona-import.js';
 import { openSettingsDocument } from './settings-document.js';
 import { settingsDocumentOf } from './settings-documents.js';
-import { personasFromUpstream, placeOf } from './settings-model/personas.js';
+import { cardOfPersona, personaRecord, personasFromUpstream, placeOf } from './settings-model/personas.js';
 import { idIn } from './settings-reads.js';
+import { LISTS } from './library-codes.js';
 import { userStore } from './user-stores.js';
+import { uuidv7 } from './util.js';
 
 /** @typedef {import('@st/server-ui').User} User */
 
@@ -31,7 +33,7 @@ async function personaIds(lib) {
 }
 
 /**
- * @param {Pick<import('@st/personas/server').Ports, 'inUse' | 'range' | 'sortOrder'>} settings
+ * @param {Pick<import('@st/personas/server').Ports, 'inUse' | 'range' | 'sortOrder' | 'place'>} settings
  * @returns {import('@st/personas/server').Ports}
  */
 export function personaPorts(settings) {
@@ -42,6 +44,28 @@ export function personaPorts(settings) {
             const id = idIn(character);
             const [card] = id === null || await lib.character(id) === null ? [] : await lib.cards([id]);
             return /** @type {any} */ (card)?.data?.name ?? null;
+        },
+        async change({ user, session }, character, { name, title, description }) {
+            const { lib } = await storeOf(user);
+            const id = BigInt(character);
+            if (await lib.character(id, { fields: [], lists: [] }) === null) return false;
+            if (description !== undefined) {
+                const written = await lib.editCardField(id, 'description', () => ({ value: description }), { user: user.handle, session });
+                if (written === 'missing') return false;
+            }
+            if (name === undefined && title === undefined) return true;
+            const [card] = await lib.cards([id]);
+            if (!card) return false;
+            const data = { ...card.data, ...(name === undefined ? {} : { name }), extensions: { ...card.data?.extensions, ...(title === undefined ? {} : { title }) } };
+            const from = card.data?.name ?? card.name;
+            const renamed = name === undefined || name === from ? {} : { renamed: { from, pastChats: false } };
+            await lib.writeCard(id, JSON.stringify({ ...card, ...(name === undefined ? {} : { name }), data }), renamed);
+            return true;
+        },
+        async make(user, name) {
+            const { lib } = await storeOf(user);
+            const { id } = await lib.writeCard({ avatar: `${uuidv7()}.png`, lists: [LISTS.personas] }, cardOfPersona(personaRecord(name, {})));
+            return String(id);
         },
         async list(user) {
             const { lib } = await storeOf(user);

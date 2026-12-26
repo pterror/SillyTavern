@@ -14,6 +14,7 @@ function world(characters: Record<string, string>, levels: Record<string, string
         levels: { ...levels },
         range: { from: 'default', to: 'user' } as Range,
         sortOrder: 'az' as SortOrder,
+        changes: [] as [string, object][],
     };
     const ports: Ports = {
         inUse: {
@@ -34,6 +35,18 @@ function world(characters: Record<string, string>, levels: Record<string, string
             },
         },
         nameOf: async (_user, character) => characters[character] ?? null,
+        change: async (_context, character, change) => {
+            state.changes.push([character, change]);
+            return true;
+        },
+        place: async (_context, character, place) => {
+            state.changes.push([character, place]);
+            return null;
+        },
+        make: async (_user, name) => {
+            characters['7'] = name;
+            return '7';
+        },
         list: async () => Object.values(characters).map((name) => ({ name }) as Persona),
         sortOrder: async () => state.sortOrder,
         username: async () => 'Me',
@@ -92,6 +105,28 @@ test('refuses to play a character that is gone, and to change the defaults', asy
 test('gives the user’s own name when they play nobody, or a character that is gone', async () => {
     expect(await world(PEOPLE).inUse()).toMatchObject({ character: null, name: 'Me', missing: false });
     expect(await world(PEOPLE, { user: '9' }).inUse()).toMatchObject({ character: '9', name: 'Me', missing: true });
+});
+
+test('changes only what is given, on the card and where its description goes', async () => {
+    const w = world(PEOPLE);
+    await w.act('personas.change', { character: '1', title: 'a cat' });
+    await w.act('personas.change', { character: '1', position: 'chat', depth: 3 });
+    expect(w.state.changes).toEqual([
+        ['1', { title: 'a cat' }],
+        ['1', { position: 'chat', depth: 3 }],
+    ]);
+    expect(await w.act('personas.change', { character: '9', title: 'x' })).toMatchObject({
+        rejected: expect.any(String),
+    });
+});
+
+test('names the user by whom they play, else by a persona made for it', async () => {
+    const w = world({ ...PEOPLE }, { user: '1' });
+    await w.act('personas.nameUser', { name: 'Anna' });
+    expect(w.state.changes).toEqual([['1', { name: 'Anna' }]]);
+    const nobody = world({ ...PEOPLE });
+    await nobody.act('personas.nameUser', { name: 'Anna' });
+    expect(await nobody.inUse()).toMatchObject({ character: '7', name: 'Anna', level: 'user' });
 });
 
 test('backs up with whom the user plays by default, and plays the restored one', async () => {

@@ -18,24 +18,13 @@ const tabsOldPage = {
     released: session => forgetViewSession(session),
 };
 
-/** @type {import('/ui/entry.js').StartOptions['chats']['post']} */
-async function post(path, body) {
-    try {
-        const response = await fetch(path, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
-        const value = await response.json().catch(() => null);
-        if (response.ok) return { ok: true, value };
-        return { ok: false, error: value?.error?.message ?? t`The server answered with an error (${response.status}).` };
-    } catch (error) {
-        console.error(`${path} failed:`, error);
-        return { ok: false, error: t`The server couldn't be reached.` };
-    }
-}
-
 /** @type {import('./chat-text/message-drawing.js').NameValues} */
 async function nameValues({ history, at, speaker, persona, user }, sources) {
-    const answer = await post('/api/macros/values', { history, node_id: at, speaker, persona, user, macros: sources });
-    if (!answer.ok) return null;
-    const { values, about } = /** @type {any} */ (answer.value);
+    const response = await fetch('/api/macros/values', {
+        method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ history, node_id: at, speaker, persona, user, macros: sources }),
+    }).catch(() => null);
+    if (!response?.ok) return null;
+    const { values, about } = await response.json();
     return { values: Object.fromEntries(sources.map((source, i) => [source, values[i]])), about };
 }
 
@@ -55,7 +44,7 @@ export function startNewUi({ messages, settingsStored, worldbuilding, presets, t
         tabs: tabsOldPage,
         characters: charactersPage,
         characterEditor: characterEditorPage,
-        chats: { post, settingsStored },
+        chats: { settingsStored },
         userText(host, voice) {
             const message = messageVoiceOf(voice);
             return message ? messages.reader(host, message) : userTextReader(host, voice);
