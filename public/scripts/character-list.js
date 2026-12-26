@@ -1208,31 +1208,8 @@ export function printCharactersDebounced() {
     for (const list of characterLists()) list.printDebounced();
 }
 
-/** @param {boolean} [fullRefresh] reset each list to page 1, scrolled to top */
-export async function printCharacters(fullRefresh = false) {
-    await Promise.all(characterLists().map(list => list.print(fullRefresh)));
-}
-
-/**
- * @param {FilterHelper} filterHelper
- * @param {string} filterType
- * @param {any} data
- */
-export function setFilterDataFromUser(filterHelper, filterType, data) {
-    const list = characterListOf(filterHelper);
-    if (list) list.setFilterFromUser(filterType, data);
-    else filterHelper.setFilterData(filterType, data);
-}
-
 export function refreshCharacterSearchControls() {
     for (const list of characterLists()) list.refreshSearchControls();
-}
-
-/** @param {string} id */
-export function updateCharacterListRow(id) {
-    let shown = false;
-    for (const list of characterLists()) shown = list.updateRow(id) || shown;
-    return shown;
 }
 
 /**
@@ -1299,14 +1276,6 @@ export function onCharacterListsMaybeVisible() {
  */
 export function characterToEntity(character) {
     return { item: character, id: character.id, type: 'character' };
-}
-
-/**
- * @param {import('./scripts/tags.js').Tag} tag
- * @returns {Entity}
- */
-export function tagToEntity(tag) {
-    return { item: structuredClone(tag), id: tag.id, type: 'tag', entities: [] };
 }
 
 const warnedUnsupportedSorts = new Set();

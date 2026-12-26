@@ -1579,60 +1579,6 @@ function getTagsList(key, sort = true, residencyFallbackTagIds = undefined) {
 
 
 /**
- * Gets the tag key for any provided entity/id/key. If a valid tag key is provided, it just returns this.
- * Robust method to find a valid tag key for any entity.
- *
- * @param {object|number|string} entityOrKey An entity with id property (character, group, tag), or directly an id or tag key.
- * @returns {string|undefined} The tag key that can be found.
- */
-function getTagKeyForEntity(entityOrKey) {
-    let x = entityOrKey;
-
-    // If it's an object and has an 'id' property, we take this for further processing
-    if (typeof x === 'object' && x !== null && 'id' in x) {
-        x = x.id;
-    }
-
-    if (x && resolveTagIdsArray(x)) {
-        return x;
-    }
-
-    // If none of the above, we cannot find a valid tag key
-    return undefined;
-}
-
-/**
- * Adds one or more tags to a given entity
- *
- * @param {Tag|Tag[]} tag - The tag or tags to add
- * @param {string|string[]} entityId - The entity or entities to add this tag to. Has to be the entity key (e.g. `addTagToEntity`).
- * @returns {boolean} Whether at least one tag was added
- */
-export function addTagsToEntity(tag, entityId) {
-    const tags = Array.isArray(tag) ? tag : [tag];
-    const entityIds = Array.isArray(entityId) ? entityId : [entityId];
-
-    let result = false;
-
-    /** @type {Set<string>} */
-    const affectedKeys = new Set();
-
-    // Add tags to the map
-    entityIds.forEach((id) => {
-        const key = getTagKeyForEntity(id);
-        if (!key) return;
-        affectedKeys.add(key);
-        tags.forEach((tag) => {
-            if (assignTagToKey(key, tag.id)) result = true;
-        });
-    });
-
-    redrawAfterTagChange(tags.map(t => t.id), affectedKeys);
-
-    return result;
-}
-
-/**
  * @param {string[]} tagIds
  * @returns {boolean}
  */

@@ -141,14 +141,6 @@ export function buildCharacterQuery({
 }
 
 /**
- * @param {string|undefined} sortField
- * @returns {boolean}
- */
-export function isServerQueryableSort(sortField) {
-    return sortField !== 'search';
-}
-
-/**
  * @param {Character|{type: 'character'|'group'|'folder', item: Character|object}} row
  * @returns {{type: 'character'|'group'|'folder', item: Character|object}}
  */

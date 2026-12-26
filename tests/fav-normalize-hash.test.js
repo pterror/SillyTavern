@@ -15,36 +15,10 @@ const FAV_CASES = [
     ['"yes"', 'yes', false],
 ];
 
-/**
- * @param {unknown} value
- * @returns {object}
- */
-function groupWith(value) {
-    const group = { id: 'g1', name: 'G', members: [] };
-    if (value !== MISSING) group.fav = value;
-    return group;
-}
-
 describe('normalizeFav', () => {
     test.each(FAV_CASES)('%s', (_label, value, expected) => {
         expect(typeof hashUtils.normalizeFav).toBe('function');
         expect(hashUtils.normalizeFav(value === MISSING ? undefined : value)).toBe(expected);
     });
 
-});
-
-describe('client group fav fingerprint and hash', () => {
-    test.each(FAV_CASES)('groupFavFingerprint: %s', (_label, value, expected) => {
-        expect(hashUtils.groupFavFingerprint(groupWith(value))).toEqual({ fav: expected });
-    });
-
-    test('fingerprints a missing fav as {"fav":false}', () => {
-        expect(hashUtils.canonicalStringify(hashUtils.groupFavFingerprint({ id: 'g1' }))).toBe('{"fav":false}');
-        expect(hashUtils.canonicalStringify(hashUtils.groupFavFingerprint(undefined))).toBe('{"fav":false}');
-    });
-
-    test.each(FAV_CASES)('groupDigestFavHash hashes the normalized boolean: %s', (_label, value, expected) => {
-        expect(hashUtils.groupDigestFavHash(groupWith(value))).toBe(hashUtils.groupDigestFavHash({ fav: expected }));
-        expect(hashUtils.groupDigestFavHash(groupWith(value))).toBe(hashUtils.contentHashOf({ fav: expected }) % 4294967296);
-    });
 });

@@ -11,7 +11,6 @@ import { horde_settings } from './horde.js';
 import { showTokenizerWarnings } from './tokenizer-notices.js';
 import { getRequestHeaders } from './request-headers.js';
 import { countUnder, shownTexts, takeTextCounts } from './text-counts.js';
-import { TOKENIZER_CHOICES } from './tokenizer-choices.js';
 import { OFFICIAL_TOKENIZER_IDS } from './official-tokenizers.js';
 import { PAGE_PATHS } from './upstream-paths.js';
 
@@ -43,112 +42,7 @@ const tokenizers = {
     ...OFFICIAL_TOKENIZER_IDS,
 };
 
-/**
- * @param {string} [api]
- * @returns {boolean}
- */
-function isOpenAiApi(api = main_api) {
-    return api === 'openai';
-}
-
-/**
- * A list of Text Completion sources that support remote tokenization.
- * Populated in initTokenziers due to circular dependencies.
- * @type {string[]}
- */
-const TEXTGEN_TOKENIZERS = [];
-
-const TOKENIZER_URLS = {
-    [tokenizers.GPT2]: {
-        encode: '/api/tokenizers/gpt2/encode',
-        decode: '/api/tokenizers/gpt2/decode',
-        count: '/api/tokenizers/gpt2/encode',
-    },
-    [tokenizers.OPENAI]: {
-        encode: '/api/tokenizers/openai/encode',
-        decode: '/api/tokenizers/openai/decode',
-        count: '/api/tokenizers/openai/encode',
-    },
-    [tokenizers.LLAMA]: {
-        encode: '/api/tokenizers/llama/encode',
-        decode: '/api/tokenizers/llama/decode',
-        count: '/api/tokenizers/llama/encode',
-    },
-    [tokenizers.NERD]: {
-        encode: '/api/tokenizers/nerdstash/encode',
-        decode: '/api/tokenizers/nerdstash/decode',
-        count: '/api/tokenizers/nerdstash/encode',
-    },
-    [tokenizers.NERD2]: {
-        encode: '/api/tokenizers/nerdstash_v2/encode',
-        decode: '/api/tokenizers/nerdstash_v2/decode',
-        count: '/api/tokenizers/nerdstash_v2/encode',
-    },
-    [tokenizers.MISTRAL]: {
-        encode: '/api/tokenizers/mistral/encode',
-        decode: '/api/tokenizers/mistral/decode',
-        count: '/api/tokenizers/mistral/encode',
-    },
-    [tokenizers.YI]: {
-        encode: '/api/tokenizers/yi/encode',
-        decode: '/api/tokenizers/yi/decode',
-        count: '/api/tokenizers/yi/encode',
-    },
-    [tokenizers.CLAUDE]: {
-        encode: '/api/tokenizers/claude/encode',
-        decode: '/api/tokenizers/claude/decode',
-        count: '/api/tokenizers/claude/encode',
-    },
-    [tokenizers.LLAMA3]: {
-        encode: '/api/tokenizers/llama3/encode',
-        decode: '/api/tokenizers/llama3/decode',
-        count: '/api/tokenizers/llama3/encode',
-    },
-    [tokenizers.GEMMA]: {
-        encode: '/api/tokenizers/gemma/encode',
-        decode: '/api/tokenizers/gemma/decode',
-        count: '/api/tokenizers/gemma/encode',
-    },
-    [tokenizers.JAMBA]: {
-        encode: '/api/tokenizers/jamba/encode',
-        decode: '/api/tokenizers/jamba/decode',
-        count: '/api/tokenizers/jamba/encode',
-    },
-    [tokenizers.QWEN2]: {
-        encode: '/api/tokenizers/qwen2/encode',
-        decode: '/api/tokenizers/qwen2/decode',
-        count: '/api/tokenizers/qwen2/encode',
-    },
-    [tokenizers.COMMAND_R]: {
-        encode: '/api/tokenizers/command-r/encode',
-        decode: '/api/tokenizers/command-r/decode',
-        count: '/api/tokenizers/command-r/encode',
-    },
-    [tokenizers.COMMAND_A]: {
-        encode: '/api/tokenizers/command-a/encode',
-        decode: '/api/tokenizers/command-a/decode',
-        count: '/api/tokenizers/command-a/encode',
-    },
-    [tokenizers.NEMO]: {
-        encode: '/api/tokenizers/nemo/encode',
-        decode: '/api/tokenizers/nemo/decode',
-        count: '/api/tokenizers/nemo/encode',
-    },
-    [tokenizers.DEEPSEEK]: {
-        encode: '/api/tokenizers/deepseek/encode',
-        decode: '/api/tokenizers/deepseek/decode',
-        count: '/api/tokenizers/deepseek/encode',
-    },
-};
-
 const textEncoder = new TextEncoder();
-
-/** @type {Map<string, number[]|null>} */
-const idCache = new Map();
-
-
-/** @type {Set<() => void>} */
-const tokenizerChangeListeners = new Set();
 
 /**
  * Guesstimates the token count for a string.
@@ -160,8 +54,6 @@ function guesstimate(str) {
     return Math.ceil(byteLength / BYTES_PER_TOKEN);
 }
 
-export async function saveTokenCache() {}
-
 async function removeStoredTokenCache() {
     try {
         await localforage.createInstance({ name: 'SillyTavern_ChatCompletions' }).removeItem('tokenCache');
@@ -169,13 +61,6 @@ async function removeStoredTokenCache() {
         console.log('removeStoredTokenCache: failed to remove tokenCache', e);
     }
 }
-
-/**
- * @typedef {object} Tokenizer
- * @property {string} tokenizerId - The id of the tokenizer option
- * @property {string} tokenizerKey - Internal name/key of the tokenizer, its id
- * @property {string} tokenizerName - Human-readable detailed name of the tokenizer (as displayed in the UI)
- */
 
 /**
  * @typedef {object} CurrentTokenizer
@@ -243,40 +128,6 @@ export function getTokenizerState(api = main_api) {
     }
 }
 
-/** @type {{ stateKey: string, tokenizer: CurrentTokenizer } | null} */
-let rememberedTokenizer = null;
-
-/**
- * @param {string} stateKey
- * @param {CurrentTokenizer} tokenizer
- * @returns {boolean}
- */
-function rememberTokenizer(stateKey, tokenizer) {
-    if (!tokenizer || typeof tokenizer !== 'object' || stateKey !== JSON.stringify(getTokenizerState())) {
-        return false;
-    }
-    const previous = rememberedTokenizer?.tokenizer;
-    const changed = !previous || previous.key !== tokenizer.key || previous.id !== tokenizer.id;
-    if (changed) {
-        idCache.clear();
-        tokenizerChangeListeners.forEach(listener => listener());
-    }
-    rememberedTokenizer = { stateKey, tokenizer };
-    return true;
-}
-
-/**
- * @returns {CurrentTokenizer|null}
- */
-function getRememberedTokenizer() {
-    if (rememberedTokenizer && rememberedTokenizer.stateKey === JSON.stringify(getTokenizerState())) {
-        return rememberedTokenizer.tokenizer;
-    }
-    return null;
-}
-
-const ROUTES_WITH_NOTICES = new Set(['count', 'encode', 'trim']);
-
 /**
  * @param {any} data
  */
@@ -289,64 +140,6 @@ function showResponseWarnings(data) {
     } catch (error) {
         console.error('showResponseWarnings: showTokenizerWarnings failed', error);
     }
-}
-
-/**
- * @param {string} route
- * @param {object} body
- * @param {boolean} async
- * @param {Record<string, string>} [headers]
- * @returns {any}
- */
-function postCurrent(route, body, async, headers = undefined) {
-    const request = {
-        async,
-        type: 'POST',
-        url: `/api/tokenizers/current/${route}`,
-        ...(headers ? { headers } : {}),
-        data: JSON.stringify(body),
-        dataType: 'json',
-        contentType: 'application/json',
-    };
-    const notify = ROUTES_WITH_NOTICES.has(route);
-    if (async) {
-        return Promise.resolve(jQuery.ajax(request)).then((data) => {
-            if (notify) showResponseWarnings(data);
-            return data;
-        }, (error) => {
-            console.error(`Tokenizer request /current/${route} failed`, error);
-            return null;
-        });
-    }
-    let data = null;
-    jQuery.ajax({
-        ...request,
-        success: (response) => { data = response; },
-        error: (_xhr, _status, error) => console.error(`Tokenizer request /current/${route} failed`, error),
-    });
-    if (notify) showResponseWarnings(data);
-    return data;
-}
-
-/**
- * @param {object|null} state
- * @returns {CurrentTokenizer|null}
- */
-function askTokenizerSync(state) {
-    if (!state) {
-        return null;
-    }
-    const stateKey = JSON.stringify(state);
-    const data = postCurrent('tokenizer', { state }, false);
-    rememberTokenizer(stateKey, data?.tokenizer);
-    return data?.tokenizer ?? null;
-}
-
-/**
- * @returns {CurrentTokenizer|null}
- */
-function getCurrentTokenizerSync() {
-    return getRememberedTokenizer() ?? askTokenizerSync(getTokenizerState());
 }
 
 /** @type {string|null} */
@@ -362,86 +155,26 @@ async function refreshCurrentTokenizer() {
     if (!state) {
         return;
     }
-    const stateKey = JSON.stringify(state);
-    const data = await postCurrent('tokenizer', {
-        state,
-        shown_texts: shownTexts(),
-        counts_key: refreshedKey,
-    }, true, getRequestHeaders());
+    let data;
+    try {
+        data = await jQuery.ajax({
+            type: 'POST',
+            url: '/api/tokenizers/current/tokenizer',
+            headers: getRequestHeaders(),
+            data: JSON.stringify({ state, shown_texts: shownTexts(), counts_key: refreshedKey }),
+            dataType: 'json',
+            contentType: 'application/json',
+        });
+    } catch (error) {
+        console.error('Could not ask for the current tokenizer:', error);
+        return;
+    }
     if (typeof data?.counts_key === 'string') refreshedKey = data.counts_key;
-    rememberTokenizer(stateKey, data?.tokenizer);
     if (typeof data?.counts_key === 'string') countUnder(data.counts_key);
     if (data?.text_counts) takeTextCounts({ ...data.text_counts, tokenizer: data.tokenizer });
 }
 
 const refreshCurrentTokenizerDebounced = debounce(() => refreshCurrentTokenizer());
-
-/**
- * @param {string} [api]
- * @returns {string}
- */
-export function showTrimEstimateWarning() {
-    const tokenizer = getRememberedTokenizer();
-    if (tokenizer?.basis !== 'failed') {
-        return;
-    }
-    const message = tokenizer.messages?.trimEstimate;
-    if (typeof message !== 'string') {
-        console.warn('showTrimEstimateWarning: prompt trimmed using an estimated token count');
-        return;
-    }
-    showTokenizerWarnings([{ kind: 'trim-estimate', key: tokenizer.key, message }]);
-}
-
-/**
- * @param {string} api
- * @param {CurrentTokenizer|null} tokenizer
- * @returns {Tokenizer}
- */
-function toFriendlyTokenizer(api, tokenizer) {
-    if (api === 'openai') {
-        return { tokenizerName: tokenizer?.model ?? getChatCompletionModel() ?? '', tokenizerKey: tokenizers.OPENAI, tokenizerId: tokenizers.OPENAI };
-    }
-
-    const tokenizerId = tokenizer?.id ?? tokenizers.NONE;
-    const tokenizerName = tokenizer?.name ?? TOKENIZER_CHOICES.find(choice => choice.value === tokenizers.NONE)?.label ?? '';
-    return { tokenizerName, tokenizerKey: tokenizerId, tokenizerId };
-}
-
-/**
- * Gets the friendly name of the current tokenizer.
- * @param {string} forApi API to get the tokenizer for. Defaults to the main API.
- * @returns {Tokenizer} Tokenizer info
- */
-export function getFriendlyTokenizerName(forApi) {
-    if (!forApi) {
-        forApi = main_api;
-    }
-
-    if (forApi === 'openai') {
-        return toFriendlyTokenizer('openai', isOpenAiApi() ? getCurrentTokenizerSync() : askTokenizerSync(getTokenizerState('openai')));
-    }
-
-    return toFriendlyTokenizer(forApi, forApi === main_api ? getCurrentTokenizerSync() : askTokenizerSync(getTokenizerState(forApi)));
-}
-
-/**
- * Gets the tokenizer the server resolves for an API.
- * @param {string} forApi API to get the tokenizer for. Defaults to the main API.
- * @returns {string} Tokenizer type.
- */
-export function getTokenizerBestMatch(forApi) {
-    if (!forApi) {
-        forApi = main_api;
-    }
-
-    if (forApi === 'openai') {
-        return tokenizers.NONE;
-    }
-
-    const tokenizer = forApi === main_api ? getCurrentTokenizerSync() : askTokenizerSync(getTokenizerState(forApi));
-    return tokenizer?.id ?? tokenizers.NONE;
-}
 
 /**
  * Counts `texts` on the server with the selected connection's tokenizer, via `/api/tokenizers/count`. Falls back to
@@ -461,224 +194,11 @@ export async function countWithConnection(texts) {
         showResponseWarnings(tokenCounts);
         const counts = Array.isArray(tokenCounts?.counts) ? tokenCounts.counts.map(Number) : texts.map(text => guesstimate(text));
         const tokenizer = tokenCounts?.tokenizer ?? null;
-        if (tokenizer) rememberTokenizer(JSON.stringify(getTokenizerState()), tokenizer);
         return { counts, tokenizer, key: typeof tokenCounts?.key === 'string' ? tokenCounts.key : null };
     } catch (error) {
         console.error('countWithConnection: request failed:', error);
         return { counts: texts.map(text => guesstimate(text)), tokenizer: null, key: null };
     }
-}
-
-/**
- * @returns {string}
- */
-export function getTokenizerModel() {
-    const tokenizer = isOpenAiApi() ? getCurrentTokenizerSync() : askTokenizerSync(getTokenizerState('openai'));
-    return tokenizer?.model ?? getChatCompletionModel() ?? '';
-}
-
-/**
- * Calls the underlying tokenizer model to encode a string to tokens.
- * @param {string} endpoint API endpoint.
- * @param {string} str String to tokenize.
- * @returns {number[]} Array of token ids.
- */
-function getTextTokensFromServer(endpoint, str) {
-    let ids = [];
-    jQuery.ajax({
-        async: false,
-        type: 'POST',
-        url: endpoint,
-        data: JSON.stringify({ text: str }),
-        dataType: 'json',
-        contentType: 'application/json',
-        success: function (data) {
-            ids = data.ids;
-
-            if (Array.isArray(data.chunks)) {
-                Object.defineProperty(ids, 'chunks', { value: data.chunks });
-            }
-        },
-    });
-    return ids;
-}
-
-/**
- * Encodes `str` with the current state's tokenizer via `/current/encode` and remembers the tokenizer in the response.
- * @param {string} str String to tokenize.
- * @returns {{ ids: number[], chunks: string[]|null, tokenizer: CurrentTokenizer|null }} `ids` is empty when the
- *   tokenizer can't encode; `chunks` is null when not returned
- */
-export function encodeCurrentTokens(str) {
-    const state = getTokenizerState();
-    if (!state) {
-        return { ids: [], chunks: null, tokenizer: null };
-    }
-    const data = postCurrent('encode', { state, texts: [str] }, false);
-    rememberTokenizer(JSON.stringify(state), data?.tokenizer);
-    return {
-        ids: Array.isArray(data?.ids?.[0]) ? data.ids[0] : [],
-        chunks: Array.isArray(data?.chunks?.[0]) ? data.chunks[0] : null,
-        tokenizer: data?.tokenizer ?? null,
-    };
-}
-
-/**
- * Encodes `str` with the current state's tokenizer via `/current/encode`.
- * @param {string} str String to tokenize.
- * @returns {number[]} Token ids; empty when the tokenizer can't encode.
- */
-function getTextTokensFromCurrent(str) {
-    return encodeCurrentTokens(str).ids;
-}
-
-/**
- * The official tokenizers have no named route: `getTextTokens` and `decodeTextTokens` pass them to `/current/*` as `explicitTokenizer`,
- * which the server honors for every API.
- */
-const REGISTRY_TOKENIZERS = Object.values(OFFICIAL_TOKENIZER_IDS);
-
-/**
- * Encodes `str` with `tokenizerType` via `/current/encode` as `explicitTokenizer`. Not remembered, since it isn't
- * the current state's tokenizer.
- * @param {string} tokenizerType A REGISTRY_TOKENIZERS value.
- * @param {string} str String to tokenize.
- * @returns {number[]} Token ids, with a `chunks` property when returned (same shape as the named routes).
- */
-function getTextTokensFromExplicit(tokenizerType, str) {
-    const state = getTokenizerState();
-    if (!state) {
-        return [];
-    }
-    const data = postCurrent('encode', { state, texts: [str], explicitTokenizer: tokenizerType }, false);
-    const ids = Array.isArray(data?.ids?.[0]) ? data.ids[0] : [];
-    if (Array.isArray(data?.chunks?.[0])) {
-        Object.defineProperty(ids, 'chunks', { value: data.chunks[0] });
-    }
-    return ids;
-}
-
-/**
- * Decodes `ids` with `tokenizerType` via `/current/decode` as `explicitTokenizer`. Not remembered, since it isn't
- * the current state's tokenizer.
- * @param {string} tokenizerType A REGISTRY_TOKENIZERS value.
- * @param {number[]} ids Array of token ids
- * @returns {({ text: string, chunks: string[] })} Decoded token text and chunks. Empty on failure.
- */
-function decodeTextTokensFromExplicit(tokenizerType, ids) {
-    const state = getTokenizerState();
-    if (!state) {
-        return { text: '', chunks: [] };
-    }
-    const data = postCurrent('decode', { state, ids, explicitTokenizer: tokenizerType }, false);
-    return { text: typeof data?.text === 'string' ? data.text : '', chunks: Array.isArray(data?.chunks) ? data.chunks : [] };
-}
-
-/**
- * Calls the underlying tokenizer model to decode token ids to text.
- * @param {string} endpoint API endpoint.
- * @param {number[]} ids Array of token ids
- * @returns {({ text: string, chunks?: string[] })} Decoded token text as a single string and individual chunks (if available).
- */
-function decodeTextTokensFromServer(endpoint, ids) {
-    let text = '';
-    let chunks = [];
-    jQuery.ajax({
-        async: false,
-        type: 'POST',
-        url: endpoint,
-        data: JSON.stringify({ ids: ids }),
-        dataType: 'json',
-        contentType: 'application/json',
-        success: function (data) {
-            text = data.text;
-            chunks = data.chunks;
-        },
-    });
-    return { text, chunks };
-}
-
-/**
- * Encodes a string to tokens using the server API.
- * @param {string} tokenizerType Tokenizer type.
- * @param {string} str String to tokenize.
- * @returns {number[]} Array of token ids.
- */
-export function getTextTokens(tokenizerType, str) {
-    switch (tokenizerType) {
-        case tokenizers.API_CURRENT:
-        case tokenizers.API_TEXTGENERATIONWEBUI:
-        case tokenizers.API_KOBOLD:
-            return getTextTokensFromCurrent(str);
-        default: {
-            if (REGISTRY_TOKENIZERS.includes(tokenizerType)) {
-                return getTextTokensFromExplicit(tokenizerType, str);
-            }
-            const tokenizerEndpoints = TOKENIZER_URLS[tokenizerType];
-            if (!tokenizerEndpoints) {
-                console.warn('Unknown tokenizer type', tokenizerType);
-                return [];
-            }
-            let endpointUrl = tokenizerEndpoints.encode;
-            if (!endpointUrl) {
-                console.warn('This tokenizer type does not support encoding', tokenizerType);
-                return [];
-            }
-            if (tokenizerType === tokenizers.OPENAI) {
-                endpointUrl += `?model=${getTokenizerModel()}`;
-            }
-            return getTextTokensFromServer(endpointUrl, str);
-        }
-    }
-}
-
-/**
- * Decodes token ids to text using the server API.
- * @param {string} tokenizerType Tokenizer type.
- * @param {number[]} ids Array of token ids
- * @returns {({ text: string, chunks?: string[] })} Decoded token text as a single string and individual chunks (if available).
- */
-export function decodeTextTokens(tokenizerType, ids) {
-    // Currently, neither remote API can decode, but this may change in the future. Put this guard here to be safe
-    if (tokenizerType === tokenizers.API_CURRENT) {
-        return decodeTextTokens(tokenizers.NONE, ids);
-    }
-    if (REGISTRY_TOKENIZERS.includes(tokenizerType)) {
-        return decodeTextTokensFromExplicit(tokenizerType, ids);
-    }
-    const tokenizerEndpoints = TOKENIZER_URLS[tokenizerType];
-    if (!tokenizerEndpoints) {
-        console.warn('Unknown tokenizer type', tokenizerType);
-        return { text: '', chunks: [] };
-    }
-    let endpointUrl = tokenizerEndpoints.decode;
-    if (!endpointUrl) {
-        console.warn('This tokenizer type does not support decoding', tokenizerType);
-        return { text: '', chunks: [] };
-    }
-    if (tokenizerType === tokenizers.OPENAI) {
-        endpointUrl += `?model=${getTokenizerModel()}`;
-    }
-    return decodeTextTokensFromServer(endpointUrl, ids);
-}
-
-/**
- * @param {string} text
- * @param {number} limit
- * @param {string} direction
- * @returns {Promise<{ text: string, tokenizer: CurrentTokenizer|null }|null>}
- */
-export async function trimCurrentTokens(text, limit, direction) {
-    const state = getTokenizerState();
-    if (!state) {
-        return null;
-    }
-    const data = await postCurrent('trim', { state, text, limit, direction }, true);
-    rememberTokenizer(JSON.stringify(state), data?.tokenizer);
-    if (typeof data?.text !== 'string') {
-        return null;
-    }
-    return { text: data.text, tokenizer: data.tokenizer ?? null };
 }
 
 /**
@@ -691,15 +211,6 @@ export function followTokenizerConnection(settings) {
 }
 
 export async function initTokenizers() {
-    TEXTGEN_TOKENIZERS.push(
-        textgen_types.OOBA,
-        textgen_types.TABBY,
-        textgen_types.KOBOLDCPP,
-        textgen_types.LLAMACPP,
-        textgen_types.VLLM,
-        textgen_types.APHRODITE,
-    );
-
     for (const event of [
         event_types.ONLINE_STATUS_CHANGED,
         event_types.CHATCOMPLETION_SOURCE_CHANGED,
