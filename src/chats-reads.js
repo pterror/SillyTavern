@@ -1,6 +1,7 @@
 /**
  * What pages read of chats (`packages/features/chats`): parts of lines, what points hold, who is and was there.
  */
+import { stylesOfNotes } from './card-styles.js';
 import { endDraft } from './chat-drafts.js';
 import { messageOf, presentOf, tabLine } from './chat-lines.js';
 import { chatLinks } from './chat-links.js';
@@ -14,7 +15,7 @@ import { pointOfTab } from './message-writer.js';
 import { presentAt } from './present.js';
 import { idIn, resolveSettingsFor } from './settings-reads.js';
 import { descriptionsOf } from './state-descriptions.js';
-import { ALWAYS_ALLOW_CUSTOM_CSS } from '../public/scripts/settings.js';
+import { ALWAYS_ALLOW_CUSTOM_CSS, EXTERNAL_MEDIA_ALLOWED_OVERRIDES, EXTERNAL_MEDIA_FORBIDDEN_OVERRIDES, FORBID_EXTERNAL_MEDIA } from '../public/scripts/settings.js';
 import { messageEdits } from './unfinished-edits.js';
 import { userStore } from './user-stores.js';
 import { filesWaiting } from './waiting-files.js';
@@ -130,15 +131,18 @@ export function chatReads({ nameStylesFor }) {
                 lib.entities(ids, { fields: [FIELD.allow_global_styles], lists: [] }),
                 lib.cardsWith(ids, ['creator_notes'], { shown: true }),
             ]);
-            // Applies to those the user hasn't chosen for.
-            const always = resolveSettingsFor(chat.directories, settings, [ALWAYS_ALLOW_CUSTOM_CSS.name])[ALWAYS_ALLOW_CUSTOM_CSS.name]?.value === true;
-            return {
-                cards: people.flatMap(({ avatar }, i) => {
-                    const json = chosen[i]?.values.find(value => value.field === FIELD.allow_global_styles)?.json;
-                    const notes = String(cards[i]?.card.data?.creator_notes ?? '');
-                    return (json === undefined ? always : JSON.parse(json) === true) && /<style/i.test(notes) ? [{ avatar, notes }] : [];
-                }),
-            };
+            const asked = [ALWAYS_ALLOW_CUSTOM_CSS, FORBID_EXTERNAL_MEDIA, EXTERNAL_MEDIA_ALLOWED_OVERRIDES, EXTERNAL_MEDIA_FORBIDDEN_OVERRIDES].map(({ name }) => name);
+            const resolved = resolveSettingsFor(chat.directories, settings, asked);
+            const [always, blocked, allowedFor, blockedFor] = asked.map(name => resolved[name]?.value);
+            const has = (/** @type {unknown} */ list, /** @type {string} */ avatar) => Array.isArray(list) && list.map(String).includes(avatar);
+            const css = people.map(({ avatar }, i) => {
+                const json = chosen[i]?.values.find(value => value.field === FIELD.allow_global_styles)?.json;
+                // The setting applies to those the user hasn't chosen for.
+                if (json === undefined ? always !== true : JSON.parse(json) !== true) return '';
+                const mediaAllowed = !has(blockedFor, avatar) && (has(allowedFor, avatar) || blocked === false);
+                return stylesOfNotes(String(cards[i]?.card.data?.creator_notes ?? ''), { mediaAllowed });
+            });
+            return { css: css.filter(each => each !== '').join('\n') };
         },
 
         async read(context, { history, at, before, limit }) {

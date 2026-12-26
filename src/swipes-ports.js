@@ -6,7 +6,7 @@ import { macroAuthorshipOf, scopedMacroSources } from '../public/scripts/text-au
 import { getEngine } from '../engine/load.js';
 import { tabChat } from './chat-request.js';
 import { refusedFor } from './chat-refusals.js';
-import { readTokenizerState } from './connection-state-header.js';
+import { tokenizerStateFor } from './connection-counts.js';
 import { baseOf, mergeApart } from './draft-merge.js';
 import { changeGreetings, writeGreeting } from './endpoints/characters.js';
 import { openTokenizer } from './endpoints/tokenizers-current.js';
@@ -151,13 +151,11 @@ async function swipesOfCharacter(context, character) {
 
 /**
  * @param {ViewContext} context
- * @param {import('@st/swipes/protocol').TokenizerState} tokenizer
+ * @param {import('@st/swipes/server').TokenizerState} tokenizer from `counts.tokenizer`
  */
 async function tokenizerOf(context, tokenizer) {
-    const state = readTokenizerState(tokenizer);
-    if (!state) return null;
     const directories = directoriesOf(context);
-    return openTokenizer(state, directories, { settingsContext: await settingsContextOf(directories, { tab: context }) });
+    return openTokenizer(/** @type {import('./tokenizer-resolve.js').TokenizerState} */ (tokenizer), directories, { settingsContext: await settingsContextOf(directories, { tab: context }) });
 }
 
 /** @type {import('@st/swipes/server').Ports} */
@@ -168,9 +166,18 @@ export const swipesPorts = {
     },
     hash: text => hashGreetingText(text),
     counts: {
+        async tokenizer(context) {
+            const directories = directoriesOf(context);
+            try {
+                return tokenizerStateFor(directories, await settingsContextOf(directories, { tab: context }));
+            } catch (error) {
+                console.warn('No connection to count with:', error instanceof Error ? error.message : error);
+                return null;
+            }
+        },
         async stored(context, tokenizer, texts) {
             const opened = await tokenizerOf(context, tokenizer);
-            const identity = opened ? await opened.identity() : null;
+            const identity = await opened.identity();
             if (identity === null) return texts.map(() => null);
             return Promise.all(texts.map(text => (text === ''
                 ? 0
@@ -178,10 +185,6 @@ export const swipesPorts = {
         },
         async count(context, tokenizer, texts, each) {
             const opened = await tokenizerOf(context, tokenizer);
-            if (!opened) {
-                texts.forEach((_, i) => each(i, null));
-                return;
-            }
             const counter = await opened.storedCounter();
             let next = 0;
             let stopped = false;

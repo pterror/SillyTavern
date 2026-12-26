@@ -5,7 +5,7 @@ import { Brought } from '@st/activations/page';
 import { CHAT_ACTIONS, appliesHere, runByKey, runHere } from '@st/chats/page';
 import type { Attached, ChatAction, ChatPage, ChatPorts, Place, PromptShown, Where } from '@st/chats/page';
 import { BOX_VIEW } from '@st/chats/protocol';
-import type { BoxView, Listed } from '@st/chats/protocol';
+import type { BoxView, Imported, Listed } from '@st/chats/protocol';
 import type { AppClient } from '@st/page/app';
 import type { Client } from '@st/page/client';
 import type { Command } from '@st/page/commands';
@@ -13,26 +13,21 @@ import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 import { RUNNING_VIEW } from '@st/replies/protocol';
 import type { RunningView } from '@st/replies/protocol';
+import { labelOfSetting } from '@st/settings/protocol';
 import { Swipes } from '@st/swipes/page';
 import type { OldPage as SwipesOldPage, SeenLists } from '@st/swipes/page';
 import { characterFinder } from '@st/recent-history/page';
 import type { TabsCompat } from '@st/tabs/page';
 import type { OpenedHow } from './character-actions.ts';
+import { copyText } from './copy.ts';
 
 // What the chat page gets from the other features and from old code, and its actions as the window's commands.
-
-/** Whose start imported lines follow from: a history's, or the one with only a character. */
-export type ImportInto = { history: string } | { character: string };
-
-type Imported = { ends: { history: string; message: string }[]; failed: string[] };
 
 export type OldChats = {
     /** A query (`Queries` of a feature's protocol). */
     query(type: string, payload: unknown): Promise<{ ok: true; value: unknown } | { ok: false; error: string }>;
     /** A route old code asks, as the active tab. */
     post(path: string, body: unknown): Promise<{ ok: true; value: unknown } | { ok: false; error: string }>;
-    /** Stores the messages of a file: `ends` are the last of each line in it, `failed` why others weren't stored. */
-    importFile(file: File, into: ImportInto): Promise<{ ok: true; value: Imported } | { ok: false; error: string }>;
     /** Stores a file to be attached. Rejects with an Error for the user. */
     attach(file: File): Promise<Attached>;
     /** The text a generation that isn't stored gives, as the active tab. Rejects with an Error for the user. */
@@ -42,15 +37,6 @@ export type OldChats = {
      * for it itself.
      */
     settingsStored(): Promise<void>;
-    /** The CSS of the `<style>` in the creator's notes of the card with `avatar`, for the whole app. */
-    cardStyles(avatar: string, notes: string): string;
-    copy(text: string): Promise<void>;
-    /** Whether Enter in the text box sends, by the user's setting for this device. */
-    sendsOnEnter(): boolean;
-    /** Whether the editor in focus shows suggestions, which take Enter, Escape and the arrow keys. */
-    suggesting(): boolean;
-    /** What a setting is called; null for one that isn't known. */
-    settingLabel(setting: string): Text | null;
 };
 
 const said = (error: string): Text => text`${error as Data}`;
@@ -112,8 +98,14 @@ const asked = ({ history, at, greeting }: Where) => ({
  * Opening a chat; each resolves to the failure, or null. `how`: as for `tabs.open`, `from` null or left out for the
  * active tab.
  */
-export function chatOpening(options: { home: Client; old: OldChats; open: TabsCompat['open']; shown: () => void }) {
-    const { home, old, open, shown } = options;
+export function chatOpening(options: {
+    home: Client;
+    client: Client;
+    old: OldChats;
+    open: TabsCompat['open'];
+    shown: () => void;
+}) {
+    const { home, client, old, open, shown } = options;
     const start = async (
         people: readonly { character: string; muted?: boolean }[],
         { from, ...how }: OpenedHow = {},
@@ -132,15 +124,16 @@ export function chatOpening(options: { home: Client; old: OldChats; open: TabsCo
         return open(last.history, { ...how, at: last.at });
     };
     /** Imports the messages of files the user chooses, and goes to the end of the last. */
-    const importMessages = async (into: ImportInto, how: OpenedHow = {}): Promise<string | null> => {
+    const importMessages = async (character: string, how: OpenedHow = {}): Promise<string | null> => {
         const failures: string[] = [];
         let last: Imported['ends'][number] | undefined;
         for (const file of await chooseFiles({ accept: '.jsonl,.json', multiple: true })) {
-            // A ChosenFile is the File the kit's chooser gave.
-            const imported = await old.importFile(file as unknown as File, into);
-            const failed = imported.ok ? imported.value.failed : [imported.error];
+            const answer = await client.send('chats.import', { character }, file);
+            const { ends, failed }: Imported = answer.ok
+                ? (answer.outcome as Imported)
+                : { ends: [], failed: [answer.error] };
             failures.push(...failed.map((why) => `${file.name}: ${why}`));
-            if (imported.ok) last = imported.value.ends.at(-1) ?? last;
+            last = ends.at(-1) ?? last;
         }
         const opened = last === undefined ? null : await open(last.history, { ...how, at: last.message });
         if (opened !== null) failures.push(opened);
@@ -156,7 +149,7 @@ export function chatPorts(options: {
     lorebooks: ChatPorts['lorebooks'];
     /** Resolves to the failure, or null. */
     editCharacter: (character: string) => Promise<string | null>;
-    swipes: { old: Pick<SwipesOldPage, 'tokenizer' | 'confirmRemove' | 'copy'>; seen: SeenLists };
+    swipes: { old: Pick<SwipesOldPage, 'confirmRemove' | 'copy'>; seen: SeenLists };
     unconfirmed: ChatPorts['unconfirmed'];
     isTabOpen: ChatPorts['isTabOpen'];
 }): ChatPorts {
@@ -186,7 +179,6 @@ export function chatPorts(options: {
                               ? Promise.resolve()
                               : show({ greeting: { speaker: card.character, id: card.id } }),
                     remove: (_place, _index, nodeId) => remove(nodeId),
-                    greetingsChanged: () => {},
                     reordered: () => {},
                 },
                 seen: options.swipes.seen,
@@ -234,7 +226,7 @@ export function chatPorts(options: {
             const failure = await options.editCharacter(character);
             if (failure !== null) throw said(failure);
         },
-        settingLabel: old.settingLabel,
+        settingLabel: labelOfSetting,
         undoDelete: (client, history, { binned, cut }) => client.send('bin.undoMessages', { history, binned, cut }),
         brought: (client, of) =>
             viewOf(Brought, {
@@ -246,7 +238,7 @@ export function chatPorts(options: {
             }),
         unconfirmed: options.unconfirmed,
         isTabOpen: options.isTabOpen,
-        copy: (copied) => old.copy(copied),
+        copy: copyText,
         animated: options.animated,
         newId: () => crypto.randomUUID(),
     };
@@ -304,20 +296,24 @@ function placeIn(tab: string): Place | null {
     return 'page';
 }
 
+/** Whether the editor in focus shows suggestions, which take Enter, Escape and the arrow keys. */
+const isSuggesting = () => document.activeElement?.matches('[aria-autocomplete="list"][aria-controls]') ?? false;
+
 /** The chat's actions as commands, acting on the chat of the active tab. Register them captured (`Placement`). */
 export function chatCommands(options: {
     active: () => ChatPage | null;
     activeTab: () => string | null;
-    old: OldChats;
+    /** Whether Enter in the text box sends. */
+    sendsOnEnter: () => boolean;
     t: (text: Text | string) => string;
 }): Command[] {
-    const { active, activeTab, old, t } = options;
+    const { active, activeTab, sendsOnEnter, t } = options;
     const byKey = (action: ChatAction, page: ChatPage, event: KeyboardEvent) => {
         const tab = activeTab();
         const place = tab === null ? null : placeIn(tab);
-        if (place === null || old.suggesting()) return false;
+        if (place === null || isSuggesting()) return false;
         const isPlainEnter = event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.altKey;
-        if (isPlainEnter && place === 'box' && !old.sendsOnEnter()) return false;
+        if (isPlainEnter && place === 'box' && !sendsOnEnter()) return false;
         return runByKey(page, action, place);
     };
     return CHAT_ACTIONS.map((action) => ({

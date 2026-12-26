@@ -198,6 +198,10 @@ export function pageFieldOf(setting: string): Field | undefined {
     return onPage.get(setting) ?? undefined;
 }
 
+/** What the setting is called; null for a name that is none. */
+export const labelOfSetting = (setting: string): Text | null =>
+    Object.hasOwn(SETTINGS, setting) ? (SETTINGS[setting]!.label ?? null) : null;
+
 // Looks up presented fields, then generic and page fields already created by `fieldOfSetting` and `pageFieldOf`.
 export const fieldOfId = (id: string): Field | undefined =>
     FIELDS.find((field) => field.id === id) ??

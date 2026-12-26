@@ -8,7 +8,6 @@ import type {
     Item,
     ListView,
     Target,
-    TokenizerState,
     Authorship,
     MacroValues,
 } from './protocol.ts';
@@ -52,11 +51,16 @@ export type Listed = {
     firstMessageSwipes: { nodeId: string | null; greeting: { character: string; id: number } | null }[] | null;
 };
 
+/** What counts the tokens of a tab's texts, as the server's own code has it: compared by its JSON. */
+export type TokenizerState = object;
+
 export type Ports = {
     list(context: ViewContext, target: Target): Promise<Listed | null>;
     hash(text: string): number;
     // `context`: the tab whose settings configure the tokenizer.
     counts: {
+        /** What counts for the tab now; null without a connection. */
+        tokenizer(context: ViewContext): Promise<TokenizerState | null>;
         stored(context: ViewContext, tokenizer: TokenizerState, texts: string[]): Promise<(number | null)[]>;
         count(
             context: ViewContext,
@@ -459,7 +463,8 @@ export function swipesFeature(ports: Ports) {
         state,
         sessionClosed: (session) => void openLists.delete(session),
         actions: {
-            'swipes.open': async (context, { target, tokenizer }) => {
+            'swipes.open': async (context, { target }) => {
+                const tokenizer = await ports.counts.tokenizer(context);
                 const before = openLists.get(context.session);
                 const keep =
                     before !== undefined &&

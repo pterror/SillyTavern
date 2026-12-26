@@ -820,9 +820,9 @@ test('the styles of those present apply once the user allows them', async () => 
     const [eve, fay, gus] = [await styled('StyledEve'), await styled('StyledFay'), await styled('StyledGus', 'Plain notes.')];
     const t = tab();
     await t.act('chats.start', { people: [eve, fay, gus].map(({ id }) => ({ character: id })) });
-    assert.deepEqual(await t.cardStyles(), { cards: [] }, 'nobody was allowed');
+    assert.deepEqual(await t.cardStyles(), { css: '' }, 'nobody was allowed');
     for (const { id } of [eve, gus]) await lib.setAllowGlobalStyles(BigInt(id), true);
-    assert.deepEqual(await t.cardStyles(), { cards: [{ avatar: eve.avatar, notes: eve.notes }] });
+    assert.match((await t.cardStyles()).css, /^[^{}]+{[^{}]*}$/, 'only hers');
     await lib.setAllowGlobalStyles(BigInt(eve.id), false);
-    assert.deepEqual(await t.cardStyles(), { cards: [] });
+    assert.deepEqual(await t.cardStyles(), { css: '' });
 });

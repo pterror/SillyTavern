@@ -15,7 +15,6 @@ function merged(view: unknown, change: unknown): unknown {
 }
 
 const user: User = { handle: 'u', directories: { root: '/u' } };
-const tokenizer = { api: 'textgenerationwebui' };
 
 const hash = (text: string) => text.length * 31 + (text.length > 0 ? text.charCodeAt(0) : 0);
 
@@ -61,11 +60,13 @@ function world(listed: (target: Target) => Listed | null, stored: Record<string,
         // Greeting texts by `character/id`, and each text written, by history change id.
         texts: {} as Record<string, string>,
         history: [] as string[],
+        tokenizer: { api: 'textgenerationwebui' } as object | null,
     };
     const ports: Ports = {
         list: async (_c, target) => listed(target),
         hash,
         counts: {
+            tokenizer: async () => state.tokenizer,
             stored: async (_u, _t, texts) => texts.map((text) => state.stored[text] ?? null),
             count: async (_u, _t, texts, each) => {
                 state.counted.push(texts);
@@ -162,7 +163,7 @@ const swipes = (texts: string[], current = 0): Listed => ({
 
 test("lists a message's swipes in order with the current one marked", async () => {
     const w = world(() => swipes(['one', 'two', 'three'], 1));
-    await w.act('swipes.open', { target: { message: 'n1' }, tokenizer });
+    await w.act('swipes.open', { target: { message: 'n1' } });
     const view = await w.list();
     expect(view.target).toEqual({ message: 'n1' });
     expect(view.items.map((i) => [i.id, i.text, i.card])).toEqual([
@@ -176,7 +177,7 @@ test("lists a message's swipes in order with the current one marked", async () =
 test('sends a long list in parts starting around the current row', async () => {
     const texts = Array.from({ length: 1000 }, (_, i) => `t${i}`);
     const w = world(() => swipes(texts, 600));
-    await w.act('swipes.open', { target: { message: 'n600' }, tokenizer });
+    await w.act('swipes.open', { target: { message: 'n600' } });
     const parts = await w.listParts();
     expect(parts.map((p) => p.items.length)).toEqual([FIRST_PART, FIRST_PART * 4, FIRST_PART * 16, 1000]);
     expect(parts.map((p) => p.complete)).toEqual([false, false, false, true]);
@@ -187,10 +188,10 @@ test('sends a long list in parts starting around the current row', async () => {
         expect(parts[n]!.items.every((i) => ids.has(i.id))).toBe(true);
     }
     const end = world(() => swipes(texts.slice(0, 200), 199));
-    await end.act('swipes.open', { target: { message: 'n199' }, tokenizer });
+    await end.act('swipes.open', { target: { message: 'n199' } });
     expect((await end.listParts())[0]!.items.at(-1)!.index).toBe(199);
     const short = world(() => swipes(['a', 'b']));
-    await short.act('swipes.open', { target: { message: 'n0' }, tokenizer });
+    await short.act('swipes.open', { target: { message: 'n0' } });
     expect(await short.listParts()).toHaveLength(1);
 });
 
@@ -213,7 +214,7 @@ test('returns empty views and rejects search when nothing is open', async () => 
 
 test('lists nothing for a missing target but echoes the request', async () => {
     const w = world(() => null);
-    await w.act('swipes.open', { target: { message: 'gone' }, tokenizer });
+    await w.act('swipes.open', { target: { message: 'gone' } });
     expect(await w.list()).toMatchObject({ target: { message: 'gone' }, items: [], current: null });
 });
 
@@ -230,7 +231,7 @@ test('gives each card greeting in a greeting list its card position', async () =
         addsTo: '5',
         firstMessageSwipes: null,
     }));
-    await w.act('swipes.open', { target: { firstMessage: true }, tokenizer });
+    await w.act('swipes.open', { target: { firstMessage: true } });
     const view = await w.list();
     expect(view.items.map((i) => [i.id, i.card])).toEqual([
         ['n0', { character: '5', id: 4, position: 0, hash: hash('Hello there.') }],
@@ -258,7 +259,7 @@ test("places each group greeting on its member's card", async () => {
         addsTo: null,
         firstMessageSwipes: null,
     }));
-    await w.act('swipes.open', { target: { firstMessage: true }, tokenizer });
+    await w.act('swipes.open', { target: { firstMessage: true } });
     const view = await w.list();
     expect(view.items.map((i) => [i.id, i.card?.character, i.card?.position])).toEqual([
         ['card:0:6', '6', 0],
@@ -301,7 +302,7 @@ test("lists greetings in card order, each with the open chat's opening that is i
             { nodeId: null, greeting: { character: '5', id: 1 } },
         ],
     }));
-    await w.act('swipes.open', { target: { greetings: '5' }, tokenizer });
+    await w.act('swipes.open', { target: { greetings: '5' } });
     const view = await w.list();
     expect(view.items.map((i) => [i.id, i.card?.position, i.inChat])).toEqual([
         ['card:0:5', 0, { nodeId: 'n3' }],
@@ -320,7 +321,7 @@ test('shows no greeting without an open chat of the character', async () => {
         addsTo: '5',
         firstMessageSwipes: null,
     }));
-    await w.act('swipes.open', { target: { greetings: '5' }, tokenizer });
+    await w.act('swipes.open', { target: { greetings: '5' } });
     const view = await w.list();
     expect(view.chatOpen).toBe(false);
     expect(view.items[0]!.inChat).toBeNull();
@@ -330,7 +331,7 @@ test('sends stored counts at once and each miss once counted', async () => {
     const w = world(() => swipes(['a b', 'c d e', 'f']), { 'a b': 2 });
     let release = () => {};
     w.state.hold = new Promise((resolve) => (release = resolve));
-    await w.act('swipes.open', { target: { message: 'n0' }, tokenizer });
+    await w.act('swipes.open', { target: { message: 'n0' } });
     await w.list();
     const counts = w.parts('swipes.counts');
     expect((await counts.next()).value).toEqual({ counts: { n0: 2 } });
@@ -348,7 +349,7 @@ test('sends stored counts at once and each miss once counted', async () => {
 
 test('does not request an uncountable text again', async () => {
     const w = world(() => swipes(['uncountable']));
-    await w.act('swipes.open', { target: { message: 'n0' }, tokenizer });
+    await w.act('swipes.open', { target: { message: 'n0' } });
     await w.list();
     expect(await w.counts()).toEqual({ counts: {} });
     expect(await w.counts()).toEqual({ counts: {} });
@@ -359,7 +360,7 @@ test('stops counting on close', async () => {
     const w = world(() => swipes(['a', 'b', 'c']));
     let release = () => {};
     w.state.hold = new Promise((resolve) => (release = resolve));
-    await w.act('swipes.open', { target: { message: 'n0' }, tokenizer });
+    await w.act('swipes.open', { target: { message: 'n0' } });
     await w.list();
     const counts = w.parts('swipes.counts');
     await counts.next();
@@ -372,14 +373,14 @@ test('stops counting on close', async () => {
 
 test('clears the target when the tab closes', async () => {
     const w = world(() => swipes(['a']));
-    await w.act('swipes.open', { target: { message: 'n0' }, tokenizer });
+    await w.act('swipes.open', { target: { message: 'n0' } });
     w.sessionClosed();
     expect((await w.list()).target).toBeNull();
 });
 
 test('counts misses nearest the current swipe first', async () => {
     const w = world(() => swipes(['a', 'b', 'c', 'd', 'e'], 3));
-    await w.act('swipes.open', { target: { message: 'n3' }, tokenizer });
+    await w.act('swipes.open', { target: { message: 'n3' } });
     await w.list();
     await w.counts();
     expect(w.state.counted[0]!.slice(0, 3)).toEqual(['d', 'c', 'e']);
@@ -387,7 +388,8 @@ test('counts misses nearest the current swipe first', async () => {
 
 test('counts nothing without a tokenizer', async () => {
     const w = world(() => swipes(['a']));
-    await w.act('swipes.open', { target: { message: 'n0' }, tokenizer: null });
+    w.state.tokenizer = null;
+    await w.act('swipes.open', { target: { message: 'n0' } });
     await w.list();
     expect((await w.counts()).counts).toEqual({});
     expect(w.state.counted).toEqual([]);
@@ -395,7 +397,7 @@ test('counts nothing without a tokenizer', async () => {
 
 test('searches items by id with their match ranges', async () => {
     const w = world(() => swipes(['The big sister', 'nothing', 'BIG']));
-    await w.act('swipes.open', { target: { message: 'n0' }, tokenizer });
+    await w.act('swipes.open', { target: { message: 'n0' } });
     await w.list();
     expect(await w.act('swipes.search', { query: 'big' })).toEqual({ changed: ['swipes.matches'] });
     expect(await w.matches()).toEqual({
@@ -407,14 +409,14 @@ test('searches items by id with their match ranges', async () => {
     await w.act('swipes.search', { query: '  ' });
     expect((await w.matches()).matches).toBeNull();
     await w.act('swipes.search', { query: 'big' });
-    await w.act('swipes.open', { target: { message: 'n0' }, tokenizer });
+    await w.act('swipes.open', { target: { message: 'n0' } });
     expect(await w.matches()).toEqual({ query: '', matches: null, checked: 0, total: 0 });
 });
 
 test('streams search progress and stops on a newer search', async () => {
     const texts = Array.from({ length: SEARCH_STEP * 2 + 10 }, (_, i) => (i % 100 === 0 ? `big ${i}` : `small ${i}`));
     const w = world(() => swipes(texts));
-    await w.act('swipes.open', { target: { message: 'n0' }, tokenizer });
+    await w.act('swipes.open', { target: { message: 'n0' } });
     await w.list();
     await w.act('swipes.search', { query: 'big' });
     const found = w.parts('swipes.matches');
@@ -437,7 +439,7 @@ test('streams search progress and stops on a newer search', async () => {
 
 test('empties the views on close', async () => {
     const w = world(() => swipes(['a']));
-    await w.act('swipes.open', { target: { message: 'n0' }, tokenizer });
+    await w.act('swipes.open', { target: { message: 'n0' } });
     expect((await w.list()).items).toHaveLength(1);
     await w.act('swipes.close', {});
     expect((await w.list()).target).toBeNull();
@@ -454,7 +456,7 @@ const greetingsWorld = (greetings: string[]) =>
 
 test('applies greeting operations to the card they name', async () => {
     const w = greetingsWorld(['A', 'B']);
-    await w.act('swipes.open', { target: { greetings: '5' }, tokenizer });
+    await w.act('swipes.open', { target: { greetings: '5' } });
     await w.list();
     expect(await w.act('swipes.greeting', { op: 'default', character: '5', id: 1, hash: hash('B') })).toEqual({
         changed: [],
@@ -485,7 +487,7 @@ test("applies greeting-list operations to the open chat's character card", async
         addsTo: '5',
         firstMessageSwipes: null,
     }));
-    await w.act('swipes.open', { target: { firstMessage: true }, tokenizer });
+    await w.act('swipes.open', { target: { firstMessage: true } });
     await w.list();
     const added = await w.act('swipes.add', { character: '5', text: 'New', change: 'p/1' });
     expect('outcome' in added && added.outcome).toEqual({ stored: 'New', id: 7 });
@@ -507,16 +509,16 @@ test("updates each group member's card by its own greetings only", async () => {
         addsTo: null,
         firstMessageSwipes: null,
     }));
-    await w.act('swipes.open', { target: { firstMessage: true }, tokenizer });
+    await w.act('swipes.open', { target: { firstMessage: true } });
     await w.list();
     await w.act('swipes.greeting', { op: 'delete', character: '7', id: 0, hash: hash('Yo') });
     await w.act('swipes.greeting', { op: 'default', character: '6', id: 0, hash: hash('Hi') });
     expect(await w.act('swipes.add', { character: '6', text: 'x', change: 'p/1' })).toMatchObject({
         rejected: expect.any(String),
     });
-    expect(await w.act('swipes.greeting', { op: 'delete', character: '5', id: 0, hash: hash('Hi') })).toMatchObject(
-        { rejected: expect.any(String) },
-    );
+    expect(await w.act('swipes.greeting', { op: 'delete', character: '5', id: 0, hash: hash('Hi') })).toMatchObject({
+        rejected: expect.any(String),
+    });
     expect(w.state.ops).toEqual([
         ['7', { op: 'delete', id: 0, hash: hash('Yo') }],
         ['6', { op: 'default', id: 0, hash: hash('Hi') }],
@@ -525,7 +527,7 @@ test("updates each group member's card by its own greetings only", async () => {
 
 test("rejects greeting operations on a message's swipes", async () => {
     const w = world(() => swipes(['a']));
-    await w.act('swipes.open', { target: { message: 'n0' }, tokenizer });
+    await w.act('swipes.open', { target: { message: 'n0' } });
     await w.list();
     expect(await w.act('swipes.add', { character: '5', text: 'x', change: 'p/1' })).toMatchObject({
         rejected: expect.any(String),
@@ -535,7 +537,7 @@ test("rejects greeting operations on a message's swipes", async () => {
 
 test('explains a rejected operation', async () => {
     const w = greetingsWorld(['A']);
-    await w.act('swipes.open', { target: { greetings: '5' }, tokenizer });
+    await w.act('swipes.open', { target: { greetings: '5' } });
     await w.list();
     w.state.reject = 'expected_hash does not match';
     expect(await w.act('swipes.greeting', { op: 'delete', character: '5', id: 0, hash: 1 })).toEqual({
@@ -609,7 +611,7 @@ test('itemsOf gives a greeting deleted from its card no card position', () => {
 
 test("moves a swipe among its message's swipes and reports the current one", async () => {
     const w = world(() => swipes(['one', 'two', 'three', 'four'], 1));
-    await w.act('swipes.open', { target: { message: 'n1' }, tokenizer });
+    await w.act('swipes.open', { target: { message: 'n1' } });
     await w.list();
     expect(await w.act('swipes.move', { nodeId: 'n3', side: 'after', target: 'n0' })).toMatchObject({
         outcome: { current: 2 },
@@ -632,7 +634,7 @@ test("moves a swipe among its message's swipes and reports the current one", asy
 
 test('rejects moving greetings', async () => {
     const w = world(() => swipes(['one', 'two']));
-    await w.act('swipes.open', { target: { firstMessage: true }, tokenizer });
+    await w.act('swipes.open', { target: { firstMessage: true } });
     expect(await w.act('swipes.move', { nodeId: 'n1', side: 'before', target: 'n0' })).toMatchObject({
         rejected: expect.any(String),
     });
@@ -642,7 +644,7 @@ test('rejects moving greetings', async () => {
 test("writes a card greeting's text as a shared document, and undoes the tab's write", async () => {
     const w = greetingsWorld(['Hi']);
     w.state.texts['5/0'] = 'Hi';
-    await w.act('swipes.open', { target: { greetings: '5' }, tokenizer });
+    await w.act('swipes.open', { target: { greetings: '5' } });
     await w.list();
     const write = {
         character: '5',
