@@ -62,29 +62,29 @@ export const TAGS = Object.freeze({
     // Response page: samplers.
     sampling: text`Sampling`,
     // Response page, within sampling.
-    dry: text`DRY repetition penalty`,
+    dry: text`DRY Repetition Penalty`,
     // Response page, within sampling.
-    xtc: text`Exclude top choices`,
+    xtc: text`Exclude Top Choices (XTC)`,
     // Response page, within sampling.
     mirostat: text`Mirostat`,
     // Response page, within sampling.
-    'dynamic-temperature': text`Dynamic temperature`,
+    'dynamic-temperature': text`Dynamic Temperature`,
     // Response page, within sampling.
-    smoothing: text`Smooth sampling`,
+    smoothing: text`Smooth Sampling`,
     // Response page, within sampling.
     'adaptive-p': text`Adaptive P`,
     // Response page, within sampling.
-    'beam-search': text`Beam search`,
+    'beam-search': text`Beam Search`,
     // Response page, within sampling.
-    'contrastive-search': text`Contrastive search`,
+    'contrastive-search': text`Contrastive Search`,
     // Response page: the order samplers run in, and which are shown.
-    'sampler-order': text`Sampler order`,
+    'sampler-order': text`Sampler Order`,
     // Response page: grammars, schemas, banned tokens, stop strings.
     constraints: text`Constraints`,
     // Response page: biases for or against tokens, which their own editor sets.
-    'logit-bias': text`Token bias`,
+    'logit-bias': text`Logit Bias`,
     // Response page: classifier-free guidance.
-    guidance: text`Guidance`,
+    guidance: text`CFG`,
     // Response page: asking for reasoning; Formatting page: reading it from replies; Chat page: showing it.
     reasoning: text`Reasoning`,
     // Response page: function calling and web search.
@@ -94,17 +94,17 @@ export const TAGS = Object.freeze({
     // Response page: other request options.
     request: text`Request`,
     // Prompts page: the system prompt and post-history instructions.
-    'system-prompt': text`System prompt`,
+    'system-prompt': text`System Prompt`,
     // Prompts page: the prompts sent and their order.
     'prompt-list': text`Prompt list`,
     // Prompts page: prompts for impersonation, nudges and the like.
-    'utility-prompts': text`Utility prompts`,
+    'utility-prompts': text`Utility Prompts`,
     // Prompts page and Formatting page: example messages.
     examples: text`Examples`,
     // Formatting page: instruct sequences.
-    instruct: text`Instruct template`,
+    instruct: text`Instruct Template`,
     // Formatting page: story string and separators.
-    'context-template': text`Context template`,
+    'context-template': text`Context Template`,
     // Lorebooks page: what is scanned for keys.
     'lorebook-scan': text`Scanning`,
     // Lorebooks page: how much of the context entries may take.

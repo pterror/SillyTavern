@@ -43,12 +43,12 @@ test('nameStyles: styles a tag chip and its tag manager row, opens Look from the
     await expect.poll(() => styleOf(rowName, 'background-color')).toBe('rgb(10, 20, 30)');
     await expect(row.locator('toolcool-color-picker')).toHaveCount(0);
     await chooseTag(page, tagId);
-    await page.getByRole('button', { name: 'Name look', exact: true }).click();
+    await page.getByRole('tabpanel', { name: 'Tags' }).getByRole('button', { name: 'Name Look', exact: true }).click();
     await expect(row).toBeHidden();
-    const lookTabs = windowTabs(page).filter({ hasText: /^Look/ });
+    const lookTabs = windowTabs(page).filter({ hasText: /^Name Look/ });
     await expect(lookTabs).toHaveCount(1);
     await expect(lookTabs).toHaveAttribute('aria-selected', 'true');
-    await expect(lookTabs).toHaveAccessibleName('Look · Rogue');
+    await expect(lookTabs).toHaveAccessibleName('Name Look · Rogue');
     const screen = page.locator('.page-tab[data-page="nameStyles"]');
     await expect(screen.getByRole('heading', { name: 'Rogue', exact: true })).toBeVisible();
     const states = screen.getByRole('combobox', { name: 'State', exact: true });
@@ -70,7 +70,7 @@ test('nameStyles: styles a tag chip and its tag manager row, opens Look from the
     }, bard)).toBeNull();
     await expect(screen.getByRole('heading', { name: 'Bard', exact: true })).toBeVisible();
     await expect(lookTabs).toHaveCount(1);
-    await expect(lookTabs).toHaveAccessibleName('Look · Bard');
+    await expect(lookTabs).toHaveAccessibleName('Name Look · Bard');
 
     expect(await setRest(page, thing, [{ property: 'color', value: 'rgb(4, 5, 6)' }])).toBeNull();
     await expect.poll(() => styleOf(chip, 'color')).toBe('rgb(4, 5, 6)');

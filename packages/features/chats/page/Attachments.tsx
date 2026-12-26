@@ -32,7 +32,7 @@ export function Attachments(props: {
                                     <Show when={site}>
                                         {(from) => (
                                             <Button
-                                                label={text`Show what is at ${from() as Data}`}
+                                                label={text`Show media from ${from() as Data}`}
                                                 icon="image"
                                                 onPress={() => void setAskedFor(true)}
                                             />
@@ -50,7 +50,7 @@ export function Attachments(props: {
                             {(remove) => (
                                 <Row quiet={props.quiet === true}>
                                     <Button
-                                        label={text`Take off ${name}`}
+                                        label={text`Remove ${name}`}
                                         icon="close"
                                         iconOnly
                                         onPress={() => remove()(each)}

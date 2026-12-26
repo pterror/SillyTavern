@@ -53,7 +53,7 @@ export function Actions(props: { editing: Editing; can: (which: 'undo' | 'redo')
         { label: text`Export as JSON`, onPress: exported('json') },
         { label: text`Duplicate`, onPress: () => props.editing.ports.actions.duplicate(props.editing.character) },
         {
-            label: text`Put in Personas`,
+            label: text`Add to Personas`,
             onPress: () => props.editing.ports.actions.putInPersonas(props.editing.character),
         },
         {
@@ -90,7 +90,7 @@ export function Actions(props: { editing: Editing; can: (which: 'undo' | 'redo')
 export function OpenLorebook(props: { editing: Editing; lorebook: Lorebook | null }) {
     return (
         <Button
-            label={text`Open the linked world`}
+            label={text`Open Linked World`}
             icon="world"
             iconOnly
             disabled={props.lorebook === null}
@@ -139,14 +139,14 @@ export function Header(props: { editing: Editing; totals: ReturnType<Counts['tot
                         onPress={() => props.editing.ports.actions.cropPicture(props.editing.character)}
                     />
                     <Button
-                        label={text`Name style`}
+                        label={text`Name Look`}
                         icon="look"
                         iconOnly
                         onPress={opening((id) => props.editing.ports.openNameStyle(id))}
                     />
                     <OpenLorebook editing={props.editing} lorebook={props.lorebook} />
                     <Button
-                        label={text`Show everything with this character`}
+                        label={text`View History`}
                         icon="history"
                         iconOnly
                         onPress={opening((id) => props.editing.ports.openHistory(id))}

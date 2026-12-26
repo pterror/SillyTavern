@@ -45,11 +45,11 @@ const splitText = (entry: Entry): Text | null => {
     const one = entry.others === 1;
     if ('start' in split)
         return one
-            ? text`+${entry.others} other ending from the start`
-            : text`+${entry.others} other endings from the start`;
+            ? text`+${entry.others} more branch from the start`
+            : text`+${entry.others} more branches from the start`;
     return one
-        ? text`+${entry.others} other ending after message ${split.number}`
-        : text`+${entry.others} other endings after message ${split.number}`;
+        ? text`+${entry.others} more branch after message ${split.number}`
+        : text`+${entry.others} more branches after message ${split.number}`;
 };
 
 /**

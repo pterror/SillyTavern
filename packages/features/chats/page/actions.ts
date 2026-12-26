@@ -90,7 +90,7 @@ export function remove(
 }
 
 /** Cuts the one message out; what follows it moves up. */
-const removeOne = (page: ChatPage, message: string) => remove(page, message, 'range', text`The message was deleted.`);
+const removeOne = (page: ChatPage, message: string) => remove(page, message, 'range', text`Message deleted.`);
 
 type Stored = Message & { message: string };
 type On<M> = Omit<ChatAction, 'about' | 'applies' | 'run'> & {
@@ -153,7 +153,7 @@ const fromHere = (
 const named = (page: ChatPage, name: string) => {
     const wanted = name.toLowerCase();
     const found = page.line.present().find((person) => person.name.toLowerCase() === wanted);
-    if (found === undefined) throw text`Nobody called ${name as Data} is here.`;
+    if (found === undefined) throw text`No character named ${name as Data} is present.`;
     return found;
 };
 
@@ -169,7 +169,7 @@ const setNamed =
         return page.changes.set(place, to(page, held, place), about);
     };
 const moveNamed = (side: 'earlier' | 'later') =>
-    setNamed(text`The order was changed.`, (page, held, place) => ({
+    setNamed(text`Order changed.`, (page, held, place) => ({
         ...held,
         order: page.changes.orderPast(place, held.order ?? Infinity, side) ?? held.order,
     }));
@@ -192,7 +192,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     onMessage({
         id: 'message.acceptEdit',
         label: text`Done`,
-        name: text`Finish the message edit`,
+        name: text`Confirm Edit`,
         icon: 'check',
         applies: (page, message) => page.edits.isOpen(message),
         run: (page, message) => page.edits.finish(message),
@@ -200,7 +200,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     onMessage({
         id: 'message.dropEdit',
         label: text`Cancel`,
-        name: text`Cancel the message edit`,
+        name: text`Cancel Edit`,
         icon: 'close',
         applies: (page, message) => page.edits.isOpen(message),
         run: (page, message) => page.edits.cancel(message),
@@ -209,7 +209,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         id: 'chat.undo',
         about: 'chat',
         label: text`Undo`,
-        name: text`Undo what was just done to the messages`,
+        name: text`Undo Message Change`,
         icon: 'undo',
         keys: ['$mod+z'],
         keysIn: isInEmptyBox,
@@ -232,7 +232,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     {
         id: 'chat.sendTo',
         about: 'chat',
-        label: text`Send, and choose who replies`,
+        label: text`Send and Choose Speaker`,
         icon: 'characters',
         applies: (page) => page.line.isCurrent() && !hasOnlyOneToReply(page),
         run: (page) => sendUnlessCommand(page, () => page.open({ is: 'choosing' })),
@@ -240,7 +240,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     {
         id: 'chat.automatic',
         about: 'chat',
-        label: text`Let replies go on by themselves`,
+        label: text`Enable Auto Mode`,
         icon: 'start',
         applies: (page) => page.line.present().length > 1 && !page.isAutomatic(),
         run: (page) => page.setAutomatic(true),
@@ -248,7 +248,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     {
         id: 'chat.notAutomatic',
         about: 'chat',
-        label: text`Stop replies going on by themselves`,
+        label: text`Disable Auto Mode`,
         icon: 'stop',
         applies: (page) => page.isAutomatic(),
         run: (page) => page.setAutomatic(false),
@@ -257,7 +257,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         id: 'chat.regenerate',
         about: 'message',
         label: text`Regenerate`,
-        name: text`Regenerate the last reply`,
+        name: text`Regenerate Last Reply`,
         icon: 'refresh',
         keys: ['$mod+Enter'],
         keysIn: isInEmptyBox,
@@ -269,7 +269,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         id: 'chat.continue',
         about: 'message',
         label: text`Continue`,
-        name: text`Continue the last reply`,
+        name: text`Continue the last message`,
         icon: 'later',
         keys: ['alt+Enter'],
         keysIn: (_page, place) => place !== 'edit',
@@ -281,7 +281,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         id: 'chat.stop',
         about: 'chat',
         label: text`Stop`,
-        name: text`Stop the reply`,
+        name: text`Stop Generation`,
         icon: 'stop',
         keys: ['Escape'],
         keysIn: () => true,
@@ -292,7 +292,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     {
         id: 'chat.swipeLeft',
         about: 'message',
-        label: text`Previous version`,
+        label: text`Swipe left`,
         icon: 'previous',
         keys: ['ArrowLeft'],
         keysIn: isInEmptyBox,
@@ -302,7 +302,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     {
         id: 'chat.swipeRight',
         about: 'message',
-        label: text`Next version`,
+        label: text`Swipe right`,
         icon: 'next',
         keys: ['ArrowRight'],
         keysIn: isInEmptyBox,
@@ -330,7 +330,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     {
         id: 'chat.editLast',
         about: 'chat',
-        label: text`Edit the last message`,
+        label: text`Edit Last Message`,
         icon: 'edit',
         keys: ['ArrowUp'],
         keysIn: (page, place) => place === 'box' && page.box.text() === '',
@@ -343,7 +343,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     {
         id: 'chat.editLastOwn',
         about: 'chat',
-        label: text`Edit your last message`,
+        label: text`Edit My Last Message`,
         icon: 'edit',
         keys: ['ctrl+ArrowUp'],
         keysIn: (page, place) => place === 'box' && page.box.text() === '',
@@ -367,21 +367,21 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     }),
     onStored({
         id: 'message.unselect',
-        label: text`Unselect`,
+        label: text`Deselect`,
         icon: 'clear',
         applies: (page, { message }) => page.isSelected(message),
         run: (page, { message }) => page.select(message, false),
     }),
     onStored({
         id: 'message.branch',
-        label: text`New branch from here`,
+        label: text`Create Branch`,
         icon: 'branch',
         applies: (page, { message }) => !page.line.isAt(message),
         async run(page, { message }) {
             const { history } = page.line;
             const at = page.line.at();
             await done(page.client.send('chats.open', { history, at: message, isEnd: true }));
-            page.offerUndo(text`What you send now starts a new branch.`, () =>
+            page.offerUndo(text`Your next message starts a new branch.`, () =>
                 done(page.client.send('chats.open', { history, at })),
             );
             page.boxFocus.focus();
@@ -396,7 +396,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     }),
     onStored({
         id: 'message.hide',
-        label: text`Exclude from prompts`,
+        label: text`Exclude message from prompts`,
         icon: 'personal',
         commands: ['hide'],
         applies: (_page, message) => !message.hidden,
@@ -404,7 +404,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     }),
     onStored({
         id: 'message.unhide',
-        label: text`Include in prompts`,
+        label: text`Include message in prompts`,
         icon: 'public',
         commands: ['unhide'],
         applies: (_page, message) => message.hidden,
@@ -429,17 +429,17 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     }),
     onStored({
         id: 'message.deleteFrom',
-        label: text`Delete from here on`,
+        label: text`Delete From Here`,
         icon: 'delete',
         tone: 'danger',
         applies: (page, { message }) => !page.line.isAt(message),
         // One change, whatever the number of messages: they go as one item, which Undo brings back.
-        run: (page, { message }) => remove(page, message, 'swipe', text`The messages from there on were deleted.`),
+        run: (page, { message }) => remove(page, message, 'swipe', text`Messages deleted.`),
     }),
     {
         id: 'message.versions',
         about: 'message',
-        label: text`All versions`,
+        label: text`All Swipes`,
         icon: 'layout',
         applies: (page, row) => row?.message != null && row.message.count > 1 && !isTextShown(row.reply),
         run: (page, row) =>
@@ -447,14 +447,14 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     },
     onStored({
         id: 'message.attach',
-        label: text`Attach files`,
+        label: text`Attach Files`,
         icon: 'image',
         run: async (page, message) => page.attachTo(message, await chooseFiles({ accept: '', multiple: true })),
     }),
     ...fromHere({
         id: 'notes',
-        label: text`Add a note from here on`,
-        name: text`Add a note`,
+        label: text`Add Author’s Note`,
+        name: text`Add Author’s Note`,
         icon: 'add',
         commands: ['note'],
         run: (page, at) => page.begin(at, noteKey(page), NEW_NOTE),
@@ -462,41 +462,41 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
             page.changes.set(
                 { at: page.where().at, key: noteKey(page) },
                 { ...NEW_NOTE, text: note },
-                text`The note was added.`,
+                text`Author’s Note added.`,
             ),
     }),
     ...fromHere({
         id: 'join',
-        label: text`Add somebody from here on`,
-        name: text`Add somebody`,
+        label: text`Add Character`,
+        name: text`Add Character`,
         icon: 'characters',
         commands: ['member-add', 'addmember', 'memberadd'],
         run: (page, at) => page.open({ is: 'adding', at, what: 'person' }),
     }),
     withSomebody({
         id: 'chat.leave',
-        label: text`Have somebody leave`,
+        label: text`Remove Character`,
         icon: 'delete',
         commands: ['member-remove', 'removemember', 'memberremove'],
-        runWith: setNamed(text`They are no longer here.`, () => undefined),
+        runWith: setNamed(text`Character removed.`, () => undefined),
     }),
     withSomebody({
         id: 'chat.mute',
-        label: text`Mute somebody`,
+        label: text`Mute Character`,
         icon: 'characters',
         commands: ['member-disable', 'disable', 'disablemember', 'memberdisable'],
-        runWith: setNamed(text`They are muted from there on.`, (_page, held) => ({ ...held, muted: true })),
+        runWith: setNamed(text`Character muted.`, (_page, held) => ({ ...held, muted: true })),
     }),
     withSomebody({
         id: 'chat.unmute',
-        label: text`Unmute somebody`,
+        label: text`Unmute Character`,
         icon: 'characters',
         commands: ['member-enable', 'enable', 'enablemember', 'memberenable'],
-        runWith: setNamed(text`They are no longer muted.`, (_page, held) => ({ ...held, muted: false })),
+        runWith: setNamed(text`Character unmuted.`, (_page, held) => ({ ...held, muted: false })),
     }),
     withSomebody({
         id: 'chat.earlier',
-        label: text`Move somebody earlier in the order`,
+        label: text`Move Character Up`,
         icon: 'earlier',
         atLeast: 2,
         commands: ['member-up', 'upmember', 'memberup'],
@@ -504,7 +504,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     }),
     withSomebody({
         id: 'chat.later',
-        label: text`Move somebody later in the order`,
+        label: text`Move Character Down`,
         icon: 'later',
         atLeast: 2,
         commands: ['member-down', 'downmember', 'memberdown'],
@@ -512,62 +512,62 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     }),
     ...fromHere({
         id: 'lorebook',
-        label: text`Use a lorebook from here on`,
-        name: text`Use a lorebook`,
+        label: text`Add Lorebook`,
+        name: text`Add Lorebook`,
         icon: 'world',
         run: (page, at) => page.open({ is: 'adding', at, what: 'lorebook' }),
     }),
     ...fromHere({
         id: 'set',
-        label: text`Set something else from here on`,
-        name: text`Set a scenario, prompt texts or guidance`,
+        label: text`Add Override`,
+        name: text`Add Scenario, Prompt or CFG Override`,
         icon: 'settings',
         run: (page, at) => page.open({ is: 'adding', at, what: 'other' }),
     }),
     ...fromHere({
         id: 'applying',
-        label: text`What applies from here on`,
-        name: text`What applies here`,
+        label: text`In Effect`,
+        name: text`In Effect`,
         icon: 'info',
         run: (page, at) => page.open({ is: 'applying', at }),
     }),
     onMessage({
         id: 'message.character',
-        label: text`Edit character`,
-        name: text`Edit the character who wrote the message`,
+        label: text`Edit Character`,
+        name: text`Edit Message’s Character`,
         icon: 'character',
         applies: (_page, { speaker }) => /^\d+$/.test(speaker),
         run: (page, { speaker }) => page.ports.editCharacter(speaker),
     }),
     onMessage({
         id: 'message.showOutside',
-        label: text`Allow external media from here on`,
+        label: text`Allow External Media`,
         icon: 'image',
         applies: (page, message) =>
             hasOutside(message) &&
             !page.changes.loadsOutside(message) &&
             !page.ports.mediaAllowed(page.voices.presentAt(message)),
         run: (page, { message }) =>
-            page.changes.set({ at: message, key: OUTSIDE_MEDIA }, true, text`External media is allowed from there on.`),
+            page.changes.set({ at: message, key: OUTSIDE_MEDIA }, true, text`External media allowed.`),
     }),
     onStored({
         id: 'message.prompt',
-        label: text`Prompt it was written with`,
+        label: text`View Prompt`,
         icon: 'info',
         // `ITEMIZED_PROMPT_FLAG` in src/prompt-itemization.js.
         applies: (_page, { extra }) => extra['has_itemized_prompt'] === true,
         run: (page, { message }) =>
             page.open({
                 is: 'prompt',
-                title: text`Prompt this was written with`,
+                title: text`View Message Prompt`,
                 load: () => page.prompt.of(message),
             }),
     }),
     {
         id: 'chat.attach',
         about: 'chat',
-        label: text`Attach files`,
-        name: text`Attach files to the next message`,
+        label: text`Attach Files`,
+        name: text`Attach Files to Next Message`,
         icon: 'image',
         applies: (page) => page.line.isCurrent(),
         run: async (page) => page.attach(await chooseFiles({ accept: '', multiple: true })),
@@ -575,8 +575,8 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     {
         id: 'chat.impersonate',
         about: 'chat',
-        label: text`Write my message`,
-        name: text`Have the model write your next message`,
+        label: text`Impersonate`,
+        name: text`Ask AI to write your message for you`,
         icon: 'personas',
         commands: ['impersonate', 'imp'],
         applies: (page) => page.canAskAgain(),
@@ -585,19 +585,19 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     {
         id: 'chat.prompt',
         about: 'chat',
-        label: text`Next prompt`,
-        name: text`Show the prompt the next reply would get`,
+        label: text`Next Prompt`,
+        name: text`Preview Next Prompt`,
         icon: 'info',
         applies: (page) => page.line.isCurrent(),
         run: (page) => {
             const [where, typed] = [page.where(), page.box.text()];
-            page.open({ is: 'prompt', title: text`Next prompt`, load: () => page.prompt.next(where, typed) });
+            page.open({ is: 'prompt', title: text`Next Prompt`, load: () => page.prompt.next(where, typed) });
         },
     },
     {
         id: 'chat.new',
         about: 'chat',
-        label: text`Start over with the same people`,
+        label: text`Start Over`,
         icon: 'add',
         commands: ['newchat'],
         applies: (page) => page.line.present().length > 0,
@@ -606,7 +606,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     {
         id: 'chat.toBottom',
         about: 'chat',
-        label: text`Go to the newest message`,
+        label: text`Scroll to Bottom`,
         icon: 'down',
         keys: ['ctrl+shift+ArrowDown'],
         keysIn: () => true,

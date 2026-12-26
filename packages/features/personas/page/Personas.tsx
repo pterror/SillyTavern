@@ -91,7 +91,7 @@ const POSITION_OPTIONS = [
     { value: 'prompt', label: text`In Story String / Prompt Manager` },
     { value: 'before_note', label: text`Top of Author’s Note` },
     { value: 'after_note', label: text`Bottom of Author’s Note` },
-    { value: 'chat', label: text`Among the messages, at a depth` },
+    { value: 'chat', label: text`At Depth` },
 ] as const satisfies readonly (SelectOption & { value: Position })[];
 const ROLE_OPTIONS = [
     { value: 'system', label: text`System` },
@@ -201,7 +201,7 @@ export function Personas(props: PersonasProps) {
         try {
             given = JSON.parse(await chosen.text()) as unknown;
         } catch {
-            throw text`That isn’t a backup of personas.`;
+            throw text`Not a personas backup file.`;
         }
         const { skipped } = (await send('personas.restore', { backup: given })).outcome as Restored;
         if (skipped.length > 0) setNotice(text`Already here, so not restored: ${skipped.join(', ') as Data}`);
@@ -214,21 +214,21 @@ export function Personas(props: PersonasProps) {
     const isElsewhere = (character: string) => byId().get(character)?.elsewhere === true;
     const itemActions = (character: string): MenuAction[] => [
         { label: text`Edit`, icon: 'edit', onPress: () => open(character) },
-        { label: text`Open as a character`, icon: 'character', onPress: () => props.characters.edit(character) },
+        { label: text`Open in Character Editor`, icon: 'character', onPress: () => props.characters.edit(character) },
         { label: text`Duplicate`, icon: 'copy', onPress: () => props.characters.duplicate(character) },
         ...(isElsewhere(character)
             ? [
                   {
-                      label: text`Take out of Personas`,
+                      label: text`Remove from Personas`,
                       onPress: async () => {
                           const why = await props.characters.listed(character, ['characters']);
-                          if (why !== null) setNotice(text`Not taken out: ${why as Data}`);
+                          if (why !== null) setNotice(text`Not removed: ${why as Data}`);
                       },
                   },
               ]
             : []),
         {
-            label: isElsewhere(character) ? text`Delete, from Characters too…` : text`Delete…`,
+            label: isElsewhere(character) ? text`Delete Character…` : text`Delete…`,
             icon: 'delete',
             tone: 'danger',
             onPress: () => props.characters.remove([character]),
@@ -269,7 +269,7 @@ export function Personas(props: PersonasProps) {
             actions={
                 <Row>
                     <Button label={text`New persona`} icon="add" onPress={() => create(null)} />
-                    <Button label={text`New persona from an image`} icon="image" onPress={createFromImage} />
+                    <Button label={text`New Persona from Image`} icon="image" onPress={createFromImage} />
                     <Button label={text`Usage stats`} icon="stats" onPress={usageStats} />
                     <Button label={text`Back up`} onPress={backup} />
                     <Button label={text`Restore`} onPress={restore} />
@@ -288,7 +288,7 @@ export function Personas(props: PersonasProps) {
                 <Split
                     list={grid()}
                     detail={
-                        <For each={openedIds()} fallback={<Note text={text`Choose a persona to edit it.`} />}>
+                        <For each={openedIds()} fallback={<Note text={text`Select a persona to edit.`} />}>
                             {(id) => {
                                 // As it was last, once it is gone.
                                 const persona = createMemo<Persona>((before) => byId().get(id) ?? before!);
@@ -436,7 +436,7 @@ function Editor(props: {
         useCommands().register([
             {
                 id: 'personas.undo',
-                label: text`Undo canceling the last edit`,
+                label: text`Undo Cancel Edit`,
                 category: text`Personas`,
                 keys: ['$mod+z'],
                 when: () => tab.active() && canUndo(),
@@ -557,7 +557,7 @@ function Editor(props: {
                 <Show when={persona().lorebook}>
                     {(linked) => (
                         <Button
-                            label={text`Open the persona’s world`}
+                            label={text`Open Persona Lore`}
                             icon="world"
                             iconOnly
                             onPress={() => props.openWorld(linked().id)}

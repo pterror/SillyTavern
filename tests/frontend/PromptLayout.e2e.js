@@ -14,7 +14,7 @@ test.beforeEach(async ({ page }) => {
     await testSetup.awaitST({ page });
     await createCharacter(page, 'Mira', 'Hello, says Mira.');
     await connectLlamaCpp(page, mock.url, { streaming: true });
-    const field = page.getByRole('combobox', { name: /Start with/ }).filter({ visible: true });
+    const field = page.getByRole('combobox', { name: /Start New with/ }).filter({ visible: true });
     await field.fill('Mira');
     await page.getByRole('option', { name: 'Mira', exact: true }).filter({ visible: true }).click();
     await expect(page.getByRole('article').last()).toContainText('Hello, says Mira.');
@@ -33,7 +33,7 @@ async function openPage(page, name) {
 /** The prompt list on the Prompts page. @param {Page} page */
 function promptsOf(page) {
     const tab = page.locator('.page-tab[data-page="settings-prompts"]').filter({ visible: true });
-    const list = tab.getByRole('listbox', { name: 'Prompts, in the order they are sent' });
+    const list = tab.getByRole('listbox', { name: 'Prompts' });
     return {
         tab,
         names: list.locator('[data-part=title]'),
@@ -50,8 +50,8 @@ async function nextPrompt(page) {
     const toTab = (/** @type {string} */ name) => windowTabs(page).filter({ hasText: name }).first().click();
     await toTab('Mira');
     await page.locator('.page-tab[data-page=chat]').filter({ visible: true }).getByRole('button', { name: 'More', exact: true }).last().click();
-    await page.getByRole('menuitem', { name: 'Next prompt', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Next prompt' }).filter({ visible: true });
+    await page.getByRole('menuitem', { name: 'Next Prompt', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Next Prompt' }).filter({ visible: true });
     await expect(dialog).toContainText('Hello, says Mira.');
     const text = await dialog.innerText();
     await page.keyboard.press('Escape');
@@ -71,24 +71,24 @@ async function pointOf(row) {
 test('a prompt is added, moved, switched off, deleted and brought back, and the next prompt has it so', async ({ page }) => {
     await openPage(page, 'Prompts');
     const { tab, names, row, undo } = promptsOf(page);
-    await tab.getByRole('button', { name: 'Add a prompt' }).click();
+    await tab.getByRole('button', { name: 'Add Prompt' }).click();
     await tab.getByRole('textbox', { name: 'Name', exact: true }).fill('Weather');
     await tab.getByRole('textbox', { name: 'Text', exact: true }).click();
     await page.keyboard.type('It is raining on {{char}}.');
     await tab.getByRole('heading', { name: 'Prompt list' }).click();
-    await expect(names).toContainText(['Example messages', 'Weather', 'Chat history']);
+    await expect(names).toContainText(['Example Messages', 'Weather', 'Messages']);
     expect(await nextPrompt(page)).toContain('It is raining on Mira.');
 
     await row('Weather').scrollIntoViewIfNeeded();
-    const [from, to] = [await pointOf(row('Weather')), await pointOf(row('Persona'))];
+    const [from, to] = [await pointOf(row('Weather')), await pointOf(row('Persona Description'))];
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
     await page.mouse.move(to.x, to.y, { steps: 12 });
     await page.mouse.up();
-    await expect(names).toContainText(['Persona', 'Weather', 'Description']);
+    await expect(names).toContainText(['Persona Description', 'Weather', 'Char Description']);
 
     await row('Weather').click();
-    await tab.getByRole('switch', { name: 'Send it' }).click();
+    await tab.getByRole('switch', { name: 'Enabled' }).click();
     await expect(row('Weather')).toContainText('Off');
     expect(await nextPrompt(page)).not.toContain('It is raining');
     await undo.click();
@@ -97,7 +97,7 @@ test('a prompt is added, moved, switched off, deleted and brought back, and the 
     await tab.getByRole('button', { name: 'Delete', exact: true }).click();
     await expect(row('Weather')).toHaveCount(0);
     await undo.click();
-    await expect(names).toContainText(['Persona', 'Weather', 'Description']);
+    await expect(names).toContainText(['Persona Description', 'Weather', 'Char Description']);
     expect(await nextPrompt(page)).toContain('It is raining on Mira.');
 });
 
@@ -125,14 +125,14 @@ test('a chat completion preset\'s prompts are imported, sent by text completion 
     };
     await openPage(page, 'Presets');
     await importFile('Rhymes', upstream);
-    await expect(presets.getByText('Description: not in the prompt order, so it is sent last')).toBeVisible();
-    const on = presets.getByRole('switch', { name: /^On:/ });
+    await expect(presets.getByText('Char Description: not in the prompt order, so it is sent last')).toBeVisible();
+    const on = presets.getByRole('switch', { name: /^Active:/ });
     await on.click();
     await expect(on).toBeChecked();
 
     await openPage(page, 'Prompts');
     const { names, row } = promptsOf(page);
-    await expect(names).toContainText(['Tide', 'System prompt', 'Chat history', 'Storm']);
+    await expect(names).toContainText(['Tide', 'System Prompt', 'Messages', 'Storm']);
     await expect(row('Storm')).toContainText('Off');
     const prompt = await nextPrompt(page);
     expect(prompt).toMatch(/The tide is out\.\s+Write as Mira, in rhyme\./);
@@ -150,14 +150,14 @@ test.describe('on a phone', () => {
     test('a prompt is moved with a finger', async ({ page }) => {
         await openPage(page, 'Prompts');
         const { names, row } = promptsOf(page);
-        await row('System prompt').scrollIntoViewIfNeeded();
+        await row('System Prompt').scrollIntoViewIfNeeded();
         const from = { ...await pointOf(row('Scenario')), x: 10 };
-        const to = await pointOf(row('System prompt'));
+        const to = await pointOf(row('System Prompt'));
         const cdp = await page.context().newCDPSession(page);
         const touch = (/** @type {'touchStart' | 'touchMove'} */ type, /** @type {number} */ y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [{ x: from.x, y }] });
         await touch('touchStart', from.y);
         for (let i = 1; i <= 10; i++) await touch('touchMove', from.y + ((to.y - from.y) * i) / 10);
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-        await expect(names).toContainText(['System prompt', 'Scenario', 'Notes after the system prompt']);
+        await expect(names).toContainText(['System Prompt', 'Scenario', 'Author’s Note (after)']);
     });
 });

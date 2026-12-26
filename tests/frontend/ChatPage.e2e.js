@@ -63,7 +63,7 @@ test.beforeEach(async ({ page }) => {
     await testSetup.awaitST({ page });
     mira = await createCharacter(page, 'Mira', GREETING);
     await connectLlamaCpp(page, mock.url, { streaming: true });
-    await pick(page, /Start with/, 'Mira');
+    await pick(page, /Start New with/, 'Mira');
     await expect(chatOf(page).last).toContainText(GREETING);
 });
 
@@ -77,13 +77,13 @@ test('a message is sent and answered; the reply is written again, swiped and con
     await expect(messages.nth(1)).toContainText('Hello there.');
     await expect(last).toContainText('Mock reply 1.');
     await expect(messages).toHaveCount(3);
-    await expect(box).toHaveText('Write a message');
+    await expect(box).toHaveText('Type a message');
 
     await use(last, 'Regenerate');
     await expect(last).toContainText('Mock reply 2.');
-    await use(last, 'Next version');
+    await use(last, 'Swipe right');
     await expect(last).toContainText('Mock reply 3.');
-    await use(last, 'Previous version');
+    await use(last, 'Swipe left');
     await expect(last).toContainText('Mock reply 2.');
 
     next = ' And more';
@@ -174,7 +174,7 @@ test('another version of an earlier reply ends the line there, and the first one
     await send(page, 'Second.');
     await expect(last).toContainText('Mock reply 2.');
     const reply = messages.nth(2);
-    await use(reply, 'Next version');
+    await use(reply, 'Swipe right');
     await expect(reply).toContainText('Mock reply 3.');
     await expect(messages).toHaveCount(3);
     // Written to what was above it alone.
@@ -182,7 +182,7 @@ test('another version of an earlier reply ends the line there, and the first one
     expect(prompt).toContain('First.');
     expect(prompt).not.toContain('Second.');
 
-    await use(reply, 'Previous version');
+    await use(reply, 'Swipe left');
     await expect(reply).toContainText('Mock reply 1.');
     await expect(messages).toHaveCount(5);
     await expect(last).toContainText('Mock reply 2.');
@@ -205,7 +205,7 @@ test('a message is deleted with what follows it, in one, and Undo brings all of 
     await expect(await menu(last)).toHaveText(['Delete']);
     await page.keyboard.press('Escape');
     const items = await menu(messages.nth(1));
-    await expect(items).toHaveText(['Delete this message', 'Delete from here on']);
+    await expect(items).toHaveText(['Delete this message', 'Delete From Here']);
     await items.last().click();
     await expect(messages).toHaveCount(1);
     await undo.click();
@@ -218,7 +218,7 @@ test('a greeting is edited and swiped like any message, and what followed it com
     const { messages, last } = chatOf(page);
     await createCharacter(page, 'Nell', GREETING, 'You are late, says Nell.');
     await newTabButton(page).click();
-    await pick(page, /Start with/, 'Nell');
+    await pick(page, /Start New with/, 'Nell');
     await expect(last).toContainText(GREETING);
     await use(last, 'Edit');
     await expect(last.getByRole('textbox', { name: 'Edit message' })).toBeFocused();
@@ -232,10 +232,10 @@ test('a greeting is edited and swiped like any message, and what followed it com
     await expect(last).toContainText('Mock reply 1.');
     const greeting = messages.first();
     const edited = `${GREETING} And glad.`;
-    await use(greeting, 'Next version');
+    await use(greeting, 'Swipe right');
     await expect(messages).toHaveCount(1);
     await expect(greeting).not.toContainText(edited);
-    await use(greeting, 'Previous version');
+    await use(greeting, 'Swipe left');
     await expect(messages).toHaveCount(3);
     await expect(greeting).toContainText(edited);
     await expect(last).toContainText('Mock reply 1.');
@@ -296,32 +296,32 @@ test('a picture is sent along, a note goes into the prompt, and the model writes
         await page.getByRole('menuitem', { name, exact: true }).click();
     };
     const chooser = page.waitForEvent('filechooser');
-    await boxMenu('Attach files');
+    await boxMenu('Attach Files');
     const buffer = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
     await (await chooser).setFiles({ name: 'dot.png', mimeType: 'image/png', buffer });
-    await expect(tab.getByRole('button', { name: 'Take off dot.png' })).toBeVisible();
+    await expect(tab.getByRole('button', { name: 'Remove dot.png' })).toBeVisible();
     await page.reload();
-    await expect(tab.getByRole('button', { name: 'Take off dot.png' })).toBeVisible();
+    await expect(tab.getByRole('button', { name: 'Remove dot.png' })).toBeVisible();
     await send(page, 'Look.');
     await expect(last).toContainText('Mock reply 1.');
     await expect(messages.nth(1).getByRole('img', { name: 'dot.png' })).toBeVisible();
-    await expect(tab.getByRole('button', { name: 'Take off dot.png' })).toHaveCount(1);
+    await expect(tab.getByRole('button', { name: 'Remove dot.png' })).toHaveCount(1);
 
     const dialog = page.getByRole('dialog').filter({ visible: true });
-    await boxMenu('Add a note');
+    await boxMenu('Add Author’s Note');
     await last.getByRole('textbox', { name: 'Text' }).click();
     await page.keyboard.type('It is raining.');
     await box.click();
     await expect(last.getByRole('button', { name: 'Note: It is raining.' })).toBeVisible();
-    await boxMenu('What applies here');
+    await boxMenu('In Effect');
     await expect(page.getByRole('button', { name: 'Note: It is raining.' })).toHaveCount(2);
     await page.keyboard.press('Escape');
-    await boxMenu('Next prompt');
+    await boxMenu('Next Prompt');
     await expect(dialog).toContainText('It is raining.');
     await page.keyboard.press('Escape');
 
     await expect(stop).toBeHidden();
-    await boxMenu('Write my message');
+    await boxMenu('Impersonate');
     await expect(box).toHaveText('Mock reply 2.');
     await expect(messages).toHaveCount(3);
 });
@@ -331,7 +331,7 @@ test('a second chat with a character begins with the greeting too', async ({ pag
     await send(page, 'One.');
     await expect(last).toContainText('Mock reply 1.');
     await newTabButton(page).click();
-    await pick(page, /Start with/, 'Mira');
+    await pick(page, /Start New with/, 'Mira');
     await expect(messages).toHaveCount(1);
     await send(page, 'Two.');
     await expect(last).toContainText('Mock reply 2.');
@@ -379,7 +379,7 @@ test('a message under two replies asks whether it is edited for both, and is cha
     const { messages, last } = chatOf(page);
     await send(page, 'One.');
     await expect(last).toContainText('Mock reply 1.');
-    await use(last, 'Next version');
+    await use(last, 'Swipe right');
     await expect(last).toContainText('Mock reply 2.');
 
     const asked = messages.nth(1);
@@ -389,11 +389,11 @@ test('a message under two replies asks whether it is edited for both, and is cha
     await page.keyboard.type('Two.');
     await use(asked, 'Done');
     await expect(asked).toContainText('This is also part of 1 other line.');
-    await use(asked, 'Change it only in this line');
+    await use(asked, 'Change in This Line Only');
     await expect(asked).toContainText('Two.');
     await expect(asked.getByRole('textbox')).toHaveCount(0);
     await expect(last).toContainText('Mock reply 2.');
-    await use(asked, 'Previous version');
+    await use(asked, 'Swipe left');
     await expect(messages.nth(1)).toContainText('One.');
     await expect(last).toContainText('Mock reply 1.');
 });
@@ -404,8 +404,8 @@ test('deleting a character asks what goes along, and Undo brings all of it back'
     await expect(last).toContainText('Mock reply 1.');
     const remove = async () => {
         await page.keyboard.press('ControlOrMeta+Shift+P');
-        await page.keyboard.type('Delete this character');
-        await page.getByRole('option', { name: /Delete this character/ }).first().click();
+        await page.keyboard.type('Delete Character');
+        await page.getByRole('option', { name: /Delete Character/ }).first().click();
     };
     const dialog = page.getByRole('dialog', { name: 'Delete Mira' });
     await remove();
@@ -433,25 +433,25 @@ test('somebody is added and asked by a command, a scenario applies, and other co
     try {
         await connectOpenAICompat(page, chat.url);
         await createCharacter(page, 'Oren', 'Oren nods.');
-        await boxMenu('Add somebody');
+        await boxMenu('Add Character');
         await dialog.getByRole('combobox').fill('Oren');
         await page.getByRole('option', { name: 'Oren', exact: true }).filter({ visible: true }).click();
-        await expect(last.getByRole('button', { name: /^Oren is here/ })).toBeVisible();
+        await expect(last.getByRole('button', { name: /^Oren added/ })).toBeVisible();
         await undo.click();
-        await expect(last.getByRole('button', { name: /^Oren is here/ })).toBeHidden();
-        await boxMenu('Add somebody');
+        await expect(last.getByRole('button', { name: /^Oren added/ })).toBeHidden();
+        await boxMenu('Add Character');
         await dialog.getByRole('combobox').fill('Oren');
         await page.getByRole('option', { name: 'Oren', exact: true }).filter({ visible: true }).click();
-        await expect(last.getByRole('button', { name: /^Oren is here/ })).toBeVisible();
+        await expect(last.getByRole('button', { name: /^Oren added/ })).toBeVisible();
 
-        await boxMenu('Set a scenario, prompt texts or guidance');
+        await boxMenu('Add Scenario, Prompt or CFG Override');
         await dialog.getByRole('button', { name: /^Scenario/ }).click();
         await last.getByRole('textbox').last().click();
         await page.keyboard.type('A boat at night.');
         await box.click();
 
         await send(page, '/setvar key=x 1');
-        await expect(tab.getByRole('button', { name: 'Send as written' })).toBeVisible();
+        await expect(tab.getByRole('button', { name: 'Send Anyway' })).toBeVisible();
         await expect(box).toHaveText('/setvar key=x 1');
         await expect(messages).toHaveCount(1);
         await box.click();
@@ -460,17 +460,17 @@ test('somebody is added and asked by a command, a scenario applies, and other co
         await page.keyboard.press('Enter');
         await expect(last).toContainText('Said over there.');
         await expect(last).toHaveAttribute('ch_name', 'Oren');
-        await expect(box).toHaveText('Write a message');
+        await expect(box).toHaveText('Type a message');
         const prompt = JSON.stringify(chat.log.findLast(({ url }) => url.endsWith('/chat/completions'))?.body.messages);
         expect(prompt).toContain('A boat at night.');
         expect(prompt).not.toContain('/setvar');
 
         await page.reload();
         await expect(messages).toHaveCount(2);
-        await expect(messages.first().getByRole('button', { name: /^Oren is here/ })).toBeHidden();
-        await boxMenu('What applies here');
+        await expect(messages.first().getByRole('button', { name: /^Oren added/ })).toBeHidden();
+        await boxMenu('In Effect');
         await page.getByRole('button', { name: 'Oren', exact: true }).filter({ visible: true }).last().click();
-        await expect(messages.first().getByRole('button', { name: /^Oren is here/ })).toBeVisible();
+        await expect(messages.first().getByRole('button', { name: /^Oren added/ })).toBeVisible();
     } finally {
         await chat.close();
     }
@@ -485,17 +485,17 @@ test('each tab is in its own chat, and the last point with a character is found 
     await page.keyboard.type('Unsent to Mira');
 
     await newTabButton(page).click();
-    await pick(page, /Start with/, 'Oren');
+    await pick(page, /Start New with/, 'Oren');
     await expect(messages).toHaveCount(1);
     await expect(messages.last()).toContainText('Oren nods.');
-    await expect(box).toHaveText('Write a message');
+    await expect(box).toHaveText('Type a message');
 
     await windowTabs(page).filter({ hasText: 'Mira' }).click();
     await expect(messages).toHaveCount(3);
     await expect(box).toHaveText('Unsent to Mira');
 
     await newTabButton(page).click();
-    await pick(page, /Go to the last point/, 'Mira');
+    await pick(page, /Open Latest with/, 'Mira');
     await expect(messages).toHaveCount(3);
     await expect(messages.nth(1)).toContainText('To Mira.');
 });

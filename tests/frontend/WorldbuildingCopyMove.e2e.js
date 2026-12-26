@@ -64,7 +64,7 @@ test.describe('copying and moving entries between worlds', () => {
         const before = await counts(page);
         await card(page, 'Book 10').hover();
         await card(page, 'Book 10').locator('.wb-card-more').click();
-        await pane(page).getByRole('menuitem', { name: 'Also put in world…' }).click();
+        await pane(page).getByRole('menuitem', { name: 'Add to world…' }).click();
         await pane(page).getByRole('menuitem', { name: LIBRARY }).click();
         await expect.poll(async () => (await counts(page))[LIBRARY]).toBe(before[LIBRARY] + 1);
         expect((await counts(page))[SHELF]).toBe(before[SHELF]);

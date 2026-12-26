@@ -163,7 +163,7 @@ describe('what other sites hold', () => {
         const { host, reader } = shown(source);
         const [first] = host.querySelectorAll('button');
         expect(images(host)).toEqual(['own.png']);
-        expect(first?.getAttribute('aria-label')).toBe('Show what is at e.x');
+        expect(first?.getAttribute('aria-label')).toBe('Show media from e.x');
         document.body.append(host);
         let position: number | null | undefined;
         host.addEventListener('click', (event) => (position = reader.pressed(event)));

@@ -161,14 +161,14 @@ test.describe('the greetings of a character', () => {
         const character = await createCharacter(page, 'AltShow', ['Morning.', 'Evening.', 'Night.']);
         await beginWith(page, [character]);
         await openGreetingsList(page, character, 3);
-        await rows(page).nth(2).getByRole('button', { name: 'Show in the tab' }).click();
+        await rows(page).nth(2).getByRole('button', { name: 'Show in Tab' }).click();
         await expect(list(page)).toBeHidden();
         await expect(messagesIn(page)).toHaveCount(1);
         await expect(messagesIn(page).first()).toContainText('Night.');
 
         await beginWith(page, [await createCharacter(page, 'AltOther', ['Other.'])]);
         await openGreetingsList(page, character, 3);
-        await rows(page).nth(1).getByRole('button', { name: 'Show in the tab' }).click();
+        await rows(page).nth(1).getByRole('button', { name: 'Show in Tab' }).click();
         await expect(rows(page).nth(1)).toContainText('Go to a tab where this character is first.');
         await expect(messagesIn(page).first()).toContainText('Other.');
     });

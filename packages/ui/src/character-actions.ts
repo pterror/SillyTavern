@@ -27,21 +27,21 @@ export function characterActions(
     const all = [
         {
             id: 'character.lastPoint',
-            label: text`Go to the last point with this character`,
+            label: text`Open Latest`,
             icon: 'history',
             several: false,
             run: ([character], how) => opening.lastPoint(character!, how),
         },
         {
             id: 'character.history',
-            label: text`Show everything with this character`,
+            label: text`View History`,
             icon: 'search',
             several: false,
             run: ([character], how) => history(character!, how),
         },
         {
             id: 'states.begin',
-            label: text`Start with this character`,
+            label: text`Start New`,
             icon: 'add',
             several: true,
             run: (characters, how) =>
@@ -52,14 +52,14 @@ export function characterActions(
         },
         {
             id: 'character.importMessages',
-            label: text`Import messages with this character…`,
+            label: text`Import History…`,
             icon: 'page',
             several: false,
             run: ([character], how) => opening.importMessages(character!, how),
         },
         {
             id: 'character.delete',
-            label: text`Delete this character`,
+            label: text`Delete Character`,
             icon: 'delete',
             several: true,
             run: (characters) => remove([...characters]),

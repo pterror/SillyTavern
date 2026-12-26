@@ -20,7 +20,7 @@ export function PersonaPicker(props: { setting: string; value: unknown; onChange
         // Any character can be played, and one that is gone can still be named here.
         return chosen === null || listed.some(({ id }) => id === chosen)
             ? listed
-            : [{ id: chosen, label: text`Someone who isn’t in Personas` }, ...listed];
+            : [{ id: chosen, label: text`Character not in Personas` }, ...listed];
     };
     return (
         <Show when={view()} fallback={<Status tone="busy" text={text`Loading…`} />}>

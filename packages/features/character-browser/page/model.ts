@@ -410,8 +410,8 @@ export function createListModel(options: {
         if (gone === 0) return;
         const words =
             gone === 1
-                ? text`One of the selected characters doesn’t exist any more, so it is left out.`
-                : text`${gone} of the selected characters don’t exist any more, so they are left out.`;
+                ? text`One of the selected characters no longer exists and was skipped.`
+                : text`${gone} of the selected characters no longer exist and were skipped.`;
         notices.show({ tone: 'warning', text: words });
     };
 

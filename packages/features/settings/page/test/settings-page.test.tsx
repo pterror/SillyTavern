@@ -187,7 +187,7 @@ test('a control sends its edit at the top of the range, by setting', async () =>
         'connection',
         viewOfSettings({ api: COMPATIBLE, range: { from: 'default', to: 'tab' } }),
     );
-    const bypass = theOne(fieldOf(host, 'connection/bypass_status_check'), 'switch', 'Skip the status check');
+    const bypass = theOne(fieldOf(host, 'connection/bypass_status_check'), 'switch', 'Bypass status check');
     press(bypass, 'Enter');
     await settle();
     expect(sent.at(-1)).toEqual({
@@ -503,7 +503,7 @@ test('LevelSettings draws what a level states, changed and removed there, and ad
 test('says what the prompt layout in use never sends', () => {
     const shown = (view: SettingsView) => mount('prompts', view).host.textContent;
     const said = shown(viewOfSettings({ withoutPlace: ['world_info_before'] }));
-    expect(said).toContain('never sent');
-    expect(said).toContain('Lorebook entries before the character');
-    expect(shown(viewOfSettings())).not.toContain('never sent');
+    expect(said).toContain('Disabled prompts');
+    expect(said).toContain('Lorebooks (before)');
+    expect(shown(viewOfSettings())).not.toContain('Disabled prompts');
 });

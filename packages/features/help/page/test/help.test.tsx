@@ -19,7 +19,7 @@ const run = () => undefined;
 const REGISTERED: Command[] = [
     { id: 'chat.send', label: 'Send message', category: 'Chat', keys: ['Enter'], run },
     { id: 'palette.open', label: 'Command palette', category: 'General', keys: ['ctrl+k'], run },
-    { id: 'chat.regenerate', label: 'Regenerate the last reply', category: 'Chat', keys: ['ctrl+Enter'], run },
+    { id: 'chat.regenerate', label: 'Regenerate Last Reply', category: 'Chat', keys: ['ctrl+Enter'], run },
     { id: 'chat.unbound', label: 'Delete the chat', category: 'Chat', run },
     { id: 'chat.swipe', label: 'Swipe right', category: 'Chat', keys: ['ArrowRight', 'shift+ArrowRight'], run },
     { id: 'tabs.keep', label: 'Stay on the tab', category: 'Editing', keys: ['ArrowLeft'], hidden: true, run },
@@ -177,7 +177,7 @@ test('lists bound, listed commands by category as the registry changes', () => {
             category: 'Chat',
             hotkeys: [
                 { keys: [['↵']], label: 'Send message' },
-                { keys: [['Ctrl', '↵']], label: 'Regenerate the last reply' },
+                { keys: [['Ctrl', '↵']], label: 'Regenerate Last Reply' },
                 { keys: [['→'], ['Shift', '→']], label: 'Swipe right' },
             ],
         },
@@ -205,7 +205,7 @@ test('finds hotkeys by label, category and keys, counting them per topic', async
     const s = stand();
     const labels = () => s.groups().flatMap((group) => group.hotkeys.map((hotkey) => hotkey.label));
     await searching(s, 'regenerate');
-    expect(labels()).toEqual(['Regenerate the last reply']);
+    expect(labels()).toEqual(['Regenerate Last Reply']);
     expect(s.counts()).toEqual(['1']);
     await searching(s, 'general');
     expect(labels()).toEqual(['Command palette']);

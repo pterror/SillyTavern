@@ -78,7 +78,7 @@ function History(props: {
             <Show when={isAnySelected()}>
                 <Row>
                     <Note text={text`${page.selection().messages.length} selected`} />
-                    <Button label={text`Unselect`} icon="clear" onPress={page.clearSelection} />
+                    <Button label={text`Deselect`} icon="clear" onPress={page.clearSelection} />
                     {page.ports.brought(page.client, page.selection)}
                 </Row>
             </Show>
@@ -112,7 +112,7 @@ function History(props: {
                 {(why) => (
                     <Status
                         tone="error"
-                        text={text`Your message wasn't written: ${why()}`}
+                        text={text`Impersonation failed: ${why()}`}
                         action={{ label: text`Dismiss`, onPress: page.dropForUserFailure }}
                     />
                 )}
@@ -122,7 +122,7 @@ function History(props: {
                     <Status
                         tone="warning"
                         text={why()}
-                        action={{ label: text`Send as written`, onPress: () => page.send() }}
+                        action={{ label: text`Send Anyway`, onPress: () => page.send() }}
                     />
                 )}
             </Show>
@@ -133,7 +133,7 @@ function History(props: {
                 <UserTextEditor
                     document={page.box.document}
                     label={text`Message`}
-                    placeholder={text`Write a message`}
+                    placeholder={text`Type a message`}
                     voice={untrack(page.voices.unsent)}
                     focus={page.boxFocus}
                     grows
@@ -179,7 +179,7 @@ function OpenedDialog(props: { page: ChatPage; opened: Opened }): View {
                 remove: async (message) => {
                     const isShown = line.messages().some((shown) => shown.message === message);
                     const elsewhere = isShown ? null : { askAt: opened.message.message };
-                    const isGone = await remove(page, message, 'swipe', text`The version was deleted.`, elsewhere);
+                    const isGone = await remove(page, message, 'swipe', text`Swipe deleted.`, elsewhere);
                     // The question is at the message.
                     if (!isGone) page.close();
                 },

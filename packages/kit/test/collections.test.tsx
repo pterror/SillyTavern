@@ -222,7 +222,7 @@ test('Collection lists items under their groups’ headings, each a group named 
 test('Picker lists options under their groups’ headings', () => {
     const m = mounted(() => (
         <Picker
-            label={text`Start from`}
+            label={text`Copy From`}
             options={[
                 { id: 'mine', label: named('Mine'), group: text`Your presets` },
                 { id: 'llama', label: named('Llama'), group: text`Built-in` },

@@ -42,18 +42,18 @@ export const EXAMPLES = 'chat_examples';
 
 /** What the app fills. A layout without one of them doesn't send it. */
 export const LAYOUT_PLACES = {
-    extension_prompts_before: text`Notes before the system prompt`,
-    system_prompt: text`System prompt`,
-    extension_prompts_after: text`Notes after the system prompt`,
-    world_info_before: text`Lorebook entries before the character`,
-    persona_description: text`Persona`,
-    char_description: text`Description`,
-    char_personality: text`Personality`,
+    extension_prompts_before: text`Author’s Note (before)`,
+    system_prompt: text`System Prompt`,
+    extension_prompts_after: text`Author’s Note (after)`,
+    world_info_before: text`Lorebooks (before)`,
+    persona_description: text`Persona Description`,
+    char_description: text`Char Description`,
+    char_personality: text`Char Personality`,
     scenario: text`Scenario`,
-    world_info_after: text`Lorebook entries after the character`,
-    chat_examples: text`Example messages`,
-    chat_history: text`Chat history`,
-    post_history_instructions: text`After the chat`,
+    world_info_after: text`Lorebooks (after)`,
+    chat_examples: text`Example Messages`,
+    chat_history: text`Messages`,
+    post_history_instructions: text`Post-History Instructions`,
 } as const satisfies Record<string, Text>;
 export type LayoutPlace = keyof typeof LAYOUT_PLACES;
 

@@ -188,7 +188,7 @@ export function messageEdits(options: {
             if (typed !== undefined)
                 offers.set(
                     key,
-                    options.offerUndo(text`The edit was canceled.`, () => editAgain(key, typed)),
+                    options.offerUndo(text`Edit canceled.`, () => editAgain(key, typed)),
                 );
         },
     };

@@ -151,7 +151,7 @@ export function tabsModel(options: {
         return [...all.slice(at + 1), ...all.slice(0, Math.max(at, 0))];
     };
     const groupName = (list: ListView, group: GroupView) => {
-        if (group.id === list.root.id) return t('Move to the top strip');
+        if (group.id === list.root.id) return t('Move to Tab Bar');
         const layout = shownLayout(list);
         const at = layout ? groupsIn(layout.layout!.grid).findIndex((each) => each.id === group.id) : -1;
         return `${t('Move to group')} ${at + 1}`;
@@ -173,7 +173,7 @@ export function tabsModel(options: {
             tab.layout !== null && { name: 'rename', label: t('Rename layout'), run: () => rename(tab) },
             tab.page !== null && {
                 name: 'another',
-                label: t('Open another tab of this page'),
+                label: t('Duplicate Tab'),
                 run: () => {
                     old.shown();
                     void act('tabs.openPage', { page: tab.page, from: tab.id, new: true });
@@ -273,7 +273,7 @@ export function tabsModel(options: {
         { id: 'tab.new', label: t('New tab'), category, keys: ['alt+n'], run: () => newTab() },
         { id: 'tab.newLayout', label: t('New layout tab'), category, keys: ['alt+l'], run: newLayout },
         paletteAction('pin', t('Pin or unpin tab')),
-        paletteAction('another', t('Open another tab of this page')),
+        paletteAction('another', t('Duplicate Tab')),
         paletteAction('splitRight', t('Split right'), ['alt+\\']),
         paletteAction('splitDown', t('Split down'), ['alt+-']),
         paletteAction('moveToNextGroup', t('Move to the next group'), ['alt+m']),

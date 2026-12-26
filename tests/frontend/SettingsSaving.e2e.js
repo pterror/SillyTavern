@@ -46,7 +46,7 @@ test('presets.all.switchOn: applies the Azure theme, also after reload', async (
         const [main_text_color, shadow_width] = ['main_text_color', 'shadow_width'].map(key => newUi().settings.value(`power_user.${key}`));
         return { main_text_color, shadow_width, css: document.documentElement.style.getPropertyValue('--SmartThemeBodyColor') };
     });
-    // Bundled themes are "Start from" sources, not presets a user has (bf469de56): store Azure from its source first.
+    // Bundled themes are "Copy From" sources, not presets a user has (bf469de56): store Azure from its source first.
     expect((await act(page, 'presets.all.create', { name: 'Azure', builtIn: 'theme/Azure' })).ok).toBe(true);
     expect((await act(page, 'presets.all.switchOn', { name: 'Azure' })).ok).toBe(true);
     const azure = { main_text_color: 'rgba(171, 198, 223, 1)', shadow_width: 5, css: 'rgba(171, 198, 223, 1)' };

@@ -66,7 +66,7 @@ export function LevelSlider(props: { chat?: JSX.Element }) {
                                     ? (stop.present.name ?? undefined)
                                     : presetsAt(stop.present.level).length === 0
                                       ? undefined
-                                      : `${t('Presets switched on here:')} ${presetsAt(stop.present.level).join(', ')}`
+                                      : `${t('Active presets:')} ${presetsAt(stop.present.level).join(', ')}`
                             }
                         >
                             {/* The model stop names its template only in the title, keeping the slider narrow. */}

@@ -49,25 +49,25 @@ test.describe('world tools', () => {
         await pane(page).getByRole('button', { name: 'Switch world' }).click();
         await pane(page).getByRole('menuitem', { name: 'Activation settings…' }).click();
         const panel = pane(page).getByRole('dialog', { name: 'Activation settings' });
-        const control = panel.getByRole('combobox', { name: 'Insertion order' });
+        const control = panel.getByRole('combobox', { name: 'Insertion Strategy' });
         await expect(control).toHaveAttribute('id', 'wi_character_strategy');
         // A press on its label focuses the select without opening it, as on a native select (since ca7e3e7a0, where
         // Select became interact's headless select).
-        await panel.locator('.wi-settings-name').getByText('Insertion order', { exact: true }).click();
+        await panel.locator('.wi-settings-name').getByText('Insertion Strategy', { exact: true }).click();
         await expect(control).toBeFocused();
         await expect(control).toHaveAttribute('aria-expanded', 'false');
         await control.press('ArrowDown');
         await expect(control).toHaveAttribute('aria-expanded', 'true');
         await control.press('g');
-        const option = panel.getByRole('option', { name: 'Global lore first', exact: true });
+        const option = panel.getByRole('option', { name: 'Global Lore First', exact: true });
         await expect(option).toHaveAttribute('data-active', '');
         await expect(control).toHaveAttribute('aria-activedescendant', await option.getAttribute('id'));
         await control.press('Enter');
         await expect(control).toHaveAttribute('aria-expanded', 'false');
-        await expect(control).toContainText('Global lore first');
+        await expect(control).toContainText('Global Lore First');
         await control.click();
-        await panel.getByRole('option', { name: 'Character lore first', exact: true }).click();
-        await expect(control).toContainText('Character lore first');
+        await panel.getByRole('option', { name: 'Character Lore First', exact: true }).click();
+        await expect(control).toContainText('Character Lore First');
         await expect(control).toHaveAttribute('aria-expanded', 'false');
         await expect(panel).toBeVisible();
         await expect.poll(() => page.evaluate(async () => {

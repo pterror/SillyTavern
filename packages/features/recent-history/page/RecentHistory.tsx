@@ -14,11 +14,11 @@ import type { OldPage } from './List.tsx';
 const OF_LABELS: Record<Of, Text> = { line: text`From here`, all: text`Everything` };
 
 const emptyText = (history: ListView): Text => {
-    if (history.of === 'line' && !history.chatOpen) return text`The tab isn’t anywhere yet.`;
+    if (history.of === 'line' && !history.chatOpen) return text`Nothing is open in this tab.`;
     if (history.search.trim() === '') return text`Nothing yet.`;
     return history.of === 'line'
-        ? text`Nothing here has “${history.search as Data}”.`
-        : text`Nothing has “${history.search as Data}”. Only whole words are found.`;
+        ? text`No results for “${history.search as Data}”.`
+        : text`No results for “${history.search as Data}”. Only whole words match.`;
 };
 
 // Recent history page: of the line acted for, or of everything, which it always is when not acting on a chat tab.
@@ -85,14 +85,14 @@ export function RecentHistory(props: { old: OldPage; importMessages: (character:
                         when={view()?.character}
                         fallback={
                             <CharacterPicker
-                                label={text`Only with a character…`}
+                                label={text`Filter by Character…`}
                                 onPick={(character) => open({ character })}
                             />
                         }
                     >
                         {(character) => (
                             <Button
-                                label={text`Only with ${character().name}`}
+                                label={text`Character: ${character().name}`}
                                 icon="clear"
                                 onPress={() => open({ character: null })}
                             />
@@ -100,7 +100,7 @@ export function RecentHistory(props: { old: OldPage; importMessages: (character:
                     </Show>
                 </Show>
                 <CharacterPicker
-                    label={text`Import messages with a character…`}
+                    label={text`Import History with Character…`}
                     onPick={async (character) => {
                         const rejected = await props.importMessages(character);
                         if (rejected !== null) throw text`${rejected as Data}`;

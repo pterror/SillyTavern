@@ -9,7 +9,7 @@ export const BACKGROUND_NAME = setting('background/name', {
 });
 // Values must match FITTINGS and SORT_ORDERS in @st/backgrounds.
 export const BACKGROUND_FITTING = setting('background/fitting', {
-    label: text`Fitting`,
+    label: text`Background Fitting`,
     control: choice([
         option('classic', text`Classic`),
         option('cover', text`Cover`),

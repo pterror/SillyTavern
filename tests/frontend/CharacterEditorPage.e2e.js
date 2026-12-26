@@ -354,7 +354,7 @@ test.describe('character editor page', () => {
         await page.keyboard.type(' More.');
         await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Hello from Rogue.', 'Second. More.']);
 
-        await button(pager, 'Move the greeting earlier').click();
+        await button(pager, 'Move Greeting Up').click();
         await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Second. More.', 'Hello from Rogue.']);
         await expect(greetingNumber(page)).toHaveValue('1');
         await button(pager, 'Next greeting').click();
@@ -403,7 +403,7 @@ test.describe('character editor page', () => {
         await expect.poll(async () => (await storedCharacter(page, avatar)).data.extensions.depth_prompt)
             .toMatchObject({ depth: 2, role: 'user' });
 
-        await button(editor(page), 'Creator, version and talkativeness').click();
+        await button(editor(page), 'Advanced Definitions').click();
         const talkativeness = editor(page).getByRole('slider', { name: 'Talkativeness', exact: true });
         await talkativeness.focus();
         for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
@@ -507,7 +507,7 @@ test.describe('character editor page', () => {
         await primary.fill('Eldoria');
         await page.locator(`[id="${await primary.getAttribute('aria-controls')}"]`).getByRole('option', { name: 'Eldoria', exact: true }).click();
         await expect.poll(async () => (await storedCharacter(page, avatar)).data.extensions.world).toBe('Eldoria');
-        await expect(button(editor(page), 'Open the linked world')).toBeEnabled();
+        await expect(button(editor(page), 'Open Linked World')).toBeEnabled();
 
         await field(page, 'mainPrompt');
         const original = editor(page).getByRole('tabpanel').getByRole('switch', { name: 'Include the default prompt first ({{original}})', exact: true });
@@ -588,7 +588,7 @@ test.describe('character editor page', () => {
         await shownGreeting(page).click();
         await page.keyboard.type('Second.');
         await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Hello from Rogue.', 'Second.']);
-        await button(pager, 'Move the greeting earlier').click();
+        await button(pager, 'Move Greeting Up').click();
         await expect.poll(() => storedGreetings(page, avatar)).toEqual(['Second.', 'Hello from Rogue.']);
 
         await button(pager, 'New greeting').focus();

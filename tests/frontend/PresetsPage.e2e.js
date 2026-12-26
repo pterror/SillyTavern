@@ -66,7 +66,7 @@ test.describe('Presets page', () => {
         await detail.getByRole('button', { name: 'Delete', exact: true }).click();
         await page.getByRole('dialog', { name: 'Delete preset', exact: true }).getByRole('button', { name: 'Delete', exact: true }).click();
         await expect.poll(() => stored(page, name)).toBeUndefined();
-        await expect(page.getByText('Choose a preset to see what it sets.')).toBeVisible();
+        await expect(page.getByText('Select a preset to view its settings.')).toBeVisible();
     });
 
     test('imports a preset file, replacing one of its name once asked, and exports it', async ({ page }) => {

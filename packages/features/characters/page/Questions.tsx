@@ -84,20 +84,20 @@ export function SwapQuestion(props: { name: string; only?: boolean; answer: (swa
     const name = () => props.name as Data;
     return (
         <Dialog
-            title={props.only === true ? text`Put ${name()} in Personas` : text`Put in Personas`}
+            title={props.only === true ? text`Add ${name()} to Personas` : text`Add to Personas`}
             onClose={close}
             actions={
                 <>
                     <Button
                         label={
                             props.only === true
-                                ? text`Put in a copy with the two swapped`
-                                : text`Put in copies with the two swapped`
+                                ? text`Add Copy with Macros Swapped`
+                                : text`Add Copies with Macros Swapped`
                         }
                         onPress={() => props.answer(true)}
                     />
                     <Button
-                        label={props.only === true ? text`Put it in as it is` : text`Put them in as they are`}
+                        label={props.only === true ? text`Add As Is` : text`Add As Is`}
                         onPress={() => props.answer(false)}
                     />
                     <Button label={text`Cancel`} onPress={close} />

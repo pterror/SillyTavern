@@ -31,7 +31,7 @@ export function MacroPreview(props: { text: string; load: (text: string) => Prom
     });
     return (
         <DialogSurface
-            title={t('Preview with names filled in')}
+            title={t('Macro Preview')}
             wide
             large
             scroll

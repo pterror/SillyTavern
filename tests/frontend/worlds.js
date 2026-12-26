@@ -104,7 +104,7 @@ export async function openWorld(page, name) {
  */
 export async function openCharacterBook(page, character) {
     await editCharacter(page, character);
-    await characterEditor(page).getByRole('button', { name: 'Open the linked world', exact: true }).click();
+    await characterEditor(page).getByRole('button', { name: 'Open Linked World', exact: true }).click();
     await expect(worldsPane(page)).toBeVisible();
 }
 

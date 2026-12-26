@@ -254,7 +254,7 @@ function List(props: {
         if (greetingsList) await props.old.go(0, { nodeId: item.inChat!.nodeId, card: item.card });
         else await props.old.go(mesId!, { nodeId: item.nodeId, card: item.card });
     };
-    const goLabel = greetingsList ? text`Show in the tab` : text`Switch`;
+    const goLabel = greetingsList ? text`Show in Tab` : text`Switch`;
     const goSelected = () => go(selected() === null ? undefined : itemAt(selected()!));
 
     const greeting = async (op: GreetingOp) => {
@@ -446,8 +446,8 @@ function List(props: {
                     tone={now().overwrote ? 'warning' : 'info'}
                     text={
                         now().overwrote
-                            ? text`Another window had changed the same words, and canceling took that back too. Undo brings it back.`
-                            : text`The edit was canceled.`
+                            ? text`Canceling also reverted a change made in another window.`
+                            : text`Edit canceled.`
                     }
                     action={{
                         label: text`Undo`,
@@ -511,7 +511,7 @@ function List(props: {
         }
         if (canRemove(item))
             actions.push({
-                label: text`Delete the message`,
+                label: text`Delete Message`,
                 icon: 'delete',
                 tone: 'danger',
                 onPress: () => removeSwipe(item),

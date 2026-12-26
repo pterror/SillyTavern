@@ -3,17 +3,17 @@ import { editor, pick, setting, text } from '../../packages/features/settings/se
 // Read by regex.js (REGEX_*) and book-choices.js (WORLD_INFO_BOOKS).
 
 export const REGEX_GLOBAL = setting('regex/global', {
-    label: text`Scripts for all chats`,
+    label: text`Global Scripts`,
     control: editor('regex-scripts'),
     tags: ['regex'],
 });
 export const REGEX_SCOPED = setting('regex/scoped', {
-    label: text`Scripts for this character`,
+    label: text`Scoped Scripts`,
     control: editor('regex-scripts'),
     tags: ['regex'],
 });
 export const REGEX_PRESET = setting('regex/preset', {
-    label: text`Scripts for this preset`,
+    label: text`Preset Scripts`,
     control: editor('regex-scripts'),
     tags: ['regex'],
 });

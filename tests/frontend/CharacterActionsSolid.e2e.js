@@ -45,7 +45,7 @@ test('the palette\'s Favorite acts on the selection of the visible tab only', as
     await selecting().click();
     await row(there).locator('input[type=checkbox]').check();
 
-    await fromTabMenu(page, windowTabs(page).filter({ hasText: 'Characters' }).last(), 'Open another tab of this page');
+    await fromTabMenu(page, windowTabs(page).filter({ hasText: 'Characters' }).last(), 'Duplicate Tab');
     await expect(windowTabs(page).filter({ hasText: 'Characters' })).toHaveCount(2);
     await search(page, 'Paletted tab');
     await expect(row(there)).toHaveCount(0);

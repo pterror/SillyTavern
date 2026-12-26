@@ -218,15 +218,15 @@ export function CharacterList(props: { ports: ListPorts }) {
             if (view !== null)
                 notices.show({
                     tone: 'info',
-                    text: text`The view “${view as Data}” is gone. What it showed is still what the list shows.`,
+                    text: text`The view “${view as Data}” no longer exists.`,
                 });
             if (tags > 0)
                 notices.show({
                     tone: 'info',
                     text:
                         tags === 1
-                            ? text`A tag that the list was filtered by is gone, and so is that filter.`
-                            : text`${tags} tags that the list was filtered by are gone, and so are those filters.`,
+                            ? text`A filter was removed because its tag no longer exists.`
+                            : text`${tags} filters were removed because their tags no longer exist.`,
                 });
             model.dropGone();
         },
@@ -250,7 +250,7 @@ export function CharacterList(props: { ports: ListPorts }) {
     };
     const openTagging = async () => {
         const [{ count, sample }, shared] = await Promise.all([selection.summary(), selection.sharedTags()]);
-        if (count === 0) throw new Error(t('None of the selected characters exist any more.'));
+        if (count === 0) throw new Error(t('None of the selected characters exist anymore.'));
         setTagging({
             count,
             samples: sample.map(({ name, picture }) => ({ name, image: imageOf(picture, props.ports.animated()) })),

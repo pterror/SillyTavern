@@ -12,11 +12,11 @@ export const PERSONA = setting('persona', {
 export const PERSONA_DESCRIPTION_POSITION = setting('persona/description_position', {
     label: text`Description position`,
     control: choice([
-        option('prompt', text`In the prompt`),
-        option('before_note', text`Before the author’s note`),
-        option('after_note', text`After the author’s note`),
-        option('chat', text`In the chat, at a depth`),
-        option('none', text`Not sent`),
+        option('prompt', text`In Story String / Prompt Manager`),
+        option('before_note', text`Top of Author’s Note`),
+        option('after_note', text`Bottom of Author’s Note`),
+        option('chat', text`At Depth`),
+        option('none', text`None (disabled)`),
     ]),
     tags: ['personas'],
     default: 'prompt',

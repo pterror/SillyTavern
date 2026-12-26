@@ -131,7 +131,7 @@ test.describe('settings places', () => {
         await panel.locator('.settings_pick_all').check();
         await panel.locator('.settings_state_value').fill('0.5');
         await panel.locator('.settings_state').click();
-        await expect(panel.locator('.settings_select_bar .settings_error')).toContainText('Stream the reply');
+        await expect(panel.locator('.settings_select_bar .settings_error')).toContainText('Streaming');
         await panel.locator('.settings_meta_key').fill('note');
         await panel.locator('.settings_meta_value').fill('mine');
         await panel.locator('.settings_meta').click();

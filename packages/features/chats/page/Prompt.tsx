@@ -10,27 +10,27 @@ import type { PromptShown } from './ports.ts';
 
 // By `PromptPartName` in src/prompt-itemization.js.
 const PARTS: Record<string, Text> = {
-    main: text`Main prompt`,
-    system_prompt: text`System prompt`,
-    story_string: text`Story string`,
+    main: text`Main Prompt`,
+    system_prompt: text`System Prompt`,
+    story_string: text`Story String`,
     description: text`Description`,
     personality: text`Personality`,
     scenario: text`Scenario`,
-    persona: text`Persona description`,
+    persona: text`Persona Description`,
     world_info: text`Lorebooks`,
-    examples: text`Example dialogues`,
-    chat_start: text`Chat start markers`,
+    examples: text`Example Messages`,
+    chat_start: text`Chat Start`,
     chat_history: text`Messages`,
-    injections: text`Put among the messages`,
-    post_history: text`Post-history instructions`,
-    auxiliary: text`Auxiliary prompt`,
+    injections: text`At Depth`,
+    post_history: text`Post-History Instructions`,
+    auxiliary: text`Auxiliary Prompt`,
     nudge: text`Nudges`,
-    impersonate: text`Impersonation prompt`,
+    impersonate: text`Impersonation Prompt`,
     extensions: text`Extensions`,
     summary: text`Summary`,
-    authors_note: text`Notes`,
-    bias: text`Prompt bias`,
-    other_prompts: text`Other prompts`,
+    authors_note: text`Author’s Note`,
+    bias: text`Start Reply With`,
+    other_prompts: text`Other Prompts`,
 };
 
 /** A prompt, sent or about to be, with what its tokens went to. */
@@ -85,7 +85,7 @@ export function Prompt(props: {
                             <Section title={text`Left out`}>
                                 <Status
                                     tone="warning"
-                                    text={text`Not sent, because it is switched off in the prompts.`}
+                                    text={text`Disabled in the prompt list.`}
                                 />
                                 <Facts
                                     facts={prompt().leftOut.map(({ part, count }) => ({
@@ -95,10 +95,10 @@ export function Prompt(props: {
                                 />
                             </Section>
                         </Show>
-                        <Section title={text`What it is made of`}>
+                        <Section title={text`Itemization`}>
                             <Facts facts={facts(prompt())} />
                         </Section>
-                        <Section title={text`As it is sent`}>
+                        <Section title={text`Raw Prompt`}>
                             <TextEditor
                                 label={text`Prompt`}
                                 value={prompt().text}

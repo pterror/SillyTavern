@@ -109,13 +109,13 @@ export function createCardWork(options: {
             }
             notices.show(
                 answer.done === 'already'
-                    ? { tone: 'info', text: text`It is in Personas already.` }
-                    : { tone: 'ok', text: text`It is in Personas now. You can pick it on the Personas page.` },
+                    ? { tone: 'info', text: text`Already in Personas.` }
+                    : { tone: 'ok', text: text`Added to Personas.` },
             );
         },
         async openSource(character: string) {
             const { source } = await details(character);
-            if (source === null) throw text`It isn’t known where this character came from.`;
+            if (source === null) throw text`This character has no source link.`;
             await ask<boolean>((answer) => (
                 <Confirmation
                     title={text`Open Source`}

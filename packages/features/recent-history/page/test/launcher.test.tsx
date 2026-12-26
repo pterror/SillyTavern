@@ -107,7 +107,7 @@ test('Enter in the name of a line names it, and says so when it could not', asyn
     press(grid, 'Enter');
     const item = await vi.waitFor(() => theOne(document.body, 'menuitem', 'Rename'));
     press(item, 'Enter');
-    const dialog = await vi.waitFor(() => theOne(document.body, 'dialog', 'Name this line'));
+    const dialog = await vi.waitFor(() => theOne(document.body, 'dialog', 'Rename Line'));
     const field = theOne(dialog, 'textbox', 'Name');
     type(field, 'The harbor');
     press(field, 'Enter');

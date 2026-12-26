@@ -6,7 +6,7 @@ const tabs = windowTabs;
 
 /** @param {import('@playwright/test').Page} page */
 async function openSeraphina(page) {
-    await page.getByRole('combobox', { name: /Start with/ }).filter({ visible: true }).fill('Seraphina');
+    await page.getByRole('combobox', { name: /Start New with/ }).filter({ visible: true }).fill('Seraphina');
     await page.getByRole('option', { name: 'Seraphina', exact: true }).filter({ visible: true }).click();
     await expect(page.getByRole('feed', { name: 'Messages' }).getByRole('article').first()).toBeVisible();
 }
@@ -98,7 +98,7 @@ test.describe('personas page', () => {
 
         await topHandleAt(page, 'here');
         await use(page, cy);
-        await expect(personasPage(page).getByText(/is in use, stated at/)).toContainText('From here on');
+        await expect(personasPage(page).getByText(/is in use, stated at/)).toContainText('History');
         await expect.poll(() => sentAs(page)).toBe(cy);
 
         await personasPage(page).getByRole('button', { name: 'Unset persona', exact: true }).click();

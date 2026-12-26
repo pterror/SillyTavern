@@ -36,12 +36,12 @@ export const failureLines = (failures: readonly Failure[], count: number): Text 
 const PROGRESS: Record<JobKind, (done: number, total: number) => Text> = {
     favorite: (done, total) => text`Changing favorites… ${done} of ${total}`,
     duplicate: (done, total) => text`Duplicating characters… ${done} of ${total}`,
-    persona: (done, total) => text`Putting characters in Personas… ${done} of ${total}`,
+    persona: (done, total) => text`Adding characters to Personas… ${done} of ${total}`,
     tagAdd: (done, total) => text`Adding tags… ${done} of ${total}`,
     tagRemove: (done, total) => text`Removing tags… ${done} of ${total}`,
     tagReset: (done, total) => text`Removing tags… ${done} of ${total}`,
     download: (done, total) => text`Importing from the web… ${done} of ${total}`,
-    lorebooks: () => text`Getting the lorebooks this character links to…`,
+    lorebooks: () => text`Importing linked lorebooks…`,
 };
 
 /** What went well and isn't seen by itself. */
@@ -59,9 +59,9 @@ function doneTexts({
     const texts: Text[] = [];
     if (kind === 'persona') {
         const put = done - failed - already;
-        if (put > 0) texts.push(amount(put, text`1 is in Personas now.`, text`${put} are in Personas now.`));
+        if (put > 0) texts.push(amount(put, text`1 added to Personas.`, text`${put} added to Personas.`));
         if (already > 0)
-            texts.push(amount(already, text`1 was in Personas already.`, text`${already} were in Personas already.`));
+            texts.push(amount(already, text`1 already in Personas.`, text`${already} already in Personas.`));
         return texts;
     }
     if (last && imported === 1) texts.push(importedText(last, replaced));

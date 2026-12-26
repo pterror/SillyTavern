@@ -54,7 +54,7 @@ export function LevelSettings(props: { level: Level; values: Readonly<Record<str
         );
     return (
         <Stack>
-            <Show when={stated().length > 0} fallback={<Note text={text`It sets nothing yet.`} />}>
+            <Show when={stated().length > 0} fallback={<Note text={text`No settings yet.`} />}>
                 <For each={stated()}>
                     {(setting) => (
                         <SettingControl

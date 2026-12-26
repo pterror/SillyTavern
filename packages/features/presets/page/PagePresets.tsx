@@ -39,7 +39,7 @@ export function PagePresets(props: { place: string; recent: RecentKeys }): View 
     const send = async (type: string, payload: Record<string, unknown>) => {
         const result = await client.send(type, payload);
         // TODO(step 4): the page core's client types the server's refusal as a string; it is Data.
-        if (!result.ok) throw text`Not switched: ${result.error as Data}`;
+        if (!result.ok) throw text`Not applied: ${result.error as Data}`;
     };
     const choose = async (key: string) => {
         const chosen = offered().find((preset) => preset.key === key);
@@ -52,17 +52,17 @@ export function PagePresets(props: { place: string; recent: RecentKeys }): View 
     return (
         <Show when={offered().length > 0}>
             <Stack>
-                <Show when={onAtTop().length > 0} fallback={<Note text={text`No preset on: ${levelName(top())}`} />}>
+                <Show when={onAtTop().length > 0} fallback={<Note text={text`No preset: ${levelName(top())}`} />}>
                     <For each={onAtTop()}>
-                        {(preset) => <Note text={text`*${preset.name}* on: ${levelName(top())}`} />}
+                        {(preset) => <Note text={text`*${preset.name}*: ${levelName(top())}`} />}
                     </For>
                 </Show>
                 <For each={elsewhere()}>
-                    {(entry) => <Note text={text`${entry.preset.name} on: ${levelName(entry.level)}`} />}
+                    {(entry) => <Note text={text`${entry.preset.name}: ${levelName(entry.level)}`} />}
                 </For>
                 <Show when={top() !== 'default'}>
                     <Picker
-                        label={text`Switch on a preset`}
+                        label={text`Apply Preset`}
                         placeholder={text`Search presets…`}
                         options={listedByGroup(recent(), offered(), '').map(({ preset, group }) => ({
                             id: preset.key,

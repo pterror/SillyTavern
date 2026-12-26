@@ -295,14 +295,14 @@ export function Greetings(props: {
                         onPress={() => pageTo(draft() ? 0 : position() + 1)}
                     />
                     <Button
-                        label={text`Move the greeting earlier`}
+                        label={text`Move Greeting Up`}
                         icon="earlier"
                         iconOnly
                         disabled={!!draft() || position() === 0}
                         onPress={() => move(-1)}
                     />
                     <Button
-                        label={text`Move the greeting later`}
+                        label={text`Move Greeting Down`}
                         icon="later"
                         iconOnly
                         disabled={!!draft() || position() >= list().length - 1}

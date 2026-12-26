@@ -170,7 +170,7 @@ function CardMenu(props: {
                     role="menuitem"
                     onClick={() => setMoveMode('putInWorld')}
                 >
-                    {t('Also put in world…')}
+                    {t('Add to world…')}
                 </button>
                 <button
                     class={['list-group-item', { 'wb-on': moveMode() === 'moveToWorld' }]}
@@ -186,7 +186,7 @@ function CardMenu(props: {
                     <div class="wb-menu list-group st-floating wb-card-pick" role="menu">
                         <WorldChoice
                             heading={fill(
-                                how === 'moveToWorld' ? t('Move ${0} to') : t('Also put ${0} in'),
+                                how === 'moveToWorld' ? t('Move ${0} to') : t('Add ${0} to'),
                                 props.label.text,
                             )}
                             from={props.book}

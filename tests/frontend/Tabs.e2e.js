@@ -281,7 +281,7 @@ test.describe('launcher', () => {
         await expect(launcherRows(page).first()).toContainText('hello');
 
         await act('Rename');
-        const naming = page.getByRole('dialog', { name: 'Name this line' });
+        const naming = page.getByRole('dialog', { name: 'Rename Line' });
         await naming.getByRole('textbox', { name: 'Name' }).fill('Kept line');
         await naming.getByRole('button', { name: 'Rename' }).click();
         await expect(row()).toContainText('Kept line');
@@ -299,7 +299,7 @@ test.describe('launcher', () => {
         await newTab(page);
         await page
             .locator('#tab_strip .layout-launcher')
-            .getByRole('combobox', { name: 'Start with a character…' })
+            .getByRole('combobox', { name: 'Start New with Character…' })
             .fill('Sera');
         await page.getByRole('option', { name: 'Seraphina' }).click();
         await expect(tabs(page).nth(1)).toContainText('Seraphina');

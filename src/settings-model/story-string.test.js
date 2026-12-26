@@ -103,7 +103,7 @@ test('what upstream sends although its order doesn\'t list it is sent last, and 
 
 test('a layout without notes\' places in upstream\'s order says so when it is written', () => {
     const layout = [...LAYOUT.slice(1), { id: 'extension_prompts_before', enabled: false }];
-    assert.deepEqual(messagesOfLayout(layout).lost, ['where notes go: beside the system prompt', 'Notes before the system prompt: can’t be switched off']);
+    assert.deepEqual(messagesOfLayout(layout).lost, ['where notes go: beside the system prompt', 'Author’s Note (before): can’t be switched off']);
 });
 
 test('what is part of a group is written into the story string', () => {

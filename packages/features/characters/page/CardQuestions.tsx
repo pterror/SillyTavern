@@ -153,7 +153,7 @@ export function ReplaceQuestion(props: {
                     {(source) => <Note text={text`This character was downloaded from: ${source() as Data}`} />}
                 </Show>
                 <Note
-                    text={text`Everything that happened with this character is kept, but changes made here to its card are lost.`}
+                    text={text`Your history with this character is kept. Edits made to its card are lost.`}
                 />
                 <TextField
                     label={text`URL of the character card`}

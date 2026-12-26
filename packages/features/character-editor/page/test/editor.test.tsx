@@ -170,7 +170,7 @@ function mount(
 
 test('a tab editing no character says so', () => {
     const { host } = mount(null);
-    expect(host.textContent).toContain('This tab edits no character.');
+    expect(host.textContent).toContain('No character selected.');
 });
 
 test('the page is titled by the name, and its picture, name and favorite are named controls', async () => {
@@ -287,7 +287,7 @@ test('deleting a greeting asks first, then deletes it', async () => {
 
 test('values set in a row are each based on the one set before, until the card shows them', async () => {
     const { host, sent } = mount();
-    press(theOne(host, 'button', 'Creator, version and talkativeness'), 'Enter');
+    press(theOne(host, 'button', 'Advanced Definitions'), 'Enter');
     const slider = await vi.waitFor(() => theOne(host, 'slider', 'Talkativeness'));
     press(slider, 'ArrowRight');
     press(slider, 'ArrowRight');
@@ -301,7 +301,7 @@ test('values set in a row are each based on the one set before, until the card s
 
 test('a value refused as changed elsewhere says so at its control and shows the stored value again', async () => {
     const { host } = mount(CARD, 'description', { 'characterEditor.set': { stale: 0.9 } });
-    press(theOne(host, 'button', 'Creator, version and talkativeness'), 'Enter');
+    press(theOne(host, 'button', 'Advanced Definitions'), 'Enter');
     const slider = await vi.waitFor(() => theOne(host, 'slider', 'Talkativeness'));
     press(slider, 'ArrowRight');
     await vi.waitFor(() =>
@@ -312,7 +312,7 @@ test('a value refused as changed elsewhere says so at its control and shows the 
 
 test('creator and version show their labels', async () => {
     const { host } = mount();
-    press(theOne(host, 'button', 'Creator, version and talkativeness'), 'Enter');
+    press(theOne(host, 'button', 'Advanced Definitions'), 'Enter');
     await vi.waitFor(() => theOne(host, 'slider', 'Talkativeness'));
     const labels = [...host.querySelectorAll('[data-kit=field] > [data-part=label]')].map((label) => label.textContent);
     expect(labels).toEqual(expect.arrayContaining(['Created by', 'Character Version']));

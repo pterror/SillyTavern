@@ -22,8 +22,8 @@ export function ExpandedText(props: {
                 <button
                     type="button"
                     class="expanded_macro_preview fa-solid fa-wand-magic-sparkles right_menu_button"
-                    title={t('Preview with names filled in')}
-                    aria-label={t('Preview with names filled in')}
+                    title={t('Macro Preview')}
+                    aria-label={t('Macro Preview')}
                     onClick={() => {
                         setPreview(props.state.read());
                     }}

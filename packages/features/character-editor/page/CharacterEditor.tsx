@@ -162,7 +162,7 @@ export function CharacterEditor(props: { ports: Ports; tags: TagsComponents }) {
             when={card()?.card}
             fallback={
                 <Page title={text`Character`}>
-                    <Note text={text`This tab edits no character.`} />
+                    <Note text={text`No character selected.`} />
                 </Page>
             }
         >
@@ -310,7 +310,7 @@ function Editor(props: { character: string; ports: Ports; tags: TagsComponents }
         commands.register([
             {
                 id: 'characterEditor.undo',
-                label: text`Undo the last change to the field`,
+                label: text`Undo Field Change`,
                 category: text`Character`,
                 keys: ['$mod+z'],
                 when: () => tab.active(),
@@ -318,7 +318,7 @@ function Editor(props: { character: string; ports: Ports; tags: TagsComponents }
             },
             {
                 id: 'characterEditor.redo',
-                label: text`Redo the last change to the field undone`,
+                label: text`Redo Field Change`,
                 category: text`Character`,
                 keys: ['$mod+shift+z', 'ctrl+y'],
                 when: () => tab.active(),
@@ -398,12 +398,12 @@ function Editor(props: { character: string; ports: Ports; tags: TagsComponents }
         if (missing.tags > 0)
             notices.show({
                 tone: 'warning',
-                text: text`The character was created without ${missing.tags} of its tags, which are gone.`,
+                text: text`${missing.tags} of its tags no longer exist and were not added.`,
             });
         if (missing.lorebooks.length > 0)
             notices.show({
                 tone: 'warning',
-                text: text`The character was created without these lorebooks, which are gone: ${missing.lorebooks.join(', ') as Data}`,
+                text: text`These lorebooks no longer exist and were not linked: ${missing.lorebooks.join(', ') as Data}`,
             });
         const why = await props.ports.begin(character);
         if (why !== null) notices.failed(why);
@@ -488,7 +488,7 @@ function Editor(props: { character: string; ports: Ports; tags: TagsComponents }
                     <Show when={overwrote()}>
                         <Status
                             tone="warning"
-                            text={text`Another window had changed the same words, and canceling took that back too. Undo brings it back.`}
+                            text={text`Canceling also reverted a change made in another window.`}
                             action={{ label: text`Undo`, onPress: undo }}
                         />
                     </Show>
@@ -507,7 +507,7 @@ function Editor(props: { character: string; ports: Ports; tags: TagsComponents }
                 />
             </Show>
             <Section
-                title={text`Creator, version and talkativeness`}
+                title={text`Advanced Definitions`}
                 collapsible
                 open={detailsOpen()}
                 onOpenChange={setDetailsOpen}

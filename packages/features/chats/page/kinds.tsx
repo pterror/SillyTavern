@@ -44,10 +44,10 @@ const DEFAULTS: NoteHeld = { text: '', position: 'after', depth: 4, role: 'syste
 export const NEW_NOTE: Partial<NoteHeld> = { position: 'chat' };
 
 const POSITIONS = [
-    { value: 'chat', label: text`Among the messages` },
-    { value: 'before', label: text`Before the main prompt` },
-    { value: 'after', label: text`After the main prompt` },
-    { value: 'none', label: text`Not sent, only looked through for lorebook keys` },
+    { value: 'chat', label: text`At Depth` },
+    { value: 'before', label: text`Before Main Prompt / Story String` },
+    { value: 'after', label: text`After Main Prompt / Story String` },
+    { value: 'none', label: text`Lorebook Scanning Only` },
 ];
 const ROLES = [
     { value: 'system', label: text`System` },
@@ -65,31 +65,31 @@ const firstLineOf = (value: unknown): Data => {
 const noteText = (note: unknown): Data => firstLineOf((note as Partial<NoteHeld> | undefined)?.text ?? '');
 const noteTitle = ({ value, above }: Told): Text => {
     const [first, before] = [noteText(value), noteText(above)];
-    if (first === '') return before === '' ? text`New note` : text`Note ends here: ${before}`;
-    return (value as Partial<NoteHeld>).off === true ? text`Note, turned off: ${first}` : text`Note: ${first}`;
+    if (first === '') return before === '' ? text`New Author’s Note` : text`Author’s Note removed: ${before}`;
+    return (value as Partial<NoteHeld>).off === true ? text`Author’s Note (disabled): ${first}` : text`Author’s Note: ${first}`;
 };
 
 function NoteControls(props: ControlProps): View {
     const [isMoreOpen, setMoreOpen] = createSignal(false);
     const held = () => props.value() as Partial<NoteHeld>;
     const note = (): NoteHeld => ({ ...DEFAULTS, ...held() });
-    const set = (change: Partial<NoteHeld>) => props.set({ ...held(), ...change }, text`The note was changed.`);
+    const set = (change: Partial<NoteHeld>) => props.set({ ...held(), ...change }, text`Author’s Note changed.`);
     return (
         <>
             <TextEditor
                 label={text`Text`}
                 value={note().text}
                 syntax="prompt"
-                placeholder={text`Goes into every prompt from here on`}
+                placeholder={text`Text inserted into the prompt`}
                 onChange={(value) => set({ text: value })}
             />
             <Section
-                title={text`Place in the prompt`}
+                title={text`Insertion`}
                 collapsible
                 open={isMoreOpen()}
                 onOpenChange={(open) => void setMoreOpen(open)}
             >
-                <Field label={text`Where`}>
+                <Field label={text`Position`}>
                     <Select
                         value={note().position}
                         options={POSITIONS}
@@ -97,10 +97,10 @@ function NoteControls(props: ControlProps): View {
                     />
                 </Field>
                 <Show when={note().position === 'chat'}>
-                    <Field label={text`Messages below it`}>
+                    <Field label={text`Depth`}>
                         <NumberField value={note().depth} min={0} onChange={(value) => set({ depth: value })} />
                     </Field>
-                    <Field label={text`Said by`}>
+                    <Field label={text`Role`}>
                         <Select
                             value={note().role}
                             options={ROLES}
@@ -108,13 +108,13 @@ function NoteControls(props: ControlProps): View {
                         />
                     </Field>
                 </Show>
-                <Field label={text`Sent with every how many of your messages`}>
+                <Field label={text`Insertion Frequency`}>
                     <NumberField value={note().every} min={1} onChange={(value) => set({ every: value })} />
                 </Field>
-                <Field label={text`Brings up lorebook entries`}>
+                <Field label={text`Include in Lorebook Scanning`}>
                     <Switch value={note().scan} onChange={(value) => set({ scan: value })} />
                 </Field>
-                <Field label={text`In use`}>
+                <Field label={text`Enabled`}>
                     <Switch value={note().off !== true} onChange={(value) => set({ off: !value })} />
                 </Field>
             </Section>
@@ -126,12 +126,12 @@ export type PresentHeld = { order?: number; muted?: boolean };
 const isMuted = (value: unknown) => (value as PresentHeld | undefined)?.muted === true;
 
 const presentTitle = ({ value, above, name }: Told): Text => {
-    if (value === undefined) return text`${name} leaves`;
-    if (above === undefined) return isMuted(value) ? text`${name} is here, muted` : text`${name} is here`;
+    if (value === undefined) return text`${name} removed`;
+    if (above === undefined) return isMuted(value) ? text`${name} added, muted` : text`${name} added`;
     const orderOf = (held: unknown) => (held as PresentHeld).order;
     if (isMuted(value) === isMuted(above))
-        return orderOf(value) === orderOf(above) ? text`${name}` : text`${name} has another place in the order`;
-    return isMuted(value) ? text`${name} is muted` : text`${name} is no longer muted`;
+        return orderOf(value) === orderOf(above) ? text`${name}` : text`${name} moved`;
+    return isMuted(value) ? text`${name} muted` : text`${name} unmuted`;
 };
 
 function PresentControls(props: ControlProps): View {
@@ -139,30 +139,30 @@ function PresentControls(props: ControlProps): View {
     const past = (side: 'earlier' | 'later') =>
         props.page.changes.orderPast(place(), (props.value() as PresentHeld).order ?? Infinity, side);
     const move = (to: number) =>
-        props.set({ ...(props.value() as PresentHeld), order: to }, text`The order was changed.`);
+        props.set({ ...(props.value() as PresentHeld), order: to }, text`Order changed.`);
     const character = () => place().key.slice(PRESENT.length);
     return (
         <>
-            <Field label={text`Muted: replies only when you choose them`}>
+            <Field label={text`Muted`}>
                 <Switch
                     value={isMuted(props.value())}
                     onChange={(muted) =>
                         props.set(
                             { ...(props.value() as PresentHeld), muted },
-                            muted ? text`They are muted from there on.` : text`They are no longer muted.`,
+                            muted ? text`Character muted.` : text`Character unmuted.`,
                         )
                     }
                 />
             </Field>
             <Row>
                 <Show when={past('earlier') !== null}>
-                    <Button label={text`Earlier in the order`} icon="earlier" onPress={() => move(past('earlier')!)} />
+                    <Button label={text`Move Up`} icon="earlier" onPress={() => move(past('earlier')!)} />
                 </Show>
                 <Show when={past('later') !== null}>
-                    <Button label={text`Later in the order`} icon="later" onPress={() => move(past('later')!)} />
+                    <Button label={text`Move Down`} icon="later" onPress={() => move(past('later')!)} />
                 </Show>
                 <Button
-                    label={text`Edit character`}
+                    label={text`Edit Character`}
                     icon="character"
                     onPress={() => props.page.ports.editCharacter(character())}
                 />
@@ -172,14 +172,14 @@ function PresentControls(props: ControlProps): View {
 }
 
 const lorebookTitle = ({ value, name }: Told): Text =>
-    value === undefined ? text`Lorebook no longer in use: ${name}` : text`Lorebook: ${name}`;
+    value === undefined ? text`Lorebook removed: ${name}` : text`Lorebook: ${name}`;
 
 const timedTitle = ({ key, value, name }: Told): Text => {
     if (key.startsWith(`${TIMED}cooldown:`))
         return value === undefined
-            ? text`${name} can be brought up again`
-            : text`${name} can’t be brought up for a while`;
-    return value === undefined ? text`${name} no longer stays in prompts` : text`${name} stays in prompts for a while`;
+            ? text`${name}: cooldown ended`
+            : text`${name}: on cooldown`;
+    return value === undefined ? text`${name}: no longer sticky` : text`${name}: sticky`;
 };
 
 const factName = (key: string): Data => {
@@ -188,12 +188,12 @@ const factName = (key: string): Data => {
 };
 const factTitle = ({ key, value, name }: Told): Text =>
     value === undefined
-        ? text`${name}: ${factName(key)} no longer applies`
+        ? text`${name}: ${factName(key)} removed`
         : text`${name}: ${factName(key)} is ${firstLineOf(value)}`;
 
 /** Controls for a value that is a text, a number or a switch, as it is; any other is only shown. */
 function ValueControls(props: ControlProps): View {
-    const set = (value: unknown) => props.set(value, text`It was changed from there on.`);
+    const set = (value: unknown) => props.set(value, text`Changed.`);
     const value = () => props.value();
     return (
         <>
@@ -202,7 +202,7 @@ function ValueControls(props: ControlProps): View {
                     label={text`Text`}
                     value={value() as string}
                     syntax="prompt"
-                    placeholder={text`Applies from here on`}
+                    placeholder={text`Override text`}
                     onChange={set}
                 />
             </Show>
@@ -212,7 +212,7 @@ function ValueControls(props: ControlProps): View {
                 </Field>
             </Show>
             <Show when={typeof value() === 'boolean'}>
-                <Field label={text`On`}>
+                <Field label={text`Enabled`}>
                     <Switch value={value() as boolean} onChange={set} />
                 </Field>
             </Show>
@@ -225,23 +225,23 @@ function ValueControls(props: ControlProps): View {
 
 /** What prompts read from the state itself, by key (`chatMetadata` in src). `fresh`: its value as it is added. */
 export const PLAIN: Readonly<Record<string, { readonly label: Text; readonly fresh: unknown }>> = {
-    scenario: { label: text`Scenario in place of the characters’`, fresh: '' },
-    mes_example: { label: text`Example messages in place of the characters’`, fresh: '' },
-    system_prompt: { label: text`Main prompt in place of the character’s`, fresh: '' },
-    cfg_guidance_scale: { label: text`Guidance scale (text completion)`, fresh: 1 },
-    cfg_negative_prompt: { label: text`Negative prompt (text completion)`, fresh: '' },
-    cfg_positive_prompt: { label: text`Positive prompt (text completion)`, fresh: '' },
-    cfg_prompt_insertion_depth: { label: text`Messages below the positive prompt`, fresh: 1 },
+    scenario: { label: text`Scenario Override`, fresh: '' },
+    mes_example: { label: text`Example Messages Override`, fresh: '' },
+    system_prompt: { label: text`Main Prompt Override`, fresh: '' },
+    cfg_guidance_scale: { label: text`CFG Scale`, fresh: 1 },
+    cfg_negative_prompt: { label: text`CFG Negative Prompt`, fresh: '' },
+    cfg_positive_prompt: { label: text`CFG Positive Prompt`, fresh: '' },
+    cfg_prompt_insertion_depth: { label: text`CFG Positive Prompt Depth`, fresh: 1 },
 };
 const plainTitle = ({ key, value }: Told): Text => {
     const { label } = PLAIN[key]!;
-    if (value === undefined) return text`${label}: ends here`;
+    if (value === undefined) return text`${label}: removed`;
     const first = firstLineOf(value);
     return first === '' ? label : text`${label}: ${first}`;
 };
 
 const settingTitle = ({ value, name }: Told): Text =>
-    value === undefined ? text`No longer set from here on: ${name}` : text`Setting: ${name}`;
+    value === undefined ? text`Setting removed: ${name}` : text`Setting: ${name}`;
 /** The setting a statement (`src/settings-cascade.js`) is about, by its key `stmt:<aspect>:<setting>`. */
 const settingOf = (key: string) => key.split(':').slice(2).join(':');
 const settingName = (page: ChatPage, key: string, value: unknown): Text => {
@@ -293,8 +293,8 @@ const KINDS: readonly (readonly [beginning: string, kind: Kind])[] = [
         {
             title: ({ value }) =>
                 value === true
-                    ? text`Pictures from other sites are shown`
-                    : text`Pictures from other sites don’t show from here on`,
+                    ? text`External media allowed`
+                    : text`External media forbidden`,
         },
     ],
 ];
@@ -308,10 +308,10 @@ export const kindOf = (page: ChatPage, key: string): Kind | null => {
 };
 
 const UNKNOWN = {
-    [PRESENT]: text`Somebody unknown`,
+    [PRESENT]: text`Unknown character`,
     [LOREBOOK]: text`unknown`,
-    [TIMED]: text`An unknown entry`,
-    [FACT]: text`Something unknown`,
+    [TIMED]: text`Unknown entry`,
+    [FACT]: text`Unknown`,
 };
 
 /** What a key is about: the thing's name, or a setting with its value. */

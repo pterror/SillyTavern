@@ -35,7 +35,7 @@ const INJECTS: Record<string, Text> = {
 const CUT_REASONS: Record<Cut['reason'], Text> = {
     budget: text`Budget full`,
     chance: text`Failed probability roll`,
-    group: text`Another entry in its inclusion group was chosen`,
+    group: text`Lost to another entry in its inclusion group`,
 };
 
 const listed = (parts: readonly Text[]): Text => parts.reduce((all, part) => text`${all}, ${part}`);

@@ -280,7 +280,7 @@ export function chatPage(options: {
             const files = untrack(attached);
             if (files.length === 0) return;
             void unattach(files).catch((error: unknown) => setFailure(null, textOf(error)));
-            offerUndo(text`The files were taken off with the text.`, () => done(box.changeFiles({ add: files })));
+            offerUndo(text`Attachments removed with the text.`, () => done(box.changeFiles({ add: files })));
         },
     });
     const boxFocus = focusable();

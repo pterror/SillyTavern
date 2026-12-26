@@ -62,17 +62,17 @@ function OneChange(props: { page: ChatPage; id: string }): View {
                     when={isHeld()}
                     fallback={
                         <Button
-                            label={text`Keep it from here on`}
+                            label={text`Keep`}
                             icon="undo"
-                            onPress={() => set(changes.above(id), text`It goes on applying.`)}
+                            onPress={() => set(changes.above(id), text`Kept.`)}
                         />
                     }
                 >
                     <Button
-                        label={text`Remove from here on`}
+                        label={text`Remove From Here`}
                         icon="delete"
                         tone="danger"
-                        onPress={() => set(undefined, text`It no longer applies from there on.`)}
+                        onPress={() => set(undefined, text`Removed.`)}
                     />
                 </Show>
             </Row>
@@ -103,18 +103,18 @@ export function Applying(props: { page: ChatPage; at: string | null; onClose: ()
         if (at === null) return text`From the start`;
         const row = rowOf(at);
         const number = row && page.numberOf(row.key);
-        return number == null ? text`From further up` : text`From message #${number}`;
+        return number == null ? text`From an earlier message` : text`From message #${number}`;
     };
     return (
-        <Popover title={text`What applies here`} onClose={props.onClose}>
+        <Popover title={text`In Effect`} onClose={props.onClose}>
             <Stack>
-                <For each={told()} fallback={<Note text={text`Nothing is set on this line.`} />}>
+                <For each={told()} fallback={<Note text={text`Nothing is set.`} />}>
                     {(id) => (
                         <Row>
                             <Button label={applyingOf(page, id)} onPress={() => go(id)} />
                             <Note text={sinceOf(id)} />
                             <Show when={changes.placeOf(id).at !== here}>
-                                <Button label={text`Change from here on`} icon="edit" onPress={() => change(id)} />
+                                <Button label={text`Change From Here`} icon="edit" onPress={() => change(id)} />
                             </Show>
                         </Row>
                     )}
@@ -134,7 +134,7 @@ export function Adding(props: {
     const [page, at, what] = untrack(() => [props.page, props.at, props.what] as const);
     const { changes, ports } = page;
     const add = async (key: string, value: unknown, name: Data, about: Text) => {
-        if (changes.valueAt(at, key) !== undefined) throw text`${name} is here already.`;
+        if (changes.valueAt(at, key) !== undefined) throw text`${name} is already present.`;
         changes.named(key, name);
         await changes.set({ at, key }, value, about);
         // At a start, only what is open shows.
@@ -153,7 +153,7 @@ export function Adding(props: {
         case 'person': {
             const find = ports.characters(page.client);
             return (
-                <Dialog title={text`Add somebody from here on`} onClose={props.onClose}>
+                <Dialog title={text`Add Character`} onClose={props.onClose}>
                     <Picker
                         label={text`Character`}
                         placeholder={text`Type a name`}
@@ -161,7 +161,7 @@ export function Adding(props: {
                         value={null}
                         onChange={(id) => {
                             const name = offered.get(id)!;
-                            return add(`${PRESENT}${id}`, {}, name, text`${name} is here from there on.`);
+                            return add(`${PRESENT}${id}`, {}, name, text`${name} added.`);
                         }}
                     />
                 </Dialog>
@@ -169,14 +169,14 @@ export function Adding(props: {
         }
         case 'lorebook':
             return (
-                <Dialog title={text`Use a lorebook from here on`} onClose={props.onClose}>
+                <Dialog title={text`Add Lorebook`} onClose={props.onClose}>
                     <Stack>
-                        <For each={unusedBooks()} fallback={<Note text={text`There is no other lorebook.`} />}>
+                        <For each={unusedBooks()} fallback={<Note text={text`No other lorebooks.`} />}>
                             {({ id, name }) => (
                                 <Button
                                     label={text`${name}`}
                                     onPress={() =>
-                                        add(`${LOREBOOK}${id}`, true, name, text`${name} is in use from there on.`)
+                                        add(`${LOREBOOK}${id}`, true, name, text`${name} added.`)
                                     }
                                 />
                             )}
@@ -186,7 +186,7 @@ export function Adding(props: {
             );
         case 'other':
             return (
-                <Dialog title={text`Set something from here on`} onClose={props.onClose}>
+                <Dialog title={text`Add Override`} onClose={props.onClose}>
                     <Stack>
                         <For each={others()}>
                             {([key, { label, fresh }]) => (
@@ -209,7 +209,7 @@ export function Adding(props: {
 export function Choosing(props: { page: ChatPage; onClose: () => void }): View {
     const page = untrack(() => props.page);
     return (
-        <Dialog title={text`Who replies?`} onClose={props.onClose}>
+        <Dialog title={text`Choose Speaker`} onClose={props.onClose}>
             <Stack>
                 <For each={page.line.present()}>
                     {({ id, name, muted }) => (

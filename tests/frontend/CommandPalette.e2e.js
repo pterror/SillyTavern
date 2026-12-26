@@ -22,8 +22,8 @@ test.describe('commands', () => {
         await expect(palette).toBeVisible();
         expect(await palette.evaluate(element => element.matches(':popover-open'))).toBe(true);
         await expect(palette.locator('[role=combobox]')).toBeFocused();
-        await page.keyboard.type('edit the last');
-        await expect(palette.locator('[role=option]').first()).toContainText('Edit the last message');
+        await page.keyboard.type('edit last');
+        await expect(palette.locator('[role=option]').first()).toContainText('Edit Last Message');
         await page.keyboard.press('Enter');
         await expect(palette).toBeHidden();
         const editor = messagesIn(page).last().getByRole('textbox', { name: 'Edit message' });
@@ -105,14 +105,14 @@ test.describe('commands', () => {
     });
 
     /**
-     * Returns the .commandCheatsheet row text for 'Continue the last reply'.
+     * Returns the .commandCheatsheet row text for 'Continue the last message'.
      * @param {import('@playwright/test').Page} page
      */
     async function continueKeys(page) {
         await openChat(page);
         await page.locator('body').click({ position: { x: 1, y: 1 } });
         await page.keyboard.press('Shift+Slash');
-        const row = page.locator('.commandCheatsheet:popover-open [role=group] > div', { hasText: 'Continue the last reply' });
+        const row = page.locator('.commandCheatsheet:popover-open [role=group] > div', { hasText: 'Continue the last message' });
         await expect(row).toBeVisible();
         return (await row.textContent()) ?? '';
     }

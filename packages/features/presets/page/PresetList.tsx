@@ -126,7 +126,7 @@ export function PresetList(props: {
             parsed = undefined;
         }
         const found = isFile(parsed) ? [{ kind: null, ...parsed }] : upstreamPartsOf(parsed, file.name);
-        if (found.length === 0) throw text`That file holds no preset.`;
+        if (found.length === 0) throw text`No preset found in that file.`;
         if (found.some(({ name }) => taken(name))) setOverwriting(found);
         else await store(found);
     };
@@ -169,13 +169,13 @@ export function PresetList(props: {
                     />
                     <Facts
                         facts={[
-                            { label: text`Kind`, value: GROUPS[detail.preset.group] },
-                            { label: text`Switched on`, value: whereText() },
+                            { label: text`Type`, value: GROUPS[detail.preset.group] },
+                            { label: text`Active`, value: whereText() },
                         ]}
                     />
                     <Show when={top() !== 'default'}>
                         <Switch
-                            label={text`On: ${levelName(top())}`}
+                            label={text`Active: ${levelName(top())}`}
                             value={where() === top()}
                             onChange={(on) => switchAtTop(detail.preset, on)}
                         />
@@ -202,7 +202,7 @@ export function PresetList(props: {
                             }}
                         />
                     </Row>
-                    <Section title={text`What it sets`}>
+                    <Section title={text`Settings`}>
                         {props.settings(levelOf(detail.preset), detail.preset.settings)}
                     </Section>
                 </Stack>
@@ -256,7 +256,7 @@ export function PresetList(props: {
                     </Stack>
                 }
                 detail={
-                    <Show when={chosen()} fallback={<Note text={text`Choose a preset to see what it sets.`} />}>
+                    <Show when={chosen()} fallback={<Note text={text`Select a preset to view its settings.`} />}>
                         {(preset) => <Detail preset={preset()} />}
                     </Show>
                 }
@@ -325,7 +325,7 @@ export function PresetList(props: {
                             />,
                         ]}
                     >
-                        <Note text={text`You already have these. Replace what they set with the file’s?`} />
+                        <Note text={text`These presets already exist. Replace them?`} />
                         <For each={[...new Set(found().map(({ name }) => name))].filter(taken)}>
                             {(name) => <Note text={text`${name as Data}`} />}
                         </For>
@@ -360,7 +360,7 @@ function CreatePreset(props: {
     ];
     const create = async () => {
         const named = name().trim();
-        if (named === '') throw text`Name the preset.`;
+        if (named === '') throw text`Enter a name.`;
         if (props.taken(named)) throw text`A preset with that name already exists.`;
         const start = from();
         await props.send(
@@ -389,7 +389,7 @@ function CreatePreset(props: {
                     setName(typed);
                 }}
             />
-            <Field label={text`Start from`}>
+            <Field label={text`Copy From`}>
                 <Picker
                     options={starts()}
                     value={from()}

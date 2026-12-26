@@ -75,11 +75,11 @@ async function sortBy(page, tab, label) {
 }
 
 /**
- * Runs 'Open another tab of this page' from the last Characters tab's menu.
+ * Runs 'Duplicate Tab' from the last Characters tab's menu.
  * @param {import('@playwright/test').Page} page
  */
 async function openAnother(page) {
-    await fromTabMenu(page, rightTabs(page).last(), 'Open another tab of this page');
+    await fromTabMenu(page, rightTabs(page).last(), 'Duplicate Tab');
 }
 
 test.describe('Characters page', () => {

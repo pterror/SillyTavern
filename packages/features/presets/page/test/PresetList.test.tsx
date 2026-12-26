@@ -146,14 +146,14 @@ test('lists the presets by kind, the recently used first, each badged with where
 
 test('a chosen preset shows where it is on, switches on at the top of the range, and draws its settings', async () => {
     const { host, sent, drawnSettings, recentKeys } = mount();
-    expect(host.textContent).toContain('Choose a preset to see what it sets.');
+    expect(host.textContent).toContain('Select a preset to view its settings.');
     choose(host, 'warm');
     await settle();
-    expect(headings(host)).toEqual(['Presets', 'Warm', 'What it sets']);
+    expect(headings(host)).toEqual(['Presets', 'Warm', 'Settings']);
     expect(host.querySelector('[data-kit=facts]')?.textContent).toContain('Not for this tab');
     expect(drawnSettings.at(-1)).toEqual({ level: 'preset:warm', values: { 'chat/temperature': 1.2 } });
     expect(host.textContent).toContain('Settings of preset:warm');
-    press(theOne(host, 'switch', 'On: From here on (Ivy)'), 'Enter');
+    press(theOne(host, 'switch', 'Active: History (Ivy)'), 'Enter');
     await settle();
     expect(sent.at(-1)).toEqual({ type: 'settings.switch', payload: { level: 'preset:warm', on: true } });
     expect(recentKeys()).toEqual(['warm']);
@@ -176,7 +176,7 @@ test('renames in the detail, and deletes once the dialog is answered', async () 
     await settle();
     expect(sent.at(-1)).toEqual({ type: 'presets.all.delete', payload: { name: 'Cold' } });
     await vi.waitFor(() => expect(byRole(document.body, 'dialog', 'Delete preset')).toHaveLength(0));
-    expect(host.textContent).toContain('Choose a preset to see what it sets.');
+    expect(host.textContent).toContain('Select a preset to view its settings.');
 });
 
 test('creates a preset from a built-in one, refusing a taken name', async () => {
@@ -193,7 +193,7 @@ test('creates a preset from a built-in one, refusing a taken name', async () => 
     expect(sent).toEqual([]);
     type(name, 'Mine');
     press(name, 'Enter');
-    const from = theOne(dialog, 'combobox', 'Start from');
+    const from = theOne(dialog, 'combobox', 'Copy From');
     type(from, 'Llama');
     await vi.waitFor(() => expect(byRole(document.body, 'option', 'Llama (Instruct)')).toHaveLength(1));
     press(from, 'ArrowDown');
@@ -209,7 +209,7 @@ test('a refused switch is taken back and its reason shown at the switch', async 
     const { host } = mount({ answer: 'No room' });
     choose(host, 'warm');
     await settle();
-    const on = theOne(host, 'switch', 'On: From here on (Ivy)');
+    const on = theOne(host, 'switch', 'Active: History (Ivy)');
     press(on, 'Enter');
     await vi.waitFor(() => expect(host.textContent).toContain('Not done: No room'));
     expect(on.getAttribute('aria-checked')).toBe('false');

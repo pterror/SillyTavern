@@ -127,15 +127,15 @@ export function Launcher(props: {
     return (
         <Stack>
             <CharacterPicker
-                label={text`Go to the last point with a character…`}
+                label={text`Open Latest with Character…`}
                 onPick={opening((character) => props.lastPoint(character))}
             />
             <CharacterPicker
-                label={text`Start with a character…`}
+                label={text`Start New with Character…`}
                 onPick={opening((character) => props.start(character))}
             />
             <CharacterPicker
-                label={text`Import messages with a character…`}
+                label={text`Import History with Character…`}
                 onPick={opening((character) => props.importMessages(character))}
             />
             <Show when={hints().length > 0}>
@@ -194,7 +194,7 @@ export function Launcher(props: {
                                 />,
                             ]}
                         >
-                            <Note text={text`This deletes the messages that no other line shares.`} />
+                            <Note text={text`Messages shared with other lines are kept.`} />
                         </Dialog>
                     )
                 }
@@ -213,7 +213,7 @@ function RenameLine(props: { line: Line; onDone: () => void; rename: (name: stri
     };
     return (
         <Dialog
-            title={text`Name this line`}
+            title={text`Rename Line`}
             onClose={props.onDone}
             actions={[
                 <Button label={text`Rename`} tone="primary" onPress={save} />,

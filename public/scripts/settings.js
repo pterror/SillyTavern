@@ -5,12 +5,12 @@ import { BACKENDS, choice, code, color, editor, line, link, list, number, option
 // (`#main_api`). OpenRouter and OpenAI-compatible, which do both, are listed once, under chat completion, the default
 // mode. `koboldcpp` is no connection type: the `kobold` type covers it, where upstream listed KoboldCpp.
 const SERVICE_GROUPS = /** @type {const} */ ([
-    [text`Chat completion`, [
+    [text`Chat Completion`, [
         'openai', 'openai_compatible', 'ai21', 'aimlapi', 'azure_openai', 'chutes', 'claude', 'workers_ai', 'cohere',
         'cometapi', 'deepseek', 'electronhub', 'fireworks', 'groq', 'google_ai_studio', 'vertexai', 'mistralai',
         'minimax', 'moonshot', 'nanogpt', 'openrouter', 'perplexity', 'pollinations', 'siliconflow', 'xai', 'zai',
     ]],
-    [text`Text completion`, [
+    [text`Text Completion`, [
         'aphrodite', 'dreamgen', 'featherless', 'huggingface', 'infermaticai', 'kobold', 'llamacpp', 'mancer', 'ollama',
         'tabby', 'text_generation_webui', 'togetherai', 'vllm',
     ]],
@@ -25,7 +25,7 @@ const SIDES = [option('top', text`Top`), option('bottom', text`Bottom`), option(
 // Protocol or service (CONNECTION_TYPES in public/scripts/connection-settings.js). Maps onto main_api,
 // chat_completion_source and the text completion type.
 export const CONNECTION_TYPE = setting('connection/type', {
-    label: text`Service`,
+    label: text`API`,
     control: choice(SERVICES),
     tags: ['connection'],
     links: [
@@ -48,10 +48,10 @@ export const CONNECTION_TYPE = setting('connection/type', {
 });
 // 'chat' or 'text'; only matters for types that support both (`hasModes` in public/scripts/connection-settings.js).
 export const CONNECTION_MODE = setting('connection/mode', {
-    label: text`Completion`,
+    label: text`Completion Type`,
     control: choice([
-        option('chat', text`Chat completion`),
-        option('text', text`Text completion`),
+        option('chat', text`Chat Completion`),
+        option('text', text`Text Completion`),
     ]),
     tags: ['connection'],
     backends: ['openrouter', 'openai_compatible'],
@@ -62,7 +62,7 @@ export const CONNECTION_MODE = setting('connection/mode', {
 // Empty string means the provider's default endpoint. For KoboldAI, the URL without its `/api` suffix. `backends`: the
 // types `connectionPage` (public/scripts/connection-settings.js) has a URL path for in some mode.
 export const CONNECTION_URL = setting('connection/url', {
-    label: text`Server address`,
+    label: text`Server URL`,
     control: line(),
     tags: ['connection'],
     backends: [
@@ -102,7 +102,7 @@ export const CONNECTION_SECRET = setting('connection/secret', {
 // Secret id sent instead of `connection/secret` while `connection/url` names a reverse proxy (`proxy` in
 // CONNECTION_TYPES, public/scripts/connection-settings.js). A proxy preset states it with `connection/url`.
 export const CONNECTION_PROXY_PASSWORD = setting('connection/proxy_password', {
-    label: text`Proxy password`,
+    label: text`Proxy Password`,
     control: pick('secrets', { slot: 'api_key_proxy' }),
     tags: ['connection', 'service'],
     backends: ['openai', 'claude', 'mistralai', 'google_ai_studio', 'vertexai', 'deepseek', 'xai', 'zai', 'moonshot'],
@@ -132,23 +132,23 @@ export const CONNECTION_MODEL = setting('connection/model', {
     connection: 'model',
 });
 export const CONNECTION_BYPASS_STATUS_CHECK = setting('connection/bypass_status_check', {
-    label: text`Skip the status check`,
+    label: text`Bypass status check`,
     control: toggle(),
     tags: ['connection', 'service'],
     default: false,
     connection: 'option',
 });
 export const CONNECTION_PROMPT_POST_PROCESSING = setting('connection/prompt_post_processing', {
-    label: text`Prompt processing`,
+    label: text`Prompt Post-Processing`,
     control: choice([
         option('', text`None`),
-        option('merge_tools', text`Merge messages in a row from the same role, keep tools`),
-        option('semi_tools', text`Alternate roles, keep tools`),
-        option('strict_tools', text`User first, alternate roles, keep tools`),
-        option('merge', text`Merge messages in a row from the same role, no tools`),
-        option('semi', text`Alternate roles, no tools`),
-        option('strict', text`User first, alternate roles, no tools`),
-        option('single', text`One user message, no tools`),
+        option('merge_tools', text`Merge consecutive roles (with tools)`),
+        option('semi_tools', text`Semi-strict (alternating roles; with tools)`),
+        option('strict_tools', text`Strict (user first, alternating roles; with tools)`),
+        option('merge', text`Merge consecutive roles (no tools)`),
+        option('semi', text`Semi-strict (alternating roles; no tools)`),
+        option('strict', text`Strict (user first, alternating roles; no tools)`),
+        option('single', text`Single user message (no tools)`),
     ]),
     tags: ['connection', 'service'],
     links: [
@@ -159,7 +159,7 @@ export const CONNECTION_PROMPT_POST_PROCESSING = setting('connection/prompt_post
     connection: 'option',
 });
 export const CONNECTION_OPENROUTER_USE_FALLBACK = setting('connection/openrouter/use_fallback', {
-    label: text`Fall back to other models`,
+    label: text`Allow fallback models`,
     control: toggle(),
     tags: ['connection', 'service'],
     backends: ['openrouter'],
@@ -167,7 +167,7 @@ export const CONNECTION_OPENROUTER_USE_FALLBACK = setting('connection/openrouter
     connection: 'option',
 });
 export const CONNECTION_OPENROUTER_PROVIDERS = setting('connection/openrouter/providers', {
-    label: text`Providers`,
+    label: text`Model Providers`,
     control: pick('openrouter-providers', { many: true }),
     tags: ['connection', 'service'],
     backends: ['openrouter'],
@@ -176,7 +176,7 @@ export const CONNECTION_OPENROUTER_PROVIDERS = setting('connection/openrouter/pr
     connection: 'option',
 });
 export const CONNECTION_OPENROUTER_QUANTIZATIONS = setting('connection/openrouter/quantizations', {
-    label: text`Quantizations`,
+    label: text`Model Quantizations`,
     control: pick('openrouter-quantizations', { many: true }),
     tags: ['connection', 'service'],
     backends: ['openrouter'],
@@ -184,7 +184,7 @@ export const CONNECTION_OPENROUTER_QUANTIZATIONS = setting('connection/openroute
     connection: 'option',
 });
 export const CONNECTION_OPENROUTER_ALLOW_FALLBACKS = setting('connection/openrouter/allow_fallbacks', {
-    label: text`Allow other providers`,
+    label: text`Allow fallback providers`,
     control: toggle(),
     tags: ['connection', 'service'],
     backends: ['openrouter'],
@@ -192,9 +192,9 @@ export const CONNECTION_OPENROUTER_ALLOW_FALLBACKS = setting('connection/openrou
     connection: 'option',
 });
 export const CONNECTION_OPENROUTER_MIDDLEOUT = setting('connection/openrouter/middleout', {
-    label: text`Compress long prompts`,
+    label: text`Middle-out Transform`,
     control: choice([
-        option('auto', text`Automatic`),
+        option('auto', text`Auto`),
         option('on', text`Allow`),
         option('off', text`Forbid`),
     ]),
@@ -205,10 +205,10 @@ export const CONNECTION_OPENROUTER_MIDDLEOUT = setting('connection/openrouter/mi
 });
 // Provider region/host selector; ignored when `connection/url` is set.
 export const CONNECTION_SILICONFLOW_ENDPOINT = setting('connection/siliconflow/endpoint', {
-    label: text`Region`,
+    label: text`Endpoint`,
     control: choice([
-        option('global', text`Global`),
-        option('cn', text`China`),
+        option('global', text`Global (siliconflow.com)`),
+        option('cn', text`China (siliconflow.cn)`),
     ]),
     tags: ['connection', 'service'],
     backends: ['siliconflow'],
@@ -216,10 +216,10 @@ export const CONNECTION_SILICONFLOW_ENDPOINT = setting('connection/siliconflow/e
     connection: 'option',
 });
 export const CONNECTION_MINIMAX_ENDPOINT = setting('connection/minimax/endpoint', {
-    label: text`Region`,
+    label: text`Endpoint`,
     control: choice([
-        option('global', text`Global`),
-        option('cn', text`China`),
+        option('global', text`Global (minimax.io)`),
+        option('cn', text`China (minimaxi.com)`),
     ]),
     tags: ['connection', 'service'],
     backends: ['minimax'],
@@ -235,7 +235,7 @@ export const CONNECTION_NANOGPT_PROVIDER = setting('connection/nanogpt/provider'
     connection: 'option',
 });
 export const CONNECTION_NANOGPT_PAYG_OVERRIDE = setting('connection/nanogpt/payg_override', {
-    label: text`Pay as you go`,
+    label: text`Use pay-as-you-go billing`,
     control: toggle(),
     tags: ['connection', 'service'],
     backends: ['nanogpt'],
@@ -244,10 +244,10 @@ export const CONNECTION_NANOGPT_PAYG_OVERRIDE = setting('connection/nanogpt/payg
     connection: 'option',
 });
 export const CONNECTION_POLLINATIONS_ENDPOINT = setting('connection/pollinations/endpoint', {
-    label: text`Access`,
+    label: text`Endpoint`,
     control: choice([
-        option('anonymous', text`Anonymous`),
-        option('authenticated', text`With an API key`),
+        option('anonymous', text`Anonymous (No Key)`),
+        option('authenticated', text`Authenticated (API Key)`),
     ]),
     tags: ['connection', 'service'],
     backends: ['pollinations'],
@@ -255,7 +255,7 @@ export const CONNECTION_POLLINATIONS_ENDPOINT = setting('connection/pollinations
     connection: 'option',
 });
 export const CONNECTION_OPENAI_COMPATIBLE_INCLUDE_BODY = setting('connection/openai_compatible/include_body', {
-    label: text`Extra request fields`,
+    label: text`Include Body Parameters`,
     control: code('yaml'),
     tags: ['connection', 'service'],
     backends: ['openai_compatible'],
@@ -263,7 +263,7 @@ export const CONNECTION_OPENAI_COMPATIBLE_INCLUDE_BODY = setting('connection/ope
     connection: 'option',
 });
 export const CONNECTION_OPENAI_COMPATIBLE_EXCLUDE_BODY = setting('connection/openai_compatible/exclude_body', {
-    label: text`Removed request fields`,
+    label: text`Exclude Body Parameters`,
     control: code('yaml'),
     tags: ['connection', 'service'],
     backends: ['openai_compatible'],
@@ -271,7 +271,7 @@ export const CONNECTION_OPENAI_COMPATIBLE_EXCLUDE_BODY = setting('connection/ope
     connection: 'option',
 });
 export const CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS = setting('connection/openai_compatible/include_headers', {
-    label: text`Extra request headers`,
+    label: text`Include Request Headers`,
     control: code('yaml'),
     tags: ['connection', 'service'],
     backends: ['openai_compatible'],
@@ -279,10 +279,10 @@ export const CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS = setting('connection/
     connection: 'option',
 });
 export const CONNECTION_VERTEXAI_AUTH_MODE = setting('connection/vertexai/auth_mode', {
-    label: text`Sign-in`,
+    label: text`Authentication Mode`,
     control: choice([
-        option('express', text`Express mode, with an API key`),
-        option('full', text`Service account`),
+        option('express', text`Express Mode (API Key)`),
+        option('full', text`Full Version (Service Account)`),
     ]),
     tags: ['connection', 'service'],
     links: [
@@ -305,7 +305,7 @@ export const CONNECTION_VERTEXAI_REGION = setting('connection/vertexai/region', 
     connection: 'option',
 });
 export const CONNECTION_VERTEXAI_EXPRESS_PROJECT_ID = setting('connection/vertexai/express_project_id', {
-    label: text`Project`,
+    label: text`Project ID`,
     control: line(),
     tags: ['connection', 'service'],
     backends: ['vertexai'],
@@ -313,10 +313,10 @@ export const CONNECTION_VERTEXAI_EXPRESS_PROJECT_ID = setting('connection/vertex
     connection: 'option',
 });
 export const CONNECTION_ZAI_ENDPOINT = setting('connection/zai/endpoint', {
-    label: text`Plan`,
+    label: text`Endpoint`,
     control: choice([
-        option('common', text`General`),
-        option('coding', text`Coding`),
+        option('common', text`Common API`),
+        option('coding', text`Coding API`),
     ]),
     tags: ['connection', 'service'],
     backends: ['zai'],
@@ -324,7 +324,7 @@ export const CONNECTION_ZAI_ENDPOINT = setting('connection/zai/endpoint', {
     connection: 'option',
 });
 export const CONNECTION_WORKERS_AI_ACCOUNT_ID = setting('connection/workers_ai/account_id', {
-    label: text`Account`,
+    label: text`Account ID`,
     control: line(),
     tags: ['connection', 'service'],
     links: [
@@ -335,7 +335,7 @@ export const CONNECTION_WORKERS_AI_ACCOUNT_ID = setting('connection/workers_ai/a
     connection: 'option',
 });
 export const CONNECTION_AZURE_OPENAI_DEPLOYMENT_NAME = setting('connection/azure_openai/deployment_name', {
-    label: text`Deployment`,
+    label: text`Deployment Name`,
     control: line(),
     tags: ['connection', 'service'],
     backends: ['azure_openai'],
@@ -343,7 +343,7 @@ export const CONNECTION_AZURE_OPENAI_DEPLOYMENT_NAME = setting('connection/azure
     connection: 'option',
 });
 export const CONNECTION_AZURE_OPENAI_API_VERSION = setting('connection/azure_openai/api_version', {
-    label: text`API version`,
+    label: text`API Version`,
     control: line(),
     tags: ['connection', 'service'],
     backends: ['azure_openai'],
@@ -360,7 +360,7 @@ export const CONNECTION_HORDE_MODELS = setting('connection/horde/models', {
     connection: 'option',
 });
 export const CONNECTION_HORDE_AUTO_ADJUST_RESPONSE_LENGTH = setting('connection/horde/auto_adjust_response_length', {
-    label: text`Fit the response length to the workers`,
+    label: text`Adjust response length to worker capabilities`,
     control: toggle(),
     tags: ['connection', 'service'],
     backends: ['horde'],
@@ -368,7 +368,7 @@ export const CONNECTION_HORDE_AUTO_ADJUST_RESPONSE_LENGTH = setting('connection/
     connection: 'option',
 });
 export const CONNECTION_HORDE_AUTO_ADJUST_CONTEXT_LENGTH = setting('connection/horde/auto_adjust_context_length', {
-    label: text`Fit the context length to the workers`,
+    label: text`Adjust context size to worker capabilities`,
     control: toggle(),
     tags: ['connection', 'service'],
     backends: ['horde'],
@@ -384,33 +384,33 @@ export const CONNECTION_HORDE_TRUSTED_WORKERS_ONLY = setting('connection/horde/t
     connection: 'option',
 });
 export const CHAT_GROUP_MODELS = setting('chat/group_models', {
-    label: text`Group models by vendor`,
+    label: text`Group by vendors`,
     control: toggle(),
     tags: ['connection', 'model-list'],
     mode: 'chat',
     default: false,
 });
 export const CHAT_SORT_MODELS = setting('chat/sort_models', {
-    label: text`Sort models`,
+    label: text`Model Sorting`,
     control: choice([
         option('alphabetically', text`Alphabetically`),
-        option('pricing.prompt', text`Cheapest prompts`),
-        option('pricing.completion', text`Cheapest replies`),
-        option('context_length', text`Context size`),
+        option('pricing.prompt', text`Prompt Price (cheapest)`),
+        option('pricing.completion', text`Completion Price (cheapest)`),
+        option('context_length', text`Context Size`),
     ]),
     tags: ['connection', 'model-list'],
     mode: 'chat',
     default: 'alphabetically',
 });
 export const CHAT_SHOW_EXTERNAL_MODELS = setting('chat/show_external_models', {
-    label: text`Show models from other services`,
+    label: text`Show "External" models (provided by API)`,
     control: toggle(),
     tags: ['connection', 'model-list'],
     mode: 'chat',
     default: false,
 });
 export const AMOUNT_GEN = setting('amount_gen', {
-    label: text`Response length`,
+    label: text`Response`,
     control: range(16, 2048, 1, 'response'),
     tags: ['response', 'length'],
     mode: 'text',
@@ -418,7 +418,7 @@ export const AMOUNT_GEN = setting('amount_gen', {
     default: 80,
 });
 export const TEXT_STREAMING = setting('text/streaming', {
-    label: text`Stream the reply`,
+    label: text`Streaming`,
     control: toggle(),
     tags: ['response', 'streaming'],
     backends: ['openrouter', 'mancer', 'togetherai', 'infermaticai', 'ollama', 'vllm', 'aphrodite', 'dreamgen', 'tabby', 'llamacpp', 'text_generation_webui', 'featherless', 'huggingface', 'openai_compatible', 'koboldcpp'],
@@ -426,7 +426,7 @@ export const TEXT_STREAMING = setting('text/streaming', {
     default: false,
 });
 export const KOBOLD_STREAMING = setting('kobold/streaming', {
-    label: text`Stream the reply`,
+    label: text`Streaming`,
     control: toggle(),
     tags: ['response', 'streaming'],
     backends: ['kobold'],
@@ -434,7 +434,7 @@ export const KOBOLD_STREAMING = setting('kobold/streaming', {
     default: false,
 });
 export const NOVEL_STREAMING = setting('novel/streaming', {
-    label: text`Stream the reply`,
+    label: text`Streaming`,
     control: toggle(),
     tags: ['response', 'streaming'],
     backends: ['novel'],
@@ -442,7 +442,7 @@ export const NOVEL_STREAMING = setting('novel/streaming', {
     default: false,
 });
 export const MAX_CONTEXT = setting('max_context', {
-    label: text`Context size`,
+    label: text`Context`,
     control: range(512, 8192, 64, 'context'),
     tags: ['response', 'length'],
     mode: 'text',
@@ -450,7 +450,7 @@ export const MAX_CONTEXT = setting('max_context', {
     default: 2048,
 });
 export const MAX_CONTEXT_UNLOCKED = setting('max_context_unlocked', {
-    label: text`Allow a larger context`,
+    label: text`Unlocked`,
     control: toggle(),
     tags: ['response', 'length'],
     mode: 'text',
@@ -458,7 +458,7 @@ export const MAX_CONTEXT_UNLOCKED = setting('max_context_unlocked', {
     default: false,
 });
 export const CHAT_MAX_CONTEXT_UNLOCKED = setting('chat/max_context_unlocked', {
-    label: text`Allow a larger context`,
+    label: text`Unlocked Context Size`,
     control: toggle(),
     tags: ['response', 'length'],
     mode: 'chat',
@@ -466,7 +466,7 @@ export const CHAT_MAX_CONTEXT_UNLOCKED = setting('chat/max_context_unlocked', {
     default: false,
 });
 export const CHAT_OPENAI_MAX_CONTEXT = setting('chat/openai_max_context', {
-    label: text`Context size`,
+    label: text`Context Size`,
     control: range(512, 4095, 1),
     tags: ['response', 'length'],
     mode: 'chat',
@@ -474,7 +474,7 @@ export const CHAT_OPENAI_MAX_CONTEXT = setting('chat/openai_max_context', {
     default: 4095,
 });
 export const CHAT_OPENAI_MAX_TOKENS = setting('chat/openai_max_tokens', {
-    label: text`Response length`,
+    label: text`Max Response Length`,
     control: number(1, 128000),
     tags: ['response', 'length'],
     mode: 'chat',
@@ -482,7 +482,7 @@ export const CHAT_OPENAI_MAX_TOKENS = setting('chat/openai_max_tokens', {
     default: 300,
 });
 export const CHAT_N = setting('chat/n', {
-    label: text`Replies per request`,
+    label: text`Multiple swipes per generation`,
     control: number(1),
     tags: ['response', 'request'],
     backends: ['openai', 'aimlapi', 'xai', 'moonshot', 'azure_openai', 'openai_compatible'],
@@ -491,7 +491,7 @@ export const CHAT_N = setting('chat/n', {
     default: 1,
 });
 export const CHAT_STREAM_OPENAI = setting('chat/stream_openai', {
-    label: text`Stream the reply`,
+    label: text`Streaming`,
     control: toggle(),
     tags: ['response', 'streaming'],
     mode: 'chat',
@@ -508,7 +508,7 @@ export const CHAT_TEMPERATURE = setting('chat/temperature', {
     default: 1,
 });
 export const CHAT_FREQUENCY_PENALTY = setting('chat/frequency_penalty', {
-    label: text`Frequency penalty`,
+    label: text`Frequency Penalty`,
     control: range(-2, 2, 0.01),
     tags: ['response', 'sampling'],
     backends: ['openai', 'openrouter', 'mistralai', 'cohere', 'perplexity', 'groq', 'chutes', 'siliconflow', 'electronhub', 'nanogpt', 'deepseek', 'aimlapi', 'xai', 'pollinations', 'moonshot', 'fireworks', 'cometapi', 'workers_ai', 'azure_openai', 'openai_compatible'],
@@ -517,7 +517,7 @@ export const CHAT_FREQUENCY_PENALTY = setting('chat/frequency_penalty', {
     default: 0,
 });
 export const CHAT_PRESENCE_PENALTY = setting('chat/presence_penalty', {
-    label: text`Presence penalty`,
+    label: text`Presence Penalty`,
     control: range(-2, 2, 0.01),
     tags: ['response', 'sampling'],
     backends: ['openai', 'openrouter', 'mistralai', 'cohere', 'perplexity', 'groq', 'chutes', 'siliconflow', 'electronhub', 'nanogpt', 'deepseek', 'aimlapi', 'xai', 'pollinations', 'moonshot', 'fireworks', 'cometapi', 'workers_ai', 'azure_openai', 'openai_compatible'],
@@ -544,7 +544,7 @@ export const CHAT_TOP_P = setting('chat/top_p', {
     default: 1,
 });
 export const CHAT_REPETITION_PENALTY = setting('chat/repetition_penalty', {
-    label: text`Repetition penalty`,
+    label: text`Repetition Penalty`,
     control: range(1, 2, 0.01),
     tags: ['response', 'sampling'],
     backends: ['openrouter', 'chutes', 'nanogpt', 'workers_ai'],
@@ -571,7 +571,7 @@ export const CHAT_TOP_A = setting('chat/top_a', {
     default: 0,
 });
 export const CHAT_IMPERSONATION_PROMPT = setting('chat/impersonation_prompt', {
-    label: text`Impersonation`,
+    label: text`Impersonation prompt`,
     control: prompt(),
     tags: ['prompts', 'utility-prompts'],
     mode: 'chat',
@@ -579,7 +579,7 @@ export const CHAT_IMPERSONATION_PROMPT = setting('chat/impersonation_prompt', {
     default: '[Write your next reply from the point of view of {{user}}, using the chat history so far as a guideline for the writing style of {{user}}. Don\'t write as {{char}} or system. Don\'t describe actions of {{char}}.]',
 });
 export const CHAT_GROUP_NUDGE_PROMPT = setting('chat/group_nudge_prompt', {
-    label: text`Group nudge`,
+    label: text`Group Nudge prompt template`,
     control: prompt(),
     tags: ['prompts', 'utility-prompts'],
     mode: 'chat',
@@ -587,7 +587,7 @@ export const CHAT_GROUP_NUDGE_PROMPT = setting('chat/group_nudge_prompt', {
     default: '[Write the next reply only as {{char}}.]',
 });
 export const CHAT_NEW_GROUP_CHAT_PROMPT = setting('chat/new_group_chat_prompt', {
-    label: text`New group chat`,
+    label: text`New Group Chat`,
     control: prompt(),
     tags: ['prompts', 'utility-prompts'],
     mode: 'chat',
@@ -603,7 +603,7 @@ export const CHAT_CONTINUE_NUDGE_PROMPT = setting('chat/continue_nudge_prompt', 
     default: '[Continue your last message without repeating its original content.]',
 });
 export const CHAT_SEND_IF_EMPTY = setting('chat/send_if_empty', {
-    label: text`Empty message`,
+    label: text`Replace empty message`,
     control: prompt(),
     tags: ['prompts', 'utility-prompts'],
     mode: 'chat',
@@ -620,12 +620,12 @@ export const CHAT_SEED = setting('chat/seed', {
     default: -1,
 });
 export const CHAT_NAMES_BEHAVIOR = setting('chat/names_behavior', {
-    label: text`Character names`,
+    label: text`Character Names Behavior`,
     control: choice([
         option('none', text`None`, text`Never adds names. Groups may suffer.`),
-        option('default', text`Groups and past personas`, text`Adds names in groups and for past personas.`),
-        option('completion', text`In the message data`, text`Sends names apart from the text. Only Latin letters, digits and underscores.`),
-        option('content', text`In the message text`, text`Starts each message with its sender’s name.`),
+        option('default', text`Default`, text`Adds names in groups and for past personas.`),
+        option('completion', text`Completion Object`, text`Sends names apart from the text. Only Latin letters, digits and underscores.`),
+        option('content', text`Message Content`, text`Starts each message with its sender’s name.`),
     ]),
     tags: ['response', 'request'],
     mode: 'chat',
@@ -633,12 +633,12 @@ export const CHAT_NAMES_BEHAVIOR = setting('chat/names_behavior', {
     default: 'default',
 });
 export const CHAT_CONTINUE_POSTFIX = setting('chat/continue_postfix', {
-    label: text`Continue with`,
+    label: text`Continue Postfix`,
     control: choice([
-        option('', text`Nothing`),
-        option(' ', text`A space`),
-        option('\n', text`A new line`),
-        option('\n\n', text`An empty line`),
+        option('', text`None`),
+        option(' ', text`Space`),
+        option('\n', text`Newline`),
+        option('\n\n', text`Double Newline`),
     ]),
     tags: ['response', 'request'],
     mode: 'chat',
@@ -646,7 +646,7 @@ export const CHAT_CONTINUE_POSTFIX = setting('chat/continue_postfix', {
     default: ' ',
 });
 export const CHAT_CONTINUE_PREFILL = setting('chat/continue_prefill', {
-    label: text`Continue as the character`,
+    label: text`Continue prefill`,
     control: toggle(),
     tags: ['response', 'request'],
     mode: 'chat',
@@ -654,7 +654,7 @@ export const CHAT_CONTINUE_PREFILL = setting('chat/continue_prefill', {
     default: false,
 });
 export const CHAT_SQUASH_SYSTEM_MESSAGES = setting('chat/squash_system_messages', {
-    label: text`Merge system messages`,
+    label: text`Squash system messages`,
     control: toggle(),
     tags: ['response', 'request'],
     mode: 'chat',
@@ -662,7 +662,7 @@ export const CHAT_SQUASH_SYSTEM_MESSAGES = setting('chat/squash_system_messages'
     default: false,
 });
 export const CHAT_USE_SYSPROMPT = setting('chat/use_sysprompt', {
-    label: text`Send the system prompt`,
+    label: text`Use system prompt`,
     control: toggle(),
     tags: ['prompts', 'system-prompt'],
     backends: ['claude', 'google_ai_studio', 'vertexai'],
@@ -671,7 +671,7 @@ export const CHAT_USE_SYSPROMPT = setting('chat/use_sysprompt', {
     default: false,
 });
 export const CHAT_ENABLE_WEB_SEARCH = setting('chat/enable_web_search', {
-    label: text`Web search`,
+    label: text`Enable web search`,
     control: toggle(),
     tags: ['response', 'tools'],
     backends: ['claude', 'openrouter', 'chutes', 'electronhub', 'nanogpt', 'aimlapi', 'google_ai_studio', 'vertexai'],
@@ -680,7 +680,7 @@ export const CHAT_ENABLE_WEB_SEARCH = setting('chat/enable_web_search', {
     default: false,
 });
 export const CHAT_FUNCTION_CALLING = setting('chat/function_calling', {
-    label: text`Tools`,
+    label: text`Enable function calling`,
     control: toggle(),
     tags: ['response', 'tools'],
     backends: ['openai', 'claude', 'openrouter', 'ai21', 'mistralai', 'cohere', 'groq', 'chutes', 'siliconflow', 'minimax', 'electronhub', 'nanogpt', 'deepseek', 'aimlapi', 'xai', 'pollinations', 'moonshot', 'fireworks', 'cometapi', 'google_ai_studio', 'vertexai', 'zai', 'workers_ai', 'azure_openai', 'openai_compatible'],
@@ -689,7 +689,7 @@ export const CHAT_FUNCTION_CALLING = setting('chat/function_calling', {
     default: false,
 });
 export const CHAT_TOOL_CALL_RECURSE_LIMIT = setting('chat/tool_call_recurse_limit', {
-    label: text`Tool calls per reply`,
+    label: text`Tool Call Recurse Limit`,
     control: range(1, 50, 1),
     tags: ['response', 'tools'],
     backends: ['openai', 'claude', 'openrouter', 'ai21', 'mistralai', 'cohere', 'groq', 'chutes', 'siliconflow', 'minimax', 'electronhub', 'nanogpt', 'deepseek', 'aimlapi', 'xai', 'pollinations', 'moonshot', 'fireworks', 'cometapi', 'google_ai_studio', 'vertexai', 'zai', 'workers_ai', 'azure_openai', 'openai_compatible'],
@@ -697,11 +697,11 @@ export const CHAT_TOOL_CALL_RECURSE_LIMIT = setting('chat/tool_call_recurse_limi
     default: 5,
 });
 export const CHAT_TOOL_REASONING_MODE = setting('chat/tool_reasoning_mode', {
-    label: text`Reasoning with tools`,
+    label: text`Interleaved Thinking`,
     control: choice([
-        option('disabled', text`Don’t send`),
-        option('since_last_user', text`Since your last message`),
-        option('active_chain', text`During a chain of tool calls`),
+        option('disabled', text`Disabled`),
+        option('since_last_user', text`Since Last User Message`),
+        option('active_chain', text`Active Tool Chain`),
     ]),
     tags: ['response', 'tools'],
     backends: ['openrouter', 'openai_compatible'],
@@ -710,7 +710,7 @@ export const CHAT_TOOL_REASONING_MODE = setting('chat/tool_reasoning_mode', {
     default: 'disabled',
 });
 export const CHAT_MEDIA_INLINING = setting('chat/media_inlining', {
-    label: text`Send attached media`,
+    label: text`Send inline media`,
     control: toggle(),
     tags: ['response', 'media'],
     backends: ['openai', 'claude', 'openrouter', 'mistralai', 'cohere', 'chutes', 'siliconflow', 'electronhub', 'nanogpt', 'aimlapi', 'xai', 'pollinations', 'moonshot', 'cometapi', 'google_ai_studio', 'vertexai', 'zai', 'workers_ai', 'azure_openai', 'openai_compatible'],
@@ -719,9 +719,9 @@ export const CHAT_MEDIA_INLINING = setting('chat/media_inlining', {
     default: true,
 });
 export const CHAT_INLINE_IMAGE_QUALITY = setting('chat/inline_image_quality', {
-    label: text`Image quality`,
+    label: text`Inline Image Quality`,
     control: choice([
-        option('auto', text`Automatic`),
+        option('auto', text`Auto`),
         option('low', text`Low`),
         option('high', text`High`),
     ]),
@@ -731,7 +731,7 @@ export const CHAT_INLINE_IMAGE_QUALITY = setting('chat/inline_image_quality', {
     default: 'auto',
 });
 export const CHAT_REQUEST_IMAGES = setting('chat/request_images', {
-    label: text`Ask for images`,
+    label: text`Request inline images`,
     control: toggle(),
     tags: ['response', 'media'],
     backends: ['google_ai_studio', 'vertexai'],
@@ -740,9 +740,9 @@ export const CHAT_REQUEST_IMAGES = setting('chat/request_images', {
     default: false,
 });
 export const CHAT_REQUEST_IMAGE_RESOLUTION = setting('chat/request_image_resolution', {
-    label: text`Image resolution`,
+    label: text`Resolution`,
     control: choice([
-        option('', text`Automatic`),
+        option('', text`Auto`),
         option('1K', text`1K`),
         option('2K', text`2K`),
         option('4K', text`4K`),
@@ -753,9 +753,9 @@ export const CHAT_REQUEST_IMAGE_RESOLUTION = setting('chat/request_image_resolut
     default: '',
 });
 export const CHAT_REQUEST_IMAGE_ASPECT_RATIO = setting('chat/request_image_aspect_ratio', {
-    label: text`Image shape`,
+    label: text`Aspect Ratio`,
     control: choice([
-        option('', text`Automatic`),
+        option('', text`Auto`),
         option('1:1', text`1:1`),
         option('9:16', text`9:16`),
         option('16:9', text`16:9`),
@@ -773,7 +773,7 @@ export const CHAT_REQUEST_IMAGE_ASPECT_RATIO = setting('chat/request_image_aspec
     default: '',
 });
 export const CHAT_SHOW_THOUGHTS = setting('chat/show_thoughts', {
-    label: text`Ask for reasoning`,
+    label: text`Request model reasoning`,
     control: toggle(),
     tags: ['response', 'reasoning'],
     backends: ['claude', 'openrouter', 'mistralai', 'chutes', 'electronhub', 'nanogpt', 'deepseek', 'aimlapi', 'xai', 'pollinations', 'moonshot', 'fireworks', 'cometapi', 'google_ai_studio', 'vertexai', 'zai', 'workers_ai', 'azure_openai', 'openai_compatible'],
@@ -782,9 +782,9 @@ export const CHAT_SHOW_THOUGHTS = setting('chat/show_thoughts', {
     default: true,
 });
 export const CHAT_REASONING_EFFORT = setting('chat/reasoning_effort', {
-    label: text`Reasoning effort`,
+    label: text`Reasoning Effort`,
     control: choice([
-        option('auto', text`Automatic`),
+        option('auto', text`Auto`),
         // Backends whose request can turn reasoning off for at least some models (src/chat-completion-generation-data.js
         // `getReasoningEffort` and the senders in src/endpoints/backends/chat-completions.js); the others get `min`.
         option('off', text`Off`, text`Models that always reason use their lowest effort.`, {
@@ -803,9 +803,9 @@ export const CHAT_REASONING_EFFORT = setting('chat/reasoning_effort', {
     default: 'auto',
 });
 export const CHAT_VERBOSITY = setting('chat/verbosity', {
-    label: text`Reply detail`,
+    label: text`Verbosity`,
     control: choice([
-        option('auto', text`Automatic`),
+        option('auto', text`Auto`),
         option('low', text`Low`),
         option('medium', text`Medium`),
         option('high', text`High`),
@@ -816,7 +816,7 @@ export const CHAT_VERBOSITY = setting('chat/verbosity', {
     default: 'auto',
 });
 export const CHAT_ASSISTANT_IMPERSONATION = setting('chat/assistant_impersonation', {
-    label: text`Start your impersonated message with`,
+    label: text`Assistant Impersonation Prefill`,
     control: prompt(),
     tags: ['prompts', 'prompt-list'],
     backends: ['claude'],
@@ -824,7 +824,7 @@ export const CHAT_ASSISTANT_IMPERSONATION = setting('chat/assistant_impersonatio
     default: '',
 });
 export const TEXT_N = setting('text/n', {
-    label: text`Replies per request`,
+    label: text`Multiple swipes per generation`,
     control: number(1),
     tags: ['response', 'request'],
     backends: ['mancer', 'infermaticai', 'vllm', 'aphrodite', 'tabby', 'llamacpp'],
@@ -885,7 +885,7 @@ export const TEXT_TOP_A = setting('text/top_a', {
     default: 0,
 });
 export const TEXT_TFS = setting('text/tfs', {
-    label: text`Tail-free sampling`,
+    label: text`Tail Free Sampling`,
     control: range(0, 1, 0.001),
     tags: ['response', 'sampling'],
     backends: ['openrouter', 'mancer', 'togetherai', 'infermaticai', 'ollama', 'vllm', 'aphrodite', 'dreamgen', 'tabby', 'text_generation_webui', 'featherless', 'huggingface', 'koboldcpp'],
@@ -894,7 +894,7 @@ export const TEXT_TFS = setting('text/tfs', {
     default: 1,
 });
 export const TEXT_EPSILON_CUTOFF = setting('text/epsilon_cutoff', {
-    label: text`Epsilon cutoff`,
+    label: text`Epsilon Cutoff`,
     control: range(0, 9, 0.01),
     tags: ['response', 'sampling'],
     backends: ['mancer', 'aphrodite', 'text_generation_webui'],
@@ -903,7 +903,7 @@ export const TEXT_EPSILON_CUTOFF = setting('text/epsilon_cutoff', {
     default: 0,
 });
 export const TEXT_NSIGMA = setting('text/nsigma', {
-    label: text`Top N sigma`,
+    label: text`Top nsigma`,
     control: range(0, 5, 0.01),
     tags: ['response', 'sampling'],
     backends: ['aphrodite', 'llamacpp', 'text_generation_webui', 'koboldcpp'],
@@ -912,7 +912,7 @@ export const TEXT_NSIGMA = setting('text/nsigma', {
     default: 0,
 });
 export const TEXT_MIN_KEEP = setting('text/min_keep', {
-    label: text`Keep at least`,
+    label: text`Min Keep`,
     control: range(0, 50, 1),
     tags: ['response', 'sampling'],
     backends: ['llamacpp'],
@@ -922,7 +922,7 @@ export const TEXT_MIN_KEEP = setting('text/min_keep', {
     default: 0,
 });
 export const TEXT_ETA_CUTOFF = setting('text/eta_cutoff', {
-    label: text`Eta cutoff`,
+    label: text`Eta Cutoff`,
     control: range(0, 20, 0.01),
     tags: ['response', 'sampling'],
     backends: ['mancer', 'aphrodite', 'text_generation_webui'],
@@ -931,7 +931,7 @@ export const TEXT_ETA_CUTOFF = setting('text/eta_cutoff', {
     default: 0,
 });
 export const TEXT_REP_PEN = setting('text/rep_pen', {
-    label: text`Repetition penalty`,
+    label: text`Repetition Penalty`,
     control: range(1, 3, 0.01),
     tags: ['response', 'sampling'],
     backends: ['openrouter', 'mancer', 'togetherai', 'infermaticai', 'ollama', 'vllm', 'aphrodite', 'dreamgen', 'tabby', 'llamacpp', 'text_generation_webui', 'featherless', 'huggingface', 'koboldcpp'],
@@ -940,7 +940,7 @@ export const TEXT_REP_PEN = setting('text/rep_pen', {
     default: 1.2,
 });
 export const TEXT_REP_PEN_RANGE = setting('text/rep_pen_range', {
-    label: text`Repetition penalty range`,
+    label: text`Repetition Penalty Range`,
     control: range(-1, 8192, 1, 'context'),
     tags: ['response', 'sampling'],
     backends: ['ollama', 'tabby', 'llamacpp', 'text_generation_webui', 'koboldcpp'],
@@ -950,7 +950,7 @@ export const TEXT_REP_PEN_RANGE = setting('text/rep_pen_range', {
     default: 0,
 });
 export const TEXT_REP_PEN_SLOPE = setting('text/rep_pen_slope', {
-    label: text`Repetition penalty slope`,
+    label: text`Repetition Penalty Slope`,
     control: range(0, 10, 0.01),
     tags: ['response', 'sampling'],
     backends: ['koboldcpp'],
@@ -959,7 +959,7 @@ export const TEXT_REP_PEN_SLOPE = setting('text/rep_pen_slope', {
     default: 1,
 });
 export const TEXT_REP_PEN_DECAY = setting('text/rep_pen_decay', {
-    label: text`Repetition penalty decay`,
+    label: text`Repetition Penalty Decay`,
     control: range(-1, 8192, 1, 'context'),
     tags: ['response', 'sampling'],
     backends: ['tabby'],
@@ -968,7 +968,7 @@ export const TEXT_REP_PEN_DECAY = setting('text/rep_pen_decay', {
     default: 0,
 });
 export const TEXT_ENCODER_REP_PEN = setting('text/encoder_rep_pen', {
-    label: text`Encoder repetition penalty`,
+    label: text`Encoder Repetition Penalty`,
     control: range(0.8, 1.5, 0.01),
     tags: ['response', 'sampling'],
     backends: ['text_generation_webui'],
@@ -977,7 +977,7 @@ export const TEXT_ENCODER_REP_PEN = setting('text/encoder_rep_pen', {
     default: 1,
 });
 export const TEXT_FREQ_PEN = setting('text/freq_pen', {
-    label: text`Frequency penalty`,
+    label: text`Frequency Penalty`,
     control: range(-2, 2, 0.01),
     tags: ['response', 'sampling'],
     mode: 'text',
@@ -985,7 +985,7 @@ export const TEXT_FREQ_PEN = setting('text/freq_pen', {
     default: 0,
 });
 export const TEXT_PRESENCE_PEN = setting('text/presence_pen', {
-    label: text`Presence penalty`,
+    label: text`Presence Penalty`,
     control: range(-2, 2, 0.01),
     tags: ['response', 'sampling'],
     mode: 'text',
@@ -993,7 +993,7 @@ export const TEXT_PRESENCE_PEN = setting('text/presence_pen', {
     default: 0,
 });
 export const TEXT_NO_REPEAT_NGRAM_SIZE = setting('text/no_repeat_ngram_size', {
-    label: text`Never repeat phrases of`,
+    label: text`No Repeat Ngram Size`,
     control: range(0, 20, 1),
     tags: ['response', 'sampling'],
     backends: ['aphrodite', 'text_generation_webui'],
@@ -1011,7 +1011,7 @@ export const TEXT_SKEW = setting('text/skew', {
     default: 0,
 });
 export const TEXT_MIN_LENGTH = setting('text/min_length', {
-    label: text`Minimum response length`,
+    label: text`Min Length`,
     control: range(0, 2000, 1),
     tags: ['response', 'sampling'],
     backends: ['mancer', 'infermaticai', 'aphrodite', 'dreamgen', 'tabby', 'text_generation_webui'],
@@ -1020,7 +1020,7 @@ export const TEXT_MIN_LENGTH = setting('text/min_length', {
     default: 0,
 });
 export const TEXT_MAX_TOKENS_SECOND = setting('text/max_tokens_second', {
-    label: text`Speed limit`,
+    label: text`Max Tokens Second`,
     control: range(0, 20, 1),
     tags: ['response', 'request'],
     backends: ['text_generation_webui'],
@@ -1047,7 +1047,7 @@ export const TEXT_ADAPTIVE_DECAY = setting('text/adaptive_decay', {
     default: 0.9,
 });
 export const TEXT_SMOOTHING_FACTOR = setting('text/smoothing_factor', {
-    label: text`Smoothing factor`,
+    label: text`Smoothing Factor`,
     control: range(0, 10, 0.01),
     tags: ['response', 'sampling', 'smoothing'],
     backends: ['mancer', 'aphrodite', 'tabby', 'text_generation_webui', 'koboldcpp'],
@@ -1056,7 +1056,7 @@ export const TEXT_SMOOTHING_FACTOR = setting('text/smoothing_factor', {
     default: 0,
 });
 export const TEXT_SMOOTHING_CURVE = setting('text/smoothing_curve', {
-    label: text`Smoothing curve`,
+    label: text`Smoothing Curve`,
     control: range(1, 10, 0.01),
     tags: ['response', 'sampling', 'smoothing'],
     backends: ['mancer', 'aphrodite', 'text_generation_webui', 'koboldcpp'],
@@ -1074,7 +1074,7 @@ export const TEXT_XTC_THRESHOLD = setting('text/xtc_threshold', {
     default: 0.1,
 });
 export const TEXT_XTC_PROBABILITY = setting('text/xtc_probability', {
-    label: text`Chance`,
+    label: text`Probability`,
     control: range(0, 1, 0.01),
     tags: ['response', 'sampling', 'xtc'],
     backends: ['mancer', 'aphrodite', 'tabby', 'llamacpp', 'text_generation_webui', 'koboldcpp'],
@@ -1101,7 +1101,7 @@ export const TEXT_DRY_BASE = setting('text/dry_base', {
     default: 1.75,
 });
 export const TEXT_DRY_ALLOWED_LENGTH = setting('text/dry_allowed_length', {
-    label: text`Allowed length`,
+    label: text`Allowed Length`,
     control: range(1, 20, 1),
     tags: ['response', 'sampling', 'dry'],
     backends: ['mancer', 'aphrodite', 'dreamgen', 'tabby', 'llamacpp', 'text_generation_webui', 'koboldcpp'],
@@ -1111,7 +1111,7 @@ export const TEXT_DRY_ALLOWED_LENGTH = setting('text/dry_allowed_length', {
     default: 2,
 });
 export const TEXT_DRY_PENALTY_LAST_N = setting('text/dry_penalty_last_n', {
-    label: text`Penalty range`,
+    label: text`Penalty Range`,
     control: range(0, 8192, 1, 'context'),
     tags: ['response', 'sampling', 'dry'],
     backends: ['aphrodite', 'tabby', 'llamacpp', 'koboldcpp'],
@@ -1121,7 +1121,7 @@ export const TEXT_DRY_PENALTY_LAST_N = setting('text/dry_penalty_last_n', {
     default: 0,
 });
 export const TEXT_DRY_SEQUENCE_BREAKERS = setting('text/dry_sequence_breakers', {
-    label: text`Sequence breakers`,
+    label: text`Sequence Breakers`,
     control: line(),
     tags: ['response', 'sampling', 'dry'],
     backends: ['mancer', 'aphrodite', 'dreamgen', 'tabby', 'llamacpp', 'text_generation_webui', 'koboldcpp'],
@@ -1130,7 +1130,7 @@ export const TEXT_DRY_SEQUENCE_BREAKERS = setting('text/dry_sequence_breakers', 
     default: '["\\n", ":", "\\"", "*"]',
 });
 export const TEXT_DYNATEMP = setting('text/dynatemp', {
-    label: text`Dynamic temperature`,
+    label: text`Dynamic Temperature`,
     control: toggle(),
     tags: ['response', 'sampling', 'dynamic-temperature'],
     backends: ['mancer', 'aphrodite', 'tabby', 'llamacpp', 'text_generation_webui', 'koboldcpp'],
@@ -1139,7 +1139,7 @@ export const TEXT_DYNATEMP = setting('text/dynatemp', {
     default: false,
 });
 export const TEXT_MIN_TEMP = setting('text/min_temp', {
-    label: text`Lowest temperature`,
+    label: text`Minimum Temp`,
     control: range(0, 5, 0.01),
     tags: ['response', 'sampling', 'dynamic-temperature'],
     backends: ['mancer', 'aphrodite', 'tabby', 'llamacpp', 'text_generation_webui', 'koboldcpp'],
@@ -1147,7 +1147,7 @@ export const TEXT_MIN_TEMP = setting('text/min_temp', {
     default: 0,
 });
 export const TEXT_MAX_TEMP = setting('text/max_temp', {
-    label: text`Highest temperature`,
+    label: text`Maximum Temp`,
     control: range(0, 5, 0.01),
     tags: ['response', 'sampling', 'dynamic-temperature'],
     backends: ['mancer', 'aphrodite', 'tabby', 'llamacpp', 'text_generation_webui', 'koboldcpp'],
@@ -1190,7 +1190,7 @@ export const TEXT_MIROSTAT_ETA = setting('text/mirostat_eta', {
     default: 0.1,
 });
 export const TEXT_GRAMMAR_STRING = setting('text/grammar_string', {
-    label: text`Grammar`,
+    label: text`Grammar String`,
     control: code('grammar'),
     tags: ['response', 'constraints'],
     backends: ['aphrodite', 'tabby', 'text_generation_webui'],
@@ -1199,7 +1199,7 @@ export const TEXT_GRAMMAR_STRING = setting('text/grammar_string', {
     default: '',
 });
 export const TEXT_JSON_SCHEMA = setting('text/json_schema', {
-    label: text`Reply shape`,
+    label: text`JSON Schema`,
     control: code('json'),
     tags: ['response', 'constraints'],
     backends: ['aphrodite', 'tabby', 'llamacpp'],
@@ -1208,14 +1208,14 @@ export const TEXT_JSON_SCHEMA = setting('text/json_schema', {
     default: null,
 });
 export const TEXT_JSON_SCHEMA_ALLOW_EMPTY = setting('text/json_schema_allow_empty', {
-    label: text`Allow an empty schema`,
+    label: text`Allow empty schema objects`,
     control: toggle(),
     tags: ['response', 'constraints'],
     mode: 'text',
     default: false,
 });
 export const TEXT_NUM_BEAMS = setting('text/num_beams', {
-    label: text`Beams`,
+    label: text`# of Beams`,
     control: range(1, 20, 1),
     tags: ['response', 'sampling', 'beam-search'],
     backends: ['text_generation_webui'],
@@ -1224,7 +1224,7 @@ export const TEXT_NUM_BEAMS = setting('text/num_beams', {
     default: 1,
 });
 export const TEXT_LENGTH_PENALTY = setting('text/length_penalty', {
-    label: text`Length penalty`,
+    label: text`Length Penalty`,
     control: range(-5, 5, 0.1),
     tags: ['response', 'sampling', 'beam-search'],
     backends: ['text_generation_webui'],
@@ -1233,7 +1233,7 @@ export const TEXT_LENGTH_PENALTY = setting('text/length_penalty', {
     default: 1,
 });
 export const TEXT_EARLY_STOPPING = setting('text/early_stopping', {
-    label: text`Stop early`,
+    label: text`Early Stopping`,
     control: toggle(),
     tags: ['response', 'sampling', 'beam-search'],
     backends: ['text_generation_webui'],
@@ -1242,7 +1242,7 @@ export const TEXT_EARLY_STOPPING = setting('text/early_stopping', {
     default: false,
 });
 export const TEXT_PENALTY_ALPHA = setting('text/penalty_alpha', {
-    label: text`Penalty alpha`,
+    label: text`Penalty Alpha`,
     control: range(0, 5, 0.05),
     tags: ['response', 'sampling', 'contrastive-search'],
     backends: ['text_generation_webui'],
@@ -1251,7 +1251,7 @@ export const TEXT_PENALTY_ALPHA = setting('text/penalty_alpha', {
     default: 0,
 });
 export const TEXT_DO_SAMPLE = setting('text/do_sample', {
-    label: text`Sample`,
+    label: text`Do Sample`,
     control: toggle(),
     tags: ['response', 'sampling'],
     backends: ['text_generation_webui'],
@@ -1260,7 +1260,7 @@ export const TEXT_DO_SAMPLE = setting('text/do_sample', {
     default: true,
 });
 export const TEXT_ADD_BOS_TOKEN = setting('text/add_bos_token', {
-    label: text`Add a start token`,
+    label: text`Add BOS Token`,
     control: toggle(),
     tags: ['response', 'request'],
     backends: ['tabby', 'text_generation_webui'],
@@ -1269,7 +1269,7 @@ export const TEXT_ADD_BOS_TOKEN = setting('text/add_bos_token', {
     default: true,
 });
 export const TEXT_BAN_EOS_TOKEN = setting('text/ban_eos_token', {
-    label: text`Ban the end token`,
+    label: text`Ban EOS Token`,
     control: toggle(),
     tags: ['response', 'request'],
     backends: ['dreamgen', 'tabby', 'llamacpp', 'text_generation_webui', 'koboldcpp'],
@@ -1278,7 +1278,7 @@ export const TEXT_BAN_EOS_TOKEN = setting('text/ban_eos_token', {
     default: false,
 });
 export const TEXT_IGNORE_EOS_TOKEN = setting('text/ignore_eos_token', {
-    label: text`Ignore the end token`,
+    label: text`Ignore EOS Token`,
     control: toggle(),
     tags: ['response', 'request'],
     backends: ['infermaticai', 'vllm', 'aphrodite'],
@@ -1286,7 +1286,7 @@ export const TEXT_IGNORE_EOS_TOKEN = setting('text/ignore_eos_token', {
     default: false,
 });
 export const TEXT_SKIP_SPECIAL_TOKENS = setting('text/skip_special_tokens', {
-    label: text`Leave out special tokens`,
+    label: text`Skip Special Tokens`,
     control: toggle(),
     tags: ['response', 'request'],
     backends: ['openrouter', 'mancer', 'togetherai', 'infermaticai', 'ollama', 'vllm', 'aphrodite', 'dreamgen', 'tabby', 'llamacpp', 'text_generation_webui', 'featherless', 'huggingface', 'koboldcpp'],
@@ -1294,7 +1294,7 @@ export const TEXT_SKIP_SPECIAL_TOKENS = setting('text/skip_special_tokens', {
     default: true,
 });
 export const TEXT_INCLUDE_REASONING = setting('text/include_reasoning', {
-    label: text`Ask for reasoning`,
+    label: text`Request Model Reasoning`,
     control: toggle(),
     tags: ['response', 'reasoning'],
     backends: ['openrouter'],
@@ -1302,7 +1302,7 @@ export const TEXT_INCLUDE_REASONING = setting('text/include_reasoning', {
     default: true,
 });
 export const TEXT_TEMPERATURE_LAST = setting('text/temperature_last', {
-    label: text`Apply temperature last`,
+    label: text`Temperature Last`,
     control: toggle(),
     tags: ['response', 'sampling'],
     backends: ['aphrodite', 'tabby', 'text_generation_webui'],
@@ -1311,7 +1311,7 @@ export const TEXT_TEMPERATURE_LAST = setting('text/temperature_last', {
     default: true,
 });
 export const TEXT_SPECULATIVE_NGRAM = setting('text/speculative_ngram', {
-    label: text`Speculative decoding without a draft model`,
+    label: text`Speculative Ngram`,
     control: toggle(),
     tags: ['response', 'request'],
     backends: ['tabby'],
@@ -1320,7 +1320,7 @@ export const TEXT_SPECULATIVE_NGRAM = setting('text/speculative_ngram', {
     default: false,
 });
 export const TEXT_SPACES_BETWEEN_SPECIAL_TOKENS = setting('text/spaces_between_special_tokens', {
-    label: text`Spaces between special tokens`,
+    label: text`Spaces Between Special Tokens`,
     control: toggle(),
     tags: ['response', 'request'],
     backends: ['infermaticai', 'vllm', 'aphrodite'],
@@ -1345,7 +1345,7 @@ export const TEXT_SEND_BANNED_TOKENS = setting('text/send_banned_tokens', {
     default: true,
 });
 export const TEXT_GLOBAL_BANNED_TOKENS = setting('text/global_banned_tokens', {
-    label: text`Banned tokens, all presets`,
+    label: text`Banned Tokens/Strings (Global list)`,
     control: code('tokens'),
     tags: ['response', 'constraints'],
     backends: ['openrouter', 'mancer', 'togetherai', 'infermaticai', 'ollama', 'vllm', 'aphrodite', 'dreamgen', 'tabby', 'llamacpp', 'text_generation_webui', 'featherless', 'huggingface', 'koboldcpp'],
@@ -1354,7 +1354,7 @@ export const TEXT_GLOBAL_BANNED_TOKENS = setting('text/global_banned_tokens', {
     default: '',
 });
 export const TEXT_BANNED_TOKENS = setting('text/banned_tokens', {
-    label: text`Banned tokens, this preset`,
+    label: text`Banned Tokens/Strings (Preset-specific list)`,
     control: code('tokens'),
     tags: ['response', 'constraints'],
     backends: ['openrouter', 'mancer', 'togetherai', 'infermaticai', 'ollama', 'vllm', 'aphrodite', 'dreamgen', 'tabby', 'llamacpp', 'text_generation_webui', 'featherless', 'huggingface', 'koboldcpp'],
@@ -1363,7 +1363,7 @@ export const TEXT_BANNED_TOKENS = setting('text/banned_tokens', {
     default: '',
 });
 export const TEXT_GUIDANCE_SCALE = setting('text/guidance_scale', {
-    label: text`Guidance scale`,
+    label: text`CFG Scale`,
     control: range(0.1, 4, 0.05),
     tags: ['response', 'guidance'],
     backends: ['tabby', 'text_generation_webui'],
@@ -1372,7 +1372,7 @@ export const TEXT_GUIDANCE_SCALE = setting('text/guidance_scale', {
     default: 1,
 });
 export const TEXT_NEGATIVE_PROMPT = setting('text/negative_prompt', {
-    label: text`Negative prompt`,
+    label: text`Negative Prompt`,
     control: prompt(),
     tags: ['response', 'guidance'],
     backends: ['tabby', 'text_generation_webui'],
@@ -1381,7 +1381,7 @@ export const TEXT_NEGATIVE_PROMPT = setting('text/negative_prompt', {
     default: '',
 });
 export const WORLD_INFO_DEPTH = setting('world_info/depth', {
-    label: text`Scan depth`,
+    label: text`Scan Depth`,
     control: number(0, 1000),
     tags: ['lorebooks', 'lorebook-scan'],
     unit: text`messages`,
@@ -1389,28 +1389,28 @@ export const WORLD_INFO_DEPTH = setting('world_info/depth', {
     default: 2,
 });
 export const WORLD_INFO_INCLUDE_NAMES = setting('world_info/include_names', {
-    label: text`Include names`,
+    label: text`Include Names`,
     control: toggle(),
     tags: ['lorebooks', 'lorebook-scan'],
     help: text`Each message is scanned with its sender’s name in front.`,
     default: true,
 });
 export const WORLD_INFO_CASE_SENSITIVE = setting('world_info/case_sensitive', {
-    label: text`Match case`,
+    label: text`Case Sensitive`,
     control: toggle(),
     tags: ['lorebooks', 'lorebook-scan'],
     help: text`“Rose” won’t match “rose”.`,
     default: false,
 });
 export const WORLD_INFO_MATCH_WHOLE_WORDS = setting('world_info/match_whole_words', {
-    label: text`Match whole words`,
+    label: text`Match Whole Words`,
     control: toggle(),
     tags: ['lorebooks', 'lorebook-scan'],
     help: text`“cat” won’t match “category”.`,
     default: false,
 });
 export const WORLD_INFO_USE_GROUP_SCORING = setting('world_info/use_group_scoring', {
-    label: text`Score groups`,
+    label: text`Use Group Scoring`,
     control: toggle(),
     tags: ['lorebooks', 'lorebook-scan'],
     help: text`In an inclusion group, only the entries with the most key matches can be picked.`,
@@ -1425,7 +1425,7 @@ export const WORLD_INFO_BUDGET = setting('world_info/budget', {
     default: 25,
 });
 export const WORLD_INFO_BUDGET_CAP = setting('world_info/budget_cap', {
-    label: text`Budget cap`,
+    label: text`Budget Cap`,
     control: number(0, 65536),
     tags: ['lorebooks', 'lorebook-budget'],
     unit: text`tokens`,
@@ -1433,32 +1433,32 @@ export const WORLD_INFO_BUDGET_CAP = setting('world_info/budget_cap', {
     default: 0,
 });
 export const WORLD_INFO_CHARACTER_STRATEGY = setting('world_info/character_strategy', {
-    label: text`Insertion order`,
+    label: text`Insertion Strategy`,
     control: choice([
-        option('evenly', text`Sorted evenly`),
-        option('character_first', text`Character lore first`),
-        option('global_first', text`Global lore first`),
+        option('evenly', text`Sorted Evenly`),
+        option('character_first', text`Character Lore First`),
+        option('global_first', text`Global Lore First`),
     ]),
     tags: ['lorebooks', 'lorebook-budget'],
     help: text`Chat and persona lorebooks always come first.`,
     default: 'character_first',
 });
 export const WORLD_INFO_OVERFLOW_ALERT = setting('world_info/overflow_alert', {
-    label: text`Alert on overflow`,
+    label: text`Alert On Overflow`,
     control: toggle(),
     tags: ['lorebooks', 'lorebook-budget'],
     help: text`Shows a notice when entries were left out of the budget.`,
     default: false,
 });
 export const WORLD_INFO_RECURSIVE = setting('world_info/recursive', {
-    label: text`Recursive scan`,
+    label: text`Recursive Scan`,
     control: toggle(),
     tags: ['lorebooks', 'lorebook-recursion'],
     help: text`The text of active entries is scanned for more keys.`,
     default: false,
 });
 export const WORLD_INFO_MAX_RECURSION_STEPS = setting('world_info/max_recursion_steps', {
-    label: text`Recursion steps`,
+    label: text`Max Recursion Steps`,
     control: number(0, 10),
     tags: ['lorebooks', 'lorebook-recursion'],
     help: text`0 for no limit, 1 for none, 2 for one round, and so on. Turns off minimum activations.`,
@@ -1466,7 +1466,7 @@ export const WORLD_INFO_MAX_RECURSION_STEPS = setting('world_info/max_recursion_
     excludes: 'world_info/min_activations',
 });
 export const WORLD_INFO_MIN_ACTIVATIONS = setting('world_info/min_activations', {
-    label: text`Minimum activations`,
+    label: text`Min Activations`,
     control: number(0, 100),
     tags: ['lorebooks', 'lorebook-recursion'],
     help: text`Scans older messages until this many entries activate or the budget is full. 0 turns it off. Turns off recursion.`,
@@ -1474,17 +1474,17 @@ export const WORLD_INFO_MIN_ACTIVATIONS = setting('world_info/min_activations', 
     excludes: 'world_info/max_recursion_steps',
 });
 export const WORLD_INFO_MIN_ACTIVATIONS_DEPTH_MAX = setting('world_info/min_activations_depth_max', {
-    label: text`Deepest scan for minimum activations`,
+    label: text`Max Depth`,
     control: number(0, 100),
     tags: ['lorebooks', 'lorebook-recursion'],
     unit: text`messages`,
-    help: text`0 for the whole chat.`,
+    help: text`0 for the whole history.`,
     default: 0,
 });
 // Entries `{ id, text, value }`: `text` is plain text or a JSON array of token ids, `value` its bias. A logit bias
 // preset is a preset containing only this setting; enable it to apply.
 export const CHAT_LOGIT_BIAS = setting('chat/logit_bias', {
-    label: text`Token bias`,
+    label: text`Logit Bias`,
     control: editor('logit-bias'),
     tags: ['response', 'logit-bias'],
     mode: 'chat',
@@ -1520,14 +1520,14 @@ export const PROMPT_LAYOUT = setting('prompt/layout', {
     ],
 });
 export const TEXT_SAMPLER_ORDER = setting('text/sampler_order', {
-    label: text`Sampler order`,
+    label: text`Sampler Order`,
     control: editor('sampler-order'),
     tags: ['response', 'sampler-order'],
     mode: 'text',
     default: [6, 0, 1, 3, 4, 2, 5],
 });
 export const TEXT_SAMPLER_PRIORITY = setting('text/sampler_priority', {
-    label: text`Sampler priority`,
+    label: text`Sampler Priority`,
     control: editor('sampler-order'),
     tags: ['response', 'sampler-order'],
     mode: 'text',
@@ -1556,7 +1556,7 @@ export const TEXT_SAMPLER_PRIORITY = setting('text/sampler_priority', {
     ],
 });
 export const TEXT_SAMPLERS = setting('text/samplers', {
-    label: text`Samplers`,
+    label: text`Samplers Order`,
     control: editor('sampler-order'),
     tags: ['response', 'sampler-order'],
     mode: 'text',
@@ -1575,7 +1575,7 @@ export const TEXT_SAMPLERS = setting('text/samplers', {
     ],
 });
 export const TEXT_SAMPLERS_PRIORITIES = setting('text/samplers_priorities', {
-    label: text`Sampler priorities`,
+    label: text`Sampler Priority`,
     control: editor('sampler-order'),
     tags: ['response', 'sampler-order'],
     mode: 'text',
@@ -1597,7 +1597,7 @@ export const TEXT_SAMPLERS_PRIORITIES = setting('text/samplers_priorities', {
     ],
 });
 export const TEXT_LOGIT_BIAS = setting('text/logit_bias', {
-    label: text`Token bias`,
+    label: text`Logit Bias`,
     control: editor('logit-bias'),
     tags: ['response', 'logit-bias'],
     mode: 'text',
@@ -1614,7 +1614,7 @@ export const NOVEL_TEMPERATURE = setting('novel/temperature', {
     default: 1.5,
 });
 export const NOVEL_REPETITION_PENALTY = setting('novel/repetition_penalty', {
-    label: text`Repetition penalty`,
+    label: text`Repetition Penalty`,
     control: range(1, 8, 0.025),
     tags: ['response', 'sampling'],
     backends: ['novel'],
@@ -1623,7 +1623,7 @@ export const NOVEL_REPETITION_PENALTY = setting('novel/repetition_penalty', {
     default: 2.25,
 });
 export const NOVEL_REPETITION_PENALTY_RANGE = setting('novel/repetition_penalty_range', {
-    label: text`Repetition penalty range`,
+    label: text`Repetition Penalty Range`,
     control: range(0, 8192, 1, 'context'),
     tags: ['response', 'sampling'],
     backends: ['novel'],
@@ -1632,7 +1632,7 @@ export const NOVEL_REPETITION_PENALTY_RANGE = setting('novel/repetition_penalty_
     default: 2048,
 });
 export const NOVEL_REPETITION_PENALTY_SLOPE = setting('novel/repetition_penalty_slope', {
-    label: text`Repetition penalty slope`,
+    label: text`Repetition Penalty Slope`,
     control: range(0, 10, 0.01),
     tags: ['response', 'sampling'],
     backends: ['novel'],
@@ -1640,7 +1640,7 @@ export const NOVEL_REPETITION_PENALTY_SLOPE = setting('novel/repetition_penalty_
     default: 0.09,
 });
 export const NOVEL_REPETITION_PENALTY_FREQUENCY = setting('novel/repetition_penalty_frequency', {
-    label: text`Frequency penalty`,
+    label: text`Repetition Penalty Frequency`,
     control: range(0, 1, 0.001),
     tags: ['response', 'sampling'],
     backends: ['novel'],
@@ -1648,7 +1648,7 @@ export const NOVEL_REPETITION_PENALTY_FREQUENCY = setting('novel/repetition_pena
     default: 0,
 });
 export const NOVEL_REPETITION_PENALTY_PRESENCE = setting('novel/repetition_penalty_presence', {
-    label: text`Presence penalty`,
+    label: text`Repetition Penalty Presence`,
     control: range(0, 1, 0.001),
     tags: ['response', 'sampling'],
     backends: ['novel'],
@@ -1656,7 +1656,7 @@ export const NOVEL_REPETITION_PENALTY_PRESENCE = setting('novel/repetition_penal
     default: 0.005,
 });
 export const NOVEL_TAIL_FREE_SAMPLING = setting('novel/tail_free_sampling', {
-    label: text`Tail-free sampling`,
+    label: text`Tail Free Sampling`,
     control: range(0, 1, 0.001),
     tags: ['response', 'sampling'],
     backends: ['novel'],
@@ -1734,7 +1734,7 @@ export const NOVEL_MATH1_QUAD_ENTROPY_SCALE = setting('novel/math1_quad_entropy_
     default: 0,
 });
 export const NOVEL_MIN_LENGTH = setting('novel/min_length', {
-    label: text`Minimum response length`,
+    label: text`Min Length`,
     control: range(1, 150, 1),
     tags: ['response', 'sampling'],
     backends: ['novel'],
@@ -1743,7 +1743,7 @@ export const NOVEL_MIN_LENGTH = setting('novel/min_length', {
     default: 1,
 });
 export const NOVEL_MIROSTAT_LR = setting('novel/mirostat_lr', {
-    label: text`Learning rate`,
+    label: text`Mirostat LR`,
     control: range(0, 1, 0.01),
     tags: ['response', 'sampling', 'mirostat'],
     backends: ['novel'],
@@ -1751,7 +1751,7 @@ export const NOVEL_MIROSTAT_LR = setting('novel/mirostat_lr', {
     default: 1,
 });
 export const NOVEL_MIROSTAT_TAU = setting('novel/mirostat_tau', {
-    label: text`Tau`,
+    label: text`Mirostat Tau`,
     control: range(0, 6, 0.01),
     tags: ['response', 'sampling', 'mirostat'],
     backends: ['novel'],
@@ -1760,7 +1760,7 @@ export const NOVEL_MIROSTAT_TAU = setting('novel/mirostat_tau', {
     default: 0,
 });
 export const NOVEL_PHRASE_REP_PEN = setting('novel/phrase_rep_pen', {
-    label: text`Phrase repetition penalty`,
+    label: text`Phrase Repetition Penalty`,
     control: choice([
         option('off', text`Off`),
         option('very_light', text`Very light`),
@@ -1784,7 +1784,7 @@ export const NOVEL_PREAMBLE = setting('novel/preamble', {
     default: '[ Style: chat, complex, sensory, visceral ]',
 });
 export const NOVEL_PREFIX = setting('novel/prefix', {
-    label: text`Module`,
+    label: text`AI Module`,
     control: line(),
     tags: ['response', 'request'],
     backends: ['novel'],
@@ -1792,7 +1792,7 @@ export const NOVEL_PREFIX = setting('novel/prefix', {
     default: '',
 });
 export const NOVEL_BANNED_TOKENS = setting('novel/banned_tokens', {
-    label: text`Banned tokens`,
+    label: text`Banned Tokens`,
     control: code('tokens'),
     tags: ['response', 'constraints'],
     backends: ['novel'],
@@ -1801,7 +1801,7 @@ export const NOVEL_BANNED_TOKENS = setting('novel/banned_tokens', {
     default: '',
 });
 export const NOVEL_ORDER = setting('novel/order', {
-    label: text`Sampler order`,
+    label: text`Samplers Order`,
     control: editor('sampler-order'),
     tags: ['response', 'sampler-order'],
     backends: ['novel'],
@@ -1809,7 +1809,7 @@ export const NOVEL_ORDER = setting('novel/order', {
     default: [1, 5, 0, 2, 3, 4],
 });
 export const NOVEL_LOGIT_BIAS = setting('novel/logit_bias', {
-    label: text`Token bias`,
+    label: text`Logit Bias`,
     control: editor('logit-bias'),
     tags: ['response', 'logit-bias'],
     backends: ['novel'],
@@ -1827,7 +1827,7 @@ export const KOBOLD_TEMP = setting('kobold/temp', {
     default: 1,
 });
 export const KOBOLD_REP_PEN = setting('kobold/rep_pen', {
-    label: text`Repetition penalty`,
+    label: text`Repetition Penalty`,
     control: range(1, 3, 0.01),
     tags: ['response', 'sampling'],
     backends: ['kobold'],
@@ -1836,7 +1836,7 @@ export const KOBOLD_REP_PEN = setting('kobold/rep_pen', {
     default: 1,
 });
 export const KOBOLD_REP_PEN_RANGE = setting('kobold/rep_pen_range', {
-    label: text`Repetition penalty range`,
+    label: text`Repetition Penalty Range`,
     control: range(0, 8192, 1, 'context'),
     tags: ['response', 'sampling'],
     backends: ['kobold'],
@@ -1890,7 +1890,7 @@ export const KOBOLD_TYPICAL = setting('kobold/typical', {
     default: 1,
 });
 export const KOBOLD_TFS = setting('kobold/tfs', {
-    label: text`Tail-free sampling`,
+    label: text`Tail Free Sampling`,
     control: range(0, 1, 0.001),
     tags: ['response', 'sampling'],
     backends: ['kobold'],
@@ -1899,7 +1899,7 @@ export const KOBOLD_TFS = setting('kobold/tfs', {
     default: 1,
 });
 export const KOBOLD_REP_PEN_SLOPE = setting('kobold/rep_pen_slope', {
-    label: text`Repetition penalty slope`,
+    label: text`Repetition Penalty Slope`,
     control: range(0, 10, 0.01),
     tags: ['response', 'sampling'],
     backends: ['kobold'],
@@ -1907,7 +1907,7 @@ export const KOBOLD_REP_PEN_SLOPE = setting('kobold/rep_pen_slope', {
     default: 0.9,
 });
 export const KOBOLD_SAMPLER_ORDER = setting('kobold/sampler_order', {
-    label: text`Sampler order`,
+    label: text`Samplers Order`,
     control: editor('sampler-order'),
     tags: ['response', 'sampler-order'],
     backends: ['kobold'],
@@ -1915,7 +1915,7 @@ export const KOBOLD_SAMPLER_ORDER = setting('kobold/sampler_order', {
     default: [0, 1, 2, 3, 4, 5, 6],
 });
 export const KOBOLD_MIROSTAT = setting('kobold/mirostat', {
-    label: text`Mode`,
+    label: text`Mirostat Mode`,
     control: range(0, 2, 1),
     tags: ['response', 'sampling', 'mirostat'],
     backends: ['kobold'],
@@ -1924,7 +1924,7 @@ export const KOBOLD_MIROSTAT = setting('kobold/mirostat', {
     default: 0,
 });
 export const KOBOLD_MIROSTAT_TAU = setting('kobold/mirostat_tau', {
-    label: text`Tau`,
+    label: text`Mirostat Tau`,
     control: range(0, 20, 0.01),
     tags: ['response', 'sampling', 'mirostat'],
     backends: ['kobold'],
@@ -1932,7 +1932,7 @@ export const KOBOLD_MIROSTAT_TAU = setting('kobold/mirostat_tau', {
     default: 5,
 });
 export const KOBOLD_MIROSTAT_ETA = setting('kobold/mirostat_eta', {
-    label: text`Eta`,
+    label: text`Mirostat Eta`,
     control: range(0, 1, 0.01),
     tags: ['response', 'sampling', 'mirostat'],
     backends: ['kobold'],
@@ -1940,7 +1940,7 @@ export const KOBOLD_MIROSTAT_ETA = setting('kobold/mirostat_eta', {
     default: 0.1,
 });
 export const KOBOLD_USE_DEFAULT_BADWORDSIDS = setting('kobold/use_default_badwordsids', {
-    label: text`Ban the end token`,
+    label: text`Ban EOS Token`,
     control: toggle(),
     tags: ['response', 'request'],
     backends: ['kobold'],
@@ -1949,7 +1949,7 @@ export const KOBOLD_USE_DEFAULT_BADWORDSIDS = setting('kobold/use_default_badwor
     default: false,
 });
 export const KOBOLD_GRAMMAR = setting('kobold/grammar', {
-    label: text`Grammar`,
+    label: text`GBNF Grammar`,
     control: code('grammar'),
     tags: ['response', 'constraints'],
     backends: ['kobold'],
@@ -1966,7 +1966,7 @@ export const KOBOLD_SEED = setting('kobold/seed', {
     default: -1,
 });
 export const KOBOLD_GUI_SETTINGS = setting('kobold/gui_settings', {
-    label: text`Use the server’s own settings`,
+    label: text`GUI KoboldAI Settings`,
     control: toggle(),
     tags: ['response', 'request'],
     backends: ['kobold'],
@@ -1978,127 +1978,127 @@ export const KOBOLD_GUI_SETTINGS = setting('kobold/gui_settings', {
 // instruct mode off, matching upstream's default. Fallback sequences (system, first/last message, quiet reply
 // start) default to the sequence they stand in for.
 export const INSTRUCT_WRAP = setting('instruct/wrap', {
-    label: text`Put each sequence on its own line`,
+    label: text`Wrap Sequences with Newline`,
     control: toggle(),
     tags: ['formatting', 'instruct'],
     default: false,
 });
 export const INSTRUCT_MACRO = setting('instruct/macro', {
-    label: text`Fill in macros`,
+    label: text`Replace Macro in Sequences`,
     control: toggle(),
     tags: ['formatting', 'instruct'],
     default: true,
 });
 export const INSTRUCT_STORY_STRING_PREFIX = setting('instruct/story_string_prefix', {
-    label: text`Before the story string`,
+    label: text`Story String Prefix`,
     control: prompt(),
     tags: ['formatting', 'instruct'],
     default: '',
 });
 export const INSTRUCT_STORY_STRING_SUFFIX = setting('instruct/story_string_suffix', {
-    label: text`After the story string`,
+    label: text`Story String Suffix`,
     control: prompt(),
     tags: ['formatting', 'instruct'],
     default: '',
 });
 export const INSTRUCT_INPUT_SEQUENCE = setting('instruct/input_sequence', {
-    label: text`Before your messages`,
+    label: text`User Message Prefix`,
     control: prompt(),
     tags: ['formatting', 'instruct'],
     default: '',
 });
 export const INSTRUCT_INPUT_SUFFIX = setting('instruct/input_suffix', {
-    label: text`After your messages`,
+    label: text`User Message Suffix`,
     control: prompt(),
     tags: ['formatting', 'instruct'],
     default: '\n',
 });
 export const INSTRUCT_OUTPUT_SEQUENCE = setting('instruct/output_sequence', {
-    label: text`Before the character’s messages`,
+    label: text`Assistant Message Prefix`,
     control: prompt(),
     tags: ['formatting', 'instruct'],
     default: '',
 });
 export const INSTRUCT_OUTPUT_SUFFIX = setting('instruct/output_suffix', {
-    label: text`After the character’s messages`,
+    label: text`Assistant Message Suffix`,
     control: prompt(),
     tags: ['formatting', 'instruct'],
     default: '\n',
 });
 export const INSTRUCT_SYSTEM_SEQUENCE = setting('instruct/system_sequence', {
-    label: text`Before system messages`,
+    label: text`System Message Prefix`,
     control: prompt(),
     tags: ['formatting', 'instruct'],
     help: text`Unset uses the one before your messages.`,
     defaultFrom: 'instruct/input_sequence',
 });
 export const INSTRUCT_SYSTEM_SUFFIX = setting('instruct/system_suffix', {
-    label: text`After system messages`,
+    label: text`System Message Suffix`,
     control: prompt(),
     tags: ['formatting', 'instruct'],
     help: text`Unset uses the one after your messages.`,
     defaultFrom: 'instruct/input_suffix',
 });
 export const INSTRUCT_LAST_SYSTEM_SEQUENCE = setting('instruct/last_system_sequence', {
-    label: text`Before the last system message`,
+    label: text`System Instruction Prefix`,
     control: prompt(),
     tags: ['formatting', 'instruct'],
     help: text`Unset uses the one before the character’s messages.`,
     defaultFrom: 'instruct/output_sequence',
 });
 export const INSTRUCT_USER_ALIGNMENT_MESSAGE = setting('instruct/user_alignment_message', {
-    label: text`First user message`,
+    label: text`User Filler Message`,
     control: prompt(),
     tags: ['formatting', 'instruct'],
     help: text`Sent first if the chat starts with the character, for models that need the user to start.`,
     default: '',
 });
 export const INSTRUCT_STOP_SEQUENCE = setting('instruct/stop_sequence', {
-    label: text`Stop at`,
+    label: text`Stop Sequence`,
     control: prompt(),
     tags: ['formatting', 'instruct'],
     help: text`Text that ends the reply.`,
     default: '',
 });
 export const INSTRUCT_FIRST_OUTPUT_SEQUENCE = setting('instruct/first_output_sequence', {
-    label: text`Before the character’s first message`,
+    label: text`First Assistant Prefix`,
     control: prompt(),
     tags: ['formatting', 'instruct'],
     help: text`Unset uses the one before the character’s messages.`,
     defaultFrom: 'instruct/output_sequence',
 });
 export const INSTRUCT_LAST_OUTPUT_SEQUENCE = setting('instruct/last_output_sequence', {
-    label: text`Before the reply`,
+    label: text`Last Assistant Prefix`,
     control: prompt(),
     tags: ['formatting', 'instruct'],
     help: text`Unset uses the one before the character’s messages.`,
     defaultFrom: 'instruct/output_sequence',
 });
 export const INSTRUCT_FIRST_INPUT_SEQUENCE = setting('instruct/first_input_sequence', {
-    label: text`Before your first message`,
+    label: text`First User Prefix`,
     control: prompt(),
     tags: ['formatting', 'instruct'],
     help: text`Unset uses the one before your messages.`,
     defaultFrom: 'instruct/input_sequence',
 });
 export const INSTRUCT_LAST_INPUT_SEQUENCE = setting('instruct/last_input_sequence', {
-    label: text`Before your last message`,
+    label: text`Last User Prefix`,
     control: prompt(),
     tags: ['formatting', 'instruct'],
     help: text`Unset uses the one before your messages.`,
     defaultFrom: 'instruct/input_sequence',
 });
 export const INSTRUCT_SKIP_EXAMPLES = setting('instruct/skip_examples', {
-    label: text`Leave examples unformatted`,
+    label: text`Skip Example Dialogues Formatting`,
     control: toggle(),
     tags: ['formatting', 'instruct', 'examples'],
     default: true,
 });
 export const INSTRUCT_NAMES_BEHAVIOR = setting('instruct/names_behavior', {
-    label: text`Names`,
+    label: text`Include Names`,
     control: choice([
         option('none', text`Never`),
-        option('force', text`In groups and for past personas`),
+        option('force', text`Groups and Past Personas`),
         option('always', text`Always`),
     ]),
     tags: ['formatting', 'instruct'],
@@ -2113,7 +2113,7 @@ export const INSTRUCT_NAME_REPLY = setting('instruct/name_reply', {
     default: true,
 });
 export const INSTRUCT_SEQUENCES_AS_STOP_STRINGS = setting('instruct/sequences_as_stop_strings', {
-    label: text`Stop at sequences`,
+    label: text`Sequences as Stop Strings`,
     control: toggle(),
     tags: ['formatting', 'instruct'],
     help: text`The reply ends where the model writes one of the sequences.`,
@@ -2125,25 +2125,25 @@ export const INSTRUCT_SEQUENCES_AS_STOP_STRINGS = setting('instruct/sequences_as
 //   prompt at the `system_prompt` marker, post-history instructions at `post_history_instructions`, and
 //   user_prompt_bias as the start of the reply.
 export const CONTEXT_EXAMPLE_SEPARATOR = setting('context/example_separator', {
-    label: text`Between examples`,
+    label: text`Example Separator`,
     control: prompt(),
     tags: ['formatting', 'context-template', 'examples'],
     default: '***',
 });
 export const CONTEXT_CHAT_START = setting('context/chat_start', {
-    label: text`Before the chat`,
+    label: text`Chat Start`,
     control: prompt(),
     tags: ['formatting', 'context-template'],
     default: '***',
 });
 export const CONTEXT_USE_STOP_STRINGS = setting('context/use_stop_strings', {
-    label: text`Stop at the separators`,
+    label: text`Separators as Stop Strings`,
     control: toggle(),
     tags: ['formatting', 'context-template'],
     default: true,
 });
 export const CONTEXT_NAMES_AS_STOP_STRINGS = setting('context/names_as_stop_strings', {
-    label: text`Stop at names`,
+    label: text`Names as Stop Strings`,
     control: toggle(),
     tags: ['formatting', 'context-template'],
     help: text`The reply ends where the model writes a name followed by a colon.`,
@@ -2151,74 +2151,74 @@ export const CONTEXT_NAMES_AS_STOP_STRINGS = setting('context/names_as_stop_stri
 });
 // Text completion adds a newline stop string when true.
 export const CONTEXT_SINGLE_LINE = setting('context/single_line', {
-    label: text`One line per reply`,
+    label: text`Generate only one line per request`,
     control: toggle(),
     tags: ['formatting', 'context-template'],
     default: false,
 });
 export const SYSPROMPT_CONTENT = setting('sysprompt/content', {
-    label: text`System prompt`,
+    label: text`System Prompt`,
     control: prompt(),
     tags: ['prompts', 'system-prompt'],
     default: 'Write {{char}}\'s next reply in a fictional chat between {{char}} and {{user}}.',
 });
 export const SYSPROMPT_POST_HISTORY = setting('sysprompt/post_history', {
-    label: text`After the chat`,
+    label: text`Post-History Instructions`,
     control: prompt(),
     tags: ['prompts', 'system-prompt'],
-    help: text`Sent after the chat history.`,
+    help: text`Sent after the messages.`,
     default: '',
 });
 export const SYSPROMPT_ENABLED = setting('sysprompt/enabled', {
-    label: text`Use the system prompt`,
+    label: text`Enable System Prompt`,
     control: toggle(),
     tags: ['prompts', 'system-prompt'],
     default: true,
 });
 export const REASONING_PREFIX = setting('reasoning/prefix', {
-    label: text`Reasoning starts with`,
+    label: text`Reasoning Prefix`,
     control: prompt(),
     tags: ['formatting', 'reasoning'],
     default: '<think>',
 });
 export const REASONING_SUFFIX = setting('reasoning/suffix', {
-    label: text`Reasoning ends with`,
+    label: text`Reasoning Suffix`,
     control: prompt(),
     tags: ['formatting', 'reasoning'],
     default: '</think>',
 });
 export const REASONING_SEPARATOR = setting('reasoning/separator', {
-    label: text`Between reasoning and reply`,
+    label: text`Reasoning Separator`,
     control: prompt(),
     tags: ['formatting', 'reasoning'],
     default: '\n',
 });
 export const REASONING_AUTO_PARSE = setting('reasoning/auto_parse', {
-    label: text`Find reasoning in replies`,
+    label: text`Auto-Parse`,
     control: toggle(),
     tags: ['formatting', 'reasoning'],
     default: false,
 });
 export const REASONING_ADD_TO_PROMPTS = setting('reasoning/add_to_prompts', {
-    label: text`Send reasoning back`,
+    label: text`Add to Prompts`,
     control: toggle(),
     tags: ['formatting', 'reasoning'],
     default: false,
 });
 export const REASONING_AUTO_EXPAND = setting('reasoning/auto_expand', {
-    label: text`Expand reasoning`,
+    label: text`Auto-Expand`,
     control: toggle(),
     tags: ['chat', 'reasoning'],
     default: false,
 });
 export const REASONING_SHOW_HIDDEN = setting('reasoning/show_hidden', {
-    label: text`Show that reasoning was hidden`,
+    label: text`Show Hidden`,
     control: toggle(),
     tags: ['chat', 'reasoning'],
     default: false,
 });
 export const REASONING_MAX_ADDITIONS = setting('reasoning/max_additions', {
-    label: text`Replies with reasoning sent back`,
+    label: text`Max Additions`,
     control: number(0, 999),
     tags: ['formatting', 'reasoning'],
     help: text`0 for none.`,
@@ -2226,28 +2226,28 @@ export const REASONING_MAX_ADDITIONS = setting('reasoning/max_additions', {
 });
 export const THEME_MAIN_TEXT_COLOR = setting('theme/main_text_color', {
     token: '--SmartThemeBodyColor',
-    label: text`Text`,
+    label: text`Main Text`,
     control: color(),
     tags: ['appearance', 'colors'],
     default: 'rgba(220, 220, 210, 1)',
 });
 export const THEME_ITALICS_TEXT_COLOR = setting('theme/italics_text_color', {
     token: '--SmartThemeEmColor',
-    label: text`Italics`,
+    label: text`Italics Text`,
     control: color(),
     tags: ['appearance', 'colors'],
     default: 'rgba(145, 145, 145, 1)',
 });
 export const THEME_UNDERLINE_TEXT_COLOR = setting('theme/underline_text_color', {
     token: '--SmartThemeUnderlineColor',
-    label: text`Underlined text`,
+    label: text`Underlined Text`,
     control: color(),
     tags: ['appearance', 'colors'],
     default: 'rgba(188, 231, 207, 1)',
 });
 export const THEME_QUOTE_TEXT_COLOR = setting('theme/quote_text_color', {
     token: '--SmartThemeQuoteColor',
-    label: text`Quotes`,
+    label: text`Quote Text`,
     control: color(),
     tags: ['appearance', 'colors'],
     default: 'rgba(225, 138, 36, 1)',
@@ -2260,7 +2260,7 @@ export const THEME_MACRO_COLORS = setting('theme/macro_colors', {
 });
 export const THEME_BLUR_TINT_COLOR = setting('theme/blur_tint_color', {
     token: '--SmartThemeBlurTintColor',
-    label: text`Panels`,
+    label: text`UI Background`,
     control: color(),
     tags: ['appearance', 'colors'],
     default: 'rgba(23, 23, 23, 1)',
@@ -2274,14 +2274,14 @@ export const THEME_CHAT_TINT_COLOR = setting('theme/chat_tint_color', {
 });
 export const THEME_USER_MES_BLUR_TINT_COLOR = setting('theme/user_mes_blur_tint_color', {
     token: '--SmartThemeUserMesBlurTintColor',
-    label: text`Your messages`,
+    label: text`User Message Blur Tint`,
     control: color(),
     tags: ['appearance', 'colors'],
     default: 'rgba(30, 30, 30, 0.9)',
 });
 export const THEME_BOT_MES_BLUR_TINT_COLOR = setting('theme/bot_mes_blur_tint_color', {
     token: '--SmartThemeBotMesBlurTintColor',
-    label: text`Character messages`,
+    label: text`AI Message Blur Tint`,
     control: color(),
     tags: ['appearance', 'colors'],
     default: 'rgba(30, 30, 30, 0.9)',
@@ -2295,7 +2295,7 @@ export const THEME_SHADOW_COLOR = setting('theme/shadow_color', {
 });
 export const THEME_SHADOW_WIDTH = setting('theme/shadow_width', {
     token: '--shadowWidth',
-    label: text`Text shadow width`,
+    label: text`Text Shadow Width`,
     control: range(0, 5, 1),
     tags: ['appearance', 'layout'],
     unit: text`px`,
@@ -2303,14 +2303,14 @@ export const THEME_SHADOW_WIDTH = setting('theme/shadow_width', {
 });
 export const THEME_BORDER_COLOR = setting('theme/border_color', {
     token: '--SmartThemeBorderColor',
-    label: text`Borders`,
+    label: text`UI Border`,
     control: color(),
     tags: ['appearance', 'colors'],
     default: 'rgba(0, 0, 0, 0.5)',
 });
 export const THEME_FONT_SCALE = setting('theme/font_scale', {
     token: '--fontScale',
-    label: text`Text size`,
+    label: text`Font Scale`,
     control: range(0.5, 1.5, 0.01),
     tags: ['appearance', 'layout'],
     default: 1,
@@ -2332,7 +2332,7 @@ export const THEME_CLIP_BEHIND_OVERLAYS = setting('theme/clip_behind_overlays', 
     default: false,
 });
 export const THEME_AVATAR_STYLE = setting('theme/avatar_style', {
-    label: text`Avatar shape`,
+    label: text`Avatar Style`,
     control: choice([
         option('circle', text`Circle`),
         option('square', text`Square`),
@@ -2343,7 +2343,7 @@ export const THEME_AVATAR_STYLE = setting('theme/avatar_style', {
     default: 'circle',
 });
 export const THEME_CHAT_DISPLAY = setting('theme/chat_display', {
-    label: text`Message style`,
+    label: text`Message Style`,
     control: choice([
         option('flat', text`Flat`),
         option('bubbles', text`Bubbles`),
@@ -2353,14 +2353,14 @@ export const THEME_CHAT_DISPLAY = setting('theme/chat_display', {
     default: 'flat',
 });
 export const THEME_TOASTR_POSITION = setting('theme/toastr_position', {
-    label: text`Notices`,
+    label: text`Notifications`,
     control: choice([
-        option('top_left', text`Top left`),
-        option('top_center', text`Top center`),
-        option('top_right', text`Top right`),
-        option('bottom_left', text`Bottom left`),
-        option('bottom_center', text`Bottom center`),
-        option('bottom_right', text`Bottom right`),
+        option('top_left', text`Top Left`),
+        option('top_center', text`Top Center`),
+        option('top_right', text`Top Right`),
+        option('bottom_left', text`Bottom Left`),
+        option('bottom_center', text`Bottom Center`),
+        option('bottom_right', text`Bottom Right`),
     ]),
     tags: ['appearance', 'layout'],
     default: 'top_center',
@@ -2395,13 +2395,13 @@ export const THEME_CUSTOM_CSS = setting('theme/custom_css', {
     default: '',
 });
 export const THEME_REDUCED_MOTION = setting('theme/reduced_motion', {
-    label: text`Reduce motion`,
+    label: text`Reduced Motion`,
     control: toggle(),
     tags: ['appearance', 'layout'],
     default: false,
 });
 export const THEME_MEDIA_DISPLAY = setting('theme/media_display', {
-    label: text`Attachments`,
+    label: text`Media Style`,
     control: choice([
         option('list', text`List`),
         option('gallery', text`Gallery`),
@@ -2410,7 +2410,7 @@ export const THEME_MEDIA_DISPLAY = setting('theme/media_display', {
     default: 'list',
 });
 export const THEME_EXPAND_MESSAGE_ACTIONS = setting('theme/expand_message_actions', {
-    label: text`Show all message buttons`,
+    label: text`Expand Message Actions`,
     control: toggle(),
     tags: ['appearance', 'layout'],
     default: false,
@@ -2422,7 +2422,7 @@ export const ALWAYS_ALLOW_CUSTOM_CSS = setting('always_allow_custom_css', {
     default: false,
 });
 export const AUTO_CONTINUE = setting('auto_continue', {
-    label: text`Auto-continue`,
+    label: text`Auto-Continue`,
     control: editor('auto-continue'),
     tags: ['chat'],
     help: text`Continues replies shorter than a target length.`,
@@ -2430,7 +2430,7 @@ export const AUTO_CONTINUE = setting('auto_continue', {
     combine: 'merge',
 });
 export const AUTO_SAVE_MSG_EDITS = setting('auto_save_msg_edits', {
-    label: text`Save edits as you type`,
+    label: text`Auto-save Message Edits`,
     control: toggle(),
     tags: ['chat', 'editing'],
     default: false,
@@ -2443,29 +2443,29 @@ export const AUTO_SWIPE = setting('auto_swipe', {
     default: false,
 });
 export const AUTO_SWIPE_BLACKLIST = setting('auto_swipe_blacklist', {
-    label: text`Blocked words`,
+    label: text`Blacklisted words`,
     control: list(),
     tags: ['chat', 'auto-swipe'],
     default: [],
 });
 export const AUTO_SWIPE_BLACKLIST_THRESHOLD = setting('auto_swipe_blacklist_threshold', {
-    label: text`Blocked words to swipe on`,
+    label: text`Blacklisted word count to swipe`,
     control: number(0),
     tags: ['chat', 'auto-swipe'],
     default: 2,
 });
 export const AUTO_SWIPE_MINIMUM_LENGTH = setting('auto_swipe_minimum_length', {
-    label: text`Shortest reply`,
+    label: text`Minimum generated message length`,
     control: number(0),
     tags: ['chat', 'auto-swipe'],
     unit: text`characters`,
     default: 0,
 });
 export const AUX_FIELD = setting('aux_field', {
-    label: text`Extra field`,
+    label: text`Char List Subheader`,
     control: choice([
-        option('character_version', text`Version`),
-        option('creator', text`Creator`),
+        option('character_version', text`Character Version`),
+        option('creator', text`Created by`),
     ]),
     tags: ['characters'],
     help: text`Shown under each character’s name.`,
@@ -2474,34 +2474,34 @@ export const AUX_FIELD = setting('aux_field', {
 // Read by nothing here; kept for SillyTavern's settings files.
 export const CHAR_INFO_FULLSCREEN = setting('charInfoFullscreen', { default: false });
 export const CHAT_TRUNCATION = setting('chat_truncation', {
-    label: text`Messages loaded`,
+    label: text`# Messages to Load`,
     control: range(0, 1000, 5),
     tags: ['chat'],
-    help: text`0 loads the whole chat.`,
+    help: text`0 loads all messages.`,
     default: 100,
 });
 export const CONFIRM_MESSAGE_DELETE = setting('confirm_message_delete', {
-    label: text`Confirm deleting messages`,
+    label: text`Confirm message deletion`,
     control: toggle(),
     tags: ['chat', 'editing'],
     default: true,
 });
 export const CONTINUE_ON_SEND = setting('continue_on_send', {
-    label: text`Send empty to continue`,
+    label: text`Press "Send" to continue`,
     control: toggle(),
     tags: ['chat'],
     help: text`Sending an empty message continues the last reply.`,
     default: false,
 });
 export const CUSTOM_STOPPING_STRINGS = setting('custom_stopping_strings', {
-    label: text`Stop strings`,
+    label: text`Custom Stopping Strings`,
     control: line(),
     tags: ['response', 'constraints'],
     help: text`Quoted texts in square brackets, like ["\\n", "User:"]. The reply ends at any of them.`,
     default: '',
 });
 export const CUSTOM_STOPPING_STRINGS_MACRO = setting('custom_stopping_strings_macro', {
-    label: text`Fill in macros in stop strings`,
+    label: text`Replace Macro in Stop Strings`,
     control: toggle(),
     tags: ['response', 'constraints'],
     default: true,
@@ -2513,25 +2513,25 @@ export const EDITOR_TOOLBAR = setting('editor_toolbar', {
     default: [],
 });
 export const ENABLE_MD_HOTKEYS = setting('enable_md_hotkeys', {
-    label: text`Formatting shortcuts`,
+    label: text`Markdown Hotkeys`,
     control: toggle(),
     tags: ['chat', 'editing'],
     default: false,
 });
 export const ENCODE_TAGS = setting('encode_tags', {
-    label: text`Show HTML tags as text`,
+    label: text`Show <tags> in responses`,
     control: toggle(),
     tags: ['chat'],
     default: false,
 });
 export const EXTERNAL_MEDIA_ALLOWED_OVERRIDES = setting('external_media_allowed_overrides', {
-    label: text`Allow outside media for`,
+    label: text`Allow External Media For`,
     control: pick('characters', { many: true }),
     tags: ['chat', 'media'],
     default: [],
 });
 export const EXTERNAL_MEDIA_FORBIDDEN_OVERRIDES = setting('external_media_forbidden_overrides', {
-    label: text`Block outside media for`,
+    label: text`Forbid External Media For`,
     control: pick('characters', { many: true }),
     tags: ['chat', 'media'],
     default: [],
@@ -2542,26 +2542,26 @@ export const FASTUI_BG_COLOR = setting('fastui_bg_color', {
     tags: ['appearance', 'colors'],
 });
 export const FORBID_EXTERNAL_MEDIA = setting('forbid_external_media', {
-    label: text`Block outside media`,
+    label: text`Forbid External Media`,
     control: toggle(),
     tags: ['chat', 'media'],
-    help: text`Images and other media from other sites aren’t loaded.`,
+    help: text`External media isn’t loaded.`,
     default: true,
 });
 export const FORBID_LINKED_LOREBOOKS = setting('forbid_linked_lorebooks', {
-    label: text`Ignore books linked by characters`,
+    label: text`Ignore Character-Linked Lorebooks`,
     control: toggle(),
     tags: ['lorebooks'],
     default: true,
 });
 export const KEYBINDINGS = setting('keybindings', {
-    label: text`Shortcuts`,
+    label: text`Keyboard Shortcuts`,
     control: editor('keybindings'),
     tags: ['chat', 'editing'],
     default: {},
 });
 export const MARKDOWN_ESCAPE_STRINGS = setting('markdown_escape_strings', {
-    label: text`Keep as typed`,
+    label: text`Non-markdown strings`,
     control: line(),
     tags: ['chat'],
     help: text`Characters not read as formatting, separated by commas.`,
@@ -2581,67 +2581,67 @@ export const MEDIA_VOLUME = setting('media_volume', {
     default: 50,
 });
 export const PIN_EXAMPLES = setting('pin_examples', {
-    label: text`Always send examples`,
+    label: text`Always include examples`,
     control: toggle(),
     tags: ['prompts', 'examples'],
     help: text`Examples stay even when the context is full.`,
     default: false,
 });
 export const PLAY_MESSAGE_SOUND = setting('play_message_sound', {
-    label: text`Sound on new messages`,
+    label: text`Message Sound`,
     control: toggle(),
     tags: ['chat', 'sounds'],
     default: false,
 });
 export const PLAY_SOUND_UNFOCUSED = setting('play_sound_unfocused', {
-    label: text`Only when the window is in the background`,
+    label: text`Background Sound Only`,
     control: toggle(),
     tags: ['chat', 'sounds'],
     default: true,
 });
 export const PREFER_CHARACTER_JAILBREAK = setting('prefer_character_jailbreak', {
-    label: text`Prefer the character’s instructions`,
+    label: text`Prefer Char. Instructions`,
     control: toggle(),
     tags: ['prompts', 'system-prompt'],
     help: text`The character’s post-history instructions replace yours.`,
     default: true,
 });
 export const PREFER_CHARACTER_PROMPT = setting('prefer_character_prompt', {
-    label: text`Prefer the character’s system prompt`,
+    label: text`Prefer Char. Prompt`,
     control: toggle(),
     tags: ['prompts', 'system-prompt'],
     default: true,
 });
 export const REQUEST_TOKEN_PROBABILITIES = setting('request_token_probabilities', {
-    label: text`Ask for token odds`,
+    label: text`Request token probabilities`,
     control: toggle(),
     tags: ['response', 'request'],
     default: false,
 });
 export const SAMPLER_SELECT = setting('sampler_select', {
-    label: text`Shown samplers`,
+    label: text`Sampler Select`,
     control: editor('sampler-select'),
     tags: ['response', 'sampler-order'],
 });
 export const SEND_ON_ENTER = setting('send_on_enter', {
-    label: text`Send with Enter`,
+    label: text`Enter to Send`,
     control: choice([
-        option('disabled', text`Never`),
-        option('auto', text`On computers`),
-        option('enabled', text`Always`),
+        option('disabled', text`Disabled`),
+        option('auto', text`Automatic (PC)`),
+        option('enabled', text`Enabled`),
     ]),
     tags: ['chat', 'editing'],
     default: 'auto',
 });
 // When true, use the context size reported by the text completion backend, if it reports one.
 export const CONTEXT_SIZE_DERIVED = setting('context_size_derived', {
-    label: text`Use the server’s context size`,
+    label: text`Derive context size from backend`,
     control: toggle(),
     tags: ['response', 'length'],
     default: false,
 });
 export const STREAM_FADE_IN = setting('stream_fade_in', {
-    label: text`Fade in streamed text`,
+    label: text`Stream Fade-In`,
     control: toggle(),
     tags: ['chat', 'streaming'],
     default: false,
@@ -2654,7 +2654,7 @@ export const STREAMING_FPS = setting('streaming_fps', {
     default: 30,
 });
 export const STRIP_EXAMPLES = setting('strip_examples', {
-    label: text`Never send examples`,
+    label: text`Never include examples`,
     control: toggle(),
     tags: ['prompts', 'examples'],
     default: false,
@@ -2678,7 +2678,7 @@ export const TAG_SORT_MODE = setting('tag_sort_mode', {
     default: 'manual',
 });
 export const TOKEN_PADDING = setting('token_padding', {
-    label: text`Spare tokens`,
+    label: text`Token Padding`,
     control: number(-2048, 2048),
     tags: ['response', 'length'],
     unit: text`tokens`,
@@ -2686,13 +2686,13 @@ export const TOKEN_PADDING = setting('token_padding', {
     default: 64,
 });
 export const TOKENIZER = setting('tokenizer', {
-    label: text`Token counting`,
+    label: text`Tokenizer`,
     control: pick('tokenizers'),
     tags: ['response', 'length'],
     default: 'best_match',
 });
 export const USER_PROMPT_BIAS = setting('user_prompt_bias', {
-    label: text`Start replies with`,
+    label: text`Start Reply With`,
     control: prompt(),
     tags: ['prompts', 'prompt-list'],
     default: '',

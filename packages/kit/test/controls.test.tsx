@@ -530,10 +530,10 @@ test('Select lists its options under their groups, opens on the chosen one and f
                     return value();
                 },
                 options: [
-                    { value: 'openai', label: text`OpenAI`, group: text`Chat completion` },
-                    { value: 'claude', label: text`Claude`, group: text`Chat completion` },
-                    { value: 'ollama', label: text`Ollama`, group: text`Text completion` },
-                    { value: 'vllm', label: text`vLLM`, group: text`Text completion` },
+                    { value: 'openai', label: text`OpenAI`, group: text`Chat Completion` },
+                    { value: 'claude', label: text`Claude`, group: text`Chat Completion` },
+                    { value: 'ollama', label: text`Ollama`, group: text`Text Completion` },
+                    { value: 'vllm', label: text`vLLM`, group: text`Text Completion` },
                     { value: 'novel', label: text`NovelAI`, group: text`Other` },
                 ],
                 onChange: (next) => {
@@ -550,7 +550,7 @@ test('Select lists its options under their groups, opens on the chosen one and f
     press(trigger, 'ArrowDown', { altKey: true });
     await vi.waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('true'));
     const groups = [...listbox.querySelectorAll(':scope > [role=group]')];
-    expect(groups.map(nameOf)).toEqual(['Chat completion', 'Text completion', 'Other']);
+    expect(groups.map(nameOf)).toEqual(['Chat Completion', 'Text Completion', 'Other']);
     expect(groups.map((group) => [...group.querySelectorAll('[role=option]')].map((o) => o.textContent))).toEqual([
         ['OpenAI', 'Claude'],
         ['Ollama', 'vLLM'],

@@ -110,7 +110,7 @@ function Detail(props: {
                 </Field>
                 <Facts facts={[{ label: text`Characters`, value: countOf(props.row) }]} />
                 <Row>
-                    <Button label={text`Name look`} icon="edit" onPress={() => props.openNameStyle()} />
+                    <Button label={text`Name Look`} icon="edit" onPress={() => props.openNameStyle()} />
                     <Button
                         label={text`Delete`}
                         icon="delete"
@@ -300,8 +300,8 @@ export function TagManager(props: { openNameStyle: (thing: string) => Promise<un
                 <Row>
                     <Button label={text`New tag`} icon="add" onPress={create} />
                     <Button label={text`Remove unused tags`} onPress={prune} />
-                    <Button label={text`Save to a file`} icon="save" onPress={backup} />
-                    <Button label={text`Restore from a file`} onPress={restore} />
+                    <Button label={text`Backup`} icon="save" onPress={backup} />
+                    <Button label={text`Restore`} onPress={restore} />
                 </Row>
             }
             status={
@@ -348,7 +348,7 @@ export function TagManager(props: { openNameStyle: (thing: string) => Promise<un
                     </Stack>
                 }
                 detail={
-                    <Show when={row()} fallback={<Note text={text`Choose a tag to change it.`} />}>
+                    <Show when={row()} fallback={<Note text={text`Select a tag to edit.`} />}>
                         {(shown) => (
                             <Detail
                                 row={shown()}

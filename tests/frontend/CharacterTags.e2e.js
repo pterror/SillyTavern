@@ -120,7 +120,7 @@ test.describe('the tag bar', () => {
         await setList(page, { tags: { include: [kept, deleted] } });
         await act(page, 'tags.delete', { id: deleted, mergeInto: null });
         await openBar(page);
-        await expect(page.locator('[data-kit="notices"]')).toContainText('A tag that the list was filtered by is gone, and so is that filter.');
+        await expect(page.locator('[data-kit="notices"]')).toContainText('A filter was removed because its tag no longer exists.');
         await expect(pill(page, kept)).toHaveClass(/selected/);
         await expect(pill(page, deleted)).toHaveCount(0);
         await expect.poll(async () => (await storedListSetting(page, 'tag_filters'))?.selected).toEqual([kept]);

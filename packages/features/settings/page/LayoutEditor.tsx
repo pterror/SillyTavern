@@ -30,12 +30,12 @@ const NEW_DEPTH = 4;
 
 const ROLES: Record<LayoutRole, Text> = { system: text`System`, user: text`User`, assistant: text`Character` };
 const TYPES: Record<string, Text> = {
-    normal: text`Sending a message`,
+    normal: text`Normal`,
     continue: text`Continue`,
     impersonate: text`Impersonate`,
     swipe: text`Swipe`,
     regenerate: text`Regenerate`,
-    quiet: text`Background requests`,
+    quiet: text`Quiet`,
 };
 
 const nameOf = (section: LayoutSection): Text => {
@@ -93,8 +93,8 @@ function SectionFields(props: {
         props.onChange(props.layout.map((each) => (each.id === id() ? withChanges(each, changes) : each)));
     const own = () => !isPlace(id());
     const parents = () => [
-        { value: IN_ORDER, label: text`In this order` },
-        { value: HISTORY, label: text`Among the messages` },
+        { value: IN_ORDER, label: text`Relative` },
+        { value: HISTORY, label: text`At Depth` },
         ...props.layout
             .filter((each) => !isPlace(each.id) && !isWithin(props.layout, each, id()))
             .map((each) => ({ value: each.id, label: text`Part of ${nameOf(each)}` })),
@@ -110,7 +110,7 @@ function SectionFields(props: {
     return (
         <Section title={nameOf(section())}>
             <Stack>
-                <Field label={text`Send it`}>
+                <Field label={text`Enabled`}>
                     <Switch
                         value={section().enabled !== false}
                         onChange={(on) => change({ enabled: on ? undefined : false })}
@@ -130,7 +130,7 @@ function SectionFields(props: {
                 </Show>
                 <Show when={isOverridable(id())}>
                     <Note text={text`Its text is under “System prompt” on this page.`} />
-                    <Field label={text`A character can replace it with its own`}>
+                    <Field label={text`Allow Character Overrides`}>
                         <Switch
                             value={section().noOverride !== true}
                             onChange={(on) => change({ noOverride: on ? undefined : true })}
@@ -139,7 +139,7 @@ function SectionFields(props: {
                 </Show>
                 <Show when={!isMessages(id())}>
                     <Show when={!isNotes(id())}>
-                        <Field label={text`Sent as`}>
+                        <Field label={text`Role`}>
                             <Select
                                 value={section().role ?? 'system'}
                                 options={Object.entries(ROLES).map(([value, label]) => ({ value, label }))}
@@ -149,7 +149,7 @@ function SectionFields(props: {
                             />
                         </Field>
                     </Show>
-                    <Field label={text`Where`}>
+                    <Field label={text`Position`}>
                         <Select
                             value={section().parent ?? IN_ORDER}
                             options={parents()}
@@ -163,7 +163,7 @@ function SectionFields(props: {
                         />
                     </Field>
                     <Show when={section().parent === HISTORY}>
-                        <Field label={text`Messages after it`}>
+                        <Field label={text`Depth`}>
                             <NumberField
                                 min={0}
                                 step={1}
@@ -171,7 +171,7 @@ function SectionFields(props: {
                                 onChange={(fromEnd) => change({ at: { fromEnd: Math.max(0, Math.trunc(fromEnd)) } })}
                             />
                         </Field>
-                        <Field label={text`Order among those at the same place, lower first`}>
+                        <Field label={text`Order`}>
                             <NumberField
                                 step={1}
                                 value={section().order ?? DEFAULT_ORDER}
@@ -180,7 +180,7 @@ function SectionFields(props: {
                         </Field>
                     </Show>
                     <Show when={!own() || section().format !== undefined}>
-                        <Field label={text`Text around it`} help={text`What is sent goes where ${CONTENT as Data} is.`}>
+                        <Field label={text`Format Template`} help={text`What is sent goes where ${CONTENT as Data} is.`}>
                             <TextEditor
                                 syntax="prompt"
                                 value={section().format ?? CONTENT}
@@ -200,11 +200,11 @@ function SectionFields(props: {
                         fallback={
                             <Row>
                                 <Note text={text`Only sent under a condition from the file it was imported from.`} />
-                                <Button label={text`Always send it`} onPress={() => change({ when: undefined })} />
+                                <Button label={text`Always Send`} onPress={() => change({ when: undefined })} />
                             </Row>
                         }
                     >
-                        <Field label={text`Only sent for`} help={text`With none chosen, for all.`}>
+                        <Field label={text`Triggers`} help={text`All types if none are chosen.`}>
                             <Row>
                                 <For each={Object.keys(TYPES)}>
                                     {(type) => (
@@ -245,7 +245,7 @@ export function LayoutEditor(props: { setting: string; value: unknown; onChange:
             parent === undefined
                 ? undefined
                 : parent.id === HISTORY
-                  ? text`Among the messages, ${section.at?.fromEnd ?? 0} from the end`
+                  ? text`At depth ${section.at?.fromEnd ?? 0}`
                   : text`Part of ${nameOf(parent)}`;
         return { title: nameOf(section), badges: isOn(layout(), section) ? [] : [text`Off`], meta: where };
     };
@@ -266,7 +266,7 @@ export function LayoutEditor(props: { setting: string; value: unknown; onChange:
     return (
         <Stack>
             <Collection
-                label={text`Prompts, in the order they are sent`}
+                label={text`Prompts`}
                 items={layout().map((section) => section.id)}
                 item={item}
                 selected={selected()}
@@ -274,7 +274,7 @@ export function LayoutEditor(props: { setting: string; value: unknown; onChange:
                 onReorder={(id, placement) => props.onChange(movedSection(layout(), id, placement))}
             />
             <Row>
-                <Button label={text`Add a prompt`} icon="add" onPress={add} />
+                <Button label={text`Add Prompt`} icon="add" onPress={add} />
             </Row>
             <Show when={chosen()}>
                 {(section) => <SectionFields layout={layout()} section={section()} onChange={props.onChange} />}

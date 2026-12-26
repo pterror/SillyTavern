@@ -140,7 +140,7 @@ export function createDrawing({ pills, t }: { pills: () => Pills; t: (text: Text
         const site = URL.parse(addresses[0] ?? '', document.location.href)?.host ?? addresses[0] ?? '';
         return {
             [OUTSIDE]: JSON.stringify(addresses),
-            'aria-label': t(text`Show what is at ${site as Data}`),
+            'aria-label': t(text`Show media from ${site as Data}`),
             title: addresses.join('\n'),
         };
     };

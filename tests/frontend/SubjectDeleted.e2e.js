@@ -18,7 +18,7 @@ const homeTab = page => windowTabs(page).first();
  */
 async function openLook(page, character, name) {
     await page.evaluate(async character => (await import('/scripts/new-ui-page.js')).newUi().nameStyles.open(character), character);
-    await expect(pageTabs(page, 'Look')).toHaveAccessibleName(`Look · ${name}`);
+    await expect(pageTabs(page, 'Name Look')).toHaveAccessibleName(`Name Look · ${name}`);
 }
 
 test.describe('#tab_strip page tab of a deleted subject', () => {
@@ -36,8 +36,8 @@ test.describe('#tab_strip page tab of a deleted subject', () => {
         await expect(homeTab(other)).toHaveAttribute('aria-selected', 'true');
 
         await deleteCharacters(page, [character]);
-        await expect(pageTabs(page, 'Look')).toHaveCount(0);
-        await expect(pageTabs(other, 'Look')).toHaveCount(0);
+        await expect(pageTabs(page, 'Name Look')).toHaveCount(0);
+        await expect(pageTabs(other, 'Name Look')).toHaveCount(0);
         await other.close();
     });
 

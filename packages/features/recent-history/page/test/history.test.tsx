@@ -120,7 +120,7 @@ test('lists where one can go on from here, the current state marked Now', () => 
     const rows = byRole(grid, 'row');
     expect(rows.map((row) => row.querySelector('[data-part=title]')?.textContent)).toEqual([
         'Now',
-        '+1 other ending after message 3',
+        '+1 more branch after message 3',
     ]);
     expect(rows[0]!.textContent).toContain('Ivy: now here');
     expect(rows[1]!.getAttribute('aria-expanded')).toBe('false');

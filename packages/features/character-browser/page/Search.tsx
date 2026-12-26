@@ -39,7 +39,7 @@ export function SortPicker(props: Props) {
                             id={elementId(props.idPrefix, 'charListRandomReroll')}
                             type="button"
                             class="right_menu_button fa-fw fa-solid fa-shuffle"
-                            title={t('Get a new random order')}
+                            title={t('Reshuffle')}
                             onClick={() => {
                                 props.ports.reroll();
                             }}

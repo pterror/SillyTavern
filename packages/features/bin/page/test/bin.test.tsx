@@ -100,7 +100,7 @@ test('says what each item is and what belongs to it', async () => {
         itemOf(1, { name: data('Aria'), inside: { history: 1, line: 2 } }),
         itemOf(2, { kind: 'line', name: null, people: [data('Bo'), data('Cy')], start: data('Hello there') }),
     ]);
-    expect(host.textContent).toContain('Character · with 1 chat history, 2 branches of messages · About 2 KB');
+    expect(host.textContent).toContain('Character · with 1 history, 2 branches · About 2 KB');
     expect(host.textContent).toContain('Messages with Bo, Cy');
     expect(host.textContent).toContain('Messages · About 2 KB · Hello there');
 });
@@ -118,24 +118,24 @@ test('restores an item, and no longer lists it', async () => {
 test('deletes for good only after asking', async () => {
     const { host, sent } = await mount([itemOf(1)]);
     await open(host, 'Item 1');
-    press(button('Delete for good…'), 'Enter');
+    press(button('Delete Permanently…'), 'Enter');
     await settle();
     expect(sent).toEqual([]);
-    press(button('Delete for good'), 'Enter');
+    press(button('Delete Permanently'), 'Enter');
     await settle();
     expect(sent).toEqual([{ type: 'bin.empty', payload: { thing: { entity: '1' } } }]);
-    expect(host.textContent).toContain('Nothing is here');
+    expect(host.textContent).toContain('The recycle bin is empty');
 });
 
 test('empties the bin only after asking', async () => {
     const { host, sent } = await mount([itemOf(1), itemOf(2)]);
-    press(button('Empty the recycle bin'), 'Enter');
+    press(button('Empty Recycle Bin'), 'Enter');
     await settle();
     expect(sent).toEqual([]);
-    press(button('Delete everything in it'), 'Enter');
+    press(button('Delete All'), 'Enter');
     await settle();
     expect(sent).toEqual([{ type: 'bin.emptyAll', payload: {} }]);
-    expect(host.textContent).toContain('Nothing is here');
+    expect(host.textContent).toContain('The recycle bin is empty');
 });
 
 test('a refused restore says why and keeps the item', async () => {

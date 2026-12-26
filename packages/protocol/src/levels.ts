@@ -12,7 +12,7 @@ export const LEVEL_NAMES: Readonly<Record<string, Text>> = {
     group: text`Group`,
     character: text`Character`,
     bookmarks: text`Bookmarks`,
-    here: text`From here on`,
+    here: text`History`,
     tab: text`This tab`,
 };
 

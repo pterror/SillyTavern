@@ -15,7 +15,7 @@ export async function putInWorld(
     const done = await wb.act(type, { ...at, toBook: to.book });
     const put = done.ok ? (done.outcome as PutIn | undefined) : undefined;
     if (!put) return;
-    const notice = fill(isMoved ? t('Moved ${0} to ${1}') : t('Put ${0} in ${1} too'), label, to.name);
+    const notice = fill(isMoved ? t('Moved ${0} to ${1}') : t('Added ${0} to ${1}'), label, to.name);
     wb.showUndo(notice, () => void wb.act('worldbuilding.undoPutIn', put.putIn));
 }
 

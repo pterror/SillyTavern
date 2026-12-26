@@ -13,7 +13,7 @@ const PAGE_SIZE = 30;
 
 const KIND_LABELS: Record<Kind, Text> = {
     character: text`Character`,
-    history: text`Chat history`,
+    history: text`History`,
     line: text`Messages`,
     lorebook: text`Lorebook`,
     entry: text`Lorebook entry`,
@@ -25,9 +25,9 @@ const counted = (kind: Kind, count: number): Text => {
         case 'character':
             return one ? text`${count} character` : text`${count} characters`;
         case 'history':
-            return one ? text`${count} chat history` : text`${count} chat histories`;
+            return one ? text`${count} history` : text`${count} histories`;
         case 'line':
-            return one ? text`${count} branch of messages` : text`${count} branches of messages`;
+            return one ? text`${count} branch` : text`${count} branches`;
         case 'lorebook':
             return one ? text`${count} lorebook` : text`${count} lorebooks`;
         case 'entry':
@@ -55,7 +55,7 @@ const titleOf = (item: Item): Text => {
     if (item.name !== null && item.name !== '') return text`${item.name}`;
     const people = peopleOf(item);
     if (people === null) return KIND_LABELS[item.kind];
-    return item.kind === 'line' ? text`Messages with ${people}` : text`Chat with ${people}`;
+    return item.kind === 'line' ? text`Messages with ${people}` : text`History with ${people}`;
 };
 const insideOf = (item: Item): Text | null =>
     joined(
@@ -149,7 +149,7 @@ export function Bin(props: {
             title={text`Recycle bin`}
             actions={
                 <Button
-                    label={text`Empty the recycle bin`}
+                    label={text`Empty Recycle Bin`}
                     icon="delete"
                     tone="danger"
                     disabled={(items()?.length ?? 0) === 0}
@@ -166,7 +166,7 @@ export function Bin(props: {
                 {(all) => (
                     <Show
                         when={all().length > 0}
-                        fallback={<Note text={text`Nothing is here. What you delete comes here first.`} />}
+                        fallback={<Note text={text`The recycle bin is empty.`} />}
                     >
                         <TreeGrid
                             label={text`Deleted`}
@@ -181,7 +181,7 @@ export function Bin(props: {
                                 return [
                                     { label: text`Restore`, icon: 'undo', onPress: () => restore(item) },
                                     {
-                                        label: text`Delete for good…`,
+                                        label: text`Delete Permanently…`,
                                         icon: 'delete',
                                         tone: 'danger',
                                         onPress: () => ask({ erase: item }),
@@ -207,7 +207,7 @@ export function Bin(props: {
                         actions={[
                             <Button label={text`Restore`} icon="undo" tone="primary" onPress={() => restore(item())} />,
                             <Button
-                                label={text`Delete for good…`}
+                                label={text`Delete Permanently…`}
                                 icon="delete"
                                 tone="danger"
                                 onPress={() => ask({ erase: item() })}
@@ -217,12 +217,12 @@ export function Bin(props: {
                         <Stack>
                             <Facts
                                 facts={[
-                                    { label: text`What it is`, value: KIND_LABELS[item().kind] },
+                                    { label: text`Type`, value: KIND_LABELS[item().kind] },
                                     ...[peopleOf(item())].flatMap((people) =>
                                         people === null ? [] : [{ label: text`With`, value: people }],
                                     ),
                                     { label: text`Deleted`, value: <DateTime at={item().time} /> },
-                                    { label: text`Belongs to it`, value: insideOf(item()) ?? text`Nothing else` },
+                                    { label: text`Includes`, value: insideOf(item()) ?? text`Nothing else` },
                                     { label: text`Size`, value: sizeOf(item()) },
                                 ]}
                             />
@@ -236,11 +236,11 @@ export function Bin(props: {
             <Show when={asked()}>
                 {(what) => (
                     <Dialog
-                        title={what() === 'all' ? text`Empty the recycle bin` : text`Delete for good`}
+                        title={what() === 'all' ? text`Empty Recycle Bin` : text`Delete Permanently`}
                         onClose={() => setAsked(null)}
                         actions={[
                             <Button
-                                label={what() === 'all' ? text`Delete everything in it` : text`Delete for good`}
+                                label={what() === 'all' ? text`Delete All` : text`Delete Permanently`}
                                 icon="delete"
                                 tone="danger"
                                 onPress={() => erase(what())}
@@ -257,9 +257,9 @@ export function Bin(props: {
 }
 
 const question = (what: Asked): Text => {
-    if (what === 'all') return text`Everything in the recycle bin is deleted for good. This can’t be undone.`;
+    if (what === 'all') return text`Permanently delete everything in the recycle bin? This can’t be undone.`;
     const inside = insideOf(what.erase);
     return inside === null
-        ? text`Delete *${titleOf(what.erase)}* for good? This can’t be undone.`
-        : text`Delete *${titleOf(what.erase)}* for good, with ${inside}? This can’t be undone.`;
+        ? text`Permanently delete *${titleOf(what.erase)}*? This can’t be undone.`
+        : text`Permanently delete *${titleOf(what.erase)}*, with ${inside}? This can’t be undone.`;
 };

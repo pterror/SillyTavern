@@ -42,7 +42,7 @@ test.describe('recentHistory page', () => {
         await expect(rows(page)).toHaveCount(1);
         await expect(rows(page).first()).toContainText('other one');
         await expect(rows(page).first()).toContainText('Now');
-        await expect(rows(page).first()).toContainText('+1 other ending');
+        await expect(rows(page).first()).toContainText('+1 more branch');
         await expect(rows(page).nth(0).locator('[data-kit=avatar] img')).toHaveAttribute('src', String(picture));
 
         await tabs(page).filter({ hasText: /^Seraphina$/ }).click();

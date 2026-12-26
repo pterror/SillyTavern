@@ -105,7 +105,7 @@ function LeftOut(): View {
     const missing = () => view()?.withoutPlace ?? [];
     return (
         <Show when={missing().length > 0}>
-            <Status tone="warning" text={text`These are switched off, so they are never sent:`} />
+            <Status tone="warning" text={text`Disabled prompts:`} />
             <For each={missing()}>{(place) => <Note text={LAYOUT_PLACES[place]} />}</For>
         </Show>
     );

@@ -136,7 +136,7 @@ export function MessageTitle(props: { page: ChatPage; row: Row }): View {
                 <Badge of="tokens" text={text`${tokens() ?? 0} tokens`} />
             </Show>
             <Show when={message()?.hidden}>
-                <Badge of="hidden" text={text`Not in prompts`} />
+                <Badge of="hidden" text={text`Excluded from prompts`} />
             </Show>
             <For each={message()?.bookmarks ?? []}>
                 {(bookmark) => (
@@ -287,7 +287,7 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
                         >
                             <Status tone="error" text={text`${error()}`} />
                             <Button
-                                label={text`Save it again`}
+                                label={text`Retry`}
                                 icon="save"
                                 onPress={() => page.saveReply(row().reply!.id)}
                             />

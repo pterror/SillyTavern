@@ -110,8 +110,8 @@ const optionNames = (host: HTMLElement) =>
 
 test('switches on the picked preset at the top of the range and switches off the other one on there', async () => {
     const { host, sent, recentKeys } = mount({ 'preset:local': 'here', 'preset:p3': 'user' });
-    expect(notes(host)).toEqual(['Local on: From here on', 'Server 3 on: User']);
-    expect(nameOf(picker(host))).toBe('Switch on a preset');
+    expect(notes(host)).toEqual(['Local: History', 'Server 3: User']);
+    expect(nameOf(picker(host))).toBe('Apply Preset');
     type(picker(host), 'Claude');
     await vi.waitFor(() => expect(optionNames(host)).toEqual(['Claude']));
     press(picker(host), 'ArrowDown');
@@ -127,7 +127,7 @@ test('switches on the picked preset at the top of the range and switches off the
 
 test('lists only the presets of the page, the recent ones first', async () => {
     const { host } = mount({}, undefined, ['p42', 'warm']);
-    expect(notes(host)).toEqual(['No preset on: From here on']);
+    expect(notes(host)).toEqual(['No preset: History']);
     press(picker(host), 'ArrowDown');
     await vi.waitFor(() => expect(optionNames(host)[0]).toBe('Server 42'));
     expect(optionNames(host)).not.toContain('Warm');

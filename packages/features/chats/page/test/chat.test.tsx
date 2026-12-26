@@ -195,9 +195,9 @@ test('shows the messages in order, with what can be done at each', () => {
         'Continue',
         'Regenerate',
         'More',
-        'Previous version',
+        'Swipe left',
         '2 of 2',
-        'Next version',
+        'Swipe right',
     ]);
 });
 
@@ -220,18 +220,18 @@ test('every action on a message has a control at the message', () => {
 
 test('another version is shown by its button, and written after the last one', async () => {
     const { did, article } = mount(LINE);
-    use(article(2), 'Previous version');
+    use(article(2), 'Swipe left');
     await vi.waitFor(() =>
         expect(did).toContainEqual(['messages.show', { history: '1', to: { message: 'c' }, side: 'before' }]),
     );
-    use(article(2), 'Next version');
+    use(article(2), 'Swipe right');
     await vi.waitFor(() => expect(did).toContainEqual(['start', { type: 'swipe', history: '1', at: 'c' }]));
 });
 
 test('another version of an earlier reply is written at that reply, which is not regenerated or continued', async () => {
     const { did, article } = mount(LINE);
-    expect(buttons(article(0))).toEqual(['Edit', 'Copy', 'Delete this message', 'More', 'Next version']);
-    use(article(0), 'Next version');
+    expect(buttons(article(0))).toEqual(['Edit', 'Copy', 'Delete this message', 'More', 'Swipe right']);
+    use(article(0), 'Swipe right');
     await vi.waitFor(() => expect(did).toContainEqual(['start', { type: 'swipe', history: '1', at: 'a' }]));
 });
 
@@ -280,14 +280,14 @@ test('above the end, a message can go alone or with what follows it; at the end 
             .map(nameOf)
             .filter((name) => name.startsWith('Delete'));
     expect(deletes(2)).toEqual(['Delete']);
-    expect(deletes(1)).toEqual(['Delete this message', 'Delete from here on']);
+    expect(deletes(1)).toEqual(['Delete this message', 'Delete From Here']);
     use(article(1), 'More');
     await vi.waitFor(() => expect(document.activeElement?.getAttribute('role')).toBe('menuitem'));
-    press(theOne(article(1), 'menuitem', 'Delete from here on'), 'Enter');
+    press(theOne(article(1), 'menuitem', 'Delete From Here'), 'Enter');
     await vi.waitFor(() => theOne(host, 'button', 'Undo'));
     // One change for all of them.
     expect(did).toEqual([['messages.delete', { history: '1', message: 'b', what: 'swipe' }]]);
-    expect(host.textContent).toContain('The messages from there on were deleted.');
+    expect(host.textContent).toContain('Messages deleted.');
 });
 
 test('a message other lines have too asks there whether it goes from all of them', async () => {
@@ -300,8 +300,8 @@ test('a message other lines have too asks there whether it goes from all of them
     expect(did).toHaveLength(1);
 
     use(article(1), 'Delete this message');
-    await vi.waitFor(() => theOne(article(1), 'button', 'Delete it from all of them'));
-    use(article(1), 'Delete it only from this line');
+    await vi.waitFor(() => theOne(article(1), 'button', 'Delete from All Lines'));
+    use(article(1), 'Delete from This Line Only');
     await vi.waitFor(() => theOne(host, 'button', 'Undo'));
     expect(did.at(-1)).toEqual(['messages.delete', { history: '1', message: 'b', what: 'range', how: 'beside' }]);
 });
@@ -376,9 +376,9 @@ test('a greeting nobody has replied to is edited like any message, and stored on
 test('a note shows where it was set, and is taken back from there on, with Undo', async () => {
     const note = { text: 'It rains.' };
     const { did, article, host } = mount(LINE, { changes: [{ at: 'b', key: 'note:n', value: note }] });
-    expect(buttons(article(0)).concat(buttons(article(2)))).not.toContain('Note: It rains.');
-    use(article(1), 'Note: It rains.');
-    use(article(1), 'Remove from here on');
+    expect(buttons(article(0)).concat(buttons(article(2)))).not.toContain('Author’s Note: It rains.');
+    use(article(1), 'Author’s Note: It rains.');
+    use(article(1), 'Remove From Here');
     await vi.waitFor(() => theOne(host, 'button', 'Undo'));
     expect(did).toEqual([['chats.hold', { history: '1', at: 'b', unset: ['note:n'] }]]);
     use(host, 'Undo');
@@ -393,22 +393,22 @@ test('what a start holds shows only while it is open, and what applies is listed
         { at: null, key: 'note:n', value: { text: 'It rains.' } },
     ];
     const { article, host, page } = mount(LINE, { changes });
-    expect(host.textContent).not.toMatch(/is here|It rains/);
+    expect(host.textContent).not.toMatch(/added|It rains/);
     page().open({ is: 'applying', at: 'c' });
     flush();
-    use(document, 'Note: It rains.');
+    use(document, 'Author’s Note: It rains.');
     flush();
-    expect(buttons(article(0))).toContain('Note: It rains.');
-    expect(buttons(article(0))).not.toContain('Mira is here');
-    use(article(0), 'Note: It rains.');
+    expect(buttons(article(0))).toContain('Author’s Note: It rains.');
+    expect(buttons(article(0))).not.toContain('Mira added');
+    use(article(0), 'Author’s Note: It rains.');
     flush();
-    expect(buttons(article(0))).not.toContain('Note: It rains.');
+    expect(buttons(article(0))).not.toContain('Author’s Note: It rains.');
     page().begin(null, 'note:new', { position: 'chat' });
     flush();
-    expect(buttons(article(0))).toContain('New note');
-    use(article(0), 'New note');
+    expect(buttons(article(0))).toContain('New Author’s Note');
+    use(article(0), 'New Author’s Note');
     flush();
-    expect(buttons(article(0))).not.toContain('New note');
+    expect(buttons(article(0))).not.toContain('New Author’s Note');
 });
 
 test('keys the app does not know and notes without a text are never shown', () => {
@@ -437,10 +437,10 @@ test('emptying a note shows where the note ends', () => {
             { at: 'b', key: 'note:n', value: { text: '' } },
         ],
     });
-    expect(buttons(article(1))).toContain('Note ends here: It rains.');
+    expect(buttons(article(1))).toContain('Author’s Note removed: It rains.');
     page().open({ is: 'applying', at: 'c' });
     flush();
-    expect(document.body.textContent).toContain('Nothing is set on this line.');
+    expect(document.body.textContent).toContain('Nothing is set.');
 });
 
 test('people come, are muted and go at a state, with Undo', async () => {
@@ -449,11 +449,11 @@ test('people come, are muted and go at a state, with Undo', async () => {
         { at: 'b', key: 'present:8', value: { order: 1 } },
     ];
     const { did, article, host } = mount(LINE, { changes });
-    use(article(1), 'Oren is here');
-    press(theOne(article(1), 'switch', 'Muted: replies only when you choose them'), 'Enter');
+    use(article(1), 'Oren added');
+    press(theOne(article(1), 'switch', 'Muted'), 'Enter');
     const oren = { history: '1', at: 'b', character: '8' };
     await vi.waitFor(() => expect(did).toEqual([['chats.join', { ...oren, muted: true, place: 1 }]]));
-    use(article(1), 'Remove from here on');
+    use(article(1), 'Remove From Here');
     await vi.waitFor(() => expect(did.at(-1)).toEqual(['chats.leave', oren]));
     await vi.waitFor(() => expect(host.textContent).toContain('Undo'));
     use(host, 'Undo');
@@ -478,7 +478,7 @@ test('a slash command does what it names, or is held back until it is sent as wr
     const held = await send('/setvar key=x 1');
     await vi.waitFor(() => expect(held.host.textContent).toContain('/setvar doesn’t work here'));
     expect(held.started()).toEqual([]);
-    use(held.host, 'Send as written');
+    use(held.host, 'Send Anyway');
     await vi.waitFor(() => expect(held.started()).toHaveLength(1));
 
     const ordinary = await send('/shrugs and leaves');
@@ -509,11 +509,11 @@ test('a picture of another site is fetched only when asked for, or where the lin
     const line = { ...LINE, end: [message('a', 'Look.', { extra: { media } }), ...LINE.end.slice(1)] };
     const { article, did } = mount(line);
     expect(article(0).querySelector('img[src*="pictures.test"]')).toBeNull();
-    use(article(0), 'Allow external media from here on');
+    use(article(0), 'Allow External Media');
     await vi.waitFor(() =>
         expect(did).toEqual([['chats.hold', { history: '1', at: 'a', set: { outsideMedia: true } }]]),
     );
-    use(article(0), 'Show what is at pictures.test');
+    use(article(0), 'Show media from pictures.test');
     await vi.waitFor(() => expect(article(0).querySelector('img[src*="pictures.test"]')).not.toBeNull());
 
     const shown = mount(line, { changes: [{ at: 'a', key: 'outsideMedia', value: true }] });
@@ -538,7 +538,7 @@ test('what the model writes for the user is asked for like a reply, and says why
     expect(byRole(writing.host, 'article')).toHaveLength(3);
 
     const failed = mount(LINE, { replies: [running({ type: 'impersonate', error: data('No model') })] });
-    expect(failed.host.textContent).toContain("Your message wasn't written: No model");
+    expect(failed.host.textContent).toContain("Impersonation failed: No model");
     expect(failed.host.textContent).not.toContain('Writing your message');
     use(failed.host, 'Dismiss');
     await vi.waitFor(() => expect(failed.did).toEqual([['dismiss', 'r1']]));

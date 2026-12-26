@@ -598,7 +598,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
 
     const nameStyles = nameStylesCompat(tabs.openPage);
     pages[NAME_STYLES_PAGE.id] = {
-        label: t('Look'),
+        label: t('Name Look'),
         icon: 'styles',
         body: () =>
             toElement(
@@ -787,7 +787,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
     commands.register([
         {
             id: 'messages.import',
-            label: t('Import messages…'),
+            label: t('Import History…'),
             category: t('Messages'),
             icon: iconClass('page'),
             when: () => characterInUse(drawnChats.active()) === null,

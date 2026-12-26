@@ -529,7 +529,7 @@ function EntryMenu(props: { entry: OpenEntryView; opener: () => HTMLElement | un
                             role="menuitem"
                             onClick={() => setSending('putIn')}
                         >
-                            {t('Also put in world…')}
+                            {t('Add to world…')}
                         </button>
                         <button
                             class="list-group-item"
@@ -571,11 +571,11 @@ function EntryMenu(props: { entry: OpenEntryView; opener: () => HTMLElement | un
                                 onClick={() =>
                                     run(async () => {
                                         const done = await wb.act('worldbuilding.takeOutEntry', at());
-                                        offerUndo(wb, done, t('Took ${0} out of this world'));
+                                        offerUndo(wb, done, t('Removed ${0} from this world'));
                                     })
                                 }
                             >
-                                {t('Take out of this world')}
+                                {t('Remove from world')}
                             </button>
                         </Show>
                         <button
@@ -605,7 +605,7 @@ function SendTo(props: { entry: OpenEntryView; how: 'move' | 'putIn'; onDone: ()
     const at = { book: props.entry.book, entry: props.entry.entry };
     return (
         <WorldChoice
-            heading={props.how === 'move' ? t('Move to') : t('Also put in')}
+            heading={props.how === 'move' ? t('Move to') : t('Add to')}
             from={props.entry.book}
             onPick={(book, name) =>
                 void (async () => {

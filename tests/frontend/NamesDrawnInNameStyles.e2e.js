@@ -19,9 +19,9 @@ test('the color set in a character\'s Look tab shows at its messages and in the 
         return newUi().nameStyles.open(character);
     }, character);
     expect(await openLook()).toBeNull();
-    const lookTab = windowTabs(page).filter({ hasText: /^Look/ });
+    const lookTab = windowTabs(page).filter({ hasText: /^Name Look/ });
     await expect(lookTab).toHaveAttribute('aria-selected', 'true');
-    await expect(lookTab).toHaveAccessibleName(`Look · ${name}`);
+    await expect(lookTab).toHaveAccessibleName(`Name Look · ${name}`);
     const screen = page.locator('.page-tab[data-page="nameStyles"]');
     await screen.getByRole('toolbar', { name: 'Name look: Normal' }).getByRole('button', { name: 'Color', exact: true }).click();
     await screen.getByRole('switch', { name: 'Color', exact: true }).click();

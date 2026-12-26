@@ -48,7 +48,7 @@ const COMMANDS: readonly EditorCommand[] = [
     edit('undo', ['$mod+z'], text`Undo`),
     edit('redo', ['$mod+shift+z', ...(isMac ? [] : ['ctrl+y'])], text`Redo`),
     edit('selectAll', ['$mod+a'], text`Select all`),
-    edit('pasteMode', ['$mod+alt+v'], text`Change how the paste is kept`),
+    edit('pasteMode', ['$mod+alt+v'], text`Paste Options`),
 ];
 
 const commandOf = (tool: string): EditorCommand | undefined => COMMANDS.find(({ id }) => id === tool);

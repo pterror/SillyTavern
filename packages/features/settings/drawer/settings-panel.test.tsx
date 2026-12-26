@@ -292,7 +292,7 @@ test("shows a preset's values at the stop switching it on, and reads its presets
         </>
     ));
     expect(host.querySelector('[data-level="user"] .settings_level_count')?.textContent).toBe('3');
-    expect(host.querySelector('[data-level="user"]')?.getAttribute('title')).toBe('Presets switched on here: Warm');
+    expect(host.querySelector('[data-level="user"]')?.getAttribute('title')).toBe('Active presets: Warm');
     const block = host.querySelector('[data-field="temp_openai"]');
     expect(block?.getAttribute('data-settings-level')).toBe('user');
     expect(block?.getAttribute('title')).toBe('User · from Warm');
@@ -408,7 +408,7 @@ test('renders every World Info field once with an edit each', async () => {
     );
     const depth = host.querySelector<HTMLInputElement>('#wi_scan_depth');
     expect(depth?.value).toBe('2');
-    expect(depth?.closest('label')?.textContent).toContain('Scan depth');
+    expect(depth?.closest('label')?.textContent).toContain('Scan Depth');
     expect(host.querySelector<HTMLButtonElement>('#wi_character_strategy')?.value).toBe('character_first');
     expect(host.querySelector<HTMLInputElement>('#wi_recursive')?.checked).toBe(true);
 
@@ -424,7 +424,7 @@ test('renders every World Info field once with an edit each', async () => {
     flushSync();
     await vi.waitFor(() =>
         expect(document.getElementById(strategy.getAttribute('aria-activedescendant') ?? '')?.textContent).toBe(
-            'Global lore first',
+            'Global Lore First',
         ),
     );
     strategy.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
@@ -540,7 +540,7 @@ test('draws a setting a place has without presentation from its type', () => {
     );
     const box = host.querySelector<HTMLInputElement>('#setting_kobold_gui_settings');
     expect(box?.checked).toBe(true);
-    expect(box?.closest('label')?.textContent).toContain('Use the server’s own settings');
+    expect(box?.closest('label')?.textContent).toContain('GUI KoboldAI Settings');
     box?.click();
     flushSync();
     expect(sent.at(-1)).toEqual({

@@ -81,7 +81,7 @@ export async function openVersions(message) {
     // A message shows its buttons once pointed at.
     await message.hover();
     await message.getByRole('button', { name: 'More', exact: true }).click();
-    await message.page().getByRole('menuitem', { name: 'All versions', exact: true }).click();
+    await message.page().getByRole('menuitem', { name: 'All Swipes', exact: true }).click();
     await expect(greetingsList(message.page())).toBeVisible();
 }
 
