@@ -5,7 +5,7 @@ import { Brought } from '@st/activations/page';
 import { CHAT_ACTIONS, appliesHere, runByKey, runHere } from '@st/chats/page';
 import type { Attached, ChatAction, ChatPage, ChatPorts, Place, PromptShown, Where } from '@st/chats/page';
 import { BOX_VIEW } from '@st/chats/protocol';
-import type { BoxView, Listed } from '@st/chats/protocol';
+import type { BoxView, Imported, Listed } from '@st/chats/protocol';
 import type { AppClient } from '@st/page/app';
 import type { Client } from '@st/page/client';
 import type { Command } from '@st/page/commands';
@@ -23,18 +23,11 @@ import { copyText } from './copy.ts';
 
 // What the chat page gets from the other features and from old code, and its actions as the window's commands.
 
-/** Whose start imported lines follow from: a history's, or the one with only a character. */
-export type ImportInto = { history: string } | { character: string };
-
-type Imported = { ends: { history: string; message: string }[]; failed: string[] };
-
 export type OldChats = {
     /** A query (`Queries` of a feature's protocol). */
     query(type: string, payload: unknown): Promise<{ ok: true; value: unknown } | { ok: false; error: string }>;
     /** A route old code asks, as the active tab. */
     post(path: string, body: unknown): Promise<{ ok: true; value: unknown } | { ok: false; error: string }>;
-    /** Stores the messages of a file: `ends` are the last of each line in it, `failed` why others weren't stored. */
-    importFile(file: File, into: ImportInto): Promise<{ ok: true; value: Imported } | { ok: false; error: string }>;
     /** Stores a file to be attached. Rejects with an Error for the user. */
     attach(file: File): Promise<Attached>;
     /** The text a generation that isn't stored gives, as the active tab. Rejects with an Error for the user. */
@@ -105,8 +98,14 @@ const asked = ({ history, at, greeting }: Where) => ({
  * Opening a chat; each resolves to the failure, or null. `how`: as for `tabs.open`, `from` null or left out for the
  * active tab.
  */
-export function chatOpening(options: { home: Client; old: OldChats; open: TabsCompat['open']; shown: () => void }) {
-    const { home, old, open, shown } = options;
+export function chatOpening(options: {
+    home: Client;
+    client: Client;
+    old: OldChats;
+    open: TabsCompat['open'];
+    shown: () => void;
+}) {
+    const { home, client, old, open, shown } = options;
     const start = async (
         people: readonly { character: string; muted?: boolean }[],
         { from, ...how }: OpenedHow = {},
@@ -125,15 +124,16 @@ export function chatOpening(options: { home: Client; old: OldChats; open: TabsCo
         return open(last.history, { ...how, at: last.at });
     };
     /** Imports the messages of files the user chooses, and goes to the end of the last. */
-    const importMessages = async (into: ImportInto, how: OpenedHow = {}): Promise<string | null> => {
+    const importMessages = async (character: string, how: OpenedHow = {}): Promise<string | null> => {
         const failures: string[] = [];
         let last: Imported['ends'][number] | undefined;
         for (const file of await chooseFiles({ accept: '.jsonl,.json', multiple: true })) {
-            // A ChosenFile is the File the kit's chooser gave.
-            const imported = await old.importFile(file as unknown as File, into);
-            const failed = imported.ok ? imported.value.failed : [imported.error];
+            const answer = await client.send('chats.import', { character }, file);
+            const { ends, failed }: Imported = answer.ok
+                ? (answer.outcome as Imported)
+                : { ends: [], failed: [answer.error] };
             failures.push(...failed.map((why) => `${file.name}: ${why}`));
-            if (imported.ok) last = imported.value.ends.at(-1) ?? last;
+            last = ends.at(-1) ?? last;
         }
         const opened = last === undefined ? null : await open(last.history, { ...how, at: last.message });
         if (opened !== null) failures.push(opened);

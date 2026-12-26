@@ -11,6 +11,7 @@ import { NoSuchSpeaker, areCharacters } from './messages-as.js';
 import { draftEdit, dropEdit, finishEdit } from './message-edits.js';
 import { addMessages, addSwipe, deleteMessages, editMessages, setSpeaker, showMessage } from './messages-changes.js';
 import { beginAsked, changePoint, changedSaid, heldAsked } from './point-changes.js';
+import { importMessages } from './chats-import.js';
 import { changeState } from './state-changes.js';
 import { redescribed } from './state-descriptions.js';
 import { userStore } from './user-stores.js';
@@ -192,6 +193,8 @@ export function chatChanges({ shows, historyDeleted }) {
             await changeWaitingFiles(chat.store.lib, chat.tree, owner, { add, remove });
             return {};
         }),
+
+        chatImport: importMessages,
 
         chatStep: moving(async (context, { back }) =>
             said(await (await storeOf(context)).chats.step({ back, actor: { user: context.user.handle, session: context.actsFor } }))),

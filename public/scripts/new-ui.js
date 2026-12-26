@@ -4,7 +4,7 @@ import { t } from './i18n.js';
 import { connected } from './request-headers.js';
 import { ensureImageFormatSupported } from './utils.js';
 import { countWithConnection } from './tokenizers.js';
-import { getRequestHeaders, name1, uncoverSheld } from '../script.js';
+import { getRequestHeaders, uncoverSheld } from '../script.js';
 import { forgetViewSession } from './view-state.js';
 import { charactersPage } from './characters-page.js';
 import { characterDeletionOldPage } from './character-deletion.js';
@@ -70,24 +70,6 @@ async function generated(body) {
     }
 }
 
-/** @type {import('/ui/entry.js').StartOptions['chats']['importFile']} */
-async function importFile(file, into) {
-    const form = new FormData();
-    for (const [field, id] of Object.entries(into)) form.set(field, id);
-    form.set('file_type', file.name.split('.').at(-1)?.toLowerCase() ?? '');
-    form.set('user_name', name1);
-    form.set('avatar', file);
-    try {
-        const response = await fetch('/api/chats/import', { method: 'POST', headers: getRequestHeaders({ omitContentType: true }), body: form });
-        const value = await response.json().catch(() => null);
-        if (response.ok) return { ok: true, value };
-        return { ok: false, error: value?.error ?? t`The server answered with an error (${response.status}).` };
-    } catch (error) {
-        console.error('importFile failed:', error);
-        return { ok: false, error: t`The server couldn't be reached.` };
-    }
-}
-
 /**
  * @param {{ messages: ReturnType<typeof import('./chat-text/message-drawing.js').messageDrawing>, settingsStored: () => Promise<void>, presets:import('/ui/entry.js').StartOptions['presets'], worldbuilding: import('/ui/entry.js').StartOptions['worldbuilding'], tagManager: import('/ui/entry.js').StartOptions['tagManager'] }} options
  */
@@ -105,7 +87,7 @@ export function startNewUi({ messages, settingsStored, worldbuilding, presets, t
         characters: charactersPage,
         characterEditor: characterEditorPage,
         chats: {
-            query, post, importFile, attach, settingsStored,
+            query, post, attach, settingsStored,
             async generated(body) {
                 await settingsStored();
                 return generated(body);

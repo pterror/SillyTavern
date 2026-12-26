@@ -11,7 +11,8 @@ import { write as writeCard } from '../character-card-parser.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const { router: chatsRouter } = await import('./chats.js');
+const { importMessages } = await import('../chats-import.js');
+const { TYPE } = await import('../library-codes.js');
 const { router: charactersRouter } = await import('./characters.js');
 const { writeAllSettings } = await import('../settings-store.js');
 const { importUpstreamData } = await import('../upstream-import.js');
@@ -36,7 +37,6 @@ app.use((req, _res, next) => {
     if (upload) req.file = /** @type {any} */ ({ destination: directories.uploads, filename: upload, originalname: upload });
     next();
 });
-app.use('/api/chats', chatsRouter);
 app.use('/api/characters', charactersRouter);
 
 /**
@@ -48,7 +48,6 @@ app.use('/api/characters', charactersRouter);
 // Tab session sent with the test requests.
 const TAB = crypto.randomUUID();
 
-const historyOf = async (/** @type {import('../../tests/converted-user.fixture.js').People} */ people) => String(await treeOf(user.store, people));
 
 async function postUpload(urlPath, body, file) {
     const name = `upload-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -107,11 +106,23 @@ function split(message) {
     return { mes: message.mes, reasoning: reasoningOf(message.extra), type: message.extra?.reasoning_type };
 }
 
+/** @param {string} avatar @param {string} text @param {string} [name] of the file @returns {Promise<any>} */
+async function importWith(avatar, text, name = 'chat.jsonl') {
+    const file = path.join(directories.uploads, crypto.randomUUID());
+    fs.writeFileSync(file, text);
+    const [character] = await user.store.lib.ids(TYPE.character, [avatar]);
+    const done = await importMessages(/** @type {any} */ ({
+        user: { handle: 'u', directories }, session: TAB, actsFor: TAB, device: null, chat: null,
+        upload: { path: file, name, type: '', size: text.length },
+    }), { character: String(character) });
+    return /** @type {any} */ (done).outcome;
+}
+
 const jsonl = (/** @type {object[]} */ lines) => lines.map(l => JSON.stringify(l)).join('\n');
 
 test('import: reasoning split from replies and swipes', async () => {
     await writeCharacter(user, 'nia.png', 'Nia');
-    const data = await postUpload('/api/chats/import', { history: await historyOf({ avatar: 'nia.png' }), file_type: 'jsonl' }, jsonl([
+    const data = await importWith('nia.png', jsonl([
         { user_name: 'User', character_name: 'Nia', chat_metadata: {} },
         { name: 'User', is_user: true, mes: '<think>left as typed</think>How far is it?', send_date: 1, extra: {} },
         { name: 'Nia', is_user: false, mes: '<think>b</think>Two days.', send_date: 2, extra: {}, swipe_id: 1, swipes: ['<think>a</think>One day.', '<think>b</think>Two days.'], swipe_info: [{ send_date: 2, extra: {} }, { send_date: 2, extra: {} }] },
@@ -129,9 +140,9 @@ test('import: reasoning split from replies and swipes', async () => {
 
 test('converted chat: reasoning split', async () => {
     await writeCharacter(user, 'ola.png', 'Ola');
-    const data = await postUpload('/api/chats/import', { history: await historyOf({ avatar: 'ola.png' }), file_type: 'json' }, JSON.stringify({
+    const data = await importWith('ola.png', JSON.stringify({
         data_visible: [['How far is it?', '<think>Weighing the road.</think>Two days.']],
-    }));
+    }), 'chat.json');
     assert.deepEqual(data.failed, []);
     const [chat] = await chatsOf(user.store, { avatar: 'ola.png' });
     assert.deepEqual(split(chat[chat.length - 1]), { mes: 'Two days.', reasoning: 'Weighing the road.', type: 'parsed' });
@@ -168,7 +179,7 @@ test('auto-parse off: import stored unsplit', async () => {
     writeAllSettings(directories, { power_user: { reasoning: { auto_parse: false, prefix: '<think>', suffix: '</think>' } } });
     try {
         await writeCharacter(user, 'uma.png', 'Uma');
-        const data = await postUpload('/api/chats/import', { history: await historyOf({ avatar: 'uma.png' }), file_type: 'jsonl' }, jsonl([
+        const data = await importWith('uma.png', jsonl([
             { user_name: 'User', character_name: 'Uma', chat_metadata: {} },
             { name: 'Uma', is_user: false, mes: '<think>Plan.</think>Hello.', send_date: 1, extra: {} },
         ]));

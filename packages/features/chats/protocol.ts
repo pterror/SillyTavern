@@ -153,6 +153,8 @@ export const actions = {
         add: v.optional(v.array(waiting), []),
         remove: v.optional(v.array(v.string()), []),
     }),
+    // Adds the messages of the file sent along, with the character. Outcome: `Imported`.
+    'chats.import': v.object({ character: id }),
     // One step back or forward through where the tab has been.
     'chats.step': v.object({ back: v.boolean() }),
 
@@ -374,6 +376,9 @@ export type Change = { at: string | null; key: string; value?: unknown };
 export type About = { name: Data | null; isGone: boolean };
 // `changes`: those of each key in the line's order. `about`: by key, where the key names a thing;
 // a persona that is set is under the `PRESENT` key it would have.
+/** `ends`: the last message of each line in the file. `failed`: why others weren't stored. */
+export type Imported = { ends: { history: string; message: string }[]; failed: string[] };
+
 export type ChangesView = { history: string; changes: Change[]; about: Record<string, About> } | null;
 
 // Of those present whose styles the user allows.
