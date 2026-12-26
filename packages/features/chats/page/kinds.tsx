@@ -231,9 +231,7 @@ export const PLAIN: Readonly<Record<string, { readonly label: Text; readonly fre
     cfg_guidance_scale: { label: text`Guidance scale (text completion)`, fresh: 1 },
     cfg_negative_prompt: { label: text`Negative prompt (text completion)`, fresh: '' },
     cfg_positive_prompt: { label: text`Positive prompt (text completion)`, fresh: '' },
-    cfg_prompt_insertion_depth: { label: text`Messages below the guidance prompts`, fresh: 1 },
-    cfg_prompt_separator: { label: text`Separator of the guidance prompts`, fresh: '' },
-    cfg_groupchat_individual_chars: { label: text`Guidance by each character’s own settings`, fresh: true },
+    cfg_prompt_insertion_depth: { label: text`Messages below the positive prompt`, fresh: 1 },
 };
 const plainTitle = ({ key, value }: Told): Text => {
     const { label } = PLAIN[key]!;

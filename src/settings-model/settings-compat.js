@@ -618,11 +618,6 @@ export function importUpstream(upstream, { presets, newKey, newSecret, activeSec
     const powerUser = at(settings, 'power_user');
     if (powerUser && typeof powerUser === 'object') {
         if (powerUser.auto_sort_tags !== undefined && powerUser.tag_sort_mode === undefined) powerUser.tag_sort_mode = powerUser.auto_sort_tags ? 'alphabetical' : 'manual';
-        for (const key of /** @type {const} */ (['guidance_scale', 'negative_prompt'])) {
-            if (!powerUser[key]) continue;
-            const global = ((settings.extension_settings ??= {}).cfg ??= {}).global ??= {};
-            global[key] = powerUser[key];
-        }
         // `single_line` moved into the context template.
         if (powerUser.single_line !== undefined) {
             if (powerUser.context && typeof powerUser.context === 'object') powerUser.context.single_line = powerUser.single_line === true;

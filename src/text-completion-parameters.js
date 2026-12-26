@@ -20,7 +20,7 @@ import { createNovelGenerationData } from './novel-generation-data.js';
  * @property {boolean} [severalPresent]
  * @property {string[]} [presentNames]
  * @property {string[]} [ephemeralStoppingStrings]
- * @property {{ guidanceScale?: number|null, negativePrompt?: string }} [cfgValues]
+ * @property {{ scale?: number, negativePrompt?: string }} [guidance]
  * @property {number} [thisMaxContext] context budget override
  * @property {import('./name-substitution.js').NameContext} macroContext
  * @property {(text: string) => number[] | null | Promise<number[] | null>} encodeTokens
@@ -40,7 +40,7 @@ import { createNovelGenerationData } from './novel-generation-data.js';
  */
 export async function createTextCompletionParameters(connection, {
     prompt, type, isImpersonate = false, isContinue = false, name1, name2, chat = [], severalPresent = false, presentNames = [],
-    ephemeralStoppingStrings = [], cfgValues = {}, thisMaxContext = connection.thisMaxContext, macroContext,
+    ephemeralStoppingStrings = [], guidance = {}, thisMaxContext = connection.thisMaxContext, macroContext,
     encodeTokens, encodeTokensByType, novelTokenizerType, koboldFlags = {}, isHorde = false, novelDataTier, presetOrder,
 }) {
     const { mainApi, settings, model, amountGen, maxContext, requestTokenProbabilities, apiServer } = connection;
@@ -75,7 +75,7 @@ export async function createTextCompletionParameters(connection, {
             encodeTokens: encodeTokensByType, dropped: droppedEntries, macroContext,
         });
     } else {
-        generate_data = await createTextGenGenerationData(settings, model, prompt, amountGen, isImpersonate, isContinue, cfgValues, type, {
+        generate_data = await createTextGenGenerationData(settings, model, prompt, amountGen, isImpersonate, isContinue, guidance, type, {
             stoppingStrings, bannedTokens, bannedStrings, logitBias, maxContext: thisMaxContext, requestTokenProbabilities, macroContext,
             textType: connection.textType, connection: connection.connection,
         });

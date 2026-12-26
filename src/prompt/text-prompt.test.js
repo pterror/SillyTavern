@@ -125,7 +125,7 @@ const CASES = {
         ],
     },
     'persona top of note': { notes, personaDescription: '{{user}} is tall.', personaDescriptionPosition: 2 },
-    'cfg depth 1': { chatGuidanceScale: 1.5, chatMetadataPrompts: { positivePrompt: 'Be vivid.', negativePrompt: 'Be dull.' }, promptInsertionDepth: 1, sysprompt: { enabled: true, content: '', post_history: 'PHI.' } },
+    'cfg depth 1': { guidance: { scale: 1.5, positivePrompt: 'Be vivid.', negativePrompt: 'Be dull.', depth: 1 }, sysprompt: { enabled: true, content: '', post_history: 'PHI.' } },
     'story string at depth': layoutOfStory(storyString, { story_string_position: 1, story_string_depth: 2 }),
     'outlet in a card field': { avatar: 'outlet.png', ...layoutOfStory('{{description}}\n{{trim}}'), worldInfoCandidates: [lore(7, 'Outlet lore.', { outletName: 'spot' })] },
 };

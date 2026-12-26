@@ -67,12 +67,12 @@ const { OOBA, MANCER, VLLM, APHRODITE, TABBY, KOBOLDCPP, LLAMACPP, OLLAMA, INFER
  * @param {number} maxTokens
  * @param {boolean} isImpersonate
  * @param {boolean} isContinue
- * @param {{guidanceScale?: {value: number}, negativePrompt?: string}} cfgValues
+ * @param {{scale?: number, negativePrompt?: string}} guidance
  * @param {string} [type]
  * @param {TextGenGenerationDataContext} [context]
  * @returns {Promise<object>}
  */
-export async function createTextGenGenerationData(settings, model, finalPrompt, maxTokens, isImpersonate, isContinue, cfgValues, type = 'quiet', context = {}) {
+export async function createTextGenGenerationData(settings, model, finalPrompt, maxTokens, isImpersonate, isContinue, guidance, type = 'quiet', context = {}) {
     const {
         stoppingStrings = [],
         bannedTokens = '',
@@ -185,8 +185,8 @@ export async function createTextGenGenerationData(settings, model, finalPrompt, 
         'speculative_ngram': textType === TABBY ? settings.speculative_ngram : undefined,
         'do_sample': textType === OOBA ? settings.do_sample : undefined,
         'seed': settings.seed >= 0 ? settings.seed : undefined,
-        'guidance_scale': cfgValues?.guidanceScale?.value ?? settings.guidance_scale ?? 1,
-        'negative_prompt': cfgValues?.negativePrompt ?? substituteNames(settings.negative_prompt, macroContext) ?? '',
+        'guidance_scale': guidance?.scale ?? settings.guidance_scale ?? 1,
+        'negative_prompt': guidance?.negativePrompt ?? substituteNames(settings.negative_prompt, macroContext) ?? '',
         'grammar_string': settings.grammar_string || undefined,
         'json_schema': [TABBY, LLAMACPP].includes(textType) ? jsonSchema : undefined,
         'repeat_penalty': settings.rep_pen,

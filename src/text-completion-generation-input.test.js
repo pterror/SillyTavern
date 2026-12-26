@@ -189,12 +189,6 @@ function buildSettingsFixture(mainApi = 'textgenerationwebui') {
             prefix: 'vanilla',
             order: [1, 5, 0, 2, 3, 4],
         },
-        extension_settings: {
-            cfg: {
-                global: { guidance_scale: 1, negative_prompt: '' },
-                chara: [],
-            },
-        },
     };
 }
 
@@ -262,7 +256,6 @@ async function run() {
     assert.equal(input.chatStart, '***', 'chatStart is the context template\'s chat_start');
     assert.equal(input.namesAsStopStrings, true, 'namesAsStopStrings resolves from power_user.context.names_as_stop_strings');
     assert.equal(input.customStoppingStringsRaw, '"CUSTOM_STOP"');
-    assert.equal(input.globalCfg.guidance_scale, 1, 'globalCfg resolves from extension_settings.cfg.global');
     assert.equal(input.worldInfoCandidates.length, 1, 'worldInfoCandidates resolved from world_info.globalSelect lorebook');
     assert.deepEqual(await booksOf(input), ['TestLore']);
 

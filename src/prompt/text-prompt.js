@@ -1,7 +1,7 @@
 import { getBiasStrings, formatMessageHistoryItem, lastPromptLineParts } from '../prompt-line-formatting.js';
 import { buildCoreChat, finalizeCoreChatMessage } from '../core-chat-build.js';
 import { createReasoningFoldState, foldReasoningIntoMessage, isReasoningLimitReached } from '../reasoning-fold.js';
-import { getGuidanceScale, adjustMaxContextForCfg } from '../cfg-prompt-resolve.js';
+import { guidanceInPrompt } from '../guidance.js';
 import { activateWorldInfoEntries } from '../world-info/activation.js';
 import { buildActivationRecord } from '../world-info/activation-record.js';
 import { bucketActivatedEntries } from '../world-info/result-bucketing.js';
@@ -77,14 +77,7 @@ const OPENING_BLOCK = 'opening';
  * @property {string} [novelTokenizerType]
  * @property {number} [amountGen]
  * @property {boolean} [requestTokenProbabilities]
- * @property {number} [chatGuidanceScale]
- * @property {boolean} [groupchatIndividualChars]
- * @property {import('../cfg-prompt-resolve.js').CfgSettings} [charaCfg]
- * @property {import('../cfg-prompt-resolve.js').CfgSettings} [globalCfg]
- * @property {number[]} [promptCombine]
- * @property {string} [promptSeparator]
- * @property {number} [promptInsertionDepth]
- * @property {import('../cfg-prompt-resolve.js').ChatMetadataCfgPrompts} [chatMetadataPrompts]
+ * @property {import('../guidance.js').Guidance} [guidance]
  * @property {import('../world-info/activation.js').WIEntry[]} [worldInfoCandidates]
  * @property {import('../../public/scripts/world-info-globals.js').WorldInfoGlobals} worldInfoGlobals
  * @property {() => number} [worldInfoRandom]
@@ -171,7 +164,7 @@ export async function buildTextCompletionPrompt(input) {
         forceName2Override = false, skipWorldInfoAndNote = false,
         reasoningAddToPrompts = false, reasoningMaxAdditions = 999999, reasoningPrefix = '', reasoningSeparator = '', reasoningSuffix = '',
         tokenPadding = 0, countTokens, countPromptTokens = countTokens, encodeTokens, encodeTokensByType, novelTokenizerType, amountGen = 0, requestTokenProbabilities = false,
-        chatGuidanceScale, groupchatIndividualChars = false, charaCfg, globalCfg, promptCombine = [], promptSeparator, promptInsertionDepth = 1, chatMetadataPrompts = {},
+        guidance = {},
         worldInfoCandidates = [], worldInfoGlobals,
         worldInfoRandom = Math.random, timedEffects, textsOf,
         notes = {}, hasCharacterOrGroup = false,
@@ -223,10 +216,8 @@ export async function buildTextCompletionPrompt(input) {
         if (isReasoningLimitReached(reasoningState, { addToPrompts: reasoningAddToPrompts, maxAdditions: reasoningMaxAdditions })) break;
     }
 
-    const cfgGuidanceScale = getGuidanceScale({ chatGuidanceScale, groupchatIndividualChars, severalPresent, charaCfg, globalCfg });
-    const { thisMaxContext, negativePrompt, positivePrompt } = await adjustMaxContextForCfg({
-        cfgGuidanceScale, thisMaxContext: input.thisMaxContext, countTokens,
-        chatMetadataPrompts, charaCfg, globalCfg, promptCombine, promptSeparator, promptInsertionDepth, macroContext,
+    const { thisMaxContext, scale: guidanceScale, negativePrompt, positivePrompt } = await guidanceInPrompt(guidance, {
+        thisMaxContext: input.thisMaxContext, countTokens, macroContext,
     });
 
     const { authorsNote: dueNote, injections, scanned } = notesInPrompt(notes, chat);
@@ -360,11 +351,12 @@ export async function buildTextCompletionPrompt(input) {
         });
     });
 
-    if (positivePrompt?.value) {
-        const depth = Number(positivePrompt.depth) + (continuedShifted ? 1 : 0);
-        sections.push(Number(positivePrompt.depth) === 0
-            ? { id: 'guidance', parent: 'history', at: { fromEndRendered: depth }, order: 0, text: positivePrompt.value, joins: { spaceBefore: true }, part: 'injections' }
-            : { id: 'guidance', parent: 'history', at: { fromEndRendered: depth }, order: 0, text: `${positivePrompt.value}\n`, part: 'injections' });
+    if (positivePrompt) {
+        const below = Number(guidance.depth ?? 1);
+        const depth = below + (continuedShifted ? 1 : 0);
+        sections.push(below === 0
+            ? { id: 'guidance', parent: 'history', at: { fromEndRendered: depth }, order: 0, text: positivePrompt, joins: { spaceBefore: true }, part: 'injections' }
+            : { id: 'guidance', parent: 'history', at: { fromEndRendered: depth }, order: 0, text: `${positivePrompt}\n`, part: 'injections' });
     }
     const addUserAlignment = Boolean(instructUserAlignmentMessage);
     const historyState = { format: 'text', items: historyMessages, speaker, continued: isContinue };
@@ -431,7 +423,7 @@ export async function buildTextCompletionPrompt(input) {
         bannedTokensRaw, globalBannedTokensRaw, sendBannedTokens, logitBiasEntries, textType: input.textType, connection: input.connection,
     }, {
         prompt: combinedPrompt, type, isImpersonate, isContinue, name1, name2, chat, severalPresent, presentNames, ephemeralStoppingStrings,
-        cfgValues: { guidanceScale: cfgGuidanceScale, negativePrompt: negativePrompt?.value }, thisMaxContext, macroContext,
+        guidance: { scale: guidanceScale, negativePrompt }, thisMaxContext, macroContext,
         encodeTokens, encodeTokensByType, novelTokenizerType, koboldFlags, isHorde, novelDataTier, presetOrder,
     });
 

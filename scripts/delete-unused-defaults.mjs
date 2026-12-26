@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// One-off: deletes the stored settings of the default author's note and of each character's own.
+// One-off: deletes the stored settings of the default author's note and guidance (CFG), and of each character's own.
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const USAGE = `Usage: bun scripts/delete-default-notes.mjs --data-root <data folder>
-For each user, deletes the default author's note and the author's notes set for characters, which prompts no longer
-read. Author's notes set in a chat and the Character's Notes of cards are kept. The settings history keeps the deleted
+const USAGE = `Usage: bun scripts/delete-unused-defaults.mjs --data-root <data folder>
+For each user, deletes the author's note and guidance (CFG) set as defaults and for characters, which prompts no longer
+read. Those set in a chat and the Character's Notes of cards are kept. The settings history keeps the deleted
 values. Prints what it deleted, or "nothing to delete"; running it again does no harm.
 Stop the server first.`;
 
@@ -30,25 +30,25 @@ const { TYPE } = await import('../src/library-codes.js');
 const { basedOn, historyWrites } = await import('../src/entity-values.js');
 const { processesHolding } = await import('../src/store-processes.js');
 
-const FIELD = 'ext:note';
+const FIELDS = [['ext:note', 'author\'s note'], ['ext:cfg', 'guidance']];
 
 /**
  * @param {any} lib
  * @param {string} handle
  * @returns {Promise<string>} what was done
  */
-async function deleteNotes(lib, handle) {
+async function deleteDefaults(lib, handle) {
     const user = await lib.entity(TYPE.user, handle);
-    const stored = user?.values.find((/** @type {any} */ value) => value.field === FIELD);
-    if (!stored) return 'nothing to delete';
-    const note = JSON.parse(stored.json ?? 'null');
+    const stored = FIELDS.flatMap(([field, name]) => (user?.values ?? [])
+        .filter((/** @type {any} */ value) => value.field === field)
+        .map((/** @type {any} */ { json }) => ({ field, name, own: JSON.parse(json ?? 'null')?.chara })));
+    if (!stored.length) return 'nothing to delete';
     /** @type {object[]} */
     const records = [];
     const writes = historyWrites(await lib.stamper(null, records));
-    records.push(...basedOn(user, writes.delete(user.id, FIELD)));
+    for (const { field } of stored) records.push(...basedOn(user, writes.delete(user.id, field)));
     await lib.store.commit(records);
-    const own = Array.isArray(note?.chara) ? note.chara.length : 0;
-    return `deleted the default author's note (${note?.default ? 'it had text' : 'it was empty'}) and ${own} set for characters`;
+    return stored.map(({ name, own }) => `deleted the default ${name} and ${Array.isArray(own) ? own.length : 0} set for characters`).join('; ');
 }
 
 const handles = fs.existsSync(dataRoot) ? fs.readdirSync(dataRoot).filter(handle => fs.existsSync(path.join(dataRoot, handle, STORE_DIR))).sort() : [];
@@ -65,7 +65,7 @@ for (const handle of handles) {
     // Opened without `userStore`, which resumes worldbuilding jobs and waits for them on close.
     const lib = await LibraryEngine.open(loadEngine().binding, path.join(dataRoot, handle, STORE_DIR));
     try {
-        const done = await deleteNotes(lib, handle);
+        const done = await deleteDefaults(lib, handle);
         console.log(handles.length > 1 ? `${handle}: ${done}` : done);
     } finally {
         await lib.close();

@@ -74,24 +74,12 @@ import { connectionFor, koboldApiOf } from './connection.js';
  */
 
 /**
- * @typedef {object} CfgSettingsBundle
- * @property {import('./cfg-prompt-resolve.js').CfgSettings} [global]
- * @property {(import('./cfg-prompt-resolve.js').CfgSettings & { name?: string })[]} [chara]
- */
-
-/**
- * @typedef {object} ExtensionSettingsBundle
- * @property {CfgSettingsBundle} [cfg]
- */
-
-/**
  * @typedef {object} TextCompletionSettingsBundle
  * @property {PowerUserSettingsBundle} [power_user]
  * @property {WorldInfoSettingsBundle} [world_info_settings]
  * @property {TextGenSettingsBundle} [textgenerationwebui_settings]
  * @property {KoboldSettingsBundle} [kai_settings]
  * @property {object} [nai_settings]
- * @property {ExtensionSettingsBundle} [extension_settings]
  * @property {string} [username]
  * @property {string} [persona]
  * @property {number} [amount_gen]
@@ -214,19 +202,14 @@ export async function resolveTextCompletionGenerationInput(directories, {
     const { settingsContext, chatMetadata, persona } = scene;
     const {
         power_user: powerUser = {},
-        extension_settings: extensionSettings = {},
         prompt_layout: layout,
-    } = /** @type {TextCompletionSettingsBundle} */ (readSettingsFor(directories, settingsContext, ['power_user', 'extension_settings', 'prompt_layout']));
-    const avatar = scene.present.speaker?.avatar;
+    } = /** @type {TextCompletionSettingsBundle} */ (readSettingsFor(directories, settingsContext, ['power_user', 'prompt_layout']));
     const connection = readTextCompletionConnection(directories, settingsContext, mainApi, amountGen);
 
     const context = connection.contextSettings;
     const instruct = connection.instructPreset;
     const reasoning = powerUser.reasoning;
     const sysprompt = powerUser.sysprompt;
-    const cfgSettings = extensionSettings.cfg ?? {};
-    const globalCfg = cfgSettings.global;
-    const charaCfg = Array.isArray(cfgSettings.chara) ? cfgSettings.chara.find(e => e.name === avatar) : undefined;
 
     const resolved = {
         ...connection,
@@ -251,15 +234,11 @@ export async function resolveTextCompletionGenerationInput(directories, {
         tokenPadding: powerUser.token_padding,
         countTokens, encodeTokens, countPromptTokens,
 
-        chatGuidanceScale: chatMetadata.cfg_guidance_scale,
-        groupchatIndividualChars: Boolean(chatMetadata.cfg_groupchat_individual_chars ?? false),
-        charaCfg, globalCfg,
-        promptCombine: chatMetadata.cfg_prompt_combine ?? [],
-        promptSeparator: chatMetadata.cfg_prompt_separator,
-        promptInsertionDepth: chatMetadata.cfg_prompt_insertion_depth ?? 1,
-        chatMetadataPrompts: {
+        guidance: {
+            scale: chatMetadata.cfg_guidance_scale,
             negativePrompt: chatMetadata.cfg_negative_prompt,
             positivePrompt: chatMetadata.cfg_positive_prompt,
+            depth: chatMetadata.cfg_prompt_insertion_depth,
         },
 
         worldInfoCandidates: scene.worldInfoCandidates,

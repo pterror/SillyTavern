@@ -22,7 +22,6 @@ const SETTINGS_TEXT_ROOTS = Object.freeze([
     'power_user.reasoning',
     'power_user.user_prompt_bias',
     'nai_settings.preamble',
-    'extension_settings.cfg',
 ]);
 
 /** Chat metadata keys shown in text boxes. */
