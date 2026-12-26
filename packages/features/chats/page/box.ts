@@ -229,11 +229,14 @@ export function chatBox(options: {
         arrive(now);
     });
 
-    const isStoredFrom = (from: Unsent) => {
-        // A message that is stored is the end, or above it.
+    const hasLeft = (from: Unsent) => {
         const now = untrack(unsent);
         return now === null || !isSamePlace(from, now);
     };
+    // Without an answer: a message that is stored is the end, or above it.
+    const isStoredFrom = (from: Unsent, answer: ActionResult) =>
+        answer.ok ? (answer.outcome as { isStored: boolean }).isStored : hasLeft(from);
+    const putAhead = (first: string) => (now: string) => [first, now].filter((each) => each !== '').join('\n');
     const sendHeld = async (send: (sent: Sent) => Promise<ActionResult>) => {
         const from = place!;
         const taken = held();
@@ -243,10 +246,16 @@ export function chatBox(options: {
         setSending(new Set(taken.files.map(({ entry }) => entry.url)));
         const { files, ...draft } = taken;
         const answer = await send({ text: taken.text, draft, files });
-        const isStored = isStoredFrom(from);
-        const isKept = isStored || taken.changes.length === 0 || (await save(from, taken)).ok;
+        const isStored = isStoredFrom(from, answer);
+        // The line can have got longer without it: by the reply it was to go under.
+        const isBehind = !isStored && hasLeft(from);
+        const isKept = isStored || isBehind || taken.changes.length === 0 || (await save(from, taken)).ok;
         setSending(new Set<string>());
         settled(isKept ? null : { at: from, text: `${taken.text}${held().text}` });
+        if (isBehind) {
+            await rewrite(putAhead(taken.text));
+            if (place !== null && files.length > 0) await saveFiles(place, { add: files, remove: [] });
+        }
         return { isStored, answer };
     };
     // Sends `text`, which left the box while the message before it was on its way.
@@ -264,12 +273,12 @@ export function chatBox(options: {
             // What was typed since stays in the box, and is taken along to the new end.
             move();
             const answer = await send({ text, draft: null, files: [] });
-            sent = { isStored: isStoredFrom(from), answer };
+            sent = { isStored: isStoredFrom(from, answer), answer };
             settled();
         }
         if (!sent.isStored) {
             while (isMoving) await moved;
-            await rewrite((now) => [text, now].filter((each) => each !== '').join('\n'));
+            await rewrite(putAhead(text));
         }
         return sent;
     };

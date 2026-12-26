@@ -13,8 +13,8 @@ import { messageEdits } from './edits.ts';
 import { chatLine } from './line.ts';
 import type { ChatPorts, PromptShown, ReplyAsked, Where } from './ports.ts';
 import { stateQuestions } from './questions.ts';
-import { placeOf, rowMaker } from './rows.ts';
-import type { Row } from './rows.ts';
+import { placeOf, replyAtEnd, rowMaker } from './rows.ts';
+import type { Row, Unstored } from './rows.ts';
 import { chatVoices } from './voices.ts';
 
 // The most replies whose lorebook entries are looked through for the messages selected.
@@ -94,12 +94,32 @@ export function chatPage(options: {
     const changes = lineChanges({ client, line, done, offerUndo, questions });
     const voices = chatVoices(line, options.tab, changes.loadsOutside);
 
-    // `at`: the end it goes under; once the message is stored, the line ends elsewhere. `null` while it waits for the
-    // one before it.
-    type Sending = { text: Data; at: { end: string | null } | null };
+    // What is written for the user goes into the text box.
+    const shownReplies = () => replies.running().filter(({ type }) => type !== FOR_USER);
+    /** Where the user sees what they send go. */
+    const endShown = () => {
+        const { reply, above, hasText } =
+            replyAtEnd({ at: line.at(), messages: line.messages(), replies: shownReplies() }) ?? {};
+        if (reply === undefined) return { where: where(), reply: null };
+        const isInPlace = hasText !== true && (reply.type === 'swipe' || reply.type === 'regenerate');
+        return {
+            where: isInPlace ? whereAt(line.messages()[above! - 1]) : where(),
+            reply: { round: reply.id, turn: reply.turn, hadText: hasText! },
+        };
+    };
+    // `at`: the end as it is sent; once the message is stored, the line ends elsewhere. `null` while it waits for the one
+    // before it. `under`: the reply it shows under, by round and turn.
+    type Sending = { text: Data; at: { end: string | null } | null; under: string | null };
     const [sending, setSending] = createSignal<readonly Sending[]>([]);
-    const unstored = () =>
-        sending().flatMap(({ text: typed, at }) => (at === null || at.end === line.at() ? [typed] : []));
+    const unstored = (): Unstored[] => {
+        // The reply it goes under is stored first.
+        const isAtReply = line.messages().at(-1)?.role === 'assistant';
+        return sending().flatMap(({ text: typed, at, under }) =>
+            at === null || at.end === line.at() || (under !== null && isAtReply)
+                ? [{ text: typed, isUnderReply: under !== null }]
+                : [],
+        );
+    };
     const makeRows = rowMaker();
     const rows = createMemo((): readonly Row[] =>
         line.isLoaded()
@@ -107,8 +127,7 @@ export function chatPage(options: {
                   at: line.at(),
                   messages: line.messages(),
                   isWhole: line.isWhole(),
-                  // What is written for the user goes into the text box.
-                  replies: replies.running().filter(({ type }) => type !== FOR_USER),
+                  replies: shownReplies(),
                   sending: unstored(),
               })
             : [],
@@ -168,11 +187,12 @@ export function chatPage(options: {
     };
     const selectedHere = () => line.messages().filter(({ message }) => message !== null && selected().has(message));
 
-    const where = (): Where => {
+    const whereAt = (last: Message | undefined): Where => {
         // The greeting shown at a start is a message once something was written under it.
-        const { message = null, greeting } = line.messages().at(-1) ?? {};
+        const { message = null, greeting } = last ?? {};
         return { history, at: message, ...(message === null && greeting ? { greeting } : {}) };
     };
+    const where = () => whereAt(line.messages().at(-1));
     const [heldBack, setHeldBack] = createSignal<{ typed: string; why: Text } | null>(null);
     const ask = (asked: Pick<ReplyAsked, 'type' | 'message' | 'speaker'>) => replies.start({ ...asked, ...where() });
 
@@ -299,16 +319,30 @@ export function chatPage(options: {
                 await done(ask({ type: 'normal', ...by }));
                 return;
             }
-            const waiting: Sending = { text: box.text() as Data, at: null };
+            const { reply: seen } = endShown();
+            const under = seen?.hadText === true ? `${seen.round}/${seen.turn}` : null;
+            const waiting: Sending = { text: box.text() as Data, at: null, under };
             setSending((now) => [...now, waiting]);
             let shown = waiting;
             const answer = box.sent(({ text: typed, draft, files }) => {
-                const next = { text: typed as Data, at: { end: line.at() } };
+                const end = endShown();
+                // One that got text since then didn't have it above the message.
+                const during = end.reply && {
+                    ...end.reply,
+                    hadText: end.reply.hadText && `${end.reply.round}/${end.reply.turn}` === under,
+                };
+                const next = {
+                    text: typed as Data,
+                    at: { end: line.at() },
+                    under: during?.hadText === true ? under : null,
+                };
                 setSending((now) => now.map((each) => (each === shown ? next : each)));
                 shown = next;
-                return ask({
+                return replies.start({
                     type: 'normal',
                     ...by,
+                    ...end.where,
+                    ...(during === null ? {} : { during }),
                     message: {
                         text: typed,
                         sendKey: ports.newId(),

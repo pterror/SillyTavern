@@ -593,7 +593,8 @@ export const generateTextCompletion = withGenerationStop(async function (request
         const baseUrl = request.body.api_server;
 
         const controller = stoppableController(response);
-        if (request.body.api_type === TEXTGEN_TYPES.KOBOLDCPP) {
+        // Its abort ends whatever it generates, so one that wasn't asked for must not be aborted.
+        if (request.body.api_type === TEXTGEN_TYPES.KOBOLDCPP && !isGenerationStopped(response)) {
             onGenerationStop(response, () => abortKoboldCppRequest(request, trimV1(baseUrl)));
         }
         request.socket.removeAllListeners('close');

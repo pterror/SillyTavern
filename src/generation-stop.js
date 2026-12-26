@@ -244,19 +244,40 @@ export async function discardGenerationById(id, handle) {
     entry.unsaved = null;
     await halt(entry, { flush: false });
     const timedOut = await settledInTime(entry);
+    if (!await removeDiscarded(entry)) return { state: 'failed' };
+    return { state: timedOut ? 'discarding' : 'discarded' };
+}
+
+/**
+ * Deletes the reply of a discarded generation, once a write under way is over.
+ * @param {StopEntry} entry
+ * @returns {Promise<boolean>} false if it couldn't be deleted
+ */
+async function removeDiscarded(entry) {
     await Promise.allSettled([...entry.persists]);
     const remove = entry.removePersisted;
     entry.persisted = null;
     entry.removePersisted = null;
-    if (remove) {
-        try {
-            await remove();
-        } catch (error) {
-            console.error('cannot delete discarded generation reply:', error);
-            return { state: 'failed' };
-        }
+    try {
+        await remove?.();
+        return true;
+    } catch (error) {
+        console.error('cannot delete discarded generation reply:', error);
+        return false;
     }
-    return { state: timedOut ? 'discarding' : 'discarded' };
+}
+
+/**
+ * Cancels a generation as `discardGenerationById` does, without waiting for its end.
+ * @param {StopEntry} entry
+ * @returns {{ gone: Promise<unknown>, halted: Promise<void> }} `gone`: nothing of the reply is stored from then on;
+ *   `halted`: the backend was told, so an abort can't end what it is asked next
+ */
+export function dropGeneration(entry) {
+    entry.discarded = true;
+    entry.unsaved = null;
+    const halted = halt(entry, { flush: false });
+    return { gone: removeDiscarded(entry), halted };
 }
 
 /**

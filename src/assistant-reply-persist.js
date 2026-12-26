@@ -173,7 +173,8 @@ export function storedReplyRemover(pending, stored) {
  * @param {StoredReply} stored
  */
 async function removeStoredReply(pending, stored) {
-    if (pending.isContinue) return;
+    // What was said under a kept reply stays, and so does the reply.
+    if (pending.isContinue || pending.keeping) return;
     const { store, tree, session } = pending.chat;
     for (const node_id of [stored.node_id, ...(stored.alternatives ?? []).map(alternative => alternative.node_id)]) {
         const removed = await store.chats.deleteSubtree({ tree, node_id, actor: session.actor() });
@@ -444,24 +445,109 @@ async function storingActor({ store, tree, session }) {
     return at === null || at.tree === tree ? actor : { user: actor.user, session: null };
 }
 
-/** @returns {Promise<StoredReply|{error: string}|null>} */
-async function storeReply(pending, generatedText) {
-    const { chat, anchorNodeId, isSwipe, isContinue, anchorContent } = pending;
-    if (!generatedText) {
-        return null;
+/**
+ * Stores what is written of a reply so far, so that a message can go under it. The rest is added when the reply ends.
+ * @param {any} pending
+ * @returns {Promise<string | null>} the message it is stored as; null if it couldn't be stored
+ */
+export function keepReply(pending) {
+    // What is continued is a message already.
+    if (pending.isContinue && pending.anchorNodeId !== null) return Promise.resolve(pending.anchorNodeId);
+    return trackGenerationPersist(pending.generationStop, async () => {
+        if (isGenerationDiscarded(pending.generationStop)) return null;
+        try {
+            const stored = await (pending.storing ?? (pending.keeping ??= storeNewReply(pending, pending.replyStream?.text ?? '', { isWhole: false })));
+            return stored && 'node_id' in stored ? stored.node_id : null;
+        } catch (error) {
+            console.error('keepReply failed:', error);
+            return null;
+        }
+    });
+}
+
+/**
+ * Stores what came after `keepReply`, if the generation ended without storing its reply.
+ * @param {any} pending
+ */
+export async function finishKeptReply(pending) {
+    const entry = pending?.generationStop;
+    if (!pending?.keeping || entry?.persisted || entry?.unsaved || entry?.discarded) return;
+    await persistAssistantReply(pending, pending.replyStream?.text ?? '', { alternatives: [] });
+}
+
+/**
+ * @param {any} pending
+ * @param {string} generatedText
+ * @returns {Promise<StoredReply|{error: string}|null>}
+ */
+function storeReply(pending, generatedText) {
+    if (!generatedText) return Promise.resolve(null);
+    const storing = (async () => {
+        const kept = await pending.keeping?.catch(() => null);
+        return kept && 'node_id' in kept ? storeRestOf(pending, generatedText, kept.node_id) : storeNewReply(pending, generatedText);
+    })();
+    // For whoever wants to keep it from now on.
+    pending.storing = storing;
+    return storing;
+}
+
+/**
+ * @param {any} pending
+ * @param {string} generatedText
+ * @param {string} nodeId what `keepReply` stored
+ * @returns {Promise<StoredReply|{error: string}|null>}
+ */
+async function storeRestOf(pending, generatedText, nodeId) {
+    const { chat } = pending;
+    const { store, tree } = chat;
+    const stored = await store.chats.messageOf(tree, nodeId);
+    if (!stored) return { error: 'the reply was deleted while it was written' };
+    const [now] = await store.chats.decoded([stored]);
+    const writer = await chat.writer('model');
+    const { mes, extra, times, title } = await finishedReply(pending, generatedText);
+    // Its time stays, as what was said under it came after that.
+    const content = storedForm({ ...now, mes, title, extra: { ...now.extra, ...extra }, ...times });
+    // Its changes were stored with it. One that ends as another version is that version then.
+    const edited = await store.chats.editMessages({ tree, edits: [{ node_id: nodeId, content, finished: true }], actor: await storingActor(chat), writer });
+    if (edited.rejected.length) {
+        console.error('rest of a kept reply not stored:', edited.rejected[0].reason);
+        return { error: String(edited.rejected[0].reason ?? 'the rest of the reply could not be written') };
     }
+    const same = /** @type {{ node_id?: string } | undefined} */ (edited.sameTextSwipes[0]?.same);
+    const id = same?.node_id ?? nodeId;
+    const alternatives = pending.isContinue ? [] : await storeAlternatives(pending, id, { title, times, changes: changesOf(pending), writer });
+    return { node_id: id, mes, extra, ...(alternatives.length ? { alternatives } : {}) };
+}
+
+/**
+ * @param {any} pending
+ * @param {string} generatedText
+ * @param {{ isWhole?: boolean }} [o] false while the model is still writing
+ */
+async function finishedReply(pending, generatedText, { isWhole = true } = {}) {
+    const times = generationTimes(isWhole ? pending : { generationStop: pending.generationStop });
+    const { mes, extra } = finishReply(pending, generatedText, pending.completion);
+    Object.assign(extra, await generatedBy(pending), pending.isContinue ? {} : roundOf(pending));
+    const activations = activationsOf(pending);
+    if (activations) /** @type {Record<string, unknown>} */ (extra).activations = activations;
+    if (isWhole) await storeReplyImages(pending, /** @type {Record<string, unknown>} */ (extra));
+    return { mes, extra, times, title: typeof pending.title === 'string' ? pending.title : '' };
+}
+
+/**
+ * @param {any} pending
+ * @param {string} generatedText
+ * @param {{ isWhole?: boolean }} [o] as for `finishedReply`
+ * @returns {Promise<StoredReply|{error: string}|null>}
+ */
+async function storeNewReply(pending, generatedText, o) {
+    const { chat, anchorNodeId, isSwipe, isContinue, anchorContent } = pending;
     const { store, tree } = chat;
     const actor = await storingActor(chat);
     const changes = changesOf(pending);
     const writer = await chat.writer('model');
 
-    const times = generationTimes(pending);
-    const finished = finishReply(pending, generatedText, pending.completion);
-    Object.assign(finished.extra, await generatedBy(pending), isContinue ? {} : roundOf(pending));
-    const activations = activationsOf(pending);
-    if (activations) /** @type {Record<string, unknown>} */ (finished.extra).activations = activations;
-    await storeReplyImages(pending, /** @type {Record<string, unknown>} */ (finished.extra));
-    const title = typeof pending.title === 'string' ? pending.title : '';
+    const { times, title, ...finished } = await finishedReply(pending, generatedText, o);
     const replyContent = { ...spokenBy(pending), is_user: false, mes: finished.mes, title, extra: { ...finished.extra }, send_date: Date.now(), ...times };
 
     if (isContinue && anchorNodeId === null && chat.pendingFirstMessage && anchorContent) {

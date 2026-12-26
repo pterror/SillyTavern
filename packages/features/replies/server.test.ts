@@ -21,6 +21,7 @@ const round = (id: string, session: string | null) => ({
     turn: 0,
     type: 'normal',
     after: null,
+    into: null,
     speaker: { id: '3', avatar: 'ada.png', name: 'Ada' },
     waiting: ['4'],
     text: null,
@@ -33,7 +34,7 @@ function feature() {
     const stopped: string[] = [];
     const ports: Ports = {
         running: async ({ chat }) => (chat?.tree === '7' ? [round('r1', 'a')] : []),
-        start: async (_context, { history }) => (history === '7' ? 'r2' : null),
+        start: async (_context, { history }) => (history === '7' ? { round: 'r2', isStored: true } : null),
         dismiss: (_user, id) => id === 'r1',
         stop: async (_user, id) => {
             stopped.push(id);

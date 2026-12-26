@@ -453,7 +453,7 @@ const generateTurn = async (request, response) => {
 
 /**
  * Those of `rounds` whose reply is for the line the tab is on: it goes at the line's end or in place of a message on it.
- * One the tab itself asked for stays while the line grows past it.
+ * One the tab itself asked for stays while the line grows past it, and one stored already while the line goes through it.
  * @param {ViewContext} context
  * @param {import('./rounds.js').Round[]} rounds
  */
@@ -467,8 +467,8 @@ async function roundsAt({ user, actsFor }, rounds) {
             async ({ tree, current, session }) =>
                 tree === point.tree &&
                 !!current &&
-                (current.type !== 'normal' || current.after === end || session === actsFor) &&
-                (await chats.goesThrough(point.at, current.after)),
+                (current.into !== null || current.type !== 'normal' || current.after === end || session === actsFor) &&
+                (await chats.goesThrough(point.at, current.into ?? current.after)),
         ),
     );
     return rounds.filter((_, i) => isFor[i]);
@@ -477,7 +477,7 @@ async function roundsAt({ user, actsFor }, rounds) {
 /** @type {import('@st/replies/server').Ports} */
 const repliesPorts = {
     running: async (context) =>
-        (await roundsAt(context, [...failedRounds(context.user.handle), ...runningRounds(context.user.handle).filter(({ accepted }) => accepted)])).map(
+        (await roundsAt(context, [...failedRounds(context.user.handle), ...runningRounds(context.user.handle).filter(({ accepted, dropped, isWaiting }) => accepted && !dropped && !isWaiting)])).map(
             (round) => {
                 const { current } = round;
                 const written = current.written?.();
@@ -491,6 +491,7 @@ const repliesPorts = {
                     turn: current.n,
                     type: current.type,
                     after: current.after,
+                    into: current.into,
                     speaker: current.speaker,
                     waiting: round.waiting.map(({ id: next }) => String(next)),
                 };
@@ -502,7 +503,7 @@ const repliesPorts = {
         for (const failed of await roundsAt(context, failedRounds(context.user.handle))) dismissFailure(failed);
         const round = startReply(context, payload, generateTurn);
         await round.accepting();
-        return round.id;
+        return { round: round.id, isStored: round.accepted };
     },
     dismiss(user, id) {
         const failed = roundOf(id, user.handle);

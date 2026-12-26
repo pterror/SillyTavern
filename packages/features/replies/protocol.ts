@@ -8,7 +8,7 @@ export const RUNNING_VIEW = 'replies.running';
 
 // Replies being generated one after another for the line the tab is on. `asked`: the generation id the page asked with;
 // no page has it if none asked. `after`: the message the current reply goes under (`type` `normal`) or in place of, null
-// for the start. `speaker` and `waiting`: ids of who speaks and of those who speak next, in order. `here`: whether this tab's session asked.
+// for the start. `into`: the message it is stored as already, because something was said under it. `speaker` and `waiting`: ids of who speaks and of those who speak next, in order. `here`: whether this tab's session asked.
 // `text` and `reasoning`: all of the current reply so far, for a continuation with what it is added to; null before the
 // model wrote anything. `error`: it ended without a reply, and why; it stays until dismissed or another is started.
 export type RunningRound = {
@@ -17,6 +17,7 @@ export type RunningRound = {
     turn: number;
     type: string;
     after: string | null;
+    into: string | null;
     speaker: { id: string; avatar: string; name: string } | null;
     waiting: string[];
     here: boolean;
@@ -57,11 +58,15 @@ const start = v.object({
             extra: v.optional(v.record(v.string(), v.unknown())),
         }),
     ),
+    // The reply the page showed being written at the end of the line. If it `hadText`, the message goes under it, and is
+    // replied to once it is written; if not, the message goes at `at`, and one reply to all of it is written instead.
+    during: v.optional(v.object({ round, turn: v.pipe(v.number(), v.integer(), v.minValue(0)), hadText: v.boolean() })),
 });
 export type Start = v.InferOutput<typeof start>;
 
 export const actions = {
-    // Answered once the user's message is stored. Outcome: the round's id; what goes wrong after that is its `error`.
+    // Answered once the user's message is stored. Outcome: the round's id, and whether the message was stored; what goes
+    // wrong is the round's `error`.
     'replies.start': start,
     'replies.stop': v.object({ round }),
     'replies.dismiss': v.object({ round }),

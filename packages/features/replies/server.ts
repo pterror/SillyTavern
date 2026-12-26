@@ -6,9 +6,9 @@ import type { ActionContext, User, ViewContext } from '@st/server-ui';
 export type Ports = {
     // Those for the line the tab is on, in the order they started, with those that failed.
     running(context: ViewContext): Promise<(Omit<RunningRound, 'here'> & { session: string | null })[]>;
-    // Resolves to the round's id once the user's message is stored; null without such a history. Failures that show in the
+    // Resolves once the user's message is stored, or can't be; null without such a history. Failures that show in the
     // chat are dismissed.
-    start(context: ActionContext, payload: Start): Promise<string | null>;
+    start(context: ActionContext, payload: Start): Promise<{ round: string; isStored: boolean } | null>;
     // false when no such round failed.
     dismiss(user: User, round: string): boolean;
     // Keeps what was generated; false when no such round runs.
@@ -46,9 +46,9 @@ export function repliesFeature(ports: Ports, ownViews: string[] = []) {
         saves: { 'replies.start': 'steps' },
         actions: {
             'replies.start': async (context, payload) => {
-                const round = await ports.start(context, payload);
-                if (round === null) return { rejected: 'What you were at is gone.' };
-                return { changed: [RUNNING_VIEW], own: [...ownViews, RUNNING_VIEW], outcome: { round } };
+                const outcome = await ports.start(context, payload);
+                if (outcome === null) return { rejected: 'What you were at is gone.' };
+                return { changed: [RUNNING_VIEW], own: [...ownViews, RUNNING_VIEW], outcome };
             },
             'replies.dismiss': async (context, { round }) =>
                 ports.dismiss(context.user, round)

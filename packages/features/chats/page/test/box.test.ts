@@ -195,6 +195,8 @@ test('at another end of the chat the box shows what was typed there', async () =
     await isShown('Here');
 });
 
+const STORED: ActionResult = { ok: true, outcome: { isStored: true } };
+
 test('a message that is stored leaves the box empty', async () => {
     const { box, type, go, kept, isKept, isShown } = setup({ follows: () => true });
     type('Hi');
@@ -204,7 +206,7 @@ test('a message that is stored leaves the box empty', async () => {
         sent = taken;
         kept.set('a', '');
         go('b');
-        return { ok: true };
+        return STORED;
     });
     expect(sent).toMatchObject({ text: 'Hi', draft: { owner: under('a') } });
     await isShown('');
@@ -219,7 +221,7 @@ test('what is typed while a message is being sent stays, under the message', asy
         type('And');
         kept.set('a', '');
         go('b');
-        return { ok: true };
+        return STORED;
     });
     await isKept('b', 'And');
     expect(shown()).toBe('And');
@@ -269,6 +271,18 @@ test('a message that is not stored comes back to the box', async () => {
     await isKept('a', 'Hi');
 });
 
+test('a message that is not stored comes back at the end its reply above moved the line to', async () => {
+    const { box, type, go, isKept, isShown } = setup({ follows: () => true });
+    type('Hi');
+    await isKept('a', 'Hi');
+    await box.sent(async () => {
+        go('b');
+        return { ok: true, outcome: { isStored: false } };
+    });
+    await isShown('Hi');
+    await isKept('b', 'Hi');
+});
+
 test('the box empties at once while the server still has to answer a write', async () => {
     const answering = later<void>();
     const { box, type, isKept, isShown } = setup({ answers: () => answering.promise });
@@ -292,7 +306,7 @@ test('a message sent while the one before it is on its way goes after it', async
         await answer.promise;
         kept.set('a', '');
         go('b');
-        return { ok: true };
+        return STORED;
     });
     await isShown('');
     type('Never mind');
@@ -302,14 +316,14 @@ test('a message sent while the one before it is on its way goes after it', async
     const second = box.sent(async (what) => {
         sent.push(what);
         go('c');
-        return { ok: true };
+        return STORED;
     });
     await isShown('');
     type('Third');
     expect(sent).toEqual([]);
     answer.resolve();
-    expect(await first).toEqual({ ok: true });
-    expect(await second).toEqual({ ok: true });
+    expect(await first).toEqual(STORED);
+    expect(await second).toEqual(STORED);
     expect(sent).toMatchObject([{ text: 'Second', draft: null }]);
     await isShown('Third');
     await isKept('c', 'Third');
@@ -326,7 +340,7 @@ test('a message whose predecessor is not stored comes back with it', async () =>
     let isSent = false;
     const second = box.sent(async () => {
         isSent = true;
-        return { ok: true };
+        return STORED;
     });
     await isShown('');
     answer.resolve({ ok: false, error: 'No model' });

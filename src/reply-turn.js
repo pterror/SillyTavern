@@ -1,5 +1,5 @@
 import { chatContext, pointOfReply } from './chat-request.js';
-import { unstoredReply } from './assistant-reply-persist.js';
+import { finishKeptReply, keepReply, unstoredReply } from './assistant-reply-persist.js';
 import { storedForm } from './chat-engine.js';
 import { timedEffectChanges, timedEffectsAt } from './chat-timed-effects.js';
 import { authoredContent } from './message-authorship.js';
@@ -226,8 +226,8 @@ export async function pendingReplyOf(request, response, turn, built, generatedBy
     chat.session.actor();
     const { anchorNodeId } = built;
     const { round = null } = response.locals;
-    round?.began({ after: anchorNodeId, before: prompt.isContinue ? String(built.anchorContent?.mes ?? '') : '' });
-    return {
+    /** @type {Record<string, any>} */
+    const pending = {
         chat, directories, anchorNodeId, name2: built.name2, speaker: prompt.speaker, round,
         isSwipe: prompt.isSwipe, isContinue: prompt.isContinue, anchorContent: built.anchorContent,
         activations: built.activations, warnings,
@@ -237,4 +237,9 @@ export async function pendingReplyOf(request, response, turn, built, generatedBy
         countText: built.countText,
         finish: readReplyFinishSettings(directories, { ...generatedBy, settingsContext: prompt.settingsContext, name1: built.name1, name2: built.name2 }),
     };
+    round?.began({
+        after: anchorNodeId, before: prompt.isContinue ? String(built.anchorContent?.mes ?? '') : '',
+        keep: () => keepReply(pending), finishKept: () => finishKeptReply(pending),
+    });
+    return pending;
 }

@@ -94,6 +94,28 @@ is, because it is nobody's, or from a name. A narrator's or unknown speaker's me
 
 `{{char}}` is the speaker. With no speaker it is everyone present, as `{{group}}` is.
 
+### Sending while a reply is written
+
+The user agreed to these for now. (user)
+
+- **Nothing of the reply has come:** the message goes under what the reply was to follow, and one reply to all of it is
+  written instead. Nothing is left of the first.
+- **Text has come:** the reply goes on, and the message goes under it at once, without a mark. When the reply is finished,
+  the next one starts by itself.
+- **Stopping** then keeps what was written and the message, and no reply starts by itself.
+- A message always ends up where the user saw it go.
+
+What follows from them, or was chosen to fit them:
+
+- What counts is what the page showed, so it says which reply it showed and whether that had text (`during` of
+  `replies.start`).
+- A reply is stored as soon as something is said under it, and the rest is added when it ends. So a restart of the server
+  loses the rest and the next reply, but no place.
+- Reasoning alone isn't text of the reply.
+- Who replies is chosen again for each message, so those who were still to speak wait for it. Whom the user asked by name
+  stays asked until somebody has replied.
+- A reply with something under it isn't swiped or continued automatically.
+
 ## Characters
 
 - A character has whichever fields it has. One that was a persona has no greetings, for example.

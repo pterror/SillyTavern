@@ -9,7 +9,7 @@ import { outsideReadings, reading } from '../engine/reads.js';
 import { inLastRound } from '../public/scripts/reply-round.js';
 import { chatContext, chatSettings, pointOfReply } from './chat-request.js';
 import { promptFailure } from './damaged.js';
-import { closeGenerationStop, discardGenerationById, openGenerationStop, stopGenerationById } from './generation-stop.js';
+import { closeGenerationStop, discardGenerationById, dropGeneration, openGenerationStop, stopGenerationById } from './generation-stop.js';
 import { greetingShown } from './pending-first-message.js';
 import { CHOOSING, NotInLibrary, REPLY_RULE_SETTINGS, presentAt, presentIds, replyRulesOf } from './present.js';
 import { nextSpeakers, SpeakerUnknown } from './next-speakers.js';
@@ -36,6 +36,8 @@ const TOO_SHORT_TO_CONTINUE = 5;
 
 /** @type {Map<string, Round>} by round id and by each of its turns' generation ids */
 const rounds = new Map();
+/** The last round being stored, by user and history: each finds what the ones before it stored. @type {Map<string, Promise<void>>} */
+const accepting = new Map();
 let lastMark = 0;
 
 /**
@@ -53,9 +55,17 @@ export const roundEvents = new EventEmitter();
  * @property {string} before the text a continuation is added to
  * @property {(() => { mes: string, extra: { reasoning: string } }) | null} written the reply so far, as it would be
  *   stored; null before the model wrote anything
+ * @property {(() => Promise<string | null>) | null} keep `keepReply`; null until the prompt is built
+ * @property {(() => Promise<void>) | null} finishKept `finishKeptReply`
+ * @property {string | null} into the message the reply is stored as already, because something was said under it
  * @property {import('express').Request} request
  * @property {TurnResponse} response
  * @property {import('./generation-stop.js').StopEntry} entry
+ */
+
+/**
+ * The reply a page showed being written at the end of the line as the user sent a message.
+ * @typedef {{ round: string, turn: number, hadText: boolean }} During
  */
 
 /** @param {unknown} value */
@@ -63,6 +73,25 @@ const textOr = value => (typeof value === 'string' && value !== '' ? value : nul
 
 /** @param {string} message */
 const failure = message => ({ error: { message } });
+
+/**
+ * Whether the user can have seen anything of the reply itself, reasoning aside.
+ * @param {Turn} turn
+ */
+function hasText({ written, before }) {
+    const { mes = '' } = written?.() ?? {};
+    return mes.trim() !== '' && mes !== before;
+}
+
+/**
+ * Stores what is written of a turn's reply, if it isn't yet.
+ * @param {Turn} turn
+ * @returns {Promise<string | null>} the message it is
+ */
+async function keep(turn) {
+    turn.into ??= turn.entry.persisted?.node_id ?? await turn.keep?.() ?? null;
+    return turn.into;
+}
 
 /**
  * @param {string} text
@@ -82,8 +111,9 @@ export function isUnwantedReply(text, { minimum, blocked, threshold }) {
 export class Round extends EventEmitter {
     /**
      * @param {{ get(name: string): string | undefined, user: any, session?: any, body: Record<string, any> }} asked
+     * @param {{ during?: During }} [o]
      */
-    constructor(asked) {
+    constructor(asked, { during } = {}) {
         super();
         this.id = randomUUID();
         /** Recorded on the replies; unique in a chat. */
@@ -98,7 +128,24 @@ export class Round extends EventEmitter {
         /** @type {{ id: bigint }[]} */
         this.waiting = [];
         this.stopped = false;
+        /** Whether another round replies in its place. */
+        this.dropped = false;
+        /** Settles when it is stopped. @type {{ promise: Promise<void>, resolve: () => void }} */
+        this.ending = Promise.withResolvers();
         this.over = false;
+        this.during = during;
+        /** What the user said that it is the first to reply to. @type {string[]} */
+        this.said = typeof asked.body.message?.text === 'string' ? [asked.body.message.text] : [];
+        /** Whom the user asked to reply. @type {string | null} */
+        this.speaker = textOr(asked.body.speaker);
+        /** The round writing the reply above what this one replies to. @type {Round | null} */
+        this.follows = null;
+        /** The one that follows this one. @type {Round | null} */
+        this.next = null;
+        /** What must have ended before its message is stored. @type {Promise<unknown>[]} */
+        this.storesAfter = [];
+        /** What must have ended before it replies. @type {Promise<unknown>[]} */
+        this.repliesAfter = [];
         this.failed = false;
         /** Whether what the user said first is stored; pages aren't told of the round before. */
         this.accepted = false;
@@ -120,6 +167,11 @@ export class Round extends EventEmitter {
 
     get current() {
         return this.turns[this.turns.length - 1];
+    }
+
+    /** Whether the reply above what it replies to is still being written. */
+    get isWaiting() {
+        return this.follows !== null && !this.follows.over;
     }
 
     #changed() {
@@ -160,6 +212,9 @@ export class Round extends EventEmitter {
             after: textOr(body.node_id),
             before: '',
             written: null,
+            keep: null,
+            finishKept: null,
+            into: null,
             request,
             response,
             entry,
@@ -167,7 +222,7 @@ export class Round extends EventEmitter {
         response.locals.round = {
             id: this.mark,
             regenerated: () => this.regenerated,
-            began: (/** @type {{ after: string | null, before: string }} */ at) => {
+            began: (/** @type {Pick<Turn, 'after' | 'before' | 'keep' | 'finishKept'>} */ at) => {
                 Object.assign(turn, at);
                 this.began = true;
                 this.#changed();
@@ -193,7 +248,8 @@ export class Round extends EventEmitter {
         let turn = this.#open(textOr(body.type) ?? 'normal', body);
         try {
             if (!await this.#accept(turn)) return;
-            if (!await this.#choose(turn, textOr(body.message?.text) ?? '')) return;
+            if (!await this.#comesUp(turn)) return;
+            if (!await this.#choose(turn, this.said.join('\n'))) return;
             for (;;) {
                 this.#say(turn);
                 await this.#generate(turn, generate);
@@ -228,6 +284,8 @@ export class Round extends EventEmitter {
     #errorOf({ type, response, entry }) {
         if (this.stopped || entry.discarded || UNSTORED.has(type)) return null;
         if (entry.unsaved) return `The reply couldn't be saved (${entry.unsaved.reason}).`;
+        // The one that follows tells how it goes from there.
+        if (this.next && !this.next.over) return null;
         if (!this.failed && this.nobody !== null) return this.nobody;
         // A reply that waits for the page's tools isn't stored yet.
         if (!this.failed) return this.began && !entry.persisted && !this.asked.body.client_tools?.length ? 'The model gave no reply.' : null;
@@ -244,7 +302,17 @@ export class Round extends EventEmitter {
      */
     async #accept(turn) {
         const { request, response } = turn;
-        if (!await storeAsked(request, /** @type {any} */ (response))) {
+        const where = `${this.handle}/${this.tree}`;
+        const storing = (accepting.get(where) ?? Promise.resolve()).then(async () => {
+            if (this.said.length > 0 && this.#stores(turn)) await this.#place(turn);
+            return storeAsked(request, /** @type {any} */ (response));
+        });
+        const stored = storing.then(() => {}, () => {});
+        accepting.set(where, stored);
+        void stored.then(() => {
+            if (accepting.get(where) === stored) accepting.delete(where);
+        });
+        if (!await storing) {
             this.failed = true;
             return false;
         }
@@ -253,6 +321,95 @@ export class Round extends EventEmitter {
         this.emit('accepted');
         this.#changed();
         return true;
+    }
+
+    /**
+     * Has the user's message go where the page showed it: under a reply that had text, which goes on; else where the page
+     * says, in place of the replies there that had none.
+     * @param {Turn} turn the first
+     */
+    async #place(turn) {
+        const { body } = turn.request;
+        const known = this.during && roundOf(this.during.round, this.handle);
+        const shown = known?.tree === this.tree ? known : null;
+        const reply = this.during?.hadText ? shown?.turns[this.during.turn] : undefined;
+        if (shown && reply) {
+            const said = shown.next;
+            // Before anything else is awaited, so that nobody else has a turn before the message's.
+            if (!shown.over && reply === shown.current) this.#follow(shown);
+            else shown.drop(this);
+            const into = await keep(reply);
+            if (into !== null) {
+                body.node_id = into;
+                delete body.greeting;
+            }
+            // Another device said something there that the page didn't have yet.
+            if (said?.isWaiting && said !== this) {
+                said.drop(this);
+                if (await this.#isThere(said.current.after)) body.node_id = said.current.after;
+            }
+        } else {
+            const at = textOr(body.node_id);
+            for (const round of runningRounds(this.handle)) {
+                if (round === this || round.tree !== this.tree || !round.accepted) continue;
+                const { current } = round;
+                if (round === shown || (current.type === 'normal' && current.after === at && !hasText(current))) round.drop(this);
+            }
+        }
+        turn.after = textOr(body.node_id);
+        if (this.speaker !== null) body.speaker = this.speaker;
+        await Promise.all(this.storesAfter);
+    }
+
+    /** @param {Round} round */
+    #follow(round) {
+        this.follows = round;
+        round.next = this;
+        this.repliesAfter.push(round.done);
+    }
+
+    /**
+     * Ends it because `by` replies in its place, to what this one was to reply to as well. Nothing is left of the reply
+     * being written.
+     * @param {Round} by
+     */
+    drop(by) {
+        // What was said under a reply keeps it.
+        if (this.over || this.current.into !== null) return;
+        const { entry, type } = this.current;
+        this.dropped = true;
+        this.stopped = true;
+        if (this.turns.length === 1 && type === 'normal' && !entry.persisted) {
+            by.said.unshift(...this.said);
+            by.speaker ??= this.speaker;
+        }
+        if (!entry.done) {
+            const { gone, halted } = dropGeneration(entry);
+            by.storesAfter.push(gone);
+            by.repliesAfter.push(halted);
+        }
+        by.repliesAfter.push(this.done, ...this.repliesAfter);
+        if (this.follows) by.#follow(this.follows);
+        this.ending.resolve();
+        this.#changed();
+    }
+
+    /** @param {string | null} nodeId */
+    async #isThere(nodeId) {
+        return nodeId === null || await (await requestStore(this.asked)).chats.messageOf(/** @type {bigint} */ (this.tree), nodeId) !== null;
+    }
+
+    /**
+     * Waits for the replies that come first.
+     * @param {Turn} turn the first
+     * @returns {Promise<boolean>} false if it was stopped, or what it was to reply to was deleted
+     */
+    async #comesUp(turn) {
+        await Promise.race([this.ending.promise, Promise.all(this.repliesAfter)]);
+        if (this.follows && !await this.#isThere(turn.after)) this.stopped = true;
+        if (!this.stopped) return true;
+        turn.response.send(withStoredMessages({ no_reply: 'stopped' }, /** @type {any} */ (turn.response)));
+        return false;
     }
 
     /**
@@ -388,15 +545,17 @@ export class Round extends EventEmitter {
      * @param {Turn} turn
      * @param {Generate} generate
      */
-    async #generate({ request, response, entry }, generate) {
+    async #generate(turn, generate) {
+        const { request, response, entry } = turn;
         try {
             await generate(request, /** @type {any} */ (response));
             if (!response.writableFinished) await new Promise(resolve => response.once('finish', resolve));
             await Promise.allSettled([...entry.persists]);
+            await turn.finishKept?.();
         } finally {
             closeGenerationStop(entry);
         }
-        this.failed = response.failed;
+        this.failed = response.failed && !this.dropped;
     }
 
     /**
@@ -408,6 +567,8 @@ export class Round extends EventEmitter {
         const { type, after, before, response, entry } = turn;
         const { body } = this.asked;
         if (!this.#stores(turn) || response.failed || entry.discarded || entry.unsaved) return null;
+        // What the user said since comes first.
+        if (this.next && !this.next.over) return null;
         const reply = entry.persisted;
         // A reply that waits for the page's tools isn't over.
         if (!reply && body.client_tools?.length) return null;
@@ -512,9 +673,10 @@ export async function likelySpeaker(chat, body) {
  * Starts a round, which runs apart from the request that asks for it.
  * @param {ConstructorParameters<typeof Round>[0]} asked
  * @param {Generate} generate
+ * @param {ConstructorParameters<typeof Round>[1]} [o]
  */
-export function startRound(asked, generate) {
-    const round = new Round(asked);
+export function startRound(asked, generate, o) {
+    const round = new Round(asked, o);
     round.done = outsideReadings(() => round.run(generate));
     return round;
 }
@@ -546,10 +708,13 @@ export function dismissFailure(round) {
     roundEvents.emit('changed', round);
 }
 
-/** @param {Round} round */
+/** @param {Round} round and so the one that follows it */
 function endAfterTurn(round) {
-    if (round.over || round.stopped) return;
+    if (round.over) return;
+    if (round.next) endAfterTurn(round.next);
+    if (round.stopped) return;
     round.stopped = true;
+    round.ending.resolve();
     roundEvents.emit('stopped', round);
 }
 
@@ -577,6 +742,8 @@ export async function stopRound(id, handle) {
  */
 export async function discardInRound(id, handle) {
     const round = roundOf(id, handle);
+    // The user has replied to it already.
+    if (round && round.current.into !== null) return stopRound(id, handle);
     if (round) endAfterTurn(round);
     return discardGenerationById(id, handle);
 }

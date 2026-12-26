@@ -8,9 +8,13 @@ import type { Attached } from './attachments.ts';
 /** A reply being written in the tab's line, or one that ended without a reply (`error`), as @st/replies tells of it. */
 export type RunningReply = {
     readonly id: string;
+    /** Which of those written one after another under this `id`. */
+    readonly turn: number;
     readonly type: string;
     /** The message it goes under, or in place of; null for the start. */
     readonly after: string | null;
+    /** The message it is stored as already, because something was said under it. */
+    readonly into: string | null;
     /** Whether this tab asked for it. */
     readonly here: boolean;
     readonly speaker: { readonly id: string; readonly avatar: string; readonly name: string } | null;
@@ -33,6 +37,8 @@ export type ReplyAsked = {
         draft?: { owner: Draft['owner']; text: string; changes: DraftChange[] };
         extra?: Record<string, unknown>;
     };
+    /** The reply shown at the end of the line. The message goes under it if it `hadText`, else in its place at `at`. */
+    during?: { round: string; turn: number; hadText: boolean };
 };
 
 /** Where in a history: a message, or null for the start, where `greeting` is the one shown. */
