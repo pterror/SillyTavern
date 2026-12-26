@@ -220,6 +220,18 @@ test('another version is shown by its button, and written after the last one', a
     await vi.waitFor(() => expect(did).toContainEqual(['start', { type: 'swipe', history: '1', at: 'c' }]));
 });
 
+test('a message above the newest shows which of its versions it is, and hides its buttons until pointed at', () => {
+    const { article } = mount({ ...LINE, end: [message('a', 'Hello.', { count: 3 }), ...LINE.end.slice(1)] });
+    const quiet = [...article(0).querySelectorAll('[data-quiet]')];
+    const shown = [...article(0).querySelectorAll('[data-kit="badge"]')].find((each) => each.textContent === '1 of 3');
+    expect(shown).toBeDefined();
+    expect(quiet.some((each) => each.contains(shown!))).toBe(false);
+    for (const button of byRole(article(0), 'button'))
+        expect([nameOf(button), quiet.some((each) => each.contains(button))]).toEqual([nameOf(button), true]);
+    expect(article(1).textContent).not.toContain(' of 1');
+    expect(article(2).querySelector('[data-quiet]')).toBeNull();
+});
+
 test('at a start, the greeting shown is what is answered, stored or not', async () => {
     const greeting = { speaker: '7', id: 0 };
     const start = { ...LINE, at: null, notes: { blocks: [], end: { tokens: [null] } } };
