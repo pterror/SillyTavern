@@ -150,10 +150,10 @@ test('a card that can\'t be put together is shown as damaged among the others, a
 
 test('a damaged character can\'t be edited, renamed, exported or duplicated', async () => {
     for (const change of [
-        characters.describe(bo, 'x'),
-        characters.act('characters.rename', { character: bo, name: 'Bob', pastMessages: false }),
-        characters.act('characters.duplicate', { character: bo }),
-    ]) assert.equal(await toldOf(change), `${BO} Nothing was changed.`);
+        () => characters.describe(bo, 'x'),
+        () => characters.act('characters.rename', { character: bo, name: 'Bob', pastMessages: false }),
+        () => characters.act('characters.duplicate', { character: bo }),
+    ]) assert.equal(await toldOf(change()), `${BO} Nothing was changed.`);
     refused(await post('characters/export', { character: bo, format: 'json' }), `${BO} It wasn't exported.`);
     refused(await post('characters/export', { character: bo, format: 'png' }), `${BO} It wasn't exported.`);
 });
