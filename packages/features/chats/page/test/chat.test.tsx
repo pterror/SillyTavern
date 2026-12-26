@@ -190,9 +190,9 @@ test('shows the messages in order, with what can be done at each', () => {
         'Regenerate',
         'More',
         'Previous version',
+        '2 of 2',
         'Next version',
     ]);
-    expect(article(2).textContent).toContain('2 of 2');
 });
 
 test('every action on a message has a control at the message', () => {
@@ -218,6 +218,15 @@ test('another version is shown by its button, and written after the last one', a
     );
     use(article(2), 'Next version');
     await vi.waitFor(() => expect(did).toContainEqual(['start', { type: 'swipe', history: '1', at: 'c' }]));
+});
+
+test('a message above the newest shows which of its versions it is, and hides its buttons until pointed at', () => {
+    const { article } = mount({ ...LINE, end: [message('a', 'Hello.', { count: 3 }), ...LINE.end.slice(1)] });
+    const quiet = [...article(0).querySelectorAll('[data-quiet]')];
+    const seen = byRole(article(0), 'button').filter((button) => !quiet.some((each) => each.contains(button)));
+    expect(seen.map(nameOf)).toEqual(['1 of 3']);
+    expect(article(1).textContent).not.toContain(' of 1');
+    expect(article(2).querySelector('[data-quiet]')).toBeNull();
 });
 
 test('at a start, the greeting shown is what is answered, stored or not', async () => {

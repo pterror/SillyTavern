@@ -565,3 +565,62 @@ test('a view is read again after a change during its read only if it had read wh
         window.connection.close();
     }
 });
+
+test('views of a group are pushed at once, however much slower one of them is read', async () => {
+    let stored = 0;
+    let isWritten = false;
+    let reading = Promise.resolve();
+    const shared = () => entity('shared', { stored });
+    const grouped = createUi(
+        [
+            defineFeature({
+                schemas: {},
+                views: {
+                    messages: async () => {
+                        const now = { stored, shared: shared() };
+                        await reading;
+                        return now;
+                    },
+                    writing: async () => ({ isWritten, ...(isWritten ? {} : { shared: shared() }) }),
+                    apart: async () => ({ stored }),
+                },
+                actions: {},
+            }),
+        ],
+        { userOf: () => alice, chatOf: async () => null, together: [['messages', 'writing']] },
+    );
+    const session = newSession();
+    const pushes: ViewPush[] = [];
+    const window = grouped.connect(alice, session, null, { push: (push) => pushes.push(push) });
+    connections.push(window);
+    window.attach(session);
+    const views = ['messages', 'writing', 'apart'];
+    await window.act({ session, type: 'window.sync', payload: { held: {}, sessions: { [session]: { views } } } });
+    const roots = ['messages', 'writing'].map((key) => rootKey(session, key));
+    const readsOf = () => pushes.splice(0).map((push) => Object.keys(push.read));
+    readsOf();
+
+    let finish = () => {};
+    reading = new Promise((resolve) => {
+        finish = resolve;
+    });
+    stored = 1;
+    grouped.changed(alice, ['messages', 'apart']);
+    await settled();
+    isWritten = true;
+    grouped.changed(alice, ['writing']);
+    await settled();
+    expect(readsOf()).toEqual([[rootKey(session, 'apart')]]);
+    finish();
+    await settled();
+    expect(readsOf()).toEqual([[roots[0]], [roots[1]]]);
+
+    stored = 2;
+    isWritten = false;
+    grouped.changed(alice, ['messages', 'writing']);
+    await settled();
+    const [push, ...others] = pushes;
+    expect(others).toEqual([]);
+    expect(Object.keys(push!.read)).toEqual(roots);
+    expect(push!.drop).toEqual([]);
+});

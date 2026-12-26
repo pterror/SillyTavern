@@ -384,7 +384,8 @@ export type CardStylesView = { cards: { avatar: string; notes: string }[] } | nu
  * model wrote, whose macros stay as written; `to` null is the text's end, however long it grows. `present`: avatars of
  * those there, whose preferences say whether media from other sites load. `outside`: it loads whatever they say;
  * otherwise the user can ask for each. `written`: where the text is and by whom, for the macros an editor is given that
- * `macros` doesn't have; `at` left out is where the tab is. `entries`: names in the text that lead to lorebook entries.
+ * `macros` doesn't have; `at` left out is where the tab is. `streamed`: it is the text of a reply being written, which
+ * grows. `entries`: names in the text that lead to lorebook entries.
  */
 export type MessageVoice = {
     entries?: readonly NamedEntry[];
@@ -393,6 +394,7 @@ export type MessageVoice = {
     present: readonly string[];
     outside: boolean;
     part: 'text' | 'reasoning';
+    streamed?: boolean;
     generated: (readonly [number, number | null])[];
     macros: Pick<MacroValues[number], 'values' | 'about'> | null;
 };

@@ -477,7 +477,7 @@ async function roundsAt({ user, actsFor }, rounds) {
 /** @type {import('@st/replies/server').Ports} */
 const repliesPorts = {
     running: async (context) =>
-        (await roundsAt(context, [...failedRounds(context.user.handle), ...runningRounds(context.user.handle)])).map(
+        (await roundsAt(context, [...failedRounds(context.user.handle), ...runningRounds(context.user.handle).filter(({ accepted }) => accepted)])).map(
             (round) => {
                 const { current } = round;
                 const written = current.written?.();
@@ -501,7 +501,7 @@ const repliesPorts = {
         if (!chat) return null;
         for (const failed of await roundsAt(context, failedRounds(context.user.handle))) dismissFailure(failed);
         const round = startReply(context, payload, generateTurn);
-        await round.asking();
+        await round.accepting();
         return round.id;
     },
     dismiss(user, id) {
@@ -977,6 +977,8 @@ export const ui = createUi([backgrounds, settings, personas.feature, presetsFeat
         },
     },
     acting: act => reading(act),
+    // A reply being written stands where its message will.
+    together: [[MESSAGES_VIEW, RUNNING_VIEW]],
     // One reading (`engine/reads.js`) per view read, spanning all its parts.
     reading() {
         const one = openReading();

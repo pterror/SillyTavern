@@ -352,12 +352,17 @@ export function createWindow({ act, home, nameStyleSheet, device }: WindowOption
     // False if a base hash doesn't match or the push references an entity the window lacks; the caller then resyncs
     // instead of applying.
     const fits = (push: ViewPush): boolean => {
-        const made = new Set(push.entities.map((change) => change.k));
+        const made = new Map<string, string | null>();
         const names = new Set<string>();
         for (const change of push.entities) {
             if ('v' in change) named(change.v, names);
-            else if (change.b !== undefined && (hashes.get(change.k) ?? null) !== change.b) return false;
+            else if (
+                change.b !== undefined &&
+                ((made.has(change.k) ? made : hashes).get(change.k) ?? null) !== change.b
+            )
+                return false;
             else named(change.f, names);
+            made.set(change.k, change.h);
         }
         return [...names].every((key) => made.has(key) || raws.has(key));
     };

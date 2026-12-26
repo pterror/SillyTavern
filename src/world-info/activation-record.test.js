@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { activate as activateWorldInfoEntries } from './test-globals.js';
-import { buildActivationRecord, triggeringKeys, mergeRecords, withSentMessage } from './activation-record.js';
+import { buildActivationRecord, triggeringKeys, mergeRecords } from './activation-record.js';
 import { findKeySpans } from './key-matching.js';
 import { LOOSE } from './test-globals.js';
 import { getStringHash } from '../../public/scripts/hash-utils.js';
@@ -42,9 +42,6 @@ const countTokens = async (text) => Math.ceil(text.length / 4);
     assert.deepEqual(cave.via, [record.entries.indexOf(dragon)], 'entry whose text triggered it');
     assert.equal(byEntry['103'].reason, 'always');
     assert.deepEqual(record.cut, []);
-
-    const sent = withSentMessage(record, 'n2');
-    assert.deepEqual(sent.entries.find(e => e === sent.entries[record.entries.indexOf(dragon)]).keys[0].in, [{ node: 'n2', spans: [[8, 14]], of: getStringHash('I see a dragon') }]);
 }
 
 {

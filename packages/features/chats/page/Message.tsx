@@ -189,6 +189,8 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
             now.filter(({ list, entry }) => list !== one.list || entry['url'] !== one.entry['url']),
         );
 
+    const version = () => text`${message()!.index + 1} of ${message()!.count}`;
+    const isQuiet = () => !row().isNewest && row().reply === null;
     const canEdit = () => message() !== null && running() === null;
     const edit = (at: number) => {
         page.edits.open(message()!, at);
@@ -272,20 +274,34 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
                 )}
             </Show>
             <Show when={!isEditing() && row().sending === null}>
-                <Line quiet={!row().isNewest && row().reply === null}>
+                <Line>
                     <Show when={running() !== null}>
                         <ActionButtons page={page} ids={PLACED.running} row={row} />
                     </Show>
                     <Show when={running() === null}>
-                        <ActionButtons page={page} ids={PLACED.message} row={row} iconOnly />
-                        <ActionButtons page={page} ids={PLACED.reply} row={row} iconOnly />
-                        <ActionMenu page={page} ids={PLACED.messageMenu} row={row} />
+                        <Line quiet={isQuiet()}>
+                            <ActionButtons page={page} ids={PLACED.message} row={row} iconOnly />
+                            <ActionButtons page={page} ids={PLACED.reply} row={row} iconOnly />
+                            <ActionMenu page={page} ids={PLACED.messageMenu} row={row} />
+                        </Line>
                         <Push>
-                            <ActionButtons page={page} ids={PLACED.versionBefore} row={row} iconOnly />
+                            <Line quiet={isQuiet()}>
+                                <ActionButtons page={page} ids={PLACED.versionBefore} row={row} iconOnly />
+                            </Line>
                             <Show when={(message()?.count ?? 0) > 1}>
-                                <Badge of="version" text={text`${message()!.index + 1} of ${message()!.count}`} />
+                                <Show
+                                    when={chatAction('message.versions').applies(page, row())}
+                                    fallback={<Badge of="version" text={version()} />}
+                                >
+                                    <Button
+                                        label={version()}
+                                        onPress={() => chatAction('message.versions').run(page, row())}
+                                    />
+                                </Show>
                             </Show>
-                            <ActionButtons page={page} ids={PLACED.versionAfter} row={row} iconOnly />
+                            <Line quiet={isQuiet()}>
+                                <ActionButtons page={page} ids={PLACED.versionAfter} row={row} iconOnly />
+                            </Line>
                         </Push>
                     </Show>
                 </Line>

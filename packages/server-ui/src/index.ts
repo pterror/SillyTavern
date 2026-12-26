@@ -162,6 +162,9 @@ export type UiOptions = {
     // The chat a session was in when its tab was last open. Without it, a tab is in none until it is told.
     lastChat?: (user: User, session: string) => Promise<ChatRef | null>;
     reading?: () => Reading;
+    // Groups of views that a page draws one thing from. What changed in several views of a group is pushed at once, so
+    // that no page shows it in one and not yet in another. A slow view holds up the others of its group.
+    together?: string[][];
     // Without it, session states live in memory only while their tabs are open.
     sessionStore?: SessionStore;
     // Without it, actions are remembered only while the server runs.
@@ -241,6 +244,12 @@ type Shown = {
 // `missed`: the changes since it started, which it may have read around.
 type Running = { started: number; of: Reading | null; missed: unknown[] };
 
+// A view's first part, not pushed yet. `rest` must be called after that: it pushes the parts that follow if `isShown`,
+// and ends the read.
+type FirstPart = { started: number; part: unknown; of: Reading | null; rest: (isShown: boolean) => void };
+
+type Push = Pick<ViewPush, 'entities' | 'drop' | 'read'>;
+
 // `held`: the page's entities by key; `refs`: number of shown views reaching each. Pushes are diffed against `held` and
 // update it in `seq` order, which is also the stream's delivery order, so `held` mirrors the page.
 type Window = {
@@ -293,7 +302,17 @@ const UNCONFIRMED = 'This was saved, but the server stopped before it could answ
 
 export function createUi(
     features: Feature[],
-    { userOf, chatOf, lastChat, reading, sessionStore, memory, acting = (act) => act(), refusalOf }: UiOptions,
+    {
+        userOf,
+        chatOf,
+        lastChat,
+        reading,
+        together = [],
+        sessionStore,
+        memory,
+        acting = (act) => act(),
+        refusalOf,
+    }: UiOptions,
 ): Ui {
     const views = new Map<string, Feature['views'][string]>();
     const actions = new Map<
@@ -323,6 +342,8 @@ export function createUi(
             queries.set(type, query);
         }
     }
+
+    const groupOf = new Map(together.flatMap((group) => group.map((key) => [key, group] as const)));
 
     const states = features.flatMap((feature) => (feature.state ? [feature.state] : []));
     if (new Set(states.map((state) => state.name)).size < states.length)
@@ -444,9 +465,9 @@ export function createUi(
         return { user: tab.user, session: tab.session, actsFor: tab.actsFor ?? tab.session, device: tab.device, chat };
     };
 
-    const send = (window: Window, entities: EntityChange[], drop: string[], read: Record<string, number>) => {
+    const send = (window: Window, push: Push) => {
         window.seq++;
-        window.page.push({ type: 'views', conn: window.id, seq: window.seq, entities, drop, read });
+        window.page.push({ type: 'views', conn: window.id, seq: window.seq, ...push });
     };
 
     // Moves a view's refcounts from `reach` to `next`; entities left with no refs are removed and appended to `drop`.
@@ -470,19 +491,24 @@ export function createUi(
         window.dirty.delete(shown.root);
         const drop: string[] = [];
         release(window, shown.reach, new Set(), drop);
-        if (drop.length > 0 && window.synced && !window.closed) send(window, [], drop, {});
+        if (drop.length > 0 && window.synced && !window.closed) send(window, { entities: [], drop, read: {} });
     };
 
-    // Applies a read's part to `window.held` and pushes the diff. Returns false if the part is stale or the view is no
-    // longer shown.
-    const show = (window: Window, shown: Shown, started: number, part: unknown, read: Reading | null): boolean => {
+    // Applies a read's part to `window.held` and adds the diff to `push`. Returns false if the part is stale or the view
+    // is no longer shown.
+    const show = (
+        window: Window,
+        shown: Shown,
+        { started, part, of: read }: Omit<FirstPart, 'rest'>,
+        { entities, drop, read: versions }: Push,
+    ): boolean => {
         if (window.closed || started < shown.applied || window.shown.get(shown.root) !== shown) return false;
         shown.applied = started;
         shown.last = part;
         if (read) shown.visited = read.visited();
         const merge = part instanceof Patch;
         const built = build(merge ? part.value : part);
-        const entities: EntityChange[] = [];
+        const before = entities.length + drop.length;
         const take = (key: string, node: typeof built.root, refs: Set<string>, mergeInto: boolean) => {
             const { change, held } = diffEntity(key, window.held.get(key), node, refs, mergeInto);
             window.held.set(key, held);
@@ -494,14 +520,24 @@ export function createUi(
         take(shown.root, built.root, built.refs, merge);
         shown.kept = merge ? new Map([...shown.kept, ...built.kept]) : built.kept;
         const reach = reachOf(shown.root, window.held);
-        const drop = window.kept.sweep(() => [...window.shown.values()].flatMap((each) => [...each.kept.values()]));
         release(window, shown.reach, reach, drop);
         shown.reach = reach;
-        if (entities.length > 0 || drop.length > 0 || !shown.told) {
+        if (entities.length + drop.length > before || !shown.told) {
             shown.told = true;
-            send(window, entities, drop, { [shown.root]: nextVersion() });
+            versions[shown.root] = nextVersion();
         }
         return true;
+    };
+
+    // Sends what `fill` puts into the push, if anything.
+    const pushing = (window: Window, fill: (push: Push) => void) => {
+        const push: Push = { entities: [], drop: [], read: {} };
+        fill(push);
+        if (window.closed) return;
+        const keptShown = () => [...window.shown.values()].flatMap((shown) => [...shown.kept.values()]);
+        // The page drops after it takes the entities, and one view may have let go of what the next one shows.
+        push.drop = [...push.drop.filter((key) => !window.refs.has(key)), ...window.kept.sweep(keptShown)];
+        if (push.entities.length + push.drop.length + Object.keys(push.read).length > 0) send(window, push);
     };
 
     // Whether what a read has read so far changed since. A newer read has the changes, or misses them itself.
@@ -511,9 +547,9 @@ export function createUi(
         return visited === undefined || missed.some((changes) => visited.meets(changes));
     };
 
-    const read = async (window: Window, root: string): Promise<void> => {
-        const shown = window.shown.get(root);
-        if (!shown || !shown.tab.open.has(shown.key) || !window.tabs.has(shown.tab)) return;
+    const read = async (window: Window, shown: Shown): Promise<FirstPart | null> => {
+        const { root } = shown;
+        if (!shown.tab.open.has(shown.key) || !window.tabs.has(shown.tab)) return null;
         const reader = views.get(shown.key);
         if (!reader) throw new Error(`No view ${shown.key}`);
         await shown.tab.ready;
@@ -540,11 +576,11 @@ export function createUi(
         }
         if (!isParts(value)) {
             try {
-                show(window, shown, started, await value, one);
-            } finally {
+                return { started, part: await value, of: one, rest: finish };
+            } catch (error) {
                 finish();
+                throw error;
             }
-            return;
         }
         const parts = value[Symbol.asyncIterator]();
         let first: IteratorResult<unknown>;
@@ -558,50 +594,88 @@ export function createUi(
             finish();
             throw new Error(`view ${shown.key} yielded no parts`);
         }
-        if (!show(window, shown, started, first.value, one)) {
-            finish();
-            await parts.return?.();
-            return;
-        }
         // Later parts are read in the background so they don't block the window's other views.
-        void (async () => {
+        const rest = async (isShown: boolean) => {
             try {
-                for (;;) {
+                let isWanted = isShown;
+                while (isWanted) {
                     await window.page.room?.();
                     const next = await within(() => parts.next());
                     if (next.done === true) return;
-                    if (!show(window, shown, started, next.value, one)) {
-                        await parts.return?.();
-                        return;
-                    }
+                    pushing(window, (push) => {
+                        isWanted = show(window, shown, { started, part: next.value, of: one }, push);
+                    });
                 }
+                await parts.return?.();
             } catch (error) {
                 console.error(`[ui] failed to read a later part of view ${shown.key}:`, error);
             } finally {
                 finish();
             }
-        })();
-        return;
+        };
+        return { started, part: first.value, of: one, rest: (isShown) => void rest(isShown) };
     };
 
-    // Reads the views that are dirty once their turn comes, each apart from the others: a slow one holds up only itself.
-    // Resolves once their first parts are pushed.
-    const readDirty = async (window: Window, roots: Iterable<string>): Promise<void> => {
-        const turns = [...roots].map((root) => {
-            const shown = window.shown.get(root);
-            if (!shown) return undefined;
-            return (shown.turn = shown.turn.then(async () => {
-                await window.page.room?.();
-                if (!window.synced || window.closed || window.shown.get(root) !== shown) return;
-                if ([...shown.running].some((running) => hasMissed(shown, running))) window.dirty.add(root);
-                if (!window.dirty.delete(root)) return;
-                try {
-                    await read(window, root);
-                } catch (error) {
-                    console.error(`[ui] failed to read view ${root}:`, error);
-                }
-            }));
+    // The view and the others of its group.
+    const groupIn = (window: Window, root: string): Shown[] => {
+        const shown = window.shown.get(root);
+        if (!shown) return [];
+        const group = groupOf.get(shown.key) ?? [shown.key];
+        return group.flatMap((key) => window.shown.get(rootKey(shown.tab.session, key)) ?? []);
+    };
+
+    // Reads those of the group that are dirty and pushes their first parts at once.
+    const readGroup = async (window: Window, group: readonly Shown[]): Promise<void> => {
+        await window.page.room?.();
+        if (!window.synced || window.closed) return;
+        const dirty = group.filter((shown) => {
+            if (window.shown.get(shown.root) !== shown) return false;
+            if ([...shown.running].some((running) => hasMissed(shown, running))) window.dirty.add(shown.root);
+            return window.dirty.delete(shown.root);
         });
+        const failed = (shown: Shown, error: unknown) => {
+            console.error(`[ui] failed to read view ${shown.root}:`, error);
+        };
+        const firsts = await Promise.all(
+            dirty.map(async (shown) => ({
+                shown,
+                first: await read(window, shown).catch((error: unknown) => {
+                    failed(shown, error);
+                    return null;
+                }),
+            })),
+        );
+        const went: (() => void)[] = [];
+        pushing(window, (push) => {
+            for (const { shown, first } of firsts) {
+                if (first === null) continue;
+                let isShown = false;
+                try {
+                    isShown = show(window, shown, first, push);
+                } catch (error) {
+                    failed(shown, error);
+                }
+                went.push(() => first.rest(isShown));
+            }
+        });
+        for (const rest of went) rest();
+    };
+
+    // Reads the views that are dirty once their turn comes, each group apart from the others: a slow view holds up only
+    // its own. Resolves once their first parts are pushed.
+    const readDirty = async (window: Window, roots: Iterable<string>): Promise<void> => {
+        const left = new Set(roots);
+        const turns: Promise<void>[] = [];
+        for (const root of left) {
+            const group = groupIn(window, root);
+            if (group.length === 0) continue;
+            const turn = Promise.all(group.map((shown) => shown.turn)).then(() => readGroup(window, group));
+            for (const shown of group) {
+                left.delete(shown.root);
+                shown.turn = turn;
+            }
+            turns.push(turn);
+        }
         await Promise.all(turns);
     };
 
@@ -709,7 +783,7 @@ export function createUi(
             if (window.closed || window.syncs !== nth) return;
             const drop = [...window.held.keys()].filter((key) => !window.refs.has(key));
             for (const key of drop) window.held.delete(key);
-            if (drop.length > 0) send(window, [], drop, {});
+            if (drop.length > 0) send(window, { entities: [], drop, read: {} });
         };
     };
 

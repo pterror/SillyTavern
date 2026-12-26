@@ -571,7 +571,6 @@ export const generateTextCompletion = withGenerationStop(async function (request
             tokenCountRows = built.tokenCountRows;
 
             pendingAssistantPersist = await pendingReplyOf(request, response, turn, built, { mainApi: 'textgenerationwebui', source: built.backend.type, model: built.model }, warnings);
-            if (!pendingAssistantPersist) return;
 
             request.body = { ...built.params, stream: built.stream, api_type: built.backend.type, api_server: built.backend.serverUrl, secret_id: built.backend.secretId };
         }

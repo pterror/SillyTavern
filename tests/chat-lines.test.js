@@ -386,3 +386,46 @@ test.each(SEEDS)('two tabs and a page that keeps coming back show what a reread 
 test('of that, nothing was only refused', () => {
     expect([...did].sort()).toEqual(['add', 'back', 'edit', 'hide', 'insert', 'range', 'restore', 'show', 'swipe', 'swipeGone']);
 });
+
+test('a message is stored, shown and answered for while the model\'s server answers nothing', async () => {
+    const { default: http } = await import('node:http');
+    const { writeAllSettings } = await import('../src/settings-store.js');
+    /** @type {string[]} */
+    const asked = [];
+    const { promise: ready, resolve: getReady } = Promise.withResolvers();
+    const server = http.createServer(async (request, response) => {
+        const path = String(request.url);
+        asked.push(path);
+        await ready;
+        response.setHeader('Content-Type', 'application/json');
+        if (path === '/props') return response.end(JSON.stringify({ model_path: '/m.gguf', build_info: 'b1', default_generation_settings: { n_ctx: 4096 } }));
+        if (path === '/tokenize') return response.end(JSON.stringify({ tokens: [1, 2, 3] }));
+        return response.end(JSON.stringify({ content: 'A reply.', stop: true }));
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(undefined)));
+    try {
+        const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
+        writeAllSettings(user.directories, {
+            main_api: 'textgenerationwebui', textgenerationwebui_settings: { type: 'llamacpp', streaming: false, server_urls: { llamacpp: `http://127.0.0.1:${port}` } },
+        });
+        const shown = await page();
+        await shown.act('chats.start', { people: [{ character: mira }] });
+        const { history, end: [{ greeting }] } = shown.view(MESSAGES_VIEW);
+        const send = (/** @type {string} */ text, /** @type {string | null} */ at) => shown.act('replies.start', {
+            history, type: 'normal', at, ...(at === null ? { greeting } : {}), message: { text, sendKey: randomUUID() },
+        });
+        await send('First.', null);
+        expect(shown.messages().map(({ text }) => text)).toEqual(['Oh, {{user}}.', 'First.']);
+        await shown.until(() => asked.includes('/props'));
+        const { at } = shown.view(MESSAGES_VIEW);
+        await send('Second.', at);
+        expect(shown.messages().map(({ text }) => text)).toEqual(['Oh, {{user}}.', 'First.', 'Second.']);
+        getReady(undefined);
+        await shown.until(() => shown.view(MESSAGES_VIEW).notes.end.tokens.includes(3));
+        await shown.until(() => shown.messages().at(-1).text === 'A reply.');
+    } finally {
+        getReady(undefined);
+        server.closeAllConnections();
+        server.close();
+    }
+});

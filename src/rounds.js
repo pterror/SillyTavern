@@ -13,10 +13,10 @@ import { closeGenerationStop, discardGenerationById, openGenerationStop, stopGen
 import { greetingShown } from './pending-first-message.js';
 import { CHOOSING, NotInLibrary, REPLY_RULE_SETTINGS, presentAt, presentIds, replyRulesOf } from './present.js';
 import { nextSpeakers, SpeakerUnknown } from './next-speakers.js';
-import { openReplyTurn } from './reply-turn.js';
+import { UNSTORED, storeAsked } from './reply-turn.js';
 import { sessionHeaderOf } from './request-session.js';
 import { idIn, resolveSettingsFor } from './settings-reads.js';
-import { storeUserMessage, withStoredMessages } from './stored-messages.js';
+import { withStoredMessages } from './stored-messages.js';
 import { TurnResponse, turnRequest } from './turn-response.js';
 import { requestStore } from './user-stores.js';
 
@@ -28,7 +28,6 @@ import { requestStore } from './user-stores.js';
 const KEPT_MS = 10 * 60 * 1000;
 /** How often at most pages are told that a reply grew. */
 const WRITTEN_EVERY_MS = 50;
-const UNSTORED = new Set(['quiet', 'impersonate']);
 /** What the page asked for that holds for every turn; the rest was for the first. */
 const EVERY_TURN = ['history', 'response_length', 'skip_wian', 'force_name2', 'client_tools', 'stealth_tool_names', 'json_schema'];
 const AUTOMATIC_SETTINGS = ['auto_swipe', 'auto_swipe_minimum_length', 'auto_swipe_blacklist', 'auto_swipe_blacklist_threshold', 'auto_continue'];
@@ -101,6 +100,8 @@ export class Round extends EventEmitter {
         this.stopped = false;
         this.over = false;
         this.failed = false;
+        /** Whether what the user said first is stored; pages aren't told of the round before. */
+        this.accepted = false;
         this.began = false;
         /** Last message of the round this one is generated instead of. @type {string | null} */
         this.regenerated = null;
@@ -132,12 +133,13 @@ export class Round extends EventEmitter {
     }
 
     /**
-     * Resolves once the user's message is stored and the reply is asked for, or the round ended before that.
+     * Resolves once the user's message is stored, or the round ended before that. Who replies, the prompt and the model
+     * come after it: what goes wrong there is told as the reply's `error`.
      * @returns {Promise<void>}
      */
-    async asking() {
-        if (this.began || this.over) return;
-        await Promise.race([new Promise(resolve => this.once('began', resolve)), this.done]);
+    async accepting() {
+        if (this.accepted || this.over) return;
+        await Promise.race([new Promise(resolve => this.once('accepted', resolve)), this.done]);
     }
 
     /**
@@ -168,7 +170,6 @@ export class Round extends EventEmitter {
             began: (/** @type {{ after: string | null, before: string }} */ at) => {
                 Object.assign(turn, at);
                 this.began = true;
-                this.emit('began');
                 this.#changed();
             },
             wrote: (/** @type {NonNullable<Turn['written']>} */ written) => {
@@ -191,7 +192,8 @@ export class Round extends EventEmitter {
         const { body } = this.asked;
         let turn = this.#open(textOr(body.type) ?? 'normal', body);
         try {
-            if (!await this.#choose(turn)) return;
+            if (!await this.#accept(turn)) return;
+            if (!await this.#choose(turn, textOr(body.message?.text) ?? '')) return;
             for (;;) {
                 this.#say(turn);
                 await this.#generate(turn, generate);
@@ -237,11 +239,29 @@ export class Round extends EventEmitter {
     }
 
     /**
+     * @param {Turn} turn the first
+     * @returns {Promise<boolean>} false if the user's message couldn't be stored
+     */
+    async #accept(turn) {
+        const { request, response } = turn;
+        if (!await storeAsked(request, /** @type {any} */ (response))) {
+            this.failed = true;
+            return false;
+        }
+        turn.after = textOr(request.body.node_id);
+        this.accepted = true;
+        this.emit('accepted');
+        this.#changed();
+        return true;
+    }
+
+    /**
      * Whose turn is first; the others wait. Answers the turn itself where nobody replies.
      * @param {Turn} turn
+     * @param {string} typed what the user said with it
      * @returns {Promise<boolean>} whether someone replies
      */
-    async #choose(turn) {
+    async #choose(turn, typed) {
         const { request, response } = turn;
         const { body } = request;
         const refuse = (/** @type {string} */ message) => {
@@ -258,9 +278,8 @@ export class Round extends EventEmitter {
                 const present = await presentAt(lib, point, { speaker: idIn(body.speaker) });
                 const rules = await this.#readSettings(chat, point);
                 const up = await this.#lineAbove(turn, chat, present.several);
-                const typed = body.message?.text;
                 const speakers = await nextSpeakers(turn.type, present, rules, {
-                    said: { typed: typeof typed === 'string' ? typed : '', up },
+                    said: { typed, up },
                     talkativeness: people => talkativenessOf(lib, people),
                 });
                 const nobody = speakers.length ? null : await whyNobody(chat.store, point, present, rules);
@@ -269,10 +288,13 @@ export class Round extends EventEmitter {
             const [first, ...waiting] = speakers;
             this.nobody = nobody;
             if (this.stopped || first === undefined) {
-                await this.#storeWithoutReply(turn, this.stopped ? 'stopped' : present.people.length ? 'nobody_chosen' : 'nobody_present');
+                const why = this.stopped ? 'stopped' : present.people.length ? 'nobody_chosen' : 'nobody_present';
+                response.send(withStoredMessages({ no_reply: why }, /** @type {any} */ (response)));
                 return false;
             }
             body.speaker = String(first.id);
+            // Goes in place of the round's first reply, where it is generated again.
+            turn.after = textOr(body.node_id);
             turn.speaker = await this.#named(first.id);
             this.waiting = waiting;
             return true;
@@ -407,24 +429,6 @@ export class Round extends EventEmitter {
         const under = reply?.node_id ?? after;
         const waited = under === null ? undefined : this.waiting.shift();
         return waited === undefined ? null : next('normal', String(waited.id), /** @type {string} */ (under));
-    }
-
-    /**
-     * @param {Turn} turn
-     * @param {'stopped' | 'nobody_chosen' | 'nobody_present'} why
-     */
-    async #storeWithoutReply(turn, why) {
-        const { request, response } = turn;
-        const express = /** @type {any} */ (response);
-        const opened = await openReplyTurn(request, express);
-        if (!opened) return;
-        const { chat, prompt, userMessage } = opened;
-        if (userMessage) {
-            const stored = await storeUserMessage(express, { chat, anchorNodeId: prompt.nodeId ?? null, ref: request.body.message_ref, message: userMessage });
-            if (stored === null) return;
-            turn.after = stored;
-        }
-        response.send(withStoredMessages({ no_reply: why }, express));
     }
 
     /**

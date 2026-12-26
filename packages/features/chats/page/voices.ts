@@ -53,6 +53,7 @@ export function chatVoices(line: ChatLine, place: string, loadsOutside: (message
         reply: (reply: RunningReply, continued: Message | null, part: MessageVoice['part'] = 'text') =>
             drawn({
                 part,
+                streamed: part === 'text',
                 present: presentWith(reply.speaker?.avatar),
                 outside: loadsOutside(),
                 generated:

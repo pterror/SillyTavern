@@ -384,7 +384,6 @@ export const generateHorde = withGenerationStop(async (request, response) => {
         }
         warnings.push(...built.warnings);
         rawActionPersist = await pendingReplyOf(request, response, turn, built, { mainApi: 'koboldhorde' }, warnings);
-        if (!rawActionPersist) return;
         const connection = connectionFor(directories, turn.prompt.settingsContext);
         secretId = connection.secret;
         request.body = hordeJobOf(built.params.prompt, built.params, connection);

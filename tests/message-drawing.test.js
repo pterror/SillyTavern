@@ -24,6 +24,7 @@ mock.module('../public/lib.js', async () => {
 
 /** @type {ReturnType<typeof import('../public/scripts/chat-text/message-drawing.js').messageDrawing>} */
 let drawing;
+let fades = true;
 
 beforeAll(async () => {
     const { messageDrawing } = await import('../public/scripts/chat-text/message-drawing.js');
@@ -32,6 +33,7 @@ beforeAll(async () => {
         substituteNames: text => text,
         mediaAllowed: present => !present.includes('private.png'),
         autoplay: () => false,
+        streamFadesIn: () => fades,
         failed: error => { throw error; },
         t: (strings, ...values) => String.raw({ raw: strings }, ...values),
     });
@@ -77,4 +79,21 @@ test('a card\'s styles are for the whole app, its classes and media held to the 
     expect(css).toContain('elsewhere.example');
     expect(drawing.cardStyles('private.png', notes)).not.toContain('elsewhere.example');
     expect(drawing.cardStyles('open.png', 'No styles.')).toBe('');
+});
+
+test('what is added to a reply being written fades in, if the user wants that', () => {
+    const fading = (/** @type {Partial<import('@st/chats/protocol').MessageVoice>} */ voice) => {
+        const host = document.createElement('div');
+        document.body.append(host);
+        const reader = drawing.reader(host, { chat: 'tab', present: [], part: 'text', generated: [], macros: null, ...voice });
+        reader.show('It rains', []);
+        const atFirst = host.querySelectorAll('.text-fade-in').length;
+        reader.show('It rains again', []);
+        return [atFirst, [...host.querySelectorAll('.text-fade-in')].map(each => each.textContent).join('')];
+    };
+    expect(fading({ streamed: true })).toEqual([0, ' again']);
+    expect(fading({})).toEqual([0, '']);
+    fades = false;
+    expect(fading({ streamed: true })).toEqual([0, '']);
+    fades = true;
 });

@@ -28,16 +28,15 @@ const REPLACING = new Set(['swipe', 'regenerate', 'continue']);
 
 /**
  * Where a reply goes in the line: the number of messages shown above it. null: not in what is shown, which the tab may
- * have left since the reply was told of. One this tab asked for at the start is shown at the end until the message it
- * answers is.
+ * have left since the reply was told of.
  */
 export const placeOf = (
     { at, messages }: Pick<Shown, 'at' | 'messages'>,
-    { after, type, here }: RunningReply,
+    { after, type }: RunningReply,
 ): number | null => {
     const replaces = REPLACING.has(type);
     const end = replaces ? messages.length - 1 : messages.length;
-    if (after === null) return here || at === null ? Math.max(0, end) : null;
+    if (after === null) return at === null ? Math.max(0, end) : null;
     const index = messages.findIndex((message) => message.message === after);
     if (index === -1) return null;
     if (replaces) return index;

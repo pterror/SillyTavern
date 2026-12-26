@@ -19,10 +19,13 @@ import { recordStored, storeUserMessage } from './stored-messages.js';
  * @property {{ speaker: string, id: number }} [greeting]
  * @property {string} [type] `normal`, `regenerate`, `swipe`, `continue`, `impersonate`, `quiet` or `tool_result`
  * @property {string} [speaker] the character who replies; default: chosen by the chat's rules
- * @property {{ text: string, extra?: object, speaker?: string }} [message] the user's, stored before the reply; `speaker`:
- *   whom they play in it, default the tab's
+ * @property {{ text: string, extra?: object, speaker?: string }} [message] the user's, stored first (`storeAsked`);
+ *   `speaker`: whom they play in it, default the tab's
  * @property {string} [message_ref] names the stored message in the answer
  */
+
+/** Types of a generation of which nothing goes into the chat, the user's message included. */
+export const UNSTORED = new Set(['quiet', 'impersonate']);
 
 /** @typedef {{ quietPrompt?: string, quietToLoud?: boolean, quietName?: string, quietImage?: string }} QuietPrompt */
 
@@ -50,7 +53,6 @@ import { recordStored, storeUserMessage } from './stored-messages.js';
  * @typedef {object} ReplyTurn
  * @property {import('./chat-request.js').ChatContext} chat
  * @property {boolean} isStored whether the reply goes into the chat
- * @property {Record<string, any> | null} userMessage
  * @property {QuietPrompt} quiet
  * @property {PromptAsked} prompt
  */
@@ -125,26 +127,63 @@ export async function messageAsked(chat, { message }) {
 /**
  * @param {import('express').Request} request
  * @param {import('express').Response} response
- * @returns {Promise<ReplyTurn | null>} null after an error response was sent
+ * @returns {Promise<{ chat: import('./chat-request.js').ChatContext, message: Record<string, any> | null } | null>} null
+ *   after an error response was sent
  */
-export async function openReplyTurn(request, response) {
+async function chatAsked(request, response) {
     const { body } = request;
     const chat = await chatContext(request, body.history);
     if (!chat) {
         response.status(404).send({ error: { message: `Chat not found: ${body.history}` } });
         return null;
     }
-    /** @type {Record<string, any> | null} */
-    let message;
     try {
-        message = await messageAsked(chat, body);
+        return { chat, message: await messageAsked(chat, body) };
     } catch (error) {
         if (!(error instanceof NoSuchSpeaker)) throw error;
         response.status(400).send({ error: { message: error.message } });
         return null;
     }
+}
+
+/**
+ * Stores what the user says first. It must not wait for anything the reply needs, least of all the model's server. The
+ * request asks for a reply under it from then on.
+ * @param {import('express').Request} request
+ * @param {import('express').Response} response
+ * @returns {Promise<boolean>} false after an error response was sent
+ */
+export async function storeAsked(request, response) {
+    const { body } = request;
+    if (typeof body.message?.text !== 'string' || UNSTORED.has(body.type)) return true;
+    if (body.node_id === undefined) {
+        response.status(400).send({ error: { message: 'node_id is required (null for the start of the chat)' } });
+        return false;
+    }
+    const asked = await chatAsked(request, response);
+    if (!asked?.message) return false;
+    const { chat, message } = asked;
+    const anchorNodeId = textOf(body.node_id) ?? null;
+    const greeting = anchorNodeId === null ? await greetingShown(chat, body.greeting) : null;
+    if (greeting) chat.pendingFirstMessage = { messages: [greeting], record: stored => recordStored(response, stored) };
+    const nodeId = await storeUserMessage(response, { chat, anchorNodeId, ref: body.message_ref, message });
+    if (nodeId === null) return false;
+    body.node_id = nodeId;
+    for (const key of ['message', 'message_ref', 'greeting', 'draft_sent']) delete body[key];
+    return true;
+}
+
+/**
+ * @param {import('express').Request} request
+ * @param {import('express').Response} response
+ * @returns {Promise<ReplyTurn | null>} null after an error response was sent
+ */
+export async function openReplyTurn(request, response) {
+    const asked = await chatAsked(request, response);
+    if (!asked) return null;
+    const { chat, message } = asked;
     const prompt = await promptAsked(request, chat, { message, record: stored => recordStored(response, stored) });
-    return { chat, isStored: !prompt.isImpersonate && prompt.type !== 'quiet', userMessage: message, quiet: quietOf(body), prompt };
+    return { chat, isStored: !UNSTORED.has(prompt.type), quiet: quietOf(request.body), prompt };
 }
 
 /**
@@ -161,7 +200,7 @@ export function anchorOf(input, { nodeId, isContinue, isSwipe, messages }) {
 }
 
 /**
- * Stores the user's message and makes the pending reply that streams and answers are given.
+ * Makes the pending reply that streams and answers are given.
  * @param {import('express').Request} request
  * @param {import('express').Response} response
  * @param {ReplyTurn} turn
@@ -176,27 +215,22 @@ export function anchorOf(input, { nodeId, isContinue, isSwipe, messages }) {
  * @param {(text: string) => Promise<number>} built.countText
  * @param {{ mainApi: string, source?: string | null, model?: string | null | Promise<string | null> }} generatedBy
  * @param {object[]} warnings
- * @returns {Promise<Record<string, any> | null>} null after an error response was sent
+ * @returns {Promise<Record<string, any>>}
  */
 export async function pendingReplyOf(request, response, turn, built, generatedBy, warnings) {
     const { directories } = request.user;
-    const { chat, prompt, userMessage: message } = turn;
+    const { chat, prompt } = turn;
     if (!turn.isStored) return unstoredReply(readReasoningFormat(directories, prompt.settingsContext));
 
-    let sentNodeId = null;
-    if (message) {
-        sentNodeId = await storeUserMessage(response, { chat, anchorNodeId: built.anchorNodeId, ref: request.body.message_ref, message });
-        if (!sentNodeId) return null;
-    }
     // Makes the tab's session before the backend is asked, so that it exists however the reply ends.
     chat.session.actor();
-    const anchorNodeId = sentNodeId ?? built.anchorNodeId;
+    const { anchorNodeId } = built;
     const { round = null } = response.locals;
     round?.began({ after: anchorNodeId, before: prompt.isContinue ? String(built.anchorContent?.mes ?? '') : '' });
     return {
         chat, directories, anchorNodeId, name2: built.name2, speaker: prompt.speaker, round,
-        isSwipe: prompt.isSwipe, isContinue: prompt.isContinue, anchorContent: prompt.isContinue && sentNodeId !== null ? message : built.anchorContent,
-        activations: built.activations, sentNodeId, warnings,
+        isSwipe: prompt.isSwipe, isContinue: prompt.isContinue, anchorContent: built.anchorContent,
+        activations: built.activations, warnings,
         effectChanges: built.timedEffects ? timedEffectChanges(await timedEffectsAt(chat.store.lib.store, prompt.point), built.timedEffects) : [],
         generationStop: response.locals.generationStop,
         itemization: startItemizing(built.itemize),

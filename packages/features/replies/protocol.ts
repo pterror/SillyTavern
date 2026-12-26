@@ -61,7 +61,7 @@ const start = v.object({
 export type Start = v.InferOutput<typeof start>;
 
 export const actions = {
-    // Answered once the user's message is stored and the reply is asked for. Outcome: the round's id.
+    // Answered once the user's message is stored. Outcome: the round's id; what goes wrong after that is its `error`.
     'replies.start': start,
     'replies.stop': v.object({ round }),
     'replies.dismiss': v.object({ round }),
