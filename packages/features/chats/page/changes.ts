@@ -124,6 +124,7 @@ export function lineChanges(options: {
             const own = [...begun().keys()].filter((id) => placeOf(id).at === at && !byPlace().has(id));
             return [...stored, ...own];
         },
+        idOf,
         placeOf,
         valueOf: (id: string): unknown => {
             const chosen = undecided().get(id);

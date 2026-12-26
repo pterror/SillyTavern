@@ -35,11 +35,14 @@ Easy to change.
 
 - **Temporary:** a click on a character goes to the last point with them, because the place a character opens to doesn't
   exist yet. Only the character list's default names that action; nothing else may rely on it.
-- What a state changes shows at its message, and what the start holds above the first one, in one way for all kinds
-  (`Changes.tsx`): a line that opens in place. A change is stored as it is made and offers Undo; there is no Save. A
-  kind says how it is worded and which controls it has, in `kinds.tsx`; a key no kind claims shows by its name, so
-  nothing applies unseen. What changes nothing (set again to what holds already) isn't shown. The list at the text box
-  of all that applies leads to the state that says each, and can begin a change of it from the end of the line on.
+- What a state changes shows at its message, in one way for all kinds (`Changes.tsx`): a line that opens in place. A
+  change is stored as it is made and offers Undo; there is no Save. A kind says how it is worded and which controls it
+  has, in `kinds.tsx`. What changes nothing (set again to what holds already) isn't shown, nor is a note without a text
+  that isn't open.
+- What the start holds doesn't show by itself. "What applies here" lists all that applies, leads to the state that says
+  each, and can begin a change of it from the end of the line on. What is opened from there or added at the start shows
+  above the first message while it is open.
+- A key that no kind claims is never shown, neither at a message nor in that list.
 - Who is there is such a kind, with an order and whether they are muted. Muted people reply only when chosen. If nobody
   can reply, the server says why (`whyNobody` in `src/rounds.js`).
 - An action names the slash commands that run it (`commands`). What begins with any other command of the old chat

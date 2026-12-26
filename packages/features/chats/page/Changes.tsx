@@ -17,23 +17,34 @@ const toldOf = (page: ChatPage, id: string) => {
 };
 const titleOf = (page: ChatPage, id: string): Text => {
     const told = toldOf(page, id);
-    return kindOf(told.key).title(told);
+    return kindOf(page, told.key)!.title(told);
+};
+/** Whether there is anything to tell of it. */
+const isTold = (page: ChatPage, told: ReturnType<typeof toldOf>): boolean => {
+    const kind = kindOf(page, told.key);
+    return kind !== null && kind.isBlank?.(told) !== true;
 };
 const applyingOf = (page: ChatPage, id: string): Text => {
     const told = toldOf(page, id);
-    const { applying, title } = kindOf(told.key);
+    const { applying, title } = kindOf(page, told.key)!;
     return (applying ?? title)(told);
 };
 
-/** What the state `at` changes: its message, or null for the start. Each is opened and changed in place. */
+/**
+ * What the state `at` changes: its message, or null for the start. Each is opened and changed in place. What a start
+ * holds shows only while it is open, as `Applying` and what begins a new one open it.
+ */
 export function Changes(props: { page: ChatPage; at: string | null }): View {
-    return <For each={props.page.changes.at(props.at)}>{(id) => <OneChange page={props.page} id={id} />}</For>;
+    const isShown = (id: string) =>
+        props.page.changes.isOpen(id) || (props.at !== null && isTold(props.page, toldOf(props.page, id)));
+    const shown = () => props.page.changes.at(props.at).filter(isShown);
+    return <For each={shown()}>{(id) => <OneChange page={props.page} id={id} />}</For>;
 }
 
 function OneChange(props: { page: ChatPage; id: string }): View {
     const [page, id] = untrack(() => [props.page, props.id] as const);
     const { changes } = page;
-    const Controls = kindOf(changes.placeOf(id).key).controls;
+    const Controls = kindOf(page, changes.placeOf(id).key)!.controls;
     const set = (value: unknown, about: Text) => changes.set(changes.placeOf(id), value, about);
     const isHeld = createMemo(() => changes.valueOf(id) !== undefined);
     return (
@@ -73,6 +84,8 @@ function OneChange(props: { page: ChatPage; id: string }): View {
 export function Applying(props: { page: ChatPage; at: string | null; onClose: () => void }): View {
     const [page, here] = untrack(() => [props.page, props.at] as const);
     const { changes } = page;
+    // What applied before doesn't matter here, so an emptied note is as blank as a new one.
+    const told = () => changes.applying(here).filter((id) => isTold(page, { ...toldOf(page, id), above: undefined }));
     const change = (id: string) => {
         page.begin(here, changes.placeOf(id).key, changes.valueOf(id));
         props.onClose();
@@ -94,7 +107,7 @@ export function Applying(props: { page: ChatPage; at: string | null; onClose: ()
     return (
         <Popover title={text`What applies here`} onClose={props.onClose}>
             <Stack>
-                <For each={changes.applying(here)} fallback={<Note text={text`Nothing is set on this line.`} />}>
+                <For each={told()} fallback={<Note text={text`Nothing is set on this line.`} />}>
                     {(id) => (
                         <Row>
                             <Button label={applyingOf(page, id)} onPress={() => go(id)} />
@@ -123,6 +136,8 @@ export function Adding(props: {
         if (changes.valueAt(at, key) !== undefined) throw text`${name} is here already.`;
         changes.named(key, name);
         await changes.set({ at, key }, value, about);
+        // At a start, only what is open shows.
+        if (at === null) changes.setOpen(changes.idOf({ at, key }), true);
         props.onClose();
     };
     const unusedBooks = () => ports.lorebooks().filter(({ id }) => changes.valueAt(at, `${LOREBOOK}${id}`) !== true);
