@@ -1,6 +1,7 @@
 import { createSignal, untrack } from 'solid-js';
 import type { ActionResult } from '@st/page/app';
 import type { Actions, Changed } from '../protocol.ts';
+import { keyed } from './keyed.ts';
 
 /** Whether a change is for the other lines through the state too (see `how` in the protocol); empty while unsaid. */
 export type Way = { readonly how?: NonNullable<Actions['chats.hold']['how']> };
@@ -36,6 +37,7 @@ type StateChange<T> = {
  */
 export function stateQuestions(done: (answer: Promise<ActionResult>) => Promise<unknown>) {
     const [asked, setAsked] = createSignal<ReadonlyMap<string | null, Question>>(new Map());
+    const askedAt = keyed(() => new Map([...asked()].map(([at, question]) => [at ?? 'start', question])));
     const put = (at: string | null, question: Question | null) => {
         setAsked((now) => {
             const next = new Map(now);
@@ -50,7 +52,7 @@ export function stateQuestions(done: (answer: Promise<ActionResult>) => Promise<
         question?.dropped?.();
     };
     return {
-        at: (state: string | null): Asked | null => asked().get(state) ?? null,
+        at: (state: string | null): Asked | null => askedAt(state ?? 'start') ?? null,
         /**
          * Resolves to true once it is made, or to false once the user is asked. Rejects with a Text if it can't be made.
          */

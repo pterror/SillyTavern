@@ -62,7 +62,7 @@ function History(props: {
         <Stack>
             <Feed
                 label={text`Messages`}
-                items={page.rows().map((row) => row.key)}
+                items={page.keys()}
                 title={(key) => <Show when={page.row(key)}>{(row) => <MessageTitle page={page} row={row()} />}</Show>}
                 article={(key) => <Show when={page.row(key)}>{(row) => <MessageBody page={page} row={row()} />}</Show>}
                 follows

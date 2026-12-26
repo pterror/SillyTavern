@@ -1,5 +1,9 @@
 import { createProjection } from 'solid-js';
 
+/** Whether two lists hold the same things in the same order. */
+export const isSameList = <T>(a: readonly T[], b: readonly T[]): boolean =>
+    a === b || (a.length === b.length && a.every((each, at) => each === b[at]));
+
 /**
  * Reads what `all` has under a key. A reader hears only of changes under its own key, so that a change to one of many
  * messages wakes nothing that draws the others. `isSame`: whether two values under a key count as one.

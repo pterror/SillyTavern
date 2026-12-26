@@ -100,8 +100,9 @@ export function Applying(props: { page: ChatPage; at: string | null; onClose: ()
     };
     const sinceOf = (id: string): Text => {
         const { at } = changes.placeOf(id);
-        const number = at === null ? null : rowOf(at)?.number;
         if (at === null) return text`From the start`;
+        const row = rowOf(at);
+        const number = row && page.numberOf(row.key);
         return number == null ? text`From further up` : text`From message #${number}`;
     };
     return (

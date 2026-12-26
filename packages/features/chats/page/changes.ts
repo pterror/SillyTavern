@@ -3,13 +3,17 @@ import type { ActionResult, AppClient } from '@st/page/app';
 import type { Data, Text } from '@st/protocol/text';
 import { OUTSIDE_MEDIA, PRESENT } from '../protocol.ts';
 import type { About, Change, Changed, Message } from '../protocol.ts';
+import { isSameList, keyed } from './keyed.ts';
 import type { ChatLine } from './line.ts';
 import type { StateQuestions, Way } from './questions.ts';
 
 /** What one state changes under one key. `at`: its message; null for the start. */
 export type Place = { readonly at: string | null; readonly key: string };
 
-const idOf = ({ at, key }: Place) => `${at ?? 'start'} ${key}`;
+const NONE: readonly string[] = [];
+
+const stateOf = (at: string | null): string => at ?? 'start';
+const idOf = ({ at, key }: Place) => `${stateOf(at)} ${key}`;
 const placeOf = (id: string): Place => {
     const [at, key] = [id.slice(0, id.indexOf(' ')), id.slice(id.indexOf(' ') + 1)];
     return { at: at === 'start' ? null : at, key };
@@ -45,12 +49,22 @@ export function lineChanges(options: {
     const [opened, setOpened] = createSignal<ReadonlySet<string>>(new Set());
     const [names, setNames] = createSignal<ReadonlyMap<string, Data>>(new Map());
 
+    const byState = createMemo(() => {
+        const ids = new Map<string, string[]>();
+        const add = (at: string | null, id: string) => {
+            const own = ids.get(stateOf(at));
+            if (own === undefined) ids.set(stateOf(at), [id]);
+            else own.push(id);
+        };
+        for (const change of inOrder([...byPlace().values()])) add(change.at, idOf(change));
+        for (const id of begun().keys()) if (!byPlace().has(id)) add(placeOf(id).at, id);
+        return ids;
+    });
+    const idsAt = keyed<readonly string[]>(byState, (a = NONE, b = NONE) => isSameList(a, b));
+
+    const depths = createMemo(() => new Map(line.ids().map((message, depth) => [message, depth])));
     // Of a state above those loaded yet, only that it is below the start is known.
-    const depthOf = (at: string | null) => {
-        if (at === null) return -1;
-        const index = line.messages().findIndex(({ message }) => message === at);
-        return index === -1 ? -0.5 : index;
-    };
+    const depthOf = (at: string | null) => (at === null ? -1 : (depths().get(at) ?? -0.5));
     /** What applies from the state on: by key, the change that says so. */
     const heldAt = (at: string | null): Change[] => {
         const depth = depthOf(at);
@@ -109,21 +123,19 @@ export function lineChanges(options: {
         if (own.length === 0) return null;
         const said = new Map(own.map(({ at, value }) => [at, value === true]));
         let loads = said.get(null) ?? false;
-        const from = new Map<string | null, boolean>();
-        for (const { message } of line.messages()) {
+        const from = new Map<string, boolean>();
+        for (const message of line.ids()) {
             loads = said.get(message) ?? loads;
-            from.set(message, loads);
+            from.set(stateOf(message), loads);
         }
         return { from, atEnd: loads };
     });
+    const loadsFrom = keyed(() => outsideFrom()?.from ?? new Map<string, boolean>());
+    const loadsAtEnd = createMemo(() => outsideFrom()?.atEnd ?? false);
 
     return {
         /** By id, those of a state, the ones begun here last. */
-        at: (at: string | null): readonly string[] => {
-            const stored = inOrder([...byPlace().values()].filter((change) => change.at === at)).map(idOf);
-            const own = [...begun().keys()].filter((id) => placeOf(id).at === at && !byPlace().has(id));
-            return [...stored, ...own];
-        },
+        at: (at: string | null): readonly string[] => idsAt(stateOf(at)) ?? NONE,
         idOf,
         placeOf,
         valueOf: (id: string): unknown => {
@@ -207,11 +219,8 @@ export function lineChanges(options: {
             }
         },
         /** Whether what other sites hold loads in the message, or without one at the end of the line. */
-        loadsOutside: (message?: Message): boolean => {
-            const known = outsideFrom();
-            if (known === null) return false;
-            return message === undefined ? known.atEnd : (known.from.get(message.message) ?? false);
-        },
+        loadsOutside: (message?: Message): boolean =>
+            message === undefined ? loadsAtEnd() : (loadsFrom(stateOf(message.message)) ?? false),
     };
 }
 

@@ -12,7 +12,7 @@ import type {
     Notes,
     WaitingFile,
 } from '../protocol.ts';
-import { keyed } from './keyed.ts';
+import { isSameList, keyed } from './keyed.ts';
 
 type Shown = NonNullable<MessagesView>;
 
@@ -44,8 +44,12 @@ const EMPTY: Line = { messages: [], notes: new Map(), isWhole: false };
 /** What a message goes by where it is looked up: a greeting that isn't stored is the only one of its line without an id. */
 const idOf = ({ message }: Pick<Message, 'message'>): string => message ?? 'greeting';
 
-const isSameScope = (a: MacroValues[number], b: MacroValues[number]) =>
+/** Whose names the macros of a text stand for. */
+export type MacroScope = Pick<MacroValues[number], 'speaker' | 'persona' | 'user'>;
+
+const isSameScope = (a: MacroScope, b: MacroScope) =>
     a.speaker === b.speaker && a.persona === b.persona && a.user === b.user;
+const scopeKey = ({ speaker, persona, user }: MacroScope) => JSON.stringify([speaker, persona, user]);
 
 const joined = (now: MacroValues, before: MacroValues): MacroValues => [
     ...now.map((scope) => {
@@ -176,7 +180,24 @@ export function chatMessages(client: AppClient, history: string) {
         () => line().notes,
         (a, b) => a?.of === b?.of && a?.at === b?.at,
     );
-    const macros = createMemo((): MacroValues => joined(now()?.macros ?? [], before()?.macros ?? []));
+    const messages = createMemo(() => line().messages, { equals: isSameList });
+    const byId = keyed(() => new Map(messages().map((message) => [untrack(() => idOf(message)), message])));
+    const ids = createMemo(() => {
+        const all = messages();
+        return untrack(() => all.map(({ message }) => message));
+    });
+    const at = () => newest()?.at ?? null;
+    const isEnd = keyed(() => new Map([[at() ?? '', true]]));
+    // As text, because a view's objects change in place.
+    const macrosIn = keyed(
+        () =>
+            new Map(
+                joined(now()?.macros ?? [], before()?.macros ?? []).map((scope) => [
+                    scopeKey(scope),
+                    JSON.stringify({ values: scope.values, about: scope.about }),
+                ]),
+            ),
+    );
 
     const box = client.view<BoxView>(BOX_VIEW);
     const unsent = () => {
@@ -191,14 +212,24 @@ export function chatMessages(client: AppClient, history: string) {
         /** Whether the server has said where the tab is; until then, the line ends where the device last saw it end. */
         isCurrent: () => now() !== null,
         /** The message the line ends at; null at a start, where only a greeting can be shown. */
-        at: () => newest()?.at ?? null,
+        at,
+        /** Whether the line ends at the message. */
+        isAt: (message: string): boolean => isEnd(message) === true,
         /** The messages there are, the first of the line first. */
-        messages: () => line().messages,
+        messages,
+        /** The ids of `messages`: reading them here doesn't depend on each message. */
+        ids,
+        /** The stored message with that id, if it is there. */
+        message: byId,
         /** Whether they go up to the start. */
         isWhole: () => line().isWhole,
         present: () => newest()?.present ?? [],
         speaker,
-        macros,
+        /** What the name macros of a text stand for; null while that isn't known. */
+        macros: (scope: MacroScope): Pick<MacroValues[number], 'values' | 'about'> | null => {
+            const known = macrosIn(scopeKey(scope));
+            return known === undefined ? null : (JSON.parse(known) as Pick<MacroValues[number], 'values' | 'about'>);
+        },
         /** null while they are counted. */
         tokens: (message: Message): number | null => {
             const notes = notesOf(idOf(message));
