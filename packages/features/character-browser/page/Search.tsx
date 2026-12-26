@@ -74,13 +74,15 @@ export function Search(props: Props) {
         if (current) change({ ...current, ...next }, typing);
     };
     createEffect(
-        () => view()?.tags,
-        (tags) => {
-            if (!tags) return;
-            const ids = [...tags.include, ...tags.exclude];
+        // The lists are updated in place, so that `tags` stays the same.
+        () => {
+            const tags = view()?.tags;
+            return tags ? [...tags.include, ...tags.exclude] : [];
+        },
+        (ids) => {
             if (ids.length === 0) return;
             let active = true;
-            void props.ports.tagNames(ids).then((namedTags) => {
+            void props.ports.tagNames([...ids]).then((namedTags) => {
                 if (active)
                     setKnownTags((current) => ({
                         ...current,
