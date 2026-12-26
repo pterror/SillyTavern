@@ -14,23 +14,29 @@ const READ_MS = 10_000;
 /** The window's notices, and `shown`: those to draw now, the newest last. */
 export function createNotices(): { notices: AppNotices; shown: Accessor<readonly NoticeProps[]> } {
     const [shown, setShown] = createSignal<readonly NoticeProps[]>([]);
-    const show = ({ tone, text: words, action, lasting = false }: Notice) => {
+    const show = (asked: Notice) => {
+        const { tone, action, lasting = false } = asked;
         const close = () => void setShown((now) => now.filter((each) => each !== notice));
         const isBrief = action === undefined && (tone === 'ok' || tone === 'info');
         const notice: NoticeProps = {
             tone,
-            text: words,
+            get text() {
+                return asked.text;
+            },
             action: action && {
                 label: action.label,
                 onPress: async () => {
                     await action.onPress();
-                    if (!lasting) close();
+                    if (!lasting) notice.onClose();
                 },
             },
             forMs: lasting ? null : isBrief ? SEEN_MS : READ_MS,
-            onClose: close,
+            onClose: () => {
+                close();
+                asked.onClose?.();
+            },
         };
-        const said = textString(words);
+        const said = textString(asked.text);
         setShown((now) => [...now.filter((each) => textString(each.text) !== said), notice]);
         return close;
     };

@@ -29,6 +29,7 @@
         "./name": "./src/name.tsx",
         "./notices": "./src/notices.ts",
         "./popover": "./src/layers/popover.ts",
+        "./quiet": "./src/quiet.ts",
         "./select": "./src/select.tsx",
         "./session": "./src/session.ts",
         "./shared-document": "./src/shared-document.ts",

@@ -73,7 +73,7 @@ export const lintConfig = {
             rules: { 'no-restricted-globals': 'off' },
         },
         {
-            files: ['packages/page/src/{connection,connection-notices}.ts'],
+            files: ['packages/page/src/{connection,connection-notices,quiet}.ts'],
             rules: {
                 'no-restricted-globals': [
                     'error',

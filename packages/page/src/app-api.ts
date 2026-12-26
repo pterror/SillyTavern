@@ -84,11 +84,14 @@ export type AppCommands = {
  */
 export type Notice = {
     readonly tone: 'info' | 'ok' | 'warning' | 'error';
+    /** A getter over a signal keeps what is shown up to date. */
     readonly text: Text;
     /** A notice that isn't `lasting` closes once `onPress` settled; what it rejects with is said on its button. */
     readonly action?: { readonly label: Text; readonly onPress: () => PromiseLike<unknown> | void } | undefined;
     /** Shown until it is closed, for a state that goes on; else for a few seconds. */
     readonly lasting?: boolean | undefined;
+    /** It was closed by the user, or its time was over. */
+    readonly onClose?: (() => void) | undefined;
 };
 
 export type AppNotices = {
