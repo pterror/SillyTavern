@@ -2410,6 +2410,8 @@ export const THEME_DRAWER_BAR_POSITION_MOBILE = setting('theme/drawer_bar_positi
 // The chat column's width, centered in the chat's group. Kept under the name of the former cap, chat_width_max, so its
 // stored values stay; the percentage setting 'theme/chat_width' is gone.
 export const THEME_CHAT_WIDTH = setting('theme/chat_width_max', {
+    token: '--st-chat-width',
+    tokenUnit: 'ch',
     label: text`Chat width`,
     control: number(20, 500),
     tags: ['appearance', 'layout'],

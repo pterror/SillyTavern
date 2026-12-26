@@ -237,6 +237,15 @@ export async function awaitPowerUserSettingStored(page, key) {
 }
 
 /**
+ * What the server says a setting comes to in the tab used last, for one that the new page puts into effect.
+ * @param {import('@playwright/test').Page} page
+ * @param {any} name
+ */
+export function appliedSetting(page, name) {
+    return page.evaluate(async name => (await import('/scripts/new-ui-page.js')).newUi().settings.applied(name), name);
+}
+
+/**
  * @param {import('@playwright/test').Page} page
  * @param {boolean} on
  */
@@ -244,8 +253,7 @@ export async function setClipBehindOverlays(page, on) {
     const checkbox = page.locator('#clipBehindOverlays');
     if (await checkbox.isChecked() === on) return;
     await checkbox.evaluate(el => el.click());
-    await awaitPowerUserSettingStored(page, 'clip_behind_overlays');
-    await page.waitForFunction(expected => document.body.classList.contains('clipBehindOverlays') === expected, on);
+    await expect.poll(() => appliedSetting(page, 'theme/clip_behind_overlays')).toBe(on);
 }
 
 /**

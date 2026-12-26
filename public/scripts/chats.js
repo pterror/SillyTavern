@@ -3,8 +3,7 @@ import { openExpandedText } from './text-box-editor.js';
 import { initImageLightbox, onLightboxImageClick } from './image-lightbox.js';
 import { getRequestHeaders } from './request-headers.js';
 import { charactersStore } from './character-store.js';
-import { alwaysAllowsCardStyles, externalMediaForbidden, mediaVolume } from './power-user.js';
-import { viewState } from './view-state.js';
+import { alwaysAllowsCardStyles } from './power-user.js';
 import {
     copyText,
     extractTextFromHTML,
@@ -213,28 +212,6 @@ export async function openGlobalStylesPreferenceDialog(id) {
     await callGenericPopup(template, POPUP_TYPE.TEXT, '', { wide: false, large: false });
 }
 
-const MEDIA_ALLOWED_FOR = 'external_media_allowed_overrides';
-const MEDIA_FORBIDDEN_FOR = 'external_media_forbidden_overrides';
-
-/**
- * @param {string} name
- * @returns {string[]} character avatars and group ids
- */
-function entityList(name) {
-    const list = viewState(name, []);
-    return Array.isArray(list) ? list.map(String) : [];
-}
-
-/**
- * @param {string} id character avatar or group id
- * @returns {'allow' | 'forbid' | 'global'}
- */
-function mediaPreferenceOf(id) {
-    if (entityList(MEDIA_ALLOWED_FOR).includes(id)) return 'allow';
-    if (entityList(MEDIA_FORBIDDEN_FOR).includes(id)) return 'forbid';
-    return 'global';
-}
-
 /** @param {HTMLElement} element */
 function addCopyToCodeBlocks(element) {
     for (const block of element.querySelectorAll('pre code')) {
@@ -355,17 +332,6 @@ function showMediaLightbox(url, title = '', isVideo = false) {
     return mediaElement;
 }
 
-export function initMessageMediaVolume() {
-    const startAtUserVolume = (/** @type {Event} */ event) => {
-        const media = event.target;
-        if (!(media instanceof HTMLMediaElement) || media.dataset.userVolume !== undefined) return;
-        if (!media.closest('.mes_text, .mes_reasoning, .field_preview, .cm-editor, .image_lightbox')) return;
-        media.dataset.userVolume = '';
-        media.volume = mediaVolume();
-    };
-    for (const type of ['loadstart', 'loadedmetadata', 'play']) document.addEventListener(type, startAtUserVolume, true);
-}
-
 export function addDOMPurifyHooks() {
     DOMPurify.addHook('afterSanitizeAttributes', function (node) {
         if ('target' in node) {
@@ -373,15 +339,6 @@ export function addDOMPurifyHooks() {
             node.setAttribute('rel', 'noopener');
         }
     });
-}
-
-/**
- * @param {readonly string[]} avatars of the characters present; one who forbids media outweighs one who allows it
- */
-export function isExternalMediaAllowedWith(avatars) {
-    const preferences = avatars.map(mediaPreferenceOf);
-    if (preferences.includes('forbid')) return false;
-    return preferences.includes('allow') || !externalMediaForbidden();
 }
 
 /**

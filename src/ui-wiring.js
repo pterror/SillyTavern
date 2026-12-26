@@ -6,8 +6,8 @@ import writeFileAtomic from 'write-file-atomic';
 import { userImageFile, userImageUrl } from './user-image-path.js';
 import { createUi } from '@st/server-ui';
 import { OPTION_FIELDS, backgroundsFeature } from '@st/backgrounds/server';
-import { isTokenSetting, settingsFeature } from '@st/settings/server';
-import { FULL_RANGE, LIVE_VIEW, PLACES, SETTINGS_PAGES, TOKENS_VIEW, VIEW } from '@st/settings/protocol';
+import { isApplied, settingsFeature } from '@st/settings/server';
+import { FULL_RANGE, LIVE_VIEW, PLACES, SETTINGS_PAGES, APPLIED_VIEW, VIEW } from '@st/settings/protocol';
 import { presetsFeature } from '@st/presets/server';
 import { PAGE as PRESETS_PAGE, VIEW as PRESETS_VIEW } from '@st/presets/protocol';
 import { presetPorts } from './preset-ui-ports.js';
@@ -281,9 +281,9 @@ const backgroundPorts = {
 
 // LIVE_VIEW holds the connection status check, which a settings write outside the settings feature's actions changes
 // too; its results are kept by settings key, so a re-read with unchanged settings checks nothing again.
-export const SETTINGS_VIEWS = [VIEW, LIVE_VIEW, TOKENS_VIEW, PRESETS_VIEW];
-// The views a change of the connection's facts (model lists, a server's flavor) changes: no token setting's value.
-const CONNECTION_VIEWS = SETTINGS_VIEWS.filter(view => view !== TOKENS_VIEW);
+export const SETTINGS_VIEWS = [VIEW, LIVE_VIEW, APPLIED_VIEW, PRESETS_VIEW];
+// The views a change of the connection's facts (model lists, a server's flavor) changes: nothing the page puts into effect.
+const CONNECTION_VIEWS = SETTINGS_VIEWS.filter(view => view !== APPLIED_VIEW);
 
 const WORLD_LIST_VIEWS = ['worldbuilding.worlds', 'worldbuilding.world'];
 
@@ -974,7 +974,7 @@ async function showTabsChat(context) {
 /** @param {unknown} error e.g. the account was closed */
 const notRemembered = error => console.warn('[actions] an action is not remembered:', error);
 
-export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isToken: isTokenSetting }), chats, swipesFeature(swipesPorts), activationsFeature(activationsPorts), repliesFeature(repliesPorts, [MESSAGES_VIEW, BOX_VIEW]), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature, characters, binFeature(binPorts)], {
+export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isApplied }), chats, swipesFeature(swipesPorts), activationsFeature(activationsPorts), repliesFeature(repliesPorts, [MESSAGES_VIEW, BOX_VIEW]), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature, characters, binFeature(binPorts)], {
     sessionStore: {
         read: async (user, session) => readTabStates(await libOf(user), session),
         write: async (user, session, name, value) => writeTabState(await libOf(user), session, name, value),

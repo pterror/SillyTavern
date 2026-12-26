@@ -188,7 +188,7 @@ type Cascade = {
 // a number followed by `tokenUnit`, or 1 for a toggle that is on; unset where the value is null or off.
 export type ShownSetting = Cascade & {
     readonly token?: `--${string}`;
-    readonly tokenUnit?: 'px';
+    readonly tokenUnit?: 'px' | 'ch';
     readonly label: Text;
     readonly control: Control;
     readonly tags: readonly [PageTag, ...SectionTag[]];

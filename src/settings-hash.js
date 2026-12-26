@@ -1,6 +1,6 @@
 import { FIELDS } from '@st/settings/protocol';
 import { getAtPath, getStringHash, setAtPath } from '../public/scripts/hash-utils.js';
-import { PAGE_SETTINGS } from '../public/scripts/page-setting-names.js';
+import { APPLIED_KEYS, PAGE_SETTINGS } from '../public/scripts/page-setting-names.js';
 import { pagePathsOf } from '../public/scripts/setting-schemas.js';
 import { SERVER_HISTORY_PATH } from './settings-model/settings-compat.js';
 
@@ -13,7 +13,7 @@ const SERVER_WRITTEN_PATHS = [
 // Only in the upstream format (backups, snapshots); not sent to the page, which reads the server history from
 // /api/settings/servers.
 const UPSTREAM_FORMAT_PATHS = [SERVER_HISTORY_PATH];
-const NOT_THE_PAGES = [...SERVER_OWNED_PATHS, ...SERVER_WRITTEN_PATHS, ...PAGE_SETTINGS.flatMap(name => pagePathsOf(name))];
+const NOT_THE_PAGES = [...SERVER_OWNED_PATHS, ...SERVER_WRITTEN_PATHS, ...PAGE_SETTINGS.flatMap(name => pagePathsOf(name)), ...APPLIED_KEYS.map(key => `power_user.${key}`)];
 
 /**
  * @param {Record<string, any>} settings

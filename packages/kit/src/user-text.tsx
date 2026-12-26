@@ -46,7 +46,7 @@ export function sourceOf(source: Data | Markdown, word: (hole: Text | number) =>
 
 /**
  * Markdown drawn for reading, as chat draws a message: by the root's reader (`Kit.userText`), so chat's grammar,
- * rules and HTML policy apply; without one, the source as it is. A new voice draws it with a new reader; a new source
+ * rules and HTML policy apply; without one, the source as it is. A new voice, or a change of `Kit.userTextBy`, draws it with a new reader; a new source
  * or new marks reuse the reader.
  */
 export function UserText(props: UserTextProps): JSX.Element {
@@ -65,8 +65,8 @@ export function UserText(props: UserTextProps): JSX.Element {
     let drawn: UserTextReader | undefined;
     const shown = () => ({ source: source(), marks: props.marks ?? [] });
     createEffect(
-        () => props.voice,
-        (voice) => {
+        () => ({ voice: props.voice, by: kit.userTextBy?.() }),
+        ({ voice }) => {
             if (host === undefined) return;
             drawn?.stop();
             host.replaceChildren();

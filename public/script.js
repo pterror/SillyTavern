@@ -39,15 +39,10 @@ import {
     switchMaxContextSize,
     registerDebugFunction,
     resetMovableStyles,
-    applyPowerUserSettings,
-    mediaAutoplay,
-    streamFadesIn,
     markdownHotkeys,
     editorToolbar,
     invalidateCharactersFuseIndex,
     contextFromServer,
-    externalMediaForbidden,
-    themeFromServer,
 } from './scripts/power-user.js';
 
 import {
@@ -120,7 +115,7 @@ import {
 import { SERVER_OWNED, attachActions, onceStarted } from './scripts/new-ui-page.js';
 import { loader } from './scripts/action-loader.js';
 import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
-import { isExternalMediaAllowedWith, warnExternalMediaBlocked, initChatUtilities, addDOMPurifyHooks, initMessageMediaVolume } from './scripts/chats.js';
+import { warnExternalMediaBlocked, initChatUtilities, addDOMPurifyHooks } from './scripts/chats.js';
 import { messageDrawing } from './scripts/chat-text/message-drawing.js';
 import { initChatEditors } from './scripts/chat-text/editors.js';
 import { initTextBoxes, promptTextPorts } from './scripts/text-box-editor.js';
@@ -132,7 +127,7 @@ import { substituteNames as substituteNameMacros } from './scripts/name-macros.j
 import { currentUser, setUserControls } from './scripts/user.js';
 import { POPUP_RESULT, POPUP_TYPE, Popup, adjustCrop, callGenericPopup, fixToastrForDialogs, followNotices, raiseToasts } from './scripts/popup.js';
 import { initMacroColorsEditor } from './scripts/macro-colors-editor.js';
-import { applyMacroColors, macroColorsOf } from './scripts/macro-colors.js';
+import { storedSetting } from './scripts/applied-controls.js';
 import { renderTemplateAsync } from './scripts/templates.js';
 import { assetUrl, fetchAsset } from './scripts/asset-url.js';
 import { DragAndDropHandler } from './scripts/dragdrop.js';
@@ -140,7 +135,6 @@ import { INTERACTABLE_CONTROL_CLASS, initKeyboard } from './scripts/keyboard.js'
 import { initDynamicStyles } from './scripts/dynamic-styles.js';
 import { autosizeTextareas, initAutosizeTextareas } from './scripts/autosize-textareas.js';
 import { initWidgetPopovers } from './scripts/widget-popovers.js';
-import { initOverlayClip } from './scripts/overlay-clip.js';
 import { initSystemPrompts, sysPromptFromServer } from './scripts/sysprompt.js';
 import { applyBrowserFixes } from './scripts/browser-fixes.js';
 import { initSettingsSearch } from './scripts/setting-search.js';
@@ -570,7 +564,7 @@ const depth_prompt_depth_default = 4;
 const depth_prompt_role_default = 'system';
 export const per_page_default = 50;
 //animation right menu
-export const ANIMATION_DURATION_DEFAULT = 125;
+const ANIMATION_DURATION_DEFAULT = 125;
 let animation_duration = ANIMATION_DURATION_DEFAULT;
 let animation_easing = 'ease-in-out';
 let popup_type = '';
@@ -720,12 +714,10 @@ async function firstLoadInit() {
         settings: () => power_user,
         macroPerson,
         substituteNames: text => substituteNames(text),
-        mediaAllowed: () => !externalMediaForbidden(),
+        showing: () => newUi().settings.texts,
         mediaBlocked: warnExternalMediaBlocked,
-        autoplay: mediaAutoplay,
         t,
     });
-    initMessageMediaVolume();
     applyBrowserFixes();
 
     setStage('Loading client info');
@@ -754,12 +746,7 @@ async function firstLoadInit() {
         countTokens: countDraft,
     });
     initMacroColorsEditor({
-        getColors: () => macroColorsOf(power_user.macro_colors),
-        setColors: (colors) => {
-            power_user.macro_colors = colors;
-            applyMacroColors(colors);
-            saveSettingsDebounced('power_user.macro_colors');
-        },
+        colors: storedSetting('macro_colors'),
         t,
         showPopup: content => callGenericPopup(content, POPUP_TYPE.TEXT, '', { wide: true, allowVerticalScrolling: true }),
     }, document.getElementById('macro_colors_button'));
@@ -780,9 +767,6 @@ async function firstLoadInit() {
         messages: messageDrawing({
             settings: () => power_user,
             substituteNames: text => substituteNames(text),
-            mediaAllowed: isExternalMediaAllowedWith,
-            autoplay: mediaAutoplay,
-            streamFadesIn,
             failed: error => console.error('The message editor could not be loaded:', error),
             inlineName: (thing, picture) => newUi().names.inline(thing, picture),
             t,
@@ -917,13 +901,11 @@ function followConnectionStatus() {
 }
 
 /**
- * Sets the duration of JS animations.
+ * Sets the duration of animations that old code runs; those in CSS follow `--animation-duration`.
  * @param {number} ms Duration in milliseconds. Resets to default if null.
  */
 export function setAnimationDuration(ms = null) {
     animation_duration = ms ?? ANIMATION_DURATION_DEFAULT;
-    // Set CSS variable to document
-    document.documentElement.style.setProperty('--animation-duration', `${animation_duration}ms`);
 }
 
 /** @type {Map<string, Promise<SVGSVGElement|null>>} */
@@ -1535,9 +1517,6 @@ async function applySettings(data, initLoaderHandle = null, onStageChange = null
         // Load power user settings
         await loadPowerUserSettings(settings);
 
-        // Apply theme toggles from power user settings
-        applyPowerUserSettings();
-
         // Load character tags
         await loadTagsFromServer();
 
@@ -1724,7 +1703,7 @@ const heldShown = new Map();
 /**
  * Applies `HeldSettings` the server resolved for this window's range. Parts with unsent local changes are skipped
  * until a later push.
- * @param {{ connection: Record<string, unknown>, templates: Record<string, Record<string, any>>, apis: Record<string, Record<string, any>>, completions: Record<'oai_settings' | 'textgenerationwebui_settings', Record<string, unknown>>, theme: Record<string, unknown>, hashes: Record<string, number> }} held
+ * @param {{ connection: Record<string, unknown>, templates: Record<string, Record<string, any>>, apis: Record<string, Record<string, any>>, completions: Record<'oai_settings' | 'textgenerationwebui_settings', Record<string, unknown>>, hashes: Record<string, number> }} held
  */
 async function heldFromServer(held) {
     const taken = connectionFromServer(held.connection, held.hashes);
@@ -1746,13 +1725,12 @@ async function heldFromServer(held) {
         await show(values);
         taken.push(...paths);
     }
-    // Completion settings and theme are applied per key, skipping keys that already match or have unsent changes.
+    // Completion settings are applied per key, skipping keys that already match or have unsent changes.
     const payload = settingsPayload();
     /** @type {[string, Record<string, unknown>, (values: Record<string, any>) => unknown][]} */
     const keyed = [
         ['oai_settings', held.completions.oai_settings, chatCompletionFromServer],
         ['textgenerationwebui_settings', held.completions.textgenerationwebui_settings, textGenFromServer],
-        ['power_user', held.theme, themeFromServer],
     ];
     for (const [object, values, show] of keyed) {
         const keys = Object.keys(values).filter(key => JSON.stringify(getAtPath(payload, `${object}.${key}`)) !== JSON.stringify(values[key]) && !settingsPending([`${object}.${key}`]));
@@ -2794,7 +2772,6 @@ jQuery(async function () {
         await processDroppedFiles(files);
     }, { noAnimation: true });
 
-    initOverlayClip();
     initWidgetPopovers();
 
 
