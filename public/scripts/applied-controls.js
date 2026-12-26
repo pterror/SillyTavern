@@ -1,5 +1,5 @@
 import { newUi, onceStarted } from './new-ui-page.js';
-import { sameColor } from './css-color.js';
+import { channelsOf, sameColor } from './css-color.js';
 import { t } from './i18n.js';
 
 // The User Settings drawer's controls of settings that the new page puts into effect: each shows its setting as the
@@ -38,6 +38,29 @@ const number = (id, counter) => ({
     show: value => { for (const each of [id, counter]) if (each) input(each).value = String(value); },
 });
 
+/**
+ * A CSS color as the picker writes it. The picker takes forms it doesn't read for other colors, and says so in a `change`.
+ * @param {string} value
+ */
+function asPicked(value) {
+    const [r, g, b, a] = channelsOf(value) ?? drawn(value);
+    const channel = (/** @type {number} */ amount) => Math.round(Math.min(255, Math.max(0, amount)));
+    return `rgba(${channel(r)}, ${channel(g)}, ${channel(b)}, ${Math.round(Math.min(1, Math.max(0, a)) * 100) / 100})`;
+}
+
+/**
+ * The channels of a color in any form the browser knows; black for what is no color.
+ * @param {string} value
+ * @returns {[number, number, number, number]}
+ */
+function drawn(value) {
+    const pen = /** @type {OffscreenCanvasRenderingContext2D} */ (new OffscreenCanvas(1, 1).getContext('2d'));
+    pen.fillStyle = value;
+    pen.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = pen.getImageData(0, 0, 1, 1).data;
+    return [r, g, b, a / 255];
+}
+
 /** @type {(id: string) => Control} */
 const color = id => ({
     event: 'change',
@@ -46,7 +69,7 @@ const color = id => ({
         const { rgba } = /** @type {CustomEvent} */ (event).detail;
         return sameColor(rgba, input(id).getAttribute('color') ?? '') ? undefined : rgba;
     },
-    show: value => input(id).setAttribute('color', value),
+    show: value => input(id).setAttribute('color', asPicked(value)),
 });
 
 /** @type {Record<string, [ids: string[], control: Control]>} by key, of APPLIED_KEYS */

@@ -21,6 +21,18 @@ test('the color scheme follows the theme: dark where its surface is darker than 
     await useTheme(page, 'E2E paper in lab()', { 'theme/blur_tint_color': 'lab(97 0 4)', 'theme/main_text_color': 'color(srgb 0.1 0.1 0.1)' });
     await expect.poll(() => schemes(page)).toEqual(both('light'));
 
+    // The old color picker reads few forms; what it can't read must stay as stored.
+    for (const color of ['rgb(10% 20% 30% / 0.125)', 'color(display-p3 0.9 0.2 0.1 / 0.07)', 'hsl(200 50% 40% / 0.3)', 'tomato', '#12345678', 'rgba(1,2,3,0.555)', 'no color']) {
+        await useTheme(page, `E2E ${color}`, { 'theme/blur_tint_color': color, 'theme/main_text_color': color });
+        const stored = () => page.evaluate(async () => {
+            const { settings } = (await import('/scripts/new-ui-page.js')).newUi();
+            return [settings.value('power_user.blur_tint_color'), settings.value('power_user.main_text_color')];
+        });
+        await expect.poll(stored).toEqual([color, color]);
+        await page.waitForTimeout(300);
+        expect(await stored()).toEqual([color, color]);
+    }
+
     await useTheme(page, 'E2E night', { 'theme/blur_tint_color': 'rgba(10, 10, 10, 1)', 'theme/main_text_color': 'rgba(200, 200, 200, 1)' });
     await expect.poll(() => schemes(page)).toEqual(both('dark'));
 });
