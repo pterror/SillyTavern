@@ -299,3 +299,29 @@ describe('/api/tags/query filter.folderType', () => {
         expect((await post('/api/tags/query', { filter: { folderType: 'SHUT' } })).status).toBe(400);
     });
 });
+
+test('/position tells where each row of a list is, and null for one it doesn\'t have', async () => {
+    await seed();
+    const name = { field: 'name', order: 'asc' };
+    const lists = ['characters', 'histories'];
+    const position = async (/** @type {object} */ body) => (await (await post('/api/characters/position', body)).json()).position;
+    for (const [filter, sort] of /** @type {[object, object][]} */ ([
+        [{ folder: 'none' }, name],
+        [{ folder: 'closedA' }, name],
+        [{}, { field: 'name', order: 'desc' }],
+        [{}, { field: 'random', seed: 7 }],
+        [{ search: 'png' }, { field: 'search', order: 'asc' }],
+    ])) {
+        const { rows } = await query({ filter, sort, pageSize: 100 });
+        const at = await Promise.all(rows.map(({ type, item }) => position({ filter: { lists, ...filter }, sort, row: { type, id: String(item.id) } })));
+        expect(at).toEqual(rows.map((_, i) => i));
+        expect(at.length).toBeGreaterThan(1);
+    }
+    const idOf = (/** @type {string} */ wanted) => [...NAMES].findLast(([, name]) => name === wanted)?.[0];
+    const none = { filter: { lists, folder: 'none' }, sort: name };
+    expect(await position({ ...none, row: { type: 'character', id: idOf('c1.png') } })).toBeNull();
+    expect(await position({ ...none, row: { type: 'character', id: '999999' } })).toBeNull();
+    expect(await position({ ...none, row: { type: 'group', id: 'an-old-key' } })).toBeNull();
+    expect(await position({ ...none, row: { type: 'folder', id: 'plain' } })).toBeNull();
+    expect((await post('/api/characters/position', { ...none, sort: { field: 'nonsense' }, row: { type: 'character', id: '1' } })).status).toBe(400);
+});

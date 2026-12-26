@@ -1729,6 +1729,7 @@ export class LibraryEngine {
      * @param {number} [params.limit]
      * @param {string} [params.cursor]
      * @param {boolean} [params.includeRows]
+     * @param {boolean} [params.includeIds] adds `ids`, reading nothing of the characters themselves
      * @param {boolean} [params.includeTotal]
      * @param {boolean} [params.includeHashes]
      * @param {boolean} [params.includeHidden] adds `hidden`: how many of `within` the query leaves out
@@ -1736,7 +1737,7 @@ export class LibraryEngine {
      * @param {string} [params.search]
      */
     async query(params) {
-        const { within = { characters: true }, tags, fav, world, ranges, excludeIds, ids, sortField, sortOrder, seed, tieSortField, tieSortOrder, tieSeed, offset = 0, limit = 500, cursor, includeRows = true, includeTotal = true, includeHashes = false, includeHidden = false, cap = 20_000, search } = params;
+        const { within = { characters: true }, tags, fav, world, ranges, excludeIds, ids, sortField, sortOrder, seed, tieSortField, tieSortOrder, tieSeed, offset = 0, limit = 500, cursor, includeRows = true, includeIds = false, includeTotal = true, includeHashes = false, includeHidden = false, cap = 20_000, search } = params;
         const clauses = typeof search === 'string' ? searchClauses(search, LIBRARY_LABELS) : [];
         const hiddenOf = async (/** @type {number} */ listedCount) => {
             if (!includeHidden) return {};
@@ -1744,7 +1745,7 @@ export class LibraryEngine {
             return { hidden: Math.max(0, Number(all.total) - listedCount), approxHidden: !all.totalExact };
         };
         if (Array.isArray(ids) && ids.length === 0) {
-            return { rows: includeRows ? [] : undefined, hashRows: includeHashes ? [] : undefined, total: includeTotal ? 0 : undefined, approxTotal: false, ...(await hiddenOf(0)) };
+            return { ...(includeIds ? { ids: [] } : {}), rows: includeRows ? [] : undefined, hashRows: includeHashes ? [] : undefined, total: includeTotal ? 0 : undefined, approxTotal: false, ...(await hiddenOf(0)) };
         }
         const include = (tags?.include ?? []).filter(Boolean).map(String);
         const exclude = (tags?.exclude ?? []).filter(Boolean).map(String);
@@ -1807,6 +1808,7 @@ export class LibraryEngine {
             page = await this.store.libraryPage(q);
         }
         const out = {
+            ...(includeIds ? { ids: page.ids.map(String) } : {}),
             total: includeTotal ? page.total : undefined,
             approxTotal: includeTotal ? !page.totalExact : false,
             ...(page.cursor ? { cursor: `e${order}.${page.cursor.toString('base64url')}` } : {}),
