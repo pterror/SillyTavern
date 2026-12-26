@@ -27,8 +27,8 @@ test('stop: finds only the user\'s own generations', async () => {
 test('drop: aborts without flush', async () => {
     const { entry, response } = openEntry();
     const calls = [];
-    onGenerationStopFlush(response, () => calls.push('flush'));
-    onGenerationStop(response, () => calls.push('abort'));
+    onGenerationStopFlush(response, () => { calls.push('flush'); });
+    onGenerationStop(response, () => { calls.push('abort'); });
     await dropGeneration(entry).halted;
     assert.deepEqual(calls, ['abort']);
 });

@@ -163,7 +163,7 @@ function textCompletionSettings(textgen) {
         power_user: { instruct: { enabled: false }, context: {}, reasoning: REASONING, sysprompt: {} },
         world_info: { globalSelect: [], charLore: [] }, world_info_settings: {},
         textgenerationwebui_settings: { n: CHOICES, ...textgen },
-        extension_settings: { note: {}, cfg: {} },
+        extension_settings: { cfg: {} },
     };
 }
 

@@ -49,7 +49,7 @@ function settingsFor(url, { autoParse = true } = {}) {
         world_info: { globalSelect: [], charLore: [] },
         world_info_settings: {},
         textgenerationwebui_settings: { type: 'generic', generic_model: 'test-model-7b', server_urls: { generic: url } },
-        extension_settings: { note: {}, cfg: {} },
+        extension_settings: { cfg: {} },
     };
 }
 

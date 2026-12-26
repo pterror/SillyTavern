@@ -86,7 +86,7 @@ function buildSettingsFixture(backendUrl) {
             temp: 0.9,
             server_urls: { generic: backendUrl },
         },
-        extension_settings: { note: {}, cfg: {} },
+        extension_settings: { cfg: {} },
     };
 }
 

@@ -50,7 +50,7 @@ function input(c) {
     const notes = c.note ? { author: { text: 'Note: {{char}} hears a sound.', position: c.note, depth: 1 } } : {};
     const entries = positionedEntries({
         injections: c.page ?? {},
-        authorsNote: notesInPrompt(notes, { defaults: {}, chat: promptChat }).authorsNote,
+        authorsNote: notesInPrompt(notes, promptChat).authorsNote,
         anBefore: c.lore ? lore.anBefore : [], anAfter: c.lore ? lore.anAfter : [], worldInfoDepth: c.lore ? lore.depth : [],
         characterDepthPrompt: { text: '', depth: 4, role: 0 }, substitute: text => substituteNames(text, macroContext),
     });

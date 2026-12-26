@@ -130,7 +130,7 @@ function buildSettingsFixture() {
             generic_model: 'test-model-7b',
             temp: 0.9,
         },
-        extension_settings: { note: {}, cfg: {} },
+        extension_settings: { cfg: {} },
     };
 }
 

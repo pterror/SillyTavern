@@ -86,7 +86,7 @@ function withSettings(settings = {}) {
         power_user: { instruct: { enabled: false }, context: {}, reasoning: {}, sysprompt: {}, ...settings },
         world_info: { globalSelect: [], charLore: [] }, world_info_settings: {},
         textgenerationwebui_settings: { type: 'generic', generic_model: 'm', server_urls: { generic: `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (backend.address()).port}` } },
-        extension_settings: { note: {}, cfg: {} },
+        extension_settings: { cfg: {} },
     });
 }
 beforeEach(() => {

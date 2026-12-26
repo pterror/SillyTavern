@@ -47,7 +47,6 @@ const OPENING_BLOCK = 'opening';
  * @property {string} [name1]
  * @property {string} [name2]
  * @property {import('../users.js').UserDirectoryList} directories
- * @property {string} [avatar]
  * @property {string} [speaker] id of the character replying; with several present, only their own reasoning is added
  * @property {import('../character-card-fields.js').CharacterCardFields} fields
  * @property {import('../character-card-fields.js').DepthPrompt[]} [depthPromptsOfPresent]
@@ -92,7 +91,6 @@ const OPENING_BLOCK = 'opening';
  * @property {import('../world-info/timed-effects.js').TimedEffects} [timedEffects] what the point the prompt is for holds
  * @property {(entries: any[]) => Promise<string[]>} [textsOf] `candidateTexts`
  * @property {Record<string, Partial<import('../notes.js').Note>>} [notes] from `notesHeld`
- * @property {import('../notes.js').DefaultNote} [noteSettings]
  * @property {boolean} [hasCharacterOrGroup]
  * @property {readonly import('@st/settings/prompt-layout').LayoutSection[]} layout
  * @property {{ enabled?: boolean, content?: string, post_history?: string }} [sysprompt]
@@ -168,7 +166,7 @@ export async function buildTextCompletionPrompt(input) {
         canUseTools = false, quiet_prompt: quietPromptAsGiven, quietToLoud = false, quietName,
         generationTrigger = GENERATION_TYPE_TRIGGERS.includes(type) ? type : 'normal',
         name1 = '', name2 = '',
-        directories, avatar, speaker, fields, depthPromptsOfPresent = [], entryFilterContext = trigger => ({ trigger }),
+        directories, speaker, fields, depthPromptsOfPresent = [], entryFilterContext = trigger => ({ trigger }),
         personaDescription, chat, sentMessage = null, textareaText = '', userPromptBias = '',
         forceName2Override = false, skipWorldInfoAndNote = false,
         reasoningAddToPrompts = false, reasoningMaxAdditions = 999999, reasoningPrefix = '', reasoningSeparator = '', reasoningSuffix = '',
@@ -176,7 +174,7 @@ export async function buildTextCompletionPrompt(input) {
         chatGuidanceScale, groupchatIndividualChars = false, charaCfg, globalCfg, promptCombine = [], promptSeparator, promptInsertionDepth = 1, chatMetadataPrompts = {},
         worldInfoCandidates = [], worldInfoGlobals,
         worldInfoRandom = Math.random, timedEffects, textsOf,
-        notes = {}, noteSettings = {}, hasCharacterOrGroup = false,
+        notes = {}, hasCharacterOrGroup = false,
         layout, sysprompt, personaDescriptionPosition = 0, stripExamples = false,
         personaDescriptionDepth = persona_description_defaults.depth, personaDescriptionRole = persona_description_defaults.role,
         instructPreset = {}, contextSettings = {}, instructUserAlignmentMessage,
@@ -231,7 +229,7 @@ export async function buildTextCompletionPrompt(input) {
         chatMetadataPrompts, charaCfg, globalCfg, promptCombine, promptSeparator, promptInsertionDepth, macroContext,
     });
 
-    const { authorsNote: dueNote, injections, scanned } = notesInPrompt(notes, { defaults: noteSettings, chat, avatar });
+    const { authorsNote: dueNote, injections, scanned } = notesInPrompt(notes, chat);
     const authorsNote = skipWorldInfoAndNote || !hasCharacterOrGroup ? null : dueNote;
 
     const chatForWI = coreChat.map(x => worldInfoGlobals.world_info_include_names ? `${x.name}: ${x.mes}` : x.mes).reverse();
