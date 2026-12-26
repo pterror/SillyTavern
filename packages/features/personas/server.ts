@@ -82,7 +82,7 @@ export function personasFeature(ports: Ports) {
 
     const feature = defineFeature({
         schemas: actions,
-        saves: { 'personas.restore': 'files' },
+        saves: { 'personas.change': 'steps', 'personas.nameUser': 'steps', 'personas.restore': 'files' },
         views: { [IN_USE_VIEW]: readInUse, [VIEW]: readList },
         followChat: [IN_USE_VIEW],
         actions: {
