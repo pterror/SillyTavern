@@ -8,10 +8,16 @@ import type { Upload } from '@st/protocol/upload';
 
 export type ActionResult = { ok: true; outcome?: unknown } | { ok: false; error: string; outcome?: unknown };
 
+/** Identifies an action, so that it isn't done twice. `again`: it may have been sent before, by a page that is gone. */
+export type ActionId = { readonly id: string; readonly again: boolean };
+
 /** One session's views and actions. */
 export type AppClient = {
-    /** Resolves once the window has applied the push carrying the action's result. `file`: sent with the action. */
-    send(type: string, payload: unknown, file?: Upload): Promise<ActionResult>;
+    /**
+     * Resolves once the window has applied the push carrying the action's result. `file`: sent with the action. `as`:
+     * only for an action that another page may send again; its id is a UUID.
+     */
+    send(type: string, payload: unknown, file?: Upload, as?: ActionId): Promise<ActionResult>;
     view<T>(key: string): Accessor<T | undefined>;
     /**
      * As `view`, of a view that shows one of many groups at a time: what it shows of `group` stays on the device, and is
@@ -74,3 +80,17 @@ export type AppCommands = {
 
 export declare const useTab: () => AppTab;
 export declare const useCommands: () => AppCommands;
+
+/**
+ * What pages on this device ask the server to store, kept in the browser until the server has it, so that it outlives
+ * them. Not a store of its own: whoever takes what a page left passes it on and drops it.
+ */
+export type Unconfirmed = {
+    /**
+     * What pages that are gone left of `group` and `isWanted` is true for, the oldest first. Nothing else in this window
+     * is given it. `drop` it once the server has it. A page of another window may still be there; it stores the same.
+     */
+    take(group: string, isWanted: (value: unknown) => boolean): { value: unknown; drop: () => void }[];
+    /** A place for what one page of `group` has. After `leave`, what is still there is for the next page to take. */
+    place(group: string): { keep: (value: unknown) => void; clear: () => void; leave: () => void };
+};

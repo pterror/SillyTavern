@@ -94,7 +94,7 @@ import { damageMessage } from './damaged.js';
 import { openReading, outsideReadings, reading } from '../engine/reads.js';
 import { actionsOf, duringAction } from './action-memory.js';
 import { isAutomatic, startAutomatic, stopAutomatic } from './automatic-replies.js';
-import { dismissFailure, failedRounds, roundEvents, roundOf, runningRounds, stopRound } from './rounds.js';
+import { failedRounds, roundEvents, roundOf, runningRounds, stopRound } from './rounds.js';
 import { startReply } from './reply-start.js';
 import { chatSourceOf, connectionOf, connectionOfUpstream, limitedConnectionOf } from './connection.js';
 import { reportedContextList } from '@st/settings/model-limits';
@@ -485,6 +485,7 @@ const repliesPorts = {
                     text: /** @type {any} */ (written?.mes ?? null),
                     reasoning: /** @type {any} */ (written?.extra.reasoning ?? ''),
                     error: /** @type {any} */ (round.error),
+                    unsaved: round.isUnsaved,
                     id: round.id,
                     session: round.session,
                     asked: round.turns[0].entry.id,
@@ -500,7 +501,12 @@ const repliesPorts = {
     async start(context, payload) {
         const chat = await tabChat(context, payload.history);
         if (!chat) return null;
-        for (const failed of await roundsAt(context, failedRounds(context.user.handle))) dismissFailure(failed);
+        for (const failed of await roundsAt(context, failedRounds(context.user.handle))) {
+            // Dismissed, it would be lost; and what is asked for goes under it.
+            if (failed.isUnsaved) await failed.save();
+            if (failed.isUnsaved) return { refused: `Not done, because the reply above isn't saved. ${failed.error}` };
+            failed.dismiss();
+        }
         const round = startReply(context, payload, generateTurn);
         await round.accepting();
         return { round: round.id, isStored: round.accepted };
@@ -508,8 +514,14 @@ const repliesPorts = {
     dismiss(user, id) {
         const failed = roundOf(id, user.handle);
         if (!failed || failed.error === null) return false;
-        dismissFailure(failed);
+        failed.dismiss();
         return true;
+    },
+    async save(user, id) {
+        const failed = roundOf(id, user.handle);
+        if (!failed?.isUnsaved) return null;
+        await failed.save();
+        return { error: failed.error };
     },
     async stop(user, id) {
         const running = roundOf(id, user.handle);

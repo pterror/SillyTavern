@@ -27,6 +27,10 @@ export type Shown = {
     sending: readonly Unstored[];
 };
 
+/** Whether a row shows the reply's own text: it is being written, or was and couldn't be stored. */
+export const isTextShown = (reply: RunningReply | null): reply is RunningReply =>
+    reply !== null && (reply.error === null || reply.unsaved);
+
 const REPLACING = new Set(['swipe', 'regenerate', 'continue']);
 
 /**
@@ -49,7 +53,7 @@ export const placeOf = (
 };
 
 /**
- * The reply being written at the end of the line, if any: the number of messages above it, and whether the user has seen
+ * The reply at the end of the line that isn't stored, if any: the number of messages above it, and whether the user has seen
  * text of it, reasoning aside.
  */
 export function replyAtEnd(
@@ -57,7 +61,7 @@ export function replyAtEnd(
 ): { reply: RunningReply; above: number; hasText: boolean } | null {
     const { messages } = shown;
     for (const reply of shown.replies) {
-        const above = reply.error === null ? placeOf(shown, reply) : null;
+        const above = isTextShown(reply) ? placeOf(shown, reply) : null;
         if (above === null || (reply.into !== null && above < messages.length - 1)) continue;
         const before = reply.type === 'continue' ? (messages[above]?.text ?? '') : '';
         const now = reply.text ?? '';
@@ -76,12 +80,12 @@ function placesOf(shown: Shown): Place[] {
         const isStored = messages[above]?.message != null && messages[above].message === reply.into;
         return [{ reply, above, isStored, isUnder: !isStored && !REPLACING.has(reply.type) }];
     });
-    const replacing = placed.find(({ reply, isStored, isUnder }) => !isStored && !isUnder && reply.error === null);
+    const replacing = placed.find(({ reply, isStored, isUnder }) => !isStored && !isUnder && isTextShown(reply));
     const stored = messages.slice(0, replacing?.above ?? messages.length);
     // A failed reply leaves the message it was to replace.
     const at = new Map(
         placed
-            .filter(({ reply, isStored, isUnder }) => isStored || (!isUnder && reply.error !== null))
+            .filter(({ reply, isStored, isUnder }) => isStored || (!isUnder && !isTextShown(reply)))
             .map(({ reply, above }) => [above, reply]),
     );
     const places: Place[] = stored.map((message, i) => ({ message, reply: at.get(i) ?? null, sending: null }));

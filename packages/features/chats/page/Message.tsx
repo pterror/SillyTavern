@@ -29,6 +29,7 @@ import { PLACED, chatAction } from './actions.ts';
 import { attachedTo } from './attachments.ts';
 import type { Attached } from './attachments.ts';
 import type { ChatPage } from './model.ts';
+import { isTextShown } from './rows.ts';
 import type { Row } from './rows.ts';
 import { sameVoice } from './voices.ts';
 
@@ -97,14 +98,14 @@ export function MessageTitle(props: { page: ChatPage; row: Row }): View {
     const message = () => props.row.message;
     // A reply in place of a message is its speaker's, who may be another.
     const speaker = (): { id: string; picture: Thumbnail | null; name: string } | null => {
-        const replying = props.row.reply?.error === null ? props.row.reply.speaker : null;
+        const replying = isTextShown(props.row.reply) ? props.row.reply.speaker : null;
         const id = replying?.id ?? message()?.speaker;
         const known = id === undefined ? undefined : props.page.line.speaker(id);
         if (id === undefined || (known === undefined && replying === null)) return null;
         return { id, picture: known?.picture ?? null, name: known?.name ?? replying!.name };
     };
     const name = () => (speaker()?.name ?? message()?.name ?? '') as Data;
-    const isRunning = () => props.row.reply !== null && props.row.reply.error === null;
+    const isRunning = () => isTextShown(props.row.reply);
     const tokens = () => {
         const stored = message();
         return stored === null || isRunning() ? null : props.page.line.tokens(stored);
@@ -153,7 +154,8 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
     const row = () => props.row;
     const message = () => row().message;
     const isStored = () => message()?.message != null;
-    const running = () => (row().reply !== null && row().reply!.error === null ? row().reply : null);
+    // Or unsaved.
+    const running = () => (isTextShown(row().reply) ? row().reply : null);
     const continued = () => (running()?.type === 'continue' ? message() : null);
     const isEditing = () => message() !== null && running() === null && page.edits.isOpen(message()!);
     const unfinished = () => (message() === null || isEditing() ? undefined : page.edits.unfinished(message()!));
@@ -259,8 +261,32 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
             <Show when={row().reply?.error}>
                 {(error) => (
                     <Line>
-                        <Status tone="error" text={text`No reply: ${error()}`} />
-                        <Button label={text`Dismiss`} icon="close" onPress={() => page.dismiss(row().reply!.id)} />
+                        <Show
+                            when={row().reply?.unsaved}
+                            fallback={
+                                <>
+                                    <Status tone="error" text={text`No reply: ${error()}`} />
+                                    <Button
+                                        label={text`Dismiss`}
+                                        icon="close"
+                                        onPress={() => page.dismiss(row().reply!.id)}
+                                    />
+                                </>
+                            }
+                        >
+                            <Status tone="error" text={text`${error()}`} />
+                            <Button
+                                label={text`Save it again`}
+                                icon="save"
+                                onPress={() => page.saveReply(row().reply!.id)}
+                            />
+                            <Button
+                                label={text`Discard`}
+                                icon="delete"
+                                tone="danger"
+                                onPress={() => page.dismiss(row().reply!.id)}
+                            />
+                        </Show>
                     </Line>
                 )}
             </Show>

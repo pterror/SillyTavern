@@ -3,6 +3,7 @@ import type { ActionAnswer, ViewPush } from '@st/protocol';
 import { Link } from '@st/protocol/link';
 import { CLOSE, CLOSE_RETURNING, helloFrame, readFrame } from '@st/protocol/wire';
 import type { ActionMessage, AnswerMessage, Hello, Welcome } from '@st/protocol/wire';
+import type { ActionId } from './app-api.ts';
 
 // Why the server can't be reached this way while normal requests work. `login`: not logged in. `upgrade`: something
 // in between doesn't pass WebSocket connections on. `host`: something in between changes the address the page was
@@ -31,7 +32,7 @@ export type ConnectionOptions = {
 
 export type PageConnection = {
     // Resolves with the server's answer, however long it takes to reach it. An action is done at most once.
-    act(session: string, type: string, payload: unknown, file?: File): Promise<ActionAnswer>;
+    act(session: string, type: string, payload: unknown, file?: File, as?: ActionId): Promise<ActionAnswer>;
     // Starts over as a new window, for a changed session.
     restart(): void;
     // Checks the connection now, e.g. because the page was away.
@@ -41,7 +42,10 @@ export type PageConnection = {
 
 type Pending = {
     message: Omit<ActionMessage, 'file' | 'again'>;
+    // Whether it may have been sent by an earlier page.
+    again: boolean;
     file: File | undefined;
+    answer: Promise<ActionAnswer>;
     answered: (answer: ActionAnswer) => void;
 };
 
@@ -79,7 +83,7 @@ export function openConnection(options: ConnectionOptions): PageConnection {
     // Numbers the attempts; one that isn't the newest anymore ends.
     let newest = 0;
 
-    const send = (link: Link, { message, file }: Pending, again: boolean) => {
+    const send = (link: Link, { message, file, again }: Pending) => {
         const sent: ActionMessage = { ...message, ...(again ? { again: true } : {}) };
         if (file) {
             const read = async (start: number, end: number) =>
@@ -125,7 +129,7 @@ export function openConnection(options: ConnectionOptions): PageConnection {
         const waiting = [...pending];
         for (const [id, { message }] of waiting) if (VIEW_ACTIONS.has(message.type)) settle(id, { ok: true, at: null });
         options.opened(false);
-        for (const [id, each] of waiting) if (pending.has(id)) send(link, each, true);
+        for (const [id, each] of waiting) if (pending.has(id)) send(link, { ...each, again: true });
     };
 
     // Finds out why sockets are refused, if normal requests work.
@@ -293,13 +297,18 @@ export function openConnection(options: ConnectionOptions): PageConnection {
 
     attempt();
     return {
-        act(session, type, payload, file) {
-            return new Promise((answered) => {
-                const message = { id: uuid(), session, type, payload };
-                const each = { message, file, answered };
-                pending.set(message.id, each);
-                if (window_) send(window_.link, each, false);
+        act(session, type, payload, file, as) {
+            const id = as?.id ?? uuid();
+            const same = pending.get(id);
+            if (same) return same.answer;
+            let answered!: (answer: ActionAnswer) => void;
+            const answer = new Promise<ActionAnswer>((resolve) => {
+                answered = resolve;
             });
+            const each = { message: { id, session, type, payload }, again: as?.again ?? false, file, answer, answered };
+            pending.set(id, each);
+            if (window_) send(window_.link, each);
+            return answer;
         },
         restart() {
             stop();

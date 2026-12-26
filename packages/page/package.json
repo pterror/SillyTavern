@@ -29,7 +29,8 @@
         "./select": "./src/select.tsx",
         "./shared-document": "./src/shared-document.ts",
         "./tags": "./src/tags.tsx",
-        "./text-box": "./src/text-box.tsx"
+        "./text-box": "./src/text-box.tsx",
+        "./unconfirmed": "./src/unconfirmed.ts"
     },
     "dependencies": {
         "@pterror/interact-keybinds": "catalog:",

@@ -11,6 +11,7 @@ export const RUNNING_VIEW = 'replies.running';
 // for the start. `into`: the message it is stored as already, because something was said under it. `speaker` and `waiting`: ids of who speaks and of those who speak next, in order. `here`: whether this tab's session asked.
 // `text` and `reasoning`: all of the current reply so far, for a continuation with what it is added to; null before the
 // model wrote anything. `error`: it ended without a reply, and why; it stays until dismissed or another is started.
+// `unsaved`: the reply is written but couldn't be stored; that is tried again before another is started.
 export type RunningRound = {
     id: string;
     asked: string;
@@ -24,6 +25,7 @@ export type RunningRound = {
     text: Data | null;
     reasoning: Data;
     error: Data | null;
+    unsaved: boolean;
 };
 
 // `automatic`: whether replies go on by themselves on the line the tab is on.
@@ -58,7 +60,7 @@ const start = v.object({
             extra: v.optional(v.record(v.string(), v.unknown())),
         }),
     ),
-    // The reply the page showed being written at the end of the line. If it `hadText`, the message goes under it, and is
+    // The reply the page showed at the end of the line, being written or `unsaved`. If it `hadText`, the message goes under it, and is
     // replied to once it is written; if not, the message goes at `at`, and one reply to all of it is written instead.
     during: v.optional(v.object({ round, turn: v.pipe(v.number(), v.integer(), v.minValue(0)), hadText: v.boolean() })),
 });
@@ -69,6 +71,9 @@ export const actions = {
     // wrong is the round's `error`.
     'replies.start': start,
     'replies.stop': v.object({ round }),
+    // An `unsaved` reply is thrown away.
     'replies.dismiss': v.object({ round }),
+    // Tries again to store the `unsaved` reply.
+    'replies.save': v.object({ round }),
     'replies.automatic': v.object({ on: v.boolean() }),
 } satisfies ActionSchemas;

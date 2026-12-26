@@ -1,8 +1,8 @@
 import express from 'express';
 import { requireSessionHeader } from '../request-session.js';
 import { promptFailure } from '../damaged.js';
-import { generationEntryOf, recordGenerationPersisted, trackGenerationPersist } from '../generation-stop.js';
-import { retryPersistReply, storedReplyRemover, unstoredReply } from '../assistant-reply-persist.js';
+import { generationEntryOf } from '../generation-stop.js';
+import { storeUnsaved, unstoredReply } from '../assistant-reply-persist.js';
 import { readReasoningFormat } from '../reply-reasoning.js';
 import { idIn, reachedConnectionFor, readSettingsFor, settingsContextOf } from '../settings-reads.js';
 import { apiOf, connectionFor } from '../connection.js';
@@ -55,20 +55,9 @@ export async function retryGenerationStore(id, handle) {
     if (!unsaved) {
         return { state: 'unknown' };
     }
-    const result = await trackGenerationPersist(entry, () => retryPersistReply(unsaved.pending, unsaved.text));
-    if (result && 'node_id' in result) {
-        const remove = storedReplyRemover(unsaved.pending, result);
-        if (entry.discarded) {
-            await remove();
-            return { state: 'unknown' };
-        }
-        recordGenerationPersisted(entry, result, remove);
-        entry.unsaved = null;
-        return { state: 'saved', reply: result };
-    }
-    const reason = result?.error ?? 'nothing to store';
-    unsaved.reason = reason;
-    return { state: 'failed', reason };
+    await storeUnsaved(entry);
+    if (entry.discarded) return { state: 'unknown' };
+    return entry.persisted ? { state: 'saved', reply: entry.persisted } : { state: 'failed', reason: unsaved.reason };
 }
 
 export const router = express.Router();

@@ -106,6 +106,7 @@ function mount(
             start: (asked) => answer('start', asked),
             stop: (reply) => answer('stop', reply),
             dismiss: (reply) => answer('dismiss', reply),
+            save: (reply) => answer('save', reply),
             automatic: () => false,
             setAutomatic: (on) => answer('automatic', on),
         }),
@@ -120,6 +121,8 @@ function mount(
         writeForUser: async () => 'written',
         prompt: { next: async () => null as never, of: async () => null as never },
         copy: async (copied) => void did.push(['copy', copied]),
+        unconfirmed: { take: () => [], place: () => ({ keep: () => {}, clear: () => {}, leave: () => {} }) },
+        isTabOpen: () => false,
         animated: () => false,
         newId: () => 'new',
     };
@@ -175,6 +178,7 @@ const running = (more: Partial<RunningReply>): RunningReply => ({
     text: data('A new'),
     reasoning: data(''),
     error: null,
+    unsaved: false,
     ...more,
 });
 

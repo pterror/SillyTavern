@@ -65,6 +65,7 @@ import { Bin } from '@st/bin/page';
 import { ERASED_VIEW, PAGE as BIN_PAGE } from '@st/bin/protocol';
 import type { ErasedView, Item as BinItem } from '@st/bin/protocol';
 import { openDeviceStorage } from '@st/page/device-storage';
+import { openUnconfirmed } from '@st/page/unconfirmed';
 import { createCommands } from '@st/page/commands';
 import type { BindingStorage, Command } from '@st/page/commands';
 import { commandSurfaces } from '@st/page/command-surfaces';
@@ -953,6 +954,7 @@ export function start(options: StartOptions) {
 
     const activeTab = () => tabs.active()?.id ?? null;
     const drawnChats = chatPages(activeTab);
+    const unconfirmed = openUnconfirmed(localStorageOrNull(), options.account);
     const ChatTab = () => {
         const { id } = useTab();
         const ports = chatPorts({
@@ -962,6 +964,8 @@ export function start(options: StartOptions) {
             lorebooks: () => worldbuilding.worlds()?.map((world) => ({ id: world.id, name: world.name as Data })) ?? [],
             editCharacter: (character) => openCharacterEditor(character, { permanent: true }),
             swipes: { old: options.swipes, seen: seenSwipes },
+            unconfirmed,
+            isTabOpen: (tab) => tabs.view()?.tabs.some((each) => each.id === tab) === true,
         });
         return toElement(viewOf(Chat, { ports, attach: drawnChats.attach(id), nowhere: () => launcher(() => id) }));
     };

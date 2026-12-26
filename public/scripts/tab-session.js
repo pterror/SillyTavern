@@ -339,9 +339,9 @@ function connect(login) {
  * Sends an action over the window's connection.
  * @type {import('/ui/entry.js').PageConnection['act']}
  */
-export function act(session, type, payload, file) {
+export function act(session, type, payload, file, as) {
     if (!connection) throw new Error('This tab has no connection yet. Reload the page.');
-    return connection.act(session, type, payload, file);
+    return connection.act(session, type, payload, file, as);
 }
 
 /** @typedef {{ views: (push: import('/ui/entry.js').ViewPush) => void, connected: () => void }} NewPage */

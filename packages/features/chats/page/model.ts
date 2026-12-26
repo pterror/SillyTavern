@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, untrack } from 'solid-js';
+import { createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
 import { focusable } from '@st/kit';
 import type { ChosenFile } from '@st/kit';
 import type { ActionResult, AppClient } from '@st/page/app';
@@ -8,6 +8,7 @@ import type { Draft, Message, MessagePatch } from '../protocol.ts';
 import { attachedTo, extraOf, newExtraOf } from './attachments.ts';
 import type { Attached } from './attachments.ts';
 import { chatBox } from './box.ts';
+import type { OnlyHere, Send } from './box.ts';
 import { lineChanges } from './changes.ts';
 import { messageEdits } from './edits.ts';
 import { chatLine } from './line.ts';
@@ -100,11 +101,12 @@ export function chatPage(options: {
     const endShown = () => {
         const { reply, above, hasText } =
             replyAtEnd({ at: line.at(), messages: line.messages(), replies: shownReplies() }) ?? {};
-        if (reply === undefined) return { where: where(), reply: null };
+        if (reply === undefined) return { where: where(), reply: null, isUnsaved: false };
         const isInPlace = hasText !== true && (reply.type === 'swipe' || reply.type === 'regenerate');
         return {
             where: isInPlace ? whereAt(line.messages()[above! - 1]) : where(),
             reply: { round: reply.id, turn: reply.turn, hadText: hasText! },
+            isUnsaved: reply.unsaved,
         };
     };
     // `at`: the end as it is sent; once the message is stored, the line ends elsewhere. `null` while it waits for the one
@@ -120,6 +122,7 @@ export function chatPage(options: {
                 : [],
         );
     };
+    const idOf = ({ round, turn }: { round: string; turn: number }) => `${round}/${turn}`;
     const makeRows = rowMaker();
     const rows = createMemo((): readonly Row[] =>
         line.isLoaded()
@@ -150,8 +153,76 @@ export function chatPage(options: {
         // A first message under the start comes with the greeting it answers, and perhaps a reply.
         return line.isWhole() && line.messages().length <= 3;
     };
-    const box = chatBox({
+    // `sendKey`: has the server store it once, however often it is asked. `asked`: null while it waits for its turn.
+    type About = { sendKey: string; by: Pick<ReplyAsked, 'speaker'>; asked: ReplyAsked | null };
+    /** A message on its way, drawn as such until `over`. */
+    const onItsWay = (first: Sending, about: About, isAgain = false) => {
+        let shown = first;
+        setSending((now) => [...now, first]);
+        const send: Send<About> = ({ text: typed, draft, files }, noted) => {
+            if (about.asked !== null) return replies.start(about.asked, isAgain);
+            const end = endShown();
+            // One that got text since then didn't have it above the message.
+            const during = end.reply && {
+                ...end.reply,
+                hadText: end.reply.hadText && idOf(end.reply) === first.under,
+            };
+            const next = {
+                text: typed as Data,
+                at: { end: line.at() },
+                under: during?.hadText === true ? first.under : null,
+            };
+            setSending((now) => now.map((each) => (each === shown ? next : each)));
+            shown = next;
+            const asked: ReplyAsked = {
+                type: 'normal',
+                ...about.by,
+                ...end.where,
+                ...(during === null ? {} : { during }),
+                message: {
+                    text: typed,
+                    sendKey: about.sendKey,
+                    ...(draft === null ? {} : { draft }),
+                    ...(files.length > 0 ? { extra: newExtraOf(files) } : {}),
+                },
+            };
+            noted({ ...about, asked });
+            return replies.start(asked, isAgain);
+        };
+        return { send, over: () => setSending((now) => now.filter((each) => each !== shown)) };
+    };
+    const kept = ports.unconfirmed.place(history);
+    onCleanup(kept.leave);
+    // `tab`: the one it is from, which takes it again, or any once that is closed.
+    type Kept = OnlyHere<About> & { tab: string };
+    const isForTab = (value: unknown) => {
+        const { tab } = value as Kept;
+        return tab === options.tab || !ports.isTabOpen(tab);
+    };
+    const box = chatBox<About>({
         client,
+        onlyHere: {
+            keep(what) {
+                if (what === null) kept.clear();
+                else kept.keep({ ...what, tab: options.tab } satisfies Kept);
+            },
+            isReady: line.isCurrent,
+            take: () =>
+                ports.unconfirmed.take(history, isForTab).map(({ value, drop }) => ({ value: value as Kept, drop })),
+            again({ sent, about }) {
+                const { asked } = about;
+                const under = asked?.during?.hadText === true ? idOf(asked.during) : null;
+                const at = asked === null ? null : { end: asked.at };
+                const { send, over } = onItsWay({ text: sent.text as Data, at, under }, about, true);
+                return {
+                    send,
+                    over(answer) {
+                        over();
+                        if (!answer.ok) setFailure(null, refusal(answer.error));
+                    },
+                };
+            },
+        },
         unsent: line.unsent,
         follows,
         page,
@@ -172,7 +243,7 @@ export function chatPage(options: {
     const edits = messageEdits({ client, line, page, track: options.track });
 
     const [focused, setFocused] = createSignal<string | null>(null);
-    const [revealed, setRevealed] = createSignal<{ id: string } | null>(null);
+    const [revealed, setRevealed] = createSignal<{ id: string } | { end: true } | null>(null);
     const [selected, setSelected] = createSignal<ReadonlySet<string>>(new Set<string>());
     const [failures, setFailures] = createSignal<ReadonlyMap<string | null, Text>>(new Map());
 
@@ -194,7 +265,7 @@ export function chatPage(options: {
     };
     const where = () => whereAt(line.messages().at(-1));
     const [heldBack, setHeldBack] = createSignal<{ typed: string; why: Text } | null>(null);
-    const ask = (asked: Pick<ReplyAsked, 'type' | 'message' | 'speaker'>) => replies.start({ ...asked, ...where() });
+    const ask = (asked: Pick<ReplyAsked, 'type' | 'speaker' | 'during'>) => replies.start({ ...asked, ...where() });
 
     const [opened, setOpened] = createSignal<Opened | null>(null);
     const [forUserFailure, setForUserFailure] = createSignal<Text | null>(null);
@@ -315,45 +386,17 @@ export function chatPage(options: {
         /** Sends what the box holds, as it is, and asks for a reply. `speaker`: who replies. */
         async send({ speaker }: Pick<ReplyAsked, 'speaker'> = {}) {
             const by = speaker === undefined ? {} : { speaker };
+            const { reply: seen, isUnsaved } = endShown();
+            setRevealed({ end: true });
             if (box.text().trim() === '' && attached().length === 0) {
-                await done(ask({ type: 'normal', ...by }));
+                await done(ask({ type: 'normal', ...by, ...(isUnsaved && seen ? { during: seen } : {}) }));
                 return;
             }
-            const { reply: seen } = endShown();
-            const under = seen?.hadText === true ? `${seen.round}/${seen.turn}` : null;
-            const waiting: Sending = { text: box.text() as Data, at: null, under };
-            setSending((now) => [...now, waiting]);
-            let shown = waiting;
-            const answer = box.sent(({ text: typed, draft, files }) => {
-                const end = endShown();
-                // One that got text since then didn't have it above the message.
-                const during = end.reply && {
-                    ...end.reply,
-                    hadText: end.reply.hadText && `${end.reply.round}/${end.reply.turn}` === under,
-                };
-                const next = {
-                    text: typed as Data,
-                    at: { end: line.at() },
-                    under: during?.hadText === true ? under : null,
-                };
-                setSending((now) => now.map((each) => (each === shown ? next : each)));
-                shown = next;
-                return replies.start({
-                    type: 'normal',
-                    ...by,
-                    ...end.where,
-                    ...(during === null ? {} : { during }),
-                    message: {
-                        text: typed,
-                        sendKey: ports.newId(),
-                        ...(draft === null ? {} : { draft }),
-                        ...(files.length > 0 ? { extra: newExtraOf(files) } : {}),
-                    },
-                });
-            });
-            void answer.finally(() => setSending((now) => now.filter((each) => each !== shown)));
-            const newest = rows().at(-1);
-            if (newest) setRevealed({ id: newest.key });
+            const under = seen?.hadText === true ? idOf(seen) : null;
+            const about: About = { sendKey: ports.newId(), by, asked: null };
+            const { send, over } = onItsWay({ text: box.text() as Data, at: null, under }, about);
+            const answer = box.sent(send, about);
+            void answer.finally(over);
             await done(answer);
         },
         async stop() {
@@ -361,6 +404,7 @@ export function chatPage(options: {
             await Promise.all(running.map(({ id }) => done(replies.stop(id))));
         },
         dismiss: (reply: string) => done(replies.dismiss(reply)),
+        saveReply: (reply: string) => done(replies.save(reply)),
         isAutomatic: () => replies.automatic(),
         setAutomatic: (on: boolean) => done(replies.setAutomatic(on)),
     };

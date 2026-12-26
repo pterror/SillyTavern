@@ -27,6 +27,7 @@ const round = (id: string, session: string | null) => ({
     text: null,
     reasoning: '' as Data,
     error: null,
+    unsaved: false,
 });
 
 function feature() {
@@ -36,6 +37,7 @@ function feature() {
         running: async ({ chat }) => (chat?.tree === '7' ? [round('r1', 'a')] : []),
         start: async (_context, { history }) => (history === '7' ? { round: 'r2', isStored: true } : null),
         dismiss: (_user, id) => id === 'r1',
+        save: async () => null,
         stop: async (_user, id) => {
             stopped.push(id);
             return id === 'r1';

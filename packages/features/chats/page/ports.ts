@@ -1,7 +1,7 @@
 import type { ChosenFile, View } from '@st/kit';
 import type { DraftChange } from '@st/protocol/documents';
 import type { Data, Text } from '@st/protocol/text';
-import type { ActionResult, AppClient } from '@st/page/app';
+import type { ActionResult, AppClient, Unconfirmed } from '@st/page/app';
 import type { Draft, Greeting, Reached } from '../protocol.ts';
 import type { Attached } from './attachments.ts';
 
@@ -22,6 +22,8 @@ export type RunningReply = {
     readonly text: Data | null;
     readonly reasoning: Data;
     readonly error: Data | null;
+    /** The reply was written but couldn't be stored; `error` says why. */
+    readonly unsaved: boolean;
 };
 
 export type ReplyAsked = {
@@ -37,7 +39,10 @@ export type ReplyAsked = {
         draft?: { owner: Draft['owner']; text: string; changes: DraftChange[] };
         extra?: Record<string, unknown>;
     };
-    /** The reply shown at the end of the line. The message goes under it if it `hadText`, else in its place at `at`. */
+    /**
+     * The reply shown at the end of the line. What is asked for goes under it if it `hadText`, else in its place at
+     * `at`.
+     */
     during?: { round: string; turn: number; hadText: boolean };
 };
 
@@ -68,9 +73,13 @@ export type VersionsOf = {
 
 export type Replies = {
     readonly running: () => readonly RunningReply[];
-    readonly start: (asked: ReplyAsked) => Promise<ActionResult>;
+    /** `again`: a page that is gone may have asked for the same; it isn't done twice. */
+    readonly start: (asked: ReplyAsked, again?: boolean) => Promise<ActionResult>;
     readonly stop: (reply: string) => Promise<ActionResult>;
+    /** An `unsaved` reply is thrown away. */
     readonly dismiss: (reply: string) => Promise<ActionResult>;
+    /** Tries again to store an `unsaved` reply. */
+    readonly save: (reply: string) => Promise<ActionResult>;
     /** Whether replies go on by themselves on the line the tab is on. */
     readonly automatic: () => boolean;
     readonly setAutomatic: (on: boolean) => Promise<ActionResult>;
@@ -109,6 +118,9 @@ export type ChatPorts = {
     readonly editCharacter: (character: string) => Promise<void>;
     /** What a setting is called; null for one that isn't known. */
     readonly settingLabel: (setting: string) => Text | null;
+    readonly unconfirmed: Unconfirmed;
+    /** Whether this window has a tab with that id. */
+    readonly isTabOpen: (tab: string) => boolean;
     readonly copy: (text: string) => Promise<void>;
     readonly animated: () => boolean;
     readonly newId: () => string;

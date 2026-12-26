@@ -157,6 +157,8 @@ export function chatPorts(options: {
     /** Resolves to the failure, or null. */
     editCharacter: (character: string) => Promise<string | null>;
     swipes: { old: SwipesOldPage; seen: SeenLists };
+    unconfirmed: ChatPorts['unconfirmed'];
+    isTabOpen: ChatPorts['isTabOpen'];
 }): ChatPorts {
     const { old } = options;
     const answered = async <T>(answer: ReturnType<OldChats['post']>): Promise<T> => {
@@ -213,12 +215,15 @@ export function chatPorts(options: {
             const view = client.view<RunningView>(RUNNING_VIEW);
             return {
                 running: () => view()?.rounds ?? [],
-                async start(asked) {
+                async start(asked, again = false) {
                     await old.settingsStored();
-                    return client.send('replies.start', asked);
+                    // Of the message, so a page that has only that knows it.
+                    const id = asked.message?.sendKey;
+                    return client.send('replies.start', asked, undefined, id === undefined ? id : { id, again });
                 },
                 stop: (round) => client.send('replies.stop', { round }),
                 dismiss: (round) => client.send('replies.dismiss', { round }),
+                save: (round) => client.send('replies.save', { round }),
                 automatic: () => view()?.automatic ?? false,
                 setAutomatic: (on) => client.send('replies.automatic', { on }),
             };
@@ -239,6 +244,8 @@ export function chatPorts(options: {
                 },
                 openEntryAt: options.openEntryAt,
             }),
+        unconfirmed: options.unconfirmed,
+        isTabOpen: options.isTabOpen,
         copy: (copied) => old.copy(copied),
         animated: options.animated,
         newId: () => crypto.randomUUID(),

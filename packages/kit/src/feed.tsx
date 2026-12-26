@@ -16,12 +16,13 @@ type Drop = { id: string; side: 'before' | 'after' };
 // How far from its end a feed still counts as at it, in CSS pixels.
 const END = 16;
 
-/** Keeps `feed` scrolled to its end while it was there before it grew; returns what stops it. */
-function followEnd(feed: HTMLElement): () => void {
+/** Keeps `feed` scrolled to its end while it was there before it grew. `toEnd` takes it there. */
+function followEnd(feed: HTMLElement): { toEnd: () => void; stop: () => void } {
     let height = feed.scrollHeight;
     let view = feed.clientHeight;
     let atEnd = true;
     const toEnd = () => {
+        atEnd = true;
         feed.scrollTop = feed.scrollHeight;
     };
     const resized = () => {
@@ -44,10 +45,13 @@ function followEnd(feed: HTMLElement): () => void {
     // Before interact's own listener, which draws and measures what came into view and so changes the height.
     feed.addEventListener('scroll', scrolled, { passive: true, capture: true });
     toEnd();
-    return () => {
-        grown.disconnect();
-        sized.disconnect();
-        feed.removeEventListener('scroll', scrolled, { capture: true });
+    return {
+        toEnd,
+        stop() {
+            grown.disconnect();
+            sized.disconnect();
+            feed.removeEventListener('scroll', scrolled, { capture: true });
+        },
     };
 }
 
@@ -77,6 +81,12 @@ export function Feed(props: FeedProps): JSX.Element {
         () => props.reveal,
         (reveal) => {
             if (!reveal) return;
+            if ('end' in reveal) {
+                const feed = feedElement();
+                if (following) following.toEnd();
+                else feed?.scrollTo({ top: feed.scrollHeight });
+                return;
+            }
             const drawn = articleOf(reveal.id);
             if (drawn) drawn.scrollIntoView({ block: 'center' });
             else setOpened({ active: reveal.id });
@@ -84,12 +94,19 @@ export function Feed(props: FeedProps): JSX.Element {
         { defer: true },
     );
 
+    let following: ReturnType<typeof followEnd> | null = null;
     // Told by each feed drawn: revealing an article draws another.
     createEffect(
         () => (opened(), props.follows === true),
         (follows) => {
             const feed = feedElement();
-            return follows && feed ? followEnd(feed) : undefined;
+            if (!follows || !feed) return undefined;
+            const made = followEnd(feed);
+            following = made;
+            return () => {
+                made.stop();
+                following = null;
+            };
         },
     );
 
