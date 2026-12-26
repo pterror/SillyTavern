@@ -118,7 +118,6 @@ function mount(
         brought: () => null as never,
         versions: () => null as never,
         attach: async () => ({ list: 'files', entry: { url: '/user/files/a.txt', name: 'a.txt' } }),
-        writeForUser: async () => 'written',
         prompt: { next: async () => null as never, of: async () => null as never },
         copy: async (copied) => void did.push(['copy', copied]),
         unconfirmed: { take: () => [], place: () => ({ keep: () => {}, clear: () => {}, leave: () => {} }) },
@@ -500,4 +499,21 @@ test('what a failed action says shows at the message it was for', async () => {
     page().attempt(page().rows()[0]!.key, () => Promise.reject(text`It is gone.`));
     await vi.waitFor(() => expect(article(0).textContent).toContain('It is gone.'));
     expect(article(1).textContent).not.toContain('It is gone.');
+});
+
+test('what the model writes for the user is asked for like a reply, and says why it failed', async () => {
+    const { host, page, did } = mount(LINE);
+    page().attempt(null, page().writeForUser);
+    await vi.waitFor(() => expect(did).toEqual([['start', { type: 'impersonate', history: '1', at: 'c' }]]));
+    expect(host.textContent).not.toContain('Writing your message');
+
+    const writing = mount(LINE, { replies: [running({ type: 'impersonate', text: null })] });
+    expect(writing.host.textContent).toContain('Writing your message');
+    expect(byRole(writing.host, 'article')).toHaveLength(3);
+
+    const failed = mount(LINE, { replies: [running({ type: 'impersonate', error: data('No model') })] });
+    expect(failed.host.textContent).toContain("Your message wasn't written: No model");
+    expect(failed.host.textContent).not.toContain('Writing your message');
+    use(failed.host, 'Dismiss');
+    await vi.waitFor(() => expect(failed.did).toEqual([['dismiss', 'r1']]));
 });

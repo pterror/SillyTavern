@@ -104,8 +104,9 @@ export function chatOpening(options: {
     old: OldChats;
     open: TabsCompat['open'];
     shown: () => void;
+    failed: (why: string) => void;
 }) {
-    const { home, client, old, open, shown } = options;
+    const { home, client, old, open, shown, failed: told } = options;
     const start = async (
         people: readonly { character: string; muted?: boolean }[],
         { from, ...how }: OpenedHow = {},
@@ -135,9 +136,14 @@ export function chatOpening(options: {
             failures.push(...failed.map((why) => `${file.name}: ${why}`));
             last = ends.at(-1) ?? last;
         }
-        const opened = last === undefined ? null : await open(last.history, { ...how, at: last.message });
-        if (opened !== null) failures.push(opened);
-        return failures.length === 0 ? null : failures.join('\n');
+        const notOpened = last === undefined ? null : await open(last.history, { ...how, at: last.message });
+        if (notOpened !== null) failures.push(notOpened);
+        if (failures.length === 0) return null;
+        const why = failures.join('\n');
+        if (last === undefined || notOpened !== null) return why;
+        // What asked for this is gone from the tab that went to the messages.
+        told(why);
+        return null;
     };
     return { start, lastPoint, importMessages };
 }
@@ -186,7 +192,6 @@ export function chatPorts(options: {
             }),
         // A ChosenFile is the File the kit's chooser gave.
         attach: (file) => orSaid(old.attach(file as unknown as File)),
-        writeForUser: (where) => orSaid(old.generated({ type: 'impersonate', ...asked(where) })),
         prompt: {
             async next(where, typed) {
                 await old.settingsStored();

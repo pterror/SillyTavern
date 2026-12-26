@@ -25,7 +25,7 @@ const MOST_REPLIES = 50;
 /** What failures that concern no one row are under. */
 const WHOLE_LINE = '';
 
-/** The type of a reply that is the user's next message. */
+/** The type of a reply that is the user's next message: it goes into the text box, not into the line. */
 const FOR_USER = 'impersonate';
 
 const refusal = (error: string): Text => text`${error as Data}`;
@@ -109,8 +109,8 @@ export function chatPage(options: {
     const changes = lineChanges({ client, line, done, offerUndo, questions });
     const voices = chatVoices(line, options.tab, changes.loadsOutside);
 
-    // What is written for the user goes into the text box.
     const shownReplies = () => replies.running().filter(({ type }) => type !== FOR_USER);
+    const forUser = () => replies.running().filter(({ type }) => type === FOR_USER);
     /** Where the user sees what they send go. */
     const endShown = () => {
         const { reply, above, hasText } =
@@ -300,7 +300,6 @@ export function chatPage(options: {
     const ask = (asked: Pick<ReplyAsked, 'type' | 'speaker' | 'during'>) => replies.start({ ...asked, ...where() });
 
     const [opened, setOpened] = createSignal<Opened | null>(null);
-    const [forUserFailure, setForUserFailure] = createSignal<Text | null>(null);
     const isWriting = createMemo(() => replies.running().some((reply) => reply.error === null));
 
     return {
@@ -392,20 +391,17 @@ export function chatPage(options: {
         /** Makes `next` of what is attached to a stored message all that is. */
         reattach: (message: Message & { message: string }, next: (now: Attached[]) => Attached[]) =>
             change(message.message, { extra: extraOf(next(attachedTo(message.extra))) }),
-        isWritingForUser: () => replies.running().some(({ type }) => type === FOR_USER),
+        isWritingForUser: () => forUser().some(({ error }) => error === null),
         /** Why the user's next message couldn't be written for them. */
-        forUserFailure,
-        /** Returns at once: the menu that runs it takes nothing else until then. */
-        writeForUser() {
-            setForUserFailure(null);
-            void ports
-                .writeForUser(where())
-                .then((written) => (written === '' ? null : done(box.add(written))))
-                .catch((error: unknown) => setForUserFailure(textOf(error)));
-        },
-        dropForUserFailure() {
-            setForUserFailure(null);
-        },
+        forUserFailure: (): Data | null => forUser().find(({ error }) => error !== null)?.error ?? null,
+        /** Has the model write the user's next message, which goes with what they typed. */
+        writeForUser: () => done(ask({ type: FOR_USER })),
+        dropForUserFailure: () =>
+            Promise.all(
+                forUser()
+                    .filter(({ error }) => error !== null)
+                    .map(({ id }) => done(replies.dismiss(id))),
+            ),
         /** Why what the box holds wasn't sent, until it is changed or sent. */
         heldBack: (): Text | null => {
             const held = heldBack();

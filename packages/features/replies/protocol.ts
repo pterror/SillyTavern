@@ -37,7 +37,8 @@ const greeting = v.object({ speaker: entityId, id: v.pipe(v.number(), v.integer(
 const start = v.object({
     history: entityId,
     // `normal`: a reply under `at`. `regenerate`: in place of the last ones. `swipe`: beside `at`. `continue`: more of it.
-    type: v.picklist(['normal', 'regenerate', 'swipe', 'continue']),
+    // `impersonate`: the user's next message, which goes with what they typed and isn't stored as one.
+    type: v.picklist(['normal', 'regenerate', 'swipe', 'continue', 'impersonate']),
     // A message, or null for the start, where `greeting` is the one shown.
     at: v.nullable(messageId),
     greeting: v.optional(greeting),

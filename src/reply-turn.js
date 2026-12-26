@@ -1,5 +1,5 @@
 import { chatContext, pointOfReply } from './chat-request.js';
-import { finishKeptReply, keepReply, unstoredReply } from './assistant-reply-persist.js';
+import { finishKeptReply, keepReply, unstoredReply, unstoredText } from './assistant-reply-persist.js';
 import { storedForm } from './chat-engine.js';
 import { timedEffectChanges, timedEffectsAt } from './chat-timed-effects.js';
 import { authoredContent } from './message-authorship.js';
@@ -220,7 +220,11 @@ export function anchorOf(input, { nodeId, isContinue, isSwipe, messages }) {
 export async function pendingReplyOf(request, response, turn, built, generatedBy, warnings) {
     const { directories } = request.user;
     const { chat, prompt } = turn;
-    if (!turn.isStored) return unstoredReply(readReasoningFormat(directories, prompt.settingsContext));
+    if (!turn.isStored) {
+        const unstored = unstoredReply(readReasoningFormat(directories, prompt.settingsContext));
+        response.locals.round?.unstored(() => unstoredText(unstored));
+        return unstored;
+    }
 
     // Makes the tab's session before the backend is asked, so that it exists however the reply ends.
     chat.session.actor();

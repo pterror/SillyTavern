@@ -28,7 +28,8 @@ export type RunningReply = {
 
 export type ReplyAsked = {
     history: string;
-    type: 'normal' | 'regenerate' | 'swipe' | 'continue';
+    /** `impersonate`: the user's next message, which goes with what they typed. */
+    type: 'normal' | 'regenerate' | 'swipe' | 'continue' | 'impersonate';
     at: string | null;
     greeting?: Greeting;
     /** Who replies; left out, whoever the settings choose. */
@@ -103,8 +104,6 @@ export type ChatPorts = {
     readonly versions: (client: AppClient, of: VersionsOf) => View;
     /** Stores a file to be attached. Rejects with a Text if it can't be. */
     readonly attach: (file: ChosenFile) => Promise<Attached>;
-    /** Has the model write the user's next message; resolves to its text. Rejects with a Text. */
-    readonly writeForUser: (where: Where) => Promise<string>;
     readonly prompt: {
         /** The one a reply would get now, `text` being said first. Rejects with a Text. */
         readonly next: (where: Where, text: string) => Promise<PromptShown>;

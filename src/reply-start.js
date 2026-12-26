@@ -20,5 +20,5 @@ export function startReply({ user, actsFor, device }, { history, type, at, greet
             ...(message ? { message: { text, extra }, message_ref: sendKey } : {}),
             ...(draft ? { draft_sent: { ...draft.owner, text: draft.text, changes: draft.changes } } : {}),
         },
-    }, generate, { during });
+    }, generate, { during, isForUser: type === 'impersonate' });
 }
