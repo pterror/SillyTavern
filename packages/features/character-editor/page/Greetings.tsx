@@ -1,5 +1,5 @@
 /** @jsxImportSource @st/kit */
-import { createEffect, createSignal } from 'solid-js';
+import { createEffect, createMemo, createSignal } from 'solid-js';
 import type { Accessor } from 'solid-js';
 import {
     Button,
@@ -48,46 +48,56 @@ export function Greetings(props: {
     const view = props.editing.client.view<GreetingsView>(GREETINGS_VIEW);
     const edits = props.editing.client.view<EditsView>(EDITS_VIEW);
     const list = (): Greeting[] => view()?.greetings?.list ?? [];
+    const byId = createMemo(() => new Map(list().map((each) => [each.id, each])));
     // Order of the latest pager move (`showGreeting` keeps the highest). Monotonic, including across reloads, by
     // flooring at `Date.now()`.
     let lastOrder = 0;
     const nextOrder = () => (lastOrder = Math.max(lastOrder + 1, Date.now()));
 
-    // Locally paged greeting, until the view reflects the move.
-    const [paged, setPaged] = createSignal<number | null>(null);
+    // Greeting paged to here, and its place in the list, until another window or tab shows a different one.
+    const [paged, setPaged] = createSignal<{ id: number; at: number } | null>(null);
     createEffect(
         () => view()?.shown,
-        () => {
-            setPaged(null);
+        (shown) => {
+            setPaged((now) => (now?.id === shown ? now : null));
         },
     );
     const [draft, setDraft] = createSignal<Slot | null>(null);
 
-    const shownId = () => {
-        const wanted = paged() ?? view()?.shown ?? null;
-        return list().some((each) => each.id === wanted) ? wanted : (list()[0]?.id ?? null);
-    };
-    const position = () => {
-        if (draft()) return list().length;
+    // The shown greeting's place in the list; 0 if there is none. Looked for only when it isn't where it was.
+    const place = createMemo(() => {
+        const now = paged();
+        const all = list();
+        if (now !== null && all[now.at]?.id === now.id) return now.at;
+        const wanted = now?.id ?? view()?.shown;
         return Math.max(
             0,
-            list().findIndex((each) => each.id === shownId()),
+            all.findIndex(({ id }) => id === wanted),
         );
-    };
+    });
+    const position = () => (draft() ? list().length : place());
+    const shownGreeting = (): Greeting | undefined => list()[place()];
     const total = () => list().length + (draft() ? 1 : 0);
 
-    const show = async (greeting: Greeting | undefined) => {
-        setDraft(null);
-        if (!greeting) return;
-        setPaged(greeting.id);
-        const move = { id: greeting.id, hash: greeting.hash, order: nextOrder() };
-        const result = await props.editing.client.send('characterEditor.showGreeting', move);
+    // The greeting is in the page already, so nothing waits for the server to remember it as the shown one.
+    const remember = async ({ id, hash }: Greeting) => {
+        const result = await props.editing.client.send('characterEditor.showGreeting', {
+            id,
+            hash,
+            order: nextOrder(),
+        });
         if (!result.ok) throw text`Not shown: ${result.error as Data}`;
     };
+    // `at`: where `greeting` is, or will be once a change under way is in the list.
+    const show = (at: number, greeting: Greeting | undefined = list()[at]) => {
+        setDraft(null);
+        if (!greeting) return;
+        setPaged({ id: greeting.id, at });
+        remember(greeting).catch(props.editing.failed);
+    };
     const pageTo = (to: number) => {
-        const all = list();
-        if (all.length === 0) return undefined;
-        return show(all[((to % all.length) + all.length) % all.length]);
+        const { length } = list();
+        if (length > 0) show((to + length) % length);
     };
 
     let made = 0;
@@ -104,7 +114,7 @@ export function Greetings(props: {
             read: () => {
                 const now = id();
                 if (now === null) return { text: '', includes: undefined };
-                const greeting = list().find((each) => each.id === now);
+                const greeting = byId().get(now);
                 return greeting ? { text: greeting.text, includes: edits()?.includes[greetingKey(greeting.id)] } : null;
             },
             send: async (payload) => {
@@ -119,9 +129,9 @@ export function Greetings(props: {
                 if (outcome && 'id' in outcome) {
                     setId(outcome.id);
                     slots.set(outcome.id, slot);
-                    setPaged(outcome.id);
+                    setPaged({ id: outcome.id, at: list().length });
                     setDraft(null);
-                    const added = list().find((each) => each.id === outcome.id);
+                    const added = byId().get(outcome.id);
                     if (added) {
                         const move = { id: added.id, hash: added.hash, order: nextOrder() };
                         void props.editing.client.send('characterEditor.showGreeting', move);
@@ -142,35 +152,34 @@ export function Greetings(props: {
     const current = (): Slot | null => {
         const making = draft();
         if (making) return making;
-        const id = shownId();
-        return id === null ? null : (slots.get(id) ?? slotFor(id));
+        const id = shownGreeting()?.id;
+        return id === undefined ? null : (slots.get(id) ?? slotFor(id));
     };
     // Slots whose editors stay drawn: each shown since mount, while it is the draft or still in the list.
     const [drawn, setDrawn] = createSignal<Slot[]>([]);
+    createEffect(current, (shown) => {
+        if (shown) setDrawn((before) => (before.includes(shown) ? before : [...before, shown]));
+    });
     createEffect(
-        () => [current(), draft(), list()] as const,
-        ([shown, making, all]) => {
+        () => [draft(), byId()] as const,
+        ([making, all]) => {
             const kept = (slot: Slot) => {
                 const id = slot.id();
-                return slot === shown || slot === making || (id !== null && all.some((each) => each.id === id));
+                return slot === making || (id !== null && all.has(id));
             };
             for (const [id, slot] of slots) if (!kept(slot)) slots.delete(id);
-            setDrawn((before) => {
-                const now = before.filter(kept);
-                return shown && !now.includes(shown) ? [...now, shown] : now;
-            });
+            setDrawn((before) => (before.every(kept) ? before : before.filter(kept)));
         },
     );
     createEffect(
-        () => (props.reveal === null ? undefined : list().find((each) => each.id === props.reveal)),
-        (greeting) => {
-            if (!greeting) return;
+        () => (props.reveal === null ? -1 : list().findIndex((each) => each.id === props.reveal)),
+        (at) => {
+            if (at < 0) return;
             props.revealed();
-            show(greeting).catch(props.editing.failed);
+            show(at);
         },
     );
 
-    const shownGreeting = () => list().find((each) => each.id === shownId());
     const add = () => {
         if (!draft()) setDraft(slotFor(null));
     };
@@ -186,8 +195,8 @@ export function Greetings(props: {
     const confirmRemove = async (greeting: Greeting) => {
         props.editing.touched(GREETINGS_PART);
         const all = list();
-        const at = all.indexOf(greeting);
-        const next = all[at + 1] ?? all[at - 1];
+        const at = all.findIndex(({ id }) => id === greeting.id);
+        const next = all[at + 1];
         const result = await props.editing.client.send('characterEditor.greeting', {
             op: 'delete',
             id: greeting.id,
@@ -195,13 +204,13 @@ export function Greetings(props: {
         });
         if (!result.ok) throw text`Not deleted: ${result.error as Data}`;
         setDeleting(null);
-        await show(next);
+        if (next) show(at, next);
+        else show(at - 1);
     };
     const move = async (by: -1 | 1) => {
         props.editing.touched(GREETINGS_PART);
         const greeting = shownGreeting();
-        const all = list();
-        const target = all[all.indexOf(greeting!) + by];
+        const target = list()[place() + by];
         if (!greeting || !target) return;
         const result = await props.editing.client.send('characterEditor.greeting', {
             op: 'move',
@@ -294,10 +303,7 @@ export function Greetings(props: {
                             () => {
                                 const id = slot.id();
                                 if (id === null) return [];
-                                return [
-                                    list().find((each) => each.id === id)?.text,
-                                    edits()?.includes[greetingKey(id)],
-                                ];
+                                return [byId().get(id)?.text, edits()?.includes[greetingKey(id)]];
                             },
                             () => slot.writer.heard(),
                         );
@@ -337,7 +343,7 @@ export function Greetings(props: {
                                 text={text`Not saved: the same as greeting ${sameAt() + 1}.`}
                                 action={{
                                     label: text`Show greeting ${sameAt() + 1}`,
-                                    onPress: () => show(list()[sameAt()]),
+                                    onPress: () => show(sameAt()),
                                 }}
                             />
                         </Show>
