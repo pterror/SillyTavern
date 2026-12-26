@@ -201,8 +201,12 @@ export type TextFieldProps = {
     onConfirm?: (() => void) | undefined;
     onType?: ((typed: string) => void) | undefined;
 };
-/** `onConfirm`: Enter in the field, once the number typed is committed. */
+/**
+ * `onConfirm`: Enter in the field, once the number typed is committed. `fits`: only as wide as `max` needs, for a number
+ * among buttons.
+ */
 export type NumberFieldProps = {
+    fits?: boolean | undefined;
     label?: Text | undefined;
     value: number;
     min?: number | undefined;
@@ -233,14 +237,17 @@ export type LevelRangeProps = {
     disabled?: boolean | undefined;
     onChange: OnChange<readonly [string, string]>;
 };
+/** `onType`: as a TextField's; what `validate` refuses is told too. */
 export type TextEditorProps = {
     label?: Text | undefined;
     value: string;
     syntax?: Syntax | undefined;
     placeholder?: Text | undefined;
     disabled?: boolean | undefined;
+    focus?: Focusable | undefined;
     validate?: ((typed: string) => Text | null) | undefined;
     onChange: OnChange<string>;
+    onType?: ((typed: string) => void) | undefined;
 };
 export type SelectProps = {
     label?: Text | undefined;
@@ -501,7 +508,8 @@ export type FeedMark = { readonly id: string; readonly current?: boolean | undef
 export type DeckProps = { shown: string | null; views: readonly string[]; view: (id: string) => Child };
 /**
  * A tab: `label` names it; `icon`, or `picture` (an `Avatar`) in its place, is drawn before the label. `pinned`: marked
- * pinned. `tentative`: a tab the next plain open replaces (a preview tab), drawn in italics.
+ * pinned. `tentative`: a tab the next plain open replaces (a preview tab), drawn in italics. `empty`: its view holds
+ * nothing yet, drawn dimmed.
  */
 export type TabItem = {
     readonly id: string;
@@ -510,6 +518,7 @@ export type TabItem = {
     readonly picture?: Child;
     readonly pinned?: boolean | undefined;
     readonly tentative?: boolean | undefined;
+    readonly empty?: boolean | undefined;
 };
 /**
  * Peer views in one place. `panel` draws a tab's view; once shown, a view stays drawn while another tab is chosen,

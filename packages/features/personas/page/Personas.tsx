@@ -1,11 +1,13 @@
 /** @jsxImportSource @st/kit */
-import { createEffect, createMemo, createSignal } from 'solid-js';
+import { createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
 import {
     Avatar,
     Badge,
     Button,
     Dialog,
+    Edit,
     Field,
+    For,
     Form,
     Inline,
     Note,
@@ -26,9 +28,11 @@ import {
     piece,
     useTextMatch,
 } from '@st/kit';
-import type { Child, MenuAction, PictureItem, SelectOption } from '@st/kit';
-import { useTab } from '@st/page/app';
+import type { Child, MenuAction, PictureItem, SelectOption, TextEdit } from '@st/kit';
+import { useCommands, useTab } from '@st/page/app';
 import type { ActionResult } from '@st/page/app';
+import { heldEdit } from '@st/page/held-edit';
+import type { HeldEdit } from '@st/page/held-edit';
 import type { Payload } from '@st/protocol';
 import { levelText } from '@st/protocol/levels';
 import { text } from '@st/protocol/text';
@@ -149,6 +153,9 @@ export function Personas(props: PersonasProps) {
         (view()?.personas ?? []).filter((each) => matches(search(), each.name, each.title, each.description)),
     );
     const opened = () => byId().get(openId() ?? inUse()?.character ?? '') ?? null;
+    const openedIds = createMemo(() => [opened()?.character].filter((id) => id !== undefined), {
+        equals: (a, b) => a[0] === b[0],
+    });
     const itemOf = (character: string): PictureItem => {
         const persona = byId().get(character);
         return persona === undefined
@@ -281,27 +288,30 @@ export function Personas(props: PersonasProps) {
                 <Split
                     list={grid()}
                     detail={
-                        <Show when={opened()} fallback={<Note text={text`Choose a persona to edit it.`} />}>
-                            {(persona) => (
-                                <Editor
-                                    persona={persona()}
-                                    isPlayed={inUse()?.character === persona().character && inUse()?.atTop === true}
-                                    onUse={() => send('personas.use', { character: persona().character })}
-                                    onChange={(change) =>
-                                        send('personas.change', { character: persona().character, ...change })
-                                    }
-                                    countTokens={async () => {
-                                        const counted = await client.send('personas.tokens', {
-                                            character: persona().character,
-                                        });
-                                        return counted.ok ? (counted.outcome as Tokens).count : null;
-                                    }}
-                                    characters={props.characters}
-                                    worlds={props.worlds}
-                                    openWorld={props.openWorld}
-                                />
-                            )}
-                        </Show>
+                        <For each={openedIds()} fallback={<Note text={text`Choose a persona to edit it.`} />}>
+                            {(id) => {
+                                // As it was last, once it is gone.
+                                const persona = createMemo<Persona>((before) => byId().get(id) ?? before!);
+                                return (
+                                    <Editor
+                                        persona={persona()}
+                                        isPlayed={inUse()?.character === persona().character && inUse()?.atTop === true}
+                                        onUse={() => send('personas.use', { character: id })}
+                                        onChange={(change) => send('personas.change', { character: id, ...change })}
+                                        countTokens={async () => {
+                                            const counted = await client.send('personas.tokens', {
+                                                character: id,
+                                            });
+                                            return counted.ok ? (counted.outcome as Tokens).count : null;
+                                        }}
+                                        characters={props.characters}
+                                        worlds={props.worlds}
+                                        openWorld={props.openWorld}
+                                        failed={setNotice}
+                                    />
+                                );
+                            }}
+                        </For>
                     }
                     narrow={listShown() || opened() === null ? 'list' : 'detail'}
                     onBack={() => void setListShown(true)}
@@ -359,7 +369,8 @@ function InUse(props: {
     );
 }
 
-// The open persona's picture, names and prompt fields, each saved as it is changed.
+// A persona's picture, names and prompt fields. Drawn for one persona; its texts are each saved once their editing is
+// done, the rest as it is changed.
 function Editor(props: {
     persona: Persona;
     // At the top of the tab's level range.
@@ -371,8 +382,68 @@ function Editor(props: {
     characters: CharacterPorts;
     worlds: () => readonly Lorebook[];
     openWorld: (world: string) => void;
+    failed: (why: Text) => void;
 }) {
+    const tab = useTab();
     const persona = () => props.persona;
+    // The text whose editing was canceled last, until another is edited.
+    const [canceled, setCanceled] = createSignal<HeldEdit | null>(null);
+    const textOf = (stored: () => string, save: (next: string) => Promise<unknown>): HeldEdit => {
+        const held = heldEdit({
+            stored,
+            save: (next) => {
+                const run = save(next);
+                tab.holdClose(run);
+                return run;
+            },
+            failed: props.failed,
+        });
+        const edit: TextEdit = {
+            ...held.edit,
+            begin() {
+                setCanceled(null);
+                held.edit.begin();
+            },
+            cancel(how) {
+                setCanceled(held);
+                return held.edit.cancel(how);
+            },
+        };
+        // Closed, or another persona opened, without focus having gone elsewhere first.
+        onCleanup(() => {
+            if (untrack(edit.isOpen)) edit.left(Promise.resolve());
+        });
+        return { ...held, edit };
+    };
+    const name = textOf(
+        () => persona().name,
+        async (next) => {
+            const { character, name: now } = untrack(persona);
+            if (next.trim() !== '' && next.trim() !== now) await props.characters.rename(character, next.trim());
+        },
+    );
+    const title = textOf(
+        () => persona().title,
+        (next) => props.onChange({ title: next }),
+    );
+    const description = textOf(
+        () => persona().description,
+        (next) => props.onChange({ description: next }),
+    );
+    const canUndo = () => canceled()?.canRestore() === true;
+    const undo = () => canceled()?.restore();
+    onCleanup(
+        useCommands().register([
+            {
+                id: 'personas.undo',
+                label: text`Undo canceling the last edit`,
+                category: text`Personas`,
+                keys: ['$mod+z'],
+                when: () => tab.active() && canUndo(),
+                run: undo,
+            },
+        ]),
+    );
     const [tokens, setTokens] = createSignal<number | null>(null);
     createEffect(
         () => persona().description,
@@ -403,21 +474,10 @@ function Editor(props: {
                 />
                 <Stack>
                     <Field label={text`Name`}>
-                        <TextField
-                            value={persona().name}
-                            onChange={(name) => {
-                                const trimmed = name.trim();
-                                return trimmed === '' || trimmed === persona().name
-                                    ? undefined
-                                    : props.characters.rename(persona().character, trimmed);
-                            }}
-                        />
+                        <LineEdit of={name} />
                     </Field>
                     <Field label={text`Title`} help={text`Shown beside the name; display only.`}>
-                        <TextField
-                            value={persona().title}
-                            onChange={(title) => (title === persona().title ? undefined : props.onChange({ title }))}
-                        />
+                        <LineEdit of={title} />
                     </Field>
                     <Row>
                         <Show
@@ -440,18 +500,21 @@ function Editor(props: {
                             iconOnly
                             onPress={() => props.characters.cropPicture(persona().character)}
                         />
+                        <Button label={text`Undo`} icon="undo" iconOnly disabled={!canUndo()} onPress={undo} />
                     </Row>
                 </Stack>
             </Row>
             <Field label={text`Description`}>
-                <TextEditor
-                    value={persona().description}
-                    syntax="prompt"
-                    placeholder={text`Example: [{{user}} is a 28-year-old Romanian cat girl.]`}
-                    onChange={(description) =>
-                        description === persona().description ? undefined : props.onChange({ description })
-                    }
-                />
+                <Edit of={description.edit}>
+                    <TextEditor
+                        value={description.value()}
+                        syntax="prompt"
+                        placeholder={text`Example: [{{user}} is a 28-year-old Romanian cat girl.]`}
+                        focus={description.focus}
+                        onType={description.type}
+                        onChange={() => undefined}
+                    />
+                </Edit>
             </Field>
             <Show when={tokens()}>{(count) => <Note text={text`~${count()} tokens`} />}</Show>
             <Field label={text`Position`}>
@@ -503,6 +566,20 @@ function Editor(props: {
                 </Show>
             </Row>
         </Stack>
+    );
+}
+
+function LineEdit(props: { of: HeldEdit }) {
+    return (
+        <Edit of={props.of.edit} line>
+            <TextField
+                value={props.of.value()}
+                focus={props.of.focus}
+                onType={props.of.type}
+                onChange={() => undefined}
+                onConfirm={() => props.of.edit.left(Promise.resolve())}
+            />
+        </Edit>
     );
 }
 

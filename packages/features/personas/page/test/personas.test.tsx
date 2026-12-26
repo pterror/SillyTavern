@@ -2,10 +2,15 @@ import { render } from '@solidjs/web';
 import { createSignal, flush } from 'solid-js';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { toElement, viewOf } from '@st/kit/host';
-import { byRole, nameOf, press, theOne, type } from '@st/kit/testing';
+import { byRole, nameOf, press, settle, theOne, type } from '@st/kit/testing';
 import type { Client } from '@st/page/client';
-import { TabProvider } from '@st/page/context';
+import { createCommands } from '@st/page/commands';
+import { TabProvider, UiProvider } from '@st/page/context';
+import { createFocusActions } from '@st/page/focus-actions';
+import { createNotices } from '@st/page/notices';
 import { data } from '@st/protocol/test-data';
+import { textString } from '@st/protocol/text';
+import type { Text } from '@st/protocol/text';
 import type { InUseView, Persona, PersonasView } from '../../protocol.ts';
 import { Personas } from '../Personas.tsx';
 
@@ -33,7 +38,8 @@ function mount() {
         sortOrder: 'az',
     };
     const inUse: InUseView = { character: '2', name: 'Bo', missing: false, level: 'user', atTop: true };
-    const views: Record<string, unknown> = { personas: list, 'personas.inUse': inUse };
+    const [listed] = createSignal(list);
+    const views: Record<string, unknown> = { 'personas.inUse': inUse };
     const sent: { type: string; payload: unknown }[] = [];
     const client: Client = {
         send: async (type, payload) => {
@@ -41,7 +47,8 @@ function mount() {
             sent.push({ type, payload });
             return { ok: true, ...(type === 'personas.create' ? { outcome: { character: '3' } } : {}) };
         },
-        view: <T,>(name: string) => createSignal(views[name])[0] as unknown as () => T | undefined,
+        view: <T,>(name: string) =>
+            (name === 'personas' ? listed : createSignal(views[name])[0]) as unknown as () => T | undefined,
         write: () => {},
         flush: async () => true,
         keptView: () => ({ now: () => undefined, before: () => undefined }),
@@ -51,40 +58,53 @@ function mount() {
     };
     const remove = vi.fn(async (_characters: readonly string[]) => {});
     const nothing = async () => {};
+    const rename = vi.fn(async (_character: string, _name: string) => {});
+    const t = (said: string | Text) => (typeof said === 'string' ? said : textString(said));
+    const commands = createCommands();
     const host = document.createElement('div');
     document.body.append(host);
     const dispose = render(
         () => (
-            <TabProvider
+            <UiProvider
                 value={{
-                    id: 'personas',
-                    session: () => 's',
                     client,
-                    active: () => true,
-                    openPage: async () => ({ error: 'no tabs' }),
+                    commands,
+                    focusActions: createFocusActions(commands, t),
+                    notices: createNotices().notices,
+                    t,
                 }}
             >
-                {toElement(
-                    viewOf(Personas, {
-                        characters: {
-                            rename: nothing,
-                            duplicate: nothing,
-                            remove,
-                            changePicture: nothing,
-                            cropPicture: nothing,
-                            linkLorebook: nothing,
-                            listed: async () => null,
-                            edit: () => {},
-                        },
-                        levels: null,
-                        thumbnailSize: null,
-                        sortOrder: null,
-                        worlds: () => [{ id: '20', name: data('Atlas') }],
-                        openWorld: vi.fn(),
-                        openUsageStats: async () => null,
-                    }),
-                )}
-            </TabProvider>
+                <TabProvider
+                    value={{
+                        id: 'personas',
+                        session: () => 's',
+                        client,
+                        active: () => true,
+                        openPage: async () => ({ error: 'no tabs' }),
+                    }}
+                >
+                    {toElement(
+                        viewOf(Personas, {
+                            characters: {
+                                rename,
+                                duplicate: nothing,
+                                remove,
+                                changePicture: nothing,
+                                cropPicture: nothing,
+                                linkLorebook: nothing,
+                                listed: async () => null,
+                                edit: () => {},
+                            },
+                            levels: null,
+                            thumbnailSize: null,
+                            sortOrder: null,
+                            worlds: () => [{ id: '20', name: data('Atlas') }],
+                            openWorld: vi.fn(),
+                            openUsageStats: async () => null,
+                        }),
+                    )}
+                </TabProvider>
+            </UiProvider>
         ),
         host,
     );
@@ -96,7 +116,8 @@ function mount() {
     const grid = () => theOne(host, 'grid', 'Personas');
     const items = () => [...grid().querySelectorAll<HTMLElement>('[data-item]')];
     const names = () => byRole(host, 'textbox', 'Name').map((field) => (field as HTMLInputElement).value);
-    return { host, sent, remove, grid, items, names };
+    const field = (name: string) => theOne(host, 'textbox', name) as HTMLInputElement;
+    return { host, sent, remove, rename, grid, items, names, field };
 }
 
 test('opens the one in use; Enter on another uses it and opens it', async () => {
@@ -143,4 +164,57 @@ test('Enter in the name of a new persona makes it and opens it; without a name i
     await vi.waitFor(() => expect(sent).toEqual([{ type: 'personas.create', payload: { name: 'Cy' } }]));
     await vi.waitFor(() => expect(names()).toEqual(['Cy']));
     expect(byRole(document.body, 'dialog', 'New persona')).toEqual([]);
+});
+
+test('Escape in a field puts the old value back, and Undo what was typed; going on elsewhere saves it', async () => {
+    const { host, sent, rename, field } = mount();
+    await settle();
+    field('Title').focus();
+    flush();
+    type(field('Title'), 'the cook');
+    flush();
+    press(field('Title'), 'Escape');
+    await vi.waitFor(() => expect(field('Title').value).toBe(''));
+    field('Name').focus();
+    flush();
+    field('Title').focus();
+    flush();
+    field('Name').focus();
+    flush();
+    expect(sent).toEqual([]);
+
+    type(field('Name'), 'Bob');
+    await settle();
+    flush();
+    press(field('Name'), 'Escape');
+    await vi.waitFor(() => expect(field('Name').value).toBe('Bo'));
+    press(theOne(host, 'button', 'Undo'), 'Enter');
+    await vi.waitFor(() => expect(field('Name').value).toBe('Bob'));
+    field('Title').focus();
+    flush();
+    await vi.waitFor(() => expect(rename).toHaveBeenCalledWith('2', 'Bob'));
+
+    type(field('Title'), 'the baker');
+    flush();
+    press(field('Title'), 'Enter');
+    await vi.waitFor(() =>
+        expect(sent).toEqual([{ type: 'personas.change', payload: { character: '2', title: 'the baker' } }]),
+    );
+});
+
+test('what was typed for one persona is saved for that one when another is opened', async () => {
+    const { sent, field, grid } = mount();
+    field('Title').focus();
+    flush();
+    type(field('Title'), 'the cook');
+    flush();
+    grid().focus();
+    press(grid(), 'Home');
+    press(grid(), 'Enter');
+    await vi.waitFor(() =>
+        expect(sent.filter(({ type: sentType }) => sentType === 'personas.change')).toEqual([
+            { type: 'personas.change', payload: { character: '2', title: 'the cook' } },
+        ]),
+    );
+    expect(field('Title').value).toBe('');
 });

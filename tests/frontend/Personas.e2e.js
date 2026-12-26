@@ -62,7 +62,7 @@ async function topHandleAt(page, level) {
 }
 
 /**
- * Replaces the text of `field` with `typed` and commits it by moving focus on.
+ * Replaces the text of `field` with `typed` and is done with it.
  * @param {import('@playwright/test').Locator} field
  * @param {string} typed
  */
@@ -70,7 +70,7 @@ async function retype(field, typed) {
     await field.click();
     await field.press('ControlOrMeta+a');
     await field.page().keyboard.insertText(typed);
-    await field.press('Tab');
+    await field.press('ControlOrMeta+Enter');
 }
 
 test.describe('personas page', () => {
@@ -117,6 +117,26 @@ test.describe('personas page', () => {
         await expect(personaGrid(personasPage(page))).toBeVisible();
         await expect(nameField(page)).toHaveValue('Di');
         await expect(personasPage(page).getByRole('textbox', { name: 'Description', exact: true })).toHaveText('Di is {{user}}.');
+    });
+
+    test('Escape in a field puts the old value back, and Undo what was typed', async ({ page }) => {
+        const hal = await createPersona(page, 'Hal');
+        await openPersonas(page);
+        await editPersona(personasPage(page), hal, 'Hal');
+        const description = personasPage(page).getByRole('textbox', { name: 'Description', exact: true });
+        await retype(description, 'A pilot.');
+        for (const [field, before, value] of [[nameField(page), 'Hal', 'toHaveValue'], [description, 'A pilot.', 'toHaveText']]) {
+            await field.click();
+            await page.keyboard.press('ControlOrMeta+End');
+            await page.keyboard.type(' Too');
+            await page.keyboard.press('Escape');
+            await expect(field)[value](before);
+            await page.keyboard.press('ControlOrMeta+z');
+            await expect(field)[value](`${before} Too`);
+            await personasPage(page).getByRole('button', { name: 'Cancel', exact: true }).filter({ visible: true }).click();
+            await expect(field)[value](before);
+        }
+        await expect(cell(page, hal).locator('[data-part=title]')).toHaveText('Hal');
     });
 
     test('renames, duplicates and deletes a persona', async ({ page }) => {

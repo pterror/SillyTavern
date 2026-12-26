@@ -309,6 +309,12 @@
             inline-size: 100%;
         }
 
+        [data-part='fits'] [data-part='field'] {
+            box-sizing: border-box;
+            inline-size: calc(var(--st-digits) * 1ch + 2 * (var(--st-space-2) + var(--st-hairline)));
+            text-align: center;
+        }
+
         [aria-invalid='true'] {
             border-color: var(--st-danger);
         }
@@ -1467,6 +1473,10 @@
 
     [data-kit='tabs'] > [data-part='tabs'] > [role='tablist'] [data-tentative] > [data-part='title'] {
         font-style: italic;
+    }
+
+    [data-kit='tabs'] > [data-part='tabs'] > [role='tablist'] > [role='tab']:not([aria-selected='true']) [data-empty] {
+        color: var(--st-muted);
     }
 
     [data-kit='tabs'] > [data-part='tabs'] > [role='tablist'] [data-part='pinned'] {

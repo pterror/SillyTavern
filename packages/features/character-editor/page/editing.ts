@@ -1,9 +1,9 @@
 import type { UndoScopes } from '@st/kit';
 import type { AppClient } from '@st/page/app';
+import type { HeldEdit } from '@st/page/held-edit';
 import type { FieldWriter } from '@st/page/shared-document';
 import type { Text } from '@st/protocol/text';
 import type { Part } from '../protocol.ts';
-import type { NameEdit } from './name-edit.ts';
 import type { Ports } from './ports.ts';
 
 // What the parts of one editor share. `client`: the tab's, its sends tracked so creating waits for them. `scopes`:
@@ -18,7 +18,7 @@ export type Editing = {
     readonly page: string;
     readonly scopes: UndoScopes<Part>;
     readonly touched: (part: Part) => void;
-    readonly name: NameEdit;
+    readonly name: HeldEdit;
     readonly writers: Map<Part, FieldWriter>;
     readonly canceled: (outcome: unknown) => void;
     readonly undo: () => void;

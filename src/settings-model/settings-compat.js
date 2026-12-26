@@ -103,6 +103,7 @@ export const REMOVED_SETTING_PATHS = Object.freeze([
     'power_user.instruct.extensions', 'power_user.context.extensions', 'power_user.sysprompt.extensions',
     'power_user.reasoning.extensions', 'oai_settings.extensions', 'textgenerationwebui_settings.extensions',
     'kai_settings.extensions', 'nai_settings.extensions', 'oai_settings.api_url_scale', 'currentVersion',
+    'active_character', 'active_group',
     'background.animated', 'background.color', 'background.file', 'background.folders', 'background.thumbnail',
     'background.title', 'power_user.collapse_newlines', 'power_user.trim_spaces',
     'power_user.sort_field', 'power_user.sort_order', 'power_user.sort_rule', 'power_user.charGalleryGrid',

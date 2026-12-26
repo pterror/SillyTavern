@@ -6,7 +6,6 @@ import {
     Deck,
     Dialog,
     Edit,
-    Field,
     Note,
     NumberField,
     Row,
@@ -278,15 +277,15 @@ export function Greetings(props: {
                         disabled={alone()}
                         onPress={() => pageTo(draft() ? list().length - 1 : position() - 1)}
                     />
-                    <Field label={text`Greeting number`}>
-                        <NumberField
-                            value={position() + 1}
-                            min={1}
-                            max={Math.max(1, total())}
-                            step={1}
-                            onChange={(next) => (next >= 1 && next <= list().length ? pageTo(next - 1) : undefined)}
-                        />
-                    </Field>
+                    <NumberField
+                        label={text`Greeting number`}
+                        fits
+                        value={position() + 1}
+                        min={1}
+                        max={Math.max(1, total())}
+                        step={1}
+                        onChange={(next) => (next >= 1 && next <= list().length ? pageTo(next - 1) : undefined)}
+                    />
                     <Note text={text`of ${total()}`} />
                     <Button
                         label={text`Next greeting`}

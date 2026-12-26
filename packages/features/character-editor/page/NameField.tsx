@@ -2,10 +2,10 @@
 import { Edit, Field, TextField } from '@st/kit';
 import { text } from '@st/protocol/text';
 import type { Text } from '@st/protocol/text';
-import type { NameEdit } from './name-edit.ts';
+import type { HeldEdit } from '@st/page/held-edit';
 
 /** The character's name, changed once its editing is done. */
-export function NameField(props: { name: NameEdit; placeholder?: Text }) {
+export function NameField(props: { name: HeldEdit; placeholder?: Text }) {
     return (
         <Field label={text`Name`}>
             <Edit of={props.name.edit} line>

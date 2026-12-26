@@ -42,11 +42,11 @@ import type {
     TabView,
     TextField,
 } from '../protocol.ts';
+import { heldEdit } from '@st/page/held-edit';
 import { fieldWriter } from '@st/page/shared-document';
 import type { FieldWriter } from '@st/page/shared-document';
 
 import type { Editing } from './editing.ts';
-import { nameEdit } from './name-edit.ts';
 import { Greetings } from './Greetings.tsx';
 import { Actions, Header } from './Header.tsx';
 import { NoteDepth, Original, Talkativeness } from './Values.tsx';
@@ -228,15 +228,19 @@ function Editor(props: { character: string; ports: Ports; tags: TagsComponents }
     };
     const writers = new Map<Part, FieldWriter>();
     const nameNow = () => card()?.card?.name ?? '';
-    const naming = nameEdit({
-        client,
-        name: nameNow,
-        rename: async (next) => {
+    const naming = heldEdit({
+        stored: nameNow,
+        save: async (next) => {
             if (isNew) await setParts(client, { name: next });
             else if (next.trim() !== '' && next.trim() !== nameNow())
                 await props.ports.actions.rename(props.character, next.trim());
         },
         failed,
+        kept: () => edits()?.typedName,
+        keep: async (typed) => {
+            const result = await client.send('characterEditor.typeName', { name: typed });
+            if (!result.ok) failed(text`Not saved: ${result.error as Data}`);
+        },
     });
     const nameEditing: TextEdit = {
         ...naming.edit,
@@ -430,6 +434,8 @@ function Editor(props: { character: string; ports: Ports; tags: TagsComponents }
         return named === undefined || named === '' ? text`New character` : text`${named}`;
     };
 
+    const isEmpty = ({ field }: TabSpec) =>
+        field === null ? greetings()?.greetings?.list.length === 0 : card()?.card?.text[field] === '';
     const panel = (id: string) => {
         const each = TABS.find((spec) => spec.tab === id);
         if (each === undefined) return null;
@@ -523,7 +529,7 @@ function Editor(props: { character: string; ports: Ports; tags: TagsComponents }
             <WorldLink lorebooks={lorebooks} />
             <Tabs
                 label={text`Fields`}
-                tabs={TABS.map(({ tab: id, label }) => ({ id, label }))}
+                tabs={TABS.map((each) => ({ id: each.tab, label: each.label, empty: isEmpty(each) }))}
                 selected={shown()}
                 onSelect={(value) => void choose(value)}
                 panel={panel}

@@ -864,9 +864,6 @@ async function runSettingsSave({ full }) {
 function settingsPayload() {
     return {
         firstRun: firstRun,
-        // Unused, but a full save clears stored settings that the payload lacks.
-        active_character: settings?.active_character,
-        active_group: settings?.active_group,
         amount_gen: amount_gen,
         max_context: max_context,
         main_api: main_api,
