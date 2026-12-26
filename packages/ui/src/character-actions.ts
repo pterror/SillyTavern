@@ -55,7 +55,7 @@ export function characterActions(
             label: text`Import messages with this character…`,
             icon: 'page',
             several: false,
-            run: ([character], how) => opening.importMessages({ character: character! }, how),
+            run: ([character], how) => opening.importMessages(character!, how),
         },
         {
             id: 'character.delete',

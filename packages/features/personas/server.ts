@@ -1,10 +1,15 @@
 import { actions, IN_USE_VIEW, VIEW } from './protocol.ts';
-import type { Backup, InUseView, Persona, PersonasView, Restored, SortOrder } from './protocol.ts';
+import type { Backup, InUseView, Persona, PersonasView, Position, Restored, Role, SortOrder } from './protocol.ts';
 import { defineFeature } from '@st/server-ui';
 import type { ActionContext, ActionResult, User, ViewContext } from '@st/server-ui';
 
 // Settings level range, broadest first, using the settings feature's level names.
 export type Range = { from: string; to: string };
+
+// What is written on a character's card.
+export type CardChange = { name?: string | undefined; title?: string | undefined; description?: string | undefined };
+// What a character states about where its description goes.
+export type Place = { position?: Position | undefined; depth?: number | undefined; role?: Role | undefined };
 
 export type Ports = {
     // Whom the user plays in the tab, with the level that says so (`FROM_MESSAGE`: none does, a message of theirs does).
@@ -20,6 +25,12 @@ export type Ports = {
     };
     // Name of a character in the library, whichever list it is in; null if it is gone.
     nameOf(user: User, character: string): Promise<string | null>;
+    // False if the character is gone.
+    change(context: ActionContext, character: string, change: CardChange): Promise<boolean>;
+    // Returns a refusal reason, or null on success.
+    place(context: ActionContext, character: string, place: Place): Promise<string | null>;
+    // Makes a character without a picture in the Personas list; returns its id.
+    make(user: User, name: string): Promise<string>;
     // The Personas list, A to Z.
     list(user: User): Promise<Persona[]>;
     // The `persona/sort_order` setting as resolved for the tab.
@@ -36,6 +47,7 @@ export type Ports = {
 };
 
 const USER_RANGE: Range = { from: 'default', to: 'user' };
+const GONE = { rejected: 'That character is gone.' };
 
 export function personasFeature(ports: Ports) {
     const readInUse = async (context: ViewContext): Promise<InUseView> => {
@@ -70,15 +82,26 @@ export function personasFeature(ports: Ports) {
 
     const feature = defineFeature({
         schemas: actions,
-        saves: { 'personas.restore': 'files' },
+        saves: { 'personas.change': 'steps', 'personas.nameUser': 'steps', 'personas.restore': 'files' },
         views: { [IN_USE_VIEW]: readInUse, [VIEW]: readList },
         followChat: [IN_USE_VIEW],
         actions: {
             'personas.use': async (context, { character }) =>
-                (await ports.nameOf(context.user, character)) === null
-                    ? { rejected: 'That character is gone.' }
-                    : state(context, character),
+                (await ports.nameOf(context.user, character)) === null ? GONE : state(context, character),
             'personas.unset': async (context) => state(context, undefined),
+            'personas.change': async (context, { character, position, depth, role, ...card }) => {
+                if ((await ports.nameOf(context.user, character)) === null) return GONE;
+                if (Object.keys(card).length > 0 && !(await ports.change(context, character, card))) return GONE;
+                const isPlaced = position !== undefined || depth !== undefined || role !== undefined;
+                const refused = isPlaced ? await ports.place(context, character, { position, depth, role }) : null;
+                return refused === null ? { changed: [VIEW] } : { rejected: refused };
+            },
+            'personas.nameUser': async (context, { name }) => {
+                const { character, missing } = await readInUse(context);
+                if (character !== null && !missing)
+                    return (await ports.change(context, character, { name })) ? changed : GONE;
+                return state(context, await ports.make(context.user, name));
+            },
             'personas.backup': async (context) => {
                 const played = await ports.inUse.read(context, USER_RANGE);
                 const day = new Date().toISOString().slice(0, 10).replaceAll('-', '');

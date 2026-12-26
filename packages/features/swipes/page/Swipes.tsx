@@ -50,7 +50,6 @@ import type {
 } from '../protocol.ts';
 
 export type OldPage = {
-    tokenizer(): Record<string, unknown> | null;
     /** Why the chat can't show another swipe of message `mesId` now, or null. */
     cantGo(mesId: number): Text | null;
     /** `to`: message to show by node id, or by `card` for a card greeting no stored opening holds. */
@@ -58,7 +57,6 @@ export type OldPage = {
     remove(mesId: number, index: number, nodeId: string): Promise<void>;
     confirmRemove(): boolean;
     copy(text: string): Promise<void>;
-    greetingsChanged(card: CardView, outcome: unknown): void;
     reordered(mesId: number, current: number): void;
 };
 
@@ -140,7 +138,6 @@ function List(props: {
     const target = props.openedList.target;
     const key = keyOf(target);
     const greetingsList = 'greetings' in target;
-    const valuesCard = 'greetings' in target ? target.greetings : null;
     const mesId = props.openedList.mesId;
 
     const isOurs = (list: ListView | undefined) => !!list?.target && keyOf(list.target) === key;
@@ -168,7 +165,7 @@ function List(props: {
 
     const [opened, setOpened] = createSignal(false);
     const open = () =>
-        void props.client.send('swipes.open', { target, tokenizer: props.old.tokenizer() }).then(() => {
+        void props.client.send('swipes.open', { target }).then(() => {
             if (active) setOpened(true);
         });
     open();
@@ -260,27 +257,9 @@ function List(props: {
     const goLabel = greetingsList ? text`Show in the tab` : text`Switch`;
     const goSelected = () => go(selected() === null ? undefined : itemAt(selected()!));
 
-    // Old code keeps each card's greetings too: it hears every change the list sees, by whomever (an op's outcome
-    // also carries the chat's first message, so `greeting` tells it again with that).
-    const cardsSeen = new Map<string, string>();
-    createEffect(
-        () =>
-            (list()?.cards ?? []).map(
-                (card) => [card, JSON.stringify([card.ids, card.greetings, card.defaultPosition])] as const,
-            ),
-        (cards) => {
-            for (const [card, now] of cards) {
-                const was = cardsSeen.get(card.character);
-                cardsSeen.set(card.character, now);
-                if (was !== undefined && was !== now) props.old.greetingsChanged(card, null);
-            }
-        },
-    );
     const greeting = async (op: GreetingOp) => {
         const result = await props.client.send('swipes.greeting', op);
         if (!result.ok) throw text`${result.error as Data}`;
-        const card = cardOf(op.character);
-        if (card) props.old.greetingsChanged(card, result.outcome);
     };
     const setDefault = (item: Item) => {
         const { character, id, hash } = item.card!;
@@ -626,7 +605,7 @@ function List(props: {
                     fallback={
                         <UserText
                             source={item.text as Data}
-                            voice={swipeVoice(item, valuesCard)}
+                            voice={swipeVoice(item)}
                             marks={marks()}
                             onPress={isCardRow(item) ? (at) => edit(item, at) : undefined}
                         />

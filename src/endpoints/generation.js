@@ -1,4 +1,5 @@
 import express from 'express';
+import { Refused } from '@st/server-ui';
 import { requireSessionHeader } from '../request-session.js';
 import { promptFailure } from '../damaged.js';
 import { unstoredReply } from '../assistant-reply-persist.js';
@@ -39,34 +40,55 @@ const GENERATORS = Object.freeze({
 
 export const router = express.Router();
 
+class NoTarget extends Refused {
+    /**
+     * @param {number} status
+     * @param {string} message
+     */
+    constructor(status, message) {
+        super(message);
+        this.status = status;
+    }
+}
+
 /**
  * What a generation uses, by the settings that apply to it.
  * @param {import('express').Request} request
- * @param {import('express').Response} response
  * @param {{ needsChat?: boolean }} [options] false for a reply to given text, where the chat and the speaker only supply
  *   names and settings
- * @returns {Promise<{ chat: import('../chat-request.js').ChatContext | null, context: import('../settings-reads.js').SettingsContext, api: keyof typeof GENERATORS }|null>}
- *   null after an error response was sent
+ * @returns {Promise<{ chat: import('../chat-request.js').ChatContext | null, context: import('../settings-reads.js').SettingsContext, api: keyof typeof GENERATORS }>}
+ * @throws {NoTarget}
  */
-async function generationTarget(request, response, { needsChat = true } = {}) {
+async function targetOf(request, { needsChat = true } = {}) {
     const { history, node_id: nodeId } = request.body;
     const speaker = idIn(request.body.speaker);
     const chat = await chatContext(request, history);
-    if (!chat && (needsChat || history !== undefined)) {
-        response.status(404).send({ error: { message: 'Chat not found.' } });
-        return null;
-    }
+    if (!chat && (needsChat || history !== undefined)) throw new NoTarget(404, 'Chat not found.');
     const point = chat ? await pointOfReply(chat, { nodeId }) : undefined;
     const context = chat && speaker === null
         ? await chatSettings(chat, point)
         : await settingsContextOf(request.user.directories, { character: speaker, point, request });
     const api = apiOf(await reachedConnectionFor(request.user.directories, context));
-    if (api === undefined || !Object.hasOwn(GENERATORS, api)) {
-        response.status(400).send({ error: { message: 'No API selected. Choose one in API Connections.' } });
+    if (api === undefined || !Object.hasOwn(GENERATORS, api)) throw new NoTarget(400, 'No API selected. Choose one in API Connections.');
+    return { chat, context, api };
+}
+
+/**
+ * @param {import('express').Request} request
+ * @param {import('express').Response} response
+ * @param {{ needsChat?: boolean }} [options]
+ * @returns {Promise<Awaited<ReturnType<typeof targetOf>> | null>} null after an error response was sent
+ */
+async function generationTarget(request, response, options) {
+    try {
+        const target = await targetOf(request, options);
+        response.setHeader('X-ST-Connection', target.api);
+        return target;
+    } catch (error) {
+        if (!(error instanceof NoTarget)) throw error;
+        response.status(error.status).send({ error: { message: error.message } });
         return null;
     }
-    response.setHeader('X-ST-Connection', api);
-    return { chat, context, api };
 }
 
 const applyCarriedSettings = carriedSettings('nothing was generated');
@@ -84,14 +106,19 @@ router.post('/generate', requireSessionHeader, applyCarriedSettings, async funct
     turn?.response.answer(response);
 });
 
-router.post('/prompt', requireSessionHeader, applyCarriedSettings, async function (request, response) {
+/**
+ * The prompt a reply would get now.
+ * @param {import('express').Request} request
+ * @returns {Promise<import('../prompt-itemization.js').PromptItemization>}
+ * @throws {Refused}
+ */
+export async function promptNow(request) {
     if (idIn(request.body.speaker) === null) {
         const asked = await chatContext(request, request.body.history);
         const speaker = asked && await likelySpeaker(asked, request.body);
         if (speaker != null) request.body.speaker = String(speaker);
     }
-    const target = await generationTarget(request, response);
-    if (!target) return;
+    const target = await targetOf(request);
     const { api } = target;
     const chat = /** @type {import('../chat-request.js').ChatContext} */ (target.chat);
     const directories = request.user.directories;
@@ -99,16 +126,12 @@ router.post('/prompt', requireSessionHeader, applyCarriedSettings, async functio
         const built = await PROMPT_BUILDERS[api](directories, { ...await promptAsked(request, chat, { message: await messageAsked(chat, request.body) }), dryRun: true });
         const itemization = await built.itemize();
         writeBack(directories, built.tokenCountRows).catch(error => console.error('Failed to store token counts:', error));
-        return response.send({
-            connection: api,
-            prompt: built.prompt,
-            itemization,
-        });
+        return itemization;
     } catch (error) {
         console.error('Could not build the prompt:', error);
-        return response.status(400).send({ error: { message: await promptFailure(directories, error, 'Could not build the prompt') } });
+        throw new Refused(await promptFailure(directories, error, 'Could not build the prompt'));
     }
-});
+}
 
 router.get('/generate/resume/:id', handleGenerationResume);
 

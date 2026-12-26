@@ -116,7 +116,7 @@
 }
 
 /* .focused: the last-used group, whose tab is the window's active tab. */
-.layout-grid:has(> .layout-cell + .layout-cell) .layout-group.focused > [data-kit='tabs'] > [data-part='tabs'] > [role='tablist'] {
+.layout-grid.several .layout-group.focused > [data-kit='tabs'] > [data-part='tabs'] > [role='tablist'] {
     box-shadow: inset 0 2px 0 var(--SmartThemeQuoteColor);
 }
 

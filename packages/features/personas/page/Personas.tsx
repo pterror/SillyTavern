@@ -55,11 +55,10 @@ export type CharacterPorts = {
 };
 
 /**
- * Services from the rest of the app. `post`: a route. `create`: makes a character in the Personas list. `countTokens`:
+ * Services from the rest of the app. `create`: makes a character in the Personas list. `countTokens`:
  * the text's token count with the connection's tokenizer, or null if it can't be counted.
  */
 export type OldPage = {
-    post(path: string, body: unknown): Promise<{ ok: true; value: unknown } | { ok: false; error: string }>;
     create(name: string, image: Upload | null): Promise<{ character: string } | { error: string }>;
     countTokens(text: string): Promise<number | null>;
 };
@@ -286,7 +285,10 @@ export function Personas(props: PersonasProps) {
                                     persona={persona()}
                                     isPlayed={inUse()?.character === persona().character && inUse()?.atTop === true}
                                     onUse={() => send('personas.use', { character: persona().character })}
-                                    old={props.old}
+                                    onChange={(change) =>
+                                        send('personas.change', { character: persona().character, ...change })
+                                    }
+                                    countTokens={(counted) => props.old.countTokens(counted)}
                                     characters={props.characters}
                                     worlds={props.worlds}
                                     openWorld={props.openWorld}
@@ -356,29 +358,19 @@ function Editor(props: {
     // At the top of the tab's level range.
     isPlayed: boolean;
     onUse: () => Promise<unknown>;
-    old: OldPage;
+    onChange: (change: Omit<Payload<Actions, 'personas.change'>, 'character'>) => Promise<unknown>;
+    countTokens: OldPage['countTokens'];
     characters: CharacterPorts;
     worlds: () => readonly Data[];
     openWorld: (world: string) => void;
 }) {
     const persona = () => props.persona;
-    const write = (fields: object) =>
-        done(props.old.post('/api/characters/merge-attributes', { character: persona().character, ...fields }));
-    const state = (name: string, value: unknown) =>
-        done(
-            props.old.post('/api/settings/state', {
-                name: `persona/${name}`,
-                value,
-                level: 'character',
-                character: persona().character,
-            }),
-        );
     const [tokens, setTokens] = createSignal<number | null>(null);
     createEffect(
         () => persona().description,
         (description) => {
             let current = true;
-            void props.old.countTokens(description).then((count) => {
+            void props.countTokens(description).then((count) => {
                 if (current) setTokens(count);
             });
             return () => {
@@ -416,9 +408,7 @@ function Editor(props: {
                     <Field label={text`Title`} help={text`Shown beside the name; display only.`}>
                         <TextField
                             value={persona().title}
-                            onChange={(title) =>
-                                title === persona().title ? undefined : write({ data: { extensions: { title } } })
-                            }
+                            onChange={(title) => (title === persona().title ? undefined : props.onChange({ title }))}
                         />
                     </Field>
                     <Row>
@@ -451,9 +441,7 @@ function Editor(props: {
                     syntax="prompt"
                     placeholder={text`Example: [{{user}} is a 28-year-old Romanian cat girl.]`}
                     onChange={(description) =>
-                        description === persona().description
-                            ? undefined
-                            : write({ description, data: { description } })
+                        description === persona().description ? undefined : props.onChange({ description })
                     }
                 />
             </Field>
@@ -462,7 +450,7 @@ function Editor(props: {
                 <Select
                     value={persona().position}
                     options={POSITION_OPTIONS}
-                    onChange={(position) => state('description_position', position)}
+                    onChange={(position) => props.onChange({ position: position as Position })}
                 />
             </Field>
             <Show when={persona().position === 'chat'}>
@@ -473,14 +461,14 @@ function Editor(props: {
                             min={0}
                             max={9999}
                             step={1}
-                            onChange={(depth) => state('description_depth', depth)}
+                            onChange={(depth) => props.onChange({ depth })}
                         />
                     </Field>
                     <Field label={text`Role`}>
                         <Select
                             value={persona().role}
                             options={ROLE_OPTIONS}
-                            onChange={(role) => state('description_role', role)}
+                            onChange={(role) => props.onChange({ role: role as Role })}
                         />
                     </Field>
                 </Row>

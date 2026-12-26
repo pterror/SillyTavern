@@ -85,7 +85,13 @@ export function unstoredReply(finish) {
     return { store: false, finish };
 }
 
-/** @typedef {{store: false, finish: import('./reply-reasoning.js').ReasoningFormat, replyStream?: object}} UnstoredReplyPending */
+/**
+ * @param {UnstoredReplyPending} pending
+ * @returns {string} what the model wrote, also when it was stopped
+ */
+export const unstoredText = pending => (pending.finished ?? finishUnstoredReply(pending, pending.replyStream?.text ?? '')).mes;
+
+/** @typedef {{store: false, finish: import('./reply-reasoning.js').ReasoningFormat, replyStream?: { text: string }, finished?: UnstoredReply}} UnstoredReplyPending */
 /** @typedef {{mes: string, extra: Record<string, any>}} UnstoredReply */
 
 /**
@@ -120,7 +126,10 @@ export function isStoredReply(pending) {
  * @returns {Promise<StoredReply|UnstoredReply|null>}
  */
 export function persistAssistantReply(pending, generatedText, completion = {}) {
-    if (isUnstoredReply(pending)) return Promise.resolve(finishUnstoredReply(pending, generatedText));
+    if (isUnstoredReply(pending)) {
+        pending.finished = finishUnstoredReply(pending, generatedText);
+        return Promise.resolve(pending.finished);
+    }
     return trackGenerationPersist(pending?.generationStop, () => persistUnlessDiscarded(pending, generatedText, completion));
 }
 

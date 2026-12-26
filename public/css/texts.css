@@ -1,0 +1,65 @@
+.chat-name {
+    cursor: pointer;
+}
+
+/* An image over the whole page (packages/features/texts/page/enlarged.ts). */
+.enlarged {
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+}
+
+.enlarged[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+.enlarged::backdrop {
+    background: rgb(0 0 0 / 0.7);
+}
+
+.enlarged-frame {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+    overflow: auto;
+}
+
+.enlarged-frame img {
+    margin: auto;
+    max-width: 100%;
+    max-height: 100%;
+    cursor: zoom-in;
+    transition: transform var(--animation-duration) ease-in-out;
+}
+
+.enlarged-whole img {
+    max-width: none;
+    max-height: none;
+    cursor: zoom-out;
+}
+
+.enlarged-controls {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    display: flex;
+    gap: 10px;
+    padding: 4px 8px;
+    border-radius: 10px;
+    background: rgb(0 0 0 / 0.6);
+}
+
+.enlarged p {
+    margin: 0;
+    padding: 0.5em 1em;
+    max-height: 25dvh;
+    overflow: auto;
+    text-align: center;
+    background: rgb(0 0 0 / 0.6);
+}

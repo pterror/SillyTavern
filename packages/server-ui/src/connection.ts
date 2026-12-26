@@ -50,7 +50,8 @@ const SILENT_AFTER_MS = 45_000;
 const ALLOWED_EVERY_MS = 15_000;
 // How long a window whose page lost its connection is kept.
 const KEPT_MS = 120_000;
-// How much of what isn't a view may wait for a page. Views aren't read while it is slow or away, so they don't pile up.
+// How much of what isn't a view or a query's answer may wait for a page. Views aren't read while it is slow or away, so
+// they don't pile up; a query's answer can be big, and the page waits for it.
 const MAX_WAITING_BYTES = 1024 * 1024;
 const MAX_MESSAGE_BYTES = 500 * 1024 * 1024;
 
@@ -215,8 +216,8 @@ export function createConnections({ open, uploads }: ConnectionsOptions): Connec
             state.ended = true;
             if (window) refuse(window, code);
         };
-        const push = (message: object, lane: 'answers' | 'notices', confirmed?: () => void) => {
-            if (link.keptBytes('answers') + link.keptBytes('notices') > MAX_WAITING_BYTES) {
+        const push = (message: object, lane: 'answers' | 'notices' | 'queries', confirmed?: () => void) => {
+            if (lane !== 'queries' && link.keptBytes('answers') + link.keptBytes('notices') > MAX_WAITING_BYTES) {
                 console.warn('[ui] a page is too far behind; it starts over');
                 end(CLOSE.slow);
                 return;
@@ -247,9 +248,13 @@ export function createConnections({ open, uploads }: ConnectionsOptions): Connec
                 return problem('internal');
             });
             if (!answer) return;
-            push({ type: 'answer', id, answer } satisfies AnswerMessage, 'answers', () => {
-                here.opened.connection.confirmed(id);
-            });
+            const { connection } = here.opened;
+            const told = { type: 'answer', id, answer } satisfies AnswerMessage;
+            if (connection.isQuery(type)) push(told, 'queries');
+            else
+                push(told, 'answers', () => {
+                    connection.confirmed(id);
+                });
         };
         const link = new Link({
             maxMessageBytes: MAX_MESSAGE_BYTES,

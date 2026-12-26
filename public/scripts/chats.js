@@ -3,111 +3,11 @@ import { openExpandedText } from './text-box-editor.js';
 import { initImageLightbox, onLightboxImageClick } from './image-lightbox.js';
 import { getRequestHeaders } from './request-headers.js';
 import { charactersStore } from './character-store.js';
-import { alwaysAllowsCardStyles, externalMediaForbidden, mediaVolume } from './power-user.js';
-import { viewState } from './view-state.js';
-import {
-    copyText,
-    extractTextFromHTML,
-    extractTextFromMarkdown,
-    extractTextFromPDF,
-    extractTextFromEpub,
-    getBase64Async,
-    getStringHash,
-    humanFileSize,
-    saveBase64AsFile,
-    getFileExtension,
-    convertTextToBase64,
-} from './utils.js';
+import { alwaysAllowsCardStyles } from './power-user.js';
+import { copyText } from './utils.js';
 import { POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
 import { renderTemplateAsync } from './templates.js';
 import { t } from './i18n.js';
-import { accountStorage } from './util/AccountStorage.js';
-import { MEDIA_SOURCE, MEDIA_TYPE } from './constants.js';
-
-/**
- * @typedef {Object} FileAttachment
- * @property {string} url File URL
- * @property {number} size File size
- * @property {string} name File name
- * @property {number} created Timestamp
- * @property {string} [text] File text
- */
-
-/**
- * @typedef {function} ConverterFunction
- * @param {File} file File object
- * @returns {Promise<string>} Converted file text
- */
-
-const fileSizeLimit = 1024 * 1024 * 350; // 350 MB
-
-/** @type {Record<string, ConverterFunction>} */
-const converters = {
-    'application/pdf': extractTextFromPDF,
-    'text/html': extractTextFromHTML,
-    'text/markdown': extractTextFromMarkdown,
-    'application/epub+zip': extractTextFromEpub,
-};
-
-function findConverterKey(type) {
-    return Object.keys(converters).find((key) => {
-        if (type === key) {
-            return true;
-        }
-
-        if (key.endsWith('*')) {
-            return type.startsWith(key.substring(0, key.length - 1));
-        }
-
-        return false;
-    });
-}
-
-function isConvertible(type) {
-    return Boolean(findConverterKey(type));
-}
-
-function getConverter(type) {
-    const key = findConverterKey(type);
-    return key && converters[key];
-}
-
-/**
- * Stores a file to be attached to a message: a picture, video or sound as it is, anything else as its text.
- * @param {File} file
- * @param {string} [folder] of the user's images, for media
- * @returns {Promise<{ list: 'media', entry: MediaAttachment } | { list: 'files', entry: FileAttachment }>} what
- *   `extra[list]` gets; rejects with an Error for the user
- */
-export async function storeAttachment(file, folder) {
-    const name = `${Date.now()}_${getStringHash(file.name)}`;
-    const base64 = async () => (await getBase64Async(file)).split(',')[1];
-    const type = MEDIA_TYPE.getFromMime(file.type);
-    if (type) {
-        const url = await saveBase64AsFile(await base64(), folder, name, getFileExtension(file));
-        return { list: 'media', entry: { url, type, title: file.name, source: MEDIA_SOURCE.UPLOAD } };
-    }
-    const convert = getConverter(file.type);
-    const response = await fetch('/api/files/upload', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ name: `${name}.txt`, data: convert ? convertTextToBase64(await convert(file)) : await base64() }),
-    });
-    if (!response.ok) throw new Error(await response.text());
-    const { path: url } = await response.json();
-    return { list: 'files', entry: { url, size: file.size, name: file.name, created: Date.now() } };
-}
-
-/**
- * @param {File} file
- * @returns {Promise<string | null>} why it can't be attached
- */
-export async function attachmentRefusal(file) {
-    if (/^(image|video|audio)\//.test(file.type)) return null;
-    if (file.size > fileSizeLimit) return t`File is too big. Maximum size is ${humanFileSize(fileSizeLimit)}.`;
-    const isBinary = /^[\x00-\x08\x0E-\x1F\x7F-\xFF]*$/.test(await file.text());
-    return isBinary && !isConvertible(file.type) ? t`Binary files are not supported. Select a text file or image.` : null;
-}
 
 class StylesPreference {
     /**
@@ -211,28 +111,6 @@ export async function openGlobalStylesPreferenceDialog(id) {
     template.find(currentPreferenceRadio).prop('checked', true);
 
     await callGenericPopup(template, POPUP_TYPE.TEXT, '', { wide: false, large: false });
-}
-
-const MEDIA_ALLOWED_FOR = 'external_media_allowed_overrides';
-const MEDIA_FORBIDDEN_FOR = 'external_media_forbidden_overrides';
-
-/**
- * @param {string} name
- * @returns {string[]} character avatars and group ids
- */
-function entityList(name) {
-    const list = viewState(name, []);
-    return Array.isArray(list) ? list.map(String) : [];
-}
-
-/**
- * @param {string} id character avatar or group id
- * @returns {'allow' | 'forbid' | 'global'}
- */
-function mediaPreferenceOf(id) {
-    if (entityList(MEDIA_ALLOWED_FOR).includes(id)) return 'allow';
-    if (entityList(MEDIA_FORBIDDEN_FOR).includes(id)) return 'forbid';
-    return 'global';
 }
 
 /** @param {HTMLElement} element */
@@ -355,17 +233,6 @@ function showMediaLightbox(url, title = '', isVideo = false) {
     return mediaElement;
 }
 
-export function initMessageMediaVolume() {
-    const startAtUserVolume = (/** @type {Event} */ event) => {
-        const media = event.target;
-        if (!(media instanceof HTMLMediaElement) || media.dataset.userVolume !== undefined) return;
-        if (!media.closest('.mes_text, .mes_reasoning, .field_preview, .cm-editor, .image_lightbox')) return;
-        media.dataset.userVolume = '';
-        media.volume = mediaVolume();
-    };
-    for (const type of ['loadstart', 'loadedmetadata', 'play']) document.addEventListener(type, startAtUserVolume, true);
-}
-
 export function addDOMPurifyHooks() {
     DOMPurify.addHook('afterSanitizeAttributes', function (node) {
         if ('target' in node) {
@@ -373,33 +240,6 @@ export function addDOMPurifyHooks() {
             node.setAttribute('rel', 'noopener');
         }
     });
-}
-
-/**
- * @param {readonly string[]} avatars of the characters present; one who forbids media outweighs one who allows it
- */
-export function isExternalMediaAllowedWith(avatars) {
-    const preferences = avatars.map(mediaPreferenceOf);
-    if (preferences.includes('forbid')) return false;
-    return preferences.includes('allow') || !externalMediaForbidden();
-}
-
-/**
- * Shows a one-time toast that external media was blocked.
- */
-export function warnExternalMediaBlocked() {
-    const warningShownKey = 'mediaWarningShown:null';
-    if (accountStorage.getItem(warningShownKey) !== null) return;
-    const warningToast = toastr.warning(
-        t`Use the 'Ext. Media' button to allow it. Click on this message to dismiss.`,
-        t`External media has been blocked`,
-        {
-            timeOut: 0,
-            preventDuplicates: true,
-            onclick: () => toastr.clear(warningToast),
-        },
-    );
-    accountStorage.setItem(warningShownKey, 'true');
 }
 
 export function initChatUtilities() {

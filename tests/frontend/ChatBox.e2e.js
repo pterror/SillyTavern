@@ -83,8 +83,11 @@ for (const where of Object.keys(EDITORS)) {
             await page.evaluate(async () => (await import('/scripts/view-state.js')).setViewState('enable_md_hotkeys', true));
             await page.keyboard.type('loud');
             await page.keyboard.press('Control+a');
-            await page.keyboard.press('Control+e');
-            await expect.poll(() => editorSource(editor)).toBe('`loud`');
+            // The keys count once the server told the page of the setting.
+            await expect(async () => {
+                await page.keyboard.press('Control+e');
+                expect(await editorSource(editor)).toBe('`loud`');
+            }).toPass();
         });
 
         test('pastes as plain text; Ctrl+Alt+V switches to markdown, then HTML', async ({ page }) => {

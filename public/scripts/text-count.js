@@ -14,7 +14,7 @@ import { countOf, showsText, takeCountsOf, textCountsGeneration, watchTextCounts
  * last count marked stale. Only `draft` text gets its own count request, after typing pauses. A tokenizer change
  * recounts the text unless `recounted` is false (the caller's view carries the new count itself).
  * @param {HTMLElement} host
- * @param {{ t: import('./macro-pill.js').Translate, draft?: DraftCounting, recounted?: boolean }} options
+ * @param {{ t: (strings: TemplateStringsArray, ...values: any[]) => string, draft?: DraftCounting, recounted?: boolean }} options
  * @returns {{ show: (text: string, counted?: { text: string, count: number | null, key: string | null }) => void, stop: () => void }}
  *   `show` takes the current text and, optionally, a count the caller's view already holds
  */

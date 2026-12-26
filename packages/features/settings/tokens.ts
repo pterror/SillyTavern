@@ -1,8 +1,8 @@
 import { createEffect, createRoot, createSignal } from 'solid-js';
 import { lightnessOf } from '@st/kit/color';
 import { SURFACE, TEXT_COLOR, propertyOf } from '@st/kit/tokens';
-import { TOKENS_VIEW } from './protocol.ts';
-import type { TokensView } from './protocol.ts';
+import { APPLIED_VIEW, SETTINGS, tokenOf } from './protocol.ts';
+import type { AppliedView } from './protocol.ts';
 import type { Client } from '@st/page/client';
 
 // An element, as far as applyTokens uses it (this package's program has no DOM).
@@ -39,20 +39,28 @@ export type AppliedTokens = {
 
 /**
  * Sets on `target` (the document's root element) each custom property the token settings resolve to for `client`'s
- * tab, as TOKENS_VIEW changes; a property no longer in it is removed, so the style sheets' value shows again. Until the
+ * tab, as APPLIED_VIEW changes; a property no longer set is removed, so the style sheets' value shows again. Until the
  * view is read, nothing is set. A property being previewed shows its preview over the view until the preview ends.
  * With them it sets `color-scheme` (`schemeOf`), read from what the kit's tokens then compute to on `target`; the kit's
  * stylesheet, which registers them as colors, must be in the document.
  */
 export function applyTokens(client: Client, target: Styled, computed: Computed): AppliedTokens {
-    const view = client.view<TokensView>(TOKENS_VIEW);
+    const view = client.view<AppliedView>(APPLIED_VIEW);
+    // The view is a store reconciled in place: reading each value tracks it.
+    const tokensOf = (now: AppliedView) => {
+        const tokens: Record<string, string> = {};
+        for (const [name, value] of Object.entries(now)) {
+            const token = tokenOf(SETTINGS[name]!, value);
+            if (token !== null) tokens[token.property] = token.value;
+        }
+        return tokens;
+    };
     const [previews, setPreviews] = createSignal<Readonly<Record<string, string>>>({});
     const stop = createRoot((dispose) => {
         let set: readonly string[] = [];
-        // The view is a store reconciled in place: copying it tracks each property.
         const copied = () => {
             const now = view();
-            return now === undefined ? undefined : { ...now, ...previews() };
+            return now === undefined ? undefined : { ...tokensOf(now), ...previews() };
         };
         createEffect(copied, (tokens) => {
             if (tokens === undefined) return;
@@ -69,5 +77,5 @@ export function applyTokens(client: Client, target: Styled, computed: Computed):
         const { [property]: _, ...rest } = previews();
         setPreviews(value === null ? rest : { ...rest, [property]: value });
     };
-    return { stop, preview, value: (property) => ({ ...view(), ...previews() })[property] };
+    return { stop, preview, value: (property) => ({ ...tokensOf(view() ?? {}), ...previews() })[property] };
 }

@@ -11,6 +11,7 @@ import { chatBox } from './box.ts';
 import type { OnlyHere, Send } from './box.ts';
 import { lineChanges } from './changes.ts';
 import { messageEdits } from './edits.ts';
+import { isSameList, keyed } from './keyed.ts';
 import { chatLine } from './line.ts';
 import type { ChatPorts, PromptShown, ReplyAsked, Where } from './ports.ts';
 import { stateQuestions } from './questions.ts';
@@ -21,7 +22,10 @@ import { chatVoices } from './voices.ts';
 // The most replies whose lorebook entries are looked through for the messages selected.
 const MOST_REPLIES = 50;
 
-/** The type of a reply that is the user's next message. */
+/** What failures that concern no one row are under. */
+const WHOLE_LINE = '';
+
+/** The type of a reply that is the user's next message: it goes into the text box, not into the line. */
 const FOR_USER = 'impersonate';
 
 const refusal = (error: string): Text => text`${error as Data}`;
@@ -67,10 +71,13 @@ export function chatPage(options: {
     const replies = {
         ...all,
         /** Those of the line shown. */
-        running: createMemo(() => {
-            const shown = { at: line.at(), messages: line.messages() };
-            return all.running().filter((reply) => placeOf(shown, reply) !== null);
-        }),
+        running: createMemo(
+            () => {
+                const shown = { at: line.at(), messages: line.messages() };
+                return all.running().filter((reply) => placeOf(shown, reply) !== null);
+            },
+            { equals: isSameList },
+        ),
     };
     const [offer, setUndo] = options.undo;
     const undo = () => (offer()?.history === history ? offer() : null);
@@ -99,11 +106,34 @@ export function chatPage(options: {
             at: message,
             send: (way) => client.send('messages.edit', { history, edits: [{ message, ...patch }], ...way }),
         });
+    /**
+     * Stores each in turn. One that can't be is left out; `failed` says why, by name. `waits`: they go with what is
+     * being written.
+     */
+    const storedFiles = async (files: readonly ChosenFile[], waits: boolean) => {
+        const stored: Attached[] = [];
+        let failed: Text | null = null;
+        for (const file of files) {
+            try {
+                // oxlint-disable-next-line no-await-in-loop -- in the order chosen
+                const upload = await ports.attachable(file);
+                // oxlint-disable-next-line no-await-in-loop -- in the order chosen
+                stored.push((await done(client.send('chats.attach', { history, waits }, upload))) as Attached);
+            } catch (error) {
+                const why = text`${file.name as Data}: ${textOf(error)}`;
+                failed = failed === null ? why : text`${failed} ${why}`;
+            }
+        }
+        return { stored, failed };
+    };
+    /** Makes `next` of what is attached to a stored message all that is. */
+    const reattach = (message: Message & { message: string }, next: (now: Attached[]) => Attached[]) =>
+        change(message.message, { extra: extraOf(next(attachedTo(message.extra))) });
     const changes = lineChanges({ client, line, done, offerUndo, questions });
     const voices = chatVoices(line, options.tab, changes.loadsOutside);
 
-    // What is written for the user goes into the text box.
     const shownReplies = () => replies.running().filter(({ type }) => type !== FOR_USER);
+    const forUser = () => replies.running().filter(({ type }) => type === FOR_USER);
     /** Where the user sees what they send go. */
     const endShown = () => {
         const { reply, above, hasText } =
@@ -131,18 +161,30 @@ export function chatPage(options: {
     };
     const idOf = ({ round, turn }: { round: string; turn: number }) => `${round}/${turn}`;
     const makeRows = rowMaker();
-    const rows = createMemo((): readonly Row[] =>
-        line.isLoaded()
-            ? makeRows({
-                  at: line.at(),
-                  messages: line.messages(),
-                  isWhole: line.isWhole(),
-                  replies: shownReplies(),
-                  sending: unstored(),
-              })
-            : [],
+    const rows = createMemo(
+        (): readonly Row[] =>
+            line.isLoaded()
+                ? makeRows({
+                      at: line.at(),
+                      messages: line.messages(),
+                      isWhole: line.isWhole(),
+                      replies: shownReplies(),
+                      sending: unstored(),
+                  })
+                : [],
+        { equals: isSameList },
     );
-    const byKey = createMemo(() => new Map(rows().map((row) => [row.key, row])));
+    const keys = createMemo(() => rows().map(({ key }) => key), { equals: isSameList });
+    const byKey = keyed(() => new Map(rows().map((row) => [row.key, row])));
+    const numbers = keyed(() => new Map(line.isWhole() ? keys().map((key, at) => [key, at + 1]) : []));
+    const newest = keyed(
+        () =>
+            new Map(
+                keys()
+                    .slice(-1)
+                    .map((key) => [key, true]),
+            ),
+    );
 
     // The messages that replies this tab asked for were to replace.
     const replaced = new Set<string>();
@@ -252,18 +294,24 @@ export function chatPage(options: {
     const [focused, setFocused] = createSignal<string | null>(null);
     const [revealed, setRevealed] = createSignal<{ id: string } | { end: true } | null>(null);
     const [selected, setSelected] = createSignal<ReadonlySet<string>>(new Set<string>());
-    const [failures, setFailures] = createSignal<ReadonlyMap<string | null, Text>>(new Map());
+    const isIn = keyed(() => new Map([...selected()].map((message) => [message, true])));
+    const [failures, setFailures] = createSignal<ReadonlyMap<string, Text>>(new Map());
+    const failureOf = keyed(failures);
 
-    /** `key`: the row it concerns, or null for the whole chat. */
+    /** `key`: the row it concerns, or null for the whole line. */
     const setFailure = (key: string | null, why: Text | null) => {
         setFailures((now) => {
             const next = new Map(now);
-            if (why === null) next.delete(key);
-            else next.set(key, why);
+            if (why === null) next.delete(key ?? WHOLE_LINE);
+            else next.set(key ?? WHOLE_LINE, why);
             return next;
         });
     };
-    const selectedHere = () => line.messages().filter(({ message }) => message !== null && selected().has(message));
+    const selectedHere = createMemo(() => {
+        if (selected().size === 0) return [];
+        const ids = line.ids();
+        return line.messages().filter((_, at) => selected().has(ids[at] ?? ''));
+    });
 
     const whereAt = (last: Message | undefined): Where => {
         // The greeting shown at a start is a message once something was written under it.
@@ -275,8 +323,7 @@ export function chatPage(options: {
     const ask = (asked: Pick<ReplyAsked, 'type' | 'speaker' | 'during'>) => replies.start({ ...asked, ...where() });
 
     const [opened, setOpened] = createSignal<Opened | null>(null);
-    const [forUserFailure, setForUserFailure] = createSignal<Text | null>(null);
-    const isWriting = () => replies.running().some((reply) => reply.error === null);
+    const isWriting = createMemo(() => replies.running().some((reply) => reply.error === null));
 
     return {
         client,
@@ -284,19 +331,24 @@ export function chatPage(options: {
         line,
         voices,
         rows,
-        row: (key: string) => byKey().get(key),
+        /** Those of the rows, in their order. */
+        keys,
+        row: byKey,
+        /** A row's place in the line, from 1; null while messages above are still loading. */
+        numberOf: (key: string): number | null => numbers(key) ?? null,
+        isNewest: (key: string): boolean => newest(key) === true,
         box,
         boxFocus,
         edits,
         /** The row an action from a key or the palette is about: the one focus is in, else the newest. */
-        inUse: (): Row | null => byKey().get(focused() ?? '') ?? rows().at(-1) ?? null,
+        inUse: (): Row | null => byKey(focused() ?? '') ?? rows().at(-1) ?? null,
         setFocused,
         revealed,
         reveal(key: string) {
             setRevealed({ id: key });
         },
         changes,
-        failure: (key: string | null) => failures().get(key) ?? null,
+        failure: (key: string | null) => failureOf(key ?? WHOLE_LINE) ?? null,
         setFailure,
         /** Runs what has no control of its own to show its failure at. */
         attempt(key: string | null, run: () => PromiseLike<unknown> | void) {
@@ -309,7 +361,7 @@ export function chatPage(options: {
                 }
             })();
         },
-        isSelected: (message: string) => selected().has(message),
+        isSelected: (message: string): boolean => isIn(message) === true,
         select(message: string, isIn: boolean) {
             setSelected((now) => new Set([...[...now].filter((id) => id !== message), ...(isIn ? [message] : [])]));
         },
@@ -319,6 +371,7 @@ export function chatPage(options: {
         /** The messages selected, and the replies whose prompts may have had what they brought up. */
         selection: () => {
             const chosen = selectedHere();
+            if (chosen.length === 0) return { messages: [], replies: [] };
             const first = line.messages().indexOf(chosen[0]!);
             return {
                 messages: chosen.map(({ message }) => message!),
@@ -341,6 +394,7 @@ export function chatPage(options: {
         /** Whether a reply can be asked for in place of the last one. */
         canAskAgain: () => line.isCurrent() && !isWriting(),
         ask,
+        prompt: ports.prompt(client),
         where,
         opened,
         open(dialog: Opened) {
@@ -350,31 +404,29 @@ export function chatPage(options: {
             setOpened(null);
         },
         attached,
+        async attachTo(message: Message & { message: string }, files: readonly ChosenFile[]) {
+            const { stored, failed } = await storedFiles(files, false);
+            if (stored.length > 0) await reattach(message, (now) => [...now, ...stored]);
+            if (failed !== null) throw failed;
+        },
         /** Attaches to what is being written. */
         async attach(files: readonly ChosenFile[]) {
-            for (const file of files) {
-                // oxlint-disable-next-line no-await-in-loop -- in the order chosen
-                await done(box.changeFiles({ add: [await ports.attach(file)] }));
-            }
+            const { failed } = await storedFiles(files, true);
+            if (failed !== null) throw failed;
         },
         unattach: (one: Attached) => unattach([one]),
-        /** Makes `next` of what is attached to a stored message all that is. */
-        reattach: (message: Message & { message: string }, next: (now: Attached[]) => Attached[]) =>
-            change(message.message, { extra: extraOf(next(attachedTo(message.extra))) }),
-        isWritingForUser: () => replies.running().some(({ type }) => type === FOR_USER),
+        reattach,
+        isWritingForUser: () => forUser().some(({ error }) => error === null),
         /** Why the user's next message couldn't be written for them. */
-        forUserFailure,
-        /** Returns at once: the menu that runs it takes nothing else until then. */
-        writeForUser() {
-            setForUserFailure(null);
-            void ports
-                .writeForUser(where())
-                .then((written) => (written === '' ? null : done(box.add(written))))
-                .catch((error: unknown) => setForUserFailure(textOf(error)));
-        },
-        dropForUserFailure() {
-            setForUserFailure(null);
-        },
+        forUserFailure: (): Data | null => forUser().find(({ error }) => error !== null)?.error ?? null,
+        /** Has the model write the user's next message, which goes with what they typed. */
+        writeForUser: () => done(ask({ type: FOR_USER })),
+        dropForUserFailure: () =>
+            Promise.all(
+                forUser()
+                    .filter(({ error }) => error !== null)
+                    .map(({ id }) => done(replies.dismiss(id))),
+            ),
         /** Why what the box holds wasn't sent, until it is changed or sent. */
         heldBack: (): Text | null => {
             const held = heldBack();

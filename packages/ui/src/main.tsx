@@ -9,9 +9,8 @@ import { ExpandedText } from '@st/page/expanded-text';
 import { DialogSurface, parkTabDialogs } from '@st/page/dialog';
 import { localStorageOrNull, presetsCompat, recentStore } from '@st/presets/drawer';
 import { PagePresets, PresetList } from '@st/presets/page';
-import { iconClass, toElement, viewOf } from '@st/kit/host';
-import type { View, Where } from '@st/kit';
-import type { Kit } from '@st/kit/host';
+import { KitProvider, iconClass, toElement, viewOf } from '@st/kit/host';
+import type { View } from '@st/kit';
 import { KitRoot, editorOf, kitOf } from './kit-root.tsx';
 import { settingFinder } from './setting-finder.ts';
 import { PAGE as PRESETS_PAGE } from '@st/presets/protocol';
@@ -21,8 +20,11 @@ export type { ViewPush } from '@st/protocol';
 export { connect } from './connect.tsx';
 export type { Connected } from './connect.tsx';
 export { SERVER_OWNED } from '@st/settings/drawer';
+// For the old page's editor of macro colors.
+export { DEFAULT_MACRO_COLORS, MACRO_COLOR_SCHEMES, macroColorsOf, macroHues } from '@st/settings/macro-colors';
 export { TRIGGER_MARK_CLASS, TRIGGER_MARK_EARLIER_CLASS } from '@st/protocol/name-styles';
 import { createWindow } from '@st/page/client';
+import type { Client } from '@st/page/client';
 import { Bin } from '@st/bin/page';
 import { ERASED_VIEW, PAGE as BIN_PAGE } from '@st/bin/protocol';
 import type { ErasedView, Item as BinItem } from '@st/bin/protocol';
@@ -63,6 +65,9 @@ import { LevelSettings, NamedSetting, PageLevels, SettingsPage } from '@st/setti
 import type { Sought } from '@st/settings/page';
 import { PAGE_TAGS, TAGS, VIEW as SETTINGS_VIEW, pageIdOf, placeOfPage } from '@st/settings/protocol';
 import type { SettingsView } from '@st/settings/protocol';
+import { appliedSettings } from '@st/settings/applied';
+import type { Applied } from '@st/settings/applied';
+import type { AppliedName, AppliedSettings } from '@st/settings/applied';
 import { applyTokens } from '@st/settings/tokens';
 import { Swipes, swipesCompat } from '@st/swipes/page';
 import type { OpenedList, OldPage } from '@st/swipes/page';
@@ -75,7 +80,12 @@ import { characterLists } from './character-list.tsx';
 import { chatCommands, chatOpening, chatPages, chatPorts, quietReply } from './chats.ts';
 import type { OldChats } from './chats.ts';
 import { mountCardStyles } from './card-styles.ts';
+import { copyText } from './copy.ts';
+import { createAppearance, drawingKey } from './appearance.ts';
+import type { TextShowing } from './appearance.ts';
 import { createSeen } from './swipes-seen.ts';
+import { createTexts } from '@st/texts/page';
+import type { TextsIn } from '@st/texts/page';
 import { UsageStats } from '@st/usage-stats/page';
 import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
 import { PAGE as CHARACTERS_PAGE } from '@st/character-browser/protocol';
@@ -98,17 +108,12 @@ import { Personas, personasCompat } from '@st/personas/page';
 import type { OldPage as PersonasOldPage } from '@st/personas/page';
 import { PAGE as PERSONAS_PAGE } from '@st/personas/protocol';
 import { Worldbuilding, worldbuildingCompat } from '@st/worldbuilding/page';
-import type { OldPage as WorldbuildingOldPage } from '@st/worldbuilding/page';
+import type { TextPorts } from '@st/worldbuilding/page';
 import { PAGE as WORLDBUILDING_PAGE } from '@st/worldbuilding/protocol';
 import { render } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 
 export type StartOptions = {
-    /** Draws user text into `host` as chat draws a message, for the kit's `UserText`. */
-    userText: NonNullable<Kit['userText']>;
-    /** Draws an editor of a shared document as chat edits a message, for the kit's `UserTextEditor`. */
-    userTextEditor: NonNullable<Kit['userTextEditor']>;
-    swipes: Pick<OldPage, 'tokenizer' | 'confirmRemove' | 'greetingsChanged'>;
     chats: OldChats;
     tabs: Pick<TabsOldPage, 'shown'> & {
         // The session's tab was closed.
@@ -118,8 +123,7 @@ export type StartOptions = {
         // The field tab setting of the tab whose session is `session`.
         fieldTab(session: string): FieldTab;
     };
-    worldbuilding: Pick<WorldbuildingOldPage, 'text'>;
-    personas: Omit<PersonasOldPage, 'post'>;
+    personas: PersonasOldPage;
     containers: {
         backgroundLayer: HTMLElement;
         backgroundAnimation: HTMLElement;
@@ -209,23 +213,28 @@ export function start({ session, notices, translation, placeNotices }: Connected
     createRoot(() => {
         createEffect(acting, () => void client.sessionMoved(), { defer: true });
     });
-    const settings = client.view<SettingsView>(SETTINGS_VIEW);
-    createRoot(() => {
-        createEffect(
-            () => settings()?.values['theme/toastr_position'],
-            (place) => {
-                if (typeof place === 'string') placeNotices(place);
-            },
-        );
-    });
     // Loads the trigger-mark CSS rules every chat uses.
     client.view(RENDERED_VIEW);
     // The theme's custom properties and color scheme follow the token settings as resolved for old code's tab.
     const root = document.documentElement;
     const tokens = applyTokens(client, root, (property) => getComputedStyle(root).getPropertyValue(property));
+    const appearance = createAppearance({
+        document,
+        client,
+        tokens,
+        background: options.containers.backgroundLayer,
+        placeNotices,
+    });
     // Like the character list, images follow the animated-thumbnails setting as resolved for old code's tab.
     const backgrounds = backgroundsCompat(client);
     const commands = createCommands();
+    const settings = client.view<SettingsView>(SETTINGS_VIEW);
+    const sendsOnEnter = () => {
+        const choice = untrack(() => appearance.inWindow('send_on_enter'));
+        if (choice !== 'auto') return choice === 'enabled';
+        // Where a keyboard on the screen has no other key for a new line.
+        return !matchMedia('(pointer: coarse)').matches;
+    };
     const focusActions = createFocusActions(commands, t);
     const [soughtSetting, setSoughtSetting] = createSignal<(Sought & { session: string }) | null>(null);
     const surfaces = commandSurfaces({
@@ -244,9 +253,31 @@ export function start({ session, notices, translation, placeNotices }: Connected
         }),
     });
     const ui: Ui = { client, commands, focusActions, notices, t };
+    const texts = createTexts({
+        ui,
+        animated: backgrounds.animatedThumbnails,
+        entries: {
+            open: (book, entry) => void worldbuilding.openEntryAt(book, entry),
+            peek: (name, shown) => worldbuilding.peek(name, shown),
+            tap: (name, shown) => worldbuilding.tap(name, shown),
+            unpeek: (to) => worldbuilding.unpeek(to),
+        },
+        formatKeys: () => appearance.inWindow('enable_md_hotkeys'),
+    });
+    const textsOf = (client: Client, applied: Applied, showing: TextShowing) => ({
+        client,
+        settingOf: applied,
+        showing,
+        shownBy: () => drawingKey(applied),
+    });
+    const textsInWindow = texts.atRoot(textsOf(client, appearance.inWindow, appearance.textsInWindow));
+    /** The text ports of worldbuilding, for texts drawn where `here` is. */
+    const entryTexts =
+        (here: TextsIn): TextPorts =>
+        (overlays, label) =>
+            here.box({ reads: 'literal', overlays, label });
     const kit = kitOf(commands, translation, {
-        userText: options.userText,
-        userTextEditor: options.userTextEditor,
+        ...textsInWindow.kit,
         editKeys: focusActions.attach,
         iconsOnly: () => tokens.value('--st-icons-only') === '1',
     });
@@ -266,6 +297,12 @@ export function start({ session, notices, translation, placeNotices }: Connected
         active: () => tabs.active()?.kind === 'chat',
         openPage: tabs.openPage,
     };
+    /** A page tab's page, with texts shown as its own settings say. */
+    const InTab = (props: { page: (texts: TextsIn) => JSX.Element }) => {
+        const { client } = useTab();
+        const here = texts.at(textsOf(client, appliedSettings(client), appearance.textsIn(client)));
+        return <KitProvider value={{ ...kit, ...here.kit }}>{props.page(here)}</KitProvider>;
+    };
     const mountIn = (container: HTMLElement, surface: () => JSX.Element, tab: Tab) =>
         render(
             () => (
@@ -279,7 +316,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
         );
     const mount = (container: HTMLElement, surface: () => JSX.Element) => mountIn(container, surface, oldTab);
     // Page id -> page. Must be complete before the tabs are drawn (at the end of `start`).
-    const pages: Record<string, PageLabel & { body: () => JSX.Element }> = {};
+    const pages: Record<string, PageLabel & { body: (texts: TextsIn) => JSX.Element }> = {};
     // Opens `page` from the old page's tab and sends it `type`/`payload`. Resolves to an error message, or null.
     const showInPage = async (page: string, type: string, payload: unknown): Promise<string | null> => {
         const opened = await tabs.openPage(page);
@@ -382,7 +419,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
         return session === null ? pageWindow.home : pageWindow.client(session);
     };
     // As do the styles of those present in its chat.
-    mountCardStyles(document, activeClient, options.chats.cardStyles);
+    mountCardStyles(document, activeClient);
     mountIn(backgroundLayer, () => <BackgroundLayer element={backgroundLayer} client={activeClient} />, windowTab);
     mount(backgroundAnimation, () => <AnimationOption />);
 
@@ -462,9 +499,9 @@ export function start({ session, notices, translation, placeNotices }: Connected
         return null;
     };
     const swipesPorts = {
-        ...options.swipes,
+        confirmRemove: () => untrack(() => appearance.inWindow('confirm_message_delete')),
         async copy(copied: string) {
-            await options.chats.copy(copied);
+            await copyText(copied);
             notices.show({ tone: 'ok', text: text`Copied!` });
         },
     };
@@ -507,27 +544,27 @@ export function start({ session, notices, translation, placeNotices }: Connected
             toElement(
                 viewOf(Bin, {
                     list: async (page) => {
-                        const found = await options.chats.query('bin.list', page);
+                        const found = await client.send('bin.list', page);
                         if (!found.ok) throw new Error(found.error);
-                        return found.value as BinItem[];
+                        return found.outcome as BinItem[];
                     },
                 }),
             ),
     };
 
     const worldbuilding = worldbuildingCompat(client, tabs.openPage, {
-        text: options.worldbuilding.text,
+        text: entryTexts(textsInWindow),
         failed: notices.failed,
     });
     pages[WORLDBUILDING_PAGE.id] = {
         label: t('Worlds'),
         icon: 'worlds',
-        body: () => (
+        body: (here) => (
             <Worldbuilding
                 asked={worldbuilding.asked}
                 took={worldbuilding.took}
                 activationSettings={() => <WorldInfoSettings />}
-                text={options.worldbuilding.text}
+                text={entryTexts(here)}
             />
         ),
     };
@@ -543,7 +580,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
             const tab = useTab();
             return toElement(
                 viewOf(Personas, {
-                    old: { post: options.chats.post, ...options.personas },
+                    old: options.personas,
                     characters: {
                         rename: options.characterEditor.actions.rename,
                         duplicate: options.characterEditor.actions.duplicate,
@@ -627,7 +664,13 @@ export function start({ session, notices, translation, placeNotices }: Connected
         body: () => toElement(viewOf(Help, {})),
     };
 
-    const opening = chatOpening({ home: pageWindow.home, old: options.chats, open: tabs.open, shown });
+    const opening = chatOpening({
+        home: pageWindow.home,
+        client,
+        open: tabs.open,
+        shown,
+        failed: notices.failed,
+    });
     const deleteCharacters = characterDeletion({
         client,
         ask: askKit,
@@ -703,7 +746,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
         });
         return toElement(viewOf(Chat, { ports, attach: drawnChats.attach(id), nowhere: () => launcher(() => id) }));
     };
-    commands.register(chatCommands({ active: drawnChats.active, activeTab, old: options.chats, t }), {
+    commands.register(chatCommands({ active: drawnChats.active, activeTab, sendsOnEnter, t }), {
         capture: true,
     });
     commands.register(
@@ -789,11 +832,14 @@ export function start({ session, notices, translation, placeNotices }: Connected
                 <Layout
                     model={tabsView}
                     animated={backgrounds.animatedThumbnails}
-                    pages={Object.fromEntries(Object.entries(pages).map(([id, page]) => [id, page.body]))}
+                    pages={Object.fromEntries(
+                        Object.entries(pages).map(([id, page]) => [id, () => <InTab page={page.body} />]),
+                    )}
                     window={releasing}
                     openPage={openPage}
                     launcher={(from) => toElement(launcher(from))}
-                    chat={ChatTab}
+                    chat={() => <InTab page={() => <ChatTab />} />}
+                    drawn={appearance.dress}
                     inSight={(shown) =>
                         tabDialogs.inSight(
                             new Set(shown.flatMap((tab) => (tab.kind === 'chat' ? [tab.id, oldDialogs] : [tab.id]))),
@@ -863,7 +909,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
         },
         characterActions: characters.run,
         listCharacter,
-        personas: personasCompat(client, options.chats.post),
+        personas: personasCompat(client),
         presets,
         characterLists: { replaceFromFile: lists.replaceFromFile, replaceFromUrl: lists.replaceFromUrl },
         textBox(host: HTMLElement, initial: string, placeholder: string, old: TextBoxPorts) {
@@ -919,6 +965,13 @@ export function start({ session, notices, translation, placeNotices }: Connected
         },
         swipes: swipesCompat(setOpenedList),
         worldbuilding,
+        /** For old code's texts, which no page tab draws. */
+        texts: {
+            box: textsInWindow.box,
+            filled: textsInWindow.filled,
+            pill: texts.pill,
+            macros: texts.macros,
+        },
         help: {
             // Shows help topic `name` in the help tab. Resolves to an error message, or null.
             open: (name: string) => showInPage(HELP_PAGE.id, 'help.open', { name }),
@@ -957,6 +1010,15 @@ export function start({ session, notices, translation, placeNotices }: Connected
         settings: {
             ...settingsCompat(client),
             setSupport,
+            // What the window's settings come to over all levels, for old code that puts them into effect itself.
+            applied: <Name extends AppliedName>(name: Name): AppliedSettings[Name] =>
+                untrack(() => appearance.inWindow(name)),
+            followApplied<Name extends AppliedName>(name: Name, run: (value: AppliedSettings[Name]) => void) {
+                createRoot(() => createEffect(() => appearance.inWindow(name), run));
+            },
+            followStill(run: (still: boolean) => void) {
+                createRoot(() => createEffect(appearance.isStill, run));
+            },
         },
     };
 }

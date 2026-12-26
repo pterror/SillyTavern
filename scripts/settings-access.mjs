@@ -14,7 +14,8 @@ import { INDEX, TABLES, declarationModules } from './settings-index.mjs';
 //   UPSTREAM_READERS that no declaration's `page` covers (equal, ancestor or descendant) and that isn't in
 //   REMOVED_SETTING_PATHS.
 // - `unread`: a declaration whose export isn't imported, whose page paths aren't accessed and whose name isn't
-//   written anywhere outside its module.
+//   written anywhere outside its module, unless the new page puts it into effect (`isApplied` in
+//   packages/features/settings/applied.ts).
 // Existing violations are in BASELINE, which may only shrink; `--update` rewrites it.
 // Scans JavaScript under public/ and src/, not the packages' TypeScript.
 
@@ -102,6 +103,8 @@ export async function settingsAccessProblems(root, options = {}) {
     const { SETTINGS, PAGE_PATHS } = await import(path.join(root, INDEX));
     const { REMOVED_SETTING_PATHS } = await import(path.join(root, 'src/settings-model/settings-compat.js'));
 
+    const { isApplied } = await import(path.join(root, 'packages/features/settings/applied.ts'));
+
     /** @type {Map<string, Map<string, string>>} module -> setting name -> export name */
     const exportsOf = new Map();
     for (const { file } of modules) {
@@ -142,7 +145,7 @@ export async function settingsAccessProblems(root, options = {}) {
     for (const name of Object.keys(SETTINGS)) {
         const file = modules.find(module => exportsOf.get(module.file)?.has(name))?.file;
         const exportName = file === undefined ? undefined : exportsOf.get(file)?.get(name);
-        const isRead = (file !== undefined && (imported.has(`${file}\t${exportName}`) || imported.has(`${file}\t*`)))
+        const isRead = isApplied(name) || (file !== undefined && (imported.has(`${file}\t${exportName}`) || imported.has(`${file}\t*`)))
             || written.has(name) || (PAGE_PATHS[name] ?? []).some(page => [...accessed].some(at => near(at, page)));
         if (!isRead) problems.push(`unread\t${name}`);
     }

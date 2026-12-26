@@ -22,6 +22,7 @@ import type { TextEdit, View } from '@st/kit';
 import type { Thumbnail } from '@st/protocol';
 import { text } from '@st/protocol/text';
 import type { Data } from '@st/protocol/text';
+import { sameValue } from '@st/protocol/voice';
 import type { Message } from '../protocol.ts';
 import { Attachments } from './Attachments.tsx';
 import { Changes } from './Changes.tsx';
@@ -32,7 +33,6 @@ import type { Attached } from './attachments.ts';
 import type { ChatPage } from './model.ts';
 import { isTextShown } from './rows.ts';
 import type { Row } from './rows.ts';
-import { sameVoice } from './voices.ts';
 
 /** The actions `ids` that apply to `row`, as buttons. */
 export function ActionButtons(props: {
@@ -84,11 +84,11 @@ export function ActionMenu(props: { page: ChatPage; ids: readonly string[]; row:
 export function messageCss(page: ChatPage, key: string): Readonly<Record<string, string>> {
     const row = page.row(key);
     if (row === undefined) return {};
-    const { message, reply, isNewest } = row;
+    const { message, reply } = row;
     const speaker = message?.speaker ?? reply?.speaker?.id;
     const name = (speaker === undefined ? undefined : page.line.speaker(speaker)?.name) ?? message?.name;
     return {
-        class: isNewest ? 'mes last_mes' : 'mes',
+        class: page.isNewest(key) ? 'mes last_mes' : 'mes',
         is_user: String(message === null ? reply === null : message.role === 'user'),
         ...(name == null ? {} : { ch_name: name }),
     };
@@ -129,7 +129,9 @@ export function MessageTitle(props: { page: ChatPage; row: Row }): View {
                 </Show>
             </Show>
             <Show when={!isRunning() && message()?.date}>{(date) => <DateTime at={date()} />}</Show>
-            <Show when={props.row.number}>{(number) => <Badge of="position" text={text`#${number()}`} />}</Show>
+            <Show when={props.page.numberOf(props.row.key)}>
+                {(number) => <Badge of="position" text={text`#${number()}`} />}
+            </Show>
             <Show when={tokens() !== null}>
                 <Badge of="tokens" text={text`${tokens() ?? 0} tokens`} />
             </Show>
@@ -170,17 +172,17 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
         const stored = message()?.extra['reasoning'];
         return (reply === null ? (typeof stored === 'string' ? stored : '') : reply.reasoning) as Data;
     };
-    const voiceOf = (part: 'text' | 'reasoning') =>
+    const voiceOf = (reads: 'message' | 'reasoning') =>
         createMemo(
             () => {
                 const reply = running();
-                if (reply !== null) return page.voices.reply(reply, continued(), part);
+                if (reply !== null) return page.voices.reply(reply, continued(), reads);
                 const stored = message();
-                return stored === null ? page.voices.unsent() : page.voices.message(stored, part);
+                return stored === null ? page.voices.unsent() : page.voices.message(stored, reads);
             },
-            { equals: sameVoice },
+            { equals: sameValue },
         );
-    const voice = voiceOf('text');
+    const voice = voiceOf('message');
     const reasoningVoice = voiceOf('reasoning');
 
     const attached = createMemo(() => attachedTo(message()?.extra ?? {}), {
@@ -192,7 +194,7 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
         );
 
     const version = () => text`${message()!.index + 1} of ${message()!.count}`;
-    const isQuiet = () => !row().isNewest && row().reply === null;
+    const isQuiet = () => !page.isNewest(row().key) && row().reply === null;
     const canEdit = () => message() !== null && running() === null;
     const edit = (at: number) => {
         page.edits.open(message()!, at);
@@ -214,7 +216,7 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
     };
     return (
         <>
-            <Show when={row().number === 1}>
+            <Show when={page.numberOf(row().key) === 1}>
                 <Question page={page} at={null} />
                 <Changes page={page} at={null} />
             </Show>
@@ -250,7 +252,7 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
             </For>
             <Attachments
                 attached={running() === null ? attached() : []}
-                quiet={!row().isNewest}
+                quiet={!page.isNewest(row().key)}
                 outside={message() !== null && page.changes.loadsOutside(message()!)}
                 onRemove={isStored() ? takeOff : undefined}
             />

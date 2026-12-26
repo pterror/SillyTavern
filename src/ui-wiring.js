@@ -4,10 +4,12 @@ import path from 'node:path';
 import sanitize from 'sanitize-filename';
 import writeFileAtomic from 'write-file-atomic';
 import { userImageFile, userImageUrl } from './user-image-path.js';
-import { createUi } from '@st/server-ui';
+import { Refused, createUi } from '@st/server-ui';
 import { OPTION_FIELDS, backgroundsFeature } from '@st/backgrounds/server';
-import { isTokenSetting, settingsFeature } from '@st/settings/server';
-import { FULL_RANGE, LIVE_VIEW, PLACES, SETTINGS_PAGES, TOKENS_VIEW, VIEW } from '@st/settings/protocol';
+import { isApplied, settingsFeature } from '@st/settings/server';
+import { NAMES_VIEW } from '@st/texts/protocol';
+import { textsFeature } from '@st/texts/server';
+import { FULL_RANGE, LIVE_VIEW, PLACES, SETTINGS_PAGES, APPLIED_VIEW, VIEW } from '@st/settings/protocol';
 import { presetsFeature } from '@st/presets/server';
 import { PAGE as PRESETS_PAGE, VIEW as PRESETS_VIEW } from '@st/presets/protocol';
 import { presetPorts } from './preset-ui-ports.js';
@@ -78,6 +80,7 @@ import { worldbuildingViewPorts } from './world-info/worldbuilding-views.js';
 import { triggeringKeys } from './world-info/activation-record.js';
 import { activationRecordOf, resolvedActivations } from './world-info/activation-references.js';
 import { countWithConnection } from './connection-counts.js';
+import { textsPorts } from './texts-ports.js';
 import { matchDefaultsOf } from './world-info/key-matching.js';
 import { WORLD_INFO_GLOBAL_DEFAULTS, worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
 import { idIn, readSettingsFor, settingsContextOf, settingsWriteContextOf } from './settings-reads.js';
@@ -101,7 +104,7 @@ import { openReading, outsideReadings, reading } from '../engine/reads.js';
 import { actionsOf, duringAction } from './action-memory.js';
 import { isAutomatic, startAutomatic, stopAutomatic } from './automatic-replies.js';
 import { failedRounds, roundEvents, roundOf, runningRounds, stopRound } from './rounds.js';
-import { startReply } from './reply-start.js';
+import { promptRequest, quietReply, startReply } from './reply-start.js';
 import { chatSourceOf, connectionOf, connectionOfUpstream, limitedConnectionOf } from './connection.js';
 import { reportedContextList } from '@st/settings/model-limits';
 import { connectionStatus, hordeModelsSource, modelsSource, nanoGptProvidersSource, openRouterProvidersSource, openRouterQuantizationsSource, secretsSource, tokenizersSource } from './pick-sources.js';
@@ -287,9 +290,9 @@ const backgroundPorts = {
 
 // LIVE_VIEW holds the connection status check, which a settings write outside the settings feature's actions changes
 // too; its results are kept by settings key, so a re-read with unchanged settings checks nothing again.
-export const SETTINGS_VIEWS = [VIEW, LIVE_VIEW, TOKENS_VIEW, PRESETS_VIEW];
-// The views a change of the connection's facts (model lists, a server's flavor) changes: no token setting's value.
-const CONNECTION_VIEWS = SETTINGS_VIEWS.filter(view => view !== TOKENS_VIEW);
+export const SETTINGS_VIEWS = [VIEW, LIVE_VIEW, APPLIED_VIEW, PRESETS_VIEW];
+// The views a change of the connection's facts (model lists, a server's flavor) changes: nothing the page puts into effect.
+const CONNECTION_VIEWS = SETTINGS_VIEWS.filter(view => view !== APPLIED_VIEW);
 
 // Settings, whose changes no reading sees, that character lists and tags read.
 const LIST_SETTINGS = new Set(['tag_sort_mode', 'aux_field']);
@@ -299,7 +302,8 @@ const WORLD_LIST_VIEWS = ['worldbuilding.worlds', 'worldbuilding.world'];
 
 /** Settings routes outside the UI actions, with the views their writes change. @type {[RegExp, string[]][]} */
 const OLD_WRITES = [
-    [/^\/api\/settings\/(save|save-partial)$/, [...SETTINGS_VIEWS, ...WORLD_LIST_VIEWS, ...LIST_SETTING_VIEWS]],
+    [/^\/api\/settings\/(save|save-partial)$/, [...SETTINGS_VIEWS, ...WORLD_LIST_VIEWS, NAMES_VIEW, ...LIST_SETTING_VIEWS]],
+    [/^\/api\/settings\/state$/, SETTINGS_VIEWS],
 ];
 
 /**
@@ -460,16 +464,32 @@ const whereOf = sources => sources.flatMap(s => {
     return [];
 });
 
+// Loaded late: the endpoints import this module.
+const generation = () => import('./endpoints/generation.js');
+
 /** @type {import('./rounds.js').Generate} */
-const generateTurn = async (request, response) => {
-    // Loaded late: the endpoints import this module.
-    const generation = await import('./endpoints/generation.js');
-    return generation.generateTurn(request, response);
-};
+const generateTurn = async (request, response) => (await generation()).generateTurn(request, response);
+
+/**
+ * Refreshes settings views if a KoboldAI server's detected flavor changes meanwhile.
+ * @template T
+ * @param {import('@st/server-ui').User} user
+ * @param {() => Promise<T>} run
+ * @returns {Promise<T>}
+ */
+async function rememberingKoboldFlavors(user, run) {
+    const before = koboldFlavorsVersion();
+    try {
+        return await run();
+    } finally {
+        if (koboldFlavorsVersion() !== before) ui.changed(user, CONNECTION_VIEWS);
+    }
+}
 
 /**
  * Those of `rounds` whose reply is for the line the tab is on: it goes at the line's end or in place of a message on it.
  * One the tab itself asked for stays while the line grows past it, and one stored already while the line goes through it.
+ * A quiet one is only for who asked.
  * @param {ViewContext} context
  * @param {import('./rounds.js').Round[]} rounds
  */
@@ -483,6 +503,7 @@ async function roundsAt({ user, actsFor }, rounds) {
             async ({ tree, current, session }) =>
                 tree === point.tree &&
                 !!current &&
+                current.type !== 'quiet' &&
                 (current.into !== null || current.type !== 'normal' || current.after === end || session === actsFor) &&
                 (await chats.goesThrough(point.at, current.into ?? current.after)),
         ),
@@ -545,6 +566,15 @@ const repliesPorts = {
         await stopRound(id, user.handle);
         return true;
     },
+    prompt: (context, asked) =>
+        rememberingKoboldFlavors(context.user, async () => (await generation()).promptNow(/** @type {any} */ (promptRequest(context, asked)))),
+    async promptOf({ user }, { message }) {
+        const { chats } = await userStore(directoriesOf(user), user.handle);
+        const found = await chats.readItemization({ node_id: message });
+        if (!found) throw new Refused('No prompt is kept for this message.');
+        return /** @type {import('@st/replies/protocol').Itemization} */ (/** @type {unknown} */ (found.entry));
+    },
+    quiet: (context, asked) => rememberingKoboldFlavors(context.user, () => quietReply(context, asked, generateTurn)),
     automatic: {
         in: async ({ user, actsFor }) =>
             isAutomatic((await userStore(directoriesOf(user), user.handle)).chats, actsFor),
@@ -559,9 +589,10 @@ const repliesPorts = {
     },
 };
 
-roundEvents.on('changed', (/** @type {import('./rounds.js').Round} */ round) => {
-    ui.changed({ handle: round.handle, directories: round.asked.user.directories }, [RUNNING_VIEW]);
-});
+for (const [event, view] of [['changed', RUNNING_VIEW], ['typed', BOX_VIEW]])
+    roundEvents.on(event, (/** @type {import('./rounds.js').Round} */ round) => {
+        ui.changed({ handle: round.handle, directories: round.asked.user.directories }, [view]);
+    });
 
 /** @type {import('@st/activations/server').Ports} */
 const activationsPorts = {
@@ -914,6 +945,11 @@ const personas = personasFeature(personaPorts({
             return isSaidInChat && String(id) !== character ? writePersona(context, { from: 'default', to: 'here' }, character) : null;
         },
     },
+    place: (context, character, { position, depth, role }) => settingsPorts.write(context, character, { from: 'default', to: 'character' }, /** @type {[string, unknown][]} */ ([
+        ['persona/description_position', position],
+        ['persona/description_depth', depth],
+        ['persona/description_role', role],
+    ]).filter(([, value]) => value !== undefined)),
     range: context => settings.tabRange(context),
     async sortOrder(context) {
         const { values } = await settingsPorts.view(context, await settingsPorts.characterOf(context), /** @type {import('@st/settings/protocol').LevelRange} */ (FULL_RANGE));
@@ -1004,7 +1040,7 @@ async function showTabsChat(context) {
 /** @param {unknown} error e.g. the account was closed */
 const notRemembered = error => console.warn('[actions] an action is not remembered:', error);
 
-export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isToken: isTokenSetting }), chats, swipesFeature(swipesPorts), activationsFeature(activationsPorts), repliesFeature(repliesPorts, [MESSAGES_VIEW, BOX_VIEW]), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature, characters, characterBrowser.feature, tags.feature, binFeature(binPorts)], {
+export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isApplied }), chats, swipesFeature(swipesPorts), activationsFeature(activationsPorts), repliesFeature(repliesPorts, [MESSAGES_VIEW, BOX_VIEW]), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature, characters, characterBrowser.feature, tags.feature, binFeature(binPorts), textsFeature(textsPorts)], {
     sessionStore: {
         read: async (user, session) => readTabStates(await libOf(user), session),
         write: async (user, session, name, value) => writeTabState(await libOf(user), session, name, value),

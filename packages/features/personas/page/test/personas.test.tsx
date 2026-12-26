@@ -66,7 +66,6 @@ function mount() {
                 {toElement(
                     viewOf(Personas, {
                         old: {
-                            post: async () => ({ ok: true, value: null }),
                             create: async () => ({ character: '4' }),
                             countTokens: async () => 7,
                         },

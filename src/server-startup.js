@@ -9,9 +9,7 @@ import { router as userDataRouter } from './users.js';
 import { router as usersPrivateRouter } from './endpoints/users-private.js';
 import { router as usersAdminRouter } from './endpoints/users-admin.js';
 import { router as imagesRouter } from './endpoints/images.js';
-import { router as editorPresetsRouter } from './endpoints/editor-presets.js';
 import { router as itemizedPromptsRouter } from './endpoints/itemized-prompts.js';
-import { router as macrosRouter } from './endpoints/macros.js';
 import { router as avatarsRouter } from './endpoints/avatars.js';
 import { router as tokenizersRouter } from './endpoints/tokenizers.js';
 import { router as currentTokenizersRouter } from './endpoints/tokenizers-current.js';
@@ -62,9 +60,7 @@ export function setupPrivateEndpoints(app) {
     app.use('/api/tab', tabUseRouter);
     app.use('/api/users', usersAdminRouter);
     app.use('/api/images', imagesRouter);
-    app.use('/api/editor-presets', editorPresetsRouter);
     app.use('/api/itemized-prompts', itemizedPromptsRouter);
-    app.use('/api/macros', macrosRouter);
     app.use('/api/avatars', avatarsRouter);
     app.use('/api/tokenizers', tokenizersRouter);
     app.use('/api/tokenizers', currentTokenizersRouter);
@@ -83,7 +79,7 @@ export function setupPrivateEndpoints(app) {
     app.use('/api/tags', tagsRouter);
     app.use('/api/views', viewsRouter);
     app.use('/api/horde', hordeRouter);
-    app.post(['/api/backends/text-completions/status', '/api/backends/kobold/status', '/api/generation/generate', '/api/generation/prompt'], rememberKoboldFlavors);
+    app.post(['/api/backends/text-completions/status', '/api/backends/kobold/status', '/api/generation/generate'], rememberKoboldFlavors);
     app.use('/api/backends/text-completions', textCompletionsRouter);
     app.use('/api/generation', generationRouter);
     app.use('/api/openrouter', openRouterRouter);

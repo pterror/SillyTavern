@@ -51,8 +51,9 @@ Easy to change.
   can reply, the server says why (`whyNobody` in `src/rounds.js`).
 - An action names the slash commands that run it (`commands`). What begins with any other command of the old chat
   (`commands.ts`) stays in the text box, with an offer to send it as written.
-- Avatar shape, chat width and message style of User Settings work on the feed by the classes on `body`. For custom CSS,
-  messages have the classes `mes` and `last_mes` and the attributes `is_user` and `ch_name`, and their parts `mes_text`,
+- The look settings are those that count in the tab: avatar shape and message style are the page tab's `data-avatars`
+  and `data-messages`, and chat width its `--st-chat-width` (`packages/ui/src/appearance.ts`). For custom CSS, messages
+  have the classes `mes` and `last_mes` and the attributes `is_user` and `ch_name`, and their parts `mes_text`,
   `mes_reasoning`, `name_text` and `mesAvatarWrapper`. The old classes `avatar` and `ch_name` have rules of their own
   elsewhere in the app, so they aren't used.
 - Deleting acts at once and offers Undo (`bin.undoMessages`), which restores from the recycle bin and puts a message
@@ -162,14 +163,14 @@ message and at the text box are lists of command ids, held in one place, so choo
 | `message.character` | opens the editor of the character who wrote a message |
 | `message.showOutside` | shows what other sites hold, from a message on |
 | `message.prompt`, `chat.prompt` | the prompt a reply was written with; the one the next would get |
-| `chat.impersonate` | has the model write the user's next message into the text box |
+| `chat.impersonate` | has the model write the user's next message, which goes with what they typed, even once the page is gone |
 
 ## Drawing a message
 
 A message is a row: who speaks, its text, its state (being written, failed, edited), its actions. The text is drawn by
-`chat-text`, which gets everything it needs as arguments: the settings that shape text, the name styles, and the
-message's voice (speaker, role, macro values). No global says which chat is shown, so any number of chats can be drawn
-at once. A reply being written is drawn by the same component as a stored one, from `replies.running`. When the line
+`packages/features/texts`, as every text of the app is. It gets the settings and names of the tab the text is in, and
+the message's voice (`TextVoice`: what a model wrote, what its names stand for). No global says which chat is shown, so
+any number of chats can be drawn at once, and a text is drawn again only when something it uses changes. A reply being written is drawn by the same component as a stored one, from `replies.running`. When the line
 has the stored message, the row for the running one goes.
 
 ## New on the server

@@ -4,8 +4,7 @@ import type { ActionSchemas, Thumbnail } from '@st/protocol';
 import { documentWrite, draftChange } from '@st/protocol/documents';
 import type { NameStyles } from '@st/protocol/name-styles';
 import type { Data } from '@st/protocol/text';
-import { voice } from '@st/protocol/voice';
-import type { Voice } from '@st/protocol/voice';
+import type { NameScope, NameValues } from '@st/protocol/voice';
 
 // The whole line the tab is at, newest messages first (`MessagesView`).
 export const MESSAGES_VIEW = 'chats.messages';
@@ -15,7 +14,7 @@ export const BOX_VIEW = 'chats.box';
 export const EDITS_VIEW = 'chats.edits';
 // What the states of that line change (`ChangesView`).
 export const CHANGES_VIEW = 'chats.changes';
-// The creator's notes whose styles apply to the whole app while the tab is active (`CardStylesView`).
+// The styles that cards give the whole app while the tab is active (`CardStylesView`).
 export const CARD_STYLES_VIEW = 'chats.cardStyles';
 
 // Held while pictures, videos and sounds of other sites load in the messages.
@@ -153,6 +152,11 @@ export const actions = {
         add: v.optional(v.array(waiting), []),
         remove: v.optional(v.array(v.string()), []),
     }),
+    // Stores the file sent along: a picture, video or sound as it is, any other as text, which it must be. `waits`: at the
+    // tab's end, to be sent with what is typed there. Outcome: a `WaitingFile`.
+    'chats.attach': v.object({ history: id, waits: v.boolean() }),
+    // Adds the messages of the file sent along, with the character. Outcome: `Imported`.
+    'chats.import': v.object({ character: id }),
     // One step back or forward through where the tab has been.
     'chats.step': v.object({ back: v.boolean() }),
 
@@ -268,14 +272,8 @@ export type Message = {
     extra: Record<string, unknown>;
 };
 
-// Values of the name macros in a text, by the text's scope (`TextScope` in `src/message-scope.js`).
-export type MacroValues = {
-    speaker: string | null;
-    persona: string | null;
-    user: string | null;
-    values: Record<string, string | null>;
-    about?: unknown;
-}[];
+// What the names in texts stand for, by the scope a text is in (`TextScope` in `src/message-scope.js`).
+export type MacroValues = (NameValues & Pick<NameScope, 'speaker' | 'persona' | 'user'>)[];
 
 // `speakers`: those of `messages` that are in the library or were, by id. `links`: names of lorebook entries in the texts.
 export type Messages = {
@@ -319,7 +317,7 @@ export type Lines = { lines: Listed[]; next: string | null; scan: string | null;
 export type Draft = {
     owner: Reached | { root: true };
     text: string;
-    macros?: { values: Record<string, string | null>; about?: unknown };
+    macros?: NameValues;
 };
 
 // A message as a device keeps it. `name`: only if it isn't what `speakers` calls the speaker now, so that renaming a
@@ -334,9 +332,6 @@ export type Notes = {
     links?: Record<string, [number, number, string][]>;
     entries?: Record<string, { world: string; picture: string | null }>;
 };
-
-// The name of a lorebook entry from `from` to `to` in a text.
-export type NamedEntry = { from: number; to: number; entry: string; world: string; picture: string | null };
 
 // The tab's line, the first message first: those in `blocks`, then those in `end`. Where a block ends depends only on
 // the message it ends with, so a change to the line changes only blocks it is in, and lines that part share those above.
@@ -374,29 +369,10 @@ export type Change = { at: string | null; key: string; value?: unknown };
 export type About = { name: Data | null; isGone: boolean };
 // `changes`: those of each key in the line's order. `about`: by key, where the key names a thing;
 // a persona that is set is under the `PRESENT` key it would have.
+/** `ends`: the last message of each line in the file. `failed`: why others weren't stored. */
+export type Imported = { ends: { history: string; message: string }[]; failed: string[] };
+
 export type ChangesView = { history: string; changes: Change[]; about: Record<string, About> } | null;
 
-// Of those present whose styles the user allows, and only notes that may have some.
-export type CardStylesView = { cards: { avatar: string; notes: string }[] } | null;
-
-/**
- * How the root's reader and editor draw a message or the unsent text (public/scripts/chat-text/message-drawing.js).
- * `chat`: names the place its chat is drawn, whose messages share their styles. `generated`: the parts `[from, to)` a
- * model wrote, whose macros stay as written; `to` null is the text's end, however long it grows. `present`: avatars of
- * those there, whose preferences say whether media from other sites load. `outside`: it loads whatever they say;
- * otherwise the user can ask for each. `written`: where the text is and by whom, for the macros an editor is given that
- * `macros` doesn't have; `at` left out is where the tab is. `streamed`: it is the text of a reply being written, which
- * grows. `entries`: names in the text that lead to lorebook entries.
- */
-export type MessageVoice = {
-    entries?: readonly NamedEntry[];
-    written?: { history: string; at?: string } & Pick<MacroValues[number], 'speaker' | 'persona' | 'user'>;
-    chat: string;
-    present: readonly string[];
-    outside: boolean;
-    part: 'text' | 'reasoning';
-    streamed?: boolean;
-    generated: (readonly [number, number | null])[];
-    macros: Pick<MacroValues[number], 'values' | 'about'> | null;
-};
-export const messageVoice = (of: MessageVoice): Voice => voice(of);
+// Of those present whose styles the user allows.
+export type CardStylesView = { css: string } | null;

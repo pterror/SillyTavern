@@ -7,6 +7,7 @@ import { text } from '@st/protocol/text';
 import type { Text } from '@st/protocol/text';
 import { editKey } from '../protocol.ts';
 import type { Changed, Message, Reached } from '../protocol.ts';
+import { keyed } from './keyed.ts';
 import type { ChatLine } from './line.ts';
 import type { StateQuestions, Way } from './questions.ts';
 
@@ -36,6 +37,8 @@ export function messageEdits(options: {
     const { client, line, done, questions } = options;
     // Those begun here, by the offset the caret starts at.
     const [opened, setOpened] = createSignal<ReadonlyMap<string, number>>(new Map());
+    const caretIn = keyed(opened);
+    const isOpened = (key: string) => caretIn(key) !== undefined;
     const all = new Map<string, Editing>();
     const reached = new Map<string, Reached>();
 
@@ -46,13 +49,19 @@ export function messageEdits(options: {
     const keyOf = (message: Message): string => {
         const greeting = greetingOf(message);
         const under = greeting === null ? null : editKey(greeting);
-        const isUnderGreeting = under !== null && (opened().has(under) || line.edit(under) !== undefined);
+        const isUnderGreeting = under !== null && (isOpened(under) || line.edit(under) !== undefined);
         const of = message.message === null || isUnderGreeting ? greeting! : { message: message.message };
         const key = editKey(of);
         reached.set(key, of);
         return key;
     };
-    const textOf = (key: string) => line.messages().find((message) => keyOf(message) === key)?.text;
+    const textOf = (key: string): string | undefined => {
+        const of = reached.get(key);
+        if (of !== undefined && 'message' in of) return line.message(of.message)?.text;
+        // A greeting can only be the first.
+        const first = line.messages()[0];
+        return first !== undefined && keyOf(first) === key ? first.text : undefined;
+    };
     const ofKey = (key: string) => ({ history: line.history, of: reached.get(key)! });
 
     const editingOf = (key: string): Editing => {
@@ -65,8 +74,6 @@ export function messageEdits(options: {
                 return text === undefined ? null : { text, includes: line.editIncludes(key) };
             },
             send: (payload) => client.send('messages.draftEdit', { ...ofKey(key), ...payload }),
-            undo: () => {},
-            redo: () => {},
             track: (run) => {
                 made.saving = run;
                 options.track?.(run);
@@ -147,7 +154,7 @@ export function messageEdits(options: {
 
     return {
         keyOf,
-        isOpen: (message: Message) => opened().has(keyOf(message)) || line.edit(keyOf(message)) !== undefined,
+        isOpen: (message: Message) => isOpened(keyOf(message)) || line.edit(keyOf(message)) !== undefined,
         /** Where the caret goes as its editor is drawn; undefined for an edit not begun here, which takes no focus. */
         caretOf: (key: string) => untrack(opened).get(key),
         document: (key: string): TextDocument => editingOf(key).writer.document,

@@ -20,6 +20,7 @@ import { idIn, resolveSettingsFor } from './settings-reads.js';
 import { withStoredMessages } from './stored-messages.js';
 import { TurnResponse, turnRequest } from './turn-response.js';
 import { requestStore } from './user-stores.js';
+import { putWithTyped } from './written-for-user.js';
 
 /**
  * Answers one turn; `request.body.speaker` says who replies.
@@ -43,7 +44,7 @@ let lastMark = 0;
 
 /**
  * `changed` with a round, whenever something about a running one does or it ends; `stopped` with a round the user
- * stopped.
+ * stopped; `typed` with one that put what it wrote with what the user typed.
  */
 export const roundEvents = new EventEmitter();
 
@@ -58,6 +59,7 @@ export const roundEvents = new EventEmitter();
  *   stored; null before the model wrote anything
  * @property {(() => Promise<string | null>) | null} keep `keepReply`; null until the prompt is built
  * @property {(() => Promise<void>) | null} finishKept `finishKeptReply`
+ * @property {(() => string) | null} unstored the text so far of a reply that isn't stored; null until its prompt is built
  * @property {string | null} into the message the reply is stored as already, because something was said under it
  * @property {import('express').Request} request
  * @property {TurnResponse} response
@@ -112,9 +114,11 @@ export function isUnwantedReply(text, { minimum, blocked, threshold }) {
 export class Round extends EventEmitter {
     /**
      * @param {{ get(name: string): string | undefined, user: any, session?: any, body: Record<string, any> }} asked
-     * @param {{ during?: During }} [o]
+     * @param {{ during?: During, isForUser?: boolean, isAwaited?: boolean }} [o] `isForUser`: it writes the user's next
+     *   message, which goes with what they typed, whether a page is there or not. `isAwaited`: whoever started it takes
+     *   the text of its only turn, or its `error`, once it is `done`
      */
-    constructor(asked, { during } = {}) {
+    constructor(asked, { during, isForUser = false, isAwaited = false } = {}) {
         super();
         this.id = randomUUID();
         /** Recorded on the replies; unique in a chat. */
@@ -135,6 +139,10 @@ export class Round extends EventEmitter {
         this.ending = Promise.withResolvers();
         this.over = false;
         this.during = during;
+        this.isForUser = isForUser;
+        this.isAwaited = isAwaited;
+        /** Whether what it wrote for the user had nowhere to go. */
+        this.isLost = false;
         /** What the user said that it is the first to reply to. @type {string[]} */
         this.said = typeof asked.body.message?.text === 'string' ? [asked.body.message.text] : [];
         /** Whom the user asked to reply. @type {string | null} */
@@ -215,6 +223,7 @@ export class Round extends EventEmitter {
             written: null,
             keep: null,
             finishKept: null,
+            unstored: null,
             into: null,
             request,
             response,
@@ -232,9 +241,12 @@ export class Round extends EventEmitter {
                 turn.written = written;
                 this.#changedSoon();
             },
+            unstored: (/** @type {NonNullable<Turn['unstored']>} */ text) => {
+                turn.unstored = text;
+            },
         };
-        // What isn't stored is of no use without the page.
-        if (UNSTORED.has(type)) response.once('left', () => request.socket.emit('close'));
+        // Any other that isn't stored is of no use without the page.
+        if (UNSTORED.has(type) && !this.isForUser) response.once('left', () => request.socket.emit('close'));
         this.turns.push(turn);
         rounds.set(entry.id, this);
         this.emit('turn');
@@ -254,6 +266,7 @@ export class Round extends EventEmitter {
             for (;;) {
                 this.#say(turn);
                 await this.#generate(turn, generate);
+                if (this.isForUser) await this.#give(turn);
                 const next = this.stopped ? null : this.#after(turn);
                 if (next === null) return;
                 turn = this.#open(next.type, next.body);
@@ -273,6 +286,17 @@ export class Round extends EventEmitter {
             this.#changed();
             this.#forgetLater();
         }
+    }
+
+    /**
+     * Puts what the model wrote for the user with what they typed.
+     * @param {Turn} turn
+     */
+    async #give(turn) {
+        const text = turn.unstored?.().trim() ?? '';
+        if (text === '') this.nobody = 'The model wrote nothing.';
+        else if (await putWithTyped(this.asked, text)) roundEvents.emit('typed', this);
+        else this.isLost = true;
     }
 
     /** Whether the last reply was written but couldn't be stored, so that nothing but this round has it. */
@@ -310,7 +334,8 @@ export class Round extends EventEmitter {
      */
     #errorOf({ type, response, entry }) {
         if (entry.unsaved) return `The reply couldn't be saved (${entry.unsaved.reason}).`;
-        if (this.stopped || entry.discarded || UNSTORED.has(type)) return null;
+        if (this.isLost) return 'The messages it was for are gone.';
+        if (this.stopped || entry.discarded || (UNSTORED.has(type) && !this.isForUser && !this.isAwaited)) return null;
         // The one that follows tells how it goes from there.
         if (this.next && !this.next.over) return null;
         if (!this.failed && this.nobody !== null) return this.nobody;
@@ -470,7 +495,7 @@ export class Round extends EventEmitter {
                 return { present, speakers, nobody };
             });
             const [first, ...waiting] = speakers;
-            this.nobody = nobody;
+            this.nobody = nobody ?? (this.isForUser && speakers.length === 0 ? 'Nobody is here yet. Add somebody first.' : null);
             if (this.stopped || first === undefined) {
                 const why = this.stopped ? 'stopped' : present.people.length ? 'nobody_chosen' : 'nobody_present';
                 response.send(withStoredMessages({ no_reply: why }, /** @type {any} */ (response)));

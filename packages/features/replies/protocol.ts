@@ -37,7 +37,8 @@ const greeting = v.object({ speaker: entityId, id: v.pipe(v.number(), v.integer(
 const start = v.object({
     history: entityId,
     // `normal`: a reply under `at`. `regenerate`: in place of the last ones. `swipe`: beside `at`. `continue`: more of it.
-    type: v.picklist(['normal', 'regenerate', 'swipe', 'continue']),
+    // `impersonate`: the user's next message, which goes with what they typed and isn't stored as one.
+    type: v.picklist(['normal', 'regenerate', 'swipe', 'continue', 'impersonate']),
     // A message, or null for the start, where `greeting` is the one shown.
     at: v.nullable(messageId),
     greeting: v.optional(greeting),
@@ -65,6 +66,28 @@ const start = v.object({
     during: v.optional(v.object({ round, turn: v.pipe(v.number(), v.integer(), v.minValue(0)), hadText: v.boolean() })),
 });
 export type Start = v.InferOutput<typeof start>;
+
+// As `PromptItemization` in src/prompt-itemization.js.
+export type Itemization = {
+    preset: string | null;
+    total: number;
+    max_context: number;
+    parts: { part: string; tokens: number }[];
+    left_out?: { part: string; count: number }[];
+    rawPrompt: unknown;
+};
+
+const where = { history: entityId, at: v.nullable(messageId), greeting: v.optional(greeting) };
+
+export const queries = {
+    // The prompt a reply there would get now, `text` being said first: an `Itemization`.
+    'replies.prompt': v.object({ ...where, text: v.optional(v.string()) }),
+    // The prompt a stored reply was written with: an `Itemization`.
+    'replies.promptOf': v.object({ message: messageId }),
+    // What the model answers there to `prompt`. Nothing of it is stored, and it is stopped if the page goes.
+    'replies.quiet': v.object({ ...where, prompt: v.string() }),
+} satisfies ActionSchemas;
+export type Queries = { [T in keyof typeof queries]: v.InferOutput<(typeof queries)[T]> };
 
 export const actions = {
     // Answered once the user's message is stored. Outcome: the round's id, and whether the message was stored; what goes

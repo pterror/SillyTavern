@@ -228,11 +228,10 @@ test('heldOf: returns preset-changed values outside the panel fields', async () 
     await document.writePresets({ put: [{ key: 'look', name: 'Look', statements: singles({ 'theme/main_text_color': 'rgb(4, 5, 6)' }) }] });
     assert.equal(await document.switchAt({}, { from: 'default', to: 'user' }, 'look', true), null);
     const held = heldOf(document.view({}).settings);
-    assert.equal(held.theme.main_text_color, 'rgb(4, 5, 6)');
     assert.ok(Object.hasOwn(held.completions.oai_settings, 'impersonation_prompt'), 'oai_settings included');
     assert.equal(Object.hasOwn(held.completions.oai_settings, 'chat_completion_source'), false, 'connection excluded');
     assert.equal(Object.hasOwn(held.completions.textgenerationwebui_settings, 'server_urls'), false);
-    assert.equal(typeof held.hashes['power_user.main_text_color'], 'number');
+    assert.equal('power_user.main_text_color' in held.hashes, false, 'the page saves no settings that it applies by name');
     const { pageSettings } = await import('./settings-hash.js');
     const { getStringHash } = await import('../public/scripts/hash-utils.js');
     const page = pageSettings(document.view({}).settings);

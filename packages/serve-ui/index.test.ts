@@ -250,7 +250,7 @@ test('builds the libraries beside the page with shared code once', async () => {
     ).filter((chunk) => chunk.isEntry === true);
     const fileOf = (name: string) => entries.find((chunk) => chunk.name === name)?.file ?? '';
     expect(fs.readFileSync(path.join(dir, fileOf('lib')), 'utf8')).toMatch(/export\s*\{[^}]*\bFuse\b/);
-    expect(fs.readFileSync(path.join(dir, fileOf('live-editor-lib')), 'utf8')).toMatch(/export\s*\{[^}]*\bstate\b/);
+    expect(fs.readFileSync(path.join(dir, fileOf('live-editor-lib')), 'utf8')).toMatch(/export\s*\{[^}]*\bview\b/);
     const files = fs.readdirSync(dir).filter((file) => file.endsWith('.js'));
     const holding = files.filter((file) =>
         fs.readFileSync(path.join(dir, file), 'utf8').includes('Unrecognized extension value'),

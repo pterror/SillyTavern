@@ -9,7 +9,7 @@ import type {
     PresentLevel,
     SettingsView,
     Statement,
-    TokensView,
+    AppliedView,
 } from './protocol.ts';
 import { expect, test } from 'vite-plus/test';
 import { settingsFeature } from './server.ts';
@@ -28,7 +28,6 @@ const held = (settings: Record<string, unknown>): HeldSettings => ({
     templates: { instruct: {}, context: {}, sysprompt: {}, reasoning: {} },
     apis: { nai_settings: {}, kai_settings: {} },
     completions: { oai_settings: {}, textgenerationwebui_settings: {} },
-    theme: {},
     hashes: {},
 });
 const unswitchable: Pick<Ports, 'switchPreset' | 'held' | 'places' | 'covered' | 'statements' | 'editStatements'> = {
@@ -162,7 +161,7 @@ function world(live: LiveOptions = {}) {
         upload: null,
     });
     const view = (session?: string) => feature.views['settings']!(context(session)) as Promise<SettingsView>;
-    const tokens = () => feature.views['settings.tokens']!(context()) as Promise<TokensView>;
+    const applied = () => feature.views['settings.applied']!(context()) as Promise<AppliedView>;
     const act = (type: string, payload: unknown, session?: string) => feature.actions[type]!(context(session), payload);
     const parts = async (session?: string) => {
         const seen: LiveView[] = [];
@@ -170,7 +169,7 @@ function world(live: LiveOptions = {}) {
             seen.push(part);
         return seen;
     };
-    return { levels, writes, batches, switches, models, lists, connection, view, tokens, act, parts };
+    return { levels, writes, batches, switches, models, lists, connection, view, applied, act, parts };
 }
 
 const CARA = '7';
@@ -616,7 +615,7 @@ test("switches a preset at the range's top level, resending the views that follo
     const w = world();
     await w.act('settings.range', { from: 'default', to: 'character' });
     expect(await w.act('settings.switch', { level: 'preset:p1', on: true })).toEqual({
-        changed: ['settings', 'settings.live', 'settings.tokens'],
+        changed: ['settings', 'settings.live', 'settings.applied'],
     });
     expect(w.switches).toEqual([{ range: { from: 'default', to: 'character' }, key: 'p1', on: true }]);
     expect(await w.act('settings.switch', { level: 'preset:gone', on: true })).toEqual({
@@ -875,29 +874,32 @@ test('a source is given the pick’s field, with the slot its declaration names'
     expect(seen.sort()).toEqual(['connection/proxy_password:api_key_proxy', 'connection/secret:']);
 });
 
-test('gives each token setting’s custom property its value resolved across the levels, a number with its unit', async () => {
+test('gives the settings the page puts into effect, resolved across the levels, and no others', async () => {
     const w = world();
     w.levels.character['theme/main_text_color'] = 'rgb(1, 2, 3)';
     w.levels.user['theme/thumbnail_size'] = 200;
-    const tokens = await w.tokens();
-    expect(tokens['--SmartThemeBodyColor']).toBe('rgb(1, 2, 3)');
-    expect(tokens['--st-thumbnail']).toBe('200px');
+    w.levels.character['media_volume'] = 20;
+    const applied = await w.applied();
+    expect(applied['theme/main_text_color']).toBe('rgb(1, 2, 3)');
+    expect(applied['theme/thumbnail_size']).toBe(200);
+    expect(applied['media_volume']).toBe(20);
+    expect(applied).not.toHaveProperty('chat/temperature');
 });
 
-test('marks the token settings’ view changed only by a write of a token setting', async () => {
+test('marks the view of the settings in effect changed only by a write of one of them', async () => {
     const w = world();
     expect(await w.act('settings.set', { setting: 'theme/thumbnail_size', level: 'user', value: 200 })).toEqual({
-        changed: ['settings', 'settings.live', 'settings.tokens'],
+        changed: ['settings', 'settings.live', 'settings.applied'],
     });
-    expect(await w.act('settings.reset', { setting: 'theme/font_scale', level: 'user' })).toEqual({
-        changed: ['settings', 'settings.live', 'settings.tokens'],
+    expect(await w.act('settings.reset', { setting: 'media_autoplay', level: 'user' })).toEqual({
+        changed: ['settings', 'settings.live', 'settings.applied'],
     });
     expect(await w.act('settings.set', { setting: 'chat/temperature', level: 'user', value: 0.4 })).toEqual({
         changed: ['settings', 'settings.live'],
     });
     const font: Statement = { set: { key: 'name', equals: 'theme/font_scale' }, aspect: 'value', value: 1.2 };
     expect(await w.act('settings.statements.add', { statement: font, level: 'user' })).toEqual({
-        changed: ['settings', 'settings.live', 'settings.tokens'],
+        changed: ['settings', 'settings.live', 'settings.applied'],
     });
     expect(await w.act('settings.range', { from: 'default', to: 'character' })).toEqual({
         changed: ['settings', 'settings.live'],

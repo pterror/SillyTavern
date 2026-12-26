@@ -1,6 +1,6 @@
-import { For, Show, createEffect, onCleanup } from 'solid-js';
+import { For, Show, createEffect, onCleanup, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import type { PageWindow } from '@st/page/client';
+import type { Client, PageWindow } from '@st/page/client';
 import { TabProvider } from '@st/page/context';
 import type { Tab } from '../protocol.ts';
 import type { PageOpener } from './compat.ts';
@@ -18,6 +18,8 @@ export function PageTabs(props: {
     visible: (tab: Tab) => boolean;
     // Input in the tab's body; makes a preview tab permanent.
     typed: (tab: Tab) => void;
+    // Called once with each tab's element, in the tab's owner.
+    drawn?: ((element: HTMLElement, client: Client) => void) | undefined;
 }) {
     const drawnTabs = () => props.tabs().filter((tab): tab is Tab & { session: string } => tab.session !== null);
     return (
@@ -50,6 +52,7 @@ export function PageTabs(props: {
                         </Show>
                     </div>
                 ) as HTMLElement;
+                untrack(() => props.drawn)?.(body, props.window.client(session));
                 createEffect(
                     () => props.slot(tab),
                     (slot) => {

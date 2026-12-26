@@ -6,25 +6,21 @@ import { mountCardStyles } from '../src/card-styles.ts';
 
 test('the app is styled by who is present in the tab, also when the view changes in place', () => {
     const [view, setView] = createStore<{ value: CardStylesView }>({
-        value: { cards: [{ avatar: 'a.png', notes: 'one' }] },
+        value: { css: 'a { top: 0 }' },
     });
     const client = { view: () => () => view.value } as unknown as Client;
     const styles = document.head.querySelectorAll('style').length;
-    const stop = mountCardStyles(
-        document,
-        () => client,
-        (avatar, notes) => `/* ${avatar} ${notes} */`,
-    );
+    const stop = mountCardStyles(document, () => client);
     flush();
     const style = [...document.head.querySelectorAll('style')].at(-1)!;
-    expect(style.textContent).toBe('/* a.png one */');
+    expect(style.textContent).toBe('a { top: 0 }');
     setView((now) => {
-        now.value!.cards = [{ avatar: 'b.png', notes: 'two' }];
+        now.value!.css = 'b { top: 0 }';
     });
     flush();
-    expect(style.textContent).toBe('/* b.png two */');
+    expect(style.textContent).toBe('b { top: 0 }');
     setView((now) => {
-        now.value!.cards = [];
+        now.value!.css = '';
     });
     flush();
     expect(style.textContent).toBe('');

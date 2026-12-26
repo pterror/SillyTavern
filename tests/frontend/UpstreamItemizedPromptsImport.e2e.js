@@ -60,8 +60,8 @@ test.describe('importUpstreamItemizedPrompts', () => {
             const headers = window['stTest'].context().getRequestHeaders();
             const found = [];
             for (const [index, message] of line.entries()) {
-                const response = await fetch('/api/itemized-prompts/message', { method: 'POST', headers, body: JSON.stringify({ node_id: message }) });
-                if (response.ok) found.push([index, (await response.json()).entry.rawPrompt]);
+                const response = await fetch('/api/ui/replies.promptOf', { method: 'POST', headers, body: JSON.stringify({ message }) });
+                if (response.ok) found.push([index, (await response.json()).value.rawPrompt]);
             }
             return found;
         }, line);

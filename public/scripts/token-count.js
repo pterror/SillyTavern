@@ -6,7 +6,7 @@
  * Token count element shared by text views and editors; it keeps a fixed size. A stale count (`current` false) stays
  * shown with `aria-busy` until the fresh one arrives; with nothing shown yet it shows `…`. `current` with no count
  * clears it.
- * @param {import('./macro-pill.js').Translate} t
+ * @param {(strings: TemplateStringsArray, ...values: any[]) => string} t
  * @returns {{ element: HTMLElement, show: (counted: ShownCount | null | undefined, current: boolean) => void, forget: () => void }}
  *   `forget` clears the shown count, e.g. after a tokenizer change
  */

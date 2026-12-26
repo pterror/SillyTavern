@@ -1,23 +1,13 @@
 import * as v from 'valibot';
 import { actions, COUNTS_VIEW, EDITS_VIEW, LIST_VIEW, MATCHES_VIEW, VIEWS, greetingPart } from './protocol.ts';
-import type {
-    AddOutcome,
-    CardView,
-    EditsView,
-    GreetingOp,
-    Item,
-    ListView,
-    Target,
-    TokenizerState,
-    Authorship,
-    MacroValues,
-} from './protocol.ts';
+import type { AddOutcome, CardView, EditsView, GreetingOp, Item, ListView, Target, Authorship } from './protocol.ts';
 import { contextKey, defineFeature, entity, patch, sessionState } from '@st/server-ui';
 import type { ActionContext, ActionResult, User, ViewContext } from '@st/server-ui';
 import { openEdit, sharedDocuments, textStepOf } from '@st/server-ui/documents';
 import type { DocumentPorts, History, ReverseReason } from '@st/server-ui/documents';
 import type { DraftChange } from '@st/protocol/documents';
 import type { Data } from '@st/protocol/text';
+import type { NameValues } from '@st/protocol/voice';
 
 export type Swipe = {
     /** Node id; for an unstored card greeting, the id the page assigns. */
@@ -31,7 +21,7 @@ export type Swipe = {
     isSystem: boolean;
     date: number | null;
     /** Name macro values used by the text. */
-    macros?: MacroValues;
+    macros?: NameValues;
     authorship?: Authorship | null;
 };
 
@@ -52,11 +42,16 @@ export type Listed = {
     firstMessageSwipes: { nodeId: string | null; greeting: { character: string; id: number } | null }[] | null;
 };
 
+/** What counts the tokens of a tab's texts, as the server's own code has it: compared by its JSON. */
+export type TokenizerState = object;
+
 export type Ports = {
     list(context: ViewContext, target: Target): Promise<Listed | null>;
     hash(text: string): number;
     // `context`: the tab whose settings configure the tokenizer.
     counts: {
+        /** What counts for the tab now; null without a connection. */
+        tokenizer(context: ViewContext): Promise<TokenizerState | null>;
         stored(context: ViewContext, tokenizer: TokenizerState, texts: string[]): Promise<(number | null)[]>;
         count(
             context: ViewContext,
@@ -459,7 +454,8 @@ export function swipesFeature(ports: Ports) {
         state,
         sessionClosed: (session) => void openLists.delete(session),
         actions: {
-            'swipes.open': async (context, { target, tokenizer }) => {
+            'swipes.open': async (context, { target }) => {
+                const tokenizer = await ports.counts.tokenizer(context);
                 const before = openLists.get(context.session);
                 const keep =
                     before !== undefined &&

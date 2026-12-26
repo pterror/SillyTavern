@@ -1,12 +1,7 @@
-import { handleLightboxImage } from './image-lightbox.js';
-import { MacroValues, fetchMacroValues } from './macro-values.js';
 import { attachActions, onceStarted, newUi } from './new-ui-page.js';
-import { cardTextSetup, ownStyleScope } from './message-text.js';
-import { loadChatEditor } from './chat-text/editors.js';
-import { editPosition, showText, stopText } from './chat-text/surface.js';
-import { withFilledAbout } from './macro-pill.js';
-import { nameMacrosIn, withNameValues } from './name-macros.js';
 import { textCount } from './text-count.js';
+
+/** @typedef {import('/ui/entry.js').NewUi} NewUi */
 
 /**
  * Prompt text boxes (persona description, author's note, prompts, story string, overrides) render like card fields:
@@ -17,8 +12,7 @@ import { textCount } from './text-count.js';
 
 /**
  * @typedef {object} TextBoxDeps
- * @property {(macroName: string) => import('./macro-pill.js').MacroPerson | null} macroPerson
- * @property {import('./macro-pill.js').Translate} t
+ * @property {(strings: TemplateStringsArray, ...values: any[]) => string} t
  * @property {(text: string) => Promise<{ count: number, tokenizer: unknown, key: string | null }>} countTokens server
  *   count for unsaved text; never rejects
  */
@@ -28,9 +22,6 @@ const DRAFT_COUNT_AFTER_MS = 400;
 
 /** @type {TextBoxDeps} */
 let deps;
-
-/** @type {() => import('./macro-values.js').MacroScope} The macros of no character and no chat. */
-const NO_CHAT = () => ({ at: null });
 
 /** @param {TextBoxDeps} dependencies */
 export function initTextBoxes(dependencies) {
@@ -89,7 +80,7 @@ export function textBox(textarea) {
     textarea.addEventListener('input', ingest);
     const detach = onceStarted(ui => {
         surface = ui.textBox(host, pending, textarea.placeholder, {
-            ...promptTextPorts({ kind, placeholder: textarea.placeholder }),
+            ...promptTextPorts({ reads: kind, placeholder: textarea.placeholder, editorClass: 'text_box_editor macro_preview_content mes_text' }),
             changed(text) {
                 pending = text;
                 valueProperty.set?.call(textarea, text);
@@ -115,81 +106,13 @@ export function textBox(textarea) {
 }
 
 /**
- * Widget ports shared by composed prompt and override surfaces; they never discover values through DOM.
- * @param {{kind?: 'notes'|'literal', placeholder?: string, scope?: () => import('./macro-values.js').MacroScope, tab?: boolean, editorClass?: string, label?: string, overlays?: readonly import('@pterror/interact-text/viewer').Overlay[]}} [options]
- *   `scope`: current macro scope; defaults to the open chat's. `overlays`: drawn over the text in both read and edit
- *   modes
- * @returns {Parameters<import('/ui/entry.js').NewUi['textBox']>[3]}
+ * @param {Parameters<NewUi['texts']['box']>[0]} options
+ * @returns {ReturnType<NewUi['texts']['box']>}
  */
-export function promptTextPorts({ kind = 'literal', placeholder = '', scope = NO_CHAT, tab = false, editorClass = 'text_box_editor macro_preview_content mes_text', label, overlays = [] } = {}) {
-    /** @type {(setup: import('./chat-text/surface.js').TextSetup) => import('./chat-text/surface.js').TextSetup} */
-    const withOverlays = setup => {
-        const now = setup.now;
-        return { ...setup, overlays: () => [...overlays], ...(now ? { now: () => withOverlays(now()) } : {}) };
-    };
-    return {
-        changed() {},
-        count: (host, { draft = false } = {}) => textCount(host, { t: deps.t, ...(draft ? { draft: { count: deps.countTokens, after: DRAFT_COUNT_AFTER_MS } } : {}) }),
-        editAt: (event, element) => editPosition(event, element),
-        image: handleLightboxImage,
-        reader(element) {
-            const values = new MacroValues(scope);
-            const styles = ownStyleScope();
-            let round = 0, stopped = false;
-            return {
-                show(text) {
-                    const current = ++round;
-                    element.textContent = text;
-                    void values.requestMacrosIn(text).then(() => {
-                        if (!stopped && current === round) showText(element, text, withOverlays(cardTextSetup(kind, {
-                            values, person: name => deps.macroPerson(name), scope: styles,
-                        })));
-                    });
-                },
-                stop() { stopped = true; round++; stopText(element); },
-            };
-        },
-        editor(element, text, at, changed, done) {
-            const values = new MacroValues(scope);
-            const styles = ownStyleScope();
-            let stopped = false, desired = text, editor = null, detachActions = null;
-            void values.requestMacrosIn(text);
-            void loadChatEditor().then(({ chatEditor, tabKeys }) => {
-                if (stopped) return;
-                editor = chatEditor({
-                    parent: element,
-                    setup: cardTextSetup(kind, { values, person: name => deps.macroPerson(name), scope: styles }),
-                    macroValue: values.valueOf, macroValues: values, speaker: '',
-                    person: name => withFilledAbout(deps.macroPerson(name), name, values.aboutOf),
-                    initial: desired, edited: changed, save: async () => {},
-                    className: editorClass, label, placeholder, overlays, extensions: tab ? tabKeys() : [],
-                });
-                editor.place(Math.min(at, desired.length));
-                editor.view.focus();
-                detachActions = attachActions(editor.view.dom, { cancel: done });
-            }).catch(error => {
-                if (stopped) return;
-                console.error('promptTextPorts: failed to load editor', error);
-                done();
-            });
-            return {
-                update(next) {
-                    desired = next;
-                    if (editor) {
-                        const change = changeBetween(editor.view.state.doc.toString(), next);
-                        if (change) editor.view.dispatch({ changes: change });
-                    }
-                },
-                stop() {
-                    if (stopped) return;
-                    stopped = true;
-                    detachActions?.();
-                    editor?.stop();
-                },
-            };
-        },
-    };
-}
+const promptTextPorts = options => newUi().texts.box({
+    count: (host, { draft = false } = {}) => textCount(host, { t: deps.t, ...(draft ? { draft: { count: deps.countTokens, after: DRAFT_COUNT_AFTER_MS } } : {}) }),
+    ...options,
+});
 
 /**
  * Minimal single replacement turning `from` into `to` (common prefix and suffix trimmed), so a selection outside the
@@ -292,7 +215,7 @@ export function openExpandedText(field, { tab = false, modal = false, focus = ()
 }
 
 /**
- * Opens `text` in the expanded editor; macros fill from `scope` (default: the open chat's).
+ * Opens `text` in the expanded editor.
  * @param {object} options
  * @param {string} options.text
  * @param {'notes'|'literal'} [options.kind]
@@ -304,20 +227,15 @@ export function openExpandedText(field, { tab = false, modal = false, focus = ()
  * @param {{ read(): string, show(text: string): void }} [options.state] the text box being expanded; receives each change
  * @param {(text: string) => void} options.changed
  * @param {() => void} [options.closed]
- * @param {() => import('./macro-values.js').MacroScope} [options.scope] returns the current scope
  */
-export function expandText({ text, kind = 'literal', placeholder = '', css = false, macros = false, tab = false, modal = false, state, changed, closed = () => {}, scope = NO_CHAT }) {
-    const ports = css ? { editor: expandedCssEditor } : promptTextPorts({ kind, placeholder, scope, tab,
+function expandText({ text, kind = 'literal', placeholder = '', css = false, macros = false, tab = false, modal = false, state, changed, closed = () => {} }) {
+    const ports = css ? { editor: expandedCssEditor } : promptTextPorts({ reads: kind, placeholder, tab,
         editorClass: 'expanded_editor_text macro_preview_content mes_text',
     });
     return newUi().expandedText(text, { ...ports, changed }, {
         modal,
         state,
-        preview: macros ? async text => {
-            const sources = nameMacrosIn(text);
-            const { values } = await fetchMacroValues(sources, scope());
-            return withNameValues(text, source => values[sources.indexOf(source)]);
-        } : undefined,
+        preview: macros ? newUi().texts.filled : undefined,
         closed() {
             closed();
         },

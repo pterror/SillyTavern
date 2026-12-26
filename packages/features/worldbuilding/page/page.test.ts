@@ -16,7 +16,7 @@ test('draws linked names over the text, moved with what was typed since', () => 
     const linked = (drawn: string) => {
         links.drawing(drawn);
         return links.overlay
-            .ranges(0, drawn.length, { read: (from, to) => drawn.slice(from, to) })
+            .ranges(0, drawn.length)
             .filter((range) => range.attributes?.['data-entry'] !== undefined)
             .map((range) => drawn.slice(range.from, range.to));
     };

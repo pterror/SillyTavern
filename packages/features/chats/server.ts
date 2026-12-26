@@ -30,7 +30,7 @@ import type {
 } from './protocol.ts';
 import * as v from 'valibot';
 import { defineFeature, sessionState } from '@st/server-ui';
-import type { ActionResult, QueryContext, ViewContext } from '@st/server-ui';
+import type { ActionContext, ActionResult, QueryContext, ViewContext } from '@st/server-ui';
 import type { WriteOutcome } from '@st/protocol/documents';
 
 type Near = Messages & { near: ({ before: Message[] | null; after: Message[] | null } | null)[] };
@@ -64,7 +64,7 @@ export type Written = { refused: string } | { outcome?: unknown };
 // `chats.hold`: `chatHold`.
 type PortOf<T> = T extends `${infer About}s.${infer Name}` ? `${About}${Capitalize<Name>}` : never;
 export type Changes = {
-    [T in keyof Actions as PortOf<T>]: (context: ViewContext, payload: Actions[T]) => Promise<Written>;
+    [T in keyof Actions as PortOf<T>]: (context: ActionContext, payload: Actions[T]) => Promise<Written>;
 };
 
 export type Ports = Reads & Changes;
@@ -91,8 +91,8 @@ export function chatsFeature(ports: Ports) {
                   ...('outcome' in written ? { outcome: written.outcome } : {}),
               };
     const write =
-        <P>(run: (context: ViewContext, payload: P) => Promise<Written>) =>
-        async (context: ViewContext, payload: P) =>
+        <P>(run: (context: ActionContext, payload: P) => Promise<Written>) =>
+        async (context: ActionContext, payload: P) =>
             answered(await run(context, payload));
     // A write of a tab's text and its note, and a read of both, never run at once: a view with one and not the other
     // would make the editor lay its own typing over text that has it, or drop it.
@@ -122,8 +122,8 @@ export function chatsFeature(ports: Ports) {
             return draft && { ...draft, includes: writesIn(context.session, draft.history).box };
         });
     const editsWrite =
-        <P>(run: (context: ViewContext, payload: P) => Promise<Written>) =>
-        async (context: ViewContext, payload: P): Promise<ActionResult> => {
+        <P>(run: (context: ActionContext, payload: P) => Promise<Written>) =>
+        async (context: ActionContext, payload: P): Promise<ActionResult> => {
             const result = await inTurn(context.session, () => write(run)(context, payload));
             return 'rejected' in result
                 ? { ...result, changed: [EDITS_VIEW, BOX_VIEW] }
@@ -170,6 +170,8 @@ export function chatsFeature(ports: Ports) {
             'chats.timedEffect': 'steps',
             'states.describe': 'steps',
             'chats.draft': 'steps',
+            'chats.attach': 'files',
+            'chats.import': 'steps',
             'messages.add': 'steps',
             'messages.edit': 'steps',
             'messages.delete': 'steps',
@@ -197,6 +199,8 @@ export function chatsFeature(ports: Ports) {
                 return written;
             }),
             'chats.waitingFiles': write(ports.chatWaitingFiles),
+            'chats.attach': write(ports.chatAttach),
+            'chats.import': write(ports.chatImport),
             'chats.step': write(ports.chatStep),
             'messages.add': write(ports.messageAdd),
             'messages.addSwipe': write(ports.messageAddSwipe),

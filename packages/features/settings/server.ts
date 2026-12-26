@@ -1,7 +1,7 @@
 import {
     FIELDS,
     LIVE_VIEW,
-    TOKENS_VIEW,
+    APPLIED_VIEW,
     VIEW,
     DEFAULT_RANGE,
     FULL_RANGE,
@@ -17,7 +17,6 @@ import {
     errorOf,
     pageFieldOf,
     positionOf,
-    tokenOf,
 } from './protocol.ts';
 import type {
     ConnectionStatus,
@@ -34,11 +33,12 @@ import type {
     Range,
     SamplerSelect,
     SettingsView,
-    TokensView,
+    AppliedView,
     Statement,
 } from './protocol.ts';
 import { SETTINGS } from './settings-index.js';
 import type { Source } from './settings-index.js';
+import { isApplied } from './applied.ts';
 import { rangeOnStops } from './sources.ts';
 import { layoutProblem, missingPlaces } from './prompt-layout.ts';
 import { levelName } from '@st/protocol/levels';
@@ -55,15 +55,9 @@ import {
 import type { LimitedConnection, ModelLists, ModelRecord } from './model-limits.ts';
 
 const USER_RANGE: LevelRange = { from: 'default', to: 'user' };
-// Settings that declare a `token`, whose values TOKENS_VIEW reads.
-const TOKEN_SETTINGS: ReadonlySet<string> = new Set(
-    Object.entries(SETTINGS)
-        .filter(([, schema]) => 'token' in schema)
-        .map(([name]) => name),
-);
+const APPLIED: readonly string[] = Object.keys(SETTINGS).filter(isApplied);
 
-/** Whether setting `name` declares a token, so a change of its value changes TOKENS_VIEW. */
-export const isTokenSetting = (name: string): boolean => TOKEN_SETTINGS.has(name);
+export { isApplied };
 
 export type Ports = {
     // The cascade reads the tab's own levels (tab, device, point) from `context` in addition to `character`'s. `settings`
@@ -373,15 +367,12 @@ export function settingsFeature(
             : { from: level, to: level };
     };
 
-    const readTokens = async (context: ViewContext): Promise<TokensView> => {
+    const readApplied = async (context: ViewContext): Promise<AppliedView> => {
         const { values } = await ports.view(context, await ports.characterOf(context), FULL_RANGE);
-        const resolved = { ...ports.defaults(), ...values };
-        const tokens: TokensView = {};
-        for (const [name, schema] of Object.entries(SETTINGS)) {
-            const token = tokenOf(schema, resolved[name]);
-            if (token !== null) tokens[token.property] = token.value;
-        }
-        return tokens;
+        const resolved: Record<string, unknown> = { ...ports.defaults(), ...values };
+        return Object.fromEntries(
+            APPLIED.filter((name) => resolved[name] !== undefined).map((name) => [name, resolved[name]]),
+        );
     };
 
     const read = async (context: ViewContext): Promise<SettingsView> => {
@@ -584,15 +575,10 @@ export function settingsFeature(
         return { changed: [VIEW, LIVE_VIEW] };
     };
 
-    // The views a write of `settings` changes: TOKENS_VIEW only if one of them declares a token; 'any': the write may
+    // The views a write of `settings` changes: APPLIED_VIEW only if it holds one of them; 'any': the write may
     // change any setting's value (statements, presets switched, the range).
     const changedBy = (settings: readonly string[] | 'any', more: readonly string[] = []): ActionResult => ({
-        changed: [
-            VIEW,
-            LIVE_VIEW,
-            ...(settings === 'any' || settings.some((setting) => TOKEN_SETTINGS.has(setting)) ? [TOKENS_VIEW] : []),
-            ...more,
-        ],
+        changed: [VIEW, LIVE_VIEW, ...(settings === 'any' || settings.some(isApplied) ? [APPLIED_VIEW] : []), ...more],
     });
     const written =
         (settings: readonly string[]) =>
@@ -617,8 +603,8 @@ export function settingsFeature(
     const feature = defineFeature({
         schemas: actions,
         saves: { 'settings.pick.create': 'steps', 'settings.pick.rename': 'steps', 'settings.pick.remove': 'steps' },
-        views: { [VIEW]: read, [LIVE_VIEW]: readLive, [TOKENS_VIEW]: readTokens },
-        followChat: [VIEW, LIVE_VIEW, TOKENS_VIEW],
+        views: { [VIEW]: read, [LIVE_VIEW]: readLive, [APPLIED_VIEW]: readApplied },
+        followChat: [VIEW, LIVE_VIEW, APPLIED_VIEW],
         actions: {
             'settings.set': async (context, { setting, level, value }) => {
                 const field = fieldOfSetting(setting);

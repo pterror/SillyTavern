@@ -1,4 +1,4 @@
-import { createMemo } from 'solid-js';
+import { createMemo, mapArray, untrack } from 'solid-js';
 import type { AppClient } from '@st/page/app';
 import { BOX_VIEW, MESSAGES_VIEW } from '../protocol.ts';
 import type {
@@ -8,10 +8,11 @@ import type {
     MacroValues,
     Message,
     MessagesView,
-    NamedEntry,
     Notes,
     WaitingFile,
 } from '../protocol.ts';
+import type { NameValues, NamedEntry } from '@st/protocol/voice';
+import { isSameList, keyed } from './keyed.ts';
 
 type Shown = NonNullable<MessagesView>;
 
@@ -27,17 +28,28 @@ export type Unsent = {
     includes: string | null;
 };
 
+/** Where what depends on more than a message is said of it. */
+type Noted = { readonly of: Notes; readonly at: number };
+
 type Line = {
     /** The first of the line first. */
     messages: readonly Message[];
-    notes: ReadonlyMap<Message, { of: Notes; at: number }>;
+    /** By `idOf` their message. */
+    notes: ReadonlyMap<string, Noted>;
     isWhole: boolean;
 };
 
 const EMPTY: Line = { messages: [], notes: new Map(), isWhole: false };
 
-const isSameScope = (a: MacroValues[number], b: MacroValues[number]) =>
+/** What a message goes by where it is looked up: a greeting that isn't stored is the only one of its line without an id. */
+const idOf = ({ message }: Pick<Message, 'message'>): string => message ?? 'greeting';
+
+/** Whose names the macros of a text stand for. */
+export type MacroScope = Pick<MacroValues[number], 'speaker' | 'persona' | 'user'>;
+
+const isSameScope = (a: MacroScope, b: MacroScope) =>
     a.speaker === b.speaker && a.persona === b.persona && a.user === b.user;
+const scopeKey = ({ speaker, persona, user }: MacroScope) => JSON.stringify([speaker, persona, user]);
 
 const joined = (now: MacroValues, before: MacroValues): MacroValues => [
     ...now.map((scope) => {
@@ -123,26 +135,39 @@ export function chatMessages(client: AppClient, history: string) {
     const speaker = (id: string): Shown['speakers'][string] | undefined =>
         now()?.speakers[id] ?? before()?.speakers[id];
 
-    const lineOf = (view: Shown): Line => {
-        const messages: Message[] = [];
-        const notes = new Map<Message, { of: Notes; at: number }>();
-        const add = (each: readonly KeptMessage[], of: Notes | undefined) => {
-            for (const [at, one] of each.entries()) {
-                const message = messageOf(one);
-                messages.push(message);
-                if (of) notes.set(message, { of, at });
-            }
-        };
-        for (const [i, block] of view.blocks.entries()) add(block.messages, view.notes.blocks[i]);
-        add(view.end, view.notes.end);
-        return { messages, notes, isWhole: !view.more };
+    /** Reads the line of a view, a block only when that block changed. */
+    const lineIn = (view: () => Shown | null) => {
+        const blocks = mapArray(
+            () => view()?.blocks ?? [],
+            (block) => createMemo(() => block.messages.map(messageOf)),
+        );
+        const end = createMemo(() => view()?.end.map(messageOf) ?? []);
+        return createMemo((): Line | null => {
+            const shown = view();
+            if (shown === null) return null;
+            const messages: Message[] = [];
+            const notes = new Map<string, Noted>();
+            const add = (each: readonly Message[], of: Notes | undefined) => {
+                for (const [at, message] of each.entries()) {
+                    messages.push(message);
+                    if (of)
+                        notes.set(
+                            untrack(() => idOf(message)),
+                            { of, at },
+                        );
+                }
+            };
+            for (const [i, block] of blocks().entries()) add(block(), shown.notes.blocks[i]);
+            add(end(), shown.notes.end);
+            return { messages, notes, isWhole: !shown.more };
+        });
     };
+    const lineNow = lineIn(now);
+    const lineBefore = lineIn(before);
     const line = createMemo((): Line => {
-        const [got, had] = [now(), before()];
-        if (got === null) return had === null ? EMPTY : lineOf(had);
-        const latest = lineOf(got);
-        if (had === null) return latest;
-        const older = lineOf(had);
+        const [latest, older] = [lineNow(), lineBefore()];
+        if (latest === null) return older ?? EMPTY;
+        if (older === null) return latest;
         const from = older.messages.indexOf(latest.messages[0]!);
         if (from < 0) return latest;
         return {
@@ -151,7 +176,28 @@ export function chatMessages(client: AppClient, history: string) {
             isWhole: true,
         };
     });
-    const macros = createMemo((): MacroValues => joined(now()?.macros ?? [], before()?.macros ?? []));
+    const notesOf = keyed(
+        () => line().notes,
+        (a, b) => a?.of === b?.of && a?.at === b?.at,
+    );
+    const messages = createMemo(() => line().messages, { equals: isSameList });
+    const byId = keyed(() => new Map(messages().map((message) => [untrack(() => idOf(message)), message])));
+    const ids = createMemo(() => {
+        const all = messages();
+        return untrack(() => all.map(({ message }) => message));
+    });
+    const at = () => newest()?.at ?? null;
+    const isEnd = keyed(() => new Map([[at() ?? '', true]]));
+    // As text, because a view's objects change in place.
+    const macrosIn = keyed(
+        () =>
+            new Map(
+                joined(now()?.macros ?? [], before()?.macros ?? []).map((scope) => [
+                    scopeKey(scope),
+                    JSON.stringify({ values: scope.values, about: scope.about }),
+                ]),
+            ),
+    );
 
     const box = client.view<BoxView>(BOX_VIEW);
     const unsent = () => {
@@ -166,22 +212,32 @@ export function chatMessages(client: AppClient, history: string) {
         /** Whether the server has said where the tab is; until then, the line ends where the device last saw it end. */
         isCurrent: () => now() !== null,
         /** The message the line ends at; null at a start, where only a greeting can be shown. */
-        at: () => newest()?.at ?? null,
+        at,
+        /** Whether the line ends at the message. */
+        isAt: (message: string): boolean => isEnd(message) === true,
         /** The messages there are, the first of the line first. */
-        messages: () => line().messages,
+        messages,
+        /** The ids of `messages`: reading them here doesn't depend on each message. */
+        ids,
+        /** The stored message with that id, if it is there. */
+        message: byId,
         /** Whether they go up to the start. */
         isWhole: () => line().isWhole,
         present: () => newest()?.present ?? [],
         speaker,
-        macros,
+        /** What the names in a text stand for; null while that isn't known. */
+        macros: (scope: MacroScope): NameValues | null => {
+            const known = macrosIn(scopeKey(scope));
+            return known === undefined ? null : (JSON.parse(known) as NameValues);
+        },
         /** null while they are counted. */
         tokens: (message: Message): number | null => {
-            const notes = line().notes.get(message);
+            const notes = notesOf(idOf(message));
             return notes?.of.tokens[notes.at] ?? null;
         },
         /** Names of lorebook entries in its text. */
         links: (message: Message): NamedEntry[] => {
-            const notes = line().notes.get(message);
+            const notes = notesOf(idOf(message));
             return (notes?.of.links?.[notes.at] ?? []).flatMap(([from, to, entry]) => {
                 const known = notes?.of.entries?.[entry];
                 return known === undefined ? [] : [{ from, to, entry, world: known.world, picture: known.picture }];

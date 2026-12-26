@@ -1,7 +1,7 @@
 import { characterBasename } from './scripts/character-filename.js';
 import { registerPageCommands } from './scripts/page-commands.js';
 import { isMobile, initRossMods } from './scripts/RossAscends-mods.js';
-import { characters, charactersStore, cacheCharacter, retainCachedCharacters } from './scripts/character-store.js';
+import { charactersStore, cacheCharacter, retainCachedCharacters } from './scripts/character-store.js';
 import {
     getOneCharacter, getCharacterSource, startLibraryChangesAt, getCharacters, showCharacterSyncFailedToast,
     characterSaved,
@@ -39,15 +39,8 @@ import {
     switchMaxContextSize,
     registerDebugFunction,
     resetMovableStyles,
-    applyPowerUserSettings,
-    mediaAutoplay,
-    streamFadesIn,
-    markdownHotkeys,
-    editorToolbar,
     invalidateCharactersFuseIndex,
     contextFromServer,
-    externalMediaForbidden,
-    themeFromServer,
 } from './scripts/power-user.js';
 
 import {
@@ -75,7 +68,6 @@ import {
 import {
     debounce,
     delay,
-    getBase64Async,
     isValidUrl,
     ensureImageFormatSupported,
     copyText,
@@ -120,19 +112,13 @@ import {
 import { SERVER_OWNED, attachActions, onceStarted } from './scripts/new-ui-page.js';
 import { loader } from './scripts/action-loader.js';
 import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
-import { isExternalMediaAllowedWith, warnExternalMediaBlocked, initChatUtilities, addDOMPurifyHooks, initMessageMediaVolume } from './scripts/chats.js';
-import { messageDrawing } from './scripts/chat-text/message-drawing.js';
-import { initChatEditors } from './scripts/chat-text/editors.js';
-import { initTextBoxes, promptTextPorts } from './scripts/text-box-editor.js';
-import { textSettingsChanged } from './scripts/chat-text/surface.js';
+import { initChatUtilities, addDOMPurifyHooks } from './scripts/chats.js';
+import { initTextBoxes } from './scripts/text-box-editor.js';
 import { initPresetManager } from './scripts/preset-manager.js';
-import { initMacroTooltips } from './scripts/macro-tooltip.js';
-import { setCharacterAvatarUrl } from './scripts/macro-pill.js';
-import { substituteNames as substituteNameMacros } from './scripts/name-macros.js';
 import { currentUser, setUserControls } from './scripts/user.js';
 import { POPUP_RESULT, POPUP_TYPE, Popup, adjustCrop, callGenericPopup, fixToastrForDialogs, followNotices, raiseToasts } from './scripts/popup.js';
 import { initMacroColorsEditor } from './scripts/macro-colors-editor.js';
-import { applyMacroColors, macroColorsOf } from './scripts/macro-colors.js';
+import { storedSetting } from './scripts/applied-controls.js';
 import { renderTemplateAsync } from './scripts/templates.js';
 import { assetUrl, fetchAsset } from './scripts/asset-url.js';
 import { DragAndDropHandler } from './scripts/dragdrop.js';
@@ -140,7 +126,6 @@ import { INTERACTABLE_CONTROL_CLASS, initKeyboard } from './scripts/keyboard.js'
 import { initDynamicStyles } from './scripts/dynamic-styles.js';
 import { autosizeTextareas, initAutosizeTextareas } from './scripts/autosize-textareas.js';
 import { initWidgetPopovers } from './scripts/widget-popovers.js';
-import { initOverlayClip } from './scripts/overlay-clip.js';
 import { initSystemPrompts, sysPromptFromServer } from './scripts/sysprompt.js';
 import { applyBrowserFixes } from './scripts/browser-fixes.js';
 import { initSettingsSearch } from './scripts/setting-search.js';
@@ -153,17 +138,15 @@ import { event_types, eventSource } from './scripts/events.js';
 import { connect } from '/ui/entry.js';
 import { connected, getRequestHeaders, setConnected, setMacroContextHeader } from './scripts/request-headers.js';
 import { watchTabUse } from './scripts/tab-use.js';
-import { sendGeneration, wholeReplyOf } from './scripts/generation-request.js';
+import { generatedText } from './scripts/generation-request.js';
 import { active_character, active_group, name1, setActiveCharacterAndGroupFromSettings } from './scripts/app-selection-state.js';
 import { amount_gen, max_context, main_api, setAmountGen, setMaxContext, setMainApi } from './scripts/generation-params.js';
 export { getRequestHeaders, name1 };
 import { initAccessibility } from './scripts/a11y.js';
 import { initDomHandlers } from './scripts/dom-handlers.js';
-import { initMessageText, displayedMessageMacros } from './scripts/message-text.js';
-import { onMacroValuesChanged, replaceMacroValues, setSettingsCarrier } from './scripts/macro-values.js';
+import { setSettingsCarrier } from './scripts/settings-carrier.js';
 import { takeTextCounts } from './scripts/text-counts.js';
 import { compressRequest, setRequestCompressionConfig } from './scripts/request-compression.js';
-import { initEntryLinks } from './scripts/activations.js';
 import { initItemizedPrompts } from './scripts/itemized-prompts.js';
 
 export { nai_settings };
@@ -366,8 +349,6 @@ export function saveCharacterField(id, formId, value, baseline) {
         if (mapping.v1) setAtPath(mergeData, mapping.v1, converted.value);
         setAtPath(mergeData, mapping.v2, converted.value);
         mergeData._loadedFieldHashes = { [mapping.v2]: chain.hash };
-        const displayedMacros = displayedMessageMacros();
-        if (displayedMacros) mergeData.displayed_macros = displayedMacros;
 
         try {
             const fetchResult = await fetch('/api/characters/merge-attributes', {
@@ -418,7 +399,6 @@ export function saveCharacterField(id, formId, value, baseline) {
                 try {
                     const payload = await fetchResult.json();
                     savedHash = payload?.hashes?.[mapping.v2];
-                    if (displayedMacros) replaceMacroValues(payload?.macro_values);
                 } catch { /* non-JSON body: chain.hash falls back to hashCharacterFieldValue */ }
             }
 
@@ -570,7 +550,7 @@ const depth_prompt_depth_default = 4;
 const depth_prompt_role_default = 'system';
 export const per_page_default = 50;
 //animation right menu
-export const ANIMATION_DURATION_DEFAULT = 125;
+const ANIMATION_DURATION_DEFAULT = 125;
 let animation_duration = ANIMATION_DURATION_DEFAULT;
 let animation_easing = 'ease-in-out';
 let popup_type = '';
@@ -715,17 +695,6 @@ async function firstLoadInit() {
     initStandaloneMode();
     addDOMPurifyHooks();
     setMacroContextHeader(() => ({ persona: user_avatar }));
-    onMacroValuesChanged(textSettingsChanged);
-    initMessageText({
-        settings: () => power_user,
-        macroPerson,
-        substituteNames: text => substituteNames(text),
-        mediaAllowed: () => !externalMediaForbidden(),
-        mediaBlocked: warnExternalMediaBlocked,
-        autoplay: mediaAutoplay,
-        t,
-    });
-    initMessageMediaVolume();
     applyBrowserFixes();
 
     setStage('Loading client info');
@@ -741,25 +710,12 @@ async function firstLoadInit() {
         conflicted: settingsChangesConflicted,
         returned: returnPendingSettingsChanges,
     });
-    initChatEditors({
-        hotkeys: markdownHotkeys,
-        toolbarChoice: editorToolbar,
-        uploadImage: uploadEditorImage,
-        person: (macroName, speaker) => macroPerson(macroName, { name: speaker }),
-        t,
-    });
     initTextBoxes({
-        macroPerson: macroName => macroPerson(macroName, {}),
         t,
         countTokens: countDraft,
     });
     initMacroColorsEditor({
-        getColors: () => macroColorsOf(power_user.macro_colors),
-        setColors: (colors) => {
-            power_user.macro_colors = colors;
-            applyMacroColors(colors);
-            saveSettingsDebounced('power_user.macro_colors');
-        },
+        colors: storedSetting('macro_colors'),
         t,
         showPopup: content => callGenericPopup(content, POPUP_TYPE.TEXT, '', { wide: true, allowVerticalScrolling: true }),
     }, document.getElementById('macro_colors_button'));
@@ -777,21 +733,8 @@ async function firstLoadInit() {
 
     setStage('Loading user data');
     startNewUi({
-        messages: messageDrawing({
-            settings: () => power_user,
-            substituteNames: text => substituteNames(text),
-            mediaAllowed: isExternalMediaAllowedWith,
-            autoplay: mediaAutoplay,
-            streamFadesIn,
-            failed: error => console.error('The message editor could not be loaded:', error),
-            inlineName: (thing, picture) => newUi().names.inline(thing, picture),
-            t,
-        }),
         tagManager: tagManagerUi(),
         settingsStored,
-        worldbuilding: {
-            text: (overlays, label) => promptTextPorts({ overlays, label, editorClass: '' }),
-        },
     });
     followConnectionStatus();
     newUi().settings.followHeld(held => {
@@ -844,7 +787,6 @@ async function firstLoadInit() {
     setStage('Starting up');
     initDevices();
     initAccessibility();
-    initEntryLinks();
     initItemizedPrompts();
     addDebugFunctions();
 
@@ -917,13 +859,11 @@ function followConnectionStatus() {
 }
 
 /**
- * Sets the duration of JS animations.
+ * Sets the duration of animations that old code runs; those in CSS follow `--animation-duration`.
  * @param {number} ms Duration in milliseconds. Resets to default if null.
  */
 export function setAnimationDuration(ms = null) {
     animation_duration = ms ?? ANIMATION_DURATION_DEFAULT;
-    // Set CSS variable to document
-    document.documentElement.style.setProperty('--animation-duration', `${animation_duration}ms`);
 }
 
 /** @type {Map<string, Promise<SVGSVGElement|null>>} */
@@ -958,24 +898,13 @@ async function countDraft(text) {
 }
 
 /**
- * Substitutes `{{user}}`, `{{char}}` and `{{group}}`.
- * @param {string} content
- * @returns {string}
- */
-function substituteNames(content) {
-    if (!content) return '';
-    return substituteNameMacros(String(content), { user: name1 ?? '', char: '', group: '' });
-}
-
-/**
  * Generates from `prompt` alone; the server formats it for the selected connection.
  * @param {string} prompt
  * @returns {Promise<string>}
  */
 export async function generateRaw(prompt) {
     await settingsStored();
-    const { stream, data } = await sendGeneration({ prompt, system_prompt: '', prefill: '', instruct: true, quiet_to_loud: false }, '/api/generation/raw');
-    const message = (stream ? await wholeReplyOf(stream) : data).generated?.text ?? '';
+    const message = await generatedText({ prompt, system_prompt: '', prefill: '', instruct: true, quiet_to_loud: false });
     if (!message) throw new Error('No message generated');
     return message;
 }
@@ -1266,23 +1195,6 @@ export function characterThumbnail(character) {
     return displayedThumbnail(thumbnail, thumbnail_still) ?? default_avatar;
 }
 
-/**
- * @param {string} macroName
- * @param {{ avatar?: string, name?: string }} character
- * @returns {import('./scripts/macro-pill.js').MacroPerson | null}
- */
-function macroPerson(macroName, { avatar, name } = {}) {
-    const which = macroName.toLowerCase();
-    if (which === 'user') {
-        return { name: name1, avatarUrl: personaThumbnail(user_avatar), about: '' };
-    }
-    if (which !== 'char') return null;
-    const found = (avatar ? charactersStore.get(avatar) : undefined)
-        ?? (name ? characters.find(c => c?.name === name) : undefined);
-    if (!found) return null;
-    return { name: name || found.name, avatarUrl: characterThumbnail(found), about: '' };
-}
-
 export function buildAvatarList(block, entities, { templateId = 'inline_avatar_template', empty = true, interactable = false, highlightFavs = true } = {}) {
     if (empty) {
         block.empty();
@@ -1535,9 +1447,6 @@ async function applySettings(data, initLoaderHandle = null, onStageChange = null
         // Load power user settings
         await loadPowerUserSettings(settings);
 
-        // Apply theme toggles from power user settings
-        applyPowerUserSettings();
-
         // Load character tags
         await loadTagsFromServer();
 
@@ -1561,9 +1470,6 @@ async function applySettings(data, initLoaderHandle = null, onStageChange = null
         setActiveCharacterAndGroupFromSettings(settings.active_character, settings.active_group);
 
         takeCharLore(settings.world_info_settings ?? settings);
-
-        initMacroTooltips();
-        setCharacterAvatarUrl(avatar => characterThumbnail(avatar));
 
         Object.assign(extension_settings, settings.extension_settings ?? {});
 
@@ -1724,7 +1630,7 @@ const heldShown = new Map();
 /**
  * Applies `HeldSettings` the server resolved for this window's range. Parts with unsent local changes are skipped
  * until a later push.
- * @param {{ connection: Record<string, unknown>, templates: Record<string, Record<string, any>>, apis: Record<string, Record<string, any>>, completions: Record<'oai_settings' | 'textgenerationwebui_settings', Record<string, unknown>>, theme: Record<string, unknown>, hashes: Record<string, number> }} held
+ * @param {{ connection: Record<string, unknown>, templates: Record<string, Record<string, any>>, apis: Record<string, Record<string, any>>, completions: Record<'oai_settings' | 'textgenerationwebui_settings', Record<string, unknown>>, hashes: Record<string, number> }} held
  */
 async function heldFromServer(held) {
     const taken = connectionFromServer(held.connection, held.hashes);
@@ -1746,13 +1652,12 @@ async function heldFromServer(held) {
         await show(values);
         taken.push(...paths);
     }
-    // Completion settings and theme are applied per key, skipping keys that already match or have unsent changes.
+    // Completion settings are applied per key, skipping keys that already match or have unsent changes.
     const payload = settingsPayload();
     /** @type {[string, Record<string, unknown>, (values: Record<string, any>) => unknown][]} */
     const keyed = [
         ['oai_settings', held.completions.oai_settings, chatCompletionFromServer],
         ['textgenerationwebui_settings', held.completions.textgenerationwebui_settings, textGenFromServer],
-        ['power_user', held.theme, themeFromServer],
     ];
     for (const [object, values, show] of keyed) {
         const keys = Object.keys(values).filter(key => JSON.stringify(getAtPath(payload, `${object}.${key}`)) !== JSON.stringify(values[key]) && !settingsPending([`${object}.${key}`]));
@@ -1824,8 +1729,7 @@ function partialChangesOf(payload, dirtyKeys) {
 /**
  * Removes unsent settings changes from the pending save so a request can carry them; the server applies them before
  * handling the request.
- * @returns {{ keys: Record<string, any>, expectedHashes: Record<string, number>, displayedMacros?: ReturnType<typeof displayedMessageMacros> }|undefined}
- *   `displayedMacros` asks the response to include those macros' new values
+ * @returns {{ keys: Record<string, any>, expectedHashes: Record<string, number> }|undefined}
  */
 function takePendingSettingsChanges() {
     if (!settingsReady) return undefined;
@@ -1835,7 +1739,7 @@ function takePendingSettingsChanges() {
     const dirtyKeys = full ? Object.keys(payload) : [...pendingSettingsKeys];
     pendingSettingsKeys.clear();
     const changes = partialChangesOf(payload, dirtyKeys);
-    return changes ? { ...changes, displayedMacros: displayedMessageMacros() } : undefined;
+    return changes ?? undefined;
 }
 
 /**
@@ -1848,12 +1752,11 @@ function returnPendingSettingsChanges(changes) {
 
 /**
  * Handles the receipt for applied settings changes, from a save or a request that carried them.
- * @param {{ keyHashes?: Record<string, number>, settingsHash?: number, text_counts?: any, card_token_counts?: any, macro_values?: any }} saveReceipt
+ * @param {{ keyHashes?: Record<string, number>, settingsHash?: number, text_counts?: any, card_token_counts?: any }} saveReceipt
  * @param {Record<string, any>} sent by key, as sent
  */
 async function noteSettingsChangesSaved(saveReceipt, sent) {
     holdSavedValues(sent);
-    if ('macro_values' in saveReceipt) replaceMacroValues(saveReceipt.macro_values);
     if (!takeServerKeyHashes(saveReceipt.keyHashes, Object.keys(sent).map(key => key.split('.')[0]))) {
         for (const [key, value] of Object.entries(sent)) {
             seedSettingsHashes(value, key);
@@ -1901,7 +1804,7 @@ async function performSave({ full }) {
             const result = await fetch('/api/settings/save-partial', {
                 method: 'POST',
                 headers: getRequestHeaders(),
-                body: JSON.stringify({ keys: partialPayload, expectedHashes, displayed_macros: displayedMessageMacros() }),
+                body: JSON.stringify({ keys: partialPayload, expectedHashes }),
                 cache: 'no-cache',
             });
 
@@ -1974,21 +1877,6 @@ function bindSharedSettings(settings) {
     settings.mirror('amount_gen', value => setAmountGen(Number(value)));
     settings.mirror('max_context', value => setMaxContext(Number(value)));
     settings.watch(['power_user.max_context_unlocked'], () => switchMaxContextSize());
-}
-
-/**
- * @param {File} file
- * @returns {Promise<string>}
- */
-async function uploadEditorImage(file) {
-    const extension = /\.[a-z0-9]+$/i.exec(file.name)?.[0] ?? '';
-    const response = await fetch('/api/files/upload', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ name: `${Date.now()}_${getStringHash(file.name)}${extension}`, data: (await getBase64Async(file)).split(',')[1] }),
-    });
-    if (!response.ok) throw new Error(await response.text());
-    return (await response.json()).path;
 }
 
 function onDrawersChanged() {
@@ -2075,71 +1963,6 @@ function greetingsModelToCardFields({ greetings, defaultIndex }) {
     const firstMes = greetings[clampedIndex] ?? '';
     const alternateGreetings = greetings.filter((_, i) => i !== clampedIndex);
     return { firstMes, alternateGreetings, greetingDefaultPosition: clampedIndex };
-}
-
-/**
- * @param {object} character
- * @param {import('../src/greeting-list.js').GreetingsModel} model
- */
-function applyGreetingsModelToCharacter(character, model) {
-    const fields = greetingsModelToCardFields(model);
-    const alternateGreetings = stripEmptyAlternateGreetings(fields.alternateGreetings, 'greeting op sync');
-    character.first_mes = fields.firstMes;
-    character.data = character.data ?? {};
-    character.data.first_mes = fields.firstMes;
-    character.data.alternate_greetings = alternateGreetings;
-    character.data.extensions = character.data.extensions ?? {};
-    if (fields.greetingDefaultPosition === null) {
-        delete character.data.extensions[GREETING_DEFAULT_POSITION_KEY];
-    } else {
-        character.data.extensions[GREETING_DEFAULT_POSITION_KEY] = fields.greetingDefaultPosition;
-    }
-}
-
-/**
- * @typedef {object} GreetingOpResult
- * @property {true} ok
- * @property {string[]} greetings
- * @property {number[]} ids `ids[k]` is the id of `greetings[k]`
- * @property {number[]} hashes
- * @property {number|null} defaultPosition
- * @property {number} [id] id of the greeting the operation added or changed
- * @property {string} [baseRevision]
- * @property {string} [revision]
- * @property {{ id: number, text: string, hash: number }} [edit]
- * @property {any} firstMessage the response; carries the tree's first-message state when the server sent it
- */
-
-/**
- * @typedef {object} GreetingSaveRun
- * @property {object|null} character
- */
-
-/**
- * @param {string[]} alternateGreetings
- * @param {string} context
- */
-function stripEmptyAlternateGreetings(alternateGreetings, context) {
-    const filtered = alternateGreetings.filter(greeting => greeting !== '');
-    const dropped = alternateGreetings.length - filtered.length;
-    if (dropped > 0) {
-        console.warn(`stripEmptyAlternateGreetings: dropped ${dropped} empty entr${dropped === 1 ? 'y' : 'ies'} (${context}); callers should never pass empty greetings`);
-    }
-    return filtered;
-}
-
-
-/**
- * @param {string} avatar
- * @param {{ greetings: string[], ids: number[], hashes: number[], defaultPosition: number|null }} card
- */
-export function applyServerGreetings(avatar, card) {
-    const character = charactersStore.get(avatar);
-    if (!character) return;
-    applyGreetingsModelToCharacter(character, { greetings: card.greetings, defaultIndex: card.defaultPosition });
-    character.card_greetings = { ids: card.ids.slice(), texts: card.greetings.slice(), default_index: card.defaultPosition, hashes: card.hashes.slice() };
-    charactersStore.update(character.avatar, character);
-    void characterSaved(character);
 }
 
 
@@ -2859,7 +2682,6 @@ jQuery(async function () {
         await processDroppedFiles(files);
     }, { noAnimation: true });
 
-    initOverlayClip();
     initWidgetPopovers();
 
 

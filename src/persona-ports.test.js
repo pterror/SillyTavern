@@ -45,6 +45,19 @@ test('personas backed up are restored elsewhere once, with what they state', asy
     assert.equal(await ports.restore(as(other, 'o'), { name: 'no backup' }), null);
 });
 
+test('a persona made is changed in what is given, and keeps the rest', async () => {
+    const as1 = as(user, 'u');
+    const context = /** @type {any} */ ({ user: as1, session: 's' });
+    const made = await ports.make(as1, 'Cleo');
+    assert.equal(await ports.change(context, made, { title: 'the cat' }), true);
+    assert.equal(await ports.change(context, made, { description: 'Cleo, a cat' }), true);
+    assert.equal(await ports.change(context, made, { name: 'Cleopatra' }), true);
+    const listed = (await ports.list(as1)).find(({ character }) => character === made);
+    assert.deepEqual([listed?.name, listed?.title, listed?.description], ['Cleopatra', 'the cat', 'Cleo, a cat']);
+    assert.equal(await ports.change(context, '99999', { name: 'Nobody' }), false);
+    await deleteCharacters(user.store, user.directories, [BigInt(made)], { actor: { user: 'u' } });
+});
+
 test('a persona is read until it is gone', async () => {
     assert.deepEqual(await personaOf(lib, ann), { id: ann, name: 'Ann', avatar: 'Ann.png', description: 'Ann, described' });
     assert.equal(await personaOf(lib, 99999n), null);

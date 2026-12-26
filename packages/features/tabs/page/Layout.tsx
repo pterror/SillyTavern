@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createSignal, onCleanup, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import type { PageWindow } from '@st/page/client';
+import type { Client, PageWindow } from '@st/page/client';
 import type { Axis, GridView, GroupView, ListView, Tab } from '../protocol.ts';
 import type { PageOpener } from './compat.ts';
 import { groupOf, shownGroups, shownLayout } from './model.ts';
@@ -19,6 +19,8 @@ type Props = {
     pages: Record<string, () => JSX.Element>;
     window: PageWindow;
     openPage: PageOpener;
+    // Called once with each page or chat tab's element, in the tab's owner.
+    drawn?: ((element: HTMLElement, client: Client) => void) | undefined;
     // Rendered by a group whose active tab is empty, or that has none; `from`: that empty tab, or null.
     launcher: (from: () => string | null) => JSX.Element;
     // Draws a chat tab's body.
@@ -183,7 +185,7 @@ export function Layout(props: Props) {
         };
         return (
             <div
-                class="layout-grid"
+                class={grid.node.cells.length > 1 ? 'layout-grid several' : 'layout-grid'}
                 ref={(each: HTMLDivElement) => (element = each)}
                 style={{
                     'grid-template-columns': template(grid.node, 'cols', sizes('cols')),
@@ -287,6 +289,7 @@ export function Layout(props: Props) {
                         slot={slotOf}
                         visible={visible}
                         typed={typed}
+                        drawn={props.drawn}
                     />
                 </>
             )}

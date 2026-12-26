@@ -11,9 +11,10 @@ const { emptyUser, seedMessages, sessionPath, repliesOf, treeOf } = await import
 const { MODE, newSessionKey } = await import('./chat-engine.js');
 const { statementKey } = await import('./held.js');
 const { isAutomatic, startAutomatic, stopAutomatic } = await import('./automatic-replies.js');
-const { generateTurn, router: generationRouter } = await import('./endpoints/generation.js');
+const { generateTurn, promptNow, router: generationRouter } = await import('./endpoints/generation.js');
 const { failedRounds, isUnwantedReply, roundEvents, roundOf, runningRounds, stopRound } = await import('./rounds.js');
-const { startReply } = await import('./reply-start.js');
+const { promptRequest, quietReply, startReply } = await import('./reply-start.js');
+const { unstoredReply, unstoredText } = await import('./assistant-reply-persist.js');
 const { noteReplyText } = await import('./reply-reasoning.js');
 const { writeAllSettings } = await import('./settings-store.js');
 const { readingPerRequest } = await import('./user-stores.js');
@@ -522,14 +523,41 @@ test('automatic replies end after one fails, and wait while the tab is elsewhere
     assert.equal(asks, 1);
 });
 
+/** A tab that asks a query. @returns {import('@st/server-ui').QueryContext} */
+function asker(signal = new AbortController().signal) {
+    const session = newSessionKey();
+    const by = { handle: 'u', directories: /** @type {any} */ (directories) };
+    return { user: by, tab: { user: by, session, actsFor: session, device: null, chat: null }, signal };
+}
+
+test('a quiet reply is given to who asked, or why there is none, and is stopped if they leave', async () => {
+    const { history } = await at(await newChat({ members: ['Ada'] }));
+    const ask = (/** @type {AbortSignal} */ signal, generate = generateTurn) =>
+        quietReply(asker(signal), { history, at: null, prompt: 'Sum it up.' }, generate);
+    const { signal } = new AbortController();
+    const said = ask(signal);
+    const one = await nextAsked();
+    assert.match(one.prompt, /Sum it up\./);
+    one.answer('All is well.');
+    assert.equal((await said).trim(), 'All is well.');
+
+    const failing = ask(signal, async (_request, response) => void response.status(500).send({ error: { message: 'Out of memory.' } }));
+    await assert.rejects(failing, { message: 'Out of memory.' });
+
+    const page = new AbortController();
+    const left = ask(page.signal);
+    const unread = await nextAsked();
+    page.abort();
+    await unread.gone;
+    await left;
+});
+
 test('the next prompt among several is one person\'s, whom a turn would choose', async () => {
     const promptOf = async (/** @type {Awaited<ReturnType<typeof newChat>>} */ chat, /** @type {Record<string, unknown>} */ body = {}) => {
-        const response = await fetch(`${url}/prompt`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ST-Session': newSessionKey() },
-            body: JSON.stringify({ type: 'normal', node_id: null, ...await at(chat), ...body }),
-        });
-        assert.equal(response.status, 200);
-        return String((await response.json()).prompt);
+        const { history } = await at(chat);
+        const request = promptRequest(asker(), { history, at: null });
+        Object.assign(request.body, body);
+        return String((await promptNow(/** @type {any} */ (request))).rawPrompt);
     };
     const first = await promptOf(await newChat({ muted: ['Ada'] }));
     assert.match(first, /Bo is described\./);
@@ -544,4 +572,59 @@ test('the next prompt among several is one person\'s, whom a turn would choose',
 
     const asked = await promptOf(await newChat(), { speaker: String(ids.Cy) });
     assert.ok(asked.endsWith('Cy:'), asked);
+});
+
+test('the user\'s next message goes with what they typed, whether a page is there or not', async () => {
+    const owner = await newChat({ members: ['Ada'] });
+    const session = newSessionKey();
+    const [last] = await seedMessages(store, owner, null, [{ name: 'Tester', is_user: true, mes: 'Hello.', send_date: 1, extra: {} }], { session });
+    const tree = /** @type {bigint} */ (await treeOf(store, owner));
+    const { history } = await at(owner);
+    const context = { user: { handle: 'u', directories: /** @type {any} */ (directories) }, session, actsFor: session, device: null, chat: null };
+    const ask = (/** @type {import('./rounds.js').Generate} */ generate = generateTurn) => startReply(context, { history, type: 'impersonate', at: last }, generate);
+    const draft = async () => store.chats.draftOf(await store.chats.endOwner({ tree, actor: { user: 'u', session } }));
+    /** @type {unknown[]} */
+    const typed = [];
+    const note = (/** @type {unknown} */ round) => void typed.push(round);
+    roundEvents.on('typed', note);
+
+    const first = ask();
+    (await nextAsked()).answer(' I wave.\n');
+    await first.done;
+    assert.deepEqual([first.error, await draft(), typed], [null, 'I wave.', [first]]);
+
+    const second = ask();
+    (await nextAsked()).answer('Then I sit.');
+    await second.done;
+    assert.equal(await draft(), 'I wave. Then I sit.');
+    assert.deepEqual((await sessionPath(store, owner, session)).map(message => message.mes), ['Hello.']);
+
+    const empty = ask();
+    (await nextAsked()).answer('');
+    await empty.done;
+    assert.equal(empty.error, 'The model wrote nothing.');
+    empty.dismiss();
+
+    const failing = ask(async (_request, response) => void response.status(500).send({ error: { message: 'Out of memory.' } }));
+    await failing.done;
+    assert.equal(failing.error, 'Out of memory.');
+    failing.dismiss();
+
+    // Stopped, it leaves what there is.
+    const begun = Promise.withResolvers();
+    const stopped = ask(async (_request, response) => {
+        const unstored = unstoredReply({ autoParse: false, prefix: '', suffix: '', trimSpaces: false });
+        /** @type {any} */ (response).locals.round.unstored(() => unstoredText(unstored));
+        noteReplyText(unstored, 'I stand');
+        begun.resolve(undefined);
+        await response.locals.generationStop.settled;
+        response.end();
+    });
+    await begun.promise;
+    void stopRound(stopped.id, 'u');
+    stopped.current.entry.settle();
+    await stopped.done;
+    assert.deepEqual([stopped.error, await draft()], [null, 'I wave. Then I sit. I stand']);
+    assert.deepEqual(typed, [first, second, stopped]);
+    roundEvents.off('typed', note);
 });
