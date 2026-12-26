@@ -34,6 +34,7 @@ import { worldbuildingFeature } from '@st/worldbuilding/server';
 import { nameStylesFeature } from '@st/name-styles/server';
 import { storedImageUrl } from '@st/name-styles/name-style';
 import { usageStatsFeature } from '@st/usage-stats/server';
+import { libraryFigures } from './library-figures.js';
 import { STATS_BACKUP_FILE } from './old-stats-file.js';
 import { PAGE as BIN_PAGE } from '@st/bin/protocol';
 import { binFeature } from '@st/bin/server';
@@ -682,6 +683,7 @@ const usageStats = usageStatsFeature({
     async oldStatsFile(user) {
         return fs.existsSync(path.join(user.directories.root, STATS_BACKUP_FILE)) ? STATS_BACKUP_FILE : null;
     },
+    figures: async (user, limit) => libraryFigures(await libOf(user), limit),
 });
 
 export const nameStyles = nameStylesFeature(nameStylesPorts({ libOf }), {

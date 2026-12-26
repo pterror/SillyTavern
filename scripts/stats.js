@@ -70,18 +70,7 @@ async function post(session, route, body) {
     return res.json();
 }
 
-/**
- * @param {{ base: string, token: string, cookie: string }} session
- * @param {object} filter
- * @param {{ field: string, order: string }} sort
- * @param {number} pageSize
- */
-async function query(session, filter, sort, pageSize) {
-    const page = await post(session, '/api/characters/query', { filter, sort, page: 1, pageSize, include: ['rows', 'total'] });
-    return { ...page, rows: page.rows.map(row => row.item) };
-}
-
-const totalOf = page => `${page.total}${page.approxTotal ? ' (~)' : ''}`;
+const totalOf = ({ count, approximate }) => `${count}${approximate ? ' (~)' : ''}`;
 
 async function main() {
     const args = process.argv.slice(2);
@@ -94,45 +83,25 @@ async function main() {
     const session = await openSession(url.replace(/\/+$/, ''));
     console.log(`SillyTavern corpus stats - server: ${session.base}`);
 
+    const { value: { totals, tags, added, chatted, byDataSize, byChatSize } } = await post(session, '/api/ui/usageStats.library', { limit: TOP_N });
+    const { value: { counts } } = await post(session, '/api/ui/usageStats.get', { of: 'all' });
+
     heading('Totals');
-    const nameAsc = { field: 'name', order: 'asc' };
-    const characters = await query(session, {}, nameAsc, 1);
-    const histories = await query(session, { lists: ['histories'] }, nameAsc, 1);
-    const favCharacters = await query(session, { fav: true }, nameAsc, 1);
-    const favHistories = await query(session, { fav: true, lists: ['histories'] }, nameAsc, 1);
-    console.log(line('Total characters:', totalOf(characters)));
-    console.log(line('Total histories:', totalOf(histories)));
-    console.log(line('Total favorites:', `${totalOf(favCharacters)} characters, ${totalOf(favHistories)} histories`));
-    const stats = await post(session, '/api/ui/usageStats.get', { of: 'all' });
-    console.log(line('Messages counted:', `${stats.value.counts.userMessages} user, ${stats.value.counts.characterMessages} character`));
+    console.log(line('Total characters:', totalOf(totals.characters)));
+    console.log(line('Total histories:', totalOf(totals.histories)));
+    console.log(line('Total favorites:', `${totalOf(totals.favoriteCharacters)} characters, ${totalOf(totals.favoriteHistories)} histories`));
+    console.log(line('Messages counted:', `${counts.userMessages} user, ${counts.characterMessages} character`));
 
-    heading(`Top ${TOP_N} tags by usage`);
-    const tags = await post(session, '/api/tags/query', { filter: { used: true }, sort: { field: 'by_entries' }, pageSize: TOP_N, counts: true });
-    if (tags.rows.length === 0) {
-        console.log('  (no tag usage recorded)');
-    } else {
-        table(['Tag', 'Uses'], tags.rows.map(row => [row.name ?? row.id, String(tags.counts?.[row.id] ?? '-')]));
-    }
-
-    heading(`${TOP_N} most recently added characters`);
-    const added = await query(session, {}, { field: 'date_added', order: 'desc' }, TOP_N);
-    table(['Name', 'Date added'], added.rows.map(r => [r.name, formatDate(r.date_added)]));
-
-    heading(`${TOP_N} most recently chatted characters`);
-    const chatted = (await query(session, {}, { field: 'date_last_chat', order: 'desc' }, TOP_N)).rows.filter(r => r.date_last_chat > 0);
-    if (chatted.length === 0) {
-        console.log('  (no chat activity recorded)');
-    } else {
-        table(['Name', 'Date last chat'], chatted.map(r => [r.name, formatDate(r.date_last_chat)]));
-    }
-
-    heading(`Top ${TOP_N} characters by data size`);
-    const byData = await query(session, {}, { field: 'data_size', order: 'desc' }, TOP_N);
-    table(['Name', 'Data size'], byData.rows.map(r => [r.name, formatBytes(r.data_size)]));
-
-    heading(`Top ${TOP_N} characters by chat size`);
-    const byChat = await query(session, {}, { field: 'chat_size', order: 'desc' }, TOP_N);
-    table(['Name', 'Chat size'], byChat.rows.map(r => [r.name, formatBytes(r.chat_size)]));
+    const list = (title, headers, ranked, shown, none = '') => {
+        heading(title);
+        if (ranked.length === 0 && none) console.log(`  (${none})`);
+        else table(headers, ranked.map(({ name, value }) => [name, shown(value)]));
+    };
+    list(`Top ${TOP_N} tags by usage`, ['Tag', 'Uses'], tags, String, 'no tag usage recorded');
+    list(`${TOP_N} most recently added characters`, ['Name', 'Date added'], added, formatDate);
+    list(`${TOP_N} most recently chatted characters`, ['Name', 'Date last chat'], chatted, formatDate, 'no chat activity recorded');
+    list(`Top ${TOP_N} characters by data size`, ['Name', 'Data size'], byDataSize, formatBytes);
+    list(`Top ${TOP_N} characters by chat size`, ['Name', 'Chat size'], byChatSize, formatBytes);
 
     console.log('');
 }

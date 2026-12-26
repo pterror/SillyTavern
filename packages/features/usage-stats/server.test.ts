@@ -31,6 +31,7 @@ function stand() {
             return character === '7' ? stored({ userMsgs: 1, charMsgs: 1, swipes: 0 }) : stored({ userMsgs: 0 });
         },
         oldStatsFile: async () => data('stats.pre-derived.json'),
+        figures: () => Promise.reject(new Error('not asked for')),
     };
     const { feature } = usageStatsFeature(ports);
     const user: User = { handle: 'u', directories: { root: '/u' } };

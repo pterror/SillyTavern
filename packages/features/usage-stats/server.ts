@@ -1,5 +1,5 @@
 import { actions, queries, VIEW } from './protocol.ts';
-import type { Counts, StatsOf, Stats } from './protocol.ts';
+import type { Counts, Figures, StatsOf, Stats } from './protocol.ts';
 import { defineFeature, sessionState } from '@st/server-ui';
 import type { User, ViewContext } from '@st/server-ui';
 import type { Data } from '@st/protocol/text';
@@ -22,6 +22,7 @@ export type Ports = {
     // Zero counts for an unknown character.
     character(user: User, character: string): Promise<Stored>;
     oldStatsFile(user: User): Promise<Data | null>;
+    figures(user: User, limit: number): Promise<Figures>;
 };
 
 export const countsOf = (stored: Stored): Counts => ({
@@ -58,6 +59,7 @@ export function usageStatsFeature(ports: Ports) {
         querySchemas: queries,
         queries: {
             'usageStats.get': async ({ user }, of) => statsOf(user, of),
+            'usageStats.library': ({ user }, { limit }) => ports.figures(user, limit),
         },
         state: shown,
         actions: {
