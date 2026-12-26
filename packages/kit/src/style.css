@@ -1439,6 +1439,8 @@
         border-block-end: var(--st-hairline) solid var(--st-border);
     }
 
+    /* user-select: a drag of a tab must select no text, as Firefox scrolls a tablist that scrolls to follow a selection
+       dragged past its edge. */
     [data-kit='tabs'] > [data-part='tabs'] > [role='tablist'] > [role='tab'] {
         position: relative;
         display: flex;
@@ -1447,6 +1449,7 @@
         padding: var(--st-space-1) var(--st-space-2);
         border-block-end: 2px solid transparent;
         cursor: pointer;
+        user-select: none;
     }
 
     [data-kit='tabs'] > [data-part='tabs'] > [role='tablist'] > [role='tab'][aria-selected='true'] {

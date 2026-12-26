@@ -223,6 +223,8 @@ function TabLabel(props: { id: string; tab: TabItem; iconsOnly: boolean }): JSX.
             data-tentative={props.tab.tentative === true ? '' : undefined}
             data-empty={props.tab.empty === true ? '' : undefined}
             data-pinned={props.tab.pinned === true ? '' : undefined}
+            // A picture's own drag would cancel the tab's.
+            onDragStart={(event) => event.preventDefault()}
         >
             <Show
                 when={props.tab.picture}
