@@ -1,9 +1,23 @@
 /** @jsxImportSource @st/kit */
 import { createEffect, createSignal, onCleanup } from 'solid-js';
-import { Button, Dialog, Facts, For, Note, Picker, Row, Section, Shortcut, Show, Stack, TextField } from '@st/kit';
+import {
+    Button,
+    Dialog,
+    Facts,
+    For,
+    Note,
+    Picker,
+    Row,
+    Section,
+    Shortcut,
+    Show,
+    Stack,
+    Status,
+    TextField,
+} from '@st/kit';
 import type { Fact, MenuAction, PickerOption, Where } from '@st/kit';
 import { useCommands, useTab } from '@st/page/app';
-import { text } from '@st/protocol/text';
+import { isText, text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 import { VIEW } from '../protocol.ts';
 import type { ListView } from '../protocol.ts';
@@ -191,6 +205,7 @@ export function Launcher(props: {
 
 function RenameLine(props: { line: Line; onDone: () => void; rename: (name: string) => Promise<void> }) {
     const [name, setName] = createSignal<string>(props.line.bookmarks[0]?.name ?? '');
+    const [trouble, setTrouble] = createSignal<Text | null>(null);
     const save = async () => {
         if (name().trim() === '') return;
         await props.rename(name().trim());
@@ -211,7 +226,11 @@ function RenameLine(props: { line: Line; onDone: () => void; rename: (name: stri
                 onChange={(typed) => {
                     setName(typed);
                 }}
+                onConfirm={() =>
+                    void save().catch((why: unknown) => setTrouble(isText(why) ? why : text`Something went wrong.`))
+                }
             />
+            <Show when={trouble()}>{(why) => <Status tone="error" text={why()} />}</Show>
         </Dialog>
     );
 }
