@@ -1,20 +1,13 @@
-import { getCurrentChatDetails } from '../script.js';
-import { chat_metadata } from './chat-state.js';
 import { characterBasename } from './character-filename.js';
 import { t } from './i18n.js';
-import { saveMetadata } from './metadata-store.js';
 import { newUi, newUiStarted } from './new-ui-page.js';
-import { callGenericPopup, POPUP_TYPE } from './popup.js';
 import { getRequestHeaders } from './request-headers.js';
-import { renderTemplateAsync } from './templates.js';
 import { normalizeArray } from './utils.js';
 
 /**
- * Character, chat and persona world links for the old page. The world list and world editing belong to the
+ * Character and persona world links for the old page. The world list and world editing belong to the
  * worldbuilding page (`newUi().worldbuilding`); `openWorld` shows a world there.
  */
-
-const METADATA_KEY = 'world_info';
 
 /** @type {{ name: string, extraBooks: string[] }[]} */
 let charLore = [];
@@ -39,16 +32,6 @@ export function worlds() {
  */
 export function worldNames() {
     return worlds()?.map(world => world.name) ?? [];
-}
-
-/**
- * True for any name until the list loads, so nothing is marked missing prematurely.
- * @param {string} name
- * @returns {boolean}
- */
-function worldKnown(name) {
-    const known = worlds();
-    return known === null || known.some(world => world.name === name);
 }
 
 /**
@@ -128,54 +111,12 @@ export async function sendAuxBooksOp({ id, avatar }, op, books) {
 
 
 /**
- * @param {string} name A world's name, or '' for none.
- */
-export async function setChatWorld(name) {
-    if (name) chat_metadata[METADATA_KEY] = name;
-    else delete chat_metadata[METADATA_KEY];
-    await saveMetadata();
-}
-
-/**
- * Opens the world linked to the open chat, or, with Shift/Alt or when none is linked, a popup to pick one. A pick is
- * discarded if the chat changed after the popup opened.
- * @param {{ shiftKey?: boolean, altKey?: boolean }} [modifiers]
- */
-export async function openChatLore({ shiftKey = false, altKey = false } = {}) {
-    const metadata = chat_metadata;
-    const selectedName = metadata[METADATA_KEY];
-    if (selectedName && worldKnown(selectedName) && !shiftKey && !altKey) {
-        openWorld(selectedName);
-        return;
-    }
-    const template = $(await renderTemplateAsync('chatLorebook'));
-    if (chat_metadata !== metadata) return;
-    const worldSelect = template.find('select');
-    template.find('.chat_name').text(getCurrentChatDetails().characterName);
-    for (const worldName of worldNames()) {
-        worldSelect.append(new Option(worldName, worldName, false, selectedName === worldName));
-    }
-    worldSelect.on('change', function () {
-        if (chat_metadata !== metadata) {
-            toastr.warning(t`The chat this lore was picked for is no longer open; it wasn't linked.`);
-            return;
-        }
-        void setChatWorld(String($(this).val() ?? ''));
-    });
-    await callGenericPopup(template, POPUP_TYPE.TEXT);
-}
-
-/**
  * Applies a world rename or deletion to the links held client-side; the server has already updated the stored ones.
  * @param {string} from
  * @param {string} to '' when the world was deleted.
  */
 function followWorld(from, to) {
     const renamed = (/** @type {string[]} */ books) => normalizeArray(books.map(book => (book === from ? to : book)).filter(Boolean));
-    if (chat_metadata[METADATA_KEY] === from) {
-        if (to) chat_metadata[METADATA_KEY] = to;
-        else delete chat_metadata[METADATA_KEY];
-    }
     charLore = charLore.map(e => ({ ...e, extraBooks: renamed(e.extraBooks) })).filter(e => e.extraBooks.length);
 }
 

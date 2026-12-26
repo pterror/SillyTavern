@@ -399,6 +399,8 @@ const editorPosition = (text, at) => at - (text.slice(0, at).match(/\r\n/g)?.len
  * @property {readonly import('@pterror/interact-text/viewer').Overlay[]} [overlays] same overlays the reader draws
  */
 
+/** @typedef {{ from: number, to: number, insert: string, deleted: string }} BoxChange */
+
 /**
  * @typedef {object} ChatEditor
  * @property {View} view
@@ -406,7 +408,7 @@ const editorPosition = (text, at) => at - (text.slice(0, at).match(/\r\n/g)?.len
  * @property {() => Promise<void>} save
  * @property {(from: number, to?: number) => void} place selects and scrolls to a range given in `initial` offsets
  * @property {() => void} redraw e.g. after macro values change
- * @property {() => { text: string, changes: import('../chat-box-text.js').BoxChange[] }} unincluded the last external
+ * @property {() => { text: string, changes: BoxChange[] }} unincluded the last external
  *   text and the local changes not included in it, in that text's offsets
  * @property {() => string | undefined} latest id of the latest edit
  * @property {() => void} stop
@@ -516,7 +518,7 @@ export function chatEditor({ parent, setup, macroValue, macroValues, speaker, pe
         redraw,
         unincluded() {
             const composed = made.unconfirmed();
-            /** @type {import('../chat-box-text.js').BoxChange[]} */
+            /** @type {BoxChange[]} */
             const changes = [];
             composed.changes.iterChanges((from, to, _fromB, _toB, inserted) => {
                 changes.push({ from, to, insert: inserted.toString(), deleted: composed.text.slice(from, to) });

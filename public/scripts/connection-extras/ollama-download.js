@@ -6,7 +6,6 @@ import { POPUP_TYPE, callGenericPopup } from '../popup.js';
 import { t } from '../i18n.js';
 import { newUi } from '../new-ui-page.js';
 import { postCarryingSettings } from '../settings-carrier.js';
-import { chatMacroScope } from '../metadata-store.js';
 
 /** Asks for a model tag, has the server pull it into Ollama, then rechecks the connection for the new model list. */
 export async function downloadOllamaModel() {
@@ -16,7 +15,7 @@ export async function downloadOllamaModel() {
     if (!name) return;
     toastr.info(t`Download may take a while, please wait...`, t`Working on it`);
     try {
-        const response = await postCarryingSettings('/api/backends/text-completions/ollama/download', { ...chatMacroScope(), name });
+        const response = await postCarryingSettings('/api/backends/text-completions/ollama/download', { name });
         if (!response.ok) throw new Error(response.statusText);
         toastr.success(t`Download complete.`);
         await newUi().settings.refreshConnection();

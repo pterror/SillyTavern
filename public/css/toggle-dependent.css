@@ -40,10 +40,6 @@
         --drawerContainerTop: calc(100dvh - var(--topBarBlockSize));
     }
 
-    body.drawerBarBottom:not(.movingUI) :is(#floatingPrompt, #cfgConfig, #logprobsViewer).maximized {
-        max-height: min(90dvh, calc(100dvh - var(--drawerBarBottom)));
-    }
-
     :root:has(> body.drawerBarLeft) {
         --drawerBarTop: 0px;
         --drawerBarLeft: calc(var(--railWidth) + var(--topBarBlockSize));
@@ -346,70 +342,6 @@ body.big-avatars .collage_4 .img_4 {
     border-radius: 0 0 calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) 0 !important;
 }
 
-
-
-/* Rules for `.mes` and its parts leave out `[role='article']` and `[data-kit]`: the messages of the new page, which
-   have the classes for custom CSS only and are styled in packages/kit/src/style.css. */
-
-/*bubble chat style*/
-
-body.bubblechat .mes:where(:not([role='article'])) {
-    padding: 10px;
-    border-radius: 10px;
-    background-color: var(--SmartThemeBotMesBlurTintColor);
-    margin-bottom: 5px;
-    border: 1px solid var(--SmartThemeBorderColor);
-}
-
-body.bubblechat .mes[is_user="true"]:where(:not([role='article'])) {
-    background-color: var(--SmartThemeUserMesBlurTintColor);
-}
-
-
-/* Document Style */
-
-body.documentstyle #chat .mes:not(.last_mes) {
-    padding: 5px 10px 0px 10px;
-}
-
-body.documentstyle .last_mes:where(:not([role='article'])) {
-    padding-top: 0;
-}
-
-body.documentstyle #chat .mes .mes_text {
-    padding: 0;
-}
-
-body.documentstyle #chat .mes .mes_block {
-    margin-right: 30px;
-}
-
-body.documentstyle #chat .mes .mes_text {
-    margin-left: 20px;
-}
-
-body.documentstyle #chat .last_mes .mes_text {
-    margin-left: 20px;
-    min-height: 70px;
-}
-
-body.documentstyle #chat .last_mes:has(> .del_checkbox[style*="display: block"]) .mes_text {
-    margin-left: 0px;
-}
-
-body.documentstyle #chat .last_mes .swipe_left {
-    left: 5px;
-}
-
-body.documentstyle #chat .mes .mesAvatarWrapper,
-body.documentstyle #chat .mes .mes_block .ch_name .name_text {
-    display: none !important;
-}
-
-body.documentstyle #chat .mes_block .ch_name {
-    min-height: unset;
-}
-
 /* movingUI*/
 
 body.movingUI .drag-grabber {
@@ -418,21 +350,8 @@ body.movingUI .drag-grabber {
 
 body.movingUI #sheld,
 body.movingUI .drawer-content,
-body.movingUI .zoomed_avatar,
-body.movingUI .draggable,
-body.movingUI #floatingPrompt {
+body.movingUI .draggable {
     resize: both;
-}
-
-body.expandMessageActions .mes .mes_buttons .extraMesButtons,
-.mes:is(:hover, :focus-within) .mes_buttons .extraMesButtons {
-    display: flex !important;
-    opacity: 1 !important;
-}
-
-body.expandMessageActions .mes .mes_buttons .extraMesButtonsHint,
-.mes:is(:hover, :focus-within) .mes_buttons .extraMesButtonsHint {
-    display: none !important;
 }
 
 .mdhotkey_icon {

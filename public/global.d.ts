@@ -2,9 +2,7 @@ import { power_user } from './scripts/power-user';
 import { oai_settings } from './scripts/chat-completion-settings';
 import { textgenerationwebui_settings } from './scripts/textgen-settings';
 import { FileAttachment } from './scripts/chats';
-import { ReasoningMessageExtra } from './scripts/reasoning';
 import { IGNORE_SYMBOL } from './scripts/constants';
-import { ToolInvocation } from './scripts/tool-calling';
 
 declare global {
     // Custom types
@@ -14,8 +12,25 @@ declare global {
     type ChatCompletionSettings = typeof oai_settings;
     type TextCompletionSettings = typeof textgenerationwebui_settings;
     type MessageTimestamp = string | number | Date;
-    type Character = import('./scripts/char-data').v1CharData;
-    type ChatMessageExtra = BaseMessageExtra & Partial<ReasoningMessageExtra> & Record<string, any>;
+    type ChatMessageExtra = BaseMessageExtra & Record<string, any>;
+
+    /** A character as the server lists it, with its card once that is read. */
+    interface Character {
+        name: string;
+        /** File name of the picture; the character's key in the page. */
+        avatar: string;
+        /** The character's id. */
+        thing?: string;
+        fav: boolean | string;
+        tags: string[];
+        talkativeness: number;
+        create_date: string;
+        /** The card is not read yet: its texts are missing. */
+        shallow?: boolean;
+        /** Card fields as the card file has them. */
+        data: Record<string, any>;
+        [key: string]: any;
+    }
 
     interface Group {
         id: string;
@@ -35,19 +50,6 @@ declare global {
         avatar_url?: string;
         fav?: boolean;
         date_last_chat?: MessageTimestamp;
-    }
-
-    interface ChatFile extends Array<ChatMessage> {
-        [index: number]: ChatMessage;
-        0?: ChatHeader;
-    }
-
-    interface ChatHeader {
-        chat_metadata: ChatMetadata;
-        /** @deprecated For backward compatibility ONLY */
-        user_name: 'unused';
-        /** @deprecated For backward compatibility ONLY */
-        character_name: 'unused';
     }
 
     interface ChatMetadata {
@@ -77,6 +79,19 @@ declare global {
         persona?: string;
     };
 
+    interface ToolInvocation {
+        id: string;
+        displayName: string;
+        name: string;
+        parameters: string;
+        result: string;
+        /** Thought signature of the call. */
+        signature: string | null;
+        /** Reasoning of the turn that called the tool. */
+        reasoning: string | null;
+        error?: boolean;
+    }
+
     interface BaseMessageExtra {
         api?: string;
         model?: string;
@@ -86,6 +101,12 @@ declare global {
         memory?: string;
         display_text?: string;
         reasoning_display_text?: string;
+        reasoning?: string;
+        reasoning_duration?: number;
+        /** How the reasoning came about: by the model, parsed out of the text, written or edited by the user. */
+        reasoning_type?: string;
+        /** Encrypted signature of the reasoning text. */
+        reasoning_signature?: string | null;
         tool_invocations?: ToolInvocation[];
         title?: string;
         isSmallSys?: boolean;
@@ -138,14 +159,6 @@ declare global {
         captioned?: boolean;
     }
 
-    /** Media playback state */
-    interface MediaState {
-        /** Current playback time */
-        currentTime: number;
-        /** Whether the media is paused */
-        paused: boolean;
-    }
-
     interface ChatCompletionMessage {
         name?: string;
         role: string;
@@ -165,7 +178,6 @@ declare global {
         pagination(method: 'getCurrentPageNum'): number;
         pagination(method: string, options?: any): JQuery;
         pagination(options?: any): JQuery;
-        izoomify(options?: any): JQuery;
     }
 
     // NPM package doesn't have the 'queue' property in the type definition
@@ -215,7 +227,4 @@ declare global {
             rgba: string;
         }
     };
-
-    type SwipeEvent = JQuery.TriggeredEvent<any, any, HTMLElement, HTMLElement>;
 }
-

@@ -1,4 +1,4 @@
-import { characters, charactersStore, this_avatar } from './character-store.js';
+import { characters, charactersStore } from './character-store.js';
 import { auxiliaryField } from './power-user.js';
 import { normalizeFav } from './hash-utils.js';
 import { debounce, delay } from './utils.js';
@@ -15,12 +15,11 @@ import { createSavedViews } from './saved-views.js';
 import { searchReadDivider } from './search-read-progress.js';
 import { getRandomSortSeed, rerollRandomSortSeed } from './random-sort.js';
 import { t } from './i18n.js';
-import { Popup } from './popup.js';
 import { schemaOf } from './setting-schemas.js';
 import { listPlaceOf, placeInView, placeRow, placeScrollTop } from './list-place.js';
 import { event_types, eventSource } from './events.js';
 import { getRequestHeaders } from './request-headers.js';
-import { characterThumbnail, per_page_default, selectCharacterByAvatar, bulkSelectionFor } from '../script.js';
+import { characterThumbnail, per_page_default, bulkSelectionFor } from '../script.js';
 import { addNameStyles } from './names.js';
 import { LIST_NAME_STYLES } from './name-scopes.js';
 import { newUi } from './new-ui-page.js';
@@ -1594,15 +1593,6 @@ async function syncCharacters({
         console.error(`Character sync failed after ${SYNC_MAX_RETRIES + 1} attempts, giving up:`, lastError);
         showCharacterSyncFailedToast();
         return;
-    }
-
-    if (changed && this_avatar) {
-        if (charactersStore.get(this_avatar)) {
-            await selectCharacterByAvatar(this_avatar);
-        } else {
-            await Popup.show.text(t`ERROR: The active character is no longer available.`, t`The page will be refreshed to prevent data loss. Press "OK" to continue.`);
-            return location.reload();
-        }
     }
 
     if (skipPrint) return;

@@ -17,7 +17,6 @@ import { textCount } from './text-count.js';
 
 /**
  * @typedef {object} TextBoxDeps
- * @property {() => import('./macro-values.js').MacroScope} macroScope
  * @property {(macroName: string) => import('./macro-pill.js').MacroPerson | null} macroPerson
  * @property {import('./macro-pill.js').Translate} t
  * @property {(text: string) => Promise<{ count: number, tokenizer: unknown, key: string | null }>} countTokens server
@@ -29,6 +28,9 @@ const DRAFT_COUNT_AFTER_MS = 400;
 
 /** @type {TextBoxDeps} */
 let deps;
+
+/** @type {() => import('./macro-values.js').MacroScope} The macros of no character and no chat. */
+const NO_CHAT = () => ({ at: null });
 
 /** @param {TextBoxDeps} dependencies */
 export function initTextBoxes(dependencies) {
@@ -119,7 +121,7 @@ export function textBox(textarea) {
  *   modes
  * @returns {Parameters<import('/ui/entry.js').NewUi['textBox']>[3]}
  */
-export function promptTextPorts({ kind = 'literal', placeholder = '', scope = () => deps.macroScope(), tab = false, editorClass = 'text_box_editor macro_preview_content mes_text', label, overlays = [] } = {}) {
+export function promptTextPorts({ kind = 'literal', placeholder = '', scope = NO_CHAT, tab = false, editorClass = 'text_box_editor macro_preview_content mes_text', label, overlays = [] } = {}) {
     /** @type {(setup: import('./chat-text/surface.js').TextSetup) => import('./chat-text/surface.js').TextSetup} */
     const withOverlays = setup => {
         const now = setup.now;
@@ -304,7 +306,7 @@ export function openExpandedText(field, { tab = false, modal = false, focus = ()
  * @param {() => void} [options.closed]
  * @param {() => import('./macro-values.js').MacroScope} [options.scope] returns the current scope
  */
-export function expandText({ text, kind = 'literal', placeholder = '', css = false, macros = false, tab = false, modal = false, state, changed, closed = () => {}, scope = () => deps.macroScope() }) {
+export function expandText({ text, kind = 'literal', placeholder = '', css = false, macros = false, tab = false, modal = false, state, changed, closed = () => {}, scope = NO_CHAT }) {
     const ports = css ? { editor: expandedCssEditor } : promptTextPorts({ kind, placeholder, scope, tab,
         editorClass: 'expanded_editor_text macro_preview_content mes_text',
     });

@@ -6,19 +6,14 @@
 const buttonSelectors = [
     '.menu_button',
     '.right_menu_button',
-    '.mes_button',
     '.drawer-icon',
     '.inline-drawer-icon',
-    '.swipe_left',
-    '.swipe_right',
     '.character_select',
     '.tags .tag',
     '.paginationjs-pages li a',
-    '#show_more_messages',
 ].join(', ');
 
 const listSelectors = [
-    '.options-content',
     '.list-group',
     '.characters-page-rows',
     '.recentChatList',
@@ -26,7 +21,6 @@ const listSelectors = [
 ].join(', ');
 
 const listItemSelectors = [
-    '.options-content .list-group-item',
     '.list-group .list-group-item',
     '.characters-page-rows .entity_block',
     '.recentChatList .recentChat',

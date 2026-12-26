@@ -7,14 +7,13 @@ import {
     isProbablyReaderable,
 } from '../lib.js';
 
-import { getCurrentCharacter, processDroppedFiles } from '../script.js';
+import { processDroppedFiles } from '../script.js';
 import { getRequestHeaders } from './request-headers.js';
 import { characters, charactersStore } from './character-store.js';
 import { isMobile } from './RossAscends-mods.js';
 import { collapseNewlines } from './power-user.js';
-import { debounce_timeout } from './constants.js';
 import { getTagsList } from './tags.js';
-import { groupsStore, selected_group } from './group-chats.js';
+import { debounce_timeout } from './constants.js';
 import { getCurrentLocale, t } from './i18n.js';
 import { importWorld } from './world-links.js';
 import { compareIgnoreCaseAndAccents, equalsIgnoreCaseAndAccents } from './util/string-args.js';
@@ -98,16 +97,6 @@ export function download(content, fileName, contentType) {
     a.download = fileName;
     a.click();
     URL.revokeObjectURL(a.href);
-}
-
-/**
- * Fuzzily compares two files for equality. Only checks attributes, not contents.
- * @param {File} a First file
- * @param {File} b Second file
- * @returns {boolean} True if the files are probably the same, false otherwise.
- */
-export function isSameFile(a, b) {
-    return a.lastModified === b.lastModified && a.name === b.name && a.size === b.size && a.type === b.type;
 }
 
 /**
@@ -283,13 +272,6 @@ export async function resetScrollHeight(element) {
  * @returns {string} The trimmed string
  */
 
-export function trimSpaces(input) {
-    if (!input || typeof input !== 'string') {
-        return input;
-    }
-    return input.trim();
-}
-
 /**
  * Trims a string to the end of a nearest sentence.
  * @param {string} input The string to trim.
@@ -358,21 +340,6 @@ export function humanFileSize(bytes, si = false, dp = 1) {
 
 
     return bytes.toFixed(dp) + ' ' + units[u];
-}
-
-/**
- * Formats time in seconds to MM:SS format
- * @param {number} seconds - Time in seconds
- * @returns {string} Formatted time string
- */
-export function formatTime(seconds) {
-    if (!isFinite(seconds) || isNaN(seconds)) {
-        return '0:00';
-    }
-
-    const minutes = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${minutes}:${secs.toString().padStart(2, '0')}`;
 }
 
 const dateCache = new Map();
@@ -454,18 +421,6 @@ function parseTimestamp(timestamp) {
 }
 
 /**
- * Checks if a string is a valid data URL.
- * @param {string} str The string to check.
- * @returns {boolean} True if the string is a valid data URL, false otherwise.
- * @example
- * isDataURL('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAUA...'); // true
- */
-export function isDataURL(str) {
-    const regex = /^data:([a-z]+\/[a-z0-9-+.]+(;[a-z-]+=[a-z0-9-]+)*;?)?(base64)?,([a-z0-9!$&',()*+;=\-_%.~:@/?#]+)?$/i;
-    return typeof str === 'string' && regex.test(str);
-}
-
-/**
  * Calculates the thumbnail size for a media element while maintaining aspect ratio.
  * @param {number} width Media width
  * @param {number} height Media height
@@ -502,50 +457,6 @@ function calculateThumbnailSize(width, height, maxWidth, maxHeight) {
     }
 
     return { thumbnailWidth: Math.round(thumbnailWidth), thumbnailHeight: Math.round(thumbnailHeight) };
-}
-
-/**
- * Gets the filename of the character avatar without extension
- * @param {string|null} [avatar] - The character's avatar. If not provided, uses the current character
- * @returns {string?} The filename of the character avatar without extension, or null if there is no character
- */
-export function getCharaFilename(avatar) {
-    const fileName = avatar ?? getCurrentCharacter()?.avatar;
-
-    return fileName?.replace(/\.[^/.]+$/, '') ?? null;
-}
-
-
-export class Stopwatch {
-    /**
-     * Initializes a Stopwatch class.
-     * @param {number} interval Update interval in milliseconds. Must be a finite number above zero.
-     */
-    constructor(interval) {
-        if (isNaN(interval) || !isFinite(interval) || interval <= 0) {
-            console.warn('Invalid interval for Stopwatch, setting to 1');
-            interval = 1;
-        }
-
-        this.interval = interval;
-        this.lastAction = Date.now();
-    }
-
-    /**
-     * Executes a function if the interval passed.
-     * @param {(arg0: any) => any} action Action function
-     * @returns Promise<void>
-     */
-    async tick(action) {
-        const passed = (Date.now() - this.lastAction);
-
-        if (passed < this.interval) {
-            return;
-        }
-
-        await action();
-        this.lastAction = Date.now();
-    }
 }
 
 /**
@@ -738,35 +649,6 @@ function createThumbnail(dataUrl, maxWidth = null, maxHeight = null, type = 'ima
         img.onerror = () => {
             reject(new Error('Failed to load the image.'));
         };
-    });
-}
-
-/**
- * Waits for a condition to be true. Throws an error if the condition is not true within the timeout.
- * @param {{ (): boolean; }} condition The condition to wait for.
- * @param {number} [timeout=1000] The timeout in milliseconds.
- * @param {number} [interval=100] The interval in milliseconds.
- * @param {object} [options] Options object
- * @param {boolean} [options.rejectOnTimeout=true] Whether to reject the promise on timeout or resolve it.
- * @returns {Promise<void>} A promise that resolves when the condition is true.
- */
-export async function waitUntilCondition(condition, timeout = 1000, interval = 100, options = {}) {
-    const { rejectOnTimeout = true } = options;
-
-    return new Promise((resolve, reject) => {
-        const timeoutId = setTimeout(() => {
-            clearInterval(intervalId);
-            const timeoutFn = rejectOnTimeout ? reject : resolve;
-            timeoutFn(new Error('Timed out waiting for condition to be true'));
-        }, timeout);
-
-        const intervalId = setInterval(() => {
-            if (condition()) {
-                clearTimeout(timeoutId);
-                clearInterval(intervalId);
-                resolve();
-            }
-        }, interval);
     });
 }
 
@@ -972,24 +854,7 @@ export function includesIgnoreCaseAndAccents(text, searchTerm) {
  */
 
 /**
- * Sets or removes a dataset property on an HTMLElement
- *
- * Utility function to make it easier to reset dataset properties on null, without them being "null" as value.
- *
- * @param {HTMLElement} element - The element to modify
- * @param {string} name - The name of the dataset property
- * @param {string|null} value - The value to set - If null, the dataset property will be removed
- */
-export function setDatasetProperty(element, name, value) {
-    if (value === null) {
-        delete element.dataset[name];
-    } else {
-        element.dataset[name] = value;
-    }
-}
-
-/**
- * Name and tag predicates shared by findChar() and findCurrentCharMatch().
+ * Name and tag predicates of findChar().
  * @param {{ name?: string?, allowAvatar?: boolean, insensitive?: boolean, filteredByTags?: string[]? }} options
  */
 function findCharMatchers({ name = null, allowAvatar = true, insensitive = true, filteredByTags = null }) {
@@ -1004,26 +869,6 @@ function findCharMatchers({ name = null, allowAvatar = true, insensitive = true,
 }
 
 /**
- * @param {{ name?: string?, allowAvatar?: boolean, insensitive?: boolean, filteredByTags?: string[]?, quiet?: boolean }} options
- * @returns {Character|undefined}
- */
-function findCurrentCharMatch({ name = null, allowAvatar = true, insensitive = true, filteredByTags = null, quiet = false }) {
-    const { matches, tagsMatch } = findCharMatchers({ name, allowAvatar, insensitive, filteredByTags });
-    const currentCharacter = getCurrentCharacter();
-    /** @type {any[]} */
-    const currentChars = selected_group
-        ? (groupsStore.get(selected_group)?.members ?? []).map(member => charactersStore.get(member)).filter(char => char && tagsMatch(char))
-        : (currentCharacter && tagsMatch(currentCharacter) ? [currentCharacter] : []);
-
-    const preferredCharSearch = currentChars.filter(matches);
-    if (preferredCharSearch.length > 1) {
-        if (!quiet) toastr.warning(t`Multiple characters found for given conditions.`);
-        else console.warn(t`Multiple characters found for given conditions. Returning the first match.`);
-    }
-    return preferredCharSearch[0];
-}
-
-/**
  * Finds a character by name, with optional filtering and precedence for avatars.
  *
  * Synchronous, so it searches only characters loaded client-side; `findCharAsync()` also queries the server.
@@ -1032,19 +877,11 @@ function findCurrentCharMatch({ name = null, allowAvatar = true, insensitive = t
  * @param {boolean} [options.allowAvatar=true] - Whether to allow searching by avatar
  * @param {boolean} [options.insensitive=true] - Whether the search should be case insensitive
  * @param {string[]?} [options.filteredByTags=null] - Tags to filter characters by (AND'd together)
- * @param {boolean} [options.preferCurrentChar=true] - Whether to prefer the current character(s)
  * @param {boolean} [options.quiet=false] - Whether to suppress warnings
  * @returns {Character?} - The found character or null if not found
  */
-export function findChar({ name = null, allowAvatar = true, insensitive = true, filteredByTags = null, preferCurrentChar = true, quiet = false } = {}) {
+export function findChar({ name = null, allowAvatar = true, insensitive = true, filteredByTags = null, quiet = false } = {}) {
     const { matches, tagsMatch, hasTagFilter } = findCharMatchers({ name, allowAvatar, insensitive, filteredByTags });
-
-    if (preferCurrentChar) {
-        const current = findCurrentCharMatch({ name, allowAvatar, insensitive, filteredByTags, quiet });
-        if (current) {
-            return current;
-        }
-    }
 
     if (allowAvatar && name) {
         const characterByAvatar = charactersStore.get(name) || (!isCharacterFilename(name) ? characterImageExtensions.map(ext => charactersStore.get(`${name}.${ext}`)).find(Boolean) : undefined);
@@ -1070,18 +907,10 @@ export function findChar({ name = null, allowAvatar = true, insensitive = true, 
  * @param {boolean} [options.allowAvatar=true]
  * @param {boolean} [options.insensitive=true]
  * @param {string[]?} [options.filteredByTags=null]
- * @param {boolean} [options.preferCurrentChar=true]
  * @param {boolean} [options.quiet=false]
  * @returns {Promise<Character?>}
  */
-export async function findCharAsync({ name = null, allowAvatar = true, insensitive = true, filteredByTags = null, preferCurrentChar = true, quiet = false } = {}) {
-    if (preferCurrentChar) {
-        const current = findCurrentCharMatch({ name, allowAvatar, insensitive, filteredByTags, quiet });
-        if (current) {
-            return current;
-        }
-    }
-
+export async function findCharAsync({ name = null, allowAvatar = true, insensitive = true, filteredByTags = null, quiet = false } = {}) {
     const tags = Array.isArray(filteredByTags) && filteredByTags.length > 0 ? filteredByTags : null;
     /** @type {{ ids: string[], capped: boolean }} */
     let nameMatches;
@@ -1097,7 +926,7 @@ export async function findCharAsync({ name = null, allowAvatar = true, insensiti
         nameMatches = await response.json();
     } catch (error) {
         console.warn('findCharAsync: /api/characters/find failed; searching loaded characters only', error);
-        return findChar({ name, allowAvatar, insensitive, filteredByTags, preferCurrentChar: false, quiet });
+        return findChar({ name, allowAvatar, insensitive, filteredByTags, quiet });
     }
 
     if (nameMatches.ids.length > 1) {
@@ -1178,36 +1007,3 @@ export async function importFromExternalUrl(url, { over = null } = {}) {
  * @returns {number} The clamped value.
  */
 export const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
-
-/**
- * Shakes the targetElement.
- * @param {HTMLElement|JQuery<HTMLElement>} targetElement
- * @param {number} distance Distance in pixels.
- * @param {number} duration Duration in milliseconds.
- * @param {string} easing CSS easing function.
- */
-export function shakeElement(targetElement, distance = 10, duration = 100, easing = 'ease-in-out') {
-    // Don't call the JQuery animation.
-    // https://developer.mozilla.org/en-US/docs/Web/API/Element/animate
-    if (targetElement instanceof jQuery) targetElement = targetElement[0];
-
-    return targetElement.animate([
-        { transform: 'translateX(0)' },
-        { transform: `translateX(${distance}px)` },
-        { transform: 'translateX(0)' },
-    ], { duration, easing });
-}
-
-/**
- * Creates a promise that rejects after a specified delay.
- * Used for Promise.race fallbacks.
- * @param {number} ms The delay in milliseconds.
- * @param {string?} [errorMessage='']
- * @returns {Promise<never>} A promise that rejects.
- */
-export function createTimeout(ms, errorMessage = '') {
-    errorMessage ??= `Operation timed out after ${ms}ms.`;
-    return new Promise((_, reject) => {
-        setTimeout(() => reject(new Error(errorMessage)), ms);
-    });
-}

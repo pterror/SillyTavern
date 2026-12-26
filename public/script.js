@@ -1,13 +1,7 @@
 import { characterBasename } from './scripts/character-filename.js';
-import { greetingDeltaSnapshot } from './scripts/greeting-delta.js';
 import { registerPageCommands } from './scripts/page-commands.js';
-import {
-    moment,
-    Popper,
-} from './lib.js';
-
-import { getMessageTimeStamp, dragElement, isMobile, initRossMods } from './scripts/RossAscends-mods.js';
-import { characters, charactersStore, this_avatar, setCharacterId, cacheCharacter, retainCachedCharacters } from './scripts/character-store.js';
+import { isMobile, initRossMods } from './scripts/RossAscends-mods.js';
+import { characters, charactersStore, cacheCharacter, retainCachedCharacters } from './scripts/character-store.js';
 import {
     getOneCharacter, getCharacterSource, startLibraryChangesAt, getCharacters, showCharacterSyncFailedToast,
     characterSaved,
@@ -37,46 +31,28 @@ import {
     takeAuxBooks,
     takeCharLore,
 } from './scripts/world-links.js';
-import { cacheGroup } from './scripts/group-store.js';
 
-import {
-    getGroupNames,
-    groupsStore,
-    selected_group,
-    resetSelectedGroup,
-    createNewGroupChat,
-    getGroupAvatar,
-    openGroupById,
-    openGroupConversation,
-    showOpenedGroupChat,
-} from './scripts/group-chats.js';
 
 import {
     loadPowerUserSettings,
-    playMessageSound,
     power_user,
     switchMaxContextSize,
     registerDebugFunction,
     resetMovableStyles,
     applyPowerUserSettings,
     mediaAutoplay,
-    mediaVolume,
     streamFadesIn,
-    streamingFps,
-    continuesOnSend,
-    autoSavesEdits,
-    confirmsDelete,
     markdownHotkeys,
     editorToolbar,
     invalidateCharactersFuseIndex,
     contextFromServer,
+    externalMediaForbidden,
     themeFromServer,
 } from './scripts/power-user.js';
 
 import {
     loadOpenAISettings,
     oai_settings,
-    getChatCompletionModel,
     initOpenAI,
     bindChatCompletionSettings,
     chatCompletionFromServer,
@@ -92,11 +68,6 @@ import {
 } from './scripts/nai-settings.js';
 
 import {
-    initBookmarks,
-    showBookmarksButtons,
-} from './scripts/bookmarks.js';
-
-import {
     horde_settings,
     loadHordeSettings,
 } from './scripts/horde.js';
@@ -104,30 +75,19 @@ import {
 import {
     debounce,
     delay,
-    timestampToMoment,
-    download,
-    isDataURL,
     getBase64Async,
-    humanFileSize,
-    Stopwatch,
     isValidUrl,
     ensureImageFormatSupported,
     copyText,
     escapeHtml,
     importFromExternalUrl,
-    clamp,
-    shakeElement,
-    createTimeout,
     getStringHash,
     cancelDebounce,
-    uuidv4,
 } from './scripts/utils.js';
 import { getAtPath, seedKeyHashes, setAtPath, settingsWithoutCharLore, normalizeFav } from './scripts/hash-utils.js';
-import { chatOpenAsks, takeChatOpenParts } from './scripts/chat-open-parts.js';
-import { debounce_timeout, MEDIA_DISPLAY, MEDIA_TYPE, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE, UNSET_VALUE } from './scripts/constants.js';
+import { debounce_timeout, UNSET_VALUE } from './scripts/constants.js';
 
 import { extension_settings } from './scripts/extension-settings.js';
-import { watchChatContent } from './scripts/chat-pin.js';
 import {
     loadTagsFromServer,
     reindexTagAssignments,
@@ -135,47 +95,36 @@ import {
     assignOpenFolderTags,
     mergeServerTagDefinitions,
     initTags,
-    applyCharacterTagsToMessageDivs,
     onTagsChanged,
     onEntityTagsChanged,
-    onTagUsesChanged, tagManagerUi, onViewTagsListClick,
+    onTagUsesChanged,
+    tagManagerUi,
+    onViewTagsListClick,
 } from './scripts/tags.js';
 import { authorizeOpenRouter, checkOpenRouterAuth, readSecretState } from './scripts/secrets.js';
 import { browseFeatherlessModels } from './scripts/connection-extras/featherless-browser.js';
 import { downloadOllamaModel } from './scripts/connection-extras/ollama-download.js';
 import { downloadTabbyModel } from './scripts/connection-extras/tabby-download.js';
-import { initAuthorsNote } from './scripts/authors-note.js';
-import { initLogprobs, saveLogprobsForActiveMessage } from './scripts/logprobs.js';
-import { initCfg } from './scripts/cfg-scale.js';
 import { instructFromServer } from './scripts/instruct-mode.js';
 import { initLocales, t } from './scripts/i18n.js';
 import { countWithConnection, followTokenizerConnection, initTokenizers } from './scripts/tokenizers.js';
-import {
-    user_avatar,
-    initPersonas,
-    personaAvatar,
-    personaThumbnail,
-    personaThing,
-    isPersona,
-} from './scripts/personas.js';
-import { addNameStyles, drawName, setNameStyles } from './scripts/names.js';
-import { CHATS_NAME_STYLES, CHAT_NAME_STYLES } from './scripts/name-scopes.js';
+import { user_avatar, initPersonas, personaThumbnail } from './scripts/personas.js';
 import { displayedThumbnail } from './scripts/displayed-thumbnail.js';
 import { startNewUi, newUi, newUiStarted } from './scripts/new-ui.js';
 import {
-    charactersPageList, revealInCharactersPage, setCharactersPageActions, showCharactersPage, takeCharactersPageStart,
+    charactersPageList,
+    revealInCharactersPage,
+    setCharactersPageActions,
+    takeCharactersPageStart,
 } from './scripts/characters-page.js';
 import { SERVER_OWNED, attachActions, onceStarted } from './scripts/new-ui-page.js';
 import { loader } from './scripts/action-loader.js';
 import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
-import { hasPendingFileAttachment, populateFileAttachment, isExternalMediaAllowed, isExternalMediaAllowedWith, warnExternalMediaBlocked, initChatUtilities, addDOMPurifyHooks, initMessageMediaVolume, showMediaLightbox } from './scripts/chats.js';
-import { arriveChatBox, chatBoxFollowEnd, chatBoxLeft, chatBoxMoveRejected, chatBoxText, focusChatBox, dropChatBoxChat, giveBackChatBoxText, initChatBox, moveChatBox, takeChatBoxPush, takeChatBoxText, writeChatBox } from './scripts/chat-box.js';
-import { endOwnerOf } from './scripts/chat-box-draft-owner.js';
-import { chatBoxSetup } from './scripts/message-text.js';
+import { isExternalMediaAllowedWith, warnExternalMediaBlocked, initChatUtilities, addDOMPurifyHooks, initMessageMediaVolume } from './scripts/chats.js';
 import { messageDrawing } from './scripts/chat-text/message-drawing.js';
-import { initChatEditors, loadChatEditor } from './scripts/chat-text/editors.js';
+import { initChatEditors } from './scripts/chat-text/editors.js';
 import { initTextBoxes, promptTextPorts } from './scripts/text-box-editor.js';
-import { readerSelection, textSettingsChanged } from './scripts/chat-text/surface.js';
+import { textSettingsChanged } from './scripts/chat-text/surface.js';
 import { initPresetManager } from './scripts/preset-manager.js';
 import { initMacroTooltips } from './scripts/macro-tooltip.js';
 import { setCharacterAvatarUrl } from './scripts/macro-pill.js';
@@ -185,7 +134,6 @@ import { POPUP_RESULT, POPUP_TYPE, Popup, adjustCrop, callGenericPopup, fixToast
 import { initMacroColorsEditor } from './scripts/macro-colors-editor.js';
 import { applyMacroColors, macroColorsOf } from './scripts/macro-colors.js';
 import { renderTemplateAsync } from './scripts/templates.js';
-import { askName, nameRefusal, refusalOf } from './scripts/name-dialog.js';
 import { assetUrl, fetchAsset } from './scripts/asset-url.js';
 import { DragAndDropHandler } from './scripts/dragdrop.js';
 import { INTERACTABLE_CONTROL_CLASS, initKeyboard } from './scripts/keyboard.js';
@@ -194,126 +142,31 @@ import { autosizeTextareas, initAutosizeTextareas } from './scripts/autosize-tex
 import { initWidgetPopovers } from './scripts/widget-popovers.js';
 import { initOverlayClip } from './scripts/overlay-clip.js';
 import { initSystemPrompts, sysPromptFromServer } from './scripts/sysprompt.js';
-import { ToolManager } from './scripts/tool-calling.js';
 import { applyBrowserFixes } from './scripts/browser-fixes.js';
 import { initSettingsSearch } from './scripts/setting-search.js';
-import { initReasoning, PromptReasoning, ReasoningHandler, reasoningFromServer, updateReasoningUI } from './scripts/reasoning.js';
-import { streamDiagnostics } from './scripts/stream-diagnostics.js';
+import { initReasoning, reasoningFromServer } from './scripts/reasoning.js';
 import { accountStorage } from './scripts/util/AccountStorage.js';
-import { refreshViewState, takeViewState } from './scripts/view-state.js';
+import { takeViewState } from './scripts/view-state.js';
 import { PAGE_SETTINGS } from './scripts/page-setting-names.js';
 import { initDevices } from './scripts/devices.js';
-import { initFailedSends, keepFailedSend, recordSend, localSendKeys, clearStoredSends } from './scripts/failed-sends.js';
-import { hasItemizedPrompt, initItemizedPrompts, itemizedPrompts } from './scripts/itemized-prompts.js';
-import { getSystemMessageByType, initSystemMessages, sendSystemMessage, system_message_types } from './scripts/system-messages.js';
 import { event_types, eventSource } from './scripts/events.js';
 import { token, setToken, getRequestHeaders, setMacroContextHeader } from './scripts/request-headers.js';
 import { onConnection, onNotices, prepareTabSession } from './scripts/tab-session.js';
-import { openInChatTab } from './scripts/chat-tab.js';
 import { watchTabUse } from './scripts/tab-use.js';
-import { onStoppedReply, replyJson, wholeReplyOf } from './scripts/generation-request.js';
-import { chat, chat_metadata, setChatMetadata } from './scripts/chat-state.js';
-import { active_character, active_group, name1, setActiveCharacter, setActiveGroup, setActiveCharacterAndGroupFromSettings } from './scripts/app-selection-state.js';
+import { sendGeneration, wholeReplyOf } from './scripts/generation-request.js';
+import { active_character, active_group, name1, setActiveCharacterAndGroupFromSettings } from './scripts/app-selection-state.js';
 import { amount_gen, max_context, main_api, setAmountGen, setMaxContext, setMainApi } from './scripts/generation-params.js';
-export { getRequestHeaders, chat, chat_metadata, name1 };
+export { getRequestHeaders, name1 };
 import { initAccessibility } from './scripts/a11y.js';
 import { initDomHandlers } from './scripts/dom-handlers.js';
-import { SimpleMutex } from './scripts/util/SimpleMutex.js';
-import { AudioPlayer } from './scripts/audio-player.js';
-import { editingIn, initMessageText, messageEditorSetup, messageStyles, redrawMessageText, displayedMessageMacros, showBiasText, showMessageActions, showMessageText } from './scripts/message-text.js';
-import { cachedPersonMacroSources, macroScopesChanged, onMacroValuesChanged, replaceMacroValues, setSettingsCarrier, takeMacroValues } from './scripts/macro-values.js';
-import {
-    updateMessage,
-    updateIn,
-    chatOpEdit,
-    chatOpEditMany,
-    chatOpAppend,
-    chatOpAddSwipe,
-    chatOpCut,
-    chatOpGraft,
-    chatOpReadySwipeDelete,
-    chatOpDeleteSwipeNode,
-    takeFirstMessage,
-    takeGreetingFirstMessageEdit,
-    firstMessageGreeting,
-    takeMessageCounts,
-    firstMessageOwnerOf,
-    currentChatOwner,
-    chatOpStoreDraft,
-    followSameSwipe,
-    _setChatIntegrity,
-    setStoreRef,
-    storeRefOf,
-    adoptStored,
-    chatOpAppendAfter,
-    appendTarget,
-    setSendStoredListener,
-    firstMessageForRequest,
-    hasCountOf,
-    takePushedMessageCounts,
-    takeSiblingPlace,
-    siblingsOf,
-    placeAmongSiblings,
-    isDraftSibling,
-    showLineFrom,
-    showChanged,
-    showLine,
-    drawnLine,
-    showLineChanges,
-    lineSentFrom,
-    takeShownLine,
-    cutRangeOf,
-} from './scripts/chat-store.js';
-export {
-    updateMessage,
-    updateIn,
-    adoptStored,
-    firstMessageForRequest,
-    chatOpEdit,
-    chatOpEditMany,
-    chatOpAppend,
-    chatOpAddSwipe,
-    chatOpCut,
-};
-import { isStoredNodeId, isProvisionalNodeId, unstoredGreetingNodeId, composedFirstMessageNodeId } from './scripts/node-identity.js';
-export { isStoredNodeId, isProvisionalNodeId, unstoredGreetingNodeId, composedFirstMessageNodeId };
-import { saveMetadata, _resetMetadataSaveSnapshot, takePushedState, openChatMacroScope, chatMacroScope, cancelDebouncedMetadataSave } from './scripts/metadata-store.js';
-export { openChatMacroScope };
-export { saveMetadata };
-import { switchToNode, goToSibling, siblingNodeIdAt, movesUnconfirmed, movesAnswered } from './scripts/node-navigation.js';
-import { forgetNearSiblings, holdNearSiblings, nameOf, nearSibling } from './scripts/near-siblings.js';
-export { switchToNode };
-import {
-    Generate, buildPrompt, stopGeneration, sendCarryingSettings,
-    streamingProcessor, kobold_horde_model, generation_started,
-    _messageSnapshots, _snapshotMessages, markStoredAs, isAsStored, forgetStored, finishStreamedReplyPersistence, takeReply, showStoppedReply,
-    beginSwipeReply, isReplyGenerating, roundGoesOn, discardStreamedReply,
-} from './scripts/generation.js';
+import { initMessageText, displayedMessageMacros } from './scripts/message-text.js';
+import { onMacroValuesChanged, replaceMacroValues, setSettingsCarrier } from './scripts/macro-values.js';
 import { takeTextCounts } from './scripts/text-counts.js';
-import { tokenCount } from './scripts/token-count.js';
-export {
-    Generate,
-    stopGeneration,
-    _messageSnapshots,
-    _snapshotMessages,
-    markStoredAs,
-    isAsStored,
-    forgetStored,
-    isReplyGenerating,
-};
 import { compressRequest, setRequestCompressionConfig } from './scripts/request-compression.js';
-import { swipesOldPage, canJumpToSwipeForMessage, canOpenSwipePickerForMessage, initSwipePicker } from './scripts/swipes.js';
-import { initRunningRounds, repliesOldPage } from './scripts/running-rounds.js';
-import { activationsOldPage, initLoreMarks, loreMarks, updateLoreMark } from './scripts/activations.js';
-import { chatLinkOverlay, takeChatLinks } from './scripts/chat-links.js';
+import { initEntryLinks } from './scripts/activations.js';
+import { initItemizedPrompts } from './scripts/itemized-prompts.js';
 
-export {
-    user_avatar,
-    nai_settings,
-    system_message_types,
-    sendSystemMessage,
-    getSystemMessageByType,
-};
+export { nai_settings };
 
 await new Promise((resolve) => {
     if (document.readyState === 'complete') {
@@ -379,47 +232,15 @@ export function bulkSelectionFor(list) {
 
 // array for prompt token calculations
 
-export const systemUserName = 'SillyTavern System';
-export let name2 = systemUserName;
-
-/**
- * @type {import('./scripts/constants.js').SWIPE_STATE}
- */
-export let swipeState = SWIPE_STATE.NONE;
 let importFlashTimeout;
 let firstRun = false;
 let settingsReady = false;
 export let displayVersion = 'SillyTavern';
 
 charactersStore.onChange(() => invalidateCharactersFuseIndex());
-export function getCurrentCharacter() {
-    return this_avatar !== undefined ? charactersStore.get(this_avatar) : undefined;
-}
-
-export function getSelectionState() {
-    if (selected_group) {
-        return { type: 'group', groupId: selected_group };
-    }
-    if (this_avatar !== undefined) {
-        return { type: 'character', avatar: this_avatar };
-    }
-    return { type: 'none' };
-}
-
 export const default_avatar = 'img/ai4.png';
-export const system_avatar = 'img/five.png';
 export const comment_avatar = 'img/quill.png';
 export const default_user_avatar = 'img/user-default.png';
-let optionsPopper = Popper.createPopper(document.getElementById('options_button'), document.getElementById('options'), {
-    placement: 'top-start',
-    strategy: 'fixed',
-});
-
-
-// Saved here for performance reasons
-const messageTemplate = $('#message_template .mes');
-export const chatElement = $('#chat');
-
 let dialogueResolve = null;
 let dialogueCloseStop = false;
 
@@ -633,11 +454,9 @@ export function saveCharacterField(id, formId, value, baseline) {
 }
 
 
-let is_delete_mode = false;
-let scrollLock = false;
 export let abortStatusCheck = new AbortController();
 /** @type {debounce_timeout} The debounce timeout used for chat/settings save. debounce_timeout.long: 1.000 ms */
-export const DEFAULT_SAVE_EDIT_TIMEOUT = debounce_timeout.relaxed;
+const DEFAULT_SAVE_EDIT_TIMEOUT = debounce_timeout.relaxed;
 
 const _debouncedSaveImpl = debounce(() => {
     const { full } = _settingsSaveWindow;
@@ -755,30 +574,6 @@ function takeNotices() {
                 void onSavedViewsChanged();
                 return;
             }
-            if (message?.type === 'draft') {
-                takeChatBoxPush(message);
-                return;
-            }
-            if (message?.type === 'state') {
-                takePushedState({ tree: message.tree, at: message.at ?? null, state: message.state });
-                return;
-            }
-            if (message?.type === 'greeting-edit') {
-                void takeGreetingEditPush(message);
-                return;
-            }
-            if (message?.type === 'first-message-state') {
-                void takeFirstMessage(firstMessageOwnerOf(message), message);
-                return;
-            }
-            if (message?.type === 'message-counts') {
-                takePushedMessageCounts(message.counts);
-                return;
-            }
-            if (message?.type === 'chat-links') {
-                takeChatLinks(message.links, { replace: true });
-                return;
-            }
             if (message !== null && typeof message === 'object' && message.type === undefined) onCharacterChangeMessage();
         },
         missed: () => {
@@ -800,16 +595,6 @@ export const extension_prompt_types = {
     BEFORE_PROMPT: 2,
 };
 
-/**
- * @enum {number} Extension prompt roles
- */
-export const extension_prompt_roles = {
-    SYSTEM: 0,
-    USER: 1,
-    ASSISTANT: 2,
-};
-
-
 async function getClientVersion() {
     try {
         const response = await fetch('/version');
@@ -826,59 +611,16 @@ async function getClientVersion() {
     }
 }
 
-/**
- * @returns {import('./scripts/failed-sends.js').ChatOwner|null}
- */
-function getCurrentChatContext() {
-    const selection = getSelectionState();
-    if (selection.type === 'group') {
-        return { type: 'group', id: selection.groupId };
-    }
-    if (selection.type === 'character') {
-        return { type: 'character', id: selection.avatar };
-    }
-    return null;
-}
-
-/**
- * Owner of the open chat, in the shape request bodies use.
- * @returns {{ avatar_url: string } | { group_id: string } | null}
- */
-export function openChatOwner() {
-    const selection = getSelectionState();
-    if (selection.type === 'group') return { group_id: selection.groupId };
-    if (selection.type === 'character') return { avatar_url: selection.avatar };
-    return null;
-}
-
-/**
- * Node id of the open chat's last message; null when that message isn't stored yet.
- * @returns {string|null}
- */
-export function openLineEnd() {
-    const nodeId = chat.at(-1)?.node_id;
-    return isStoredNodeId(nodeId) ? nodeId : null;
-}
-
-
 export const talkativeness_default = 0.5;
 const depth_prompt_depth_default = 4;
 const depth_prompt_role_default = 'system';
 export const per_page_default = 50;
 //animation right menu
 export const ANIMATION_DURATION_DEFAULT = 125;
-export let animation_duration = ANIMATION_DURATION_DEFAULT;
+let animation_duration = ANIMATION_DURATION_DEFAULT;
 let animation_easing = 'ease-in-out';
 let popup_type = '';
 export let online_status = 'no_connection';
-
-export let is_send_press = false; //Send generation
-
-let this_del_mes = -1;
-
-/** @type {string} */
-/** @type {number|undefined} */
-let this_edit_mes_id = undefined;
 
 //settings
 let settings;
@@ -950,16 +692,6 @@ function takeServerKeyHashes(keyHashes, tops) {
 /** @type {{ full: boolean }} */
 let _settingsSaveWindow = { full: false };
 let _saveQueue = Promise.resolve();
-/** Forcefully hide swipes. */
-let swipesHidden = false;
-/** @type {{ now: number, direction: string }} */
-let lastSwipeInfo = { now: performance.now(), direction: SWIPE_DIRECTION.RIGHT };
-let recentSwipes = 0;
-
-//css
-var css_send_form_display = $('<div id=send_form></div>').css('display');
-
-
 $.ajaxPrefilter((options, originalOptions, xhr) => {
     xhr.setRequestHeader('X-CSRF-Token', token);
 });
@@ -1057,13 +789,9 @@ async function firstLoadInit() {
     onMacroValuesChanged(textSettingsChanged);
     initMessageText({
         settings: () => power_user,
-        chatScope: chatMacroScope,
         macroPerson,
         substituteNames: text => substituteNames(text),
-        systemName: systemUserName,
-        loreMarks,
-        chatLinks: chatLinkOverlay,
-        mediaAllowed: isExternalMediaAllowed,
+        mediaAllowed: () => !externalMediaForbidden(),
         mediaBlocked: warnExternalMediaBlocked,
         autoplay: mediaAutoplay,
         t,
@@ -1094,7 +822,6 @@ async function firstLoadInit() {
         t,
     });
     initTextBoxes({
-        macroScope: openChatMacroScope,
         macroPerson: macroName => macroPerson(macroName, {}),
         t,
         countTokens: countDraft,
@@ -1117,7 +844,6 @@ async function firstLoadInit() {
 
     setStage('Loading presets');
     await initPresetManager();
-    await initSystemMessages();
 
     setStage('Loading settings');
     await getSettings(initLoaderHandle, setStage);
@@ -1136,9 +862,6 @@ async function firstLoadInit() {
         }),
         tagManager: tagManagerUi(),
         settingsStored,
-        swipes: swipesOldPage,
-        activations: activationsOldPage,
-        replies: repliesOldPage,
         worldbuilding: {
             notify: worldbuildingNotice,
             text: (overlays, label) => promptTextPorts({ overlays, label, editorClass: '' }),
@@ -1169,7 +892,6 @@ async function firstLoadInit() {
     initKeyboard();
     initDynamicStyles();
     initTags();
-    initBookmarks();
 
     let residencySettled = false;
     const characterResidencyPromise = (async () => {
@@ -1186,44 +908,18 @@ async function firstLoadInit() {
     followTokenizerConnection(newUi().settings);
     bindSharedSettings(newUi().settings);
     await initTokenizers();
-    initAuthorsNote();
     await initPersonas();
-    initChatBox({
-        element: /** @type {HTMLElement} */ (document.getElementById('chat_box')),
-        chat: () => {
-            const selection = getSelectionState();
-            if (selection.type === 'group') return { group_id: selection.groupId };
-            if (selection.type === 'character') return { avatar_url: selection.avatar };
-            return null;
-        },
-        endOwner: () => endOwnerOf(chat, selected_group ? null : getCurrentCharacter()?.avatar ?? null),
-        setup: chatBoxSetup,
-        macroScope: () => chatMacroScope() ?? {},
-        label: t`Message`,
-        countTokens: countDraft,
-        t,
-    }).catch(error => console.error('initChatBox failed:', error));
     initWorldLinks();
     initRossMods();
-    initCfg();
-    initLogprobs();
     initAutosizeTextareas();
     initSettingsSearch();
     initReasoning();
 
     setStage('Starting up');
     initDevices();
-    initFailedSends({
-        addOneMessage, deleteMessage, getCurrentChatContext, redisplayChat, reloadCurrentChat, updateViewMessageIds,
-        switchToNode, chatOpAppendAfter, chatOpGraft, appendTarget, setSendStoredListener, setStoreRef, storeRefOf,
-        isStoredNodeId, isProvisionalNodeId, unstoredGreetingNodeId, t,
-        confirmDiscard: async (text) => await callGenericPopup(text, POPUP_TYPE.CONFIRM, '', { okButton: t`Discard`, cancelButton: t`Keep it` }) === POPUP_RESULT.AFFIRMATIVE,
-    });
-    initItemizedPrompts();
     initAccessibility();
-    initSwipePicker();
-    initLoreMarks();
-    initRunningRounds();
+    initEntryLinks();
+    initItemizedPrompts();
     addDebugFunctions();
 
     stageTimings.push({ stage: currentStageLabel, ms: performance.now() - stageStart });
@@ -1273,7 +969,7 @@ export function recheckConnection() {
 }
 
 /**
- * Keeps `online_status`, which gates generation and the chat box, at the server's connection status
+ * Keeps `online_status` at the server's connection status
  * (`settings.live`), and gives the scripts of `main_api` what the status route answered.
  */
 function followConnectionStatus() {
@@ -1304,725 +1000,6 @@ export function setAnimationDuration(ms = null) {
     document.documentElement.style.setProperty('--animation-duration', `${animation_duration}ms`);
 }
 
-/**
- * @param {string} avatar
- * @param {{ toastMissing?: boolean, inTab?: boolean, preview?: boolean }} [options] `inTab`:
- *   skip `openInChatTab` because the tab already points at this chat; `preview` is passed to `openInChatTab`
- * @returns {Promise<boolean>} false when the character doesn't exist
- */
-export async function selectCharacterByAvatar(
-    avatar, { toastMissing = true, inTab = false, preview = undefined } = {},
-) {
-    if (selected_group && is_send_press) {
-        return true;
-    }
-    if (!inTab && !await openInChatTab({ avatar }, preview === undefined ? {} : { preview })) {
-        return true;
-    }
-
-    if (selected_group || String(this_avatar) !== String(avatar)) {
-        if (is_send_press) {
-            toastr.info(t`Please wait until the current generation finishes before switching characters.`, t`Generation in progress...`);
-            return true;
-        }
-        /** @type {OpenedChat|null} */
-        let opened = null;
-        let entity = charactersStore.get(avatar);
-        if (!entity) {
-            try {
-                opened = await requestChatOpen({ avatar_url: avatar, with_character: true });
-                if (opened.character) {
-                    entity = charactersStore.get(avatar) ?? charactersStore.create({ ...opened.character, shallow: false })?.entity;
-                }
-            } catch (error) {
-                if (error?.status !== 404) {
-                    console.error('Could not open the character:', avatar, error);
-                    toastr.error(t`The chat could not be opened. Check the server connection and try again.`, t`Chat not opened`);
-                    return true;
-                }
-            }
-            if (!entity) {
-                if (toastMissing) toastr.error(t`Character ${avatar} not found`, t`Error`, { timeOut: 5000, preventDuplicates: true });
-                return false;
-            }
-        }
-        setCharacterId(undefined);
-        setCharacterName('');
-        resetSelectedGroup();
-        await clearChat({ clearData: true });
-        cancelTtsPlay();
-        this_edit_mes_id = undefined;
-        setCharacterId(entity);
-        setChatMetadata({});
-        _resetMetadataSaveSnapshot();
-        await openCharacterConversation({ opened });
-    }
-    return true;
-}
-
-
-/**
- * Row from `/api/chats/search` or `/api/chats/recent`: a branch tip (`node_id`) or a bookmark.
- * @typedef {{ node_id: string|null, bookmark?: string|null, kind?: 'at'|'group'|'bookmark', label?: string|null }} ChatListRow
- */
-
-/**
- * Deletes a chat list row via `/api/chats/delete`: the messages only its branch holds, or a bookmark not on any
- * tip's branch. When `owner` is the open chat's owner, reopens the chat at the tab's position.
- * @param {{ avatar_url: string } | { group_id: string }} owner
- * @param {ChatListRow} row
- * @returns {Promise<boolean>}
- */
-export async function deleteChatListRow(owner, row) {
-    const own = JSON.stringify(owner) === JSON.stringify(openChatOwner());
-    const response = await fetch('/api/chats/delete', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({
-            ...owner,
-            node_id: row.node_id ?? undefined,
-            bookmark: row.bookmark ?? undefined,
-            kind: row.kind,
-            ...(own ? { open: true, ...chatOpenAsk(owner) } : {}),
-        }),
-    });
-    if (!response.ok) {
-        if (own) chatOpenRejected(owner);
-        return false;
-    }
-    const deletion = await response.json().catch(() => null);
-    if (own) {
-        const opened = deletion?.opened ? takeOpenedChat(owner, deletion.opened) : null;
-        if ('group_id' in owner) {
-            await showOpenedGroupChat(owner.group_id, opened);
-        } else {
-            setChatMetadata({});
-            _resetMetadataSaveSnapshot();
-            await clearChat({ clearData: true });
-            await openCharacterConversation({ opened });
-        }
-    }
-    await eventSource.emit(event_types.CHAT_DELETED, row.node_id);
-    return true;
-}
-
-/**
- * Renames the row's bookmark, or bookmarks its `node_id` when it has none.
- * @param {{ avatar_url: string } | { group_id: string }} owner
- * @param {ChatListRow} row
- * @param {string} name
- * @returns {Promise<{ ok: true, reason: null } | { ok: false, reason: string|null }>} `reason`: the server's, when it gave one
- */
-export async function nameChatListRow(owner, row, name) {
-    const response = await fetch('/api/chats/rename', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ ...owner, node_id: row.node_id ?? undefined, bookmark: row.bookmark ?? undefined, name: name.trim() }),
-    }).catch(() => null);
-    if (!response?.ok) return { ok: false, reason: await refusalOf(response) };
-    await eventSource.emit(event_types.CHAT_RENAMED, { ...owner, node_id: row.node_id, name: name.trim() });
-    return { ok: true, reason: null };
-}
-
-/**
- * Renders the chat at the chat tab's position, after `tabs.open` moved the tab.
- * @param {{ avatar_url: string } | { group_id: string }} owner
- * @returns {Promise<boolean>} false when the chat couldn't be opened
- */
-export async function showTabChat(owner) {
-    if (JSON.stringify(owner) === JSON.stringify(openChatOwner())) {
-        const opened = await requestChatOpen(owner).catch(() => null);
-        if (!opened) return false;
-        if ('group_id' in owner) await showOpenedGroupChat(owner.group_id, opened);
-        else await showOpenedCharacterChat(opened);
-        return true;
-    }
-    if ('group_id' in owner) return openGroupById(owner.group_id, { inTab: true });
-    return selectCharacterByAvatar(owner.avatar_url, { inTab: true });
-}
-
-/**
- * Moves the tab to `nodeId` in the owner's tree (`ChatEngine.goTo`) and renders the branch through it.
- * @param {{ avatar_url: string } | { group_id: string }} owner
- * @param {string|null} nodeId null means the tree's root
- * @returns {Promise<boolean>} false when the chat couldn't be opened
- */
-export async function openChatAt(owner, nodeId) {
-    if (JSON.stringify(owner) === JSON.stringify(openChatOwner())) {
-        const opened = await requestChatOpen({ ...owner, go_to: nodeId }).catch(() => null);
-        if (!opened) return false;
-        if ('group_id' in owner) await showOpenedGroupChat(owner.group_id, opened);
-        else await showOpenedCharacterChat(opened);
-        return true;
-    }
-
-    if (nodeId !== null) {
-        const went = await fetch('/api/chats/message/select', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ ...owner, node_id: nodeId }),
-        }).catch(() => null);
-        if (!went?.ok) return false;
-    }
-    if ('group_id' in owner) return openGroupById(owner.group_id).then(() => true);
-    return selectCharacterByAvatar(owner.avatar_url);
-}
-
-/**
- * @param {OpenedChat} opened already passed through takeOpenedChat()
- */
-export async function showOpenedCharacterChat(opened) {
-    await clearChat({ clearData: true });
-    setChatMetadata({});
-    _resetMetadataSaveSnapshot();
-    await openCharacterConversation({ opened });
-}
-
-/**
- * Moves the open character's tab back to the tree root via `/api/chats/new`; no chat file is created.
- * @param {string|null} [deleteLine] tip node whose branch-only messages are deleted first
- */
-async function pointToFreshChat(deleteLine = null) {
-    _setChatIntegrity(null);
-    const owner = { avatar_url: getCurrentCharacter().avatar };
-    /** @type {OpenedChat|null} */
-    let opened = null;
-    try {
-        const response = await fetch('/api/chats/new', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ ...owner, ...(deleteLine ? { delete_line: deleteLine } : {}), ...chatOpenAsk(owner) }),
-        });
-        if (!response.ok) throw new Error(String(response.status));
-        const newChat = await response.json();
-        if (newChat.opened) opened = takeOpenedChat(owner, newChat.opened);
-        if (deleteLine) await eventSource.emit(event_types.CHAT_DELETED, deleteLine);
-    } catch (error) {
-        chatOpenRejected(owner);
-        console.error('Failed to start the new chat', error);
-        toastr.error(t`Failed to save active chat.`);
-    }
-    await openCharacterConversation({ opened });
-}
-
-export async function showMoreMessages(messagesToLoad = null) {
-    const firstDisplayedMesId = chatElement.children('.mes').first().attr('mesid');
-    let messageId = Number(firstDisplayedMesId);
-    let count = messagesToLoad || power_user.chat_truncation || Number.MAX_SAFE_INTEGER;
-
-    // If there are no messages displayed, or the message somehow has no mesid, we default to one higher than last message id,
-    // so the first "new" message being shown will be the last available message
-    if (isNaN(messageId)) {
-        messageId = chat.length;
-    }
-
-    const showMoreButton = $('#show_more_messages');
-
-    const firstId = clamp(messageId - count, 0, Infinity);
-    const messageElements = [];
-    chat.slice(firstId, messageId).forEach((message, id) => {
-        messageElements.push(updateMessageElement(message, { messageId: firstId + id }));
-    });
-    // This could be faster: https://developer.mozilla.org/en-US/docs/Web/API/Element/insertAdjacentElement
-    // Fallback to chatElement if the button isn't where it's expected to be.
-    if (showMoreButton[0]) {
-        showMoreButton.after(messageElements);
-    } else {
-        chatElement.prepend(messageElements);
-    }
-
-    refreshSwipeButtons();
-
-    if (firstId === 0) {
-        showMoreButton.remove();
-    }
-
-    pinMessageStyles();
-}
-
-/**
- * Keeps the `<style>` blocks of unrendered (truncated) messages applied by prepending them in `.style-pins`.
- * Rendered messages are always the chat's last ones, so the cascade order matches a fully rendered chat.
- */
-function pinMessageStyles() {
-    const rendered = new Set(chatElement.children('.mes').toArray().map(element => Number(element.getAttribute('mesid'))));
-    const styles = chat.flatMap((message, mesId) => (rendered.has(mesId) ? [] : messageStyles(message)));
-    const pins = chatElement.children('.style-pins')[0];
-    const pinned = pins ? [...pins.children].map(style => style.textContent) : [];
-    if (styles.length === pinned.length && styles.every((style, i) => style.textContent === pinned[i])) return;
-    pins?.remove();
-    if (styles.length === 0) return;
-    const pinsElement = document.createElement('div');
-    pinsElement.classList.add('style-pins');
-    pinsElement.append(...styles);
-    chatElement.prepend(pinsElement);
-    watchChatContent(pinsElement);
-}
-
-export async function printMessages() {
-    let startIndex = 0;
-    let count = power_user.chat_truncation || Number.MAX_SAFE_INTEGER;
-
-    if (chat.length > count) {
-        startIndex = chat.length - count;
-        chatElement.append('<div id="show_more_messages">Show more messages</div>');
-        watchChatContent(chatElement.children('#show_more_messages')[0]);
-    }
-
-    await redisplayChat({ startIndex, fade: false });
-
-    scrollChatToBottom({ waitForFrame: true });
-    delay(debounce_timeout.short).then(() => scrollOnMediaLoad());
-}
-
-/**
- * Visually updates all chat messages including and after index by removing them, then adding them.
- * @param {object} [options] Options
- * @param {ChatMessage[]} [options.targetChat=chat] All messages in chat before startIndex will remain unchanged.
- * @param {Number} [options.startIndex=0] Everything including and after startIndex will be replaced.
- * @param {Boolean} [options.fade=true] When false, the swipe chevrons will not fade in.
- */
-export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = true } = {}) {
-    const messageElements = chatElement.find('.mes');
-    messageElements.removeClass('last_mes');
-
-    //Remove messages after index.
-    messageElements.filter(`.mes[mesid="${startIndex}"]`).nextAll('.mes').addBack().remove();
-
-
-    const messages = targetChat.slice(startIndex);
-    const newMessageElements = messages.map((message, offset) => {
-        const i = startIndex + offset;
-        const messageElement = updateMessageElement(message, { messageId: i });
-
-        return messageElement[0];
-    });
-
-    if (newMessageElements.length > 0) {
-        //The last_mes has been removed, add it to the new last message.
-        newMessageElements.at(-1).classList.add('last_mes');
-
-        //Append to chat in one DOM update.
-        chatElement.append(newMessageElements);
-
-        applyCharacterTagsToMessageDivs({ mesIds: Array.from({ length: Math.max(0, targetChat.length - startIndex) }, (_, i) => startIndex + i) });
-    }
-    streamedMessageMoved((messageId, element) => {
-        if (messageId < startIndex) return { messageId, element };
-        const shown = newMessageElements[messageId - startIndex];
-        return shown ? { messageId, element: shown } : null;
-    });
-
-    refreshSwipeButtons(false, fade);
-    pinMessageStyles();
-    updateEditArrowClasses();
-}
-
-function scrollOnMediaLoad() {
-    const started = Date.now();
-    const media = chatElement.find('.mes_block img, .mes_block video, .mes_block audio').toArray();
-    let mediaLoaded = 0;
-
-    for (const currentElement of media) {
-        if (currentElement instanceof HTMLImageElement) {
-            if (currentElement.complete) {
-                incrementAndCheck();
-            } else {
-                currentElement.addEventListener('load', incrementAndCheck);
-                currentElement.addEventListener('error', incrementAndCheck);
-            }
-        }
-        if (currentElement instanceof HTMLMediaElement) {
-            if (currentElement.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-                incrementAndCheck();
-            } else {
-                currentElement.addEventListener('loadeddata', incrementAndCheck);
-                currentElement.addEventListener('error', incrementAndCheck);
-            }
-        }
-    }
-
-    function incrementAndCheck() {
-        const MAX_DELAY = 1000; // 1 second
-        if ((Date.now() - started) > MAX_DELAY) {
-            return;
-        }
-        mediaLoaded++;
-        if (mediaLoaded === media.length) {
-            scrollChatToBottom({ waitForFrame: true });
-        }
-    }
-}
-
-/**
- * Every change that replaces, removes or renumbers message elements must call this so `streamingProcessor` keeps
- * drawing into the right element. If the message is no longer rendered the stream is stopped; with `deleting` it is
- * also discarded so nothing is stored.
- * @param {(messageId: number, element: HTMLElement) => { messageId: number, element: HTMLElement } | null} shownAfter
- *   maps the pre-change id and element to the post-change ones; null when no longer rendered
- * @param {{ deleting?: boolean }} [options] deleting: the change deletes the messages it stops rendering
- */
-function streamedMessageMoved(shownAfter, { deleting = false } = {}) {
-    const processor = streamingProcessor;
-    if (!processor || processor.isStopped || processor.isMessageGone || processor.messageId < 0 || !processor.messageDom) return;
-    const shown = shownAfter(processor.messageId, processor.messageDom);
-    if (shown) {
-        processor.showIn(shown.element, shown.messageId);
-        return;
-    }
-    const streaming = !processor.isFinished;
-    processor.messageGone();
-    if (deleting) discardStreamedReply();
-    else if (streaming) stopGeneration();
-}
-
-/**
- * Removes all `.mes` elements; stops any streaming reply.
- */
-export function removeMessageElements() {
-    chatElement.children('.mes').remove();
-    streamedMessageMoved(() => null);
-}
-
-/**
- * Visually removes all chat message elements.
- * @param {object} [options] Options
- * @param {boolean} [options.clearData=false] Optionally clear the chat array's contents.
- */
-export async function clearChat({ clearData = false } = {}) {
-    cancelDebouncedMetadataSave();
-    closeMessageEditor();
-    if (is_delete_mode) {
-        $('#dialogue_del_mes_cancel').trigger('click');
-    }
-    //This will also remove non '.mes' elements, e.g. '<div id="show_more_messages">Show more messages</div>'.
-    chatElement.children().remove();
-    streamedMessageMoved(() => null);
-    $('.zoomed_avatar[forChar]').remove();
-
-    itemizedPrompts.length = 0;
-
-    if (clearData) {
-        chat.length = 0;
-        _messageSnapshots.clear();
-    }
-}
-
-export async function dropLastMessage() {
-    forgetStored([chat[chat.length - 1]?.node_id]);
-    await deleteLastMessage();
-}
-
-async function deleteLastMessage() {
-    if (this_edit_mes_id !== undefined && Number(this_edit_mes_id) === chat.length - 1) {
-        closeMessageEditor();
-    }
-    chat.length = chat.length - 1;
-    chatElement.children('.mes').last().remove();
-    streamedMessageMoved((messageId, element) => (messageId < chat.length ? { messageId, element } : null), { deleting: true });
-    pinMessageStyles();
-    await eventSource.emit(event_types.MESSAGE_DELETED, chat.length);
-}
-
-/**
- * @param {number} id
- * @param {boolean} [deleteToolCalls=true]
- * @returns {number}
- */
-export function getMessageDeletionStartId(id, deleteToolCalls = true) {
-    const message = chat[id];
-    if (!deleteToolCalls || message?.is_user || message?.is_system) {
-        return id;
-    }
-
-    let startId = id;
-    while (startId > 0) {
-        const previousMessage = chat[startId - 1];
-        if (!previousMessage?.is_system || !Array.isArray(previousMessage.extra?.tool_invocations)) {
-            break;
-        }
-        startId--;
-    }
-
-    return startId;
-}
-
-/**
- * Deletes a message from the chat by its ID, optionally asking for confirmation.
- * @param {number} id The ID of the message to delete.
- * @param {number} [swipeDeletionIndex] Deletes the swipe with that index.
- * @param {boolean} [askConfirmation=false] Whether to ask for confirmation before deleting.
- * @param {boolean} [deleteToolCalls=true] Whether to delete preceding tool-call messages.
- * @param {boolean} [persist=true] Whether to call chatOpCut. Pass false when the caller deletes several messages and
- *   cuts the whole range itself; all local effects still run.
- */
-export async function deleteMessage(id, swipeDeletionIndex = undefined, askConfirmation = false, deleteToolCalls = true, persist = true) {
-    const canDeleteSwipe = swipeDeletionIndex !== undefined && swipeDeletionIndex !== null;
-    if (canDeleteSwipe) {
-        if (swipeDeletionIndex < 0) {
-            throw new Error('Swipe index cannot be negative');
-        }
-        if (siblingsOf(chat[id]).count <= swipeDeletionIndex) {
-            throw new Error('Swipe index out of bounds');
-        }
-    }
-
-    const minId = getFirstDisplayedMessageId();
-    const messageElement = chatElement.find(`.mes[mesid="${id}"]`);
-    if (messageElement.length === 0) {
-        return;
-    }
-
-    let deleteOnlySwipe = canDeleteSwipe;
-    if (askConfirmation) {
-        const result = await callGenericPopup(t`Are you sure you want to delete this message?`, POPUP_TYPE.CONFIRM, null, {
-            okButton: canDeleteSwipe ? t`Delete Swipe` : t`Delete Message`,
-            cancelButton: 'Cancel',
-            customButtons: canDeleteSwipe ? [t`Delete Message`] : null,
-        });
-        if (!result) {
-            return;
-        }
-        deleteOnlySwipe = canDeleteSwipe && result === POPUP_RESULT.AFFIRMATIVE; // Default button, not the custom one
-    }
-
-    if (deleteOnlySwipe) {
-        await deleteSwipe(swipeDeletionIndex, id, { ask: askConfirmation });
-        return;
-    }
-
-    const firstMessageId = getMessageDeletionStartId(id, deleteToolCalls);
-    const messageIds = Array.from({ length: id - firstMessageId + 1 }, (_, index) => id - index);
-    const range = persist ? cutRangeOf(firstMessageId, id) : null;
-    const before = chat.slice();
-
-    if (this_edit_mes_id !== undefined && messageIds.includes(Number(this_edit_mes_id))) {
-        closeMessageEditor();
-    }
-
-    // Delete from the end so earlier indices remain stable.
-    for (const messageId of messageIds) {
-        chat.splice(messageId, 1);
-        chatElement.find(`.mes[mesid="${messageId}"]`).remove();
-    }
-    streamedMessageMoved((messageId, element) => (messageIds.includes(messageId) ? null : { messageId, element }), { deleting: true });
-
-    chat_metadata.tainted = true;
-
-    const startIndex = firstMessageId <= minId ? firstMessageId : null;
-    updateViewMessageIds(startIndex);
-    pinMessageStyles();
-
-    refreshSwipeButtons();
-
-    await eventSource.emit(event_types.MESSAGE_DELETED, chat.length);
-    if (range !== null) await showCut(range, before, { ask: askConfirmation });
-}
-
-/**
- * Persists a cut the page already applied locally. On success renders the server's branch; when the cut is cancelled
- * or fails, restores `before`.
- * @param {import('./scripts/chat-store.js').CutRange} range
- * @param {ChatMessage[]} before the chat as rendered before the cut
- * @param {{ ask?: boolean }} options
- */
-export async function showCut(range, before, { ask = false } = {}) {
-    const shown = await chatOpCut(range, { ask }).catch(error => {
-        console.error('showCut: chatOpCut failed:', error);
-        return false;
-    });
-    const owner = currentChatOwner();
-    if (shown === false || !owner) {
-        showLine(before);
-        return;
-    }
-    if (!await takeShownLine(owner, shown)) await reloadCurrentChat();
-    const kept = new Set(chat.map(m => m.node_id));
-    forgetStored(before.map(m => m.node_id).filter(nodeId => isStoredNodeId(nodeId) && !kept.has(nodeId)));
-}
-
-/**
- * Refetches the open chat and redraws only the messages that changed, for server-side changes such as a speaker
- * rename.
- */
-async function showOpenLineAgain() {
-    const owner = currentChatOwner();
-    if (!owner) return;
-    const opened = await requestChatOpen(owner);
-    const drawn = drawnLine();
-    forgetNearSiblings(owner);
-    chat.splice(0, chat.length, ...opened.messages.map(takeSiblingPlace));
-    chat.forEach(ensureMessageMediaIsArray);
-    _snapshotMessages();
-    await takeFirstMessage(owner, opened, { render: false });
-    _snapshotMessages();
-    showLineChanges(drawn);
-}
-
-const reloadChatMutex = new SimpleMutex(reloadCurrentChatUnsafe);
-export const reloadCurrentChat = reloadChatMutex.update.bind(reloadChatMutex);
-
-export const userInputGenerateMutex = new SimpleMutex(sendTextareaMessage);
-
-const QUEUED_SEND_POLL_MS = 50;
-/**
- * @type {{ chat: string, pressed: import('./scripts/chat-box.js').TakenText, timer: ReturnType<typeof setInterval> } | null}
- *   a send pressed during a swipe or generation; `pressed` is sent once both are idle
- */
-let queuedSend = null;
-
-/**
- * @param {'button'|'enter'} source
- */
-export async function requestTextareaSend(source) {
-    if (queuedSend) {
-        if (source === 'button') cancelQueuedSend();
-        return;
-    }
-    const inGap = (userInputGenerateMutex.isBusy && !is_send_press || swipeState === SWIPE_STATE.SWIPING || movesUnconfirmed()) && $('#send_but').is(':visible');
-    if (!inGap) {
-        await userInputGenerateMutex.update();
-        return;
-    }
-    queuedSend = {
-        chat: JSON.stringify(getCurrentChatContext()),
-        pressed: takeChatBoxText(),
-        timer: setInterval(() => {
-            const idle = !userInputGenerateMutex.isBusy && !is_send_press && swipeState === SWIPE_STATE.NONE && !movesUnconfirmed();
-            if (!idle || !queuedSend) return;
-            const { pressed } = queuedSend;
-            clearQueuedSend();
-            userInputGenerateMutex.update(pressed);
-        }, QUEUED_SEND_POLL_MS),
-    };
-    $('#send_but').addClass('send_queued').attr('title', t`Send queued - click to cancel`);
-}
-
-function clearQueuedSend() {
-    if (!queuedSend) return;
-    clearInterval(queuedSend.timer);
-    queuedSend = null;
-    $('#send_but').removeClass('send_queued').attr('title', t`Send a message`);
-}
-
-/**
- * Cancels the queued send and returns its text to the chat box (`giveBackChatBoxText`).
- * @param {string} [reason]
- */
-function cancelQueuedSend(reason) {
-    if (!queuedSend) return;
-    const { pressed } = queuedSend;
-    clearQueuedSend();
-    giveBackChatBoxText(pressed);
-    if (reason) toastr.info(reason);
-}
-
-/**
- * Reloads the current chat unsafely, without mutex protection.
- * Use `reloadCurrentChat` instead to ensure thread safety.
- * @returns {Promise<void>} A promise that resolves when the chat is reloaded.
- */
-async function reloadCurrentChatUnsafe() {
-    await clearChat({ clearData: true });
-
-    const selection = getSelectionState();
-    if (selection.type === 'group') {
-        await openGroupConversation(selection.groupId, { reload: true });
-    } else if (selection.type === 'character') {
-        await openCharacterConversation();
-    } else {
-        resetChatState();
-        await getCharacters();
-        await printMessages();
-        await eventSource.emit(event_types.CHAT_CHANGED);
-    }
-
-    refreshSwipeButtons();
-}
-
-/**
- * @param {import('./scripts/chat-box.js').TakenText} [pressed] chat box text taken when Send was pressed; defaults to
- *   the current text
- */
-async function sendTextareaMessage(pressed) {
-    const notSent = () => {
-        if (pressed) giveBackChatBoxText(pressed);
-    };
-    if (swipeState == SWIPE_STATE.EDITING) {
-        toastr.warning(t`Confirm the edit to start a generation.`, t`You cannot send a message during a swipe-edit.`);
-        notSent();
-        return;
-    }
-    if (swipeState !== SWIPE_STATE.NONE || is_send_press || getSelectionState().type === 'none') {
-        notSent();
-        return;
-    }
-
-    const lastIndex = chat.length - 1;
-    if (lastIndex >= 0 && lastIndex === Number(this_edit_mes_id) && isDraftSibling(chat[lastIndex])) {
-        toastr.warning(t`Press Done to send the new message, or cancel it, first.`, t`Not sent`);
-        notSent();
-        return;
-    }
-
-    hideSwipeButtons(); //Swipe buttons must be hidden now, otherwise concurrent generations are possible.
-
-    let generateType = 'normal';
-    // "Continue on send" is activated when the user hits "send" (or presses enter) on an empty chat box, and the last
-    // message was sent from a character (not the user or the system).
-    const textareaText = pressed ? pressed.text : chatBoxText();
-    const lastMessage = chat[chat.length - 1];
-    if (continuesOnSend() &&
-        !hasPendingFileAttachment() &&
-        !textareaText &&
-        !selected_group &&
-        chat.length &&
-        !lastMessage.is_user &&
-        !lastMessage.is_system
-    ) {
-        generateType = 'continue';
-    }
-
-    const taken = pressed ?? takeChatBoxText();
-    const typed = { text: taken.text, sent: taken.sent };
-
-    let generation = await Generate(generateType, { typed });
-    showSwipeButtons();
-    return generation;
-}
-
-/**
- * Inserts or replaces an SVG icon adjacent to the provided message's timestamp.
- *
- * @param {JQuery<HTMLElement>} mes - The message element containing the timestamp where the icon should be inserted or replaced.
- * @param {ChatMessageExtra} extra - Contains the API and model details.
- */
-function insertSVGIcon(mes, extra) {
-    const apiName = extra?.api || '';
-
-    if (!apiName) {
-        return;
-    }
-
-    void modelIconSvg(apiName).then(svg => {
-        if (!svg) return;
-        const place = (/** @type {string} */ className, /** @type {string} */ targetSelector, insertBefore = false) => {
-            const icon = /** @type {SVGSVGElement} */ (svg.cloneNode(true));
-            icon.classList.add('icon-svg', className);
-            const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
-            title.textContent = extra?.model ? `${apiName} - ${extra.model}` : apiName;
-            icon.prepend(title);
-            const target = mes.find(targetSelector);
-            const existing = insertBefore ? target.prev(`.${className}`) : target.next(`.${className}`);
-            if (existing.length) existing.replaceWith(icon);
-            else if (insertBefore) target.before(icon);
-            else target.after(icon);
-        };
-        place('timestamp-icon', '.timestamp');
-        place('thinking-icon', '.mes_reasoning_header_title', true);
-    });
-}
-
 /** @type {Map<string, Promise<SVGSVGElement|null>>} */
 const modelIconSvgs = new Map();
 
@@ -2046,592 +1023,6 @@ function modelIconSvg(apiName) {
 }
 
 /**
- * Re-renders a message block with updated content.
- * @param {number} messageId Message ID
- * @param {object} message Message object
- * @param {object} [options={}] Optional arguments
- * @param {boolean} [options.rerenderMessage=true] Whether to re-render the message content (inside <c>.mes_text</c>)
- */
-export function updateMessageBlock(messageId, message, { rerenderMessage = true } = {}) {
-    const messageElement = chatElement.find(`[mesid="${messageId}"]`);
-    if (messageElement.length === 0) {
-        pinMessageStyles();
-        return;
-    }
-    if (rerenderMessage) {
-        const textElement = messageElement.find('.mes_text')[0];
-        if (textElement) redrawMessageText(textElement, message);
-    }
-
-    updateReasoningUI(messageElement);
-    updateMessageItemizedPromptButton(message, { messageId, messageElement });
-    updateMessageBookmarkButton(message, messageElement);
-    updateLoreMark(message, messageElement);
-    renderMessageCount(messageElement, message);
-
-    addCopyToCodeBlocks(messageElement);
-    appendMediaToMessage(message, messageElement);
-}
-
-/**
- * Ensures that the message media properties are arrays, adding getters/setters for single media items.
- * @param {ChatMessage} mes Message object
- */
-export function ensureMessageMediaIsArray(mes) {
-    /**
-     * Determines if a property of an object is a plain property (not a getter/setter or non-enumerable).
-     * @param {object} obj Object to check
-     * @param {string} name Property name
-     * @returns {boolean} True if the property is a plain property, false otherwise
-     */
-    function isPlainObjectProperty(obj, name) {
-        const hasProperty = Object.hasOwn(obj, name);
-        if (hasProperty) {
-            const descriptor = Object.getOwnPropertyDescriptor(obj, name);
-            return descriptor && descriptor.enumerable && descriptor.configurable && descriptor.writable;
-        }
-        return false;
-    }
-
-    /**
-     * Determines if a property of an object is a getter (not a plain property).
-     * @param {object} obj Object to check
-     * @param {string} name Property name
-     * @returns {boolean} True if the property is a getter, false otherwise
-     */
-    function isGetterObjectProperty(obj, name) {
-        const hasProperty = Object.hasOwn(obj, name);
-        if (hasProperty) {
-            const descriptor = Object.getOwnPropertyDescriptor(obj, name);
-            return descriptor && typeof descriptor.get === 'function';
-        }
-        return false;
-    }
-
-    /**
-     * Adds a plain property to an object that wraps around an array property.
-     * @param {object} obj Object to add property to
-     * @param {string} plainProperty Plain property name
-     * @param {string} arrayProperty Array property to back the plain property
-     * @param {(value: any) => boolean} [filterFn] Optional filter function to apply when getting/setting the plain property
-     * @param {(value: any) => any} [mapFn] Optional map function to apply when getting/setting the plain property
-     */
-    function addArrayAutoWrapper(obj, plainProperty, arrayProperty, filterFn = () => true, mapFn = (t) => t) {
-        // If the plain property is already a getter, do nothing.
-        const hasGetterProperty = isGetterObjectProperty(obj, plainProperty);
-        if (hasGetterProperty) {
-            return;
-        }
-
-        if (Object.isFrozen(obj)) {
-            return;
-        }
-
-        // Define the plain property as a getter/setter that wraps around the array property.
-        Object.defineProperty(obj, plainProperty, {
-            // Getting the plain property returns the first item in the array property, or undefined if the array is empty.
-            get: function () {
-                console.trace(`Attempting to GET an array-wrapped property '${plainProperty}'. Use the array property '${arrayProperty}' instead.`);
-                const array = Array.isArray(this[arrayProperty]) ? this[arrayProperty].filter(filterFn).map(mapFn) : [];
-                return array.length > 0 ? array[0] : void 0;
-            },
-            // Setting the plain property is not supported, as it would be ambiguous.
-            set: function () {
-                console.trace(`Attempting to SET an array-wrapped property '${plainProperty}'. Use the array property '${arrayProperty}' instead.`);
-            },
-            // Exclude the property from JSON serialization and from being listed in for...in loops.
-            enumerable: false,
-            // Make the property non-configurable to prevent deletion or redefinition.
-            configurable: false,
-        });
-    }
-
-    /**
-     * Migrates image swipes from a single image property to an array.
-     * @param {ChatMessageExtra} obj
-     */
-    function migrateMediaToArray(obj) {
-        if (Object.isFrozen(obj)) {
-            return;
-        }
-
-        if (isPlainObjectProperty(obj, 'file')) {
-            if (!Array.isArray(obj.files)) {
-                obj.files = [];
-            }
-            const fileValue = obj.file;
-            delete obj.file;
-            if (fileValue) {
-                obj.files.push(fileValue);
-            }
-        }
-
-        if (Array.isArray(obj.image_swipes)) {
-            if (!Array.isArray(obj.media)) {
-                obj.media = [];
-            }
-            for (const swipe of obj.image_swipes) {
-                if (swipe && typeof swipe === 'string') {
-                    obj.media_display = MEDIA_DISPLAY.GALLERY;
-                    obj.media.push({ type: MEDIA_TYPE.IMAGE, url: swipe });
-                }
-            }
-            delete obj.image_swipes;
-        }
-
-        if (isPlainObjectProperty(obj, 'image')) {
-            if (!Array.isArray(obj.media)) {
-                obj.media = [];
-            }
-            const imageValue = obj.image;
-            delete obj.image;
-            if (imageValue && typeof imageValue === 'string') {
-                obj.media.push({ type: MEDIA_TYPE.IMAGE, url: imageValue });
-            }
-            if (obj.media_display === MEDIA_DISPLAY.GALLERY) {
-                const selectedIndex = obj.media.findIndex(t => t.url === imageValue);
-                if (selectedIndex > -1) {
-                    obj.media_index = selectedIndex;
-                }
-            }
-            obj.media = obj.media.filter((v, i, a) => i === a.findIndex(t => t.url === v.url));
-        }
-
-        if (isPlainObjectProperty(obj, 'video')) {
-            if (!Array.isArray(obj.media)) {
-                obj.media = [];
-            }
-            const videoValue = obj.video;
-            delete obj.video;
-            if (videoValue && typeof videoValue === 'string') {
-                obj.media.push({ type: MEDIA_TYPE.VIDEO, url: videoValue });
-            }
-        }
-    }
-
-    if (!mes || !mes.extra || typeof mes.extra !== 'object') {
-        return;
-    }
-
-    migrateMediaToArray(mes.extra);
-    addArrayAutoWrapper(mes.extra, 'file', 'files');
-    addArrayAutoWrapper(mes.extra, 'image', 'media', (t) => t.type === MEDIA_TYPE.IMAGE, (t) => t.url);
-    addArrayAutoWrapper(mes.extra, 'video', 'media', (t) => t.type === MEDIA_TYPE.VIDEO, (t) => t.url);
-}
-
-/**
- * Gets the media display setting for a message.
- * @param {ChatMessage} mes Message object
- * @returns {MEDIA_DISPLAY} Media display setting
- */
-export function getMediaDisplay(mes) {
-    const value = mes?.extra?.media_display || power_user.media_display || MEDIA_DISPLAY.LIST;
-    return Object.values(MEDIA_DISPLAY).includes(value) ? value : MEDIA_DISPLAY.LIST;
-}
-
-/**
- * Gets the media index for a message.
- * @param {ChatMessage} mes Message object
- * @returns {number} Media index
- */
-export function getMediaIndex(mes) {
-    if (!Array.isArray(mes?.extra?.media)) {
-        return 0;
-    }
-    const value = mes.extra?.media_index;
-    if (isNaN(value) || value < 0 || value >= mes.extra.media.length) {
-        return 0;
-    }
-    return value;
-}
-
-/**
- * Appends image or file to the message element.
- * @param {ChatMessage} mes Message object
- * @param {JQuery<HTMLElement>} messageElement Message element
- */
-export function appendMediaToMessage(mes, messageElement) {
-    ensureMessageMediaIsArray(mes);
-
-    const fileWrapper = messageElement.find('.mes_file_wrapper');
-    const mediaWrapper = messageElement.find('.mes_media_wrapper');
-
-    const hasMedia = Array.isArray(mes?.extra?.media) && mes.extra.media.length > 0;
-    const hasFiles = Array.isArray(mes?.extra?.files) && mes.extra.files.length > 0;
-    const mediaDisplay = hasMedia ? getMediaDisplay(mes) : null;
-    const hideMessageText = hasMedia && mes?.extra?.inline_image === false;
-
-    const mediaBlocks = [];
-    const mediaPromises = [];
-
-    // Set media display attribute
-    messageElement.attr('data-media-display', mediaDisplay);
-    // Toggle text visibility
-    messageElement.find('.mes_text').toggleClass('inline_media', hideMessageText);
-
-    /**
-     * Appends a single image attachment to the message element.
-     * @param {MediaAttachment} attachment Image attachment object
-     * @param {number} index Index of the image attachment
-     * @returns {JQuery<HTMLElement>} The appended image container element
-     */
-    function appendImageAttachment(attachment, index) {
-        const template = $('#message_image_template .mes_img_container').clone();
-        template.attr('data-index', index);
-
-        const image = template.find('.mes_img');
-        image.attr('src', attachment.url);
-        image.attr('title', attachment.title || mes.extra.title || '');
-        mediaPromises.push(new Promise((resolve) => {
-            function onLoad() {
-                image.removeAttr('alt');
-                image.removeClass('error');
-                resolve();
-            }
-            function onError() {
-                image.attr('alt', '');
-                image.addClass('error');
-                resolve();
-            }
-            if (image.prop('complete')) {
-                onLoad();
-            } else {
-                image.off('load').on('load', onLoad);
-                image.off('error').on('error', onError);
-            }
-        }));
-
-        mediaBlocks.push(template);
-        return template;
-    }
-
-    /**
-     * Appends a single video attachment to the message element.
-     * @param {MediaAttachment} attachment Video attachment object
-     * @param {number} index Index of the video attachment
-     * @returns {JQuery<HTMLElement>} The appended video container element
-     */
-    function appendVideoAttachment(attachment, index) {
-        const template = $('#message_video_template .mes_video_container').clone();
-        template.attr('data-index', index);
-
-        const video = template.find('.mes_video');
-        video.attr('src', attachment.url);
-        video.attr('title', attachment.title || mes.extra.title || '');
-        mediaPromises.push(new Promise((resolve) => {
-            function onLoad() {
-                resolve();
-            }
-            function onError() {
-                video.addClass('error');
-                resolve();
-            }
-            if (video.prop('readyState') >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-                onLoad();
-            } else {
-                video.off('loadeddata').on('loadeddata', onLoad);
-                video.off('error').on('error', onError);
-            }
-        }));
-
-        mediaBlocks.push(template);
-        return template;
-    }
-
-    /**
-     * Appends a single audio attachment to the message element.
-     * @param {MediaAttachment} attachment Audio attachment object
-     * @param {number} index Index of the audio attachment
-     * @returns {JQuery<HTMLElement>} The appended audio container element
-     */
-    function appendAudioAttachment(attachment, index) {
-        const template = $('#message_audio_template .mes_audio_container').clone();
-        template.attr('data-index', index);
-        const audio = template.find('.mes_audio');
-        audio.attr('src', attachment.url);
-        audio.attr('title', attachment.title || mes.extra.title || '');
-
-        mediaPromises.push(new Promise((resolve) => {
-            function onLoad() {
-                resolve();
-            }
-            function onError() {
-                audio.addClass('error');
-                resolve();
-            }
-            if (audio.prop('readyState') >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-                onLoad();
-            } else {
-                audio.off('loadeddata').on('loadeddata', onLoad);
-                audio.off('error').on('error', onError);
-            }
-        }));
-
-        audio.get(0).dataset.userVolume = '';
-        new AudioPlayer(audio.get(0), template.get(0), { volume: mediaVolume() });
-
-        mediaBlocks.push(template);
-        return template;
-    }
-
-    /**
-     * Appends a media attachment to the message element.
-     * @param {MediaAttachment} attachment Media attachment object
-     * @param {number} index Index of the media attachment
-     * @returns {JQuery<HTMLElement>} The appended media container element
-     */
-    function appendMediaAttachment(attachment, index) {
-        if (!attachment.type) {
-            attachment.type = MEDIA_TYPE.IMAGE;
-        }
-        switch (attachment.type) {
-            case MEDIA_TYPE.IMAGE:
-                return appendImageAttachment(attachment, index);
-            case MEDIA_TYPE.VIDEO:
-                return appendVideoAttachment(attachment, index);
-            case MEDIA_TYPE.AUDIO:
-                return appendAudioAttachment(attachment, index);
-        }
-
-        console.warn(`Unknown media type: ${attachment.type}, defaulting to image.`, attachment);
-        return appendImageAttachment(attachment, index);
-    }
-
-    /**
-     * Saves the current playback times of media elements in the message.
-     * @returns {Map<string, MediaState>} Media playback times by source URL
-     */
-    function saveMediaStates() {
-        const states = new Map();
-        const media = mediaWrapper.find('video, audio');
-        media.each((_, element) => {
-            if (element instanceof HTMLMediaElement) {
-                if (!element.currentSrc || element.readyState === HTMLMediaElement.HAVE_NOTHING) {
-                    return;
-                }
-                const state = { currentTime: element.currentTime, paused: element.paused };
-                states.set(element.currentSrc, state);
-            }
-        });
-        return states;
-    }
-
-    /**
-     * Restores the playback times of media elements in the message.
-     * @param {Map<string, MediaState>} states Media playback times by source URL
-     */
-    function restoreMediaStates(states) {
-        const media = mediaWrapper.find('video, audio');
-        media.each((_, element) => {
-            if (element instanceof HTMLMediaElement) {
-                const restoreState = () => {
-                    if (!states.has(element.currentSrc)) {
-                        return;
-                    }
-                    const state = states.get(element.currentSrc);
-                    element.currentTime = state.currentTime;
-                    if (!state.paused) {
-                        element.play();
-                    }
-                };
-                if (element.readyState < HTMLMediaElement.HAVE_METADATA) {
-                    element.addEventListener('loadedmetadata', () => restoreState(), { once: true });
-                } else {
-                    restoreState();
-                }
-            }
-        });
-    }
-
-    // Add media gallery to message
-    if (hasMedia && mediaDisplay === MEDIA_DISPLAY.GALLERY) {
-        const mediaIndex = getMediaIndex(mes);
-        const selectedMedia = mes.extra.media[mediaIndex];
-
-        const galleryControls = $('#message_gallery_controls .mes_img_swipes').clone();
-        const counter = galleryControls.find('.mes_img_swipe_counter');
-        counter.text(`${mediaIndex + 1}/${mes.extra.media.length}`);
-
-        const template = appendMediaAttachment(selectedMedia, mediaIndex);
-        template.addClass('img_swipes');
-        template.append(galleryControls);
-    }
-
-    // Add media as a list to message
-    if (hasMedia && mediaDisplay === MEDIA_DISPLAY.LIST) {
-        for (let index = 0; index < mes.extra.media.length; index++) {
-            const attachment = mes.extra.media[index];
-            appendMediaAttachment(attachment, index);
-        }
-    }
-
-    // Remove existing file containers
-    fileWrapper.empty();
-
-    // Add files to message
-    if (hasFiles) {
-        const $fileTemplate = $('#message_file_template .mes_file_container');
-        for (let index = 0; index < mes.extra.files.length; index++) {
-            const file = mes.extra.files[index];
-            const template = $fileTemplate.clone();
-            template.attr('data-index', index);
-            template.find('.mes_file_name').text(file.name).attr('title', file.name);
-            template.find('.mes_file_size').text(humanFileSize(file.size)).attr('title', file.size);
-            fileWrapper.append(template);
-        }
-    }
-
-    // Early return if no media
-    if (!hasMedia) {
-        mediaWrapper.empty();
-        return;
-    }
-
-    // TODO: Consider making this awaitable
-    Promise.race([Promise.all(mediaPromises), delay(debounce_timeout.short)]).then(() => {
-        const states = saveMediaStates();
-        mediaWrapper.empty().append(mediaBlocks);
-        restoreMediaStates(states);
-    });
-}
-
-export function addCopyToCodeBlocks(messageElement) {
-    const codeBlocks = $(messageElement).find('pre code').filter((_, code) => !code.querySelector(':scope > .code-copy'));
-    for (let i = 0; i < codeBlocks.length; i++) {
-        const copyButton = document.createElement('i');
-        copyButton.classList.add('fa-solid', 'fa-copy', 'code-copy', 'interactable');
-        copyButton.title = 'Copy code';
-        codeBlocks.get(i).appendChild(copyButton);
-        copyButton.addEventListener('click', function (e) {
-            e.stopPropagation();
-        });
-        copyButton.addEventListener('pointerup', async function () {
-            const text = codeBlocks.get(i).textContent;
-            await copyText(text);
-            toastr.info(t`Copied!`, '', { timeOut: 2000 });
-        });
-    }
-}
-
-/**
- * Shows or hides the Prompt display button
- * @param {ChatMessage} message Message object
- * @param {object} options Options
- * @param {number} [options.messageId] Message ID
- * @param {JQuery<HTMLElement>} [options.messageElement] Message element
- * @return {void}
- */
-export function updateMessageItemizedPromptButton(message, { messageId = chat.indexOf(message), messageElement = chatElement.find(`.mes[mesid="${messageId}"]`) }) {
-    messageElement.find('.mes_prompt').toggle(hasItemizedPrompt(message));
-}
-
-/**
- * @param {ChatMessage} message
- * @param {JQuery<HTMLElement>} messageElement
- */
-export function updateMessageBookmarkButton(message, messageElement) {
-    const name = message?.extra?.bookmark_link;
-    const button = messageElement.find('.mes_bookmark_add');
-    button.toggleClass('fa-solid', Boolean(name)).toggleClass('fa-regular', !name);
-    button.attr('title', name ? t`Bookmarked: ${name}` : t`Bookmark this message`);
-}
-
-/**
- * Adds a single message to the chat.
- * @param {ChatMessage} mes Message object
- * @param {object} [options] Options
- * @param {string} [options.type=undefined|'swipe'] Deprecated. Use updateMessageElement instead.
- * @param {number} [options.insertAfter=null] Message ID to insert the new message after
- * @param {boolean} [options.scroll=true] Whether to scroll to the new message
- * @param {number} [options.insertBefore=null] Message ID to insert the new message before
- * @param {number} [options.forceId=null] Force the message ID
- * @param {boolean} [options.showSwipes=true] Whether to refresh the swipe buttons.
- * @returns {JQuery<HTMLElement>} The newly added message element
- */
-export function addOneMessage(mes, { type = undefined, insertAfter = null, scroll = true, insertBefore = null, forceId = null, showSwipes = true } = {}) {
-    // Callers push the new message to chat before calling addOneMessage
-    const messageId = (() => {
-        if (typeof forceId === 'number') {
-            return forceId;
-        }
-        if (typeof insertBefore === 'number') {
-            return insertBefore - 1;
-        }
-        if (typeof insertAfter === 'number') {
-            return insertAfter + 1;
-        }
-        const index = chat.indexOf(mes);
-        if (index !== -1) {
-            return index;
-        }
-        return chat.length - 1;
-    })();
-
-    let messageElement;
-
-    if (type === 'swipe') {
-        //This keeps listeners intact.
-        messageElement = chatElement.find(`[mesid="${messageId}"]`);
-        updateMessageElement(mes, { messageId, messageElement });
-    } else {
-        messageElement = updateMessageElement(mes, { messageId });
-        if (typeof insertAfter === 'number' && insertAfter >= 0) {
-            const target = chatElement.find(`.mes[mesid="${insertAfter}"]`);
-            $(messageElement).insertAfter(target);
-        } else if (typeof insertBefore === 'number' && insertBefore >= 0) {
-            const target = chatElement.find(`.mes[mesid="${insertBefore}"]`);
-            $(messageElement).insertBefore(target);
-        } else {
-            chatElement.append(messageElement);
-        }
-    }
-
-
-    //last_mes should always be updated.
-    chatElement.find('.mes').removeClass('last_mes');
-    chatElement.find('.mes').last().addClass('last_mes');
-
-    if (showSwipes) refreshSwipeButtons();
-    // Don't scroll if not inserting last
-    if (!insertAfter && !insertBefore && scroll) {
-        scrollChatToBottom({ waitForFrame: true });
-    }
-
-    applyCharacterTagsToMessageDivs({ mesIds: messageId });
-    updateEditArrowClasses();
-    return messageElement;
-}
-
-/**
- * @param {JQuery<HTMLElement>} messageElement
- * @param {ChatMessage} mes
- * @returns {number|undefined} token count of `mes.mes`; undefined when not yet counted for the current text
- */
-function renderCounter(messageElement, mes) {
-    return drawCounter(messageElement.find('.tokenCounterDisplay')[0] ?? null, mes);
-}
-
-/**
- * @param {HTMLElement|null} counter the message's `.tokenCounterDisplay`
- * @param {ChatMessage} mes
- * @returns {number|undefined} token count of `mes.mes`; undefined when not yet counted for the current text
- */
-function drawCounter(counter, mes) {
-    const counted = hasCountOf(mes.extra, mes.mes);
-    const waiting = !counted && !!mes.extra?.token_count_waiting;
-    if (counter) {
-        let piece = messageCounts.get(counter);
-        if (!piece || piece.element.parentNode !== counter) {
-            piece = tokenCount(t);
-            counter.replaceChildren(piece.element);
-            messageCounts.set(counter, piece);
-        }
-        piece.show(counted ? { count: mes.extra?.token_count } : null, !waiting);
-    }
-    return counted ? mes.extra?.token_count : undefined;
-}
-
-/**
  * Counts tokens of unsaved text with the selected connection's tokenizer.
  * @param {string} text
  */
@@ -2640,227 +1031,14 @@ async function countDraft(text) {
     return { count, tokenizer, key };
 }
 
-/** @type {WeakMap<HTMLElement, ReturnType<typeof tokenCount>>} keyed by `.tokenCounterDisplay` */
-const messageCounts = new WeakMap();
-
-/**
- * @param {JQuery<HTMLElement>} messageElement
- * @param {ChatMessage} mes
- */
-function renderMessageCount(messageElement, mes) {
-    const tokenCount = renderCounter(messageElement, mes);
-    const { timerValue, timerTitle } = formatGenerationTimer(mes.gen_started, mes.gen_finished, tokenCount, mes.extra?.reasoning_duration, mes.extra?.time_to_first_token);
-    messageElement.find('.mes_timer').attr('title', timerTitle ?? '').text(timerValue ?? '');
-}
-
-/**
- * @param {number} mesId
- * @param {ChatMessage} mes
- */
-export function showMessageCount(mesId, mes) {
-    renderMessageCount(chatElement.find(`.mes[mesid="${mesId}"]`), mes);
-}
-
-/**
- * The `thing` the message's name is styled by: its persona's, or its character's.
- * @param {ChatMessage} mes
- * @returns {string | undefined}
- */
-function messageThing(mes) {
-    if (mes.is_system || mes.damaged) return undefined;
-    if (mes.is_user) return personaThing(mes.persona ?? user_avatar);
-    const avatar = mes.original_avatar ?? (getSelectionState().type === 'character' ? getCurrentCharacter()?.avatar : undefined);
-    return avatar ? charactersStore.get(avatar)?.thing : undefined;
-}
-
-/**
- * Creates the element of a single message as if it were the last message or at forceMesId
- * @param {ChatMessage} mes Message object
- * @param {object} [options] Options
- * @param {number} [options.messageId=chat.length - 1] Force the message ID
- * @param {JQuery<HTMLElement>} [options.messageElement=messageTemplate.clone()] This message element will be updated with the ChatMessage object.
- * @returns {JQuery<HTMLElement>} Rendered HTMLElement.
- */
-export function updateMessageElement(mes, { messageId = chat.length - 1, messageElement = messageTemplate.clone() } = {}) {
-    let avatarImg = personaThumbnail(user_avatar);
-
-    //for non-user messages
-    if (!mes.is_user) {
-        if (mes.force_avatar) {
-            avatarImg = displayedAvatar(mes);
-        } else if (mes.damaged || getSelectionState().type !== 'character') {
-            avatarImg = system_avatar;
-        } else {
-            avatarImg = characterThumbnail(getCurrentCharacter());
-        }
-        //old processing:
-        //if message is from system, use the name provided in the message JSONL to proceed,
-        //if not system message, use name2 (char's name) to proceed
-        //characterName = mes.is_system || mes.force_avatar ? mes.name : name2;
-    } else if (mes.is_user && mes.force_avatar) {
-        // Special case for persona images.
-        avatarImg = displayedAvatar(mes);
-    }
-    const momentDate = timestampToMoment(mes.send_date);
-    const timestamp = momentDate.isValid() ? momentDate.format('LL LT') : '';
-    const fullTimestamp = momentDate.isValid() ? momentDate.format('LLLL') : '';
-
-    messageElement.attr({
-        'mesid': messageId,
-        'ch_name': mes.name,
-        'is_user': mes.is_user,
-        'is_system': !!mes.is_system,
-        'force_avatar': !!mes.force_avatar,
-        'timestamp': timestamp,
-        // ...(type ?? { type }),
-        'type': mes.extra?.type ?? '',
-    });
-
-    messageElement.find('.avatar img').attr('src', avatarImg);
-    drawName(messageElement.find('.ch_name .name_text'), messageThing(mes), mes.name);
-    messageElement.find('.timestamp').text(timestamp).attr('title', fullTimestamp);
-    messageElement.find('.mesIDDisplay').text(`#${messageId}`);
-    renderMessageCount(messageElement, mes);
-    mes.title && messageElement.attr('title', mes.title);
-
-    showBiasText(messageElement.find('.mes_bias')[0], mes, String(mes.extra?.bias ?? ''));
-
-    updateReasoningUI(messageElement);
-
-    if (mes.extra?.api) {
-        insertSVGIcon(messageElement, mes.extra);
-    }
-
-    if (mes?.extra?.isSmallSys === true) {
-        messageElement.addClass('smallSysMes');
-    }
-
-    if (Array.isArray(mes?.extra?.tool_invocations)) {
-        messageElement.addClass('toolCall');
-    }
-
-    updateMessageItemizedPromptButton(mes, { messageId, messageElement });
-    updateMessageBookmarkButton(mes, messageElement);
-    updateLoreMark(mes, messageElement);
-
-    messageElement.find('.avatar img').on('error', function () {
-        $(this).hide();
-        $(this).parent().html('<div class="missing-avatar fa-solid fa-user-slash"></div>');
-    });
-
-    appendMediaToMessage(mes, messageElement);
-    showMessageText(messageElement.find('.mes_text')[0], mes);
-    showMessageActions(messageElement[0], mes);
-    addCopyToCodeBlocks(messageElement);
-
-    updateSwipeCounter(messageId, { message: mes, messageElement });
-    watchChatContent(messageElement[0]);
-
-    return messageElement;
-}
-
-/**
- * Formats the title for the generation timer.
- * @param {MessageTimestamp} gen_started Date when generation was started
- * @param {MessageTimestamp} gen_finished Date when generation was finished
- * @param {number} tokenCount Number of tokens generated (0 if not available)
- * @param {number?} [reasoningDuration=null] Reasoning duration (null if no reasoning was done)
- * @param {number?} [timeToFirstToken=null] Time to first token
- * @returns {Object} Object containing the formatted timer value and title
- * @example
- * const { timerValue, timerTitle } = formatGenerationTimer(gen_started, gen_finished, tokenCount);
- * console.log(timerValue); // 1.2s
- * console.log(timerTitle); // Generation queued: 12:34:56 7 Jan 2021\nReply received: 12:34:57 7 Jan 2021\nTime to generate: 1.2 seconds\nToken rate: 5 t/s
- */
-function formatGenerationTimer(gen_started, gen_finished, tokenCount, reasoningDuration = null, timeToFirstToken = null) {
-    if (!gen_started || !gen_finished) {
-        return {};
-    }
-
-    const dateFormat = 'HH:mm:ss D MMM YYYY';
-    const start = moment(gen_started);
-    const finish = moment(gen_finished);
-    const seconds = finish.diff(start, 'seconds', true);
-    const timerValue = `${seconds.toFixed(1)}s`;
-    const timerTitle = [
-        `Generation queued: ${start.format(dateFormat)}`,
-        `Reply received: ${finish.format(dateFormat)}`,
-        `Time to generate: ${seconds} seconds`,
-        timeToFirstToken ? `Time to first token: ${timeToFirstToken / 1000} seconds` : '',
-        reasoningDuration > 0 ? `Time to think: ${reasoningDuration / 1000} seconds` : '',
-        tokenCount > 0 ? `Token rate: ${Number(tokenCount / seconds).toFixed(3)} t/s` : '',
-    ].filter(x => x).join('\n').trim();
-
-    if (isNaN(seconds) || seconds < 0) {
-        return { timerValue: '', timerTitle };
-    }
-
-    return { timerValue, timerTitle };
-}
-
-let requestId = null;
-
-/**
- * Scrolls the chat to the bottom.
- * @param {object} [options] Options
- * @param {boolean} [options.waitForFrame] If true, waits for the animation frame before scrolling
- */
-export function scrollChatToBottom({ waitForFrame } = {}) {
-    const doScroll = () => {
-        chatElement.scrollTop(chatElement[0].scrollHeight);
-        requestId = null;
-    };
-
-    // Do not check truthiness. requestId can loop to zero.
-    if (requestId !== null) {
-        cancelAnimationFrame(requestId);
-    }
-
-    if (!waitForFrame) {
-        doScroll();
-        return;
-    }
-
-    // This prevents layout thrashing.
-    // https://developer.mozilla.org/en-US/docs/Web/API/Window/requestAnimationFrame#return_value
-    // https://gist.github.com/paulirish/5d52fb081b3570c81e3a#file-what-forces-layout-md
-    requestId = requestAnimationFrame(() => doScroll());
-}
-
 /**
  * Substitutes `{{user}}`, `{{char}}` and `{{group}}`.
  * @param {string} content
- * @param {object} [options]
- * @param {string} [options.name1Override] `{{user}}`; defaults to `name1`
- * @param {string} [options.name2Override] `{{char}}`; defaults to `name2`
- * @param {string} [options.groupOverride] `{{group}}`; defaults to the group members' names, or `{{char}}` outside a
- *   group
  * @returns {string}
  */
-export function substituteNames(content, { name1Override, name2Override, groupOverride } = {}) {
+function substituteNames(content) {
     if (!content) return '';
-    const char = name2Override ?? name2 ?? '';
-    const group = groupOverride ?? (selected_group ? getGroupNames().join(', ') : char);
-    return substituteNameMacros(String(content), { user: name1Override ?? name1 ?? '', char, group });
-}
-
-/**
- * Base chat replacement function for character card fields.
- * 1. Substitutes the name macros.
- * 2. Collapses newlines if enabled in power user settings.
- * 3. Removes carriage return characters.
- * @param {string} value Input string
- * @param {string?} name1Override Override for name1
- * @param {string?} name2Override Override for name2
- * @returns {string} Processed string
- */
-export function baseChatReplace(value, name1Override = null, name2Override = null) {
-    if (typeof value === 'string' && value.length > 0) {
-        value = substituteNames(value, { name1Override, name2Override });
-
-        value = value.replace(/\r/g, '');
-    }
-    return value;
+    return substituteNameMacros(String(content), { user: name1 ?? '', char: '', group: '' });
 }
 
 /**
@@ -2880,446 +1058,17 @@ export function parseMesExamples(examplesStr) {
     return examplesStr.split(/<START>/gi).slice(1).map(block => `<START>\n${block.trim()}\n`);
 }
 
-export function showStopButton() {
-    $('#mes_stop').css({ 'display': 'flex' });
-}
-
-export function hideStopButton() {
-    // prevent NOOP, because hideStopButton() gets called multiple times
-    if ($('#mes_stop').css('display') !== 'none') {
-        $('#mes_stop').css({ 'display': 'none' });
-        eventSource.emit(event_types.GENERATION_ENDED, chat.length);
-    }
-}
-
-export class StreamingProcessor {
-    /**
-     * Creates a new streaming processor.
-     * @param {string} type Generation type
-     * @param {boolean} forceName2 If true, force the use of name2
-     * @param {Date} timeStarted Date when generation was started
-     * @param {string} continueMessage Previous message if the type is 'continue'
-     * @param {PromptReasoning} promptReasoning Prompt reasoning instance
-     */
-    constructor(type, forceName2, timeStarted, continueMessage, promptReasoning) {
-        this.replyBias = type === 'continue' || type === 'impersonate' ? '' : substituteNames(power_user.user_prompt_bias || '');
-        this.result = '';
-        this.messageId = -1;
-        /** @type {HTMLElement} */
-        this.messageDom = null;
-        /** @type {HTMLElement} */
-        this.messageTextDom = null;
-        /** @type {HTMLElement} */
-        this.messageTimerDom = null;
-        /** @type {HTMLElement} */
-        this.messageCounterDom = null;
-        this.type = type;
-        this.force_name2 = forceName2;
-        this.isStopped = false;
-        this.isFinished = false;
-        /** Set by messageGone(): the target message is no longer rendered, so nothing is drawn or finalized. */
-        this.isMessageGone = false;
-        this.generator = this.nullStreamingGeneration;
-        /** @type {string?} server-side generation id */
-        this.generationId = null;
-        this.abortController = new AbortController();
-        this.firstMessageText = '...';
-        this.timeStarted = timeStarted;
-        /** @type {number?} */
-        this.timeToFirstToken = null;
-        this.createdAt = new Date();
-        this.continueMessage = type === 'continue' ? continueMessage : '';
-        /** @type {import('./scripts/logprobs.js').TokenLogprobs[]} */
-        this.messageLogprobs = [];
-        this.toolCalls = [];
-        /** @type {{node_id: string, pending_tool_calls: any[]}?} */
-        this.toolCallHandoff = null;
-        this.toolCallAborted = false;
-        /** @type {import('./scripts/generation-request.js').ReplyAnswer?} */
-        this.reply = null;
-        /** @type {unknown} */
-        this.adoptedStored = null;
-        // Initialize reasoning in its own handler
-        this.reasoningHandler = new ReasoningHandler(timeStarted);
-        /** @type {PromptReasoning} */
-        this.promptReasoning = promptReasoning;
-        /** @type {string?} */
-        this.reasoningSignature = null;
-    }
-
-
-    /**
-     * Retargets drawing to `messageElement`.
-     * @param {HTMLElement} messageElement the message's `.mes`
-     * @param {number} messageId index in `chat`
-     */
-    showIn(messageElement, messageId) {
-        this.messageId = messageId;
-        this.messageDom = messageElement;
-        this.messageTextDom = messageElement.querySelector('.mes_text');
-        this.messageTimerDom = messageElement.querySelector('.mes_timer');
-        this.messageCounterDom = messageElement.querySelector('.tokenCounterDisplay');
-        this.reasoningHandler.showIn(messageElement);
-    }
-
-    /**
-     * Called when the target message is no longer rendered: aborts the stream and skips finalization.
-     */
-    messageGone() {
-        this.isMessageGone = true;
-        this.messageDom = null;
-        this.messageTextDom = null;
-        this.messageTimerDom = null;
-        this.messageCounterDom = null;
-        if (!this.isFinished) {
-            this.isStopped = true;
-            this.isFinished = true;
-            this.abortController.abort();
-        }
-        this.markUIGenStopped();
-    }
-
-    #updateMessageBlockVisibility() {
-        if (this.messageDom instanceof HTMLElement && Array.isArray(this.toolCalls) && this.toolCalls.length > 0) {
-            const shouldHide = ['', '...'].includes(this.result) && !this.reasoningHandler.reasoning;
-            this.messageDom.classList.toggle('displayNone', shouldHide);
-        }
-    }
-
-    markUIGenStarted() {
-        deactivateSendButtons();
-    }
-
-    markUIGenStopped() {
-        unblockGeneration();
-    }
-
-    async onStartStreaming(text) {
-        const continueOnReasoning = !!(this.type === 'continue' && this.promptReasoning.prefixReasoning);
-        if (continueOnReasoning) {
-            this.reasoningHandler.initContinue(this.promptReasoning);
-        }
-
-        let messageId = -1;
-
-        if (this.type == 'impersonate') {
-            writeChatBox('');
-        } else {
-            await saveReply({ type: this.type, getMessage: text, fromStreaming: true });
-            messageId = chat.length - 1;
-            this.messageId = messageId;
-            const messageElement = chatElement.children(`.mes[mesid="${messageId}"]`)[0];
-            if (messageElement) this.showIn(messageElement, messageId);
-            if (continueOnReasoning) {
-                await this.reasoningHandler.process(messageId, false, this.promptReasoning);
-            }
-            messageId = this.messageId;
-            this.reasoningHandler.updateDom(messageId);
-            this.markUIGenStarted();
-        }
-        hideSwipeButtons({ hideCounters: true });
-        scrollChatToBottom({ waitForFrame: true });
-        return messageId;
-    }
-
-    /**
-     * @param {number} messageId
-     * @param {string} text
-     * @param {boolean} isFinal
-     */
-    async #draw(messageId, text, isFinal) {
-        if (streamDiagnostics === null) return this.onProgressStreaming(messageId, text, isFinal);
-        const record = streamDiagnostics.drawBegins(messageId, text);
-        try {
-            return await this.onProgressStreaming(messageId, text, isFinal);
-        } catch (error) {
-            streamDiagnostics.drawFailed(record, error);
-            throw error;
-        }
-    }
-
-    /** @param {boolean} [_isFinal] Whether this is the final draw */
-    async onProgressStreaming(messageId, text, _isFinal) {
-        const isImpersonate = this.type == 'impersonate';
-        let processedText = text ? this.replyBias + text : text;
-        if (isImpersonate) {
-            writeChatBox(processedText);
-        } else {
-            if (this.isMessageGone) return;
-            const mesChanged = chat[messageId].mes !== processedText;
-            this.reasoningHandler.updateDom(messageId);
-            this.#updateMessageBlockVisibility();
-            const currentTime = new Date();
-
-            updateMessage(messageId, {
-                mes: processedText,
-                gen_started: this.timeStarted,
-                gen_finished: currentTime,
-                extra: { ...(chat[messageId].extra || {}), time_to_first_token: this.timeToFirstToken },
-            });
-
-            await this.reasoningHandler.process(messageId, mesChanged, this.promptReasoning);
-            if (this.isMessageGone) return;
-            messageId = this.messageId;
-            processedText = chat[messageId].mes;
-
-            if (this.messageTextDom instanceof HTMLElement) {
-                showMessageText(this.messageTextDom, chat[messageId], { fade: streamFadesIn(), streamedFrom: this.type === 'continue' && processedText.startsWith(this.continueMessage) ? this.continueMessage.length : 0 });
-            }
-
-            const timePassed = formatGenerationTimer(this.timeStarted, currentTime, 0, this.reasoningHandler.getDuration(), this.timeToFirstToken);
-            if (this.messageTimerDom instanceof HTMLElement) {
-                this.messageTimerDom.textContent = timePassed.timerValue;
-                this.messageTimerDom.title = timePassed.timerTitle;
-            }
-            drawCounter(this.messageCounterDom, chat[messageId]);
-        }
-
-        if (!scrollLock) {
-            scrollChatToBottom({ waitForFrame: true });
-        }
-    }
-
-    /**
-     * Finalizes an intermediary message after generation is complete, or a tool call is performed.
-     * Performs essential message processing (code blocks, reasoning, swipes, attachments, events)
-     * without the heavier finish operations (UI unlock - optional, auto-swipe, sound, save chat).
-     * @param {number} messageId - The message ID to finalize.
-     * @param {string} text - The message text.
-     * @param {Object} options - Additional options for finalization.
-     * @param {boolean} options.unlockUI - Whether to unlock the generation UI.
-     */
-    async finalizeIntermediaryMessage(messageId, text, { unlockUI = true }) {
-        await this.#draw(messageId, text, true);
-        if (this.isMessageGone) return;
-        const messageElement = $(this.messageDom);
-        let message = chat[messageId];
-        addCopyToCodeBlocks(messageElement);
-
-        await this.reasoningHandler.finish(messageId);
-        if (this.isMessageGone) return;
-
-        saveLogprobsForActiveMessage(this.messageLogprobs.filter(Boolean), this.continueMessage);
-
-        // Store reasoning signature for models that support multi-turn context
-        if (this.reasoningSignature) {
-            updateMessage(messageId, {
-                extra: { ...(chat[messageId].extra || {}), reasoning_signature: this.reasoningSignature },
-            });
-            message = chat[messageId];
-        }
-
-        const storedMessage = this.type !== 'impersonate' ? takeReply(messageId, this.reply, { received: true, stamp: unlockUI }) : null;
-
-        if (unlockUI) {
-            this.markUIGenStopped();
-        }
-
-        if (this.type !== 'impersonate') {
-            if (storedMessage) {
-                message = storedMessage;
-                updateMessageBlock(messageId, storedMessage);
-                if (Array.isArray(storedMessage.extra?.media) && storedMessage.extra.media.length) appendMediaToMessage(storedMessage, $(this.messageDom));
-            }
-            await eventSource.emit(event_types.MESSAGE_RECEIVED, this.messageId, this.type);
-            await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, this.messageId, this.type);
-        } else {
-            if (this.reply && !isStoredNodeId(this.reply.node_id)) {
-                writeChatBox(this.reply.mes);
-            }
-            await eventSource.emit(event_types.IMPERSONATE_READY, text);
-        }
-
-        updateSwipeCounter(messageId, { message, messageElement });
-    }
-
-    async onFinishStreaming(messageId, text) {
-        await this.finalizeIntermediaryMessage(messageId, text, { unlockUI: true });
-        if (this.isMessageGone) return;
-
-        await finishStreamedReplyPersistence({ reply: this.reply, shown: () => !this.isMessageGone });
-
-        playMessageSound();
-    }
-
-    onErrorStreaming() {
-        this.abortController.abort();
-        this.isStopped = true;
-
-        this.markUIGenStopped();
-
-        const noEmitTypes = ['swipe', 'impersonate', 'continue'];
-        if (!noEmitTypes.includes(this.type)) {
-            eventSource.emit(event_types.MESSAGE_RECEIVED, this.messageId, this.type);
-            eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, this.messageId, this.type);
-        }
-    }
-
-    onStopStreaming() {
-        this.abortController.abort();
-        this.isFinished = true;
-    }
-
-    /**
-     * @returns {AsyncGenerator<{ text: string, swipes: string[], logprobs: import('./scripts/logprobs.js').TokenLogprobs, toolCalls: any[], state: any }, void, void>}
-     */
-    async* nullStreamingGeneration() {
-        throw new Error('Generation function for streaming is not hooked up');
-    }
-
-    async generate() {
-        if (this.messageId == -1) {
-            this.messageId = await this.onStartStreaming(this.firstMessageText);
-            await delay(1); // delay for message to be rendered
-            scrollLock = false;
-        }
-
-        const interval = new Stopwatch(1000 / streamingFps()).interval;
-        let lastDraw = Date.now();
-        /** @type {ReturnType<typeof setTimeout>|null} */
-        let trailingDraw = null;
-        let drawing = Promise.resolve();
-        const draw = () => {
-            if (trailingDraw) {
-                clearTimeout(trailingDraw);
-                trailingDraw = null;
-            }
-            lastDraw = Date.now();
-            drawing = drawing.then(() => this.#draw(this.messageId, this.continueMessage + this.result, false));
-            return drawing;
-        };
-        const requestDraw = async () => {
-            const wait = interval - (Date.now() - lastDraw);
-            if (wait <= 0) {
-                await draw();
-            } else if (!trailingDraw) {
-                trailingDraw = setTimeout(() => {
-                    trailingDraw = null;
-                    if (!this.isStopped && !this.isFinished && !this.abortController.signal.aborted) void draw();
-                }, wait);
-            }
-        };
-
-        try {
-            const timestamps = [];
-            for await (const { text, logprobs, toolCalls, state } of this.generator()) {
-                const now = Date.now();
-                timestamps.push(now);
-                if (!this.timeToFirstToken) {
-                    this.timeToFirstToken = now - this.createdAt.getTime();
-                }
-                if (this.isStopped || this.abortController.signal.aborted) {
-                    return this.result;
-                }
-
-                this.toolCalls = toolCalls;
-                this.toolCallHandoff = state?.toolCallHandoff ?? this.toolCallHandoff;
-                this.toolCallAborted = state?.toolCallAborted ?? this.toolCallAborted;
-                this.reply = state?.reply ?? this.reply;
-                if (state?.stored && state.stored !== this.adoptedStored) {
-                    this.adoptedStored = state.stored;
-                    adoptStored(state.stored);
-                }
-                this.result = text;
-                if (logprobs) {
-                    this.messageLogprobs.push(...(Array.isArray(logprobs) ? logprobs : [logprobs]));
-                }
-                // Get the updated reasoning string into the handler
-                this.reasoningHandler.updateReasoning(this.messageId, state?.reasoning);
-                this.reasoningSignature = state?.signature ?? null;
-                await requestDraw();
-            }
-            if (trailingDraw) {
-                clearTimeout(trailingDraw);
-                trailingDraw = null;
-            }
-            await drawing;
-            const seconds = (timestamps[timestamps.length - 1] - timestamps[0]) / 1000;
-            console.warn(`Stream stats: ${timestamps.length} tokens, ${seconds.toFixed(2)} seconds, rate: ${Number(timestamps.length / seconds).toFixed(2)} TPS`);
-        } catch (err) {
-            if (trailingDraw) {
-                clearTimeout(trailingDraw);
-                trailingDraw = null;
-            }
-            // in the case of a self-inflicted abort, we have already cleaned up
-            if (!this.isFinished) {
-                console.error(err);
-                this.onErrorStreaming();
-            }
-            return this.result;
-        }
-
-        this.isFinished = true;
-        return this.result;
-    }
-}
-
 /**
- * @typedef {object} GenerateRawParams
- * @prop {string | object[]} [prompt] Prompt to generate a message from. Can be a string or an array of chat-style messages, i.e. [{role: '', content: ''}, ...]
- * @prop {boolean} [instructOverride] true to override instruct mode, false to use the default value
- * @prop {boolean} [quietToLoud] true to generate a message in system mode, false to generate a message in character mode
- * @prop {string} [systemPrompt] System prompt to use.
- * @prop {number} [responseLength] Maximum response length. If unset, the global default value is used.
- * @prop {string} [prefill] An optional prefill for the prompt.
- * @prop {JsonSchema} [jsonSchema] JSON schema to use for the structured generation. Usually requires a special instruction.
+ * Generates from `prompt` alone; the server formats it for the selected connection.
+ * @param {string} prompt
+ * @returns {Promise<string>}
  */
-
-/**
- * Generates from `prompt` instead of the chat; the server formats it for the selected connection.
- * @param {GenerateRawParams} params Parameters for generating a message
- * @returns {Promise<string>} Generated output: a cleaned-up message string when `jsonSchema` is not provided, or an extracted JSON string conforming to `jsonSchema` when it is.
- */
-export async function generateRaw({ prompt = '', instructOverride = false, quietToLoud = false, systemPrompt = '', responseLength = null, prefill = '', jsonSchema = null } = {}) {
-    const avatar = getCurrentCharacter()?.avatar;
-
-    const stopController = new AbortController();
-    const stop = () => stopController.abort(new Error('Cancelled by stop event'));
-    eventSource.on(event_types.GENERATION_STOPPED, stop);
-    try {
-        const generation = await sendCarryingSettings({
-            character_avatar: typeof avatar === 'string' && avatar !== '' ? avatar : undefined,
-            group_id: selected_group != null ? String(selected_group) : undefined,
-            prompt, system_prompt: systemPrompt, prefill,
-            instruct: !instructOverride,
-            quiet_to_loud: quietToLoud,
-            response_length: typeof responseLength === 'number' && responseLength > 0 ? responseLength : undefined,
-            json_schema: jsonSchema ?? undefined,
-        }, stopController.signal, '/api/generation/raw');
-        /** @type {import('./scripts/generation-request.js').WholeReply} */
-        const data = generation.stream ? await wholeReplyOf(generation.stream) : generation.data;
-
-        if (jsonSchema) {
-            return replyJson(data, { returnInvalidJson: jsonSchema.returnInvalid });
-        }
-
-        const message = data.generated?.text ?? '';
-
-        if (!message) {
-            throw new Error('No message generated');
-        }
-
-        return message;
-    } finally {
-        eventSource.removeListener(event_types.GENERATION_STOPPED, stop);
-    }
-}
-
-/**
- * Removes last message from the chat DOM.
- * @returns {Promise<void>} Resolves when the message is removed.
- */
-export function removeLastMessage() {
-    return new Promise((resolve) => {
-        const lastMes = chatElement.children('.mes').last();
-        if (lastMes.length === 0) {
-            return resolve();
-        }
-        lastMes.hide(animation_duration, function () {
-            $(this).remove();
-            resolve();
-        });
-    });
+export async function generateRaw(prompt) {
+    await settingsStored();
+    const { stream, data } = await sendGeneration({ prompt, system_prompt: '', prefill: '', instruct: true, quiet_to_loud: false }, '/api/generation/raw');
+    const message = (stream ? await wholeReplyOf(stream) : data).generated?.text ?? '';
+    if (!message) throw new Error('No message generated');
+    return message;
 }
 
 /**
@@ -3345,136 +1094,12 @@ export function removeLastMessage() {
  */
 
 /**
- * Shows the server-built prompt for a 'normal' generation.
- */
-async function previewFullPrompt() {
-    if (is_send_press) {
-        toastr.warning(t`Cannot preview the prompt while a generation is in progress.`);
-        return;
-    }
-
-    if (getSelectionState().type === 'none') {
-        toastr.warning(t`Select a character or group first.`);
-        return;
-    }
-
-    let built;
-    try {
-        built = await buildPrompt('normal');
-    } catch (error) {
-        toastr.error(String(error?.message ?? error), t`Could not assemble the prompt.`);
-        return;
-    }
-    if (!built) {
-        toastr.error(t`Could not assemble the prompt.`);
-        return;
-    }
-
-    const text = Array.isArray(built.prompt)
-        ? built.prompt.map(m => `${m.role}:\n${typeof m.content === 'string' ? m.content : JSON.stringify(m.content)}`).join('\n\n')
-        : built.prompt;
-
-    const pre = $('<div class="justifyLeft" style="white-space: pre-wrap; word-break: break-word;"></div>').text(text);
-    await callGenericPopup(pre, POPUP_TYPE.TEXT, '', { wide: true, large: true, allowVerticalScrolling: true });
-}
-
-/**
- * @param {string} [type]
- */
-export function unblockGeneration(type) {
-    if (roundGoesOn()) return;
-    if (type === 'quiet' && streamingProcessor && !streamingProcessor.isFinished) {
-        return;
-    }
-
-    is_send_press = false;
-    activateSendButtons();
-    setGenerationProgress(0);
-}
-
-/**
  * Removes all {{macros}} from a string.
  * @param {string} str String to remove macros from.
  * @returns {string} String with macros removed.
  */
 export function removeMacros(str) {
     return (str ?? '').replace(/\{\{[\s\S]*?\}\}/gm, '').trim();
-}
-
-/**
- * Inserts a user message into the chat history.
- * @param {string} messageText Stored verbatim; macros are substituted at send time, including `{{bias}}`.
- * @param {number} [insertAt] Optional index to insert the message at.
- * @param {boolean} [compact] Send as a compact display message.
- * @param {string} [name] Name of the user sending the message. Defaults to name1.
- * @param {string} [avatar] Avatar of the user sending the message. Defaults to user_avatar.
- * @param {boolean} [skipTreePersistence] Skip chatOpAppend()/chatOpGraft(), for callers whose own request stores the
- *   message server-side.
- * @returns {Promise<any>} A promise that resolves to the message when it is inserted.
- */
-export async function sendMessageAsUser(messageText, insertAt = null, compact = false, name = name1, avatar = user_avatar, skipTreePersistence = false) {
-    const message = {
-        name: name,
-        is_user: true,
-        is_system: false,
-        send_date: getMessageTimeStamp(),
-        mes: messageText,
-        persona: avatar,
-        extra: {
-            isSmallSys: compact,
-        },
-    };
-
-    // Lock user avatar to a persona.
-    if (isPersona(avatar)) {
-        Object.assign(message, personaAvatar(avatar));
-    }
-
-    await populateFileAttachment(message);
-    setStoreRef(message, uuidv4());
-
-    chat_metadata.tainted = true;
-
-    if (typeof insertAt === 'number' && insertAt >= 0 && insertAt <= chat.length) {
-        chat.splice(insertAt, 0, message);
-        showChanged(insertAt);
-        recordSend({ key: storeRefOf(message), kind: 'graft' });
-        if (!skipTreePersistence) {
-            const nodeId = await chatOpGraft(insertAt, { silent: true }).catch(() => null);
-            if (!isStoredNodeId(nodeId)) keepFailedSend({ key: storeRefOf(message), kind: 'graft' });
-        }
-    } else {
-        chat.push(message);
-        const chat_id = (chat.length - 1);
-        recordSend({ key: storeRefOf(message), kind: 'append' });
-
-        addOneMessage(message);
-
-        if (!skipTreePersistence) {
-            const nodeIds = await chatOpAppend(chat_id, undefined, { silent: true }).catch(() => []);
-            if (!isStoredNodeId(nodeIds[0])) keepFailedSend({ key: storeRefOf(message), kind: 'append' });
-        }
-    }
-
-    return message;
-}
-
-/**
- * @param {number} index
- * @param {object} [options]
- * @param {boolean} [options.graft]
- */
-export async function storeSentMessage(index, { graft = false } = {}) {
-    const message = chat[index];
-    if (!message) return;
-    if (storeRefOf(message) === undefined) setStoreRef(message, uuidv4());
-    const key = storeRefOf(message);
-    const kind = graft ? 'graft' : 'append';
-    recordSend({ key, kind });
-    const nodeId = graft
-        ? await chatOpGraft(index, { silent: true }).catch(() => null)
-        : (await chatOpAppend(index, undefined, { silent: true }).catch(() => []))[0];
-    if (!isStoredNodeId(nodeId)) keepFailedSend({ key, kind });
 }
 
 /**
@@ -3546,17 +1171,12 @@ export function getMaxPromptTokens(overrideResponseLength = null) {
 
 /**
  * Duplicates a character.
- * @param {object} [options={}] - Options
- * @param {string} [options.character] - Id of the character to duplicate. Uses current character if not provided.
+ * @param {object} options
+ * @param {string} options.character - Id of the character to duplicate.
  * @param {boolean} [options.silent=false] - Whether to skip the confirmation popup
  * @returns {Promise<string>} The id of the duplicate, or empty string if cancelled/failed
  */
-export async function duplicateCharacter({ character = getCurrentCharacter()?.id, silent = false } = {}) {
-    if (!character) {
-        toastr.warning(t`You must first select a character to duplicate!`);
-        return '';
-    }
-
+export async function duplicateCharacter({ character, silent = false }) {
     // Show confirmation unless silent
     if (!silent) {
         const confirmMessage = $(await renderTemplateAsync('duplicateConfirm'));
@@ -3593,203 +1213,7 @@ export async function duplicateCharacter({ character = getCurrentCharacter()?.id
  * @property {JsonSchema} [jsonSchema]
  */
 
-/**
- * @param {object} initialData
- * @param {{ character_avatar?: string, group_id?: string }} owner
- * @returns {Promise<object>}
- * @throws {Error}
- */
-export async function resolveClientToolHandoffLoop(initialData, owner) {
-    let data = initialData;
-
-    for (let round = 0; round < ToolManager.RECURSE_LIMIT && Array.isArray(data?.pending_tool_calls) && data.pending_tool_calls.length; round++) {
-        const pending = data.pending_tool_calls;
-        const nodeId = pending[0]?.node_id;
-
-        const invocationResult = await ToolManager.invokeFunctionTools(pending);
-        if (Array.isArray(invocationResult.errors) && invocationResult.errors.length) {
-            ToolManager.showToolCallError(invocationResult.errors);
-        }
-        const invocationsById = new Map(invocationResult.invocations.map(invocation => [invocation.id, invocation]));
-
-        const tool_results = pending.map(call => {
-            const invocation = invocationsById.get(call.tool_call_id);
-            return {
-                id: call.tool_call_id,
-                result: invocation ? (typeof invocation.result === 'string' ? invocation.result : String(invocation.result)) : 'This tool call could not be resolved on the client (no invocation result was produced).',
-                error: invocation ? !!invocation.error : true,
-            };
-        });
-
-        const toolsHolder = {};
-        await ToolManager.registerFunctionToolsOpenAI(toolsHolder);
-        const stealthNames = (toolsHolder.tools ?? [])
-            .map(tool => tool?.function?.name)
-            .filter(name => typeof name === 'string' && ToolManager.isStealthTool(name));
-
-        const response = await fetch('/api/generation/generate', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({
-                character_avatar: owner.character_avatar,
-                group_id: owner.group_id,
-                node_id: nodeId,
-                type: 'tool_result',
-                tool_results,
-                client_tools: toolsHolder.tools,
-                stealth_tool_names: stealthNames.length ? stealthNames : undefined,
-            }),
-        });
-
-        if (!response.ok) {
-            throw await response.json();
-        }
-        data = await response.json();
-
-        if (data?.aborted) {
-            return data;
-        }
-    }
-
-    if (Array.isArray(data?.pending_tool_calls) && data.pending_tool_calls.length) {
-        throw new Error(`No reply after ${ToolManager.RECURSE_LIMIT} tool-call rounds.`);
-    }
-
-    return data;
-}
-
-onStoppedReply(stop => {
-    if (!stop || !isStoredNodeId(stop.reply?.node_id)) return;
-    if (chat.some(message => message.node_id === stop.reply.node_id)) return;
-    void showStoppedReply(stop.reply).then(shown => {
-        if (!shown) return reloadCurrentChat();
-    });
-});
-
-
-/**
- * Saves a resulting message to the chat.
- * @param {SaveReplyParams} params
- * @returns {Promise<SaveReplyResult>} Promise when the message is saved
- *
- * @typedef {object} SaveReplyParams
- * @property {string} type Type of generation
- * @property {string} getMessage Generated message
- * @property {boolean} [fromStreaming] If the message is from streaming
- * @property {string} [title] Message tooltip
- * @property {string} [reasoning] Message reasoning
- * @property {string?} [reasoningSignature] Encrypted signature of the reasoning text
- * @property {{mes: string, extra?: Record<string, any>}|null} [storedReply] Server-stored reply, reasoning already split
- *   off; overrides `getMessage` and `reasoning`.
- * @property {string|null} [storedNodeId] Server node id, assigned to the message before events are emitted.
- *
- * @typedef {object} SaveReplyResult
- * @property {string} type Type of generation
- * @property {string} getMessage Generated message
- */
-export async function saveReply({ type, getMessage, fromStreaming = false, title = '', reasoning = '', reasoningSignature = null, reply = null }) {
-    let lastMessage = chat[chat.length - 1];
-    const lastMesId = chat.length - 1;
-
-    if (type != 'append' && type != 'continue' && type != 'appendFinal' && chat.length && lastMessage.is_user) {
-        type = 'normal';
-    }
-
-    if (chat.length && (!lastMessage.extra || typeof lastMessage.extra !== 'object')) {
-        updateMessage(lastMesId, { extra: {} });
-        lastMessage = chat[lastMesId];
-    }
-
-    if (!reasoning) {
-        reasoning = '';
-    }
-
-    const generationFinished = new Date();
-    if (type === 'swipe') {
-        const newExtra = {
-            api: getGeneratingApi(), model: getGeneratingModel(),
-            reasoning, reasoning_duration: null, reasoning_signature: reasoningSignature,
-        };
-        updateMessage(lastMesId, {
-            title, mes: getMessage,
-            gen_started: generation_started, gen_finished: generationFinished,
-            send_date: getMessageTimeStamp(), extra: newExtra,
-        });
-        lastMessage = chat[lastMesId];
-        const chat_id = lastMesId;
-        takeReply(chat_id, reply, { received: !fromStreaming });
-        !fromStreaming && await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, type);
-        addOneMessage(chat[chat_id], { type: 'swipe' });
-        !fromStreaming && await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, chat_id, type);
-    } else if (type === 'append' || type === 'continue') {
-        const newExtra = {
-            ...lastMessage.extra,
-            api: getGeneratingApi(), model: getGeneratingModel(),
-            reasoning, reasoning_duration: null, reasoning_signature: reasoningSignature,
-        };
-        updateMessage(lastMesId, {
-            title, mes: lastMessage.mes + getMessage,
-            gen_started: generation_started, gen_finished: generationFinished,
-            send_date: getMessageTimeStamp(), extra: newExtra,
-        });
-        lastMessage = chat[lastMesId];
-        const chat_id = lastMesId;
-        takeReply(chat_id, reply, { received: !fromStreaming });
-        !fromStreaming && await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, type);
-        addOneMessage(chat[chat_id], { type: 'swipe' });
-        !fromStreaming && await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, chat_id, type);
-    } else if (type === 'appendFinal') {
-        const newExtra = {
-            ...lastMessage.extra,
-            api: getGeneratingApi(), model: getGeneratingModel(),
-            reasoning: (lastMessage.extra.reasoning || '') + reasoning,
-            reasoning_signature: reasoningSignature,
-        };
-        updateMessage(lastMesId, {
-            title, mes: getMessage,
-            gen_started: generation_started, gen_finished: generationFinished,
-            send_date: getMessageTimeStamp(), extra: newExtra,
-        });
-        lastMessage = chat[lastMesId];
-        const chat_id = lastMesId;
-        takeReply(chat_id, reply, { received: !fromStreaming });
-        !fromStreaming && await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, type);
-        addOneMessage(chat[chat_id], { type: 'swipe' });
-        !fromStreaming && await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, chat_id, type);
-    } else {
-        const newMessage = {};
-        chat.push(newMessage);
-        newMessage.extra = {};
-        newMessage.name = name2;
-        newMessage.is_user = false;
-        newMessage.send_date = getMessageTimeStamp();
-        newMessage.extra.api = getGeneratingApi();
-        newMessage.extra.model = getGeneratingModel();
-        newMessage.extra.reasoning = reasoning;
-        newMessage.extra.reasoning_duration = null;
-        newMessage.extra.reasoning_signature = reasoningSignature;
-        newMessage.mes = getMessage;
-        newMessage.title = title;
-        newMessage.gen_started = generation_started;
-        newMessage.gen_finished = generationFinished;
-
-        if (selected_group) {
-            Object.assign(newMessage, characterAvatar(getCurrentCharacter()));
-            newMessage.original_avatar = getCurrentCharacter().avatar;
-        }
-
-        const chat_id = (chat.length - 1);
-        takeReply(chat_id, reply, { received: !fromStreaming });
-
-        !fromStreaming && await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, type);
-        addOneMessage(chat[chat_id]);
-        !fromStreaming && await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, chat_id, type);
-    }
-
-    return { type, getMessage };
-}
-
-export function getGeneratingApi() {
+function getGeneratingApi() {
     switch (main_api) {
         case 'openai':
             return oai_settings.chat_completion_source || 'openai';
@@ -3798,63 +1222,6 @@ export function getGeneratingApi() {
         default:
             return main_api;
     }
-}
-
-export function getGeneratingModel(mes) {
-    let model = '';
-    switch (main_api) {
-        case 'kobold':
-            model = online_status;
-            break;
-        case 'novel':
-            model = nai_settings.model_novel;
-            break;
-        case 'openai':
-            model = getChatCompletionModel();
-            break;
-        case 'textgenerationwebui':
-            model = online_status;
-            break;
-        case 'koboldhorde':
-            model = kobold_horde_model;
-            break;
-    }
-    return model;
-}
-
-/**
- * A function mainly used to switch 'generating' state - setting it to false and activating the buttons again
- */
-export function activateSendButtons() {
-    is_send_press = false;
-    hideStopButton();
-    showSwipeButtons();
-    delete document.body.dataset.generating;
-    if (online_status !== 'no_connection') {
-        $('#send_but, #mes_continue, #mes_impersonate').removeClass('displayNone');
-    }
-}
-
-/**
- * A function mainly used to switch 'generating' state - setting it to true and deactivating the buttons
- */
-export function deactivateSendButtons() {
-    showStopButton();
-    hideSwipeButtons();
-    document.body.dataset.generating = 'true';
-}
-
-export function resetChatState() {
-    name2 = systemUserName;
-    setCharacterId(undefined);
-    chat.splice(0, chat.length);
-    setChatMetadata({});
-    _resetMetadataSaveSnapshot();
-}
-
-
-export function setCharacterName(value) {
-    name2 = value;
 }
 
 /**
@@ -3869,15 +1236,6 @@ export function setOnlineStatus(value) {
         eventSource.emitAndWait(event_types.ONLINE_STATUS_CHANGED, online_status);
     }
 }
-
-export function setEditedMessageId(value) {
-    this_edit_mes_id = value;
-}
-
-export function setSendButtonState(value) {
-    is_send_press = value;
-}
-
 
 /**
  * @param {Character | undefined} character
@@ -3958,25 +1316,19 @@ export async function replaceCharacter(character) {
  * If no name is provided, a popup prompts for a new name. If the new name matches the current name,
  * the renaming process is aborted.
  *
- * @param {string?} [name=null] - The new name for the character. If not provided, a popup will prompt for it.
- * @param {object} [options] - Additional options.
+ * @param {string?} name - The new name for the character. If not provided, a popup will prompt for it.
+ * @param {object} options
  * @param {boolean} [options.silent=false] - If true, suppresses popups and warnings.
  * @param {boolean?} [options.renameChats=null] - false keeps the old name on existing messages.
- * @param {string?} [options.character=null] - Id of a cached character. Defaults to the selected one.
+ * @param {string} options.character - Id of a cached character.
  * @returns {Promise<boolean>} - Returns true if the character was successfully renamed, false otherwise.
  */
 
-export async function renameCharacter(name = null, { silent = false, renameChats = null, character: chosen = null } = {}) {
+export async function renameCharacter(name, { silent = false, renameChats = null, character: id }) {
     if (!name && silent) {
         toastr.warning(t`No character name provided.`, t`Rename Character`);
         return false;
     }
-    if (chosen === null && getSelectionState().type !== 'character') {
-        toastr.warning(t`No character selected.`, t`Rename Character`);
-        return false;
-    }
-
-    const id = chosen ?? getCurrentCharacter().id;
     const oldName = charactersStore.get(id)?.name ?? '';
     const newValue = name || await callGenericPopup('<h3>' + t`New name:` + '</h3>', POPUP_TYPE.INPUT, oldName);
 
@@ -4001,11 +1353,6 @@ export async function renameCharacter(name = null, { silent = false, renameChats
         if (!await getOneCharacter(id)) throw new Error('renameCharacter: getOneCharacter failed');
         const character = charactersStore.get(id);
         if (!character) throw new Error('Newly renamed character was lost?');
-        if (getSelectionState().type === 'character' && getCurrentCharacter()?.id === id) {
-            setCharacterName(character.name);
-            macroScopesChanged();
-            if (renamePastChats) await showOpenLineAgain();
-        }
         await characterSaved(character);
     } catch (error) {
         // Reloading to prevent data corruption
@@ -4114,27 +1461,6 @@ export function characterThumbnail(character) {
 }
 
 /**
- * @param {string | { id?: string, avatar_ref?: string, thumbnail?: string | null, thumbnail_still?: string | null } | undefined | null} character itself or its id
- * @returns {{ force_avatar: string, force_avatar_url: string | undefined, force_avatar_url_still?: string }}
- */
-export function characterAvatar(character) {
-    const id = typeof character === 'string' ? character : character?.id;
-    const own = typeof character === 'object' ? character?.avatar_ref : undefined;
-    const ref = own ?? (id ? charactersStore.get(id)?.avatar_ref : undefined);
-    if (!ref) return { force_avatar: default_avatar, force_avatar_url: undefined };
-    const { thumbnail, thumbnail_still } = characterThumbnails(character);
-    return { force_avatar: ref, force_avatar_url: thumbnail, ...(thumbnail_still ? { force_avatar_url_still: thumbnail_still } : {}) };
-}
-
-/**
- * @param {{ force_avatar?: string, force_avatar_url?: string, force_avatar_url_still?: string }} mes
- * @returns {string | undefined}
- */
-function displayedAvatar(mes) {
-    return typeof mes?.force_avatar_url === 'string' ? displayedThumbnail(mes.force_avatar_url, mes.force_avatar_url_still) ?? undefined : mes?.force_avatar;
-}
-
-/**
  * @param {string} macroName
  * @param {{ avatar?: string, name?: string }} character
  * @returns {import('./scripts/macro-pill.js').MacroPerson | null}
@@ -4146,8 +1472,7 @@ function macroPerson(macroName, { avatar, name } = {}) {
     }
     if (which !== 'char') return null;
     const found = (avatar ? charactersStore.get(avatar) : undefined)
-        ?? (name ? characters.find(c => c?.name === name) : undefined)
-        ?? getCurrentCharacter();
+        ?? (name ? characters.find(c => c?.name === name) : undefined);
     if (!found) return null;
     return { name: name || found.name, avatarUrl: characterThumbnail(found), about: '' };
 }
@@ -4177,16 +1502,7 @@ export function buildAvatarList(block, entities, { templateId = 'inline_avatar_t
             avatarTemplate.find('.ch_fav').val(String(isFav));
         }
 
-        // If this is a group, we need to hack slightly. We still want to keep most of the css classes and layout, but use a group avatar instead.
-        if (entity.type === 'group') {
-            const grpTemplate = getGroupAvatar(entity.item);
-
-            avatarTemplate.addClass(grpTemplate.attr('class'));
-            avatarTemplate.empty();
-            avatarTemplate.append(grpTemplate.children());
-            avatarTemplate.attr({ 'data-grid': id });
-            avatarTemplate.attr('title', entity.item.name);
-        } else if (entity.type === 'persona') {
+        if (entity.type === 'persona') {
             avatarTemplate.attr({ 'data-pid': id });
             avatarTemplate.find('img').attr('src', personaThumbnail(entity.item.avatar));
             avatarTemplate.attr('title', `${entity.item.name}\nFile: ${entity.item.avatar}`);
@@ -4195,162 +1511,9 @@ export function buildAvatarList(block, entities, { templateId = 'inline_avatar_t
         if (interactable) {
             avatarTemplate.addClass(INTERACTABLE_CONTROL_CLASS);
             avatarTemplate.toggleClass('character_select', entity.type === 'character');
-            avatarTemplate.toggleClass('group_select', entity.type === 'group');
         }
 
         block.append(avatarTemplate);
-    }
-}
-
-/**
- * @typedef {object} OpenedChat
- * @property {ChatMetadata} chat_metadata
- * @property {ChatMessage[]} messages
- * @property {import('./scripts/first-message-view.js').ShownFirstMessage|null} [first_message]
- * @property {number} [date_last_chat]
- * @property {Group} [group] present when the request set `with_group`
- * @property {Character} [character] full card, present when the request set `with_character`
- * @property {Record<string, unknown>} [parts]
- * @property {string|null} active_character
- * @property {string|null} active_group
- * @property {number} [settings_hash]
- * @property {string[]} [stored_sends]
- * @property {import('./scripts/chat-box.js').Draft} [draft] chat box draft for the chat's last message
- * @property {unknown} [left] outcome of the request's `leaving` drafts, for `chatBoxLeft`
- * @property {import('@st/protocol/name-styles').NameStyles} [nameStyles]
- * @property {import('./scripts/chat-links.js').ChatLinks} [links]
- * @property {import('./scripts/macro-values.js').ScopeValues[]} [macro_values] values of macros in the messages
- */
-
-/**
- * @param {{ avatar_url?: string, group_id?: string, go_to?: string|null, fresh?: boolean, with_group?: boolean, with_character?: boolean }} body
- *   `go_to`: move the tab to this node first (null: the tree root)
- * @returns {Promise<OpenedChat>}
- */
-export async function requestChatOpen(body) {
-    let openedChat;
-    try {
-        const response = await fetch('/api/chats/open', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            cache: 'no-cache',
-            body: JSON.stringify({ ...body, ...chatOpenAsk(body) }),
-        });
-        if (!response.ok) throw Object.assign(new Error(`/api/chats/open responded ${response.status}`), { status: response.status });
-        openedChat = await response.json();
-    } catch (error) {
-        chatOpenRejected(body);
-        throw error;
-    }
-    return takeOpenedChat(body, openedChat);
-}
-
-/**
- * @param {{ avatar_url?: string, group_id?: string }} body
- * @returns {{ type: 'character'|'group', id: string }}
- */
-function chatOpenOwner(body) {
-    return body.group_id ? { type: 'group', id: body.group_id } : { type: 'character', id: String(body.avatar_url) };
-}
-
-/** @param {{ avatar_url?: string, group_id?: string }} body */
-const chatBoxChatOf = body => (body.group_id ? { group_id: body.group_id } : { avatar_url: String(body.avatar_url) });
-
-/**
- * Extra body fields for any request that opens a chat. Moves the chat box to the chat optimistically (`moveChatBox`);
- * the caller must follow up with `takeOpenedChat` on success or `chatOpenRejected` on failure.
- * @param {{ avatar_url?: string, group_id?: string }} body
- * @returns {{ send_keys: string[], parts: Record<string, unknown>, leaving: import('./scripts/chat-box.js').LeftDraft[] | undefined }}
- */
-export function chatOpenAsk(body) {
-    const owner = chatOpenOwner(body);
-    const sources = cachedPersonMacroSources();
-    return { send_keys: localSendKeys(owner), parts: chatOpenAsks(owner), leaving: moveChatBox({ chat: chatBoxChatOf(body), owner: null, opening: true }).leaving, ...(sources.length ? { macro_sources: sources } : {}) };
-}
-
-/**
- * Undoes `chatOpenAsk` after the request failed.
- * @param {{ avatar_url?: string, group_id?: string }} body
- */
-export function chatOpenRejected(body) {
-    chatBoxMoveRejected(chatBoxChatOf(body));
-}
-
-/**
- * @param {{ avatar_url?: string, group_id?: string }} body
- * @param {OpenedChat} openedChat
- * @returns {OpenedChat}
- */
-export function takeOpenedChat(body, openedChat) {
-    chatBoxLeft(openedChat.left);
-    arriveChatBox(chatBoxChatOf(body), openedChat.draft);
-    if (openedChat.group) cacheGroup(openedChat.group);
-    takeChatOpenParts(openedChat.parts);
-    if (openedChat.nameStyles) setNameStyles(CHAT_NAME_STYLES, openedChat.nameStyles);
-    takeMacroValues(body.group_id ? { group_id: body.group_id } : { avatar_url: body.avatar_url }, openedChat.macro_values);
-    takeChatLinks(openedChat.links, { replace: true });
-    clearStoredSends(chatOpenOwner(body), Array.isArray(openedChat.stored_sends) ? openedChat.stored_sends : []);
-    setActiveCharacter(openedChat.active_character);
-    setActiveGroup(openedChat.active_group);
-    seedKeyHashes(serverKeyHashes, openedChat.active_character, 'active_character');
-    seedKeyHashes(serverKeyHashes, openedChat.active_group, 'active_group');
-    if (openedChat.settings_hash != null) knownServerSettingsHash = openedChat.settings_hash;
-    return openedChat;
-}
-
-
-/**
- * Opens the current character's chat at the tab's position, or at `goTo` (null: the tree root).
- * @param {{ goTo?: string|null, fresh?: boolean, opened?: OpenedChat|null }} [options]
- */
-async function openCharacterConversation({ goTo, fresh = false, opened = null } = {}) {
-    /** @type {OpenedChat|null} */
-    let openedChat = opened;
-    try {
-        openedChat ??= await requestChatOpen({ avatar_url: getCurrentCharacter().avatar, ...(goTo === undefined ? {} : { go_to: goTo }), fresh });
-    } catch (error) {
-        console.error('Could not open the chat:', error);
-        toastr.error(t`The chat could not be opened. Check the server connection and try again.`, t`Chat not opened`);
-        await getChatResult();
-        return;
-    }
-
-    setChatMetadata(openedChat.chat_metadata ?? {});
-    _resetMetadataSaveSnapshot();
-    forgetNearSiblings({ avatar_url: getCurrentCharacter().avatar });
-    chat.splice(0, chat.length, ...openedChat.messages.map(takeSiblingPlace));
-    chat.forEach(ensureMessageMediaIsArray);
-    _snapshotMessages();
-    await getChatResult({ firstMessage: openedChat });
-
-    _snapshotMessages();
-
-    eventSource.emit(event_types.CHAT_LOADED, { detail: { character: getCurrentCharacter() } });
-
-    delay(debounce_timeout.short).then(() => {
-        const active = document.activeElement;
-        if ($(active).is('input:visible, textarea:visible') || (active instanceof HTMLElement && active.isContentEditable)) {
-            return;
-        }
-        focusChatBox();
-    });
-}
-
-/**
- * @param {{ firstMessage?: OpenedChat|null }} [options]
- */
-async function getChatResult({ firstMessage = null } = {}) {
-    const character = getCurrentCharacter();
-    name2 = character.name;
-    await takeFirstMessage({ avatar_url: character.avatar }, firstMessage, { render: false });
-    await printMessages();
-
-    await eventSource.emit(event_types.CHAT_CHANGED);
-
-    if (chat.length === 1) {
-        const chat_id = (chat.length - 1);
-        await eventSource.emit(event_types.MESSAGE_RECEIVED, chat_id, 'first_message');
-        await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, chat_id, 'first_message');
     }
 }
 
@@ -4547,8 +1710,6 @@ async function applySettings(data, initLoaderHandle = null, onStageChange = null
             if (settings.max_context !== undefined)
                 setMaxContext(parseInt(settings.max_context));
         }
-
-        refreshSwipeButtons();
 
         // Kobold
         loadKoboldSettings(settings.kai_settings ?? settings, settings);
@@ -4860,7 +2021,7 @@ function partialChangesOf(payload, dirtyKeys) {
  * @returns {{ keys: Record<string, any>, expectedHashes: Record<string, number>, displayedMacros?: ReturnType<typeof displayedMessageMacros> }|undefined}
  *   `displayedMacros` asks the response to include those macros' new values
  */
-export function takePendingSettingsChanges() {
+function takePendingSettingsChanges() {
     if (!settingsReady) return undefined;
     const { full } = _settingsSaveWindow;
     _settingsSaveWindow = { full: false };
@@ -4875,7 +2036,7 @@ export function takePendingSettingsChanges() {
  * Requeues changes from takePendingSettingsChanges() whose request failed.
  * @param {{ keys: Record<string, any> }} changes
  */
-export function returnPendingSettingsChanges(changes) {
+function returnPendingSettingsChanges(changes) {
     scheduleSettingsSave(noteSettingsKeys(Object.keys(changes.keys)));
 }
 
@@ -4884,7 +2045,7 @@ export function returnPendingSettingsChanges(changes) {
  * @param {{ keyHashes?: Record<string, number>, settingsHash?: number, text_counts?: any, card_token_counts?: any, macro_values?: any }} saveReceipt
  * @param {Record<string, any>} sent by key, as sent
  */
-export async function noteSettingsChangesSaved(saveReceipt, sent) {
+async function noteSettingsChangesSaved(saveReceipt, sent) {
     holdSavedValues(sent);
     if ('macro_values' in saveReceipt) replaceMacroValues(saveReceipt.macro_values);
     if (!takeServerKeyHashes(saveReceipt.keyHashes, Object.keys(sent).map(key => key.split('.')[0]))) {
@@ -4903,7 +2064,7 @@ export async function noteSettingsChangesSaved(saveReceipt, sent) {
  * Handles a 409 on settings changes: another tab or device changed the same keys. Reloads settings.
  * @param {string[]} [conflictingKeys]
  */
-export async function settingsChangesConflicted(conflictingKeys) {
+async function settingsChangesConflicted(conflictingKeys) {
     console.warn('Partial settings save rejected, conflicting keys:', conflictingKeys);
     toastr.warning(t`Settings were changed in another tab or device. Refreshing - please reapply your change.`, t`Settings save rejected`);
     await getSettings(null, null, { force: true });
@@ -5023,102 +2184,6 @@ function bindSharedSettings(settings) {
 }
 
 /**
- * @type {{ mesId: number, siblingIndex: number, node: string | undefined, greeting: string | undefined, editor: import('./scripts/chat-text/editor.js').ChatEditor } | null}
- *   `node` is updated to the node each save stored. `greeting` holds the card greeting's text when the edit was opened
- *   on an unstored greeting, until a save stores it as a first message.
- */
-let messageEditing = null;
-
-/**
- * @returns {boolean} whether `chat[mesId]` is still the edited message: same `node_id` when known, else same sibling
- *   index
- */
-function editingWhatWasOpened() {
-    if (!messageEditing) return false;
-    const { mesId, siblingIndex, node } = messageEditing;
-    const now = chat[mesId];
-    if (!now) return false;
-    return typeof node === 'string' && node !== '' ? now.node_id === node : siblingsOf(now).index === siblingIndex;
-}
-
-/**
- * Reverts an edit of an unstored card greeting that failed to save.
- * @param {number} mesId
- * @param {string} greeting the card greeting's text
- * @param {string | undefined} node the card greeting's node
- * @param {{ redraw: boolean }} options redraw: the editor is closed, so redraw the message block
- */
-function undoGreetingEdit(mesId, greeting, node, { redraw }) {
-    if (chat[mesId]?.node_id === node) {
-        applyMessageEdit(mesId, greeting);
-        if (redraw) updateMessageBlock(mesId, chat[mesId]);
-    }
-    toastr.warning(t`The edit couldn't be stored as a new opening, so the card's greeting is shown as it is.`, t`Not saved`, { preventDuplicates: true });
-}
-
-function rejectEditElsewhere() {
-    toastr.warning(t`The message this edit was opened on isn't shown here anymore, so the edit wasn't saved.`, t`Not saved`, { preventDuplicates: true });
-}
-
-/**
- * @returns {string | undefined}
- */
-function editedMessageText() {
-    return messageEditing?.editor.text();
-}
-
-/**
- * Closes the message editor, discarding its contents.
- */
-function stopMessageEditor() {
-    if (!messageEditing) return;
-    const textElement = chatElement.find(`.mes[mesid="${messageEditing.mesId}"] .mes_text`)[0];
-    if (textElement) editingIn(textElement, null);
-    messageEditing.editor.stop();
-    messageEditing = null;
-}
-
-/**
- * Applies edited text verbatim: no macro substitution, no trimming.
- * @param {number} mesId
- * @param {string} text
- * @returns {{ mesBlock: JQuery<HTMLElement>, text: string, mes: ChatMessage }}
- */
-function applyMessageEdit(mesId, text) {
-    const mesBlock = chatElement.find(`.mes[mesid="${mesId}"] .mes_block`);
-    updateMessage(mesId, { mes: text });
-    chat_metadata.tainted = true;
-    return { mesBlock, text, mes: chat[mesId] };
-}
-
-function openMessageDelete() {
-    closeMessageEditor();
-    hideSwipeButtons();
-    if (!is_send_press) {
-        $('#dialogue_del_mes').css('display', 'block');
-        $('#send_form').css('display', 'none');
-        $('.del_checkbox').each(function () {
-            $(this).css('display', 'grid');
-            $(this).parent().children('.for_checkbox').css('display', 'none');
-        });
-    } else {
-        console.debug(`
-            ERR -- could not enter del mode
-            this_avatar: ${this_avatar}
-            is_send_press: ${is_send_press}
-            selected_group: ${selected_group}`);
-    }
-    this_del_mes = -1;
-    is_delete_mode = true;
-}
-
-const messageEditAutoSaveDebounced = debounce(() => {
-    if (!messageEditing || isDraftSibling(chat[messageEditing.mesId]) || !editingWhatWasOpened()) return;
-    messageEditing.editor.save().catch(error =>
-        console.error('Could not save the edited message:', error));
-}, DEFAULT_SAVE_EDIT_TIMEOUT);
-
-/**
  * @param {File} file
  * @returns {Promise<string>}
  */
@@ -5132,481 +2197,6 @@ async function uploadEditorImage(file) {
     if (!response.ok) throw new Error(await response.text());
     return (await response.json()).path;
 }
-
-/**
- * @param {number} mesId
- * @param {string} text
- */
-function messageEditAuto(mesId, text) {
-    if (!editingWhatWasOpened()) return;
-    const { mesBlock, mes } = applyMessageEdit(mesId, text);
-    showBiasText(mesBlock.find('.mes_bias')[0], mes, String(mes.extra?.bias ?? ''));
-    messageEditAutoSaveDebounced();
-}
-
-/**
- * @param {Element} element a `.mes` or a descendant
- * @returns {number} its `mesid`; NaN outside a message
- */
-export function messageIdOf(element) {
-    return Number($(element).closest('.mes').attr('mesid'));
-}
-
-function chatIsOpen() {
-    return getSelectionState().type !== 'none';
-}
-
-/**
- * @param {number} mesId
- * @returns {boolean}
- */
-export function canCopyMessage(mesId) {
-    return chatIsOpen() && chat[mesId] !== undefined && !chat[mesId].damaged;
-}
-
-/**
- * @param {number} mesId
- */
-export async function copyMessage(mesId) {
-    if (!canCopyMessage(mesId)) return;
-    try {
-        await copyText(chat[mesId].mes);
-        toastr.info('Copied!', '', { timeOut: 2000 });
-    } catch (err) {
-        console.error('Failed to copy: ', err);
-    }
-}
-
-/**
- * @param {number} mesId
- * @returns {boolean}
- */
-export function canEditMessage(mesId) {
-    return !is_delete_mode && chatIsOpen() && chat[mesId] !== undefined && !chat[mesId].damaged;
-}
-
-/**
- * Opens the message editor, first finishing any edit open on another message. Keeps the reader's text selection.
- * @param {number} mesId
- */
-export async function editMessage(mesId) {
-    if (!canEditMessage(mesId)) return;
-    if (this_edit_mes_id >= 0) {
-        await messageEditDone(chatElement.find(`[mesid="${this_edit_mes_id}"]`).find('.mes_edit_done'));
-    }
-    const textElement = chatElement.children('.mes').filter(`[mesid="${mesId}"]`).find('.mes_text')[0];
-    await messageEdit(mesId, textElement ? readerSelection(textElement) : undefined);
-}
-
-/**
- * Create the message edit UI.
- * @param {number} editMessageId The ID of the message to edit
- * @param {{ from: number, to: number }} [selection] initial editor selection; defaults to the end of the text
- */
-export async function messageEdit(editMessageId, selection) {
-    const editMessage = chat[editMessageId];
-    if (!editMessage) {
-        console.warn(`Message with id ${editMessageId} not found in chat array.`);
-        return;
-    }
-
-    if (isReplyGenerating(editMessageId)) {
-        toastr.info(t`This message is still being generated. Edit it once it is done.`, t`Not editable yet`, { preventDuplicates: true });
-        return;
-    }
-
-    const messageElement = chatElement.find(`.mes[mesid="${editMessageId}"]`);
-    if (messageElement.length === 0) {
-        console.warn(`Message element with id ${editMessageId} not found in DOM.`);
-        return;
-    }
-
-    this_edit_mes_id = editMessageId;
-
-    refreshSwipeButtons();
-
-    const chatScrollPosition = chatElement.scrollTop();
-    const messageBlock = messageElement.find('.mes_block');
-    const messageText = messageBlock.find('.mes_text');
-
-    messageText.empty();
-    messageBlock.find('.mes_buttons').css('display', 'none');
-    messageBlock.find('.mes_edit_buttons').css('display', 'inline-flex');
-
-    const { chatEditor } = await loadChatEditor();
-
-    // Also edit reasoning, if it exists
-    const reasoningEdit = messageBlock.find('.mes_reasoning_edit:visible');
-    if (reasoningEdit.length > 0) {
-        reasoningEdit.trigger('click');
-    }
-
-    const text = String(editMessage.mes ?? '');
-    stopMessageEditor();
-    const { setup, macroValue, macroValues, speaker } = messageEditorSetup(editMessage, 'message');
-    const editor = chatEditor({
-        parent: messageText[0],
-        setup,
-        macroValue,
-        macroValues,
-        speaker,
-        initial: text,
-        edited: (now) => {
-            if (autoSavesEdits()) messageEditAuto(editMessageId, now);
-        },
-        save: async (now) => {
-            if (isDraftSibling(chat[editMessageId])) return;
-            if (!editingWhatWasOpened()) {
-                rejectEditElsewhere();
-                return;
-            }
-            const { node, greeting } = /** @type {NonNullable<typeof messageEditing>} */ (messageEditing);
-            applyMessageEdit(editMessageId, now);
-            const saved = await chatOpEdit(editMessageId, { typing: true });
-            if (saved === null && greeting !== undefined) undoGreetingEdit(editMessageId, greeting, node, { redraw: false });
-            if (saved === null || !('node' in saved) || messageEditing?.editor !== editor) return;
-            messageEditing.node = saved.node;
-            messageEditing.greeting = undefined;
-        },
-        className: 'mes_editor',
-        label: t`Message text`,
-    });
-    messageEditing = {
-        mesId: editMessageId,
-        siblingIndex: siblingsOf(editMessage).index,
-        node: editMessage.node_id,
-        greeting: isProvisionalNodeId(editMessage.node_id) ? text : undefined,
-        editor,
-    };
-    editingIn(messageText[0], editor);
-    const from = Math.min(selection?.from ?? text.length, text.length);
-    editor.place(from, Math.min(selection?.to ?? from, text.length));
-    editor.view.focus();
-
-    if (Number(this_edit_mes_id) === chat.length - 1) {
-        chatElement.scrollTop(chatScrollPosition);
-    }
-
-    updateEditArrowClasses();
-}
-
-/**
- * Discards `mesId` if it is an unsent draft sibling and goes back to the branch shown before it was drafted (or to the
- * previous sibling).
- * @param {number} mesId
- * @returns {Promise<boolean>} whether the page went to that sibling
- */
-async function leaveDraftSibling(mesId) {
-    const message = chat[mesId];
-    if (!isDraftSibling(message)) return false;
-    const left = draftedFrom.get(message);
-    const owner = currentChatOwner();
-    const back = left?.[0] && owner ? nameOf(owner, left[0]) : null;
-    if (!left || back === null) return goToSibling(mesId, { index: siblingsOf(message).index - 1 });
-    return goToSibling(mesId, { message: back }, { shown: { line: left } });
-}
-
-/** @type {WeakMap<ChatMessage, import('./scripts/near-siblings.js').NearLine>} draft sibling -> branch shown from its position before drafting */
-const draftedFrom = new WeakMap();
-
-/**
- * Stores draft sibling `mesId` (chatOpStoreDraft). Generates a reply unless it is the first message.
- * @param {number} mesId
- * @returns {Promise<boolean>} whether it was sent
- */
-async function sendDraftSibling(mesId) {
-    const message = chat[mesId];
-    if (!isDraftSibling(message) || mesId !== chat.length - 1) return false;
-    const { index, count } = siblingsOf(message);
-    const stored = await chatOpStoreDraft(mesId);
-    if (stored === null) return false;
-    if (stored.same) return true;
-    placeAmongSiblings(mesId, { index, count });
-    if (mesId > 0 && !is_send_press) {
-        is_send_press = true;
-        void Generate('normal');
-    }
-    return true;
-}
-
-/**
- * Close the open message editor.
- * This deletes the user's unsaved changes.
- * @param {number} [messageId=this_edit_mes_id]
- */
-async function messageEditCancel(messageId = this_edit_mes_id) {
-    await leaveDraftSibling(messageId);
-
-    let thisMesDiv;
-    // If this is the button then select it's parent. Otherwise, select by messageId.
-    if (this?.classList?.contains('mes_edit_cancel')) {
-        thisMesDiv = $(this).closest('.mes');
-    } else {
-        thisMesDiv = chatElement.children('.mes').filter(`[mesid="${messageId}"]`);
-    }
-
-    const thisMesBlock = thisMesDiv.find('.mes_block');
-    if (messageEditing?.mesId === Number(messageId)) stopMessageEditor();
-    thisMesBlock.find('.mes_text').empty();
-    thisMesDiv.find('.mes_edit_buttons').css('display', 'none');
-    thisMesBlock.find('.mes_buttons').css('display', '');
-    showMessageText(thisMesBlock.find('.mes_text')[0], chat[messageId]);
-    appendMediaToMessage(chat[messageId], thisMesDiv);
-    addCopyToCodeBlocks(thisMesDiv);
-
-    const reasoningEditDone = thisMesBlock.find('.mes_reasoning_edit_cancel:visible');
-    if (reasoningEditDone.length > 0) {
-        reasoningEditDone.trigger('click');
-    }
-
-    if (messageId == this_edit_mes_id) {
-        this_edit_mes_id = undefined;
-    } else {
-        console.warn(`The message editor was closed on message #${messageId} while #${this_edit_mes_id} is being edited.`);
-    }
-
-    showSwipeButtons();
-}
-
-async function messageEditDone(div) {
-    if (!(this_edit_mes_id >= 0)) {
-        console.trace('this_edit_mes_id cannot be blank when calling messageEditDone.');
-        return;
-    }
-
-    if (isReplyGenerating(Number(this_edit_mes_id))) {
-        toastr.warning(t`This message is still being generated, so the edit wasn't saved. Press Done again once it is.`, t`Not saved yet`, { preventDuplicates: true });
-        return;
-    }
-    if (messageEditing && !editingWhatWasOpened()) {
-        rejectEditElsewhere();
-        return;
-    }
-
-    const composed = isDraftSibling(chat[this_edit_mes_id]);
-    const { node: openedNode, greeting } = messageEditing ?? {};
-    let { mesBlock, mes } = applyMessageEdit(Number(this_edit_mes_id), editedMessageText() ?? String(chat[this_edit_mes_id]?.mes ?? ''));
-    if (composed && !String(chat[this_edit_mes_id]?.mes ?? '').length) {
-        await messageEditCancel(this_edit_mes_id);
-        return;
-    }
-    if (!composed && is_send_press) {
-        const saved = await chatOpEdit(Number(this_edit_mes_id), { replying: true }).catch(error => {
-            console.error('Could not save the edited message:', error);
-            return null;
-        });
-        if (saved !== null && 'same' in saved) {
-            toastr.warning(t`The text is the same as another swipe's, so the message goes to that one. Press Done again once the reply is in.`, t`Not saved yet`, { preventDuplicates: true });
-            return;
-        }
-    }
-
-    await eventSource.emit(event_types.MESSAGE_EDITED, this_edit_mes_id);
-    mes = chat[this_edit_mes_id] ?? mes;
-    stopMessageEditor();
-    mesBlock.find('.mes_text').empty();
-    mesBlock.find('.mes_edit_buttons').css('display', 'none');
-    mesBlock.find('.mes_buttons').css('display', '');
-    showMessageText(mesBlock.find('.mes_text')[0], mes);
-    showBiasText(mesBlock.find('.mes_bias')[0], mes, String(mes.extra?.bias ?? ''));
-    renderMessageCount(div.closest('.mes'), chat[this_edit_mes_id] ?? mes);
-    appendMediaToMessage(mes, div.closest('.mes'));
-    addCopyToCodeBlocks(div.closest('.mes'));
-
-    const reasoningEditDone = mesBlock.find('.mes_reasoning_edit_done:visible');
-    if (reasoningEditDone.length > 0) {
-        reasoningEditDone.trigger('click');
-    }
-
-    const editedMesId = this_edit_mes_id;
-    this_edit_mes_id = undefined;
-    cancelDebounce(messageEditAutoSaveDebounced);
-    try {
-        if (composed && isDraftSibling(chat[editedMesId])) {
-            if (!await sendDraftSibling(editedMesId)) throw new Error('messageEditDone: sendDraftSibling failed');
-            refreshSwipeButtons(true);
-        } else if (await chatOpEdit(editedMesId) === null && greeting !== undefined) {
-            undoGreetingEdit(editedMesId, greeting, openedNode, { redraw: true });
-        }
-    } catch (error) {
-        console.error('Could not save the edited message:', error);
-        toastr.error(t`Could not save the edited message. Check your connection and try again.`, t`Save failed`);
-    }
-    showSwipeButtons();
-}
-
-/**
- * Chat list rows from `/api/characters/chats`: the tree's tips and bookmarks, newest first.
- * @param {string|null} [avatar=null] - The character's avatar. When null or undefined, the current character.
- * @returns {Promise<Array>} empty on request failure
- */
-export async function getPastCharacterChats(avatar = null) {
-    const character = charactersStore.get(avatar ?? this_avatar);
-    if (!character) return [];
-
-    const response = await fetch('/api/characters/chats', {
-        method: 'POST',
-        body: JSON.stringify({ avatar_url: character.avatar }),
-        headers: getRequestHeaders(),
-    });
-
-    if (!response.ok) {
-        return [];
-    }
-
-    const data = await response.json();
-    if (typeof data === 'object' && data.error === true) {
-        return [];
-    }
-
-    return Array.isArray(data) ? data : [];
-}
-
-/**
- * Helper for `displayPastChats`, to make the same info consistently available for other functions
- */
-export function getCurrentChatDetails() {
-    if (!getCurrentCharacter() && !selected_group) {
-        return { group: null, characterName: '', avatarImgURL: '' };
-    }
-
-    const group = selected_group ? groupsStore.get(selected_group) : null;
-    const displayName = selected_group ? group?.name : getCurrentCharacter().name;
-    const avatarImg = selected_group ? group?.avatar_url : characterThumbnail(getCurrentCharacter());
-    return { group: group, characterName: displayName, avatarImgURL: avatarImg };
-}
-
-/**
- * Displays the past chats for a character or a group based on the selected context.
- * The function first fetches the chats, processes them, and then displays them in
- * the HTML. It also has a built-in search functionality that allows filtering the
- * displayed chats based on a search query.
- */
-export async function displayPastChats() {
-    $('#select_chat_div').empty();
-    $('#select_chat_search').val('').off('input');
-
-    const chatDetails = getCurrentChatDetails();
-    const current = openLineEnd();
-    const avatarImg = chatDetails.avatarImgURL;
-
-    await displayChats('', current, avatarImg, selected_group);
-
-    const debouncedDisplay = debounce((searchQuery) => {
-        displayChats(searchQuery, current, avatarImg, selected_group);
-    });
-
-    // Define the search input listener
-    $('#select_chat_search').off('input').on('input', function () {
-        const searchQuery = $(this).val();
-        debouncedDisplay(searchQuery);
-    });
-
-    setTimeout(function () {
-        const textSearchElement = $('#select_chat_search');
-        textSearchElement.trigger('click').trigger('focus').trigger('select');
-    }, 200);
-}
-
-/**
- * @param {Record<string, any>} chat a bookmark row from `/api/chats/search`
- * @param {string|null} current openLineEnd()
- * @param {string} avatarImg
- * @returns {JQuery<HTMLElement>}
- */
-function chatListRow(chat, current, avatarImg) {
-    const template = $('#past_chat_template .select_chat_block_wrapper').clone();
-    const block = template.find('.select_chat_block');
-    block.data('row', { node_id: chat.node_id, bookmark: chat.bookmark ?? null, kind: chat.kind, label: chat.label ?? null });
-    if (chat.node_id) block.attr('node_id', chat.node_id);
-    template.find('.avatar img').attr('src', avatarImg);
-    drawName(template.find('.select_chat_block_filename'), chat.thing, chat.label ?? '');
-    template.find('.chat_file_size').text('(');
-    template.find('.chat_messages_num').text(`${chat.message_count} 💬)`);
-    template.find('.select_chat_block_mes').text(chat.preview_message);
-    template.find('.chat_messages_date').text(chat.last_mes ? timestampToMoment(chat.last_mes).format('lll') : '');
-    if (current !== null && current === chat.node_id) {
-        block.attr('highlight', String(true));
-    }
-    return template;
-}
-
-const CHAT_PICKER_PAGE = 50;
-let chatPickerList = 0;
-
-/**
- * @param {string} searchQuery
- * @param {string|null} current openLineEnd()
- * @param {string} avatarImg
- * @param {string|null} selected_group
- */
-async function displayChats(searchQuery, current, avatarImg, selected_group) {
-    const list = ++chatPickerList;
-    const $chatDiv = $('#select_chat_div');
-    $chatDiv.empty().off('scroll.chatPicker');
-    /** @type {string|null} */
-    let cursor = null;
-    /** @type {string|null} */
-    let scanCursor = null;
-    const listedRows = new Set();
-    let reading = false;
-    let ended = false;
-
-    const readPage = async () => {
-        if (reading || ended) return;
-        reading = true;
-        const readingChats = cursor !== null;
-        try {
-            const response = await fetch('/api/chats/search', {
-                method: 'POST',
-                headers: getRequestHeaders(),
-                body: JSON.stringify({
-                    query: searchQuery,
-                    avatar_url: selected_group ? null : getCurrentCharacter().avatar,
-                    group_id: selected_group || null,
-                    limit: CHAT_PICKER_PAGE,
-                    bookmarks_only: true,
-                    ...(cursor ? { cursor } : scanCursor ? { scan_cursor: scanCursor } : {}),
-                }),
-            });
-            if (!response.ok) {
-                throw new Error('Search failed');
-            }
-            const page = await response.json();
-            if (list !== chatPickerList) return;
-            if (page.nameStyles) (cursor || scanCursor ? addNameStyles : setNameStyles)(CHATS_NAME_STYLES, page.nameStyles);
-            for (const chat of page.results) {
-                if (listedRows.has(chat.position)) continue;
-                listedRows.add(chat.position);
-                const template = chatListRow(chat, current, avatarImg);
-                $chatDiv.append(template);
-            }
-            cursor = page.cursor;
-            if (!readingChats) scanCursor = page.scan_cursor ?? null;
-            ended = !cursor && !scanCursor;
-            if (ended && page.exact && listedRows.size === 0) {
-                $chatDiv.append($('<div class="select_chat_incomplete"></div>').text(searchQuery.trim() ? t`No matching bookmarks.` : t`No bookmarks yet.`));
-            } else if (ended && page.exact === false) {
-                $chatDiv.append($('<div class="select_chat_incomplete"></div>').text(t`The search stopped before reading every chat; some matches may be missing.`));
-            }
-        } catch (error) {
-            console.error('Error loading chats:', error);
-            toastr.error('Could not load chat data. Try reloading the page.');
-            ended = true;
-        } finally {
-            reading = false;
-        }
-        const div = $chatDiv[0];
-        if (!ended && list === chatPickerList && div && div.scrollHeight <= div.clientHeight) await readPage();
-    };
-
-    $chatDiv.on('scroll.chatPicker', () => {
-        const div = $chatDiv[0];
-        if (div.scrollTop + div.clientHeight >= div.scrollHeight - div.clientHeight) void readPage();
-    });
-    await readPage();
-}
-
 
 function onDrawersChanged() {
     onDrawerVisibilityChanged();
@@ -5677,403 +2267,6 @@ function closeOtherDrawers(content) {
     return closed;
 }
 
-
-export function select_rm_info(type, charId, previousCharId = null) {
-    if (!type) {
-        console.error('Invalid process (no \'type\')', { charId, previousCharId });
-        return;
-    }
-
-    const reveals = ['char_import', 'char_create', 'char_import_no_toast', 'group_create'].includes(type);
-    // Revealed in the Characters tab whose header button started it, else the last-used one.
-    const session = reveals ? takeCharactersPageStart() : null;
-
-    // Set a timeout so multiple flashes don't overlap
-    clearTimeout(importFlashTimeout);
-    importFlashTimeout = setTimeout(async function () {
-        // Groups have no row in the list.
-        if (!reveals || type === 'group_create') await showCharactersPage({ session });
-        else await revealInCharactersPage(String(charId), { session });
-    }, 250);
-
-    if (previousCharId && charactersStore.has(previousCharId)) {
-        setCharacterId(previousCharId);
-    }
-}
-
-
-/**
- * Adds or updates the metadata for the currently active chat.
- * @param {Object} newValues An object with collection of new values to be added into the metadata.
- * @param {boolean} reset Should a metadata be reset by this call.
- */
-export function updateChatMetadata(newValues, reset) {
-    setChatMetadata(reset ? { ...newValues } : { ...chat_metadata, ...newValues });
-    if (reset) {
-        _resetMetadataSaveSnapshot();
-    }
-}
-
-
-/**
- * Update the swipe counter for mesId.
- * By default, the swipe counter's opacity will appear greyed out. The opacity is changed with CSS.
- * @param {Number} mesId
- * @param {object} [options] Options
- * @param {ChatMessage} [options.message=undefined] Swipe numbers from this message will be used instead of mesId.
- * @param {JQuery<HTMLElement>} [options.messageElement=undefined] Target Element. Passing in the message's element will save a DOM query.
- */
-export async function updateSwipeCounter(mesId, { message = undefined, messageElement = undefined } = {}) {
-    message ??= chat[mesId];
-    messageElement ??= chatElement.children('.mes').filter(`[mesid="${mesId}"]`);
-
-    const place = siblingsOf(message);
-    const currentNum = place.index + 1;
-    const totalNum = place.count;
-    const swipeCounter = messageElement.find('.swipes-counter');
-    const swipePickerButton = messageElement.find('.mes_swipe_picker');
-    const canOpenSwipePicker = canOpenSwipePickerForMessage(mesId);
-    const canJumpToSwipe = canJumpToSwipeForMessage(mesId);
-
-    swipeCounter.text(formatSwipeCounter(currentNum, totalNum));
-    swipeCounter.attr('data-swipes', totalNum);
-
-    swipeCounter
-        .prop('hidden', false)
-        .toggleClass('swipe-picker-enabled', canOpenSwipePicker)
-        .toggleClass(INTERACTABLE_CONTROL_CLASS, canOpenSwipePicker)
-        .attr('role', canOpenSwipePicker ? 'button' : null)
-        .attr('title', canJumpToSwipe ? t`Click to jump to a swipe` : canOpenSwipePicker ? t`Click to view swipe history` : null);
-    swipePickerButton.toggle(canOpenSwipePicker);
-    refreshFirstMessageActions(messageElement, mesId);
-
-    if (!canOpenSwipePicker) {
-        swipeCounter.removeAttr('tabindex');
-    }
-}
-
-/**
- * Returns true if messages are generally swipeable.
- * @returns {boolean}
- */
-export function isSwipingAllowed() {
-    return (
-        //Swipe cannot be called on an empty chat.
-        chat.length !== 0 &&
-        //Swipes can't be hidden.
-        !swipesHidden &&
-        //Cannot swipe while generating.
-        !is_send_press &&
-        //If mid-swipe, the message cannot be swiped.
-        swipeState === SWIPE_STATE.NONE
-    );
-}
-
-/**
- * Returns true if the message is swipeable.
- * This does not check if messages are generally swipeable. See isSwipingAllowed().
- * This does not check if the swipes exist or are valid.
- * @param {number} messageId The message Id to check.
- * @param {ChatMessage} [message=undefined] If undefined, then the message checks will be skipped.
- * @returns {boolean}
- */
-export function isMessageSwipeable(messageId, message = undefined) {
-    message ??= chat[messageId];
-
-    if (
-        //Only messages below the currently edited message can be swiped, if it's not mid-swipe edit; a draft sibling
-        //can always be swiped away from.
-        (((messageId > (this_edit_mes_id ?? -1)) && (swipeState != SWIPE_STATE.EDITING)) || isDraftSibling(message)) &&
-
-        (message &&
-            //Small system messages cannot be swiped.
-            !(message?.extra?.isSmallSys) &&
-            //Some messages, like the welcome screen, are not swipeable.
-            !(message?.extra?.swipeable === false)
-        )
-    ) {
-        // The message is swipeable.
-        return true;
-    } else {
-        // The message is not swipeable.
-        return false;
-    }
-}
-
-/**
- * Whether overswiping the last sibling creates a new one: a generated reply, or a draft user message or first message.
- * @param {number} messageId
- * @param {ChatMessage} [message=undefined] If defined, this will be used instead of chat[messageId].
- * @returns {boolean}
- */
-function makesNewSibling(messageId, message = undefined) {
-    message ??= chat[messageId];
-    if (!message || message.extra?.swipeable === false || message.extra?.isSmallSys || isDraftSibling(message)) return false;
-    return messageId === 0 || !!message.is_user || !message.is_system;
-}
-
-/**
- * Refreshes all swipe buttons and updates their swipe counters.
- * This has been optimized for bulk updates by minimizing DOM queries.
- * @param {boolean} updateCounters When true, the swipe counters will also be updated. Typically redundant because addOneMessage updates the counters.
- * @param {boolean} fade By default, the chevrons fade in and out.
- * @returns
- */
-export function refreshSwipeButtons(updateCounters = false, fade = true) {
-    //Never show swipe buttons on an empty chat.
-    if (chat?.length === 0) return false;
-
-    //If swipes are hidden, hide all swipe buttons.
-    if (!isSwipingAllowed()) {
-        $('body').addClass('hideAllSwipeButtons');
-        return;
-        //Don't hide all swipe buttons.
-    } else {
-        //CSS will hide all messages.
-        $('body').removeClass('hideAllSwipeButtons');
-    }
-    //Non-messages can appear in chat. '.mes' is required.
-    const messageElements = chatElement.children('.mes[mesid]');
-
-    const firstDisplayedMesId = Number(messageElements.first().attr('mesid'));
-
-    //Group each message.
-    messageElements.each((index, div) => {
-        //This assumes the messages are in order and their Id's are accurate.
-        const messageId = firstDisplayedMesId + index;
-        //Number($(div).attr('mesid')); Would not misscount due to a missing div, but is much slower.
-
-        const message = chat[messageId];
-
-        //Chevrons should not fade-in during printMessages. //https://github.com/SillyTavern/SillyTavern/pull/4712#issuecomment-3539315919
-        div.classList.toggle('fade', fade);
-
-        if (isMessageSwipeable(messageId, message)) {
-            const place = siblingsOf(message);
-            const isLastSwipe = place.index >= place.count - 1;
-            const hasSwipes = place.count > 1;
-            const swipePickerButton = $(div).find('.mes_swipe_picker');
-            const canOpenSwipePicker = canOpenSwipePickerForMessage(messageId);
-
-            const isOverswipeable = isLastSwipe && makesNewSibling(messageId, message);
-
-            div.classList.toggle('last_swipe', isOverswipeable);
-
-            div.classList.toggle('swipes_visible', hasSwipes || isOverswipeable);
-            swipePickerButton.toggle(canOpenSwipePicker);
-
-            //updateSwipeCounter does not need to be awaited, It can run a bit later.
-            if (updateCounters) updateSwipeCounter(messageId, { message, messageElement: $(div) });
-        } else {
-            //Hide all messages that are not swipeable.
-            div.classList.remove('swipes_visible', 'last_swipe');
-            $(div).find('.mes_swipe_picker').toggle(canOpenSwipePickerForMessage(messageId));
-        }
-        refreshFirstMessageActions($(div), messageId);
-    });
-    void holdNearSiblings(currentChatOwner());
-}
-/**
- * This function is misleadingly named. It allows generation then refreshes the swipe buttons and counters.
- */
-export function showSwipeButtons() {
-    swipesHidden = false;
-    refreshSwipeButtons();
-}
-
-/**
- * This function is misleadingly named. It blocks generation then refreshes the swipe buttons and counters.
- * @param {object} [options] Options
- * @param {boolean} [options.hideCounters=false] Also hide the swipes counter.
- */
-export function hideSwipeButtons({ hideCounters = false } = {}) {
-    swipesHidden = true;
-    refreshSwipeButtons();
-
-    if (hideCounters === true) {
-        chatElement.find('.last_mes .swipes-counter').prop('hidden', true);
-    }
-}
-
-/**
- * Deletes a swipe from the chat.
- *
- * @param {number?} [swipeId = null] - The ID of the swipe to delete. If not provided, the current swipe will be deleted.
- * @param {number?} [messageId = chat.length - 1] - The ID of the message to delete from. If not provided, the last message will be targeted.
- * @param {object} [options]
- * @param {boolean} [options.ask=false] Confirm side effects (dropped bookmarks, state changes below the swipe) with the
- *   user first; declining cancels. Otherwise they are applied and reported as a warning.
- * @returns {Promise<number>|undefined} - The ID of the new swipe after deletion.
- */
-export async function deleteSwipe(swipeId = null, messageId = chat.length - 1, { ask = false } = {}) {
-    if (swipeId != null) {
-        swipeId = Number(swipeId);
-        if (!Number.isInteger(swipeId) || swipeId < 0) {
-            toastr.warning(t`Invalid swipe ID.`);
-            return;
-        }
-    }
-
-    messageId = Number(messageId);
-    const message = chat[messageId];
-    if (!message) {
-        toastr.warning(t`No messages to delete swipes from.`);
-        return;
-    }
-    const place = siblingsOf(message);
-    if (place.count <= 1) {
-        toastr.warning(t`Can't delete the last swipe.`);
-        return;
-    }
-
-    swipeId = Number(swipeId ?? place.index);
-    if (swipeId < 0 || swipeId >= place.count) {
-        toastr.warning(t`Invalid swipe ID: ${swipeId + 1}`);
-        return;
-    }
-
-    const isCurrentSwipe = swipeId === place.index;
-    const deletedNodeId = isCurrentSwipe ? message.node_id : await siblingNodeIdAt(messageId, swipeId);
-    if (!isStoredNodeId(deletedNodeId)) {
-        toastr.warning(t`This swipe is a greeting of the character's card, not a saved message; edit the card to remove it.`);
-        return;
-    }
-    const ticket = await chatOpReadySwipeDelete(deletedNodeId, { ask }).catch(error => {
-        console.error('deleteSwipe: chatOpReadySwipeDelete failed:', error);
-        return null;
-    });
-    if (ticket === null) return;
-    chat_metadata.tainted = true;
-
-    if (!isCurrentSwipe) {
-        const deleted = await chatOpDeleteSwipeNode(deletedNodeId, message.node_id, ticket, { ask }).catch(error => {
-            console.error('deleteSwipe: chatOpDeleteSwipeNode failed:', error);
-            return false;
-        });
-        if (!deleted) return;
-        const newSwipeId = swipeId < place.index ? place.index - 1 : place.index;
-        placeAmongSiblings(messageId, { index: newSwipeId, count: place.count - 1 });
-        await updateSwipeCounter(messageId);
-        refreshSwipeButtons();
-        return newSwipeId;
-    }
-
-    const next = swipeId + 1 < place.count ? swipeId + 1 : swipeId - 1;
-    const direction = next > swipeId ? SWIPE_DIRECTION.RIGHT : SWIPE_DIRECTION.LEFT;
-    await swipe(null, direction, { source: SWIPE_SOURCE.DELETE, repeated: false, forceMesId: messageId });
-    await movesAnswered();
-    const shown = chat[messageId];
-    if (!shown || shown.node_id === deletedNodeId) return;
-    const deleted = await chatOpDeleteSwipeNode(deletedNodeId, shown.node_id, ticket, { ask }).catch(error => {
-        console.error('deleteSwipe: chatOpDeleteSwipeNode failed:', error);
-        return false;
-    });
-    if (!deleted) return;
-    const now = siblingsOf(shown);
-    const newSwipeId = next > swipeId ? now.index - 1 : now.index;
-    placeAmongSiblings(messageId, { index: newSwipeId, count: now.count - 1 });
-    await updateSwipeCounter(messageId);
-    refreshSwipeButtons();
-    return newSwipeId;
-}
-
-export function updateViewMessageIds(startIndex = null) {
-    const minId = startIndex ?? getFirstDisplayedMessageId();
-
-    chatElement.find('.mes').each(function (index, element) {
-        $(element).attr('mesid', minId + index);
-        $(element).find('.mesIDDisplay').text(`#${minId + index}`);
-    });
-    streamedMessageMoved((messageId, element) => (element.isConnected ? { messageId: Number(element.getAttribute('mesid')), element } : { messageId, element }));
-
-    chatElement.find('.mes').removeClass('last_mes');
-    chatElement.find('.mes').last().addClass('last_mes');
-
-    updateEditArrowClasses();
-}
-
-export function getFirstDisplayedMessageId() {
-    const allIds = Array.from(document.querySelectorAll('#chat .mes')).map(el => Number(el.getAttribute('mesid'))).filter(x => !isNaN(x));
-    const minId = Math.min(...allIds);
-    return minId;
-}
-
-function updateEditArrowClasses() {
-    if (!(this_edit_mes_id >= 0)) {
-        return;
-    }
-
-    const message = chatElement.children('.mes').filter(`.mes[mesid="${this_edit_mes_id}"]`);
-
-    const copyButton = message.find('.mes_edit_copy');
-    const deleteButton = message.find('.mes_edit_delete');
-
-    copyButton.removeClass('disabled');
-    deleteButton.removeClass('disabled');
-}
-
-/** @returns {boolean} whether a message or its reasoning is being edited */
-export function messageEditOpen() {
-    return messageEditing !== null || $('.reasoning_editor').length > 0;
-}
-
-/** Closes the message editor (saving first when `autoSavesEdits()`) and focuses the chat box. */
-export function leaveMessageEdit() {
-    if (autoSavesEdits()) {
-        chatElement.find(`.mes[mesid="${this_edit_mes_id}"] .mes_edit_done`).trigger('click');
-        closeMessageEditor('reasoning');
-    } else {
-        closeMessageEditor('all');
-    }
-    focusChatBox();
-}
-
-export function canStopGenerating() {
-    return this_edit_mes_id === undefined && $('#mes_stop').is(':visible');
-}
-
-export function stopGenerating() {
-    $('#mes_stop').trigger('click');
-}
-
-/**
- * Closes the message editor.
- * @param {'message'|'reasoning'|'all'} what What to close. Default is 'all'.
- */
-export function closeMessageEditor(what = 'all') {
-    if (what === 'message' || what === 'all') {
-        if (this_edit_mes_id >= 0) {
-            chatElement.find(`.mes[mesid="${this_edit_mes_id}"] .mes_edit_cancel`).trigger('click');
-        }
-    }
-    if (what === 'reasoning' || what === 'all') {
-        document.querySelectorAll('.reasoning_editor').forEach((el) => {
-            const cancelButton = el.closest('.mes')?.querySelector('.mes_reasoning_edit_cancel');
-            if (cancelButton instanceof HTMLElement) {
-                cancelButton.click();
-            }
-        });
-    }
-}
-
-export function setGenerationProgress(progress) {
-    if (!progress) {
-        $('#chat_box').css({ 'background': '', 'transition': '' });
-    } else {
-        $('#chat_box').css({
-            'background': `linear-gradient(90deg, #008000d6 ${progress}%, transparent ${progress}%)`,
-            'transition': '0.25s ease-in-out',
-        });
-    }
-}
-
-export function cancelTtsPlay() {
-    if ('speechSynthesis' in window) {
-        speechSynthesis.cancel();
-    }
-}
-
-
 const GREETING_DEFAULT_POSITION_KEY = 'greeting_default_position';
 
 
@@ -6089,61 +2282,6 @@ function greetingsModelToCardFields({ greetings, defaultIndex }) {
     const firstMes = greetings[clampedIndex] ?? '';
     const alternateGreetings = greetings.filter((_, i) => i !== clampedIndex);
     return { firstMes, alternateGreetings, greetingDefaultPosition: clampedIndex };
-}
-
-/**
- * @param {string} text
- * @returns {number}
- */
-function hashGreetingText(text) {
-    return getStringHash(JSON.stringify(text));
-}
-
-
-/** @param {string} avatar @param {any} payload */
-async function greetingEditSnapshot(avatar, payload) {
-    const card = /** @type {any} */ (charactersStore.get(avatar))?.card_greetings;
-    if (payload.delta) return greetingDeltaSnapshot(card, payload) ?? readGreetingSnapshot(avatar);
-    if (card && (card.revision === payload.base_revision || card.revision === payload.revision)) {
-        const texts = card.texts.slice();
-        const at = card.ids.indexOf(payload.edit.id);
-        if (at >= 0) {
-            texts[at] = payload.edit.text;
-            const hashes = card.hashes?.slice() ?? card.texts.map(hashGreetingText);
-            hashes[at] = payload.edit.hash;
-            return { greetings: texts, ids: card.ids.slice(), hashes, default_position: card.default_index, revision: payload.revision, delta: true };
-        }
-    }
-    return readGreetingSnapshot(avatar);
-}
-
-/** @param {string} avatar */
-async function readGreetingSnapshot(avatar) {
-    const response = await fetch('/api/characters/greetings/get', {
-        method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar, first_message_owner: currentChatOwner() }),
-    });
-    if (!response.ok) throw new Error(`readGreetingSnapshot: /api/characters/greetings/get responded ${response.status}`);
-    return response.json();
-}
-
-/** @param {any} payload */
-async function takeGreetingEditPush(payload) {
-    const character = /** @type {any} */ (charactersStore.get(payload.avatar));
-    if (!character) {
-        if (payload.greeting_edit && !await takeGreetingFirstMessageEdit(payload.greeting_edit)) {
-            const snapshot = await readGreetingSnapshot(payload.avatar);
-            if (snapshot.first_message_state) await takeFirstMessage(currentChatOwner(), snapshot.first_message_state);
-        }
-        return;
-    }
-    await queueGreetingSave(payload.avatar, async () => {
-        if (character.card_greetings?.revision && Number(character.card_greetings.revision) > Number(payload.revision)) return;
-        if (character.card_greetings?.revision !== payload.revision) {
-            const snapshot = await greetingEditSnapshot(payload.avatar, payload);
-            await applyGreetingOpSuccess(character, { ok: true, greetings: snapshot.greetings, ids: snapshot.ids, hashes: snapshot.hashes,
-                defaultPosition: snapshot.default_position, revision: snapshot.revision, baseRevision: snapshot.delta ? payload.base_revision : undefined, edit: payload.edit, firstMessage: snapshot.first_message_state ?? payload });
-        } else if (payload.greeting_edit) await takeGreetingFirstMessageEdit(payload.greeting_edit);
-    });
 }
 
 /**
@@ -6180,152 +2318,9 @@ function applyGreetingsModelToCharacter(character, model) {
  */
 
 /**
- * @param {object} character
- * @param {GreetingOpResult} result
- */
-async function applyGreetingOpSuccess(character, result) {
-    const run = greetingSaveRuns.get(character?.avatar);
-    if (!run) {
-        throw new Error(`applyGreetingOpSuccess: no queued greeting save for ${character?.avatar} is running`);
-    }
-    if (result.baseRevision && character.card_revision === result.baseRevision) character.card_revision = result.revision;
-    if (result.edit) {
-        const before = character.card_greetings?.texts[character.card_greetings.ids.indexOf(result.edit.id)];
-        if (before !== undefined && Number.isFinite(character.data_size)) character.data_size += result.edit.text.length - before.length;
-    }
-    applyGreetingsModelToCharacter(character, { greetings: result.greetings, defaultIndex: result.defaultPosition });
-    character.card_greetings = { ids: result.ids.slice(), texts: result.greetings.slice(), default_index: result.defaultPosition, revision: result.revision, hashes: result.hashes.slice() };
-    run.character = character;
-    if (result.firstMessage?.greeting_edit) {
-        if (!await takeGreetingFirstMessageEdit(result.firstMessage.greeting_edit)) {
-            const snapshot = await readGreetingSnapshot(character.avatar);
-            await applyGreetingOpSuccess(character, { ok: true, greetings: snapshot.greetings, ids: snapshot.ids, hashes: snapshot.hashes,
-                defaultPosition: snapshot.default_position, revision: snapshot.revision, firstMessage: snapshot.first_message_state });
-        }
-    } else await takeFirstMessage(firstMessageOwnerOf(result.firstMessage) ?? { avatar_url: character.avatar }, result.firstMessage);
-    if (result.edit) void fetch('/api/characters/greetings/count', {
-        method: 'POST', headers: getRequestHeaders(),
-        body: JSON.stringify({ avatar_url: character.avatar, greeting_id: result.edit.id, expected_hash: result.edit.hash, first_message_owner: currentChatOwner() }),
-    }).then(response => response.ok ? response.json() : null).then(greetingCount => takeMessageCounts(greetingCount?.message_counts)).catch(error => console.warn('applyGreetingOpSuccess: greeting count failed:', error));
-    refreshFirstMessageActions(chatElement.children('.mes[mesid="0"]'), 0);
-}
-
-/**
- * @param {GreetingSaveRun} run
- * @returns {Promise<void>}
- */
-function emitGreetingSaveEdited(run) {
-    if (!run.character) return Promise.resolve();
-    charactersStore.update(run.character.avatar, run.character);
-    return characterSaved(run.character);
-}
-
-/**
  * @typedef {object} GreetingSaveRun
  * @property {object|null} character
  */
-
-/** @type {Map<string, Promise<void>>} */
-const greetingSaveQueues = new Map();
-
-/** @type {Map<string, GreetingSaveRun>} */
-const greetingSaveRuns = new Map();
-
-/** @type {Map<string, Promise<void>>} */
-const greetingEventStarts = new Map();
-
-/**
- * @param {Map<string, Promise<void>>} map
- * @param {string} key
- * @param {Promise<void>} promise
- */
-function trackUntilSettled(map, key, promise) {
-    map.set(key, promise);
-    void promise.then(() => {
-        if (map.get(key) === promise) {
-            map.delete(key);
-        }
-    });
-}
-
-/**
- * @template T
- * @param {string} avatar
- * @param {() => Promise<T>} save
- * @returns {Promise<T>}
- */
-function queueGreetingSave(avatar, save) {
-    const previous = greetingSaveQueues.get(avatar) ?? Promise.resolve();
-    /** @type {GreetingSaveRun} */
-    const record = { character: null };
-    const run = previous.then(async () => {
-        greetingSaveRuns.set(avatar, record);
-        try {
-            return await save();
-        } finally {
-            greetingSaveRuns.delete(avatar);
-        }
-    });
-    const tail = run.then(() => { }, () => { });
-    trackUntilSettled(greetingSaveQueues, avatar, tail);
-
-    const earlierEventsStarted = greetingEventStarts.get(avatar) ?? Promise.resolve();
-    /** @type {Promise<void>} */
-    let emitted = Promise.resolve();
-    const started = Promise.all([tail, earlierEventsStarted]).then(() => { emitted = emitGreetingSaveEdited(record); });
-    trackUntilSettled(greetingEventStarts, avatar, started.then(() => { }, () => { }));
-    const fired = started.then(() => emitted);
-    return run.then(result => fired.then(() => result), error => fired.then(() => { throw error; }));
-}
-
-
-/**
- * The card greeting `chat[0]` came from, per the server's first-message state; null once the text differs from the
- * greeting's current text.
- * @param {number} mesId
- * @returns {{ avatar: string, id: number, hash: number } | null}
- */
-function firstMessageGreetingLink(mesId) {
-    if (mesId !== 0) return null;
-    const greeting = firstMessageGreeting(chat[0]);
-    if (!greeting || typeof greeting.avatar !== 'string' || greeting.avatar === '') return null;
-    return { avatar: greeting.avatar, id: greeting.id, hash: greeting.hash };
-}
-
-/**
- * @param {JQuery<HTMLElement>} messageElement
- * @param {number} mesId
- */
-function refreshFirstMessageActions(messageElement, mesId) {
-    const button = messageElement.find('.mes_show_greeting');
-    const isFirstMessage = mesId === 0;
-    button.toggle(isFirstMessage);
-    if (!isFirstMessage) return;
-    const live = canShowFirstMessageInCharacterInfo(mesId);
-    button.toggleClass('disabled', !live).attr('aria-disabled', String(!live));
-}
-
-/**
- * @param {number} mesId
- * @returns {boolean} whether `mesId` is a first message still linked to its card greeting
- */
-export function canShowFirstMessageInCharacterInfo(mesId) {
-    return firstMessageGreetingLink(mesId) !== null;
-}
-
-/**
- * Opens the character editor on the greeting linked to the first message.
- * @param {number} mesId
- * @param {Event} [event] Ctrl, Alt, Cmd or middle click opens the editor in a new tab
- */
-export async function showFirstMessageInCharacterInfo(mesId, event) {
-    const link = firstMessageGreetingLink(mesId);
-    if (!link) return;
-    const error = await newUi().characterEditor.open(link.avatar, event, { id: link.id, hash: link.hash });
-    if (error === null) return;
-    toastr.error(t`This opening's greeting could not be shown. It may have changed meanwhile.`, t`Greeting not shown`);
-}
-
 
 /**
  * @param {string[]} alternateGreetings
@@ -6344,20 +2339,14 @@ function stripEmptyAlternateGreetings(alternateGreetings, context) {
 /**
  * @param {string} avatar
  * @param {{ greetings: string[], ids: number[], hashes: number[], defaultPosition: number|null }} card
- * @param {unknown} firstMessage the dialog's response, with the tree's first-message state
- * @returns {Promise<void>}
  */
-export function applyServerGreetings(avatar, card, firstMessage) {
+export function applyServerGreetings(avatar, card) {
     const character = charactersStore.get(avatar);
-    if (!character) return Promise.resolve();
-    return queueGreetingSave(avatar, () => applyGreetingOpSuccess(character, {
-        ok: true,
-        greetings: card.greetings,
-        ids: card.ids,
-        hashes: card.hashes,
-        defaultPosition: card.defaultPosition,
-        firstMessage,
-    }));
+    if (!character) return;
+    applyGreetingsModelToCharacter(character, { greetings: card.greetings, defaultIndex: card.defaultPosition });
+    character.card_greetings = { ids: card.ids.slice(), texts: card.greetings.slice(), default_index: card.defaultPosition, hashes: card.hashes.slice() };
+    charactersStore.update(character.avatar, character);
+    void characterSaved(character);
 }
 
 
@@ -6400,10 +2389,6 @@ export async function createNewCharacter(made) {
     const name = made.name.trim();
     if (name.length === 0) {
         toastr.error(t`Name is required`);
-        return null;
-    }
-    if (is_send_press) {
-        toastr.error(t`Cannot create characters while generating. Stop the request and try again.`, t`Creation aborted`);
         return null;
     }
     const { firstMes, alternateGreetings, greetingDefaultPosition } = greetingsModelToCardFields({ greetings: made.greetings, defaultIndex: made.defaultAt });
@@ -6481,337 +2466,6 @@ async function saveCharacterAvatar(id, file) {
         console.error('Failed to save the avatar image', error);
         toastr.error(t`Something went wrong while saving the avatar, or the image file provided was in an invalid format. Double check that the image is not a webp.`);
         return false;
-    }
-}
-
-/**
- * Formats a counter for a swipe view.
- * @param {number} current The current number of items.
- * @param {number} total The total number of items.
- * @returns {string} The formatted counter.
- */
-function formatSwipeCounter(current, total) {
-    if (isNaN(current) && isNaN(total)) {
-        return '';
-    }
-    return `${!isNaN(current) ? current : '?'}\u200b/\u200b${!isNaN(total) ? total : '?'}`;
-}
-
-/**
- * Handles the swipe event.
- * @param {SwipeEvent} event Event.
- * @param {SWIPE_DIRECTION} direction The direction to swipe.
- * @param {object} params Additional parameters.
- * @param {import('./scripts/constants.js').SWIPE_SOURCE} [params.source]  The source of the swipe event.
- * @param {boolean} [params.repeated] Is the swipe event repeated.
- * @param {ChatMessage} [params.message=chat[chat.length - 1]] The chat message to swipe.
- * @param {number} [params.forceMesId] The message id to swipe.
- * @param {{ node_id: string } | { greeting_id: number, avatar: string }} [params.forceSibling] sibling to go to, in
- *   `nameOf` form
- * @param {number} [params.forceDuration] Overwrites the default swipe duration.
- * @param {import('./scripts/generation-request.js').SentGeneration} [params.turn] the reply to show in place of the
- *   message; else one is asked for
- */
-export async function swipe(event, direction, { source, repeated, message = chat[chat.length - 1], forceMesId, forceSibling, forceDuration, turn } = {}) {
-    if (chat.length === 0) {
-        console.warn('Swipe was called on an empty chat.');
-        return;
-    }
-
-    let messageIndex;
-
-    //Only set messageIndex if message exists because -1 is truthy.
-    if (message) {
-        messageIndex = chat.indexOf(message);
-        if (messageIndex === -1 && typeof (forceMesId) != 'number') {
-            console.error(`The message must exist in chat. ${message};`);
-            return;
-        }
-    }
-
-    const mesId = Number(forceMesId ?? event?.currentTarget?.closest('.mes')?.getAttribute('mesid') ?? messageIndex ?? chat.length - 1);
-
-    if (forceMesId == null && event?.currentTarget?.closest('.mes')?.getAttribute('mesid') != null && chat[mesId]) {
-        message = chat[mesId];
-        messageIndex = mesId;
-    }
-
-    if (![SWIPE_SOURCE.DELETE, SWIPE_SOURCE.BACK, SWIPE_SOURCE.AUTO_SWIPE, SWIPE_SOURCE.SWIPE_PICKER].includes(source)) {
-        if (is_send_press && !swipesHidden && swipeState === SWIPE_STATE.NONE) {
-            toastr.warning(t`Cannot swipe while generating. Stop the request and try again.`, t`Swipe aborted`);
-            return;
-        }
-        if (!isSwipingAllowed()) {
-            console.info('The swipe has been ignored messages cannot currently be swiped.');
-            return;
-        }
-        if (!isMessageSwipeable(mesId, message)) {
-            console.info(`Message #${mesId} cannot be swiped. ${message}`);
-            return;
-        }
-    }
-
-    swipeState = SWIPE_STATE.SWIPING;
-    try {
-        let thisMesDiv = chatElement.children('.mes').filter(`[mesid="${mesId}"]`);
-        if (!thisMesDiv.length || !thisMesDiv.find('.mes_block .mes_text').length) {
-            console.error(`Message #${mesId}'s DOM element is not valid.`);
-            return;
-        }
-        const place = siblingsOf(chat[mesId]);
-
-        /**
-         * @param {number} animation_duration
-         * @returns {number}
-         */
-        function getSwipeDuration(animation_duration) {
-            const now = performance.now();
-            const resetTime = animation_duration * 2 + 300;
-
-            if (now - lastSwipeInfo.now >= resetTime || direction !== lastSwipeInfo.direction) recentSwipes = 0;
-            recentSwipes++;
-            lastSwipeInfo = { now, direction };
-
-            const sigmoid = 1 / (1 + Math.exp(recentSwipes - 4));
-
-            return animation_duration * sigmoid;
-        }
-
-        const swipeDuration = forceDuration ?? getSwipeDuration(animation_duration);
-        const swipeRange = (direction === SWIPE_DIRECTION.RIGHT) ? -(thisMesDiv.width() + 30) : thisMesDiv.width() + 30;
-
-        async function shake() {
-            try {
-                shakeElement(thisMesDiv, -swipeRange / 140, animation_duration, 'ease-in');
-                const flashTime = Math.max(animation_duration * 2, 100);
-                await Promise.race([thisMesDiv.find('.swipes-counter').animate({ color: 'red' }, flashTime).animate({ color: '' }).promise(), createTimeout(flashTime * 4, `The shake animation did not end within ${flashTime * 4}ms`)].filter(Boolean));
-            } catch (error) {
-                console.warn(error);
-            }
-        }
-
-        /**
-         * @param {number} mesId
-         * @param {object} params
-         * @param {string} [params.xStart='opx']
-         * @param {string} [params.xEnd='0px']
-         * @param {number} [params.duration=animation_duration]
-         * @param {string} [params.classes='']
-         * @param {boolean} [params.freeze=true]
-         * @returns {Promise<boolean|Function>}
-         */
-        async function animateSwipeTransition(mesId, { xStart = '0px', xEnd = '0px', duration = animation_duration, classes = '', freeze = false } = {}) {
-            if (duration <= 50) return;
-
-            const MAXIMUM_ANIMATED = 100;
-
-            const messages = chatElement.children('.mes');
-            const firstDisplayedMesId = Number(messages.first().attr('mesid'));
-
-            const swipedMessagesDiv = messages.filter((index, div) => {
-                const divMessageId = firstDisplayedMesId + index;
-
-                return (divMessageId < mesId + MAXIMUM_ANIMATED && divMessageId >= mesId);
-            });
-            if (swipedMessagesDiv.length > 0) {
-                let swipeClasses = '.mes_block, .mesAvatarWrapper';
-                swipeClasses += classes;
-
-                const swipedElementsDiv = swipedMessagesDiv.children(swipeClasses);
-                if (swipedElementsDiv.length > 0) {
-                    document.documentElement.style.setProperty('--slide-mes-x-start', xStart);
-                    document.documentElement.style.setProperty('--slide-mes-x-end', xEnd);
-                    document.documentElement.style.setProperty('--slide-mes-x-duration', `${duration}ms`);
-
-                    swipedElementsDiv.removeClass('slide');
-                    void swipedElementsDiv[0].offsetWidth;
-                    swipedElementsDiv.addClass('slide');
-
-                    const endSlide = () => {
-                        swipedElementsDiv.removeClass('slide');
-
-                        document.documentElement.style.setProperty('--slide-mes-x-start', '');
-                        document.documentElement.style.setProperty('--slide-mes-x-end', '');
-                        document.documentElement.style.setProperty('--slide-mes-duration', '');
-                        return true;
-                    };
-                    const animations = swipedElementsDiv[0]?.getAnimations() ?? [];
-                    const animation = animations.filter((a) => a instanceof globalThis.CSSAnimation && a.animationName == 'slide')[0];
-                    try {
-                        await Promise.race([animation?.finished, createTimeout(duration * 2, `The ${duration}ms swipe animation has not ended after ${duration * 2}ms. It has been skipped.`)].filter(Boolean));
-                    } catch (error) {
-                        console.warn(error);
-                    }
-
-                    return freeze ? endSlide : endSlide();
-                }
-            }
-            console.warn(`No animatable messages were found after message #${mesId}.`);
-            return false;
-        }
-
-        /**
-         * @returns {number|null}
-         */
-        function getMessageBottomHeight() {
-            const liveMesDiv = chatElement.children('.mes').filter(`[mesid="${mesId}"]`);
-            if (!liveMesDiv[0]?.isConnected) {
-                return null;
-            }
-            const containerRect = chatElement[0].getBoundingClientRect();
-            const thisMesRect = liveMesDiv[0].getBoundingClientRect();
-            const overflow = thisMesRect.bottom - containerRect.bottom;
-            return chatElement.scrollTop() + overflow;
-        }
-
-        /**
-         * @returns {boolean}
-         */
-        function isChatAtBottom() {
-            return chatElement.scrollTop() >= (chatElement.prop('scrollHeight') - chatElement.outerHeight()) - 10;
-        }
-
-        /**
-         * Slides messages from `mesId` down out, runs `change` to render the new ones, and slides them in.
-         * @param {() => Promise<boolean>} change
-         * @returns {Promise<boolean>} `change`'s result
-         */
-        async function slide(change) {
-            await animateSwipeTransition(mesId, { xEnd: `${swipeRange}px`, duration: swipeDuration });
-            const wasAtBottom = isChatAtBottom();
-            const changed = await change();
-            if (changed) thisMesDiv = chatElement.children('.mes').filter(`[mesid="${mesId}"]`);
-            const pinned = wasAtBottom ? getMessageBottomHeight() : null;
-            if (pinned !== null) chatElement.scrollTop(pinned);
-            if (changed) await eventSource.emit(event_types.MESSAGE_SWIPED, mesId);
-            await animateSwipeTransition(mesId, { xStart: `${-swipeRange}px`, xEnd: `${0}px`, duration: swipeDuration });
-            await updateSwipeCounter(mesId);
-            if (!changed) await shake();
-            return changed;
-        }
-
-        /**
-         * @param {{ index: number } | { node_id: string }} sibling
-         */
-        const goTo = (sibling) => slide(() => goToSibling(mesId, sibling));
-
-        /**
-         * @param {{ node_id: string } | { greeting_id: number, avatar: string }} to
-         */
-        const goToNamed = (to) => slide(() => goToSibling(mesId, { message: to }));
-
-        /**
-         * Goes to the adjacent sibling; renders immediately when `nearSibling` has it cached.
-         * @param {import('./scripts/near-siblings.js').Side} side
-         */
-        const goBeside = (side) => slide(async () => {
-            const owner = currentChatOwner();
-            if (place.draft) return leaveDraftSibling(mesId);
-            const of = owner ? nameOf(owner, chat[mesId]) : null;
-            if (!owner || of === null) return false;
-            const line = nearSibling(owner, chat[mesId], side);
-            return goToSibling(mesId, { beside: { of, side } }, line ? { shown: { line, side } } : {});
-        });
-
-        /**
-         * Generates a new reply sibling from the message's parent. If no reply gets stored, goes back to the original.
-         */
-        async function generateSibling() {
-            const swipedFrom = chat[mesId].node_id;
-            if (!isStoredNodeId(swipedFrom) || (is_send_press && !turn)) {
-                await shake();
-                return;
-            }
-            await slide(async () => {
-                showLineFrom(mesId, [{ ...chat[mesId], mes: '', extra: {}, gen_started: undefined, gen_finished: undefined, node_id: undefined }]);
-                placeAmongSiblings(mesId, { index: place.count, count: place.count + 1 });
-                beginSwipeReply(mesId, swipedFrom);
-                showChanged(mesId);
-                return true;
-            });
-            thisMesDiv.find('.mes_text').html('...');
-            thisMesDiv.find('.mes_timer').html('');
-            thisMesDiv.find('.tokenCounterDisplay').text('');
-            is_send_press = true;
-            const generation = Generate('swipe', { turn });
-            try {
-                document.body.dataset.swiping = 'true';
-                await generation;
-            } catch (error) {
-                console.warn(`Swipe failed, Swiping back. ${error}`);
-            }
-            const reply = chat[mesId];
-            if (reply && !isStoredNodeId(reply.node_id) && typeof reply.extra?.reply_not_saved !== 'string') {
-                await goToSibling(mesId, { node_id: swipedFrom });
-            }
-            await updateSwipeCounter(mesId);
-        }
-
-        /**
-         * Adds an empty draft sibling and opens the editor on it. Nothing is stored until `sendDraftSibling`.
-         */
-        async function draftSibling() {
-            const parent = mesId === 0 ? null : chat[mesId - 1]?.node_id;
-            if (parent !== null && !isStoredNodeId(parent)) {
-                await shake();
-                return;
-            }
-            const message = chat[mesId];
-            const draft = {
-                name: message.name, is_user: message.is_user, is_system: false, send_date: getMessageTimeStamp(), mes: '', extra: {},
-                ...(typeof message.original_avatar === 'string' ? { original_avatar: message.original_avatar } : {}),
-                ...(typeof message.force_avatar === 'string' ? { force_avatar: message.force_avatar } : {}),
-                ...(typeof message.persona === 'string' ? { persona: message.persona } : {}),
-            };
-            const drafted = await slide(async () => {
-                const left = lineSentFrom(mesId);
-                showLineFrom(mesId, [draft]);
-                placeAmongSiblings(mesId, { index: place.count, count: place.count + 1, draft: true });
-                draftedFrom.set(chat[mesId], left);
-                showChanged(mesId);
-                return true;
-            });
-            if (drafted) await messageEdit(mesId);
-        }
-
-        if (mesId === Number(this_edit_mes_id)) {
-            closeMessageEditor();
-        }
-        if (streamingProcessor) {
-            streamingProcessor.onStopStreaming();
-        }
-
-        if (forceSibling != null) {
-            const owner = currentChatOwner();
-            if (owner && JSON.stringify(nameOf(owner, chat[mesId])) === JSON.stringify(forceSibling)) await shake();
-            else await goToNamed(forceSibling);
-            return;
-        }
-        if (direction === SWIPE_DIRECTION.LEFT) {
-            if (place.count <= 1 || (source === SWIPE_SOURCE.KEYBOARD && repeated && place.index === 0)) await shake();
-            else await goBeside('before');
-            return;
-        }
-        if (place.index + 1 < place.count) {
-            await goBeside('after');
-            return;
-        }
-        const message = chat[mesId];
-        if ((source === SWIPE_SOURCE.KEYBOARD && repeated) || place.draft) {
-            await shake();
-        } else if (message.is_user || mesId === 0) {
-            await draftSibling();
-        } else if (!message.is_system) {
-            await generateSibling();
-        } else if (place.count > 1) {
-            await goTo({ index: 0 });
-        } else {
-            await shake();
-        }
-    } finally {
-        swipeState = SWIPE_STATE.NONE;
-        delete document.body.dataset.swiping;
-        showSwipeButtons();
     }
 }
 
@@ -6899,7 +2553,13 @@ export async function processDroppedFiles(files, { over = new Map(), sourceUrls 
         }
     }
 
-    if (lastImported !== null) select_rm_info('char_import_no_toast', lastImported);
+    if (lastImported !== null) {
+        const session = takeCharactersPageStart();
+        const revealed = lastImported;
+        // Set a timeout so multiple flashes don't overlap
+        clearTimeout(importFlashTimeout);
+        importFlashTimeout = setTimeout(() => void revealInCharactersPage(revealed, { session }), 250);
+    }
 
     if (droppedGreetings > 0) {
         toastr.info(cardsWithDroppedGreetings > 1
@@ -6959,11 +2619,6 @@ function applyImportedCharacter(character) {
  * @returns {Promise<{ duplicate?: false, character: string, card: Record<string, any>, droppedGreetings: number, tagDefinitions: object[], tagNameStyles: any } | { duplicate: true } | undefined>} undefined for an unsupported extension or a hard failure (already toasted); `{ duplicate: true }` for exact byte-identical dedup.
  */
 async function importCharacter(file, { over = '', sourceUrl = '' } = {}) {
-    if (is_send_press) {
-        toastr.error(t`Cannot import characters while generating. Stop the request and try again.`, t`Import aborted`);
-        throw new Error('Cannot import character while generating');
-    }
-
     const ext = file.name.match(/\.(\w+)$/);
     if (!ext || !characterImportExtensions.has(ext[1].toLowerCase())) {
         return;
@@ -7036,72 +2691,6 @@ async function importFromURL(items, files) {
     }
 }
 
-export async function doNewChat({ deleteCurrentChat = false } = {}) {
-    //Make a new chat for selected character
-    if (getSelectionState().type === 'none') {
-        return;
-    }
-
-    const deleteLine = deleteCurrentChat ? openLineEnd() : null;
-    await clearChat({ clearData: true });
-
-    if (deleteCurrentChat && !selected_group) {
-        charactersStore.update(getCurrentCharacter().avatar, { date_last_chat: Date.now() });
-    }
-
-    if (selected_group) {
-        await createNewGroupChat(selected_group, { deleteLine });
-    } else {
-        setChatMetadata({});
-        _resetMetadataSaveSnapshot();
-        await pointToFreshChat(deleteLine);
-    }
-}
-
-/**
- * Bookmarks openLineEnd(), or renames its existing bookmark.
- * @param {string} name
- * @returns {Promise<boolean>}
- */
-export async function nameOpenLine(name) {
-    const owner = openChatOwner();
-    const end = openLineEnd();
-    if (!owner || end === null) return false;
-    const { ok: named } = await nameChatListRow(owner, { node_id: end }, name);
-    if (named) await reloadCurrentChat();
-    return named;
-}
-
-/**
- * False while a reply is generating; shows its own notice.
- * @returns {boolean}
- */
-export function mayLeaveChat() {
-    if (is_send_press) {
-        toastr.info(t`Please stop the message generation first.`);
-        return false;
-    }
-    return true;
-}
-
-/**
- * Clears the open chat and selection, for when its chat tab closes or its character is deleted.
- */
-export async function clearOpenChat() {
-    await clearChat({ clearData: true });
-    resetSelectedGroup();
-    setCharacterId(undefined);
-    setCharacterName('');
-    setActiveCharacter(null);
-    setActiveGroup(null);
-    this_edit_mes_id = undefined;
-    setChatMetadata({});
-    _resetMetadataSaveSnapshot();
-    void showCharactersPage();
-    await eventSource.emit(event_types.CHAT_CHANGED);
-}
-
-
 /**
  * Deletes characters, after asking what goes along if they are or were in any states, and offers Undo. Says why if it fails.
  * @param {string[]} ids
@@ -7112,12 +2701,10 @@ export async function deleteCharacters(ids) {
 }
 
 /**
- * Removes deleted characters' list rows, and clears the open chat if it belongs to one (the server closes its tab).
+ * Removes deleted characters' list rows.
  * @param {{id: string, entity: object}[]} [removedCharacters] lets charactersStore report specific removals instead of a full reset
  */
 export async function removeCharacterFromUI(removedCharacters = []) {
-    const open = openChatOwner();
-    if (open && 'avatar_url' in open && removedCharacters.some(({ id }) => id === open.avatar_url)) await clearOpenChat();
     const knownRemovals = removedCharacters.length > 0;
     await getCharacters({ silent: knownRemovals, skipPrint: knownRemovals });
     for (const { id, entity } of removedCharacters) {
@@ -7177,17 +2764,12 @@ function addDebugFunctions() {
     registerDebugFunction('generationTest', 'Send a generation request', 'Generates text using the currently selected API.', async () => {
         const text = prompt('Input text:', 'Hello');
         console.info('Working on it...');
-        const message = await generateRaw({ prompt: text });
+        const message = await generateRaw(text);
         alert(message);
     });
     registerDebugFunction('toggleEventTracing', 'Toggle event tracing', 'Useful to see what triggered a certain event.', () => {
         localStorage.setItem('eventTracing', localStorage.getItem('eventTracing') === 'true' ? 'false' : 'true');
         toastr.info('Event tracing is now ' + (localStorage.getItem('eventTracing') === 'true' ? 'enabled' : 'disabled'));
-    });
-
-    registerDebugFunction('toggleRegenerateWarning', 'Toggle Ctrl+Enter regeneration confirmation', 'Toggle the warning when regenerating a message with a Ctrl+Enter hotkey.', () => {
-        accountStorage.setItem('RegenerateWithCtrlEnter', accountStorage.getItem('RegenerateWithCtrlEnter') === 'true' ? 'false' : 'true');
-        toastr.info('Regenerate warning is now ' + (accountStorage.getItem('RegenerateWithCtrlEnter') === 'true' ? 'disabled' : 'enabled'));
     });
 
     registerDebugFunction('copySetup', 'Copy ST setup to clipboard [WIP]', 'Useful data when reporting bugs', async () => {
@@ -7229,103 +2811,11 @@ jQuery(async function () {
         if ('error' in opened) toastr.error(opened.error);
     });
 
-    eventSource.on(event_types.CHAT_CHANGED, () => {
-        if (queuedSend && queuedSend.chat !== JSON.stringify(getCurrentChatContext())) {
-            cancelQueuedSend(t`The queued send was cancelled because the chat changed. Your text is kept as that chat's draft.`);
-        }
-    });
-    for (const event of [event_types.MESSAGE_RECEIVED, event_types.GENERATION_ENDED, event_types.MESSAGE_DELETED]) eventSource.on(event, chatBoxFollowEnd);
-    eventSource.on(event_types.CHARACTER_DELETED, (/** @type {{ character?: { avatar?: string } }} */ event) => {
-        if (typeof event?.character?.avatar === 'string') dropChatBoxChat({ avatar_url: event.character.avatar });
-    });
-
-    ///// SWIPE BUTTON CLICKS ///////
-
-    //limit swiping to only last message clicks
-    $(document).on('click', '.mes .swipe_right', async (e, data) => await swipe(e, SWIPE_DIRECTION.RIGHT, data));
-    $(document).on('click', '.mes .swipe_left', async (e, data) => await swipe(e, SWIPE_DIRECTION.LEFT, data));
-
-    $('#mes_impersonate').on('click', function () {
-        $('#option_impersonate').trigger('click');
-    });
-
-    $('#mes_continue').on('click', function () {
-        $('#option_continue').trigger('click');
-    });
-
-    $('#send_but').on('click', async function () {
-        await requestTextareaSend('button');
-    });
-
-
     $(document).on('click', '.character_select:not([data-search-result-id])', async function () {
         const failure = await newUi().characterActions('character.lastPoint', $(this).attr('data-avatar'));
         if (failure !== null) toastr.error(failure);
     });
 
-
-    const chatElementScroll = document.getElementById('chat');
-    const chatScrollHandler = function () {
-        const scrollIsAtBottom = Math.abs(chatElementScroll.scrollHeight - chatElementScroll.clientHeight - chatElementScroll.scrollTop) < 5;
-
-        // Resume autoscroll if the user scrolls to the bottom
-        if (scrollLock && scrollIsAtBottom) {
-            scrollLock = false;
-        }
-
-        // Cancel autoscroll if the user scrolls up
-        if (!scrollLock && !scrollIsAtBottom) {
-            scrollLock = true;
-        }
-    };
-    chatElementScroll.addEventListener('scroll', chatScrollHandler, { passive: true });
-
-    $(document).on('click', '.mes', function () {
-        //when a 'delete message' parent div is clicked
-        // and we are in delete mode and del_checkbox is visible
-        if (!is_delete_mode || !$(this).children('.del_checkbox').is(':visible')) {
-            return;
-        }
-        $('.mes').children('.del_checkbox').each(function () {
-            $(this).prop('checked', false);
-            $(this).parent().removeClass('selected');
-        });
-        $(this).addClass('selected'); //sets the bg of the mes selected for deletion
-        var i = Number($(this).attr('mesid')); //checks the message ID in the chat
-        i = getMessageDeletionStartId(i);
-        this_del_mes = i;
-        //as long as the current message ID is less than the total chat length
-        while (i < chat.length) {
-            //sets the bg of the all msgs BELOW the selected .mes
-            $(`.mes[mesid="${i}"]`).addClass('selected');
-            $(`.mes[mesid="${i}"]`).children('.del_checkbox').prop('checked', true);
-            i++;
-        }
-    });
-
-    $(document).on('click', '.PastChat_cross', async function (e) {
-        e.stopPropagation();
-        const row = $(this).closest('.select_chat_block_wrapper');
-        const owner = openChatOwner();
-        /** @type {ChatListRow|undefined} */
-        const listed = row.find('.select_chat_block').data('row');
-        if (!owner || !listed) return;
-
-        const result = await callGenericPopup('<h3>' + t`Delete this line?` + '</h3><p>' + t`The messages only this line holds, from where it splits off, are deleted.` + '</p>', POPUP_TYPE.CONFIRM);
-        if (result !== POPUP_RESULT.AFFIRMATIVE) return;
-        const loaderHandle = loader.show({
-            slug: 'chat-delete',
-            title: t`Delete line`,
-            message: t`Deleting the line…`,
-            toastMode: loader.ToastMode.STATIC,
-        });
-        try {
-            if (await deleteChatListRow(owner, listed)) row.remove();
-            else toastr.error(t`The line could not be deleted.`);
-        } finally {
-            await loaderHandle.hide();
-        }
-    });
 
     attachActions(document.getElementById('dialogue_popup_input'), {
         confirm: () => {
@@ -7382,244 +2872,6 @@ jQuery(async function () {
     });
 
 
-    $(document).on('click', '.mes_show_greeting', function (event) {
-        void showFirstMessageInCharacterInfo(messageIdOf(this), event.originalEvent);
-    });
-    eventSource.on(event_types.CHAT_CHANGED, () => refreshViewState().catch(error => console.error('refreshViewState failed:', error)));
-    eventSource.on(event_types.CHAT_CHANGED, macroScopesChanged);
-
-
-    $(document).on('click', '.renameChatButton', async function (e) {
-        e.stopPropagation();
-        const block = $(this).closest('.select_chat_block_wrapper').find('.select_chat_block');
-        /** @type {ChatListRow|undefined} */
-        const listed = block.data('row');
-        const owner = openChatOwner();
-        if (!listed || !owner) return;
-        const oldLabel = listed.label ?? '';
-
-        let renamed = false;
-        await askName({
-            title: t`Rename chat`,
-            value: oldLabel,
-            save: async (name) => {
-                if (!name || name === oldLabel) return null;
-                const named = await nameChatListRow(owner, listed, name);
-                if (!named.ok) return nameRefusal(named.reason, t`The chat could not be renamed.`);
-                renamed = true;
-                return null;
-            },
-        });
-        if (!renamed) return;
-
-        await delay(250);
-        $('#option_select_chat').trigger('click');
-        $('#options').hide();
-    });
-
-    $(document).on('click', '.exportChatButton', async function (e) {
-        e.stopPropagation();
-        const block = $(this).closest('.select_chat_block_wrapper').find('.select_chat_block');
-        /** @type {ChatListRow|undefined} */
-        const listed = block.data('row');
-        const owner = openChatOwner();
-        if (!listed?.node_id || !owner) return;
-        const exportfilename = `${listed.label || `${getCurrentChatDetails().characterName} - ${listed.node_id}`}.txt`;
-        try {
-            const response = await fetch('/api/chats/export', {
-                method: 'POST',
-                body: JSON.stringify({ ...owner, node_id: listed.node_id, exportfilename }),
-                headers: getRequestHeaders(),
-            });
-            const data = await response.json();
-            if (!response.ok) {
-                await delay(250);
-                toastr.error(`Error: ${data.message}`);
-                return;
-            }
-            await delay(250);
-            toastr.success(data.message);
-            download(data.result, exportfilename, 'text/plain');
-        } catch (error) {
-            console.log(`An error has occurred: ${error.message}`);
-            await delay(250);
-            toastr.error(`Error: ${error.message}`);
-        }
-    });
-
-
-    const button = $('#options_button');
-    const menu = $('#options');
-    let isOptionsMenuVisible = false;
-
-    function showMenu() {
-        showBookmarksButtons();
-        // Other code hides the menu without closing its popover; reopen it so it is on top
-        if (menu[0].matches(':popover-open')) menu[0].hidePopover();
-        menu[0].showPopover({ source: button[0] });
-        menu.stop(true).fadeIn(animation_duration);
-        optionsPopper.update();
-        isOptionsMenuVisible = true;
-    }
-
-    function hideMenu() {
-        menu.fadeOut(animation_duration, () => {
-            if (!isOptionsMenuVisible && menu[0].matches(':popover-open')) menu[0].hidePopover();
-        });
-        optionsPopper.update();
-        isOptionsMenuVisible = false;
-    }
-
-    function isMouseOverButtonOrMenu() {
-        return menu.is(':hover, :focus-within') || button.is(':hover, :focus');
-    }
-
-    button.on('click', function () {
-        if (isOptionsMenuVisible) {
-            hideMenu();
-        } else {
-            showMenu();
-        }
-    });
-    $(document).on('click', function () {
-        if (!isOptionsMenuVisible) return;
-        if (!isMouseOverButtonOrMenu()) { hideMenu(); }
-    });
-
-    ///////////// OPTIMIZED LISTENERS FOR LEFT SIDE OPTIONS POPUP MENU //////////////////////
-    $('#options [id]').on('click', async function () {
-        var id = $(this).attr('id');
-
-        if (id == 'option_select_chat') {
-            const selection = getSelectionState();
-            if (selection.type !== 'none' && !is_send_press) {
-                await displayPastChats();
-                console.log('displaying shadow');
-                $('#shadow_select_chat_popup').css('display', 'block');
-                $('#shadow_select_chat_popup').css('opacity', 0.0);
-                $('#shadow_select_chat_popup').transition({
-                    opacity: 1.0,
-                    duration: animation_duration,
-                    easing: animation_easing,
-                });
-            }
-        } else if (id == 'option_regenerate') {
-            //Attempting to regenerate a user message will instead generate a new message.
-            if (chat.length && chat.length - 1 === this_edit_mes_id && chat[this_edit_mes_id]?.is_user == false) {
-                toastr.warning(t`Finish the edit before starting a generation.`, t`You cannot regenerate the message you are editing.`);
-                return;
-            }
-            if (is_send_press == false) {
-                is_send_press = true;
-                Generate('regenerate');
-            }
-        } else if (id == 'option_impersonate') {
-            if (is_send_press == false) {
-                is_send_press = true;
-                Generate('impersonate');
-            }
-        } else if (id == 'option_continue') {
-            if (swipeState == SWIPE_STATE.EDITING) {
-                toastr.warning(t`Confirm the edit to start a generation.`, t`You cannot send a message during a swipe-edit.`);
-                return;
-            }
-            if (chat.length && chat.length - 1 === this_edit_mes_id) {
-                toastr.warning(t`Finish the edit before starting a generation.`, t`You cannot continue the message you are editing.`);
-                return;
-            }
-
-            if (is_send_press == false) {
-                is_send_press = true;
-                Generate('continue');
-            }
-        } else if (id == 'option_preview_prompt') {
-            if (is_send_press == false) {
-                await previewFullPrompt();
-            }
-        } else if (id === 'option_help') {
-            const rejected = await newUi().help.open('');
-            if (rejected) toastr.warning(rejected);
-        } else if (id === 'option_recent_history') {
-            newUi().recentHistory.open();
-        } else if (id == 'option_delete_mes') {
-            setTimeout(() => openMessageDelete(), animation_duration);
-        } else if (id === 'option_settings') {
-            var topBar = document.getElementById('top-bar');
-            var topSettingsHolder = document.getElementById('top-settings-holder');
-            var divchat = document.getElementById('chat');
-
-            if (topBar.style.display === 'none') {
-                topBar.style.display = ''; // or "inline-block" if that's the original display value
-                topSettingsHolder.style.display = ''; // or "inline-block" if that's the original display value
-
-                divchat.style.borderRadius = '';
-                divchat.style.backgroundColor = '';
-            } else {
-                divchat.style.borderRadius = '10px'; // Adjust the value to control the roundness of the corners
-                divchat.style.backgroundColor = ''; // Set the background color to your preference
-
-                topBar.style.display = 'none';
-                topSettingsHolder.style.display = 'none';
-            }
-        }
-        hideMenu();
-    });
-
-    $('#newChatFromManageScreenButton').on('click', async function () {
-        await doNewChat({ deleteCurrentChat: false });
-        $('#select_chat_cross').trigger('click');
-    });
-
-    //////////////////////////////////////////////////////////////////////////////////////////////
-
-    //functionality for the cancel delete messages button, reverts to normal display of input form
-    $('#dialogue_del_mes_cancel').on('click', function () {
-        $('#dialogue_del_mes').css('display', 'none');
-        $('#send_form').css('display', css_send_form_display);
-        $('.del_checkbox').each(function () {
-            $(this).css('display', 'none');
-            $(this).parent().children('.for_checkbox').css('display', 'block');
-            $(this).parent().removeClass('selected');
-            $(this).prop('checked', false);
-        });
-        showSwipeButtons();
-        this_del_mes = -1;
-        is_delete_mode = false;
-    });
-
-    //confirms message deletion with the "ok" button
-    $('#dialogue_del_mes_ok').on('click', async function () {
-        $('#dialogue_del_mes').css('display', 'none');
-        $('#send_form').css('display', css_send_form_display);
-        $('.del_checkbox').each(function () {
-            $(this).css('display', 'none');
-            $(this).parent().children('.for_checkbox').css('display', 'block');
-            $(this).parent().removeClass('selected');
-            $(this).prop('checked', false);
-        });
-
-        const range = this_del_mes >= 0 ? cutRangeOf(this_del_mes, chat.length - 1) : null;
-        const before = chat.slice();
-        if (this_del_mes >= 0) {
-            chatElement.find(`.mes[mesid="${this_del_mes}"]`).nextAll('div').remove();
-            chatElement.find(`.mes[mesid="${this_del_mes}"]`).remove();
-            chat.length = this_del_mes;
-            streamedMessageMoved((messageId, element) => (messageId < chat.length ? { messageId, element } : null), { deleting: true });
-            chat_metadata.tainted = true;
-            chatElement.scrollTop(chatElement[0].scrollHeight);
-            await eventSource.emit(event_types.MESSAGE_DELETED, chat.length);
-            chatElement.find('.mes').removeClass('last_mes');
-            chatElement.find('.mes').last().addClass('last_mes');
-        } else {
-            console.log('this_del_mes is not >= 0, not deleting');
-        }
-
-        showSwipeButtons();
-        this_del_mes = -1;
-        is_delete_mode = false;
-        if (range !== null) await showCut(range, before, { ask: true });
-    });
-
     ////////////////// OPTIMIZED RANGE SLIDER LISTENERS////////////////
 
     var sliderLocked = true;
@@ -7647,177 +2899,6 @@ jQuery(async function () {
 
     //////////////////////////////////////////////////////////////
 
-    $('#select_chat_cross').on('click', function () {
-        $('#shadow_select_chat_popup').transition({
-            opacity: 0,
-            duration: animation_duration,
-            easing: animation_easing,
-        });
-        setTimeout(function () { $('#shadow_select_chat_popup').css('display', 'none'); }, animation_duration);
-    });
-
-    $(document).on('pointerup', '.mes_copy', function () {
-        void copyMessage(messageIdOf(this));
-    });
-
-    //********************
-    //***Message Editor***
-    // preventDefault keeps the text selection, which the editor opens with
-    $(document).on('mousedown', '.mes_edit', event => event.preventDefault());
-    $(document).on('click', '.mes_edit', function () {
-        void editMessage(messageIdOf(this));
-    });
-
-    $(document).on('click', '.extraMesButtonsHint', function (e) {
-        const $hint = $(e.target);
-        const $buttons = $hint.siblings('.extraMesButtons');
-
-        $hint.transition({
-            opacity: 0,
-            duration: animation_duration,
-            easing: animation_easing,
-            complete: function () {
-                $hint.hide();
-                $buttons
-                    .addClass('visible')
-                    .css({
-                        opacity: 0,
-                        display: 'flex',
-                    })
-                    .transition({
-                        opacity: 1,
-                        duration: animation_duration,
-                        easing: animation_easing,
-                    });
-            },
-        });
-    });
-
-    $(document).on('click', function (e) {
-        if (power_user.expand_message_actions) return;
-
-        // Check if the click was outside the relevant elements
-        if (!$(e.target).closest('.extraMesButtons, .extraMesButtonsHint').length) {
-            const $visibleButtons = $('.extraMesButtons.visible');
-
-            if (!$visibleButtons.length) {
-                return;
-            }
-
-            const $hiddenHints = $('.extraMesButtonsHint:hidden');
-
-            // Transition out the .extraMesButtons first
-            $visibleButtons.transition({
-                opacity: 0,
-                duration: animation_duration,
-                easing: animation_easing,
-                complete: function () {
-                    // Hide the .extraMesButtons after the transition
-                    $(this)
-                        .hide()
-                        .removeClass('visible');
-
-                    // Transition the .extraMesButtonsHint back in
-                    $hiddenHints
-                        .show()
-                        .transition({
-                            opacity: 0.3,
-                            duration: animation_duration,
-                            easing: animation_easing,
-                            complete: function () {
-                                $(this).css('opacity', '');
-                            },
-                        });
-                },
-            });
-        }
-    });
-
-    $(document).on('click', '.mes_edit_duplicate', async function () {
-        const mesElement = $(this).closest('.mes');
-        const mesId = Number(mesElement.attr('mesid'));
-        const message = chat[mesId];
-
-        if (isDraftSibling(message)) {
-            await messageEditDone($(this));
-            return;
-        }
-
-        if (!message?.node_id) {
-            toastr.info(t`This chat does not support swipes.`);
-            return;
-        }
-
-        const text = editedMessageText();
-        if (typeof text !== 'string' || !text.length) {
-            return;
-        }
-
-        let created = null;
-        try {
-            created = await chatOpAddSwipe(mesId, text, { version: true, typed: true });
-        } catch (error) {
-            console.warn('.mes_edit_duplicate: chatOpAddSwipe failed:', error);
-        }
-
-        if (!created) {
-            toastr.error(t`Could not create the swipe.`);
-            return;
-        }
-        if (typeof created === 'object') {
-            await messageEditCancel(mesId);
-            await followSameSwipe(mesId, created.sameSwipe);
-            return;
-        }
-        await messageEditCancel(mesId);
-        if (!await goToSibling(mesId, { node_id: created })) return;
-        await redisplayChat({ startIndex: mesId });
-        updateViewMessageIds();
-        refreshSwipeButtons(true);
-    });
-
-    $(document).on('click', '.mes_edit_cancel', async function () {
-        await messageEditCancel.call(this, this_edit_mes_id);
-    });
-
-    $(document).on('click', '.mes_edit_copy', async function () {
-        const confirmation = await callGenericPopup(t`Create a copy of this message?`, POPUP_TYPE.CONFIRM);
-        if (!confirmation) {
-            return;
-        }
-
-        hideSwipeButtons();
-        const clone = structuredClone(chat[this_edit_mes_id]);
-        clone.send_date = Date.now();
-        const this_edit_mes_element = $(this).closest('.mes');
-        clone.mes = editedMessageText() ?? String(clone.mes ?? '');
-
-        clone.mes = clone.mes.trim();
-
-        const targetId = Number(this_edit_mes_id) + 1;
-        chat.splice(targetId, 0, clone);
-        const newMessageElement = updateMessageElement(clone);
-        this_edit_mes_element.after(newMessageElement);
-
-        updateViewMessageIds();
-        await chatOpGraft(targetId).catch(error =>
-            console.error('.mes_edit_copy: chatOpGraft failed:', error));
-        showSwipeButtons();
-    });
-
-    $(document).on('click', '.mes_edit_delete', async function () {
-        const message = chat[this_edit_mes_id];
-        const place = siblingsOf(message);
-        const canDeleteSwipe = confirmsDelete() && !message.is_user && place.count > 1 && this_edit_mes_id === chat.length - 1;
-        await deleteMessage(Number(this_edit_mes_id), canDeleteSwipe ? place.index : undefined, confirmsDelete());
-    });
-
-    $(document).on('click', '.mes_edit_done', async function () {
-        await messageEditDone($(this));
-    });
-
-    //Select chat
-
     //**************************CHARACTER IMPORT EXPORT*************************//
 
     $('#character_import_file').on('change', async function (e) {
@@ -7836,10 +2917,6 @@ jQuery(async function () {
         // Clear the file input value to allow re-uploading the same file
         e.target.value = '';
     });
-    $(document).on('click', '.mes_stop', function () {
-        stopGeneration();
-    });
-
     $(document).on('click', '.drawer-opener', doDrawerOpenClick);
 
     $('.drawer-toggle').on('click', doNavbarIconClick);
@@ -7901,102 +2978,6 @@ jQuery(async function () {
         const drawerId = drawerContent.attr('id');
         resetMovableStyles(drawerId);
     });
-
-    $(document).on('click', '.mes .avatar', async function () {
-        const messageElement = $(this).closest('.mes');
-        const thumbURL = $(this).children('img').attr('src');
-        const charsPath = '/characters/';
-        const message = chat[Number(messageElement.attr('mesid'))];
-        const avatarKey = messageElement.attr('is_user') == 'true'
-            ? (message?.persona ?? user_avatar)
-            : (message?.original_avatar ?? (messageElement.attr('is_system') == 'true' ? '' : getCurrentCharacter()?.avatar ?? ''));
-        const targetAvatarImg = avatarKey ? encodeURIComponent(avatarKey) : thumbURL;
-        const charname = characterBasename(targetAvatarImg);
-        let isValidCharacter = false;
-        if (messageElement.attr('is_system') == 'true') {
-            const avatarKey = decodeURIComponent(targetAvatarImg);
-            isValidCharacter = charactersStore.has(avatarKey);
-            if (!isValidCharacter) {
-                const { checkCharactersExistOrNull } = await import('./scripts/character-existence-check.js');
-                isValidCharacter = (await checkCharactersExistOrNull([avatarKey]))?.[avatarKey] === true;
-            }
-        }
-
-        $('.zoomed_avatar').each(function () {
-            const currentForChar = $(this).attr('forChar');
-            if (currentForChar !== charname && typeof currentForChar !== 'undefined') {
-                $(this).remove();
-            }
-        });
-
-        const avatarSrc = (isDataURL(thumbURL) || /^\/?img\/(?:.+)/.test(thumbURL)) ? thumbURL : charsPath + targetAvatarImg;
-        if ($(`.zoomed_avatar[forChar="${charname}"]`).length) {
-            console.debug('removing container as it already existed');
-            $(`.zoomed_avatar[forChar="${charname}"]`).fadeOut(animation_duration, () => {
-                $(`.zoomed_avatar[forChar="${charname}"]`).remove();
-            });
-        } else {
-            console.debug('making new container from template');
-            const template = $('#zoomed_avatar_template').html();
-            const newElement = $(template);
-            newElement.attr('forChar', charname);
-            newElement.attr('id', `zoomFor_${charname}`);
-            newElement.addClass('draggable');
-            newElement.find('.drag-grabber').attr('id', `zoomFor_${charname}header`);
-
-            document.body.append(newElement[0]);
-            newElement.fadeIn(animation_duration);
-            const zoomedAvatarImgElement = $(`.zoomed_avatar[forChar="${charname}"] img`);
-            if (messageElement.attr('is_user') == 'true' || (messageElement.attr('is_system') == 'true' && !isValidCharacter)) {
-                //handle user and system avatars
-                zoomedAvatarImgElement.attr('src', thumbURL);
-                zoomedAvatarImgElement.attr('data-izoomify-url', thumbURL);
-            } else if (messageElement.attr('is_user') == 'false') { //handle char avatars
-                zoomedAvatarImgElement.attr('src', avatarSrc);
-                zoomedAvatarImgElement.attr('data-izoomify-url', avatarSrc);
-            }
-            $(`.zoomed_avatar[forChar="${charname}"]`).css('display', 'flex');
-            dragElement(newElement);
-
-            $('.zoomed_avatar_container').izoomify();
-
-            $('.zoomed_avatar, .zoomed_avatar .dragClose').on('click touchend', (e) => {
-                if (e.target.closest('.dragClose')) {
-                    $(`.zoomed_avatar[forChar="${charname}"]`).fadeOut(animation_duration, () => {
-                        $(`.zoomed_avatar[forChar="${charname}"]`).remove();
-                    });
-                }
-            });
-
-            zoomedAvatarImgElement.on('dragstart', (e) => {
-                console.log('saw drag on avatar!');
-                e.preventDefault();
-                return false;
-            });
-        }
-    });
-
-    $(document).on('click', '.zoomed_avatar', function (e) {
-        if (e.target.closest('.panelControlBar')) {
-            return;
-        }
-        const image = this.querySelector('.zoomed_avatar_img');
-        const url = image?.getAttribute('src');
-        if (!url) {
-            return;
-        }
-        showMediaLightbox(url, image.alt || '');
-    });
-
-
-    $(window).on('beforeunload', () => {
-        cancelTtsPlay();
-        if (streamingProcessor) {
-            console.log('Page reloaded. Aborting streaming...');
-            streamingProcessor.onStopStreaming();
-        }
-    });
-
 
     var isManualInput = false;
     var valueBeforeManualInput;
@@ -8089,21 +3070,8 @@ jQuery(async function () {
     initWidgetPopovers();
 
 
-    $(document).on('click', '#show_more_messages', async function (event) {
-        event.stopPropagation();
-        event.preventDefault();
-        await showMoreMessages();
-    });
-
     // Added here to prevent execution before script.js is loaded and get rid of quirky timeouts
     await firstLoadInit();
-
-    window.addEventListener('beforeunload', (e) => {
-        if (this_edit_mes_id >= 0) {
-            e.preventDefault();
-            e.returnValue = true;
-        }
-    });
 });
 
 /**

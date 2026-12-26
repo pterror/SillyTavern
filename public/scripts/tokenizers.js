@@ -10,7 +10,6 @@ import { textgen_types, textgenerationwebui_settings as textgen_settings, getTex
 import { horde_settings } from './horde.js';
 import { showTokenizerWarnings } from './tokenizer-notices.js';
 import { getRequestHeaders } from './request-headers.js';
-import { currentChatOwner, takeMessageCounts } from './chat-store.js';
 import { countUnder, shownTexts, takeTextCounts } from './text-counts.js';
 import { TOKENIZER_CHOICES } from './tokenizer-choices.js';
 import { OFFICIAL_TOKENIZER_IDS } from './official-tokenizers.js';
@@ -276,13 +275,6 @@ function getRememberedTokenizer() {
     return null;
 }
 
-/**
- * @returns {CurrentTokenizer|null}
- */
-export function getRememberedTokenizerDescription() {
-    return getRememberedTokenizer();
-}
-
 const ROUTES_WITH_NOTICES = new Set(['count', 'encode', 'trim']);
 
 /**
@@ -362,7 +354,7 @@ let refreshedKey = null;
 
 /**
  * Asks the server for the tokenizer the current settings select. If its `counts_key` differs from `refreshedKey`, the
- * response carries recounts of everything displayed (chat messages, `shownTexts()` including drafts), and
+ * response carries recounts of `shownTexts()`, and
  * `countUnder` hides counts from the previous tokenizer.
  */
 async function refreshCurrentTokenizer() {
@@ -371,10 +363,8 @@ async function refreshCurrentTokenizer() {
         return;
     }
     const stateKey = JSON.stringify(state);
-    const owner = currentChatOwner();
     const data = await postCurrent('tokenizer', {
         state,
-        ...(owner ? { displayed_chat: owner } : {}),
         shown_texts: shownTexts(),
         counts_key: refreshedKey,
     }, true, getRequestHeaders());
@@ -382,7 +372,6 @@ async function refreshCurrentTokenizer() {
     rememberTokenizer(stateKey, data?.tokenizer);
     if (typeof data?.counts_key === 'string') countUnder(data.counts_key);
     if (data?.text_counts) takeTextCounts({ ...data.text_counts, tokenizer: data.tokenizer });
-    takeMessageCounts(data?.message_counts);
 }
 
 const refreshCurrentTokenizerDebounced = debounce(() => refreshCurrentTokenizer());
@@ -671,21 +660,6 @@ export function decodeTextTokens(tokenizerType, ids) {
         endpointUrl += `?model=${getTokenizerModel()}`;
     }
     return decodeTextTokensFromServer(endpointUrl, ids);
-}
-
-/**
- * @param {number[]} ids
- * @param {string} [api]
- * @returns {({ text: string, chunks: string[] })}
- */
-export function decodeCurrentTokens(ids, api = main_api) {
-    const state = getTokenizerState(api);
-    if (!state) {
-        return { text: '', chunks: [] };
-    }
-    const data = postCurrent('decode', { state, ids }, false);
-    rememberTokenizer(JSON.stringify(state), data?.tokenizer);
-    return { text: typeof data?.text === 'string' ? data.text : '', chunks: Array.isArray(data?.chunks) ? data.chunks : [] };
 }
 
 /**

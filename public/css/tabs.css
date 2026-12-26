@@ -1,8 +1,8 @@
 /* Tab layout (@st/tabs/page Layout), rendered into #tab_strip in #sheld: the root strip (the kit's Tabs) over a layout
    tab's grid (.layout-grid) or a content tab's body (.layout-root). Each group is the kit's Tabs over the active tab's
    body (.layout-body, the tab panel's content): the launcher for an
-   empty tab or no tab, or the page of a page or chat tab (.page-tab). #chat_tab, the old chat, stays hidden; #home_tab
-   and #page_tabs are unused. */
+   empty tab or no tab, or the page of a page or chat tab (.page-tab). #home_tab and
+   #page_tabs are unused. */
 
 /* The kit's Tabs set the kit's font size; the bodies under them (`slotOf`, data-host) keep the app's. */
 #tab_strip [data-host] {
@@ -27,20 +27,8 @@
 .layout-launcher,
 .layout-handle,
 .layout-collapsed,
-.page-tab,
-#chat_tab {
+.page-tab {
     pointer-events: auto;
-}
-
-#chat_tab {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    flex-grow: 1;
-    min-height: 0;
-    width: var(--sheldWidth);
-    max-width: 100%;
-    margin-inline: auto;
 }
 
 #tab_strip {
@@ -144,10 +132,6 @@
     min-height: 0;
     overflow-y: auto;
     background-color: var(--SmartThemeChatTintColor);
-}
-
-#chat_tab[hidden] {
-    display: none;
 }
 
 .page-tab {

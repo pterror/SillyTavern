@@ -198,21 +198,6 @@ export function editPosition(event, rendered) {
 }
 
 /**
- * The DOM selection in rendered as source positions, used as the initial editor selection.
- * @param {Element} rendered the reader element
- * @returns {{ from: number, to: number } | undefined} undefined unless both ends are inside rendered
- */
-export function readerSelection(rendered) {
-    const selection = window.getSelection();
-    if (!selection || selection.rangeCount === 0 || !selection.anchorNode || !selection.focusNode) return undefined;
-    if (!rendered.contains(selection.anchorNode) || !rendered.contains(selection.focusNode)) return undefined;
-    const anchor = sourcePositionAt(selection.anchorNode, selection.anchorOffset);
-    const focus = sourcePositionAt(selection.focusNode, selection.focusOffset);
-    if (anchor === undefined || focus === undefined) return undefined;
-    return { from: Math.min(anchor, focus), to: Math.max(anchor, focus) };
-}
-
-/**
  * @typedef {object} ContainerSurface
  * @property {TextSetup} setup the setup reader was created with
  * @property {Reader} reader

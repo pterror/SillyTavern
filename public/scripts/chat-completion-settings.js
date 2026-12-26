@@ -1,6 +1,5 @@
 import {
     generateRaw,
-    is_send_press,
     saveSettingsDebounced,
 } from '../script.js';
 import { event_types, eventSource } from './events.js';
@@ -17,7 +16,6 @@ import {
 } from './utils.js';
 import { callGenericPopup, Popup, POPUP_TYPE } from './popup.js';
 import { t } from './i18n.js';
-import { ToolManager } from './tool-calling.js';
 import { main_api } from './generation-params.js';
 import { SERVER_OWNED, newUi, newUiStarted } from './new-ui-page.js';
 import { strictContainer } from './strict-settings.js';
@@ -32,15 +30,10 @@ import {
     settingsToUpdate,
 } from './chat-completion-defaults.js';
 
-export {
-    chat_completion_sources,
-    custom_prompt_post_processing_types,
-    oai_settings,
-    loadOpenAISettings,
-};
+export { chat_completion_sources, oai_settings, loadOpenAISettings };
 
 
-export let model_list = [];
+let model_list = [];
 
 
 const oai_settings = strictContainer('oai_settings', structuredClone(default_settings));
@@ -332,7 +325,6 @@ export async function chatCompletionFromServer(values) {
         showControlOf(key);
     }
     if ('logit_bias' in values) showBiasPresets();
-    if ('tool_call_recurse_limit' in values) ToolManager.RECURSE_LIMIT = oai_settings.tool_call_recurse_limit;
     await eventSource.emit(event_types.OAI_PRESET_CHANGED_AFTER, { keys: Object.keys(values) });
 }
 
@@ -352,8 +344,6 @@ function loadOpenAISettings(settings) {
     }
 
     showBiasPresets();
-
-    ToolManager.RECURSE_LIMIT = oai_settings.tool_call_recurse_limit;
 }
 
 /**
@@ -543,13 +533,8 @@ async function onLogitBiasPresetDeleteClick() {
 }
 
 export async function testApiConnection() {
-    if (is_send_press) {
-        toastr.info(t`Please wait for the previous request to complete.`);
-        return;
-    }
-
     try {
-        const reply = await generateRaw({ prompt: 'Hi' });
+        const reply = await generateRaw('Hi');
         console.log(reply);
         toastr.success(t`API connection successful!`);
     } catch (err) {
@@ -768,10 +753,84 @@ function isAudioInliningSupported() {
     }
 }
 
+/**
+ * @returns {boolean}
+ */
+function isToolCallingSupported() {
+    const model = getChatCompletionModel();
+
+    if (main_api !== 'openai' || !oai_settings.function_calling) {
+        return false;
+    }
+
+    if ([chat_completion_sources.OPENAI, chat_completion_sources.AZURE_OPENAI].includes(oai_settings.chat_completion_source)
+        && (/^gpt-(?:6-astra|6\.1-(?:sol|terra))/.test(model) || (/^gpt-6-(sol|luna)/.test(model) && !['min', 'off'].includes(oai_settings.reasoning_effort)))) {
+        return false;
+    }
+
+    // Post-processing will forcefully remove past tool calls from the prompt, making them useless
+    const { NONE, MERGE_TOOLS, SEMI_TOOLS, STRICT_TOOLS } = custom_prompt_post_processing_types;
+    const allowedPromptPostProcessing = [NONE, MERGE_TOOLS, SEMI_TOOLS, STRICT_TOOLS];
+    if (!allowedPromptPostProcessing.includes(oai_settings.custom_prompt_post_processing)) {
+        return false;
+    }
+
+    const currentModel = Array.isArray(model_list) ? model_list.find(m => m.id === model) : null;
+    if (currentModel) {
+        switch (oai_settings.chat_completion_source) {
+            case chat_completion_sources.POLLINATIONS:
+                return currentModel.tools;
+            case chat_completion_sources.FIREWORKS:
+                return currentModel.supports_tools;
+            case chat_completion_sources.OPENROUTER:
+                return currentModel.supported_parameters?.includes('tools');
+            case chat_completion_sources.MISTRALAI:
+                return currentModel.capabilities?.function_calling;
+            case chat_completion_sources.AIMLAPI:
+                return currentModel.features?.includes('openai/chat-completion.function');
+            case chat_completion_sources.CHUTES:
+                return currentModel.supported_features?.includes('tools');
+            case chat_completion_sources.ELECTRONHUB:
+                return currentModel.metadata?.function_call;
+            case chat_completion_sources.WORKERS_AI:
+                return Array.isArray(currentModel.properties) && currentModel.properties.some(p => p.property_id === 'function_calling' && p.value === 'true');
+        }
+    }
+
+    const supportedSources = [
+        chat_completion_sources.OPENAI,
+        chat_completion_sources.CUSTOM,
+        chat_completion_sources.MISTRALAI,
+        chat_completion_sources.CLAUDE,
+        chat_completion_sources.OPENROUTER,
+        chat_completion_sources.AIMLAPI,
+        chat_completion_sources.GROQ,
+        chat_completion_sources.COHERE,
+        chat_completion_sources.DEEPSEEK,
+        chat_completion_sources.MAKERSUITE,
+        chat_completion_sources.VERTEXAI,
+        chat_completion_sources.AI21,
+        chat_completion_sources.XAI,
+        chat_completion_sources.POLLINATIONS,
+        chat_completion_sources.MOONSHOT,
+        chat_completion_sources.FIREWORKS,
+        chat_completion_sources.COMETAPI,
+        chat_completion_sources.CHUTES,
+        chat_completion_sources.ELECTRONHUB,
+        chat_completion_sources.AZURE_OPENAI,
+        chat_completion_sources.ZAI,
+        chat_completion_sources.SILICONFLOW,
+        chat_completion_sources.NANOGPT,
+        chat_completion_sources.WORKERS_AI,
+        chat_completion_sources.MINIMAX,
+    ];
+    return supportedSources.includes(oai_settings.chat_completion_source);
+}
+
 function updateFeatureSupportFlags() {
     if (!newUiStarted()) return;
     newUi().settings.setSupport({
-        functionCalling: ToolManager.isToolCallingSupported(),
+        functionCalling: isToolCallingSupported(),
         image: isImageInliningSupported(),
         video: isVideoInliningSupported(),
         audio: isAudioInliningSupported(),
@@ -790,7 +849,6 @@ export function bindChatCompletionSettings(settings) {
         calculateChutesCost();
     });
     settings.watch(paths('enable_web_search'), () => calculateOpenRouterCost());
-    settings.watch(paths('tool_call_recurse_limit'), () => { ToolManager.RECURSE_LIMIT = oai_settings.tool_call_recurse_limit; });
     settings.watch(paths('media_inlining', 'function_calling', 'custom_prompt_post_processing'), () => updateFeatureSupportFlags());
     settings.watch(paths('chat_completion_source'), () => {
         model_list = [];
@@ -805,7 +863,6 @@ export function bindChatCompletionSettings(settings) {
         eventSource.emit(event_types.CHATCOMPLETION_MODEL_CHANGED, getChatCompletionModel());
     });
     newUi().presets.watch(() => showBiasPresets());
-    ToolManager.RECURSE_LIMIT = oai_settings.tool_call_recurse_limit;
     updateFeatureSupportFlags();
 }
 

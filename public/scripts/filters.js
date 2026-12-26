@@ -1,4 +1,4 @@
-import { fuzzySearchCharacters, fuzzySearchGroups, fuzzySearchTags, power_user } from './power-user.js';
+import { fuzzySearchCharacters, fuzzySearchTags, power_user } from './power-user.js';
 import { isTagAssignedToKey } from './tags.js';
 import { includesIgnoreCaseAndAccents } from './utils.js';
 import { normalizeFav } from './hash-utils.js';
@@ -54,12 +54,11 @@ export function isFilterState(a, b) {
 
 /**
  * The fuzzy search categories
- * @type {{ characters: string, tags: string, groups: string }}
+ * @type {{ characters: string, tags: string }}
  */
 export const fuzzySearchCategories = Object.freeze({
     characters: 'characters',
     tags: 'tags',
-    groups: 'groups',
 });
 
 
@@ -95,7 +94,6 @@ export class FilterHelper {
         this.fuzzySearchCaches = {
             [fuzzySearchCategories.characters]: { resultMap: new Map() },
             [fuzzySearchCategories.tags]: { resultMap: new Map() },
-            [fuzzySearchCategories.groups]: { resultMap: new Map() },
         };
     }
 
@@ -245,9 +243,7 @@ export class FilterHelper {
             this.cacheScores(FILTER_TYPES.SEARCH, new Map(fuzzySearchTagsResult.map(i => [`tag.${i.item.id}`, i.score])));
 
             const fuzzySearchCharactersResults = fuzzySearchCharacters(searchValue, this.fuzzySearchCaches);
-            const fuzzySearchGroupsResults = fuzzySearchGroups(searchValue, this.fuzzySearchCaches);
             this.cacheScores(FILTER_TYPES.SEARCH, new Map(fuzzySearchCharactersResults.map(i => [`character.${i.item.id}`, i.score])));
-            this.cacheScores(FILTER_TYPES.SEARCH, new Map(fuzzySearchGroupsResults.map(i => [`group.${i.item.id}`, i.score])));
         }
 
         const _this = this;

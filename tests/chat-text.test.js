@@ -30,10 +30,6 @@ let surface;
 let policy;
 /** @type {typeof import('../public/scripts/chat-text/macros.js')} */
 let macros;
-/** @type {typeof import('../public/scripts/chat-text/lore-marks.js')} */
-let lore;
-/** @type {typeof import('../public/scripts/hash-utils.js')} */
-let hashes;
 /** @type {typeof import('../public/scripts/text-authorship.js')} */
 let textAuthorship;
 
@@ -41,8 +37,6 @@ beforeAll(async () => {
     surface = await import('../public/scripts/chat-text/surface.js');
     policy = await import('../public/scripts/chat-text/policy.js');
     macros = await import('../public/scripts/chat-text/macros.js');
-    lore = await import('../public/scripts/chat-text/lore-marks.js');
-    hashes = await import('../public/scripts/hash-utils.js');
     textAuthorship = await import('../public/scripts/text-authorship.js');
 });
 
@@ -284,50 +278,7 @@ describe('renderedText', () => {
     });
 });
 
-describe('loreMarkRanges and overlays', () => {
-    test('marks activation key spans; none when the text hash differs', () => {
-        const text = 'She lit the *old lantern* by the harbour.';
-        const at = (/** @type {string} */ word) => [text.indexOf(word), text.indexOf(word) + word.length];
-        const of = hashes.getStringHash(text);
-        const reply = {
-            node_id: 'r',
-            extra: {
-                activations: {
-                    entries: [
-                        { keys: [{ in: [{ node: 'm', of, spans: [at('old lantern')] }] }] },
-                        { keys: [{ in: [{ node: 'm', of, spans: [at('lantern'), at('harbour')] }] }] },
-                    ],
-                },
-            },
-        };
-        const marks = lore.loreMarksOf([reply], 'r');
-        const ranges = lore.loreMarkRanges(marks, 'm', text);
-        const element = surface.renderedText(text, { ...setup(), overlays: () => [overlayOf(ranges)] });
-        expect([...element.querySelectorAll('.lore-mark')].map(mark => [mark.textContent, mark.getAttribute('data-lore')])).toEqual([
-            ['old ', '0'],
-            ['lantern', '0 1'],
-            ['harbour', '1'],
-        ]);
-        expect(element.querySelector('em')?.textContent).toBe('old lantern');
-        expect(lore.loreMarkRanges(marks, 'm', `${text} more`)).toEqual([]);
-    });
-
-    test('marks earlier replies\' spans with trigger-mark-earlier', () => {
-        const text = 'The lantern by the harbour.';
-        const at = (/** @type {string} */ word) => [text.indexOf(word), text.indexOf(word) + word.length];
-        const of = hashes.getStringHash(text);
-        const replyOf = (/** @type {string} */ node_id, /** @type {number[][]} */ spans) => ({
-            node_id,
-            extra: { activations: { entries: [{ keys: [{ in: [{ node: 'm', of, spans }] }] }] } },
-        });
-        const marks = lore.loreMarksOf([replyOf('a', [at('lantern'), at('harbour')]), replyOf('b', [at('harbour')])], 'b');
-        expect(lore.loreMarkRanges(marks, 'm', text).map(range => [text.slice(range.from, range.to), range.class, range.attributes?.['data-lore-reply']])).toEqual([
-            ['lantern', 'lore-mark trigger-mark trigger-mark-earlier', 'a'],
-            ['harbour', 'lore-mark trigger-mark', 'b'],
-        ]);
-        expect(lore.loreMarkRanges(marks, 'other', text)).toEqual([]);
-    });
-
+describe('overlays', () => {
     test('an overlay range spans across elements', () => {
         const element = surface.renderedText('a **bold** word', { ...setup(), overlays: () => [overlayOf([{ from: 4, to: 13, class: 'match' }])] });
         expect(element.innerHTML).toBe('<p>a <strong><span class="match">bold</span></strong><span class="match"> wo</span>rd</p>');

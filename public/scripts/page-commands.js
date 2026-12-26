@@ -18,18 +18,10 @@ function topPanelCloser() {
     if ($('#dialogue_popup').is(':visible')) {
         return $('#dialogue_popup_cancel').is(':visible') ? click('#dialogue_popup_cancel') : click('#dialogue_popup_ok');
     }
-    if ($('#select_chat_popup').is(':visible')) return click('#select_chat_cross');
-    if ($('#dialogue_del_mes_cancel').is(':visible')) return click('#dialogue_del_mes_cancel');
     const drawers = $('.drawer-content:visible')
         .not('#left-nav-panel')
-        .not('#floatingPrompt')
-        .not('#cfgConfig')
-        .not('#logprobsViewer')
         .not('#movingDivs > div');
     if (drawers.length) return () => void drawers.parent().find('.drawer-icon').trigger('click');
-    if ($('#logprobsViewer').is(':visible')) return click('#logprobsViewerClose');
-    if ($('#cfgConfig').is(':visible')) return click('#CFGClose');
-    if ($('#floatingPrompt').is(':visible')) return click('#ANClose');
     const moving = $('#movingDivs > div').toArray().reverse().find(div => $(div).is(':visible'));
     if (moving) return () => void $(moving).find('.floating_panel_close, .dragClose').trigger('click');
     if ($('#left-nav-panel').is(':visible')) return click('#leftNavDrawerIcon');
@@ -200,7 +192,10 @@ export function registerPageCommands(actions) {
             label: t`Help`,
             category: t`General`,
             icon: 'fa-circle-question',
-            run: () => void $('#option_help').trigger('click'),
+            async run() {
+                const error = await newUi().help.open('');
+                if (error !== null) toastr.warning(error);
+            },
         },
     ]);
     commands.register(connectionCommands(actions));

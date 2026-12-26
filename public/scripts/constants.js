@@ -71,15 +71,6 @@ export const MEDIA_SOURCE = {
 
 /**
  * @readonly
- * @enum {string}
- */
-export const MEDIA_DISPLAY = {
-    LIST: 'list',
-    GALLERY: 'gallery',
-};
-
-/**
- * @readonly
  */
 export const MEDIA_TYPE = {
     getFromMime: (/** @type {string} */ mimeType) => {
@@ -97,37 +88,6 @@ export const MEDIA_TYPE = {
     IMAGE: 'image',
     VIDEO: 'video',
     AUDIO: 'audio',
-};
-
-/**
- * @readonly
- * @enum {string}
- */
-export const SWIPE_DIRECTION = {
-    LEFT: 'left',
-    RIGHT: 'right',
-};
-
-/**
- * @readonly
- * @enum {string}
- */
-export const SWIPE_SOURCE = {
-    DELETE: 'delete',
-    KEYBOARD: 'keyboard',
-    BACK: 'back',
-    AUTO_SWIPE: 'auto_swipe',
-    SWIPE_PICKER: 'swipe_picker',
-};
-
-/**
- * @readonly
- * @enum {string}
- */
-export const SWIPE_STATE = {
-    NONE: 'none',
-    SWIPING: 'swiping',
-    EDITING: 'editing',
 };
 
 /** Sent as a card field's value to /api/characters/merge-attributes to delete the field. */

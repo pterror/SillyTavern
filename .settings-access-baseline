@@ -1,3 +1,5 @@
+unread	active_character
+unread	active_group
 unread	background/animated_thumbnails
 unread	background/fitting
 unread	background/sort_order
@@ -82,5 +84,6 @@ unread	world_info/match_whole_words
 unread	world_info/max_recursion_steps
 unread	world_info/min_activations
 unread	world_info/min_activations_depth_max
+unread	world_info/overflow_alert
 unread	world_info/recursive
 unread	world_info/use_group_scoring
