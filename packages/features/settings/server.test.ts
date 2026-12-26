@@ -28,7 +28,6 @@ const held = (settings: Record<string, unknown>): HeldSettings => ({
     templates: { instruct: {}, context: {}, sysprompt: {}, reasoning: {} },
     apis: { nai_settings: {}, kai_settings: {} },
     completions: { oai_settings: {}, textgenerationwebui_settings: {} },
-    theme: {},
     hashes: {},
 });
 const unswitchable: Pick<Ports, 'switchPreset' | 'held' | 'places' | 'covered' | 'statements' | 'editStatements'> = {

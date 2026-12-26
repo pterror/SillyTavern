@@ -1,7 +1,6 @@
 import { SERVER_URLS, connectionIdOf } from '../public/scripts/connection-settings.js';
 import { DEFAULT_REASONING_SETTINGS } from '../public/scripts/reasoning-defaults.js';
 import { getAtPath, hashSettingsKeys, seedKeyHashes } from '../public/scripts/hash-utils.js';
-import { THEME_FIELDS } from '../public/scripts/theme-fields.js';
 import { pageSettings } from './settings-hash.js';
 import { CONNECTION_URL } from '../public/scripts/settings.js';
 
@@ -62,7 +61,6 @@ export function heldOf(settings) {
         .filter(([key]) => connectionAt(`${object}.${key}`) === undefined && `${object}.${key}` !== SERVER_URLS)
         .map(([key, value]) => [key, structuredClone(value)]));
     const completions = /** @type {import('@st/settings/protocol').HeldSettings['completions']} */ (Object.fromEntries(COMPLETIONS.map(object => [object, notConnection(object)])));
-    const theme = Object.fromEntries(THEME_FIELDS.map(field => [field, structuredClone(settings.power_user?.[field])]));
     // Hash what a page save is checked against: exclude what the page doesn't save (field-owned settings such as
     // KoboldAI streaming) so a whole-object save isn't refused as a concurrent change.
     const page = pageSettings(settings);
@@ -72,7 +70,6 @@ export function heldOf(settings) {
     for (const kind of TEMPLATE_KINDS) seedKeyHashes(hashes, page.power_user?.[kind], `power_user.${kind}`);
     for (const object of APIS) seedKeyHashes(hashes, page[object], object);
     for (const [object, values] of Object.entries(completions)) for (const key of Object.keys(values)) seedKeyHashes(hashes, page[object]?.[key], `${object}.${key}`);
-    for (const field of THEME_FIELDS) seedKeyHashes(hashes, page.power_user?.[field], `power_user.${field}`);
     // A save of a whole completion object (`textgenerationwebui_settings`) is checked against its own hash, which a
     // change to one of its keys also changes; `settingsHashesStored` takes these along with the keys. Only for the
     // completion objects, which `connection` and `completions` hold whole, so a page that took the changed keys holds
@@ -85,5 +82,5 @@ export function heldOf(settings) {
             if (!(ancestor in hashes)) Object.assign(hashes, hashSettingsKeys(page, [ancestor]));
         }
     }
-    return { connection, templates, apis, completions, theme, hashes };
+    return { connection, templates, apis, completions, hashes };
 }

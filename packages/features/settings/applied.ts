@@ -13,6 +13,8 @@ export type AppliedSettings = {
     'theme/reduced_motion': boolean;
     'theme/clip_behind_overlays': boolean;
     'theme/toastr_position': string;
+    'theme/drawer_bar_position': 'top' | 'bottom' | 'left' | 'right';
+    'theme/drawer_bar_position_mobile': 'top' | 'bottom';
     forbid_external_media: boolean;
     external_media_allowed_overrides: readonly string[];
     external_media_forbidden_overrides: readonly string[];
@@ -33,6 +35,8 @@ const NAMES: Readonly<Record<AppliedName, true>> = {
     'theme/reduced_motion': true,
     'theme/clip_behind_overlays': true,
     'theme/toastr_position': true,
+    'theme/drawer_bar_position': true,
+    'theme/drawer_bar_position_mobile': true,
     forbid_external_media: true,
     external_media_allowed_overrides: true,
     external_media_forbidden_overrides: true,

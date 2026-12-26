@@ -8,6 +8,7 @@
         "./model-limits": "./model-limits.ts",
         "./prompt-layout": "./prompt-layout.ts",
         "./applied": "./applied.ts",
+        "./macro-colors": "./macro-colors.ts",
         "./tokens": "./tokens.ts",
         "./drawer": "./drawer/index.ts",
         "./page": "./page/index.ts"

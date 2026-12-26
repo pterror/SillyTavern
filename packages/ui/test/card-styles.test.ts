@@ -13,16 +13,17 @@ test('the app is styled by who is present in the tab, also when the view changes
     const stop = mountCardStyles(
         document,
         () => client,
-        (avatar, notes) => `/* ${avatar} ${notes} */`,
+        (notes, mediaAllowed) => `/* ${notes} ${mediaAllowed} */`,
+        () => ({ mediaAllowed: ([avatar]) => avatar === 'a.png', autoplay: () => false, fadesIn: () => false }),
     );
     flush();
     const style = [...document.head.querySelectorAll('style')].at(-1)!;
-    expect(style.textContent).toBe('/* a.png one */');
+    expect(style.textContent).toBe('/* one true */');
     setView((now) => {
         now.value!.cards = [{ avatar: 'b.png', notes: 'two' }];
     });
     flush();
-    expect(style.textContent).toBe('/* b.png two */');
+    expect(style.textContent).toBe('/* two false */');
     setView((now) => {
         now.value!.cards = [];
     });

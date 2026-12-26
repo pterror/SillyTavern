@@ -16,6 +16,7 @@
         "./connection": "./src/connection.ts",
         "./context": "./src/context.ts",
         "./connection-notices": "./src/connection-notices.ts",
+        "./cut-behind": "./src/layers/cut-behind.ts",
         "./device": "./src/device.ts",
         "./device-storage": "./src/device-storage.ts",
         "./dialog": "./src/layers/dialog.tsx",

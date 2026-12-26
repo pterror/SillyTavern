@@ -18,13 +18,12 @@ import { MESSAGE_TEXT, REASONING_TEXT, editPosition, renderedText, textReader } 
  * @typedef {object} MessageDrawingOptions
  * @property {() => { markdown_escape_strings?: unknown, encode_tags?: unknown, reasoning?: { prefix?: string, suffix?: string } }} settings
  * @property {(text: string) => string} substituteNames expands name macros in settings strings
- * @property {(present: readonly string[]) => boolean} mediaAllowed whether external media may load with these avatars present
- * @property {() => boolean} autoplay
- * @property {() => boolean} streamFadesIn whether what is added to a reply being written fades in
  * @property {(error: unknown) => void} failed called when the editor couldn't be loaded
  * @property {import('/ui/entry.js').NewUi['names']['inline']} inlineName
  * @property {import('../macro-pill.js').Translate} t
  */
+
+/** @typedef {Parameters<import('/ui/entry.js').StartOptions['userText']>[2]} TextShowing */
 
 /**
  * Values of name macros in a text, and who they stand for; null when they couldn't be had.
@@ -44,7 +43,7 @@ export function messageVoiceOf(voice) {
 }
 
 /** @param {MessageDrawingOptions} options */
-export function messageDrawing({ settings, substituteNames, mediaAllowed, autoplay, streamFadesIn, failed, inlineName, t }) {
+export function messageDrawing({ settings, substituteNames, failed, inlineName, t }) {
     /** @returns {TextSetup['grammar']} */
     const grammarNow = () => {
         const { markdown_escape_strings: escapes, encode_tags: encodeTags, reasoning } = settings();
@@ -66,9 +65,10 @@ export function messageDrawing({ settings, substituteNames, mediaAllowed, autopl
     /**
      * `<style>` in a message styles every message of its chat drawn, and nothing else.
      * @param {MessageVoice} voice
+     * @param {TextShowing} showing
      * @param {boolean} canAsk
      */
-    const scopeOf = ({ chat, present, outside }, canAsk) => {
+    const scopeOf = ({ chat, present, outside }, { mediaAllowed, autoplay }, canAsk) => {
         const scopeClass = `chat-styles-${chat.replace(/[^\w-]/g, '')}`;
         return {
             scopeClass,
@@ -93,12 +93,13 @@ export function messageDrawing({ settings, substituteNames, mediaAllowed, autopl
 
     /**
      * @param {MessageVoice} voice
+     * @param {TextShowing} showing
      * @param {() => import('@pterror/interact-text/viewer').Overlay[]} [overlays] left out for an editor
      * @param {ReturnType<typeof valuesOf>} [values]
      * @returns {TextSetup}
      */
-    const setupOf = (voice, overlays, values = valuesOf(voice)) => {
-        const { html, scopeClass } = scopeOf(voice, overlays !== undefined);
+    const setupOf = (voice, showing, overlays, values = valuesOf(voice)) => {
+        const { html, scopeClass } = scopeOf(voice, showing, overlays !== undefined);
         const now = () => {
             const grammar = grammarNow();
             const authorship = authorshipOf(voice);
@@ -147,12 +148,12 @@ export function messageDrawing({ settings, substituteNames, mediaAllowed, autopl
 
     return {
         /**
-         * @param {string} avatar the card's, whose preferences say whether its styles load from other sites
-         * @param {string} notes the card's creator's notes
+         * @param {string} notes a card's creator's notes
+         * @param {boolean} mediaAllowed from other sites
          * @returns {string} what the `<style>` in them says, for the whole app
          */
-        cardStyles(avatar, notes) {
-            const html = chatHtmlPolicy({ mediaAllowed: () => mediaAllowed([avatar]), autoplay: () => false, styleScope: '' });
+        cardStyles(notes, mediaAllowed) {
+            const html = chatHtmlPolicy({ mediaAllowed: () => mediaAllowed, autoplay: () => false, styleScope: '' });
             const now = () => ({ key: '', macrosKey: '', grammar: {}, html, macro: () => null, macroValue: () => undefined, styles: MESSAGE_TEXT, now });
             return [...renderedText(notes, now()).querySelectorAll('style')].map(style => style.textContent).join('\n');
         },
@@ -160,9 +161,10 @@ export function messageDrawing({ settings, substituteNames, mediaAllowed, autopl
         /**
          * @param {HTMLElement} host
          * @param {MessageVoice} voice
+         * @param {TextShowing} showing
          * @returns {import('@st/kit/host').UserTextReader}
          */
-        reader(host, voice) {
+        reader(host, voice, showing) {
             /** @type {readonly import('@st/kit/host').TextMark[]} */
             let marks = [];
             /** @type {Set<() => void>} */
@@ -184,7 +186,7 @@ export function messageDrawing({ settings, substituteNames, mediaAllowed, autopl
             const fade = fadeIn();
             // What is there when the text is first drawn wasn't added to it.
             let isDrawn = false;
-            const drawn = () => textReader(setupOf(voice, () => [entries, marked, fade]), host);
+            const drawn = () => textReader(setupOf(voice, showing, () => [entries, marked, fade]), host);
             let reader = drawn();
             const onAsked = (/** @type {MouseEvent} */ event) => {
                 const button = event.target instanceof Element ? event.target.closest(`button[${OUTSIDE}]`) : null;
@@ -202,7 +204,7 @@ export function messageDrawing({ settings, substituteNames, mediaAllowed, autopl
                 show(text, shown) {
                     const changed = JSON.stringify(shown) !== JSON.stringify(marks);
                     marks = [...shown];
-                    if (isDrawn && voice.streamed && streamFadesIn()) {
+                    if (isDrawn && voice.streamed && showing.fadesIn()) {
                         let same = 0;
                         while (same < source.length && source[same] === text[same]) same++;
                         fade.added(same, text.length);
@@ -225,9 +227,10 @@ export function messageDrawing({ settings, substituteNames, mediaAllowed, autopl
          * @param {import('@st/kit/host').UserTextEditing} editing
          * @param {MessageVoice} voice
          * @param {NameValues} nameValues
+         * @param {TextShowing} showing
          * @returns {import('@st/kit/host').UserTextEditorDrawn}
          */
-        editor(host, { document, label, placeholder, find, at }, voice, nameValues) {
+        editor(host, { document, label, placeholder, find, at }, voice, nameValues, showing) {
             /** @type {import('./editor.js').ChatEditor | null} */
             let made = null;
             let stopped = false;
@@ -245,7 +248,7 @@ export function messageDrawing({ settings, substituteNames, mediaAllowed, autopl
                 if (stopped) return;
                 made = chatEditor({
                     parent: host,
-                    setup: setupOf(voice, undefined, values),
+                    setup: setupOf(voice, showing, undefined, values),
                     macroValue: values.get,
                     macroValues: { requestMacros: ask, refresh: ask, about: values.about, people: values.people },
                     speaker: '',

@@ -1,10 +1,13 @@
-import { DEFAULT_MACRO_COLORS, MACRO_CATEGORY_ORDER, MACRO_COLOR_SCHEMES, macroHues } from './macro-colors.js';
+import { DEFAULT_MACRO_COLORS, MACRO_COLOR_SCHEMES, macroColorsOf, macroHues } from '/ui/entry.js';
 import { macroPill, registeredMacros } from './macro-pill.js';
+
+const MACRO_CATEGORY_ORDER = ['names'];
+
+/** @typedef {ReturnType<typeof macroColorsOf>} MacroColors */
 
 /**
  * @typedef {object} MacroColorsEditorDeps
- * @property {() => import('./macro-colors.js').MacroColors} getColors
- * @property {(colors: import('./macro-colors.js').MacroColors) => void} setColors
+ * @property {{ get: () => unknown, set: (colors: MacroColors) => Promise<void> }} colors
  * @property {(strings: TemplateStringsArray, ...values: any[]) => string} t
  * @property {(content: HTMLElement) => Promise<unknown>} showPopup
  */
@@ -35,7 +38,8 @@ function el(tag, attributes = {}, children = []) {
 
 async function openMacroColorsEditor() {
     if (!deps) return;
-    const { t, getColors, setColors } = deps;
+    const { t, colors: stored } = deps;
+    const getColors = () => structuredClone(macroColorsOf(stored.get()));
     /** @type {Record<string, string>} */
     const schemeLabels = {
         spread: t`Evenly spaced`,
@@ -54,14 +58,14 @@ async function openMacroColorsEditor() {
     const reset = el('button', { type: 'button', class: 'menu_button' }, [t`Reset all`]);
     const list = el('div', { class: 'macro-colors-list' });
 
-    /** @param {(colors: import('./macro-colors.js').MacroColors) => void} change */
+    /** @param {(colors: MacroColors) => void} change */
     const update = (change) => {
         const colors = getColors();
         change(colors);
-        setColors(colors);
+        void stored.set(colors).then(() => requestAnimationFrame(showCurrentColors));
         drawRows();
     };
-    scheme.addEventListener('change', () => update(colors => { colors.scheme = scheme.value; }));
+    scheme.addEventListener('change', () => update(colors => { colors.scheme = /** @type {MacroColors['scheme']} */ (scheme.value); }));
     seed.addEventListener('input', () => update(colors => { colors.seed = Number(seed.value); }));
     chroma.addEventListener('input', () => update(colors => { colors.chroma = Number(chroma.value); }));
     reset.addEventListener('click', () => update(colors => Object.assign(colors, structuredClone({ ...DEFAULT_MACRO_COLORS, overrides: {} }))));

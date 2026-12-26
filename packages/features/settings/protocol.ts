@@ -324,7 +324,6 @@ export type PresentLevel = { level: Level; name: Data | null; on?: boolean };
 // - `templates`: per kind (`power_user.<kind>`; the context template also carries its `power_user` settings).
 // - `apis`: NovelAI and KoboldAI settings.
 // - `completions`: chat and text completion settings.
-// - `theme`: by `power_user` key.
 // - `hashes`: per key; the page's saves are checked against them.
 export type HeldSettings = {
     connection: Record<string, unknown>;
@@ -332,7 +331,6 @@ export type HeldSettings = {
     apis: Record<'nai_settings' | 'kai_settings', Record<string, unknown>>;
     // Excludes the connection's keys.
     completions: Record<'oai_settings' | 'textgenerationwebui_settings', Record<string, unknown>>;
-    theme: Record<string, unknown>;
     hashes: Record<string, number>;
 };
 

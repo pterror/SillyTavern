@@ -21,6 +21,8 @@ export type Kit = {
      * the source.
      */
     readonly userText?: ((host: HTMLElement, voice: Voice | undefined) => UserTextReader) | undefined;
+    /** What `userText` draws by, besides the text: a change of it draws each text again with a new reader. */
+    readonly userTextBy?: (() => unknown) | undefined;
     /** Draws an editor of a shared document into `host`, as chat edits a message; without it, a plain text area. */
     readonly userTextEditor?: ((host: HTMLElement, editing: UserTextEditing) => UserTextEditorDrawn) | undefined;
     /**
