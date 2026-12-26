@@ -11,18 +11,21 @@ What a tab shows (in discussion, December 26; not built):
 - "modulation" (user): what a page shows is an input. It has a value, and a signal can be plugged into it.
 - The tab one is in "*is* a signal" (user), not a rule. Signals chain: tab I'm in → who is speaking → the editor's character.
 - "latch" (user): an input keeps its last value while there is no signal, as when one clicks into the editor itself.
-- A constant is a program too: "the editor's associated character is arguably a program that is a constant" (user). So an
-  input takes a program, never "a value or a signal".
+- A constant is a program too: "the editor's associated character is arguably a program that is a constant" (user);
+  "program as in it's a programming language, they're closer to expressions" (user). So an input takes an expression, of
+  which a constant is the simplest: `Alice`, `latch(here.speaking)`. A program is composed of them.
 - A chat tab's point in the story is an input as well. SillyTavern opens characters into the one tab by default; Ctrl+click
   must not update that tab (user). So the signal is the plain click, not what is selected (Claude).
 - An editor can track one specific tab instead of the tab one is in (user).
 - Preset compositions, or programs, for SillyTavern's default behavior and others; "we should be able to replicate multiple
   apps" (user). The app's own are made the same way as the user's; loading one is a starting point, not a mode.
-- Claude's conclusions: keeping a tab on a thing replaces its program with the constant it puts out now; `actsOnChat`,
-  `target`, `lastChat` and preview tabs are such programs, hard-wired, and go; the default is SillyTavern's: a character
+- Claude's conclusions: keeping a tab on a thing replaces its expression with the constant it gives now; `actsOnChat`,
+  `target`, `lastChat` and preview tabs are such expressions, hard-wired, and go; the default is SillyTavern's: a character
   list, a chat tab taking its clicks, an editor following the tab one is in.
-- Open: how one sees and changes programs; whether they are the same thing as presets; whether what clicks do, which buttons
-  show and how things look take programs too. Claude's proposal: as a direction yes, starting with what tabs show.
+- `latch` and clicks depend on what happened before, so the language has values over time, and what a latch holds is stored
+  (Claude). It should be one language, also for macros, lorebook conditions and trackers later, starting small (Claude).
+- Open: how one sees and changes expressions; whether programs are the same thing as presets; whether what clicks do, which buttons
+  show and how things look take expressions too. Claude's proposal: as a direction yes, starting with what tabs show.
 
 Rejected:
 
