@@ -729,7 +729,7 @@ async function downloadGenericPng(url) {
 
         if (result.ok) {
             const buffer = Buffer.from(await result.arrayBuffer());
-            let fileName = sanitize(result.url.split('?')[0].split('/').reverse()[0]);
+            let fileName = sanitize(new URL(url).pathname.split('/').at(-1) ?? '') || 'card.png';
             const contentType = result.headers.get('content-type') || 'image/png'; //yoink it from AICC function lol
 
             // The `importCharacter()` function detects the MIME (content-type) of the file
