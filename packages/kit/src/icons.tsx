@@ -8,6 +8,7 @@ const ICONS = {
     add: ['fa-plus', 0x2b],
     back: ['fa-arrow-left', 0xf060],
     backgrounds: ['fa-panorama', 0xe209],
+    branch: ['fa-code-branch', 0xf126],
     busy: ['fa-spinner', 0xf110],
     character: ['fa-user-pen', 0xf4ff],
     characters: ['fa-address-card', 0xf2bb],

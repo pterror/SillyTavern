@@ -69,12 +69,12 @@ export function chatChanges({ shows, historyDeleted }) {
         chatStart: moving(beginAsked),
 
         chatOpen: moving(
-            inChat(async ({ store: { chats }, tree, session }, { at }) => {
+            inChat(async ({ store: { chats }, tree, session }, { at, isEnd }) => {
                 const actor = session.actor();
                 return said(
                     at === undefined
                         ? await chats.goBackTo(tree, actor)
-                        : await chats.goTo({ tree, node_id: at, actor }),
+                        : await chats.goTo({ tree, node_id: at, actor, isEnd }),
                 );
             }),
         ),

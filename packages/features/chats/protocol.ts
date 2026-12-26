@@ -94,8 +94,9 @@ export const FIELDS = ['name', 'picture', 'favorite', 'tags', 'present'] as cons
 export const actions = {
     // Goes to the start with exactly these people, in this order, and these held items; made if there is none.
     'chats.start': chatStart,
-    // `at` left out: where the tab was last in it, else where it was used last.
-    'chats.open': v.object(point),
+    // `at` left out: where the tab was last in it, else where it was used last. `isEnd`: the line ends at `at`; else it
+    // goes on to where the latest one through it ends.
+    'chats.open': v.object({ ...point, isEnd: v.optional(v.boolean()) }),
     // Changes what a state holds from there on. Outcome of these and of `states.describe`: `Changed`.
     'chats.hold': v.object({ ...point, how, set: v.optional(held, {}), unset: v.optional(v.array(key), []) }),
     // The three that change who is present. `join`: `place` is how many come before the character; left out, all others do.

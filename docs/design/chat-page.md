@@ -158,6 +158,7 @@ message and at the text box are lists of command ids, held in one place, so choo
 | `message.applying`, `chat.applying` | lists what applies at a message; at the end of the line |
 | `chat.sendTo` | sends, and asks who replies |
 | `chat.automatic`, `chat.notAutomatic` | has replies go on by themselves; ends that |
+| `message.branch` | ends the tab's line at a message, so that what is sent next starts a branch there; what followed stays |
 | `message.character` | opens the editor of the character who wrote a message |
 | `message.showOutside` | shows what other sites hold, from a message on |
 | `message.prompt`, `chat.prompt` | the prompt a reply was written with; the one the next would get |

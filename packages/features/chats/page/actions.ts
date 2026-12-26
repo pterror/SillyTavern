@@ -364,6 +364,21 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         run: (page, { message }) => page.select(message, false),
     }),
     onStored({
+        id: 'message.branch',
+        label: text`New branch from here`,
+        icon: 'branch',
+        applies: (page, { message }) => page.line.at() !== message,
+        async run(page, { message }) {
+            const { history } = page.line;
+            const at = page.line.at();
+            await done(page.client.send('chats.open', { history, at: message, isEnd: true }));
+            page.offerUndo(text`What you send now starts a new branch.`, () =>
+                done(page.client.send('chats.open', { history, at })),
+            );
+            page.boxFocus.focus();
+        },
+    }),
+    onStored({
         id: 'message.bookmark',
         label: text`Bookmark`,
         icon: 'pin',
@@ -660,6 +675,7 @@ export function runByKey(page: ChatPage, action: ChatAction, place: Place): bool
 export const PLACED = {
     message: ['message.edit', 'message.copy', 'message.delete'],
     messageMenu: [
+        'message.branch',
         'message.select',
         'message.unselect',
         'message.versions',

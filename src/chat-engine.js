@@ -2069,10 +2069,11 @@ export class ChatEngine {
      * @param {bigint} p.tree
      * @param {string | null} p.node_id
      * @param {Actor} p.actor
+     * @param {boolean} [p.isEnd] the tab's line ends at `node_id`, whatever is below it
      * @returns {Promise<{ ok: boolean, reason?: string }>}
      */
-    goTo({ tree, node_id, actor }) {
-        return this.serialized(tree, () => this.goToNow({ tree, node_id, actor }));
+    goTo({ tree, node_id, actor, isEnd }) {
+        return this.serialized(tree, () => this.goToNow({ tree, node_id, actor, isEnd }));
     }
 
     /**
@@ -2082,16 +2083,19 @@ export class ChatEngine {
      * @param {string | null} p.node_id
      * @param {Actor} p.actor
      * @param {boolean} [p.passesOver] bookmarks that follow the tab's line go along if it ends at another version now
+     * @param {boolean} [p.isEnd]
      * @returns {Promise<{ ok: boolean, reason?: string }>}
      */
-    async goToNow({ tree, node_id, actor, passesOver = false }) {
+    async goToNow({ tree, node_id, actor, passesOver = false, isEnd = false }) {
         if (node_id === null) return this.chooseCardGreetingNow({ tree, greeting: null, epoch: 0, actor });
         const s = await this.messageOf(tree, node_id);
         if (!s) return { ok: false, reason: 'unknown node' };
         const records = [];
         const { user, session } = await this.actorIds(actor, records);
         if (session === null) throw new Error('goTo requires a session');
-        const moves = await this.selectRecords(tree, s.parent, s.id, user, session);
+        const moves = isEnd
+            ? [this.moveTo(session, user, s.parent, s.id)[0], { kind: 'pointerMove', session, user, target: s.id }]
+            : await this.selectRecords(tree, s.parent, s.id, user, session);
         const [now] = await this.store.chatQuery('sessions', { ids: [session] });
         const shown = await this.store.chatQuery('followed', { tree, ...(s.parent === null ? {} : { at: s.parent }), session, user });
         if (now?.tree === tree && now.at === moves[1].target && shown === s.id) return { ok: true };
