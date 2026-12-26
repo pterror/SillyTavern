@@ -10,6 +10,10 @@ import type { Unsent } from './messages.ts';
 const isSamePlace = (a: Unsent, b: Unsent) =>
     a.history === b.history && JSON.stringify(a.owner) === JSON.stringify(b.owner);
 
+/** The change from `before` to `after`. */
+const replaced = (before: string, after: string): DraftChange[] =>
+    before === after ? [] : [{ from: 0, to: before.length, insert: after, deleted: before }];
+
 const NOT_READY = { ok: false, error: 'The text box isn’t ready.' } as const;
 
 /** What the box held as it was sent: `changes` lead to `text` from the text the server has. */
@@ -46,7 +50,12 @@ export function chatBox(options: {
     // Settles once the text has arrived.
     let moved = Promise.resolve();
     let arrived = () => {};
-    const move = () => {
+    // What the text's end holds once it has arrived.
+    let laid = '';
+    // Goes on with a message sent meanwhile, whose text left the box as it was sent.
+    let handOver: (() => void) | null = null;
+    const move = (text = '') => {
+        laid = text;
         isMoving = true;
         moved = new Promise((resolve) => {
             arrived = resolve;
@@ -54,6 +63,8 @@ export function chatBox(options: {
     };
     // The newest message on its way: whether it was stored, and how the server answered.
     let underway: Promise<{ isStored: boolean; answer: ActionResult }> | null = null;
+    // The write whose answer is still to come: the text it leaves at the end `to`, or null once it was refused.
+    let writing: { to: Unsent; text: Promise<string | null> } | null = null;
     // Settles once everything typed so far is written.
     let written = Promise.resolve();
     const [shown, setShown] = createSignal('');
@@ -76,7 +87,12 @@ export function chatBox(options: {
                 return { ok: true, outcome: { blank: true } satisfies WriteOutcome };
             }
             const to = place;
-            const saved = await save(to, payload);
+            const saving = save(to, payload);
+            const own = { to, text: saving.then(({ ok }) => (ok ? payload.text : null)) };
+            writing = own;
+            const saved = await saving.finally(() => {
+                if (writing === own) writing = null;
+            });
             if (!saved.ok) return saved;
             const { text } = saved.outcome as { text: string };
             if (isStillAt(to)) {
@@ -137,6 +153,15 @@ export function chatBox(options: {
         const { text, changes } = editor?.unincluded() ?? { text: at.text, changes: [] };
         return { text: editor?.shown() ?? text, owner: at.owner, changes: [...changes], files: at.files };
     };
+    /**
+     * What `taken` changes once the write under way at `from` is in. A write that came in later would leave its text
+     * there, and one the server had but the changes didn't know of would be laid beside them.
+     */
+    const afterWriting = async <T extends Pick<Taken, 'text' | 'changes'>>(from: Unsent, taken: T): Promise<T> => {
+        const under = writing !== null && isSamePlace(writing.to, from) ? await writing.text : null;
+        if (under === null) return taken;
+        return { ...taken, changes: replaced(under, taken.text) };
+    };
     // The editor takes the text in a microtask after the writer's listeners run.
     const noteShown = () =>
         void Promise.resolve()
@@ -152,6 +177,15 @@ export function chatBox(options: {
 
     // `kept`: text the server couldn't take. It stays in the box, as nothing else has it.
     const settled = (kept: { at: Unsent; text: string } | null = null) => {
+        if (handOver !== null) {
+            const goOn = handOver;
+            handOver = null;
+            if (kept !== null) laid = kept.at.text;
+            goOn();
+            return;
+        }
+        // Taking the text along to an end that has changed since is a move of its own.
+        const over = arrived;
         isMoving = false;
         if (kept === null) arrive(untrack(unsent));
         else take({ ...kept.at, text: kept.text }, newestEdit());
@@ -159,7 +193,7 @@ export function chatBox(options: {
             typedMeanwhile = false;
             writer.document.edited();
         }
-        arrived();
+        over();
     };
     const rewrite = async (with_: (text: string) => string): Promise<ActionResult> => {
         // The server lays changes made before a write's answer beside that write, which would leave some of its text.
@@ -168,7 +202,7 @@ export function chatBox(options: {
         if (at === null || isMoving) return { ok: false, error: 'The text box is busy.' };
         const text = with_(held().text);
         const known = editor?.unincluded().text ?? at.text;
-        move();
+        move(text);
         const change = newestEdit();
         take({ ...at, text }, change);
         const saved = await save(at, {
@@ -181,26 +215,30 @@ export function chatBox(options: {
     };
     const carry = async (from: Unsent, to: Unsent) => {
         const { text } = held();
-        move();
+        const left = afterWriting(from, { text: '', changes: replaced(from.text, '') });
+        move(`${to.text}${text}`);
         const change = newestEdit();
         take({ ...to, text: `${to.text}${text}` }, change);
         await Promise.all([
-            text === '' ? null : carryText(from, to, text, change),
+            text === '' ? null : carryText(from, to, text, change, left),
             from.files.length === 0 ? null : carryFiles(from, to),
         ]);
         settled();
     };
-    const carryText = async (from: Unsent, to: Unsent, text: string, change: string | null) => {
+    const carryText = async (
+        from: Unsent,
+        to: Unsent,
+        text: string,
+        change: string | null,
+        left: Promise<{ text: string; changes: DraftChange[] }>,
+    ) => {
         const kept = await save(to, {
             text: `${to.text}${text}`,
             changes: [{ from: to.text.length, to: to.text.length, insert: text, deleted: '' }],
             ...(change === null ? {} : { change }),
         });
-        if (kept.ok && from.text !== '')
-            await save(from, {
-                text: '',
-                changes: [{ from: 0, to: from.text.length, insert: '', deleted: from.text }],
-            });
+        const { changes } = await left;
+        if (kept.ok && changes.length > 0) await save(from, { text: '', changes });
     };
     const carryFiles = async (from: Unsent, to: Unsent) => {
         const kept = await saveFiles(to, { add: from.files, remove: [] });
@@ -208,7 +246,9 @@ export function chatBox(options: {
     };
     const leave = (from: Unsent, to: Unsent | null) => {
         const { text, changes } = held();
-        if (changes.length > 0) void save(from, { text, changes });
+        void afterWriting(from, { text, changes }).then((left) =>
+            left.changes.length > 0 ? save(from, left) : undefined,
+        );
         // What was typed is the old end's, so the new one's text counts as having it.
         take(to, newestEdit());
     };
@@ -239,14 +279,19 @@ export function chatBox(options: {
     const putAhead = (first: string) => (now: string) => [first, now].filter((each) => each !== '').join('\n');
     const sendHeld = async (send: (sent: Sent) => Promise<ActionResult>) => {
         const from = place!;
-        const taken = held();
+        const own = held();
+        const isWritten = afterWriting(from, own);
         move();
         // The server takes the files away as it stores the message.
         take({ ...from, text: '', files: [] }, newestEdit());
-        setSending(new Set(taken.files.map(({ entry }) => entry.url)));
+        setSending(new Set(own.files.map(({ entry }) => entry.url)));
+        return sendTaken(from, await isWritten, send);
+    };
+    const sendTaken = async (from: Unsent, taken: Taken, send: (sent: Sent) => Promise<ActionResult>) => {
+        const end = untrack(unsent) ?? from;
         const { files, ...draft } = taken;
         const answer = await send({ text: taken.text, draft, files });
-        const isStored = isStoredFrom(from, answer);
+        const isStored = isStoredFrom(end, answer);
         // The line can have got longer without it: by the reply it was to go under.
         const isBehind = !isStored && hasLeft(from);
         const isKept = isStored || isBehind || taken.changes.length === 0 || (await save(from, taken)).ok;
@@ -257,6 +302,18 @@ export function chatBox(options: {
             if (place !== null && files.length > 0) await saveFiles(place, { add: files, remove: [] });
         }
         return { isStored, answer };
+    };
+    // Sends `text`, which left the box while the text was on its way to where it is sent from.
+    const sendMoved = async (text: string, send: (sent: Sent) => Promise<ActionResult>) => {
+        await new Promise<void>((resolve) => {
+            handOver = resolve;
+        });
+        const from = place!;
+        const now = untrack(unsent);
+        const { files } = now !== null && isSamePlace(from, now) ? now : from;
+        place = { ...from, files: [] };
+        setSending(new Set(files.map(({ entry }) => entry.url)));
+        return sendTaken(from, { text, owner: from.owner, changes: replaced(laid, text), files }, send);
     };
     // Sends `text`, which left the box while the message before it was on its way.
     const sendNext = async (
@@ -293,15 +350,14 @@ export function chatBox(options: {
          * unless it was stored.
          */
         async sent(send: (sent: Sent) => Promise<ActionResult>): Promise<ActionResult> {
-            if (underway === null) while (isMoving) await moved;
             const at = place;
             if (at === null) return NOT_READY;
             let run;
-            if (underway === null) run = sendHeld(send);
+            if (underway === null && !isMoving) run = sendHeld(send);
             else {
                 const { text } = held();
                 take({ ...at, text: '' }, newestEdit());
-                run = sendNext(text, underway, send);
+                run = underway === null ? sendMoved(text, send) : sendNext(text, underway, send);
             }
             underway = run;
             try {
