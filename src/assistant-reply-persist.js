@@ -250,6 +250,29 @@ export async function retryPersistReply(pending, generatedText) {
 }
 
 /**
+ * Tries again to store a reply that couldn't be stored.
+ * @param {import('./generation-stop.js').StopEntry} entry
+ * @returns {Promise<void>} `entry.unsaved` is null then if it was stored, or discarded meanwhile
+ */
+export function storeUnsaved(entry) {
+    const { unsaved } = entry;
+    if (!unsaved) return Promise.resolve();
+    unsaved.storing ??= (async () => {
+        const result = await trackGenerationPersist(entry, () => retryPersistReply(unsaved.pending, unsaved.text));
+        unsaved.storing = null;
+        if (!result || 'error' in result) {
+            unsaved.reason = result?.error ?? 'nothing to store';
+            return;
+        }
+        const remove = storedReplyRemover(unsaved.pending, result);
+        if (entry.discarded) return remove();
+        recordGenerationPersisted(entry, result, remove);
+        entry.unsaved = null;
+    })();
+    return unsaved.storing;
+}
+
+/**
  * @param {string} generationId
  * @param {string} reason
  * @param {import('./chat-engine.js').StateOp[]} [replyChanges]
@@ -280,7 +303,10 @@ function recordReplyNotSaved(pending, generatedText, reason) {
         return;
     }
     const warning = replyNotSavedWarning(entry.id, reason, pending.chat?.replyChanges);
-    entry.unsaved = { pending, text: generatedText, reason, warning };
+    entry.unsaved = { pending, text: generatedText, reason, warning, storing: null };
+    // Whole, also where the model's answer didn't come in pieces.
+    const { mes, extra } = finishReply(pending, generatedText, pending.completion);
+    pending.round?.wrote(() => ({ mes, extra }));
     if (Array.isArray(pending.warnings)) {
         pending.warnings.push(warning);
     }

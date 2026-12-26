@@ -12,7 +12,7 @@ const { MODE, newSessionKey } = await import('./chat-engine.js');
 const { statementKey } = await import('./held.js');
 const { isAutomatic, startAutomatic, stopAutomatic } = await import('./automatic-replies.js');
 const { generateTurn, router: generationRouter } = await import('./endpoints/generation.js');
-const { dismissFailure, failedRounds, isUnwantedReply, roundEvents, roundOf, runningRounds, stopRound } = await import('./rounds.js');
+const { failedRounds, isUnwantedReply, roundEvents, roundOf, runningRounds, stopRound } = await import('./rounds.js');
 const { startReply } = await import('./reply-start.js');
 const { noteReplyText } = await import('./reply-reasoning.js');
 const { writeAllSettings } = await import('./settings-store.js');
@@ -436,14 +436,14 @@ test('the message is stored and accepted before anything the reply needs, and st
     model.resolve(undefined);
     await round.done;
     assert.equal(round.error, 'No prompt.');
-    dismissFailure(round);
+    round.dismiss();
 
     const [unattributed] = await seedMessages(store, owner, sent.node_id, [{ name: 'Ada', is_user: false, mes: 'By the deleted.', speaker: '999999', send_date: 1, extra: {} }], { session });
     const refused = startReply(context, { history, type: 'normal', at: unattributed, speaker: '999999', message: { text: 'Who are you?', sendKey: randomUUID() } }, generateTurn);
     await refused.done;
     assert.match(refused.error ?? '', /not found/);
     assert.equal((await sessionPath(store, owner, session)).at(-1)?.mes, 'Who are you?');
-    dismissFailure(refused);
+    refused.dismiss();
 });
 
 test('a reply that fails says why until it is dismissed', async () => {
@@ -453,7 +453,7 @@ test('a reply that fails says why until it is dismissed', async () => {
     const round = startReply(context, { history: (await at(owner)).history, type: 'normal', at: null }, async (_request, response) => void response.status(500).send({ error: { message: 'Out of memory.' } }));
     await round.done;
     assert.deepEqual(failedRounds('u').filter(each => each === round).map(each => each.error), ['Out of memory.']);
-    dismissFailure(round);
+    round.dismiss();
     assert.ok(!failedRounds('u').includes(round));
 });
 

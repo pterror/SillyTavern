@@ -5,7 +5,7 @@ import type { ActionAnswer, FieldChange, ViewPush } from '@st/protocol';
 import type { Upload } from '@st/protocol/upload';
 import { isNameStyles } from './name-styles.ts';
 import type { NameStyleSheet } from './name-styles.ts';
-import type { ActionResult, KeptView } from './app-api.ts';
+import type { ActionId, ActionResult, KeptView } from './app-api.ts';
 import type { PageConnection } from './connection.ts';
 import type { DeviceStorage, KeptEntity } from './device-storage.ts';
 
@@ -14,7 +14,7 @@ export type { ActionResult };
 // Views and actions of one session.
 export type Client = {
     // Resolves once the window has applied the push carrying the action's result.
-    send(type: string, payload: unknown, file?: File | Upload): Promise<ActionResult>;
+    send(type: string, payload: unknown, file?: File | Upload, as?: ActionId): Promise<ActionResult>;
     // Sends `value` (JSON) as the payload of `type`, at most one request in flight per `key`. Values written while a
     // request is in flight are coalesced: on its answer only the newest is sent, and only if it differs from the last.
     write(type: string, key: string, value: unknown): void;
@@ -425,8 +425,14 @@ export function createWindow({ act, home, nameStyleSheet, device }: WindowOption
         settle();
     };
 
-    const post = async (session: string, type: string, payload: unknown, file?: File): Promise<ActionAnswer> => {
-        const answer = await act(session, type, payload, file);
+    const post = async (
+        session: string,
+        type: string,
+        payload: unknown,
+        file?: File,
+        as?: ActionId,
+    ): Promise<ActionAnswer> => {
+        const answer = await act(session, type, payload, file, as);
         await shown(answer.at);
         return answer;
     };
@@ -469,9 +475,9 @@ export function createWindow({ act, home, nameStyleSheet, device }: WindowOption
         const open = async (key: string) => {
             await post(session(), 'view.open', { key });
         };
-        const send = async (type: string, payload: unknown, file?: File | Upload): Promise<ActionResult> => {
+        const send: Client['send'] = async (type, payload, file, as) => {
             // An Upload is a File: only the kit's chooseFiles makes one.
-            const answer = await post(session(), type, payload, file as File | undefined);
+            const answer = await post(session(), type, payload, file as File | undefined, as);
             const outcome = answer.outcome === undefined ? {} : { outcome: answer.outcome };
             return answer.ok ? { ok: true, ...outcome } : { ok: false, error: answer.error, ...outcome };
         };

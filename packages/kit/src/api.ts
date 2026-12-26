@@ -463,8 +463,11 @@ export type FeedProps = {
     title: (id: string) => Child;
     article: (id: string) => Child;
     start?: string | null | undefined;
-    /** Scrolled into view, without focus, each time a new object is given (so one article can be revealed again). */
-    reveal?: { readonly id: string } | null | undefined;
+    /**
+     * Scrolled into view, without focus, each time a new object is given (so one article can be revealed again).
+     * `end`: the feed's end, where a feed that `follows` then stays.
+     */
+    reveal?: { readonly id: string } | { readonly end: true } | null | undefined;
     /**
      * Opens at its end and stays there as it grows, until scrolled away from it; it fills the room its stack leaves in
      * a page tab, whatever else is in the stack keeping its own height.

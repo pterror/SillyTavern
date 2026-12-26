@@ -17,7 +17,8 @@ const STOP_WAIT_MS = 15000;
  *   shaped as `ReplyAnswer`
  * @property {(() => Promise<void>)|null} removePersisted deletes `persisted` from the store
  * @property {Set<Promise<unknown>>} persists in-flight reply writes
- * @property {{pending: object, text: string, reason: string, warning: object}|null} [unsaved]
+ * @property {{pending: any, text: string, reason: string, warning: object, storing: Promise<void>|null}|null} [unsaved] the
+ *   reply, if it couldn't be stored; `storing`: while that is tried again
  * @property {boolean} done
  * @property {number} startedAt
  * @property {number} doneAt

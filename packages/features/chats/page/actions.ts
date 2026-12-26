@@ -11,6 +11,7 @@ import type { PresentHeld } from './kinds.tsx';
 import { done } from './model.ts';
 import type { ChatPage } from './model.ts';
 import type { Deleted } from './ports.ts';
+import { isTextShown } from './rows.ts';
 import type { Row } from './rows.ts';
 
 /** Where in the chat's tab the keyboard is: the text box, a message's editor, or neither. */
@@ -53,10 +54,9 @@ const reached = (message: Message): Reached | null =>
 const show = (page: ChatPage, message: Message, side: 'before' | 'after') =>
     done(page.client.send('messages.show', { history: page.line.history, to: reached(message), side }));
 
-const isBeingWritten = (row: Row) => row.reply !== null && row.reply.error === null;
 const isLastReply = (row: Row | null) =>
     row !== null && row.isNewest && row.message !== null && row.message.role === 'assistant';
-const isIdleReply = (row: Row | null) => isLastReply(row) && (row!.reply === null || row!.reply.error !== null);
+const isIdleReply = (row: Row | null) => isLastReply(row) && !isTextShown(row!.reply);
 
 /**
  * If other lines go through it, the user is asked, and false comes back. `elsewhere`: for a message that isn't on the
@@ -410,7 +410,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         about: 'message',
         label: text`All versions`,
         icon: 'layout',
-        applies: (page, row) => row?.message != null && row.message.count > 1 && !isBeingWritten(row),
+        applies: (page, row) => row?.message != null && row.message.count > 1 && !isTextShown(row.reply),
         run: (page, row) =>
             page.open({ is: 'versions', message: row!.message!, isFirst: page.line.isWhole() && row!.number === 1 }),
     },

@@ -73,6 +73,11 @@ Easy to change.
 - What is attached waits with the unsent text, kept on the server under the same end: it survives a reload, shows in
   every tab and goes with the text. It goes when it is sent, or when the user deletes all of the text, which offers
   Undo.
+- What is typed and sent is also kept in the browser until the server has it (`@st/page/unconfirmed`), so a lost
+  connection and then a reload or crash lose nothing. The next page with that chat open passes it on: messages on their
+  way are sent, each stored once however often it is sent, and the rest goes back into the box.
+- A reply that couldn't be stored is shown like any other, with why, `Save it again` and `Discard`. Asking for another
+  reply there first tries to store it, and isn't done if that fails.
 - Nothing is fetched from another site until the user asks: a button stands in the place of each picture, video or sound,
   and one action shows all of them from a state on (`outsideMedia` held there). The old setting that allows media of
   other sites still allows it in texts.
@@ -167,6 +172,6 @@ has the stored message, the row for the running one goes.
 - `chats.messages` sends the whole line, newest messages first, and `chats.box` the unsent text.
 - `replies.start` starts a reply over the connection: send, regenerate, swipe or continue, in one trip with the text
   sent. `replies.running` carries the text so far, and a failed reply with its error until it is dismissed or another
-  is asked for there.
+  is asked for there. `replies.save` tries again to store one that couldn't be.
 - `chats.edits` with actions to write, finish and drop an edit's draft.
 - A window can have any number of chat tabs.

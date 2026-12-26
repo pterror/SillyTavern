@@ -31,6 +31,7 @@ const reply = (type: string, after: string | null, more: Partial<RunningReply> =
     text: data('so far'),
     reasoning: data(''),
     error: null,
+    unsaved: false,
     ...more,
 });
 const shown = (ids: string[], more: Partial<Shown> = {}): Shown => ({

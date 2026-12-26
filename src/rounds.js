@@ -8,6 +8,7 @@ import { EventEmitter } from 'node:events';
 import { outsideReadings, reading } from '../engine/reads.js';
 import { inLastRound } from '../public/scripts/reply-round.js';
 import { chatContext, chatSettings, pointOfReply } from './chat-request.js';
+import { storeUnsaved } from './assistant-reply-persist.js';
 import { promptFailure } from './damaged.js';
 import { closeGenerationStop, discardGenerationById, dropGeneration, openGenerationStop, stopGenerationById } from './generation-stop.js';
 import { greetingShown } from './pending-first-message.js';
@@ -270,11 +271,37 @@ export class Round extends EventEmitter {
             this.over = true;
             this.emit('turn');
             this.#changed();
-            setTimeout(() => {
-                rounds.delete(this.id);
-                for (const { entry } of this.turns) rounds.delete(entry.id);
-            }, KEPT_MS).unref();
+            this.#forgetLater();
         }
+    }
+
+    /** Whether the last reply was written but couldn't be stored, so that nothing but this round has it. */
+    get isUnsaved() {
+        return this.over && Boolean(this.current.entry.unsaved);
+    }
+
+    /** Tries again to store the reply that couldn't be. */
+    async save() {
+        await storeUnsaved(this.current.entry);
+        this.error = this.#errorOf(this.current);
+        this.#changed();
+        if (!this.isUnsaved) this.#forgetLater();
+    }
+
+    /** Ends telling the user that there is no reply. One that isn't stored is thrown away. */
+    dismiss() {
+        this.error = null;
+        this.current.entry.unsaved = null;
+        this.#changed();
+        this.#forgetLater();
+    }
+
+    #forgetLater() {
+        setTimeout(() => {
+            if (this.isUnsaved) return;
+            rounds.delete(this.id);
+            for (const { entry } of this.turns) rounds.delete(entry.id);
+        }, KEPT_MS).unref();
     }
 
     /**
@@ -282,8 +309,8 @@ export class Round extends EventEmitter {
      * @returns {string | null} null when it has a reply, or needs none
      */
     #errorOf({ type, response, entry }) {
-        if (this.stopped || entry.discarded || UNSTORED.has(type)) return null;
         if (entry.unsaved) return `The reply couldn't be saved (${entry.unsaved.reason}).`;
+        if (this.stopped || entry.discarded || UNSTORED.has(type)) return null;
         // The one that follows tells how it goes from there.
         if (this.next && !this.next.over) return null;
         if (!this.failed && this.nobody !== null) return this.nobody;
@@ -304,7 +331,7 @@ export class Round extends EventEmitter {
         const { request, response } = turn;
         const where = `${this.handle}/${this.tree}`;
         const storing = (accepting.get(where) ?? Promise.resolve()).then(async () => {
-            if (this.said.length > 0 && this.#stores(turn)) await this.#place(turn);
+            if ((this.said.length > 0 || this.during) && this.#stores(turn)) await this.#place(turn);
             return storeAsked(request, /** @type {any} */ (response));
         });
         const stored = storing.then(() => {}, () => {});
@@ -324,7 +351,7 @@ export class Round extends EventEmitter {
     }
 
     /**
-     * Has the user's message go where the page showed it: under a reply that had text, which goes on; else where the page
+     * Has what the user asks for go where the page showed it: under a reply that had text, which goes on; else where the page
      * says, in place of the replies there that had none.
      * @param {Turn} turn the first
      */
@@ -701,12 +728,6 @@ export const runningRounds = handle => [...new Set(rounds.values())].filter(roun
  * @returns {Round[]} those that ended without a reply, until the user dismisses that
  */
 export const failedRounds = handle => [...new Set(rounds.values())].filter(round => round.handle === handle && round.over && round.error !== null);
-
-/** @param {Round} round */
-export function dismissFailure(round) {
-    round.error = null;
-    roundEvents.emit('changed', round);
-}
 
 /** @param {Round} round and so the one that follows it */
 function endAfterTurn(round) {

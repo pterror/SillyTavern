@@ -5,7 +5,7 @@ import type { DraftChange } from '@st/protocol/documents';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import type { Actions, Draft, WaitingFile } from '../../protocol.ts';
 import { chatBox } from '../box.ts';
-import type { Sent } from '../box.ts';
+import type { OnlyHere, Sent } from '../box.ts';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -37,6 +37,9 @@ function setup(
         // What an answer to a write waits for.
         answers?: () => Promise<void>;
         refusesWrites?: () => boolean;
+        // What an earlier page left, and how its messages are sent again.
+        left?: OnlyHere<void>;
+        again?: (sent: Sent, kept: Map<string, string>) => ActionResult;
     } = {},
 ) {
     let includes: string | null = null;
@@ -70,6 +73,8 @@ function setup(
         },
     } as unknown as AppClient;
     let timesEmptied = 0;
+    let onlyHere: OnlyHere<void> | null = null;
+    let timesDropped = 0;
     const { box, dispose } = createRoot((end) => ({
         box: chatBox({
             client,
@@ -83,6 +88,14 @@ function setup(
                 timesEmptied++;
             },
             page: 'p',
+            onlyHere: {
+                keep(what) {
+                    onlyHere = structuredClone(what);
+                },
+                isReady: () => true,
+                take: () => (options.left ? [{ value: options.left, drop: () => timesDropped++ }] : []),
+                again: () => ({ send: async (sent) => options.again!(sent, kept), over: () => {} }),
+            },
         }),
         dispose: end,
     }));
@@ -120,6 +133,8 @@ function setup(
         shown,
         waiting: () => box.files().map(urlOf),
         timesEmptied: () => timesEmptied,
+        onlyHere: () => onlyHere,
+        timesDropped: () => timesDropped,
         clear() {
             made.view.dispatch({ changes: { from: 0, to: made.view.state.doc.length } });
         },
@@ -347,4 +362,72 @@ test('text the server cannot take back stays in the box', async () => {
     type('!');
     await box.sent(async () => ({ ok: false, error: 'internal' }));
     await isShown('Hi!');
+});
+
+test('what is typed while a write is out is kept until the server has it', async () => {
+    const answer = later<void>();
+    const { type, onlyHere, isKept } = setup({ answers: () => answer.promise });
+    type('A');
+    await isKept('a', 'A');
+    type('ga');
+    await vi.waitFor(() =>
+        expect(onlyHere()).toMatchObject({
+            written: [{ before: '', text: 'A' }],
+            typed: { before: 'A', text: 'Aga' },
+        }),
+    );
+    answer.resolve();
+    await isKept('a', 'Aga');
+    await vi.waitFor(() => expect(onlyHere()).toBeNull());
+});
+
+test('a message an earlier page left that was stored after all isn’t put back into the box', async () => {
+    const page = setup({
+        kept: { a: '' },
+        left: {
+            written: [],
+            onTheirWay: [
+                {
+                    sent: { text: 'Hi', draft: { text: 'Hi', owner: under('a'), changes: [] }, files: [] },
+                    about: undefined,
+                },
+            ],
+            typed: { owner: under('a'), before: '', text: 'and more' },
+        },
+        follows: (before) => 'message' in before && before.message === 'a',
+        again: () => {
+            queueMicrotask(() => page.go('b'));
+            return { ok: true, outcome: { isStored: true } };
+        },
+    });
+    await page.isShown('and more');
+    await page.isKept('b', 'and more');
+    await page.isKept('a', '');
+    await vi.waitFor(() => expect(page.timesDropped()).toBe(1));
+});
+
+test('messages an earlier page left come back when they are refused', async () => {
+    const { box } = setup({
+        left: {
+            written: [],
+            onTheirWay: [
+                {
+                    sent: {
+                        text: 'Hi',
+                        draft: {
+                            text: 'Hi',
+                            owner: under('a'),
+                            changes: [{ from: 0, to: 0, insert: 'Hi', deleted: '' }],
+                        },
+                        files: [],
+                    },
+                    about: undefined,
+                },
+                { sent: { text: 'there', draft: null, files: [] }, about: undefined },
+            ],
+            typed: null,
+        },
+        again: () => ({ ok: false, error: 'No model' }),
+    });
+    await vi.waitFor(() => expect(box.text().split('\n').toSorted()).toEqual(['Hi', 'there']));
 });
