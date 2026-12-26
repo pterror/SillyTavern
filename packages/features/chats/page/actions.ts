@@ -54,9 +54,8 @@ const reached = (message: Message): Reached | null =>
 const show = (page: ChatPage, message: Message, side: 'before' | 'after') =>
     done(page.client.send('messages.show', { history: page.line.history, to: reached(message), side }));
 
-const isLastReply = (row: Row | null) =>
-    row !== null && row.isNewest && row.message !== null && row.message.role === 'assistant';
-const isIdleReply = (row: Row | null) => isLastReply(row) && !isTextShown(row!.reply);
+const isIdleReply = (page: ChatPage, row: Row | null) =>
+    row !== null && page.isNewest(row.key) && row.message?.role === 'assistant' && !isTextShown(row.reply);
 
 /**
  * If other lines go through it, the user is asked, and false comes back. `elsewhere`: for a message that isn't on the
@@ -257,7 +256,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         keys: ['$mod+Enter'],
         keysIn: isInEmptyBox,
         commands: ['regenerate', 'regen'],
-        applies: (page, row) => isIdleReply(row) && page.canAskAgain(),
+        applies: (page, row) => isIdleReply(page, row) && page.canAskAgain(),
         run: (page) => done(page.ask({ type: 'regenerate' })),
     },
     {
@@ -269,7 +268,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         keys: ['alt+Enter'],
         keysIn: (_page, place) => place !== 'edit',
         commands: ['continue', 'cont'],
-        applies: (page, row) => isIdleReply(row) && page.canAskAgain(),
+        applies: (page, row) => isIdleReply(page, row) && page.canAskAgain(),
         run: (page) => done(page.ask({ type: 'continue' })),
     },
     {
@@ -304,7 +303,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         commands: ['swipe'],
         applies: (page, row) =>
             row?.message != null &&
-            (row.message.index < row.message.count - 1 || (isIdleReply(row) && page.canAskAgain())),
+            (row.message.index < row.message.count - 1 || (isIdleReply(page, row) && page.canAskAgain())),
         run: (page, row) => {
             const { index, count } = row!.message!;
             return index < count - 1 ? show(page, row!.message!, 'after') : done(page.ask({ type: 'swipe' }));
@@ -367,7 +366,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         id: 'message.branch',
         label: text`New branch from here`,
         icon: 'branch',
-        applies: (page, { message }) => page.line.at() !== message,
+        applies: (page, { message }) => !page.line.isAt(message),
         async run(page, { message }) {
             const { history } = page.line;
             const at = page.line.at();
@@ -413,7 +412,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         label: text`Delete with everything below`,
         icon: 'delete',
         tone: 'danger',
-        applies: (page, { message }) => page.line.at() !== message,
+        applies: (page, { message }) => !page.line.isAt(message),
         run: (page, { message }) =>
             remove(page, message, 'swipe', text`The message and everything below it were deleted.`),
     }),
@@ -424,7 +423,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         icon: 'layout',
         applies: (page, row) => row?.message != null && row.message.count > 1 && !isTextShown(row.reply),
         run: (page, row) =>
-            page.open({ is: 'versions', message: row!.message!, isFirst: page.line.isWhole() && row!.number === 1 }),
+            page.open({ is: 'versions', message: row!.message!, isFirst: page.numberOf(row!.key) === 1 }),
     },
     onStored({
         id: 'message.attach',

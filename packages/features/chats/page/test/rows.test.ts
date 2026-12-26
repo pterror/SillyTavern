@@ -88,10 +88,13 @@ test('a reply under the start gives its place to the message it is stored as', (
     expect(stored.map((row) => [row.key, row.message?.message, row.reply])).toEqual([[writing[0]!.key, 'a', null]]);
 });
 
-test('messages are numbered once the line is known up to its start', () => {
+test('a row that says the same is the same', () => {
     const make = rowMaker();
-    expect(make(shown(['b', 'c'], { isWhole: false })).map((row) => row.number)).toEqual([null, null]);
-    expect(make(shown(['a', 'b', 'c'])).map((row) => row.number)).toEqual([1, 2, 3]);
+    const line = shown(['a', 'b']);
+    const before = make(line);
+    const replying = make({ ...line, replies: [reply('continue', 'b')] });
+    expect(replying[0]).toBe(before[0]);
+    expect(replying[1]).toMatchObject({ key: before[1]!.key, reply: { type: 'continue' } });
 });
 
 test('messages loaded above leave the keys of those below', () => {

@@ -1,3 +1,4 @@
+import { untrack } from 'solid-js';
 import type { Data } from '@st/protocol/text';
 import type { Message } from '../protocol.ts';
 import type { RunningReply } from './ports.ts';
@@ -10,9 +11,6 @@ export type Row = {
     readonly reply: RunningReply | null;
     /** A message of the user's that isn't stored yet. */
     readonly sending: Data | null;
-    /** Its place in the line, from 1; null while messages above are still loading. */
-    readonly number: number | null;
-    readonly isNewest: boolean;
 };
 
 /** A message of the user's that isn't stored yet. `isUnderReply`: it goes below the reply at the end, not above. */
@@ -33,6 +31,10 @@ export const isTextShown = (reply: RunningReply | null): reply is RunningReply =
 
 const REPLACING = new Set(['swipe', 'regenerate', 'continue']);
 
+// From the end, where a reply mostly goes. Not tracked: a message never gets another id.
+const indexOf = (messages: readonly Message[], id: string): number =>
+    untrack(() => messages.findLastIndex(({ message }) => message === id));
+
 /**
  * Where a reply goes in the line: the number of messages shown above it. null: not in what is shown, which the tab may
  * have left since the reply was told of.
@@ -41,12 +43,12 @@ export const placeOf = (
     { at, messages }: Pick<Shown, 'at' | 'messages'>,
     { after, into, type }: RunningReply,
 ): number | null => {
-    const stored = into === null ? -1 : messages.findIndex((message) => message.message === into);
+    const stored = into === null ? -1 : indexOf(messages, into);
     if (stored !== -1) return stored;
     const replaces = REPLACING.has(type);
     const end = replaces ? messages.length - 1 : messages.length;
     if (after === null) return at === null ? Math.max(0, end) : null;
-    const index = messages.findIndex((message) => message.message === after);
+    const index = indexOf(messages, after);
     if (index === -1) return null;
     if (replaces) return index;
     return index + 1 === messages.length ? end : null;
@@ -70,7 +72,7 @@ export function replyAtEnd(
     return null;
 }
 
-type Place = Omit<Row, 'key' | 'number' | 'isNewest'>;
+type Place = Omit<Row, 'key'>;
 
 function placesOf(shown: Shown): Place[] {
     const { messages, sending } = shown;
@@ -100,10 +102,14 @@ function placesOf(shown: Shown): Place[] {
     return places;
 }
 
-/** Makes the rows of what a page shows, one time after another, keeping the keys of places that stay. */
+/**
+ * Makes the rows of what a page shows, one time after another, keeping the keys of places that stay, and each row that
+ * says the same.
+ */
 export function rowMaker(): (shown: Shown) => Row[] {
     const byMessage = new Map<string, string>();
     const byAbove = new Map<string, string>();
+    let rows = new Map<string, Row>();
     let made = 0;
     return (shown) => {
         const used = new Set<string>();
@@ -122,22 +128,22 @@ export function rowMaker(): (shown: Shown) => Row[] {
             if (above !== null) byAbove.set(above, key);
             return key;
         };
-        const places = placesOf(shown);
+        const next = new Map<string, Row>();
         let above = shown.isWhole ? 'start' : null;
-        return places.map((place, at) => {
-            const id = place.message?.message ?? null;
+        for (const place of placesOf(shown)) {
+            const id = untrack(() => place.message?.message ?? null);
             const key = keyOf(id, above);
             const unstored = `under ${key}`;
             // What stands under it stays there once it is stored.
             const below = byAbove.get(unstored);
             if (id !== null && below !== undefined && !byAbove.has(id)) byAbove.set(id, below);
             above = id ?? unstored;
-            return {
-                ...place,
-                key,
-                number: shown.isWhole ? at + 1 : null,
-                isNewest: at === places.length - 1,
-            };
-        });
+            const last = rows.get(key);
+            const isSame =
+                last?.message === place.message && last.reply === place.reply && last.sending === place.sending;
+            next.set(key, isSame ? last : { ...place, key });
+        }
+        rows = next;
+        return [...next.values()];
     };
 }
