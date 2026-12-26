@@ -21,6 +21,8 @@ export type AppliedSettings = {
     media_autoplay: boolean;
     media_volume: number;
     stream_fade_in: boolean;
+    send_on_enter: 'disabled' | 'auto' | 'enabled';
+    confirm_message_delete: boolean;
 };
 
 export type AppliedName = keyof AppliedSettings;
@@ -43,6 +45,8 @@ const NAMES: Readonly<Record<AppliedName, true>> = {
     media_autoplay: true,
     media_volume: true,
     stream_fade_in: true,
+    send_on_enter: true,
+    confirm_message_delete: true,
 };
 
 /** Whether the page puts setting `name` into effect, so APPLIED_VIEW holds it. */

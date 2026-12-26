@@ -308,8 +308,8 @@ export function start({ session, notices, translation, placeNotices }: Connected
     const backgrounds = backgroundsCompat(client);
     const commands = createCommands();
     const sendsOnEnter = () => {
-        const choice = untrack(settings)?.values['send_on_enter'];
-        if (choice === 'enabled' || choice === 'disabled') return choice === 'enabled';
+        const choice = untrack(() => appearance.inWindow('send_on_enter'));
+        if (choice !== 'auto') return choice === 'enabled';
         // Where a keyboard on the screen has no other key for a new line.
         return !matchMedia('(pointer: coarse)').matches;
     };
@@ -720,8 +720,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
         return null;
     };
     const swipesPorts = {
-        // Asked too while the settings aren't known yet.
-        confirmRemove: () => untrack(settings)?.values['confirm_message_delete'] !== false,
+        confirmRemove: () => untrack(() => appearance.inWindow('confirm_message_delete')),
         async copy(copied: string) {
             await copyText(copied);
             notices.show({ tone: 'ok', text: text`Copied!` });
