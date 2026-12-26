@@ -104,7 +104,7 @@ export type ChatPorts = {
     readonly versions: (client: AppClient, of: VersionsOf) => View;
     /** What to store of a file to be attached. Rejects with a Text if it can't be. */
     readonly attachable: (file: ChosenFile) => Promise<Upload>;
-    readonly prompt: {
+    readonly prompt: (client: AppClient) => {
         /** The one a reply would get now, `text` being said first. Rejects with a Text. */
         readonly next: (where: Where, text: string) => Promise<PromptShown>;
         /** The one a reply was written with. Rejects with a Text. */

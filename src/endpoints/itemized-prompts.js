@@ -20,19 +20,6 @@ function isPlainObject(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-router.post('/message', async function (request, response) {
-    try {
-        const nodeId = request.body?.node_id;
-        if (typeof nodeId !== 'string' || nodeId === '') return response.sendStatus(400);
-        const found = await (await requestStore(request)).chats.readItemization({ node_id: nodeId });
-        if (!found) return response.sendStatus(404);
-        return response.send(found);
-    } catch (error) {
-        console.error('Error reading a prompt itemization:', error);
-        return response.status(500).send({ error: true });
-    }
-});
-
 router.post('/import-upstream', async function (request, response) {
     try {
         const chats = request.body?.chats;

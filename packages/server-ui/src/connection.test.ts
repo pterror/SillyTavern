@@ -33,6 +33,7 @@ beforeEach(() => {
                 attach: () => () => {},
                 act: (sent: Sent) => act(sent),
                 confirmed: (id: string) => void each.confirmed.push(id),
+                isQuery: (type: string) => type === 'ask',
                 close: () => {},
             };
             return { connection, close: () => void (each.closed = true) };
@@ -243,4 +244,15 @@ test('a file reaches its action whole and is removed afterwards', async () => {
     await vi.waitFor(() => {
         expect(fs.existsSync(there)).toBe(false);
     });
+});
+
+test('a big answer to a query is only waited for', async () => {
+    const page = pageOf();
+    const { state } = await page.connect();
+    act = async () => ({ ok: true, outcome: 'x'.repeat(3_000_000), at: null });
+    state.silent = true;
+    page.send({ id: 'prompt', type: 'ask' });
+    await passes(10);
+    opened[0]!.page.notice({ type: 'state', text: 'x' });
+    expect(opened[0]!.closed).toBe(false);
 });

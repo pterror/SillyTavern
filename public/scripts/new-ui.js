@@ -11,24 +11,12 @@ import { characterDeletionOldPage } from './character-deletion.js';
 import { userTextEditor, userTextReader } from './message-text.js';
 import { messageVoiceOf } from './chat-text/message-drawing.js';
 import { characterEditorPage } from './character-editor-page.js';
-import { sendGeneration, wholeReplyOf } from './generation-request.js';
 
 /** @type {import('/ui/entry.js').StartOptions['tabs']} */
 const tabsOldPage = {
     shown: uncoverSheld,
     released: session => forgetViewSession(session),
 };
-
-/** @type {import('/ui/entry.js').StartOptions['chats']['query']} */
-async function query(type, payload) {
-    try {
-        const response = await fetch(`/api/ui/${type}`, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(payload) });
-        return await response.json();
-    } catch (error) {
-        console.error(`query ${type} failed:`, error);
-        return { ok: false, error: t`The server couldn't be reached.` };
-    }
-}
 
 /** @type {import('/ui/entry.js').StartOptions['chats']['post']} */
 async function post(path, body) {
@@ -51,17 +39,6 @@ async function nameValues({ history, at, speaker, persona, user }, sources) {
     return { values: Object.fromEntries(sources.map((source, i) => [source, values[i]])), about };
 }
 
-/** @type {import('/ui/entry.js').StartOptions['chats']['generated']} */
-async function generated(body) {
-    try {
-        const { stream, data } = await sendGeneration(body);
-        const whole = stream ? await wholeReplyOf(stream) : data;
-        return whole?.reply?.mes ?? whole?.generated?.text ?? '';
-    } catch (error) {
-        throw new Error(/** @type {any} */ (error)?.error?.message ?? String(error));
-    }
-}
-
 /**
  * @param {{ messages: ReturnType<typeof import('./chat-text/message-drawing.js').messageDrawing>, settingsStored: () => Promise<void>, presets:import('/ui/entry.js').StartOptions['presets'], worldbuilding: import('/ui/entry.js').StartOptions['worldbuilding'], tagManager: import('/ui/entry.js').StartOptions['tagManager'] }} options
  */
@@ -78,13 +55,7 @@ export function startNewUi({ messages, settingsStored, worldbuilding, presets, t
         tabs: tabsOldPage,
         characters: charactersPage,
         characterEditor: characterEditorPage,
-        chats: {
-            query, post, settingsStored,
-            async generated(body) {
-                await settingsStored();
-                return generated(body);
-            },
-        },
+        chats: { post, settingsStored },
         userText(host, voice) {
             const message = messageVoiceOf(voice);
             return message ? messages.reader(host, message) : userTextReader(host, voice);

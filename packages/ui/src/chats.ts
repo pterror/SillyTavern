@@ -13,7 +13,7 @@ import { isText, text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 import type { Upload } from '@st/protocol/upload';
 import { RUNNING_VIEW } from '@st/replies/protocol';
-import type { RunningView } from '@st/replies/protocol';
+import type { Itemization, RunningView } from '@st/replies/protocol';
 import { labelOfSetting } from '@st/settings/protocol';
 import { Swipes } from '@st/swipes/page';
 import type { OldPage as SwipesOldPage, SeenLists } from '@st/swipes/page';
@@ -26,16 +26,9 @@ import { attachable } from './file-text.ts';
 // What the chat page gets from the other features and from old code, and its actions as the window's commands.
 
 export type OldChats = {
-    /** A query (`Queries` of a feature's protocol). */
-    query(type: string, payload: unknown): Promise<{ ok: true; value: unknown } | { ok: false; error: string }>;
     /** A route old code asks, as the active tab. */
     post(path: string, body: unknown): Promise<{ ok: true; value: unknown } | { ok: false; error: string }>;
-    /** The text a generation that isn't stored gives, as the active tab. Rejects with an Error for the user. */
-    generated(body: unknown): Promise<string>;
-    /**
-     * Resolves once the server has the settings changed so far, which old code sends after a delay. `generated` waits
-     * for it itself.
-     */
+    /** Resolves once the server has the settings changed so far, which old code sends after a delay. */
     settingsStored(): Promise<void>;
 };
 
@@ -46,15 +39,12 @@ const orSaid = <T>(run: Promise<T>): Promise<T> =>
         throw isText(error) ? error : said(error instanceof Error ? error.message : String(error));
     });
 
-// As `PromptItemization` in src/prompt-itemization.js.
-type Itemization = {
-    preset: string | null;
-    total: number;
-    max_context: number;
-    parts: { part: string; tokens: number }[];
-    left_out?: { part: string; count: number }[];
-    rawPrompt: unknown;
-};
+/** What a query answers; rejects with its refusal as a Text. */
+async function answered<T>(answer: ReturnType<AppClient['send']>): Promise<T> {
+    const result = await answer;
+    if (!result.ok) throw said(result.error);
+    return result.outcome as T;
+}
 
 const contentOf = (content: unknown): string => {
     if (typeof content === 'string') return content;
@@ -88,12 +78,6 @@ const promptShown = ({
     leftOut,
 });
 
-const asked = ({ history, at, greeting }: Where) => ({
-    history,
-    node_id: at,
-    ...(greeting === undefined ? {} : { greeting }),
-});
-
 /**
  * Opening a chat; each resolves to the failure, or null. `how`: as for `tabs.open`, `from` null or left out for the
  * active tab.
@@ -101,12 +85,11 @@ const asked = ({ history, at, greeting }: Where) => ({
 export function chatOpening(options: {
     home: Client;
     client: Client;
-    old: OldChats;
     open: TabsCompat['open'];
     shown: () => void;
     failed: (why: string) => void;
 }) {
-    const { home, client, old, open, shown, failed: told } = options;
+    const { home, client, open, shown, failed: told } = options;
     const start = async (
         people: readonly { character: string; muted?: boolean }[],
         { from, ...how }: OpenedHow = {},
@@ -118,9 +101,9 @@ export function chatOpening(options: {
     };
     /** Goes to the last point with a character, with only them if there is one; without any, to their start. */
     const lastPoint = async (character: string, how: OpenedHow = {}): Promise<string | null> => {
-        const found = await old.query('states.last', { character });
+        const found = await client.send('states.last', { character });
         if (!found.ok) return found.error;
-        const last = found.value as Listed | null;
+        const last = found.outcome as Listed | null;
         if (last === null) return start([{ character }], how);
         return open(last.history, { ...how, at: last.at });
     };
@@ -160,11 +143,6 @@ export function chatPorts(options: {
     isTabOpen: ChatPorts['isTabOpen'];
 }): ChatPorts {
     const { old } = options;
-    const answered = async <T>(answer: ReturnType<OldChats['post']>): Promise<T> => {
-        const result = await answer;
-        if (!result.ok) throw said(result.error);
-        return result.value as T;
-    };
     return {
         versions: (client, { message, by, cannotShow, show, remove, onClose }) =>
             viewOf(Swipes, {
@@ -192,22 +170,15 @@ export function chatPorts(options: {
             }),
         // A ChosenFile is the File the kit's chooser gave.
         attachable: async (file) => (await orSaid(attachable(file as unknown as File))) as unknown as Upload,
-        prompt: {
+        prompt: (client) => ({
             async next(where, typed) {
                 await old.settingsStored();
-                const body = { type: 'normal', ...asked(where), ...(typed === '' ? {} : { message: { text: typed } }) };
-                const { itemization } = await answered<{ itemization: Itemization }>(
-                    old.post('/api/generation/prompt', body),
-                );
-                return promptShown(itemization);
+                const asked = { ...where, ...(typed === '' ? {} : { text: typed }) };
+                return promptShown(await answered<Itemization>(client.send('replies.prompt', asked)));
             },
-            async of(message) {
-                const { entry } = await answered<{ entry: Itemization }>(
-                    old.post('/api/itemized-prompts/message', { node_id: message }),
-                );
-                return promptShown(entry);
-            },
-        },
+            of: async (message) =>
+                promptShown(await answered<Itemization>(client.send('replies.promptOf', { message }))),
+        }),
         replies(client) {
             const view = client.view<RunningView>(RUNNING_VIEW);
             return {
@@ -253,7 +224,10 @@ export function chatPorts(options: {
  * Asks the model for a reply that isn't stored, where the messages end that the tab of `client` acts on. Call it while
  * the tab is drawn. What it gives rejects with a Text.
  */
-export function quietReply(client: AppClient, old: OldChats): (prompt: string) => Promise<string> {
+export function quietReply(
+    client: AppClient,
+    { settingsStored }: Pick<OldChats, 'settingsStored'>,
+): (prompt: string) => Promise<string> {
     const box = client.view<BoxView>(BOX_VIEW);
     return async (prompt) => {
         const end = untrack(box);
@@ -264,7 +238,8 @@ export function quietReply(client: AppClient, old: OldChats): (prompt: string) =
             at: 'message' in owner ? owner.message : null,
             ...('greeting' in owner ? { greeting: owner.greeting } : {}),
         };
-        return orSaid(old.generated({ type: 'quiet', quiet_prompt: prompt, ...asked(where) }));
+        await settingsStored();
+        return answered<string>(client.send('replies.quiet', { ...where, prompt }));
     };
 }
 

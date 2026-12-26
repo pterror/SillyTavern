@@ -85,7 +85,7 @@ export function setupPrivateEndpoints(app) {
     app.use('/api/tags', tagsRouter);
     app.use('/api/views', viewsRouter);
     app.use('/api/horde', hordeRouter);
-    app.post(['/api/backends/text-completions/status', '/api/backends/kobold/status', '/api/generation/generate', '/api/generation/prompt'], rememberKoboldFlavors);
+    app.post(['/api/backends/text-completions/status', '/api/backends/kobold/status', '/api/generation/generate'], rememberKoboldFlavors);
     app.use('/api/backends/text-completions', textCompletionsRouter);
     app.use('/api/generation', generationRouter);
     app.use('/api/openrouter', openRouterRouter);

@@ -750,9 +750,9 @@ export function start({ session, notices, translation, placeNotices }: Connected
             toElement(
                 viewOf(Bin, {
                     list: async (page) => {
-                        const found = await options.chats.query('bin.list', page);
+                        const found = await client.send('bin.list', page);
                         if (!found.ok) throw new Error(found.error);
-                        return found.value as BinItem[];
+                        return found.outcome as BinItem[];
                     },
                     restored: () => options.characterDeletion.back(),
                 }),
@@ -906,7 +906,6 @@ export function start({ session, notices, translation, placeNotices }: Connected
     const opening = chatOpening({
         home: pageWindow.home,
         client,
-        old: options.chats,
         open: tabs.open,
         shown,
         failed: notices.failed,

@@ -153,7 +153,7 @@ import { event_types, eventSource } from './scripts/events.js';
 import { connect } from '/ui/entry.js';
 import { connected, getRequestHeaders, setConnected, setMacroContextHeader } from './scripts/request-headers.js';
 import { watchTabUse } from './scripts/tab-use.js';
-import { sendGeneration, wholeReplyOf } from './scripts/generation-request.js';
+import { generatedText } from './scripts/generation-request.js';
 import { active_character, active_group, name1, setActiveCharacterAndGroupFromSettings } from './scripts/app-selection-state.js';
 import { amount_gen, max_context, main_api, setAmountGen, setMaxContext, setMainApi } from './scripts/generation-params.js';
 export { getRequestHeaders, name1 };
@@ -974,8 +974,7 @@ function substituteNames(content) {
  */
 export async function generateRaw(prompt) {
     await settingsStored();
-    const { stream, data } = await sendGeneration({ prompt, system_prompt: '', prefill: '', instruct: true, quiet_to_loud: false }, '/api/generation/raw');
-    const message = (stream ? await wholeReplyOf(stream) : data).generated?.text ?? '';
+    const message = await generatedText({ prompt, system_prompt: '', prefill: '', instruct: true, quiet_to_loud: false });
     if (!message) throw new Error('No message generated');
     return message;
 }

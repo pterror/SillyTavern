@@ -4,7 +4,7 @@ import * as v from 'valibot';
 import { REF, rootKey } from '@st/protocol';
 import type { ActionAnswer, ViewPush } from '@st/protocol';
 import { afterAll, afterEach, beforeEach, expect, test } from 'vite-plus/test';
-import { createUi, defineFeature, entity, patch } from './index.ts';
+import { Refused, createUi, defineFeature, entity, patch } from './index.ts';
 import type { Connection, PageEnd, Reading, User } from './index.ts';
 import { listEdits } from './held.ts';
 
@@ -87,8 +87,24 @@ const feature = defineFeature({
             return { changed: ['count'], own: ['count'] };
         },
     },
-    querySchemas: { 'count.get': v.object({ plus: v.number() }) },
-    queries: { 'count.get': async ({ user }, { plus }) => ({ count: (counts.get(user.handle) ?? 0) + plus }) },
+    querySchemas: {
+        'count.get': v.object({ plus: v.number() }),
+        'count.wait': v.object({}),
+        'count.who': v.object({}),
+    },
+    queries: {
+        'count.get': async ({ user }, { plus }) => {
+            if (plus < 0) throw new Refused('It only grows.');
+            return { count: (counts.get(user.handle) ?? 0) + plus };
+        },
+        'count.wait': ({ signal }) =>
+            new Promise((resolve) => {
+                signal.addEventListener('abort', () => {
+                    resolve(null);
+                });
+            }),
+        'count.who': async ({ tab }) => tab && { session: tab.session, chat: tab.chat },
+    },
     followChat: ['count'],
     sessionClosed: (session) => closed.push(session),
 });
@@ -422,6 +438,30 @@ test('answers a read without a tab, view or push', async () => {
     counts.set('bob', 5);
     const answer = await post('count.get', { plus: 1 }, { 'X-User': 'bob' });
     expect(answer).toEqual({ status: 200, body: { ok: true, value: { count: 6 } } });
+});
+
+test('answers a tab over its connection, without holding up what is pushed meanwhile', async () => {
+    const window = await windowOf();
+    counts.set('alice', 2);
+    expect(await send(window.home, 'count.get', { plus: 1 })).toEqual({ ok: true, outcome: { count: 3 }, at: null });
+    expect(await send(window.home, 'count.get', { plus: -1 })).toEqual({
+        ok: false,
+        error: 'It only grows.',
+        at: null,
+    });
+    expect(await send(window.home, 'count.get', {})).toMatchObject({ ok: false });
+    expect(await send(window.home, 'count.who', {})).toMatchObject({ outcome: { session: window.home, chat: null } });
+
+    await send(window.home, 'view.open', { key: 'count' });
+    window.pushes.length = 0;
+    const waiting = send(window.home, 'count.wait', {});
+    await settled();
+    ui.changed(alice, ['count']);
+    counts.set('alice', 7);
+    await settled();
+    expect(changesOf(window.pushes)).toMatchObject([{ f: { value: { r: { count: { s: 7 } } } } }]);
+    window.connection.close();
+    expect(await waiting).toEqual({ ok: true, outcome: null, at: null });
 });
 
 test('each action has its own address, with the same checks and the same effect on open pages', async () => {

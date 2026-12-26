@@ -64,6 +64,7 @@ async function makeChat(label) {
 const chatOf = () => chatContextOf(user, alice, newSessionKey());
 
 const record = (nodeId, entry) => user.store.chats.recordItemization({ node_id: nodeId, entry });
+const read = (nodeId) => user.store.chats.readItemization({ node_id: nodeId });
 
 describe('record and read', () => {
     test('returns final counts and removes the Stop hook on completion', async () => {
@@ -111,10 +112,9 @@ describe('record and read', () => {
         }, 'a new reply');
         assert.ok(persisted?.node_id);
 
-        const messageResponse = await post('message', { node_id: persisted.node_id });
-        assert.equal(messageResponse.status, 200);
-        assert.deepEqual(messageResponse.body.entry, itemization);
-        assert.equal(messageResponse.body.previous_node_id, null, 'no ancestor has a raw prompt');
+        const stored = await read(persisted.node_id);
+        assert.deepEqual(stored?.entry, itemization);
+        assert.equal(stored?.previous_node_id, null, 'no ancestor has a raw prompt');
     });
 
     test('keeps the reply and reports an itemization that cannot be stored', async () => {
@@ -143,10 +143,9 @@ describe('record and read', () => {
         assert.deepEqual(pending.warnings.map(w => w.kind), ['itemization-not-saved']);
     });
 
-    test('returns 404 for a message without an itemization', async () => {
+    test('a message may have none', async () => {
         const { ids } = await makeChat('Without');
-        assert.equal((await post('message', { node_id: ids[2] })).status, 404);
-        assert.equal((await post('message', {})).status, 400);
+        assert.equal(await read(ids[2]), null);
     });
 
     test('previous_node_id: nearest ancestor with a raw prompt', async () => {
@@ -154,9 +153,9 @@ describe('record and read', () => {
         await record(ids[0], { rawPrompt: 'first' });
         await record(ids[2], { presetName: 'no prompt here' });
         await record(ids[4], { rawPrompt: 'third' });
-        assert.equal((await post('message', { node_id: ids[4] })).body.previous_node_id, ids[0]);
-        assert.equal((await post('message', { node_id: ids[2] })).body.previous_node_id, ids[0]);
-        assert.equal((await post('message', { node_id: ids[0] })).body.previous_node_id, null);
+        assert.equal((await read(ids[4]))?.previous_node_id, ids[0]);
+        assert.equal((await read(ids[2]))?.previous_node_id, ids[0]);
+        assert.equal((await read(ids[0]))?.previous_node_id, null);
     });
 
     test('recording an unchanged itemization: no write', async () => {
@@ -203,7 +202,7 @@ describe('clearing', () => {
         await record(ids[2], { rawPrompt: 'two' });
         await record(other.ids[2], { rawPrompt: 'two' });
         assert.equal((await post('clear', {})).status, 200);
-        assert.equal((await post('message', { node_id: ids[2] })).status, 404);
-        assert.equal((await post('message', { node_id: other.ids[2] })).status, 404);
+        assert.equal(await read(ids[2]), null);
+        assert.equal(await read(other.ids[2]), null);
     });
 });

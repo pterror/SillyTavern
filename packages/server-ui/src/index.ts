@@ -55,8 +55,11 @@ type Handlers<S extends ActionSchemas> = {
 // undefined if it has none.
 export type ViewReader = (context: ViewContext, before?: unknown) => Promise<unknown> | AsyncIterable<unknown>;
 
-// Only the user: a query caller isn't a tab, so it has no session.
-export type QueryContext = { user: User };
+// `tab`: the one that asks; null for a script. `signal`: aborts once nobody waits for the answer.
+export type QueryContext = { user: User; tab: ViewContext | null; signal: AbortSignal };
+
+// Thrown by a query that has no answer; the user is told the message.
+export class Refused extends Error {}
 
 type QueryHandlers<S extends ActionSchemas> = {
     [T in keyof S]: (context: QueryContext, payload: v.InferOutput<S[T]>) => Promise<unknown>;
@@ -169,7 +172,7 @@ export type UiOptions = {
     sessionStore?: SessionStore;
     // Without it, actions are remembered only while the server runs.
     memory?: ActionMemory;
-    // Runs an action's code in one reading of the store.
+    // Runs an action's or a query's code in one reading of the store.
     acting?: <T>(act: () => Promise<T>) => Promise<T>;
     // The message for a failed action whose cause the user can be told; null for any other error.
     refusalOf?: (user: User, error: unknown) => Promise<string | null>;
@@ -186,8 +189,9 @@ export type Sent = { id?: string; again?: boolean; session: string; type: string
 // `ViewContext.actsFor`; null for a tab acting for itself.
 export type Connection = {
     attach(session: string, actsFor?: string | null): () => void;
-    // Actions start in the order of the calls. The caller removes `upload`.
+    // Actions start in the order of the calls. The caller removes `upload`. A query's value is the answer's outcome.
     act(sent: Sent): Promise<ActionAnswer>;
+    isQuery(type: string): boolean;
     // The page has the answer to action `id`, so the action can be forgotten.
     confirmed(id: string): void;
     close(): void;
@@ -264,6 +268,8 @@ type Window = {
     // Resolves once `ActionMemory` was asked for every action so far; later ones start after it, to keep their order.
     finding: Promise<void>;
     closed: boolean;
+    // Aborts what it still waits for as it closes.
+    waiting: AbortController;
     seq: number;
     held: Map<string, Held>;
     kept: KeptByWindow;
@@ -911,6 +917,16 @@ export function createUi(
         const tab = tabOf(user, session, device !== null && UUID.test(device) ? device : null);
         if (type in viewActions && window)
             return { status: 200, answer: await showIn(window, tab, type, sent.payload) };
+        if (queries.has(type) && window) {
+            if (window.syncing) await window.syncing;
+            await tab.ready;
+            const context = { user, tab: contextOf(tab), signal: window.waiting.signal };
+            const [status, read] = await query(context, type, sent.payload);
+            return {
+                status,
+                answer: read.ok ? { ok: true as const, outcome: read.value, at: null } : { ...read, at: null },
+            };
+        }
         const action = actions.get(type);
         if (!action) return refused(`no action ${type}`);
         const parsed = v.safeParse(action.schema, sent.payload);
@@ -936,7 +952,11 @@ export function createUi(
         }
     };
 
-    const query = async (user: User, type: string, payload: unknown): Promise<[number, QueryValueOrError]> => {
+    const query = async (
+        context: QueryContext,
+        type: string,
+        payload: unknown,
+    ): Promise<[number, QueryValueOrError]> => {
         const { schema, run } = queries.get(type)!;
         const parsed = v.safeParse(schema, payload);
         if (!parsed.success) {
@@ -944,8 +964,9 @@ export function createUi(
             return [400, { ok: false, error }];
         }
         try {
-            return [200, { ok: true, value: await run({ user }, parsed.output) }];
+            return [200, { ok: true, value: await acting(() => run(context, parsed.output)) }];
         } catch (error) {
+            if (error instanceof Refused) return [409, { ok: false, error: error.message }];
             console.error(`[ui] query ${type} failed:`, error);
             return [500, { ok: false, error: 'internal' }];
         }
@@ -953,9 +974,9 @@ export function createUi(
 
     const router = express.Router();
     const answering =
-        (handle: (request: Request) => Promise<[number, HttpAnswer | QueryValueOrError]>) =>
+        (handle: (request: Request, response: Response) => Promise<[number, HttpAnswer | QueryValueOrError]>) =>
         (request: Request, response: Response) => {
-            void handle(request)
+            void handle(request, response)
                 .catch((error: unknown): [number, HttpAnswer] => {
                     console.error('[ui] request failed:', error);
                     return [500, { ok: false, error: 'internal' }];
@@ -965,9 +986,14 @@ export function createUi(
     for (const type of queries.keys())
         router.post(
             `/${type}`,
-            answering(async (request) => {
+            answering(async (request, response) => {
                 const user = userOf(request);
-                return user ? query(user, type, request.body) : [400, { ok: false, error: 'no user' }];
+                if (!user) return [400, { ok: false, error: 'no user' }];
+                const waiting = new AbortController();
+                response.once('close', () => {
+                    waiting.abort();
+                });
+                return query({ user, tab: null, signal: waiting.signal }, type, request.body);
             }),
         );
     for (const type of actions.keys())
@@ -1008,6 +1034,7 @@ export function createUi(
         closeUser(user) {
             for (const window of windowsOf(user)) {
                 window.closed = true;
+                window.waiting.abort();
                 windows.delete(window);
             }
             for (const tab of [...tabs.values()]) if (sameUser(tab.user, user)) closeTab(tab);
@@ -1023,6 +1050,7 @@ export function createUi(
                 syncing: null,
                 finding: Promise.resolve(),
                 closed: false,
+                waiting: new AbortController(),
                 seq: 0,
                 held: new Map(),
                 kept: new KeptByWindow(),
@@ -1056,12 +1084,14 @@ export function createUi(
                     };
                 },
                 act: async (sent) => (await act(user, window, device, sent)).answer,
+                isQuery: (type) => queries.has(type),
                 confirmed(id) {
                     answers.delete(writeKey(user, id));
                     memory?.forget(user, id);
                 },
                 close() {
                     window.closed = true;
+                    window.waiting.abort();
                     windows.delete(window);
                     for (const tab of [...window.tabs]) {
                         detach(window, tab);

@@ -4,7 +4,7 @@ import path from 'node:path';
 import sanitize from 'sanitize-filename';
 import writeFileAtomic from 'write-file-atomic';
 import { userImageFile, userImageUrl } from './user-image-path.js';
-import { createUi } from '@st/server-ui';
+import { Refused, createUi } from '@st/server-ui';
 import { OPTION_FIELDS, backgroundsFeature } from '@st/backgrounds/server';
 import { isTokenSetting, settingsFeature } from '@st/settings/server';
 import { FULL_RANGE, LIVE_VIEW, PLACES, SETTINGS_PAGES, TOKENS_VIEW, VIEW } from '@st/settings/protocol';
@@ -95,7 +95,7 @@ import { openReading, outsideReadings, reading } from '../engine/reads.js';
 import { actionsOf, duringAction } from './action-memory.js';
 import { isAutomatic, startAutomatic, stopAutomatic } from './automatic-replies.js';
 import { failedRounds, roundEvents, roundOf, runningRounds, stopRound } from './rounds.js';
-import { startReply } from './reply-start.js';
+import { promptRequest, quietReply, startReply } from './reply-start.js';
 import { chatSourceOf, connectionOf, connectionOfUpstream, limitedConnectionOf } from './connection.js';
 import { reportedContextList } from '@st/settings/model-limits';
 import { connectionStatus, hordeModelsSource, modelsSource, nanoGptProvidersSource, openRouterProvidersSource, openRouterQuantizationsSource, secretsSource, tokenizersSource } from './pick-sources.js';
@@ -444,16 +444,32 @@ const whereOf = sources => sources.flatMap(s => {
     return [];
 });
 
+// Loaded late: the endpoints import this module.
+const generation = () => import('./endpoints/generation.js');
+
 /** @type {import('./rounds.js').Generate} */
-const generateTurn = async (request, response) => {
-    // Loaded late: the endpoints import this module.
-    const generation = await import('./endpoints/generation.js');
-    return generation.generateTurn(request, response);
-};
+const generateTurn = async (request, response) => (await generation()).generateTurn(request, response);
+
+/**
+ * Refreshes settings views if a KoboldAI server's detected flavor changes meanwhile.
+ * @template T
+ * @param {import('@st/server-ui').User} user
+ * @param {() => Promise<T>} run
+ * @returns {Promise<T>}
+ */
+async function rememberingKoboldFlavors(user, run) {
+    const before = koboldFlavorsVersion();
+    try {
+        return await run();
+    } finally {
+        if (koboldFlavorsVersion() !== before) ui.changed(user, CONNECTION_VIEWS);
+    }
+}
 
 /**
  * Those of `rounds` whose reply is for the line the tab is on: it goes at the line's end or in place of a message on it.
  * One the tab itself asked for stays while the line grows past it, and one stored already while the line goes through it.
+ * A quiet one is only for who asked.
  * @param {ViewContext} context
  * @param {import('./rounds.js').Round[]} rounds
  */
@@ -467,6 +483,7 @@ async function roundsAt({ user, actsFor }, rounds) {
             async ({ tree, current, session }) =>
                 tree === point.tree &&
                 !!current &&
+                current.type !== 'quiet' &&
                 (current.into !== null || current.type !== 'normal' || current.after === end || session === actsFor) &&
                 (await chats.goesThrough(point.at, current.into ?? current.after)),
         ),
@@ -529,6 +546,15 @@ const repliesPorts = {
         await stopRound(id, user.handle);
         return true;
     },
+    prompt: (context, asked) =>
+        rememberingKoboldFlavors(context.user, async () => (await generation()).promptNow(/** @type {any} */ (promptRequest(context, asked)))),
+    async promptOf({ user }, { message }) {
+        const { chats } = await userStore(directoriesOf(user), user.handle);
+        const found = await chats.readItemization({ node_id: message });
+        if (!found) throw new Refused('No prompt is kept for this message.');
+        return found.entry;
+    },
+    quiet: (context, asked) => rememberingKoboldFlavors(context.user, () => quietReply(context, asked, generateTurn)),
     automatic: {
         in: async ({ user, actsFor }) =>
             isAutomatic((await userStore(directoriesOf(user), user.handle)).chats, actsFor),

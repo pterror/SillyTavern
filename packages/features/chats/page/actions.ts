@@ -545,7 +545,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
             page.open({
                 is: 'prompt',
                 title: text`Prompt this was written with`,
-                load: () => page.ports.prompt.of(message),
+                load: () => page.prompt.of(message),
             }),
     }),
     {
@@ -576,7 +576,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         applies: (page) => page.line.isCurrent(),
         run: (page) => {
             const [where, typed] = [page.where(), page.box.text()];
-            page.open({ is: 'prompt', title: text`Next prompt`, load: () => page.ports.prompt.next(where, typed) });
+            page.open({ is: 'prompt', title: text`Next prompt`, load: () => page.prompt.next(where, typed) });
         },
     },
     {

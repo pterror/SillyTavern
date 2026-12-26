@@ -36,7 +36,7 @@ async function stored({ directories, store }, { path: file, name, type, size }) 
 /**
  * Stores the uploaded file: a picture, video or sound as it is, any other as text, which it must be.
  * @param {import('./chat-request.js').ChatContext} chat
- * @param {{ waits: boolean }} asked `waits`: it goes with what is typed at the end the tab is at
+ * @param {{ history: string, waits: boolean }} asked `waits`: it goes with what is typed at the end the tab is at
  * @param {{ upload: import('@st/server-ui').Upload | null }} context
  * @returns {Promise<import('@st/chats/server').Written>}
  */

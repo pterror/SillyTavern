@@ -114,10 +114,11 @@ export function isUnwantedReply(text, { minimum, blocked, threshold }) {
 export class Round extends EventEmitter {
     /**
      * @param {{ get(name: string): string | undefined, user: any, session?: any, body: Record<string, any> }} asked
-     * @param {{ during?: During, isForUser?: boolean }} [o] `isForUser`: it writes the user's next message, which goes
-     *   with what they typed, whether a page is there or not
+     * @param {{ during?: During, isForUser?: boolean, isAwaited?: boolean }} [o] `isForUser`: it writes the user's next
+     *   message, which goes with what they typed, whether a page is there or not. `isAwaited`: whoever started it takes
+     *   the text of its only turn, or its `error`, once it is `done`
      */
-    constructor(asked, { during, isForUser = false } = {}) {
+    constructor(asked, { during, isForUser = false, isAwaited = false } = {}) {
         super();
         this.id = randomUUID();
         /** Recorded on the replies; unique in a chat. */
@@ -139,6 +140,7 @@ export class Round extends EventEmitter {
         this.over = false;
         this.during = during;
         this.isForUser = isForUser;
+        this.isAwaited = isAwaited;
         /** Whether what it wrote for the user had nowhere to go. */
         this.isLost = false;
         /** What the user said that it is the first to reply to. @type {string[]} */
@@ -333,7 +335,7 @@ export class Round extends EventEmitter {
     #errorOf({ type, response, entry }) {
         if (entry.unsaved) return `The reply couldn't be saved (${entry.unsaved.reason}).`;
         if (this.isLost) return 'The messages it was for are gone.';
-        if (this.stopped || entry.discarded || (UNSTORED.has(type) && !this.isForUser)) return null;
+        if (this.stopped || entry.discarded || (UNSTORED.has(type) && !this.isForUser && !this.isAwaited)) return null;
         // The one that follows tells how it goes from there.
         if (this.next && !this.next.over) return null;
         if (!this.failed && this.nobody !== null) return this.nobody;

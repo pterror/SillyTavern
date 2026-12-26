@@ -118,7 +118,7 @@ function mount(
         brought: () => null as never,
         versions: () => null as never,
         attachable: async (file) => file,
-        prompt: { next: async () => null as never, of: async () => null as never },
+        prompt: () => ({ next: async () => null as never, of: async () => null as never }),
         copy: async (copied) => void did.push(['copy', copied]),
         unconfirmed: { take: () => [], place: () => ({ keep: () => {}, clear: () => {}, leave: () => {} }) },
         isTabOpen: () => false,

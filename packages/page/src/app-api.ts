@@ -14,7 +14,8 @@ export type ActionId = { readonly id: string; readonly again: boolean };
 /** One session's views and actions. */
 export type AppClient = {
     /**
-     * Resolves once the window has applied the push carrying the action's result. `file`: sent with the action. `as`:
+     * Does an action, or asks a query, whose value is the outcome. Resolves once the window has applied the push carrying
+     * an action's result. `file`: sent with the action. `as`:
      * only for an action that another page may send again; its id is a UUID.
      */
     send(type: string, payload: unknown, file?: Upload, as?: ActionId): Promise<ActionResult>;
