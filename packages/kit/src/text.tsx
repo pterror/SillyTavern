@@ -17,12 +17,10 @@ export type Kit = {
     /** A registered command, for `Button command`. */
     readonly command: (command: string) => KitCommand | undefined;
     /**
-     * Draws user text (markdown) into `host` as chat draws a message spoken in `voice`; without it, `UserText` draws
+     * Draws user text (markdown) into `host`, which it follows the settings for by itself; without it, `UserText` draws
      * the source.
      */
-    readonly userText?: ((host: HTMLElement, voice: Voice | undefined) => UserTextReader) | undefined;
-    /** What `userText` draws by, besides the text: a change of it draws each text again with a new reader. */
-    readonly userTextBy?: (() => unknown) | undefined;
+    readonly userText?: ((host: HTMLElement) => UserTextReader) | undefined;
     /** Draws an editor of a shared document into `host`, as chat edits a message; without it, a plain text area. */
     readonly userTextEditor?: ((host: HTMLElement, editing: UserTextEditing) => UserTextEditorDrawn) | undefined;
     /**
@@ -40,11 +38,11 @@ export type EditKeys = {
 };
 
 /**
- * `show`: draws `source` with `marks` marked (none for no marks). `pressed`: the offset in the source a click was at,
+ * `show`: draws `source` as said in `voice`, with `marks` marked (none for no marks). `pressed`: the offset in the source a click was at,
  * or null where the click was the drawn text's own (a link, a control, a selection made).
  */
 export type UserTextReader = {
-    readonly show: (source: string, marks: readonly TextMark[]) => void;
+    readonly show: (source: string, marks: readonly TextMark[], voice: Voice | undefined) => void;
     readonly pressed: (event: MouseEvent) => number | null;
     readonly stop: () => void;
 };

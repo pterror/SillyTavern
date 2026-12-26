@@ -21,7 +21,7 @@ export type Macro = { readonly name: NameMacro; readonly source: string; readonl
 
 export type PillOptions = {
     t: (text: Text) => string;
-    pictureOf: (picture: Thumbnail | null) => string;
+    pictureOf: (picture: Thumbnail) => string;
     /** What a person's card says of them, drawn. */
     about: (source: string) => HTMLElement;
 };
@@ -58,16 +58,19 @@ export function createPills({ t, pictureOf, about }: PillOptions) {
         element.dataset['macroCategory'] = 'names';
     };
 
+    const avatar = (picture: Thumbnail): HTMLElement => {
+        const made = document.createElement('img');
+        made.className = 'macro-person-avatar';
+        made.src = pictureOf(picture);
+        made.alt = '';
+        return made;
+    };
     const card = (person: PersonAbout, source: string | null): HTMLElement => {
-        const picture = document.createElement('img');
-        picture.className = 'macro-person-avatar';
-        picture.src = pictureOf(person.picture);
-        picture.alt = '';
         const told = shortened(flat(person.about), ABOUT_LENGTH);
         return withClass(
             'div',
             'macro-person-card',
-            picture,
+            ...(person.picture === null ? [] : [avatar(person.picture)]),
             withClass(
                 'div',
                 'macro-person-text',

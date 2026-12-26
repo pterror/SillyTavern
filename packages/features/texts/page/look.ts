@@ -118,12 +118,13 @@ export function look({
     emojis,
     reasoningMarkers,
     now,
+    html: policy = htmlPolicy(now),
 }: {
     emojis: Readonly<Record<string, string>>;
     reasoningMarkers: readonly string[] | undefined;
     now: () => Drawn;
+    html?: Html;
 }): Rules {
-    const policy = htmlPolicy(now);
     let asked: About | null = null;
     const about = <T>(node: SyntaxNode, read: Slice, draw: () => T): T => {
         const before = asked;
