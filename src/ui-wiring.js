@@ -348,7 +348,7 @@ export function rememberKoboldFlavors(request, response, next) {
     next();
 }
 
-const SETTING_DEFAULTS = valuesBySetting({ settings: { oai_settings: chatCompletionDefaults, world_info_settings: WORLD_INFO_GLOBAL_DEFAULTS }, sources: {}, connection: {}, connectionSources: {} }).values;
+const SETTING_DEFAULTS = valuesBySetting({ settings: { oai_settings: chatCompletionDefaults, world_info_settings: WORLD_INFO_GLOBAL_DEFAULTS }, sources: {}, named: {}, namedSources: {} }).values;
 
 /** @type {import('@st/settings/server').Ports} */
 const settingsPorts = {
@@ -356,7 +356,7 @@ const settingsPorts = {
         const document = settingsDocumentOf(context.user.directories);
         if (!document) {
             const settings = readAllSettings(directoriesOf(context.user));
-            const { values } = valuesBySetting({ settings, sources: {}, connection: connectionOfPage(settings), connectionSources: {} });
+            const { values } = valuesBySetting({ settings, sources: {}, named: connectionOfPage(settings), namedSources: {} });
             return { settings, sources: {}, values, valueSources: {}, connection: limitedConnectionOf(connectionOfUpstream(settings)) };
         }
         return document.view(await settingsContextOf(directoriesOf(context.user), { character: idIn(character), tab: context }), range);
