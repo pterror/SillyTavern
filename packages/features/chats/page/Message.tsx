@@ -243,6 +243,7 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
                             label={text`Edit message`}
                             voice={voice()}
                             at={page.edits.caretOf(edited)}
+                            find
                         />
                         <Show when={isStored()}>
                             <Question page={page} at={message()!.message} isEditing />

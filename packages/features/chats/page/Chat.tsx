@@ -137,6 +137,7 @@ function History(props: {
                     voice={untrack(page.voices.unsent)}
                     focus={page.boxFocus}
                     grows
+                    find
                 />
             </Show>
             <Row>
