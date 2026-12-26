@@ -6,7 +6,7 @@
  * @param {unknown} color
  * @returns {[number, number, number, number] | null}
  */
-function channelsOf(color) {
+export function channelsOf(color) {
     if (typeof color !== 'string') return null;
     const value = color.trim();
     const hex = /^#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.exec(value)?.[1];

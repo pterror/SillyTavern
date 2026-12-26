@@ -49,15 +49,18 @@ export function CcOptions(props: { support: () => Support }) {
     const showThoughts = useField('openai_show_thoughts');
     const impersonation = useField('claude_assistant_impersonation');
     const functionCalling = useField('openai_function_calling');
+    const mediaInlining = useField('openai_media_inlining');
     const warn = () => functionCalling.value() === true && impersonation.text() !== '';
     const extras: Extras = {
         'chat/function_calling': {
             after: () => (
-                <SupportIcon
-                    id="openai_function_calling_supported"
-                    supported={props.support().functionCalling}
-                    icon="fa-circle-check"
-                />
+                <Show when={functionCalling.value() === true}>
+                    <SupportIcon
+                        id="openai_function_calling_supported"
+                        supported={props.support().functionCalling}
+                        icon="fa-circle-check"
+                    />
+                </Show>
             ),
         },
         'chat/tool_reasoning_mode': {
@@ -72,25 +75,27 @@ export function CcOptions(props: { support: () => Support }) {
         },
         'chat/media_inlining': {
             after: () => (
-                <div class="flex-container">
-                    <SupportIcon
-                        id="openai_image_inlining_supported"
-                        supported={props.support().image}
-                        icon="fa-image"
-                    />
-                    <SupportIcon
-                        id="openai_video_inlining_supported"
-                        supported={props.support().video}
-                        icon="fa-film"
-                        sources="makersuite,vertexai,openrouter,zai"
-                    />
-                    <SupportIcon
-                        id="openai_audio_inlining_supported"
-                        supported={props.support().audio}
-                        icon="fa-music"
-                        sources="makersuite,vertexai,openrouter,openai,custom"
-                    />
-                </div>
+                <Show when={mediaInlining.value() === true}>
+                    <div class="flex-container">
+                        <SupportIcon
+                            id="openai_image_inlining_supported"
+                            supported={props.support().image}
+                            icon="fa-image"
+                        />
+                        <SupportIcon
+                            id="openai_video_inlining_supported"
+                            supported={props.support().video}
+                            icon="fa-film"
+                            sources="makersuite,vertexai,openrouter,zai"
+                        />
+                        <SupportIcon
+                            id="openai_audio_inlining_supported"
+                            supported={props.support().audio}
+                            icon="fa-music"
+                            sources="makersuite,vertexai,openrouter,openai,custom"
+                        />
+                    </div>
+                </Show>
             ),
         },
         'chat/assistant_impersonation': {

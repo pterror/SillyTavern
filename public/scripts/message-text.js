@@ -10,15 +10,16 @@ import { authorshipLookup, macroAuthorshipFrom } from './text-authorship.js';
  * @typedef {import('./chat-text/surface.js').TextSetup} TextSetup
  */
 
+/** @typedef {Parameters<import('/ui/entry.js').StartOptions['userText']>[2]} TextShowing */
+
 /**
  * Page dependencies injected by `initMessageText`.
  * @typedef {object} MessageTextPage
  * @property {() => Record<string, any>} settings `power_user`.
  * @property {(macroName: string, options: { name?: string }) => import('./macro-pill.js').MacroPerson | null} macroPerson
  * @property {(text: string) => string} substituteNames Expands name macros in settings strings.
- * @property {() => boolean} mediaAllowed True if external media may load.
+ * @property {() => TextShowing} showing How texts are shown that no page tab draws.
  * @property {() => void} mediaBlocked Called when external media was hidden.
- * @property {() => boolean} autoplay
  * @property {import('./macro-pill.js').Translate} t
  */
 
@@ -34,11 +35,12 @@ export function initMessageText(dependencies) {
 
 /**
  * @param {string} styleScope
+ * @param {TextShowing} [showing]
  * @returns {import('@pterror/interact-markdown/rules').Html}
  */
-const policyFor = styleScope => chatHtmlPolicy({
-    mediaAllowed: () => page.mediaAllowed(),
-    autoplay: () => page.autoplay(),
+const policyFor = (styleScope, showing) => chatHtmlPolicy({
+    mediaAllowed: () => (showing ?? page.showing()).mediaAllowed([]),
+    autoplay: () => (showing ?? page.showing()).autoplay(),
     styleScope,
     blocked: () => page.mediaBlocked(),
 });
@@ -53,19 +55,21 @@ const policyFor = styleScope => chatHtmlPolicy({
 
 /**
  * @param {string} selector
- * @param {string} [className]
+ * @param {string} className
+ * @param {TextShowing} [showing]
  * @returns {StyleScope}
  */
-const styleScope = (selector, className) => ({ selector, html: policyFor(selector), ...(className ? { className } : {}) });
+const styleScope = (selector, className, showing) => ({ selector, html: policyFor(selector, showing), className });
 
 let ownScopes = 0;
 
 /**
+ * @param {TextShowing} [showing] `MessageTextPage.showing` if left out
  * @returns {StyleScope} New unique scope confined to one host element, for text shown outside the chat.
  */
-export function ownStyleScope() {
+export function ownStyleScope(showing) {
     const className = `text-scope-${++ownScopes}`;
-    return styleScope(`.${className} `, className);
+    return styleScope(`.${className} `, className, showing);
 }
 
 /**
@@ -154,9 +158,10 @@ function swipeValues({ name, role, macros, authorship, card }) {
  * voice, as a message with no speaker. `show`'s marks are drawn as search matches.
  * @param {HTMLElement} host
  * @param {import('@st/protocol/voice').Voice | undefined} voice
+ * @param {TextShowing} showing
  * @returns {import('@st/kit/host').UserTextReader}
  */
-export function userTextReader(host, voice) {
+export function userTextReader(host, voice, showing) {
     const swipe = /** @type {import('@st/swipes/protocol').SwipeVoice | undefined} */ (/** @type {unknown} */ (voice));
     /** @type {readonly import('@st/kit/host').TextMark[]} */
     let marks = [];
@@ -170,7 +175,7 @@ export function userTextReader(host, voice) {
             return () => listeners.delete(listener);
         },
     };
-    const scope = ownStyleScope();
+    const scope = ownStyleScope(showing);
     const values = swipe === undefined ? speakerMacroValues(null) : swipeValues(swipe);
     const authorship = swipe === undefined ? null : macroAuthorshipFrom(swipe.authorship);
     const speaker = swipe === undefined || swipe.role === 'user' ? null : swipe.name;
@@ -199,12 +204,13 @@ export function userTextReader(host, voice) {
  * its kind; without a voice, as notes with no character.
  * @param {HTMLElement} host
  * @param {import('@st/kit/host').UserTextEditing} editing
+ * @param {TextShowing} showing
  * @returns {import('@st/kit/host').UserTextEditorDrawn}
  */
-export function userTextEditor(host, { document, voice, label, placeholder, find, at }) {
+export function userTextEditor(host, { document, voice, label, placeholder, find, at }, showing) {
     const { card = null, kind = 'notes' } = /** @type {{ card?: string, kind?: 'notes' | 'literal' | 'greeting' }} */ (voice ?? {});
     const values = card === null ? speakerMacroValues(null) : new MacroValues(() => ({ avatar_url: card }));
-    const scope = ownStyleScope();
+    const scope = ownStyleScope(showing);
     /** @type {import('./chat-text/editor.js').ChatEditor | null} */
     let made = null;
     let stopped = false;

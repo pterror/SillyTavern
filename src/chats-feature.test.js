@@ -849,3 +849,24 @@ test('the styles of those present apply once the user allows them', async () => 
     await lib.setAllowGlobalStyles(BigInt(eve.id), false);
     assert.deepEqual(await t.cardStyles(), { css: '' });
 });
+
+test('what a card\'s styles load from other sites goes by the tab\'s own setting, and by the choice for the character first', async () => {
+    const card = { spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'StyledHal', creator_notes: '<style>.hal { background: url(https://elsewhere.example/a.png); color: red; }</style>', extensions: {} } };
+    const { id } = await lib.writeCard({ avatar: 'StyledHal.png' }, JSON.stringify(card));
+    await lib.setAllowGlobalStyles(id, true);
+    const t = tab();
+    const other = tab();
+    for (const each of [t, other]) await each.act('chats.start', only(String(id)));
+    const loads = async (/** @type {typeof t} */ of) => (await of.cardStyles()).css.includes('elsewhere.example');
+    const state = (/** @type {typeof t} */ of, /** @type {Record<string, unknown>} */ set) => writePlace(store, { level: 'tab', id: of.session }, { set }, { actor: null });
+    for (const forbids of [false, true]) {
+        await state(t, { forbid_external_media: forbids });
+        await state(other, { forbid_external_media: !forbids });
+        assert.deepEqual([await loads(t), await loads(other)], [!forbids, forbids]);
+    }
+    await state(t, { external_media_allowed_overrides: ['StyledHal.png'] });
+    assert.equal(await loads(t), true);
+    await state(t, { forbid_external_media: false, external_media_forbidden_overrides: ['StyledHal.png'] });
+    assert.equal(await loads(t), false);
+    assert.match((await t.cardStyles()).css, /color: red/);
+});

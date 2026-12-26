@@ -3,13 +3,12 @@ import { Fuse } from '../lib.js';
 import {
     saveSettingsDebounced,
     setAnimationDuration,
-    ANIMATION_DURATION_DEFAULT,
 } from '../script.js';
 import { printCharactersDebounced, refreshCharacterSearchControls } from './character-list.js';
 import { textSettingsChanged } from './chat-text/surface.js';
 import { characters } from './character-store.js';
 import { isMobile } from './RossAscends-mods.js';
-import { overlayClipChanged } from './overlay-clip.js';
+import { initAppliedControls } from './applied-controls.js';
 import { loadInstructMode } from './instruct-mode.js';
 
 import { getTagsList, tagsStore } from './tags.js';
@@ -22,23 +21,16 @@ import { fuzzySearchCategories } from './filters.js';
 import { DEFAULT_REASONING_SETTINGS } from './reasoning-defaults.js';
 import { t } from './i18n.js';
 import { initKeySettings } from './key-settings.js';
-import { applyMacroColors, macroColorsOf } from './macro-colors.js';
-import { SERVER_OWNED, newUi, newUiStarted } from './new-ui-page.js';
+import { SERVER_OWNED, newUi, newUiStarted, onceStarted } from './new-ui-page.js';
 import { setViewState, viewState, watchViewState } from './view-state.js';
-import { PAGE_SETTINGS } from './page-setting-names.js';
+import { APPLIED_KEYS, PAGE_SETTINGS } from './page-setting-names.js';
 import { pageDefaults, pagePathsOf } from './setting-schemas.js';
-import { THEME_TOASTR_POSITION } from './settings.js';
 import { strictContainer } from './strict-settings.js';
-import { sameColor } from './css-color.js';
 
 const MESSAGE_SOUND = 'play_message_sound';
 const MESSAGE_SOUND_UNFOCUSED = 'play_sound_unfocused';
 const AUTO_CONTINUE = 'auto_continue';
-const MEDIA_VOLUME = 'media_volume';
-const MEDIA_AUTOPLAY = 'media_autoplay';
-const EXTERNAL_MEDIA_FORBIDDEN = 'forbid_external_media';
 const STREAMING_FPS = 'streaming_fps';
-const STREAM_FADE_IN = 'stream_fade_in';
 const AUX_FIELD = 'aux_field';
 const SEND_ON_ENTER = 'send_on_enter';
 const AUTO_SAVE_EDITS = 'auto_save_msg_edits';
@@ -48,8 +40,8 @@ const MARKDOWN_HOTKEYS = 'enable_md_hotkeys';
 const EDITOR_TOOLBAR = 'editor_toolbar';
 const CONTINUE_ON_SEND = 'continue_on_send';
 
-/** Settings paths covered by PAGE_SETTINGS; these are read through the cascade, not from `power_user`. */
-const PAGE_SETTING_PATHS = new Set(PAGE_SETTINGS.flatMap(name => pagePathsOf(name)));
+/** Settings paths covered by PAGE_SETTINGS or APPLIED_KEYS; these are read from the server, not from `power_user`. */
+const PAGE_SETTING_PATHS = new Set([...PAGE_SETTINGS.flatMap(name => pagePathsOf(name)), ...APPLIED_KEYS.map(key => `power_user.${key}`)]);
 
 /** @type {(() => void)[]} refreshers that write each bound page setting's value into its control */
 const pageControls = [];
@@ -121,29 +113,14 @@ export const toastPositionClasses = Object.values(toastPositions);
 const MAX_CONTEXT_DEFAULT = 8192;
 const MAX_CONTEXT_UNLOCKED = 512 * 1024;
 
-const defaultToastPosition = THEME_TOASTR_POSITION.schema.default;
-
-const avatar_styles = {
-    CIRCLE: 'circle',
-    RECTANGLE: 'rectangle',
-    SQUARE: 'square',
-    ROUNDED: 'rounded',
-};
-
-const chat_styles = {
-    DEFAULT: 'flat',
-    BUBBLES: 'bubbles',
-    DOCUMENT: 'document',
-};
-
 export const send_on_enter_options = {
     DISABLED: 'disabled',
     AUTO: 'auto',
     ENABLED: 'enabled',
 };
 
-// Defaults come from the schema; template selections (`preset`, `name`) are set here. PAGE_SETTINGS paths are
-// removed because they are read through the cascade.
+// Defaults come from the schema; template selections (`preset`, `name`) are set here. PAGE_SETTING_PATHS are
+// removed because they are read from the server.
 export const power_user = strictContainer('power_user', pageDefaults('power_user'));
 for (const path of PAGE_SETTING_PATHS) if (path.startsWith('power_user.')) delete power_user[path.slice('power_user.'.length)];
 Object.assign(power_user.instruct, { preset: 'Alpaca', separator_sequence: '' });
@@ -159,281 +136,25 @@ import { TOKENIZER_CHOICES } from './tokenizer-choices.js';
 
 const debug_functions = [];
 
-
-function switchMessageActions() {
-    $('body').toggleClass('expandMessageActions', power_user.expand_message_actions);
-    $('#expandMessageActions').prop('checked', power_user.expand_message_actions);
-}
-
-function switchReducedMotion() {
-    const osReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (osReduced) {
-        power_user.reduced_motion = true;
-    }
-    jQuery.fx.off = power_user.reduced_motion;
-    const overrideDuration = power_user.reduced_motion ? 0 : ANIMATION_DURATION_DEFAULT;
-    setAnimationDuration(overrideDuration);
-    $('#reduced_motion').prop('checked', power_user.reduced_motion);
-    $('#reduced_motion').prop('disabled', osReduced);
-    $('#reduced_motion').closest('label').attr('title',
-        osReduced
-            ? t`Controlled by your operating system's reduced motion setting`
-            : t`Disable animations and transitions`,
-    );
-    $('body').toggleClass('reduced-motion', power_user.reduced_motion);
-}
-
-function switchClipBehindOverlays() {
-    $('body').toggleClass('clipBehindOverlays', power_user.clip_behind_overlays);
-    $('#clipBehindOverlays').prop('checked', power_user.clip_behind_overlays);
-    overlayClipChanged();
-}
-
-// The kit's tabs read the setting itself (Kit.iconsOnly).
-function switchTabIconsOnly() {
-    $('#tab_icons_only').prop('checked', power_user.tab_icons_only);
-}
-
-const drawerBarPositions = ['top', 'bottom', 'left', 'right'];
-
-function applyDrawerBarPosition() {
-    if (!drawerBarPositions.includes(power_user.drawer_bar_position)) {
-        power_user.drawer_bar_position = 'top';
-    }
-    $('body').toggleClass('drawerBarBottom', power_user.drawer_bar_position === 'bottom');
-    $('body').toggleClass('drawerBarLeft', power_user.drawer_bar_position === 'left');
-    $('body').toggleClass('drawerBarRight', power_user.drawer_bar_position === 'right');
-    $('#drawer_bar_position').val(power_user.drawer_bar_position);
-}
-
-const drawerBarMobilePositions = ['top', 'bottom'];
-
-function applyDrawerBarMobilePosition() {
-    if (!drawerBarMobilePositions.includes(power_user.drawer_bar_position_mobile)) {
-        power_user.drawer_bar_position_mobile = 'top';
-    }
-    $('body').toggleClass('drawerBarMobileBottom', power_user.drawer_bar_position_mobile === 'bottom');
-    $('#drawer_bar_position_mobile').val(power_user.drawer_bar_position_mobile);
-}
-
-function applyAvatarStyle() {
-    $('body').toggleClass('big-avatars', power_user.avatar_style === avatar_styles.RECTANGLE);
-    $('body').toggleClass('square-avatars', power_user.avatar_style === avatar_styles.SQUARE);
-    $('body').toggleClass('rounded-avatars', power_user.avatar_style === avatar_styles.ROUNDED);
-    $('#avatar_style').val(power_user.avatar_style).prop('selected', true);
-}
-
-function applyChatDisplay() {
-    if ([null, undefined].includes(power_user.chat_display)) {
-        console.debug('applyChatDisplay: saw no chat display type defined');
-        power_user.chat_display = chat_styles.DEFAULT;
-    }
-    console.debug(`poweruser.chat_display ${power_user.chat_display}`);
-    $('#chat_display').val(power_user.chat_display).prop('selected', true);
-
-    switch (power_user.chat_display) {
-        case chat_styles.DEFAULT: {
-            console.debug('applying default chat');
-            $('body').removeClass('bubblechat');
-            $('body').removeClass('documentstyle');
-            break;
-        }
-        case chat_styles.BUBBLES: {
-            console.debug('applying bubblechat');
-            $('body').addClass('bubblechat');
-            $('body').removeClass('documentstyle');
-            break;
-        }
-        case chat_styles.DOCUMENT: {
-            console.debug('applying document style');
-            $('body').removeClass('bubblechat');
-            $('body').addClass('documentstyle');
-            break;
-        }
-    }
-}
-
-function applyToastrPosition() {
-    if (!Object.hasOwn(toastPositions, power_user.toastr_position)) {
-        power_user.toastr_position = defaultToastPosition;
-        console.warn(`applyToastrPosition: invalid toastr position, defaulting to ${defaultToastPosition}`);
-    }
-
-    toastr.options.positionClass = toastPositions[power_user.toastr_position];
-    fixToastrForDialogs();
-    $('#toastr_position').val(power_user.toastr_position);
-    $(`#toastr_position option[value="${power_user.toastr_position}"]`).prop('selected', true);
-}
-
-function applyChatWidth() {
-    document.documentElement.style.setProperty('--sheldWidth', `min(${power_user.chat_width_max}ch, var(--besideDrawerBarWidth))`);
-    $('#chat_width_max').val(power_user.chat_width_max);
-}
-
 /**
- * What derives from the theme colors outside CSS. The colors' own custom properties are set by the composition root,
- * from each setting's `token`.
- * @param {string} [type]
+ * What old code still puts into effect itself, as the settings come to over all levels.
+ * @param {import('/ui/entry.js').NewUi['settings']} settings
  */
-function applyThemeColor(type) {
-    if (type === undefined) {
-        for (const picker of themeColorPickers) applyThemeColor(picker.type);
-        return;
-    }
-    if (type === 'main') {
-        const color = power_user.main_text_color.split('(')[1].split(')')[0].split(',');
-        document.documentElement.style.setProperty('--SmartThemeCheckboxBgColorR', color[0]);
-        document.documentElement.style.setProperty('--SmartThemeCheckboxBgColorG', color[1]);
-        document.documentElement.style.setProperty('--SmartThemeCheckboxBgColorB', color[2]);
-        document.documentElement.style.setProperty('--SmartThemeCheckboxBgColorA', color[3]);
-    }
-    if (type === 'blurTint') {
-        document.querySelector('meta[name=theme-color]').setAttribute('content', power_user.blur_tint_color);
-    }
-}
-
-function applyCustomCSS() {
-    $('#customCSS').val(power_user.custom_css);
-    var styleId = 'custom-style';
-    var style = document.getElementById(styleId);
-    if (!style) {
-        style = document.createElement('style');
-        style.setAttribute('type', 'text/css');
-        style.setAttribute('id', styleId);
-        document.head.appendChild(style);
-    }
-    style.innerHTML = power_user.custom_css;
-}
-
-// `--shadowWidth` and `--fontScale` are set by the composition root, from each setting's `token`.
-function applyShadowWidth() {
-    $('#shadow_width_counter').val(power_user.shadow_width);
-    $('#shadow_width').val(power_user.shadow_width);
-}
-
-function applyFontScale() {
-    $('#font_scale_counter').val(power_user.font_scale);
-    $('#font_scale').val(power_user.font_scale);
-}
-
-const themeColorPickers = [
-    { key: 'main_text_color', selector: '#main-text-color-picker', type: 'main' },
-    { key: 'italics_text_color', selector: '#italics-color-picker', type: 'italics' },
-    { key: 'underline_text_color', selector: '#underline-color-picker', type: 'underline' },
-    { key: 'quote_text_color', selector: '#quote-color-picker', type: 'quote' },
-    { key: 'blur_tint_color', selector: '#blur-tint-color-picker', type: 'blurTint' },
-    { key: 'chat_tint_color', selector: '#chat-tint-color-picker', type: 'chatTint' },
-    { key: 'user_mes_blur_tint_color', selector: '#user-mes-blur-tint-color-picker', type: 'userMesBlurTint' },
-    { key: 'bot_mes_blur_tint_color', selector: '#bot-mes-blur-tint-color-picker', type: 'botMesBlurTint' },
-    { key: 'shadow_color', selector: '#shadow-color-picker', type: 'shadow' },
-    { key: 'border_color', selector: '#border-color-picker', type: 'border' },
-];
-
-/**
- * Applies server-resolved theme values to `power_user` and the page, touching only values that changed.
- * @param {Record<string, any>} theme theme settings keyed as in `power_user`
- */
-export function themeFromServer(theme) {
-    const themeProperties = [
-        ...themeColorPickers,
-        {
-            key: 'macro_colors',
-            action: () => {
-                applyMacroColors(macroColorsOf(power_user.macro_colors));
-            },
-        },
-        {
-            key: 'expand_message_actions',
-            action: switchMessageActions,
-        },
-        {
-            key: 'custom_css',
-            action: () => {
-                applyCustomCSS();
-            },
-        },
-        {
-            key: 'shadow_width',
-            action: () => {
-                applyShadowWidth();
-            },
-        },
-        {
-            key: 'font_scale',
-            action: () => {
-                applyFontScale();
-            },
-        },
-        {
-            key: 'clip_behind_overlays',
-            action: () => {
-                switchClipBehindOverlays();
-            },
-        },
-        {
-            key: 'chat_display',
-            action: () => {
-                applyChatDisplay();
-            },
-        },
-        {
-            key: 'toastr_position',
-            action: () => {
-                applyToastrPosition();
-            },
-        },
-        {
-            key: 'drawer_bar_position',
-            action: () => {
-                applyDrawerBarPosition();
-            },
-        },
-        {
-            key: 'drawer_bar_position_mobile',
-            action: () => {
-                applyDrawerBarMobilePosition();
-            },
-        },
-        {
-            key: 'avatar_style',
-            action: () => {
-                applyAvatarStyle();
-            },
-        },
-        {
-            key: 'chat_width_max',
-            action: () => {
-                if (!power_user.chat_width_max) {
-                    power_user.chat_width_max = 120;
-                }
-                applyChatWidth();
-            },
-        },
-        {
-            key: 'reduced_motion',
-            action: () => {
-                $('#reduced_motion').prop('checked', power_user.reduced_motion);
-                switchReducedMotion();
-            },
-        },
-        {
-            key: 'media_display',
-            action: () => {
-                $('#media_display').val(power_user.media_display);
-            },
-        },
-    ];
-
-    for (const { key, selector, type, action } of themeProperties) {
-        if (theme[key] === undefined) continue;
-        const oldValue = power_user[key];
-        const newValue = theme[key];
-        if (JSON.stringify(oldValue) === JSON.stringify(newValue)) continue;
-        power_user[key] = newValue;
-        if (selector) $(selector).attr('color', newValue);
-        if (type) applyThemeColor(type);
-        if (action) action(oldValue, newValue);
-    }
+function followAppliedSettings(settings) {
+    settings.followStill((still) => {
+        jQuery.fx.off = still;
+        setAnimationDuration(still ? 0 : null);
+    });
+    settings.followApplied('theme/toastr_position', (position) => {
+        toastr.options.positionClass = toastPositions[position];
+        fixToastrForDialogs();
+    });
+    settings.followApplied('theme/drawer_bar_position', (position) => {
+        for (const side of ['Bottom', 'Left', 'Right']) document.body.classList.toggle(`drawerBar${side}`, position === side.toLowerCase());
+    });
+    settings.followApplied('theme/drawer_bar_position_mobile', (position) => {
+        document.body.classList.toggle('drawerBarMobileBottom', position === 'bottom');
+    });
 }
 
 /**
@@ -450,17 +171,6 @@ export function registerDebugFunction(functionId, name, description, func) {
 async function showDebugMenu() {
     const template = await renderTemplateAsync('debug', { functions: debug_functions });
     callGenericPopup(template, POPUP_TYPE.TEXT, '', { wide: true, large: true, allowVerticalScrolling: true });
-}
-
-export function applyPowerUserSettings() {
-    switchMessageActions();
-    applyFontScale();
-    applyThemeColor();
-    applyMacroColors(macroColorsOf(power_user.macro_colors));
-    applyChatWidth();
-    applyAvatarStyle();
-    applyShadowWidth();
-    applyCustomCSS();
 }
 
 function getExampleMessagesBehavior() {
@@ -486,22 +196,6 @@ export async function loadPowerUserSettings(settings) {
         }
     }
 
-    if (!Object.values(chat_styles).includes(power_user.chat_display)) {
-        power_user.chat_display = chat_styles.DEFAULT;
-    }
-
-    if (typeof power_user.clip_behind_overlays !== 'boolean') {
-        power_user.clip_behind_overlays = false;
-    }
-
-    if (typeof power_user.tab_icons_only !== 'boolean') {
-        power_user.tab_icons_only = false;
-    }
-
-    if (typeof power_user.chat_width_max !== 'number') {
-        power_user.chat_width_max = 120;
-    }
-
     showAutoSwipe();
     $('#custom_stopping_strings').text(power_user.custom_stopping_strings);
     $('#custom_stopping_strings_macro').prop('checked', power_user.custom_stopping_strings_macro);
@@ -519,13 +213,8 @@ export async function loadPowerUserSettings(settings) {
     showAutoContinue();
     $('#play_message_sound').prop('checked', viewState(MESSAGE_SOUND, false) === true);
     $('#play_sound_unfocused').prop('checked', viewState(MESSAGE_SOUND_UNFOCUSED, true) === true);
-    showMedia();
     $('#prefer_character_prompt').prop('checked', power_user.prefer_character_prompt);
     $('#prefer_character_jailbreak').prop('checked', power_user.prefer_character_jailbreak);
-    $(`input[name="avatar_style"][value="${power_user.avatar_style}"]`).prop('checked', true);
-    $(`#chat_display option[value=${power_user.chat_display}]`).prop('selected', true).trigger('change');
-    $(`#toastr_position option[value="${power_user.toastr_position}"]`).prop('selected', true).trigger('change');
-    $('#chat_width_max').val(power_user.chat_width_max);
     $('#token_padding').val(power_user.token_padding);
     $('#aux_field').val(auxiliaryField());
 
@@ -534,34 +223,15 @@ export async function loadPowerUserSettings(settings) {
 
     for (const show of pageControls) show();
 
-    $('#font_scale').val(power_user.font_scale);
-    $('#font_scale_counter').val(power_user.font_scale);
-
-    $('#shadow_width').val(power_user.shadow_width);
-    $('#shadow_width_counter').val(power_user.shadow_width);
-
-    for (const { key, selector } of themeColorPickers) {
-        $(selector).attr('color', power_user[key]);
-    }
-    $('#reduced_motion').prop('checked', power_user.reduced_motion);
-    $('#allow_external_media').prop('checked', !externalMediaForbidden());
     $('#download_linked_lorebooks').prop('checked', !power_user.forbid_linked_lorebooks);
-    $('#media_display').val(power_user.media_display);
-
     refreshCharacterSearchControls();
     updateRandomSortRerollVisibility();
-    switchReducedMotion();
     await loadInstructMode();
     await loadContextSettings();
     await loadSystemPrompts();
     loadMaxContextUnlocked();
-    switchClipBehindOverlays();
-    switchTabIconsOnly();
-    applyDrawerBarPosition();
-    applyDrawerBarMobilePosition();
     loadCharListState();
     toggleMDHotkeyIconDisplay();
-    applyToastrPosition();
 }
 
 function toggleMDHotkeyIconDisplay() {
@@ -799,11 +469,6 @@ export function auxiliaryField() {
     return String(viewState(AUX_FIELD, 'character_version') || 'character_version');
 }
 
-/** @returns {boolean} `stream_fade_in` */
-export function streamFadesIn() {
-    return pageBoolean(STREAM_FADE_IN, false);
-}
-
 /** @returns {string[]} `editor_toolbar`: command ids shown on the editor toolbar */
 export function editorToolbar() {
     const buttons = viewState(EDITOR_TOOLBAR, []);
@@ -833,27 +498,6 @@ export function sendOnEnter() {
 
 function showSendOnEnter() {
     $(`#send_on_enter option[value="${sendOnEnter()}"]`).prop('selected', true);
-}
-
-/** @returns {boolean} `forbid_external_media`, the default when no character or group override applies */
-export function externalMediaForbidden() {
-    return viewState(EXTERNAL_MEDIA_FORBIDDEN, true) !== false;
-}
-
-/** @returns {number} `media_volume` scaled from 0-100 to 0-1 */
-export function mediaVolume() {
-    return Math.max(0, Math.min(100, Number(viewState(MEDIA_VOLUME, 50)) || 0)) / 100;
-}
-
-/** @returns {boolean} `media_autoplay` */
-export function mediaAutoplay() {
-    return viewState(MEDIA_AUTOPLAY, false) === true;
-}
-
-function showMedia() {
-    $('#media_volume').val(Math.round(mediaVolume() * 100));
-    $('#media_volume_counter').val(Math.round(mediaVolume() * 100));
-    $('#media_autoplay').prop('checked', mediaAutoplay());
 }
 
 /**
@@ -892,6 +536,12 @@ function showAutoSwipe() {
 
 
 jQuery(() => {
+    initAppliedControls();
+    onceStarted((page) => {
+        followAppliedSettings(page.settings);
+        return () => {};
+    });
+
     const adjustAutocompleteDebounced = debounce(() => {
         $('.ui-autocomplete-input').each(function () {
             const isOpen = $(this).autocomplete('widget')[0].style.display !== 'none';
@@ -971,69 +621,6 @@ jQuery(() => {
         saveSettingsDebounced('power_user.pin_examples', 'power_user.strip_examples');
     });
 
-    $('#clipBehindOverlays').on('change', () => {
-        power_user.clip_behind_overlays = !!$('#clipBehindOverlays').prop('checked');
-        switchClipBehindOverlays();
-        saveSettingsDebounced('power_user.clip_behind_overlays');
-    });
-
-    $('#tab_icons_only').on('change', () => {
-        power_user.tab_icons_only = !!$('#tab_icons_only').prop('checked');
-        switchTabIconsOnly();
-        saveSettingsDebounced('power_user.tab_icons_only');
-    });
-
-    $('#customCSS').on('input', () => {
-        power_user.custom_css = String($('#customCSS').val());
-        saveSettingsDebounced('power_user.custom_css');
-        applyCustomCSS();
-    });
-
-    $('#avatar_style').on('change', function () {
-        const value = $(this).find(':selected').val();
-        power_user.avatar_style = String(value);
-        applyAvatarStyle();
-        saveSettingsDebounced('power_user.avatar_style');
-    });
-
-    $('#chat_display').on('change', function () {
-        const value = String($(this).find(':selected').val());
-        const changed = power_user.chat_display !== value;
-        power_user.chat_display = value;
-        applyChatDisplay();
-        if (changed) {
-            saveSettingsDebounced('power_user.chat_display');
-        }
-    });
-
-    $('#toastr_position').on('change', function () {
-        const value = String($(this).find(':selected').val());
-        const changed = power_user.toastr_position !== value;
-        power_user.toastr_position = value;
-        applyToastrPosition();
-        if (changed) {
-            saveSettingsDebounced('power_user.toastr_position');
-        }
-    });
-
-    $('#drawer_bar_position').on('change', function () {
-        power_user.drawer_bar_position = String($(this).val());
-        applyDrawerBarPosition();
-        saveSettingsDebounced('power_user.drawer_bar_position');
-    });
-
-    $('#drawer_bar_position_mobile').on('change', function () {
-        power_user.drawer_bar_position_mobile = String($(this).val());
-        applyDrawerBarMobilePosition();
-        saveSettingsDebounced('power_user.drawer_bar_position_mobile');
-    });
-
-    $('#chat_width_max').on('input', function () {
-        power_user.chat_width_max = Number($(this).val());
-        applyChatWidth();
-        saveSettingsDebounced('power_user.chat_width_max');
-    });
-
     $('#chat_truncation').on('input', function () {
         power_user.chat_truncation = Number($('#chat_truncation').val());
         $('#chat_truncation_counter').val(power_user.chat_truncation);
@@ -1041,33 +628,6 @@ jQuery(() => {
     });
 
     bindPageControl(STREAMING_FPS, '#streaming_fps', 30, { counter: '#streaming_fps_counter' });
-    bindPageControl(STREAM_FADE_IN, '#stream_fade_in', false);
-
-    $('input[name="font_scale"]').on('input', async function () {
-        power_user.font_scale = Number($(this).val());
-        $('#font_scale_counter').val(power_user.font_scale);
-        applyFontScale();
-        saveSettingsDebounced('power_user.font_scale');
-    });
-
-    $('input[name="shadow_width"]').on('input', async function (e) {
-        power_user.shadow_width = Number($(this).val());
-        $('#shadow_width_counter').val(power_user.shadow_width);
-        applyShadowWidth();
-        saveSettingsDebounced('power_user.shadow_width');
-    });
-
-    for (const { key, selector, type } of themeColorPickers) {
-        $(selector).on('change', (/** @type {ColorPickerEvent} */ evt) => {
-            // The picker fires change on load with its initial color as rgba(). Saving that would copy the theme's
-            // color into the user layer, where it would outlive the theme.
-            if (sameColor(evt.detail.rgba, power_user[key])) return;
-            power_user[key] = evt.detail.rgba;
-            applyThemeColor(type);
-            saveSettingsDebounced(`power_user.${key}`);
-        });
-    }
-
     $('#play_message_sound').on('input', function () {
         setViewState(MESSAGE_SOUND, !!$(this).prop('checked'));
     });
@@ -1077,18 +637,6 @@ jQuery(() => {
         setViewState(MESSAGE_SOUND_UNFOCUSED, !!$(this).prop('checked'));
     });
     watchViewState(MESSAGE_SOUND_UNFOCUSED, value => $('#play_sound_unfocused').prop('checked', value !== false));
-
-    $('#media_volume').on('input', function () {
-        const volume = Math.max(0, Math.min(100, Number($(this).val()) || 0));
-        $('#media_volume_counter').val(volume);
-        setViewState(MEDIA_VOLUME, volume);
-    });
-
-    $('#media_autoplay').on('input', function () {
-        setViewState(MEDIA_AUTOPLAY, !!$(this).prop('checked'));
-    });
-    watchViewState(MEDIA_VOLUME, showMedia);
-    watchViewState(MEDIA_AUTOPLAY, showMedia);
 
     bindPageControl(AUTO_SAVE_EDITS, '#auto_save_msg_edits', false);
 
@@ -1191,11 +739,6 @@ jQuery(() => {
         showDebugMenu();
     });
 
-    $('#expandMessageActions').on('input', function () {
-        power_user.expand_message_actions = !!$(this).prop('checked');
-        switchMessageActions();
-        saveSettingsDebounced('power_user.expand_message_actions');
-    });
     $('#aux_field').on('change', function () {
         setViewState(AUX_FIELD, String($(this).val()));
         printCharactersDebounced();
@@ -1204,18 +747,6 @@ jQuery(() => {
         $('#aux_field').val(auxiliaryField());
         printCharactersDebounced();
     });
-
-    $('#reduced_motion').on('input', function () {
-        power_user.reduced_motion = !!$(this).prop('checked');
-        switchReducedMotion();
-        saveSettingsDebounced('power_user.reduced_motion');
-    });
-
-
-    $('#allow_external_media').on('input', function () {
-        setViewState(EXTERNAL_MEDIA_FORBIDDEN, !$(this).prop('checked'));
-    });
-    watchViewState(EXTERNAL_MEDIA_FORBIDDEN, () => $('#allow_external_media').prop('checked', !externalMediaForbidden()));
 
     $('#download_linked_lorebooks').on('input', function () {
         power_user.forbid_linked_lorebooks = !$(this).prop('checked');
@@ -1251,12 +782,6 @@ jQuery(() => {
             toastr.error(String(error), 'Failed to export UI theme');
         }
     });
-
-    $('#media_display').on('input', async function () {
-        power_user.media_display = $(this).val().toString();
-        saveSettingsDebounced('power_user.media_display');
-    });
-
 
     $(document).on('click', '#debug_table [data-debug-function]', function () {
         const functionId = $(this).data('debug-function');

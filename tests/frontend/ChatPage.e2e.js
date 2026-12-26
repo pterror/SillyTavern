@@ -126,34 +126,33 @@ test('what is typed a key at a time stays as typed, through a reload', async ({ 
     await expect(box).toHaveText('Half a line', { timeout: 30000 });
 });
 
-test('Escape closes an edit and keeps it; it can be gone on with, saved or discarded', async ({ page }) => {
-    const { messages } = chatOf(page);
+test('an edit is kept by Done, and put back by Cancel or Escape, with Undo', async ({ page }) => {
+    const { messages, undo } = chatOf(page);
     await send(page, 'First.');
     const mine = messages.nth(1);
     await expect(messages.last()).toContainText('Mock reply 1.');
     const editor = mine.getByRole('textbox', { name: 'Edit message' });
+    const type = async (/** @type {string} */ text) => {
+        await use(mine, 'Edit');
+        await expect(editor).toBeFocused();
+        await page.keyboard.press('End');
+        await page.keyboard.type(text);
+    };
 
-    await use(mine, 'Edit');
-    await expect(editor).toBeFocused();
-    await page.keyboard.press('End');
-    await page.keyboard.type(' Then more.');
+    await type(' Then more.');
     await page.keyboard.press('Escape');
     await expect(editor).toBeHidden();
-    await expect(mine).toContainText('This message has an unfinished edit.');
-    await use(mine, 'Go on editing');
+    await expect(mine).not.toContainText('Then more.');
+    await undo.click();
     await expect(editor).toHaveText('First. Then more.');
-    await use(mine, 'Save');
+    await use(mine, 'Done');
+    await expect(editor).toBeHidden();
     await expect(mine).toContainText('First. Then more.');
-    await expect(mine).not.toContainText('unfinished edit');
 
-    await use(mine, 'Edit');
-    await expect(editor).toBeFocused();
-    await page.keyboard.press('End');
-    await page.keyboard.type(' No.');
-    await use(mine, 'Discard');
+    await type(' No.');
+    await use(mine, 'Cancel');
     await expect(editor).toBeHidden();
     await expect(mine).not.toContainText('No.');
-    await expect(mine).not.toContainText('unfinished edit');
 });
 
 test('a deleted message comes back with Undo, in its place', async ({ page }) => {
@@ -178,7 +177,7 @@ test('a greeting is edited and swiped like any message, and what followed it com
     await expect(last.getByRole('textbox', { name: 'Edit message' })).toBeFocused();
     await page.keyboard.press('End');
     await page.keyboard.type(' And glad.');
-    await use(last, 'Save');
+    await use(last, 'Done');
     await expect(last).toContainText(`${GREETING} And glad.`);
     await expect(messages).toHaveCount(1);
 
@@ -341,7 +340,7 @@ test('a message under two replies asks whether it is edited for both, and is cha
     await asked.getByRole('textbox', { name: 'Edit message' }).click();
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('Two.');
-    await use(asked, 'Save');
+    await use(asked, 'Done');
     await expect(asked).toContainText('This is also part of 1 other line.');
     await use(asked, 'Change it only in this line');
     await expect(asked).toContainText('Two.');

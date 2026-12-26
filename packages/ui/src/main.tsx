@@ -11,7 +11,7 @@ import type {
     TagSuggestion,
 } from '@st/tags/page';
 import { PAGE as TAGS_PAGE } from '@st/tags/protocol';
-import { createEffect, createRoot, createSignal, onCleanup, untrack } from 'solid-js';
+import { createEffect, createMemo, createRoot, createSignal, onCleanup, untrack } from 'solid-js';
 import type { Connected } from './connect.tsx';
 import { TextBox, createTextBox } from '@st/page/text-box';
 import type { TextBoxPorts } from '@st/page/text-box';
@@ -47,9 +47,9 @@ import type {
 } from '@st/character-browser/page';
 import { localStorageOrNull, presetsCompat, recentStore } from '@st/presets/drawer';
 import { PagePresets, PresetList } from '@st/presets/page';
-import { iconClass, toElement, viewOf } from '@st/kit/host';
+import { KitProvider, iconClass, toElement, viewOf } from '@st/kit/host';
 import type { View, Where } from '@st/kit';
-import type { Kit } from '@st/kit/host';
+import type { Kit, UserTextEditorDrawn, UserTextReader } from '@st/kit/host';
 import { KitRoot, editorOf, kitOf } from './kit-root.tsx';
 import { settingFinder } from './setting-finder.ts';
 import { PAGE as PRESETS_PAGE } from '@st/presets/protocol';
@@ -59,6 +59,8 @@ export type { ViewPush } from '@st/protocol';
 export { connect } from './connect.tsx';
 export type { Connected } from './connect.tsx';
 export { SERVER_OWNED } from '@st/settings/drawer';
+// For the old page's editor of macro colors.
+export { DEFAULT_MACRO_COLORS, MACRO_COLOR_SCHEMES, macroColorsOf, macroHues } from '@st/settings/macro-colors';
 export { TRIGGER_MARK_CLASS, TRIGGER_MARK_EARLIER_CLASS } from '@st/protocol/name-styles';
 import { createWindow } from '@st/page/client';
 import { Bin } from '@st/bin/page';
@@ -99,8 +101,9 @@ import {
 import type { Support } from '@st/settings/drawer';
 import { LevelSettings, NamedSetting, PageLevels, SettingsPage } from '@st/settings/page';
 import type { Sought } from '@st/settings/page';
-import { PAGE_TAGS, TAGS, VIEW as SETTINGS_VIEW, pageIdOf, placeOfPage } from '@st/settings/protocol';
-import type { SettingsView } from '@st/settings/protocol';
+import { PAGE_TAGS, TAGS, pageIdOf, placeOfPage } from '@st/settings/protocol';
+import { appliedSettings } from '@st/settings/applied';
+import type { AppliedName, AppliedSettings } from '@st/settings/applied';
 import { applyTokens } from '@st/settings/tokens';
 import { Swipes, swipesCompat } from '@st/swipes/page';
 import type { OpenedList, OldPage } from '@st/swipes/page';
@@ -114,6 +117,8 @@ import { chatCommands, chatOpening, chatPages, chatPorts, quietReply } from './c
 import type { OldChats } from './chats.ts';
 import { mountCardStyles } from './card-styles.ts';
 import { copyText } from './copy.ts';
+import { createAppearance, drawingKey } from './appearance.ts';
+import type { TextShowing } from './appearance.ts';
 import { createSeen } from './swipes-seen.ts';
 import { UsageStats } from '@st/usage-stats/page';
 import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
@@ -164,9 +169,9 @@ export type CharacterListHosts = {
 
 export type StartOptions = {
     /** Draws user text into `host` as chat draws a message, for the kit's `UserText`. */
-    userText: NonNullable<Kit['userText']>;
+    userText: (...drawn: [...Parameters<NonNullable<Kit['userText']>>, TextShowing]) => UserTextReader;
     /** Draws an editor of a shared document as chat edits a message, for the kit's `UserTextEditor`. */
-    userTextEditor: NonNullable<Kit['userTextEditor']>;
+    userTextEditor: (...drawn: [...Parameters<NonNullable<Kit['userTextEditor']>>, TextShowing]) => UserTextEditorDrawn;
     tagManager: {
         // Fills the tag manager page while it is drawn: `show` now and after each change, until `stop`.
         attach(show: (view: ManagerView) => void): { ports: ManagerPorts; stop(): void };
@@ -287,20 +292,18 @@ export function start({ session, notices, translation, placeNotices }: Connected
     createRoot(() => {
         createEffect(acting, () => void client.sessionMoved(), { defer: true });
     });
-    const settings = client.view<SettingsView>(SETTINGS_VIEW);
-    createRoot(() => {
-        createEffect(
-            () => settings()?.values['theme/toastr_position'],
-            (place) => {
-                if (typeof place === 'string') placeNotices(place);
-            },
-        );
-    });
     // Loads the trigger-mark CSS rules every chat uses.
     client.view(RENDERED_VIEW);
     // The theme's custom properties and color scheme follow the token settings as resolved for old code's tab.
     const root = document.documentElement;
     const tokens = applyTokens(client, root, (property) => getComputedStyle(root).getPropertyValue(property));
+    const appearance = createAppearance({
+        document,
+        client,
+        tokens,
+        background: options.containers.backgroundLayer,
+        placeNotices,
+    });
     // Like the character list, images follow the animated-thumbnails setting as resolved for old code's tab.
     const backgrounds = backgroundsCompat(client);
     const commands = createCommands();
@@ -328,9 +331,16 @@ export function start({ session, notices, translation, placeNotices }: Connected
         }),
     });
     const ui: Ui = { client, commands, focusActions, notices, t };
+    const textsBy = (
+        showing: TextShowing,
+        by: () => string,
+    ): Pick<Kit, 'userText' | 'userTextBy' | 'userTextEditor'> => ({
+        userText: (host, voice) => options.userText(host, voice, showing),
+        userTextBy: by,
+        userTextEditor: (host, editing) => options.userTextEditor(host, editing, showing),
+    });
     const kit = kitOf(commands, translation, {
-        userText: options.userText,
-        userTextEditor: options.userTextEditor,
+        ...textsBy(appearance.textsInWindow, () => drawingKey(appearance.inWindow)),
         editKeys: focusActions.attach,
         iconsOnly: () => tokens.value('--st-icons-only') === '1',
     });
@@ -349,6 +359,12 @@ export function start({ session, notices, translation, placeNotices }: Connected
         client,
         active: () => tabs.active()?.kind === 'chat',
         openPage: tabs.openPage,
+    };
+    /** A page tab's page, with texts shown as its own settings say. */
+    const InTab = (props: { page: () => JSX.Element }) => {
+        const { client } = useTab();
+        const by = createMemo(() => drawingKey(appliedSettings(client)));
+        return <KitProvider value={{ ...kit, ...textsBy(appearance.textsIn(client), by) }}>{props.page()}</KitProvider>;
     };
     const mountIn = (container: HTMLElement, surface: () => JSX.Element, tab: Tab) =>
         render(
@@ -1053,11 +1069,14 @@ export function start({ session, notices, translation, placeNotices }: Connected
                 <Layout
                     model={tabsView}
                     animated={backgrounds.animatedThumbnails}
-                    pages={Object.fromEntries(Object.entries(pages).map(([id, page]) => [id, page.body]))}
+                    pages={Object.fromEntries(
+                        Object.entries(pages).map(([id, page]) => [id, () => <InTab page={page.body} />]),
+                    )}
                     window={releasing}
                     openPage={openPage}
                     launcher={(from) => toElement(launcher(from))}
-                    chat={ChatTab}
+                    chat={() => <InTab page={() => <ChatTab />} />}
+                    drawn={appearance.dress}
                     inSight={(shown) =>
                         tabDialogs.inSight(
                             new Set(shown.flatMap((tab) => (tab.kind === 'chat' ? [tab.id, oldDialogs] : [tab.id]))),
@@ -1236,6 +1255,17 @@ export function start({ session, notices, translation, placeNotices }: Connected
         settings: {
             ...settingsCompat(client),
             setSupport,
+            /** How texts are shown that no page tab draws. */
+            texts: appearance.textsInWindow,
+            // What the window's settings come to over all levels, for old code that puts them into effect itself.
+            applied: <Name extends AppliedName>(name: Name): AppliedSettings[Name] =>
+                untrack(() => appearance.inWindow(name)),
+            followApplied<Name extends AppliedName>(name: Name, run: (value: AppliedSettings[Name]) => void) {
+                createRoot(() => createEffect(() => appearance.inWindow(name), run));
+            },
+            followStill(run: (still: boolean) => void) {
+                createRoot(() => createEffect(appearance.isStill, run));
+            },
         },
     };
 }

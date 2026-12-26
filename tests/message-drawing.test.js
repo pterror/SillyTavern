@@ -25,15 +25,13 @@ mock.module('../public/lib.js', async () => {
 /** @type {ReturnType<typeof import('../public/scripts/chat-text/message-drawing.js').messageDrawing>} */
 let drawing;
 let fades = true;
+const showing = { mediaAllowed: (/** @type {readonly string[]} */ present) => !present.includes('private.png'), autoplay: () => false, fadesIn: () => fades };
 
 beforeAll(async () => {
     const { messageDrawing } = await import('../public/scripts/chat-text/message-drawing.js');
     drawing = messageDrawing({
         settings: () => ({}),
         substituteNames: text => text,
-        mediaAllowed: present => !present.includes('private.png'),
-        autoplay: () => false,
-        streamFadesIn: () => fades,
         failed: error => { throw error; },
         t: (strings, ...values) => String.raw({ raw: strings }, ...values),
     });
@@ -46,7 +44,7 @@ beforeAll(async () => {
 function drawn(text, voice = {}) {
     const host = document.createElement('div');
     document.body.append(host);
-    drawing.reader(host, { chat: 'tab', present: [], part: 'text', generated: [], macros: null, ...voice }).show(text, []);
+    drawing.reader(host, { chat: 'tab', present: [], part: 'text', generated: [], macros: null, ...voice }, showing).show(text, []);
     return host;
 }
 
@@ -75,7 +73,7 @@ test('what is added to a reply being written fades in, if the user wants that', 
     const fading = (/** @type {Partial<import('@st/chats/protocol').MessageVoice>} */ voice) => {
         const host = document.createElement('div');
         document.body.append(host);
-        const reader = drawing.reader(host, { chat: 'tab', present: [], part: 'text', generated: [], macros: null, ...voice });
+        const reader = drawing.reader(host, { chat: 'tab', present: [], part: 'text', generated: [], macros: null, ...voice }, showing);
         reader.show('It rains', []);
         const atFirst = host.querySelectorAll('.text-fade-in').length;
         reader.show('It rains again', []);

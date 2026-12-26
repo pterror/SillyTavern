@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, awaitPowerUserSettingStored } from './frontent-test-utils.js';
+import { testSetup } from './frontent-test-utils.js';
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -41,9 +41,9 @@ test('saveSettingsDebounced: saves on a change, not on page load', async ({ page
 
 test('presets.all.switchOn: applies the Azure theme, also after reload', async ({ page }) => {
     await testSetup.awaitST({ page });
-    const shownTheme = () => page.evaluate(() => {
-        // @ts-ignore
-        const { main_text_color, shadow_width } = stTest.context().powerUserSettings;
+    const shownTheme = () => page.evaluate(async () => {
+        const { newUi } = await import('/scripts/new-ui-page.js');
+        const [main_text_color, shadow_width] = ['main_text_color', 'shadow_width'].map(key => newUi().settings.value(`power_user.${key}`));
         return { main_text_color, shadow_width, css: document.documentElement.style.getPropertyValue('--SmartThemeBodyColor') };
     });
     // Bundled themes are "Start from" sources, not presets a user has (bf469de56): store Azure from its source first.
@@ -59,13 +59,7 @@ test('presets.all.switchOn: applies the Azure theme, also after reload', async (
 test('main_text_color: sets --SmartThemeBodyColor after reload', async ({ page }) => {
     await testSetup.awaitST({ page });
     const color = 'rgba(12, 34, 56, 1)';
-    await page.evaluate((color) => {
-        // @ts-ignore
-        const { powerUserSettings, saveSettingsDebounced } = stTest.context();
-        powerUserSettings.main_text_color = color;
-        saveSettingsDebounced('power_user.main_text_color');
-    }, color);
-    await awaitPowerUserSettingStored(page, 'main_text_color');
+    expect(await page.evaluate(async color => (await import('/scripts/new-ui-page.js')).newUi().settings.setValue('power_user.main_text_color', color), color)).toBe(true);
     await page.reload();
     await testSetup.awaitST({ page });
     expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--SmartThemeBodyColor'))).toBe(color);
@@ -76,8 +70,6 @@ test('#ui_preset_import_file imports a theme; #ui_preset_export_button exports i
     await page.locator('#user-settings-button .drawer-toggle').click();
     const theme = { name: 'E2E Theme', main_text_color: 'rgba(9, 8, 7, 1)', shadow_width: 3 };
     await page.locator('#ui_preset_import_file').setInputFiles({ name: 'E2E Theme.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(theme)) });
-    // @ts-ignore
-    await expect.poll(() => page.evaluate(() => stTest.context().powerUserSettings.main_text_color)).toBe(theme.main_text_color);
     await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--SmartThemeBodyColor'))).toBe(theme.main_text_color);
 
     await page.locator('#ui_preset_export_button').click();

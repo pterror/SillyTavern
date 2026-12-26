@@ -45,13 +45,13 @@ export function startNewUi({ messages, settingsStored, worldbuilding, presets, t
         characters: charactersPage,
         characterEditor: characterEditorPage,
         chats: { settingsStored },
-        userText(host, voice) {
+        userText(host, voice, showing) {
             const message = messageVoiceOf(voice);
-            return message ? messages.reader(host, message) : userTextReader(host, voice);
+            return message ? messages.reader(host, message, showing) : userTextReader(host, voice, showing);
         },
-        userTextEditor(host, editing) {
+        userTextEditor(host, editing, showing) {
             const message = messageVoiceOf(editing.voice);
-            return message ? messages.editor(host, editing, message, nameValues) : userTextEditor(host, editing);
+            return message ? messages.editor(host, editing, message, nameValues, showing) : userTextEditor(host, editing, showing);
         },
         worldbuilding,
         characterDeletion: characterDeletionOldPage,
