@@ -391,8 +391,6 @@ export const PAGE_PATHS = Object.freeze({
     'token_padding': ['power_user.token_padding'],
     'tokenizer': ['power_user.tokenizer'],
     'user_prompt_bias': ['power_user.user_prompt_bias'],
-    'active_character': ['active_character'],
-    'active_group': ['active_group'],
     'firstRun': ['firstRun'],
     'world_info/books': ['world_info_settings.world_info'],
 });

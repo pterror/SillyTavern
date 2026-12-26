@@ -2697,8 +2697,6 @@ export const USER_PROMPT_BIAS = setting('user_prompt_bias', {
     tags: ['prompts', 'prompt-list'],
     default: '',
 });
-export const ACTIVE_CHARACTER = setting('active_character', { state: true });
-export const ACTIVE_GROUP = setting('active_group', { state: true });
 export const CHAR_INFO_TAB = setting('char_info/tab', { editsAt: 'first', view: true });
 // `{ avatar, id, order }`: greeting shown in the tab's character editor (src/tab-views.js, `showEditorGreeting`).
 export const CHAR_INFO_GREETING = setting('char_info/greeting', { editsAt: 'first', view: true });

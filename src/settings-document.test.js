@@ -617,15 +617,15 @@ test('concurrent readings keep both statements', async () => {
     const opening = reading(async () => {
         await lib.entity(TYPE.user, 'stated-in-reading');
         await stated;
-        await document.state([], 'active_character', 'a.png', where);
+        await document.state([], 'theme/main_text_color', 'a.png', where);
     });
     await document.state([], 'play_message_sound', true, where);
     otherStated();
     await opening;
     await reopen(directories, 'stated-in-reading');
-    const values = settingsDocumentOf(directories).resolve([], ['play_message_sound', 'active_character']);
+    const values = settingsDocumentOf(directories).resolve([], ['play_message_sound', 'theme/main_text_color']);
     assert.equal(values.play_message_sound.value, true);
-    assert.equal(values.active_character.value, 'a.png');
+    assert.equal(values['theme/main_text_color'].value, 'a.png');
 });
 
 test('imports upstream books before converting upstream settings', async () => {

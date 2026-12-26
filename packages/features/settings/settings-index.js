@@ -342,8 +342,6 @@ export const { SETTINGS, PLACES } = collect([
     public_scripts_settings.TOKEN_PADDING,
     public_scripts_settings.TOKENIZER,
     public_scripts_settings.USER_PROMPT_BIAS,
-    public_scripts_settings.ACTIVE_CHARACTER,
-    public_scripts_settings.ACTIVE_GROUP,
     public_scripts_settings.CHAR_INFO_TAB,
     public_scripts_settings.CHAR_INFO_GREETING,
     public_scripts_settings.CHARACTER_LIST,
