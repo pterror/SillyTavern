@@ -124,6 +124,7 @@ import { characterDeletion } from './character-deletion.tsx';
 import type { OldDeletion } from './character-deletion.tsx';
 import { chatCommands, chatOpening, chatPages, chatPorts, quietReply } from './chats.ts';
 import type { OldChats } from './chats.ts';
+import { mountCardStyles } from './card-styles.ts';
 import { createSeen } from './swipes-seen.ts';
 import { Activations } from '@st/activations/page';
 import { repliesCompat } from '@st/replies/old-page';
@@ -702,6 +703,8 @@ export function start(options: StartOptions) {
         const session = tabs.active()?.session ?? null;
         return session === null ? pageWindow.home : pageWindow.client(session);
     };
+    // As do the styles of those present in its chat.
+    mountCardStyles(document, activeClient, options.chats.cardStyles);
     mountIn(backgroundLayer, () => <BackgroundLayer element={backgroundLayer} client={activeClient} />, windowTab);
     mount(backgroundAnimation, () => <AnimationOption />);
 

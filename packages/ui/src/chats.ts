@@ -42,6 +42,8 @@ export type OldChats = {
      * for it itself.
      */
     settingsStored(): Promise<void>;
+    /** The CSS of the `<style>` in the creator's notes of the card with `avatar`, for the whole app. */
+    cardStyles(avatar: string, notes: string): string;
     copy(text: string): Promise<void>;
     /** Whether Enter in the text box sends, by the user's setting for this device. */
     sendsOnEnter(): boolean;

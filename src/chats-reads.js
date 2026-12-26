@@ -4,7 +4,7 @@
 import { endDraft } from './chat-drafts.js';
 import { messageOf, presentOf, tabLine } from './chat-lines.js';
 import { chatLinks } from './chat-links.js';
-import { pointOfReply, tabChat } from './chat-request.js';
+import { chatSettings, pointOfReply, tabChat } from './chat-request.js';
 import { heldValue } from './chat-engine.js';
 import { FACT, LOREBOOK, PRESENT, TIMED, linkedLorebook, statementKey } from './held.js';
 import { ENTRY_TITLE_FIELD, FIELD, TYPE } from './library-codes.js';
@@ -12,8 +12,9 @@ import { draftWithMacros, sentMacroValues } from './message-macros.js';
 import { countInChat } from './message-count-service.js';
 import { pointOfTab } from './message-writer.js';
 import { presentAt } from './present.js';
-import { idIn } from './settings-reads.js';
+import { idIn, resolveSettingsFor } from './settings-reads.js';
 import { descriptionsOf } from './state-descriptions.js';
+import { ALWAYS_ALLOW_CUSTOM_CSS } from '../public/scripts/settings.js';
 import { messageEdits } from './unfinished-edits.js';
 import { userStore } from './user-stores.js';
 import { filesWaiting } from './waiting-files.js';
@@ -115,6 +116,29 @@ export function chatReads({ nameStylesFor }) {
                 return typeof persona === 'string' ? [key, `${PRESENT}${persona}`] : [key];
             }))]);
             return { history: String(chat.tree), changes, about };
+        },
+
+        async cardStyles(context) {
+            const chat = await tabChat(context);
+            if (!chat) return null;
+            const { lib } = chat.store;
+            const point = await pointOfTab(chat);
+            const { people } = await presentAt(lib, point, { shown: true });
+            const ids = people.map(person => person.id);
+            const [settings, chosen, cards] = await Promise.all([
+                chatSettings(chat, point),
+                lib.entities(ids, { fields: [FIELD.allow_global_styles], lists: [] }),
+                lib.cardsWith(ids, ['creator_notes'], { shown: true }),
+            ]);
+            // Applies to those the user hasn't chosen for.
+            const always = resolveSettingsFor(chat.directories, settings, [ALWAYS_ALLOW_CUSTOM_CSS.name])[ALWAYS_ALLOW_CUSTOM_CSS.name]?.value === true;
+            return {
+                cards: people.flatMap(({ avatar }, i) => {
+                    const json = chosen[i]?.values.find(value => value.field === FIELD.allow_global_styles)?.json;
+                    const notes = String(cards[i]?.card.data?.creator_notes ?? '');
+                    return (json === undefined ? always : JSON.parse(json) === true) && /<style/i.test(notes) ? [{ avatar, notes }] : [];
+                }),
+            };
         },
 
         async read(context, { history, at, before, limit }) {

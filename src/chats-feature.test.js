@@ -4,7 +4,7 @@ import { afterAll, test } from 'bun:test';
 import * as v from 'valibot';
 import { actions as binActions } from '@st/bin/protocol';
 import { chatsFeature } from '@st/chats/server';
-import { BOX_VIEW, CHANGES_VIEW, EDITS_VIEW, MESSAGES_VIEW, actions, queries } from '@st/chats/protocol';
+import { BOX_VIEW, CARD_STYLES_VIEW, CHANGES_VIEW, EDITS_VIEW, MESSAGES_VIEW, actions, queries } from '@st/chats/protocol';
 import { emptyUser } from '../tests/converted-user.fixture.js';
 import { chatChanges } from './chats-changes.js';
 import { chatReads } from './chats-reads.js';
@@ -83,6 +83,7 @@ function tab() {
         box: async () => /** @type {any} */ (await /** @type {any} */ (feature.views[BOX_VIEW])(context)),
         edits: async () => /** @type {any} */ (await /** @type {any} */ (feature.views[EDITS_VIEW])(context)),
         changes: async () => /** @type {any} */ (await /** @type {any} */ (feature.views[CHANGES_VIEW])(context)),
+        cardStyles: async () => /** @type {any} */ (await /** @type {any} */ (feature.views[CARD_STYLES_VIEW])(context)),
         async texts() {
             const line = await this.line();
             return line.messages.map((/** @type {any} */ m) => m.text).reverse();
@@ -760,4 +761,19 @@ test('an entry\'s timed effect starts and ends on request', async () => {
     await t.act('chats.timedEffect', { ...effect, active: false });
     assert.deepEqual(await held(), []);
     await assert.rejects(t.act('chats.timedEffect', { ...effect, effect: 'cooldown', active: true }), /has no cooldown/);
+});
+
+test('the styles of those present apply once the user allows them', async () => {
+    const styled = async (/** @type {string} */ name, notes = `<style>.${name} { color: red; }</style>`) => {
+        const card = { spec: 'chara_card_v2', spec_version: '2.0', data: { name, creator_notes: notes, extensions: {} } };
+        return { id: String((await lib.writeCard({ avatar: `${name}.png` }, JSON.stringify(card))).id), avatar: `${name}.png`, notes };
+    };
+    const [eve, fay, gus] = [await styled('StyledEve'), await styled('StyledFay'), await styled('StyledGus', 'Plain notes.')];
+    const t = tab();
+    await t.act('chats.start', { people: [eve, fay, gus].map(({ id }) => ({ character: id })) });
+    assert.deepEqual(await t.cardStyles(), { cards: [] }, 'nobody was allowed');
+    for (const { id } of [eve, gus]) await lib.setAllowGlobalStyles(BigInt(id), true);
+    assert.deepEqual(await t.cardStyles(), { cards: [{ avatar: eve.avatar, notes: eve.notes }] });
+    await lib.setAllowGlobalStyles(BigInt(eve.id), false);
+    assert.deepEqual(await t.cardStyles(), { cards: [] });
 });
