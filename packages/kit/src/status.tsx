@@ -2,6 +2,7 @@ import { Show, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Button } from './button.tsx';
 import { Icon } from './icons.tsx';
+import { whenLeftAlone } from './left-alone.ts';
 import { TextView } from './text.tsx';
 import type { StatusProps } from './api.ts';
 
@@ -15,13 +16,7 @@ export function Status(props: StatusProps): JSX.Element {
     let drawn: HTMLElement | undefined;
     onSettled(() => {
         if (props.onExpire === undefined) return;
-        const check = () => {
-            if (drawn?.matches(':hover') === true || drawn?.contains(document.activeElement) === true)
-                timer = setTimeout(check, EXPIRES_MS);
-            else props.onExpire?.();
-        };
-        let timer = setTimeout(check, EXPIRES_MS);
-        return () => clearTimeout(timer);
+        return whenLeftAlone(drawn!, EXPIRES_MS, () => props.onExpire?.());
     });
     return (
         <div

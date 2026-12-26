@@ -67,8 +67,13 @@ export const lintConfig = {
             ],
             rules: { 'st/declared-imports': 'off' },
         },
+        // The page's start: requests, and what the browser keeps for the tab and the device, before the connection.
         {
-            files: ['packages/page/src/connection.ts'],
+            files: ['packages/page/src/{session,device,translation}.ts'],
+            rules: { 'no-restricted-globals': 'off' },
+        },
+        {
+            files: ['packages/page/src/{connection,connection-notices}.ts'],
             rules: {
                 'no-restricted-globals': [
                     'error',

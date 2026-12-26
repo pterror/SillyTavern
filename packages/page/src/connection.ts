@@ -4,6 +4,7 @@ import { Link } from '@st/protocol/link';
 import { CLOSE, CLOSE_RETURNING, helloFrame, readFrame } from '@st/protocol/wire';
 import type { ActionMessage, AnswerMessage, Hello, Welcome } from '@st/protocol/wire';
 import type { ActionId } from './app-api.ts';
+import { uuid } from './uuid.ts';
 
 // Why the server can't be reached this way while normal requests work. `login`: not logged in. `upgrade`: something
 // in between doesn't pass WebSocket connections on. `host`: something in between changes the address the page was
@@ -58,15 +59,6 @@ const RETRY_FIRST_MS = 1000;
 const RETRY_MAX_MS = 30_000;
 // A connection that lasted this long was a good one, so losing it is retried at once.
 const GOOD_AFTER_MS = 5000;
-
-// `crypto.randomUUID` exists only in secure contexts; plain HTTP on a LAN address lacks it.
-function uuid(): string {
-    const b = crypto.getRandomValues(new Uint8Array(16));
-    b[6] = (b[6]! & 0x0f) | 0x40;
-    b[8] = (b[8]! & 0x3f) | 0x80;
-    const hex = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
-    return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
-}
 
 // The page's one connection to the server. Replaces its socket whenever that is lost or silent.
 export function openConnection(options: ConnectionOptions): PageConnection {

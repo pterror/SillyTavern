@@ -2,21 +2,29 @@
 // unusable. Each popover opened while a modal is open is moved into the topmost modal, and moved back when it closes.
 // If the modal closes or is removed first, the popover is moved back and reshown (into the next modal down, if any).
 
-type Home = { parent: Node; next: Node | null; host: HTMLDialogElement };
+//
+// A modal is a native dialog, or the kit's: a popover that makes what is outside it inert by attribute, among that
+// popovers moved into a lower modal.
 
-const isModal = (element: Element): element is HTMLDialogElement =>
-    element instanceof HTMLDialogElement && element.open && element.matches(':modal');
+type Home = { parent: Node; next: Node | null; host: HTMLElement };
+
+const MODALS = 'dialog, [aria-modal="true"][popover]';
+
+const isModal = (element: Element): element is HTMLElement =>
+    element instanceof HTMLDialogElement
+        ? element.open && element.matches(':modal')
+        : element.matches('[aria-modal="true"]:popover-open');
 
 export function hostPopoversInModals(document: Document): () => void {
     const homes = new Map<HTMLElement, Home>();
     // Open sequence number per modal; one whose `toggle` hasn't fired yet counts as newest.
-    const openedAt = new Map<HTMLDialogElement, number>();
+    const openedAt = new Map<HTMLElement, number>();
     let opened = 0;
 
-    const topModal = (): HTMLDialogElement | null => {
-        let top: HTMLDialogElement | null = null;
+    const topModal = (): HTMLElement | null => {
+        let top: HTMLElement | null = null;
         let topAt = -1;
-        for (const dialog of document.querySelectorAll('dialog')) {
+        for (const dialog of document.querySelectorAll(MODALS)) {
             if (!isModal(dialog)) continue;
             const at = openedAt.get(dialog) ?? Number.MAX_SAFE_INTEGER;
             if (at >= topAt) {
@@ -64,14 +72,22 @@ export function hostPopoversInModals(document: Document): () => void {
         }
         const modal = topModal();
         if (!modal || modal.contains(element) || element.contains(modal) || !element.parentNode) return;
+        // Two of the kit's dialogs find their own order.
+        if (element.ariaModal === 'true' && !(modal instanceof HTMLDialogElement)) return;
         if (homes.size === 0) watching.observe(document.documentElement, { childList: true, subtree: true });
         homes.set(element, { parent: element.parentNode, next: element.nextSibling, host: modal });
         modal.append(element);
+        // As a lower modal's child, it was made inert when this one opened.
+        element.inert = false;
     };
     const onToggle = (event: Event) => {
-        const dialog = event.target;
-        if (dialog instanceof HTMLDialogElement && 'newState' in event && event.newState === 'open')
-            openedAt.set(dialog, ++opened);
+        const modal = event.target;
+        if (!(modal instanceof HTMLElement) || !modal.matches(MODALS) || !('newState' in event)) return;
+        if (event.newState === 'open') openedAt.set(modal, ++opened);
+        else {
+            openedAt.delete(modal);
+            release();
+        }
     };
     const onClose = (event: Event) => {
         if (!(event.target instanceof HTMLDialogElement)) return;

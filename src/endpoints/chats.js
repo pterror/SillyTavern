@@ -113,7 +113,7 @@ const TAB_SESSION_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 
 /**
  * Starts a window's page (`startWindow`). `session`: existing home session; null for a new window, which duplicates the
- * window whose home is `from` when given. Responds with the home session and the chat tab's session.
+ * window whose home is `from` when given. Responds with the home session, the chat tab's session and the account.
  */
 router.post('/session/start', async function (request, response) {
     try {
@@ -123,7 +123,7 @@ router.post('/session/start', async function (request, response) {
             return response.status(400).send({ error: 'invalid window start' });
         }
         const started = await tabs.startWindow(uiUser(request), { home: session, from });
-        return response.send({ session: started.home, chat: started.chat });
+        return response.send({ session: started.home, chat: started.chat, account: request.user.profile.handle });
     } catch (error) {
         console.error('Starting a window failed:', error);
         return response.sendStatus(500);

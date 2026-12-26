@@ -8,6 +8,8 @@ export { KitProvider } from './text.tsx';
 export type { Kit, KitCommand, UserTextEditing, UserTextEditorDrawn, UserTextReader } from './text.tsx';
 export type { TextMark } from './api.ts';
 export { SyntaxProvider } from './syntax.ts';
+export { Notices } from './notices.tsx';
+export type { NoticeProps } from './notices.tsx';
 export { anchorOf } from './popover.tsx';
 export { iconClass } from './icons.tsx';
 // For old code drawing its own controls: where a press asks to open, as kit controls tell `onOpen`.
