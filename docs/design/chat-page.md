@@ -162,7 +162,7 @@ message and at the text box are lists of command ids, held in one place, so choo
 | `message.character` | opens the editor of the character who wrote a message |
 | `message.showOutside` | shows what other sites hold, from a message on |
 | `message.prompt`, `chat.prompt` | the prompt a reply was written with; the one the next would get |
-| `chat.impersonate` | has the model write the user’s next message, which goes with what they typed, even once the page is gone |
+| `chat.impersonate` | has the model write the user's next message, which goes with what they typed, even once the page is gone |
 
 ## Drawing a message
 

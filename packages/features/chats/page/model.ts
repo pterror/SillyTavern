@@ -106,6 +106,9 @@ export function chatPage(options: {
             at: message,
             send: (way) => client.send('messages.edit', { history, edits: [{ message, ...patch }], ...way }),
         });
+    /** `waits`: it goes with what is being written. */
+    const storedFile = async (file: ChosenFile, waits: boolean) =>
+        (await done(client.send('chats.attach', { history, waits }, await ports.attachable(file)))) as Attached;
     const changes = lineChanges({ client, line, done, offerUndo, questions });
     const voices = chatVoices(line, options.tab, changes.loadsOutside);
 
@@ -380,11 +383,13 @@ export function chatPage(options: {
             setOpened(null);
         },
         attached,
+        /** Stores a file, to be attached to a stored message. */
+        storeFile: (file: ChosenFile) => storedFile(file, false),
         /** Attaches to what is being written. */
         async attach(files: readonly ChosenFile[]) {
             for (const file of files) {
                 // oxlint-disable-next-line no-await-in-loop -- in the order chosen
-                await done(box.changeFiles({ add: [await ports.attach(file)] }));
+                await storedFile(file, true);
             }
         },
         unattach: (one: Attached) => unattach([one]),

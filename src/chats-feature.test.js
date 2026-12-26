@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
 import * as v from 'valibot';
@@ -63,8 +65,10 @@ function tab() {
         get history() {
             return context.chat.tree;
         },
-        /** @param {keyof typeof actions} type @param {object} payload */
-        async act(type, payload = {}) {
+        /** @param {keyof typeof actions} type @param {object} payload @param {import('@st/server-ui').Upload | null} [upload] */
+        async act(type, payload = {}, upload = null) {
+            // The tab's own context, which `shows` changes.
+            context.upload = upload;
             const done = /** @type {any} */ (await feature.actions[type](context, v.parse(/** @type {any} */ (actions[type]), payload)));
             if ('rejected' in done) throw new Error(done.rejected);
             return done.outcome;
@@ -215,6 +219,24 @@ test('files wait where they were attached, in every tab, until they are sent or 
     assert.deepEqual([(await t.line()).at, await waiting(t)], [sent, []]);
     await t.act('chats.open', { history, at: null });
     assert.deepEqual(await waiting(t), ['c'], 'what wasn’t sent still waits there');
+});
+
+test('a file is stored in one go, as text or as a picture, and waits where the tab is if it is to', async () => {
+    const t = tab();
+    await t.act('chats.start', only(await character('Mia')));
+    const { history } = t;
+    const attach = (/** @type {string} */ name, /** @type {string} */ type, /** @type {boolean} */ waits) => {
+        const at = path.join(directories.root, `upload-${crypto.randomUUID()}`);
+        fs.writeFileSync(at, `in ${name}`);
+        return t.act('chats.attach', { history, waits }, { path: at, name, type, size: fs.statSync(at).size });
+    };
+    const read = (/** @type {{ entry: { url: string } }} */ { entry }) => fs.readFileSync(path.join(directories.root, entry.url), 'utf8');
+    const notes = await attach('notes.md', 'text/plain', true);
+    assert.deepEqual([notes.list, notes.entry.name, notes.entry.size, read(notes)], ['files', 'notes.md', 11, 'in notes.md']);
+    const clip = await attach('clip.mp4', 'video/mp4', false);
+    assert.deepEqual([clip.list, clip.entry.type, clip.entry.title, read(clip)], ['media', 'video', 'clip.mp4', 'in clip.mp4']);
+    assert.deepEqual((await t.box()).files, [notes], 'only what is to wait does');
+    await assert.rejects(attach('page.html', 'image/svg+xml', true), /can't be shown/);
 });
 
 test('what the states of a line change is told in order, without what changes nothing', async () => {

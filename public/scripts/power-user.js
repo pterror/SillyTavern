@@ -160,17 +160,6 @@ import { TOKENIZER_CHOICES } from './tokenizer-choices.js';
 const debug_functions = [];
 
 
-/**
- * Replaces consecutive newlines with a single newline.
- * @param {string} x String to be processed.
- * @returns {string} Processed string.
- * @example
- * collapseNewlines("\n\n\n"); // "\n"
- */
-export function collapseNewlines(x) {
-    return x.replaceAll(/\n+/g, '\n');
-}
-
 function switchMessageActions() {
     $('body').toggleClass('expandMessageActions', power_user.expand_message_actions);
     $('#expandMessageActions').prop('checked', power_user.expand_message_actions);

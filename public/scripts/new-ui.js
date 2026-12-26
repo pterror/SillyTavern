@@ -11,7 +11,6 @@ import { characterDeletionOldPage } from './character-deletion.js';
 import { userTextEditor, userTextReader } from './message-text.js';
 import { messageVoiceOf } from './chat-text/message-drawing.js';
 import { characterEditorPage } from './character-editor-page.js';
-import { attachmentRefusal, storeAttachment } from './chats.js';
 import { sendGeneration, wholeReplyOf } from './generation-request.js';
 
 /** @type {import('/ui/entry.js').StartOptions['tabs']} */
@@ -52,13 +51,6 @@ async function nameValues({ history, at, speaker, persona, user }, sources) {
     return { values: Object.fromEntries(sources.map((source, i) => [source, values[i]])), about };
 }
 
-/** @type {import('/ui/entry.js').StartOptions['chats']['attach']} */
-async function attach(file) {
-    const refusal = await attachmentRefusal(file);
-    if (refusal !== null) throw new Error(refusal);
-    return storeAttachment(file);
-}
-
 /** @type {import('/ui/entry.js').StartOptions['chats']['generated']} */
 async function generated(body) {
     try {
@@ -87,7 +79,7 @@ export function startNewUi({ messages, settingsStored, worldbuilding, presets, t
         characters: charactersPage,
         characterEditor: characterEditorPage,
         chats: {
-            query, post, attach, settingsStored,
+            query, post, settingsStored,
             async generated(body) {
                 await settingsStored();
                 return generated(body);

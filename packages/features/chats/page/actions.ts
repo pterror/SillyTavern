@@ -431,7 +431,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         icon: 'image',
         run: async (page, message) => {
             const files = await chooseFiles({ accept: '', multiple: true });
-            const added = await Promise.all(files.map(page.ports.attach));
+            const added = await Promise.all(files.map(page.storeFile));
             if (added.length > 0) await page.reattach(message, (now) => [...now, ...added]);
         },
     }),

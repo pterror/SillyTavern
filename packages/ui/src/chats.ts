@@ -3,14 +3,15 @@ import { iconClass, viewOf } from '@st/kit/host';
 import { untrack } from 'solid-js';
 import { Brought } from '@st/activations/page';
 import { CHAT_ACTIONS, appliesHere, runByKey, runHere } from '@st/chats/page';
-import type { Attached, ChatAction, ChatPage, ChatPorts, Place, PromptShown, Where } from '@st/chats/page';
+import type { ChatAction, ChatPage, ChatPorts, Place, PromptShown, Where } from '@st/chats/page';
 import { BOX_VIEW } from '@st/chats/protocol';
 import type { BoxView, Imported, Listed } from '@st/chats/protocol';
 import type { AppClient } from '@st/page/app';
 import type { Client } from '@st/page/client';
 import type { Command } from '@st/page/commands';
-import { text } from '@st/protocol/text';
+import { isText, text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
+import type { Upload } from '@st/protocol/upload';
 import { RUNNING_VIEW } from '@st/replies/protocol';
 import type { RunningView } from '@st/replies/protocol';
 import { labelOfSetting } from '@st/settings/protocol';
@@ -20,6 +21,7 @@ import { characterFinder } from '@st/recent-history/page';
 import type { TabsCompat } from '@st/tabs/page';
 import type { OpenedHow } from './character-actions.ts';
 import { copyText } from './copy.ts';
+import { attachable } from './file-text.ts';
 
 // What the chat page gets from the other features and from old code, and its actions as the window's commands.
 
@@ -28,8 +30,6 @@ export type OldChats = {
     query(type: string, payload: unknown): Promise<{ ok: true; value: unknown } | { ok: false; error: string }>;
     /** A route old code asks, as the active tab. */
     post(path: string, body: unknown): Promise<{ ok: true; value: unknown } | { ok: false; error: string }>;
-    /** Stores a file to be attached. Rejects with an Error for the user. */
-    attach(file: File): Promise<Attached>;
     /** The text a generation that isn't stored gives, as the active tab. Rejects with an Error for the user. */
     generated(body: unknown): Promise<string>;
     /**
@@ -43,7 +43,7 @@ const said = (error: string): Text => text`${error as Data}`;
 
 const orSaid = <T>(run: Promise<T>): Promise<T> =>
     run.catch((error: unknown) => {
-        throw said(error instanceof Error ? error.message : String(error));
+        throw isText(error) ? error : said(error instanceof Error ? error.message : String(error));
     });
 
 // As `PromptItemization` in src/prompt-itemization.js.
@@ -191,7 +191,7 @@ export function chatPorts(options: {
                 onClose,
             }),
         // A ChosenFile is the File the kit's chooser gave.
-        attach: (file) => orSaid(old.attach(file as unknown as File)),
+        attachable: async (file) => (await orSaid(attachable(file as unknown as File))) as unknown as Upload,
         prompt: {
             async next(where, typed) {
                 await old.settingsStored();

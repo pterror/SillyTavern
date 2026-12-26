@@ -3,6 +3,7 @@
     "private": true,
     "type": "module",
     "dependencies": {
+        "@mozilla/readability": "^0.6.0",
         "@solidjs/web": "2.0.0",
         "@st/activations": "workspace:*",
         "@st/backgrounds": "workspace:*",

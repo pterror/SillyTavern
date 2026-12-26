@@ -170,6 +170,8 @@ export function chatsFeature(ports: Ports) {
             'chats.timedEffect': 'steps',
             'states.describe': 'steps',
             'chats.draft': 'steps',
+            'chats.attach': 'files',
+            'chats.import': 'steps',
             'messages.add': 'steps',
             'messages.edit': 'steps',
             'messages.delete': 'steps',
@@ -197,6 +199,7 @@ export function chatsFeature(ports: Ports) {
                 return written;
             }),
             'chats.waitingFiles': write(ports.chatWaitingFiles),
+            'chats.attach': write(ports.chatAttach),
             'chats.import': write(ports.chatImport),
             'chats.step': write(ports.chatStep),
             'messages.add': write(ports.messageAdd),

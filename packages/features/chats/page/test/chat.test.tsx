@@ -117,7 +117,7 @@ function mount(
         undoDelete: (_client, history, deleted) => answer('undoDelete', { history, deleted }),
         brought: () => null as never,
         versions: () => null as never,
-        attach: async () => ({ list: 'files', entry: { url: '/user/files/a.txt', name: 'a.txt' } }),
+        attachable: async (file) => file,
         prompt: { next: async () => null as never, of: async () => null as never },
         copy: async (copied) => void did.push(['copy', copied]),
         unconfirmed: { take: () => [], place: () => ({ keep: () => {}, clear: () => {}, leave: () => {} }) },

@@ -153,6 +153,9 @@ export const actions = {
         add: v.optional(v.array(waiting), []),
         remove: v.optional(v.array(v.string()), []),
     }),
+    // Stores the file sent along: a picture, video or sound as it is, any other as text, which it must be. `waits`: at the
+    // tab's end, to be sent with what is typed there. Outcome: a `WaitingFile`.
+    'chats.attach': v.object({ history: id, waits: v.boolean() }),
     // Adds the messages of the file sent along, with the character. Outcome: `Imported`.
     'chats.import': v.object({ character: id }),
     // One step back or forward through where the tab has been.
