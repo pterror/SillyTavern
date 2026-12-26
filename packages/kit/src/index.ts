@@ -38,6 +38,7 @@ import {
     StyleSample as DrawStyleSample,
 } from './name-sample.tsx';
 import { PictureCrop as DrawPictureCrop } from './picture-crop.tsx';
+import { ShapedCrop as DrawShapedCrop } from './shaped-crop.tsx';
 import { NumberField as DrawNumberField } from './number-field.tsx';
 import { Picker as DrawPicker } from './picker.tsx';
 import { RangeField as DrawRangeField } from './range-field.tsx';
@@ -120,6 +121,7 @@ export const StyleSample: typeof Api.StyleSample = component(DrawStyleSample);
 export const KeyHighlight: typeof Api.KeyHighlight = component(DrawKeyHighlight);
 export const Card: typeof Api.Card = component(DrawCard);
 export const PictureCrop: typeof Api.PictureCrop = component(DrawPictureCrop);
+export const ShapedCrop: typeof Api.ShapedCrop = component(DrawShapedCrop);
 export const UserText: typeof Api.UserText = component(DrawUserText);
 export const UserTextEditor: typeof Api.UserTextEditor = component(DrawUserTextEditor);
 export const Edit: typeof Api.Edit = component(DrawEdit);
