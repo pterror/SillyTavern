@@ -202,30 +202,12 @@ describe('POST /api/characters/duplicate after /merge-attributes', () => {
     });
 });
 
-describe('POST /api/characters/batch without a PNG file', () => {
-    test('returns the stored card from /batch without reading the PNG', async () => {
+describe('POST /api/characters/get without a PNG file', () => {
+    test('returns the stored card without reading the PNG', async () => {
         const { character: alice, avatar } = await createWithImage({ ch_name: 'Alice', description: 'from-db' });
         fs.rmSync(/** @type {string} */ (await imageFile(avatar)), { force: true });
 
-        const batch = await (await post('batch', { ids: [alice], full: true })).json();
-        expect(batch).toHaveLength(1);
-        expect(batch[0].data.description).toBe('from-db');
-    });
-
-});
-
-describe('POST /api/characters/batch', () => {
-    test('returns db content for edited and file content for untouched characters', async () => {
-        const { character: alice } = await create({ ch_name: 'Alice', description: 'a' });
-        const { character: bob } = await create({ ch_name: 'Bob', description: 'b' });
-        await post('merge-attributes', { character: alice, data: { description: 'a2' } });
-
-        const all = await (await post('batch', { ids: [alice, bob], full: true })).json();
-        expect(all.map(c => [c.id, c.data.description])).toEqual([[alice, 'a2'], [bob, 'b']]);
-    });
-
-    test('rejects more than 200 whole characters', async () => {
-        const ids = Array.from({ length: 201 }, (_, i) => String(i + 1));
-        expect((await post('batch', { ids, full: true })).status).toBe(400);
+        const card = await (await post('get', { character: alice })).json();
+        expect(card.data.description).toBe('from-db');
     });
 });

@@ -9,7 +9,7 @@ import { TAG_COLOR_FIELDS, tagNameStyleForWrite, withoutTagColors } from './tag-
 import { DEFAULT_TAG_NAMES, moveImportedSettingsFile, readSettingsTagsSource } from './settings-tags-source.js';
 import { legacySettingsPath, settingsDirPath } from './settings-store.js';
 import { compareNameKeys, tagDerivedColumns, valuesAfter, valuesBefore } from './tag-order.js';
-import { contentHashOf, normalizeTagIds, tagNameKey } from '../public/scripts/hash-utils.js';
+import { normalizeTagIds, tagNameKey } from '../public/scripts/hash-utils.js';
 
 export const TAG_SORTS = Object.freeze({ alphabetical: 0, by_entries: 1, manual: 2 });
 
@@ -659,41 +659,6 @@ export class LibraryTags extends EventEmitter {
     }
 
     /**
-     * `known` collects every live tag requested or merged into, whether returned in `tags` or listed in `unchanged`.
-     * @param {unknown[]} ids
-     * @param {Record<string, string>} [known]
-     */
-    async byIds(ids, known) {
-        const uniqueIds = [...new Set(ids.map(String))];
-        const statuses = await this.status(uniqueIds);
-        /** @type {Record<string, string>} */
-        const merged = {};
-        /** @type {string[]} */
-        const deletedIds = [];
-        /** @type {bigint[]} */
-        const live = [];
-        statuses.forEach((s, i) => {
-            if (s?.state === 'live') live.push(s.id);
-            else if (s?.state === 'deleted' && s.into !== undefined) merged[uniqueIds[i]] = s.into;
-            else deletedIds.push(uniqueIds[i]);
-        });
-        const requestedSet = new Set(uniqueIds);
-        const targets = [...new Set(Object.values(merged))].filter(k => !requestedSet.has(k));
-        for (const s of await this.status(targets)) if (s?.state === 'live') live.push(s.id);
-        const tags = /** @type {Record<string, unknown>[]} */ ((await this.definitions(live)).filter(d => d !== null));
-        if (!known) return { tags, deletedIds, merged };
-        /** @type {string[]} */
-        const unchanged = [];
-        const changed = tags.filter((tag) => {
-            const id = /** @type {string} */ (tag.id);
-            if (!Object.hasOwn(known, id) || known[id] !== contentHashOf(tag)) return true;
-            unchanged.push(id);
-            return false;
-        });
-        return { tags: changed, deletedIds, merged, unchanged, live: tags };
-    }
-
-    /**
      * @param {string[]} names
      * @returns {Promise<{ name: string, tag: Record<string, unknown> | null }[]>}
      */
@@ -716,57 +681,6 @@ export class LibraryTags extends EventEmitter {
         const definitions = await this.definitions(found.filter((/** @type {bigint | null} */ t) => t !== null));
         let next = 0;
         return distinct.map((name, i) => ({ name, tag: found[i] === null ? null : definitions[next++] }));
-    }
-
-    /**
-     * @param {unknown} sinceSeq
-     * @param {{ limit: number }} options
-     */
-    async changes(sinceSeq, { limit }) {
-        const usable = typeof sinceSeq === 'number' && Number.isSafeInteger(sinceSeq) && sinceSeq >= 0;
-        const feed = await this.store.tagFeed('tags', BigInt(usable ? sinceSeq : 0), usable ? limit : 0);
-        const end = Number(feed.end);
-        if (!usable || /** @type {number} */ (sinceSeq) > end) return { seq: end, reset: true, tags: [], removed: [], hasMore: false };
-        const entries = /** @type {{ pos: bigint, id: bigint }[]} */ (feed.entries);
-        const keys = await this.store.tagKeys(entries.map(e => e.id));
-        /** @type {bigint[]} */
-        const live = [];
-        /** @type {{ id: string, mergedInto: string | null }[]} */
-        const removed = [];
-        keys.forEach((/** @type {any} */ k, /** @type {number} */ i) => {
-            if (k?.state === 'live') live.push(entries[i].id);
-            else if (k) removed.push({ id: k.key, mergedInto: k.into ?? null });
-        });
-        const tags = (await this.definitions(live)).filter(d => d !== null);
-        const seq = entries.length > 0 ? Number(entries[entries.length - 1].pos) : /** @type {number} */ (sinceSeq);
-        return { seq, reset: false, tags, removed, hasMore: feed.more };
-    }
-
-    async changesSeq() {
-        return Number((await this.store.tagFeed('tags', 0n, 0)).end);
-    }
-
-    async entityChangesEnd() {
-        return Number((await this.store.tagFeed('entities', 0n, 0)).end);
-    }
-
-    /**
-     * Characters and histories whose tags changed.
-     * @param {unknown} sinceSeq
-     * @param {{ limit: number }} options
-     * @returns {Promise<{ seq: number, endSeq: number, reset: boolean, ids: string[], hasMore: boolean }>} `reset`: the feed
-     *   has no such place, so anything may have changed
-     */
-    async entityChanges(sinceSeq, { limit }) {
-        const from = typeof sinceSeq === 'number' && Number.isSafeInteger(sinceSeq) && sinceSeq >= 0 ? sinceSeq : null;
-        const feed = await this.store.tagFeed('entities', BigInt(from ?? 0), from === null ? 0 : limit);
-        const end = Number(feed.end);
-        if (from === null || from > end) return { seq: end, endSeq: end, reset: true, ids: [], hasMore: false };
-        const entries = /** @type {{ pos: bigint, id: bigint }[]} */ (feed.entries);
-        const keys = entries.length > 0 ? await this.store.libraryKeys(entries.map(e => e.id)) : [];
-        const ids = entries.filter((_, i) => keys[i] !== null && (keys[i].damaged || keys[i].type !== TYPE.tag)).map(e => String(e.id));
-        const seq = entries.length > 0 ? Number(entries[entries.length - 1].pos) : from;
-        return { seq, endSeq: end, reset: false, ids, hasMore: feed.more };
     }
 
     /**
@@ -1210,7 +1124,6 @@ export class LibraryTags extends EventEmitter {
             records.push(page.cursor ? record({ phase: PHASE.walk, n, after: page.cursor }) : record({ phase: PHASE.sweep }));
             await this.store.commit(records);
             this.warnReplaced(st.pass, replaced);
-            if (infos.length > 0) this.emit('tag-changes');
             return true;
         }
         if (st.phase === PHASE.sweep) {
@@ -1247,14 +1160,12 @@ export class LibraryTags extends EventEmitter {
             await this.store.commit(records);
             this.warnReplaced(st.pass, replaced);
             if (unplaced.length > 0) console.warn(`[library-engine-tags] Tag reorder pass ${st.pass}: ${unplaced.length} tag(s) left in place: no finite sort_order above the current max:\n${unplaced.join('\n')}`);
-            if (infos.length > 0) this.emit('tag-changes');
             return true;
         }
         const [entry] = (await this.store.tagQueue(0, 1)).entries;
         if (!entry) {
             await this.store.commit([{ kind: 'tagPass', pass: st.pass }]);
             console.log(`[library-engine-tags] tag reorder pass ${st.pass} done`);
-            this.emit('tag-order-settled');
             return false;
         }
         await this.applyQueued(/** @type {Queued} */ (entry));
@@ -1277,13 +1188,11 @@ export class LibraryTags extends EventEmitter {
             const value = JSON.parse(/** @type {string} */ (entry.value));
             const records = info && !(info.hasRaw && JSON.stringify(info.raw) === JSON.stringify(value)) ? this.orderRecords(info, value) : [];
             await this.store.commit([...records, pop]);
-            if (records.length > 0) this.emit('tag-changes');
             return;
         }
         const result = await this.applyMove(key, /** @type {string} */ (anchorKey), entry.after ? 'after' : 'before');
         await this.store.commit([...result.records, pop]);
         for (const line of result.warnings) console.warn(line);
-        if (result.sortOrders.length > 0) this.emit('tag-changes');
         const dropped = result.rejected.some(r => r.reason === 'same' || (r.id === key && (r.reason === 'deleted' || r.reason === 'missing')));
         if (result.rejected.length === 0 || dropped) return;
         const pair = /** @type {string[]} */ ([key, anchorKey]);

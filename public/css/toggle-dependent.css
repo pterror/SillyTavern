@@ -251,7 +251,6 @@ body.chat-completion-selected .text-completion-only {
 
 @scope ([data-avatars='rectangle']) to ([data-avatars]) {
     :scope[data-avatars] .character_select .avatar,
-    :scope[data-avatars] .group_select .avatar,
     :scope[data-avatars] .bogus_folder_select .avatar {
         flex: none;
     }
@@ -346,12 +345,6 @@ body.chat-completion-selected .text-completion-only {
 
     :scope[data-avatars] .collage_4 .img_4 {
         border-radius: 0 0 calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) 0 !important;
-    }
-
-    :scope[data-avatars] .group_select .missing-avatar {
-        display: flex;
-        justify-content: center;
-        align-items: center;
     }
 
     :scope[data-avatars] .missing-avatar {

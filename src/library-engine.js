@@ -1,4 +1,4 @@
-import { characterBasename, isCharacterFilename, characterImageExtensions } from '../public/scripts/character-filename.js';
+import { characterBasename, characterImageExtensions } from '../public/scripts/character-filename.js';
 import { CARD_COLUMNS, assembleCard, splitCard } from './character-card-storage.js';
 import { withV2FieldsOnTop } from './character-card-normalize.js';
 import { computeContentIdentityHash } from './card-identity-hash.js';
@@ -27,7 +27,7 @@ import { LIBRARY_LABELS, cursorWeights, cursorWeightsOf, searchClauses } from '.
 import { WorldInfoEngine, isEntryList, newBookRecords } from './world-info-engine.js';
 import { wrote } from '../engine/reads.js';
 import { changing } from '../engine/changes.js';
-import { groupDigestTagIdsHash, normalizeFav, normalizeTagIds, tagNameKey } from '../public/scripts/hash-utils.js';
+import { normalizeFav, normalizeTagIds } from '../public/scripts/hash-utils.js';
 
 export { FIELD, HASH, TAG_KEY_PREFIX, TYPE, textEdit, wtf8Length, itemField, valueRecords };
 
@@ -387,8 +387,6 @@ function cardFieldsHolding(keys) {
     }
     return [...fields];
 }
-
-export const FIND_WORK_CAP = 20000;
 
 const IMPORT_LANE = -1;
 
@@ -1000,60 +998,6 @@ export class LibraryEngine {
      */
     async changesEnd() {
         return Number((await this.store.chatQuery('entityChanges', { after: 0n, limit: 0 })).end);
-    }
-
-    /**
-     * Characters by exact name, or by the name of their image.
-     * @param {{ name?: string | null, allowAvatar?: boolean, insensitive?: boolean, tags?: string[] | null, lists?: readonly string[] }} q
-     *   `lists`: `LISTS` values to look in; default: all
-     * @returns {Promise<{ ids: bigint[], capped: boolean }>} at most two, enough to tell that it isn't unique
-     */
-    async findCharacters({ name = null, allowAvatar = true, insensitive = true, tags = null, lists = Object.values(LISTS) }) {
-        const within = { characters: lists.includes(LISTS.characters), personas: lists.includes(LISTS.personas) };
-        const hasName = typeof name === 'string' && name !== '';
-        const tagNames = Array.isArray(tags) && tags.length > 0 ? tags.map(String) : null;
-        /** @type {string[]} */
-        let tagKeys = [];
-        /** @type {(bigint | null)[]} */
-        let filterTagIds = [];
-        if (tagNames) {
-            const byName = new Map((await this.tags.findByNames(tagNames)).map(f => [f.name, f.tag]));
-            const tags = tagNames.map(n => byName.get(n));
-            if (tags.some((t, i) => !t || t.name !== tagNames[i])) return { ids: [], capped: false };
-            tagKeys = tags.map(t => /** @type {{ id: string }} */ (t).id);
-            filterTagIds = await this.ids(TYPE.tag, tagKeys);
-            if (filterTagIds.some(t => t === null)) return { ids: [], capped: false };
-        }
-        /** @param {bigint[]} ids */
-        const withTags = async ids => {
-            if (!tagNames || ids.length === 0) return ids;
-            const carried = await this.store.libraryTagIds(ids);
-            return ids.filter((_, i) => filterTagIds.every(t => (carried[i] ?? []).includes(t)));
-        };
-        if (allowAvatar && hasName) {
-            const avatars = isCharacterFilename(name) ? [name] : [name, ...characterImageExtensions.map(ext => `${name}.${ext}`)];
-            for (const id of await this.ids(TYPE.character, avatars)) {
-                if (id !== null && (await withTags([id])).length > 0) return { ids: [id], capped: false };
-            }
-        }
-        if (hasName) {
-            const nameKey = tagNameKey(name);
-            const candidates = await this.store.chatQuery('libraryNamed', { ...within, name, limit: FIND_WORK_CAP + 1 });
-            const capped = candidates.length > FIND_WORK_CAP;
-            const firstCandidates = candidates.slice(0, FIND_WORK_CAP);
-            const entities = await this.entities(firstCandidates.map((/** @type {any} */ c) => c.id), { fields: [FIELD.name], lists: [] });
-            const named = /** @type {StoredEntity[]} */ (entities.filter(e => {
-                if (!e) return false;
-                const candidate = nameOf(e);
-                return insensitive && candidate !== '' ? tagNameKey(candidate) === nameKey : candidate === name;
-            }));
-            const found = await withTags(named.map(e => e.id));
-            return { ids: found.slice(0, 2), capped: capped && found.length < 2 };
-        }
-        const page = await this.store.libraryPage({
-            ...within, allTags: filterTagIds, count: false, offset: 0, limit: 2, cap: FIND_WORK_CAP, sort: { key: SORT_KEYS.name, desc: false },
-        });
-        return { ids: page.ids, capped: false };
     }
 
     /**
@@ -1731,21 +1675,14 @@ export class LibraryEngine {
      * @param {boolean} [params.includeRows]
      * @param {boolean} [params.includeIds] adds `ids`, reading nothing of the characters themselves
      * @param {boolean} [params.includeTotal]
-     * @param {boolean} [params.includeHashes]
-     * @param {boolean} [params.includeHidden] adds `hidden`: how many of `within` the query leaves out
      * @param {number} [params.cap]
      * @param {string} [params.search]
      */
     async query(params) {
-        const { within = { characters: true }, tags, fav, world, ranges, excludeIds, ids, sortField, sortOrder, seed, tieSortField, tieSortOrder, tieSeed, offset = 0, limit = 500, cursor, includeRows = true, includeIds = false, includeTotal = true, includeHashes = false, includeHidden = false, cap = 20_000, search } = params;
+        const { within = { characters: true }, tags, fav, world, ranges, excludeIds, ids, sortField, sortOrder, seed, tieSortField, tieSortOrder, tieSeed, offset = 0, limit = 500, cursor, includeRows = true, includeIds = false, includeTotal = true, cap = 20_000, search } = params;
         const clauses = typeof search === 'string' ? searchClauses(search, LIBRARY_LABELS) : [];
-        const hiddenOf = async (/** @type {number} */ listedCount) => {
-            if (!includeHidden) return {};
-            const all = await this.store.libraryPage({ ...within, count: true, limit: 0, cap, sort: { key: SORT_KEYS.name, desc: false } });
-            return { hidden: Math.max(0, Number(all.total) - listedCount), approxHidden: !all.totalExact };
-        };
         if (Array.isArray(ids) && ids.length === 0) {
-            return { ...(includeIds ? { ids: [] } : {}), rows: includeRows ? [] : undefined, hashRows: includeHashes ? [] : undefined, total: includeTotal ? 0 : undefined, approxTotal: false, ...(await hiddenOf(0)) };
+            return { ...(includeIds ? { ids: [] } : {}), rows: includeRows ? [] : undefined, total: includeTotal ? 0 : undefined, approxTotal: false };
         }
         const include = (tags?.include ?? []).filter(Boolean).map(String);
         const exclude = (tags?.exclude ?? []).filter(Boolean).map(String);
@@ -1815,44 +1752,8 @@ export class LibraryEngine {
             ...(page.relevanceCursor ? { cursor: page.relevanceCursor } : {}),
             ...(page.more ? { more: true } : {}),
         };
-        if (includeHashes) {
-            const hashRows = await this.hashRows(page.ids);
-            return { ...out, rows: undefined, hashRows, ...(await hiddenOf(hashRows.length)) };
-        }
-        if (!includeRows) return { ...out, rows: undefined, hashRows: undefined, ...(await hiddenOf(0)) };
+        if (!includeRows) return { ...out, rows: undefined };
         const rows = (await this.rows(page.ids)).filter(r => r !== null);
-        return { ...out, hashRows: undefined, rows, ...(await hiddenOf(rows.length)) };
-    }
-
-    /**
-     * What tells whether a page still has a character or history as it is.
-     * @typedef {{ id: string, type: 'character' | 'history', date_added: number, create_date: number | null, date_last_chat: number,
-     *   chat_size: number, data_size: number, version: number, tagIdsHash: number }} HashRow
-     * @param {bigint[]} ids
-     * @returns {Promise<HashRow[]>}
-     */
-    async hashRows(ids) {
-        const listed = /** @type {StoredEntity[]} */ ((await this.entities(ids, NO_VALUES)).filter(e => e !== null));
-        const whole = listed.filter(e => !e.damaged);
-        const tagKeys = new Map((await this.tagKeys(whole, { shown: true })).map((t, i) => [whole[i].id, t]));
-        const stats = await this.chatStats(listed.map(e => e.id));
-        return Promise.all(listed.map(async e => {
-            const chats = stats.get(e.id) ?? NO_CHATS;
-            if (e.damaged) {
-                const { id, type } = await this.damagedItem(e.id);
-                return { id, type, date_added: 0, create_date: null, ...chats, data_size: 0, version: 0, tagIdsHash: 0 };
-            }
-            const history = e.type === TYPE.history;
-            return {
-                id: String(e.id),
-                type: history ? 'history' : 'character',
-                date_added: e.added,
-                create_date: history ? e.added : e.createMs ?? null,
-                ...chats,
-                data_size: e.dataSize ?? 0,
-                version: Number(e.link && e.link.version > e.version ? e.link.version : e.version),
-                tagIdsHash: groupDigestTagIdsHash({ tag_ids: tagKeys.get(e.id) ?? [] }) >>> 0,
-            };
-        }));
+        return { ...out, rows };
     }
 }

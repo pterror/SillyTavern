@@ -63,7 +63,7 @@ async function postJson(urlPath, body) {
 }
 
 describe('/api/characters chat stats', () => {
-    test('/batch, /get and /import return chat_size and date_last_chat from chatStats(), not the chats folder', async () => {
+    test('whole characters and rows have chat_size and date_last_chat from chatStats(), not the chats folder', async () => {
         const { character, avatar } = await (await postJson('/api/characters/create', { ch_name: 'Zorkmid', description: 'd' })).json();
         await fixture.saveBranch(user.store, { avatar }, 'Zorkmid chat', [{}, { name: 'Zorkmid', is_user: false, mes: 'hello there', send_date: 5678, extra: {} }]);
         const stats = (await user.store.lib.chatStats([BigInt(character)])).get(BigInt(character));
@@ -77,16 +77,8 @@ describe('/api/characters chat stats', () => {
         /** @type {[string, any][]} */
         const sent = [];
 
-        sent.push(['/batch', (await (await postJson('/api/characters/batch', { ids: [character], full: true })).json())[0]]);
-        sent.push(['/batch row', (await (await postJson('/api/characters/batch', { ids: [character] })).json())[0].item]);
+        sent.push(['row', /** @type {any} */ ((await user.store.lib.rows([BigInt(character)]))[0]).item]);
         sent.push(['/get', await (await postJson('/api/characters/get', { character })).json()]);
-
-        const formData = new FormData();
-        formData.append('avatar', new Blob([JSON.stringify({ name: 'Zorkmid', description: 'reimported' })], { type: 'application/json' }), 'zorkmid.json');
-        formData.append('file_type', 'json');
-        formData.append('over', character);
-        const imported = await (await fetch(`${baseUrl}/api/characters/import`, { method: 'POST', body: formData })).json();
-        sent.push(['/import', imported.card]);
 
         expect(sent.map(([route, record]) => [route, record?.chat_size, record?.date_last_chat]))
             .toEqual(sent.map(([route]) => [route, expected[0], expected[1]]));

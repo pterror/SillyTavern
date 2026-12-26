@@ -243,13 +243,16 @@ async function characterFilterView(lib, entry) {
  */
 async function tagNamesOf(lib, keys) {
     if (keys.length === 0) return new Map();
-    const { tags, merged } = /** @type {{ tags: Record<string, unknown>[], merged: Record<string, string> }} */ (await lib.tags.byIds(keys));
-    const byKey = new Map(tags.flatMap(t => {
-        const named = tagNamed(t);
-        return named === null ? [] : [[String(t.id), named]];
+    const statuses = await lib.tags.status(keys);
+    const intoOf = new Map(statuses.flatMap((status, i) => (status?.state === 'deleted' && status.into !== undefined ? [[keys[i], status.into]] : [])));
+    const live = [...statuses, ...await lib.tags.status([...new Set(intoOf.values())])]
+        .flatMap(status => (status?.state === 'live' ? [status.id] : []));
+    const byKey = new Map((await lib.tags.definitions([...new Set(live)])).flatMap(tag => {
+        const named = tag && tagNamed(tag);
+        return named ? [[String(tag.id), named]] : [];
     }));
     return new Map(keys.flatMap(key => {
-        const name = byKey.get(merged[key] ?? key);
+        const name = byKey.get(intoOf.get(key) ?? key);
         return name === undefined ? [] : [[key, name]];
     }));
 }

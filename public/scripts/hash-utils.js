@@ -144,14 +144,6 @@ export function canonicalStringify(value) {
 }
 
 /**
- * @param {object} content
- * @returns {number}
- */
-export function contentHashOf(content) {
-    return getStringHash(canonicalStringify(content ?? {}));
-}
-
-/**
  * @param {*} value
  * @returns {boolean}
  */
@@ -209,23 +201,6 @@ export function shallowCharacterData(character) {
             world: orDefault(data?.extensions?.world, ''),
         },
     };
-}
-
-/**
- * @param {object} group
- * @returns {object}
- */
-export function groupTagIdsFingerprint(group) {
-    const tagIds = group?.tag_ids;
-    return { tag_ids: Array.isArray(tagIds) && tagIds.length > 0 ? [...tagIds].sort() : null };
-}
-
-/**
- * @param {object} group
- * @returns {number}
- */
-export function groupDigestTagIdsHash(group) {
-    return contentHashOf(groupTagIdsFingerprint(group)) % 4294967296;
 }
 
 /**

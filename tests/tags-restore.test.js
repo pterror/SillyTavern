@@ -1,5 +1,4 @@
-import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
-import path from 'node:path';
+import { describe, test, expect, beforeAll, beforeEach, afterEach } from 'bun:test';
 import { NamedThings, A_THING, storedTagDefinitions, storedTagNameStyle } from './tag-store-reads.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
@@ -8,54 +7,17 @@ let user;
 let things;
 /** @type {typeof import('./converted-user.fixture.js')} */
 let fixture;
-/** @type {import('node:http').Server} */
-let server;
-let baseUrl;
-
-/** @type {import('../src/users.js').UserDirectoryList} */
-let directories;
-
 beforeAll(async () => {
-
     fixture = await import('./converted-user.fixture.js');
-    const { router: tagsRouter } = await import('../src/endpoints/tags.js');
-
-    const express = (await import('express')).default;
-    const app = express();
-    app.use(express.json({ limit: '10mb' }));
-    app.use((req, res, next) => {
-        req.user = { directories, profile: { handle: `test-user-${path.basename(directories.root)}` } };
-        next();
-    });
-    app.use('/api/tags', tagsRouter);
-    server = app.listen(0, '127.0.0.1');
-    await new Promise(resolve => server.once('listening', resolve));
-    baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
-
-afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
     things = new NamedThings();
     user = await fixture.emptyUser('st-tags-restore-test-');
-    directories = user.directories;
     globalThis.DATA_ROOT = user.dataRoot;
 });
 
 afterEach(() => user.close());
-
-/** @returns {Promise<{ status: number, body: any }>} */
-async function post(urlPath, body) {
-    const response = await fetch(`${baseUrl}${urlPath}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-    });
-    const text = await response.text();
-    let parsed = null;
-    try { parsed = JSON.parse(text); } catch { /* not JSON */ }
-    return { status: response.status, body: parsed };
-}
 
 /** @param {string} avatar */
 function cardJson(avatar) {
@@ -87,14 +49,12 @@ async function seedTags(tags) {
  * @param {{ tags?: unknown[], tag_map?: Record<string, unknown>, overwrite?: boolean }} backup
  */
 async function restore({ tags = [], tag_map = {}, overwrite = false }) {
-    const { status, body } = await post('/api/tags/restore', { tags, tagMap: tag_map, overwrite });
-    expect(status).toBe(200);
-    return body;
+    return user.store.lib.tags.restore({ tags, tagMap: tag_map, overwrite });
 }
 
 /** @param {string[]} names */
 async function tagsFor(names) {
-    return things.named((await post('/api/tags/for', { ids: names.map(name => String(things.id(name))) })).body);
+    return things.named(await user.store.lib.tags.tagIdsFor(names.map(name => things.id(name))));
 }
 
 /**
@@ -102,11 +62,13 @@ async function tagsFor(names) {
  * @returns {Promise<any>}
  */
 async function storedTag(id) {
-    return (await post('/api/tags/by-ids', { ids: [id] })).body.tags.find(tag => tag.id === id);
+    return (await storedTagDefinitions(user.store.lib)).find(tag => tag.id === id);
 }
 
 /** @param {string} id */
 const nameStyleOf = id => storedTagNameStyle(user.store.lib, id);
+
+const feedEnd = async () => (await user.store.lib.store.tagFeed('tags', 0n, 0)).end;
 
 /** @returns {Promise<string[]>} */
 async function storedTagIds() {
@@ -118,7 +80,7 @@ const NOTHING_LEFT_OUT = {
     invalidKeys: [], missingKeys: [], undefinedTagIds: [], deletedTagIds: [], failedKeys: [],
 };
 
-describe('POST /api/tags/restore assignments', () => {
+describe('tags.restore assignments', () => {
     beforeEach(async () => {
         await seedTags([{ id: 'a', name: 'Alpha', sort_order: 1 }, { id: 'b', name: 'Beta', sort_order: 2 }]);
     });
@@ -213,7 +175,7 @@ describe('POST /api/tags/restore assignments', () => {
     });
 });
 
-describe('POST /api/tags/restore definitions', () => {
+describe('tags.restore definitions', () => {
     test('creates a missing tag with its assignments', async () => {
         await seedCharacter('Bob.png');
         const tag = { id: 'new', name: 'New', color: '#123456', folder_type: 'OPEN', sort_order: 5 };
@@ -299,11 +261,11 @@ describe('POST /api/tags/restore definitions', () => {
     test('skips an unchanged tag under Overwrite', async () => {
         const tag = { id: 'a', name: 'Alpha', color: 'red', sort_order: 1 };
         await seedTags([tag]);
-        const before = await user.store.lib.tags.changesSeq();
+        const before = await feedEnd();
 
         expect(await restore({ tags: [tag], overwrite: true })).toEqual(NOTHING_LEFT_OUT);
 
-        expect(await user.store.lib.tags.changesSeq()).toBe(before);
+        expect(await feedEnd()).toBe(before);
     });
 
     test('recreates a deleted tag under a new id', async () => {
@@ -337,15 +299,5 @@ describe('POST /api/tags/restore definitions', () => {
             createdTagIds: ['ok'],
             invalidTags: ['null', '"x"', '{"id":"no-name"}', '{"name":"No id"}'],
         });
-    });
-
-    test.each([
-        ['no tags', { tagMap: {}, overwrite: false }],
-        ['tags that are not a list', { tags: {}, tagMap: {}, overwrite: false }],
-        ['no tagMap', { tags: [], overwrite: false }],
-        ['a tagMap that is a list', { tags: [], tagMap: [], overwrite: false }],
-        ['no overwrite', { tags: [], tagMap: {} }],
-    ])('400s for %s', async (_name, body) => {
-        expect((await post('/api/tags/restore', body)).status).toBe(400);
     });
 });

@@ -1,74 +1,35 @@
-import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
-import path from 'node:path';
-import { A_THING, EMPTY_NAME_STYLES, storedTagNameStyle } from './tag-store-reads.js';
+import { describe, test, expect, beforeAll, beforeEach, afterEach } from 'bun:test';
+import { A_THING, storedTagDefinitions, storedTagNameStyle } from './tag-store-reads.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
 /** @type {typeof import('./converted-user.fixture.js')} */
 let fixture;
-/** @type {import('node:http').Server} */
-let server;
-let baseUrl;
-
-/** @type {import('../src/users.js').UserDirectoryList} */
-let directories;
-
 beforeAll(async () => {
-
     fixture = await import('./converted-user.fixture.js');
-    const { router: tagsRouter } = await import('../src/endpoints/tags.js');
-
-    const express = (await import('express')).default;
-    const app = express();
-    app.use(express.json());
-    app.use((req, res, next) => {
-        req.user = { directories, profile: { handle: `test-user-${path.basename(directories.root)}` } };
-        next();
-    });
-    app.use('/api/tags', tagsRouter);
-    server = app.listen(0, '127.0.0.1');
-    await new Promise(resolve => server.once('listening', resolve));
-    baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
-
-afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
     user = await fixture.emptyUser('st-tags-create-free-name-test-');
-    directories = user.directories;
     globalThis.DATA_ROOT = user.dataRoot;
 });
 
 afterEach(() => user.close());
-
-/** @returns {Promise<{ status: number, body: any }>} */
-async function post(urlPath, body) {
-    const response = await fetch(`${baseUrl}${urlPath}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-    });
-    const text = await response.text();
-    let parsed = null;
-    try { parsed = JSON.parse(text); } catch { /* not JSON */ }
-    return { status: response.status, body: parsed };
-}
 
 /**
  * @param {string} id
  * @returns {Promise<string>}
  */
 async function storedName(id) {
-    const { body } = await post('/api/tags/by-ids', { ids: [id] });
-    return body.tags[0]?.name;
+    const found = (await storedTagDefinitions(user.store.lib)).find(tag => tag.id === id);
+    return found?.name;
 }
 
-describe('POST /api/tags/create with freeName', () => {
+describe('tags.create with freeName', () => {
     test('numbers a taken base name as getFreeName() does', async () => {
         const names = [];
         for (const id of ['a', 'b', 'c']) {
-            const { status, body } = await post('/api/tags/create', { tag: { id, name: 'New Tag' }, freeName: true });
-            expect(status).toBe(200);
+            const body = await user.store.lib.tags.create({ id, name: 'New Tag' }, { freeName: true });
             expect(body.rejected).toEqual([]);
             expect(body.tag.id).toBe(id);
             names.push(body.tag.name);
@@ -78,45 +39,45 @@ describe('POST /api/tags/create with freeName', () => {
     });
 
     test('takes the first free number ignoring case and accents', async () => {
-        expect((await post('/api/tags/create', { tag: { id: 'x', name: 'néw TAG' } })).status).toBe(200);
-        expect((await post('/api/tags/create', { tag: { id: 'y', name: 'New Tag #2' } })).status).toBe(200);
+        await user.store.lib.tags.create({ id: 'x', name: 'néw TAG' });
+        await user.store.lib.tags.create({ id: 'y', name: 'New Tag #2' });
 
-        expect((await post('/api/tags/create', { tag: { id: 'a', name: 'New Tag' }, freeName: true })).body.tag.name).toBe('New Tag #1');
-        expect((await post('/api/tags/create', { tag: { id: 'b', name: 'New Tag' }, freeName: true })).body.tag.name).toBe('New Tag #3');
+        expect((await user.store.lib.tags.create({ id: 'a', name: 'New Tag' }, { freeName: true })).tag.name).toBe('New Tag #1');
+        expect((await user.store.lib.tags.create({ id: 'b', name: 'New Tag' }, { freeName: true })).tag.name).toBe('New Tag #3');
     });
 
     test('reuses the name of a deleted tag', async () => {
-        expect((await post('/api/tags/create', { tag: { id: 'x', name: 'New Tag' } })).status).toBe(200);
-        expect((await post('/api/tags/delete', { id: 'x', mergeInto: null })).status).toBe(200);
+        await user.store.lib.tags.create({ id: 'x', name: 'New Tag' });
+        await user.store.lib.tags.delete('x', null);
 
-        expect((await post('/api/tags/create', { tag: { id: 'a', name: 'New Tag' }, freeName: true })).body.tag.name).toBe('New Tag');
+        expect((await user.store.lib.tags.create({ id: 'a', name: 'New Tag' }, { freeName: true })).tag.name).toBe('New Tag');
     });
 
     test('returns the manual sort order given to the tag', async () => {
-        expect((await post('/api/tags/create', { tag: { id: 'x', name: 'X', sort_order: 41 } })).status).toBe(200);
+        await user.store.lib.tags.create({ id: 'x', name: 'X', sort_order: 41 });
 
-        const { body } = await post('/api/tags/create', { tag: { id: 'a', name: 'New Tag', folder_type: 'OPEN' }, freeName: true });
+        const body = await user.store.lib.tags.create({ id: 'a', name: 'New Tag', folder_type: 'OPEN' }, { freeName: true });
         expect(body.tag).toEqual({ id: 'a', name: 'New Tag', folder_type: 'OPEN', sort_order: 42, thing: A_THING });
     });
 
     test('stores upstream colors of a created tag as its style', async () => {
-        const { body } = await post('/api/tags/create', { tag: { id: 'a', name: 'A', color: '#112233', color2: 'white' } });
+        const body = await user.store.lib.tags.create({ id: 'a', name: 'A', color: '#112233', color2: 'white' });
         expect(body.tag).toEqual({ id: 'a', name: 'A', sort_order: 1, thing: A_THING });
         expect(await storedTagNameStyle(user.store.lib, 'a')).toEqual({ rest: [{ property: 'background-color', value: '#112233' }, { property: 'color', value: 'white' }] });
     });
 
     test('stores the name as given without freeName', async () => {
-        expect((await post('/api/tags/create', { tag: { id: 'x', name: 'New Tag' } })).body).toEqual({ result: 'ok', rejected: [], tag: { id: 'x', name: 'New Tag', sort_order: 1, thing: A_THING }, nameStyles: EMPTY_NAME_STYLES });
-        expect((await post('/api/tags/create', { tag: { id: 'y', name: 'New Tag' } })).body).toEqual({ result: 'ok', rejected: [], tag: { id: 'y', name: 'New Tag', sort_order: 2, thing: A_THING }, nameStyles: EMPTY_NAME_STYLES });
-        expect((await post('/api/tags/create', { tag: { id: 'z', name: 'New Tag' }, freeName: false })).body).toEqual({ result: 'ok', rejected: [], tag: { id: 'z', name: 'New Tag', sort_order: 3, thing: A_THING }, nameStyles: EMPTY_NAME_STYLES });
+        expect((await user.store.lib.tags.create({ id: 'x', name: 'New Tag' }))).toEqual({ rejected: [], tag: { id: 'x', name: 'New Tag', sort_order: 1, thing: A_THING } });
+        expect((await user.store.lib.tags.create({ id: 'y', name: 'New Tag' }))).toEqual({ rejected: [], tag: { id: 'y', name: 'New Tag', sort_order: 2, thing: A_THING } });
+        expect((await user.store.lib.tags.create({ id: 'z', name: 'New Tag' }, { freeName: false }))).toEqual({ rejected: [], tag: { id: 'z', name: 'New Tag', sort_order: 3, thing: A_THING } });
         expect(await storedName('z')).toBe('New Tag');
     });
 
     test('returns no name or tag for a rejected create', async () => {
-        expect((await post('/api/tags/create', { tag: { id: 'x', name: 'New Tag' } })).status).toBe(200);
+        await user.store.lib.tags.create({ id: 'x', name: 'New Tag' });
 
-        const { body } = await post('/api/tags/create', { tag: { id: 'x', name: 'Other' }, freeName: true });
-        expect(body).toEqual({ result: 'ok', rejected: [{ id: 'x', reason: 'exists' }] });
+        const body = await user.store.lib.tags.create({ id: 'x', name: 'Other' }, { freeName: true });
+        expect(body).toEqual({ rejected: [{ id: 'x', reason: 'exists' }] });
         expect(await storedName('x')).toBe('New Tag');
     });
 });

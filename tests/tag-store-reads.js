@@ -54,9 +54,6 @@ export async function storedTagNameStyle(lib, key) {
     return json === undefined ? undefined : JSON.parse(json);
 }
 
-// nameStyles of a tag response to a request without a tab session.
-export const EMPTY_NAME_STYLES = Object.freeze({ styles: {}, things: {} });
-
 // `thing` of a tag row: its entity id.
 export const A_THING = expect.stringMatching(/^\d+$/);
 

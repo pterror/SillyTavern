@@ -201,11 +201,4 @@ describe('/query with characters only', () => {
             expect(followed).toEqual(want);
         }
     });
-
-    test('returns hash rows in the same order as rows', async () => {
-        await seed();
-        const result = await user.store.lib.query({ sortField: 'date_added', sortOrder: 'desc', offset: 0, limit: 100, includeTotal: false, includeRows: false, includeHashes: true });
-        expect(result.hashRows.map(r => r.id)).toEqual(expectedCharacters('date_added', 'desc', undefined));
-        expect(result.hashRows[0]).toEqual(expect.objectContaining({ version: expect.any(Number) }));
-    });
 });

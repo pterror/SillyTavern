@@ -5,7 +5,6 @@ import process from 'node:process';
 import { writeHistory } from './converted-user.fixture.js';
 import { NamedThings } from './tag-store-reads.js';
 import { newSessionKey } from '../src/chat-engine.js';
-import { SESSION_HEADER } from '../src/request-session.js';
 import { testTmpdir } from './util/temp-run-root.js';
 
 const originalCwd = process.cwd();
@@ -21,10 +20,14 @@ let server;
 let baseUrl;
 /** @type {string} */
 let TAG_USES_FIELD;
+/** @type {typeof import('../src/endpoints/characters.js')} */
+let characters;
+/** @type {typeof import('../src/tag-ports.js').tagPorts} */
+let tagPorts;
 
 beforeAll(async () => {
-    const { router: characters } = await import('../src/endpoints/characters.js');
-    const { router: tags } = await import('../src/endpoints/tags.js');
+    characters = await import('../src/endpoints/characters.js');
+    ({ tagPorts } = await import('../src/tag-ports.js'));
     ({ TAG_USES_FIELD } = await import('../src/library-codes.js'));
     process.chdir(path.resolve(originalCwd, '..'));
     const express = (await import('express')).default;
@@ -36,8 +39,7 @@ beforeAll(async () => {
         req.user = user.user;
         next();
     });
-    app.use('/api/characters', characters);
-    app.use('/api/tags', tags);
+    app.use('/api/characters', characters.router);
     server = app.listen(0, '127.0.0.1');
     await new Promise(resolve => server.once('listening', resolve));
     baseUrl = `http://127.0.0.1:${/** @type {any} */ (server.address()).port}`;
@@ -137,8 +139,6 @@ describe('tag uses', () => {
         things.set('Trio', await writeHistory(lib()));
         await assign('Trio', ['a']);
         expect(await lib().tags.setUse(things.id('Trio'), 'a', false)).toBe('not_found');
-        expect((await post('/api/tags/use', { id: idOf('c.png'), tagId: 'a', public: false })).status).toBe(404);
-        expect((await post('/api/tags/use', { id: idOf('c.png'), tagId: 'a' })).status).toBe(400);
     });
 
     test('unassigning drops the override, so a later assign follows the default', async () => {
@@ -163,25 +163,16 @@ describe('tag uses', () => {
         expect(card.data.description).toBe('changed');
         expect(JSON.stringify(card)).not.toContain(TAG_USES_FIELD);
     });
-
-    test('the routes read and set overrides', async () => {
-        await makeTags(['a', 'b']);
-        await writeCharacter('c.png');
-        await assign('c.png', ['a', 'b']);
-        expect((await post('/api/tags/use', { id: idOf('c.png'), tagId: 'b', public: false })).status).toBe(200);
-        expect(await (await post('/api/tags/uses', { ids: [idOf('c.png'), '99999'] })).json()).toEqual({ [idOf('c.png')]: { b: false }, 99999: {} });
-    });
 });
 
 describe('import and export', () => {
     /** @param {object} card */
     async function importJson(card) {
-        const formData = new FormData();
-        formData.append('avatar', new Blob([JSON.stringify(card)], { type: 'application/json' }), 'card.json');
-        formData.append('file_type', 'json');
-        const response = await fetch(`${baseUrl}/api/characters/import`, { method: 'POST', headers: { [SESSION_HEADER]: newSessionKey() }, body: formData });
-        expect(response.status).toBe(200);
-        return response.json();
+        const file = path.join(fs.mkdtempSync(path.join(testTmpdir(), 'st-tag-uses-import-')), 'card.json');
+        fs.writeFileSync(file, JSON.stringify(card));
+        const done = await characters.importCard(characters.requestOf({ directories: user.directories, handle: 'u', session: newSessionKey() }), { path: file, name: 'card.json' });
+        if (done === 'gone' || 'duplicateOf' in done) throw new Error('not imported');
+        return done;
     }
 
     test('import brings every card tag in as a public use, creating missing tags', async () => {
@@ -293,16 +284,14 @@ describe('backup and restore', () => {
         await writeCharacter('c.png');
         await assign('c.png', ['b', 'a']);
         await lib().tags.setUse(things.id('c.png'), 'a', false);
-        const backup = await (await post('/api/tags/backup', {})).json();
+        const backup = JSON.parse(await tagPorts({ nameStylesOf: () => ({}), sortWritten() {} }).backup(/** @type {any} */ ({ handle: 'u', directories: user.directories })));
         expect(backup.tag_map['c.png']).toEqual(['b', 'a']);
         expect(backup.tag_uses).toEqual({ 'c.png': { a: false } });
         await lib().tags.unassign(things.id('c.png'), 'a');
         await lib().tags.unassign(things.id('c.png'), 'b');
-        const restored = await post('/api/tags/restore', { tags: backup.tags, tagMap: backup.tag_map, tagUses: backup.tag_uses, overwrite: false });
-        expect(restored.status).toBe(200);
+        await lib().tags.restore({ tags: backup.tags, tagMap: backup.tag_map, tagUses: backup.tag_uses, overwrite: false });
         expect(await overrides('c.png')).toEqual({ 'c.png': { a: false } });
         expect(await exportedTags('c.png')).toEqual(['Tag b']);
-        expect((await post('/api/tags/restore', { tags: [], tagMap: {}, tagUses: [], overwrite: false })).status).toBe(400);
     });
 
     test('without overwrite a switch the character has stays', async () => {
@@ -311,9 +300,9 @@ describe('backup and restore', () => {
         await assign('c.png', ['a']);
         await lib().tags.edit('a', { personal: true });
         await lib().tags.setUse(things.id('c.png'), 'a', true);
-        await post('/api/tags/restore', { tags: [], tagMap: {}, tagUses: { 'c.png': { a: false } }, overwrite: false });
+        await lib().tags.restore({ tags: [], tagMap: {}, tagUses: { 'c.png': { a: false } }, overwrite: false });
         expect(await overrides('c.png')).toEqual({ 'c.png': { a: true } });
-        await post('/api/tags/restore', { tags: [], tagMap: {}, tagUses: { 'c.png': { a: false } }, overwrite: true });
+        await lib().tags.restore({ tags: [], tagMap: {}, tagUses: { 'c.png': { a: false } }, overwrite: true });
         expect(await overrides('c.png')).toEqual({ 'c.png': {} });
     });
 });

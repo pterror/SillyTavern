@@ -1,11 +1,7 @@
-import { describe, test, expect, jest, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
+import { describe, test, expect, jest, beforeAll, beforeEach, afterEach } from 'bun:test';
 
 /** @type {typeof import('../src/saved-views.js')} */
 let savedViews;
-/** @type {import('node:http').Server} */
-let server;
-let baseUrl;
-
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
 /** @type {typeof import('./converted-user.fixture.js')} */
@@ -19,21 +15,7 @@ async function makeUser() {
 beforeAll(async () => {
     savedViews = await import('../src/saved-views.js');
     fixture = await import('./converted-user.fixture.js');
-    const { router } = await import('../src/endpoints/views.js');
-    const express = (await import('express')).default;
-    const app = express();
-    app.use(express.json());
-    app.use((req, res, next) => {
-        req.user = user.user;
-        next();
-    });
-    app.use('/api/views', router);
-    server = app.listen(0, '127.0.0.1');
-    await new Promise(resolve => server.once('listening', resolve));
-    baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
-
-afterAll(() => new Promise(resolve => server.close(resolve)));
 
 /** @type {Awaited<ReturnType<typeof makeUser>>[]} */
 let made = [];
@@ -46,131 +28,90 @@ afterEach(async () => {
     for (const each of made) await each.close();
 });
 
-/**
- * @param {string} route
- * @param {object} body
- */
-async function post(route, body) {
-    const response = await fetch(`${baseUrl}/api/views/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    return { status: response.status, body: await response.json() };
-}
+const list = (/** @type {object} */ o = {}) => savedViews.listSavedViews(user.directories, o);
+const create = (/** @type {string} */ name, /** @type {object} */ view = {}) => savedViews.createSavedView(user.directories, { name, view });
+const change = (/** @type {string} */ id, /** @type {object} */ to) => savedViews.changeSavedView(user.directories, id, to);
+const remove = (/** @type {string} */ id) => savedViews.deleteSavedView(user.directories, id);
+const get = async (/** @type {string} */ id) => savedViews.getSavedView(user.directories, id);
+const move = (/** @type {string} */ id, /** @type {string} */ anchor, /** @type {'before' | 'after'} */ side) => savedViews.moveSavedView(user.directories, id, { anchor, side });
 
 /** @param {object} [body] */
 async function listNames(body = {}) {
     const names = [];
-    let cursor = null;
+    let after = null;
     for (;;) {
-        const { body: page } = await post('list', { ...body, cursor });
-        names.push(...page.views.map(v => v.name));
-        if (!page.cursor) return names;
-        cursor = page.cursor;
+        const { views, more, last } = await list({ ...body, after });
+        names.push(...views.map(v => v.name));
+        if (!more) return names;
+        after = last;
     }
 }
 
-describe('/api/views', () => {
+describe('saved views', () => {
     test('creates views in order and reads them back', async () => {
-        const a = await post('create', { name: 'Elves', view: { text: 'elf', tags: { include: [], exclude: [] } } });
-        expect(a.status).toBe(200);
-        await post('create', { name: 'Favorites', view: { fav: true } });
+        const a = await create('Elves', { text: 'elf', tags: { include: [], exclude: [] } });
+        await create('Favorites', { fav: true });
         expect(await listNames()).toEqual(['Elves', 'Favorites']);
-        const got = await post('get', { id: a.body.id });
-        expect(got.body).toMatchObject({ name: 'Elves', view: { text: 'elf' } });
+        expect(await get(a.id)).toMatchObject({ name: 'Elves', view: { text: 'elf' } });
     });
 
     test('pages the list and matches names ignoring case and accents', async () => {
-        for (let i = 0; i < 7; i++) await post('create', { name: `View ${i}`, view: {} });
-        await post('create', { name: 'Café crowd', view: {} });
+        for (let i = 0; i < 7; i++) await create(`View ${i}`);
+        await create('Café crowd');
         expect(await listNames({ limit: 3 })).toEqual([...Array.from({ length: 7 }, (_, i) => `View ${i}`), 'Café crowd']);
         expect(await listNames({ contains: 'CAFE' })).toEqual(['Café crowd']);
     });
 
-    test('list returns { unchanged: true } for the known hash until a write', async () => {
-        const { contentHashOf } = await import('../public/scripts/hash-utils.js');
-        const known = async () => contentHashOf((await post('list', {})).body.views);
-        let hash = await known();
-        expect((await post('list', { known: hash })).body).toEqual({ unchanged: true });
-        const { body: made } = await post('create', { name: 'A', view: {} });
-        expect((await post('list', { known: hash })).body.unchanged).toBeUndefined();
-        hash = await known();
-        expect((await post('list', { known: hash })).body).toEqual({ unchanged: true });
-        await post('change', { id: made.id, name: 'B' });
-        expect((await post('list', { known: hash })).body.unchanged).toBeUndefined();
-        hash = await known();
-        await post('create', { name: 'C', view: {} });
-        const { body: c } = await post('list', {});
-        hash = contentHashOf(c.views);
-        await post('move', { id: c.views[1].id, anchor: c.views[0].id, side: 'before' });
-        expect((await post('list', { known: hash })).body.unchanged).toBeUndefined();
-        hash = await known();
-        await post('delete', { id: made.id });
-        expect((await post('list', { known: hash })).body.unchanged).toBeUndefined();
-    });
-
-    test('change renames or replaces a view, skips the commit for no change, 404s an unknown id', async () => {
-        const { body: made } = await post('create', { name: 'A', view: { fav: true } });
+    test('change renames or replaces a view, skips the commit for no change, and knows no unknown id', async () => {
+        const made = await create('A', { fav: true });
         const commit = jest.spyOn(user.store.lib.store, 'commit');
         try {
-            expect((await post('change', { id: made.id, name: 'A', view: { fav: true } })).status).toBe(200);
+            await change(made.id, { name: 'A', view: { fav: true } });
             expect(commit).not.toHaveBeenCalled();
         } finally {
             commit.mockRestore();
         }
-        const changed = await post('change', { id: made.id, view: { fav: false } });
-        expect(changed.body).toEqual({ id: made.id, name: 'A', view: { fav: false } });
-        expect((await post('change', { id: 'nope', name: 'x' })).status).toBe(404);
+        expect(await change(made.id, { view: { fav: false } })).toEqual({ id: made.id, name: 'A', view: { fav: false } });
+        expect(await change('nope', { name: 'x' })).toBeNull();
     });
 
     test('deletes a view once', async () => {
-        const { body: made } = await post('create', { name: 'Gone', view: {} });
-        await post('create', { name: 'Kept', view: {} });
-        expect((await post('delete', { id: made.id })).body).toEqual({ deleted: true });
-        expect((await post('delete', { id: made.id })).body).toEqual({ deleted: false });
+        const made = await create('Gone', {});
+        await create('Kept');
+        expect(await remove(made.id)).toBe(true);
+        expect(await remove(made.id)).toBe(false);
         expect(await listNames()).toEqual(['Kept']);
     });
 
     test('moves a view before or after another', async () => {
         const ids = {};
-        for (const name of ['A', 'B', 'C', 'D']) ids[name] = (await post('create', { name, view: {} })).body.id;
-        await post('move', { id: ids.D, anchor: ids.A, side: 'before' });
+        for (const name of ['A', 'B', 'C', 'D']) ids[name] = (await create(name)).id;
+        await move(ids.D, ids.A, 'before');
         expect(await listNames()).toEqual(['D', 'A', 'B', 'C']);
-        await post('move', { id: ids.D, anchor: ids.B, side: 'after' });
+        await move(ids.D, ids.B, 'after');
         expect(await listNames()).toEqual(['A', 'B', 'D', 'C']);
-        expect((await post('move', { id: ids.D, anchor: ids.B, side: 'after' })).body).toEqual({ result: 'unchanged' });
+        expect(await move(ids.D, ids.B, 'after')).toBe('unchanged');
         for (let i = 0; i < 70; i++) {
-            await post('move', { id: i % 2 ? ids.C : ids.D, anchor: ids.A, side: 'after' });
+            await move(i % 2 ? ids.C : ids.D, ids.A, 'after');
         }
         const names = await listNames();
         expect(names[0]).toBe('A');
         expect(new Set(names)).toEqual(new Set(['A', 'B', 'C', 'D']));
-        expect((await post('move', { id: ids.A, anchor: 'nope', side: 'after' })).status).toBe(404);
+        expect(await move(ids.A, 'nope', 'after')).toBe('missing');
     });
 
     test('keeps views per user', async () => {
-        await post('create', { name: 'Mine', view: {} });
+        await create('Mine');
         const other = await makeUser();
         made.push(other);
         const mine = user;
         user = other;
         expect(await listNames()).toEqual([]);
-        await post('create', { name: 'Theirs', view: {} });
+        await create('Theirs');
         user = mine;
         expect(await listNames()).toEqual(['Mine']);
     });
 
-    test('emits savedViewsEvents \'changed\' once per effective write', async () => {
-        const handles = [];
-        const listener = handle => handles.push(handle);
-        savedViews.savedViewsEvents.on('changed', listener);
-        try {
-            const { body: made } = await post('create', { name: 'A', view: {} });
-            await post('change', { id: made.id, name: 'A' });
-            await post('change', { id: made.id, name: 'B' });
-            await post('delete', { id: made.id });
-        } finally {
-            savedViews.savedViewsEvents.off('changed', listener);
-        }
-        expect(handles).toEqual([user.user.profile.handle, user.user.profile.handle, user.user.profile.handle]);
-    });
     /** @param {() => Promise<unknown>} act */
     async function commitsOf(act) {
         const commit = jest.spyOn(user.store.lib.store, 'commit');
@@ -198,31 +139,27 @@ describe('/api/views', () => {
         flag: null,
     };
 
-    test('round-trips a full view and drops empty values', async () => {
-        const { body: made } = await post('create', { name: 'Full', view: FULL });
+    test('gives a full view back as it was saved', async () => {
+        const made = await create('Full', FULL);
         expect(made).toEqual({ id: made.id, name: 'Full', view: FULL });
-        expect((await post('get', { id: made.id })).body).toEqual({ id: made.id, name: 'Full', view: FULL });
-        const empty = { text: '', conditions: [], tags: { include: [], exclude: null }, fav: null, ranges: { tokens: {} }, sort: { tie: {} }, folderCase: null };
-        const { body: blank } = await post('create', { name: 'Blank', view: empty });
-        expect(blank.view).toEqual({});
-        expect((await post('get', { id: blank.id })).body.view).toEqual({});
-        expect((await post('list', {})).body.views.map(v => Object.keys(v).sort())).toEqual([['id', 'name', 'view'], ['id', 'name', 'view']]);
+        expect(await get(made.id)).toEqual({ id: made.id, name: 'Full', view: FULL });
+        expect((await list()).views.map(v => Object.keys(v).sort())).toEqual([['id', 'name', 'view']]);
     });
 
     test('move respaces crowded positions and keeps the order', async () => {
         const ids = {};
-        for (const name of ['A', 'B', 'C', 'D']) ids[name] = (await post('create', { name, view: {} })).body.id;
+        for (const name of ['A', 'B', 'C', 'D']) ids[name] = (await create(name)).id;
         /** @type {string[]} */
         let want = ['A', 'B', 'C', 'D'];
-        const move = async (/** @type {string} */ id, /** @type {string} */ anchor, /** @type {'before' | 'after'} */ side) => {
-            await post('move', { id: ids[id], anchor: ids[anchor], side });
+        const moveNamed = async (/** @type {string} */ id, /** @type {string} */ anchor, /** @type {'before' | 'after'} */ side) => {
+            await move(ids[id], ids[anchor], side);
             want = want.filter(n => n !== id);
             want.splice(want.indexOf(anchor) + (side === 'after' ? 1 : 0), 0, id);
         };
         for (const [anchor, side] of /** @type {const} */ ([['B', 'before'], ['A', 'after']])) {
             let respaced = 0;
             for (let i = 0; i < 30; i++) {
-                const commits = await commitsOf(() => move(i % 2 ? 'C' : 'D', anchor, side));
+                const commits = await commitsOf(() => moveNamed(i % 2 ? 'C' : 'D', anchor, side));
                 if (commits.some(c => c.length > 1)) respaced++;
                 expect(await listNames()).toEqual(want);
             }
@@ -231,14 +168,14 @@ describe('/api/views', () => {
     });
 
     test('delete removes the view, its conditions, ranges and entries', async () => {
-        const { body: made } = await post('create', { name: 'Full', view: FULL });
+        const made = await create('Full', FULL);
         const { TYPE } = await import('../src/library-codes.js');
         const lib = user.store.lib;
         const [vid] = await lib.ids(TYPE.view, [made.id]);
         const [stored] = await savedViews.storedViews(lib, [vid]);
         const parts = [...stored.conditions, ...stored.ranges.values()].map(x => x.entity.id);
         expect(parts).toHaveLength(4);
-        await post('delete', { id: made.id });
+        await remove(made.id);
         expect((await lib.entities([vid, ...parts])).every(e => e === null)).toBe(true);
         const owner = await savedViews.viewOwner(lib);
         expect((await lib.store.worldQuery('entries', { book: owner, limit: 10 })).entries).toEqual([]);
@@ -248,8 +185,8 @@ describe('/api/views', () => {
         const lib = user.store.lib;
         for (const id of ['old', 'new', 'other']) await lib.tags.create({ id, name: id });
         await lib.tags.delete('old', 'new');
-        const { body: made } = await post('create', { name: 'T', view: { tags: { include: ['old', 'new', 'other'], exclude: ['old'] }, folderCase: 'old' } });
-        expect((await post('get', { id: made.id })).body.view).toEqual({ tags: { include: ['new', 'other'], exclude: ['new'] }, folderCase: 'new' });
-        expect((await post('list', {})).body.views[0].view.tags.include).toEqual(['new', 'other']);
+        const made = await create('T', { tags: { include: ['old', 'new', 'other'], exclude: ['old'] }, folderCase: 'old' });
+        expect((await get(made.id)).view).toEqual({ tags: { include: ['new', 'other'], exclude: ['new'] }, folderCase: 'new' });
+        expect((await list()).views[0].view.tags.include).toEqual(['new', 'other']);
     });
 });

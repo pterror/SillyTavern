@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import { EventEmitter } from 'node:events';
 
 import { POSITION_GAP, basedOn, itemField, pushAll, valueRecords } from './entity-values.js';
 import { foldName } from './fold-name.js';
@@ -7,17 +6,8 @@ import { FIELD, TYPE } from './library-codes.js';
 import { userStore } from './user-stores.js';
 import { placeEntries } from './world-info-engine.js';
 
-/** 'changed' (handle): `UserStore.handle` of the account whose saved views changed. */
-export const savedViewsEvents = new EventEmitter();
-savedViewsEvents.setMaxListeners(0);
-
-export const SAVED_VIEW_NAME_MAX = 200;
-export const SAVED_VIEW_JSON_MAX = 64 * 1024;
 export const SAVED_VIEWS_PAGE_MAX = 200;
 const NAME_SCAN_PAGE = 200;
-
-/** What a list of the library can look through. */
-export const VIEW_LISTS = Object.freeze(['characters', 'personas', 'histories']);
 
 const F = Object.freeze({
     text: 42,
@@ -63,189 +53,6 @@ const isEmpty = (/** @type {unknown} */ v) => v === null || v === undefined || v
  */
 function setOwn(o, key, value) {
     Object.defineProperty(o, key, { value, enumerable: true, writable: true, configurable: true });
-}
-
-/**
- * @param {unknown} view
- * @returns {{ view: Record<string, unknown>, problems: string[] }}
- */
-export function canonicalView(view) {
-    /** @type {string[]} */
-    const problems = [];
-    /** @type {Record<string, unknown>} */
-    const out = {};
-    if (!isPlainObject(view)) return { view: out, problems: ['view: not an object'] };
-    const v = /** @type {Record<string, unknown>} */ (view);
-    /**
-     * @param {unknown} x
-     * @param {'string' | 'number' | 'boolean'} kind
-     * @param {string} path
-     */
-    const leaf = (x, kind, path) => {
-        if (isEmpty(x)) return undefined;
-        if (typeof x !== kind) {
-            problems.push(`${path}: not a ${kind}`);
-            return undefined;
-        }
-        return x;
-    };
-    /**
-     * @param {Record<string, unknown>} o
-     * @param {readonly string[]} known
-     * @param {string} path
-     */
-    const unknownKeys = (o, known, path) => {
-        for (const k of Object.keys(o)) if (!known.includes(k)) problems.push(`${path}.${k}: not a key a view has`);
-    };
-    /**
-     * @param {unknown} x
-     * @param {string} path
-     * @param {boolean} withTie
-     */
-    const sortOf = (x, path, withTie) => {
-        if (isEmpty(x)) return undefined;
-        if (!isPlainObject(x)) {
-            problems.push(`${path}: not an object`);
-            return undefined;
-        }
-        const o = /** @type {Record<string, unknown>} */ (x);
-        unknownKeys(o, withTie ? ['field', 'order', 'seed', 'tie'] : ['field', 'order', 'seed'], path);
-        /** @type {Record<string, unknown>} */
-        const s = {};
-        for (const [k, kind] of SORT_LEAVES) {
-            const got = leaf(o[k], kind, `${path}.${k}`);
-            if (got !== undefined) s[k] = got;
-        }
-        if (withTie) {
-            const tie = sortOf(o.tie, `${path}.tie`, false);
-            if (tie !== undefined) s.tie = tie;
-        }
-        return isEmpty(s) ? undefined : s;
-    };
-    /** @type {Record<string, unknown>} */
-    const other = {};
-    for (const key of Object.keys(v)) {
-        const x = v[key];
-        switch (key) {
-            case 'text':
-            case 'folderCase': {
-                const got = leaf(x, 'string', key);
-                if (got !== undefined) out[key] = got;
-                break;
-            }
-            case 'lists': {
-                if (isEmpty(x)) break;
-                if (Array.isArray(x) && x.every(list => VIEW_LISTS.includes(list))) out.lists = [...x];
-                else problems.push(`lists: not some of ${VIEW_LISTS.join(', ')}`);
-                break;
-            }
-            case 'fav': {
-                const got = leaf(x, 'boolean', key);
-                if (got !== undefined) out[key] = got;
-                break;
-            }
-            case 'tags': {
-                if (isEmpty(x)) break;
-                if (!isPlainObject(x)) {
-                    problems.push('tags: not an object');
-                    break;
-                }
-                const o = /** @type {Record<string, unknown>} */ (x);
-                unknownKeys(o, ['include', 'exclude', 'mode'], 'tags');
-                /** @type {Record<string, unknown>} */
-                const tags = {};
-                for (const list of ['include', 'exclude']) {
-                    const items = o[list];
-                    if (isEmpty(items)) continue;
-                    if (!Array.isArray(items)) problems.push(`tags.${list}: not a list`);
-                    else if (!items.every(t => typeof t === 'string')) problems.push(`tags.${list}: an item isn't a string`);
-                    else tags[list] = [...items];
-                }
-                const mode = leaf(o.mode, 'string', 'tags.mode');
-                if (mode !== undefined) tags.mode = mode;
-                if (!isEmpty(tags)) out.tags = tags;
-                break;
-            }
-            case 'sort': {
-                const sort = sortOf(x, 'sort', true);
-                if (sort !== undefined) out.sort = sort;
-                break;
-            }
-            case 'ranges': {
-                if (isEmpty(x)) break;
-                if (!isPlainObject(x)) {
-                    problems.push('ranges: not an object');
-                    break;
-                }
-                const o = /** @type {Record<string, unknown>} */ (x);
-                /** @type {Record<string, unknown>} */
-                const ranges = {};
-                for (const field of Object.keys(o)) {
-                    const r = o[field];
-                    const path = `ranges.${field}`;
-                    if (isEmpty(r)) continue;
-                    if (!isPlainObject(r)) {
-                        problems.push(`${path}: not an object`);
-                        continue;
-                    }
-                    const ro = /** @type {Record<string, unknown>} */ (r);
-                    unknownKeys(ro, ['min', 'max'], path);
-                    /** @type {Record<string, unknown>} */
-                    const range = {};
-                    for (const end of ['min', 'max']) {
-                        const got = leaf(ro[end], 'number', `${path}.${end}`);
-                        if (got !== undefined) range[end] = got;
-                    }
-                    if (!isEmpty(range)) setOwn(ranges, field, range);
-                }
-                if (!isEmpty(ranges)) out.ranges = ranges;
-                break;
-            }
-            case 'conditions': {
-                if (isEmpty(x)) break;
-                if (!Array.isArray(x)) {
-                    problems.push('conditions: not a list');
-                    break;
-                }
-                const conditions = [];
-                for (const [i, c] of x.entries()) {
-                    const why = conditionProblem(c);
-                    if (why !== null) {
-                        problems.push(`conditions[${i}]: ${why}`);
-                        continue;
-                    }
-                    const o = /** @type {Record<string, unknown>} */ (c);
-                    /** @type {Record<string, unknown>} */
-                    const cond = {};
-                    if (o.field !== '') cond.field = o.field;
-                    if (o.value !== '') cond.value = o.value;
-                    cond.op = o.op;
-                    conditions.push(cond);
-                }
-                if (conditions.length > 0) out.conditions = conditions;
-                break;
-            }
-            default:
-                setOwn(other, key, x);
-        }
-    }
-    for (const k of Object.keys(other)) setOwn(out, k, other[k]);
-    return { view: out, problems };
-}
-
-/**
- * @param {unknown} c
- * @returns {string | null}
- */
-function conditionProblem(c) {
-    if (!isPlainObject(c)) return 'not an object';
-    const o = /** @type {Record<string, unknown>} */ (c);
-    const extra = Object.keys(o).filter(k => k !== 'field' && k !== 'value' && k !== 'op');
-    if (extra.length > 0) return `has keys a condition doesn't have (${extra.join(', ')})`;
-    if (typeof o.field !== 'string') return 'field is not a string';
-    if (typeof o.value !== 'string') return 'value is not a string';
-    if (o.op !== 'contains' && o.op !== 'not_contains') return 'op is not contains or not_contains';
-    return null;
 }
 
 /**
@@ -671,7 +478,6 @@ export async function createSavedView(directories, { name, view }) {
         const { records } = createRecords(lib, { owner, key, name, view: canonical, position: (last?.position ?? 0) + POSITION_GAP });
         await lib.store.commit(records);
     });
-    savedViewsEvents.emit('changed', (await userStore(directories)).handle);
     return { id: key, name, view: canonical };
 }
 
@@ -683,7 +489,7 @@ export async function createSavedView(directories, { name, view }) {
  */
 export async function changeSavedView(directories, id, { name, view }) {
     const lib = await libOf(directories);
-    const done = await lane(lib, async () => {
+    return lane(lib, async () => {
         const [vid] = await lib.ids(TYPE.view, [id]);
         if (vid === null) return null;
         const [s] = await storedViews(lib, [vid]);
@@ -692,11 +498,8 @@ export async function changeSavedView(directories, id, { name, view }) {
         const next = { name: name ?? was.name, view: /** @type {Record<string, unknown>} */ (view ?? was.view) };
         const records = viewRecords(lib, vid, id, s, next.name, next.view);
         if (records.length > 0) await lib.store.commit(records);
-        return { result: { id, ...next }, wrote: records.length > 0 };
+        return { id, ...next };
     });
-    if (done === null) return null;
-    if (done.wrote) savedViewsEvents.emit('changed', (await userStore(directories)).handle);
-    return done.result;
 }
 
 /**
@@ -706,7 +509,7 @@ export async function changeSavedView(directories, id, { name, view }) {
  */
 export async function deleteSavedView(directories, id) {
     const lib = await libOf(directories);
-    const deleted = await lane(lib, async () => {
+    return lane(lib, async () => {
         const [vid] = await lib.ids(TYPE.view, [id]);
         const owner = await viewOwner(lib);
         if (vid === null || owner === null) return false;
@@ -723,8 +526,6 @@ export async function deleteSavedView(directories, id) {
         await lib.store.commit(records);
         return true;
     });
-    if (deleted) savedViewsEvents.emit('changed', (await userStore(directories)).handle);
-    return deleted;
 }
 
 /**
@@ -735,8 +536,7 @@ export async function deleteSavedView(directories, id) {
  */
 export async function moveSavedView(directories, id, { anchor, side }) {
     const lib = await libOf(directories);
-    /** @type {'moved' | 'unchanged' | 'missing'} */
-    const outcome = await lane(lib, async () => {
+    return lane(lib, async () => {
         const owner = await viewOwner(lib);
         const [vid, aid] = await lib.ids(TYPE.view, [id, anchor]);
         if (owner === null || vid === null || aid === null) return 'missing';
@@ -775,6 +575,4 @@ export async function moveSavedView(directories, id, { anchor, side }) {
         await lib.store.commit(order.map((item, i) => ({ kind: 'itemPlace', entity: owner, list: VIEWS, item, position: top + POSITION_GAP * (i + 1) })));
         return 'moved';
     });
-    if (outcome === 'moved') savedViewsEvents.emit('changed', (await userStore(directories)).handle);
-    return outcome;
 }

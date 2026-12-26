@@ -1,5 +1,5 @@
-import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from 'bun:test';
-import { A_THING, EMPTY_NAME_STYLES, NamedThings, storedTagDefinitions, storedTagNameStyle } from './tag-store-reads.js';
+import { describe, test, expect, beforeAll, beforeEach, afterEach, jest } from 'bun:test';
+import { A_THING, NamedThings, storedTagDefinitions, storedTagNameStyle } from './tag-store-reads.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
@@ -7,28 +7,12 @@ let user;
 let fixture;
 /** @type {NamedThings} */
 let things;
-/** @type {import('node:http').Server} */
-let server;
-let baseUrl;
-
+/** @type {typeof import('../src/tag-ports.js').tagsById} */
+let tagsById;
 beforeAll(async () => {
-
     fixture = await import('./converted-user.fixture.js');
-    const { router } = await import('../src/endpoints/tags.js');
-    const express = (await import('express')).default;
-    const app = express();
-    app.use(express.json());
-    app.use((req, res, next) => {
-        req.user = user.user;
-        next();
-    });
-    app.use('/api/tags', router);
-    server = app.listen(0, '127.0.0.1');
-    await new Promise(resolve => server.once('listening', resolve));
-    baseUrl = `http://127.0.0.1:${server.address().port}`;
+    ({ tagsById } = await import('../src/tag-ports.js'));
 });
-
-afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
     things = new NamedThings();
@@ -40,14 +24,6 @@ afterEach(async () => {
     jest.restoreAllMocks();
     await user.close();
 });
-
-async function post(urlPath, body = {}) {
-    return fetch(`${baseUrl}${urlPath}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-    });
-}
 
 function cardJson(name, tags = []) {
     return JSON.stringify({
@@ -77,17 +53,17 @@ async function assign(name, tagId) {
 }
 
 async function deleteTag(id, mergeInto) {
-    const response = await post('/api/tags/delete', mergeInto === undefined ? { id } : { id, mergeInto });
-    expect(response.status).toBe(200);
-    return response.json();
+    return user.store.lib.tags.delete(id, mergeInto);
 }
 
 async function listedTagIds() {
     return (await storedTagDefinitions(user.store.lib)).map(t => t.id).sort();
 }
 
+const feedEnd = async () => (await user.store.lib.store.tagFeed('tags', 0n, 0)).end;
+
 async function tagsFor(names) {
-    return things.named(await (await post('/api/tags/for', { ids: names.map(name => String(things.id(name))) })).json());
+    return things.named(await user.store.lib.tags.tagIdsFor(names.map(name => things.id(name))));
 }
 
 async function seedLibrary() {
@@ -112,23 +88,23 @@ async function queryIds(tags) {
     return { ids: result.rows.map(r => r.item.name).sort(), total: result.total };
 }
 
-describe('POST /api/tags/delete', () => {
+describe('tags.delete', () => {
     test('returns the merge target and its definition', async () => {
         await seedLibrary();
-        expect(await deleteTag('x', 'y')).toMatchObject({ result: 'ok', rejected: [], mergedInto: 'y', target: { id: 'y', name: 'name-y' } });
-        expect(await deleteTag('d')).toEqual({ result: 'ok', rejected: [], mergedInto: null, target: null });
+        expect(await deleteTag('x', 'y')).toMatchObject({ rejected: [], mergedInto: 'y', target: { id: 'y', name: 'name-y' } });
+        expect(await deleteTag('d')).toEqual({ rejected: [], mergedInto: null, target: null });
     });
 
     test('rejects an invalid merge target without writing', async () => {
         await seedLibrary();
         await deleteTag('d');
-        const before = (await (await post('/api/tags/manifest')).json()).changesSeq;
+        const before = await feedEnd();
 
-        expect(await deleteTag('x', 'nope')).toEqual({ result: 'ok', rejected: [{ id: 'nope', reason: 'missing' }], mergedInto: null, target: null });
-        expect(await deleteTag('z', 'z')).toEqual({ result: 'ok', rejected: [{ id: 'z', reason: 'same' }], mergedInto: null, target: null });
-        expect(await deleteTag('x', 'd')).toEqual({ result: 'ok', rejected: [{ id: 'd', reason: 'deleted' }], mergedInto: null, target: null });
+        expect(await deleteTag('x', 'nope')).toEqual({ rejected: [{ id: 'nope', reason: 'missing' }], mergedInto: null, target: null });
+        expect(await deleteTag('z', 'z')).toEqual({ rejected: [{ id: 'z', reason: 'same' }], mergedInto: null, target: null });
+        expect(await deleteTag('x', 'd')).toEqual({ rejected: [{ id: 'd', reason: 'deleted' }], mergedInto: null, target: null });
 
-        expect((await (await post('/api/tags/manifest')).json()).changesSeq).toBe(before);
+        expect(await feedEnd()).toBe(before);
         expect((await tagsFor(['c1', 'c2', 'g1']))).toEqual({ c1: ['x'], c2: ['x', 'y'], g1: ['x'] });
     });
 
@@ -148,26 +124,20 @@ describe('POST /api/tags/delete', () => {
     test('keeps the first merge target on a second delete', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
-        expect(await deleteTag('x', 'z')).toEqual({ result: 'ok', rejected: [{ id: 'x', reason: 'deleted' }], mergedInto: null, target: null });
+        expect(await deleteTag('x', 'z')).toEqual({ rejected: [{ id: 'x', reason: 'deleted' }], mergedInto: null, target: null });
         expect(await tagsFor(['c1'])).toEqual({ c1: ['y'] });
     });
 
     test('writes nothing for an unknown id', async () => {
         await seedLibrary();
-        const before = (await (await post('/api/tags/manifest')).json()).changesSeq;
-        expect(await deleteTag('ghost', 'y')).toEqual({ result: 'ok', rejected: [{ id: 'ghost', reason: 'missing' }], mergedInto: null, target: null });
-        expect((await (await post('/api/tags/manifest')).json()).changesSeq).toBe(before);
-    });
-
-    test('400s for a non-string mergeInto', async () => {
-        await seedLibrary();
-        const response = await post('/api/tags/delete', { id: 'x', mergeInto: 5 });
-        expect(response.status).toBe(400);
+        const before = await feedEnd();
+        expect(await deleteTag('ghost', 'y')).toEqual({ rejected: [{ id: 'ghost', reason: 'missing' }], mergedInto: null, target: null });
+        expect(await feedEnd()).toBe(before);
     });
 });
 
 describe('entity tag lists', () => {
-    test('resolves x to y once in /for', async () => {
+    test('has y once for x and y', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
         await deleteTag('d');
@@ -176,26 +146,13 @@ describe('entity tag lists', () => {
         });
     });
 
-    test('hashes rows from the resolved tag list', async () => {
-        await seedLibrary();
-        await deleteTag('x', 'y');
-        for (const sort of [{}, { sortField: 'random', seed: 3 }]) {
-            const { hashRows } = await user.store.lib.query({ ...everything, ...sort, includeRows: false, includeHashes: true });
-            const [merged, own] = ['c1', 'c3'].map(name => hashRows.find(r => r.id === String(things.id(name))));
-            expect(merged.tagIdsHash).toBe(own.tagIdsHash);
-        }
-    });
-
     test('resolves a merged id through merge chains', async () => {
         await seedLibrary();
         await deleteTag('x', 'y');
         await deleteTag('y', 'z');
         await deleteTag('d');
-        const tagLookup = await (await post('/api/tags/by-ids', { ids: ['x', 'd'] })).json();
-        expect(tagLookup.merged).toEqual({ x: 'z' });
-        expect(tagLookup.deletedIds).toEqual(['d']);
-        expect(tagLookup.tags.map(tag => tag.id)).toEqual(['z']);
-        expect(tagLookup.tags.every(tag => typeof tag.name === 'string')).toBe(true);
+        expect(await tagsById(user.store.lib.tags, ['x', 'd'])).toEqual([]);
+        expect((await user.store.lib.tags.status(['x', 'd'])).map(status => [status.state, status.into])).toEqual([['deleted', 'z'], ['deleted', undefined]]);
     });
 });
 
@@ -252,9 +209,8 @@ describe('usage counts', () => {
         await seedCharacter('c1');
         await assign('c1', 'x');
         await deleteTag('x', 'y');
-        expect((await (await post('/api/tags/unused-count')).json()).count).toBe(1);
-        const pruned = await (await post('/api/tags/prune', { limit: 10 })).json();
-        expect(pruned.deleted).toEqual(['u']);
+        expect(await user.store.lib.tags.countUnused()).toBe(1);
+        expect(await user.store.lib.tags.prune(10)).toEqual(['u']);
         expect(await listedTagIds()).toEqual(['y']);
     });
 });
@@ -265,8 +221,6 @@ describe('writes naming a deleted tag', () => {
         await seedLibrary();
         await deleteTag('x', 'y');
         expect(await user.store.lib.tags.unassign(things.id('c2'), 'x')).toBe('deleted');
-        const routed = await post('/api/tags/unassign', { id: String(things.id('c1')), tagId: 'x' });
-        expect(await routed.json()).toEqual({ result: 'ok', rejected: [{ id: 'x', reason: 'deleted' }] });
         expect(await tagsFor(['c1', 'c2'])).toEqual({ c1: ['y'], c2: ['y'] });
     });
 
@@ -289,53 +243,24 @@ describe('writes naming a deleted tag', () => {
     });
 });
 
-describe('POST /api/tags/create and /api/tags/edit', () => {
-    test('400s for bad input without writing', async () => {
-        await saveTags(['a']);
-        const cases = [
-            ['/api/tags/create', {}],
-            ['/api/tags/create', { tag: null }],
-            ['/api/tags/create', { tag: 'a' }],
-            ['/api/tags/create', { tag: { name: 'no id' } }],
-            ['/api/tags/create', { tag: { id: '' } }],
-            ['/api/tags/create', { tag: { id: 5 } }],
-            ['/api/tags/edit', { patch: { name: 'n' } }],
-            ['/api/tags/edit', { id: '', patch: { name: 'n' } }],
-            ['/api/tags/edit', { id: 5, patch: { name: 'n' } }],
-            ['/api/tags/edit', { id: 'a' }],
-            ['/api/tags/edit', { id: 'a', patch: null }],
-            ['/api/tags/edit', { id: 'a', patch: ['n'] }],
-            ['/api/tags/edit', { id: 'a', patch: 'n' }],
-            ['/api/tags/edit', { id: 'a', patch: { id: 'b', name: 'n' } }],
-        ];
-        for (const [url, body] of cases) {
-            const response = await post(url, body);
-            expect({ url, body, status: response.status }).toEqual({ url, body, status: 400 });
-        }
-        expect((await storedTagDefinitions(user.store.lib)).map(({ id, name }) => ({ id, name }))).toEqual([{ id: 'a', name: 'name-a' }]);
-    });
-
-    test('returns { result, refused } from create', async () => {
+describe('tags.create and tags.edit', () => {
+    test('says what was rejected by create', async () => {
         await saveTags(['m']);
         await deleteTag('m');
         jest.spyOn(console, 'warn').mockImplementation(() => {});
-        const created = await post('/api/tags/create', { tag: { id: 'n', name: 'New' } });
-        expect(created.status).toBe(200);
-        expect(await created.json()).toEqual({ result: 'ok', rejected: [], tag: { id: 'n', name: 'New', sort_order: 1, thing: A_THING }, nameStyles: EMPTY_NAME_STYLES });
-        expect(await (await post('/api/tags/create', { tag: { id: 'n', name: 'Again' } })).json()).toEqual({ result: 'ok', rejected: [{ id: 'n', reason: 'exists' }] });
-        expect(await (await post('/api/tags/create', { tag: { id: 'm', name: 'Back' } })).json()).toEqual({ result: 'ok', rejected: [{ id: 'm', reason: 'deleted' }] });
+        expect(await user.store.lib.tags.create({ id: 'n', name: 'New' })).toEqual({ rejected: [], tag: { id: 'n', name: 'New', sort_order: 1, thing: A_THING } });
+        expect(await user.store.lib.tags.create({ id: 'n', name: 'Again' })).toEqual({ rejected: [{ id: 'n', reason: 'exists' }] });
+        expect(await user.store.lib.tags.create({ id: 'm', name: 'Back' })).toEqual({ rejected: [{ id: 'm', reason: 'deleted' }] });
         expect((await storedTagDefinitions(user.store.lib)).find(t => t.id === 'n')).toEqual({ id: 'n', name: 'New', sort_order: 1, thing: A_THING });
     });
 
-    test('returns { result, refused } from edit', async () => {
+    test('says what was rejected by edit', async () => {
         await saveTags(['a', 'm']);
         await deleteTag('m');
         jest.spyOn(console, 'warn').mockImplementation(() => {});
-        const edited = await post('/api/tags/edit', { id: 'a', patch: { id: 'a', color: 'red' } });
-        expect(edited.status).toBe(200);
-        expect(await edited.json()).toEqual({ result: 'ok', rejected: [] });
-        expect(await (await post('/api/tags/edit', { id: 'ghost', patch: { name: 'G' } })).json()).toEqual({ result: 'ok', rejected: [{ id: 'ghost', reason: 'missing' }] });
-        expect(await (await post('/api/tags/edit', { id: 'm', patch: { name: 'M' } })).json()).toEqual({ result: 'ok', rejected: [{ id: 'm', reason: 'deleted' }] });
+        expect(await user.store.lib.tags.edit('a', { color: 'red' })).toEqual({ rejected: [] });
+        expect(await user.store.lib.tags.edit('ghost', { name: 'G' })).toEqual({ rejected: [{ id: 'ghost', reason: 'missing' }] });
+        expect(await user.store.lib.tags.edit('m', { name: 'M' })).toEqual({ rejected: [{ id: 'm', reason: 'deleted' }] });
         expect((await storedTagDefinitions(user.store.lib)).find(t => t.id === 'a')).toEqual({ id: 'a', name: 'name-a', sort_order: 1, thing: A_THING });
         expect(await storedTagNameStyle(user.store.lib, 'a')).toEqual({ rest: [{ property: 'background-color', value: 'red' }] });
         expect((await storedTagDefinitions(user.store.lib)).find(t => t.id === 'ghost')).toBeUndefined();

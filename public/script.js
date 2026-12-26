@@ -452,10 +452,9 @@ async function getClientVersion() {
     }
 }
 
-export const talkativeness_default = 0.5;
+const talkativeness_default = 0.5;
 const depth_prompt_depth_default = 4;
 const depth_prompt_role_default = 'system';
-export const per_page_default = 50;
 //animation right menu
 const ANIMATION_DURATION_DEFAULT = 125;
 let animation_duration = ANIMATION_DURATION_DEFAULT;

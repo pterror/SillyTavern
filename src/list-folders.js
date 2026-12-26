@@ -13,7 +13,7 @@ const FOLDER_CURSOR = 'f';
  * @param {string | undefined} cursor
  * @returns {boolean} true for a cursor that `listLead` gave, ending inside the folders
  */
-export function isFolderCursor(cursor) {
+function isFolderCursor(cursor) {
     return typeof cursor === 'string' && cursor.startsWith(FOLDER_CURSOR);
 }
 const SCAN_BATCH = 200;

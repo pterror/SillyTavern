@@ -45,7 +45,6 @@ test('sends no empty library frame for a tags.create', async () => {
     await page.connect();
     try {
         await user.store.lib.tags.create({ id: 'state-stream-tag', name: 'State stream tag' }, { freeName: false });
-        expect(await page.gets(f => f?.type === 'tags-changed')).toBe(true);
         await new Promise(resolve => setTimeout(resolve, 1000));
         expect(page.got.some(f => Object.keys(f).length === 0)).toBe(false);
     } finally {

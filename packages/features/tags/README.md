@@ -1,21 +1,15 @@
-The tag manager is a page of its own (`protocol.ts` `PAGE`, opened as a tab), drawn on the kit over the existing tag
-controller in `public/scripts/tags.js`. The controller keeps server queries, cursor paging, pinned rows, tag edits and
-cross-tab changes. It publishes `ManagerView` snapshots through `tagManagerUi().attach` and takes `ManagerPorts`; the
-page never fetches or touches storage.
+# tags
 
-`TagManager` is a `Split`: the tags in a windowed, reorderable `Collection`, with search and order above it, and the
-chosen tag's detail beside it (name, folder, whether it shows on character cards, whether its uses are public or
-personal by default, its count, its name look, Delete).
-Rows load forward as the list scrolls and stay loaded. Tags created or renamed here stay at the top, marked "Kept at
-the top", while their own place isn't loaded. In your own order Alt+Arrow (Home, End) or a drag moves a tag; the move
-shows until the server answers and goes back if it refuses. Edits reject when they weren't stored, and the field
-shows why.
+The tag manager (`PAGE`, opened as a tab), the tags on a character, and finding or creating one. `server.ts` answers
+through ports (`src/tag-ports.js`, over `src/library-engine-tags.js`).
 
-Delete with merge (`DeleteTag`), prune and restore questions and the restore report (`Maintenance`) are kit
-`Dialog`s, each drawn until it answers. The merge target is searched on the server.
-
-`AssignTags` is one `Picker multiple` over the assigned tags: a search finds tags by name, and what is typed and not
-found becomes a new tag. It serves the character editor and the new-character form; `FindTag` is the
-single search of bulk tagging. On a character, saved or a draft, each chip shows whether that use is public (written
-into the card on export) or personal, and its menu switches it on that character; the controller keeps a saved
-character's switched uses (`/api/tags/uses`, `/api/tags/use`), and a draft's go with it on Create (`tag_uses`).
+- `VIEW` is the manager: the rows loaded so far, their order and counts. Rows load forward as the list scrolls. Tags
+  created or renamed here stay at the top, marked "Kept at the top", while their own place isn't loaded.
+- In your own order Alt+Arrow (Home, End) or a drag moves a tag. It shows at once; a move that fails after it was
+  accepted is told by `failedMoves`.
+- Every change shows at once and goes back if the server refuses it; the field shows why.
+- `ON_VIEW` is the tags on one character, or those of a character that is being made: `AssignTags`, one
+  `Picker multiple`. A search finds tags by name, and what is typed and not found becomes a new tag. Each chip shows
+  whether that use is public (written into the card on export) or personal, and its menu switches it on that character.
+- `FOUND_VIEW` is a search for one tag (`FindTag`), for bulk tagging and merging.
+- Delete with merge (`DeleteTag`), and the questions and report of prune and restore (`Maintenance`), are kit `Dialog`s.

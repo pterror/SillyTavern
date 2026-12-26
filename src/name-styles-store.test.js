@@ -474,7 +474,7 @@ test('stores the styles of tags and chats by entity id', async () => {
 
     await lib.tags.edit('rogue', { color: 'red', color2: 'navy' });
     assert.deepEqual(await own(things.tag), { rest: [{ property: 'background-color', value: 'red' }, { property: 'color', value: 'navy' }] });
-    assert.deepEqual((await lib.tags.byIds(['rogue'])).tags, [{ id: 'rogue', name: 'Rogue III', thing: things.tag }]);
+    assert.deepEqual((await lib.tags.findByNames(['Rogue III'])).map(({ tag }) => tag), [{ id: 'rogue', name: 'Rogue III', thing: things.tag }]);
 });
 
 test('deleted world: readThings is null, open Look subject is gone', async () => {

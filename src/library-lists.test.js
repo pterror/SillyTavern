@@ -19,8 +19,8 @@ afterAll(async () => {
 const cardOf = (/** @type {string} */ name, data = {}) => JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name, description: `${name} is described.`, extensions: {}, ...data } });
 const make = async (/** @type {string} */ name, /** @type {string[] | undefined} */ lists, data = {}) => (await lib.writeCard({ avatar: `${name}.png`, lists }, cardOf(name, data))).id;
 const names = async (/** @type {any} */ within, params = {}) => {
-    const found = /** @type {any} */ (await lib.query({ within, sortField: 'name', sortOrder: 'asc', includeHidden: true, ...params }));
-    return { names: found.rows.map((/** @type {any} */ r) => r.item.name), total: found.total, hidden: found.hidden };
+    const found = /** @type {any} */ (await lib.query({ within, sortField: 'name', sortOrder: 'asc', ...params }));
+    return { names: found.rows.map((/** @type {any} */ r) => r.item.name), total: found.total };
 };
 
 const ada = await make('Ada', undefined);
@@ -35,18 +35,16 @@ await lib.store.commit([
 ]);
 
 test('each list shows and counts only its own, and a character in both comes up once', async () => {
-    assert.deepEqual(await names({ characters: true }), { names: ['Ada', 'Cy'], total: 2, hidden: 0 });
-    assert.deepEqual(await names({ personas: true }), { names: ['Bea', 'Cy'], total: 2, hidden: 0 });
-    assert.deepEqual(await names({ characters: true, personas: true }), { names: ['Ada', 'Bea', 'Cy'], total: 3, hidden: 0 });
-    assert.deepEqual(await names({ characters: true }, { search: 'bea' }), { names: [], total: 0, hidden: 2 });
-    assert.deepEqual(await names({ personas: true }, { search: 'described' }), { names: ['Bea', 'Cy'], total: 2, hidden: 0 });
+    assert.deepEqual(await names({ characters: true }), { names: ['Ada', 'Cy'], total: 2 });
+    assert.deepEqual(await names({ personas: true }), { names: ['Bea', 'Cy'], total: 2 });
+    assert.deepEqual(await names({ characters: true, personas: true }), { names: ['Ada', 'Bea', 'Cy'], total: 3 });
+    assert.deepEqual(await names({ characters: true }, { search: 'bea' }), { names: [], total: 0 });
+    assert.deepEqual(await names({ personas: true }, { search: 'described' }), { names: ['Bea', 'Cy'], total: 2 });
 });
 
 test('a history is a row of its own kind', async () => {
     const { rows } = /** @type {any} */ (await lib.query({ within: { histories: true }, sortField: 'name', sortOrder: 'asc' }));
     assert.deepEqual(rows.map((/** @type {any} */ r) => [r.type, r.id, r.fav, r.item.name, r.item.picture]), [['history', String(trio), true, 'Trio', 'gone.png']]);
-    const [hashed] = await lib.hashRows([trio]);
-    assert.deepEqual([hashed.type, hashed.id], ['history', String(trio)]);
 });
 
 test('putting a character in another list moves it at once, and it stays the same character', async () => {

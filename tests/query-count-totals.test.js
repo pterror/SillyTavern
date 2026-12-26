@@ -1,40 +1,21 @@
 /* global BigInt */
-import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
+import { describe, test, expect, beforeAll, beforeEach, afterEach } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 
-/** @type {import('express').Router} */
-let router;
+import { listPage } from './list-page.fixture.js';
+
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
 /** @type {typeof import('./converted-user.fixture.js')} */
 let fixture;
 /** @type {typeof import('../src/character-card-parser.js')} */
 let cardParser;
-/** @type {import('node:http').Server} */
-let server;
-let baseUrl;
 
 beforeAll(async () => {
-
-    ({ router } = await import('../src/endpoints/characters.js'));
     fixture = await import('./converted-user.fixture.js');
     cardParser = await import('../src/character-card-parser.js');
-
-    const express = (await import('express')).default;
-    const app = express();
-    app.use(express.json());
-    app.use((req, res, next) => {
-        req.user = user.user;
-        next();
-    });
-    app.use('/api/characters', router);
-    server = app.listen(0, '127.0.0.1');
-    await new Promise(resolve => server.once('listening', resolve));
-    baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
-
-afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
     user = await fixture.emptyUser('st-query-count-totals-test-');
@@ -119,23 +100,12 @@ async function seedLibrary() {
     for (const id of ['a.png', 'd.png', 'gb']) await assign(id, 't2');
 }
 
-async function postJson(body) {
-    return fetch(`${baseUrl}/api/characters/query`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-}
+const listed = (/** @type {Parameters<typeof listPage>[1]} */ asked) => listPage(user.store.lib, asked);
 
-async function jsonTotal(filter) {
-    const response = await postJson({ filter: byId(filter), sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 2, include: ['rows', 'total'] });
-    expect(response.status).toBe(200);
-    return (await response.json()).total;
-}
-
-async function binaryTotal(filter) {
-    const response = await postJson({ filter: byId(filter), sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 2, include: ['hashes', 'total'] });
-    expect(response.status).toBe(200);
-    const view = new DataView(await response.arrayBuffer());
-    const flags = view.getUint8(0);
-    expect(flags & 0b01).toBe(0b01);
-    return { total: view.getFloat64(1 + 8, true), approx: (flags & 0b10) !== 0 };
+/** @returns {Promise<{ total: number, approx: boolean }>} */
+async function counted(filter) {
+    const { total, approxTotal } = await listed({ filter: byId(filter), sort: { field: 'name', order: 'asc' }, pageSize: 2 });
+    return { total, approx: approxTotal };
 }
 
 /**
@@ -165,13 +135,12 @@ const COUNT_CASES = COUNT_TAG_SHAPES.flatMap(([label, tags]) => FAV_VALUES.flatM
     filter: { ...(tags ? { tags } : {}), ...(fav === undefined ? {} : { fav }), ...(lists ? { lists } : {}) },
 }))));
 
-describe('POST /api/characters/query total', () => {
-    test('matches modelTotal for every COUNT_CASES filter, in JSON and binary', async () => {
+describe('list total', () => {
+    test('matches modelTotal for every COUNT_CASES filter', async () => {
         await seedLibrary();
         for (const { label, filter } of COUNT_CASES) {
             const want = modelTotal(filter);
-            expect({ label, total: await jsonTotal(filter) }).toEqual({ label, total: want });
-            expect({ label, ...await binaryTotal(filter) }).toEqual({ label, total: want, approx: false });
+            expect({ label, ...await counted(filter) }).toEqual({ label, total: want, approx: false });
         }
     });
 
@@ -189,7 +158,7 @@ describe('POST /api/characters/query total', () => {
         LIBRARY.find(e => e.id === 'e.png').tags = [];
         try {
             for (const { label, filter } of COUNT_CASES) {
-                expect({ label, total: await jsonTotal(filter) }).toEqual({ label, total: modelTotal(filter) });
+                expect({ label, ...await counted(filter) }).toEqual({ label, total: modelTotal(filter), approx: false });
             }
         } finally {
             LIBRARY.splice(LIBRARY.findIndex(e => e.id === 'f.png'), 1);
@@ -209,58 +178,44 @@ describe('POST /api/characters/query total', () => {
         ['world', { world: 'lore' }, 1, 4],
     ])('is exact for %s', async (_label, filter, charactersTotal, entitiesTotal) => {
         await seedLibrary();
-        expect(await jsonTotal(filter)).toBe(charactersTotal);
-        expect(await binaryTotal({ ...filter, lists: ['characters', 'histories'] })).toEqual({ total: entitiesTotal, approx: false });
+        expect(await counted(filter)).toEqual({ total: charactersTotal, approx: false });
+        expect(await counted({ ...filter, lists: ['characters', 'histories'] })).toEqual({ total: entitiesTotal, approx: false });
     });
 
-    test('sets the approx flag for or-mode tags unless every match is read', async () => {
+    test('says a total is approximate for or-mode tags unless every match is read', async () => {
         await seedLibrary();
         const filter = { tags: { include: ['t1', 't2'], mode: 'or' } };
-        expect(await jsonTotal(filter)).toBe(modelTotal(filter));
-        const binary = await binaryTotal({ ...filter, lists: ['characters', 'histories'] });
-        expect(binary.approx || binary.total === modelTotal({ ...filter, lists: ['characters', 'histories'] })).toBe(true);
+        expect((await counted(filter)).total).toBe(modelTotal(filter));
+        const both = await counted({ ...filter, lists: ['characters', 'histories'] });
+        expect(both.approx || both.total === modelTotal({ ...filter, lists: ['characters', 'histories'] })).toBe(true);
     });
 
     test('counts the existing ids of filter.ids', async () => {
         await seedLibrary();
-        expect(await jsonTotal({ ids: ['a.png', 'b.png', 'ga'] })).toBe(2);
-        expect(await jsonTotal({ ids: ['a.png', 'b.png', 'ga'], lists: ['characters', 'histories'] })).toBe(3);
+        expect((await counted({ ids: ['a.png', 'b.png', 'ga'] })).total).toBe(2);
+        expect((await counted({ ids: ['a.png', 'b.png', 'ga'], lists: ['characters', 'histories'] })).total).toBe(3);
     });
 });
 
-describe('POST /api/characters/query search total on a small set', () => {
-    async function searchTotal(body, binary) {
-        const response = await postJson({ ...body, include: [binary ? 'hashes' : 'rows', 'total'] });
-        expect(response.status).toBe(200);
-        if (!binary) return (await response.json()).total;
-        const view = new DataView(await response.arrayBuffer());
-        const flags = view.getUint8(0);
-        const total = view.getFloat64(1 + 8, true);
-        return (flags & 0b10) !== 0 ? `~${total}` : total;
-    }
-
+describe('list search total on a small set', () => {
     test('is exact on every page and sort', async () => {
         for (let i = 0; i < 12; i++) await seedCharacterWithFile(`zephyr${i}.png`, `Zephyr ${i}`);
         for (let i = 0; i < 3; i++) await seedCharacterWithFile(`other${i}.png`, `Other ${i}`);
         const sorts = [{ field: 'search' }, { field: 'name', order: 'asc' }, { field: 'date_added', order: 'desc' }];
         for (const sort of sorts) {
             for (const lists of [['characters'], ['characters', 'histories']]) {
-                for (const binary of [false, true]) {
-                    for (const page of [1, 2, 3]) {
-                        const total = await searchTotal({ filter: { search: 'zephyr', lists }, sort, page, pageSize: 5 }, binary);
-                        expect({ sort: sort.field, lists, binary, page, total }).toEqual({ sort: sort.field, lists, binary, page, total: 12 });
-                    }
+                for (const page of [1, 2, 3]) {
+                    const { total, approxTotal } = await listed({ filter: { search: 'zephyr', lists }, sort, page, pageSize: 5 });
+                    expect({ sort: sort.field, lists, page, total, approxTotal }).toEqual({ sort: sort.field, lists, page, total: 12, approxTotal: false });
                 }
             }
         }
     }, 60000);
 });
 
-describe('POST /api/characters/query with filter.ids and tags.exclude', () => {
+describe('list with filter.ids and tags.exclude', () => {
     async function query(filter) {
-        const response = await postJson({ filter: byId(filter), sort: { field: 'name', order: 'asc' }, page: 1, pageSize: 50, include: ['rows', 'total'] });
-        expect(response.status).toBe(200);
-        const body = await response.json();
+        const body = await listed({ filter: byId(filter), sort: { field: 'name', order: 'asc' } });
         return { total: body.total, rows: namesOf(body.rows.map(row => row.item.id)) };
     }
 

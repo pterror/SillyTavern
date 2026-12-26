@@ -1,32 +1,14 @@
-import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
+/* global BigInt */
+import { describe, test, expect, beforeAll, beforeEach, afterEach } from 'bun:test';
 import { storedTagDefinitions, storedTagUsageRows } from './tag-store-reads.js';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
 /** @type {typeof import('./converted-user.fixture.js')} */
 let fixture;
-/** @type {import('node:http').Server} */
-let server;
-let baseUrl;
-
 beforeAll(async () => {
-
     fixture = await import('./converted-user.fixture.js');
-    const { router } = await import('../src/endpoints/tags.js');
-    const express = (await import('express')).default;
-    const app = express();
-    app.use(express.json());
-    app.use((req, res, next) => {
-        req.user = user.user;
-        next();
-    });
-    app.use('/api/tags', router);
-    server = app.listen(0, '127.0.0.1');
-    await new Promise(resolve => server.once('listening', resolve));
-    baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
-
-afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
     user = await fixture.emptyUser('st-tags-prune-test-');
@@ -34,14 +16,6 @@ beforeEach(async () => {
 });
 
 afterEach(() => user.close());
-
-async function post(urlPath, body = {}) {
-    return fetch(`${baseUrl}${urlPath}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-    });
-}
 
 function cardJson(name) {
     return JSON.stringify({
@@ -63,26 +37,23 @@ async function tagIds() {
 }
 
 async function unusedCount() {
-    return (await (await post('/api/tags/unused-count')).json()).count;
+    return user.store.lib.tags.countUnused();
 }
 
-describe('POST /api/tags/unused-count and /api/tags/prune', () => {
+describe('tags.countUnused and tags.prune', () => {
     test('prunes only tags no character or history uses', async () => {
         const alice = await seedCharacter('Alice.png');
         const history = await fixture.writeHistory(user.store.lib);
         await saveTags(['onChar', 'onHistory', 'wasUsed', 'neverUsed']);
-        await post('/api/tags/assign', { id: alice, tagId: 'onChar' });
-        await post('/api/tags/assign', { id: history, tagId: 'onHistory' });
-        await post('/api/tags/assign', { id: alice, tagId: 'wasUsed' });
-        await post('/api/tags/unassign', { id: alice, tagId: 'wasUsed' });
+        await user.store.lib.tags.assign(BigInt(alice), 'onChar');
+        await user.store.lib.tags.assign(BigInt(history), 'onHistory');
+        await user.store.lib.tags.assign(BigInt(alice), 'wasUsed');
+        await user.store.lib.tags.unassign(BigInt(alice), 'wasUsed');
 
         expect(await unusedCount()).toBe(2);
 
-        const response = await post('/api/tags/prune', { limit: 500 });
-        expect(response.status).toBe(200);
-        const body = await response.json();
-        expect(body.deleted.sort()).toEqual(['neverUsed', 'wasUsed']);
-        expect(body.more).toBe(false);
+        const deleted = await user.store.lib.tags.prune(500);
+        expect(deleted.sort()).toEqual(['neverUsed', 'wasUsed']);
 
         expect(await tagIds()).toEqual(['onChar', 'onHistory']);
         expect(await unusedCount()).toBe(0);
@@ -91,15 +62,15 @@ describe('POST /api/tags/unused-count and /api/tags/prune', () => {
     test('removes each pruned tag and keeps the others', async () => {
         const alice = await seedCharacter('Alice.png');
         await saveTags(['onChar', 'wasUsed']);
-        await post('/api/tags/assign', { id: alice, tagId: 'onChar' });
-        await post('/api/tags/assign', { id: alice, tagId: 'wasUsed' });
-        await post('/api/tags/unassign', { id: alice, tagId: 'wasUsed' });
+        await user.store.lib.tags.assign(BigInt(alice), 'onChar');
+        await user.store.lib.tags.assign(BigInt(alice), 'wasUsed');
+        await user.store.lib.tags.unassign(BigInt(alice), 'wasUsed');
 
         const usage = () => storedTagUsageRows(user.store.lib);
         expect(await usage()).toEqual({ onChar: 1, wasUsed: 0 });
 
-        const body = await (await post('/api/tags/prune', { limit: 500 })).json();
-        expect(body.deleted).toEqual(['wasUsed']);
+        const body = await user.store.lib.tags.prune(500);
+        expect(body).toEqual(['wasUsed']);
         expect(await usage()).toEqual({ onChar: 1 });
     });
 
@@ -111,7 +82,7 @@ describe('POST /api/tags/unused-count and /api/tags/prune', () => {
             expect((await user.store.lib.tags.assign(id, 'pendingTag')).result).toBe('ok');
 
             expect(await unusedCount()).toBe(0);
-            expect((await (await post('/api/tags/prune', { limit: 500 })).json()).deleted).toEqual([]);
+            expect(await user.store.lib.tags.prune(500)).toEqual([]);
             expect(await tagIds()).toEqual(['pendingTag']);
         } finally {
             user.store.lib.endBatch();
@@ -121,13 +92,11 @@ describe('POST /api/tags/unused-count and /api/tags/prune', () => {
     test('deletes at most `limit` tags per call', async () => {
         await saveTags(['a', 'b', 'c']);
 
-        const first = await (await post('/api/tags/prune', { limit: 2 })).json();
-        expect(first.deleted).toHaveLength(2);
-        expect(first.more).toBe(true);
+        const first = await user.store.lib.tags.prune(2);
+        expect(first).toHaveLength(2);
 
-        const second = await (await post('/api/tags/prune', { limit: 2 })).json();
-        expect(second.deleted).toHaveLength(1);
-        expect(second.more).toBe(false);
+        const second = await user.store.lib.tags.prune(2);
+        expect(second).toHaveLength(1);
 
         expect(await tagIds()).toEqual([]);
     });

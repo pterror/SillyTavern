@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, test } from 'bun:test';
 
 import archiver from 'archiver';
-import express from 'express';
 
 import { write as writeCard } from '../character-card-parser.js';
 
@@ -13,7 +12,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const { importMessages } = await import('../chats-import.js');
 const { TYPE } = await import('../library-codes.js');
-const { router: charactersRouter } = await import('./characters.js');
+const { importCard } = await import('./characters.js');
 const { writeAllSettings } = await import('../settings-store.js');
 const { importUpstreamData } = await import('../upstream-import.js');
 const { reasoningOf } = await import('../../public/scripts/reasoning-block.js');
@@ -29,44 +28,7 @@ afterAll(() => user.close());
 const REASONING_SETTINGS = { power_user: { reasoning: { auto_parse: true, prefix: '<think>', suffix: '</think>' } } };
 writeAllSettings(directories, REASONING_SETTINGS);
 
-const app = express();
-app.use(express.json());
-app.use((req, _res, next) => {
-    req.user = /** @type {any} */ ({ directories, profile: { handle: 'u' } });
-    const upload = req.get('X-Test-Upload');
-    if (upload) req.file = /** @type {any} */ ({ destination: directories.uploads, filename: upload, originalname: upload });
-    next();
-});
-app.use('/api/characters', charactersRouter);
-
-/**
- * @param {string} urlPath
- * @param {object} body
- * @param {Buffer|string} file
- * @returns {Promise<any>}
- */
-// Tab session sent with the test requests.
 const TAB = crypto.randomUUID();
-
-
-async function postUpload(urlPath, body, file) {
-    const name = `upload-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    fs.writeFileSync(path.join(directories.uploads, name), file);
-    const server = app.listen(0, '127.0.0.1');
-    await new Promise(resolve => server.once('listening', resolve));
-    try {
-        const res = await fetch(`http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}${urlPath}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-ST-Session': TAB, 'X-Test-Upload': name },
-            body: JSON.stringify(body),
-        });
-        const text = await res.text();
-        try { return JSON.parse(text); } catch { return text; }
-    } finally {
-        server.closeAllConnections?.();
-        await new Promise(resolve => server.close(resolve));
-    }
-}
 
 const baseImage = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'img', 'ai4.png'));
 
@@ -168,9 +130,11 @@ test('BYAF chats: reasoning split', async () => {
         }), { name: 'scenarios/scenario.json' });
         archive.finalize();
     });
-    const imported = await postUpload('/api/characters/import', { list: 'characters', file_type: 'byaf', user_name: 'User' }, /** @type {Buffer} */ (byaf));
-    assert.match(String(imported?.character), /^\d+$/, JSON.stringify(imported));
-    const [avatar] = await user.store.lib.avatars([BigInt(imported.character)]);
+    const upload = path.join(directories.uploads, 'reasoner');
+    fs.writeFileSync(upload, /** @type {Buffer} */ (byaf));
+    const request = /** @type {any} */ ({ body: {}, get: (/** @type {string} */ name) => (name === 'X-ST-Session' ? TAB : undefined), user: { directories, profile: { handle: 'u' } } });
+    const imported = /** @type {{ character: bigint }} */ (await importCard(request, { path: upload, name: 'reasoner.byaf' }));
+    const [avatar] = await user.store.lib.avatars([imported.character]);
     const [chat] = await chatsOf(user.store, { avatar });
     assert.deepEqual(split(chat[chat.length - 1]), { mes: 'Two days.', reasoning: 'Weighing the road.', type: 'parsed' });
 });

@@ -18,7 +18,7 @@ let played;
  * @param {string | undefined | null} id
  * @returns {string} the default picture for anyone but the character the user plays
  */
-export function personaThumbnail(id) {
+function personaThumbnail(id) {
     const own = id && played?.id === id ? displayedThumbnail(played.thumbnail, played.thumbnail_still) : undefined;
     return own ?? default_user_avatar;
 }

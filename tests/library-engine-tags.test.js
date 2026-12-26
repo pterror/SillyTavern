@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { writeHistory } from './converted-user.fixture.js';
+import { tagFeeds } from './tag-feeds.fixture.js';
 import { NamedThings } from './tag-store-reads.js';
 import { oldStoreOracle } from './util/old-store-oracle.js';
 import { testTmpdir } from './util/temp-run-root.js';
@@ -19,6 +20,8 @@ let engine;
 let directories;
 /** @type {import('../src/library-engine.js').LibraryEngine} */
 let library;
+/** @type {ReturnType<typeof tagFeeds>} */
+let feeds;
 /** @type {NamedThings} by their keys in the old store */
 let things;
 
@@ -64,7 +67,7 @@ function returningWithout(target, methods, strip) {
 // Engine definitions carry `thing` and keep color/color2 in the tag's look, not as fields; the old store has color
 // fields and no `thing`. Each side drops the keys only it has.
 const OLD_DEFINITION_METHODS = ['createTagDefinition', 'deleteTagDefinition', 'getTagDefinitionsByIds', 'queryTags', 'findTagsByNames', 'getTagChangesSince', 'streamTagDefinitionBatches'];
-const ENGINE_DEFINITION_METHODS = ['create', 'delete', 'byIds', 'query', 'findByNames', 'changes'];
+const ENGINE_DEFINITION_METHODS = ['create', 'delete', 'query', 'findByNames'];
 
 beforeAll(async () => {
     oracle = await oldStoreOracle('library-engine-tags', 'character-metadata-db.js', () => directories);
@@ -87,6 +90,7 @@ beforeEach(async () => {
         fs.mkdirSync(dir, { recursive: true });
     }
     library = await lib.LibraryEngine.open(engine, path.join(tempDir, 'store'));
+    feeds = returningWithout(tagFeeds(library), ['byIds', 'changes'], withoutDefinitionKeys(['thing']));
     library.tags = returningWithout(library.tags, ENGINE_DEFINITION_METHODS, withoutDefinitionKeys(['thing']));
 });
 
@@ -308,7 +312,7 @@ describe('library.tags vs. old store', () => {
         oracle.begin(`library.tags vs. old store create, assign, edit, delete, prune and change feeds match (seed ${seed})`);
         const r = rng(seed);
         const keys = await setUpEntities(r);
-        const entityEnds = [await metadataDb.getEntityTagChangesEnd(directories), await library.tags.entityChangesEnd()];
+        const entityEnds = [await metadataDb.getEntityTagChangesEnd(directories), await feeds.entitiesEnd()];
         const tagIds = [];
         for (let i = 0; i < 40; i++) {
             const tag = makeTag(r, i);
@@ -354,7 +358,7 @@ describe('library.tags vs. old store', () => {
         expect((await both.assign(keys[7], x))[1]).toEqual({ result: 'ok', assigned: z, reason: 'merged', defined: true });
         expect((await both.assign(keys[7], w))[1]).toEqual({ result: 'ok', assigned: null, reason: 'deleted', defined: false });
         const queriedIds = [x, y, w, z, tagIds[0], 'nodef-1', 'nobody'];
-        const [ob, eb] = [await oldByIds(queriedIds), await library.tags.byIds(queriedIds)];
+        const [ob, eb] = [await oldByIds(queriedIds), await feeds.byIds(queriedIds)];
         const sortTags = (/** @type {any} */ a) => ({ ...a, tags: [...a.tags].sort((p, q) => (p.id < q.id ? -1 : 1)), deletedIds: [...a.deletedIds].sort() });
         expect(sortTags(eb)).toEqual(sortTags(ob));
         await metadataDb.finishDeletedTags(directories);
@@ -382,7 +386,7 @@ describe('library.tags vs. old store', () => {
                 since = page.seq;
             }
         };
-        expect(await feedIds(since => library.tags.changes(since, { limit: 7 }))).toEqual(await feedIds(since => metadataDb.getTagChangesSince(directories, since, { limit: 7 })));
+        expect(await feedIds(since => feeds.changes(since, { limit: 7 }))).toEqual(await feedIds(since => metadataDb.getTagChangesSince(directories, since, { limit: 7 })));
         const changed = async (/** @type {(page: any) => Promise<any>} */ after, /** @type {any} */ start) => {
             const ids = new Set();
             for (let page = start; ;) {
@@ -393,9 +397,9 @@ describe('library.tags vs. old store', () => {
             }
         };
         const oldChanged = await changed(({ seq, groupsVersion }) => metadataDb.getEntityTagChangesSince(directories, { sinceSeq: seq, sinceGroupsVersion: groupsVersion }, { limit: 4 }), entityEnds[0]);
-        expect(await changed(({ seq }) => library.tags.entityChanges(seq, { limit: 4 }), { seq: entityEnds[1] })).toEqual(oldChanged.map(key => String(idOf(key))).sort());
-        expect((await library.tags.changes('x', { limit: 5 })).reset).toBe(true);
-        expect((await library.tags.changes(Number.MAX_SAFE_INTEGER, { limit: 5 })).reset).toBe(true);
+        expect(await changed(({ seq }) => feeds.entityChanges(seq, { limit: 4 }), { seq: entityEnds[1] })).toEqual(oldChanged.map(key => String(idOf(key))).sort());
+        expect((await feeds.changes('x', { limit: 5 })).reset).toBe(true);
+        expect((await feeds.changes(Number.MAX_SAFE_INTEGER, { limit: 5 })).reset).toBe(true);
     });
 });
 
@@ -431,7 +435,7 @@ async function compareManual() {
 async function compareOrders(ids) {
     const sorted = (/** @type {any[]} */ tags) => Object.fromEntries(tags.map(t => [t.id, t.sort_order]));
     const old = sorted(/** @type {any[]} */ (await metadataDb.getTagDefinitionsByIds(directories, ids)));
-    const eng = sorted((await library.tags.byIds(ids)).tags);
+    const eng = sorted((await feeds.byIds(ids)).tags);
     expect(eng).toEqual(old);
 }
 
@@ -598,7 +602,7 @@ describe('tags reorder pass', () => {
         const order = await storedManual();
         const live = (await library.store.tagPass()).live;
         expect(order.length).toBe(live);
-        const defs = (await library.tags.byIds(/** @type {string[]} */ (order))).tags;
+        const defs = (await feeds.byIds(/** @type {string[]} */ (order))).tags;
         const values = defs.map(t => t.sort_order);
         expect(new Set(values).size).toBe(values.length);
         expect(values.every(v => typeof v === 'number')).toBe(true);
@@ -647,6 +651,7 @@ describe('tags reorder pass', () => {
         await library.tags.lane(() => library.tags.passStep());
         await library.close();
         library = await lib.LibraryEngine.open(engine, path.join(directories.root, 'store'));
+        feeds = tagFeeds(library);
         library.tags = returningWithout(library.tags, ENGINE_DEFINITION_METHODS, withoutDefinitionKeys(['thing']));
         expect((await library.store.tagPass()).n).toBe(8);
         await library.tags.startPass();

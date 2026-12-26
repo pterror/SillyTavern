@@ -43,7 +43,7 @@ describe('userStore', () => {
         await stores.closeUserStores();
         const again = await stores.userStore({ root });
         expect(again).not.toBe(s);
-        expect((await again.lib.tags.byIds(['t1'])).tags.map((/** @type {any} */ t) => t.name)).toEqual(['One']);
+        expect((await again.lib.tags.findByNames(['One'])).map(({ tag }) => tag?.id)).toEqual(['t1']);
     });
 
     test('shares its store with engineStoreHere', async () => {
@@ -76,18 +76,9 @@ describe('userStore', () => {
         expect(row(characters, alice).chat_size).toBeGreaterThan(0);
         expect(row(characters, alice).item.chat_size).toBe(row(characters, alice).chat_size);
         expect(row(characters, cara)).toMatchObject({ date_last_chat: 0, chat_size: 0 });
-        const hashes = (await s.lib.query({ sortField: 'name', sortOrder: 'asc', limit: 50, includeHashes: true })).hashRows;
-        expect(row(hashes, alice).chat_size).toBe(row(characters, alice).chat_size);
         const histories = await listed({ histories: true });
         const party = histories.find((/** @type {any} */ r) => r.item.name === 'Party');
         expect(party).toBeDefined();
-        const find = (/** @type {object} */ q) => s.lib.findCharacters(q);
-        expect(await find({ name: 'alice' })).toEqual({ ids: [alice], capped: false });
-        expect(await find({ name: 'alice', insensitive: false })).toEqual({ ids: [], capped: false });
-        expect(await find({ name: 'Bob' })).toEqual({ ids: [bob], capped: false });
-        expect(await find({ name: 'Alice', tags: ['Blue'] })).toEqual({ ids: [], capped: false });
-        expect(await find({ tags: ['Red'] })).toEqual({ ids: [alice, bob], capped: false });
-        expect(await find({ tags: ['Nope'] })).toEqual({ ids: [], capped: false });
         const { id: dee } = await s.lib.writeCard({ avatar: 'Dee.png' }, JSON.stringify({ name: 'Dee', data: { name: 'Dee', tags: [' red ', 'ROOT', 'Fresh', 'fresh'] } }));
         const seeded = await s.lib.tags.seedCardTags(dee);
         expect(seeded.tagDefinitions.map(t => t.name)).toEqual(['Red', 'Fresh']);

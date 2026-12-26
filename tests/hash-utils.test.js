@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import { listCreatorNotes, shallowCharacterData, LIST_CREATOR_NOTES_CHARS, getStringHash, contentHashOf, canonicalStringify } from '../public/scripts/hash-utils.js';
+import { listCreatorNotes, shallowCharacterData, LIST_CREATOR_NOTES_CHARS, getStringHash, canonicalStringify } from '../public/scripts/hash-utils.js';
 
 describe('getStringHash', () => {
     test('is deterministic for the same string and seed', () => {
@@ -27,34 +27,6 @@ describe('getStringHash', () => {
     });
 });
 
-describe('contentHashOf', () => {
-    test('is deterministic for the same object', () => {
-        expect(contentHashOf({ a: 1, b: 'two' })).toBe(contentHashOf({ a: 1, b: 'two' }));
-    });
-
-    test('ignores key order', () => {
-        expect(contentHashOf({ a: 1, b: 'two' })).toBe(contentHashOf({ b: 'two', a: 1 }));
-    });
-
-    test('changes when content changes', () => {
-        expect(contentHashOf({ a: 1 })).not.toBe(contentHashOf({ a: 2 }));
-    });
-});
-
-describe('canonicalStringify', () => {
-    test('sorts object keys at every level', () => {
-        expect(canonicalStringify({ b: 1, a: { d: 2, c: 3 } })).toBe(canonicalStringify({ a: { c: 3, d: 2 }, b: 1 }));
-    });
-
-    test('omits undefined-valued keys, matching JSON.stringify semantics', () => {
-        expect(canonicalStringify({ a: 1, b: undefined })).toBe(canonicalStringify({ a: 1 }));
-    });
-
-    test('preserves array order (arrays are not sorted)', () => {
-        expect(canonicalStringify([1, 2, 3])).not.toBe(canonicalStringify([3, 2, 1]));
-    });
-});
-
 describe('listCreatorNotes', () => {
     test('defaults to LIST_CREATOR_NOTES_CHARS code points', () => {
         const notes = 'x'.repeat(LIST_CREATOR_NOTES_CHARS + 50);
@@ -74,5 +46,19 @@ describe('listCreatorNotes', () => {
     test('returns nothing for a non-string or a length of 0', () => {
         for (const notes of [undefined, null, 7, {}, ['a']]) expect(listCreatorNotes(notes, 5)).toBe('');
         expect(listCreatorNotes('abc', 0)).toBe('');
+    });
+});
+
+describe('canonicalStringify', () => {
+    test('sorts object keys at every level', () => {
+        expect(canonicalStringify({ b: 1, a: { d: 2, c: 3 } })).toBe(canonicalStringify({ a: { c: 3, d: 2 }, b: 1 }));
+    });
+
+    test('omits undefined-valued keys, matching JSON.stringify semantics', () => {
+        expect(canonicalStringify({ a: 1, b: undefined })).toBe(canonicalStringify({ a: 1 }));
+    });
+
+    test('preserves array order (arrays are not sorted)', () => {
+        expect(canonicalStringify([1, 2, 3])).not.toBe(canonicalStringify([3, 2, 1]));
     });
 });

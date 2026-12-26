@@ -139,7 +139,7 @@ export function worldInfoEngineTests() {
             expect(await worldOf(a)).toBe('Other');
             expect(await books.rename(Lore, 'Lore 2')).toBe('ok');
             expect(await worldOf(a)).toBe('Lore 2');
-            const linked = async () => (await library.query({ world: Lore, includeRows: false, includeHashes: true })).hashRows.map((/** @type {any} */ row) => row.id);
+            const linked = async () => (await library.query({ world: Lore, includeRows: false, includeIds: true })).ids;
             expect(await linked()).toHaveLength(1);
 
             await library.extraLinks(a, 'add', [Other]);

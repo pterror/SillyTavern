@@ -1,32 +1,13 @@
-import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
+import { describe, test, expect, beforeAll, beforeEach, afterEach } from 'bun:test';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
 /** @type {typeof import('./converted-user.fixture.js')} */
 let fixture;
-/** @type {import('express').Router} */
-let router;
-/** @type {import('node:http').Server} */
-let server;
-let baseUrl;
 
 beforeAll(async () => {
     fixture = await import('./converted-user.fixture.js');
-    ({ router } = await import('../src/endpoints/characters.js'));
-    const express = (await import('express')).default;
-    const app = express();
-    app.use(express.json());
-    app.use((req, res, next) => {
-        req.user = user.user;
-        next();
-    });
-    app.use('/api/characters', router);
-    server = app.listen(0, '127.0.0.1');
-    await new Promise(resolve => server.once('listening', resolve));
-    baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
-
-afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
     user = await fixture.emptyUser('st-query-ranges-test-');
@@ -101,7 +82,7 @@ async function listedSet(params) {
     return rows;
 }
 
-describe('/query filter.ranges', () => {
+describe('query ranges', () => {
     test('lists exactly the entities inside the ranges in every sort', async () => {
         await seed();
         for (const ranges of rangesList()) {
@@ -146,22 +127,8 @@ describe('/query filter.ranges', () => {
         expect(result.total).toBe(want);
     });
 
-    test('validates filter.ranges', async () => {
+    test('an empty range leaves nothing out', async () => {
         await seed();
-        const post = body => fetch(`${baseUrl}/api/characters/query`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-
-        expect((await post({ filter: { ranges: { name: { min: 1 } } } })).status).toBe(400);
-        expect((await post({ filter: { ranges: { chat_size: { min: 'a lot' } } } })).status).toBe(400);
-        expect((await post({ filter: { ranges: [] } })).status).toBe(400);
-
-        const min = median(e => e.chatSize);
-        const ok = await post({ filter: { ranges: { chat_size: { min } }, lists: ['characters', 'histories'] }, sort: { field: 'name', order: 'asc' }, pageSize: 100 });
-        expect(ok.status).toBe(200);
-        const body = await ok.json();
-        const want = ALL.filter(e => inRanges(e, { chat_size: { min } })).length;
-        expect(body.rows).toHaveLength(want);
-
-        const empty = await post({ filter: { ranges: { chat_size: {} }, lists: ['characters', 'histories'] }, sort: { field: 'name', order: 'asc' }, pageSize: 100 });
-        expect((await empty.json()).rows).toHaveLength(ALL.length);
+        expect(await listedSet({ ranges: { chat_size: {} }, sortField: 'name' })).toHaveLength(ALL.length);
     });
 });

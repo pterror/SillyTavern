@@ -1,5 +1,5 @@
-import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from 'bun:test';
-import { EMPTY_NAME_STYLES, NamedThings } from './tag-store-reads.js';
+import { describe, test, expect, beforeAll, beforeEach, afterEach, jest } from 'bun:test';
+import { NamedThings } from './tag-store-reads.js';
 
 jest.setTimeout(60000);
 
@@ -13,30 +13,11 @@ let things;
 let tagNameKey;
 /** @type {typeof import('../src/tag-order.js').tagDerivedColumns} */
 let tagDerivedColumns;
-/** @type {import('node:http').Server} */
-let server;
-let baseUrl;
-
 beforeAll(async () => {
     fixture = await import('./converted-user.fixture.js');
     ({ tagNameKey } = await import('../public/scripts/hash-utils.js'));
     ({ tagDerivedColumns } = await import('../src/tag-order.js'));
-
-    const { router } = await import('../src/endpoints/tags.js');
-    const express = (await import('express')).default;
-    const app = express();
-    app.use(express.json({ limit: '10mb' }));
-    app.use((req, res, next) => {
-        req.user = user.user;
-        next();
-    });
-    app.use('/api/tags', router);
-    server = app.listen(0, '127.0.0.1');
-    await new Promise(resolve => server.once('listening', resolve));
-    baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
-
-afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
     things = new NamedThings();
@@ -54,17 +35,10 @@ afterEach(async () => {
 let model = [];
 
 /**
- * @param {object} body
- * @returns {Promise<{ status: number, body: any }>}
+ * @param {Partial<Parameters<import('../src/library-engine-tags.js').LibraryTags['query']>[0]>} params
+ * @returns {Promise<any>}
  */
-async function query(body) {
-    const response = await fetch(`${baseUrl}/api/tags/query`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-    });
-    return { status: response.status, body: await response.json() };
-}
+const query = params => user.store.lib.tags.query({ sort: 'manual', pageSize: 50, cursor: null, ...params });
 
 /**
  * @param {object} body
@@ -76,8 +50,7 @@ async function queryAll(body) {
     let requests = 0;
     let capped = 0;
     for (;;) {
-        const { status, body: page } = await query({ ...body, cursor });
-        expect(status).toBe(200);
+        const page = await query({ ...body, cursor });
         requests++;
         if (page.more) capped++;
         ids.push(...page.rows.map(t => t.id));
@@ -198,62 +171,14 @@ const FILTERS = [
     { ids: ['t005', 't001', 't040', 't033', 't013'], contains: 'a' },
 ];
 
-describe('POST /api/tags/query', () => {
-    test('returns "unchanged" only for the current page ifHash', async () => {
-        await seed(mixedTags());
-        const ask = { sort: { field: 'alphabetical' }, filter: { used: true }, pageSize: 5 };
-
-        const plain = await query(ask);
-        expect(plain.body).not.toHaveProperty('hash');
-
-        const first = await query({ ...ask, ifHash: '' });
-        expect(first.status).toBe(200);
-        expect(first.body.rows).toEqual(plain.body.rows);
-        expect(first.body.cursor).toBe(plain.body.cursor);
-        expect(typeof first.body.hash).toBe('string');
-
-        expect((await query({ ...ask, ifHash: first.body.hash })).body).toEqual({ unchanged: true, hash: first.body.hash, nameStyles: EMPTY_NAME_STYLES });
-
-        const renamed = first.body.rows[0];
-        await user.store.lib.tags.edit(renamed.id, { folder_type: 'CLOSED', color: '#123456' });
-        const after = await query({ ...ask, ifHash: first.body.hash });
-        expect(after.body.unchanged).toBeUndefined();
-        expect(after.body.hash).not.toBe(first.body.hash);
-        expect(after.body.rows.find(tag => tag.id === renamed.id).folder_type).toBe('CLOSED');
-
-        expect((await query({ ...ask, pageSize: 6, ifHash: after.body.hash })).body.unchanged).toBeUndefined();
-        expect((await query({ ...ask, ifHash: 7 })).status).toBe(400);
-    });
-
-    describe('restCount, indexed path', () => {
-        test('counts the rows after a full page', async () => {
-            await seed(mixedTags());
-            for (const sort of SORTS) {
-                for (const filter of [{}, { folders: true }, { contains: 'a', folders: true }, { used: true }]) {
-                    const want = expected(sort, filter);
-                    if (want.length < 4) continue;
-                    const page = await query({ sort: { field: sort }, filter, pageSize: 3, restCount: true });
-                    expect(page.body.rows.map(t => t.id)).toEqual(want.slice(0, 3));
-                    expect({ sort, filter, rest: page.body.rest }).toEqual({ sort, filter, rest: { count: want.length - 3, more: false } });
-                    const next = await query({ sort: { field: sort }, filter, pageSize: 3, cursor: page.body.cursor });
-                    expect(next.body.rows.map(t => t.id)).toEqual(want.slice(3, 6));
-
-                    const whole = await query({ sort: { field: sort }, filter, pageSize: want.length + 1, restCount: true });
-                    expect(whole.body).not.toHaveProperty('rest');
-                    expect((await query({ sort: { field: sort }, filter, pageSize: 3 })).body).not.toHaveProperty('rest');
-                }
-            }
-            expect((await query({ restCount: 'yes' })).status).toBe(400);
-        });
-    });
-
+describe('tags.query', () => {
     describe('indexed path', () => {
         test('pages every sort and filter in the expected order', async () => {
             await seed(mixedTags());
             for (const sort of SORTS) {
                 for (const filter of FILTERS) {
                     const want = expected(sort, filter);
-                    const got = await queryAll({ sort: { field: sort }, filter, pageSize: 4 });
+                    const got = await queryAll({ sort, ...filter, search: filter.search?.trim(), contains: filter.contains?.trim() || undefined, pageSize: 4 });
                     expect({ sort, filter, ids: got.ids }).toEqual({ sort, filter, ids: want });
                     expect(got.capped).toBe(0);
                 }
@@ -266,7 +191,7 @@ describe('POST /api/tags/query', () => {
             await user.store.lib.tags.delete('t014', null);
             model = model.filter(({ tag }) => tag.id !== 't002' && tag.id !== 't014');
             for (const sort of SORTS) {
-                const got = await queryAll({ sort: { field: sort }, pageSize: 9 });
+                const got = await queryAll({ sort, pageSize: 9 });
                 expect(got.ids).not.toContain('t002');
                 expect(got.ids).not.toContain('t014');
                 expect(got.ids).toEqual(expected(sort, {}));
@@ -279,13 +204,13 @@ describe('POST /api/tags/query', () => {
             await seed(mixedTags());
             const usage = new Map(model.map(({ tag, count }) => [tag.id, count]));
             for (const sort of SORTS) {
-                const plain = await query({ sort: { field: sort }, pageSize: 7 });
-                expect(plain.body).not.toHaveProperty('counts');
-                expect(plain.body).not.toHaveProperty('approximate');
+                const plain = await query({ sort, pageSize: 7 });
+                expect(plain).not.toHaveProperty('counts');
+                expect(plain).not.toHaveProperty('approximate');
 
                 let cursor = null;
                 do {
-                    const { body } = await query({ sort: { field: sort }, pageSize: 7, counts: true, cursor });
+                    const body = await query({ sort, pageSize: 7, counts: true, cursor });
                     const ids = body.rows.map(t => t.id);
                     expect(body.counts).toEqual(Object.fromEntries(ids.map(id => [id, usage.get(id) ?? 0])));
                     expect(body.approximate).toEqual([]);
@@ -303,7 +228,7 @@ describe('POST /api/tags/query', () => {
             let body;
             const deadline = Date.now() + 10_000;
             do {
-                ({ body } = await query({ sort: { field: 'alphabetical' }, counts: true }));
+                body = await query({ sort: 'alphabetical', counts: true });
                 expect(body.approximate.filter(id => id !== 'target')).toEqual([]);
             } while (body.approximate.length > 0 && Date.now() < deadline && await new Promise(resolve => setTimeout(resolve, 20, true)));
             expect(body.rows.map(t => t.id)).toEqual(['other', 'target']);
@@ -324,26 +249,16 @@ describe('POST /api/tags/query', () => {
                 await assign('Bob', 'both');
                 await assign('Stored', 'both');
 
-                const { body } = await query({ sort: { field: 'alphabetical' }, counts: true });
+                const body = await query({ sort: 'alphabetical', counts: true });
                 expect(body.counts).toEqual({ both: 2, buffered: 1, unused: 0 });
                 expect(body.approximate).toEqual([]);
-                const unused = await (await fetch(`${baseUrl}/api/tags/unused-count`, { method: 'POST' })).json();
-                expect(unused.count).toBe(1);
+                expect(await user.store.lib.tags.countUnused()).toBe(1);
             } finally {
                 lib.endBatch();
             }
-            const after = await query({ sort: { field: 'alphabetical' }, counts: true });
-            expect(after.body.counts).toEqual({ both: 2, buffered: 1, unused: 0 });
+            const after = await query({ sort: 'alphabetical', counts: true });
+            expect(after.counts).toEqual({ both: 2, buffered: 1, unused: 0 });
         });
     });
 
-    test('defaults to manual sort and 50 rows, clamped to 500', async () => {
-        const tags = Array.from({ length: 620 }, (_, i) => ({ id: `p${String(i).padStart(4, '0')}`, name: `P ${619 - i}`, sort_order: i % 5 === 0 ? undefined : 1000 - i }));
-        await seed(tags);
-        const first = await query({});
-        expect(first.body.rows.map(t => t.id)).toEqual(expected('manual', {}).slice(0, 50));
-        expect((await query({ pageSize: 100000 })).body.rows).toHaveLength(500);
-        expect((await query({ pageSize: 0 })).body.rows).toHaveLength(50);
-        expect((await query({ pageSize: 'x' })).body.rows).toHaveLength(50);
-    });
 });

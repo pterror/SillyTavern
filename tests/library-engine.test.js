@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { oldStoreOracle } from './util/old-store-oracle.js';
-import { writeHistory } from './converted-user.fixture.js';
 import { LIST_CREATOR_NOTES_CHARS } from '../public/scripts/hash-utils.js';
 import { testTmpdir } from './util/temp-run-root.js';
 import { wellFormed } from '../src/well-formed.js';
@@ -377,19 +376,6 @@ describe('LibraryEngine', () => {
                 const found = await /** @type {any} */ (engFind)(h);
                 expect(found === null ? null : (await library.avatars([found]))[0]).toBe(await /** @type {any} */ (oldFind)(directories, h));
             }
-        }
-    });
-
-    test('query includeHidden counts entities of the listed kinds less the page rows', async () => {
-        await library.tags.create({ id: 't-red', name: 'Red' });
-        for (let i = 0; i < 12; i++) {
-            const { id } = await write(`c${i}.png`, JSON.stringify({ name: `C${i}`, data: { name: `C${i}` } }));
-            if (i % 2) await library.tags.assign(id, 't-red');
-        }
-        for (let i = 0; i < 5; i++) await library.tags.assign(BigInt(await writeHistory(library, { name: `H${i}` })), 't-red');
-        for (const [within, all] of [[{ characters: true, histories: true }, 17], [{ characters: true }, 12], [{ histories: true }, 5]]) {
-            const r = await library.query({ within, tags: { include: ['t-red'] }, limit: 3, includeHidden: true });
-            expect({ hidden: r.hidden, approx: r.approxHidden }).toEqual({ hidden: all - 3, approx: false });
         }
     });
 

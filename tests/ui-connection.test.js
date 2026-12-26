@@ -131,9 +131,9 @@ test('repeated content costs next to nothing with compression, and the connectio
         await page.connect();
         const times = async (/** @type {number} */ count) => {
             const before = line.bytes;
-            for (let i = 0; i < count; i++) user.store.lib.tags.emit('tag-move-failed', notice);
-            const all = page.got.filter(m => m.type === 'tag-move-failed').length + count;
-            expect(await page.gets(() => page.got.filter(m => m.type === 'tag-move-failed').length === all)).toBe(true);
+            for (let i = 0; i < count; i++) user.store.events.emit('greeting-edited', { card: 1n, edit: notice, base_revision: 1, revision: 2 });
+            const all = page.got.filter(m => m.type === 'greeting-edit').length + count;
+            expect(await page.gets(() => page.got.filter(m => m.type === 'greeting-edit').length === all)).toBe(true);
             return line.bytes - before;
         };
         await times(1);

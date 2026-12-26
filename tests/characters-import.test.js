@@ -18,16 +18,15 @@ import { testTmpdir } from './util/temp-run-root.js';
 const originalCwd = process.cwd();
 afterAll(() => process.chdir(originalCwd));
 
-/** @type {import('express').Router} */
-let router;
+/** @type {typeof import('../src/endpoints/characters.js')} */
+let characters;
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
 /** @type {typeof import('../src/character-avatars.js')} */
 let avatars;
 
 async function characterCount() {
-    const res = await fetch(`${baseUrl}/api/characters/query`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ include: ['total'] }) });
-    return (await res.json()).total;
+    return (await user.store.lib.query({ limit: 0, includeRows: false })).total;
 }
 /** @type {import('node:http').Server} */
 let server;
@@ -38,23 +37,20 @@ let directories;
 
 beforeAll(async () => {
 
-    ({ router } = await import('../src/endpoints/characters.js'));
+    characters = await import('../src/endpoints/characters.js');
     avatars = await import('../src/character-avatars.js');
 
     process.chdir(path.resolve(originalCwd, '..'));
 
     const express = (await import('express')).default;
-    const multer = (await import('multer')).default;
     const app = express();
 
-    const uploadsDir = fs.mkdtempSync(path.join(testTmpdir(), 'st-characters-import-test-uploads-'));
-    app.use(multer({ dest: uploadsDir }).single('avatar'));
     app.use(express.json());
     app.use((req, res, next) => {
         req.user = user.user;
         next();
     });
-    app.use('/api/characters', router);
+    app.use('/api/characters', characters.router);
     const { sendPngWithoutText } = await import('../src/png-text-strip.js');
     app.get('/avatar/:avatar', async (req, res) => sendPngWithoutText(req, res, /** @type {string} */ (await avatars.avatarPathOf(user.store.lib, directories, req.params.avatar))));
     server = app.listen(0, '127.0.0.1');
@@ -73,32 +69,28 @@ beforeEach(async () => {
 afterEach(() => user.close());
 
 /**
+ * @typedef {{ name?: string, over?: string, lists?: string[], sourceUrl?: string }} ImportOptions `name`: the file's
  * @param {Buffer | string} file
  * @param {string} type
- * @param {Record<string, string>} [fields] with `name`, the file's name
- * @returns {Promise<{ status: number, data: any, id: string, avatar: string }>} `id` and `avatar`: of the character made or replaced
+ * @param {ImportOptions} [o]
  */
-async function importFile(file, type, { name = `ghost.${type}`, ...fields } = {}) {
-    const form = new FormData();
-    form.append('avatar', new Blob([file]), name);
-    form.append('file_type', type);
-    for (const [key, value] of Object.entries(fields)) form.append(key, value);
-    // A BYAF import saves its chats through this X-ST-Session.
-    const response = await fetch(`${baseUrl}/api/characters/import`, { method: 'POST', headers: { 'X-ST-Session': crypto.randomUUID() }, body: form });
-    const data = await response.json().catch(() => null);
-    return { status: response.status, data, id: data?.character, avatar: data?.card?.avatar };
+async function importFile(file, type, { name = `ghost.${type}`, over, lists, sourceUrl } = {}) {
+    const upload = path.join(fs.mkdtempSync(path.join(testTmpdir(), 'st-characters-import-test-uploads-')), 'upload');
+    fs.writeFileSync(upload, file);
+    // A BYAF import saves its chats through this session.
+    const request = characters.requestOf({ directories, handle: 'u', session: crypto.randomUUID() });
+    return characters.importCard(request, { path: upload, name, over: over === undefined ? null : BigInt(over), lists, sourceUrl });
 }
 
 /**
- * @param {string | Buffer} file
+ * @param {Buffer | string} file
  * @param {string} type
- * @param {Record<string, string>} [fields]
+ * @param {ImportOptions} [o]
  */
-async function imported(file, type, fields) {
-    const result = await importFile(file, type, fields);
-    expect(result.status).toBe(200);
-    expect(result.data.duplicate).toBeUndefined();
-    return result;
+async function imported(file, type, o) {
+    const done = await importFile(file, type, o);
+    if (done === 'gone' || 'duplicateOf' in done) throw new Error(`not imported: ${JSON.stringify(done, (_, value) => (typeof value === 'bigint' ? String(value) : value))}`);
+    return { id: String(done.character), avatar: /** @type {string} */ (done.card.avatar), card: done.card, dropped: done.dropped };
 }
 
 const jsonCard = (overrides = {}) => JSON.stringify({ name: 'Ghost', description: 'A test character', ...overrides });
@@ -116,25 +108,22 @@ const BLANK_PNG = Buffer.from(
     'base64',
 );
 
-describe('POST /api/characters/import', () => {
+describe('importCard', () => {
     test('returns the character and its card', async () => {
-        const { id, data } = await imported(jsonCard(), 'json');
+        const { id, card } = await imported(jsonCard(), 'json');
         expect(id).toMatch(/^\d+$/);
-        expect(data.card).toMatchObject({ id, name: 'Ghost' });
+        expect(card).toMatchObject({ id, name: 'Ghost' });
     });
 
     test('puts the character in the list named', async () => {
-        const { id } = await imported(jsonCard(), 'json', { list: 'personas' });
+        const { id } = await imported(jsonCard(), 'json', { lists: ['personas'] });
         const [listed] = await user.store.lib.entities([BigInt(id)]);
         expect(listsOf(listed)).toEqual(['personas']);
-        expect((await importFile(jsonCard({ name: 'Other' }), 'json', { list: 'nowhere' })).status).toBe(400);
     });
 
     test('skips a second import of identical bytes', async () => {
         const first = await imported(jsonCard(), 'json');
-        const second = await importFile(jsonCard(), 'json');
-        expect(second.status).toBe(200);
-        expect(second.data).toEqual({ duplicate: true, duplicate_of: first.id });
+        expect(await importFile(jsonCard(), 'json')).toEqual({ duplicateOf: BigInt(first.id) });
         expect(await characterCount()).toBe(1);
     });
 
@@ -145,54 +134,36 @@ describe('POST /api/characters/import', () => {
         expect(await characterCount()).toBe(2);
     });
 
-    test('dedupes identical files within a batch import', async () => {
-        const batch = async (/** @type {string} */ step) => expect((await fetch(`${baseUrl}/api/characters/metadata/batch-import/${step}`, { method: 'POST' })).status).toBe(204);
-        await batch('begin');
-        try {
-            const first = await imported(jsonCard(), 'json');
-            expect((await importFile(jsonCard(), 'json')).data.duplicate_of).toBe(first.id);
-        } finally {
-            await batch('end');
-        }
-        expect(await characterCount()).toBe(1);
-    });
-
     test('replaces a character with a card another one has', async () => {
         await imported(jsonCard(), 'json');
         const second = await imported(jsonCard({ name: 'Replace Target' }), 'json');
         const replaced = await imported(jsonCard(), 'json', { over: second.id });
         expect(replaced.id).toBe(second.id);
-        expect(replaced.data.card.name).toBe('Ghost');
+        expect(replaced.card.name).toBe('Ghost');
     });
 
     test('finds duplicates of the card a character was replaced with', async () => {
         const first = await imported(jsonCard({ name: 'Original' }), 'json');
         await imported(jsonCard({ name: 'Replaced' }), 'json', { over: first.id });
-        expect((await importFile(jsonCard({ name: 'Replaced' }), 'json')).data.duplicate_of).toBe(first.id);
+        expect(await importFile(jsonCard({ name: 'Replaced' }), 'json')).toEqual({ duplicateOf: BigInt(first.id) });
     });
 });
 
-describe('POST /api/characters/import - duplicate greetings', () => {
+describe('importCard - duplicate greetings', () => {
     test('keeps the first of each repeated greeting and reports the copies', async () => {
-        const { id, data } = await imported(v2Card({ name: 'Ghost', first_mes: 'Hello there', alternate_greetings: ['Same', 'Same', 'Other', 'Same'] }), 'json');
-        expect(data.dropped_greetings).toEqual(['Same', 'Same']);
-        expect(data.card.data.first_mes).toBe('Hello there');
+        const { id, card, dropped } = await imported(v2Card({ name: 'Ghost', first_mes: 'Hello there', alternate_greetings: ['Same', 'Same', 'Other', 'Same'] }), 'json');
+        expect(dropped).toEqual(['Same', 'Same']);
+        expect(card.data.first_mes).toBe('Hello there');
         expect((await storedCard(id)).data.alternate_greetings).toEqual(['Same', 'Other']);
     });
 
-    test('shortens a long greeting in the report', async () => {
-        const long = 'A long greeting that goes on and on and on, well past the excerpt';
-        const { data } = await imported(v2Card({ name: 'Ghost', first_mes: long, alternate_greetings: [long] }), 'json');
-        expect(data.dropped_greetings).toEqual(['A long greeting that goes on and on and…']);
-    });
-
     test('reports nothing without repeated greetings', async () => {
-        const { data } = await imported(v2Card({ name: 'Ghost', first_mes: 'Hi', alternate_greetings: ['Hey'] }), 'json');
-        expect(data.dropped_greetings).toBeUndefined();
+        const { dropped } = await imported(v2Card({ name: 'Ghost', first_mes: 'Hi', alternate_greetings: ['Hey'] }), 'json');
+        expect(dropped).toEqual([]);
     });
 });
 
-describe('POST /api/characters/import - fav and chat', () => {
+describe('importCard - fav and chat', () => {
     test.each([
         ['v2', JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'Ghost', fav: true, chat: 'some incoming chat pointer', data: { name: 'Ghost', extensions: { fav: true } } })],
         ['v1', jsonCard({ fav: true })],
@@ -218,7 +189,7 @@ async function exportCard(/** @type {string} */ character, /** @type {string} */
     return { response, bytes: Buffer.from(await response.arrayBuffer()) };
 }
 
-describe('POST /api/characters/import - picture', () => {
+describe('importCard - picture', () => {
     test.each(['webp', 'jpeg'])('stores the original %s and serves its image without card metadata', async format => {
         const { image, card } = nativeCard(format);
         const { avatar } = await imported(card, format);
@@ -291,32 +262,29 @@ describe('POST /api/characters/import - picture', () => {
     });
 });
 
-describe('POST /api/characters/import - errors', () => {
+describe('importCard - errors', () => {
     test.each([
         ['naming the file for a PNG without a card', BLANK_PNG, 'png', {}, 'not-a-card.png', 'PNG metadata does not contain any text chunks.'],
-        ['naming the URL and the file for a downloaded upload', BLANK_PNG, 'png', { source_url: 'https://example.com/cards/42' }, 'https://example.com/cards/42 (not-a-card.png)', 'PNG metadata does not contain any text chunks.'],
-        ['naming the file for an unrecognized JSON shape', '{"entries":{}}', 'json', {}, 'not-a-card.png', 'not a recognized character card format'],
-    ])('returns 400 %s', async (_, file, type, fields, source, reason) => {
-        const { status, data } = await importFile(file, type, { name: 'not-a-card.png', ...fields });
-        expect(status).toBe(400);
-        expect(data.error).toBe(`Failed to import "${source}": ${reason}`);
+        ['naming the URL and the file for a downloaded upload', BLANK_PNG, 'png', { sourceUrl: 'https://example.com/cards/42' }, 'https://example.com/cards/42 (not-a-card.png)', 'PNG metadata does not contain any text chunks.'],
+        ['naming the file for an unrecognized JSON shape', '{"entries":{}}', 'json', {}, 'not-a-card.json', 'not a recognized character card format'],
+    ])('refuses, %s', async (_, file, type, fields, source, reason) => {
+        await expect(importFile(file, type, { name: `not-a-card.${type}`, ...fields })).rejects.toThrow(`Failed to import "${source}": ${reason}`);
     });
 });
 
-describe('POST /api/characters/import - empty sanitized name', () => {
+describe('importCard - empty sanitized name', () => {
     const nameless = { description: 'A test character' };
     test.each([
         ['a PNG card named "."', () => writeCard(BLANK_PNG, v2Card({ name: '.', ...nameless })), 'png'],
         ['a JSON card named "."', () => v2Card({ name: '.', ...nameless }), 'json'],
         ['a card without any name field', () => v2Card(nameless), 'json'],
     ])('imports %s', async (_, file, type) => {
-        const { data } = await imported(file(), type);
-        expect(data.error).toBeUndefined();
-        expect(data.card.name).toBe('');
+        const { card } = await imported(file(), type);
+        expect(card.name).toBe('');
     });
 });
 
-describe('POST /api/characters/import - over a character', () => {
+describe('importCard - over a character', () => {
     /** @returns {Promise<Buffer>} a 1 by 1 PNG */
     const tinyPng = (/** @type {number} */ color) => new Jimp({ width: 1, height: 1, color }).getBuffer('image/png');
     const cardWith = (/** @type {string[]} */ greetings) => v2Card({ name: 'Ghost', first_mes: greetings[0] ?? '', alternate_greetings: greetings.slice(1) });
@@ -335,7 +303,7 @@ describe('POST /api/characters/import - over a character', () => {
         const replaced = await imported(cardWith(greetings), 'json', { over: id });
         expect([replaced.id, replaced.avatar]).toEqual([id, avatar]);
         expect(await greetingsStored(id)).toEqual(greetings);
-        expect(replaced.data.card.data.alternate_greetings).toEqual(greetings.slice(1));
+        expect(replaced.card.data.alternate_greetings).toEqual(greetings.slice(1));
         expect(await characterCount()).toBe(1);
     });
 
@@ -355,12 +323,12 @@ describe('POST /api/characters/import - over a character', () => {
     });
 
     test('is refused when the character isn\'t there', async () => {
-        expect((await importFile(cardWith(['a']), 'json', { over: '99999' })).status).toBe(404);
+        expect(await importFile(cardWith(['a']), 'json', { over: '99999' })).toBe('gone');
         expect(await characterCount()).toBe(0);
     });
 });
 
-describe('POST /api/characters/import - a source with no image', () => {
+describe('importCard - a source with no image', () => {
     /**
      * @param {Record<string, string>} entries
      * @returns {Promise<Buffer>}

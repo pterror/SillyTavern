@@ -1,118 +1,76 @@
-import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
-import path from 'node:path';
+import { describe, test, expect, beforeAll, beforeEach, afterEach } from 'bun:test';
 
 /** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').emptyUser>>} */
 let user;
 /** @type {typeof import('./converted-user.fixture.js')} */
 let fixture;
-/** @type {import('node:http').Server} */
-let server;
-let baseUrl;
-
-/** @type {import('../src/users.js').UserDirectoryList} */
-let directories;
-
 beforeAll(async () => {
-
     fixture = await import('./converted-user.fixture.js');
-    const { router: tagsRouter } = await import('../src/endpoints/tags.js');
-
-    const express = (await import('express')).default;
-    const app = express();
-    app.use(express.json());
-    app.use((req, res, next) => {
-        req.user = { directories, profile: { handle: `test-user-${path.basename(directories.root)}` } };
-        next();
-    });
-    app.use('/api/tags', tagsRouter);
-    server = app.listen(0, '127.0.0.1');
-    await new Promise(resolve => server.once('listening', resolve));
-    baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
-
-afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
     user = await fixture.emptyUser('st-tags-by-names-test-');
-    directories = user.directories;
     globalThis.DATA_ROOT = user.dataRoot;
 });
 
 afterEach(() => user.close());
-
-/** @returns {Promise<{ status: number, body: any }>} */
-async function post(urlPath, body) {
-    const response = await fetch(`${baseUrl}${urlPath}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-    });
-    const text = await response.text();
-    let parsed = null;
-    try { parsed = JSON.parse(text); } catch { /* not JSON */ }
-    return { status: response.status, body: parsed };
-}
 
 /**
  * @param {string} id
  * @param {string} name
  */
 async function create(id, name) {
-    expect((await post('/api/tags/create', { tag: { id, name } })).status).toBe(200);
+    expect((await user.store.lib.tags.create({ id, name })).rejected).toEqual([]);
 }
 
-describe('POST /api/tags/by-names', () => {
+describe('tags.findByNames', () => {
     test('finds tags by name ignoring case and accents', async () => {
         await create('a', 'Café');
         await create('b', 'Serious');
 
-        const { status, body } = await post('/api/tags/by-names', { names: ['serious', 'CAFE', 'Nope', 'serious'] });
-        expect(status).toBe(200);
-        expect(body.tags.map(entry => [entry.name, entry.tag?.id ?? null])).toEqual([['serious', 'b'], ['CAFE', 'a'], ['Nope', null]]);
-        expect(body.tags[1].tag).toEqual(expect.objectContaining({ id: 'a', name: 'Café' }));
+        const found = await user.store.lib.tags.findByNames(['serious', 'CAFE', 'Nope', 'serious']);
+        expect(found.map(entry => [entry.name, entry.tag?.id ?? null])).toEqual([['serious', 'b'], ['CAFE', 'a'], ['Nope', null]]);
+        expect(found[1].tag).toEqual(expect.objectContaining({ id: 'a', name: 'Café' }));
     });
 
     test('picks the first created of several same-named tags', async () => {
         await create('first', 'Same');
         await create('second', 'same');
 
-        const { body } = await post('/api/tags/by-names', { names: ['SAME'] });
-        expect(body.tags[0].tag.id).toBe('first');
+        const found = await user.store.lib.tags.findByNames(['SAME']);
+        expect(found[0].tag.id).toBe('first');
     });
 
     test('resolves a deleted tag to its merge target', async () => {
         await create('old', 'Old');
         await create('new', 'New');
         await create('gone', 'Gone');
-        expect((await post('/api/tags/delete', { id: 'old', mergeInto: 'new' })).status).toBe(200);
-        expect((await post('/api/tags/delete', { id: 'gone', mergeInto: null })).status).toBe(200);
+        await user.store.lib.tags.delete('old', 'new');
+        await user.store.lib.tags.delete('gone', null);
 
-        const { body } = await post('/api/tags/by-names', { names: ['Old', 'Gone'] });
-        expect(body.tags[0].tag?.id).toBe('new');
-        expect(body.tags[1].tag).toBeNull();
+        const found = await user.store.lib.tags.findByNames(['Old', 'Gone']);
+        expect(found[0].tag?.id).toBe('new');
+        expect(found[1].tag).toBeNull();
     });
 
     test('prefers a live tag over a deleted tag\'s target', async () => {
         await create('old', 'Old');
         await create('new', 'New');
-        expect((await post('/api/tags/delete', { id: 'old', mergeInto: 'new' })).status).toBe(200);
+        await user.store.lib.tags.delete('old', 'new');
         await create('again', 'old');
 
-        const { body } = await post('/api/tags/by-names', { names: ['Old'] });
-        expect(body.tags[0].tag?.id).toBe('again');
+        const found = await user.store.lib.tags.findByNames(['Old']);
+        expect(found[0].tag?.id).toBe('again');
     });
 
     test('uses the last deleted of several same-named deleted tags', async () => {
         for (const [id, name] of [['a', 'Dup'], ['b', 'dup'], ['x', 'X'], ['y', 'Y']]) await create(id, name);
-        expect((await post('/api/tags/delete', { id: 'a', mergeInto: 'x' })).status).toBe(200);
-        expect((await post('/api/tags/delete', { id: 'b', mergeInto: 'y' })).status).toBe(200);
-        expect((await post('/api/tags/by-names', { names: ['DUP'] })).body.tags[0].tag?.id).toBe('y');
+        await user.store.lib.tags.delete('a', 'x');
+        await user.store.lib.tags.delete('b', 'y');
+        expect((await user.store.lib.tags.findByNames(['DUP']))[0].tag?.id).toBe('y');
 
         await create('c', 'Dup');
-        expect((await post('/api/tags/delete', { id: 'c', mergeInto: null })).status).toBe(200);
-        expect((await post('/api/tags/by-names', { names: ['dup'] })).body.tags[0].tag).toBeNull();
+        await user.store.lib.tags.delete('c', null);
+        expect((await user.store.lib.tags.findByNames(['dup']))[0].tag).toBeNull();
     });
-});
-
-describe('POST /api/tags/create', () => {
 });

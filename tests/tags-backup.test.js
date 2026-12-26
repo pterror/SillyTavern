@@ -1,5 +1,4 @@
-import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from 'bun:test';
-import path from 'node:path';
+import { describe, test, expect, beforeAll, beforeEach, afterEach, jest } from 'bun:test';
 
 import { NamedThings } from './tag-store-reads.js';
 
@@ -9,55 +8,20 @@ let user;
 let things;
 /** @type {typeof import('./converted-user.fixture.js')} */
 let fixture;
-/** @type {import('node:http').Server} */
-let server;
-let baseUrl;
-
-/** @type {import('../src/users.js').UserDirectoryList} */
-let directories;
-
+/** @type {typeof import('../src/tag-ports.js').tagPorts} */
+let tagPorts;
 beforeAll(async () => {
     fixture = await import('./converted-user.fixture.js');
-    const { router: tagsRouter } = await import('../src/endpoints/tags.js');
-    const { router: charactersRouter } = await import('../src/endpoints/characters.js');
-
-    const express = (await import('express')).default;
-    const app = express();
-    app.use(express.json());
-    app.use((req, res, next) => {
-        req.user = { directories, profile: { handle: `test-user-${path.basename(directories.root)}` } };
-        next();
-    });
-    app.use('/api/tags', tagsRouter);
-    app.use('/api/characters', charactersRouter);
-    server = app.listen(0, '127.0.0.1');
-    await new Promise(resolve => server.once('listening', resolve));
-    baseUrl = `http://127.0.0.1:${server.address().port}`;
+    ({ tagPorts } = await import('../src/tag-ports.js'));
 });
-
-afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(async () => {
     things = new NamedThings();
     user = await fixture.emptyUser('st-tags-backup-test-');
-    directories = user.directories;
     globalThis.DATA_ROOT = user.dataRoot;
 });
 
 afterEach(() => user.close());
-
-/** @returns {Promise<{ status: number, body: any }>} */
-async function post(urlPath, body) {
-    const response = await fetch(`${baseUrl}${urlPath}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-    });
-    const text = await response.text();
-    let parsed = null;
-    try { parsed = JSON.parse(text); } catch { /* not JSON */ }
-    return { status: response.status, body: parsed };
-}
 
 /** @param {string} avatar */
 function cardJson(avatar) {
@@ -86,7 +50,10 @@ async function assign(name, tagIds) {
     for (const tagId of tagIds) expect((await user.store.lib.tags.assign(things.id(name), tagId)).result).toBe('ok');
 }
 
-describe('POST /api/tags/backup', () => {
+/** @returns {Promise<any>} */
+const backup = async () => JSON.parse(await tagPorts({ nameStylesOf: () => ({}), sortWritten() {} }).backup(/** @type {any} */ ({ handle: 'u', directories: user.directories })));
+
+describe('tagPorts.backup', () => {
     test('includes every tag and every entity\'s tags', async () => {
         for (const id of ['a', 'b', 'c']) {
             expect((await user.store.lib.tags.create({ id, name: `Tag ${id}` })).rejected).toEqual([]);
@@ -99,8 +66,7 @@ describe('POST /api/tags/backup', () => {
         await assign('Bob.png', ['c']);
         await assign('Trio', ['a']);
 
-        const { status, body } = await post('/api/tags/backup', {});
-        expect(status).toBe(200);
+        const body = await backup();
         expect(body.tags.map(tag => tag.id).sort()).toEqual(['a', 'b', 'c']);
         expect(body.tag_map).toEqual({ 'Alice.png': ['a', 'b'], 'Bob.png': ['c'], [`history-${things.id('Trio')}`]: ['a'] });
     });
@@ -113,8 +79,7 @@ describe('POST /api/tags/backup', () => {
         expect(restored?.undefinedTagIds).toEqual([]);
         await assign('Bob.png', ['t0001']);
 
-        const { status, body } = await post('/api/tags/backup', {});
-        expect(status).toBe(200);
+        const body = await backup();
         expect(body.tag_map['Alice.png']).toEqual(many);
         expect(body.tag_map['Bob.png']).toEqual(['t0001']);
         expect(Object.keys(body.tag_map).sort()).toEqual(['Alice.png', 'Bob.png']);
@@ -132,14 +97,13 @@ describe('POST /api/tags/backup', () => {
         await user.store.lib.tags.delete('x', 'y');
         await user.store.lib.tags.delete('d', null);
 
-        const { body } = await post('/api/tags/backup', {});
+        const body = await backup();
         expect(body.tags.map(tag => tag.id)).toEqual(['y']);
         expect(body.tag_map).toEqual({ 'Alice.png': ['y'], 'Bob.png': ['y'] });
     });
 
     test('returns an empty backup for an empty store', async () => {
-        const { status, body } = await post('/api/tags/backup', {});
-        expect(status).toBe(200);
-        expect(body.tag_map).toEqual({});
+        const body = await backup();
+        expect(body).toEqual({ tags: [], tag_map: {}, tag_uses: {} });
     });
 });

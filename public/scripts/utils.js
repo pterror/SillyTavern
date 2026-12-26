@@ -5,7 +5,6 @@ import { getRequestHeaders } from './request-headers.js';
 import { isMobile } from './RossAscends-mods.js';
 import { debounce_timeout } from './constants.js';
 import { getCurrentLocale } from './i18n.js';
-import { compareIgnoreCaseAndAccents, equalsIgnoreCaseAndAccents } from './util/string-args.js';
 
 
 /**
@@ -29,17 +28,6 @@ export function isValidUrl(value) {
     } catch (_) {
         return false;
     }
-}
-
-/**
- * Determines if a value is unique in an array.
- * @param {any} value Current value.
- * @param {number} index Current index.
- * @param {any} array The array being processed.
- * @returns {boolean} True if the value is unique, false otherwise.
- */
-export function onlyUnique(value, index, array) {
-    return array.indexOf(value) === index;
 }
 
 /**
@@ -148,7 +136,6 @@ export async function parseJsonFile(file) {
  * @returns {number} The hash code.
  */
 export { getStringHash } from './hash-utils.js';
-export { equalsIgnoreCaseAndAccents };
 
 /**
  * Copy text to clipboard. Use navigator.clipboard.writeText if available, otherwise use document.execCommand.
@@ -516,31 +503,6 @@ export function uuidv4() {
     return randomUuid();
 }
 
-/**
- * Flashes the given HTML element via CSS flash animation for a defined period
- * @param {JQuery<HTMLElement>} element - The element to flash
- * @param {number} timespan - A number in milliseconds how the flash should last (default is 2000ms.  Multiples of 1000ms work best, as they end with the flash animation being at 100% opacity)
- */
-export function flashHighlight(element, timespan = 2000) {
-    const flashDuration = 2000; // Duration of a single flash cycle in milliseconds
-
-    element.addClass('flash animated');
-    element.css('--animation-duration', `${flashDuration}ms`);
-
-    // Repeat the flash animation
-    const intervalId = setInterval(() => {
-        element.removeClass('flash animated');
-        void element[0].offsetWidth; // Trigger reflow to restart animation
-        element.addClass('flash animated');
-    }, flashDuration);
-
-    setTimeout(() => {
-        clearInterval(intervalId);
-        element.removeClass('flash animated');
-        element.css('--animation-duration', '');
-    }, timespan);
-}
-
 
 /**
  * Checks if the given control has an animation applied to it
@@ -569,18 +531,6 @@ export function runAfterAnimation(control, callback, timeout = 500) {
     } else {
         callback(control);
     }
-}
-
-/**
- * Performs a case-insensitive and accent-insensitive substring search.
- * This function normalizes the strings to remove diacritical marks and converts them to lowercase to ensure the search is insensitive to case and accents.
- *
- * @param {string} text - The text in which to search for the substring
- * @param {string} searchTerm - The substring to search for in the text
- * @returns {boolean} true if the searchTerm is found within the text, otherwise returns false
- */
-export function includesIgnoreCaseAndAccents(text, searchTerm) {
-    return compareIgnoreCaseAndAccents(text, searchTerm, (a, b) => a?.includes(b) === true);
 }
 
 /**

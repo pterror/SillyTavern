@@ -4,14 +4,12 @@
     user-select: none;
 }
 
-.characters-page-rows.group_overlay_mode_select .bogus_folder_select,
-.characters-page-rows.group_overlay_mode_select .group_select {
+.characters-page-rows.group_overlay_mode_select .bogus_folder_select {
     cursor: auto;
     filter: saturate(0.3);
 }
 
-.characters-page-rows.group_overlay_mode_select .bogus_folder_select:hover,
-.characters-page-rows.group_overlay_mode_select .group_select:hover {
+.characters-page-rows.group_overlay_mode_select .bogus_folder_select:hover {
     background: none;
 }
 

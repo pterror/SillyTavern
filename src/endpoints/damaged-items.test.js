@@ -27,6 +27,7 @@ const { TYPE } = await import('../library-codes.js');
 const { importWorldInfoFromRaw } = await import('./worldinfo.js');
 const { resolveTextCompletionGenerationInput } = await import('../text-completion-generation-input.js');
 const { resolveChatCompletionGenerationInput } = await import('../chat-completion-generation-input.js');
+const { listPage } = await import('../../tests/list-page.fixture.js');
 const { convertedUser, writeLibraryCard, namedChat, replyAsked, treeOf } = await import('../../tests/converted-user.fixture.js');
 
 const user = await convertedUser('st-damaged-items-test-');
@@ -108,7 +109,7 @@ function refused(answer, message) {
 
 const ada = await writeCharacter('Ada.png', 'Ada');
 const bo = await writeCharacter('Bo.png', 'Bo', { description: damageable('bo') });
-const cy = await writeCharacter('Cy.png', 'Cy');
+await writeCharacter('Cy.png', 'Cy');
 await writeCharacter('Eve.png', 'Eve', { first_mes: damageable('eve') });
 const zed = await writeCharacter('Zed.png', damageable('zed'));
 await writeCharacter('Zz.png', `${'x'.repeat(6000)}<zz`);
@@ -117,18 +118,12 @@ for (const mark of ['bo', 'eve', 'zed']) assert.ok(damageText(user, mark) > 0);
 const BO = 'The character "Bo" is damaged and can\'t be read.';
 
 test('character list gives a damaged character in its place among the others', async () => {
-    const query = { page: 1, pageSize: 10, sortField: 'name', sortOrder: 'asc', filter: { lists: ['characters'] } };
-    const listed = await post('characters/query', query);
-    assert.equal(listed.status, 200);
-    const rows = listed.body.rows.map(row => row.item ?? row);
-    assert.equal(listed.body.total, rows.length);
+    const listed = await listPage(store.lib, { pageSize: 10, sort: { field: 'name', order: 'asc' } });
+    const rows = listed.rows.map(row => row.item);
+    assert.equal(listed.total, rows.length);
     const at = rows.findIndex(row => row.damaged);
     assert.deepEqual([rows[at].avatar, rows[at].name, rows[at].id], ['Zed.png', '', zed]);
     assert.deepEqual(rows.slice(at - 1, at + 2).map(row => row.avatar), ['Eve.png', 'Zed.png', 'Zz.png'].slice(0, rows.length - at + 1));
-
-    const { status, body } = await post('characters/batch', { ids: [ada, bo, cy], full: true });
-    assert.equal(status, 200);
-    assert.deepEqual(body.map(c => [c.name, c.damaged ?? false]), [['Ada', false], ['Bo', true], ['Cy', false]]);
 });
 
 test('a card that can\'t be put together is shown as damaged among the others, and named where it is needed', async () => {
@@ -139,10 +134,7 @@ test('a card that can\'t be put together is shown as damaged among the others, a
     try {
         const shown = (/** @type {any[]} */ rows) => rows.map(row => row.item ?? row).map(row => [row.id, row.name, row.damaged ?? false]);
         const wanted = [[ada, 'Ada', false], [ivy, 'Ivy', true]];
-        const listed = await post('characters/query', { filter: { ids: [ada, ivy] }, sort: { field: 'name', order: 'asc' } });
-        assert.deepEqual(shown(listed.body.rows), wanted);
-        assert.deepEqual(shown((await post('characters/batch', { ids: [ada, ivy] })).body), wanted);
-        assert.deepEqual(shown((await post('characters/batch', { ids: [ada, ivy], full: true })).body), wanted);
+        assert.deepEqual(shown(await store.lib.rows([BigInt(ada), ivyId])), wanted);
         assert.deepEqual((await store.lib.cardsWith([adaId, ivyId], ['description'], { shown: true })).map(card => card?.card.data.name ?? null), ['Ada', null]);
         refused(await post('characters/get', { character: ivy }), 'The character "Ivy" is damaged and can\'t be read.');
         for (const resolve of Object.values(inputs)) await assert.rejects(resolve(await asked({ avatar: 'Ivy.png' })), { id: ivyId, name: 'BrokenCard' });
@@ -173,7 +165,7 @@ test('a damaged character goes to the bin, comes back and is erased', async () =
             characters: [fay, gil],
             keepPictures: true,
         });
-    const deleted = { done: true, linked: null };
+    const deleted = { done: true, linked: null, name: null };
     assert.deepEqual(await remove(), deleted);
     assert.deepEqual(await bin(), [
         [fay, 'character', 'Fay'],

@@ -913,13 +913,11 @@ body .panelControlBar {
 
 .bogus_folder_select .avatar,
 .character_select .avatar,
-.group_select .avatar,
 .avatars_inline .avatar {
     flex: none;
 }
 
-.character_select .avatar > img,
-.group_select .avatar > img {
+.character_select .avatar > img {
     display: block;
 }
 
@@ -2201,15 +2199,11 @@ input[type=search]:focus::-webkit-search-cancel-button {
 }
 
 .character_select.is_fav .avatar,
-.group_select.is_fav .avatar,
-.group_member.is_fav .avatar,
 .avatar.is_fav {
     outline: 2px solid var(--golden);
 }
 
-.character_select.is_fav .ch_name,
-.group_select.is_fav .ch_name,
-.group_member.is_fav .ch_name {
+.character_select.is_fav .ch_name {
     color: var(--golden);
 }
 

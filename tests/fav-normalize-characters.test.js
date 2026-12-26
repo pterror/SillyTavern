@@ -3,8 +3,6 @@ import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } fr
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
-import { newSessionKey } from '../src/chat-engine.js';
-import { SESSION_HEADER } from '../src/request-session.js';
 import { testTmpdir } from './util/temp-run-root.js';
 
 const originalCwd = process.cwd();
@@ -190,18 +188,6 @@ describe('character fav writers', () => {
         expect(await storedFav(id)).toEqual(storedFavFor(expected));
     });
 
-    test('POST /create stores the row and fav before an open batch import ends', async () => {
-        expect((await postJson('/api/characters/metadata/batch-import/begin', {})).status).toBe(204);
-        /** @type {string} */
-        let id;
-        try {
-            id = await createCharacter(true);
-            expect(await storedFav(id)).toEqual(storedFavFor(true));
-        } finally {
-            await postJson('/api/characters/metadata/batch-import/end', {});
-        }
-        expect(await storedFav(id)).toEqual(storedFavFor(true));
-    });
 });
 
 describe('stored card', () => {
@@ -225,27 +211,18 @@ describe('stored card', () => {
     });
 });
 
-describe('card-sending routes', () => {
-    test.each(FAV_CASES)('send both fav fields as the column boolean for %s', async (_label, value, expected) => {
+describe('characters sent', () => {
+    test.each(FAV_CASES)('have both fav fields as the column boolean for %s', async (_label, value, expected) => {
         const id = await createCharacter(value);
 
         /** @type {[string, any][]} */
         const sent = [];
 
         for (const filter of [{}, { search: 'zorkmid' }]) {
-            const { rows } = await (await postJson('/api/characters/query', { filter, page: 1, pageSize: 10 })).json();
-            sent.push([`/query ${JSON.stringify(filter)}`, rows.find(r => r.item.id === id)?.item]);
+            const { rows } = await user.store.lib.query({ ...filter, limit: 10 });
+            sent.push([`row ${JSON.stringify(filter)}`, rows.find(r => r.id === id)?.item]);
         }
-        sent.push(['/batch', (await (await postJson('/api/characters/batch', { ids: [id] })).json())[0].item]);
-        sent.push(['/batch full', (await (await postJson('/api/characters/batch', { ids: [id], full: true })).json())[0]]);
         sent.push(['/get', await (await postJson('/api/characters/get', { character: id })).json()]);
-
-        const formData = new FormData();
-        formData.append('avatar', new Blob([JSON.stringify({ name: 'Zorkmid', description: 'reimported' })], { type: 'application/json' }), 'zorkmid.json');
-        formData.append('file_type', 'json');
-        formData.append('over', id);
-        const imported = await (await fetch(`${baseUrl}/api/characters/import`, { method: 'POST', headers: { [SESSION_HEADER]: newSessionKey() }, body: formData })).json();
-        sent.push(['/import', imported.card]);
 
         expect(sent.map(([route, record]) => [route, record?.fav, record?.data?.extensions?.fav]))
             .toEqual(sent.map(([route]) => [route, expected, expected]));

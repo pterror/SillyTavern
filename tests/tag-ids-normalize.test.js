@@ -1,35 +1,8 @@
 /* global BigInt */
-import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, mock } from 'bun:test';
+import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { installBrowserStorage } from './util/browser-storage.js';
 import { testTmpdir } from './util/temp-run-root.js';
-
-const USER_HANDLE = 'tag-ids-normalize-test-user';
-
-/** @type {Map<string, Map<string, any>>} */
-const localforageStores = new Map();
-
-mock.module('../public/lib.js', () => ({
-    localforage: {
-        createInstance: ({ name }) => {
-            let records = localforageStores.get(name);
-            if (!records) {
-                records = new Map();
-                localforageStores.set(name, records);
-            }
-            return {
-                getItem: async key => (records.has(key) ? structuredClone(records.get(key)) : null),
-                setItem: async (key, value) => { records.set(key, structuredClone(value)); return value; },
-                removeItem: async key => { records.delete(key); },
-                clear: async () => { records.clear(); },
-            };
-        },
-    },
-}));
-mock.module('../public/scripts/user.js', () => ({
-    getCurrentUserHandle: () => USER_HANDLE,
-}));
 
 const HIGH_BMP = 'tag\uE000';
 const ASTRAL = 'tag\u{10000}';
@@ -39,8 +12,6 @@ const JS_SORTED = [ASTRAL, HIGH_BMP];
 let user;
 /** @type {typeof import('./converted-user.fixture.js')} */
 let fixture;
-/** @type {typeof import('../public/scripts/character-cache.js')} */
-let characterCache;
 /** @type {import('node:http').Server} */
 let server;
 let baseUrl;
@@ -52,7 +23,6 @@ let directories;
 beforeAll(async () => {
 
     fixture = await import('./converted-user.fixture.js');
-    characterCache = await import('../public/scripts/character-cache.js');
     const { router: charactersRouter } = await import('../src/endpoints/characters.js');
 
     process.chdir(path.resolve(originalCwd, '..'));
@@ -81,7 +51,6 @@ beforeEach(async () => {
     user = await fixture.emptyUser('st-tag-ids-normalize-test-');
     directories = user.directories;
     globalThis.DATA_ROOT = user.dataRoot;
-    for (const records of localforageStores.values()) records.clear();
 });
 
 afterEach(() => user.close());
@@ -121,9 +90,6 @@ describe('list row tag_ids', () => {
         const bob = await writeBob();
         await assignTags(bob, ['tb', 'ta', 'tc']);
         expect((await readListRow(bob)).tag_ids).toEqual(['ta', 'tb', 'tc']);
-
-        const [sent] = await postJson('/api/characters/batch', { ids: [String(bob)] });
-        expect(sent.item.tag_ids).toEqual(['ta', 'tb', 'tc']);
     });
 
     test('sorts the tags of a batch-imported character', async () => {
@@ -146,8 +112,8 @@ describe('list row tag_ids', () => {
     });
 });
 
-describe('routes sending tag_ids', () => {
-    test('sorts tag_ids from /batch and /get', async () => {
+describe('a whole character', () => {
+    test('sorts tag_ids from /get', async () => {
         const created = await fetch(`${baseUrl}/api/characters/create`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -156,38 +122,7 @@ describe('routes sending tag_ids', () => {
         const { character } = await created.json();
         await assignTags(BigInt(character), [HIGH_BMP, ASTRAL]);
 
-        const [full] = await postJson('/api/characters/batch', { ids: [character], full: true });
-        expect(full.tag_ids).toEqual(JS_SORTED);
         const got = await postJson('/api/characters/get', { character });
         expect(got.tag_ids).toEqual(JS_SORTED);
-    });
-});
-
-describe('client row cache tag_ids', () => {
-    /** @type {() => void} */
-    let restore;
-    beforeAll(() => {
-        restore = installBrowserStorage({ quota: 1e9 });
-    });
-    afterAll(() => restore());
-
-    test('stores a sorted copy from keepRows() without mutating the input row', async () => {
-        const bob = { avatar: 'Bob.png', name: 'Bob', tag_ids: ['tb', 'ta'] };
-        const ann = { avatar: 'Ann.png', name: 'Ann' };
-        const g1 = { id: 'g1', name: 'G1', members: [], tag_ids: [HIGH_BMP, ASTRAL] };
-        const keys = {
-            bob: characterCache.characterRowKey({ id: 'Bob.png', version: 1, tagIdsHash: 0 }),
-            ann: characterCache.characterRowKey({ id: 'Ann.png', version: 2, tagIdsHash: 0 }),
-            g1: characterCache.groupRowKey({ id: 'g1', favHash: 0, tagIdsHash: 0, contentHash: 0 }),
-        };
-        await characterCache.keepRows([{ key: keys.bob, row: bob }, { key: keys.ann, row: ann }, { key: keys.g1, row: g1 }]);
-
-        expect(bob.tag_ids).toEqual(['tb', 'ta']);
-        expect('tag_ids' in ann).toBe(false);
-        expect(g1.tag_ids).toEqual([HIGH_BMP, ASTRAL]);
-        const kept = await characterCache.readRows(Object.values(keys));
-        expect(kept.get(keys.bob).tag_ids).toEqual(['ta', 'tb']);
-        expect(kept.get(keys.ann).tag_ids).toEqual([]);
-        expect(kept.get(keys.g1).tag_ids).toEqual(JS_SORTED);
     });
 });

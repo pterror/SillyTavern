@@ -9,13 +9,13 @@ const interactableSelectors = [
     '.drawer-icon',
     '.inline-drawer-icon',
     '.paginationjs-pages li a',
-    '.group_select, .character_select, .bogus_folder_select',
+    '.character_select, .bogus_folder_select',
     '.tag .tag_remove',
     '.select2_choice_clickable+span.select2-container .select2-selection__choice__display',
     '.avatar_load_preview',
 ];
 
-export const INTERACTABLE_CONTROL_CLASS = 'interactable';
+const INTERACTABLE_CONTROL_CLASS = 'interactable';
 const CUSTOM_INTERACTABLE_CONTROL_CLASS = 'custom_interactable';
 
 const NOT_FOCUSABLE_CONTROL_CLASS = 'not_focusable';

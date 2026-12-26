@@ -49,13 +49,6 @@ export function openCharacterBook(thing) {
 }
 
 /**
- * @param {File} file
- */
-export function importWorld(file) {
-    page()?.importWorld(file);
-}
-
-/**
  * @param {Record<string, any>} settings `world_info_settings` from the settings response.
  */
 export function takeCharLore(settings) {
