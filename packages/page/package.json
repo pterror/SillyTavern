@@ -24,6 +24,7 @@
         "./editor-layer": "./src/editor-layer.tsx",
         "./expanded-text": "./src/expanded-text.tsx",
         "./focus-actions": "./src/focus-actions.ts",
+        "./held-edit": "./src/held-edit.ts",
         "./level": "./src/level.tsx",
         "./name-styles": "./src/name-styles.ts",
         "./macro-preview": "./src/macro-preview.tsx",

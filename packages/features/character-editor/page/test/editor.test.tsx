@@ -198,6 +198,21 @@ test('the field tabs open on the stored tab, and what is typed in a field is wri
     );
 });
 
+test('the tab of a field is dimmed while the field is empty', () => {
+    const { host, setCardView } = mount({ ...CARD, text: { ...CARD.text, scenario: 'A dock.' } });
+    const dimmed = () =>
+        byRole(host, 'tab')
+            .filter((tab) => tab.querySelector('[data-empty]') !== null)
+            .map(nameOf);
+    expect(dimmed()).toContain('Description');
+    expect(dimmed()).not.toContain('Scenario');
+    expect(dimmed()).not.toContain('Greetings');
+    setCardView({ card: { ...CARD, text: { ...CARD.text, description: 'A' } } });
+    flush();
+    expect(dimmed()).not.toContain('Description');
+    expect(dimmed()).toContain('Scenario');
+});
+
 test('a field keeps its editor, and what is typed in it, when its token count first shows', async () => {
     const { host, setCardView, setCounted, answerCounts } = mount();
     const field = (await vi.waitFor(() => theOne(host, 'textbox', 'Description'))) as HTMLTextAreaElement;

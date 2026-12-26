@@ -221,6 +221,7 @@ function TabLabel(props: { id: string; tab: TabItem; iconsOnly: boolean }): JSX.
             data-part="tab-label"
             data-item={props.id}
             data-tentative={props.tab.tentative === true ? '' : undefined}
+            data-empty={props.tab.empty === true ? '' : undefined}
             data-pinned={props.tab.pinned === true ? '' : undefined}
         >
             <Show

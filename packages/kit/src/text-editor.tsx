@@ -5,6 +5,7 @@ import { text } from '@st/protocol/text';
 import type { Text } from '@st/protocol/text';
 import { drafted } from './change.ts';
 import { Standalone, useControl } from './field.tsx';
+import { focusesBy } from './focus.ts';
 import { useSyntaxes } from './syntax.ts';
 import type { Syntax } from './syntax.ts';
 import { TextView, useTextString } from './text.tsx';
@@ -43,13 +44,16 @@ export function TextEditor(props: TextEditorProps): JSX.Element {
             support()?.validate?.(draft()) ??
             null,
     );
+    let field: HTMLSpanElement | undefined;
+    focusesBy(props.focus, () => field?.querySelector<HTMLElement>('[role=textbox], textarea')?.focus());
     const commit = () => {
+        if (props.onType !== undefined) return;
         if (invalid() !== null) return;
         own.send(draft(), props.onChange);
     };
     return (
         <Standalone state={control} kit="text-editor">
-            <span data-syntax={props.syntax ?? 'plain'}>
+            <span data-syntax={props.syntax ?? 'plain'} ref={(element) => (field = element)}>
                 <RichTextField
                     {...{
                         multiline: true,
@@ -82,6 +86,7 @@ export function TextEditor(props: TextEditorProps): JSX.Element {
                         },
                         onValueChange: (next: string) => {
                             own.set(next);
+                            props.onType?.(next);
                         },
                         onCommit: commit,
                     }}

@@ -1,3 +1,4 @@
+import { Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Spinbutton } from '@pterror/interact-solid/2/spinbutton';
 import { held } from './change.ts';
@@ -9,9 +10,14 @@ import type { NumberFieldProps } from './api.ts';
 /** A number, bounded where `min` and `max` are given, moved by `step`; written and read in the locale's digits. */
 export function NumberField(props: NumberFieldProps): JSX.Element {
     const control = useControl(props);
+    const entry = () => <NumberEntry {...props} control={control} />;
     return (
         <Standalone state={control} kit="number-field" onConfirm={props.onConfirm}>
-            <NumberEntry {...props} control={control} />
+            <Show when={props.fits} fallback={entry()}>
+                <span data-part="fits" style={{ '--st-digits': String(props.max ?? 0).length }}>
+                    {entry()}
+                </span>
+            </Show>
         </Standalone>
     );
 }
