@@ -439,8 +439,13 @@ export function createListModel(options: {
             leaving('top', sent);
             return ((await done(sent)) as Revealed).page !== null;
         },
-        /** The folders filtered by, whose tags what is imported from this list gets. */
-        folderTags: () => (state()?.filters.tags.include ?? []).filter(isFolder),
+        /** The folder shown and those filtered by, whose tags what is imported from this list gets. */
+        folderTags: () => {
+            const { tags, folderCase = 'none' } = state()?.filters ?? {};
+            return [
+                ...new Set([...(folderCase === 'none' ? [] : [folderCase]), ...(tags?.include ?? []).filter(isFolder)]),
+            ];
+        },
         selection: {
             view: selection,
             mode: (selecting: boolean) => void act({ what: 'selecting', selecting }),

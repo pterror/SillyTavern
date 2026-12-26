@@ -1,5 +1,5 @@
 import type { TagChip as FolderChip } from '@st/page/tags';
-import type { Condition, Filters } from '../protocol.ts';
+import type { Filters } from '../protocol.ts';
 
 export type { Bound, Condition } from '../protocol.ts';
 export type FilterView = Filters;

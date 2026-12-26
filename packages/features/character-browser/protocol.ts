@@ -525,9 +525,10 @@ export type Ran = { asksSwap: string | null; gone: number; tags: ListTag[] };
 export type Picture = { url: string | null; still?: string | undefined };
 
 export type ListTag = { id: string; name: string; thing: string };
+export type RowTag = ListTag & { folder: boolean };
 // `rank`: its place in the order of tags, among those sent with it.
 // `hidden`: rows leave it out.
-export type RankedTag = ListTag & { folder: boolean; hidden: boolean; rank: number };
+export type RankedTag = RowTag & { hidden: boolean; rank: number };
 
 export type StateView = {
     state: ListState;
@@ -551,7 +552,7 @@ export type CharacterRow = {
     description: string;
     creator: string;
     version: string;
-    // Ids; those that `ListView.tags` lacks aren't shown.
+    // Those shown, in the order of tags, by `thing`, which is much shorter than their ids.
     tags: string[];
 };
 // `count`: with '~' before it if there may be more.
@@ -568,7 +569,7 @@ export type ListView = {
     folders: FolderRow[];
     rows: CharacterRow[];
     // Those shown on the rows.
-    tags: Record<string, RankedTag>;
+    tags: RowTag[];
     auxiliary: 'creator' | 'version';
     // What is listed, for `characterList.read`, and those of these rows not seen in it yet (`rowId`).
     key: string;

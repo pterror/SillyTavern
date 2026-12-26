@@ -38,6 +38,7 @@ import type {
     Query,
     Ran,
     RankedTag,
+    RowTag,
     Revealed,
     SavedAs,
     SavedView,
@@ -133,9 +134,13 @@ const CLOSED: Opened = { tags: TAG_BAR_PAGE, saved: null };
 const SEEN_MAX = 5000;
 const GONE_VIEW = 'That view is gone.';
 
+// Views type a kept entity as what the page reads of it.
 const rowOf = (row: CharacterRow): CharacterRow =>
-    // Views type a kept entity as what the page reads of it.
     kept(`listCharacter:${row.id}`, contextKey(row), () => row) as unknown as CharacterRow;
+const rowTagOf = ({ id, name, thing, folder }: RankedTag): RowTag => {
+    const tag = { id, name, thing, folder };
+    return kept(`listTag:${thing}`, contextKey(tag), () => tag) as unknown as RowTag;
+};
 
 const thingsOf = (tags: readonly { thing: string }[]) => tags.map((tag) => tag.thing);
 const rowsOf = ({ folders, rows }: Listed) => [
@@ -259,6 +264,20 @@ export function characterBrowserFeature(ports: Ports) {
         return rows.length === 0 && page > last ? at(last) : asked;
     };
 
+    /** Rows as they are sent, and the tags on them. */
+    const tagged = async (user: User, rows: CharacterRow[], order: string) => {
+        const now = await ports.tags.now(user, [...new Set(rows.flatMap((row) => row.tags))], order);
+        const shown = new Map<string, RankedTag>();
+        const withTags = rows.map((row) => {
+            const tags = [...new Set(row.tags.flatMap((id) => now.get(id) ?? []))]
+                .filter((tag) => !tag.hidden)
+                .toSorted((a, b) => a.rank - b.rank);
+            for (const tag of tags) shown.set(tag.id, tag);
+            return rowOf({ ...row, tags: tags.map(({ thing }) => thing) });
+        });
+        return { rows: withTags, tags: [...shown.values()] };
+    };
+
     const readRows = async (context: ViewContext): Promise<ListView> => {
         const { user } = context;
         const { state, order } = await read(context);
@@ -266,13 +285,12 @@ export function characterBrowserFeature(ports: Ports) {
         const { page, listed } = await readPage(user, state, query);
         const { folders, rows, total, approximate, folder } = listed;
         const key = listKey(query);
-        const [auxiliary, now, unread] = await Promise.all([
+        const [auxiliary, shown, unread] = await Promise.all([
             ports.auxiliary(context),
-            ports.tags.now(user, [...new Set(rows.flatMap((row) => row.tags))], order),
+            tagged(user, rows, order),
             ports.seen.unread(user, key, rowsOf(listed)),
         ]);
-        const tags = [...now].flatMap(([id, tag]): [string, RankedTag][] => (tag?.hidden === false ? [[id, tag]] : []));
-        const things = thingsOf([...folders, ...tags.map(([, tag]) => tag), ...(folder ? [folder] : [])]);
+        const things = thingsOf([...folders, ...shown.tags, ...(folder ? [folder] : [])]);
         return {
             page,
             size: state.size,
@@ -280,8 +298,8 @@ export function characterBrowserFeature(ports: Ports) {
             approximate,
             folder,
             folders,
-            rows: rows.map(rowOf),
-            tags: Object.fromEntries(tags),
+            rows: shown.rows,
+            tags: shown.tags.map(rowTagOf),
             auxiliary,
             key,
             unread,
@@ -312,13 +330,15 @@ export function characterBrowserFeature(ports: Ports) {
     };
 
     const readFavorites = async (context: ViewContext): Promise<FavoritesView> => {
-        const { filters } = (await read(context)).state;
+        const { state, order } = await read(context);
+        const { filters } = state;
         const search = searchOf(filters);
         const query: Query = {
             filter: { ...(search === '' ? {} : { search }), fav: true },
             sort: keptOrder(filters.sort),
         };
-        return { rows: (await ports.list(context.user, query, { offset: 0, limit: FAVORITES_MAX })).rows.map(rowOf) };
+        const { rows } = await ports.list(context.user, query, { offset: 0, limit: FAVORITES_MAX });
+        return { rows: (await tagged(context.user, rows, order)).rows };
     };
 
     const readSaved = async (context: ViewContext): Promise<SavedView> => {

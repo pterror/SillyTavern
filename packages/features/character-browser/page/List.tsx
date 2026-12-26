@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, createUniqueId, flush, onCleanup } from 'solid-js';
+import { For, Show, createEffect, createSignal, createUniqueId, flush, onCleanup, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { AppClient } from '@st/page/app';
 import type { Anchor } from '@st/page/command-surfaces';
@@ -24,6 +24,7 @@ import { chipOf, imageOf } from './rows.ts';
 import { SavedViews } from './SavedViews.tsx';
 import { Search, SortPicker } from './Search.tsx';
 import { TagFilters } from './TagFilters.tsx';
+import { createSlices } from './slices.ts';
 import { createUnread } from './unread.ts';
 
 const FLASH_MS = 5000;
@@ -137,24 +138,40 @@ export function CharacterList(props: { ports: ListPorts }) {
         };
     });
     let shownPage: string | null = null;
+    const pageOf = () => {
+        const view = model.list();
+        return view && model.state() ? `${view.size} ${view.page} ${view.key}` : '';
+    };
+    const drawing = createSlices({
+        rows: () => browser.view().rows,
+        page: pageOf,
+        atOnce() {
+            if (shownPage === null) {
+                const { place: stored = null, size = 0 } = untrack(model.state) ?? {};
+                return stored === null || size === 0 ? 0 : stored.position % size;
+            }
+            const isFromTop = next === null || (next.to === 'keep' ? next.top === 0 : next.to !== 'previous');
+            return isFromTop ? 0 : Infinity;
+        },
+    });
     createEffect(
         () => {
             const view = model.list();
             const list = scroller();
             if (!view || !list || !model.state()) return null;
-            const rows = browser.view().rows.map(({ id }) => id);
+            const rows = drawing.rows().map(({ id }) => id);
             return {
                 list,
                 rows,
                 visit: `${view.page} ${view.key}`,
-                page: `${view.size} ${view.page} ${view.key}`,
-                unread: view.unread,
+                page: pageOf(),
+                unread: drawing.isWhole() ? view.unread : null,
             };
         },
         (drawn) => {
             if (!drawn || !place) return;
             const { list, visit, page } = drawn;
-            unread?.draw(visit, drawn.unread);
+            if (drawn.unread) unread?.draw(visit, drawn.unread);
             const isFirst = shownPage === null;
             const isOther = shownPage !== page;
             shownPage = page;
@@ -175,7 +192,7 @@ export function CharacterList(props: { ports: ListPorts }) {
         props.ports.attach({
             async reveal(character) {
                 if (!(await model.reveal(rowId('character', character)))) return false;
-                flush();
+                drawing.finish();
                 const list = scroller();
                 const row = list?.querySelector<HTMLElement>(`.character_select[data-avatar="${character}"]`);
                 if (!list || !row) return false;
@@ -462,7 +479,7 @@ export function CharacterList(props: { ports: ListPorts }) {
                 aria-busy={browser.busy() ? 'true' : 'false'}
                 ref={setScroller}
             >
-                <BrowserRows browser={browser} actions={rowActions} />
+                <BrowserRows rows={drawing.rows()} busy={browser.busy()} actions={rowActions} />
             </div>
             <Show when={tagging()}>
                 {(view) => (

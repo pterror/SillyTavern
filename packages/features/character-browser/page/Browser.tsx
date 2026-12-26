@@ -8,12 +8,12 @@ import type { Browser, PagePorts, Row } from './types.ts';
 import { elementId } from './controls.ts';
 import type { RowActions } from './Actions.tsx';
 
-export function BrowserRows(props: { browser: Browser; actions: RowActions }) {
+export function BrowserRows(props: { rows: readonly Row[]; busy: boolean; actions: RowActions }) {
     const { t } = useUi();
     return (
         <>
-            <For each={props.browser.view().rows}>{(row) => <BrowserRow row={row} actions={props.actions} />}</For>
-            <Show when={props.browser.view().rows.length === 0 && !props.browser.busy()}>
+            <For each={props.rows}>{(row) => <BrowserRow row={row} actions={props.actions} />}</For>
+            <Show when={props.rows.length === 0 && !props.busy}>
                 <div class="text_block empty_block">
                     <i class="fa-solid fa-dragon fa-4x" aria-hidden="true" />
                     <h1>{t('Here be dragons')}</h1>

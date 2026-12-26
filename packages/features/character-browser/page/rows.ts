@@ -1,7 +1,7 @@
 import { createMemo, mapArray } from 'solid-js';
 import type { TagChip } from '@st/page/tags';
 import { rowId } from '../protocol.ts';
-import type { CharacterRow, Filters, FolderRow, ListTag, ListView, Picture, RankedTag } from '../protocol.ts';
+import type { CharacterRow, Filters, FolderRow, ListTag, ListView, Picture, RowTag } from '../protocol.ts';
 import type { Row } from './types.ts';
 
 const NO_PICTURE = 'img/ai4.png';
@@ -36,18 +36,16 @@ export function createRows(options: {
         const { include = [], exclude = [] } = filters()?.tags ?? {};
         return new Set([...include, ...exclude]);
     });
-    const tagsOf = (row: CharacterRow): TagChip[] => {
-        const tags = view()?.tags ?? {};
-        return row.tags
-            .flatMap((id): RankedTag[] => (tags[id] ? [tags[id]] : []))
-            .toSorted((a, b) => a.rank - b.rank)
+    const shownTags = createMemo(() => new Map((view()?.tags ?? []).map((tag): [string, RowTag] => [tag.thing, tag])));
+    const tagsOf = (row: CharacterRow): TagChip[] =>
+        row.tags
+            .flatMap((thing) => shownTags().get(thing) ?? [])
             .map((tag) => ({
                 ...chipOf(tag),
                 get mandatory() {
                     return tag.folder || inFilters().has(tag.id);
                 },
             }));
-    };
     const character = (row: CharacterRow, index: () => number): Row => {
         const tags = createMemo(() => tagsOf(row));
         return {

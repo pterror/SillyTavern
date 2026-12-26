@@ -63,7 +63,7 @@ function mount() {
             <UiProvider value={ui}>
                 <FolderLocation browser={browser} ports={pages} actions={rowActions} list={() => host} />
                 <BrowserPagination browser={browser} ports={pages} idPrefix="list" />
-                <BrowserRows browser={browser} actions={rowActions} />
+                <BrowserRows rows={browser.view().rows} busy={browser.busy()} actions={rowActions} />
             </UiProvider>
         ),
         host,
