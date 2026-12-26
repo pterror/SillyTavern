@@ -25,6 +25,14 @@ Fixing something on an old page that step 4 replaces is not a task.
 - `prompt-model.md`, `worldbuilding.md` and the tests in line with `data.md`.
 - **Open:** when damage can't be repaired, does the whole app stop, or only what uses the damaged part?
 
+## Lost in the migration
+
+The user, December 26: "we shouldnt lose functionality from a migration but not urgent".
+
+- Chat page: enlarging a character's picture by clicking it; a sound on new messages; continuing by sending an empty message; expanding reasoning by default; token probabilities. Compare the old chat with the new page for more.
+- Settings that still apply but have no place: the default author's note, private notes on characters, CFG (global and per character). Only in the old drawers so far: "Sampler Select" and the list of setting statements. The user uses none of these.
+- Personas locked to a chat before `1bc857405` (December 14) don't apply. The raw `persona` value is still in the store. Open: does the user want the locks back?
+
 ## Any time
 
 - Six `instruct/*` sequences had Alpaca-style values with a Gemma model on December 21: find out what set them, if the user did not.
@@ -34,3 +42,7 @@ Fixing something on an old page that step 4 replaces is not a task.
   What was wrong with the proposals, in the user's words: "why the hell do we not manage ollama. why hide the mechanisms and have them play roulette on whether ollama or llama.cpp or vllm etc is running it".
 - Marking the words in a message that brought up a lorebook entry: the old chat did it, the new one only lists the entries.
 - Renaming a view in a world of 3,000 entries takes over 5 seconds (`WorldbuildingLongWorlds`, "fills the pane…").
+- Variables for cards (`{{getvar}}`, `{{setvar}}`): removed December 1. The user on November 30: ideally "state on the 'virtual' root node that all the first messages attach to"; global ones "probably don't support for now pending design". Needs cards to read and set what a state holds, as trackers do.
+- `/api/tab/used` is posted on input, every 3 seconds at most, only so that a new browser tab starts with the settings of the last used one. The server can tell from the socket.
+- New-tab page: recent history first, one character search, no list of pages or shortcuts (Claude's proposal, not answered). The settings pages for Characters, Personas and Backgrounds move onto the real pages.
+- One-off cleanup of the store: raw values of old chats that nothing reads (`variables`, `persona` after the locks are settled) and blank notes.
