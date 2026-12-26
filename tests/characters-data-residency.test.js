@@ -57,6 +57,21 @@ async function exported(character, format) {
     return Buffer.from(await response.arrayBuffer());
 }
 
+test('an export in any format has the linked lorebook; the card that is written back does not', async () => {
+    const { id } = await user.store.lib.writeCard({ avatar: 'Bo.png' }, JSON.stringify({
+        spec: 'chara_card_v2', spec_version: '2.0', name: 'Bo',
+        data: { name: 'Bo', description: 'A pilot.', tags: [], extensions: { talkativeness: 0.7, fav: false }, character_book: { name: 'Fens', entries: [{ keys: ['fen'], content: 'Wet.', enabled: true, insertion_order: 7, extensions: {} }], extensions: {} } },
+    }));
+    fs.writeFileSync(fileOf('Bo.png'), image.bytes);
+    const json = JSON.parse(String(await exported(String(id), 'json'))).data;
+    expect([json.character_book.name, json.character_book.entries.map(({ keys, content }) => [keys, content])]).toEqual(['Fens', [[['fen'], 'Wet.']]]);
+    for (const format of ['png', 'webp', 'jpeg']) expect([format, JSON.parse(cardParser.read(await exported(String(id), format))).data]).toEqual([format, json]);
+
+    const { readCardContent } = await import('../src/endpoints/characters.js');
+    delete json.character_book;
+    expect(JSON.parse(await readCardContent(user.directories, id)).data).toEqual(json);
+});
+
 describe('edits of the card', () => {
     test('are in the store and leave the picture\'s file alone', async () => {
         const { character, avatar } = await makeAlice();
