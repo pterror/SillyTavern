@@ -24,6 +24,7 @@
         "@st/swipes": "workspace:*",
         "@st/tabs": "workspace:*",
         "@st/tags": "workspace:*",
+        "@st/texts": "workspace:*",
         "@st/usage-stats": "workspace:*",
         "@st/worldbuilding": "workspace:*",
         "solid-js": "2.0.0"

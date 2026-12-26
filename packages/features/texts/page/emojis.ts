@@ -1,5 +1,5 @@
-/** Emoji shortcode name (without colons) to its rendering: a character, or an `<img>` tag for `octocat`. */
-export const EMOJIS = Object.freeze({
+/** Emoji by shortcode name, without its colons. */
+export const EMOJIS: Readonly<Record<string, string>> = {
     '100': '💯',
     '1234': '🔢',
     '+1': '👍',
@@ -1173,5 +1173,4 @@ export const EMOJIS = Object.freeze({
     zap: '⚡️',
     zipper_mouth_face: '🤐',
     zzz: '💤',
-    octocat: '<img alt=":octocat:" height="20" width="20" align="absmiddle" src="https://assets-cdn.github.com/images/icons/emoji/octocat.png">',
-});
+};
