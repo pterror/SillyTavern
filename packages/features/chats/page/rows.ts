@@ -37,11 +37,12 @@ const indexOf = (messages: readonly Message[], id: string): number =>
 
 /**
  * Where a reply goes in the line: the number of messages shown above it. null: not in what is shown, which the tab may
- * have left since the reply was told of.
+ * have left since the reply was told of. One in place of an earlier message that another tab asked for isn't in it
+ * either: only that tab's line ends there then, and this one keeps what follows the message.
  */
 export const placeOf = (
     { at, messages }: Pick<Shown, 'at' | 'messages'>,
-    { after, into, type }: RunningReply,
+    { after, into, type, here }: RunningReply,
 ): number | null => {
     const stored = into === null ? -1 : indexOf(messages, into);
     if (stored !== -1) return stored;
@@ -50,7 +51,7 @@ export const placeOf = (
     if (after === null) return at === null ? Math.max(0, end) : null;
     const index = indexOf(messages, after);
     if (index === -1) return null;
-    if (replaces) return index;
+    if (replaces) return here || index === messages.length - 1 ? index : null;
     return index + 1 === messages.length ? end : null;
 };
 

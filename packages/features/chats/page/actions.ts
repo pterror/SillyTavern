@@ -54,8 +54,11 @@ const reached = (message: Message): Reached | null =>
 const show = (page: ChatPage, message: Message, side: 'before' | 'after') =>
     done(page.client.send('messages.show', { history: page.line.history, to: reached(message), side }));
 
+/** A reply that nothing is being written at, wherever it is in the line. */
+const isIdleReplyAnywhere = (row: Row | null) => row?.message?.role === 'assistant' && !isTextShown(row.reply);
+
 const isIdleReply = (page: ChatPage, row: Row | null) =>
-    row !== null && page.isNewest(row.key) && row.message?.role === 'assistant' && !isTextShown(row.reply);
+    row !== null && page.isNewest(row.key) && isIdleReplyAnywhere(row);
 
 /**
  * If other lines go through it, the user is asked, and false comes back. `elsewhere`: for a message that isn't on the
@@ -85,6 +88,9 @@ export function remove(
         },
     });
 }
+
+/** Cuts the one message out; what follows it moves up. */
+const removeOne = (page: ChatPage, message: string) => remove(page, message, 'range', text`The message was deleted.`);
 
 type Stored = Message & { message: string };
 type On<M> = Omit<ChatAction, 'about' | 'applies' | 'run'> & {
@@ -303,10 +309,14 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         commands: ['swipe'],
         applies: (page, row) =>
             row?.message != null &&
-            (row.message.index < row.message.count - 1 || (isIdleReply(page, row) && page.canAskAgain())),
+            (row.message.index < row.message.count - 1 || (isIdleReplyAnywhere(row) && page.canAskAgain())),
         run: (page, row) => {
-            const { index, count } = row!.message!;
-            return index < count - 1 ? show(page, row!.message!, 'after') : done(page.ask({ type: 'swipe' }));
+            const message = row!.message!;
+            // Another version of an earlier reply stands beside it, and the line ends there; the old one keeps what
+            // follows it.
+            return message.index < message.count - 1
+                ? show(page, message, 'after')
+                : done(page.ask({ type: 'swipe' }, message));
         },
     },
     {
@@ -400,21 +410,31 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         applies: (_page, message) => message.hidden,
         run: (page, { message }) => setHidden(page, message, false),
     }),
+    // At the end of the line the two deletes are the same, so there is one, called neither.
     onStored({
         id: 'message.delete',
         label: text`Delete`,
         icon: 'delete',
         tone: 'danger',
-        run: (page, { message }) => remove(page, message, 'range', text`The message was deleted.`),
+        applies: (page, { message }) => page.line.isAt(message),
+        run: (page, { message }) => removeOne(page, message),
     }),
     onStored({
-        id: 'message.deleteFrom',
-        label: text`Delete with everything below`,
+        id: 'message.deleteOne',
+        label: text`Delete this message`,
         icon: 'delete',
         tone: 'danger',
         applies: (page, { message }) => !page.line.isAt(message),
-        run: (page, { message }) =>
-            remove(page, message, 'swipe', text`The message and everything below it were deleted.`),
+        run: (page, { message }) => removeOne(page, message),
+    }),
+    onStored({
+        id: 'message.deleteFrom',
+        label: text`Delete from here on`,
+        icon: 'delete',
+        tone: 'danger',
+        applies: (page, { message }) => !page.line.isAt(message),
+        // One change, whatever the number of messages: they go as one item, which Undo brings back.
+        run: (page, { message }) => remove(page, message, 'swipe', text`The messages from there on were deleted.`),
     }),
     {
         id: 'message.versions',
@@ -668,7 +688,7 @@ export function runByKey(page: ChatPage, action: ChatAction, place: Place): bool
 
 /** Which actions have a control where, by id. Only those that apply are drawn. */
 export const PLACED = {
-    message: ['message.edit', 'message.copy', 'message.delete'],
+    message: ['message.edit', 'message.copy', 'message.delete', 'message.deleteOne'],
     messageMenu: [
         'message.branch',
         'message.select',
@@ -685,6 +705,8 @@ export const PLACED = {
         'message.prompt',
         'message.hide',
         'message.unhide',
+        'message.delete',
+        'message.deleteOne',
         'message.deleteFrom',
     ],
     outside: ['message.showOutside'],

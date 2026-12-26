@@ -159,12 +159,59 @@ test('a deleted message comes back with Undo, in its place', async ({ page }) =>
     const { messages, undo } = chatOf(page);
     await send(page, 'First.');
     await expect(messages.last()).toContainText('Mock reply 1.');
-    await use(messages.nth(1), 'Delete');
+    await use(messages.nth(1), 'Delete this message');
     await expect(messages).toHaveCount(2);
     await undo.click();
     await expect(messages).toHaveCount(3);
     await expect(messages.nth(1)).toContainText('First.');
     await expect(undo).toBeHidden();
+});
+
+test('another version of an earlier reply ends the line there, and the first one keeps what followed it', async ({ page }) => {
+    const { messages, last } = chatOf(page);
+    await send(page, 'First.');
+    await expect(last).toContainText('Mock reply 1.');
+    await send(page, 'Second.');
+    await expect(last).toContainText('Mock reply 2.');
+    const reply = messages.nth(2);
+    await use(reply, 'Next version');
+    await expect(reply).toContainText('Mock reply 3.');
+    await expect(messages).toHaveCount(3);
+    // Written to what was above it alone.
+    const prompt = String(/** @type {any} */ (mock.log.findLast(({ url }) => url.startsWith('/completion'))?.body ?? {}).prompt);
+    expect(prompt).toContain('First.');
+    expect(prompt).not.toContain('Second.');
+
+    await use(reply, 'Previous version');
+    await expect(reply).toContainText('Mock reply 1.');
+    await expect(messages).toHaveCount(5);
+    await expect(last).toContainText('Mock reply 2.');
+    await page.reload();
+    await expect(messages).toHaveCount(5);
+    await expect(reply).toContainText('1 of 2');
+});
+
+test('a message is deleted with what follows it, in one, and Undo brings all of it back', async ({ page }) => {
+    const { messages, last, undo } = chatOf(page);
+    await send(page, 'First.');
+    await expect(last).toContainText('Mock reply 1.');
+    await send(page, 'Second.');
+    await expect(last).toContainText('Mock reply 2.');
+    const menu = async (/** @type {Locator} */ message) => {
+        await message.hover();
+        await message.getByRole('button', { name: 'More', exact: true }).click();
+        return page.getByRole('menuitem', { name: /^Delete/ }).filter({ visible: true });
+    };
+    await expect(await menu(last)).toHaveText(['Delete']);
+    await page.keyboard.press('Escape');
+    const items = await menu(messages.nth(1));
+    await expect(items).toHaveText(['Delete this message', 'Delete from here on']);
+    await items.last().click();
+    await expect(messages).toHaveCount(1);
+    await undo.click();
+    await expect(messages).toHaveCount(5);
+    await expect(messages.nth(1)).toContainText('First.');
+    await expect(last).toContainText('Mock reply 2.');
 });
 
 test('a greeting is edited and swiped like any message, and what followed it comes back', async ({ page }) => {

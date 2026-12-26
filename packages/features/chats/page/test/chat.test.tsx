@@ -186,7 +186,7 @@ test('shows the messages in order, with what can be done at each', () => {
     expect(byRole(host, 'article')).toHaveLength(3);
     expect(article(0).textContent).toContain('Mira');
     expect(article(1).textContent).toContain('Ana');
-    expect(buttons(article(1))).toEqual(['Edit', 'Copy', 'Delete', 'More']);
+    expect(buttons(article(1))).toEqual(['Edit', 'Copy', 'Delete this message', 'More']);
     expect(buttons(article(2))).toEqual([
         'Edit',
         'Copy',
@@ -227,6 +227,13 @@ test('another version is shown by its button, and written after the last one', a
     await vi.waitFor(() => expect(did).toContainEqual(['start', { type: 'swipe', history: '1', at: 'c' }]));
 });
 
+test('another version of an earlier reply is written at that reply, which is not regenerated or continued', async () => {
+    const { did, article } = mount(LINE);
+    expect(buttons(article(0))).toEqual(['Edit', 'Copy', 'Delete this message', 'More', 'Next version']);
+    use(article(0), 'Next version');
+    await vi.waitFor(() => expect(did).toContainEqual(['start', { type: 'swipe', history: '1', at: 'a' }]));
+});
+
 test('a message above the newest shows which of its versions it is, and hides its buttons until pointed at', () => {
     const { article } = mount({ ...LINE, end: [message('a', 'Hello.', { count: 3 }), ...LINE.end.slice(1)] });
     const quiet = [...article(0).querySelectorAll('[data-quiet]')];
@@ -253,7 +260,7 @@ test('at a start, the greeting shown is what is answered, stored or not', async 
 
 test('a deleted message comes back by Undo, with the tab where it was', async () => {
     const { host, did, article } = mount(LINE);
-    use(article(1), 'Delete');
+    use(article(1), 'Delete this message');
     await vi.waitFor(() => theOne(host, 'button', 'Undo'));
     expect(did).toContainEqual(['messages.delete', { history: '1', message: 'b', what: 'range' }]);
     use(host, 'Undo');
@@ -264,16 +271,34 @@ test('a deleted message comes back by Undo, with the tab where it was', async ()
     ]);
 });
 
+test('above the end, a message can go alone or with what follows it; at the end there is one delete', async () => {
+    const { host, did, article } = mount(LINE);
+    // The menus' items are there before they are opened.
+    const deletes = (at: number) =>
+        byRole(article(at), 'menuitem')
+            .map(nameOf)
+            .filter((name) => name.startsWith('Delete'));
+    expect(deletes(2)).toEqual(['Delete']);
+    expect(deletes(1)).toEqual(['Delete this message', 'Delete from here on']);
+    use(article(1), 'More');
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute('role')).toBe('menuitem'));
+    press(theOne(article(1), 'menuitem', 'Delete from here on'), 'Enter');
+    await vi.waitFor(() => theOne(host, 'button', 'Undo'));
+    // One change for all of them.
+    expect(did).toEqual([['messages.delete', { history: '1', message: 'b', what: 'swipe' }]]);
+    expect(host.textContent).toContain('The messages from there on were deleted.');
+});
+
 test('a message other lines have too asks there whether it goes from all of them', async () => {
     const { host, did, article } = mount(LINE, { others: 2 });
-    use(article(1), 'Delete');
+    use(article(1), 'Delete this message');
     await vi.waitFor(() => expect(article(1).textContent).toContain('This is also part of 2 other lines.'));
     expect(byRole(host, 'button', 'Undo')).toEqual([]);
     use(article(1), 'Cancel');
     await vi.waitFor(() => expect(article(1).textContent).not.toContain('other lines'));
     expect(did).toHaveLength(1);
 
-    use(article(1), 'Delete');
+    use(article(1), 'Delete this message');
     await vi.waitFor(() => theOne(article(1), 'button', 'Delete it from all of them'));
     use(article(1), 'Delete it only from this line');
     await vi.waitFor(() => theOne(host, 'button', 'Undo'));

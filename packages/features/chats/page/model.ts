@@ -320,7 +320,9 @@ export function chatPage(options: {
     };
     const where = () => whereAt(line.messages().at(-1));
     const [heldBack, setHeldBack] = createSignal<{ typed: string; why: Text } | null>(null);
-    const ask = (asked: Pick<ReplyAsked, 'type' | 'speaker' | 'during'>) => replies.start({ ...asked, ...where() });
+    /** `of`: the message it is about, where that isn't the line's last. */
+    const ask = (asked: Pick<ReplyAsked, 'type' | 'speaker' | 'during'>, of?: Message) =>
+        replies.start({ ...asked, ...(of === undefined ? where() : whereAt(of)) });
 
     const [opened, setOpened] = createSignal<Opened | null>(null);
     const isWriting = createMemo(() => replies.running().some((reply) => reply.error === null));
@@ -391,7 +393,7 @@ export function chatPage(options: {
         questions,
         change,
         isWriting,
-        /** Whether a reply can be asked for in place of the last one. */
+        /** Whether a reply can be asked for in place of one there is. */
         canAskAgain: () => line.isCurrent() && !isWriting(),
         ask,
         prompt: ports.prompt(client),

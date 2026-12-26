@@ -75,6 +75,18 @@ test('a reply in place of a message hides it and what is below, until it fails',
     ]);
 });
 
+test('a reply in place of an earlier message that another tab asked for leaves the line as it is', () => {
+    const elsewhere = { here: false };
+    const earlier = rowMaker()(shown(['a', 'b', 'c'], { replies: [reply('swipe', 'b', elsewhere)] }));
+    expect(earlier.map((row) => [row.message?.message, row.reply])).toEqual([
+        ['a', null],
+        ['b', null],
+        ['c', null],
+    ]);
+    const last = rowMaker()(shown(['a', 'b', 'c'], { replies: [reply('swipe', 'c', elsewhere)] }));
+    expect(last[2]!.reply?.type).toBe('swipe');
+});
+
 test('a reply written on another line of the chat is not shown', () => {
     const rows = rowMaker()(shown(['a', 'b'], { replies: [reply('normal', 'elsewhere', { here: false })] }));
     expect(rows.every((row) => row.reply === null)).toBe(true);
